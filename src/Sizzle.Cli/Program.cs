@@ -23,6 +23,8 @@ public static class Program
           sizzle verify    --catalog <datei> --lock <datei> --profile <name> --proofs <verzeichnis> --out <verzeichnis>
                               --assembly <Name>=<pfad.dll> [--contracts <projekt.csproj>] [--delivered <Name>=<pfad.dll>]
                               [--rule <ID>]... [--timeout <sekunden>] [--fresh] [--no-probe] [--leancil <pfad>]
+          sizzle editor    (wie verify) stellt die Methoden als Lean-Module fuer den Editor bereit und legt
+                              mit --scaffold Gerueste fuer eigene Beweise an; prueft nichts. verify --editor tut beides.
           sizzle catalog   --project <projekt.csproj>... [--profile <name>] [--out <datei>]
                               Schreibt die aus dem Quelltext abgeleitete Sollmenge.
           sizzle check     (wie verify) entscheidet nur ueber vorhandene Nachweise und prueft nichts neu
@@ -51,6 +53,7 @@ public static class Program
                 "bind" => await BindAsync(Arguments.Parse(rest)).ConfigureAwait(false),
                 "emit-lean" => await EmitLeanAsync(Arguments.Parse(rest)).ConfigureAwait(false),
                 "verify" => await VerifyPipeline.RunAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
+                "editor" => await VerifyPipeline.EditorAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
                 "check" => await VerifyPipeline.DecideAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
                 "catalog" => await CatalogAsync(Arguments.Parse(rest)).ConfigureAwait(false),
                 "init" => await InitAsync(Arguments.Parse(rest)).ConfigureAwait(false),
@@ -95,6 +98,8 @@ public static class Program
             Projects = a.Many("project").Select(Path.GetFullPath).ToList(),
             Format = a.Single("format") ?? "text",
             Unproved = a.Flag("unproved"),
+            Editor = a.Flag("editor"),
+            Scaffold = a.Flag("scaffold"),
             LockPath = a.Required("lock"),
             Profile = a.Single("profile") ?? "net11-release",
             ProofRoot = Path.GetFullPath(a.Required("proofs")),
@@ -313,7 +318,7 @@ public sealed class Arguments
     private readonly Dictionary<string, List<string>> _options = new(StringComparer.Ordinal);
     private readonly List<string> _positional = [];
     private readonly HashSet<string> _used = new(StringComparer.Ordinal);
-    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { "fresh", "no-probe", "unproved" };
+    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { "fresh", "no-probe", "unproved", "editor", "scaffold" };
 
     public static Arguments Parse(string[] args)
     {

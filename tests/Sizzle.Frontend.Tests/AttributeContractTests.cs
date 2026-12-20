@@ -189,3 +189,190 @@ public sealed class AttributeContractTests
         }
     }
 }
+
+[TestClass]
+public sealed class VerifySpecTests
+{
+    private const string Source = """
+        using Sizzle;
+        public static class Amounts
+        {
+            [Verify]
+            public static long Outstanding(long total, long paid)
+            {
+                Spec.Requires(total >= 0L && paid >= 0L);
+                Spec.Ensures((long result) => result >= 0L && (total >= paid ? result == checked(total - paid) : result == 0L));
+                return total > paid ? checked(total - paid) : 0L;
+            }
+
+            [Verify]
+            public static long Larger(long a, long b)
+            {
+                Spec.Ensures((long r) => r >= a && r >= b);
+                if (a >= b) { return a; }
+                return b;
+            }
+
+            [Verify]
+            public static long Twice(long a)
+            {
+                Spec.Ensures((long r) => r >= a);
+                return checked(a * 2L);
+            }
+
+            [Verify]
+            public static long NoRule(long a) => a;
+        }
+        """;
+
+    private static Microsoft.CodeAnalysis.CSharp.CSharpCompilation Compile()
+    {
+        var references = ((string)System.AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(System.IO.Path.PathSeparator)
+            .Select(p => (Microsoft.CodeAnalysis.MetadataReference)Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(p))
+            .Append(Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(Sizzle.Spec).Assembly.Location));
+        return Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("VerifySample",
+            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(Source)], references,
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+    }
+
+    [TestMethod]
+    public void VerifyMethodsBindWithoutAnyRuleIdOrProofFile()
+    {
+        var compilation = Compile();
+        Assert.IsEmpty(compilation.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).ToList());
+        var result = Sizzle.Frontend.Binding.ContractBinder.Bind(compilation);
+        Assert.HasCount(3, result.Rules, "Outstanding, Larger und Twice tragen eine Regel");
+        Assert.IsTrue(result.Diagnostics.Any(d => d.GetMessage().Contains("Spec.Ensures") && d.GetMessage().Contains("fehlt")), "NoRule hat keine Nachbedingung");
+        Assert.IsTrue(result.Declared.All(d => Sizzle.Frontend.Ir.SizzleRuleId.IsValid(d.Id)));
+    }
+
+    [TestMethod]
+    public void AutomaticProofCoversBranchesAndCheckedArithmeticAndRejectsTheRest()
+    {
+        var compilation = Compile();
+        var type = compilation.GetTypeByMetadataName("Amounts")!;
+        Microsoft.CodeAnalysis.IMethodSymbol Method(string name) => (Microsoft.CodeAnalysis.IMethodSymbol)type.GetMembers(name).Single();
+
+        var outstanding = Sizzle.Frontend.Emit.AutoProof.For(Method("Outstanding"), compilation);
+        Assert.IsNotNull(outstanding.Proof);
+        StringAssert.Contains(outstanding.Proof, "by_cases c0 : p1.toInt < p0.toInt");
+        StringAssert.Contains(outstanding.Proof, "CIL.checkedValues_sub_signed_i64");
+        Assert.IsFalse(outstanding.Proof.Contains("sorry"));
+
+        var larger = Sizzle.Frontend.Emit.AutoProof.For(Method("Larger"), compilation);
+        StringAssert.Contains(larger.Proof!, "by_cases c0 : p0.toInt < p1.toInt");
+
+        var twice = Sizzle.Frontend.Emit.AutoProof.For(Method("Twice"), compilation);
+        Assert.IsNull(twice.Proof);
+        StringAssert.Contains(twice.Reason!, "a * 2L");
+    }
+
+    [TestMethod]
+    public void SpecCallsAreNotCompiledIntoTheAssembly()
+    {
+        using var stream = new System.IO.MemoryStream();
+        Assert.IsTrue(Compile().Emit(stream).Success);
+        var text = System.Text.Encoding.Latin1.GetString(stream.ToArray());
+        Assert.IsFalse(text.Contains("Requires"), "bedingte Aufrufe hinterlassen keinen Verweis auf Spec.Requires");
+        Assert.IsFalse(text.Contains("Ensures"));
+    }
+}
+
+/// <summary>Die Beispiele des Pakets 2.1: Wahrheitswerte, mehrere Nachbedingungen und [Transition].</summary>
+[TestClass]
+public sealed class NativeExampleTests
+{
+    private const string Source = """
+        using Sizzle;
+        public static class Filing
+        {
+            [Verify]
+            public static bool MaySend(bool open, bool sameTenant, bool approved, bool sameVersion, bool independent)
+            {
+                Spec.Ensures((bool allowed) => allowed == (open && sameTenant && approved && sameVersion && independent));
+                if (!open || !approved || !independent) { return false; }
+                return sameTenant && sameVersion;
+            }
+        }
+
+        public static class Workflow
+        {
+            private const int Send = 4, Emit = 22;
+
+            [Verify]
+            [Transition(InitialState = 0, StateCount = 12, ActionCount = 6)]
+            public static int Decide(int state, int action)
+            {
+                Spec.State((int s) => s != 4 && s != 5);
+                Spec.Step(action == Send && state == 2 ? Emit : state);
+                Spec.Ensures((int r) => r >= 0);
+                Spec.Ensures((int r) => state < 4 || r == state);
+                if (action == Send && state == 2) { return Emit; }
+                return state;
+            }
+
+            [Verify]
+            [Transition(InitialState = 0, StateCount = 12, ActionCount = 6)]
+            public static int NoStep(int state, int action)
+            {
+                Spec.Ensures((int r) => r >= 0);
+                return state;
+            }
+
+            [Verify]
+            public static int Stray(int state)
+            {
+                Spec.State((int s) => s != 4);
+                Spec.Ensures((int r) => r >= 0);
+                return state;
+            }
+        }
+        """;
+
+    private static Microsoft.CodeAnalysis.CSharp.CSharpCompilation Compile()
+    {
+        var references = ((string)System.AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(System.IO.Path.PathSeparator)
+            .Select(p => (Microsoft.CodeAnalysis.MetadataReference)Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(p))
+            .Append(Microsoft.CodeAnalysis.MetadataReference.CreateFromFile(typeof(Sizzle.Spec).Assembly.Location));
+        return Microsoft.CodeAnalysis.CSharp.CSharpCompilation.Create("NativeSample",
+            [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(Source)], references,
+            new Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions(Microsoft.CodeAnalysis.OutputKind.DynamicallyLinkedLibrary));
+    }
+
+    private static Microsoft.CodeAnalysis.IMethodSymbol Method(Microsoft.CodeAnalysis.Compilation compilation, string type, string name)
+        => (Microsoft.CodeAnalysis.IMethodSymbol)compilation.GetTypeByMetadataName(type)!.GetMembers(name).Single();
+
+    [TestMethod]
+    public void FiveBooleansAndTransitionsBindAndNamedConstantsAreInlined()
+    {
+        var compilation = Compile();
+        Assert.IsEmpty(compilation.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).ToList());
+        var result = Sizzle.Frontend.Binding.ContractBinder.Bind(compilation);
+        Assert.HasCount(2, result.Rules, "MaySend und Decide tragen eine Regel");
+        Assert.IsTrue(result.Diagnostics.Any(d => d.GetMessage().Contains("Spec.Step")), "NoStep: zu [Transition] fehlt Spec.Step");
+        Assert.IsTrue(result.Diagnostics.Any(d => d.GetMessage().Contains("Spec.State")), "Stray: Spec.State ohne [Transition]");
+        Assert.IsFalse(result.Diagnostics.Any(d => d.GetMessage().Contains("'Send'") || d.GetMessage().Contains("'Emit'")), "benannte Konstanten werden eingesetzt");
+    }
+
+    [TestMethod]
+    public void BooleanMethodsAreProvenByEnumeratingAllAssignments()
+    {
+        var auto = Sizzle.Frontend.Emit.AutoProof.For(Method(Compile(), "Filing", "MaySend"), Compile());
+        Assert.IsNotNull(auto.Proof, auto.Reason);
+        Assert.AreEqual("bool-faelle", auto.Strategy);
+        Assert.Contains("cases p0 <;> cases p1 <;> cases p2 <;> cases p3 <;> cases p4", auto.Proof);
+        Assert.DoesNotContain("sorry", auto.Proof);
+    }
+
+    [TestMethod]
+    public void TransitionsGetOneLemmaPerStateActionPair()
+    {
+        var compilation = Compile();
+        var auto = Sizzle.Frontend.Emit.AutoProof.For(Method(compilation, "Workflow", "Decide"), compilation);
+        Assert.IsNotNull(auto.Proof, auto.Reason);
+        Assert.AreEqual("transition-faelle", auto.Strategy);
+        Assert.AreEqual(72, System.Text.RegularExpressions.Regex.Matches(auto.Preamble, "private theorem c_").Count);
+        Assert.Contains("exact c_11_5 pre", auto.Proof);
+        Assert.DoesNotContain("sorry", auto.Preamble + auto.Proof);
+    }
+}

@@ -28,13 +28,31 @@ namespace Sizzle.Analyzers
         {
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
             context.EnableConcurrentExecution();
-            context.RegisterCompilationAction(compilationContext =>
+            // Je Datei melden, damit der Editor die Diagnose beim Tippen zeigt; Meldungen am Ende der
+            // Uebersetzung erscheinen dort erst nach einem Build.
+            context.RegisterCompilationStartAction(start =>
             {
-                var result = ContractBinder.Bind(compilationContext.Compilation, compilationContext.CancellationToken);
-                foreach (var diagnostic in result.Diagnostics)
+                var bound = new System.Lazy<BindingResult>(() => ContractBinder.Bind(start.Compilation, start.CancellationToken));
+                start.RegisterSemanticModelAction(model =>
                 {
-                    compilationContext.ReportDiagnostic(diagnostic);
-                }
+                    foreach (var diagnostic in bound.Value.Diagnostics)
+                    {
+                        if (diagnostic.Location.SourceTree == model.SemanticModel.SyntaxTree)
+                        {
+                            model.ReportDiagnostic(diagnostic);
+                        }
+                    }
+                });
+                start.RegisterCompilationEndAction(end =>
+                {
+                    foreach (var diagnostic in bound.Value.Diagnostics)
+                    {
+                        if (diagnostic.Location.SourceTree is null)
+                        {
+                            end.ReportDiagnostic(diagnostic);
+                        }
+                    }
+                });
             });
         }
     }

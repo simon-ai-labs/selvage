@@ -48,6 +48,7 @@
       <_SizzleArgument Include="--out &quot;$(SizzleOutput)&quot;" />
       <_SizzleArgument Include="--timeout $(SizzleTimeoutSeconds)" />
       <_SizzleArgument Include="--format msbuild" />
+      <_SizzleArgument Condition="'$(SizzleEditor)' != 'false'" Include="--editor" />
       <_SizzleArgument Condition="'$(SizzleUnproved)' == 'true'" Include="--unproved" />
     </ItemGroup>
   </Target>

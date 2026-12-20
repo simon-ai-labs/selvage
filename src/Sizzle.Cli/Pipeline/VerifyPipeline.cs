@@ -22,6 +22,12 @@ public sealed record VerifyOptions
 
     /// <summary>Offene Beweise (Unknown, Unsupported) nur warnen. Widerlegte Regeln und Fehler bleiben Fehler.</summary>
     public bool Unproved { get; init; }
+
+    /// <summary>Vor der Pruefung die Editor-Module der Methoden auffrischen und fehlende Beweisdateien anlegen.</summary>
+    public bool Editor { get; init; }
+
+    /// <summary>Mit <see cref="Editor"/>: fuer Regeln ohne Beweisdatei ein Geruest zum Schreiben von Hand anlegen.</summary>
+    public bool Scaffold { get; init; }
     public required string LockPath { get; init; }
     public required string Profile { get; init; }
     public string? ContractsProject { get; init; }
@@ -58,6 +64,24 @@ public static class VerifyPipeline
         typeof(VerifyPipeline).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
     public static string ProfileDirectory(VerifyOptions o) => Path.Combine(o.OutDir, o.Profile);
+
+    /// <summary>Nur die Editor-Module auffrischen; prueft nichts und entscheidet nichts.</summary>
+    public static async Task<int> EditorAsync(VerifyOptions o, CancellationToken ct = default)
+    {
+        var (inputs, errors) = await LoadAsync(o, ct).ConfigureAwait(false);
+        if (inputs is null)
+        {
+            foreach (var error in errors)
+            {
+                o.Out.WriteLine("Fehler: " + error);
+            }
+
+            return ExitCodes.TechnicalError;
+        }
+
+        var problems = await EditorWorkspace.RefreshAsync(o, inputs.Catalog, inputs.Contracts, new LeanCilClient(o.LeanCil, o.Timeout), ct).ConfigureAwait(false);
+        return problems == 0 ? 0 : ExitCodes.TechnicalError;
+    }
 
     private static bool LibraryCacheIsEmpty()
     {
@@ -196,9 +220,26 @@ public static class VerifyPipeline
             LeanToolchain = version.Value.LeanToolchain,
             SizzleVersion = ToolVersion,
         };
+        if (o.Editor)
+        {
+            await EditorWorkspace.RefreshAsync(o, inputs.Catalog, inputs.Contracts, client, ct).ConfigureAwait(false);
+        }
+
         var policy = ProofPolicy.Check(o.ProofRoot);
         var proofTree = ProofTreeDigest(o.ProofRoot);
         var inspected = new Dictionary<string, AssemblyFacts>(StringComparer.Ordinal);
+
+        // Nachweise von Regeln, die es im Quelltext nicht mehr gibt (umbenannt, entfernt), raeumt der
+        // Lauf selbst weg. Nur bei aus dem Projekt abgeleiteter Sollmenge: dort kann ein Entfernen
+        // keine Pflichtregel verstecken, die ein geschuetzter Katalog verlangt.
+        if (o.Projects.Count > 0 && Directory.Exists(directory))
+        {
+            var current = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var stale in Directory.EnumerateDirectories(directory).Where(d => !current.Contains(Path.GetFileName(d)) && File.Exists(Path.Combine(d, "evidence.json"))))
+            {
+                Directory.Delete(stale, recursive: true);
+            }
+        }
 
         foreach (var (rule, profile) in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile))
         {
@@ -296,10 +337,16 @@ public static class VerifyPipeline
         }
 
         evidence = evidence with { Subject = resolution.Subject };
-        if (policy.Count > 0)
+        // Nur Verstoesse in Dateien, die der Beweis dieser Regel importiert, betreffen diese Regel.
+        var violations = ProofPolicy.Relevant(policy, o.ProofRoot, [rule.Proof.Module, rule.Statement.Module]);
+        if (violations.Count > 0)
         {
-            var first = policy[0];
-            return Fail(ResultStatus.Error, Codes.ProofPolicy, $"{first.File}:{first.Line}: {first.Message}" + (policy.Count > 1 ? $" (und {policy.Count - 1} weitere)" : ""));
+            var first = violations[0];
+            var where = $"{first.File}:{first.Line}";
+            // Ein offenes sorry ist ein unfertiger Beweis, kein Angriff: die Regel ist nicht bewiesen.
+            return violations.All(v => v.Message.Contains("'sorry'", StringComparison.Ordinal))
+                ? Fail(ResultStatus.Unknown, Codes.ProofOpen, $"Beweis offen: sorry in {where}.")
+                : Fail(ResultStatus.Error, Codes.ProofPolicy, $"{where}: {first.Message}" + (violations.Count > 1 ? $" (und {violations.Count - 1} weitere)" : ""));
         }
 
         if (tool is null)
@@ -328,7 +375,25 @@ public static class VerifyPipeline
         }
 
         // Huellsatz: der Solltyp entsteht aus Vertragsdaten oder aus der geschuetzten Katalogdefinition.
-        var hull = isContract
+        // Liegt zu einer Vertragsregel kein Beweis im Projekt, erzeugt Sizzle ihn selbst.
+        var proofFile = Path.Combine(o.ProofRoot, Path.Combine(rule.Proof.Module.Split('.')) + ".lean");
+        string? automatic = null;
+        var preamble = "";
+        if (isContract && !File.Exists(proofFile))
+        {
+            inputs.Sources.TryGetValue(rule.Id, out var source);
+            automatic = source?.AutoProof;
+            preamble = source?.AutoProofPreamble ?? "";
+            if (automatic is null)
+            {
+                return Fail(ResultStatus.Unknown, Codes.ProofOpen,
+                    "Beweis offen: die Automatik deckt diese Methode noch nicht ab (" + (source?.AutoProofReason ?? "kein Quelltext zur Regel") + ").");
+            }
+        }
+
+        var hull = automatic is not null
+            ? LeanEmitter.AutoHull(bound!, automatic, preamble)
+            : isContract
             ? LeanEmitter.ContractHull(bound!, rule.Proof.Module, rule.Proof.Theorem)
             : LeanEmitter.NamedHull(rule.Id, rule.Statement.Module!, rule.Statement.Definition!, rule.Proof.Module, rule.Proof.Theorem);
         var generated = Path.Combine(o.ProofRoot, LeanEmitter.GeneratedNamespace);
@@ -512,7 +577,9 @@ public static class VerifyPipeline
                 ? $"{source.File}({source.Line},{source.Column})"
                 : "Sizzle";
             var reason = r.Reason.ReplaceLineEndings(" ");
-            o.Out.WriteLine($"{origin}: {severity} {r.Code}: Regel {r.Rule} ist {Label(r.Status)}. {reason}");
+            // Bei [Verify] ist die Kennung intern; der Entwickler kennt die Methode.
+            var subject = source is { IsContract: true, Examples.Count: 0, Title: not null } ? $"Methode {source.Title}" : $"Regel {r.Rule}";
+            o.Out.WriteLine($"{origin}: {severity} {r.Code}: {subject} ist {Label(r.Status)}. {reason}");
         }
 
         foreach (var problem in result.Problems)

@@ -1,4 +1,4 @@
-import Extracted
+import Extracted.Amounts_ApplyDiscount_4e7002f4
 import CIL.Verification
 import CIL.Safety.SymbolicExecution
 import Sizzle.Tactics

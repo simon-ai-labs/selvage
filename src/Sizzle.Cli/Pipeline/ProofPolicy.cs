@@ -33,6 +33,45 @@ public static partial class ProofPolicy
             && !relativePath.StartsWith("SizzleGenerated/", StringComparison.Ordinal)
             && (relativePath.EndsWith(".lean", StringComparison.Ordinal) || relativePath is "lakefile.toml" or "lean-toolchain" or "lake-manifest.json");
 
+    /// <summary>
+    /// Die Verstoesse in den Dateien, die von den genannten Modulen aus ueber <c>import</c> erreichbar
+    /// sind. Eine Datei, die der Beweis einer Regel nicht importiert, kann ihn nicht beeinflussen.
+    /// </summary>
+    public static IReadOnlyList<PolicyViolation> Relevant(IReadOnlyList<PolicyViolation> violations, string proofRoot, IEnumerable<string?> modules)
+    {
+        if (violations.Count == 0)
+        {
+            return violations;
+        }
+
+        var reached = new HashSet<string>(StringComparer.Ordinal);
+        var queue = new Queue<string>(modules.Where(m => !string.IsNullOrEmpty(m))!);
+        while (queue.Count > 0)
+        {
+            var module = queue.Dequeue();
+            var relative = module.Replace('.', '/') + ".lean";
+            var path = Path.Combine(proofRoot, relative);
+            if (!reached.Add(relative) || !File.Exists(path))
+            {
+                continue;
+            }
+
+            foreach (var line in File.ReadLines(path))
+            {
+                var trimmed = line.Trim();
+                if (trimmed.StartsWith("import ", StringComparison.Ordinal))
+                {
+                    foreach (var imported in trimmed[7..].Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                    {
+                        queue.Enqueue(imported);
+                    }
+                }
+            }
+        }
+
+        return violations.Where(v => reached.Contains(v.File.Replace('\\', '/'))).ToList();
+    }
+
     public static IReadOnlyList<PolicyViolation> Check(string proofRoot)
     {
         var violations = new List<PolicyViolation>();

@@ -278,7 +278,14 @@ public static class ReleaseEvaluator
         }
 
         // 7. Sinnlose Vertraege: mindestens ein zulaessiger Fachfall muss auf der DLL bestaetigt sein.
-        if (e.Observations is not { ExamplesConfirmed: > 0 })
+        if (rule.Proof.Kind == ProofKind.Automated && rule.Examples.Count == 0)
+        {
+            if (e.Observations is not { InDomain: > 0 })
+            {
+                return Error(Codes.WitnessMissing, "Unter den geprueften Eingaben erfuellt keine die Vorbedingung. Widersprechen sich die Spec.Requires-Bedingungen, waere die Regel leer wahr.");
+            }
+        }
+        else if (e.Observations is not { ExamplesConfirmed: > 0 })
         {
             return Error(Codes.WitnessMissing, "Kein zulaessiger Eingang wurde bestaetigt. Eine unerfuellbare Vorbedingung besteht die Abnahme nicht.");
         }

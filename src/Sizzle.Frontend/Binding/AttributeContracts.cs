@@ -227,6 +227,14 @@ namespace Sizzle.Frontend.Binding
             List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report)
         {
             var attributes = method.GetAttributes();
+            var verify = attributes.FirstOrDefault(a => a.AttributeClass is INamedTypeSymbol t && t.Name == "VerifyAttribute"
+                && t.ContainingNamespace?.ToDisplayString() == "Sizzle" && t.ContainingAssembly?.Name == Contracts);
+            if (verify != null)
+            {
+                ReadVerify(compilation, method, location, declared, segments, text, ref count, report);
+                return;
+            }
+
             var rules = attributes.Where(a => Is(a, "RuleAttribute")).ToList();
             var requires = attributes.FirstOrDefault(a => Is(a, "RequiresAttribute"));
             var ensures = attributes.FirstOrDefault(a => Is(a, "EnsuresAttribute"));
@@ -383,6 +391,287 @@ namespace Sizzle.Frontend.Binding
             segments.Add(new Lowering.Segment { Start = start, Length = text.Length - start, Rule = contract.Id, Origin = location });
             segments.AddRange(inner);
             count++;
+        }
+
+        /// <summary>Die Aufrufe von <c>Sizzle.Spec</c> im Rumpf einer Methode, in Quelltextreihenfolge.</summary>
+        public static IEnumerable<InvocationExpressionSyntax> SpecCalls(SemanticModel model, SyntaxNode method)
+        {
+            foreach (var call in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                if (model.GetSymbolInfo(call).Symbol is IMethodSymbol target && target.ContainingType?.Name == "Spec"
+                    && target.ContainingNamespace?.ToDisplayString() == "Sizzle" && target.ContainingAssembly?.Name == Contracts)
+                {
+                    yield return call;
+                }
+            }
+        }
+
+        /// <summary>Die interne Kennung einer mit [Verify] markierten Methode: aus dem Namen abgeleitet und stabil.</summary>
+        public static string VerifyId(IMethodSymbol method)
+        {
+            var name = new string(method.Name.ToUpperInvariant().Where(c => (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')).Take(11).ToArray());
+            if (name.Length == 0 || name[0] < 'A')
+            {
+                name = "V" + name;
+            }
+
+            var signature = method.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(signature));
+                return name + hash[0].ToString("X2", CultureInfo.InvariantCulture) + hash[1].ToString("X2", CultureInfo.InvariantCulture);
+            }
+        }
+
+        private static void ReadVerify(Compilation compilation, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
+            List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report)
+        {
+            var id = VerifyId(method);
+            string? problem = null;
+            if (method.Parameters.Length < 1 || method.Parameters.Length > 5)
+            {
+                problem = "Vertraege an der Methode unterstuetzen ein bis fuenf Parameter";
+            }
+            else if (!method.IsStatic || method.IsGenericMethod || method.ContainingType.IsGenericType || method.ReturnsVoid)
+            {
+                problem = "nur statische, nicht generische Methoden mit Rueckgabewert";
+            }
+            else if (!compilation.IsSymbolAccessibleWithin(method, compilation.Assembly))
+            {
+                problem = "die Methode muss innerhalb der Assembly sichtbar sein (mindestens internal)";
+            }
+
+            var syntax = method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
+            if (problem != null || syntax is null)
+            {
+                report(Diagnostic.Create(SzDiagnostics.UnsupportedTarget, location, method.Name, problem ?? "der Quelltext der Methode fehlt"));
+                return;
+            }
+
+            var model = compilation.GetSemanticModel(syntax.SyntaxTree);
+            var transition = method.GetAttributes().FirstOrDefault(a => a.AttributeClass is INamedTypeSymbol t && t.Name == "TransitionAttribute"
+                && t.ContainingNamespace?.ToDisplayString() == "Sizzle" && t.ContainingAssembly?.Name == Contracts);
+            string? stateClause = null;
+            Location? stateLocation = null;
+            ExpressionSyntax? stepClause = null;
+            string? bounds = null;
+            if (transition != null)
+            {
+                int Number(string key) => transition.NamedArguments.Where(a => a.Key == key).Select(a => a.Value.Value as int? ?? 0).FirstOrDefault();
+                int states = Number("StateCount"), actions = Number("ActionCount"), initial = Number("InitialState");
+                if (method.Parameters.Length != 2 || method.Parameters.Any(p => p.Type.SpecialType != SpecialType.System_Int32)
+                    || method.ReturnType.SpecialType != SpecialType.System_Int32 || states < 1 || states > 64 || actions < 1 || actions > 64
+                    || initial < 0 || initial >= states)
+                {
+                    report(Diagnostic.Create(SzDiagnostics.UnsupportedTarget, location, method.Name,
+                        "[Transition] erwartet int Methode(int zustand, int aktion), 1 bis 64 Zustaende und Aktionen und einen Startzustand innerhalb der Grenzen"));
+                    return;
+                }
+
+                var s0 = "@" + method.Parameters[0].Name;
+                var a0 = "@" + method.Parameters[1].Name;
+                bounds = "0 <= " + s0 + " && " + s0 + " < " + states.ToString(CultureInfo.InvariantCulture)
+                    + " && 0 <= " + a0 + " && " + a0 + " < " + actions.ToString(CultureInfo.InvariantCulture);
+            }
+
+            var requires = new List<ExpressionSyntax>();
+            var ensures = new List<ExpressionSyntax>();
+            Location? ensuresLocation = null;
+            string? resultName = null;
+            foreach (var call in SpecCalls(model, syntax))
+            {
+                var name = (model.GetSymbolInfo(call).Symbol as IMethodSymbol)?.Name;
+                var argument = call.ArgumentList.Arguments.Count == 1 ? call.ArgumentList.Arguments[0].Expression : null;
+                if (argument is null)
+                {
+                    continue; // Der Compiler meldet den fehlenden Parameter selbst.
+                }
+
+                if (name == "State" || name == "Step")
+                {
+                    if (transition is null || (name == "State" ? stateClause != null : stepClause != null))
+                    {
+                        report(Diagnostic.Create(SzDiagnostics.IncompleteRule, call.GetLocation(), method.Name, transition is null
+                            ? "Spec." + name + " gehoert zu einer Methode mit [Transition]"
+                            : "Spec." + name + " steht hoechstens einmal je Methode"));
+                        return;
+                    }
+
+                    if (name == "Step")
+                    {
+                        stepClause = argument;
+                        continue;
+                    }
+
+                    var one = argument is ParenthesizedLambdaExpressionSyntax p1 && p1.ParameterList.Parameters.Count == 1
+                        ? p1.ParameterList.Parameters[0].Identifier.ValueText
+                        : (argument as SimpleLambdaExpressionSyntax)?.Parameter.Identifier.ValueText;
+                    if (one is null || !(((LambdaExpressionSyntax)argument).Body is ExpressionSyntax stateBody))
+                    {
+                        report(Diagnostic.Create(SzDiagnostics.IncompleteRule, call.GetLocation(), method.Name, "Spec.State erwartet ein Lambda der Form (int s) => Bedingung"));
+                        return;
+                    }
+
+                    // Der Lambda-Parameter steht fuer den Zustand, also den ersten Parameter der Methode.
+                    stateClause = Inline(model, stateBody, one, method.Parameters[0].Name, out _);
+                    stateLocation = argument.GetLocation();
+                }
+                else if (name == "Requires")
+                {
+                    requires.Add(argument);
+                }
+                else if (name == "Ensures")
+                {
+                    string? parameter = argument is ParenthesizedLambdaExpressionSyntax wide && wide.ParameterList.Parameters.Count == 1
+                        ? wide.ParameterList.Parameters[0].Identifier.ValueText
+                        : (argument as SimpleLambdaExpressionSyntax)?.Parameter.Identifier.ValueText;
+                    if (parameter is null || !(((LambdaExpressionSyntax)argument).Body is ExpressionSyntax clause)
+                        || (resultName != null && resultName != parameter))
+                    {
+                        report(Diagnostic.Create(SzDiagnostics.IncompleteRule, call.GetLocation(), method.Name, parameter != null && resultName != null && resultName != parameter
+                            ? "alle Spec.Ensures einer Methode benennen den Rueckgabewert gleich ('" + resultName + "')"
+                            : "Spec.Ensures erwartet ein Lambda der Form (long result) => Bedingung"));
+                        return;
+                    }
+
+                    ensures.Add(clause);
+                    ensuresLocation ??= argument.GetLocation();
+                    resultName = parameter;
+                }
+            }
+
+            if (transition != null && stepClause is null)
+            {
+                report(Diagnostic.Create(SzDiagnostics.IncompleteRule, location, method.Name, "zu [Transition] fehlt Spec.Step mit dem erwarteten Folgewert"));
+                return;
+            }
+
+            resultName ??= stepClause != null ? "result" : null;
+            if (ensures.Count == 0 && stepClause is null)
+            {
+                report(Diagnostic.Create(SzDiagnostics.IncompleteRule, location, method.Name, "die Nachbedingung (Spec.Ensures) fehlt"));
+                return;
+            }
+
+            if (method.Parameters.Any(p => p.Name == resultName))
+            {
+                report(Diagnostic.Create(SzDiagnostics.IncompleteRule, ensuresLocation ?? location, method.Name,
+                    "der Lambda-Parameter von Spec.Ensures heisst wie ein Parameter der Methode"));
+                return;
+            }
+
+            declared.Add(new DeclaredRule(id, method, location, method.Name, null, null, null, null, 1, new List<DeclaredExample>()));
+            var format = SymbolDisplayFormat.FullyQualifiedFormat;
+            var names = string.Join(", ", method.Parameters.Select(p => "@" + p.Name));
+            var types = string.Join(", ", method.Parameters.Select(p => p.Type.ToDisplayString(format)).Concat(new[] { method.ReturnType.ToDisplayString(format) }));
+            int start = text.Length;
+            text.Append("    static class C").Append(count.ToString(CultureInfo.InvariantCulture)).Append("\n    {\n        static readonly object R = global::Sizzle.Contracts.Verify.For<")
+                .Append(types).Append(">(").Append(method.ContainingType.ToDisplayString(format)).Append(".@").Append(method.Name)
+                .Append(").Rule(\"").Append(id).Append("\")");
+            var inner = new List<Lowering.Segment>();
+            if (requires.Count > 0 || bounds != null)
+            {
+                text.Append("\n            .Requires((").Append(names).Append(") => ");
+                if (bounds != null)
+                {
+                    var whole = new Lowering.Segment { Start = text.Length, Rule = id, Origin = stateLocation ?? location };
+                    text.Append("(").Append(bounds).Append(stateClause is null ? "" : " && (" + stateClause + ")").Append(")");
+                    whole.Length = text.Length - whole.Start;
+                    inner.Add(whole);
+                    text.Append(requires.Count > 0 ? " && " : "");
+                }
+
+                for (var i = 0; i < requires.Count; i++)
+                {
+                    text.Append(i == 0 ? "(" : " && (");
+                    inner.Add(Source(model, requires[i], id, text));
+                    text.Append(")");
+                }
+
+                text.Append(")");
+            }
+
+            text.Append("\n            .Ensures((").Append(names).Append(", @").Append(resultName).Append(") => ");
+            if (stepClause != null)
+            {
+                text.Append("(@").Append(resultName).Append(" == (");
+                inner.Add(Source(model, stepClause, id, text));
+                text.Append("))").Append(ensures.Count > 0 ? " && " : "");
+            }
+
+            for (var i = 0; i < ensures.Count; i++)
+            {
+                text.Append(i == 0 ? "(" : " && (");
+                inner.Add(Source(model, ensures[i], id, text));
+                text.Append(")");
+            }
+
+            text.Append(");\n    }\n");
+            segments.Add(new Lowering.Segment { Start = start, Length = text.Length - start, Rule = id, Origin = location });
+            segments.AddRange(inner);
+            count++;
+        }
+
+        /// <summary>Uebernimmt einen Ausdruck zeichengenau, damit Diagnosen an der Stelle im Methodenrumpf erscheinen.</summary>
+        private static Lowering.Segment Source(SemanticModel model, ExpressionSyntax expression, string rule, StringBuilder text)
+        {
+            var source = Inline(model, expression, null, null, out var changed);
+            var segment = new Lowering.Segment { Start = text.Length, Length = source.Length, Rule = rule, Origin = expression.GetLocation(), PreciseStart = changed ? -1 : expression.SpanStart };
+            text.Append(source);
+            return segment;
+        }
+
+        /// <summary>
+        /// Der Ausdruck als Text fuer die Uebertragung in den Vertrag: benannte Konstanten (<c>const</c>)
+        /// werden durch ihren Wert ersetzt, weil der Vertrag ausserhalb der Klasse gebunden wird, und
+        /// optional ein Lambda-Parameter durch einen Parameter der Methode.
+        /// </summary>
+        private static string Inline(SemanticModel model, ExpressionSyntax expression, string? from, string? to, out bool changed)
+        {
+            var replacements = new Dictionary<SyntaxNode, string>();
+            foreach (var node in expression.DescendantNodesAndSelf().OfType<ExpressionSyntax>())
+            {
+                if (!(node is IdentifierNameSyntax) && !(node is MemberAccessExpressionSyntax))
+                {
+                    continue;
+                }
+
+                if (node.Parent is MemberAccessExpressionSyntax parent && parent.Name == node)
+                {
+                    continue; // Der Zugriff als Ganzes wird ersetzt.
+                }
+
+                var symbol = model.GetSymbolInfo(node).Symbol;
+                object? constant = symbol is IFieldSymbol field && field.HasConstantValue ? field.ConstantValue
+                    : symbol is ILocalSymbol local && local.HasConstantValue ? local.ConstantValue : null;
+                if (constant is int number)
+                {
+                    replacements[node] = number < 0 ? "(" + number.ToString(CultureInfo.InvariantCulture) + ")" : number.ToString(CultureInfo.InvariantCulture);
+                }
+                else if (constant is long wide)
+                {
+                    replacements[node] = wide < 0 ? "(" + wide.ToString(CultureInfo.InvariantCulture) + "L)" : wide.ToString(CultureInfo.InvariantCulture) + "L";
+                }
+                else if (constant is bool flag)
+                {
+                    replacements[node] = flag ? "true" : "false";
+                }
+                else if (from != null && node is IdentifierNameSyntax name && name.Identifier.ValueText == from)
+                {
+                    replacements[node] = "@" + to;
+                }
+            }
+
+            changed = replacements.Count > 0;
+            if (!changed)
+            {
+                return expression.ToString();
+            }
+
+            // Aeussere Treffer zuerst; ein ersetzter Knoten enthaelt keine weiteren Treffer.
+            var outer = replacements.Keys.Where(n => !n.Ancestors().Any(replacements.ContainsKey)).ToList();
+            return expression.ReplaceNodes(outer, (node, _) =>
+                SyntaxFactory.ParseExpression(replacements[node]).WithTriviaFrom(node)).ToString();
         }
 
         private static Lowering.Segment Expression(AttributeData attribute, string rule, Location fallback, StringBuilder text)

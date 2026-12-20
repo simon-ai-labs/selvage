@@ -29,6 +29,12 @@ namespace Sizzle.Contracts
         /// <summary>Bindet eine statische Methode mit drei Parametern ueber ihre Methodengruppe.</summary>
         public static MethodTarget<T1, T2, T3, TResult> For<T1, T2, T3, TResult>(Func<T1, T2, T3, TResult> method)
             => new MethodTarget<T1, T2, T3, TResult>(method ?? throw new ArgumentNullException(nameof(method)));
+
+        public static MethodTarget<T1, T2, T3, T4, TResult> For<T1, T2, T3, T4, TResult>(Func<T1, T2, T3, T4, TResult> method)
+            => new MethodTarget<T1, T2, T3, T4, TResult>(method ?? throw new ArgumentNullException(nameof(method)));
+
+        public static MethodTarget<T1, T2, T3, T4, T5, TResult> For<T1, T2, T3, T4, T5, TResult>(Func<T1, T2, T3, T4, T5, TResult> method)
+            => new MethodTarget<T1, T2, T3, T4, T5, TResult>(method ?? throw new ArgumentNullException(nameof(method)));
     }
 
     /// <summary>Eine deklarierte Regel: stabile Kennung, Zielmethode, Vor- und Nachbedingung.</summary>
@@ -138,6 +144,60 @@ namespace Sizzle.Contracts
     }
 
     /// <summary>Form der Regel-IDs: ein Grossbuchstabe, dann Grossbuchstaben oder Ziffern, hoechstens 16 Zeichen.</summary>
+    public sealed class MethodTarget<T1, T2, T3, T4, TResult>
+    {
+        private readonly Func<T1, T2, T3, T4, TResult> _method;
+        internal MethodTarget(Func<T1, T2, T3, T4, TResult> method) => _method = method;
+
+        public RuleBuilder<T1, T2, T3, T4, TResult> Rule(string id) => new RuleBuilder<T1, T2, T3, T4, TResult>(RuleId.Validate(id), _method, null, null);
+    }
+
+    public sealed class RuleBuilder<T1, T2, T3, T4, TResult> : IRule
+    {
+        internal RuleBuilder(string id, Func<T1, T2, T3, T4, TResult> target, LambdaExpression? pre, LambdaExpression? post)
+        {
+            Id = id; Target = target; Precondition = pre; Postcondition = post;
+        }
+
+        public string Id { get; }
+        public Delegate Target { get; }
+        public LambdaExpression? Precondition { get; }
+        public LambdaExpression? Postcondition { get; }
+
+        public RuleBuilder<T1, T2, T3, T4, TResult> Requires(Expression<Func<T1, T2, T3, T4, bool>> precondition)
+            => new RuleBuilder<T1, T2, T3, T4, TResult>(Id, (Func<T1, T2, T3, T4, TResult>)Target, RuleId.Once(Precondition, precondition, nameof(Requires)), Postcondition);
+
+        public RuleBuilder<T1, T2, T3, T4, TResult> Ensures(Expression<Func<T1, T2, T3, T4, TResult, bool>> postcondition)
+            => new RuleBuilder<T1, T2, T3, T4, TResult>(Id, (Func<T1, T2, T3, T4, TResult>)Target, Precondition, RuleId.Once(Postcondition, postcondition, nameof(Ensures)));
+    }
+
+    public sealed class MethodTarget<T1, T2, T3, T4, T5, TResult>
+    {
+        private readonly Func<T1, T2, T3, T4, T5, TResult> _method;
+        internal MethodTarget(Func<T1, T2, T3, T4, T5, TResult> method) => _method = method;
+
+        public RuleBuilder<T1, T2, T3, T4, T5, TResult> Rule(string id) => new RuleBuilder<T1, T2, T3, T4, T5, TResult>(RuleId.Validate(id), _method, null, null);
+    }
+
+    public sealed class RuleBuilder<T1, T2, T3, T4, T5, TResult> : IRule
+    {
+        internal RuleBuilder(string id, Func<T1, T2, T3, T4, T5, TResult> target, LambdaExpression? pre, LambdaExpression? post)
+        {
+            Id = id; Target = target; Precondition = pre; Postcondition = post;
+        }
+
+        public string Id { get; }
+        public Delegate Target { get; }
+        public LambdaExpression? Precondition { get; }
+        public LambdaExpression? Postcondition { get; }
+
+        public RuleBuilder<T1, T2, T3, T4, T5, TResult> Requires(Expression<Func<T1, T2, T3, T4, T5, bool>> precondition)
+            => new RuleBuilder<T1, T2, T3, T4, T5, TResult>(Id, (Func<T1, T2, T3, T4, T5, TResult>)Target, RuleId.Once(Precondition, precondition, nameof(Requires)), Postcondition);
+
+        public RuleBuilder<T1, T2, T3, T4, T5, TResult> Ensures(Expression<Func<T1, T2, T3, T4, T5, TResult, bool>> postcondition)
+            => new RuleBuilder<T1, T2, T3, T4, T5, TResult>(Id, (Func<T1, T2, T3, T4, T5, TResult>)Target, Precondition, RuleId.Once(Postcondition, postcondition, nameof(Ensures)));
+    }
+
     public static class RuleId
     {
         /// <summary>Prueft die Form einer Regel-ID ohne Ausnahme.</summary>

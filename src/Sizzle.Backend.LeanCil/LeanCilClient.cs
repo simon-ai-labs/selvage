@@ -127,6 +127,34 @@ public sealed partial class LeanCilClient(string executable, TimeSpan timeout, I
         }
     }
 
+    /// <summary>
+    /// Stellt die Extraktion einer Methode als Editor-Modul <c>Extracted.KEY</c> im Lean-Paket bereit,
+    /// damit die Beweisdatei im Editor mit Zielen angezeigt wird. Liefert den Modulnamen. Das ist
+    /// keine Pruefung und ergibt keinen Nachweis.
+    /// </summary>
+    public async Task<ToolCall<string>> WorkspaceAsync(string assemblyPath, string signature, string proofFile, string proofRoot, string? theorem, CancellationToken ct = default)
+    {
+        List<string> arguments = ["workspace", assemblyPath, signature, "--profile", "scalar", "--proof", proofFile, "--proof-root", proofRoot];
+        if (theorem is not null)
+        {
+            arguments.AddRange(["--theorem", theorem]);
+        }
+
+        var p = await Run(arguments, null, ct).ConfigureAwait(false);
+        if (!p.Started || p.TimedOut || p.ExitCode != 0)
+        {
+            return Classify<string>(p, "leancil workspace");
+        }
+
+        var match = EditorImport().Match(p.StandardOutput);
+        return match.Success
+            ? new ToolCall<string>(ToolOutcome.Ok, match.Groups[1].Value, "", p)
+            : new ToolCall<string>(ToolOutcome.InvalidReport, null, "leancil workspace nennt kein Editor-Modul.", p);
+    }
+
+    [GeneratedRegex(@"Import:\s*import\s+(Extracted\.[A-Za-z0-9_]+)")]
+    private static partial Regex EditorImport();
+
     public async Task<ToolCall<bool>> CheckAsync(string outputDirectory, CancellationToken ct = default)
     {
         var p = await Run(["check", outputDirectory], null, ct).ConfigureAwait(false);

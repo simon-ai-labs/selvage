@@ -33,6 +33,18 @@ public sealed record CodeRule
     public string? Level { get; init; }
     public int Version { get; init; } = 1;
     public List<CatalogExample> Examples { get; init; } = [];
+    /// <summary>Der automatisch erzeugte Beweis, wenn die Automatik die Methode abdeckt.</summary>
+    public string? AutoProof { get; init; }
+
+    /// <summary>Warum die Automatik die Methode nicht abdeckt.</summary>
+    public string? AutoProofReason { get; init; }
+
+    /// <summary>Hilfssaetze des automatischen Beweises.</summary>
+    public string AutoProofPreamble { get; init; } = "";
+
+    /// <summary>Name des gewaehlten Beweisverfahrens.</summary>
+    public string AutoProofStrategy { get; init; } = "";
+
     public string File { get; init; } = "";
     public int Line { get; init; }
     public int Column { get; init; }
@@ -171,8 +183,13 @@ public static class ContractProject
             }
 
             var position = declared.Location.GetLineSpan();
+            var auto = declared.IsContract ? Sizzle.Frontend.Emit.AutoProof.For(declared.Method, compilation) : null;
             code.Add(new CodeRule
             {
+                AutoProof = auto?.Proof,
+                AutoProofReason = auto?.Reason,
+                AutoProofPreamble = auto?.Preamble ?? "",
+                AutoProofStrategy = auto?.Strategy ?? "",
                 Id = declared.Id,
                 IsContract = declared.IsContract,
                 Assembly = target.Assembly,

@@ -63,6 +63,29 @@ namespace Sizzle.Frontend.Emit
             return sb.ToString();
         }
 
+        /// <summary>
+        /// Huellsatz mit automatisch erzeugtem Beweis: der Solltyp entsteht wie in <see cref="ContractHull"/>
+        /// aus den Vertragsdaten, den Beweis liefert <see cref="AutoProof"/>. Lean prueft beides.
+        /// </summary>
+        public static string AutoHull(IrRule rule, string proof, string preamble = "")
+        {
+            if (!SizzleRuleId.IsValid(rule.Id))
+            {
+                throw new ArgumentException("Ungueltige Regel-ID.", nameof(rule));
+            }
+
+            var sb = new StringBuilder();
+            sb.Append("-- Erzeugt von Sizzle. Nicht bearbeiten und nicht einchecken.\n");
+            sb.Append("import Extracted\nimport CIL.Verification\nimport CIL.Safety.SymbolicExecution\nimport CIL.Safety.LoopObligations\nimport Sizzle.Tactics\n\n");
+            sb.Append("open CIL.Safety\nopen Sizzle\n\n");
+            sb.Append("namespace ").Append(GeneratedNamespace).Append('.').Append(rule.Id).Append("\n\n");
+            sb.Append(Contract(rule)).Append('\n');
+            sb.Append(preamble);
+            sb.Append("theorem required : contract.Obligation Extracted.program 0 := by\n").Append(proof).Append('\n');
+            sb.Append("end ").Append(GeneratedNamespace).Append('.').Append(rule.Id).Append('\n');
+            return sb.ToString();
+        }
+
         /// <summary>Huellsatz einer benannten, im Katalog geschuetzten Sollaussage.</summary>
         public static string NamedHull(string ruleId, string statementModule, string statementDefinition, string proofModule, string proofTheorem)
         {

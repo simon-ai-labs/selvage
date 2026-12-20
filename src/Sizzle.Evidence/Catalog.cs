@@ -254,7 +254,9 @@ public static partial class CatalogLoader
                 errors.Add(at + "proof.module und proof.theorem muessen gueltige Lean-Namen sein.");
             }
 
-            if (!rule.Examples.Any(e => e.Expect is not null))
+            // Regeln ohne eigene Fachfaelle sind nur mit automatischem Beweis zulaessig; dort sucht die
+            // Pruefung selbst nach Eingaben, die die Vorbedingung erfuellen.
+            if (rule.Proof.Kind != ProofKind.Automated && !rule.Examples.Any(e => e.Expect is not null))
             {
                 errors.Add(at + "mindestens ein zulaessiger Eingang mit Sollwert ist erforderlich.");
             }

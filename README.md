@@ -30,44 +30,61 @@ Stand: interner Pilot `0.1.0-pilot.1`. Was nachgewiesen ist und was nicht, steht
 
 ## Sizzle als Sprache
 
-Sizzle ist C# mit Vertraegen: Die Sprache besteht aus den Attributen `[Rule]`, `[Requires]`,
-`[Ensures]` und `[Example]` an der Methode, den Lean-Beweisen unter `proofs/` und einem Build,
-der beides zusammen uebersetzt. Ein Sizzle-Projekt ist eine Zeile:
+Die Regel steht in der Methode, in gewoehnlichem C#. Der Build beweist sie. Im Projekt liegt
+keine Lean-Datei; Sizzle erzeugt den Beweis selbst und laesst ihn von Lean pruefen.
 
-```xml
-<Project Sdk="Sizzle.Sdk" />
+```csharp
+using Sizzle;
+
+public static class Amounts
+{
+    [Verify]
+    public static long Outstanding(long total, long paid)
+    {
+        Spec.Requires(total >= 0L && paid >= 0L);
+        Spec.Ensures((long result) => result >= 0L &&
+            (total >= paid ? result == checked(total - paid) : result == 0L));
+
+        return total > paid ? checked(total - paid) : 0L;
+    }
+}
 ```
 
-`dotnet build -c Release` uebersetzt dann das C# mit dem normalen Compiler, bindet die Regeln,
-laesst Lean die Beweise gegen die gebaute DLL pruefen und scheitert an der Methode, wenn eine
-Regel nicht bewiesen ist. Beispiel: [samples/Starter](samples/Starter).
+`Spec.Requires` und `Spec.Ensures` sind bedingte Aufrufe: der Compiler prueft Namen und Typen,
+uebersetzt sie aber nicht. Die DLL enthaelt davon nichts.
 
-Drei Wege, ein Projekt zu bauen:
+Was der Build meldet (alle vier Faelle am Beispiel `samples/Starter` ausgefuehrt):
 
-| Weg | Aufruf | Voraussetzung |
+| Fall | Meldung |
+|---|---|
+| Code verletzt die Regel | `SZ2001 Methode Outstanding ist widerlegt. Eingabe (0, 1): ... die DLL liefert 1.` |
+| Unzulaessiger Aufruf im Vertrag | `SZ1006` an der Stelle im Ausdruck |
+| Keine Eingabe erfuellt die Vorbedingung | `SZ4014` |
+| Methode ausserhalb der Automatik | `SZ3001 Beweis offen: die Automatik deckt diese Methode noch nicht ab (...)` |
+
+**Drei allgemeine Beweisverfahren (Stand heute).** Sizzle waehlt nach der Signatur, nie nach dem
+Methodennamen:
+
+| Verfahren | Fuer | Wie |
 |---|---|---|
-| Nativ (Windows, Linux) | `dotnet build -c Release` | einmal `eng/setup/install.ps1` |
-| Container | `docker run --rm -v "$PWD:/work" sizzle-build <projekt.csproj>` | Image aus `eng/docker/Dockerfile.build` |
-| Kommandozeile | `sizzle verify --project <projekt.csproj> ...` | wie nativ |
+| `long-pfade` | ein bis sechs `long`-Parameter, `long`-Rueckgabe | folgt den Verzweigungen des Rumpfs (Vergleiche von Parametern, `if`/`?:`, je Rueckgabe hoechstens eine gepruefte Addition oder Subtraktion zweier Parameter) |
+| `bool-faelle` | ein bis sechs `bool`-Parameter, `bool`-Rueckgabe | fuehrt die kompilierte Methode fuer jede Belegung aus und entscheidet die Nachbedingung; der Rumpf ist beliebig |
+| `transition-faelle` | `[Transition]` an `int Decide(int state, int action)` | ein Hilfssatz je Paar aus Zustand und Aktion (hoechstens 64 x 64); der Rumpf ist beliebig |
 
-Der Container uebersetzt in fuenf Stufen: Werkzeuge pruefen, C# uebersetzen, Regeln binden,
-Beweise mit Lean pruefen, Freigabe entscheiden.
+Alle fuenf Beispiele des Pakets 2.1 liegen unter `samples/Native` und werden so bewiesen, ohne eine
+Lean-Datei im Projekt: `Outstanding`, `ApplyDiscount`, `Gross`, `MaySend` (fuenf `bool`) und `Decide`
+(12 Zustaende, 6 Aktionen, `Spec.State`, `Spec.Step` und sieben `Spec.Ensures`).
 
-## Was im Build passiert
-
-| Ergebnis | Meldung | Build |
-|---|---|---|
-| bewiesen | keine | laeuft durch |
-| widerlegt (Gegenfall an der DLL) | `error SZ2001/SZ2002` an der Methode | scheitert |
-| nicht bewiesen (Beweis fehlt oder passt nicht mehr zum Vertrag) | `error SZ3001` an der Methode | scheitert; mit `-p:SizzleUnproved=true` nur Warnung |
-| nicht pruefbar | `error SZ40xx` | scheitert |
-
-Ein Build mit `SizzleUnproved` gilt nie als freigegeben.
+Ausserhalb der Automatik liegen weiterhin: `long`-Methoden mit Konstanten als Operanden, `&&`/`||`
+in Bedingungen oder Multiplikation, gemischte Parametertypen und Aussagen ueber ganze Ereignisfolgen
+(bewiesen wird jeder einzelne Schritt). Dafuer meldet der Build `SZ3001 Beweis offen`. Der alte Weg
+ueber `[Rule]`, `[Requires]`, `[Ensures]` mit handgeschriebenem Beweis (`samples/Invoice`) besteht
+noch und soll nach Paket 2.1 entfallen.
 
 ## Wichtigste Einschraenkungen
 
-- Der Beweis selbst ist Lean-Code unter `proofs/` und entsteht nicht automatisch. Der Skill
-  `.claude/skills/sizzle-proof` leitet ein KI-Modell an, ihn zu schreiben; er ist noch nicht erprobt.
+- Fuer `[Verify]`-Methoden erzeugt Sizzle den Beweis selbst; was ausserhalb der drei Verfahren liegt,
+  bleibt offen und blockiert den Build.
 - Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-bindung.md)).
 - Der erste Lauf auf einem Rechner baut einmalig die gepruefte LeanCIL-Bibliothek (rund 1,2 GB,
   10 bis 40 Minuten). Der Container bringt sie fertig mit.
@@ -91,3 +108,7 @@ Ein Build mit `SizzleUnproved` gilt nie als freigegeben.
 | `tests/` | Komponententests, Gegenproben, Abnahmeskripte |
 
 Einstieg: [docs/quickstart.md](docs/quickstart.md).
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE): frei nutzbar, veraenderbar und weitergebbar, auch kommerziell. LeanCIL und Lean sind eigene Projekte mit eigenen Lizenzen (LeanCIL: MIT oder Apache 2.0, Lean: Apache 2.0).

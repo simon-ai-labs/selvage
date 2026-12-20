@@ -24,6 +24,30 @@ das getrennte Vertragsprojekt und der von Hand gepflegte Katalog des Plans entfa
 | G07 Fachmodell | Lean-Modell, F01 bis F07 am Modell, Spursaetze, Python-Referenzmodell | `lake build Filing`, `reference/check_workflow.py --check` |
 | G08 Uebergangssatz | `Filing.Core.Decide` stimmt fuer alle 2^64 Eingaben mit dem Modell ueberein; F01 bis F07 `Proven` auf Ebene CilRefinement | `sizzle verify`, 37 Tests, `samples/Filing/Acceptance/run.sh` |
 
+## Stand gegen die 15 Abnahmekriterien (Plan vom 20.12.2026)
+
+Geprueft heisst: an `samples/Starter` oder `samples/Native` unter Windows ausgefuehrt.
+
+Stand der Beispiele aus Paket 2.1 (`samples/Native`, ein Build, keine Lean-Datei im Projekt): `Outstanding`, `ApplyDiscount`, `Gross`, `MaySend` und `Decide` sind Proven. Die zwei getrennten Frischlaeufe, das Ergebnisschema 2, die Codes `SIZ...` und das Entfernen des handgeschriebenen Wegs stehen aus.
+
+| Nr. | Kriterium | Stand |
+|---|---|---|
+| 1 | Neuprojekt | teilweise: `<Project Sdk="Sizzle.Sdk" />` baut und beweist; eine `dotnet new`-Vorlage fehlt, die Werkzeuge kommen aus `eng/setup/install.ps1` |
+| 2 | Bestandsprojekt | geprueft: neue `[Verify]`-Methode wird ohne Registrierung erkannt und bewiesen |
+| 3 | Falsche Version | geprueft an `samples/Native`: `MaySend` ohne Versionsvergleich ergibt `SZ2001 ... Eingabe (true, true, true, false, true): ... die DLL liefert true` an der Methode; Parameternamen und die genaue Zeile fehlen in der Meldung |
+| 4 | Korrektur | geprueft: nach der Korrektur beweist der naechste Build; alte Nachweise werden selbst entfernt |
+| 5 | Falscher Typ | nicht geprueft |
+| 6 | Unzulaessiger Aufruf | geprueft: `SZ1006` an Zeile und Spalte im Build; im Editor von VS Code nicht bestaetigt |
+| 7 | Widerspruechliche Regeln | teilweise: `SZ4014`, wenn unter den geprueften Eingaben keine die Vorbedingung erfuellt (Suche, kein Beweis der Unerfuellbarkeit) |
+| 8 | Zeitueberschreitung | vorhanden (`SZ3003`), in dieser Fassung nicht erneut ausgeloest |
+| 9 | Fehlender Pruefer | vorhanden (`SZ40xx`), nicht erneut ausgeloest |
+| 10 | Entfernte Pflichtregel | offen: ohne geschuetzten Katalog faellt eine entfernte `[Verify]`-Methode nicht auf |
+| 11 | Ausgetauschte DLL | fuer Katalogprojekte geprueft (Invoice-Abnahme), fuer `[Verify]` nicht |
+| 12 | Laufzeit | teilweise: keine Spec-Aufrufe in der DLL (Test), aber Verweis auf `Sizzle.Contracts.dll` wegen des Attributs |
+| 13 | Fehlender Nachweis | nicht geprueft |
+| 14 | Doppelversand | teilweise: `[Transition]`, `Spec.State`, `Spec.Step` vorhanden; ein zweiter Versand aus Zustand 6 ergibt `SZ2001 Methode Decide ist widerlegt. Eingabe (6, 4): ... die DLL liefert 22`. Gezeigt wird der einzelne Schritt, keine Ereignisfolge |
+| 15 | Offline-Build | nicht geprueft |
+
 ## Nicht umgesetzt
 
 | Paket | Inhalt | Grund |

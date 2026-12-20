@@ -153,7 +153,7 @@ public static class CodeCatalog
             Profiles = [profile],
             Level = level,
             Statement = statement,
-            Proof = new CatalogProof { Module = theorem[..cut], Theorem = theorem, Kind = ProofKind.Manual },
+            Proof = new CatalogProof { Module = theorem[..cut], Theorem = theorem, Kind = code.IsContract && code.Examples.Count == 0 ? ProofKind.Automated : ProofKind.Manual },
             Examples = code.Examples,
         };
     }

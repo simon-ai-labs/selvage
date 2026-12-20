@@ -183,6 +183,18 @@ macro "sz_arith" : tactic => `(tactic| (
     ge_iff_le, gt_iff_lt, and_true, true_and, and_false, false_and, or_false, false_or]
   try omega))
 
+/-- Wertet gepruefte Arithmetik in einer Hypothese aus: `toInt (ofInt n)` wird zu `n`, sobald
+    `omega` aus dem uebrigen Kontext zeigt, dass `n` darstellbar ist. Die Hypothese bleibt dafuer
+    als Kopie im Kontext. -/
+syntax "sz_facts" " at " ident : tactic
+
+macro_rules
+  | `(tactic| sz_facts at $h:ident) => `(tactic| (
+      have hcopy := $h
+      try simp (disch := omega) only [ite_eq_left, ite_eq_right, toInt_ofInt_64, toInt_ofInt_32, BitVec.toInt_zero, BitVec.reduceToInt,
+        Except.ok.injEq, Val.bool.injEq, decide_eq_true_eq, decide_eq_false_iff_not, reduceCtorEq,
+        ge_iff_le, gt_iff_lt, and_true, true_and, and_false, false_and, or_false, false_or] at $h:ident))
+
 end Sizzle
 
 /-! Selbsttest der Zerlegung am Vertrag I01. -/

@@ -1,0 +1,6 @@
+<Project Sdk="Sizzle.Sdk">
+  <PropertyGroup>
+    <!-- Teilt die Lean-Arbeitsumgebung mit samples/Starter; sie belegt je Kopie rund 0,5 GB. -->
+    <SizzleProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SizzleProofs>
+  </PropertyGroup>
+</Project>
