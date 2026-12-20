@@ -2,54 +2,54 @@ using System.Text.Json.Serialization;
 
 namespace Sizzle.Evidence;
 
-/// <summary>Ergebnisstatus einer Pflichtregel (Abschnitt 18 des Umsetzungsplans).</summary>
+/// <summary>Result status of a required rule (section 18 of the implementation plan).</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ResultStatus>))]
 public enum ResultStatus
 {
-    /// <summary>Genau der verlangte Satz wurde fuer das bezeichnete Artefakt unter freigegebenen Annahmen geprueft.</summary>
+    /// <summary>Exactly the required theorem was checked for the named artifact under approved assumptions.</summary>
     Proven,
 
-    /// <summary>Ein auf der zugehoerigen DLL reproduzierbarer Gegenfall verletzt die Regel.</summary>
+    /// <summary>A counterexample reproducible on the corresponding DLL violates the rule.</summary>
     Refuted,
 
-    /// <summary>Beweis offen, Zeitbudget erschoepft oder Analyse im gewaehlten Verfahren unentscheidbar.</summary>
+    /// <summary>Proof open, time budget exhausted or analysis undecidable in the chosen strategy.</summary>
     Unknown,
 
-    /// <summary>Ein benoetigter Typ, Aufruf oder Opcode liegt ausserhalb des freigegebenen Profils.</summary>
+    /// <summary>A required type, call or opcode lies outside the approved profile.</summary>
     Unsupported,
 
-    /// <summary>Fehlende Ergebnisse, Toolabsturz, uneindeutige Zuordnung, veralteter Nachweis oder ungueltiges Format.</summary>
+    /// <summary>Missing results, tool crash, ambiguous assignment, stale evidence or invalid format.</summary>
     Error,
 }
 
-/// <summary>Nachgewiesene Ebene. Tests und begrenzte Suche sind Beobachtungen und heben nie eine Ebene an.</summary>
+/// <summary>Proven level. Tests and bounded search are observations and never raise a level.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<EvidenceLevel>))]
 public enum EvidenceLevel
 {
     None = 0,
 
-    /// <summary>Theorem ueber ein abstraktes Modell.</summary>
+    /// <summary>Theorem about an abstract model.</summary>
     Model = 1,
 
-    /// <summary>Nachweis zum extrahierten CIL-Einstieg.</summary>
+    /// <summary>Evidence for the extracted CIL entry point.</summary>
     Cil = 2,
 
-    /// <summary>Modellaussage, ueber einen bewiesenen Uebergangssatz mit dem CIL-Einstieg verbunden.</summary>
+    /// <summary>Model statement, connected to the CIL entry point by a proven refinement theorem.</summary>
     CilRefinement = 3,
 }
 
-/// <summary>Wie der Nachweis einer Regel entsteht.</summary>
+/// <summary>How the evidence for a rule is produced.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ProofKind>))]
 public enum ProofKind
 {
-    /// <summary>Standardtaktik aus proofs/Sizzle/Tactics.lean.</summary>
+    /// <summary>Standard tactic from proofs/Sizzle/Tactics.lean.</summary>
     Automated,
 
-    /// <summary>Von Hand gefuehrter und im Review geprueften Beweis.</summary>
+    /// <summary>Proof written by hand and checked in review.</summary>
     Manual,
 }
 
-/// <summary>Stabile Diagnosekennungen der CLI. Die erste Ziffer ordnet den Status zu.</summary>
+/// <summary>Stable diagnostic codes of the CLI. The first digit maps to the status.</summary>
 public static class Codes
 {
     public const string UnsupportedExtraction = "SIZ1101";
@@ -80,7 +80,7 @@ public static class Codes
     public const string EmptyDomain = "SIZ1003";
 }
 
-/// <summary>Rueckgabecodes der eigenen CLI. Vorrang 4 vor 2 vor 3.</summary>
+/// <summary>Exit codes of Sizzle's own CLI. Precedence: 4 before 2 before 3.</summary>
 public static class ExitCodes
 {
     public const int Fulfilled = 0;

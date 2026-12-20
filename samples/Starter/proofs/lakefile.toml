@@ -1,4 +1,4 @@
-# Lean-Paket der Nachweise von Starter. Angelegt von 'sizzle init'.
+# Lean package of the evidence for Starter. Created by 'sizzle init'.
 name = "starter_proofs"
 version = "0.1.0"
 defaultTargets = ["Sizzle"]
@@ -8,12 +8,12 @@ name = "leancil"
 git = "https://github.com/NethermindEth/LeanCIL.git"
 rev = "c0e6d185186cccf398ba25e630d18fcc25e82624"
 
-# Vertragssemantik und Taktiken. Nicht aendern; kommt aus dem Sizzle-SDK.
+# Contract semantics and tactics. Do not change; comes from the Sizzle SDK.
 [[lean_lib]]
 name = "Sizzle"
 
-# Beweise ueber die Methoden von Starter: Starter/<Methode>.lean, Satz Starter.<Methode>.obligation.
-# Sie importieren `Extracted` und werden deshalb nur durch die Pruefung gebaut.
+# Proofs about the methods of Starter: Starter/<Method>.lean, theorem Starter.<Method>.obligation.
+# They import `Extracted` and are therefore built only by the check.
 [[lean_lib]]
 name = "Starter"
 defaultFacets = []

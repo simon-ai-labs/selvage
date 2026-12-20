@@ -3,7 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace Sizzle.Frontend.Tests;
 
-/// <summary>Baut eine Compilation aus Quelltext, wie sie die CLI aus einem Vertragsprojekt bildet.</summary>
+/// <summary>Builds a compilation from source text, as the CLI forms it from a contract project.</summary>
 internal static class TestCompilation
 {
     public const string Product = """
@@ -53,7 +53,7 @@ internal static class TestCompilation
             Platform.Value.Append(productCompilation.ToMetadataReference()), options);
     }
 
-    /// <summary>Verpackt eine einzelne Regel in eine uebersetzbare Datei.</summary>
+    /// <summary>Wraps a single rule in a compilable file.</summary>
     public static string Wrap(string rule, string usings = "") => $$"""
         using Sizzle.Contracts;
         using Shop;

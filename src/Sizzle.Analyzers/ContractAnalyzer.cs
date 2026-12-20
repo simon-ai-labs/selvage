@@ -6,8 +6,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Sizzle.Analyzers
 {
     /// <summary>
-    /// Meldet Vertragskonstrukte ausserhalb der freigegebenen Sprache bereits beim Schreiben.
-    /// Verwendet den Binder der CLI unveraendert; es gibt keine zweite Uebersetzung.
+    /// Reports contract constructs outside the approved language already while writing.
+    /// Uses the CLI's binder unchanged; there is no second translation.
     /// </summary>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class ContractAnalyzer : DiagnosticAnalyzer
@@ -28,8 +28,8 @@ namespace Sizzle.Analyzers
         {
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
             context.EnableConcurrentExecution();
-            // Je Datei melden, damit der Editor die Diagnose beim Tippen zeigt; Meldungen am Ende der
-            // Uebersetzung erscheinen dort erst nach einem Build.
+            // Report per file so that the editor shows the diagnostic while typing; diagnostics at the end of the
+            // compilation only appear there after a build.
             context.RegisterCompilationStartAction(start =>
             {
                 var bound = new System.Lazy<BindingResult>(() => ContractBinder.Bind(start.Compilation, start.CancellationToken));

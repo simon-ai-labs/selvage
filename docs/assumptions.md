@@ -1,25 +1,25 @@
-# Umgebungsannahmen (LS-42)
+# Environment assumptions (LS-42)
 
-Der Beweis deckt eine Methode ab. Alles darum herum ist eine Annahme. Diese Liste nennt jede Annahme,
-ihren Geltungsbereich und wie sie abgesichert ist.
+The proof covers one method. Everything around it is an assumption. This list names every assumption,
+its scope and how it is safeguarded.
 
-| Nr. | Annahme | Abgesichert durch | Wenn sie nicht gilt |
+| No. | Assumption | Safeguarded by | If it does not hold |
 |---|---|---|---|
-| A1 | Lean-Kern und die drei erlaubten Axiome sind korrekt | nicht geprueft; Stand festgelegt | alle Nachweise hinfaellig |
-| A2 | LeanCIL bildet CIL an der festgelegten Revision richtig ab und bindet Bytes richtig an das extrahierte Programm | nicht geprueft; LeanCIL-eigene Bindungsangaben stehen im Originalbericht | CIL-Nachweise hinfaellig |
-| A3 | Die .NET-Runtime fuehrt die Instruktionen so aus, wie ECMA-335 sie beschreibt | Laufzeitgegenproben (Fachfaelle, `tests/Filing`) als Stichprobe | Verhalten kann abweichen |
-| A4 | Die ausgelieferte DLL ist bytegleich mit der geprueften | `sizzle check --delivered` (SIZ4002) | Freigabe wird abgelehnt |
-| A5 | Aufrufer von `Invoice.Amounts` erfuellen die Vorbedingungen (keine negativen Betraege, kein Ueberlauf bei I03) | nicht geprueft; Aufgabe des Adapters | Regel sagt fuer diesen Aufruf nichts |
-| A6 | Aufrufer von `Filing.Core.Decide` kodieren Zustand und Ereignis richtig und pruefen den Fehlerwert -1 | `Sizzle.Filing` (getestet, nicht bewiesen), Rundreisesaetze in `proofs/Filing/Encoding.lean` fuer die Lean-Seite | falscher Zustand wird entschieden |
-| A7 | "Wer B ist", "welcher Mandant" und "welche Revision aktuell ist" werden ausserhalb des Kerns richtig festgestellt | nicht umgesetzt | F02 und F03 gelten nur fuer die uebergebenen Werte |
-| A8 | Zustandswechsel und Ausgabe der Versandabsicht werden atomar gespeichert; Wiederholungen erzeugen keinen zweiten Eintrag | nicht umgesetzt (siehe unten) | Doppelte Ausgabe trotz bewiesenem Kern moeglich |
-| A9 | Die Regeln an den Methoden sagen, was der Fachbereich meint | fachliche Freigabe durch einen Menschen, offen | bewiesen wird das Falsche |
-| A10 | Niemand schwaecht Code und Regel gemeinsam ab | Review jeder Aenderung an `Spec.Requires`, `Spec.Ensures`, `Spec.State`, `Spec.Step`; es gibt keinen getrennt geschuetzten Katalog mehr ([ADR-01](adr/ADR-01-vertragssprache.md)) | eine falsche Regel wird bewiesen |
+| A1 | The Lean kernel and the three permitted axioms are correct | not checked; state pinned | all evidence is void |
+| A2 | LeanCIL models CIL correctly at the pinned revision and binds bytes correctly to the extracted program | not checked; LeanCIL's own binding details are in the original report | CIL evidence is void |
+| A3 | The .NET runtime executes the instructions as ECMA-335 describes them | runtime cross-checks (business examples, `tests/Filing`) as a sample | behaviour can differ |
+| A4 | The shipped DLL is byte-identical to the verified one | `sizzle check --delivered` (SIZ4002) | release is refused |
+| A5 | Callers of `Invoice.Amounts` satisfy the preconditions (no negative amounts, no overflow for I03) | not checked; task of the adapter | the rule says nothing for this call |
+| A6 | Callers of `Filing.Core.Decide` encode state and event correctly and check the error value -1 | `Sizzle.Filing` (tested, not proven), round-trip theorems in `proofs/Filing/Encoding.lean` for the Lean side | a wrong state is decided |
+| A7 | "Who is B", "which tenant" and "which revision is current" are determined correctly outside the core | not implemented | F02 and F03 hold only for the values passed in |
+| A8 | The state change and the output of the send intent are stored atomically; retries do not create a second entry | not implemented (see below) | duplicate output possible despite a proven core |
+| A9 | The rules at the methods say what the business means | business release by a human, open | the wrong thing is proven |
+| A10 | Nobody weakens code and rule together | review of every change to `Spec.Requires`, `Spec.Ensures`, `Spec.State`, `Spec.Step`; there is no separately protected catalog any more ([ADR-01](adr/ADR-01-contract-language.md)) | a wrong rule is proven |
 
-## Nicht umgesetzt: Adapter mit Datenbank (LS-41, LS-43, LS-44)
+## Not implemented: adapter with database (LS-41, LS-43, LS-44)
 
-Der Umsetzungsplan sieht fuer Etappe G09 einen transaktionalen Beispieladapter mit Outbox und
-Ausfalltests vor. Das wurde auf Wunsch des Auftraggebers nicht gebaut: Sizzle ist ein
-Pruefwerkzeug und braucht selbst keine Datenbank. Die Annahmen A7 und A8 sind deshalb nur
-beschrieben, nicht getestet. Aus dem Kernbeweis folgt keine Zustellgarantie und keine Aussage ueber
-Nebenlaeufigkeit.
+For stage G09 the implementation plan provides for a transactional sample adapter with an outbox and
+failure tests. At the client's request this was not built: Sizzle is a
+verification tool and needs no database itself. Assumptions A7 and A8 are therefore only
+described, not tested. The core proof implies no delivery guarantee and no statement about
+concurrency.

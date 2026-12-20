@@ -1,15 +1,15 @@
-# Sizzle-Kompilierungscontainer (Linux x64): uebersetzt ein C#-Projekt mit Regeln an den
-# Methoden und prueft sie mit Lean gegen die gebaute DLL. Fuenf Stufen, ein Aufruf:
+# Sizzle build container (Linux x64): compiles a C# project with rules on its
+# methods and verifies them with Lean against the built DLL. Five stages, one call:
 #
 #   docker build -f eng/docker/Dockerfile.build -t sizzle-build .
 #   docker run --rm -v "$PWD:/work" sizzle-build samples/Invoice/Invoice/Invoice.csproj
 #
-#   1 Werkzeuge pruefen   2 C# uebersetzen   3 Regeln binden   4 Beweise pruefen   5 Freigabe
+#   1 check tools   2 compile C#   3 bind rules   4 check proofs   5 release
 #
-# Enthalten: .NET SDK 10 und 11, Lean (elan), LeanCIL an der festgelegten Revision, die
-# Sizzle-CLI, das SDK-Paket Sizzle.Sdk und eine vorgebaute Lean-Bibliothek.
-# Der Pruefer fuehrt die zu pruefende DLL im Probeprozess aus: fremden Code nur ohne
-# Zugangsdaten im Container bauen.
+# Included: .NET SDK 10 and 11, Lean (elan), LeanCIL at the pinned revision, the
+# Sizzle CLI, the SDK package Sizzle.Sdk and a prebuilt Lean library.
+# The verifier executes the DLL under verification in the probe process: build third-party
+# code in the container only without credentials.
 FROM ubuntu:24.04
 
 ARG LEANCIL_REVISION=c0e6d185186cccf398ba25e630d18fcc25e82624
@@ -46,7 +46,7 @@ RUN git clone https://github.com/NethermindEth/LeanCIL.git /opt/leancil \
       --add-source /opt/leancil/artifacts/packages --prerelease \
  && leancil --version
 
-# Sizzle selbst: CLI, SDK-Paket, Lean-Bibliothek.
+# Sizzle itself: CLI, SDK package, Lean library.
 COPY . /src
 RUN cd /src \
  && dotnet build src/Sizzle.Cli -c Release -v q \
@@ -60,7 +60,7 @@ RUN cd /src \
  && chmod 755 /opt/sizzle/bin/sizzle \
  && printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><add key="sizzle" value="/opt/sizzle/packages" /></packageSources></configuration>\n' > /opt/sizzle/NuGet.Config
 
-# Unprivilegierter Benutzer; ihm gehoeren nur der Vorrat und das Startprojekt.
+# Unprivileged user; it owns only the cache and the starter project.
 RUN useradd --create-home --uid 10001 builder \
  && cp -a /src/samples/Starter /opt/sizzle/starter \
  && cp /opt/sizzle/NuGet.Config /opt/sizzle/starter/nuget.config \
@@ -69,9 +69,9 @@ RUN useradd --create-home --uid 10001 builder \
  && chmod -R a+rX /opt/elan /opt/dotnet /opt/leancil /opt/sizzle
 USER builder
 
-# Einmal alles durchlaufen: das Startprojekt wird in fuenf Stufen uebersetzt und bewiesen. Dabei
-# entstehen die gepruefte LeanCIL-Bibliothek und der Lean-Vorrat, die jedes spaetere Projekt
-# uebernimmt. Scheitert dieser Lauf, entsteht kein Image.
+# Run everything once: the starter project is compiled and proven in five stages. This produces
+# the checked LeanCIL library and the Lean cache that every later project
+# reuses. If this run fails, no image is produced.
 RUN cd /opt/sizzle/starter \
  && sizzle-build Starter.csproj \
  && mkdir -p "$SIZZLE_HOME/cache/$LEANCIL_REVISION" \

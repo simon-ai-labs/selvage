@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace Sizzle.Frontend.Binding
 {
-    /// <summary>Eine gebundene Regel samt Quellort. Der Quellort ist reine Diagnoseinformation.</summary>
+    /// <summary>A bound rule together with its source location. The source location is purely diagnostic information.</summary>
     public sealed class BoundRule
     {
         public BoundRule(IrRule rule, Location location, IMethodSymbol targetSymbol)
@@ -35,7 +35,7 @@ namespace Sizzle.Frontend.Binding
             Rules = rules; Diagnostics = diagnostics; Declared = declared;
         }
 
-        /// <summary>Alle per Attribut an Methoden erklaerten Regeln, auch benannte Aussagen ohne Vertrag.</summary>
+        /// <summary>All rules declared on methods via attribute, including named statements without a contract.</summary>
         public ImmutableArray<DeclaredRule> Declared { get; }
 
         public ImmutableArray<BoundRule> Rules { get; }
@@ -43,9 +43,9 @@ namespace Sizzle.Frontend.Binding
     }
 
     /// <summary>
-    /// Liest Regeln aus den aufgeloesten Operationen eines Vertragsprojekts (LS-14).
-    /// Regelaufrufe werden ausschliesslich an den API-Symbolen von Sizzle.Contracts erkannt,
-    /// nie am Namen allein. Das Vertragsprogramm wird nicht ausgefuehrt.
+    /// Reads rules from the resolved operations of a contract project (LS-14).
+    /// Rule calls are recognized exclusively by the API symbols of Sizzle.Contracts,
+    /// never by name alone. The contract program is not executed.
     /// </summary>
     public static class ContractBinder
     {
@@ -56,7 +56,7 @@ namespace Sizzle.Frontend.Binding
             var rules = ImmutableArray.CreateBuilder<BoundRule>();
             var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
 
-            // Vertraege an Methoden ([Verify] mit Spec-Aufrufen) werden in dieselbe Aufrufkette abgesenkt.
+            // Contracts on methods ([Verify] with Spec calls) are lowered into the same call chain.
             var lowering = AttributeContracts.Lower(compilation, diagnostics.Add, cancellationToken);
             compilation = lowering.Compilation;
             if (lowering.Tree != null)
@@ -110,7 +110,7 @@ namespace Sizzle.Frontend.Binding
             return new BindingResult(unique, diagnostics.Distinct().ToImmutableArray(), lowering.Declared);
         }
 
-        /// <summary>True fuer <c>MethodTarget&lt;...&gt;.Rule(string)</c> aus Sizzle.Contracts.</summary>
+        /// <summary>True for <c>MethodTarget&lt;...&gt;.Rule(string)</c> from Sizzle.Contracts.</summary>
         public static bool IsRuleCall(IInvocationOperation invocation)
             => invocation.TargetMethod.Name == "Rule" && IsContractsType(invocation.TargetMethod.ContainingType, "MethodTarget");
 
@@ -118,7 +118,7 @@ namespace Sizzle.Frontend.Binding
             => type != null && type.Name == name && type.ContainingNamespace?.ToDisplayString() == ContractsNamespace
                && type.ContainingAssembly?.Name == ContractsNamespace;
 
-        /// <summary>Bindet die Regel, deren Kette beim gegebenen <c>Rule</c>-Aufruf beginnt.</summary>
+        /// <summary>Binds the rule whose chain starts at the given <c>Rule</c> call.</summary>
         public static BoundRule? BindRule(IInvocationOperation ruleCall, System.Action<Diagnostic> report)
         {
             var location = ruleCall.Syntax.GetLocation();
@@ -129,7 +129,7 @@ namespace Sizzle.Frontend.Binding
                 report(d);
             }
 
-            // 1. Regel-ID: muss ein Literal sein, damit sie ohne Ausfuehrung feststeht.
+            // 1. Rule ID: must be a literal so that it is fixed without execution.
             var idArgument = ruleCall.Arguments[0].Value;
             var id = idArgument is ILiteralOperation && idArgument.ConstantValue.HasValue ? idArgument.ConstantValue.Value as string : null;
             if (id is null)
@@ -142,7 +142,7 @@ namespace Sizzle.Frontend.Binding
                 Report(Diagnostic.Create(SzDiagnostics.InvalidRuleId, idArgument.Syntax.GetLocation(), ": '" + id + "'"));
             }
 
-            // 2. Zielmethode: Verify.For(<statische Methodengruppe>).
+            // 2. Target method: Verify.For(<static method group>).
             IMethodSymbol? target = null;
             if (ruleCall.Instance is IInvocationOperation forCall && forCall.TargetMethod.Name == "For"
                 && IsContractsType(forCall.TargetMethod.ContainingType, "Verify"))
@@ -155,12 +155,12 @@ namespace Sizzle.Frontend.Binding
                 else
                 {
                     Report(Diagnostic.Create(SzDiagnostics.UnsupportedTarget, forCall.Arguments[0].Syntax.GetLocation(), id,
-                        "Verify.For erwartet direkt eine statische Methodengruppe, keinen Lambda-Ausdruck und keine Variable"));
+                        "Verify.For expects a static method group directly, not a lambda expression and not a variable"));
                 }
             }
             else
             {
-                Report(Diagnostic.Create(SzDiagnostics.IncompleteRule, location, id, "Rule muss direkt auf Verify.For(...) folgen"));
+                Report(Diagnostic.Create(SzDiagnostics.IncompleteRule, location, id, "Rule must directly follow Verify.For(...)"));
             }
 
             IrTarget? irTarget = null;
@@ -169,7 +169,7 @@ namespace Sizzle.Frontend.Binding
                 irTarget = BindTarget(target, id, ruleCall.Instance!.Syntax.GetLocation(), Report);
             }
 
-            // 3. Klauseln: die Aufrufkette oberhalb von Rule.
+            // 3. Clauses: the call chain above Rule.
             IOperation current = ruleCall;
             IAnonymousFunctionOperation? requires = null, ensures = null;
             while (current.Parent is IInvocationOperation next && ReferenceEquals(next.Instance, current)
@@ -178,13 +178,13 @@ namespace Sizzle.Frontend.Binding
                 var lambda = Unwrap(next.Arguments[0].Value) as IAnonymousFunctionOperation;
                 if (lambda is null)
                 {
-                    Report(Diagnostic.Create(SzDiagnostics.UnsupportedConstruct, next.Arguments[0].Syntax.GetLocation(), id, "Praedikat ist kein Lambda-Ausdruck"));
+                    Report(Diagnostic.Create(SzDiagnostics.UnsupportedConstruct, next.Arguments[0].Syntax.GetLocation(), id, "predicate is not a lambda expression"));
                 }
                 else if (next.TargetMethod.Name == "Requires")
                 {
                     if (requires != null)
                     {
-                        Report(Diagnostic.Create(SzDiagnostics.IncompleteRule, next.Syntax.GetLocation(), id, "Requires ist mehrfach angegeben"));
+                        Report(Diagnostic.Create(SzDiagnostics.IncompleteRule, next.Syntax.GetLocation(), id, "Requires is specified more than once"));
                     }
 
                     requires = lambda;
@@ -193,7 +193,7 @@ namespace Sizzle.Frontend.Binding
                 {
                     if (ensures != null)
                     {
-                        Report(Diagnostic.Create(SzDiagnostics.IncompleteRule, next.Syntax.GetLocation(), id, "Ensures ist mehrfach angegeben"));
+                        Report(Diagnostic.Create(SzDiagnostics.IncompleteRule, next.Syntax.GetLocation(), id, "Ensures is specified more than once"));
                     }
 
                     ensures = lambda;
@@ -204,7 +204,7 @@ namespace Sizzle.Frontend.Binding
 
             if (ensures is null && !errors)
             {
-                Report(Diagnostic.Create(SzDiagnostics.IncompleteRule, location, id, "die Nachbedingung (Ensures) fehlt"));
+                Report(Diagnostic.Create(SzDiagnostics.IncompleteRule, location, id, "the postcondition (Ensures) is missing"));
             }
 
             if (irTarget is null)
@@ -224,7 +224,7 @@ namespace Sizzle.Frontend.Binding
             var typeErrors = IrTypeChecker.Check(rule);
             if (typeErrors.Count > 0)
             {
-                // Sollte nach erfolgreicher Uebersetzung nicht vorkommen; dann aber niemals stillschweigend.
+                // Should not happen after a successful translation; but if it does, never silently.
                 Report(Diagnostic.Create(SzDiagnostics.UnsupportedConstruct, location, id, string.Join("; ", typeErrors)));
                 return null;
             }
@@ -232,7 +232,7 @@ namespace Sizzle.Frontend.Binding
             return new BoundRule(rule, location, target!);
         }
 
-        /// <summary>Ziel einer per Attribut erklaerten Regel; <c>null</c>, wenn die Methode ausserhalb des Profils liegt.</summary>
+        /// <summary>Target of a rule declared via attribute; <c>null</c> if the method lies outside the profile.</summary>
         public static IrTarget? TargetOf(IMethodSymbol method, System.Action<string>? problem = null)
             => BindTarget(method, "?", Location.None, d => problem?.Invoke(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
 
@@ -241,23 +241,23 @@ namespace Sizzle.Frontend.Binding
             string? problem = null;
             if (!method.IsStatic)
             {
-                problem = "'" + method.Name + "' ist keine statische Methode";
+                problem = "'" + method.Name + "' is not a static method";
             }
             else if (method.IsGenericMethod || method.ContainingType.IsGenericType)
             {
-                problem = "generische Methoden und Typen sind im ersten Profil nicht zugelassen";
+                problem = "generic methods and types are not allowed in the first profile";
             }
             else if (method.MethodKind != MethodKind.Ordinary)
             {
-                problem = "'" + method.Name + "' ist keine gewoehnliche Methode";
+                problem = "'" + method.Name + "' is not an ordinary method";
             }
             else if (method.IsExtern || method.IsAsync)
             {
-                problem = "extern und async sind nicht zugelassen";
+                problem = "extern and async are not allowed";
             }
             else if (method.Parameters.Any(p => p.RefKind != RefKind.None) || method.ReturnsByRef || method.ReturnsByRefReadonly)
             {
-                problem = "ref-, out- und in-Parameter sind nicht zugelassen";
+                problem = "ref, out and in parameters are not allowed";
             }
 
             var parameters = new List<IrType>();
@@ -268,7 +268,7 @@ namespace Sizzle.Frontend.Binding
                     var t = MapType(p.Type);
                     if (t is null)
                     {
-                        problem = "Parametertyp " + p.Type.ToDisplayString() + " liegt ausserhalb des Profils (bool, int, long)";
+                        problem = "parameter type " + p.Type.ToDisplayString() + " is outside the profile (bool, int, long)";
                         break;
                     }
 
@@ -279,7 +279,7 @@ namespace Sizzle.Frontend.Binding
             var returns = MapType(method.ReturnType);
             if (problem is null && returns is null)
             {
-                problem = "Rueckgabetyp " + method.ReturnType.ToDisplayString() + " liegt ausserhalb des Profils (bool, int, long)";
+                problem = "return type " + method.ReturnType.ToDisplayString() + " is outside the profile (bool, int, long)";
             }
 
             if (problem != null)
@@ -302,7 +302,7 @@ namespace Sizzle.Frontend.Binding
             }
         }
 
-        /// <summary>Metadatenname mit Namensraum, verschachtelte Typen mit '/' wie in <c>leancil list</c>.</summary>
+        /// <summary>Metadata name with namespace, nested types with '/' as in <c>leancil list</c>.</summary>
         public static string MetadataName(INamedTypeSymbol type)
         {
             if (type.ContainingType != null)
@@ -339,7 +339,7 @@ namespace Sizzle.Frontend.Binding
         }
     }
 
-    /// <summary>Uebertraegt einen gebundenen Lambda-Rumpf Knoten fuer Knoten in die Vertragsdarstellung.</summary>
+    /// <summary>Translates a bound lambda body node by node into the contract representation.</summary>
     internal sealed class ExpressionTranslator
     {
         private readonly string _rule;
@@ -360,21 +360,21 @@ namespace Sizzle.Frontend.Binding
             var expected = _target.Parameters.Count + (hasResult ? 1 : 0);
             if (lambda.Symbol.Parameters.Length != expected)
             {
-                Unsupported(lambda.Syntax, "Praedikat mit unerwarteter Parameterzahl");
+                Unsupported(lambda.Syntax, "predicate with unexpected number of parameters");
                 return null;
             }
 
             var statements = lambda.Body.Operations;
             if (statements.Length != 1 || !(statements[0] is IReturnOperation ret) || ret.ReturnedValue is null)
             {
-                Unsupported(lambda.Syntax, "Praedikat mit Anweisungsblock");
+                Unsupported(lambda.Syntax, "predicate with statement block");
                 return null;
             }
 
             var body = Translate(ret.ReturnedValue);
             if (body != null && body.Type != IrType.Bool)
             {
-                Unsupported(ret.ReturnedValue.Syntax, "Praedikat ohne Bool-Ergebnis");
+                Unsupported(ret.ReturnedValue.Syntax, "predicate without Bool result");
                 return null;
             }
 
@@ -412,7 +412,7 @@ namespace Sizzle.Frontend.Binding
 
                     if (a.Type != b.Type)
                     {
-                        Unsupported(op.Syntax, "Konditional mit verschiedenen Zweigtypen");
+                        Unsupported(op.Syntax, "conditional with different branch types");
                         return null;
                     }
 
@@ -440,7 +440,7 @@ namespace Sizzle.Frontend.Binding
                     break;
             }
 
-            // Literale und Compilerkonstanten wie long.MaxValue oder benannte const-Felder.
+            // Literals and compiler constants such as long.MaxValue or named const fields.
             if (op.ConstantValue.HasValue && (op is ILiteralOperation || op is IFieldReferenceOperation || op is ILocalReferenceOperation
                 || op is IUnaryOperation || op is IBinaryOperation || op is IDefaultValueOperation))
             {
@@ -498,11 +498,11 @@ namespace Sizzle.Frontend.Binding
             var common = conversion.Conversion;
             if (common.IsUserDefined || conversion.OperatorMethod != null)
             {
-                _report(Diagnostic.Create(SzDiagnostics.UnsupportedConversion, conversion.Syntax.GetLocation(), _rule, "benutzerdefinierte", Show(from), Show(to)));
+                _report(Diagnostic.Create(SzDiagnostics.UnsupportedConversion, conversion.Syntax.GetLocation(), _rule, "user-defined", Show(from), Show(to)));
                 return null;
             }
 
-            // Ein konstanter Operand wird mit seinem Zieltyp uebernommen, zum Beispiel 0 als long.
+            // A constant operand is taken with its target type, for example 0 as long.
             if (conversion.ConstantValue.HasValue)
             {
                 var constant = TranslateConstant(conversion);
@@ -525,7 +525,7 @@ namespace Sizzle.Frontend.Binding
                 return operand is null ? null : IrExpr.Widen(operand);
             }
 
-            var kind = source == IrType.Int64 && target == IrType.Int32 ? "verengende" : common.IsImplicit ? "implizite" : "explizite";
+            var kind = source == IrType.Int64 && target == IrType.Int32 ? "narrowing" : common.IsImplicit ? "implicit" : "explicit";
             _report(Diagnostic.Create(SzDiagnostics.UnsupportedConversion, conversion.Syntax.GetLocation(), _rule, kind, Show(from), Show(to)));
             return null;
         }
@@ -598,7 +598,7 @@ namespace Sizzle.Frontend.Binding
                 case BinaryOperatorKind.ConditionalAnd: op = IrOp.And; break;
                 case BinaryOperatorKind.ConditionalOr: op = IrOp.Or; break;
                 default:
-                    // Auch & und | ohne Kurzschluss: bewusst nicht zugelassen, damit die Auswertungsreihenfolge eindeutig bleibt.
+                    // Also & and | without short-circuit: deliberately not allowed, so that the evaluation order stays unambiguous.
                     Unsupported(binary.Syntax, "Operator " + binary.OperatorKind);
                     return null;
             }
@@ -612,7 +612,7 @@ namespace Sizzle.Frontend.Binding
 
             if (left.Type != right.Type)
             {
-                Unsupported(binary.Syntax, "Operanden verschiedener Typen ohne explizite Erweiterung");
+                Unsupported(binary.Syntax, "operands of different types without explicit widening");
                 return null;
             }
 
@@ -622,7 +622,7 @@ namespace Sizzle.Frontend.Binding
                 case IrOp.Sub:
                     if (left.Type == IrType.Bool || ContractBinder.MapType(binary.Type) != left.Type)
                     {
-                        Unsupported(binary.Syntax, "Arithmetik ausserhalb von int und long");
+                        Unsupported(binary.Syntax, "arithmetic outside int and long");
                         return null;
                     }
 
@@ -631,7 +631,7 @@ namespace Sizzle.Frontend.Binding
                 case IrOp.Or:
                     if (left.Type != IrType.Bool)
                     {
-                        Unsupported(binary.Syntax, "Logik ausserhalb von bool");
+                        Unsupported(binary.Syntax, "logic outside bool");
                         return null;
                     }
 
@@ -642,7 +642,7 @@ namespace Sizzle.Frontend.Binding
                 default:
                     if (left.Type == IrType.Bool)
                     {
-                        Unsupported(binary.Syntax, "Groessenvergleich auf bool");
+                        Unsupported(binary.Syntax, "ordering comparison on bool");
                         return null;
                     }
 

@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Testvorlage fuer die zweite Schreibweise: Regeln als Verify.For(...)-Kette in einem eigenen
-    Vertragsprojekt. Der Regelfall sind Attribute an der Methode (samples/Invoice/Invoice/Amounts.cs).
+    Test fixture for the second notation: rules as a Verify.For(...) chain in a separate
+    contract project. The normal case is attributes on the method (samples/Invoice/Invoice/Amounts.cs).
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>

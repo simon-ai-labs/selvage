@@ -1,9 +1,9 @@
 namespace Invoice;
 
 /// <summary>
-/// Beispieladapter vor dem Rechnungskern. Er setzt die Vorbedingungen der Vertraege
-/// durch, damit ungueltige Eingaben die Kernmethoden nicht erreichen (LS-06, Abschnitt 19).
-/// Die Pruefungen selbst duerfen nicht ueberlaufen.
+/// Sample adapter in front of the invoice core. It enforces the preconditions of the contracts
+/// so that invalid inputs do not reach the core methods (LS-06, section 19).
+/// The checks themselves must not overflow.
 /// </summary>
 public static class InvoiceAdapter
 {
@@ -34,7 +34,7 @@ public static class InvoiceAdapter
     public static bool TryGross(long net, long vat, out long gross)
     {
         gross = 0;
-        // Zuerst die Nichtnegativitaet von vat pruefen, dann MaxInt64 - vat bilden.
+        // First check that vat is non-negative, then compute MaxInt64 - vat.
         if (net < 0 || vat < 0 || net > long.MaxValue - vat)
         {
             return false;

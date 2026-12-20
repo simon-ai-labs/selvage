@@ -1,17 +1,17 @@
-# Schnellstart
+# Quickstart
 
-## 1. Pruefer einrichten
+## 1. Set up the verifier
 
-**Windows (nativ, ohne Administratorrechte):**
+**Windows (native, no administrator rights):**
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File eng\setup\install.ps1
 ```
 
-Das Skript legt Lean (elan), das .NET SDK 11 und LeanCIL unter `%USERPROFILE%\.sizzle` und
-`%USERPROFILE%\.elan` ab und aendert keinen Suchpfad. Die Sizzle-CLI findet die Werkzeuge selbst.
-Fuer `dotnet build` muss das SDK 11 benutzt werden: `. eng\setup\env.ps1` stellt es fuer die
-laufende Sitzung voran.
+The script places Lean (elan), the .NET SDK 11 and LeanCIL under `%USERPROFILE%\.sizzle` and
+`%USERPROFILE%\.elan` and changes no search path. The Sizzle CLI finds the tools itself.
+`dotnet build` must use the SDK 11: `. eng\setup\env.ps1` puts it first for the
+current session.
 
 **Container (Linux x64):**
 
@@ -20,28 +20,28 @@ docker build -f eng/docker/Dockerfile.build -t sizzle-build .
 docker run --rm -v "$PWD:/work" sizzle-build samples/Invoice/Invoice/Invoice.csproj
 ```
 
-Der Bau des Images uebersetzt und beweist das Startprojekt; scheitert das, entsteht kein Image.
+Building the image compiles and proves the starter project; if that fails, no image is produced.
 
-`sizzle doctor --lock eng/toolchain.lock.json` prueft, ob SDK, Lean und LeanCIL zum festgelegten
-Stand passen.
+`sizzle doctor --lock eng/toolchain.lock.json` checks whether SDK, Lean and LeanCIL match the pinned
+state.
 
-## 2. Neues Projekt
+## 2. New project
 
 ```powershell
 dotnet new install artifacts\packages\Sizzle.Templates.0.1.0-pilot.1.nupkg
-dotnet new sizzle -n MeinProjekt
+dotnet new sizzle -n MyProject
 ```
 
-Die Vorlage legt `MeinProjekt.csproj` (`<Project Sdk="Sizzle.Sdk" />`), `global.json` und eine
-bewiesene Beispielmethode an. Solange das Paket `Sizzle.Sdk` nicht auf einem Feed liegt, braucht
-das Projekt eine `nuget.config`, die auf `artifacts/packages` zeigt (siehe
+The template creates `MyProject.csproj` (`<Project Sdk="Sizzle.Sdk" />`), `global.json` and one
+proven example method. As long as the package `Sizzle.Sdk` is not on a feed, the project
+needs a `nuget.config` that points at `artifacts/packages` (see
 [samples/Starter](../samples/Starter)).
 
-**Bestehendes Projekt:** in der Projektdatei `Sdk="Microsoft.NET.Sdk"` durch `Sdk="Sizzle.Sdk"`
-ersetzen und `Sizzle.Sdk` in `global.json` unter `msbuild-sdks` eintragen. Fuer Web-Projekte
-(`Microsoft.NET.Sdk.Web`) ist das noch nicht erprobt.
+**Existing project:** in the project file replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"`
+and enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json`. This is not yet tried for web
+projects (`Microsoft.NET.Sdk.Web`).
 
-## 3. Regel in die Methode schreiben
+## 3. Write the rule into the method
 
 ```csharp
 using Sizzle;
@@ -56,33 +56,33 @@ public static long ApplyDiscount(long amount, long discount)
 }
 ```
 
-Keine Registrierung, kein Zusatzprojekt, keine Lean-Datei. Der Analyzer meldet Tippfehler und nicht
-unterstuetzte Konstrukte im Vertrag ([diagnostics.md](diagnostics.md)).
+No registration, no additional project, no Lean file. The analyzer reports typos and
+unsupported constructs in the contract ([diagnostics.md](diagnostics.md)).
 
-## 4. Bauen
+## 4. Build
 
 ```bash
 dotnet build -c Release
 ```
 
-Sizzle erzeugt den Beweis, Lean prueft ihn gegen die gebaute DLL. Ergebnisse liegen unter
-`obj/sizzle/net11-release/` (`result.json` im Schema 2, `report.md`, je Regel der Nachweis).
-Debug-Builds pruefen nicht.
+Sizzle generates the proof, Lean checks it against the built DLL. Results are under
+`obj/sizzle/net11-release/` (`result.json` in schema 2, `report.md`, the evidence per rule).
+Debug builds do not verify.
 
-## 5. Freigabe
+## 5. Release
 
 ```bash
-sizzle approve --project <Projekt.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle --required sizzle.required.json
-sizzle accept  --project <Projekt.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle-accept --required sizzle.required.json
-sizzle check   --project <Projekt.csproj> ... --assembly <Name>=<gebaute.dll> --delivered <Name>=<ausgelieferte.dll>
+sizzle approve --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle --required sizzle.required.json
+sizzle accept  --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle-accept --required sizzle.required.json
+sizzle check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
 ```
 
-- `approve` haelt die Pflichtregeln in `sizzle.required.json` fest. Liegt die Datei im Projekt,
-  meldet jeder Build `SIZ4003`, sobald eine dieser Regeln verschwindet.
-- `accept` fuehrt zwei getrennte Frischlaeufe aus und schreibt `acceptance.json`.
-- `check` wiederholt nur die Entscheidung und vergleicht die Auslieferungsbytes (`SIZ4002`).
+- `approve` records the required rules in `sizzle.required.json`. With the file in the project,
+  every build reports `SIZ4003` as soon as one of these rules disappears.
+- `accept` performs two separate fresh runs and writes `acceptance.json`.
+- `check` repeats only the decision and compares the shipped bytes (`SIZ4002`).
 
-## Erster Lauf
+## First run
 
-Der erste Pruefauftrag auf einem Rechner baut einmalig die gepruefte LeanCIL-Bibliothek. Sizzle
-meldet das und hebt dafuer das Zeitlimit an. Der Vorrat liegt unter `~/.sizzle/cache`.
+The first verification job on a machine builds the checked LeanCIL library once. Sizzle
+reports this and raises the time limit for it. The cache is under `~/.sizzle/cache`.

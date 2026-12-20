@@ -5,9 +5,9 @@ using System.Text;
 namespace Sizzle.Frontend.Ir
 {
     /// <summary>
-    /// Deterministische Serialisierung der Vertragsdarstellung: feste Schluesselreihenfolge,
-    /// UTF-8 ohne BOM, LF, zwei Leerzeichen Einzug, abschliessender Zeilenumbruch. Dieselbe
-    /// Regel ergibt auf jedem Rechner dieselben Bytes; Quellpfade sind nicht enthalten.
+    /// Deterministic serialization of the contract representation: fixed key order,
+    /// UTF-8 without BOM, LF, two spaces of indentation, trailing newline. The same
+    /// rule yields the same bytes on every machine; source paths are not included.
     /// </summary>
     public static class IrJsonWriter
     {
@@ -72,7 +72,7 @@ namespace Sizzle.Frontend.Ir
             sb.Append('\n').Append(pad).Append('}');
         }
 
-        /// <summary>Ein Ausdruck in einer Zeile. Schluessel: k, t, dann knotenspezifisch.</summary>
+        /// <summary>An expression on one line. Keys: k, t, then node-specific.</summary>
         public static void WriteExpr(StringBuilder sb, IrExpr e)
         {
             sb.Append("{\"k\": ").Append(Quote(KindName(e.Kind))).Append(", \"t\": ").Append(Quote(e.Type.ToString()));

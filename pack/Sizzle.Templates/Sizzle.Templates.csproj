@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Vorlage fuer neue Projekte: dotnet new install Sizzle.Templates; dotnet new sizzle -n MeinProjekt -->
+  <!-- Template for new projects: dotnet new install Sizzle.Templates; dotnet new sizzle -n MyProject -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <PackageId>Sizzle.Templates</PackageId>
     <PackageType>Template</PackageType>
-    <Description>Projektvorlage fuer Sizzle: C#-Bibliothek, deren [Verify]-Methoden im Build bewiesen werden.</Description>
+    <Description>Project template for Sizzle: C# library whose [Verify] methods are proven in the build.</Description>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <IncludeContentInPack>true</IncludeContentInPack>
     <ContentTargetFolders>content</ContentTargetFolders>

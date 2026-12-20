@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Verteilung als NuGet-Paket: MSBuild-Ziel, Analyzer und Vertragsbibliothek (LS-29, LS-55). -->
+  <!-- Distribution as a NuGet package: MSBuild target, analyzer and contract library (LS-29, LS-55). -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <PackageId>Sizzle.Build</PackageId>
-    <Description>MSBuild-Ziel und Analyzer fuer Sizzle-Vertragsprojekte. Ruft die getrennt installierte CLI 'sizzle' auf.</Description>
+    <Description>MSBuild target and analyzer for Sizzle contract projects. Invokes the separately installed CLI 'sizzle'.</Description>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <DevelopmentDependency>true</DevelopmentDependency>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>

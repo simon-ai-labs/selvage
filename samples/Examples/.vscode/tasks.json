@@ -2,7 +2,7 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Sizzle: bauen und beweisen",
+      "label": "Sizzle: build and prove",
       "type": "process",
       "command": "dotnet",
       "args": ["build", "-c", "Release", "-nologo"],

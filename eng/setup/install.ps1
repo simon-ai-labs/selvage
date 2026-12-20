@@ -1,13 +1,13 @@
 <#
-  Richtet den Sizzle-Pruefer unter Windows ein, ohne Administratorrechte und ohne den
-  Suchpfad des Benutzers zu aendern:
+  Sets up the Sizzle verifier on Windows, without administrator rights and without
+  changing the user's search path:
 
-    %USERPROFILE%\.elan              elan und die festgelegte Lean-Toolchain
-    %USERPROFILE%\.sizzle\dotnet   .NET SDK 11 (Pruefer) und 10
-    %USERPROFILE%\.sizzle\LeanCIL  LeanCIL an der festgelegten Revision, als Werkzeug gebaut
+    %USERPROFILE%\.elan              elan and the pinned Lean toolchain
+    %USERPROFILE%\.sizzle\dotnet   .NET SDK 11 (verifier) and 10
+    %USERPROFILE%\.sizzle\LeanCIL  LeanCIL at the pinned revision, built as a tool
 
-  Die Sizzle-CLI findet diese Verzeichnisse selbst. Fuer 'dotnet build' muss nur das SDK 11
-  benutzt werden: entweder dieses (eng\setup\env.ps1) oder ein systemweit installiertes.
+  The Sizzle CLI finds these directories by itself. For 'dotnet build' only the SDK 11 has to
+  be used: either this one (eng\setup\env.ps1) or one installed system-wide.
 
     powershell -ExecutionPolicy Bypass -File eng\setup\install.ps1
 #>
@@ -18,7 +18,7 @@ $pin = Get-Content $Lock -Raw | ConvertFrom-Json
 $root = if ($env:SIZZLE_HOME) { $env:SIZZLE_HOME } else { "$env:USERPROFILE\.sizzle" }
 New-Item -ItemType Directory -Force $root | Out-Null
 Set-Location $root
-# bsdtar aus System32 muss vor einem tar aus Git fuer Windows stehen (dotnet-install entpackt damit).
+# bsdtar from System32 must come before a tar from Git for Windows (dotnet-install unpacks with it).
 $env:PATH = "$env:SystemRoot\System32;$env:PATH"
 
 if (-not (Test-Path "$env:USERPROFILE\.elan\bin\elan.exe")) {
@@ -46,4 +46,4 @@ dotnet pack Extractor -c Release -o artifacts\packages
 if (Test-Path .tools) { Remove-Item -Recurse -Force .tools }
 dotnet tool install Nethermind.LeanCIL --tool-path "$root\LeanCIL\.tools" --add-source "$root\LeanCIL\artifacts\packages" --prerelease
 & "$root\LeanCIL\.tools\leancil.exe" --version
-Write-Output "Sizzle-Pruefer eingerichtet unter $root."
+Write-Output "Sizzle verifier set up under $root."

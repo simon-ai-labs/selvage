@@ -6,12 +6,12 @@ namespace Sizzle.Cli.Pipeline;
 public sealed record PolicyViolation(string File, int Line, string Message);
 
 /// <summary>
-/// Quelltextregeln fuer Beweismodule (LS-21). Der Huellsatz wird in einer Datei geprueft, die
-/// das Kandidatenmodul importiert. Ein Modul, das dort Syntax, Notation oder Instanzen fuer
-/// Literale umdefiniert, koennte den Solltyp vor dem Kernel umdeuten. Solche Deklarationen sind
-/// deshalb ausserhalb der begutachteten Bibliothek <c>Sizzle/</c> verboten; Axiome,
-/// <c>sorry</c> und unsichere Auswertung sind ueberall verboten. Die Axiompruefung von LeanCIL
-/// bleibt davon unabhaengig bestehen.
+/// Source rules for proof modules (LS-21). The hull theorem is checked in a file that
+/// imports the candidate module. A module that redefines syntax, notation or instances for
+/// literals there could reinterpret the required type before the kernel sees it. Such declarations
+/// are therefore forbidden outside the reviewed library <c>Sizzle/</c>; axioms,
+/// <c>sorry</c> and unsafe evaluation are forbidden everywhere. The axiom check of LeanCIL
+/// remains in place independently of this.
 /// </summary>
 public static partial class ProofPolicy
 {
@@ -24,7 +24,7 @@ public static partial class ProofPolicy
     [GeneratedRegex(@"\b(?:instance|deriving\s+instance)\b[^\n]*\b(OfNat|OfScientific|Coe|CoeFun|CoeSort|CoeDep|CoeTail|CoeHead|NatCast|IntCast)\b")]
     private static partial Regex ForbiddenInstance();
 
-    /// <summary>Syntaxerweiterungen sind nur in der begutachteten Kernbibliothek erlaubt.</summary>
+    /// <summary>Syntax extensions are allowed only in the reviewed core library.</summary>
     public static bool IsReviewedLibrary(string relativePath)
         => relativePath.StartsWith("Sizzle/", StringComparison.Ordinal) || relativePath == "Sizzle.lean";
 
@@ -34,8 +34,8 @@ public static partial class ProofPolicy
             && (relativePath.EndsWith(".lean", StringComparison.Ordinal) || relativePath is "lakefile.toml" or "lean-toolchain" or "lake-manifest.json");
 
     /// <summary>
-    /// Die Verstoesse in den Dateien, die von den genannten Modulen aus ueber <c>import</c> erreichbar
-    /// sind. Eine Datei, die der Beweis einer Regel nicht importiert, kann ihn nicht beeinflussen.
+    /// The violations in the files that are reachable from the given modules via <c>import</c>.
+    /// A file that the proof of a rule does not import cannot influence it.
     /// </summary>
     public static IReadOnlyList<PolicyViolation> Relevant(IReadOnlyList<PolicyViolation> violations, string proofRoot, IEnumerable<string?> modules)
     {
@@ -100,7 +100,7 @@ public static partial class ProofPolicy
             var anywhere = ForbiddenAnywhere().Match(line);
             if (anywhere.Success)
             {
-                violations.Add(new PolicyViolation(relativePath, i + 1, $"'{anywhere.Value.Trim()}' ist in Beweismodulen nicht zugelassen."));
+                violations.Add(new PolicyViolation(relativePath, i + 1, $"'{anywhere.Value.Trim()}' is not allowed in proof modules."));
             }
 
             var declaration = ForbiddenDeclaration().Match(line);
@@ -109,20 +109,20 @@ public static partial class ProofPolicy
                 var word = declaration.Groups[1].Value;
                 if (word is "axiom" or "unsafe" or "initialize" or "builtin_initialize" || !reviewed)
                 {
-                    violations.Add(new PolicyViolation(relativePath, i + 1, $"Die Deklaration '{word}' ist in Beweismodulen nicht zugelassen."));
+                    violations.Add(new PolicyViolation(relativePath, i + 1, $"The declaration '{word}' is not allowed in proof modules."));
                 }
             }
 
             if (!reviewed && ForbiddenInstance().IsMatch(line))
             {
-                violations.Add(new PolicyViolation(relativePath, i + 1, "Instanzen fuer Literale oder Umwandlungen sind in Beweismodulen nicht zugelassen."));
+                violations.Add(new PolicyViolation(relativePath, i + 1, "Instances for literals or coercions are not allowed in proof modules."));
             }
         }
 
         return violations;
     }
 
-    /// <summary>Ersetzt Kommentare und Zeichenketten durch Leerzeichen; Zeilenumbrueche bleiben erhalten.</summary>
+    /// <summary>Replaces comments and strings with spaces; line breaks are preserved.</summary>
     public static string StripCommentsAndStrings(string source)
     {
         var sb = new StringBuilder(source.Length);

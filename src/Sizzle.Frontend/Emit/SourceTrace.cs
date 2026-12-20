@@ -8,11 +8,11 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Sizzle.Frontend.Emit
 {
     /// <summary>
-    /// Erklaert einen Gegenfall am Quelltext: welche Rueckgabe die Eingabe erreicht, welche
-    /// Nachbedingung der gelieferte Wert verletzt und, bei [Transition], ueber welche Folge von
-    /// Aktionen der Zustand vom Start aus erreicht wird. Dafuer wird der C#-Text der Methode fuer
-    /// die konkrete Eingabe ausgewertet. Das ist eine Lesehilfe fuer die Meldung, kein Nachweis:
-    /// widerlegt ist die Regel durch die Ausfuehrung der DLL.
+    /// Explains a counterexample in the source text: which return the input reaches, which
+    /// postcondition the returned value violates and, for [Transition], via which sequence of
+    /// actions the state is reached from the start. For this the C# text of the method is evaluated for
+    /// the concrete input. This is a reading aid for the message, not evidence:
+    /// the rule is refuted by the execution of the DLL.
     /// </summary>
     public sealed class SourceTrace
     {
@@ -26,16 +26,16 @@ namespace Sizzle.Frontend.Emit
 
         public sealed class Explanation
         {
-            /// <summary>Die Rueckgabe, die die Eingabe im Quelltext erreicht.</summary>
+            /// <summary>The return that the input reaches in the source text.</summary>
             public Place? Return;
 
-            /// <summary>Die erste Nachbedingung, die der gelieferte Wert verletzt.</summary>
+            /// <summary>The first postcondition that the returned value violates.</summary>
             public Place? Clause;
 
-            /// <summary>Der erwartete Wert, wenn er sich eindeutig bestimmen laesst.</summary>
+            /// <summary>The expected value, if it can be determined unambiguously.</summary>
             public string? Expected;
 
-            /// <summary>Bei [Transition]: die Aktionen vom Startzustand bis zum Gegenfall.</summary>
+            /// <summary>For [Transition]: the actions from the initial state to the counterexample.</summary>
             public string? Sequence;
         }
 
@@ -107,7 +107,7 @@ namespace Sizzle.Frontend.Emit
             return trace;
         }
 
-        /// <summary>Erklaert die Eingabe <paramref name="arguments"/> mit dem von der DLL gelieferten Wert.</summary>
+        /// <summary>Explains the input <paramref name="arguments"/> with the value returned by the DLL.</summary>
         public Explanation Explain(IReadOnlyList<string> arguments, string actual)
         {
             var explanation = new Explanation();
@@ -204,8 +204,8 @@ namespace Sizzle.Frontend.Emit
         }
 
         /// <summary>
-        /// Kuerzeste Folge von Aktionen, die nach <c>Spec.Step</c> vom Startzustand zum Zustand des
-        /// Gegenfalls fuehrt. Der Folgezustand steht in den niedrigsten vier Bits des Sollwerts.
+        /// Shortest sequence of actions that, according to <c>Spec.Step</c>, leads from the initial state to the state of the
+        /// counterexample. The successor state is in the lowest four bits of the expected value.
         /// </summary>
         private string? Sequence(int target, int last, string delivered)
         {
@@ -262,14 +262,14 @@ namespace Sizzle.Frontend.Emit
             var steps = new List<string>();
             for (var at = target; at != initial; at = previous[at].From)
             {
-                steps.Add(ActionName(previous[at].Action) + " -> Zustand " + at);
+                steps.Add(ActionName(previous[at].Action) + " -> state " + at);
             }
 
             steps.Reverse();
-            return "Start in Zustand " + initial + (steps.Count == 0 ? "" : ", " + string.Join(", ", steps)) + ", dann " + ActionName(last) + ": liefert " + delivered;
+            return "start in state " + initial + (steps.Count == 0 ? "" : ", " + string.Join(", ", steps)) + ", then " + ActionName(last) + ": returns " + delivered;
         }
 
-        /// <summary>Der Name der Konstanten, mit der die Methode die Aktion vergleicht, sonst die Zahl.</summary>
+        /// <summary>The name of the constant with which the method compares the action, otherwise the number.</summary>
         private string ActionName(int action)
         {
             var parameter = method.Parameters[1];
@@ -290,7 +290,7 @@ namespace Sizzle.Frontend.Emit
                 }
             }
 
-            return "Aktion " + action.ToString(CultureInfo.InvariantCulture);
+            return "action " + action.ToString(CultureInfo.InvariantCulture);
         }
 
         private static IReturnOperation? Run(IEnumerable<IOperation> statements, Dictionary<ISymbol, object> environment)

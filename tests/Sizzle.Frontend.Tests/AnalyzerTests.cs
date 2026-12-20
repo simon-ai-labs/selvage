@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Sizzle.Frontend.Tests;
 
-/// <summary>LS-15: der Analyzer meldet dieselben Kennungen am selben Ort wie die CLI.</summary>
+/// <summary>LS-15: the analyzer reports the same codes at the same location as the CLI.</summary>
 [TestClass]
 public sealed class AnalyzerTests
 {

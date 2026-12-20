@@ -1,40 +1,40 @@
 /-!
-# Vertragsdarstellung Version 1 (LS-12, LS-17)
+# Contract representation version 1 (LS-12, LS-17)
 
-Getypte Vertragsknoten als Daten und ihre Bedeutung. Die C#-Seite (`Sizzle.Frontend.Ir`)
-erzeugt dieselben Knoten aus aufgeloesten Roslyn-Operationen; `spec/contract-ir-v1.md`
-beschreibt Typregeln und Bedeutung in Prosa.
+Typed contract nodes as data and their meaning. The C# side (`Sizzle.Frontend.Ir`)
+produces the same nodes from resolved Roslyn operations; `spec/contract-ir-v1.md`
+describes typing rules and meaning in prose.
 
-Maschinenwerte tragen ihre Breite (`BitVec 32`, `BitVec 64`). Arithmetik und Vergleiche
-rechnen ueber die explizite Projektion `BitVec.toInt` auf mathematische ganze Zahlen:
+Machine values carry their width (`BitVec 32`, `BitVec 64`). Arithmetic and comparisons
+compute via the explicit projection `BitVec.toInt` onto mathematical integers:
 
-* `checked` liefert bei einem Ergebnis ausserhalb des Wertebereichs den Fehlerzustand
-  `Err.overflow`;
-* ohne `checked` wird modulo 2^Breite gerechnet und vorzeichenbehaftet gedeutet;
-* `and` und `or` werten den rechten Operanden nur aus, wenn der linke nicht entscheidet;
-* `cond` wertet genau einen Zweig aus.
+* `checked` yields the error state `Err.overflow` for a result outside the value
+  range;
+* without `checked` the computation is modulo 2^width and interpreted as signed;
+* `and` and `or` evaluate the right operand only if the left one does not decide;
+* `cond` evaluates exactly one branch.
 
-Parameter sind ueber ihre Position gebunden. Ein falscher Index oder Typ ergibt
-`Err.illTyped`, niemals einen Ersatzwert. Dieses Modul importiert nichts ausser dem Kern.
+Parameters are bound by their position. A wrong index or type yields
+`Err.illTyped`, never a substitute value. This module imports nothing but the core.
 -/
 
 namespace Sizzle
 
-/-- Skalare Typen des ersten Profils. -/
+/-- Scalar types of the first profile. -/
 inductive Ty where
   | bool
   | int32
   | int64
   deriving DecidableEq, Repr, Inhabited
 
-/-- Ein Maschinenwert mit seiner Breite. -/
+/-- A machine value with its width. -/
 inductive Val where
   | bool (value : Bool)
   | int32 (bits : BitVec 32)
   | int64 (bits : BitVec 64)
   deriving DecidableEq, Repr, Inhabited
 
-/-- Der Typ eines Wertes. -/
+/-- The type of a value. -/
 @[simp] def Val.ty : Val → Ty
   | .bool _ => .bool
   | .int32 _ => .int32
@@ -58,7 +58,7 @@ inductive Op2 where
   | or
   deriving DecidableEq, Repr
 
-/-- Ein Vertragsknoten. `checked` hat nur bei `neg`, `add` und `sub` Bedeutung. -/
+/-- A contract node. `checked` only has meaning for `neg`, `add` and `sub`. -/
 inductive Expr where
   | const (value : Val)
   | param (index : Nat) (ty : Ty)
@@ -69,27 +69,27 @@ inductive Expr where
   | widen (operand : Expr)
   deriving Repr, Inhabited
 
-/-- Fehlerzustaende der Auswertung. -/
+/-- Error states of evaluation. -/
 inductive Err where
-  /-- Ein gepruefter Ueberlauf (`checked`). -/
+  /-- A checked overflow (`checked`). -/
   | overflow
-  /-- Falscher Index, falscher Typ oder ein Operator auf unpassenden Operanden. -/
+  /-- Wrong index, wrong type or an operator on unsuitable operands. -/
   | illTyped
   deriving DecidableEq, Repr
 
-/-- Ein exaktes 32-Bit-Ergebnis in den Wertebereich bringen. -/
+/-- Bring an exact 32-bit result into the value range. -/
 def fit32 (checked : Bool) (exact : Int) : Except Err Val :=
   if -2 ^ 31 ≤ exact ∧ exact < 2 ^ 31 then .ok (.int32 (BitVec.ofInt 32 exact))
   else if checked then .error .overflow
   else .ok (.int32 (BitVec.ofInt 32 exact))
 
-/-- Ein exaktes 64-Bit-Ergebnis in den Wertebereich bringen. -/
+/-- Bring an exact 64-bit result into the value range. -/
 def fit64 (checked : Bool) (exact : Int) : Except Err Val :=
   if -2 ^ 63 ≤ exact ∧ exact < 2 ^ 63 then .ok (.int64 (BitVec.ofInt 64 exact))
   else if checked then .error .overflow
   else .ok (.int64 (BitVec.ofInt 64 exact))
 
-/-- Unaere Operatoren auf ausgewerteten Operanden. -/
+/-- Unary operators on evaluated operands. -/
 def unop (op : Op1) (checked : Bool) : Val → Except Err Val
   | .bool b => match op with
     | .not => .ok (.bool (!b))
@@ -101,7 +101,7 @@ def unop (op : Op1) (checked : Bool) : Val → Except Err Val
     | .neg => fit64 checked (-a.toInt)
     | .not => .error .illTyped
 
-/-- Strikte binaere Operatoren auf ausgewerteten Operanden. `and` und `or` behandelt `eval`. -/
+/-- Strict binary operators on evaluated operands. `and` and `or` are handled by `eval`. -/
 def binop (op : Op2) (checked : Bool) : Val → Val → Except Err Val
   | .int64 a, .int64 b => match op with
     | .add => fit64 checked (a.toInt + b.toInt)
@@ -129,7 +129,7 @@ def binop (op : Op2) (checked : Bool) : Val → Val → Except Err Val
     | _ => .error .illTyped
   | _, _ => .error .illTyped
 
-/-- Bedeutung eines Vertragsknotens. `result` ist in der Vorbedingung nicht gebunden. -/
+/-- Meaning of a contract node. `result` is not bound in the precondition. -/
 def eval (params : List Val) (result : Option Val) : Expr → Except Err Val
   | .const value => .ok value
   | .param index ty =>
@@ -183,11 +183,11 @@ def eval (params : List Val) (result : Option Val) : Expr → Except Err Val
       | .error e => .error e
     | .error e => .error e
 
-/-- Ein Praedikat gilt genau dann, wenn es fehlerfrei zu `true` auswertet. -/
+/-- A predicate holds exactly when it evaluates to `true` without error. -/
 def Holds (params : List Val) (result : Option Val) (predicate : Expr) : Prop :=
   eval params result predicate = .ok (.bool true)
 
-/-- Entscheidbare Gleichheit auf Auswertungsergebnissen, fuer `decide` auf konkreten Faellen. -/
+/-- Decidable equality on evaluation results, for `decide` on concrete cases. -/
 instance : DecidableEq (Except Err Val) := fun a b =>
   match a, b with
   | .ok x, .ok y => if h : x = y then isTrue (by rw [h]) else isFalse (by intro e; cases e; exact h rfl)
@@ -199,7 +199,7 @@ instance (params : List Val) (result : Option Val) (predicate : Expr) :
     Decidable (Holds params result predicate) := by
   unfold Holds; infer_instance
 
-/-- Ein Vertrag: Signatur, Vorbedingung und Nachbedingung. -/
+/-- A contract: signature, precondition and postcondition. -/
 structure Contract where
   params : List Ty
   returns : Ty

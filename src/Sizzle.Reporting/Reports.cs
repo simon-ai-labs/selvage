@@ -6,9 +6,9 @@ using Sizzle.Evidence;
 namespace Sizzle.Reporting;
 
 /// <summary>
-/// Darstellungen des Freigabeberichts (LS-46). Alle Formate entstehen aus demselben
-/// <see cref="ResultDocument"/>; keines enthaelt eine eigene Entscheidung. Jede Zeile nennt
-/// Regel, Status, Ebene, Ursache und, soweit vorhanden, Artefakt und naechsten Schritt.
+/// Renderings of the release report (LS-46). All formats are produced from the same
+/// <see cref="ResultDocument"/>; none contains a decision of its own. Every line names
+/// rule, status, level, cause and, where present, artifact and next step.
 /// </summary>
 public static class Reports
 {
@@ -23,44 +23,44 @@ public static class Reports
 
     public static string LevelLabel(EvidenceLevel level) => level switch
     {
-        EvidenceLevel.Model => "Modell",
+        EvidenceLevel.Model => "Model",
         EvidenceLevel.Cil => "CIL",
-        EvidenceLevel.CilRefinement => "CIL mit Uebergangssatz",
-        _ => "keine",
+        EvidenceLevel.CilRefinement => "CIL with refinement theorem",
+        _ => "none",
     };
 
     public static string NextStep(RuleResult r) => r.Status switch
     {
         ResultStatus.Proven => "",
-        ResultStatus.Refuted => "Implementierung oder Vertrag korrigieren; der Gegenfall ist auf der DLL reproduzierbar.",
-        ResultStatus.Unknown => "Beweis ergaenzen oder Zeitbudget pruefen; ohne Nachweis keine Freigabe.",
-        ResultStatus.Unsupported => "Kernmethode in das freigegebene Profil bringen oder eine reine Kernmethode abtrennen.",
+        ResultStatus.Refuted => "Correct the implementation or the contract; the counterexample is reproducible on the DLL.",
+        ResultStatus.Unknown => "Complete the proof or check the time budget; no release without evidence.",
+        ResultStatus.Unsupported => "Bring the core method into the approved profile or split off a pure core method.",
         _ => r.Code switch
         {
-            Codes.MissingResult => "Pruefung fuer diese Regel ausfuehren; ein fehlendes Ergebnis ist ein Fehler.",
-            Codes.SubjectMismatch => "Dieselbe DLL pruefen, die ausgeliefert wird, und den Nachweis neu erzeugen.",
-            Codes.ContractMismatch or Codes.StatementMismatch => "Aenderung der Aussage fachlich freigeben und den Katalog aktualisieren, oder den Vertrag zuruecksetzen.",
-            Codes.ToolchainMismatch => "'sizzle doctor' ausfuehren und den festgelegten Werkzeugstand herstellen.",
-            Codes.AxiomNotAllowed => "Beweis ohne zusaetzliche Axiome fuehren.",
-            Codes.WitnessMissing => "Einen zulaessigen Fachfall in den Katalog aufnehmen oder die Vorbedingung korrigieren.",
-            _ => "Ursache beheben und die Pruefung wiederholen.",
+            Codes.MissingResult => "Run the check for this rule; a missing result is an error.",
+            Codes.SubjectMismatch => "Check the same DLL that is delivered and regenerate the evidence.",
+            Codes.ContractMismatch or Codes.StatementMismatch => "Get business approval for the change to the statement and update the catalog, or revert the contract.",
+            Codes.ToolchainMismatch => "Run 'sizzle doctor' and restore the pinned toolchain state.",
+            Codes.AxiomNotAllowed => "Produce the proof without additional axioms.",
+            Codes.WitnessMissing => "Add an admissible business case to the catalog or correct the precondition.",
+            _ => "Fix the cause and repeat the check.",
         },
     };
 
     public static string Console(ResultDocument doc)
     {
         var sb = new StringBuilder();
-        sb.Append("Sizzle · Profil ").Append(doc.Profile).Append(" · Katalog ").Append(doc.CatalogVersion).Append('\n');
+        sb.Append("Sizzle · profile ").Append(doc.Profile).Append(" · catalog ").Append(doc.CatalogVersion).Append('\n');
         foreach (var r in doc.Results)
         {
             sb.Append("  ").Append(r.Rule.PadRight(6)).Append(StatusLabel(r.Status).PadRight(12));
             sb.Append(r.Status == ResultStatus.Proven ? LevelLabel(r.Level) : r.Code).Append("  ").Append(r.Reason).Append('\n');
             if (r.Counterexample is { } c)
             {
-                sb.Append("        Gegenfall: (").Append(string.Join(", ", c.Args)).Append(") -> ").Append(c.Actual);
+                sb.Append("        Counterexample: (").Append(string.Join(", ", c.Args)).Append(") -> ").Append(c.Actual);
                 if (c.Expected is not null)
                 {
-                    sb.Append(", erwartet ").Append(c.Expected);
+                    sb.Append(", expected ").Append(c.Expected);
                 }
 
                 sb.Append('\n');
@@ -68,36 +68,36 @@ public static class Reports
 
             if (r.SourceFile is not null)
             {
-                sb.Append("        Stelle: ").Append(r.SourceFile).Append(r.SourceLine is { } l ? ":" + l : "").Append('\n');
+                sb.Append("        Location: ").Append(r.SourceFile).Append(r.SourceLine is { } l ? ":" + l : "").Append('\n');
             }
 
             var next = NextStep(r);
             if (next.Length > 0)
             {
-                sb.Append("        Naechster Schritt: ").Append(next).Append('\n');
+                sb.Append("        Next step: ").Append(next).Append('\n');
             }
         }
 
         foreach (var problem in doc.Problems)
         {
-            sb.Append("  Hinweis: ").Append(problem).Append('\n');
+            sb.Append("  Note: ").Append(problem).Append('\n');
         }
 
         var proven = doc.Results.Count(r => r.Status == ResultStatus.Proven);
         sb.Append(doc.Released
-            ? $"Freigabe: ja. {proven} von {doc.Results.Count} Pflichtregeln nachgewiesen."
-            : $"Freigabe: NEIN (Code {doc.ExitCode}). {proven} von {doc.Results.Count} Pflichtregeln nachgewiesen.").Append('\n');
+            ? $"Release: yes. {proven} of {doc.Results.Count} required rules proven."
+            : $"Release: NO (code {doc.ExitCode}). {proven} of {doc.Results.Count} required rules proven.").Append('\n');
         return sb.ToString();
     }
 
     public static string Markdown(ResultDocument doc)
     {
         var sb = new StringBuilder();
-        sb.Append("# Sizzle-Nachweisbericht\n\n");
-        sb.Append("Profil `").Append(doc.Profile).Append("`, Katalog `").Append(doc.CatalogVersion).Append("`. ");
-        sb.Append(doc.Released ? "**Freigabe: ja.**" : $"**Freigabe: nein** (Rueckgabecode {doc.ExitCode}).").Append("\n\n");
-        sb.Append("Ein gruener Eintrag bedeutet: Der genannte Satz ist fuer die genannte DLL geprueft. Er sagt nichts ueber Methoden, Profile oder Umgebungen ausserhalb dieser Zeile.\n\n");
-        sb.Append("| Regel | Titel | Status | Ebene | Code | Ursache |\n|---|---|---|---|---|---|\n");
+        sb.Append("# Sizzle evidence report\n\n");
+        sb.Append("Profile `").Append(doc.Profile).Append("`, catalog `").Append(doc.CatalogVersion).Append("`. ");
+        sb.Append(doc.Released ? "**Release: yes.**" : $"**Release: no** (exit code {doc.ExitCode}).").Append("\n\n");
+        sb.Append("A green entry means: the named theorem is checked for the named DLL. It says nothing about methods, profiles or environments outside this line.\n\n");
+        sb.Append("| Rule | Title | Status | Level | Code | Cause |\n|---|---|---|---|---|---|\n");
         foreach (var r in doc.Results)
         {
             sb.Append("| ").Append(r.Rule).Append(" | ").Append(Cell(r.Title ?? "")).Append(" | ").Append(StatusLabel(r.Status)).Append(" | ")
@@ -109,54 +109,54 @@ public static class Reports
             sb.Append("\n## ").Append(r.Rule).Append(" · ").Append(StatusLabel(r.Status)).Append("\n\n");
             if (r.Subject is { } s)
             {
-                sb.Append("- Methode: `").Append(s.Signature).Append("`\n");
+                sb.Append("- Method: `").Append(s.Signature).Append("`\n");
                 sb.Append("- Assembly: `").Append(s.AssemblyName).Append("`, SHA-256 `").Append(s.AssemblySha256).Append("`, ").Append(s.TargetFramework).Append('/').Append(s.Configuration).Append('\n');
             }
 
             if (r.Theorem is not null)
             {
-                sb.Append("- Satz: `").Append(r.Theorem).Append("`\n");
+                sb.Append("- Theorem: `").Append(r.Theorem).Append("`\n");
             }
 
             if (r.Axioms.Count > 0)
             {
-                sb.Append("- Axiome: ").Append(string.Join(", ", r.Axioms.Select(a => "`" + a + "`"))).Append('\n');
+                sb.Append("- Axioms: ").Append(string.Join(", ", r.Axioms.Select(a => "`" + a + "`"))).Append('\n');
             }
 
             if (r.Binding.Count > 0)
             {
                 var trusted = r.Binding.Where(b => b.Status != "verified").Select(b => b.Id).ToList();
-                sb.Append("- Bindungstatsachen des Pruefwerkzeugs: ").Append(r.Binding.Count).Append(", davon nicht maschinell vertieft geprueft: ")
-                  .Append(trusted.Count == 0 ? "keine" : string.Join(", ", trusted)).Append('\n');
+                sb.Append("- Binding facts of the verifier: ").Append(r.Binding.Count).Append(", of which not deep-checked by machine: ")
+                  .Append(trusted.Count == 0 ? "none" : string.Join(", ", trusted)).Append('\n');
             }
 
             if (r.Counterexample is { } c)
             {
-                sb.Append("- Gegenfall: Eingabe `(").Append(string.Join(", ", c.Args)).Append(")`, DLL liefert `").Append(c.Actual).Append('`');
-                sb.Append(c.Expected is null ? "" : ", erwartet `" + c.Expected + "`").Append(" (Quelle: ").Append(c.Source).Append(")\n");
+                sb.Append("- Counterexample: input `(").Append(string.Join(", ", c.Args)).Append(")`, the DLL returns `").Append(c.Actual).Append('`');
+                sb.Append(c.Expected is null ? "" : ", expected `" + c.Expected + "`").Append(" (source: ").Append(c.Source).Append(")\n");
             }
 
             if (r.Tool is { } t)
             {
-                sb.Append("- Werkzeuge: LeanCIL `").Append(t.LeanCilRevision).Append("`, `").Append(t.LeanToolchain).Append("`, Sizzle ").Append(t.SizzleVersion).Append('\n');
+                sb.Append("- Tools: LeanCIL `").Append(t.LeanCilRevision).Append("`, `").Append(t.LeanToolchain).Append("`, Sizzle ").Append(t.SizzleVersion).Append('\n');
             }
 
             if (r.Evidence is not null)
             {
-                sb.Append("- Nachweisartefakt: `").Append(r.Evidence).Append("`\n");
+                sb.Append("- Evidence artifact: `").Append(r.Evidence).Append("`\n");
             }
 
             var next = NextStep(r);
             if (next.Length > 0)
             {
-                sb.Append("- Naechster Schritt: ").Append(next).Append('\n');
+                sb.Append("- Next step: ").Append(next).Append('\n');
             }
         }
 
         return sb.ToString();
     }
 
-    /// <summary>SARIF 2.1.0 fuer Code-Scanning-Oberflaechen. Nur nicht bewiesene Regeln erzeugen Ergebnisse.</summary>
+    /// <summary>SARIF 2.1.0 for code scanning user interfaces. Only rules that are not proven produce results.</summary>
     public static string Sarif(ResultDocument doc, string toolVersion)
     {
         var results = new JsonArray();

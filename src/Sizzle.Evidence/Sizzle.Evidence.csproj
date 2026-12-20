@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Soll-Ist-Abgleich, Identitaeten und Ergebnisregeln. Reine Logik ohne Netzwerk- und Prozesszugriff. -->
+  <!-- Required-versus-actual comparison, identities and result rules. Pure logic without network or process access. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>

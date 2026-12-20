@@ -9,10 +9,10 @@ public sealed record ProcessResult(int ExitCode, string StandardOutput, string S
 }
 
 /// <summary>
-/// Startet ein Werkzeug als getrennten Prozess (LS-16). Argumente werden einzeln uebergeben,
-/// nie ueber eine Shell und nie als zusammengesetzte Zeichenkette; Leerzeichen und
-/// Sonderzeichen in Pfaden sind deshalb unkritisch. Bei Zeitueberschreitung oder Abbruch
-/// wird der gesamte Prozessbaum beendet.
+/// Starts a tool as a separate process (LS-16). Arguments are passed individually,
+/// never through a shell and never as a concatenated string; spaces and
+/// special characters in paths are therefore harmless. On timeout or cancellation
+/// the entire process tree is terminated.
 /// </summary>
 public static class ProcessRunner
 {
@@ -87,7 +87,7 @@ public static class ProcessRunner
             }
             catch (InvalidOperationException)
             {
-                // Der Prozess ist zwischenzeitlich beendet.
+                // The process has exited in the meantime.
             }
 
             await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
@@ -97,7 +97,7 @@ public static class ProcessRunner
             }
         }
 
-        // Ausstehende Ausgabe der asynchronen Leser abwarten.
+        // Wait for pending output of the asynchronous readers.
         process.WaitForExit();
         return new ProcessResult(timedOut ? -1 : process.ExitCode, stdout.ToString(), stderr.ToString(), timedOut, watch.Elapsed, commandLine);
     }

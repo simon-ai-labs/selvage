@@ -6,7 +6,7 @@
     {
       "id": "I01",
       "contractVersion": 1,
-      "title": "Restbetrag: fuer t, p >= 0 gilt r = max(0, t - p)",
+      "title": "Outstanding amount: for t, p >= 0, r = max(0, t - p) holds",
       "owner": "Fachbereich Rechnung",
       "target": {"assembly": "Invoice", "signature": "System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)"},
       "profiles": ["net11-release"],
@@ -14,16 +14,16 @@
       "statement": {"kind": "contract", "contractSha256": "813550dadeb5bd62851c9a147aae5aadf409a7fba41178b96dd727010ebeea22"},
       "proof": {"module": "Invoice.Outstanding", "theorem": "Invoice.Outstanding.obligation", "kind": "Manual"},
       "examples": [
-        {"args": ["100", "30"], "expect": "70", "note": "Teilzahlung"},
-        {"args": ["30", "100"], "expect": "0", "note": "Ueberzahlung ergibt keinen negativen Restbetrag"},
+        {"args": ["100", "30"], "expect": "70", "note": "partial payment"},
+        {"args": ["30", "100"], "expect": "0", "note": "overpayment does not yield a negative outstanding amount"},
         {"args": ["0", "0"], "expect": "0"},
-        {"args": ["-1", "5"], "expect": null, "note": "negativer Rechnungsbetrag liegt ausserhalb des Vertrags"}
+        {"args": ["-1", "5"], "expect": null, "note": "negative invoice amount lies outside the contract"}
       ]
     },
     {
       "id": "I02",
       "contractVersion": 1,
-      "title": "Nachlass: fuer 0 <= d <= b gilt r = b - d",
+      "title": "Discount: for 0 <= d <= b, r = b - d holds",
       "owner": "Fachbereich Rechnung",
       "target": {"assembly": "Invoice", "signature": "System.Int64 Invoice.Amounts::ApplyDiscount(System.Int64,System.Int64)"},
       "profiles": ["net11-release"],
@@ -32,14 +32,14 @@
       "proof": {"module": "Invoice.ApplyDiscount", "theorem": "Invoice.ApplyDiscount.obligation", "kind": "Manual"},
       "examples": [
         {"args": ["100", "30"], "expect": "70"},
-        {"args": ["100", "100"], "expect": "0", "note": "voller Nachlass"},
-        {"args": ["5", "10"], "expect": null, "note": "Nachlass ueber dem Betrag liegt ausserhalb des Vertrags"}
+        {"args": ["100", "100"], "expect": "0", "note": "full discount"},
+        {"args": ["5", "10"], "expect": null, "note": "discount above the amount lies outside the contract"}
       ]
     },
     {
       "id": "I03",
       "contractVersion": 1,
-      "title": "Bruttosumme: fuer n, v >= 0 und n <= MaxInt64 - v gilt r = n + v",
+      "title": "Gross total: for n, v >= 0 and n <= MaxInt64 - v, r = n + v holds",
       "owner": "Fachbereich Rechnung",
       "target": {"assembly": "Invoice", "signature": "System.Int64 Invoice.Amounts::Gross(System.Int64,System.Int64)"},
       "profiles": ["net11-release"],
@@ -48,14 +48,14 @@
       "proof": {"module": "Invoice.Gross", "theorem": "Invoice.Gross.obligation", "kind": "Manual"},
       "examples": [
         {"args": ["100", "19"], "expect": "119"},
-        {"args": ["9223372036854775806", "1"], "expect": "9223372036854775807", "note": "groesste darstellbare Summe"},
-        {"args": ["9223372036854775807", "1"], "expect": null, "note": "Summe ueber MaxInt64 liegt ausserhalb des Vertrags"}
+        {"args": ["9223372036854775806", "1"], "expect": "9223372036854775807", "note": "largest representable sum"},
+        {"args": ["9223372036854775807", "1"], "expect": null, "note": "sum above MaxInt64 lies outside the contract"}
       ]
     },
     {
       "id": "F01",
       "contractVersion": 1,
-      "title": "Version: ausgegebene, genehmigte und aktuelle Revision stimmen ueberein",
+      "title": "Version: emitted, approved and current revision agree",
       "owner": "Fachbereich Versand",
       "target": {"assembly": "Filing", "signature": "System.Int32 Filing.Core::Decide(System.Int32,System.Int32)"},
       "profiles": ["net11-release"],
@@ -63,15 +63,15 @@
       "statement": {"kind": "named", "module": "Spec.Filing", "definition": "Spec.Filing.F01"},
       "proof": {"module": "FilingCil.Decide", "theorem": "FilingCil.Decide.f01", "kind": "Manual"},
       "examples": [
-        {"args": ["2", "2"], "expect": "1", "note": "Aenderung hebt die Freigabe auf"},
-        {"args": ["2", "4"], "expect": "22", "note": "Versand der freigegebenen Version 1"},
-        {"args": ["3", "4"], "expect": "39", "note": "Versand der freigegebenen Version 2"}
+        {"args": ["2", "2"], "expect": "1", "note": "edit revokes the approval"},
+        {"args": ["2", "4"], "expect": "22", "note": "send of the approved version 1"},
+        {"args": ["3", "4"], "expect": "39", "note": "send of the approved version 2"}
       ]
     },
     {
       "id": "F02",
       "contractVersion": 1,
-      "title": "Freigabe: Versandabsicht nur nach Freigabe durch B",
+      "title": "Approval: send intent only after approval by B",
       "owner": "Fachbereich Versand",
       "target": {"assembly": "Filing", "signature": "System.Int32 Filing.Core::Decide(System.Int32,System.Int32)"},
       "profiles": ["net11-release"],
@@ -79,15 +79,15 @@
       "statement": {"kind": "named", "module": "Spec.Filing", "definition": "Spec.Filing.F02"},
       "proof": {"module": "FilingCil.Decide", "theorem": "FilingCil.Decide.f02", "kind": "Manual"},
       "examples": [
-        {"args": ["0", "0"], "expect": "0", "note": "Selbstfreigabe durch A hat keine Wirkung"},
-        {"args": ["0", "1"], "expect": "2", "note": "Freigabe durch B"},
-        {"args": ["0", "4"], "expect": "0", "note": "kein Versand ohne Freigabe"}
+        {"args": ["0", "0"], "expect": "0", "note": "self-approval by A has no effect"},
+        {"args": ["0", "1"], "expect": "2", "note": "approval by B"},
+        {"args": ["0", "4"], "expect": "0", "note": "no send without approval"}
       ]
     },
     {
       "id": "F03",
       "contractVersion": 1,
-      "title": "Mandant: send_other erzeugt keine Versandabsicht",
+      "title": "Tenant: send_other emits no send intent",
       "owner": "Fachbereich Versand",
       "target": {"assembly": "Filing", "signature": "System.Int32 Filing.Core::Decide(System.Int32,System.Int32)"},
       "profiles": ["net11-release"],
@@ -95,14 +95,14 @@
       "statement": {"kind": "named", "module": "Spec.Filing", "definition": "Spec.Filing.F03"},
       "proof": {"module": "FilingCil.Decide", "theorem": "FilingCil.Decide.f03", "kind": "Manual"},
       "examples": [
-        {"args": ["2", "5"], "expect": "2", "note": "fremder Mandant, Version 1"},
-        {"args": ["3", "5"], "expect": "3", "note": "fremder Mandant, Version 2"}
+        {"args": ["2", "5"], "expect": "2", "note": "foreign tenant, version 1"},
+        {"args": ["3", "5"], "expect": "3", "note": "foreign tenant, version 2"}
       ]
     },
     {
       "id": "F04",
       "contractVersion": 1,
-      "title": "Abschluss: Versand nur aus offen, kein zweiter Versand",
+      "title": "Completion: send only from open, no second send",
       "owner": "Fachbereich Versand",
       "target": {"assembly": "Filing", "signature": "System.Int32 Filing.Core::Decide(System.Int32,System.Int32)"},
       "profiles": ["net11-release"],
@@ -110,16 +110,16 @@
       "statement": {"kind": "named", "module": "Spec.Filing", "definition": "Spec.Filing.F04"},
       "proof": {"module": "FilingCil.Decide", "theorem": "FilingCil.Decide.f04", "kind": "Manual"},
       "examples": [
-        {"args": ["2", "4"], "expect": "22", "note": "Versand fuehrt nach versandt"},
-        {"args": ["6", "4"], "expect": "6", "note": "kein Doppelversand, Version 1"},
-        {"args": ["7", "4"], "expect": "7", "note": "kein Doppelversand, Version 2"},
-        {"args": ["10", "4"], "expect": "10", "note": "kein Versand nach Storno"}
+        {"args": ["2", "4"], "expect": "22", "note": "send leads to sent"},
+        {"args": ["6", "4"], "expect": "6", "note": "no double send, version 1"},
+        {"args": ["7", "4"], "expect": "7", "note": "no double send, version 2"},
+        {"args": ["10", "4"], "expect": "10", "note": "no send after cancellation"}
       ]
     },
     {
       "id": "F05",
       "contractVersion": 1,
-      "title": "Erlaubter Fall: freigegebener offener Vorgang wird versandt",
+      "title": "Allowed case: approved open case is sent",
       "owner": "Fachbereich Versand",
       "target": {"assembly": "Filing", "signature": "System.Int32 Filing.Core::Decide(System.Int32,System.Int32)"},
       "profiles": ["net11-release"],
@@ -134,7 +134,7 @@
     {
       "id": "F06",
       "contractVersion": 1,
-      "title": "Ablehnung: unzulaessiger Sendeversuch aendert nichts",
+      "title": "Rejection: inadmissible send attempt changes nothing",
       "owner": "Fachbereich Versand",
       "target": {"assembly": "Filing", "signature": "System.Int32 Filing.Core::Decide(System.Int32,System.Int32)"},
       "profiles": ["net11-release"],
@@ -142,16 +142,16 @@
       "statement": {"kind": "named", "module": "Spec.Filing", "definition": "Spec.Filing.F06"},
       "proof": {"module": "FilingCil.Decide", "theorem": "FilingCil.Decide.f06", "kind": "Manual"},
       "examples": [
-        {"args": ["0", "4"], "expect": "0", "note": "ohne Freigabe"},
-        {"args": ["1", "4"], "expect": "1", "note": "ohne Freigabe, Version 2"},
-        {"args": ["1", "5"], "expect": "1", "note": "fremder Mandant"},
-        {"args": ["4", "4"], "expect": "-1", "note": "ungueltige Kodierung ergibt den Fehlerwert"}
+        {"args": ["0", "4"], "expect": "0", "note": "without approval"},
+        {"args": ["1", "4"], "expect": "1", "note": "without approval, version 2"},
+        {"args": ["1", "5"], "expect": "1", "note": "foreign tenant"},
+        {"args": ["4", "4"], "expect": "-1", "note": "invalid encoding yields the error value"}
       ]
     },
     {
       "id": "F07",
       "contractVersion": 1,
-      "title": "Endzustand: versandt und storniert bleiben unveraendert",
+      "title": "Final state: sent and cancelled remain unchanged",
       "owner": "Fachbereich Versand",
       "target": {"assembly": "Filing", "signature": "System.Int32 Filing.Core::Decide(System.Int32,System.Int32)"},
       "profiles": ["net11-release"],
@@ -159,10 +159,10 @@
       "statement": {"kind": "named", "module": "Spec.Filing", "definition": "Spec.Filing.F07"},
       "proof": {"module": "FilingCil.Decide", "theorem": "FilingCil.Decide.f07", "kind": "Manual"},
       "examples": [
-        {"args": ["6", "2"], "expect": "6", "note": "Aenderung nach Versand"},
-        {"args": ["8", "1"], "expect": "8", "note": "Freigabe nach Storno"},
-        {"args": ["10", "4"], "expect": "10", "note": "Versand nach Storno"},
-        {"args": ["11", "3"], "expect": "11", "note": "Storno nach Storno"}
+        {"args": ["6", "2"], "expect": "6", "note": "edit after send"},
+        {"args": ["8", "1"], "expect": "8", "note": "approval after cancellation"},
+        {"args": ["10", "4"], "expect": "10", "note": "send after cancellation"},
+        {"args": ["11", "3"], "expect": "11", "note": "cancellation after cancellation"}
       ]
     }
   ]

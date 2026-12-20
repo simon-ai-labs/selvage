@@ -1,15 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    MSBuild-SDK: enthaelt alles, was ein Projekt zum Bauen mit Pruefung braucht, ausser Lean und
-    LeanCIL selbst (die richtet eng/setup ein): CLI, Analyzer, Vertragsattribute, Build-Ziele,
-    Werkzeugfestlegung und die Lean-Bibliothek Sizzle.
+    MSBuild SDK: contains everything a project needs to build with verification, except Lean and
+    LeanCIL themselves (eng/setup installs those): CLI, analyzer, contract attributes, build targets,
+    toolchain lock and the Lean library Sizzle.
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <PackageId>Sizzle.Sdk</PackageId>
     <PackageType>MSBuildSdk</PackageType>
-    <Description>MSBuild-SDK fuer C#-Projekte, deren Regeln im Build mit Lean 4 gegen die kompilierte DLL bewiesen werden.</Description>
+    <Description>MSBuild SDK for C# projects whose rules are proven in the build with Lean 4 against the compiled DLL.</Description>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
     <NoWarn>$(NoWarn);NU5128;NU5100;CS2008</NoWarn>

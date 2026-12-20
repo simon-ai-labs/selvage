@@ -1,54 +1,54 @@
-# Vertragsdarstellung v1 (`sizzle.contract-ir/1`)
+# Contract representation v1 (`sizzle.contract-ir/1`)
 
-Die Vertragsdarstellung ist die einzige Bruecke zwischen C#-Vertrag und Lean-Solltyp. Sie entsteht
-aus `[Requires]` und `[Ensures]` an der Methode. Ihr SHA-256 (ueber die kanonische JSON-Ausgabe einer
-Regel) steht als `contractSha256` in der abgeleiteten Sollmenge und in jedem Nachweis.
+The contract representation is the only bridge between the C# contract and the Lean required type. It is
+created from `Spec.Requires` and `Spec.Ensures` in the method. Its SHA-256 (over the canonical JSON output of one
+rule) is recorded as `contractSha256` in the derived required set and in every piece of evidence.
 
-## Dokument
+## Document
 
 ```json
-{ "schema": "sizzle.contract-ir/1", "rules": [ <Regel>, ... ] }
+{ "schema": "sizzle.contract-ir/1", "rules": [ <Rule>, ... ] }
 ```
 
-## Regel
+## Rule
 
-| Feld | Bedeutung |
+| Field | Meaning |
 |---|---|
-| `rule` | Regel-ID, zum Beispiel `I01` |
-| `target.assembly` | Einfacher Assemblyname |
-| `target.type`, `target.method` | Deklarierender Typ und Methodenname |
-| `target.parameters`, `target.returns` | Typen aus `Bool`, `Int32`, `Int64` |
-| `target.signature` | CLR-Signatur, zum Beispiel `System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)` |
-| `requires` | Ausdruck vom Typ `Bool` ueber die Parameter |
-| `ensures` | Ausdruck vom Typ `Bool` ueber Parameter und Ergebnis |
+| `rule` | Rule ID, for example `I01` |
+| `target.assembly` | Simple assembly name |
+| `target.type`, `target.method` | Declaring type and method name |
+| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64` |
+| `target.signature` | CLR signature, for example `System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)` |
+| `requires` | Expression of type `Bool` over the parameters |
+| `ensures` | Expression of type `Bool` over the parameters and the result |
 
-## Ausdruck
+## Expression
 
-Jeder Knoten traegt `k` (Art) und `t` (Typ).
+Every node carries `k` (kind) and `t` (type).
 
-| `k` | Weitere Felder | Bedeutung |
+| `k` | Further fields | Meaning |
 |---|---|---|
-| `const` | `v` (Text) | Literal; `true`/`false` oder Dezimalzahl |
-| `param` | `i` | Parameter mit Index ab 0 |
-| `result` | | Rueckgabewert, nur in `ensures` |
+| `const` | `v` (text) | Literal; `true`/`false` or a decimal number |
+| `param` | `i` | Parameter with index from 0 |
+| `result` | | Return value, only in `ensures` |
 | `unary` | `op` = `not`, `neg`; `checked`; `a` (1) | Negation |
 | `binary` | `op` = `add`, `sub`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`; `checked`; `a` (2) | |
-| `cond` | `a` (3) | Bedingung, Dann-Zweig, Sonst-Zweig |
-| `widen` | `a` (1) | Erweiterung Int32 nach Int64 |
+| `cond` | `a` (3) | Condition, then branch, else branch |
+| `widen` | `a` (1) | Widening from Int32 to Int64 |
 
-## Bedeutung
+## Meaning
 
-Die Semantik ist in `proofs/Sizzle/Expr.lean` definiert und in `IrEvaluator.cs` fuer die
-Gegenfallsuche nachgebildet.
+The semantics is defined in `proofs/Sizzle/Expr.lean` and reproduced in `IrEvaluator.cs` for the
+counterexample search.
 
-- Auswertung liefert einen Wert oder einen Fehler. `checked`-Arithmetik, die den Wertebereich
-  verlaesst, ist ein Fehler; ohne `checked` wird im Zweierkomplement gerechnet.
-- `and`, `or` und `cond` werten wie in C# verkuerzt aus.
-- `Obligation`: Fuer alle Argumente, fuer die `requires` zu `true` auswertet, kehrt die Methode
-  erfolgreich zurueck, und `ensures` wertet fuer das Ergebnis zu `true` aus. Wertet `ensures` zu
-  einem Fehler aus, gilt die Regel fuer diese Eingabe als verletzt.
+- Evaluation yields a value or an error. `checked` arithmetic that leaves the value range
+  is an error; without `checked` the arithmetic is two's complement.
+- `and`, `or` and `cond` evaluate with short-circuiting as in C#.
+- `Obligation`: for all arguments for which `requires` evaluates to `true`, the method returns
+  successfully, and `ensures` evaluates to `true` for the result. If `ensures` evaluates to
+  an error, the rule counts as violated for this input.
 
-## Nicht enthalten
+## Not included
 
-Schleifen, Aufrufe, Objekte, Zeichenketten, Gleitkommazahlen, Multiplikation und Division. Regeln
-darueber verwenden `statement.kind = named` mit einer geschuetzten Lean-Definition.
+Loops, calls, objects, strings, floating point, multiplication and division. Rules
+about these use `statement.kind = named` with a protected Lean definition.

@@ -1,10 +1,10 @@
 <Project>
   <!--
-    Zielframeworks der Beispiel-Produktbibliotheken.
-    Der fixierte LeanCIL-Stand (c0e6d185) nimmt ausschliesslich Release-Assemblies fuer
-    .NETCoreApp,Version=v11.0 an. net11.0 ist deshalb das einzige Profil mit CIL-Nachweis.
-    net10.0 wird zusaetzlich gebaut und getestet, erscheint aber in keiner Freigabeliste
-    (docs/adr/ADR-02-cil-bindung.md). Mit einem SDK 10 (Entwicklungshost) entsteht nur net10.0.
+    Target frameworks of the sample product libraries.
+    The pinned LeanCIL revision (c0e6d185) accepts only Release assemblies for
+    .NETCoreApp,Version=v11.0. net11.0 is therefore the only profile with CIL evidence.
+    net10.0 is built and tested as well, but appears in no release list
+    (docs/adr/ADR-02-cil-binding.md). With an SDK 10 (development host) only net10.0 is produced.
   -->
   <PropertyGroup>
     <SizzleSdkMajor>$([System.Version]::Parse($(NETCoreSdkVersion.Split('-')[0])).Major)</SizzleSdkMajor>
@@ -13,8 +13,8 @@
     <Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>
   </PropertyGroup>
   <!--
-    Pruefung im Build fuer die Beispielprojekte. Im Repository wird die CLI aus dem Build-Ausgabe-
-    verzeichnis aufgerufen; ein Paketkonsument bekommt dieselben Dateien aus Sizzle.Build.
+    Verification in the build for the sample projects. In the repository the CLI is invoked from the
+    build output directory; a package consumer gets the same files from Sizzle.Build.
       dotnet build samples/Invoice/Invoice -c Release -p:SizzleVerifyOnBuild=true
   -->
   <PropertyGroup>

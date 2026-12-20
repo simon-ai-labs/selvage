@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Vertragsprojekt binden und in die versionierte Vertragsdarstellung uebertragen (LS-14).
-    netstandard2.0 und ohne JSON-Abhaengigkeit, damit der Analyzer dieselben Quellen einbinden kann.
+    Bind the contract project and translate it into the versioned contract representation (LS-14).
+    netstandard2.0 and without a JSON dependency, so that the analyzer can include the same sources.
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>

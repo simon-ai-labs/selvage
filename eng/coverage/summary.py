@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Fasst die Cobertura-Berichte aller Testprojekte zusammen und prueft die Schwellen.
+"""Merges the Cobertura reports of all test projects and checks the thresholds.
 
-  summary.py <verzeichnis-mit-berichten> [--min-line 90] [--min-branch 90] [--files] [--missing <datei>]
+  summary.py <directory-with-reports> [--min-line 90] [--min-branch 90] [--files] [--missing <file>]
 
-Gezaehlt wird handgeschriebener Code unter src/. Eine Zeile gilt als abgedeckt, wenn ein Testprojekt
-sie erreicht; je Verzweigungszeile zaehlt der beste Einzelwert der Testprojekte (eine vorsichtige
-Untergrenze). Rueckgabecode 0, wenn beide Schwellen erreicht sind, sonst 1.
+Handwritten code under src/ is counted. A line counts as covered if any test project reaches it;
+for each branching line the best single value of the test projects counts (a conservative
+lower bound). Exit code 0 if both thresholds are met, otherwise 1.
 """
 import argparse
 import glob
@@ -56,13 +56,13 @@ def main():
     parser.add_argument("directory")
     parser.add_argument("--min-line", type=float, default=90.0)
     parser.add_argument("--min-branch", type=float, default=90.0)
-    parser.add_argument("--files", action="store_true", help="Tabelle je Datei ausgeben")
-    parser.add_argument("--missing", help="nicht abgedeckte Zeilen dieser Datei ausgeben (Teil des Pfads)")
+    parser.add_argument("--files", action="store_true", help="print a table per file")
+    parser.add_argument("--missing", help="print the uncovered lines of this file (part of the path)")
     args = parser.parse_args()
 
     count, lines, branches = load(args.directory)
     if count == 0 or not lines:
-        print(f"Fehler: keine Abdeckungsberichte mit Code unter src/ in '{args.directory}'.", file=sys.stderr)
+        print(f"Error: no coverage reports with code under src/ in '{args.directory}'.", file=sys.stderr)
         return 1
 
     total_lines = covered_lines = total_branches = covered_branches = 0
@@ -80,21 +80,21 @@ def main():
     if args.files:
         for key, file_covered, file_total, branch_covered, branch_total in rows:
             print(f"{percent(file_covered, file_total):6.1f}%  {percent(branch_covered, branch_total):6.1f}%  "
-                  f"{file_total - file_covered:4d} Zeilen, {branch_total - branch_covered:4d} Zweige offen  {key}")
+                  f"{file_total - file_covered:4d} lines, {branch_total - branch_covered:4d} branches open  {key}")
     if args.missing:
         for key in sorted(lines):
             if args.missing.replace("\\", "/") in key:
                 open_lines = sorted(number for number, hits in lines[key].items() if hits == 0)
                 partial = sorted(number for number, (covered, total) in branches[key].items() if covered < total)
-                print(f"{key}\n  Zeilen: {open_lines}\n  Zweige: {partial}")
+                print(f"{key}\n  Lines: {open_lines}\n  Branches: {partial}")
 
     line_rate, branch_rate = percent(covered_lines, total_lines), percent(covered_branches, total_branches)
-    print(f"Zeilen:  {line_rate:.1f}% ({covered_lines}/{total_lines}), verlangt {args.min_line:.0f}%")
-    print(f"Zweige:  {branch_rate:.1f}% ({covered_branches}/{total_branches}), verlangt {args.min_branch:.0f}%")
+    print(f"Lines:     {line_rate:.1f}% ({covered_lines}/{total_lines}), required {args.min_line:.0f}%")
+    print(f"Branches:  {branch_rate:.1f}% ({covered_branches}/{total_branches}), required {args.min_branch:.0f}%")
     if line_rate < args.min_line or branch_rate < args.min_branch:
-        print("Abdeckung: NICHT erreicht.")
+        print("Coverage: NOT met.")
         return 1
-    print("Abdeckung: erreicht.")
+    print("Coverage: met.")
     return 0
 
 

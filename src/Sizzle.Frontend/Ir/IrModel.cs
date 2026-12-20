@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace Sizzle.Frontend.Ir
 {
-    /// <summary>Skalare Typen des ersten Profils (spec/contract-ir-v1.md).</summary>
+    /// <summary>Scalar types of the first profile (spec/contract-ir-v1.md).</summary>
     public enum IrType
     {
         Bool,
@@ -40,9 +40,9 @@ namespace Sizzle.Frontend.Ir
     }
 
     /// <summary>
-    /// Ein getypter Vertragsknoten. Unveraenderlich. Parameter sind ueber ihre Position gebunden,
-    /// Ganzzahlen als dezimale Zeichenfolge kodiert. Quellstellen gehoeren nicht zur Identitaet
-    /// und werden getrennt gefuehrt (<see cref="BoundRule.Sources"/>).
+    /// A typed contract node. Immutable. Parameters are bound by their position,
+    /// integers are encoded as a decimal string. Source positions are not part of the identity
+    /// and are kept separately (<see cref="BoundRule.Sources"/>).
     /// </summary>
     public sealed class IrExpr
     {
@@ -55,13 +55,13 @@ namespace Sizzle.Frontend.Ir
         public IrType Type { get; }
         public IrOp Op { get; }
 
-        /// <summary>Ueberlaufmodus fuer add, sub und neg. Sonst false.</summary>
+        /// <summary>Overflow mode for add, sub and neg. Otherwise false.</summary>
         public bool Checked { get; }
 
-        /// <summary>Konstante: "true", "false" oder dezimale Ganzzahl.</summary>
+        /// <summary>Constant: "true", "false" or a decimal integer.</summary>
         public string? Value { get; }
 
-        /// <summary>Parameterposition, beginnend bei 0.</summary>
+        /// <summary>Parameter position, starting at 0.</summary>
         public int Index { get; }
 
         public IReadOnlyList<IrExpr> Children { get; }
@@ -80,7 +80,7 @@ namespace Sizzle.Frontend.Ir
         public static IrExpr Widen(IrExpr operand) => new IrExpr(IrKind.Widen, IrType.Int64, IrOp.None, false, null, -1, new[] { operand });
     }
 
-    /// <summary>Kanonische Zielmethode einer Regel.</summary>
+    /// <summary>Canonical target method of a rule.</summary>
     public sealed class IrTarget
     {
         public IrTarget(string assembly, string declaringType, string method, IReadOnlyList<IrType> parameters, IrType returns)
@@ -90,13 +90,13 @@ namespace Sizzle.Frontend.Ir
 
         public string Assembly { get; }
 
-        /// <summary>Voll qualifizierter Typname in Metadatenform, verschachtelte Typen mit '/'.</summary>
+        /// <summary>Fully qualified type name in metadata form, nested types with '/'.</summary>
         public string DeclaringType { get; }
         public string Method { get; }
         public IReadOnlyList<IrType> Parameters { get; }
         public IrType Returns { get; }
 
-        /// <summary>Signatur in der Schreibweise von <c>leancil list</c>.</summary>
+        /// <summary>Signature in the notation of <c>leancil list</c>.</summary>
         public string Signature
         {
             get
@@ -123,7 +123,7 @@ namespace Sizzle.Frontend.Ir
         }
     }
 
-    /// <summary>Eine gebundene Regel in Vertragsdarstellung Version 1.</summary>
+    /// <summary>A bound rule in contract representation version 1.</summary>
     public sealed class IrRule
     {
         public const string Schema = "sizzle.contract-ir/1";
@@ -136,7 +136,7 @@ namespace Sizzle.Frontend.Ir
         public string Id { get; }
         public IrTarget Target { get; }
 
-        /// <summary>Vorbedingung oder null fuer true.</summary>
+        /// <summary>Precondition, or null for true.</summary>
         public IrExpr? Requires { get; }
         public IrExpr Ensures { get; }
     }

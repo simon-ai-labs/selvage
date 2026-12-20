@@ -1,84 +1,84 @@
 namespace Sizzle.Filing.Encoding;
 
-/// <summary>Phase eines Vorgangs. Die Zahlenwerte sind Teil der Kodierung.</summary>
+/// <summary>Phase of a case. The numeric values are part of the encoding.</summary>
 public enum FilingPhase
 {
-    /// <summary>Der Vorgang kann bearbeitet, freigegeben, storniert oder versandt werden.</summary>
+    /// <summary>The case can be edited, approved, cancelled or sent.</summary>
     Open = 0,
 
-    /// <summary>Die Versandabsicht wurde erzeugt. Endzustand.</summary>
+    /// <summary>The send intent was emitted. Final state.</summary>
     Sent = 1,
 
-    /// <summary>Der Vorgang wurde storniert. Endzustand.</summary>
+    /// <summary>The case was cancelled. Final state.</summary>
     Cancelled = 2,
 }
 
-/// <summary>Ereignisse des Modells. Die Zahlenwerte sind Teil der Kodierung.</summary>
+/// <summary>Events of the model. The numeric values are part of the encoding.</summary>
 public enum FilingAction
 {
-    /// <summary>Freigabeversuch durch die erstellende Person A (ohne Wirkung).</summary>
+    /// <summary>Approval attempt by the creating person A (no effect).</summary>
     ApproveA = 0,
 
-    /// <summary>Freigabe der aktuellen Version durch B.</summary>
+    /// <summary>Approval of the current version by B.</summary>
     ApproveB = 1,
 
-    /// <summary>Aenderung des Dokuments; hebt die Freigabe auf.</summary>
+    /// <summary>Change to the document; revokes the approval.</summary>
     Edit = 2,
 
-    /// <summary>Storno.</summary>
+    /// <summary>Cancellation.</summary>
     Cancel = 3,
 
-    /// <summary>Sendeversuch im eigenen Mandanten.</summary>
+    /// <summary>Send attempt within the own tenant.</summary>
     Send = 4,
 
-    /// <summary>Sendeversuch aus einem fremden Mandanten.</summary>
+    /// <summary>Send attempt from a foreign tenant.</summary>
     SendOther = 5,
 }
 
-/// <summary>Zustand eines Vorgangs im Modell: Version 1 oder 2, Freigabemerker, Phase.</summary>
+/// <summary>State of a case in the model: version 1 or 2, approval flag, phase.</summary>
 public readonly record struct FilingState(int Version, bool Approved, FilingPhase Phase)
 {
-    /// <summary>Startzustand: Version 1, nicht freigegeben, offen.</summary>
+    /// <summary>Initial state: version 1, not approved, open.</summary>
     public static FilingState Initial => new(1, false, FilingPhase.Open);
 }
 
-/// <summary>Ergebnis einer Entscheidung: Folgezustand und Versandabsicht (0 = keine).</summary>
+/// <summary>Result of a decision: successor state and send intent (0 = none).</summary>
 public readonly record struct FilingDecision(FilingState Next, int EmittedVersion)
 {
-    /// <summary>Wahr, wenn eine Versandabsicht erzeugt wurde.</summary>
+    /// <summary>True if a send intent was emitted.</summary>
     public bool Emits => EmittedVersion != 0;
 }
 
 /// <summary>
-/// Kodierung <c>state = v + 2 * a + 4 * p</c> und <c>output = next + 16 * emittedVersion</c>.
-/// Sie entspricht <c>Filing.encState</c>, <c>Filing.encAction</c> und <c>Filing.decOutput</c> in
-/// <c>proofs/Filing/Encoding.lean</c>. Ungueltige Werte werden nie als gueltiger Zustand gelesen.
+/// Encoding <c>state = v + 2 * a + 4 * p</c> and <c>output = next + 16 * emittedVersion</c>.
+/// It corresponds to <c>Filing.encState</c>, <c>Filing.encAction</c> and <c>Filing.decOutput</c> in
+/// <c>proofs/Filing/Encoding.lean</c>. Invalid values are never read as a valid state.
 /// </summary>
 public static class FilingCodec
 {
-    /// <summary>Kodiert einen Zustand. Nicht darstellbare Zustaende loesen eine Ausnahme aus.</summary>
+    /// <summary>Encodes a state. States that cannot be represented throw an exception.</summary>
     public static int Encode(FilingState state)
     {
         if (!IsValid(state))
         {
-            throw new ArgumentException($"Zustand {state} liegt ausserhalb des Modells.", nameof(state));
+            throw new ArgumentException($"State {state} lies outside the model.", nameof(state));
         }
 
         return (state.Version - 1) + (state.Approved ? 2 : 0) + 4 * (int)state.Phase;
     }
 
-    /// <summary>Kodiert ein Ereignis.</summary>
+    /// <summary>Encodes an event.</summary>
     public static int Encode(FilingAction action)
     {
         if (!Enum.IsDefined(action))
         {
-            throw new ArgumentOutOfRangeException(nameof(action), action, "Unbekanntes Ereignis.");
+            throw new ArgumentOutOfRangeException(nameof(action), action, "Unknown event.");
         }
 
         return (int)action;
     }
 
-    /// <summary>Dekodiert einen Zustand. Liefert <c>false</c> fuer jede ungueltige Zahl, auch fuer 4 und 5.</summary>
+    /// <summary>Decodes a state. Returns <c>false</c> for every invalid number, including 4 and 5.</summary>
     public static bool TryDecodeState(int code, out FilingState state)
     {
         state = default;
@@ -97,7 +97,7 @@ public static class FilingCodec
         return true;
     }
 
-    /// <summary>Dekodiert die Ausgabe des Entscheidungskerns. Der Fehlerwert und jede unbekannte Zahl ergeben <c>false</c>.</summary>
+    /// <summary>Decodes the output of the decision kernel. The error value and every unknown number yield <c>false</c>.</summary>
     public static bool TryDecodeOutput(int output, out FilingDecision decision)
     {
         decision = default;
@@ -112,7 +112,7 @@ public static class FilingCodec
             return false;
         }
 
-        // Eine Versandabsicht gibt es nur zusammen mit dem Uebergang nach "versandt" und fuer die aktuelle Version.
+        // A send intent exists only together with the transition to "sent" and for the current version.
         if (emitted != 0 && (next.Phase != FilingPhase.Sent || emitted != next.Version))
         {
             return false;
@@ -122,7 +122,7 @@ public static class FilingCodec
         return true;
     }
 
-    /// <summary>Zulaessig sind Version 1 oder 2 und jede Phase; "versandt" setzt eine Freigabe voraus.</summary>
+    /// <summary>Admissible are version 1 or 2 and every phase; "sent" requires an approval.</summary>
     public static bool IsValid(FilingState state)
         => state.Version is 1 or 2
             && Enum.IsDefined(state.Phase)

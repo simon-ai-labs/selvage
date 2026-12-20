@@ -1,0 +1,38 @@
+# ADR-01 - Contract at the method, verification in the build
+
+**Status:** accepted; replaces the first version (separate contract project with a catalog file)
+
+**Decision.** A rule is written in the method it concerns: `[Verify]` marks the method, and
+`Spec.Requires` and `Spec.Ensures` at the start of the body are the contract (second version after
+package 2.1; the first used attributes with strings and handwritten proofs, both are
+removed). `dotnet build` generates the proof and checks it against the DLL that was just built.
+A failed proof is a build error at the method. The model is Anthropic's language
+Rattle, in which code and proof are built together.
+
+**What changes compared with the implementation plan.**
+- The plan provided for a separate contract project and a hand-maintained, protected catalog.
+  That separates rule and code and makes verification a step beside development.
+- Now the source code is the only source. The required set (every method with `[Verify]`) is
+  derived on every run; its version is a hash over all rules.
+- The notation `Verify.For(...).Rule(...)` in a project of its own is kept as a second form
+  (`tests/fixtures/Invoice.Contracts`) and yields the same contract representation.
+
+**What is lost, and the replacement.** The protected catalog prevented someone from weakening
+code and rule together. With the contract in the source code, only the review of the change
+does that: a changed rule is visible in the diff, and the old evidence becomes
+invalid (SIZ4017, SIZ3001). `sizzle catalog` writes the derived required set as a file when
+a review wants to see it separately. `sizzle approve` records the required rules in
+`sizzle.required.json`; if one of them disappears, `SIZ4003` blocks.
+
+**Unchanged.** The proof cannot choose what it shows: Sizzle generates the required type from
+the contract ([spec/contract-ir-v1.md](../../spec/contract-ir-v1.md)), and the proof lemma must
+have exactly this type. Rules about state machines are also written in the method, as
+`[Transition]` with `Spec.State` and `Spec.Step`.
+
+**Technique.** The binder lowers the Spec calls into the same call chain that it already
+understands for the second notation, and maps every diagnostic back to the position in the
+expression. The build explicitly passes the verification the DLL that it produced itself.
+
+**Cross-checks.** `samples/Invoice/Acceptance/run.sh` (every broken variant aborts the build with a
+counterexample), `tests/Sizzle.Tests/EvaluatorTests.cs`
+(evidence for a different theorem is rejected with `SIZ4012`).

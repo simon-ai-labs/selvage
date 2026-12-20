@@ -3,12 +3,12 @@ using Sizzle;
 namespace Starter;
 
 /// <summary>
-/// Beispiel fuer Sizzle: die Regel steht in der Methode, der Build beweist sie.
-/// Es gibt in diesem Projekt keine Beweisdatei; Sizzle erzeugt und prueft die Beweise selbst.
+/// Example for Sizzle: the rule is written in the method, the build proves it.
+/// This project contains no proof file; Sizzle generates and checks the proofs itself.
 /// </summary>
 public static class Amounts
 {
-    /// <summary>Offener Betrag in Cent. Ueberzahlungen ergeben 0.</summary>
+    /// <summary>Outstanding amount in cents. Overpayments yield 0.</summary>
     [Verify]
     public static long Outstanding(long total, long paid)
     {
@@ -20,7 +20,7 @@ public static class Amounts
         return total > paid ? checked(total - paid) : 0L;
     }
 
-    /// <summary>Betrag nach Abzug eines Nachlasses, der den Betrag nicht uebersteigt.</summary>
+    /// <summary>Amount after deducting a discount that does not exceed the amount.</summary>
     [Verify]
     public static long ApplyDiscount(long amount, long discount)
     {
@@ -30,7 +30,7 @@ public static class Amounts
         return checked(amount - discount);
     }
 
-    /// <summary>Der groessere von zwei Betraegen.</summary>
+    /// <summary>The larger of two amounts.</summary>
     [Verify]
     public static long Larger(long a, long b)
     {
@@ -44,7 +44,7 @@ public static class Amounts
         return b;
     }
 
-    /// <summary>Summe zweier begrenzter Betraege.</summary>
+    /// <summary>Sum of two bounded amounts.</summary>
     [Verify]
     public static long Sum(long a, long b)
     {

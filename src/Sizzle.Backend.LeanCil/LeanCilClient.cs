@@ -12,13 +12,13 @@ public enum ToolOutcome
     InvalidReport,
 }
 
-/// <summary>Version und Herkunft des Pruefwerkzeugs, wie es sich selbst ausweist.</summary>
+/// <summary>Version and origin of the verifier, as it identifies itself.</summary>
 public sealed record LeanCilVersion(string Version, string Revision, string LeanToolchain);
 
-/// <summary>Auszug aus identity.json (Schema 3) einer Extraktion.</summary>
+/// <summary>Excerpt from identity.json (schema 3) of an extraction.</summary>
 public sealed record ExtractionIdentity(string AssemblyIdentity, string Mvid, string AssemblySha256, string Entry, string Profile);
 
-/// <summary>Dekodierter Bericht von <c>verify --format json</c> (Schema 2).</summary>
+/// <summary>Decoded report of <c>verify --format json</c> (schema 2).</summary>
 public sealed record VerifyReport
 {
     public required bool Verified { get; init; }
@@ -39,8 +39,8 @@ public sealed record VerifyReport
 public sealed record ToolCall<T>(ToolOutcome Outcome, T? Value, string Diagnostic, ProcessResult? Process);
 
 /// <summary>
-/// Kapselt <c>leancil</c>: list, extract, check und verify als getrennte Prozesse (LS-16).
-/// Diese Klasse trifft keine fachliche Entscheidung; sie meldet, was das Werkzeug gesagt hat.
+/// Wraps <c>leancil</c>: list, extract, check and verify as separate processes (LS-16).
+/// This class makes no business decision; it reports what the tool said.
 /// </summary>
 public sealed partial class LeanCilClient(string executable, TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment = null)
 {
@@ -65,15 +65,15 @@ public sealed partial class LeanCilClient(string executable, TimeSpan timeout, I
     {
         if (!p.Started)
         {
-            return new ToolCall<T>(ToolOutcome.NotFound, default, $"Das Pruefwerkzeug wurde nicht gefunden: {p.StandardError.Trim()}. Bitte 'sizzle doctor' ausfuehren.", p);
+            return new ToolCall<T>(ToolOutcome.NotFound, default, $"The verifier was not found: {p.StandardError.Trim()}. Please run 'sizzle doctor'.", p);
         }
 
         if (p.TimedOut)
         {
-            return new ToolCall<T>(ToolOutcome.TimedOut, default, $"Zeitueberschreitung nach {p.Elapsed.TotalSeconds:F0} s bei {what}; der Prozessbaum wurde beendet.", p);
+            return new ToolCall<T>(ToolOutcome.TimedOut, default, $"Timeout after {p.Elapsed.TotalSeconds:F0} s in {what}; the process tree was terminated.", p);
         }
 
-        return new ToolCall<T>(ToolOutcome.Failed, default, $"{what} endete mit Code {p.ExitCode}: {FirstLines(p.StandardError.Length > 0 ? p.StandardError : p.StandardOutput)}", p);
+        return new ToolCall<T>(ToolOutcome.Failed, default, $"{what} exited with code {p.ExitCode}: {FirstLines(p.StandardError.Length > 0 ? p.StandardError : p.StandardOutput)}", p);
     }
 
     public async Task<ToolCall<LeanCilVersion>> VersionAsync(CancellationToken ct = default)
@@ -89,13 +89,13 @@ public sealed partial class LeanCilClient(string executable, TimeSpan timeout, I
         var toolchain = ToolchainLine().Match(p.StandardOutput);
         if (!version.Success || !revision.Success || !toolchain.Success)
         {
-            return new ToolCall<LeanCilVersion>(ToolOutcome.InvalidReport, null, "Die Ausgabe von leancil --version hat ein unbekanntes Format.", p);
+            return new ToolCall<LeanCilVersion>(ToolOutcome.InvalidReport, null, "The output of leancil --version has an unknown format.", p);
         }
 
         return new ToolCall<LeanCilVersion>(ToolOutcome.Ok, new LeanCilVersion(version.Groups[1].Value, revision.Groups[1].Value, toolchain.Groups[1].Value), "", p);
     }
 
-    /// <summary>Kanonische Signaturen aller Methoden der Assembly.</summary>
+    /// <summary>Canonical signatures of all methods of the assembly.</summary>
     public async Task<ToolCall<IReadOnlyList<string>>> ListAsync(string assemblyPath, CancellationToken ct = default)
     {
         var p = await Run(["list", assemblyPath], null, ct).ConfigureAwait(false);
@@ -123,14 +123,14 @@ public sealed partial class LeanCilClient(string executable, TimeSpan timeout, I
         }
         catch (Exception e) when (e is IOException or JsonException or FormatException or KeyNotFoundException or InvalidOperationException)
         {
-            return new ToolCall<ExtractionIdentity>(ToolOutcome.InvalidReport, null, "identity.json ist nicht lesbar: " + e.Message, p);
+            return new ToolCall<ExtractionIdentity>(ToolOutcome.InvalidReport, null, "identity.json cannot be read: " + e.Message, p);
         }
     }
 
     /// <summary>
-    /// Stellt die Extraktion einer Methode als Editor-Modul <c>Extracted.KEY</c> im Lean-Paket bereit,
-    /// damit die Beweisdatei im Editor mit Zielen angezeigt wird. Liefert den Modulnamen. Das ist
-    /// keine Pruefung und ergibt keinen Nachweis.
+    /// Provides the extraction of a method as the editor module <c>Extracted.KEY</c> in the Lean package,
+    /// so that the proof file is shown with goals in the editor. Returns the module name. This is
+    /// not a check and yields no evidence.
     /// </summary>
     public async Task<ToolCall<string>> WorkspaceAsync(string assemblyPath, string signature, string proofFile, string proofRoot, string? theorem, CancellationToken ct = default)
     {
@@ -149,7 +149,7 @@ public sealed partial class LeanCilClient(string executable, TimeSpan timeout, I
         var match = EditorImport().Match(p.StandardOutput);
         return match.Success
             ? new ToolCall<string>(ToolOutcome.Ok, match.Groups[1].Value, "", p)
-            : new ToolCall<string>(ToolOutcome.InvalidReport, null, "leancil workspace nennt kein Editor-Modul.", p);
+            : new ToolCall<string>(ToolOutcome.InvalidReport, null, "leancil workspace names no editor module.", p);
     }
 
     [GeneratedRegex(@"Import:\s*import\s+(Extracted\.[A-Za-z0-9_]+)")]
@@ -161,7 +161,7 @@ public sealed partial class LeanCilClient(string executable, TimeSpan timeout, I
         return !p.Started || p.TimedOut || p.ExitCode != 0 ? Classify<bool>(p, "leancil check") : new ToolCall<bool>(ToolOutcome.Ok, true, "", p);
     }
 
-    /// <summary>Prueft genau einen benannten Satz. Der Originalbericht steht in <c>Process.StandardOutput</c>.</summary>
+    /// <summary>Checks exactly one named theorem. The original report is in <c>Process.StandardOutput</c>.</summary>
     public async Task<ToolCall<VerifyReport>> VerifyAsync(string outputDirectory, string proofFile, string proofRoot, string theorem,
         bool fresh, string? deepChecks, CancellationToken ct = default)
     {
@@ -190,7 +190,7 @@ public sealed partial class LeanCilClient(string executable, TimeSpan timeout, I
         catch (Exception e) when (e is JsonException or FormatException or KeyNotFoundException or InvalidOperationException)
         {
             return new ToolCall<VerifyReport>(ToolOutcome.InvalidReport, null,
-                $"Ungueltiges Berichtsformat von leancil verify (Code {p.ExitCode}): {e.Message} {FirstLines(p.StandardError)}", p);
+                $"Invalid report format from leancil verify (code {p.ExitCode}): {e.Message} {FirstLines(p.StandardError)}", p);
         }
     }
 
@@ -201,7 +201,7 @@ public sealed partial class LeanCilClient(string executable, TimeSpan timeout, I
         var schema = root.GetProperty("schema").GetInt32();
         if (schema != SupportedManifestSchema)
         {
-            throw new FormatException($"identity.json hat Schema {schema}, unterstuetzt ist {SupportedManifestSchema}.");
+            throw new FormatException($"identity.json has schema {schema}, supported is {SupportedManifestSchema}.");
         }
 
         return new ExtractionIdentity(
@@ -213,39 +213,39 @@ public sealed partial class LeanCilClient(string executable, TimeSpan timeout, I
     }
 
     /// <summary>
-    /// Dekodiert einen Bericht des Schemas 2. Jede andere Schemaversion, fehlende Pflichtfelder
-    /// oder ein unbekanntes Ergebnis fuehren zu einer <see cref="FormatException"/>: ein Bericht,
-    /// den diese Version nicht versteht, wird nie als Erfolg gelesen.
+    /// Decodes a schema 2 report. Any other schema version, missing required fields
+    /// or an unknown result lead to a <see cref="FormatException"/>: a report
+    /// that this version does not understand is never read as a success.
     /// </summary>
     public static VerifyReport DecodeVerifyReport(string json)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
-            throw new FormatException("Der Bericht ist leer.");
+            throw new FormatException("The report is empty.");
         }
 
         using var document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object)
         {
-            throw new FormatException("Der Bericht ist kein Objekt.");
+            throw new FormatException("The report is not an object.");
         }
 
         var schemaElement = root.GetProperty("schema");
         var schema = schemaElement.ValueKind == JsonValueKind.Number ? schemaElement.GetInt32() : int.Parse(schemaElement.GetString()!, System.Globalization.CultureInfo.InvariantCulture);
         if (schema != SupportedReportSchema)
         {
-            throw new FormatException($"Berichtsschema {schema} ist nicht unterstuetzt; erwartet {SupportedReportSchema}.");
+            throw new FormatException($"Report schema {schema} is not supported; expected {SupportedReportSchema}.");
         }
 
         var result = root.GetProperty("result").GetString();
         if (result is not ("verified" or "failed"))
         {
-            throw new FormatException($"Unbekanntes Ergebnis '{result}'.");
+            throw new FormatException($"Unknown result '{result}'.");
         }
 
         var verified = result == "verified";
-        var theorem = root.GetProperty("theorem").GetString() ?? throw new FormatException("theorem fehlt.");
+        var theorem = root.GetProperty("theorem").GetString() ?? throw new FormatException("theorem is missing.");
         string? entry = null, sha = null;
         if (root.TryGetProperty("method", out var method) && method.ValueKind == JsonValueKind.Object)
         {
@@ -260,7 +260,7 @@ public sealed partial class LeanCilClient(string executable, TimeSpan timeout, I
         }
         else if (verified)
         {
-            throw new FormatException("Ein verifizierter Bericht muss seine Axiome nennen.");
+            throw new FormatException("A verified report must name its axioms.");
         }
 
         var binding = new List<(string, string)>();
@@ -271,7 +271,7 @@ public sealed partial class LeanCilClient(string executable, TimeSpan timeout, I
 
         if (verified && (sha is null || entry is null || Text(root, "statement") is null))
         {
-            throw new FormatException("Ein verifizierter Bericht muss Methode, Digest und Aussage nennen.");
+            throw new FormatException("A verified report must name method, digest and statement.");
         }
 
         string? kind = null, message = null, file = null;

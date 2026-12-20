@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace Sizzle.Filing.Tests;
 
-/// <summary>Zugriff auf den Korpus und die Sollwerte des Python-Referenzmodells.</summary>
+/// <summary>Access to the corpus and the expected values of the Python reference model.</summary>
 internal static class Reference
 {
     public static readonly string[] ActionNames = ["approve_A", "approve_B", "edit", "cancel", "send", "send_other"];
@@ -27,7 +27,7 @@ internal static class Reference
             .Select(e => (e.GetProperty("state").GetInt32(), e.GetProperty("action").GetInt32()));
 }
 
-/// <summary>LS-35: Jede Kante und jede ungueltige Eingabe des Referenzkorpus gegen die kompilierte Methode.</summary>
+/// <summary>LS-35: every edge and every invalid input of the reference corpus against the compiled method.</summary>
 [TestClass]
 public sealed class CorpusTests
 {
@@ -62,7 +62,7 @@ public sealed class CorpusTests
     }
 }
 
-/// <summary>LS-36: Kodierung, Dekodierung und die typisierte Huelle.</summary>
+/// <summary>LS-36: encoding, decoding and the typed wrapper.</summary>
 [TestClass]
 public sealed class EdgeTests
 {
@@ -74,7 +74,7 @@ public sealed class EdgeTests
            where FilingCodec.IsValid(state)
            select state;
 
-    /// <summary>Das Fachmodell, unabhaengig von der Ganzzahlfunktion in C# formuliert.</summary>
+    /// <summary>The domain model, formulated in C# independently of the integer function.</summary>
     private static FilingDecision Model(FilingState s, FilingAction a)
     {
         if (s.Phase != FilingPhase.Open)
@@ -164,15 +164,15 @@ public sealed class EdgeTests
 }
 
 /// <summary>
-/// LS-39 als Laufzeitgegenprobe: Die kompilierte Methode stimmt auf einem Gitter um den gueltigen
-/// Bereich und an den Raendern von Int32 mit der Ganzzahlfunktion des Lean-Modells ueberein. Der
-/// Lean-Satz <c>FilingCil.Decide.implements</c> deckt alle Eingaben ab; dieser Test ist nur eine
-/// unabhaengige Stichprobe auf der laufenden Runtime.
+/// LS-39 as a runtime cross-check: on a grid around the valid range and at the boundaries of
+/// Int32, the compiled method agrees with the integer function of the Lean model. The
+/// Lean theorem <c>FilingCil.Decide.implements</c> covers all inputs; this test is only an
+/// independent spot check on the running runtime.
 /// </summary>
 [TestClass]
 public sealed class RefinementTests
 {
-    /// <summary>Abschrift von <c>Filing.decideInt</c> aus proofs/Filing/Encoding.lean.</summary>
+    /// <summary>Transcription of <c>Filing.decideInt</c> from proofs/Filing/Encoding.lean.</summary>
     private static long DecideInt(long state, long action)
     {
         if (state < 0 || state > 11 || action < 0 || action > 5)
@@ -227,9 +227,9 @@ public sealed class RefinementTests
 }
 
 /// <summary>
-/// LS-34: Jede der sechs Fehlervarianten wird aus derselben Quelldatei mit dem jeweiligen
-/// Uebersetzungssymbol gebaut. Die kuerzeste Ereignisfolge des Referenzmodells muss an ihrem
-/// letzten Schritt vom Korpus abweichen.
+/// LS-34: each of the six broken variants is built from the same source file with the respective
+/// compilation symbol. The shortest event sequence of the reference model must deviate from the
+/// corpus at its last step.
 /// </summary>
 [TestClass]
 public sealed class VariantTests
@@ -242,7 +242,7 @@ public sealed class VariantTests
             .Split(Path.PathSeparator)
             .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "netstandard.dll")
             .Select(p => MetadataReference.CreateFromFile(p))
-            // Die Quelldatei traegt ihre Regel als [Verify] und Spec-Aufrufe aus Sizzle.Contracts.
+            // The source file carries its rule as [Verify] and Spec calls from Sizzle.Contracts.
             .Append(MetadataReference.CreateFromFile(typeof(Sizzle.VerifyAttribute).Assembly.Location));
         var compilation = CSharpCompilation.Create(
             "Filing.Variant." + (variant ?? "Base"),
@@ -285,13 +285,13 @@ public sealed class VariantTests
             var sequence = entry.GetProperty("shortest").GetProperty(rule.GetString()!).EnumerateArray()
                 .Select(a => Array.IndexOf(Reference.ActionNames, a.GetString())).ToArray();
 
-            // Die Folge wird auf der Variante ausgefuehrt; verglichen wird jeder Schritt mit dem Korpus.
+            // The sequence is executed on the variant; every step is compared with the corpus.
             int state = 0;
             bool deviated = false;
             foreach (int action in sequence)
             {
                 int output = decide(state, action);
-                Assert.AreNotEqual(-1, output, $"{variant}: Fehlerwert in ({state}, {action})");
+                Assert.AreNotEqual(-1, output, $"{variant}: error value in ({state}, {action})");
                 if (output != corpus[(state, action)])
                 {
                     deviated = true;
@@ -301,7 +301,7 @@ public sealed class VariantTests
                 state = output & 15;
             }
 
-            Assert.IsTrue(deviated, $"{variant} weicht auf der Folge fuer {rule} nicht vom Korpus ab.");
+            Assert.IsTrue(deviated, $"{variant} does not deviate from the corpus on the sequence for {rule}.");
         }
     }
 

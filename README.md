@@ -2,7 +2,7 @@
 
 Technical developer documentation for writing contracts in C#, proving them with Lean 4 against the compiled assembly, and releasing on the result.
 
-Deutsche Fassung: [README.de.md](README.de.md). The documents under [docs/](docs) and the tool's messages are currently German; messages are quoted here as the tool prints them.
+German version: [README.de.md](README.de.md). The documents under [docs/](docs) and the tool's messages are in English; messages are quoted here as the tool prints them.
 
 ## Toolchain
 
@@ -29,11 +29,11 @@ public static long Outstanding(long total, long paid)
 
 ```text
 $ dotnet build -c Release
-  Sizzle: alle Regeln von Invoice sind fuer .../Invoice.dll bewiesen.
+  Sizzle: all rules of Invoice are proven for .../Invoice.dll.
 
 # after a defect in the code (the clamp to zero removed):
-Amounts.cs(25,9): error SIZ2001: Methode Outstanding ist widerlegt. Eingabe (total = 0, paid = 1):
-  die DLL liefert -1. Verletzt: (long result) => result >= 0L in Amounts.cs(18,22).
+Amounts.cs(25,9): error SIZ2001: Method Outstanding is refuted. Input (total = 0, paid = 1):
+  the DLL returns -1. Violated: (long result) => result >= 0L in Amounts.cs(18,22).
 ```
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
@@ -109,9 +109,9 @@ Sizzle chooses a strategy by signature and body, never by a method, type or samp
 
 | Strategy | For | How |
 |---|---|---|
-| `pfade` | `long`, `int` and `bool` parameters; return type `long`, `int` or `bool` | Follows the branches of the body (`if`, `?:`, `&&`, `\|\|`, `!`, comparisons with parameters and constants); per path first the range proof for checked addition, subtraction and multiplication by a constant, then linear arithmetic |
-| `bool-faelle` | `bool` parameters only, `bool` return | Evaluates the compiled method for every assignment; the body is arbitrary |
-| `transition-faelle` | `[Transition]` | One lemma per pair of state and action (at most 64 x 64); the body is arbitrary |
+| `paths` | `long`, `int` and `bool` parameters; return type `long`, `int` or `bool` | Follows the branches of the body (`if`, `?:`, `&&`, `\|\|`, `!`, comparisons with parameters and constants); per path first the range proof for checked addition, subtraction and multiplication by a constant, then linear arithmetic |
+| `bool-cases` | `bool` parameters only, `bool` return | Evaluates the compiled method for every assignment; the body is arbitrary |
+| `transition-cases` | `[Transition]` | One lemma per pair of state and action (at most 64 x 64); the body is arbitrary |
 
 Outside the automation, where the build reports `SIZ3001`: multiplication of two variables, division, mixing `int` and `long` in one expression, conversions, arithmetic inside comparisons, local variables, loops, calls to other methods, and statements about whole event sequences (each single transition is proven).
 
@@ -149,10 +149,10 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Case | Diagnostic |
 |---|---|
 | Code violates the rule | `SIZ2001` at the reached `return` line, with the inputs by parameter name, the actual value, and the violated postcondition with its location |
-| Disallowed second dispatch in a workflow | `SIZ2001 ... Eingabe (state = 6, action = 4): die DLL liefert 22, erwartet ist 6. ... Ereignisfolge: Start in Zustand 0, ApproveB -> Zustand 2, Send -> Zustand 6, dann Send: liefert 22.` |
+| Disallowed second dispatch in a workflow | `SIZ2001 ... Input (state = 6, action = 4): the DLL returns 22, expected 6. ... Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Send: returns 22.` |
 | Call that is not allowed in a contract | `SIZ1002` at the position in the expression |
 | No tried input satisfies the precondition | `SIZ1003` |
-| Method outside the automation | `SIZ3001 Beweis offen: ...` with the expression at which the automation ends |
+| Method outside the automation | `SIZ3001 Proof open: ...` with the expression at which the automation ends |
 | Required rule removed | `SIZ4003`, when `sizzle.required.json` names it |
 
 A counterexample is reported only with concrete inputs; for an open proof none is invented.
@@ -200,7 +200,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 ## Limitations
 
 - Whatever lies outside the three strategies stays open and blocks the build.
-- Only `net11.0` in Release is verified ([ADR-02](docs/adr/ADR-02-cil-bindung.md)).
+- Only `net11.0` in Release is verified ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - `SIZ1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
 - LeanCIL is in development: no stable version and no security commitments by its maintainers. Tried in the pilot are integer arithmetic and branches; loops, objects, calls and floating point are not.
 - The counterexample search runs the assembly under test in a child process. Verify foreign assemblies only in an isolated environment (`eng/docker/`).

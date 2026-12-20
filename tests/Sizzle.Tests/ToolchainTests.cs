@@ -6,10 +6,10 @@ namespace Sizzle.Tests;
 public sealed class ToolchainTests
 {
     [TestMethod]
-    [DataRow(28, 32L, 8, DisplayName = "viele Kerne, 32 GB: Speicher begrenzt")]
-    [DataRow(4, 64L, 4, DisplayName = "wenige Kerne: Kerne begrenzen")]
-    [DataRow(8, 2L, 1, DisplayName = "sehr wenig Speicher: mindestens ein Arbeiter")]
-    [DataRow(1, 16L, 1, DisplayName = "ein Kern")]
+    [DataRow(28, 32L, 8, DisplayName = "many cores, 32 GB: memory is the limit")]
+    [DataRow(4, 64L, 4, DisplayName = "few cores: cores are the limit")]
+    [DataRow(8, 2L, 1, DisplayName = "very little memory: at least one worker")]
+    [DataRow(1, 16L, 1, DisplayName = "one core")]
     public void LeanWorkersFollowMemoryAndCores(int processors, long gigabytes, int expected)
         => Assert.AreEqual(expected, Toolchain.LeanWorkers(processors, gigabytes << 30));
 }
@@ -31,7 +31,7 @@ public sealed class ProofPolicyScopeTests
         Assert.HasCount(1, Sizzle.Cli.Pipeline.ProofPolicy.Relevant(all, root, ["App.Open"]));
         File.WriteAllText(Path.Combine(root, "App", "Helper.lean"), "theorem h : True := by\n  sorry\n");
         Assert.HasCount(1, Sizzle.Cli.Pipeline.ProofPolicy.Relevant(Sizzle.Cli.Pipeline.ProofPolicy.Check(root), root, ["App.Done"]),
-            "Ein sorry in einer importierten Datei betrifft die Regel.");
+            "A sorry in an imported file affects the rule.");
         Directory.Delete(root, recursive: true);
     }
 }

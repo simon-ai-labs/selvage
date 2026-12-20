@@ -65,9 +65,9 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 
 | Verfahren | Fuer | Wie |
 |---|---|---|
-| `pfade` | `long`-, `int`- und `bool`-Parameter, Rueckgabe `long`, `int` oder `bool` | folgt den Verzweigungen des Rumpfs (`if`, `?:`, `&&`, `||`, `!`, Vergleiche mit Parametern und Konstanten); je Pfad zuerst der Bereichsbeweis fuer gepruefte Addition, Subtraktion und Multiplikation mit einer Konstanten, dann lineare Arithmetik |
-| `bool-faelle` | nur `bool`-Parameter, `bool`-Rueckgabe | fuehrt die kompilierte Methode fuer jede Belegung aus; der Rumpf ist beliebig |
-| `transition-faelle` | `[Transition]` | ein Hilfssatz je Paar aus Zustand und Aktion (hoechstens 64 x 64); der Rumpf ist beliebig |
+| `paths` | `long`-, `int`- und `bool`-Parameter, Rueckgabe `long`, `int` oder `bool` | folgt den Verzweigungen des Rumpfs (`if`, `?:`, `&&`, `||`, `!`, Vergleiche mit Parametern und Konstanten); je Pfad zuerst der Bereichsbeweis fuer gepruefte Addition, Subtraktion und Multiplikation mit einer Konstanten, dann lineare Arithmetik |
+| `bool-cases` | nur `bool`-Parameter, `bool`-Rueckgabe | fuehrt die kompilierte Methode fuer jede Belegung aus; der Rumpf ist beliebig |
+| `transition-cases` | `[Transition]` | ein Hilfssatz je Paar aus Zustand und Aktion (hoechstens 64 x 64); der Rumpf ist beliebig |
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples/Examples.cs)
 (zehn Methoden), [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
@@ -94,7 +94,7 @@ Schema 2 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kern
 
 - Was ausserhalb der drei Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
   der offene Beweise durchlaesst, gibt es nicht.
-- Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-bindung.md)).
+- Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - Der erste Lauf auf einem Rechner baut einmalig die gepruefte LeanCIL-Bibliothek (rund 1,2 GB,
   10 bis 40 Minuten).
 - `SIZ1003` beruht auf einer Suche ueber Probeeingaben, nicht auf einem Beweis der Unerfuellbarkeit.

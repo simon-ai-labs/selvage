@@ -3,18 +3,18 @@ using Sizzle;
 namespace Filing;
 
 /// <summary>
-/// Entscheidungskern fuer Freigabe und Versand. Eine reine Funktion ueber zwei Ganzzahlen:
+/// Decision core for approval and dispatch. A pure function over two integers:
 /// <code>
 /// state  = v + 2 * a + 4 * p     v: 0 = Version 1, 1 = Version 2
-///                                a: 1 = B hat die aktuelle Version freigegeben
-///                                p: 0 = offen, 1 = versandt, 2 = storniert
+///                                a: 1 = B has approved the current version
+///                                p: 0 = open, 1 = sent, 2 = cancelled
 /// action = 0..5                  approve_A, approve_B, edit, cancel, send, send_other
-/// output = nextState + 16 * emittedVersion     emittedVersion 0 = keine Versandabsicht
-/// Fehlerwert = -1
+/// output = nextState + 16 * emittedVersion     emittedVersion 0 = no send intent
+/// error value = -1
 /// </code>
-/// Die Kodierungen 4 und 5 (versandt ohne Freigabe) sind ungueltig. Jede ungueltige Eingabe
-/// ergibt -1; sie wird nie stillschweigend als gueltiger Zustand behandelt. Der Aufrufer prueft
-/// den Fehlerwert, bevor er die Ausgabe dekodiert.
+/// The encodings 4 and 5 (sent without approval) are invalid. Every invalid input
+/// yields -1; it is never silently treated as a valid state. The caller checks
+/// the error value before decoding the output.
 /// </summary>
 public static class Core
 {
@@ -30,7 +30,7 @@ public static class Core
     {
         Spec.State((int s) => s != 4 && s != 5);
 
-        // Angestrebter Übergang für gültige Paare aus Zustand und Ereignis.
+        // Intended transition for valid pairs of state and event.
         Spec.Step(
             state >= 4 ? state :
             action == Cancel ? state + 8 :
@@ -39,31 +39,31 @@ public static class Core
             action == Send && state == 2 ? EmitV1 :
             action == Send && state == 3 ? EmitV2 : state);
 
-        // Eine Ausgabe muss von der aktuell genehmigten Version stammen.
+        // An output must come from the currently approved version.
         Spec.Ensures((int r) => r < 16 ||
             (r == EmitV1 && state == 2) || (r == EmitV2 && state == 3));
 
-        // Selbstfreigabe bleibt wirkungslos. Eine neue Freigabe erfordert B.
+        // Self-approval has no effect. A new approval requires B.
         Spec.Ensures((int r) => (action != ApproveA || r == state) &&
             (r < 16 || state == 2 || state == 3) &&
             ((r != 2 && r != 3) || r == state || action == ApproveB));
 
-        // Nur das Ereignis des eigenen Mandanten löst eine Ausgabe aus.
+        // Only the event of the own tenant triggers an output.
         Spec.Ensures((int r) => r < 16 || action == Send);
 
-        // Versand setzt einen offenen Zustand voraus und schließt den Vorgang.
+        // Dispatch requires an open state and closes the case.
         Spec.Ensures((int r) => r < 16 ||
             (state < 4 && (r == EmitV1 || r == EmitV2)));
 
-        // Ein erlaubter Versand muss tatsächlich ausgegeben werden.
+        // A permitted dispatch must actually be emitted.
         Spec.Ensures((int r) => action != Send ||
             (state != 2 && state != 3) || r >= 16);
 
-        // Abgelehnte Sendeversuche lassen den Vorgang unverändert.
+        // Rejected send attempts leave the case unchanged.
         Spec.Ensures((int r) => (action != SendOther &&
             (action != Send || state == 2 || state == 3)) || r == state);
 
-        // Ein Endzustand bleibt unverändert.
+        // A final state stays unchanged.
         Spec.Ensures((int r) => state < 4 || r == state);
 
         if (state < 0 || state > 11 || action < 0 || action > 5)
@@ -77,35 +77,35 @@ public static class Core
         }
 
 #if MUTANT_M4
-        // Fehlervariante: Doppelversand. Ein versandter Vorgang sendet erneut.
+        // Broken variant: double dispatch. A sent case sends again.
         if ((state == 6 || state == 7) && action == 4)
         {
             return state + 16 * (state - 5);
         }
 #endif
 #if MUTANT_M6
-        // Fehlervariante: Versand nach Storno.
+        // Broken variant: dispatch after cancellation.
         if ((state == 10 || state == 11) && action == 4)
         {
             return state - 4 + 16 * (state - 9);
         }
 #endif
 
-        // Versandt oder storniert: kein Ereignis aendert den Zustand.
+        // Sent or cancelled: no event changes the state.
         if (state >= 4)
         {
             return state;
         }
 
 #if MUTANT_M2
-        // Fehlervariante: Selbstfreigabe reicht.
+        // Broken variant: self-approval is enough.
         if (action == 0)
         {
             return state < 2 ? state + 2 : state;
         }
 #endif
 
-        // Offen: state = v + 2 * a.
+        // Open: state = v + 2 * a.
         if (action == 1)
         {
             return state < 2 ? state + 2 : state;
@@ -114,7 +114,7 @@ public static class Core
         if (action == 2)
         {
 #if MUTANT_M1
-            // Fehlervariante: alte Freigabe bleibt nach der Aenderung wirksam.
+            // Broken variant: the old approval stays effective after the edit.
             return state == 0 ? 1 : state == 2 ? 3 : state;
 #else
             return state == 0 || state == 2 ? 1 : state;
@@ -127,14 +127,14 @@ public static class Core
         }
 
 #if MUTANT_M3
-        // Fehlervariante: fremder Mandant wird akzeptiert.
+        // Broken variant: a foreign tenant is accepted.
         if (action == 4 || action == 5)
 #else
         if (action == 4)
 #endif
         {
 #if MUTANT_M5
-            // Fehlervariante: jeder Versand wird blockiert.
+            // Broken variant: every dispatch is blocked.
             return state;
 #else
             return state >= 2 ? state + 4 + 16 * (state - 1) : state;

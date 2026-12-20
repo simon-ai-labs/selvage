@@ -1,11 +1,11 @@
 <Project>
-  <!-- Voreinstellungen. Jede Eigenschaft laesst sich im Projekt oder mit -p: ueberschreiben. -->
+  <!-- Defaults. Every property can be overridden in the project or with -p:. -->
   <PropertyGroup>
-    <!-- true: jeder Build prueft die Regeln dieses Projekts und scheitert, wenn eine nicht bewiesen ist. -->
+    <!-- true: every build verifies the rules of this project and fails if one is not proven. -->
     <SizzleVerifyOnBuild Condition="'$(SizzleVerifyOnBuild)' == ''">false</SizzleVerifyOnBuild>
-    <!-- true: offene Beweise sind Warnungen. Widerlegte Regeln und technische Fehler bleiben Fehler. -->
+    <!-- true: open proofs are warnings. Refuted rules and technical errors remain errors. -->
     <SizzleProfile Condition="'$(SizzleProfile)' == ''">net11-release</SizzleProfile>
-    <!-- Nur dieses Zielframework hat am festgelegten Werkzeugstand einen CIL-Nachweis. -->
+    <!-- Only this target framework has CIL evidence at the pinned toolchain revision. -->
     <SizzleTargetFramework Condition="'$(SizzleTargetFramework)' == ''">net11.0</SizzleTargetFramework>
     <SizzleTimeoutSeconds Condition="'$(SizzleTimeoutSeconds)' == ''">900</SizzleTimeoutSeconds>
     <SizzleCommand Condition="'$(SizzleCommand)' == ''">sizzle</SizzleCommand>

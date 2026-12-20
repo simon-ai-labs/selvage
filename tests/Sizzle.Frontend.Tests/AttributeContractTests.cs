@@ -5,7 +5,7 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace Sizzle.Frontend.Tests;
 
-/// <summary>Vertraege als Attribute an der Methode: gleiche Darstellung, Meldungen am Quelltext.</summary>
+/// <summary>Contracts as attributes on the method: same representation, messages at the source text.</summary>
 [TestClass]
 public sealed class AttributeContractTests
 {
@@ -20,7 +20,7 @@ public sealed class AttributeContractTests
                 root = Path.GetDirectoryName(root)!;
             }
 
-            var compilation = TestCompilation.Create("// leer").RemoveAllSyntaxTrees()
+            var compilation = TestCompilation.Create("// empty").RemoveAllSyntaxTrees()
                 .AddSyntaxTrees(CSharpSyntaxTree.ParseText(File.ReadAllText(Path.Combine(root, file)), path: file));
             var result = ContractBinder.Bind(compilation);
             Assert.IsEmpty(result.Diagnostics, string.Join("\n", result.Diagnostics));
@@ -88,8 +88,8 @@ public sealed class VerifySpecTests
         var compilation = Compile();
         Assert.IsEmpty(compilation.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).ToList());
         var result = Sizzle.Frontend.Binding.ContractBinder.Bind(compilation);
-        Assert.HasCount(4, result.Rules, "Outstanding, Larger, Twice und Product tragen eine Regel");
-        Assert.IsTrue(result.Diagnostics.Any(d => d.GetMessage().Contains("Spec.Ensures") && d.GetMessage().Contains("fehlt")), "NoRule hat keine Nachbedingung");
+        Assert.HasCount(4, result.Rules, "Outstanding, Larger, Twice and Product carry a rule");
+        Assert.IsTrue(result.Diagnostics.Any(d => d.GetMessage().Contains("Spec.Ensures") && d.GetMessage().Contains("is missing")), "NoRule has no postcondition");
         Assert.IsTrue(result.Declared.All(d => Sizzle.Frontend.Ir.SizzleRuleId.IsValid(d.Id)));
     }
 
@@ -109,12 +109,12 @@ public sealed class VerifySpecTests
         var larger = Sizzle.Frontend.Emit.AutoProof.For(Method("Larger"), compilation);
         StringAssert.Contains(larger.Proof!, "by_cases c0 : p0.toInt < p1.toInt");
 
-        // Multiplikation mit einer Konstanten: Bereichsbeweis vor der linearen Arithmetik.
+        // Multiplication by a constant: range proof before the linear arithmetic.
         var twice = Sizzle.Frontend.Emit.AutoProof.For(Method("Twice"), compilation);
         StringAssert.Contains(twice.Proof!, "CIL.checkedValues_mul_signed_i64");
-        Assert.AreEqual("pfade", twice.Strategy);
+        Assert.AreEqual("paths", twice.Strategy);
 
-        // Ausserhalb der Teilmenge: kein Beweis, aber eine Begruendung mit dem Ausdruck.
+        // Outside the subset: no proof, but a reason with the expression.
         var product = Sizzle.Frontend.Emit.AutoProof.For(Method("Product"), compilation);
         Assert.IsNull(product.Proof);
         StringAssert.Contains(product.Reason!, "a * b");
@@ -126,17 +126,17 @@ public sealed class VerifySpecTests
         using var stream = new System.IO.MemoryStream();
         Assert.IsTrue(Compile().Emit(stream).Success);
         var text = System.Text.Encoding.Latin1.GetString(stream.ToArray());
-        Assert.IsFalse(text.Contains("Requires"), "bedingte Aufrufe hinterlassen keinen Verweis auf Spec.Requires");
+        Assert.IsFalse(text.Contains("Requires"), "conditional calls leave no reference to Spec.Requires");
         Assert.IsFalse(text.Contains("Ensures"));
         stream.Position = 0;
         using var pe = new System.Reflection.PortableExecutable.PEReader(stream);
         var md = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
         var references = md.AssemblyReferences.Select(h => md.GetString(md.GetAssemblyReference(h).Name)).ToList();
-        Assert.IsFalse(references.Contains("Sizzle.Contracts"), "die ausgelieferte DLL braucht Sizzle.Contracts nicht: " + string.Join(", ", references));
+        Assert.IsFalse(references.Contains("Sizzle.Contracts"), "the shipped DLL does not need Sizzle.Contracts: " + string.Join(", ", references));
     }
 }
 
-/// <summary>Die Beispiele des Pakets 2.1: Wahrheitswerte, mehrere Nachbedingungen und [Transition].</summary>
+/// <summary>The examples of package 2.1: truth values, multiple postconditions and [Transition].</summary>
 [TestClass]
 public sealed class NativeExampleTests
 {
@@ -206,10 +206,10 @@ public sealed class NativeExampleTests
         var compilation = Compile();
         Assert.IsEmpty(compilation.GetDiagnostics().Where(d => d.Severity == Microsoft.CodeAnalysis.DiagnosticSeverity.Error).ToList());
         var result = Sizzle.Frontend.Binding.ContractBinder.Bind(compilation);
-        Assert.HasCount(2, result.Rules, "MaySend und Decide tragen eine Regel");
-        Assert.IsTrue(result.Diagnostics.Any(d => d.GetMessage().Contains("Spec.Step")), "NoStep: zu [Transition] fehlt Spec.Step");
-        Assert.IsTrue(result.Diagnostics.Any(d => d.GetMessage().Contains("Spec.State")), "Stray: Spec.State ohne [Transition]");
-        Assert.IsFalse(result.Diagnostics.Any(d => d.GetMessage().Contains("'Send'") || d.GetMessage().Contains("'Emit'")), "benannte Konstanten werden eingesetzt");
+        Assert.HasCount(2, result.Rules, "MaySend and Decide carry a rule");
+        Assert.IsTrue(result.Diagnostics.Any(d => d.GetMessage().Contains("Spec.Step")), "NoStep: Spec.Step is missing for [Transition]");
+        Assert.IsTrue(result.Diagnostics.Any(d => d.GetMessage().Contains("Spec.State")), "Stray: Spec.State without [Transition]");
+        Assert.IsFalse(result.Diagnostics.Any(d => d.GetMessage().Contains("'Send'") || d.GetMessage().Contains("'Emit'")), "named constants are inlined");
     }
 
     [TestMethod]
@@ -217,7 +217,7 @@ public sealed class NativeExampleTests
     {
         var auto = Sizzle.Frontend.Emit.AutoProof.For(Method(Compile(), "Filing", "MaySend"), Compile());
         Assert.IsNotNull(auto.Proof, auto.Reason);
-        Assert.AreEqual("bool-faelle", auto.Strategy);
+        Assert.AreEqual("bool-cases", auto.Strategy);
         Assert.Contains("cases p0 <;> cases p1 <;> cases p2 <;> cases p3 <;> cases p4", auto.Proof);
         Assert.DoesNotContain("sorry", auto.Proof);
     }
@@ -228,7 +228,7 @@ public sealed class NativeExampleTests
         var compilation = Compile();
         var auto = Sizzle.Frontend.Emit.AutoProof.For(Method(compilation, "Workflow", "Decide"), compilation);
         Assert.IsNotNull(auto.Proof, auto.Reason);
-        Assert.AreEqual("transition-faelle", auto.Strategy);
+        Assert.AreEqual("transition-cases", auto.Strategy);
         Assert.AreEqual(72, System.Text.RegularExpressions.Regex.Matches(auto.Preamble, "private theorem c_").Count);
         Assert.Contains("exact c_11_5 pre", auto.Proof);
         Assert.DoesNotContain("sorry", auto.Preamble + auto.Proof);

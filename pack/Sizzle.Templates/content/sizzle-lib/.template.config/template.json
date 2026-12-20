@@ -3,7 +3,7 @@
   "author": "simon-ai-labs",
   "classifications": [ "Library", "Sizzle", "Verification" ],
   "identity": "Sizzle.Templates.Library",
-  "name": "Sizzle-Bibliothek (bewiesene C#-Methoden)",
+  "name": "Sizzle library (proven C# methods)",
   "shortName": "sizzle",
   "sourceName": "SizzleLib",
   "tags": { "language": "C#", "type": "project" },

@@ -1,0 +1,70 @@
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace Sizzle.Frontend.Tests;
+
+/// <summary>Compiles a single file like a user project with [Verify] methods and locates diagnostics by the text they point at.</summary>
+internal static class TestSources
+{
+    private static readonly Lazy<MetadataReference[]> Platform = new(() =>
+        ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator)
+            .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
+            .Append(MetadataReference.CreateFromFile(typeof(Sizzle.Spec).Assembly.Location))
+            .ToArray());
+
+    /// <summary>With <paramref name="valid"/> the source must compile without errors; otherwise it stands for code that is still being typed.</summary>
+    public static CSharpCompilation Compile(string source, string path = "Code.cs", bool valid = true, bool contracts = true)
+    {
+        var references = contracts ? Platform.Value : Platform.Value.Take(Platform.Value.Length - 1);
+        var compilation = CSharpCompilation.Create("Sample", [CSharpSyntaxTree.ParseText(source, path: path)], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        if (valid)
+        {
+            var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+            Assert.IsEmpty(errors, "The test source must compile: " + string.Join("\n", errors.Select(e => e.ToString())));
+        }
+
+        return compilation;
+    }
+
+    public static IMethodSymbol Method(Compilation compilation, string type, string name)
+        => (IMethodSymbol)compilation.GetTypeByMetadataName(type)!.GetMembers(name).Single();
+
+    public static string Show(IEnumerable<Diagnostic> diagnostics)
+        => string.Join("\n", diagnostics.Select(d => d.ToString()));
+
+    /// <summary>The only diagnostic with this code.</summary>
+    public static Diagnostic Single(IEnumerable<Diagnostic> diagnostics, string id)
+    {
+        var all = diagnostics.ToList();
+        var matching = all.Where(d => d.Id == id).ToList();
+        Assert.HasCount(1, matching, "Expected exactly one " + id + ", got:\n" + Show(all));
+        return matching[0];
+    }
+
+    /// <summary>
+    /// The diagnostic covers exactly the given occurrence of <paramref name="snippet"/> in its file:
+    /// same line, same column and same extent.
+    /// </summary>
+    public static void AssertAt(Diagnostic diagnostic, string snippet, int occurrence = 0)
+        => AssertAt(diagnostic.Location, snippet, occurrence, diagnostic.ToString());
+
+    public static void AssertAt(Location location, string snippet, int occurrence = 0, string? what = null)
+    {
+        Assert.IsTrue(location.IsInSource, "The location must be in source: " + what);
+        var text = location.SourceTree!.GetText();
+        var source = text.ToString();
+        var index = -1;
+        for (var i = 0; i <= occurrence; i++)
+        {
+            index = source.IndexOf(snippet, index + 1, StringComparison.Ordinal);
+            Assert.IsGreaterThanOrEqualTo(0, index, "The test source does not contain occurrence " + occurrence + " of '" + snippet + "'.");
+        }
+
+        var expected = text.Lines.GetLinePosition(index);
+        var actual = location.GetLineSpan().StartLinePosition;
+        Assert.AreEqual(expected, actual, "Line and column of '" + snippet + "': " + what);
+        Assert.AreEqual(snippet, source.Substring(location.SourceSpan.Start, location.SourceSpan.Length), "Extent: " + what);
+    }
+}

@@ -8,15 +8,15 @@ using Microsoft.CodeAnalysis.Operations;
 namespace Sizzle.Frontend.Emit
 {
     /// <summary>
-    /// Erzeugt den Lean-Beweis einer Vertragsregel aus dem Rumpf der C#-Methode, damit der Anwender
-    /// keinen Beweis schreibt. Der Rumpf dient nur als Wegweiser (Fallunterscheidungen und Zeugen);
-    /// bewiesen wird ueber die aus der DLL extrahierten Instruktionen, und Lean prueft das Ergebnis.
-    /// Ein falscher Wegweiser ergibt deshalb nie einen falschen Nachweis, sondern einen offenen Beweis.
+    /// Generates the Lean proof of a contract rule from the body of the C# method, so that the user
+    /// does not write a proof. The body serves only as a guide (case distinctions and witnesses);
+    /// the proof is about the instructions extracted from the DLL, and Lean checks the result.
+    /// A wrong guide therefore never yields false evidence, but an open proof.
     ///
-    /// Drei allgemeine Verfahren, gewaehlt nach der Signatur: Pfade (long, int und bool gemischt;
-    /// Vergleiche mit Parametern und Konstanten, <c>&amp;&amp;</c>, <c>||</c>, <c>!</c>, gepruefte Addition,
-    /// Subtraktion und Multiplikation mit einer Konstanten), alle Belegungen (nur bool) und alle
-    /// Paare aus Zustand und Aktion ([Transition]). Alles andere wird mit Grund abgelehnt.
+    /// Three general strategies, chosen by the signature: paths (long, int and bool mixed;
+    /// comparisons with parameters and constants, <c>&amp;&amp;</c>, <c>||</c>, <c>!</c>, checked addition,
+    /// subtraction and multiplication by a constant), all assignments (bool only) and all
+    /// pairs of state and action ([Transition]). Everything else is rejected with a reason.
     /// </summary>
     public static class AutoProof
     {
@@ -30,16 +30,16 @@ namespace Sizzle.Frontend.Emit
                 Preamble = preamble;
             }
 
-            /// <summary>Hilfssaetze, die vor dem Satz stehen (je Fall einer bei endlichen Verfahren).</summary>
+            /// <summary>Auxiliary theorems placed before the theorem (one per case for finite strategies).</summary>
             public string Preamble { get; }
 
-            /// <summary>Name des gewaehlten allgemeinen Verfahrens.</summary>
+            /// <summary>Name of the chosen general strategy.</summary>
             public string Strategy { get; }
 
-            /// <summary>Der Taktikblock unter <c>theorem required : contract.Obligation Extracted.program 0 := by</c>.</summary>
+            /// <summary>The tactic block below <c>theorem required : contract.Obligation Extracted.program 0 := by</c>.</summary>
             public string? Proof { get; }
 
-            /// <summary>Warum die Automatik die Methode nicht abdeckt.</summary>
+            /// <summary>Why the proof generator does not cover the method.</summary>
             public string? Reason { get; }
         }
 
@@ -54,7 +54,7 @@ namespace Sizzle.Frontend.Emit
         {
         }
 
-        /// <summary>Eine Fallunterscheidung: Wahrheitswert eines Parameters, Kleiner-Vergleich oder Gleichheit.</summary>
+        /// <summary>A case distinction: truth value of a parameter, less-than comparison or equality.</summary>
         private sealed class Branch : Node
         {
             public int BoolParameter = -1;
@@ -73,7 +73,7 @@ namespace Sizzle.Frontend.Emit
             public bool Truth;
         }
 
-        /// <summary>Ein ganzzahliger Ausdruck: als Bitvektor (Zeuge) und als ganze Zahl (fuer omega).</summary>
+        /// <summary>An integer expression: as a bit vector (witness) and as an integer (for omega).</summary>
         private sealed class Term
         {
             public Kind Kind;
@@ -83,7 +83,7 @@ namespace Sizzle.Frontend.Emit
             public List<Step> Steps = new List<Step>();
         }
 
-        /// <summary>Eine gepruefte Rechenoperation, fuer die der Beweis Ueberlauffreiheit zeigen muss.</summary>
+        /// <summary>A checked arithmetic operation for which the proof must show absence of overflow.</summary>
         private sealed class Step
         {
             public string Operator = "";
@@ -130,26 +130,26 @@ namespace Sizzle.Frontend.Emit
                 || !Known(method.ReturnType, out var returns)
                 || method.Parameters.Any(p => !Known(p.Type, out _) || p.RefKind != RefKind.None))
             {
-                return new Result(null, "die Automatik behandelt statische Methoden mit ein bis sechs Parametern vom Typ long, int oder bool und einer solchen Rueckgabe");
+                return new Result(null, "the proof generator handles static methods with one to six parameters of type long, int or bool and a return value of such a type");
             }
 
             var reference = method.DeclaringSyntaxReferences.FirstOrDefault();
             if (reference is null)
             {
-                return new Result(null, "der Quelltext der Methode ist nicht verfuegbar");
+                return new Result(null, "the source text of the method is not available");
             }
 
             var syntax = reference.GetSyntax();
             if (!(compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax) is IMethodBodyOperation body))
             {
-                return new Result(null, "der Rumpf der Methode ist nicht lesbar");
+                return new Result(null, "the body of the method cannot be read");
             }
 
             var builder = new Builder { Method = method };
             Node tree;
             try
             {
-                var block = body.BlockBody ?? body.ExpressionBody ?? throw new Unsupported("die Methode hat keinen Rumpf");
+                var block = body.BlockBody ?? body.ExpressionBody ?? throw new Unsupported("the method has no body");
                 tree = Statements(builder, block.Operations.ToList(), 0, returns);
             }
             catch (Unsupported e)
@@ -191,10 +191,10 @@ namespace Sizzle.Frontend.Emit
             EmitBooleans(sb, tree, 1, kinds, 0, new Dictionary<string, bool>(), literals, ref counter, ref leaves);
             if (leaves > 256)
             {
-                return new Result(null, "die Methode hat mehr als 256 Pfade");
+                return new Result(null, "the method has more than 256 paths");
             }
 
-            return new Result(sb.ToString(), null, "pfade");
+            return new Result(sb.ToString(), null, "paths");
         }
 
         private static bool Known(ITypeSymbol type, out Kind kind)
@@ -217,9 +217,9 @@ namespace Sizzle.Frontend.Emit
         }
 
         /// <summary>
-        /// Endliches Verfahren fuer Wahrheitswerte: alle Belegungen der Parameter werden einzeln auf
-        /// den extrahierten Instruktionen ausgefuehrt und die Nachbedingung je Fall entschieden.
-        /// Der Rumpf der C#-Methode wird dafuer nicht gelesen.
+        /// Finite strategy for truth values: every assignment of the parameters is executed individually on
+        /// the extracted instructions and the postcondition is decided per case.
+        /// The body of the C# method is not read for this.
         /// </summary>
         private static Result Booleans(int arity)
         {
@@ -242,26 +242,26 @@ namespace Sizzle.Frontend.Emit
                 sb.Append("       case post => decide +kernel)\n");
             }
 
-            return new Result(sb.ToString(), null, "bool-faelle");
+            return new Result(sb.ToString(), null, "bool-cases");
         }
 
         /// <summary>
-        /// Endliches Verfahren fuer [Transition]: je Paar aus Zustand und Aktion ein eigener Hilfssatz,
-        /// der die extrahierte Methode ausfuehrt und die Nachbedingung entscheidet; Paare ausserhalb
-        /// der Vorbedingung werden als solche nachgewiesen. Der Hauptsatz fuehrt jede zulaessige Eingabe
-        /// auf genau einen dieser Faelle zurueck.
+        /// Finite strategy for [Transition]: for each pair of state and action a separate auxiliary theorem
+        /// that executes the extracted method and decides the postcondition; pairs outside
+        /// the precondition are proven to be such. The main theorem reduces every admissible input
+        /// to exactly one of these cases.
         /// </summary>
         private static Result Transition(int states, int actions)
         {
             if (states < 1 || states > 64 || actions < 1 || actions > 64)
             {
-                return new Result(null, "[Transition] braucht 1 bis 64 Zustaende und Aktionen");
+                return new Result(null, "[Transition] needs 1 to 64 states and actions");
             }
 
             string Any(string value, int count) => string.Join(" ∨ ", Enumerable.Range(0, count).Select(k => value + ".toInt = " + k));
             string Names(string name, int count) => string.Join("|", Enumerable.Repeat(name, count));
             var pre = new StringBuilder();
-            pre.Append("/-- Die Zusage fuer ein einzelnes Paar aus Zustand und Aktion. -/\n");
+            pre.Append("/-- The guarantee for a single pair of state and action. -/\n");
             pre.Append("private def Case (s a : BitVec 32) : Prop :=\n");
             pre.Append("  Holds [Val.int32 s, Val.int32 a] none contract.requires →\n");
             pre.Append("  ∃ fuel final result,\n");
@@ -297,14 +297,14 @@ namespace Sizzle.Frontend.Emit
                 }
             }
 
-            return new Result(sb.ToString(), null, "transition-faelle", pre.ToString());
+            return new Result(sb.ToString(), null, "transition-cases", pre.ToString());
         }
 
         private static Node Statements(Builder builder, List<IOperation> statements, int index, Kind returns)
         {
             if (index >= statements.Count)
             {
-                throw new Unsupported("ein Pfad der Methode endet ohne Rueckgabe");
+                throw new Unsupported("a path of the method ends without a return");
             }
 
             switch (statements[index])
@@ -313,7 +313,7 @@ namespace Sizzle.Frontend.Emit
                     return Returned(builder, ret.ReturnedValue, returns);
                 case IExpressionStatementOperation spec when spec.Operation is IInvocationOperation call
                     && call.TargetMethod.ContainingType?.Name == "Spec" && call.TargetMethod.ContainingNamespace?.ToDisplayString() == "Sizzle":
-                    // Die Regel selbst; bedingte Aufrufe stehen nicht in der DLL.
+                    // The rule itself; conditional calls are not in the DLL.
                     return Statements(builder, statements, index + 1, returns);
                 case IBlockOperation block:
                     return Statements(builder, block.Operations.Concat(statements.Skip(index + 1)).ToList(), 0, returns);
@@ -323,7 +323,7 @@ namespace Sizzle.Frontend.Emit
                     var whenFalse = Statements(builder, (branch.WhenFalse is null ? rest : new[] { branch.WhenFalse }.Concat(rest)).ToList(), 0, returns);
                     return Condition(builder, branch.Condition, whenTrue, whenFalse);
                 default:
-                    throw new Unsupported("die Anweisung '" + Show(statements[index]) + "' liegt ausserhalb der Automatik");
+                    throw new Unsupported("the statement '" + Show(statements[index]) + "' is outside the proof generator");
             }
         }
 
@@ -343,7 +343,7 @@ namespace Sizzle.Frontend.Emit
             var term = Arithmetic(builder, operation);
             if (term.Kind != returns)
             {
-                throw new Unsupported("die Rueckgabe '" + Show(operation) + "' wird im Typ umgewandelt");
+                throw new Unsupported("the return value '" + Show(operation) + "' is converted to another type");
             }
 
             return new Leaf { Value = term };
@@ -373,20 +373,20 @@ namespace Sizzle.Frontend.Emit
                     || binary.OperatorKind == BinaryOperatorKind.Multiply:
                     if (!binary.IsChecked)
                     {
-                        throw new Unsupported("'" + Show(binary) + "' rechnet ohne checked; die Automatik behandelt nur gepruefte Arithmetik");
+                        throw new Unsupported("'" + Show(binary) + "' computes without checked; the proof generator handles only checked arithmetic");
                     }
 
                     var left = Arithmetic(builder, binary.LeftOperand);
                     var right = Arithmetic(builder, binary.RightOperand);
                     if (left.Kind != right.Kind)
                     {
-                        throw new Unsupported("'" + Show(binary) + "' mischt int und long");
+                        throw new Unsupported("'" + Show(binary) + "' mixes int and long");
                     }
 
                     var multiply = binary.OperatorKind == BinaryOperatorKind.Multiply;
                     if (multiply && !left.IsLiteral && !right.IsLiteral)
                     {
-                        throw new Unsupported("'" + Show(binary) + "' multipliziert zwei Variablen; die Automatik behandelt nur die Multiplikation mit einer Konstanten");
+                        throw new Unsupported("'" + Show(binary) + "' multiplies two variables; the proof generator handles only multiplication by a constant");
                     }
 
                     var name = multiply ? "mul" : binary.OperatorKind == BinaryOperatorKind.Add ? "add" : "sub";
@@ -405,7 +405,7 @@ namespace Sizzle.Frontend.Emit
                     });
                     return whole;
                 default:
-                    throw new Unsupported("der Ausdruck '" + Show(operation) + "' liegt ausserhalb der Automatik");
+                    throw new Unsupported("the expression '" + Show(operation) + "' is outside the proof generator");
             }
         }
 
@@ -443,7 +443,7 @@ namespace Sizzle.Frontend.Emit
                     var right = Operand(builder, compare.RightOperand);
                     if (left.Kind != right.Kind)
                     {
-                        throw new Unsupported("der Vergleich '" + Show(condition) + "' mischt int und long");
+                        throw new Unsupported("the comparison '" + Show(condition) + "' mixes int and long");
                     }
 
                     switch (compare.OperatorKind)
@@ -458,7 +458,7 @@ namespace Sizzle.Frontend.Emit
                             return new Branch { Left = right, Right = left, WhenTrue = whenFalse, WhenFalse = whenTrue };
                         case BinaryOperatorKind.Equals:
                         case BinaryOperatorKind.NotEquals:
-                            // Die Variable steht links, damit die Gleichung die Form der Ausfuehrung hat.
+                            // The variable is on the left so that the equation has the shape of the execution.
                             var swap = left.IsLiteral && !right.IsLiteral;
                             var isEqual = compare.OperatorKind == BinaryOperatorKind.Equals;
                             return new Branch
@@ -470,11 +470,11 @@ namespace Sizzle.Frontend.Emit
                                 WhenFalse = isEqual ? whenFalse : whenTrue,
                             };
                         default:
-                            throw new Unsupported("der Vergleich '" + Show(condition) + "' liegt ausserhalb der Automatik");
+                            throw new Unsupported("the comparison '" + Show(condition) + "' is outside the proof generator");
                     }
 
                 default:
-                    throw new Unsupported("die Bedingung '" + Show(condition) + "' liegt ausserhalb der Automatik");
+                    throw new Unsupported("the condition '" + Show(condition) + "' is outside the proof generator");
             }
         }
 
@@ -483,7 +483,7 @@ namespace Sizzle.Frontend.Emit
             var term = Arithmetic(builder, operation);
             return term.Steps.Count == 0
                 ? term
-                : throw new Unsupported("der Operand '" + Show(operation) + "' rechnet innerhalb eines Vergleichs");
+                : throw new Unsupported("the operand '" + Show(operation) + "' computes inside a comparison");
         }
 
         private static IOperation Strip(IOperation operation)
@@ -510,7 +510,7 @@ namespace Sizzle.Frontend.Emit
             return text.Length > 60 ? text.Substring(0, 60) + "..." : text;
         }
 
-        /// <summary>Unterscheidet zuerst alle Wahrheitswerte unter den Parametern; danach sind sie konkret.</summary>
+        /// <summary>First distinguishes all truth values among the parameters; after that they are concrete.</summary>
         private static void EmitBooleans(StringBuilder sb, Node tree, int depth, List<Kind> kinds, int from, Dictionary<string, bool> known, string literals, ref int counter, ref int leaves)
         {
             var next = kinds.FindIndex(from, k => k == Kind.Bool);
@@ -549,7 +549,7 @@ namespace Sizzle.Frontend.Emit
 
                 if (branch.BoolParameter >= 0)
                 {
-                    throw new System.InvalidOperationException("Wahrheitswerte sind vor den Pfaden unterschieden.");
+                    throw new System.InvalidOperationException("Truth values are distinguished before the paths.");
                 }
 
                 var c = "c" + counter;

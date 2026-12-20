@@ -3,12 +3,12 @@ using Sizzle;
 namespace Examples;
 
 /// <summary>
-/// Zehn kleine Methoden, die Sizzle beim Build selbst beweist. Jede zeigt eine andere Form:
-/// Verzweigungen, Konstanten, zusammengesetzte Bedingungen, int, bool und gemischte Parameter.
+/// Ten small methods that Sizzle proves by itself during the build. Each shows a different form:
+/// branches, constants, compound conditions, int, bool and mixed parameters.
 /// </summary>
 public static class Limits
 {
-    // 1 · Verschachtelte Verzweigung ueber drei Parameter.
+    // 1 · Nested branch over three parameters.
     [Verify]
     public static long Clamp(long value, long min, long max)
     {
@@ -23,7 +23,7 @@ public static class Limits
         return value;
     }
 
-    // 2 · Gepruefte Subtraktion in beiden Zweigen.
+    // 2 · Checked subtraction in both branches.
     [Verify]
     public static long Distance(long a, long b)
     {
@@ -34,7 +34,7 @@ public static class Limits
         return a >= b ? checked(a - b) : checked(b - a);
     }
 
-    // 3 · Kleinster von drei Werten.
+    // 3 · Smallest of three values.
     [Verify]
     public static long Min3(long a, long b, long c)
     {
@@ -51,7 +51,7 @@ public static class Fees
 {
     private const long Flat = 250L, Cap = 1_000_000L;
 
-    // 4 · Konstante als Operand, mit Obergrenze in der Vorbedingung.
+    // 4 · Constant as an operand, with an upper bound in the precondition.
     [Verify]
     public static long AddFee(long amount)
     {
@@ -62,7 +62,7 @@ public static class Fees
         return checked(amount + Flat);
     }
 
-    // 5 · Multiplikation mit einer Konstanten.
+    // 5 · Multiplication by a constant.
     [Verify]
     public static long Twice(long amount)
     {
@@ -72,7 +72,7 @@ public static class Fees
         return checked(amount * 2L);
     }
 
-    // 6 · Zusammengesetzte Bedingung mit && und Konstanten.
+    // 6 · Compound condition with && and constants.
     [Verify]
     public static long Capped(long amount)
     {
@@ -87,7 +87,7 @@ public static class Fees
 
 public static class Checks
 {
-    // 7 · long-Parameter, bool-Rueckgabe.
+    // 7 · long parameters, bool return.
     [Verify]
     public static bool InRange(long value, long low, long high)
     {
@@ -96,7 +96,7 @@ public static class Checks
         return value >= low && value <= high;
     }
 
-    // 8 · int-Rueckgabe aus einem long-Vergleich.
+    // 8 · int return from a long comparison.
     [Verify]
     public static int Sign(long value)
     {
@@ -107,7 +107,7 @@ public static class Checks
         return value < 0L ? -1 : 0;
     }
 
-    // 9 · Gemischte Parameter: bool waehlt zwischen zwei long-Werten.
+    // 9 · Mixed parameters: bool selects between two long values.
     [Verify]
     public static long Pick(bool first, long a, long b)
     {
@@ -116,7 +116,7 @@ public static class Checks
         return first ? a : b;
     }
 
-    // 10 · int-Arithmetik mit Gleichheit und ||.
+    // 10 · int arithmetic with equality and ||.
     [Verify]
     public static int Remaining(int capacity, int used)
     {

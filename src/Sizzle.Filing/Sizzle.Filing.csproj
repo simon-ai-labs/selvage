@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Typisierte Huelle um den Entscheidungskern Filing.Core.Decide (LS-36): Kodierung, Dekodierung
-    und Behandlung des Fehlerwerts. Diese Schicht ist getestet, aber nicht formal bewiesen
+    Typed wrapper around the decision kernel Filing.Core.Decide (LS-36): encoding, decoding
+    and handling of the error value. This layer is tested but not formally proven
     (docs/assumptions.md).
   -->
   <PropertyGroup>

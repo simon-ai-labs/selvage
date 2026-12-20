@@ -1,5 +1,5 @@
-# Zwei Stufen: schnelle Tests ohne Pruefer, danach der vollstaendige Nachweis im Pruefer-Image.
-# Dieser Ablauf wurde im Piloten noch nicht auf GitHub ausgefuehrt.
+# Two stages: fast tests without the verifier, then the full evidence in the verifier image.
+# This workflow has not yet been run on GitHub during the pilot.
 name: verify
 
 on:
@@ -29,9 +29,9 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - name: Pruefer-Image bauen
+      - name: Build the verifier image
         run: docker build -f eng/docker/Dockerfile.verifier -t sizzle-verifier .
-      - name: Abnahmen und Gegenproben
+      - name: Acceptance runs and cross-checks
         run: |
           docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work sizzle-verifier bash -c '
             set -e

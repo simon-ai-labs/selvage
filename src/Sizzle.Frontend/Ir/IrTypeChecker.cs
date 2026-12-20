@@ -3,9 +3,9 @@ using System.Collections.Generic;
 namespace Sizzle.Frontend.Ir
 {
     /// <summary>
-    /// Typregeln der Vertragsdarstellung (spec/contract-ir-v1.md, Abschnitt 3).
-    /// Wird nach dem Binden und nach jedem Dekodieren fremder Daten ausgefuehrt:
-    /// falsche Indizes und Typen werden abgelehnt, bevor ein Auswerter sie sieht.
+    /// Typing rules of the contract representation (spec/contract-ir-v1.md, section 3).
+    /// Runs after binding and after every decoding of foreign data:
+    /// wrong indices and types are rejected before an evaluator sees them.
     /// </summary>
     public static class IrTypeChecker
     {
@@ -14,7 +14,7 @@ namespace Sizzle.Frontend.Ir
             var errors = new List<string>();
             if (!SizzleRuleId.IsValid(rule.Id))
             {
-                errors.Add("Regel-ID '" + rule.Id + "' ist ungueltig.");
+                errors.Add("Rule ID '" + rule.Id + "' is invalid.");
             }
 
             if (rule.Requires != null)
@@ -22,14 +22,14 @@ namespace Sizzle.Frontend.Ir
                 Check(rule.Requires, rule.Target, false, "requires", errors);
                 if (rule.Requires.Type != IrType.Bool)
                 {
-                    errors.Add("requires: Vorbedingung muss Bool sein.");
+                    errors.Add("requires: precondition must be Bool.");
                 }
             }
 
             Check(rule.Ensures, rule.Target, true, "ensures", errors);
             if (rule.Ensures.Type != IrType.Bool)
             {
-                errors.Add("ensures: Nachbedingung muss Bool sein.");
+                errors.Add("ensures: postcondition must be Bool.");
             }
 
             return errors;
@@ -47,55 +47,55 @@ namespace Sizzle.Frontend.Ir
                 case IrKind.Const:
                     if (!IrConstants.IsValid(e.Type, e.Value))
                     {
-                        errors.Add(path + ": Konstante '" + e.Value + "' passt nicht zu " + e.Type + ".");
+                        errors.Add(path + ": constant '" + e.Value + "' does not fit " + e.Type + ".");
                     }
 
                     break;
                 case IrKind.Param:
                     if (e.Index < 0 || e.Index >= target.Parameters.Count)
                     {
-                        errors.Add(path + ": Parameterindex " + e.Index + " liegt ausserhalb der Signatur.");
+                        errors.Add(path + ": parameter index " + e.Index + " is outside the signature.");
                     }
                     else if (target.Parameters[e.Index] != e.Type)
                     {
-                        errors.Add(path + ": Parameter " + e.Index + " hat Typ " + target.Parameters[e.Index] + ", nicht " + e.Type + ".");
+                        errors.Add(path + ": parameter " + e.Index + " has type " + target.Parameters[e.Index] + ", not " + e.Type + ".");
                     }
 
                     break;
                 case IrKind.Result:
                     if (!resultAllowed)
                     {
-                        errors.Add(path + ": Das Ergebnis ist in der Vorbedingung nicht verfuegbar.");
+                        errors.Add(path + ": the result is not available in the precondition.");
                     }
                     else if (target.Returns != e.Type)
                     {
-                        errors.Add(path + ": Ergebnis hat Typ " + target.Returns + ", nicht " + e.Type + ".");
+                        errors.Add(path + ": result has type " + target.Returns + ", not " + e.Type + ".");
                     }
 
                     break;
                 case IrKind.Unary:
                     if (e.Children.Count != 1)
                     {
-                        errors.Add(path + ": unary braucht genau einen Operanden.");
+                        errors.Add(path + ": unary needs exactly one operand.");
                     }
                     else if (e.Op == IrOp.Not)
                     {
-                        Require(e.Type == IrType.Bool && e.Children[0].Type == IrType.Bool && !e.Checked, path, "not erwartet Bool ohne Ueberlaufmodus.", errors);
+                        Require(e.Type == IrType.Bool && e.Children[0].Type == IrType.Bool && !e.Checked, path, "not expects Bool without overflow mode.", errors);
                     }
                     else if (e.Op == IrOp.Neg)
                     {
-                        Require(IsInt(e.Type) && e.Children[0].Type == e.Type, path, "neg erwartet einen Ganzzahloperanden desselben Typs.", errors);
+                        Require(IsInt(e.Type) && e.Children[0].Type == e.Type, path, "neg expects an integer operand of the same type.", errors);
                     }
                     else
                     {
-                        errors.Add(path + ": Operator " + e.Op + " ist nicht unaer.");
+                        errors.Add(path + ": operator " + e.Op + " is not unary.");
                     }
 
                     break;
                 case IrKind.Binary:
                     if (e.Children.Count != 2)
                     {
-                        errors.Add(path + ": binary braucht genau zwei Operanden.");
+                        errors.Add(path + ": binary needs exactly two operands.");
                         break;
                     }
 
@@ -105,24 +105,24 @@ namespace Sizzle.Frontend.Ir
                     {
                         case IrOp.Add:
                         case IrOp.Sub:
-                            Require(IsInt(e.Type) && l == e.Type && r == e.Type, path, e.Op + " erwartet zwei Ganzzahlen des Ergebnistyps.", errors);
+                            Require(IsInt(e.Type) && l == e.Type && r == e.Type, path, e.Op + " expects two integers of the result type.", errors);
                             break;
                         case IrOp.Lt:
                         case IrOp.Le:
                         case IrOp.Gt:
                         case IrOp.Ge:
-                            Require(e.Type == IrType.Bool && IsInt(l) && l == r && !e.Checked, path, e.Op + " erwartet zwei Ganzzahlen gleicher Breite.", errors);
+                            Require(e.Type == IrType.Bool && IsInt(l) && l == r && !e.Checked, path, e.Op + " expects two integers of the same width.", errors);
                             break;
                         case IrOp.Eq:
                         case IrOp.Ne:
-                            Require(e.Type == IrType.Bool && l == r && !e.Checked, path, e.Op + " erwartet zwei Operanden gleichen Typs.", errors);
+                            Require(e.Type == IrType.Bool && l == r && !e.Checked, path, e.Op + " expects two operands of the same type.", errors);
                             break;
                         case IrOp.And:
                         case IrOp.Or:
-                            Require(e.Type == IrType.Bool && l == IrType.Bool && r == IrType.Bool && !e.Checked, path, e.Op + " erwartet zwei Bool-Operanden.", errors);
+                            Require(e.Type == IrType.Bool && l == IrType.Bool && r == IrType.Bool && !e.Checked, path, e.Op + " expects two Bool operands.", errors);
                             break;
                         default:
-                            errors.Add(path + ": Operator " + e.Op + " ist nicht binaer.");
+                            errors.Add(path + ": operator " + e.Op + " is not binary.");
                             break;
                     }
 
@@ -130,19 +130,19 @@ namespace Sizzle.Frontend.Ir
                 case IrKind.Cond:
                     if (e.Children.Count != 3)
                     {
-                        errors.Add(path + ": cond braucht genau drei Operanden.");
+                        errors.Add(path + ": cond needs exactly three operands.");
                     }
                     else
                     {
-                        Require(e.Children[0].Type == IrType.Bool && e.Children[1].Type == e.Type && e.Children[2].Type == e.Type, path, "cond erwartet Bool und zwei Zweige des Ergebnistyps.", errors);
+                        Require(e.Children[0].Type == IrType.Bool && e.Children[1].Type == e.Type && e.Children[2].Type == e.Type, path, "cond expects Bool and two branches of the result type.", errors);
                     }
 
                     break;
                 case IrKind.Widen:
-                    Require(e.Children.Count == 1 && e.Type == IrType.Int64 && e.Children[0].Type == IrType.Int32, path, "widen erweitert genau Int32 nach Int64.", errors);
+                    Require(e.Children.Count == 1 && e.Type == IrType.Int64 && e.Children[0].Type == IrType.Int32, path, "widen widens exactly Int32 to Int64.", errors);
                     break;
                 default:
-                    errors.Add(path + ": unbekannter Knoten.");
+                    errors.Add(path + ": unknown node.");
                     break;
             }
         }
@@ -158,7 +158,7 @@ namespace Sizzle.Frontend.Ir
         }
     }
 
-    /// <summary>Kopie der ID-Regel aus Sizzle.Contracts, damit das Frontend ohne diese Referenz auskommt.</summary>
+    /// <summary>Copy of the ID rule from Sizzle.Contracts, so that the frontend does not need this reference.</summary>
     public static class SizzleRuleId
     {
         public static bool IsValid(string? id)
@@ -199,7 +199,7 @@ namespace Sizzle.Frontend.Ir
                 return false;
             }
 
-            // Kanonische Form: keine fuehrenden Nullen, kein Pluszeichen, kein "-0".
+            // Canonical form: no leading zeros, no plus sign, no "-0".
             if (n.ToString(System.Globalization.CultureInfo.InvariantCulture) != value)
             {
                 return false;

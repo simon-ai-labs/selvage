@@ -5,9 +5,9 @@ using System.Text.RegularExpressions;
 namespace Sizzle.Evidence;
 
 /// <summary>
-/// Der geschuetzte Pflichtkatalog (catalog.json, spec/manifest-v1.schema.json).
-/// Er legt die Sollmenge aus Regel, Methode und Zielprofil vor dem Build fest und wird
-/// unabhaengig vom Vertragsprojekt gepflegt.
+/// The protected required catalog (catalog.json, spec/manifest-v1.schema.json).
+/// It fixes the required set of rule, method and target profile before the build and is
+/// maintained independently of the contract project.
 /// </summary>
 public sealed record Catalog
 {
@@ -31,20 +31,20 @@ public sealed record CatalogRule
     [JsonRequired] public int ContractVersion { get; init; }
     [JsonRequired] public string Title { get; init; } = "";
 
-    /// <summary>Verantwortliche Rolle fuer die fachliche Freigabe.</summary>
+    /// <summary>Role responsible for the business approval.</summary>
     [JsonRequired] public string Owner { get; init; } = "";
     [JsonRequired] public CatalogTarget Target { get; init; } = new();
     [JsonRequired] public List<string> Profiles { get; init; } = [];
 
-    /// <summary>Verlangte Nachweisebene.</summary>
+    /// <summary>Required evidence level.</summary>
     [JsonRequired] public EvidenceLevel Level { get; init; }
     [JsonRequired] public CatalogStatement Statement { get; init; } = new();
     [JsonRequired] public CatalogProof Proof { get; init; } = new();
 
-    /// <summary>Fachfaelle: mindestens ein zulaessiger Eingang mit Sollwert (LS-25).</summary>
+    /// <summary>Business cases: at least one admissible input with an expected value (LS-25).</summary>
     [JsonRequired] public List<CatalogExample> Examples { get; init; } = [];
 
-    /// <summary>Optional: wird diese Regel ersetzt, steht hier die Nachfolgerin. Veraltete Regeln zaehlen nicht zur Sollmenge.</summary>
+    /// <summary>Optional: if this rule is replaced, its successor is named here. Superseded rules do not count towards the required set.</summary>
     public string? SupersededBy { get; init; }
 }
 
@@ -52,22 +52,22 @@ public sealed record CatalogTarget
 {
     [JsonRequired] public string Assembly { get; init; } = "";
 
-    /// <summary>Kanonische Signatur wie in <c>leancil list</c>.</summary>
+    /// <summary>Canonical signature as in <c>leancil list</c>.</summary>
     [JsonRequired] public string Signature { get; init; } = "";
 }
 
 public sealed record CatalogStatement
 {
-    /// <summary><c>contract</c>: Solltyp aus der Vertragsdarstellung. <c>named</c>: Solltyp ist eine geschuetzte Lean-Definition.</summary>
+    /// <summary><c>contract</c>: required type from the contract representation. <c>named</c>: required type is a protected Lean definition.</summary>
     [JsonRequired] public string Kind { get; init; } = "";
 
-    /// <summary>Bei <c>contract</c>: SHA-256 der kanonischen Regel in contract.ir.json. Bindet die freigegebene Aussage.</summary>
+    /// <summary>For <c>contract</c>: SHA-256 of the canonical rule in contract.ir.json. Binds the approved statement.</summary>
     public string? ContractSha256 { get; init; }
 
-    /// <summary>Bei <c>named</c>: Modul der geschuetzten Definition, zum Beispiel <c>Spec.Filing</c>.</summary>
+    /// <summary>For <c>named</c>: module of the protected definition, for example <c>Spec.Filing</c>.</summary>
     public string? Module { get; init; }
 
-    /// <summary>Bei <c>named</c>: voll qualifizierter Name, angewandt auf <c>Extracted.program 0</c>.</summary>
+    /// <summary>For <c>named</c>: fully qualified name, applied to <c>Extracted.program 0</c>.</summary>
     public string? Definition { get; init; }
 }
 
@@ -80,10 +80,10 @@ public sealed record CatalogProof
 
 public sealed record CatalogExample
 {
-    /// <summary>Eingaben als dezimale Zeichenfolgen in Parameterreihenfolge.</summary>
+    /// <summary>Inputs as decimal strings in parameter order.</summary>
     [JsonRequired] public List<string> Args { get; init; } = [];
 
-    /// <summary>Sollwert. <c>null</c> bedeutet: Eingabe liegt ausserhalb des Vertrags und muss von der Vorbedingung ausgeschlossen sein.</summary>
+    /// <summary>Expected value. <c>null</c> means: the input lies outside the contract and must be excluded by the precondition.</summary>
     public string? Expect { get; init; }
     public string? Note { get; init; }
 }
@@ -94,8 +94,8 @@ public sealed record CatalogLoadResult(Catalog? Catalog, IReadOnlyList<string> E
 }
 
 /// <summary>
-/// Strenger Leser fuer den Katalog (LS-13): unbekannte Felder und doppelte Schluessel werden
-/// abgelehnt, eine leere Freigabeliste ist unzulaessig, Regel-IDs sind eindeutig.
+/// Strict reader for the catalog (LS-13): unknown fields and duplicate keys are
+/// rejected, an empty release list is not allowed, rule IDs are unique.
 /// </summary>
 public static partial class CatalogLoader
 {
@@ -128,59 +128,59 @@ public static partial class CatalogLoader
         }
         catch (JsonException e)
         {
-            return new CatalogLoadResult(null, ["Katalog ist kein gueltiges Dokument: " + e.Message]);
+            return new CatalogLoadResult(null, ["The catalog is not a valid document: " + e.Message]);
         }
 
         if (catalog is null)
         {
-            return new CatalogLoadResult(null, ["Katalog ist leer."]);
+            return new CatalogLoadResult(null, ["The catalog is empty."]);
         }
 
         var errors = new List<string>();
         if (catalog.Schema != Catalog.SchemaId)
         {
-            errors.Add($"Unbekanntes Katalogschema '{catalog.Schema}', erwartet '{Catalog.SchemaId}'.");
+            errors.Add($"Unknown catalog schema '{catalog.Schema}', expected '{Catalog.SchemaId}'.");
             return new CatalogLoadResult(null, errors);
         }
 
         if (string.IsNullOrWhiteSpace(catalog.CatalogVersion))
         {
-            errors.Add("catalogVersion fehlt.");
+            errors.Add("catalogVersion is missing.");
         }
 
         if (catalog.Profiles.Count == 0)
         {
-            errors.Add("Der Katalog definiert kein Profil.");
+            errors.Add("The catalog defines no profile.");
         }
 
         var active = catalog.Rules.Where(r => r.SupersededBy is null).ToList();
         if (active.Count == 0)
         {
-            errors.Add("Eine leere Freigabeliste ist unzulaessig: der Katalog enthaelt keine aktive Regel.");
+            errors.Add("An empty release list is not allowed: the catalog contains no active rule.");
         }
 
         foreach (var duplicate in catalog.Rules.GroupBy(r => r.Id, StringComparer.Ordinal).Where(g => g.Count() > 1))
         {
-            errors.Add($"Regel-ID {duplicate.Key} ist {duplicate.Count()}-mal vergeben.");
+            errors.Add($"Rule ID {duplicate.Key} is assigned {duplicate.Count()} times.");
         }
 
         var ids = catalog.Rules.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var rule in catalog.Rules)
         {
-            var at = $"Regel {rule.Id}: ";
+            var at = $"Rule {rule.Id}: ";
             if (!RuleIdPattern().IsMatch(rule.Id))
             {
-                errors.Add(at + "ungueltige Regel-ID.");
+                errors.Add(at + "invalid rule ID.");
             }
 
             if (rule.ContractVersion < 1)
             {
-                errors.Add(at + "contractVersion muss mindestens 1 sein.");
+                errors.Add(at + "contractVersion must be at least 1.");
             }
 
             if (rule.SupersededBy is not null && !ids.Contains(rule.SupersededBy))
             {
-                errors.Add(at + $"supersededBy verweist auf die unbekannte Regel {rule.SupersededBy}.");
+                errors.Add(at + $"supersededBy refers to the unknown rule {rule.SupersededBy}.");
             }
 
             if (rule.SupersededBy is not null)
@@ -190,27 +190,27 @@ public static partial class CatalogLoader
 
             if (rule.Profiles.Count == 0)
             {
-                errors.Add(at + "kein Pflichtprofil angegeben.");
+                errors.Add(at + "no required profile given.");
             }
 
             foreach (var profile in rule.Profiles.Where(p => !catalog.Profiles.ContainsKey(p)))
             {
-                errors.Add(at + $"Profil '{profile}' ist im Katalog nicht definiert.");
+                errors.Add(at + $"profile '{profile}' is not defined in the catalog.");
             }
 
             if (rule.Profiles.Distinct(StringComparer.Ordinal).Count() != rule.Profiles.Count)
             {
-                errors.Add(at + "ein Profil ist doppelt aufgefuehrt.");
+                errors.Add(at + "a profile is listed twice.");
             }
 
             if (rule.Level is EvidenceLevel.None)
             {
-                errors.Add(at + "die verlangte Nachweisebene darf nicht None sein.");
+                errors.Add(at + "the required evidence level must not be None.");
             }
 
             if (string.IsNullOrWhiteSpace(rule.Target.Signature) || !rule.Target.Signature.Contains("::", StringComparison.Ordinal))
             {
-                errors.Add(at + "die Zielsignatur fehlt oder ist nicht kanonisch.");
+                errors.Add(at + "the target signature is missing or not canonical.");
             }
 
             switch (rule.Statement.Kind)
@@ -218,12 +218,12 @@ public static partial class CatalogLoader
                 case "contract":
                     if (rule.Statement.ContractSha256 is null || !Sha256Pattern().IsMatch(rule.Statement.ContractSha256))
                     {
-                        errors.Add(at + "statement.contractSha256 fehlt oder ist kein SHA-256 in Kleinbuchstaben.");
+                        errors.Add(at + "statement.contractSha256 is missing or not a lowercase SHA-256.");
                     }
 
                     if (rule.Statement.Module is not null || rule.Statement.Definition is not null)
                     {
-                        errors.Add(at + "module und definition sind nur bei statement.kind = named erlaubt.");
+                        errors.Add(at + "module and definition are only allowed with statement.kind = named.");
                     }
 
                     break;
@@ -231,41 +231,41 @@ public static partial class CatalogLoader
                     if (rule.Statement.Module is null || rule.Statement.Definition is null
                         || !LeanNamePattern().IsMatch(rule.Statement.Module) || !LeanNamePattern().IsMatch(rule.Statement.Definition))
                     {
-                        errors.Add(at + "statement.module und statement.definition muessen gueltige Lean-Namen sein.");
+                        errors.Add(at + "statement.module and statement.definition must be valid Lean names.");
                     }
                     else if (!rule.Statement.Module.StartsWith("Spec.", StringComparison.Ordinal))
                     {
-                        errors.Add(at + "benannte Sollaussagen muessen im geschuetzten Modulbaum Spec.* liegen.");
+                        errors.Add(at + "named required statements must live in the protected module tree Spec.*.");
                     }
 
                     if (rule.Statement.ContractSha256 is not null)
                     {
-                        errors.Add(at + "contractSha256 ist nur bei statement.kind = contract erlaubt.");
+                        errors.Add(at + "contractSha256 is only allowed with statement.kind = contract.");
                     }
 
                     break;
                 default:
-                    errors.Add(at + $"unbekannte statement.kind '{rule.Statement.Kind}'.");
+                    errors.Add(at + $"unknown statement.kind '{rule.Statement.Kind}'.");
                     break;
             }
 
             if (!LeanNamePattern().IsMatch(rule.Proof.Module) || !LeanNamePattern().IsMatch(rule.Proof.Theorem))
             {
-                errors.Add(at + "proof.module und proof.theorem muessen gueltige Lean-Namen sein.");
+                errors.Add(at + "proof.module and proof.theorem must be valid Lean names.");
             }
 
-            // Regeln ohne eigene Fachfaelle sind nur mit automatischem Beweis zulaessig; dort sucht die
-            // Pruefung selbst nach Eingaben, die die Vorbedingung erfuellen.
+            // Rules without business cases of their own are only allowed with an automated proof; there the
+            // check itself searches for inputs that satisfy the precondition.
             if (rule.Proof.Kind != ProofKind.Automated && !rule.Examples.Any(e => e.Expect is not null))
             {
-                errors.Add(at + "mindestens ein zulaessiger Eingang mit Sollwert ist erforderlich.");
+                errors.Add(at + "at least one admissible input with an expected value is required.");
             }
         }
 
         return new CatalogLoadResult(errors.Count == 0 ? catalog : null, errors);
     }
 
-    /// <summary>Die Sollmenge: jede aktive Regel in jedem ihrer Pflichtprofile.</summary>
+    /// <summary>The required set: every active rule in each of its required profiles.</summary>
     public static IReadOnlyList<(CatalogRule Rule, string Profile)> RequiredSet(Catalog catalog, string? profile = null)
         => [.. catalog.Rules.Where(r => r.SupersededBy is null)
             .SelectMany(r => r.Profiles.Select(p => (r, p)))

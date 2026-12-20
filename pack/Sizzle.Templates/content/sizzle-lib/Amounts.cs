@@ -4,8 +4,8 @@ namespace SizzleLib;
 
 public static class Amounts
 {
-    // [Verify] markiert die Methode. Spec.Requires und Spec.Ensures sind die Regel.
-    // dotnet build -c Release beweist sie fuer alle zulaessigen Eingaben gegen die gebaute DLL.
+    // [Verify] marks the method. Spec.Requires and Spec.Ensures are the rule.
+    // dotnet build -c Release proves it for all admissible inputs against the built DLL.
     [Verify]
     public static long Outstanding(long total, long paid)
     {

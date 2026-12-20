@@ -3,7 +3,7 @@ using Sizzle.Frontend.Ir;
 
 namespace Sizzle.Cli.Pipeline;
 
-/// <summary>Ergebnis der Ableitung: Katalog, zusammengefuehrte Vertraege, Assemblies und Fundstellen.</summary>
+/// <summary>Result of the derivation: catalog, merged contracts, assemblies and source locations.</summary>
 public sealed record CodeCatalogResult(
     Catalog? Catalog,
     BoundContracts Contracts,
@@ -12,13 +12,13 @@ public sealed record CodeCatalogResult(
     IReadOnlyList<string> Errors);
 
 /// <summary>
-/// Leitet die Sollmenge aus dem Quelltext ab: Jede Methode mit <c>[Verify]</c> ist eine Pflichtregel.
-/// Der Katalog entsteht bei jedem Lauf neu und ist nicht mehr von Hand zu pflegen. Die
-/// Katalogversion ist ein Hash ueber alle Regeln; jede Aenderung an einem Vertrag aendert sie.
+/// Derives the required set from the source code: every method with <c>[Verify]</c> is a required rule.
+/// The catalog is created anew on every run and no longer has to be maintained by hand. The
+/// catalog version is a hash over all rules; every change to a contract changes it.
 /// </summary>
 public static class CodeCatalog
 {
-    /// <summary>Profile, fuer die der festgelegte Werkzeugstand einen CIL-Nachweis liefert.</summary>
+    /// <summary>Profiles for which the pinned toolchain revision provides CIL evidence.</summary>
     public static readonly IReadOnlyDictionary<string, CatalogProfile> KnownProfiles = new Dictionary<string, CatalogProfile>(StringComparer.Ordinal)
     {
         ["net11-release"] = new() { TargetFramework = "net11.0", Configuration = "Release" },
@@ -30,7 +30,7 @@ public static class CodeCatalog
         var empty = new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), [], "");
         if (!KnownProfiles.TryGetValue(profile, out var facts))
         {
-            errors.Add($"{Codes.CatalogInvalid}: Das Profil '{profile}' ist nicht bekannt. Bekannt: {string.Join(", ", KnownProfiles.Keys)}.");
+            errors.Add($"{Codes.CatalogInvalid}: The profile '{profile}' is not known. Known: {string.Join(", ", KnownProfiles.Keys)}.");
             return new CodeCatalogResult(null, empty, new Dictionary<string, string>(), new Dictionary<string, CodeRule>(), errors);
         }
 
@@ -57,7 +57,7 @@ public static class CodeCatalog
             {
                 if (!rules.TryAdd(id, rule))
                 {
-                    errors.Add($"{Codes.CatalogInvalid}: Die Regel-ID {id} ist in mehreren Projekten vergeben.");
+                    errors.Add($"{Codes.CatalogInvalid}: The rule ID {id} is assigned in several projects.");
                 }
 
                 digests[id] = bound.Digests[id];
@@ -67,7 +67,7 @@ public static class CodeCatalog
             {
                 if (!sources.TryAdd(code.Id, code))
                 {
-                    errors.Add($"{Codes.CatalogInvalid}: Die Regel-ID {code.Id} ist mehrfach vergeben.");
+                    errors.Add($"{Codes.CatalogInvalid}: The rule ID {code.Id} is assigned more than once.");
                     continue;
                 }
 
@@ -87,7 +87,7 @@ public static class CodeCatalog
 
         if (entries.Count == 0)
         {
-            errors.Add($"{Codes.CatalogInvalid}: In den angegebenen Projekten traegt keine Methode ein [Verify]-Attribut.");
+            errors.Add($"{Codes.CatalogInvalid}: No method in the given projects carries a [Verify] attribute.");
             return new CodeCatalogResult(null, contracts, assemblies, sources, errors);
         }
 
@@ -101,7 +101,7 @@ public static class CodeCatalog
         };
         var catalog = draft with { CatalogVersion = "code-" + Hashing.Sha256Hex(EvidenceJson.Write(draft))[..12] };
 
-        // Dieselbe Pruefung wie fuer einen Katalog aus einer Datei.
+        // The same check as for a catalog from a file.
         var loaded = CatalogLoader.Load(EvidenceJson.Write(catalog));
         errors.AddRange(loaded.Errors.Select(e => $"{Codes.CatalogInvalid}: {e}"));
         return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors);
@@ -109,20 +109,20 @@ public static class CodeCatalog
 
     private static CatalogRule? Entry(CodeRule code, string profile, Dictionary<string, string> digests, List<string> errors)
     {
-        // Ohne Angabe gilt die Konvention <Assembly>.<Methode>.obligation.
+        // Without an explicit value the convention <Assembly>.<Method>.obligation applies.
         var method = code.Signature[(code.Signature.IndexOf("::", StringComparison.Ordinal) + 2)..code.Signature.IndexOf('(')];
         var theorem = code.Proof ?? $"{code.Assembly}.{method}.obligation";
         var cut = theorem.LastIndexOf('.');
         if (cut <= 0)
         {
-            errors.Add($"{Codes.CatalogInvalid}: Regel {code.Id}: Proof muss ein voll qualifizierter Lean-Name sein, zum Beispiel Invoice.Outstanding.obligation.");
+            errors.Add($"{Codes.CatalogInvalid}: Rule {code.Id}: Proof must be a fully qualified Lean name, for example Invoice.Outstanding.obligation.");
             return null;
         }
 
         var level = EvidenceLevel.Cil;
         if (code.Level is not null && !Enum.TryParse(code.Level, ignoreCase: false, out level))
         {
-            errors.Add($"{Codes.CatalogInvalid}: Regel {code.Id}: unbekannte Ebene '{code.Level}'. Erlaubt: Cil, CilRefinement.");
+            errors.Add($"{Codes.CatalogInvalid}: Rule {code.Id}: unknown level '{code.Level}'. Allowed: Cil, CilRefinement.");
             return null;
         }
 
@@ -136,7 +136,7 @@ public static class CodeCatalog
             var split = code.Statement!.LastIndexOf('.');
             if (split <= 0)
             {
-                errors.Add($"{Codes.CatalogInvalid}: Regel {code.Id}: Statement muss ein voll qualifizierter Lean-Name unter Spec.* sein.");
+                errors.Add($"{Codes.CatalogInvalid}: Rule {code.Id}: Statement must be a fully qualified Lean name under Spec.*.");
                 return null;
             }
 
@@ -148,7 +148,7 @@ public static class CodeCatalog
             Id = code.Id,
             ContractVersion = code.Version,
             Title = code.Title ?? method,
-            Owner = code.Owner ?? "nicht benannt",
+            Owner = code.Owner ?? "unnamed",
             Target = new CatalogTarget { Assembly = code.Assembly, Signature = code.Signature },
             Profiles = [profile],
             Level = level,

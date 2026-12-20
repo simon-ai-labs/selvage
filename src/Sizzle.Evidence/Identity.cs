@@ -4,24 +4,24 @@ using System.Text.Json.Serialization;
 
 namespace Sizzle.Evidence;
 
-/// <summary>Technische Bindung eines Auftrags an die geprueften Bytes (subject.json).</summary>
+/// <summary>Technical binding of a job to the checked bytes (subject.json).</summary>
 public sealed record SubjectIdentity
 {
     [JsonRequired] public string AssemblyName { get; init; } = "";
     [JsonRequired] public string AssemblySha256 { get; init; } = "";
 
-    /// <summary>Modulkennung. Sie allein genuegt nicht als Identitaet; massgeblich ist der Digest.</summary>
+    /// <summary>Module identifier. On its own it is not sufficient as an identity; the digest is authoritative.</summary>
     [JsonRequired] public string Mvid { get; init; } = "";
     [JsonRequired] public string Signature { get; init; } = "";
     [JsonRequired] public string MethodToken { get; init; } = "";
     [JsonRequired] public string TargetFramework { get; init; } = "";
     [JsonRequired] public string Configuration { get; init; } = "";
 
-    /// <summary>Dateiname und SHA-256 aller gebundenen Referenzen, nach Namen sortiert.</summary>
+    /// <summary>File name and SHA-256 of all bound references, sorted by name.</summary>
     [JsonRequired] public SortedDictionary<string, string> References { get; init; } = new(StringComparer.Ordinal);
 }
 
-/// <summary>Identitaet der Werkzeuge, mit denen ein Nachweis entstand.</summary>
+/// <summary>Identity of the tools that produced a piece of evidence.</summary>
 public sealed record ToolIdentity
 {
     [JsonRequired] public string LeanCilVersion { get; init; } = "";
@@ -30,7 +30,7 @@ public sealed record ToolIdentity
     [JsonRequired] public string SizzleVersion { get; init; } = "";
 }
 
-/// <summary>Festgelegter Werkzeugstand (eng/toolchain.lock.json).</summary>
+/// <summary>Pinned toolchain state (eng/toolchain.lock.json).</summary>
 public sealed record ToolchainLock
 {
     public const string SchemaId = "sizzle.toolchain-lock/1";
@@ -54,7 +54,7 @@ public sealed record LockedLeanCil
     [JsonRequired] public string License { get; init; } = "";
     public string? PackageId { get; init; }
 
-    /// <summary>Version des lokal gebauten Pakets. Entwicklungspakete tragen einen Zeitstempel.</summary>
+    /// <summary>Version of the locally built package. Development packages carry a timestamp.</summary>
     public string? PackageVersion { get; init; }
     public string? PackageSha256 { get; init; }
 }
@@ -74,9 +74,9 @@ public sealed record LockedPlatform
 }
 
 /// <summary>
-/// Deterministische Schluesselbildung (Abschnitt 16, Identitaet und Cache). Jedes Feld wird mit
-/// Namen und Laenge kodiert, die Felder sind nach Namen sortiert, alles ist UTF-8. Zwei
-/// verschiedene Eingabemengen koennen so nicht durch Verkettung denselben Strom ergeben.
+/// Deterministic key derivation (section 16, identity and cache). Every field is encoded with
+/// its name and length, the fields are sorted by name, everything is UTF-8. Two
+/// different input sets therefore cannot yield the same stream by concatenation.
 /// </summary>
 public static class Hashing
 {
@@ -101,7 +101,7 @@ public static class Hashing
         {
             if (field.Key == previous)
             {
-                throw new ArgumentException("Doppeltes Schluesselfeld: " + field.Key, nameof(fields));
+                throw new ArgumentException("Duplicate key field: " + field.Key, nameof(fields));
             }
 
             previous = field.Key;
@@ -121,7 +121,7 @@ public static class Hashing
         hash.AppendData(bytes);
     }
 
-    /// <summary>Digest eines Verzeichnisbaums: sortierte relative Pfade mit '/' und Dateidigests.</summary>
+    /// <summary>Digest of a directory tree: sorted relative paths with '/' and file digests.</summary>
     public static string TreeSha256(string root, Func<string, bool> include)
     {
         var entries = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
@@ -132,7 +132,7 @@ public static class Hashing
         return CacheKey(entries);
     }
 
-    /// <summary>Liest eine Digestdatei im Format von sha256sum: Pfade relativ zur Datei.</summary>
+    /// <summary>Reads a digest file in sha256sum format: paths relative to the file.</summary>
     public static SortedDictionary<string, string> ParseDigestFile(string text)
     {
         var result = new SortedDictionary<string, string>(StringComparer.Ordinal);
@@ -146,19 +146,19 @@ public static class Hashing
 
             if (line.Length < 67 || line[64] != ' ' || (line[65] != ' ' && line[65] != '*'))
             {
-                throw new FormatException("Keine sha256sum-Zeile: " + line);
+                throw new FormatException("Not a sha256sum line: " + line);
             }
 
             var digest = line[..64];
             if (!digest.All(c => (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
             {
-                throw new FormatException("Digest ist kein SHA-256 in Kleinbuchstaben: " + line);
+                throw new FormatException("Digest is not a lowercase SHA-256: " + line);
             }
 
             var name = line[66..].Replace('\\', '/');
             if (!result.TryAdd(name, digest))
             {
-                throw new FormatException("Doppelter Eintrag in der Digestdatei: " + name);
+                throw new FormatException("Duplicate entry in the digest file: " + name);
             }
         }
 

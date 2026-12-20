@@ -3,9 +3,9 @@ using Microsoft.CodeAnalysis;
 namespace Sizzle.Frontend.Binding
 {
     /// <summary>
-    /// Diagnosekatalog der Vertragsbindung. Analyzer und CLI verwenden dieselben Deskriptoren,
-    /// damit Editor und Pruefer dieselbe Kennung am selben Quellort melden.
-    /// SIZ1xxx bedeutet Unsupported: ein Konstrukt liegt ausserhalb des freigegebenen Profils.
+    /// Diagnostic catalog of contract binding. Analyzer and CLI use the same descriptors,
+    /// so that editor and checker report the same code at the same source location.
+    /// SIZ1xxx means Unsupported: a construct lies outside the approved profile.
     /// </summary>
     public static class SzDiagnostics
     {
@@ -15,34 +15,34 @@ namespace Sizzle.Frontend.Binding
         private static DiagnosticDescriptor D(string id, string title, string message)
             => new DiagnosticDescriptor(id, title, message, Category, DiagnosticSeverity.Error, true, helpLinkUri: Help + id.ToLowerInvariant());
 
-        public static readonly DiagnosticDescriptor UnsupportedConstruct = D("SIZ1001", "Nicht unterstuetztes Konstrukt im Vertrag",
-            "Regel {0}: '{1}' liegt ausserhalb der freigegebenen Vertragssprache");
+        public static readonly DiagnosticDescriptor UnsupportedConstruct = D("SIZ1001", "Unsupported construct in contract",
+            "Rule {0}: '{1}' is outside the approved contract language");
 
-        public static readonly DiagnosticDescriptor UnsupportedConversion = D("SIZ1006", "Nicht unterstuetzte Konversion im Vertrag",
-            "Regel {0}: {1} Konversion von {2} nach {3} ist im ersten Profil nicht zugelassen");
+        public static readonly DiagnosticDescriptor UnsupportedConversion = D("SIZ1006", "Unsupported conversion in contract",
+            "Rule {0}: {1} conversion from {2} to {3} is not allowed in the first profile");
 
-        public static readonly DiagnosticDescriptor Dynamic = D("SIZ1011", "dynamic im Vertrag",
-            "Regel {0}: dynamisch gebundene Ausdruecke sind nicht zugelassen");
+        public static readonly DiagnosticDescriptor Dynamic = D("SIZ1011", "dynamic in contract",
+            "Rule {0}: dynamically bound expressions are not allowed");
 
-        public static readonly DiagnosticDescriptor Capture = D("SIZ1004", "Zugriff auf Daten ausserhalb des Vertrags",
-            "Regel {0}: '{1}' ist weder Parameter noch Konstante; Captures und veraenderliche Daten sind nicht zugelassen");
+        public static readonly DiagnosticDescriptor Capture = D("SIZ1004", "Access to data outside the contract",
+            "Rule {0}: '{1}' is neither a parameter nor a constant; captures and mutable data are not allowed");
 
-        public static readonly DiagnosticDescriptor IncompleteRule = D("SIZ1005", "Unvollstaendige Regel",
-            "Regel {0}: {1}");
+        public static readonly DiagnosticDescriptor IncompleteRule = D("SIZ1005", "Incomplete rule",
+            "Rule {0}: {1}");
 
-        public static readonly DiagnosticDescriptor UnknownCall = D("SIZ1002", "Unbekannter Aufruf im Vertrag",
-            "Regel {0}: Aufruf von '{1}' ist nicht zugelassen; Vertraege duerfen keine Methoden aufrufen");
+        public static readonly DiagnosticDescriptor UnknownCall = D("SIZ1002", "Unknown call in contract",
+            "Rule {0}: call to '{1}' is not allowed; contracts must not call methods");
 
-        public static readonly DiagnosticDescriptor InvalidRuleId = D("SIZ1007", "Ungueltige Regel-ID",
-            "Die Regel-ID muss ein Zeichenkettenliteral der Form [A-Z][A-Z0-9]{{0,15}} sein{0}");
+        public static readonly DiagnosticDescriptor InvalidRuleId = D("SIZ1007", "Invalid rule ID",
+            "The rule ID must be a string literal of the form [A-Z][A-Z0-9]{{0,15}}{0}");
 
-        public static readonly DiagnosticDescriptor DuplicateRuleId = D("SIZ1008", "Doppelte Regel-ID",
-            "Die Regel-ID {0} ist in diesem Vertragsprojekt mehrfach vergeben");
+        public static readonly DiagnosticDescriptor DuplicateRuleId = D("SIZ1008", "Duplicate rule ID",
+            "The rule ID {0} is assigned more than once in this contract project");
 
-        public static readonly DiagnosticDescriptor UnsupportedTarget = D("SIZ1009", "Zielmethode ausserhalb des Profils",
-            "Regel {0}: {1}");
+        public static readonly DiagnosticDescriptor UnsupportedTarget = D("SIZ1009", "Target method outside the profile",
+            "Rule {0}: {1}");
 
-        public static readonly DiagnosticDescriptor OverloadedOperator = D("SIZ1010", "Ueberladener Operator im Vertrag",
-            "Regel {0}: der benutzerdefinierte Operator '{1}' ist nicht zugelassen");
+        public static readonly DiagnosticDescriptor OverloadedOperator = D("SIZ1010", "Overloaded operator in contract",
+            "Rule {0}: the user-defined operator '{1}' is not allowed");
     }
 }

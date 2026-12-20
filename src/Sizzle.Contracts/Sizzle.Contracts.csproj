@@ -1,10 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Regel-Metadaten und typisierte API. Keine Abhaengigkeit von Roslyn, LeanCIL oder einem Solver. -->
+  <!-- Rule metadata and typed API. No dependency on Roslyn, LeanCIL or a solver. -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <IsPackable>true</IsPackable>
     <PackageId>Sizzle.Contracts</PackageId>
-    <Description>Typisierte Vertragsoberflaeche fuer Sizzle. Gehoert in ein separates Vertragsprojekt, nicht in den produktiven Dienst.</Description>
+    <Description>Typed contract surface for Sizzle. Belongs in a separate contract project, not in the production service.</Description>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
