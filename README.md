@@ -1,114 +1,241 @@
-# Sizzle
+# Sizzle: Formal Verification in the .NET Build
 
-Sizzle bringt formale Verifikation direkt in den .NET-Build. Die Regel steht an der Methode,
-der Build prueft sie mit Lean 4 gegen die kompilierte DLL, und ein gescheiterter Nachweis ist ein
-Build-Fehler an der Codezeile.
+Technical developer documentation for writing contracts in C#, proving them with Lean 4 against the compiled assembly, and releasing on the result.
+
+Deutsche Fassung: [README.de.md](README.de.md). The documents under [docs/](docs) and the tool's messages are currently German; messages are quoted here as the tool prints them.
+
+## Toolchain
+
+Sizzle supports:
+
+- Contracts in ordinary C# at the method: `[Verify]`, `Spec.Requires`, `Spec.Ensures`, and `[Transition]` with `Spec.State` and `Spec.Step` for finite workflows
+- Automatic proof generation by three general strategies; the project contains no Lean file and there is no handwritten proof as a fallback
+- Proof checking with Lean 4 (`v4.35.0`) over the instructions [LeanCIL](https://github.com/NethermindEth/LeanCIL) extracts from the built assembly, bound to its SHA-256
+- Verification inside `dotnet build -c Release`; a refuted, open or missing proof is a build error at the source line
+- A Roslyn analyzer that reports invalid contracts in the editor, at the position in the expression
+- A release decision over the evidence: `sizzle approve`, `sizzle accept`, `sizzle check`
 
 ```csharp
-[Rule("I01", Title = "Restbetrag")]
-[Requires("total >= 0L && paid >= 0L")]
-[Ensures("result >= 0L && (total >= paid ? result == checked(total - paid) : result == 0L)")]
-[Example(100L, 30L, Returns = 70L)]
+[Verify]
 public static long Outstanding(long total, long paid)
-    => total > paid ? checked(total - paid) : 0L;
-```
-
-```text
-$ dotnet build -c Release -p:SizzleVerifyOnBuild=true
-  Sizzle: alle Regeln von Invoice sind fuer .../Invoice.dll bewiesen.
-
-# nach einem Fehler im Code:
-Amounts.cs(21,24): error SZ2002: Regel I01 ist widerlegt. Eingabe (30, 100): erwartet Sollwert 0, die DLL liefert -70.
-```
-
-Der Nachweis gilt fuer die DLL, nicht fuer den Quelltext: Die Methode wird mit
-[LeanCIL](https://github.com/NethermindEth/LeanCIL) aus der Assembly extrahiert, und Lean prueft
-einen Satz ueber genau diese Instruktionen und fuer alle Eingaben.
-
-Stand: interner Pilot `0.1.0-pilot.1`. Was nachgewiesen ist und was nicht, steht in
-[docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
-
-## Sizzle als Sprache
-
-Die Regel steht in der Methode, in gewoehnlichem C#. Der Build beweist sie. Im Projekt liegt
-keine Lean-Datei; Sizzle erzeugt den Beweis selbst und laesst ihn von Lean pruefen.
-
-```csharp
-using Sizzle;
-
-public static class Amounts
 {
-    [Verify]
-    public static long Outstanding(long total, long paid)
-    {
-        Spec.Requires(total >= 0L && paid >= 0L);
-        Spec.Ensures((long result) => result >= 0L &&
-            (total >= paid ? result == checked(total - paid) : result == 0L));
+    Spec.Requires(total >= 0L && paid >= 0L);
+    Spec.Ensures((long result) => result >= 0L);
+    Spec.Ensures((long result) => total >= paid ? result == checked(total - paid) : result == 0L);
 
-        return total > paid ? checked(total - paid) : 0L;
-    }
+    return total > paid ? checked(total - paid) : 0L;
 }
 ```
 
-`Spec.Requires` und `Spec.Ensures` sind bedingte Aufrufe: der Compiler prueft Namen und Typen,
-uebersetzt sie aber nicht. Die DLL enthaelt davon nichts.
+```text
+$ dotnet build -c Release
+  Sizzle: alle Regeln von Invoice sind fuer .../Invoice.dll bewiesen.
 
-Was der Build meldet (alle vier Faelle am Beispiel `samples/Starter` ausgefuehrt):
+# after a defect in the code (the clamp to zero removed):
+Amounts.cs(25,9): error SIZ2001: Methode Outstanding ist widerlegt. Eingabe (total = 0, paid = 1):
+  die DLL liefert -1. Verletzt: (long result) => result >= 0L in Amounts.cs(18,22).
+```
 
-| Fall | Meldung |
+The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
+
+State: internal pilot `0.1.0-pilot.1`. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+
+## Setup
+
+The verifier needs Lean (elan), the .NET SDK 11 and LeanCIL at the revision pinned in [`eng/toolchain.lock.json`](eng/toolchain.lock.json).
+
+**Windows (native, no administrator rights):**
+
+```powershell
+powershell -ExecutionPolicy Bypass -File eng\setup\install.ps1
+```
+
+The script places the tools under `%USERPROFILE%\.sizzle` and `%USERPROFILE%\.elan` and changes no search path; the Sizzle CLI finds them itself. `dotnet build` must use the SDK 11: `. eng\setup\env.ps1` puts it first for the current session.
+
+**Container (Linux x64):**
+
+```bash
+docker build -f eng/docker/Dockerfile.build -t sizzle-build .
+docker run --rm -v "$PWD:/work" sizzle-build samples/Invoice/Invoice/Invoice.csproj
+```
+
+`sizzle doctor --lock eng/toolchain.lock.json` checks that SDK, Lean and LeanCIL match the pinned state.
+
+The first verification on a machine builds the checked LeanCIL library once (about 1.2 GB, 10 to 40 minutes). Sizzle reports this and raises the time limit for it; the cache is under `~/.sizzle/cache`.
+
+## Projects
+
+### New project
+
+```powershell
+dotnet new install artifacts\packages\Sizzle.Templates.0.1.0-pilot.1.nupkg
+dotnet new sizzle -n MyProject
+```
+
+The template creates `MyProject.csproj` (`<Project Sdk="Sizzle.Sdk" />`), `global.json` and one proven example method. The package `Sizzle.Sdk` is not on a feed yet, so the project needs a `nuget.config` that points at `artifacts/packages` (see [samples/Starter](samples/Starter)).
+
+### Existing project
+
+Replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"` in the project file and enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json`. This is not tried for web projects (`Microsoft.NET.Sdk.Web`).
+
+### Build
+
+```bash
+dotnet build -c Release
+```
+
+Sizzle generates the proof and Lean checks it against the built DLL. Results are written to `obj/sizzle/net11-release/`: `result.json` (schema 2), `report.md` and the evidence per rule. Debug builds do not verify.
+
+## Contract language
+
+The rule is written inside the method, at the start of its body:
+
+| Element | Meaning |
 |---|---|
-| Code verletzt die Regel | `SZ2001 Methode Outstanding ist widerlegt. Eingabe (0, 1): ... die DLL liefert 1.` |
-| Unzulaessiger Aufruf im Vertrag | `SZ1006` an der Stelle im Ausdruck |
-| Keine Eingabe erfuellt die Vorbedingung | `SZ4014` |
-| Methode ausserhalb der Automatik | `SZ3001 Beweis offen: die Automatik deckt diese Methode noch nicht ab (...)` |
+| `[Verify]` | This method is proven in the Release build |
+| `Spec.Requires(condition)` | Precondition over the parameters |
+| `Spec.Ensures((T r) => condition)` | Postcondition over the parameters and the return value; several are allowed |
+| `[Transition(InitialState, StateCount, ActionCount)]` | `int Decide(int state, int action)` is the transition of a finite workflow, 1 to 64 states and 1 to 64 actions |
+| `Spec.State((int s) => ...)` | Which states within the bounds are valid |
+| `Spec.Step(expression)` | The expected next value for valid pairs of state and action |
 
-**Drei allgemeine Beweisverfahren (Stand heute).** Sizzle waehlt nach der Signatur, nie nach dem
-Methodennamen:
+Attributes and `Spec` calls are conditionally compiled: the compiler checks names and types but writes none of them into the DLL. The shipped assembly does not reference `Sizzle.Contracts`.
 
-| Verfahren | Fuer | Wie |
+No registration, no separate contract project and no Lean file are needed. A new `[Verify]` method is found and proven by the next Release build.
+
+## Proof strategies
+
+Sizzle chooses a strategy by signature and body, never by a method, type or sample name:
+
+| Strategy | For | How |
 |---|---|---|
-| `long-pfade` | ein bis sechs `long`-Parameter, `long`-Rueckgabe | folgt den Verzweigungen des Rumpfs (Vergleiche von Parametern, `if`/`?:`, je Rueckgabe hoechstens eine gepruefte Addition oder Subtraktion zweier Parameter) |
-| `bool-faelle` | ein bis sechs `bool`-Parameter, `bool`-Rueckgabe | fuehrt die kompilierte Methode fuer jede Belegung aus und entscheidet die Nachbedingung; der Rumpf ist beliebig |
-| `transition-faelle` | `[Transition]` an `int Decide(int state, int action)` | ein Hilfssatz je Paar aus Zustand und Aktion (hoechstens 64 x 64); der Rumpf ist beliebig |
+| `pfade` | `long`, `int` and `bool` parameters; return type `long`, `int` or `bool` | Follows the branches of the body (`if`, `?:`, `&&`, `\|\|`, `!`, comparisons with parameters and constants); per path first the range proof for checked addition, subtraction and multiplication by a constant, then linear arithmetic |
+| `bool-faelle` | `bool` parameters only, `bool` return | Evaluates the compiled method for every assignment; the body is arbitrary |
+| `transition-faelle` | `[Transition]` | One lemma per pair of state and action (at most 64 x 64); the body is arbitrary |
 
-Alle fuenf Beispiele des Pakets 2.1 liegen unter `samples/Native` und werden so bewiesen, ohne eine
-Lean-Datei im Projekt: `Outstanding`, `ApplyDiscount`, `Gross`, `MaySend` (fuenf `bool`) und `Decide`
-(12 Zustaende, 6 Aktionen, `Spec.State`, `Spec.Step` und sieben `Spec.Ensures`).
+Outside the automation, where the build reports `SIZ3001`: multiplication of two variables, division, mixing `int` and `long` in one expression, conversions, arithmetic inside comparisons, local variables, loops, calls to other methods, and statements about whole event sequences (each single transition is proven).
 
-Ausserhalb der Automatik liegen weiterhin: `long`-Methoden mit Konstanten als Operanden, `&&`/`||`
-in Bedingungen oder Multiplikation, gemischte Parametertypen und Aussagen ueber ganze Ereignisfolgen
-(bewiesen wird jeder einzelne Schritt). Dafuer meldet der Build `SZ3001 Beweis offen`. Der alte Weg
-ueber `[Rule]`, `[Requires]`, `[Ensures]` mit handgeschriebenem Beweis (`samples/Invoice`) besteht
-noch und soll nach Paket 2.1 entfallen.
+Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples/Examples.cs) (ten methods), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
-## Wichtigste Einschraenkungen
+## Diagnostics
 
-- Fuer `[Verify]`-Methoden erzeugt Sizzle den Beweis selbst; was ausserhalb der drei Verfahren liegt,
-  bleibt offen und blockiert den Build.
-- Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-bindung.md)).
-- Der erste Lauf auf einem Rechner baut einmalig die gepruefte LeanCIL-Bibliothek (rund 1,2 GB,
-  10 bis 40 Minuten). Der Container bringt sie fertig mit.
-- Vertraege decken `bool`, `int`, `long` mit Vergleich, Addition, Subtraktion und Bedingung ab.
+Every diagnostic blocks the build. There is no switch, property or default that lets an open proof pass.
 
-## Aufbau
+### Status and exit codes
 
-| Pfad | Inhalt |
+| Status | Meaning | Exit code |
+|---|---|---|
+| `Proven` | Theorem checked, all bindings match | `0` |
+| `Refuted` | A concrete counterexample on the DLL exists (`SIZ2001`, `SIZ2002`) | `2` |
+| `Unknown` | Proof open, time or resource limit (`SIZ3001`, `SIZ3002`) | `3` |
+| `Unsupported` | The method is outside what LeanCIL extracts (`SIZ1101`) | `3` |
+| `Error` | Evidence is missing, does not match or was altered (`SIZ40xx`) | `4` |
+
+When several are present, `4` takes precedence over `2`, and `2` over `3`.
+
+### Code ranges
+
+| Range | Raised by | Examples |
+|---|---|---|
+| `SIZ10xx`, `SIZ1101` | Contract binding; analyzer in the editor and in the build | `SIZ1001` unsupported construct or type, `SIZ1002` call that is not allowed, `SIZ1005` incomplete rule |
+| `SIZ20xx` | Verification result, refuted | `SIZ2001` counterexample with concrete inputs |
+| `SIZ30xx` | Verification result, open | `SIZ3001` proof open, `SIZ3002` resource limit of Lean reached |
+| `SIZ40xx` | Technical and evidence errors | `SIZ4001` verifier component missing, `SIZ4002` evidence belongs to another DLL, `SIZ4003` required rule removed, `SIZ4008` axiom not allowed, `SIZ4012` a different theorem was checked, `SIZ4017` evidence altered |
+
+The complete list is [docs/diagnostics.md](docs/diagnostics.md).
+
+### What the build reports
+
+| Case | Diagnostic |
 |---|---|
-| `src/Sizzle.Contracts` | Attribute `[Rule]`, `[Requires]`, `[Ensures]`, `[Example]` |
-| `src/Sizzle.Frontend` | Bindet Vertraege an die Vertragsdarstellung (IR v1) und erzeugt Lean-Solltypen |
-| `src/Sizzle.Analyzers` | Meldet ungueltige Vertraege beim Tippen, zeichengenau im Attribut |
-| `src/Sizzle.Backend.LeanCil` | Aufruf von `leancil` und Dekodierung seiner Berichte |
-| `src/Sizzle.Evidence` | Nachweisformat, Soll-Ist-Abgleich und Freigabeentscheidung |
-| `src/Sizzle.Cli` | `sizzle verify / check / catalog / emit-lean / doctor / inspect` |
-| `pack/Sizzle.Sdk` | MSBuild-SDK: Compiler, Attribute, Analyzer, CLI und Lean-Bibliothek in einem Paket |
-| `pack/Sizzle.Build` | MSBuild-Ziel, das die Pruefung in `dotnet build` einhaengt |
-| `eng/setup`, `eng/docker` | Einrichtung des Pruefers unter Windows; Kompilierungscontainer |
-| `proofs/` | Lean-Bibliothek `Sizzle` und die Beweise der Beispiele |
-| `samples/Invoice`, `samples/Filing` | Zwei Beispielprojekte als Prueflinge |
-| `tests/` | Komponententests, Gegenproben, Abnahmeskripte |
+| Code violates the rule | `SIZ2001` at the reached `return` line, with the inputs by parameter name, the actual value, and the violated postcondition with its location |
+| Disallowed second dispatch in a workflow | `SIZ2001 ... Eingabe (state = 6, action = 4): die DLL liefert 22, erwartet ist 6. ... Ereignisfolge: Start in Zustand 0, ApproveB -> Zustand 2, Send -> Zustand 6, dann Send: liefert 22.` |
+| Call that is not allowed in a contract | `SIZ1002` at the position in the expression |
+| No tried input satisfies the precondition | `SIZ1003` |
+| Method outside the automation | `SIZ3001 Beweis offen: ...` with the expression at which the automation ends |
+| Required rule removed | `SIZ4003`, when `sizzle.required.json` names it |
 
-Einstieg: [docs/quickstart.md](docs/quickstart.md).
+A counterexample is reported only with concrete inputs; for an open proof none is invented.
 
-## Lizenz
+## Release
 
-MIT, siehe [LICENSE](LICENSE): frei nutzbar, veraenderbar und weitergebbar, auch kommerziell. LeanCIL und Lean sind eigene Projekte mit eigenen Lizenzen (LeanCIL: MIT oder Apache 2.0, Lean: Apache 2.0).
+```bash
+sizzle approve --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle --required sizzle.required.json
+sizzle accept  --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle-accept --required sizzle.required.json
+sizzle check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
+```
+
+| Command | Effect |
+|---|---|
+| `approve` | Records the required rules in `sizzle.required.json`. With the file in the project, every build reports `SIZ4003` as soon as one of these rules disappears. |
+| `accept` | Verifies everything twice from scratch in separate directories and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
+| `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SIZ4002`). Nothing is verified again. |
+
+`result.json` has schema 2 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelReplayed`, `goalMatched` and `freshProof`.
+
+Further commands: `sizzle verify`, `catalog`, `emit-lean`, `doctor`, `inspect`.
+
+## What a proof claims
+
+When a rule is reported as `Proven`, Lean has accepted a theorem that
+
+1. quantifies over **all** inputs that satisfy the precondition,
+2. refers to the instructions of the method in **exactly the DLL** whose SHA-256 is in the evidence,
+3. has as its statement exactly the type generated from the `Spec.Requires` and `Spec.Ensures` of the method,
+4. uses only the axioms `propext`, `Quot.sound` and `Classical.choice`,
+5. was generated by Sizzle itself (`proofSource = SizzleGenerated`).
+
+A release (`released = true`, exit code `0`) requires this for every required rule and, in addition, at least one admissible input per rule confirmed on the DLL.
+
+Not claimed:
+
+- Anything about code outside the method: callers, adapters, encoding, database, network.
+- Anything about another build. A rebuilt DLL has another hash and needs a new run.
+- Anything about the JIT, the runtime, the hardware, or the correctness of Lean and LeanCIL themselves ([docs/soundness.md](docs/soundness.md)).
+- For `[Transition]`, a theorem about whole event sequences; the theorem holds for every single transition.
+- That the rule is the right rule. Whether a postcondition says what the business means is decided by people, not by Lean.
+
+Observations such as examples and the counterexample search can refute a rule but never prove one.
+
+## Limitations
+
+- Whatever lies outside the three strategies stays open and blocks the build.
+- Only `net11.0` in Release is verified ([ADR-02](docs/adr/ADR-02-cil-bindung.md)).
+- `SIZ1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
+- LeanCIL is in development: no stable version and no security commitments by its maintainers. Tried in the pilot are integer arithmetic and branches; loops, objects, calls and floating point are not.
+- The counterexample search runs the assembly under test in a child process. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
+- The CI workflow `.github/workflows/verify.yml` and the image `eng/docker/Dockerfile.verifier` are present but have not been run. Packages are not signed and not on a feed. The open items are listed in [docs/status.md](docs/status.md).
+
+## Recommended workflow
+
+1. Set up the verifier and confirm it with `sizzle doctor`.
+2. Create a project from the template, or switch an existing project to `Sizzle.Sdk`.
+3. Mark a method with `[Verify]` and write `Spec.Requires` and `Spec.Ensures` at the start of its body.
+4. Run `dotnet build -c Release` and correct the code or the rule until every rule is proven.
+5. Record the required rules with `sizzle approve`.
+6. Confirm with `sizzle accept`, and compare the shipped assembly with `sizzle check --delivered`.
+
+## Repository layout
+
+| Path | Content |
+|---|---|
+| `src/Sizzle.Contracts` | `[Verify]`, `[Transition]` and the `Spec` calls |
+| `src/Sizzle.Frontend` | Binds contracts (IR v1), generates the Lean statement types and the proofs |
+| `src/Sizzle.Analyzers` | Reports invalid contracts while typing, at the position in the expression |
+| `src/Sizzle.Backend.LeanCil` | Runs `leancil` and decodes its reports |
+| `src/Sizzle.Evidence` | Evidence format, comparison of required and actual, release decision |
+| `src/Sizzle.Reporting` | Reports from the results |
+| `src/Sizzle.Cli` | `sizzle verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
+| `pack/Sizzle.Sdk` | MSBuild SDK: compiler, attributes, analyzer, CLI and Lean library in one package |
+| `pack/Sizzle.Build` | MSBuild target that hooks the verification into `dotnet build` |
+| `pack/Sizzle.Templates` | Project template: `dotnet new sizzle -n MyProject` |
+| `eng/setup`, `eng/docker` | Verifier setup on Windows; build containers |
+| `proofs/` | Lean library `Sizzle` (general lemmas and tactics); no proofs of individual methods |
+| `samples/` | Sample projects: Starter, Examples, Native, Invoice, Filing |
+| `tests/` | Unit tests; acceptance scripts are under `samples/*/Acceptance` |
+
+Getting started step by step: [docs/quickstart.md](docs/quickstart.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE). LeanCIL and Lean are separate projects under their own licenses.

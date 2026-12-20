@@ -43,6 +43,22 @@ public sealed record JobEvidence
     public PipelineFailure? Failure { get; init; }
     public long DurationMs { get; init; }
     public string? CacheKey { get; init; }
+
+    /// <summary>Herkunft des Beweises. <c>SizzleGenerated</c>: vom SDK erzeugt, nicht von Hand geschrieben.</summary>
+    public string? ProofSource { get; init; }
+
+    /// <summary>Name und gebundene Version des gewaehlten allgemeinen Beweisverfahrens.</summary>
+    public string? Strategy { get; init; }
+    public string? StrategySha256 { get; init; }
+
+    /// <summary>Anzahl anwendungsspezifischer Lean-Dateien im Beweisverzeichnis. Muss null sein.</summary>
+    public int? ApplicationProofFiles { get; init; }
+
+    /// <summary>Der Beweis wurde in diesem Lauf neu geprueft, nicht aus einem Cache uebernommen.</summary>
+    public bool? FreshProof { get; init; }
+
+    /// <summary>Kennung des Laufs.</summary>
+    public string? Run { get; init; }
 }
 
 /// <summary>Aus dem Originalbericht dekodierte Tatsachen. Nie von Hand gesetzt.</summary>
@@ -120,14 +136,28 @@ public sealed record RuleResult
     public int? SourceLine { get; init; }
     public string? Rerun { get; init; }
     public long DurationMs { get; init; }
+
+    // Schema 2: Nachweis, dass der Beweis automatisch entstanden ist.
+    public string? Run { get; init; }
+    public string? ContractSha256 { get; init; }
+    public string? ProofSource { get; init; }
+    public string? Strategy { get; init; }
+    public string? StrategySha256 { get; init; }
+    public int? ApplicationProofFiles { get; init; }
+    public int? OpenGoals { get; init; }
+    public bool? KernelReplayed { get; init; }
+    public bool? GoalMatched { get; init; }
+    public bool? FreshProof { get; init; }
 }
 
 /// <summary>Der eigene Freigabebericht (result.json). Unabhaengig von den Formaten von LeanCIL.</summary>
 public sealed record ResultDocument
 {
-    public const string SchemaId = "sizzle.result/1";
+    public const string SchemaId = "sizzle.result/2";
 
     [JsonRequired] public string Schema { get; init; } = "";
+    public int SchemaVersion { get; init; } = 2;
+    public string? Run { get; init; }
     [JsonRequired] public string CatalogVersion { get; init; } = "";
     [JsonRequired] public string Profile { get; init; } = "";
     [JsonRequired] public int ExitCode { get; init; }

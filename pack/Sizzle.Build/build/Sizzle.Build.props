@@ -4,7 +4,6 @@
     <!-- true: jeder Build prueft die Regeln dieses Projekts und scheitert, wenn eine nicht bewiesen ist. -->
     <SizzleVerifyOnBuild Condition="'$(SizzleVerifyOnBuild)' == ''">false</SizzleVerifyOnBuild>
     <!-- true: offene Beweise sind Warnungen. Widerlegte Regeln und technische Fehler bleiben Fehler. -->
-    <SizzleUnproved Condition="'$(SizzleUnproved)' == ''">false</SizzleUnproved>
     <SizzleProfile Condition="'$(SizzleProfile)' == ''">net11-release</SizzleProfile>
     <!-- Nur dieses Zielframework hat am festgelegten Werkzeugstand einen CIL-Nachweis. -->
     <SizzleTargetFramework Condition="'$(SizzleTargetFramework)' == ''">net11.0</SizzleTargetFramework>

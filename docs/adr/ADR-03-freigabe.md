@@ -8,15 +8,17 @@ ruft kein Werkzeug auf. `sizzle check` wiederholt genau diese Entscheidung auf v
 Nachweisen, zum Beispiel vor der Auslieferung mit `--delivered`.
 
 **Regeln des Abgleichs.**
-- Die Sollmenge kommt aus dem Quelltext (jede Methode mit `[Rule]`), nie aus den vorhandenen Ergebnissen. Fehlt ein Ergebnis, ist
-  das ein Fehler (SZ4001); eine leere Sollmenge ebenfalls (SZ4003).
+- Die Sollmenge kommt aus dem Quelltext (jede Methode mit `[Verify]`), nie aus den vorhandenen Ergebnissen. Fehlt ein Ergebnis, ist
+  das ein Fehler (SIZ4018); eine leere Sollmenge ebenfalls (SIZ4019). Eine Regel aus
+  `sizzle.required.json`, die im Quelltext fehlt, sperrt mit SIZ4003.
 - Jeder Nachweis muss zu Katalogversion, Vertragsversion, Vertrags-Hash, Solltyp, Beweislemma,
   DLL-Hash, Profil, Werkzeugstand und Beweisbaum passen.
 - Der Originalbericht von LeanCIL wird mit seinem Hash abgelegt und beim Abgleich erneut dekodiert.
-  Normalisierte Felder, die der Originalbericht nicht traegt, zaehlen nicht (SZ4017).
-- Beobachtungen an der DLL koennen widerlegen, nie beweisen. Mindestens ein Fachfall aus dem Katalog
-  muss an der DLL bestaetigt sein (SZ4014).
+  Normalisierte Felder, die der Originalbericht nicht traegt, zaehlen nicht (SIZ4017).
+- Beobachtungen an der DLL koennen widerlegen, nie beweisen. Mindestens eine zulaessige Eingabe muss an
+  der DLL bestaetigt sein (SIZ1003).
 - Vorrang der Rueckgabecodes: 4 vor 2 vor 3 vor 0.
 
 **Grund.** Ein gruenes Ergebnis darf nicht davon abhaengen, was zufaellig im Ausgabeverzeichnis
-liegt. Die Abnahmeskripte pruefen acht Manipulationsfaelle; alle enden mit Code 4.
+liegt. Die Manipulationsfaelle (fremder Satz, veraenderter Nachweis, andere DLL) deckt
+`tests/Sizzle.Tests/EvaluatorTests.cs` ab.

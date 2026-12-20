@@ -1,0 +1,26 @@
+{
+  "schema": "sizzle.required/1",
+  "profile": "net11-release",
+  "rules": [
+    {
+      "id": "APPLYDISCOU00D5",
+      "signature": "System.Int64 Starter.Amounts::ApplyDiscount(System.Int64,System.Int64)",
+      "title": "ApplyDiscount"
+    },
+    {
+      "id": "LARGERB05E",
+      "signature": "System.Int64 Starter.Amounts::Larger(System.Int64,System.Int64)",
+      "title": "Larger"
+    },
+    {
+      "id": "OUTSTANDINGE681",
+      "signature": "System.Int64 Starter.Amounts::Outstanding(System.Int64,System.Int64)",
+      "title": "Outstanding"
+    },
+    {
+      "id": "SUMA21D",
+      "signature": "System.Int64 Starter.Amounts::Sum(System.Int64,System.Int64)",
+      "title": "Sum"
+    }
+  ]
+}

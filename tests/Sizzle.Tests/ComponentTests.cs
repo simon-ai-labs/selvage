@@ -484,13 +484,13 @@ public sealed class ReportTests
         var markdown = Reports.Markdown(doc);
         var sarif = Reports.Sarif(doc, "1.0.0");
         StringAssert.Contains(console, "Freigabe: NEIN (Code 3)");
-        StringAssert.Contains(console, "I02   Unknown     SZ3001");
+        StringAssert.Contains(console, "I02   Unknown     SIZ3001");
         StringAssert.Contains(markdown, "| I02 | Regel I02 | Unknown |");
         StringAssert.Contains(markdown, "**Freigabe: nein**");
         using var parsed = System.Text.Json.JsonDocument.Parse(sarif);
         var results = parsed.RootElement.GetProperty("runs")[0].GetProperty("results");
         Assert.AreEqual(1, results.GetArrayLength());
-        Assert.AreEqual("SZ3001", results[0].GetProperty("ruleId").GetString());
+        Assert.AreEqual("SIZ3001", results[0].GetProperty("ruleId").GetString());
         Assert.AreEqual("warning", results[0].GetProperty("level").GetString());
     }
 

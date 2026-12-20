@@ -294,7 +294,23 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void UnsatisfiablePreconditionFailsAcceptance()
         => AssertRejected(Evaluate(Bundle(change: e => e with { Observations = new Observations { CandidatesTried = 100, InDomain = 0, ExamplesConfirmed = 0 } })),
-            ResultStatus.Error, Codes.WitnessMissing, 4);
+            ResultStatus.Error, Codes.EmptyDomain, 4);
+
+    [TestMethod]
+    public void HandwrittenProofFilesBlockTheRelease()
+        => AssertRejected(Evaluate(Bundle(change: e => e with { ApplicationProofFiles = 1 })), ResultStatus.Error, Codes.ProofPolicy, 4);
+
+    [TestMethod]
+    public void ProvenResultCarriesTheSchemaTwoFacts()
+    {
+        var doc = Evaluate(Bundle(change: e => e with { ProofSource = "SizzleGenerated", Strategy = "pfade", ApplicationProofFiles = 0, FreshProof = true, Run = "r1" }));
+        var rule = doc.Results.Single(r => r.Status == ResultStatus.Proven);
+        Assert.AreEqual(ResultDocument.SchemaId, doc.Schema);
+        Assert.AreEqual("SizzleGenerated", rule.ProofSource);
+        Assert.AreEqual("pfade", rule.Strategy);
+        Assert.AreEqual(0, rule.OpenGoals);
+        Assert.IsTrue(rule.KernelReplayed == true && rule.GoalMatched == true && rule.FreshProof == true);
+    }
 
     [TestMethod]
     public void ExampleConflictIsAnError()

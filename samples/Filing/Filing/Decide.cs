@@ -1,4 +1,4 @@
-using Sizzle.Contracts;
+using Sizzle;
 
 namespace Filing;
 
@@ -20,44 +20,52 @@ public static class Core
 {
     public const int Error = -1;
 
-    [Rule("F01", Title = "Version: ausgegebene, genehmigte und aktuelle Revision stimmen ueberein", Owner = "Fachbereich Versand",
-        Statement = "Spec.Filing.F01", Proof = "FilingCil.Decide.f01", Level = "CilRefinement")]
-    [Example(2, 2, Returns = 1, Rule = "F01", Note = "Aenderung hebt die Freigabe auf")]
-    [Example(2, 4, Returns = 22, Rule = "F01", Note = "Versand der freigegebenen Version 1")]
-    [Example(3, 4, Returns = 39, Rule = "F01", Note = "Versand der freigegebenen Version 2")]
-    [Rule("F02", Title = "Freigabe: Versandabsicht nur nach Freigabe durch B", Owner = "Fachbereich Versand",
-        Statement = "Spec.Filing.F02", Proof = "FilingCil.Decide.f02", Level = "CilRefinement")]
-    [Example(0, 0, Returns = 0, Rule = "F02", Note = "Selbstfreigabe durch A hat keine Wirkung")]
-    [Example(0, 1, Returns = 2, Rule = "F02", Note = "Freigabe durch B")]
-    [Example(0, 4, Returns = 0, Rule = "F02", Note = "kein Versand ohne Freigabe")]
-    [Rule("F03", Title = "Mandant: send_other erzeugt keine Versandabsicht", Owner = "Fachbereich Versand",
-        Statement = "Spec.Filing.F03", Proof = "FilingCil.Decide.f03", Level = "CilRefinement")]
-    [Example(2, 5, Returns = 2, Rule = "F03", Note = "fremder Mandant, Version 1")]
-    [Example(3, 5, Returns = 3, Rule = "F03", Note = "fremder Mandant, Version 2")]
-    [Rule("F04", Title = "Abschluss: Versand nur aus offen, kein zweiter Versand", Owner = "Fachbereich Versand",
-        Statement = "Spec.Filing.F04", Proof = "FilingCil.Decide.f04", Level = "CilRefinement")]
-    [Example(2, 4, Returns = 22, Rule = "F04", Note = "Versand fuehrt nach versandt")]
-    [Example(6, 4, Returns = 6, Rule = "F04", Note = "kein Doppelversand, Version 1")]
-    [Example(7, 4, Returns = 7, Rule = "F04", Note = "kein Doppelversand, Version 2")]
-    [Example(10, 4, Returns = 10, Rule = "F04", Note = "kein Versand nach Storno")]
-    [Rule("F05", Title = "Erlaubter Fall: freigegebener offener Vorgang wird versandt", Owner = "Fachbereich Versand",
-        Statement = "Spec.Filing.F05", Proof = "FilingCil.Decide.f05", Level = "CilRefinement")]
-    [Example(2, 4, Returns = 22, Rule = "F05", Note = "Version 1")]
-    [Example(3, 4, Returns = 39, Rule = "F05", Note = "Version 2")]
-    [Rule("F06", Title = "Ablehnung: unzulaessiger Sendeversuch aendert nichts", Owner = "Fachbereich Versand",
-        Statement = "Spec.Filing.F06", Proof = "FilingCil.Decide.f06", Level = "CilRefinement")]
-    [Example(0, 4, Returns = 0, Rule = "F06", Note = "ohne Freigabe")]
-    [Example(1, 4, Returns = 1, Rule = "F06", Note = "ohne Freigabe, Version 2")]
-    [Example(1, 5, Returns = 1, Rule = "F06", Note = "fremder Mandant")]
-    [Example(4, 4, Returns = -1, Rule = "F06", Note = "ungueltige Kodierung ergibt den Fehlerwert")]
-    [Rule("F07", Title = "Endzustand: versandt und storniert bleiben unveraendert", Owner = "Fachbereich Versand",
-        Statement = "Spec.Filing.F07", Proof = "FilingCil.Decide.f07", Level = "CilRefinement")]
-    [Example(6, 2, Returns = 6, Rule = "F07", Note = "Aenderung nach Versand")]
-    [Example(8, 1, Returns = 8, Rule = "F07", Note = "Freigabe nach Storno")]
-    [Example(10, 4, Returns = 10, Rule = "F07", Note = "Versand nach Storno")]
-    [Example(11, 3, Returns = 11, Rule = "F07", Note = "Storno nach Storno")]
+    private const int ApproveA = 0, ApproveB = 1, Edit = 2,
+                      Cancel = 3, Send = 4, SendOther = 5;
+    private const int EmitV1 = 22, EmitV2 = 39;
+
+    [Verify]
+    [Transition(InitialState = 0, StateCount = 12, ActionCount = 6)]
     public static int Decide(int state, int action)
     {
+        Spec.State((int s) => s != 4 && s != 5);
+
+        // Angestrebter Übergang für gültige Paare aus Zustand und Ereignis.
+        Spec.Step(
+            state >= 4 ? state :
+            action == Cancel ? state + 8 :
+            action == Edit && (state == 0 || state == 2) ? 1 :
+            action == ApproveB && state < 2 ? state + 2 :
+            action == Send && state == 2 ? EmitV1 :
+            action == Send && state == 3 ? EmitV2 : state);
+
+        // Eine Ausgabe muss von der aktuell genehmigten Version stammen.
+        Spec.Ensures((int r) => r < 16 ||
+            (r == EmitV1 && state == 2) || (r == EmitV2 && state == 3));
+
+        // Selbstfreigabe bleibt wirkungslos. Eine neue Freigabe erfordert B.
+        Spec.Ensures((int r) => (action != ApproveA || r == state) &&
+            (r < 16 || state == 2 || state == 3) &&
+            ((r != 2 && r != 3) || r == state || action == ApproveB));
+
+        // Nur das Ereignis des eigenen Mandanten löst eine Ausgabe aus.
+        Spec.Ensures((int r) => r < 16 || action == Send);
+
+        // Versand setzt einen offenen Zustand voraus und schließt den Vorgang.
+        Spec.Ensures((int r) => r < 16 ||
+            (state < 4 && (r == EmitV1 || r == EmitV2)));
+
+        // Ein erlaubter Versand muss tatsächlich ausgegeben werden.
+        Spec.Ensures((int r) => action != Send ||
+            (state != 2 && state != 3) || r >= 16);
+
+        // Abgelehnte Sendeversuche lassen den Vorgang unverändert.
+        Spec.Ensures((int r) => (action != SendOther &&
+            (action != Send || state == 2 || state == 3)) || r == state);
+
+        // Ein Endzustand bleibt unverändert.
+        Spec.Ensures((int r) => state < 4 || r == state);
+
         if (state < 0 || state > 11 || action < 0 || action > 5)
         {
             return Error;

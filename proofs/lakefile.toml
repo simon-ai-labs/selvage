@@ -3,7 +3,7 @@
 # schreibt die aufgeloesten Revisionen fest. Aenderungen an beiden Dateien brauchen ein Review.
 name = "sizzle_proofs"
 version = "0.1.0"
-defaultTargets = ["Sizzle", "Filing"]
+defaultTargets = ["Sizzle"]
 
 [[require]]
 name = "leancil"
@@ -13,27 +13,3 @@ rev = "c0e6d185186cccf398ba25e630d18fcc25e82624"
 # Vertragssemantik, Satzbindung, Taktiken. Importiert kein `Extracted`.
 [[lean_lib]]
 name = "Sizzle"
-
-# Fachmodell des Versands. Reine Modellbeweise, ohne CIL.
-[[lean_lib]]
-name = "Filing"
-globs = ["Filing.Model", "Filing.Properties", "Filing.Trace", "Filing.Encoding"]
-
-# Beweise ueber extrahierte Methoden. Sie importieren `Extracted` und werden deshalb
-# ausschliesslich durch `leancil verify --proof-root proofs` gebaut, nie durch `lake build`.
-[[lean_lib]]
-name = "Invoice"
-defaultFacets = []
-
-[[lean_lib]]
-name = "FilingCil"
-defaultFacets = []
-
-[[lean_lib]]
-name = "Spec"
-defaultFacets = []
-
-# Gegenproben: gueltige Saetze, die keine Pflichtregel beweisen (tests/adversarial).
-[[lean_lib]]
-name = "Adversarial"
-defaultFacets = []

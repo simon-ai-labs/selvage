@@ -18,13 +18,14 @@ public static class Program
           sizzle bind      --contracts <projekt.csproj> [--framework <tfm>] [--out <contract.ir.json>]
           sizzle emit-lean --contracts <projekt.csproj> [--framework <tfm>] --rule <ID>
           sizzle verify    --project <projekt.csproj>... --lock <datei> --proofs <verzeichnis> --out <verzeichnis>
-                              [--profile <name>] [--format text|msbuild] [--unproved]
-                              Regeln stehen als [Rule]/[Requires]/[Ensures] an den Methoden; die DLL baut der Aufruf selbst.
+                              [--profile <name>] [--format text|msbuild]
+                              [--required <sizzle.required.json>]
+                              Regeln stehen als [Verify] mit Spec.Requires/Spec.Ensures in den Methoden; den Beweis erzeugt Sizzle.
+          sizzle accept    (wie verify) Freigabelauf: zwei getrennte frische Laeufe, beide muessen alles beweisen
+          sizzle approve   --project <projekt.csproj> --required <datei>  haelt die Pflichtregeln als Sollmenge fest
           sizzle verify    --catalog <datei> --lock <datei> --profile <name> --proofs <verzeichnis> --out <verzeichnis>
                               --assembly <Name>=<pfad.dll> [--contracts <projekt.csproj>] [--delivered <Name>=<pfad.dll>]
                               [--rule <ID>]... [--timeout <sekunden>] [--fresh] [--no-probe] [--leancil <pfad>]
-          sizzle editor    (wie verify) stellt die Methoden als Lean-Module fuer den Editor bereit und legt
-                              mit --scaffold Gerueste fuer eigene Beweise an; prueft nichts. verify --editor tut beides.
           sizzle catalog   --project <projekt.csproj>... [--profile <name>] [--out <datei>]
                               Schreibt die aus dem Quelltext abgeleitete Sollmenge.
           sizzle check     (wie verify) entscheidet nur ueber vorhandene Nachweise und prueft nichts neu
@@ -53,8 +54,9 @@ public static class Program
                 "bind" => await BindAsync(Arguments.Parse(rest)).ConfigureAwait(false),
                 "emit-lean" => await EmitLeanAsync(Arguments.Parse(rest)).ConfigureAwait(false),
                 "verify" => await VerifyPipeline.RunAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
-                "editor" => await VerifyPipeline.EditorAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
                 "check" => await VerifyPipeline.DecideAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
+                "accept" => await VerifyPipeline.AcceptAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
+                "approve" => await VerifyPipeline.ApproveAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
                 "catalog" => await CatalogAsync(Arguments.Parse(rest)).ConfigureAwait(false),
                 "init" => await InitAsync(Arguments.Parse(rest)).ConfigureAwait(false),
                 "--version" => Version(),
@@ -97,9 +99,6 @@ public static class Program
             CatalogPath = a.Single("catalog"),
             Projects = a.Many("project").Select(Path.GetFullPath).ToList(),
             Format = a.Single("format") ?? "text",
-            Unproved = a.Flag("unproved"),
-            Editor = a.Flag("editor"),
-            Scaffold = a.Flag("scaffold"),
             LockPath = a.Required("lock"),
             Profile = a.Single("profile") ?? "net11-release",
             ProofRoot = Path.GetFullPath(a.Required("proofs")),
@@ -109,6 +108,7 @@ public static class Program
             Assemblies = a.Pairs("assembly"),
             Delivered = a.Pairs("delivered"),
             Fresh = a.Flag("fresh"),
+            RequiredPath = a.Single("required"),
             Probe = !a.Flag("no-probe"),
             OnlyRules = a.Many("rule").Count == 0 ? null : a.Many("rule").ToHashSet(StringComparer.Ordinal),
         };
@@ -307,7 +307,7 @@ public static class Program
         }
 
         a.RejectUnused();
-        Console.Out.WriteLine(ok ? "Umgebung vollstaendig." : "Umgebung unvollstaendig; Pruefungen wuerden mit SZ4009 oder SZ4010 enden.");
+        Console.Out.WriteLine(ok ? "Umgebung vollstaendig." : "Umgebung unvollstaendig; Pruefungen wuerden mit SIZ4009 oder SIZ4010 enden.");
         return ok ? 0 : ExitCodes.TechnicalError;
     }
 }
@@ -318,7 +318,7 @@ public sealed class Arguments
     private readonly Dictionary<string, List<string>> _options = new(StringComparer.Ordinal);
     private readonly List<string> _positional = [];
     private readonly HashSet<string> _used = new(StringComparer.Ordinal);
-    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { "fresh", "no-probe", "unproved", "editor", "scaffold" };
+    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { "fresh", "no-probe" };
 
     public static Arguments Parse(string[] args)
     {

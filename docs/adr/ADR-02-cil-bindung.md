@@ -5,7 +5,7 @@
 **Entscheidung.** Der Nachweis bezieht sich auf die kompilierte Methode. Sizzle verwendet dafuer
 NethermindEth/LeanCIL an der Revision `c0e6d185186cccf398ba25e630d18fcc25e82624` mit Lean
 `v4.35.0`. Der Werkzeugstand steht in `eng/toolchain.lock.json`; jeder Nachweis nennt ihn, und der
-Abgleich lehnt Nachweise eines anderen Stands ab (SZ4009).
+Abgleich lehnt Nachweise eines anderen Stands ab (SIZ4009).
 
 **Befund.** LeanCIL nimmt an dieser Revision nur Release-Assemblies mit
 `.NETCoreApp,Version=v11.0` an. Eine fuer `net10.0` gebaute DLL wird nicht extrahiert. Deshalb gibt

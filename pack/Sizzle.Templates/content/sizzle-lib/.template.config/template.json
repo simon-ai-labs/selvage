@@ -1,0 +1,11 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "simon-ai-labs",
+  "classifications": [ "Library", "Sizzle", "Verification" ],
+  "identity": "Sizzle.Templates.Library",
+  "name": "Sizzle-Bibliothek (bewiesene C#-Methoden)",
+  "shortName": "sizzle",
+  "sourceName": "SizzleLib",
+  "tags": { "language": "C#", "type": "project" },
+  "preferNameDirectory": true
+}

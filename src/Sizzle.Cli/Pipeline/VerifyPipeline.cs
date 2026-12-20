@@ -14,20 +14,12 @@ public sealed record VerifyOptions
     /// <summary>Katalogdatei. Entfaellt, wenn die Sollmenge mit <see cref="Projects"/> aus dem Quelltext kommt.</summary>
     public string? CatalogPath { get; init; }
 
-    /// <summary>Projekte, deren Methoden per <c>[Rule]</c> Pflichtregeln erklaeren.</summary>
+    /// <summary>Projekte, deren Methoden per <c>[Verify]</c> Pflichtregeln erklaeren.</summary>
     public List<string> Projects { get; init; } = [];
 
     /// <summary><c>text</c> oder <c>msbuild</c> (Meldungen im Format <c>Datei(Zeile,Spalte): error LSxxxx: ...</c>).</summary>
     public string Format { get; init; } = "text";
 
-    /// <summary>Offene Beweise (Unknown, Unsupported) nur warnen. Widerlegte Regeln und Fehler bleiben Fehler.</summary>
-    public bool Unproved { get; init; }
-
-    /// <summary>Vor der Pruefung die Editor-Module der Methoden auffrischen und fehlende Beweisdateien anlegen.</summary>
-    public bool Editor { get; init; }
-
-    /// <summary>Mit <see cref="Editor"/>: fuer Regeln ohne Beweisdatei ein Geruest zum Schreiben von Hand anlegen.</summary>
-    public bool Scaffold { get; init; }
     public required string LockPath { get; init; }
     public required string Profile { get; init; }
     public string? ContractsProject { get; init; }
@@ -46,6 +38,12 @@ public sealed record VerifyOptions
     public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(60);
     public bool Fresh { get; init; }
+
+    /// <summary>Kennung dieses Laufs; steht in jedem Nachweis.</summary>
+    public string RunId { get; init; } = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Freigegebene Sollmenge (sizzle.required.json). Fehlt eine ihrer Regeln im Projekt, sperrt SIZ4003.</summary>
+    public string? RequiredPath { get; init; }
     public bool Probe { get; init; } = true;
     public HashSet<string>? OnlyRules { get; init; }
     public string ContractsConfiguration { get; init; } = "Release";
@@ -65,22 +63,132 @@ public static class VerifyPipeline
 
     public static string ProfileDirectory(VerifyOptions o) => Path.Combine(o.OutDir, o.Profile);
 
-    /// <summary>Nur die Editor-Module auffrischen; prueft nichts und entscheidet nichts.</summary>
-    public static async Task<int> EditorAsync(VerifyOptions o, CancellationToken ct = default)
+    /// <summary>
+    /// Lean-Dateien im Beweisverzeichnis, die weder zur mitgelieferten Bibliothek noch zu den von
+    /// Sizzle erzeugten Beweisen gehoeren. Jede davon waere ein handgeschriebener Beweis.
+    /// </summary>
+    public static int ApplicationProofFiles(string proofRoot)
     {
-        var (inputs, errors) = await LoadAsync(o, ct).ConfigureAwait(false);
+        if (!Directory.Exists(proofRoot))
+        {
+            return 0;
+        }
+
+        var own = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Sizzle", LeanEmitter.GeneratedNamespace, ".lake" };
+        var count = Directory.EnumerateFiles(proofRoot, "*.lean", SearchOption.TopDirectoryOnly).Count(f => !string.Equals(Path.GetFileName(f), "Sizzle.lean", StringComparison.OrdinalIgnoreCase));
+        foreach (var directory in Directory.EnumerateDirectories(proofRoot))
+        {
+            if (!own.Contains(Path.GetFileName(directory)))
+            {
+                count += Directory.EnumerateFiles(directory, "*.lean", SearchOption.AllDirectories).Count();
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>Die Regeln des Projekts als freigegebene Sollmenge festhalten (sizzle.required.json).</summary>
+    public static async Task<int> ApproveAsync(VerifyOptions o, CancellationToken ct = default)
+    {
+        var path = o.RequiredPath ?? throw new ArgumentException("approve braucht --required <Datei>.");
+        var (inputs, errors) = await LoadAsync(o with { RequiredPath = null }, ct).ConfigureAwait(false);
         if (inputs is null)
         {
-            foreach (var error in errors)
-            {
-                o.Out.WriteLine("Fehler: " + error);
-            }
-
+            WriteLoadErrors(o, errors);
             return ExitCodes.TechnicalError;
         }
 
-        var problems = await EditorWorkspace.RefreshAsync(o, inputs.Catalog, inputs.Contracts, new LeanCilClient(o.LeanCil, o.Timeout), ct).ConfigureAwait(false);
-        return problems == 0 ? 0 : ExitCodes.TechnicalError;
+        var rules = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule)
+            .OrderBy(r => r.Id, StringComparer.Ordinal)
+            .Select(r => new RequiredRule { Id = r.Id, Signature = r.Target.Signature, Title = r.Title }).ToList();
+        await File.WriteAllTextAsync(path, EvidenceJson.Write(new RequiredSet { Schema = RequiredSet.SchemaId, Profile = o.Profile, Rules = rules }), ct).ConfigureAwait(false);
+        o.Out.WriteLine($"Sizzle: {rules.Count} Pflichtregeln in {path} festgehalten.");
+        return 0;
+    }
+
+    /// <summary>
+    /// Freigabelauf: zwei getrennte, frische Laeufe ueber alle Regeln in eigenen Arbeitsverzeichnissen.
+    /// Beide muessen jede Regel beweisen und dieselbe Aussage ueber dieselbe DLL nachweisen.
+    /// </summary>
+    public static async Task<int> AcceptAsync(VerifyOptions o, CancellationToken ct = default)
+    {
+        var documents = new List<ResultDocument?>();
+        var worst = 0;
+        for (var i = 1; i <= 2; i++)
+        {
+            var run = o with { OutDir = Path.Combine(o.OutDir, "run-" + i), Fresh = true, RunId = o.RunId + "-" + i };
+            o.Out.WriteLine($"Sizzle: Freigabelauf {i} von 2 ({run.RunId})");
+            var code = await RunAsync(run, ct).ConfigureAwait(false);
+            worst = Math.Max(worst, code);
+            var file = Path.Combine(ProfileDirectory(run), "result.json");
+            documents.Add(File.Exists(file) ? EvidenceJson.Read<ResultDocument>(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false)) : null);
+        }
+
+        var differences = new List<string>();
+        if (documents[0] is { } first && documents[1] is { } second)
+        {
+            var other = second.Results.ToDictionary(r => r.Rule, StringComparer.Ordinal);
+            foreach (var r in first.Results)
+            {
+                if (!other.TryGetValue(r.Rule, out var twin))
+                {
+                    differences.Add($"{r.Rule}: fehlt im zweiten Lauf");
+                    continue;
+                }
+
+                if (r.Status != ResultStatus.Proven || twin.Status != ResultStatus.Proven)
+                {
+                    differences.Add($"{r.Rule}: {r.Status} und {twin.Status}");
+                }
+                else if (r.Statement != twin.Statement || r.ContractSha256 != twin.ContractSha256 || r.Subject?.AssemblySha256 != twin.Subject?.AssemblySha256)
+                {
+                    differences.Add($"{r.Rule}: die Laeufe weisen nicht dieselbe Aussage ueber dieselbe DLL nach");
+                }
+                else if (r.ProofSource != "SizzleGenerated" || twin.ProofSource != "SizzleGenerated" || r.FreshProof != true || twin.FreshProof != true
+                    || r.ApplicationProofFiles != 0 || twin.ApplicationProofFiles != 0)
+                {
+                    differences.Add($"{r.Rule}: kein frischer, automatisch erzeugter Beweis in beiden Laeufen");
+                }
+            }
+
+            differences.AddRange(second.Results.Where(r => first.Results.All(x => x.Rule != r.Rule)).Select(r => $"{r.Rule}: fehlt im ersten Lauf"));
+        }
+        else
+        {
+            differences.Add("mindestens ein Lauf hat kein Ergebnis geschrieben");
+        }
+
+        var accepted = worst == 0 && differences.Count == 0;
+        var summary = new
+        {
+            schema = "sizzle.acceptance/1",
+            accepted,
+            profile = o.Profile,
+            runs = documents.Select((d, i) => new { run = o.RunId + "-" + (i + 1), exitCode = d?.ExitCode, released = d?.Released, proven = d?.Results.Count(r => r.Status == ResultStatus.Proven), rules = d?.Results.Count }),
+            differences,
+        };
+        await File.WriteAllTextAsync(Path.Combine(o.OutDir, "acceptance.json"), System.Text.Json.JsonSerializer.Serialize(summary, EvidenceJson.Options) + "\n", ct).ConfigureAwait(false);
+        foreach (var difference in differences)
+        {
+            o.Out.WriteLine("Sizzle: error " + Codes.ReportInvalid + ": " + difference);
+        }
+
+        o.Out.WriteLine(accepted
+            ? $"Sizzle: Freigabe ja. Zwei frische Laeufe, je {documents[0]!.Results.Count} Regeln automatisch bewiesen, gleiche Aussagen."
+            : "Sizzle: Freigabe nein.");
+        return accepted ? 0 : Math.Max(worst, ExitCodes.TechnicalError);
+    }
+
+    private static void WriteLoadErrors(VerifyOptions o, IEnumerable<string> errors)
+    {
+        foreach (var error in errors)
+        {
+            var colon = error.IndexOf(": ", StringComparison.Ordinal);
+            var coded = colon > 0 && error.StartsWith("SIZ", StringComparison.Ordinal);
+            o.Out.WriteLine(o.Format == "msbuild"
+                ? $"Sizzle: error {(coded ? error[..colon] : Codes.ToolFailure)}: {(coded ? error[(colon + 2)..] : error).ReplaceLineEndings(" ")}"
+                : "Fehler: " + error);
+        }
     }
 
     private static bool LibraryCacheIsEmpty()
@@ -125,7 +233,7 @@ public static class VerifyPipeline
         CodeCatalogResult? code = null;
         if (o.Projects.Count > 0)
         {
-            // Sollmenge aus dem Quelltext: jede Methode mit [Rule] ist eine Pflichtregel.
+            // Sollmenge aus dem Quelltext: jede Methode mit [Verify] ist eine Pflichtregel.
             code = await CodeCatalog.BuildAsync(o.Projects, o.Profile, ct).ConfigureAwait(false);
             errors.AddRange(code.Errors);
             catalog = code.Catalog;
@@ -147,6 +255,24 @@ public static class VerifyPipeline
             var loaded = CatalogLoader.Load(await File.ReadAllTextAsync(o.CatalogPath, ct).ConfigureAwait(false));
             errors.AddRange(loaded.Errors.Select(e => $"{Codes.CatalogInvalid}: {e}"));
             catalog = loaded.Catalog;
+        }
+
+        // Freigegebene Sollmenge: eine verschwundene Pflichtregel faellt auf, auch wenn der Code baut.
+        if (o.RequiredPath is not null && File.Exists(o.RequiredPath))
+        {
+            try
+            {
+                var required = EvidenceJson.Read<RequiredSet>(await File.ReadAllTextAsync(o.RequiredPath, ct).ConfigureAwait(false));
+                var present = catalog is null ? [] : CatalogLoader.RequiredSet(catalog, o.Profile).Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
+                foreach (var rule in required.Rules.Where(r => !present.Contains(r.Id)))
+                {
+                    errors.Add($"{Codes.RequiredMissing}: Die Pflichtregel {rule.Title ?? rule.Id} ({rule.Signature}) aus {Path.GetFileName(o.RequiredPath)} ist im Projekt nicht mehr markiert. Wurde [Verify] entfernt oder die Signatur geaendert, muss die Sollmenge neu freigegeben werden.");
+                }
+            }
+            catch (System.Text.Json.JsonException e)
+            {
+                errors.Add($"{Codes.CatalogInvalid}: Die Sollmenge '{o.RequiredPath}' ist nicht lesbar: {e.Message}");
+            }
         }
 
         try
@@ -187,10 +313,7 @@ public static class VerifyPipeline
         var (inputs, errors) = await LoadAsync(o, ct).ConfigureAwait(false);
         if (inputs is null)
         {
-            foreach (var error in errors)
-            {
-                o.Out.WriteLine("Fehler: " + error);
-            }
+            WriteLoadErrors(o, errors);
 
             return ExitCodes.TechnicalError;
         }
@@ -220,11 +343,6 @@ public static class VerifyPipeline
             LeanToolchain = version.Value.LeanToolchain,
             SizzleVersion = ToolVersion,
         };
-        if (o.Editor)
-        {
-            await EditorWorkspace.RefreshAsync(o, inputs.Catalog, inputs.Contracts, client, ct).ConfigureAwait(false);
-        }
-
         var policy = ProofPolicy.Check(o.ProofRoot);
         var proofTree = ProofTreeDigest(o.ProofRoot);
         var inspected = new Dictionary<string, AssemblyFacts>(StringComparer.Ordinal);
@@ -351,7 +469,7 @@ public static class VerifyPipeline
 
         if (tool is null)
         {
-            return Fail(ResultStatus.Error, Codes.ToolFailure, version.Diagnostic);
+            return Fail(ResultStatus.Error, version.Outcome == ToolOutcome.NotFound ? Codes.MissingComponent : Codes.ToolFailure, version.Diagnostic);
         }
 
         // Extraktion der Methode aus genau diesen Bytes.
@@ -365,6 +483,7 @@ public static class VerifyPipeline
                 ToolOutcome.Failed when extracted.Diagnostic.Contains("nsupported", StringComparison.Ordinal)
                     => Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, extracted.Diagnostic),
                 ToolOutcome.InvalidReport => Fail(ResultStatus.Error, Codes.ReportInvalid, extracted.Diagnostic),
+                ToolOutcome.NotFound => Fail(ResultStatus.Error, Codes.MissingComponent, extracted.Diagnostic),
                 _ => Fail(ResultStatus.Error, Codes.ToolFailure, extracted.Diagnostic),
             };
         }
@@ -374,28 +493,25 @@ public static class VerifyPipeline
             return Fail(ResultStatus.Error, Codes.SubjectMismatch, "Die Extraktion nennt andere Bytes oder einen anderen Einstieg als der Auftrag.");
         }
 
-        // Huellsatz: der Solltyp entsteht aus Vertragsdaten oder aus der geschuetzten Katalogdefinition.
-        // Liegt zu einer Vertragsregel kein Beweis im Projekt, erzeugt Sizzle ihn selbst.
-        var proofFile = Path.Combine(o.ProofRoot, Path.Combine(rule.Proof.Module.Split('.')) + ".lean");
-        string? automatic = null;
-        var preamble = "";
-        if (isContract && !File.Exists(proofFile))
+        // Huellsatz: der Solltyp entsteht aus dem gebundenen Vertrag, den Beweis erzeugt Sizzle selbst.
+        // Einen handgeschriebenen Beweis als Ausweichweg gibt es nicht.
+        inputs.Sources.TryGetValue(rule.Id, out var source);
+        if (!isContract || source?.AutoProof is null)
         {
-            inputs.Sources.TryGetValue(rule.Id, out var source);
-            automatic = source?.AutoProof;
-            preamble = source?.AutoProofPreamble ?? "";
-            if (automatic is null)
-            {
-                return Fail(ResultStatus.Unknown, Codes.ProofOpen,
-                    "Beweis offen: die Automatik deckt diese Methode noch nicht ab (" + (source?.AutoProofReason ?? "kein Quelltext zur Regel") + ").");
-            }
+            return Fail(ResultStatus.Unknown, Codes.ProofOpen,
+                "Beweis offen: die Automatik deckt diese Methode noch nicht ab (" + (source?.AutoProofReason ?? "kein Quelltext zur Regel") + ").");
         }
 
-        var hull = automatic is not null
-            ? LeanEmitter.AutoHull(bound!, automatic, preamble)
-            : isContract
-            ? LeanEmitter.ContractHull(bound!, rule.Proof.Module, rule.Proof.Theorem)
-            : LeanEmitter.NamedHull(rule.Id, rule.Statement.Module!, rule.Statement.Definition!, rule.Proof.Module, rule.Proof.Theorem);
+        var hull = LeanEmitter.AutoHull(bound!, source.AutoProof, source.AutoProofPreamble);
+        evidence = evidence with
+        {
+            ProofSource = "SizzleGenerated",
+            Strategy = source.AutoProofStrategy,
+            StrategySha256 = Hashing.Sha256Hex(source.AutoProofStrategy + "\n" + ToolVersion),
+            ApplicationProofFiles = ApplicationProofFiles(o.ProofRoot),
+            FreshProof = o.Fresh,
+            Run = o.RunId,
+        };
         var generated = Path.Combine(o.ProofRoot, LeanEmitter.GeneratedNamespace);
         Directory.CreateDirectory(generated);
         var hullPath = Path.Combine(generated, rule.Id + ".lean");
@@ -475,10 +591,7 @@ public static class VerifyPipeline
         var (inputs, errors) = await LoadAsync(o, ct).ConfigureAwait(false);
         if (inputs is null)
         {
-            foreach (var error in errors)
-            {
-                o.Out.WriteLine("Fehler: " + error);
-            }
+            WriteLoadErrors(o, errors);
 
             return ExitCodes.TechnicalError;
         }
@@ -554,8 +667,7 @@ public static class VerifyPipeline
             o.Out.Write(Reports.Console(result));
         }
 
-        // --unproved: offene Beweise brechen den Build nicht. result.json bleibt unveraendert "nicht freigegeben".
-        return o.Unproved && result.ExitCode == ExitCodes.Open ? 0 : result.ExitCode;
+        return result.ExitCode;
     }
 
     /// <summary>
@@ -571,12 +683,35 @@ public static class VerifyPipeline
                 continue;
             }
 
-            var open = r.Status is ResultStatus.Unknown or ResultStatus.Unsupported;
-            var severity = open && o.Unproved ? "warning" : "error";
+            const string severity = "error";
             var origin = inputs.Sources.TryGetValue(r.Rule, out var source) && source.File.Length > 0
                 ? $"{source.File}({source.Line},{source.Column})"
                 : "Sizzle";
             var reason = r.Reason.ReplaceLineEndings(" ");
+            if (r.Status == ResultStatus.Refuted && r.Counterexample is { } counter && source?.Trace is { } trace)
+            {
+                // Am Quelltext erklaeren: benannte Eingaben, erreichte Rueckgabe, verletzte Nachbedingung.
+                var names = trace.ParameterNames;
+                var inputs2 = string.Join(", ", counter.Args.Select((a, i) => i < names.Count ? names[i] + " = " + a : a));
+                var why = trace.Explain(counter.Args, counter.Actual);
+                var expected = why.Expected ?? counter.Expected;
+                reason = $"Eingabe ({inputs2}): die DLL liefert {counter.Actual}" + (expected is null ? "." : $", erwartet ist {expected}.");
+                if (why.Clause is { } clause)
+                {
+                    reason += $" Verletzt: {clause.Text} in {clause.File}({clause.Line},{clause.Column}).";
+                }
+
+                if (why.Sequence is { } sequence)
+                {
+                    reason += $" Ereignisfolge: {sequence}.";
+                }
+
+                if (why.Return is { } reached)
+                {
+                    origin = $"{reached.File}({reached.Line},{reached.Column})";
+                }
+            }
+
             // Bei [Verify] ist die Kennung intern; der Entwickler kennt die Methode.
             var subject = source is { IsContract: true, Examples.Count: 0, Title: not null } ? $"Methode {source.Title}" : $"Regel {r.Rule}";
             o.Out.WriteLine($"{origin}: {severity} {r.Code}: {subject} ist {Label(r.Status)}. {reason}");
@@ -625,4 +760,21 @@ public static class VerifyPipeline
 
         return (parameters.Select(p => p!.Value).ToList(), returns.Value, signature[(space + 1)..separator], signature[(separator + 2)..open]);
     }
+}
+
+/// <summary>Die freigegebene Sollmenge eines Projekts.</summary>
+public sealed record RequiredSet
+{
+    public const string SchemaId = "sizzle.required/1";
+
+    public string Schema { get; init; } = "";
+    public string Profile { get; init; } = "";
+    public List<RequiredRule> Rules { get; init; } = [];
+}
+
+public sealed record RequiredRule
+{
+    public string Id { get; init; } = "";
+    public string Signature { get; init; } = "";
+    public string? Title { get; init; }
 }

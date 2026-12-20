@@ -7,14 +7,14 @@
    Rumpf-Bytes. Dessen eigene Annahmen stehen in seinem `docs/SOUNDNESS.md`.
 3. Die begutachtete Lean-Bibliothek `proofs/Sizzle/` (Ausdruckssemantik, `Obligation`).
 4. Der Sizzle-Code, der Huellen erzeugt, Hashes bildet und abgleicht.
-5. Die Regeln an den Methoden und die Solldefinitionen unter `proofs/Spec/`.
+5. Die Regeln an den Methoden.
 
 ## Abwehr gegen falsche Beweise
 
-Beweisdateien ausserhalb von `proofs/Sizzle/` unterliegen einer Quelltextregel (SZ4011): kein
+Beweisdateien ausserhalb von `proofs/Sizzle/` unterliegen einer Quelltextregel (SIZ4011): kein
 `axiom`, `sorry`, `native_decide`, `macro`, `syntax`, `notation`, `elab`, `unsafe`,
 `implemented_by`, `extern`, `#eval`, keine neuen `OfNat`- oder Koerzionsinstanzen. `set_option`
-ist erlaubt (der Filing-Beweis hebt `maxHeartbeats` an). Zusaetzlich prueft der Abgleich die von Lean gemeldeten Axiome (SZ4008).
+ist erlaubt (der Filing-Beweis hebt `maxHeartbeats` an). Zusaetzlich prueft der Abgleich die von Lean gemeldeten Axiome (SIZ4008).
 
 ## Bekannte Restrisiken
 
@@ -23,7 +23,7 @@ ist erlaubt (der Filing-Beweis hebt `maxHeartbeats` an). Zusaetzlich prueft der 
   Instanzen, die Literale umdeuten). Gegenmittel: Review der Beweisdateien und der Abgleich des
   von LeanCIL gemeldeten Satztyps mit dem erwarteten Text.
 - **Namensbindung des Solltyps.** Die Huelle nennt Definitionen voll qualifiziert. Wer
-  `proofs/Sizzle/` oder `proofs/Spec/` aendert, aendert die Bedeutung aller Regeln. Der Hash des
+  `proofs/Sizzle/` aendert, aendert die Bedeutung aller Regeln. Der Hash des
   Beweisbaums steht im Nachweis; eine fachliche Freigabe dieser Verzeichnisse ist Pflicht.
 - **Kein unabhaengiger Zweitpruefer.** Der Plan verlangt eine erneute Pruefung durch eine zweite
   Person (LS-52). Das ist offen.

@@ -195,6 +195,12 @@ public static class ReleaseEvaluator
             return Error(Codes.EvidenceTampered, "Der Beweisbaum des Nachweises stimmt nicht mit dem freizugebenden Stand ueberein.");
         }
 
+        // Anwendungsspezifische Beweisdateien sind kein zulaessiger Weg zu einem Nachweis.
+        if (e.ApplicationProofFiles is > 0)
+        {
+            return Error(Codes.ProofPolicy, $"Im Beweisverzeichnis liegen {e.ApplicationProofFiles} anwendungsspezifische Lean-Dateien. Sizzle erzeugt jeden Beweis selbst; handgeschriebene Beweise sind nicht zugelassen.");
+        }
+
         // 5. Beobachtungen auf der DLL: eine bestaetigte Abweichung widerlegt die Regel.
         if (e.Observations?.ExampleConflict is { } conflict)
         {
@@ -282,12 +288,12 @@ public static class ReleaseEvaluator
         {
             if (e.Observations is not { InDomain: > 0 })
             {
-                return Error(Codes.WitnessMissing, "Unter den geprueften Eingaben erfuellt keine die Vorbedingung. Widersprechen sich die Spec.Requires-Bedingungen, waere die Regel leer wahr.");
+                return Error(Codes.EmptyDomain, "Unter den geprueften Eingaben erfuellt keine die Vorbedingung. Widersprechen sich die Spec.Requires-Bedingungen, waere die Regel leer wahr.");
             }
         }
         else if (e.Observations is not { ExamplesConfirmed: > 0 })
         {
-            return Error(Codes.WitnessMissing, "Kein zulaessiger Eingang wurde bestaetigt. Eine unerfuellbare Vorbedingung besteht die Abnahme nicht.");
+            return Error(Codes.EmptyDomain, "Kein zulaessiger Eingang wurde bestaetigt. Eine unerfuellbare Vorbedingung besteht die Abnahme nicht.");
         }
 
         // 8. Ebene. Ein Vertragssatz ueber den extrahierten Einstieg ist Cil; benannte Aussagen tragen die
@@ -306,7 +312,7 @@ public static class ReleaseEvaluator
             Status = ResultStatus.Proven,
             Level = level,
             RequiredLevel = rule.Level,
-            Code = "SZ0000",
+            Code = "SIZ0000",
             Reason = "Der verlangte Satz ist fuer das bezeichnete Artefakt geprueft.",
             ProofKind = rule.Proof.Kind.ToString(),
             Subject = subject,
@@ -317,6 +323,16 @@ public static class ReleaseEvaluator
             Tool = tool,
             Evidence = bundle.Location,
             DurationMs = e.DurationMs,
+            Run = e.Run,
+            ContractSha256 = e.ContractSha256,
+            ProofSource = e.ProofSource,
+            Strategy = e.Strategy,
+            StrategySha256 = e.StrategySha256,
+            ApplicationProofFiles = e.ApplicationProofFiles,
+            OpenGoals = 0,
+            KernelReplayed = true,
+            GoalMatched = true,
+            FreshProof = e.FreshProof,
         };
     }
 
@@ -336,6 +352,14 @@ public static class ReleaseEvaluator
             Tool = e?.Tool,
             Evidence = location,
             DurationMs = e?.DurationMs ?? 0,
+            Run = e?.Run,
+            ContractSha256 = e?.ContractSha256,
+            ProofSource = e?.ProofSource,
+            Strategy = e?.Strategy,
+            StrategySha256 = e?.StrategySha256,
+            ApplicationProofFiles = e?.ApplicationProofFiles,
+            OpenGoals = status == ResultStatus.Unknown ? 1 : null,
+            FreshProof = e?.FreshProof,
         };
 
     private static string FirstLine(string? message)

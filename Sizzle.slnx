@@ -2,6 +2,7 @@
   <Folder Name="/pack/">
     <Project Path="pack/Sizzle.Build/Sizzle.Build.csproj" />
     <Project Path="pack/Sizzle.Sdk/Sizzle.Sdk.csproj" />
+    <Project Path="pack/Sizzle.Templates/Sizzle.Templates.csproj" />
   </Folder>
   <Folder Name="/samples/" />
   <Folder Name="/samples/Filing/">

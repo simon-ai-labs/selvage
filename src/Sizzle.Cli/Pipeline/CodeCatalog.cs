@@ -12,7 +12,7 @@ public sealed record CodeCatalogResult(
     IReadOnlyList<string> Errors);
 
 /// <summary>
-/// Leitet die Sollmenge aus dem Quelltext ab: Jede Methode mit <c>[Rule]</c> ist eine Pflichtregel.
+/// Leitet die Sollmenge aus dem Quelltext ab: Jede Methode mit <c>[Verify]</c> ist eine Pflichtregel.
 /// Der Katalog entsteht bei jedem Lauf neu und ist nicht mehr von Hand zu pflegen. Die
 /// Katalogversion ist ein Hash ueber alle Regeln; jede Aenderung an einem Vertrag aendert sie.
 /// </summary>
@@ -87,7 +87,7 @@ public static class CodeCatalog
 
         if (entries.Count == 0)
         {
-            errors.Add($"{Codes.CatalogInvalid}: In den angegebenen Projekten traegt keine Methode ein [Rule]-Attribut.");
+            errors.Add($"{Codes.CatalogInvalid}: In den angegebenen Projekten traegt keine Methode ein [Verify]-Attribut.");
             return new CodeCatalogResult(null, contracts, assemblies, sources, errors);
         }
 

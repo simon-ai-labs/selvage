@@ -141,7 +141,7 @@ namespace Sizzle.Frontend.Binding
     }
 
     /// <summary>
-    /// Liest <c>[Rule]</c>, <c>[Requires]</c>, <c>[Ensures]</c> und <c>[Example]</c> an Methoden.
+    /// Liest <c>[Verify]</c> mit den Spec-Aufrufen im Methodenrumpf.
     /// Attribute werden am Symbol aus Sizzle.Contracts erkannt, nie am Namen allein.
     /// </summary>
     public static class AttributeContracts
@@ -152,7 +152,7 @@ namespace Sizzle.Frontend.Binding
         {
             var declared = ImmutableArray.CreateBuilder<DeclaredRule>();
             var segments = new List<Lowering.Segment>();
-            if (compilation.GetTypeByMetadataName(Contracts + ".RuleAttribute") is null)
+            if (compilation.GetTypeByMetadataName("Sizzle.VerifyAttribute") is null)
             {
                 return new Lowering(compilation, null, segments, declared.ToImmutable());
             }
@@ -190,39 +190,6 @@ namespace Sizzle.Frontend.Binding
             return new Lowering(compilation.AddSyntaxTrees(generated), generated, segments, declared.ToImmutable());
         }
 
-        private static bool Is(AttributeData attribute, string name)
-            => attribute.AttributeClass is INamedTypeSymbol type && type.Name == name
-               && type.ContainingNamespace?.ToDisplayString() == Contracts && type.ContainingAssembly?.Name == Contracts;
-
-        private static string? Named(AttributeData attribute, string name)
-        {
-            foreach (var pair in attribute.NamedArguments)
-            {
-                if (pair.Key == name)
-                {
-                    return Text(pair.Value);
-                }
-            }
-
-            return null;
-        }
-
-        private static string? Text(TypedConstant constant)
-        {
-            if (constant.Kind == TypedConstantKind.Array || constant.IsNull)
-            {
-                return null;
-            }
-
-            switch (constant.Value)
-            {
-                case bool b: return b ? "true" : "false";
-                case string s: return s;
-                case System.IFormattable f: return f.ToString(null, CultureInfo.InvariantCulture);
-                default: return constant.Value?.ToString();
-            }
-        }
-
         private static void Read(Compilation compilation, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
             List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report)
         {
@@ -232,165 +199,7 @@ namespace Sizzle.Frontend.Binding
             if (verify != null)
             {
                 ReadVerify(compilation, method, location, declared, segments, text, ref count, report);
-                return;
             }
-
-            var rules = attributes.Where(a => Is(a, "RuleAttribute")).ToList();
-            var requires = attributes.FirstOrDefault(a => Is(a, "RequiresAttribute"));
-            var ensures = attributes.FirstOrDefault(a => Is(a, "EnsuresAttribute"));
-            var examples = attributes.Where(a => Is(a, "ExampleAttribute")).ToList();
-            if (rules.Count == 0)
-            {
-                if (requires != null || ensures != null || examples.Count > 0)
-                {
-                    report(Diagnostic.Create(SzDiagnostics.IncompleteRule, location, "?", "[Requires], [Ensures] und [Example] brauchen ein [Rule(\"...\")] an derselben Methode"));
-                }
-
-                return;
-            }
-
-            DeclaredRule? contract = null;
-            foreach (var rule in rules)
-            {
-                var id = rule.ConstructorArguments.Length == 1 ? rule.ConstructorArguments[0].Value as string : null;
-                if (id is null)
-                {
-                    report(Diagnostic.Create(SzDiagnostics.InvalidRuleId, AttributeLocation(rule, location), ""));
-                    continue;
-                }
-
-                if (!SizzleRuleId.IsValid(id))
-                {
-                    report(Diagnostic.Create(SzDiagnostics.InvalidRuleId, AttributeLocation(rule, location), ": '" + id + "'"));
-                    continue;
-                }
-
-                var own = new List<DeclaredExample>();
-                foreach (var example in examples)
-                {
-                    var scope = Named(example, "Rule");
-                    if (scope != null && scope != id)
-                    {
-                        continue;
-                    }
-
-                    var arguments = example.ConstructorArguments.Length == 1 && example.ConstructorArguments[0].Kind == TypedConstantKind.Array
-                        ? example.ConstructorArguments[0].Values.Select(Text).ToList()
-                        : new List<string?>();
-                    if (arguments.Count != method.Parameters.Length || arguments.Any(a => a is null))
-                    {
-                        report(Diagnostic.Create(SzDiagnostics.IncompleteRule, AttributeLocation(example, location), id,
-                            "[Example] braucht genau einen Wert je Parameter (" + method.Parameters.Length.ToString(CultureInfo.InvariantCulture) + ")"));
-                        continue;
-                    }
-
-                    string? returns = null;
-                    foreach (var pair in example.NamedArguments)
-                    {
-                        if (pair.Key == "Returns")
-                        {
-                            returns = Text(pair.Value);
-                        }
-                    }
-
-                    if (returns is null)
-                    {
-                        report(Diagnostic.Create(SzDiagnostics.IncompleteRule, AttributeLocation(example, location), id, "[Example] braucht Returns = <erwarteter Wert>"));
-                        continue;
-                    }
-
-                    own.Add(new DeclaredExample(arguments.Select(a => a!).ToList(), returns, Named(example, "Note")));
-                }
-
-                int version = 1;
-                foreach (var pair in rule.NamedArguments)
-                {
-                    if (pair.Key == "Version" && pair.Value.Value is int v)
-                    {
-                        version = v;
-                    }
-                }
-
-                var item = new DeclaredRule(id, method, location, Named(rule, "Title"), Named(rule, "Owner"), Named(rule, "Proof"),
-                    Named(rule, "Statement"), Named(rule, "Level"), version, own);
-                declared.Add(item);
-                if (item.IsContract)
-                {
-                    if (contract != null)
-                    {
-                        report(Diagnostic.Create(SzDiagnostics.IncompleteRule, AttributeLocation(rule, location), id,
-                            "eine Methode traegt hoechstens eine Vertragsregel; weitere Regeln brauchen Statement = \"Spec....\""));
-                    }
-                    else
-                    {
-                        contract = item;
-                    }
-                }
-            }
-
-            if (contract is null)
-            {
-                if (requires != null || ensures != null)
-                {
-                    report(Diagnostic.Create(SzDiagnostics.IncompleteRule, location, rules.Count > 0 ? "?" : "",
-                        "[Requires] und [Ensures] gehoeren zu einer Regel ohne Statement"));
-                }
-
-                return;
-            }
-
-            if (ensures is null)
-            {
-                report(Diagnostic.Create(SzDiagnostics.IncompleteRule, location, contract.Id, "die Nachbedingung ([Ensures]) fehlt"));
-                return;
-            }
-
-            string? problem = null;
-            if (method.Parameters.Length < 1 || method.Parameters.Length > 3)
-            {
-                problem = "Vertraege an der Methode unterstuetzen ein bis drei Parameter";
-            }
-            else if (method.Parameters.Any(p => p.Name == "result"))
-            {
-                problem = "ein Parameter heisst 'result'; dieser Name bezeichnet in [Ensures] den Rueckgabewert";
-            }
-            else if (!method.IsStatic || method.IsGenericMethod || method.ContainingType.IsGenericType || method.ReturnsVoid)
-            {
-                problem = "nur statische, nicht generische Methoden mit Rueckgabewert";
-            }
-            else if (!compilation.IsSymbolAccessibleWithin(method, compilation.Assembly))
-            {
-                problem = "die Methode muss innerhalb der Assembly sichtbar sein (mindestens internal)";
-            }
-
-            if (problem != null)
-            {
-                report(Diagnostic.Create(SzDiagnostics.UnsupportedTarget, location, contract.Id, problem));
-                return;
-            }
-
-            // static readonly object R<n> = Verify.For<T...>(Typ.Methode).Rule("ID").Requires((a, b) => ...).Ensures((a, b, result) => ...);
-            var format = SymbolDisplayFormat.FullyQualifiedFormat;
-            var names = string.Join(", ", method.Parameters.Select(p => "@" + p.Name));
-            var types = string.Join(", ", method.Parameters.Select(p => p.Type.ToDisplayString(format)).Concat(new[] { method.ReturnType.ToDisplayString(format) }));
-            int start = text.Length;
-            text.Append("    static class C").Append(count.ToString(CultureInfo.InvariantCulture)).Append("\n    {\n        static readonly object R = global::Sizzle.Contracts.Verify.For<")
-                .Append(types).Append(">(").Append(method.ContainingType.ToDisplayString(format)).Append(".@").Append(method.Name)
-                .Append(").Rule(\"").Append(contract.Id).Append("\")");
-            var inner = new List<Lowering.Segment>();
-            if (requires != null)
-            {
-                text.Append("\n            .Requires((").Append(names).Append(") => ");
-                inner.Add(Expression(requires, contract.Id, location, text));
-                text.Append(")");
-            }
-
-            text.Append("\n            .Ensures((").Append(names).Append(", result) => ");
-            inner.Add(Expression(ensures, contract.Id, location, text));
-            text.Append(");\n    }\n");
-            segments.Add(new Lowering.Segment { Start = start, Length = text.Length - start, Rule = contract.Id, Origin = location });
-            segments.AddRange(inner);
-            count++;
         }
 
         /// <summary>Die Aufrufe von <c>Sizzle.Spec</c> im Rumpf einer Methode, in Quelltextreihenfolge.</summary>
@@ -674,27 +483,5 @@ namespace Sizzle.Frontend.Binding
                 SyntaxFactory.ParseExpression(replacements[node]).WithTriviaFrom(node)).ToString();
         }
 
-        private static Lowering.Segment Expression(AttributeData attribute, string rule, Location fallback, StringBuilder text)
-        {
-            var value = attribute.ConstructorArguments.Length == 1 ? attribute.ConstructorArguments[0].Value as string : null;
-            var expression = string.IsNullOrWhiteSpace(value) ? "default(bool) /* leer */" : value!;
-            var segment = new Lowering.Segment { Start = text.Length, Length = expression.Length, Rule = rule, Origin = AttributeLocation(attribute, fallback) };
-
-            // Bei einem einfachen Zeichenkettenliteral ohne Escape-Folgen laesst sich jede Stelle zeichengenau abbilden.
-            if (attribute.ApplicationSyntaxReference?.GetSyntax() is AttributeSyntax syntax && syntax.ArgumentList?.Arguments.Count > 0
-                && syntax.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax literal
-                && literal.Token.IsKind(SyntaxKind.StringLiteralToken) && literal.Token.Text.Length == expression.Length + 2
-                && literal.Token.Text[0] == '"')
-            {
-                segment.Origin = literal.GetLocation();
-                segment.PreciseStart = literal.Token.SpanStart + 1;
-            }
-
-            text.Append(expression);
-            return segment;
-        }
-
-        private static Location AttributeLocation(AttributeData attribute, Location fallback)
-            => attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? fallback;
     }
 }

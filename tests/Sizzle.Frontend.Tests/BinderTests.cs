@@ -115,20 +115,20 @@ public sealed class BinderTests
         Assert.IsTrue(compilation.GetDiagnostics().Any(d => d.Id == "CS1963"));
         var result = ContractBinder.Bind(compilation);
         Assert.IsEmpty(result.Rules);
-        Assert.IsTrue(result.Diagnostics.Any(d => d.Id is "SZ1003" or "SZ1001" or "SZ1002"));
+        Assert.IsTrue(result.Diagnostics.Any(d => d.Id is "SIZ1011" or "SIZ1001" or "SIZ1006"));
     }
 
     [TestMethod]
     public void RejectsOverloadedOperator()
-        => Rejected(Bind("""Verify.For<decimal, decimal>(Calc.Money).Rule("R07").Ensures((a, r) => r == a)"""), "SZ1009");
+        => Rejected(Bind("""Verify.For<decimal, decimal>(Calc.Money).Rule("R07").Ensures((a, r) => r == a)"""), "SIZ1009");
 
     [TestMethod]
     public void RejectsUserDefinedOperatorInsidePredicate()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R08").Ensures((a, b, r) => (decimal)r == 1m)"""), "SZ1002");
+        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R08").Ensures((a, b, r) => (decimal)r == 1m)"""), "SIZ1006");
 
     [TestMethod]
     public void RejectsNarrowingConversion()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R09").Ensures((a, b, r) => (int)r == 0)"""), "SZ1002");
+        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R09").Ensures((a, b, r) => (int)r == 0)"""), "SIZ1006");
 
     [TestMethod]
     public void RejectsCapturedLocalAndStaticField()
@@ -146,39 +146,39 @@ public sealed class BinderTests
                 }
             }
             """;
-        Rejected(ContractBinder.Bind(TestCompilation.Create(source)), "SZ1004");
+        Rejected(ContractBinder.Bind(TestCompilation.Create(source)), "SIZ1004");
     }
 
     [TestMethod]
     public void RejectsMethodCallInsidePredicate()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R11").Ensures((a, b, r) => r == System.Math.Abs(a))"""), "SZ1006");
+        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R11").Ensures((a, b, r) => r == System.Math.Abs(a))"""), "SIZ1002");
 
     [TestMethod]
     public void RejectsNonShortCircuitLogic()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R12").Ensures((a, b, r) => r == a & b == 0L)"""), "SZ1001");
+        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R12").Ensures((a, b, r) => r == a & b == 0L)"""), "SIZ1001");
 
     [TestMethod]
     public void RejectsMultiplication()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R13").Ensures((a, b, r) => r == a * b)"""), "SZ1001");
+        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R13").Ensures((a, b, r) => r == a * b)"""), "SIZ1001");
 
     [TestMethod]
     public void RejectsInstanceGenericAndByRefTargets()
     {
-        Rejected(Bind("""Verify.For<long, long>(new Service().Instance).Rule("R14").Ensures((a, r) => r == a)"""), "SZ1009");
-        Rejected(Bind("""Verify.For<long, long>(Calc.Generic<int>).Rule("R15").Ensures((a, r) => r == a)"""), "SZ1009");
-        Rejected(Bind("""Verify.For<long, long>(x => x).Rule("R16").Ensures((a, r) => r == a)"""), "SZ1009");
+        Rejected(Bind("""Verify.For<long, long>(new Service().Instance).Rule("R14").Ensures((a, r) => r == a)"""), "SIZ1009");
+        Rejected(Bind("""Verify.For<long, long>(Calc.Generic<int>).Rule("R15").Ensures((a, r) => r == a)"""), "SIZ1009");
+        Rejected(Bind("""Verify.For<long, long>(x => x).Rule("R16").Ensures((a, r) => r == a)"""), "SIZ1009");
     }
 
     [TestMethod]
     public void RejectsNonLiteralAndMalformedRuleId()
     {
-        Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("r-17").Ensures((a, b, r) => r == a)"""), "SZ1007");
-        Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule(string.Concat("R", "18")).Ensures((a, b, r) => r == a)"""), "SZ1007");
+        Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("r-17").Ensures((a, b, r) => r == a)"""), "SIZ1007");
+        Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule(string.Concat("R", "18")).Ensures((a, b, r) => r == a)"""), "SIZ1007");
     }
 
     [TestMethod]
     public void RejectsRuleWithoutPostcondition()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R19").Requires((a, b) => a > b)"""), "SZ1005");
+        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R19").Requires((a, b) => a > b)"""), "SIZ1005");
 
     [TestMethod]
     public void RejectsDuplicateRuleIds()
@@ -194,7 +194,7 @@ public sealed class BinderTests
             """;
         var result = ContractBinder.Bind(TestCompilation.Create(source));
         Assert.IsEmpty(result.Rules, "Bei doppelter Kennung darf keine der Regeln gebunden bleiben.");
-        Assert.AreEqual(2, result.Diagnostics.Count(d => d.Id == "SZ1008"));
+        Assert.AreEqual(2, result.Diagnostics.Count(d => d.Id == "SIZ1008"));
     }
 
     [TestMethod]

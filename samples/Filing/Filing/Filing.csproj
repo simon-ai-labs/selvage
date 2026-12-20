@@ -13,7 +13,7 @@
     <ArtifactsProjectName>Filing.Mutant.$(FilingVariant)</ArtifactsProjectName>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Vertragsattribute und Analyzer: Regeln stehen direkt an der Methode. -->
+    <!-- Vertragssprache und Analyzer. -->
     <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\..\src\Sizzle.Contracts\Sizzle.Contracts.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\..\src\Sizzle.Analyzers\Sizzle.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>

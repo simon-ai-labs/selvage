@@ -56,7 +56,7 @@ namespace Sizzle.Frontend.Binding
             var rules = ImmutableArray.CreateBuilder<BoundRule>();
             var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
 
-            // Vertraege an Methoden ([Rule], [Requires], [Ensures]) werden in dieselbe Aufrufkette abgesenkt.
+            // Vertraege an Methoden ([Verify] mit Spec-Aufrufen) werden in dieselbe Aufrufkette abgesenkt.
             var lowering = AttributeContracts.Lower(compilation, diagnostics.Add, cancellationToken);
             compilation = lowering.Compilation;
             if (lowering.Tree != null)

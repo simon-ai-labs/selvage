@@ -45,6 +45,10 @@ public sealed record CodeRule
     /// <summary>Name des gewaehlten Beweisverfahrens.</summary>
     public string AutoProofStrategy { get; init; } = "";
 
+    /// <summary>Erklaert Gegenfaelle am Quelltext (Rueckgabe, verletzte Nachbedingung, Ereignisfolge).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Sizzle.Frontend.Emit.SourceTrace? Trace { get; init; }
+
     public string File { get; init; } = "";
     public int Line { get; init; }
     public int Column { get; init; }
@@ -186,6 +190,7 @@ public static class ContractProject
             var auto = declared.IsContract ? Sizzle.Frontend.Emit.AutoProof.For(declared.Method, compilation) : null;
             code.Add(new CodeRule
             {
+                Trace = declared.IsContract ? Sizzle.Frontend.Emit.SourceTrace.For(declared.Method, compilation) : null,
                 AutoProof = auto?.Proof,
                 AutoProofReason = auto?.Reason,
                 AutoProofPreamble = auto?.Preamble ?? "",

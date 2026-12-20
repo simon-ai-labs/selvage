@@ -36,8 +36,7 @@ jobs:
           docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work sizzle-verifier bash -c '
             set -e
             bash samples/Invoice/Acceptance/run.sh
-            bash samples/Filing/Acceptance/run.sh
-            bash tests/adversarial/Statement/run.sh'
+            bash samples/Filing/Acceptance/run.sh'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

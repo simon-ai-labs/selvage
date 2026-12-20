@@ -242,8 +242,8 @@ public sealed class VariantTests
             .Split(Path.PathSeparator)
             .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "netstandard.dll")
             .Select(p => MetadataReference.CreateFromFile(p))
-            // Die Quelldatei traegt ihre Regeln als Attribute aus Sizzle.Contracts.
-            .Append(MetadataReference.CreateFromFile(typeof(Sizzle.Contracts.RuleAttribute).Assembly.Location));
+            // Die Quelldatei traegt ihre Regel als [Verify] und Spec-Aufrufe aus Sizzle.Contracts.
+            .Append(MetadataReference.CreateFromFile(typeof(Sizzle.VerifyAttribute).Assembly.Location));
         var compilation = CSharpCompilation.Create(
             "Filing.Variant." + (variant ?? "Base"),
             [tree],

@@ -7,6 +7,9 @@ namespace Sizzle
     /// Markiert eine Methode, die Sizzle beim Build beweist. Die Regel steht als
     /// <see cref="Spec.Requires"/> und <see cref="Spec.Ensures{T}"/> am Anfang des Methodenrumpfs.
     /// </summary>
+    // Bedingt: der Compiler prueft das Attribut, schreibt es aber nicht in die DLL. Die ausgelieferte
+    // Assembly verweist deshalb nicht auf Sizzle.Contracts.
+    [System.Diagnostics.Conditional("SIZZLE_SPEC_CALLS")]
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
     public sealed class VerifyAttribute : Attribute
     {
@@ -16,6 +19,9 @@ namespace Sizzle
     /// Erklaert eine mit <see cref="VerifyAttribute"/> markierte Methode <c>int Decide(int state, int action)</c>
     /// zum Uebergang eines endlichen Ablaufs: Zustaende 0 bis StateCount-1, Aktionen 0 bis ActionCount-1.
     /// </summary>
+    // Bedingt: der Compiler prueft das Attribut, schreibt es aber nicht in die DLL. Die ausgelieferte
+    // Assembly verweist deshalb nicht auf Sizzle.Contracts.
+    [System.Diagnostics.Conditional("SIZZLE_SPEC_CALLS")]
     [AttributeUsage(AttributeTargets.Method, AllowMultiple = false, Inherited = false)]
     public sealed class TransitionAttribute : Attribute
     {

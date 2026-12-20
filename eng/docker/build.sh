@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # Einstiegspunkt des Sizzle-Kompilierungscontainers: uebersetzt ein Projekt in fuenf Stufen.
 #
-#   sizzle-build <projekt.csproj> [--proofs <verzeichnis>] [--out <verzeichnis>] [--unproved]
+#   sizzle-build <projekt.csproj> [--proofs <verzeichnis>] [--out <verzeichnis>]
 #
 # Rueckgabecode wie die CLI: 0 erfuellt, 2 widerlegt, 3 offen, 4 technischer Fehler.
 set -u
-project=""; proofs=""; out=""; unproved=""
+project=""; proofs=""; out=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --proofs) proofs="$2"; shift 2 ;;
     --out) out="$2"; shift 2 ;;
-    --unproved) unproved="--unproved"; shift ;;
     -h|--help) sed -n 2,7p "$0"; exit 0 ;;
     *) project="$1"; shift ;;
   esac
@@ -51,7 +50,7 @@ elif [ ! -d "$proofs/.lake" ]; then
     [ -d "$cached" ] && cp -a "$cached" "$proofs/.lake" && break
   done
 fi
-$cli verify --project "$project" --assembly "$assembly=$target" --lock "$lock" --proofs "$proofs" --out "$out" $unproved
+$cli verify --project "$project" --assembly "$assembly=$target" --lock "$lock" --proofs "$proofs" --out "$out"
 code=$?
 
 step 5 "Freigabe entscheiden"
@@ -61,5 +60,4 @@ echo "  Bericht: $out/net11-release/report.md"
 if [ "$decided" -eq 0 ]; then echo "  Freigegeben: alle Regeln von $assembly sind fuer $target bewiesen."
 else echo "  Nicht freigegeben (Code $decided)."; fi
 [ "$code" -ne 0 ] && exit "$code"
-[ -n "$unproved" ] && exit 0
 exit "$decided"

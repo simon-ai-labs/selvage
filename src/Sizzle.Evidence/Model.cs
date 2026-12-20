@@ -52,29 +52,32 @@ public enum ProofKind
 /// <summary>Stabile Diagnosekennungen der CLI. Die erste Ziffer ordnet den Status zu.</summary>
 public static class Codes
 {
-    public const string UnsupportedExtraction = "SZ1101";
-    public const string Refuted = "SZ2001";
-    public const string ExampleViolated = "SZ2002";
-    public const string ProofOpen = "SZ3001";
-    public const string ProofResourceLimit = "SZ3002";
-    public const string MissingResult = "SZ4001";
-    public const string SubjectMismatch = "SZ4002";
-    public const string CatalogInvalid = "SZ4003";
-    public const string ContractMismatch = "SZ4004";
-    public const string TargetNotFound = "SZ4005";
-    public const string TargetAmbiguous = "SZ4006";
-    public const string ReportInvalid = "SZ4007";
-    public const string AxiomNotAllowed = "SZ4008";
-    public const string ToolchainMismatch = "SZ4009";
-    public const string ToolFailure = "SZ4010";
-    public const string ProofPolicy = "SZ4011";
-    public const string StatementMismatch = "SZ4012";
-    public const string LevelInsufficient = "SZ4013";
-    public const string WitnessMissing = "SZ4014";
-    public const string ContractMissing = "SZ4015";
-    public const string ProfileMismatch = "SZ4016";
-    public const string EvidenceTampered = "SZ4017";
-    public const string Timeout = "SZ3003";
+    public const string UnsupportedExtraction = "SIZ1101";
+    public const string Refuted = "SIZ2001";
+    public const string ExampleViolated = "SIZ2002";
+    public const string ProofOpen = "SIZ3001";
+    public const string ProofResourceLimit = "SIZ3002";
+    public const string MissingComponent = "SIZ4001";
+    public const string MissingResult = "SIZ4018";
+    public const string SubjectMismatch = "SIZ4002";
+    public const string RequiredMissing = "SIZ4003";
+    public const string CatalogInvalid = "SIZ4019";
+    public const string ContractMismatch = "SIZ4004";
+    public const string TargetNotFound = "SIZ4005";
+    public const string TargetAmbiguous = "SIZ4006";
+    public const string ReportInvalid = "SIZ4007";
+    public const string AxiomNotAllowed = "SIZ4008";
+    public const string ToolchainMismatch = "SIZ4009";
+    public const string ToolFailure = "SIZ4010";
+    public const string ProofPolicy = "SIZ4011";
+    public const string StatementMismatch = "SIZ4012";
+    public const string LevelInsufficient = "SIZ4013";
+    public const string WitnessMissing = "SIZ4014";
+    public const string ContractMissing = "SIZ4015";
+    public const string ProfileMismatch = "SIZ4016";
+    public const string EvidenceTampered = "SIZ4017";
+    public const string Timeout = "SIZ3001";
+    public const string EmptyDomain = "SIZ1003";
 }
 
 /// <summary>Rueckgabecodes der eigenen CLI. Vorrang 4 vor 2 vor 3.</summary>
