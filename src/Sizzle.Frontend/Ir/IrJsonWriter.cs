@@ -1,0 +1,159 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace Sizzle.Frontend.Ir
+{
+    /// <summary>
+    /// Deterministische Serialisierung der Vertragsdarstellung: feste Schluesselreihenfolge,
+    /// UTF-8 ohne BOM, LF, zwei Leerzeichen Einzug, abschliessender Zeilenumbruch. Dieselbe
+    /// Regel ergibt auf jedem Rechner dieselben Bytes; Quellpfade sind nicht enthalten.
+    /// </summary>
+    public static class IrJsonWriter
+    {
+        public const string DocumentSchema = "sizzle.contract-ir/1";
+
+        public static string Write(IReadOnlyList<IrRule> rules)
+        {
+            var ordered = new List<IrRule>(rules);
+            ordered.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));
+            var sb = new StringBuilder();
+            sb.Append("{\n  \"schema\": \"").Append(DocumentSchema).Append("\",\n  \"rules\": [");
+            for (var i = 0; i < ordered.Count; i++)
+            {
+                sb.Append(i == 0 ? "\n" : ",\n");
+                WriteRule(sb, ordered[i], 4);
+            }
+
+            sb.Append(ordered.Count == 0 ? "]\n}\n" : "\n  ]\n}\n");
+            return sb.ToString();
+        }
+
+        public static string WriteRule(IrRule rule)
+        {
+            var sb = new StringBuilder();
+            WriteRule(sb, rule, 0);
+            sb.Append('\n');
+            return sb.ToString();
+        }
+
+        private static void WriteRule(StringBuilder sb, IrRule rule, int indent)
+        {
+            var pad = new string(' ', indent);
+            sb.Append(pad).Append("{\n");
+            sb.Append(pad).Append("  \"rule\": ").Append(Quote(rule.Id)).Append(",\n");
+            sb.Append(pad).Append("  \"target\": {\n");
+            sb.Append(pad).Append("    \"assembly\": ").Append(Quote(rule.Target.Assembly)).Append(",\n");
+            sb.Append(pad).Append("    \"type\": ").Append(Quote(rule.Target.DeclaringType)).Append(",\n");
+            sb.Append(pad).Append("    \"method\": ").Append(Quote(rule.Target.Method)).Append(",\n");
+            sb.Append(pad).Append("    \"parameters\": [");
+            for (var i = 0; i < rule.Target.Parameters.Count; i++)
+            {
+                sb.Append(i == 0 ? "" : ", ").Append(Quote(rule.Target.Parameters[i].ToString()));
+            }
+
+            sb.Append("],\n");
+            sb.Append(pad).Append("    \"returns\": ").Append(Quote(rule.Target.Returns.ToString())).Append(",\n");
+            sb.Append(pad).Append("    \"signature\": ").Append(Quote(rule.Target.Signature)).Append('\n');
+            sb.Append(pad).Append("  },\n");
+            sb.Append(pad).Append("  \"requires\": ");
+            if (rule.Requires is null)
+            {
+                sb.Append("null");
+            }
+            else
+            {
+                WriteExpr(sb, rule.Requires);
+            }
+
+            sb.Append(",\n");
+            sb.Append(pad).Append("  \"ensures\": ");
+            WriteExpr(sb, rule.Ensures);
+            sb.Append('\n').Append(pad).Append('}');
+        }
+
+        /// <summary>Ein Ausdruck in einer Zeile. Schluessel: k, t, dann knotenspezifisch.</summary>
+        public static void WriteExpr(StringBuilder sb, IrExpr e)
+        {
+            sb.Append("{\"k\": ").Append(Quote(KindName(e.Kind))).Append(", \"t\": ").Append(Quote(e.Type.ToString()));
+            switch (e.Kind)
+            {
+                case IrKind.Const:
+                    sb.Append(", \"v\": ").Append(Quote(e.Value!));
+                    break;
+                case IrKind.Param:
+                    sb.Append(", \"i\": ").Append(e.Index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    break;
+                case IrKind.Result:
+                    break;
+                case IrKind.Unary:
+                case IrKind.Binary:
+                    sb.Append(", \"op\": ").Append(Quote(OpName(e.Op)));
+                    if (e.Op == IrOp.Add || e.Op == IrOp.Sub || e.Op == IrOp.Neg)
+                    {
+                        sb.Append(", \"checked\": ").Append(e.Checked ? "true" : "false");
+                    }
+
+                    WriteChildren(sb, e);
+                    break;
+                case IrKind.Cond:
+                case IrKind.Widen:
+                    WriteChildren(sb, e);
+                    break;
+            }
+
+            sb.Append('}');
+        }
+
+        private static void WriteChildren(StringBuilder sb, IrExpr e)
+        {
+            sb.Append(", \"a\": [");
+            for (var i = 0; i < e.Children.Count; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append(", ");
+                }
+
+                WriteExpr(sb, e.Children[i]);
+            }
+
+            sb.Append(']');
+        }
+
+        public static string KindName(IrKind kind) => kind.ToString().ToLowerInvariant();
+
+        public static string OpName(IrOp op) => op.ToString().ToLowerInvariant();
+
+        public static string Quote(string s)
+        {
+            var sb = new StringBuilder(s.Length + 2);
+            sb.Append('"');
+            foreach (var c in s)
+            {
+                switch (c)
+                {
+                    case '"': sb.Append("\\\""); break;
+                    case '\\': sb.Append("\\\\"); break;
+                    case '\n': sb.Append("\\n"); break;
+                    case '\r': sb.Append("\\r"); break;
+                    case '\t': sb.Append("\\t"); break;
+                    default:
+                        if (c < 0x20 || c > 0x7e)
+                        {
+                            sb.Append("\\u").Append(((int)c).ToString("x4", System.Globalization.CultureInfo.InvariantCulture));
+                        }
+                        else
+                        {
+                            sb.Append(c);
+                        }
+
+                        break;
+                }
+            }
+
+            sb.Append('"');
+            return sb.ToString();
+        }
+    }
+}

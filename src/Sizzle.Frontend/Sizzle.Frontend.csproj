@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Vertragsprojekt binden und in die versionierte Vertragsdarstellung uebertragen (LS-14).
+    netstandard2.0 und ohne JSON-Abhaengigkeit, damit der Analyzer dieselben Quellen einbinden kann.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <NoWarn>$(NoWarn);RS2008;RS1035</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+  </ItemGroup>
+</Project>

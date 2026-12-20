@@ -1,0 +1,28 @@
+<Project>
+  <!--
+    Zielframeworks der Beispiel-Produktbibliotheken.
+    Der fixierte LeanCIL-Stand (c0e6d185) nimmt ausschliesslich Release-Assemblies fuer
+    .NETCoreApp,Version=v11.0 an. net11.0 ist deshalb das einzige Profil mit CIL-Nachweis.
+    net10.0 wird zusaetzlich gebaut und getestet, erscheint aber in keiner Freigabeliste
+    (docs/adr/ADR-02-cil-bindung.md). Mit einem SDK 10 (Entwicklungshost) entsteht nur net10.0.
+  -->
+  <PropertyGroup>
+    <SizzleSdkMajor>$([System.Version]::Parse($(NETCoreSdkVersion.Split('-')[0])).Major)</SizzleSdkMajor>
+    <TargetFrameworks Condition="$(SizzleSdkMajor) &gt;= 11">net10.0;net11.0</TargetFrameworks>
+    <TargetFramework Condition="$(SizzleSdkMajor) &lt; 11">net10.0</TargetFramework>
+    <Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>
+  </PropertyGroup>
+  <!--
+    Pruefung im Build fuer die Beispielprojekte. Im Repository wird die CLI aus dem Build-Ausgabe-
+    verzeichnis aufgerufen; ein Paketkonsument bekommt dieselben Dateien aus Sizzle.Build.
+      dotnet build samples/Invoice/Invoice -c Release -p:SizzleVerifyOnBuild=true
+  -->
+  <PropertyGroup>
+    <SizzleCommand>dotnet "$(RepoRoot)artifacts/bin/Sizzle.Cli/release/sizzle.dll"</SizzleCommand>
+    <SizzleLock>$(RepoRoot)eng/toolchain.lock.json</SizzleLock>
+    <SizzleProofs>$(RepoRoot)proofs</SizzleProofs>
+    <SizzleOutput>$(RepoRoot)artifacts/sizzle/$(MSBuildProjectName)</SizzleOutput>
+  </PropertyGroup>
+  <Import Project="$(RepoRoot)pack/Sizzle.Build/build/Sizzle.Build.props" />
+  <Import Project="$(RepoRoot)pack/Sizzle.Build/build/Sizzle.Build.targets" />
+</Project>

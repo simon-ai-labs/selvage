@@ -1,0 +1,82 @@
+# Sizzle-Kompilierungscontainer (Linux x64): uebersetzt ein C#-Projekt mit Regeln an den
+# Methoden und prueft sie mit Lean gegen die gebaute DLL. Fuenf Stufen, ein Aufruf:
+#
+#   docker build -f eng/docker/Dockerfile.build -t sizzle-build .
+#   docker run --rm -v "$PWD:/work" sizzle-build samples/Invoice/Invoice/Invoice.csproj
+#
+#   1 Werkzeuge pruefen   2 C# uebersetzen   3 Regeln binden   4 Beweise pruefen   5 Freigabe
+#
+# Enthalten: .NET SDK 10 und 11, Lean (elan), LeanCIL an der festgelegten Revision, die
+# Sizzle-CLI, das SDK-Paket Sizzle.Sdk und eine vorgebaute Lean-Bibliothek.
+# Der Pruefer fuehrt die zu pruefende DLL im Probeprozess aus: fremden Code nur ohne
+# Zugangsdaten im Container bauen.
+FROM ubuntu:24.04
+
+ARG LEANCIL_REVISION=c0e6d185186cccf398ba25e630d18fcc25e82624
+ARG DOTNET_SDK=11.0.100
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    DOTNET_ROOT=/opt/dotnet \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_NOLOGO=1 \
+    ELAN_HOME=/opt/elan \
+    SIZZLE_HOME=/opt/sizzle/home \
+    LEANCIL_CACHE_DIR=/opt/sizzle/home/cache/leancil \
+    PATH=/opt/sizzle/bin:/opt/leancil/.tools:/opt/dotnet:/opt/elan/bin:$PATH
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git python3 rsync libicu74 \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN curl -sSfL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
+ && bash /tmp/dotnet-install.sh --version "$DOTNET_SDK" --install-dir /opt/dotnet \
+ && bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /opt/dotnet \
+ && rm /tmp/dotnet-install.sh
+
+RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh \
+ && sh /tmp/elan-init.sh -y --default-toolchain none --no-modify-path \
+ && rm /tmp/elan-init.sh
+
+RUN git clone https://github.com/NethermindEth/LeanCIL.git /opt/leancil \
+ && cd /opt/leancil \
+ && git checkout --detach "$LEANCIL_REVISION" \
+ && elan toolchain install "$(cat lean-toolchain)" \
+ && dotnet pack Extractor -c Release -o artifacts/packages \
+ && dotnet tool install Nethermind.LeanCIL --tool-path /opt/leancil/.tools \
+      --add-source /opt/leancil/artifacts/packages --prerelease \
+ && leancil --version
+
+# Sizzle selbst: CLI, SDK-Paket, Lean-Bibliothek.
+COPY . /src
+RUN cd /src \
+ && dotnet build src/Sizzle.Cli -c Release -v q \
+ && dotnet pack pack/Sizzle.Sdk -c Release -v q -o /opt/sizzle/packages \
+ && mkdir -p /opt/sizzle/bin /opt/sizzle/lean "$SIZZLE_HOME" \
+ && cp -a artifacts/bin/Sizzle.Cli/release /opt/sizzle/cli \
+ && cp eng/toolchain.lock.json /opt/sizzle/ \
+ && cp -a proofs/Sizzle.lean proofs/Sizzle /opt/sizzle/lean/ \
+ && install -m 755 eng/docker/build.sh /opt/sizzle/bin/sizzle-build \
+ && printf '#!/bin/sh\nexec dotnet /opt/sizzle/cli/sizzle.dll "$@"\n' > /opt/sizzle/bin/sizzle \
+ && chmod 755 /opt/sizzle/bin/sizzle \
+ && printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><add key="sizzle" value="/opt/sizzle/packages" /></packageSources></configuration>\n' > /opt/sizzle/NuGet.Config
+
+# Unprivilegierter Benutzer; ihm gehoeren nur der Vorrat und das Startprojekt.
+RUN useradd --create-home --uid 10001 builder \
+ && cp -a /src/samples/Starter /opt/sizzle/starter \
+ && cp /opt/sizzle/NuGet.Config /opt/sizzle/starter/nuget.config \
+ && rm -rf /src \
+ && chown -R builder /opt/sizzle/home /opt/sizzle/starter /opt/elan \
+ && chmod -R a+rX /opt/elan /opt/dotnet /opt/leancil /opt/sizzle
+USER builder
+
+# Einmal alles durchlaufen: das Startprojekt wird in fuenf Stufen uebersetzt und bewiesen. Dabei
+# entstehen die gepruefte LeanCIL-Bibliothek und der Lean-Vorrat, die jedes spaetere Projekt
+# uebernimmt. Scheitert dieser Lauf, entsteht kein Image.
+RUN cd /opt/sizzle/starter \
+ && sizzle-build Starter.csproj \
+ && mkdir -p "$SIZZLE_HOME/cache/$LEANCIL_REVISION" \
+ && mv proofs/.lake "$SIZZLE_HOME/cache/$LEANCIL_REVISION/.lake" \
+ && rm -rf artifacts bin obj proofs/SizzleGenerated
+
+WORKDIR /work
+ENTRYPOINT ["sizzle-build"]

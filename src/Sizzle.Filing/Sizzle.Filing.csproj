@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Typisierte Huelle um den Entscheidungskern Filing.Core.Decide (LS-36): Kodierung, Dekodierung
+    und Behandlung des Fehlerwerts. Diese Schicht ist getestet, aber nicht formal bewiesen
+    (docs/assumptions.md).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Sizzle.Filing</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\samples\Filing\Filing\Filing.csproj" />
+  </ItemGroup>
+</Project>

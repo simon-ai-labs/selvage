@@ -1,0 +1,147 @@
+{
+  "schema": "sizzle.filing-reference/1",
+  "states": 10,
+  "edges": 60,
+  "sendEdges": 2,
+  "rejectedSends": 18,
+  "otherEdges": 40,
+  "invalidInputs": 76,
+  "variantsDetected": 6,
+  "variants": {
+    "M1": {
+      "title": "Alte Freigabe bleibt wirksam",
+      "planned": [
+        "F01"
+      ],
+      "violated": [
+        "F01",
+        "F06"
+      ],
+      "shortest": {
+        "F01": [
+          "approve_B",
+          "edit",
+          "send"
+        ],
+        "F06": [
+          "approve_B",
+          "edit",
+          "send"
+        ]
+      }
+    },
+    "M2": {
+      "title": "Selbstfreigabe reicht",
+      "planned": [
+        "F02"
+      ],
+      "violated": [
+        "F02",
+        "F06"
+      ],
+      "shortest": {
+        "F02": [
+          "approve_A",
+          "send"
+        ],
+        "F06": [
+          "approve_A",
+          "send"
+        ]
+      }
+    },
+    "M3": {
+      "title": "Fremder Mandant wird akzeptiert",
+      "planned": [
+        "F03"
+      ],
+      "violated": [
+        "F03",
+        "F06"
+      ],
+      "shortest": {
+        "F03": [
+          "approve_B",
+          "send_other"
+        ],
+        "F06": [
+          "approve_B",
+          "send_other"
+        ]
+      }
+    },
+    "M4": {
+      "title": "Doppelversand",
+      "planned": [
+        "F04"
+      ],
+      "violated": [
+        "F04",
+        "F06",
+        "F07"
+      ],
+      "shortest": {
+        "F04": [
+          "approve_B",
+          "send",
+          "send"
+        ],
+        "F06": [
+          "approve_B",
+          "send",
+          "send"
+        ],
+        "F07": [
+          "approve_B",
+          "send",
+          "send"
+        ]
+      }
+    },
+    "M5": {
+      "title": "Jeder Versand wird blockiert",
+      "planned": [
+        "F05"
+      ],
+      "violated": [
+        "F05"
+      ],
+      "shortest": {
+        "F05": [
+          "approve_B",
+          "send"
+        ]
+      }
+    },
+    "M6": {
+      "title": "Versand nach Storno",
+      "planned": [
+        "F04",
+        "F07"
+      ],
+      "violated": [
+        "F04",
+        "F06",
+        "F07"
+      ],
+      "shortest": {
+        "F04": [
+          "approve_B",
+          "cancel",
+          "send"
+        ],
+        "F06": [
+          "approve_B",
+          "cancel",
+          "send"
+        ],
+        "F07": [
+          "approve_B",
+          "cancel",
+          "send"
+        ]
+      }
+    }
+  },
+  "problems": []
+}

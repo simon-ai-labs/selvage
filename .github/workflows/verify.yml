@@ -1,0 +1,50 @@
+# Zwei Stufen: schnelle Tests ohne Pruefer, danach der vollstaendige Nachweis im Pruefer-Image.
+# Dieser Ablauf wurde im Piloten noch nicht auf GitHub ausgefuehrt.
+name: verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: python3 reference/check_workflow.py --check
+      - run: dotnet test tests/Sizzle.Tests -c Release
+      - run: dotnet test tests/Sizzle.Frontend.Tests -c Release
+      - run: dotnet test tests/Filing/Sizzle.Filing.Tests -c Release
+
+  proofs:
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pruefer-Image bauen
+        run: docker build -f eng/docker/Dockerfile.verifier -t sizzle-verifier .
+      - name: Abnahmen und Gegenproben
+        run: |
+          docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work sizzle-verifier bash -c '
+            set -e
+            bash samples/Invoice/Acceptance/run.sh
+            bash samples/Filing/Acceptance/run.sh
+            bash tests/adversarial/Statement/run.sh'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sizzle-evidence
+          path: |
+            artifacts/acceptance/**/result.json
+            artifacts/acceptance/**/report.md
+            artifacts/acceptance/**/report.sarif
+            artifacts/acceptance/**/evidence.json
+            artifacts/acceptance/**/*.log

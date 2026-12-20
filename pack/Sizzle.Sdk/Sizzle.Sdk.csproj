@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    MSBuild-SDK: enthaelt alles, was ein Projekt zum Bauen mit Pruefung braucht, ausser Lean und
+    LeanCIL selbst (die richtet eng/setup ein): CLI, Analyzer, Vertragsattribute, Build-Ziele,
+    Werkzeugfestlegung und die Lean-Bibliothek Sizzle.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Sizzle.Sdk</PackageId>
+    <PackageType>MSBuildSdk</PackageType>
+    <Description>MSBuild-SDK fuer C#-Projekte, deren Regeln im Build mit Lean 4 gegen die kompilierte DLL bewiesen werden.</Description>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5128;NU5100;CS2008</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Cfg>$(Configuration.ToLowerInvariant())</Cfg>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Sizzle.Analyzers\Sizzle.Analyzers.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Sizzle.Contracts\Sizzle.Contracts.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\src\Sizzle.Cli\Sizzle.Cli.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" UndefineProperties="TargetFramework" />
+    <None Include="Sdk\**" Pack="true" PackagePath="Sdk" />
+    <None Include="..\Sizzle.Build\build\**" Pack="true" PackagePath="targets" Visible="false" />
+    <None Include="$(ArtifactsPath)\bin\Sizzle.Analyzers\$(Cfg)\Sizzle.Analyzers.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="$(ArtifactsPath)\bin\Sizzle.Contracts\$(Cfg)\Sizzle.Contracts.dll" Pack="true" PackagePath="lib/netstandard2.0" Visible="false" />
+    <None Include="$(ArtifactsPath)\bin\Sizzle.Cli\$(Cfg)\**" Exclude="$(ArtifactsPath)\bin\Sizzle.Cli\$(Cfg)\**\*.pdb" Pack="true" PackagePath="tools" Visible="false" />
+    <None Include="..\..\eng\toolchain.lock.json" Pack="true" PackagePath="tools" Visible="false" />
+    <None Include="..\..\proofs\Sizzle.lean;..\..\proofs\lean-toolchain;..\..\proofs\lake-manifest.json" Pack="true" PackagePath="lean" Visible="false" />
+    <None Include="..\..\proofs\Sizzle\**\*.lean" Pack="true" PackagePath="lean/Sizzle" Visible="false" />
+  </ItemGroup>
+</Project>

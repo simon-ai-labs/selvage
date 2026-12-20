@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Verteilung als NuGet-Paket: MSBuild-Ziel, Analyzer und Vertragsbibliothek (LS-29, LS-55). -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Sizzle.Build</PackageId>
+    <Description>MSBuild-Ziel und Analyzer fuer Sizzle-Vertragsprojekte. Ruft die getrennt installierte CLI 'sizzle' auf.</Description>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5128;CS2008</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="build\Sizzle.Build.props" Pack="true" PackagePath="build" />
+    <None Include="build\Sizzle.Build.targets" Pack="true" PackagePath="build" />
+    <ProjectReference Include="..\..\src\Sizzle.Analyzers\Sizzle.Analyzers.csproj" ReferenceOutputAssembly="false" />
+    <None Include="$(ArtifactsPath)\bin\Sizzle.Analyzers\$(Configuration.ToLowerInvariant())\Sizzle.Analyzers.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+  </ItemGroup>
+</Project>

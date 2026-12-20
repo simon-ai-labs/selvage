@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Konsolentext, Markdown, JSON und SARIF aus dem Freigabebericht. Trifft keine Entscheidung. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Sizzle.Evidence\Sizzle.Evidence.csproj" />
+  </ItemGroup>
+</Project>

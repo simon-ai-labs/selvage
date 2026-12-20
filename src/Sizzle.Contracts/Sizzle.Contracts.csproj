@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Regel-Metadaten und typisierte API. Keine Abhaengigkeit von Roslyn, LeanCIL oder einem Solver. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageId>Sizzle.Contracts</PackageId>
+    <Description>Typisierte Vertragsoberflaeche fuer Sizzle. Gehoert in ein separates Vertragsprojekt, nicht in den produktiven Dienst.</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+</Project>

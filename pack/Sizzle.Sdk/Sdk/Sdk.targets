@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup>
+    <SizzleProofs Condition="'$(SizzleProofs)' == ''">$(MSBuildProjectDirectory)/proofs</SizzleProofs>
+    <!-- Zwischenstaende von Lean gehoeren nicht zu den Projektdateien. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);proofs/.lake/**;proofs/SizzleGenerated/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Sizzle.Contracts" HintPath="$(SizzleSdkRoot)lib/netstandard2.0/Sizzle.Contracts.dll" />
+    <Analyzer Include="$(SizzleSdkRoot)analyzers/dotnet/cs/Sizzle.Analyzers.dll" />
+    <Using Include="Sizzle.Contracts" Condition="'$(ImplicitUsings)' == 'enable' or '$(ImplicitUsings)' == 'true'" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+  <Import Project="$(SizzleSdkRoot)targets/Sizzle.Build.targets" />
+
+  <!-- Legt beim ersten Build das Lean-Paket des Projekts an (lakefile, Toolchain, Sizzle-Bibliothek). -->
+  <Target Name="SizzleInit" BeforeTargets="SizzleVerify" Condition="!Exists('$(SizzleProofs)/lakefile.toml')">
+    <Exec Command="$(SizzleCommand) init --proofs &quot;$(SizzleProofs)&quot; --name &quot;$(AssemblyName)&quot; --lock &quot;$(SizzleLock)&quot;" />
+  </Target>
+</Project>

@@ -1,0 +1,13 @@
+bin/
+obj/
+artifacts/
+.lake/
+*.user
+.vs/
+TestResults/
+__pycache__/
+*.nupkg
+!pack/compatibility/**/*.nupkg
+.tools/
+proofs/SizzleGenerated/
+.acceptance/

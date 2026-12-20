@@ -1,0 +1,65 @@
+<Project>
+  <!--
+    Pruefung im Build. Die Regeln stehen als [Rule], [Requires], [Ensures] an den Methoden des
+    Projekts; es gibt keine Katalogdatei zu pflegen. Das Projekt nennt nur, wo Werkzeugfestlegung
+    und Lean-Beweise liegen:
+
+      <PropertyGroup>
+        <SizzleVerifyOnBuild>true</SizzleVerifyOnBuild>
+        <SizzleLock>$(RepoRoot)eng/toolchain.lock.json</SizzleLock>
+        <SizzleProofs>$(RepoRoot)proofs</SizzleProofs>
+      </PropertyGroup>
+
+    Ergebnis im Build:
+      bewiesen         keine Meldung
+      widerlegt        error SZ2001/SZ2002 an der Methode, mit Gegenfall
+      nicht bewiesen   error SZ3001 an der Methode; mit -p:SizzleUnproved=true nur warning
+      nicht pruefbar   error SZ40xx
+
+    Das Ziel laeuft nur fuer das Zielframework $(SizzleTargetFramework) und in Release, weil
+    nur dafuer ein Nachweis moeglich ist. Die Wache SIZZLE_INNER verhindert, dass der Build,
+    den die CLI selbst ausloest, die Pruefung erneut startet.
+  -->
+  <Target Name="SizzleVerify" DependsOnTargets="_SizzleArguments">
+    <Exec Command="$(SizzleCommand) verify @(_SizzleArgument, ' ')" WorkingDirectory="$(MSBuildProjectDirectory)"
+          IgnoreExitCode="true" CustomErrorRegularExpression="^Fehler: .*" EnvironmentVariables="SIZZLE_INNER=1">
+      <Output TaskParameter="ExitCode" PropertyName="SizzleExitCode" />
+    </Exec>
+    <Error Condition="'$(SizzleExitCode)' == '2'" Code="SZ2000" Text="Sizzle: mindestens eine Regel ist widerlegt. Bericht: $(SizzleOutput)/$(SizzleProfile)/report.md" />
+    <Error Condition="'$(SizzleExitCode)' == '3'" Code="SZ3000" Text="Sizzle: mindestens eine Regel ist nicht bewiesen. Mit -p:SizzleUnproved=true wird daraus eine Warnung. Bericht: $(SizzleOutput)/$(SizzleProfile)/report.md" />
+    <Error Condition="'$(SizzleExitCode)' != '0' and '$(SizzleExitCode)' != '2' and '$(SizzleExitCode)' != '3'" Code="SZ4000" Text="Sizzle: die Pruefung konnte nicht ausgefuehrt werden (Code $(SizzleExitCode)). Bericht: $(SizzleOutput)/$(SizzleProfile)/report.md" />
+    <Message Condition="'$(SizzleExitCode)' == '0'" Importance="high" Text="Sizzle: alle Regeln von $(MSBuildProjectName) sind fuer $(TargetPath) bewiesen." />
+  </Target>
+
+  <Target Name="_SizzleArguments">
+    <PropertyGroup>
+      <SizzleOutput Condition="'$(SizzleOutput)' == ''">$(MSBuildProjectDirectory)/obj/sizzle</SizzleOutput>
+    </PropertyGroup>
+    <Error Condition="'$(SizzleLock)' == ''" Code="SZ4009" Text="SizzleLock ist nicht gesetzt (Pfad zu toolchain.lock.json)." />
+    <Error Condition="'$(SizzleProofs)' == ''" Code="SZ4010" Text="SizzleProofs ist nicht gesetzt (Verzeichnis der Lean-Beweise)." />
+    <ItemGroup>
+      <_SizzleArgument Include="--project &quot;$(MSBuildProjectFullPath)&quot;" />
+      <!-- Geprueft wird genau die DLL, die dieser Build erzeugt hat, mit allen seinen Eigenschaften. -->
+      <_SizzleArgument Include="--assembly &quot;$(AssemblyName)=$(TargetPath)&quot;" />
+      <_SizzleArgument Include="@(SizzleProject->'--project &quot;%(FullPath)&quot;')" />
+      <_SizzleArgument Include="--lock &quot;$(SizzleLock)&quot;" />
+      <_SizzleArgument Include="--profile &quot;$(SizzleProfile)&quot;" />
+      <_SizzleArgument Include="--proofs &quot;$(SizzleProofs)&quot;" />
+      <_SizzleArgument Include="--out &quot;$(SizzleOutput)&quot;" />
+      <_SizzleArgument Include="--timeout $(SizzleTimeoutSeconds)" />
+      <_SizzleArgument Include="--format msbuild" />
+      <_SizzleArgument Condition="'$(SizzleUnproved)' == 'true'" Include="--unproved" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_SizzleVerifyAfterBuild" AfterTargets="Build"
+          Condition="'$(SizzleVerifyOnBuild)' == 'true' and '$(SIZZLE_INNER)' != '1' and '$(TargetFramework)' == '$(SizzleTargetFramework)' and '$(Configuration)' == 'Release'">
+    <CallTarget Targets="SizzleVerify" />
+  </Target>
+
+  <!-- Ein Projekt, das nur andere Frameworks baut, bekommt keinen Nachweis. Das wird gesagt, nicht verschwiegen. -->
+  <Target Name="_SizzleNoEvidence" AfterTargets="Build"
+          Condition="'$(SizzleVerifyOnBuild)' == 'true' and '$(SIZZLE_INNER)' != '1' and '$(TargetFrameworks)' == '' and '$(TargetFramework)' != '$(SizzleTargetFramework)'">
+    <Warning Code="SZ1101" Text="Sizzle: fuer $(TargetFramework) gibt es keinen Nachweis; geprueft wird nur $(SizzleTargetFramework) in Release. Die Regeln dieses Builds sind ungeprueft." />
+  </Target>
+</Project>

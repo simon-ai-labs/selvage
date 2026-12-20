@@ -1,0 +1,24 @@
+<Project>
+  <!--
+    Sizzle als MSBuild-SDK. Ein Projekt schreibt nur
+
+      <Project Sdk="Sizzle.Sdk/0.1.0-pilot.1" />
+
+    und bekommt: C#-Compiler wie gewohnt, die Vertragsattribute, den Analyzer, und in Release
+    die Pruefung der Regeln mit Lean gegen die gebaute DLL. Die Lean-Beweise liegen im Projekt
+    unter proofs/ und sind Teil des Builds.
+  -->
+  <PropertyGroup>
+    <UsingSizzleSdk>true</UsingSizzleSdk>
+    <SizzleSdkRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</SizzleSdkRoot>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <!-- Nur dieses Zielframework hat einen Nachweis; das Projekt darf es ueberschreiben. -->
+    <TargetFramework>net11.0</TargetFramework>
+    <SizzleVerifyOnBuild>true</SizzleVerifyOnBuild>
+    <SizzleCommand>dotnet "$(SizzleSdkRoot)tools/sizzle.dll"</SizzleCommand>
+    <SizzleLock>$(SizzleSdkRoot)tools/toolchain.lock.json</SizzleLock>
+  </PropertyGroup>
+  <Import Project="$(SizzleSdkRoot)targets/Sizzle.Build.props" />
+</Project>

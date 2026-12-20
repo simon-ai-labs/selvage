@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Produktbibliothek des Rechnungspiloten. Die Regeln stehen als Attribute an den Methoden.
+    InvoiceVariant waehlt eine gezielte Fehlervariante (A04: I01, I02 oder I03). Jede Variante
+    erhaelt ein eigenes Ausgabeverzeichnis und ueberschreibt nie das Referenzartefakt.
+  -->
+  <Import Project="..\..\..\eng\build\Product.props" />
+  <PropertyGroup>
+    <RootNamespace>Invoice</RootNamespace>
+    <AssemblyName>Invoice</AssemblyName>
+    <InvoiceVariant Condition="'$(InvoiceVariant)' == ''">Reference</InvoiceVariant>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(InvoiceVariant)' != 'Reference'">
+    <DefineConstants>$(DefineConstants);MUTANT_$(InvoiceVariant)</DefineConstants>
+    <ArtifactsProjectName>Invoice.Mutant.$(InvoiceVariant)</ArtifactsProjectName>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Vertragsattribute und Analyzer: Regeln stehen direkt an der Methode. -->
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\..\src\Sizzle.Contracts\Sizzle.Contracts.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\..\src\Sizzle.Analyzers\Sizzle.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

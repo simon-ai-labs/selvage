@@ -1,0 +1,2 @@
+<!-- Ein Sizzle-Projekt: Regeln stehen an den Methoden, Beweise unter proofs/, `dotnet build -c Release` prueft. -->
+<Project Sdk="Sizzle.Sdk" />

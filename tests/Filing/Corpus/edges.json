@@ -1,0 +1,867 @@
+{
+  "schema": "sizzle.filing-corpus/1",
+  "edges": [
+    {
+      "state": 0,
+      "action": 0,
+      "name": "approve_A",
+      "next": 0,
+      "emitted": 0,
+      "output": 0
+    },
+    {
+      "state": 0,
+      "action": 1,
+      "name": "approve_B",
+      "next": 2,
+      "emitted": 0,
+      "output": 2
+    },
+    {
+      "state": 0,
+      "action": 2,
+      "name": "edit",
+      "next": 1,
+      "emitted": 0,
+      "output": 1
+    },
+    {
+      "state": 0,
+      "action": 3,
+      "name": "cancel",
+      "next": 8,
+      "emitted": 0,
+      "output": 8
+    },
+    {
+      "state": 0,
+      "action": 4,
+      "name": "send",
+      "next": 0,
+      "emitted": 0,
+      "output": 0
+    },
+    {
+      "state": 0,
+      "action": 5,
+      "name": "send_other",
+      "next": 0,
+      "emitted": 0,
+      "output": 0
+    },
+    {
+      "state": 1,
+      "action": 0,
+      "name": "approve_A",
+      "next": 1,
+      "emitted": 0,
+      "output": 1
+    },
+    {
+      "state": 1,
+      "action": 1,
+      "name": "approve_B",
+      "next": 3,
+      "emitted": 0,
+      "output": 3
+    },
+    {
+      "state": 1,
+      "action": 2,
+      "name": "edit",
+      "next": 1,
+      "emitted": 0,
+      "output": 1
+    },
+    {
+      "state": 1,
+      "action": 3,
+      "name": "cancel",
+      "next": 9,
+      "emitted": 0,
+      "output": 9
+    },
+    {
+      "state": 1,
+      "action": 4,
+      "name": "send",
+      "next": 1,
+      "emitted": 0,
+      "output": 1
+    },
+    {
+      "state": 1,
+      "action": 5,
+      "name": "send_other",
+      "next": 1,
+      "emitted": 0,
+      "output": 1
+    },
+    {
+      "state": 2,
+      "action": 0,
+      "name": "approve_A",
+      "next": 2,
+      "emitted": 0,
+      "output": 2
+    },
+    {
+      "state": 2,
+      "action": 1,
+      "name": "approve_B",
+      "next": 2,
+      "emitted": 0,
+      "output": 2
+    },
+    {
+      "state": 2,
+      "action": 2,
+      "name": "edit",
+      "next": 1,
+      "emitted": 0,
+      "output": 1
+    },
+    {
+      "state": 2,
+      "action": 3,
+      "name": "cancel",
+      "next": 10,
+      "emitted": 0,
+      "output": 10
+    },
+    {
+      "state": 2,
+      "action": 4,
+      "name": "send",
+      "next": 6,
+      "emitted": 1,
+      "output": 22
+    },
+    {
+      "state": 2,
+      "action": 5,
+      "name": "send_other",
+      "next": 2,
+      "emitted": 0,
+      "output": 2
+    },
+    {
+      "state": 3,
+      "action": 0,
+      "name": "approve_A",
+      "next": 3,
+      "emitted": 0,
+      "output": 3
+    },
+    {
+      "state": 3,
+      "action": 1,
+      "name": "approve_B",
+      "next": 3,
+      "emitted": 0,
+      "output": 3
+    },
+    {
+      "state": 3,
+      "action": 2,
+      "name": "edit",
+      "next": 3,
+      "emitted": 0,
+      "output": 3
+    },
+    {
+      "state": 3,
+      "action": 3,
+      "name": "cancel",
+      "next": 11,
+      "emitted": 0,
+      "output": 11
+    },
+    {
+      "state": 3,
+      "action": 4,
+      "name": "send",
+      "next": 7,
+      "emitted": 2,
+      "output": 39
+    },
+    {
+      "state": 3,
+      "action": 5,
+      "name": "send_other",
+      "next": 3,
+      "emitted": 0,
+      "output": 3
+    },
+    {
+      "state": 6,
+      "action": 0,
+      "name": "approve_A",
+      "next": 6,
+      "emitted": 0,
+      "output": 6
+    },
+    {
+      "state": 6,
+      "action": 1,
+      "name": "approve_B",
+      "next": 6,
+      "emitted": 0,
+      "output": 6
+    },
+    {
+      "state": 6,
+      "action": 2,
+      "name": "edit",
+      "next": 6,
+      "emitted": 0,
+      "output": 6
+    },
+    {
+      "state": 6,
+      "action": 3,
+      "name": "cancel",
+      "next": 6,
+      "emitted": 0,
+      "output": 6
+    },
+    {
+      "state": 6,
+      "action": 4,
+      "name": "send",
+      "next": 6,
+      "emitted": 0,
+      "output": 6
+    },
+    {
+      "state": 6,
+      "action": 5,
+      "name": "send_other",
+      "next": 6,
+      "emitted": 0,
+      "output": 6
+    },
+    {
+      "state": 7,
+      "action": 0,
+      "name": "approve_A",
+      "next": 7,
+      "emitted": 0,
+      "output": 7
+    },
+    {
+      "state": 7,
+      "action": 1,
+      "name": "approve_B",
+      "next": 7,
+      "emitted": 0,
+      "output": 7
+    },
+    {
+      "state": 7,
+      "action": 2,
+      "name": "edit",
+      "next": 7,
+      "emitted": 0,
+      "output": 7
+    },
+    {
+      "state": 7,
+      "action": 3,
+      "name": "cancel",
+      "next": 7,
+      "emitted": 0,
+      "output": 7
+    },
+    {
+      "state": 7,
+      "action": 4,
+      "name": "send",
+      "next": 7,
+      "emitted": 0,
+      "output": 7
+    },
+    {
+      "state": 7,
+      "action": 5,
+      "name": "send_other",
+      "next": 7,
+      "emitted": 0,
+      "output": 7
+    },
+    {
+      "state": 8,
+      "action": 0,
+      "name": "approve_A",
+      "next": 8,
+      "emitted": 0,
+      "output": 8
+    },
+    {
+      "state": 8,
+      "action": 1,
+      "name": "approve_B",
+      "next": 8,
+      "emitted": 0,
+      "output": 8
+    },
+    {
+      "state": 8,
+      "action": 2,
+      "name": "edit",
+      "next": 8,
+      "emitted": 0,
+      "output": 8
+    },
+    {
+      "state": 8,
+      "action": 3,
+      "name": "cancel",
+      "next": 8,
+      "emitted": 0,
+      "output": 8
+    },
+    {
+      "state": 8,
+      "action": 4,
+      "name": "send",
+      "next": 8,
+      "emitted": 0,
+      "output": 8
+    },
+    {
+      "state": 8,
+      "action": 5,
+      "name": "send_other",
+      "next": 8,
+      "emitted": 0,
+      "output": 8
+    },
+    {
+      "state": 9,
+      "action": 0,
+      "name": "approve_A",
+      "next": 9,
+      "emitted": 0,
+      "output": 9
+    },
+    {
+      "state": 9,
+      "action": 1,
+      "name": "approve_B",
+      "next": 9,
+      "emitted": 0,
+      "output": 9
+    },
+    {
+      "state": 9,
+      "action": 2,
+      "name": "edit",
+      "next": 9,
+      "emitted": 0,
+      "output": 9
+    },
+    {
+      "state": 9,
+      "action": 3,
+      "name": "cancel",
+      "next": 9,
+      "emitted": 0,
+      "output": 9
+    },
+    {
+      "state": 9,
+      "action": 4,
+      "name": "send",
+      "next": 9,
+      "emitted": 0,
+      "output": 9
+    },
+    {
+      "state": 9,
+      "action": 5,
+      "name": "send_other",
+      "next": 9,
+      "emitted": 0,
+      "output": 9
+    },
+    {
+      "state": 10,
+      "action": 0,
+      "name": "approve_A",
+      "next": 10,
+      "emitted": 0,
+      "output": 10
+    },
+    {
+      "state": 10,
+      "action": 1,
+      "name": "approve_B",
+      "next": 10,
+      "emitted": 0,
+      "output": 10
+    },
+    {
+      "state": 10,
+      "action": 2,
+      "name": "edit",
+      "next": 10,
+      "emitted": 0,
+      "output": 10
+    },
+    {
+      "state": 10,
+      "action": 3,
+      "name": "cancel",
+      "next": 10,
+      "emitted": 0,
+      "output": 10
+    },
+    {
+      "state": 10,
+      "action": 4,
+      "name": "send",
+      "next": 10,
+      "emitted": 0,
+      "output": 10
+    },
+    {
+      "state": 10,
+      "action": 5,
+      "name": "send_other",
+      "next": 10,
+      "emitted": 0,
+      "output": 10
+    },
+    {
+      "state": 11,
+      "action": 0,
+      "name": "approve_A",
+      "next": 11,
+      "emitted": 0,
+      "output": 11
+    },
+    {
+      "state": 11,
+      "action": 1,
+      "name": "approve_B",
+      "next": 11,
+      "emitted": 0,
+      "output": 11
+    },
+    {
+      "state": 11,
+      "action": 2,
+      "name": "edit",
+      "next": 11,
+      "emitted": 0,
+      "output": 11
+    },
+    {
+      "state": 11,
+      "action": 3,
+      "name": "cancel",
+      "next": 11,
+      "emitted": 0,
+      "output": 11
+    },
+    {
+      "state": 11,
+      "action": 4,
+      "name": "send",
+      "next": 11,
+      "emitted": 0,
+      "output": 11
+    },
+    {
+      "state": 11,
+      "action": 5,
+      "name": "send_other",
+      "next": 11,
+      "emitted": 0,
+      "output": 11
+    }
+  ],
+  "invalid": [
+    {
+      "state": -2147483648,
+      "action": 0,
+      "output": -1
+    },
+    {
+      "state": -2147483648,
+      "action": 1,
+      "output": -1
+    },
+    {
+      "state": -2147483648,
+      "action": 2,
+      "output": -1
+    },
+    {
+      "state": -2147483648,
+      "action": 3,
+      "output": -1
+    },
+    {
+      "state": -2147483648,
+      "action": 4,
+      "output": -1
+    },
+    {
+      "state": -2147483648,
+      "action": 5,
+      "output": -1
+    },
+    {
+      "state": -1,
+      "action": 0,
+      "output": -1
+    },
+    {
+      "state": -1,
+      "action": 1,
+      "output": -1
+    },
+    {
+      "state": -1,
+      "action": 2,
+      "output": -1
+    },
+    {
+      "state": -1,
+      "action": 3,
+      "output": -1
+    },
+    {
+      "state": -1,
+      "action": 4,
+      "output": -1
+    },
+    {
+      "state": -1,
+      "action": 5,
+      "output": -1
+    },
+    {
+      "state": 4,
+      "action": 0,
+      "output": -1
+    },
+    {
+      "state": 4,
+      "action": 1,
+      "output": -1
+    },
+    {
+      "state": 4,
+      "action": 2,
+      "output": -1
+    },
+    {
+      "state": 4,
+      "action": 3,
+      "output": -1
+    },
+    {
+      "state": 4,
+      "action": 4,
+      "output": -1
+    },
+    {
+      "state": 4,
+      "action": 5,
+      "output": -1
+    },
+    {
+      "state": 5,
+      "action": 0,
+      "output": -1
+    },
+    {
+      "state": 5,
+      "action": 1,
+      "output": -1
+    },
+    {
+      "state": 5,
+      "action": 2,
+      "output": -1
+    },
+    {
+      "state": 5,
+      "action": 3,
+      "output": -1
+    },
+    {
+      "state": 5,
+      "action": 4,
+      "output": -1
+    },
+    {
+      "state": 5,
+      "action": 5,
+      "output": -1
+    },
+    {
+      "state": 12,
+      "action": 0,
+      "output": -1
+    },
+    {
+      "state": 12,
+      "action": 1,
+      "output": -1
+    },
+    {
+      "state": 12,
+      "action": 2,
+      "output": -1
+    },
+    {
+      "state": 12,
+      "action": 3,
+      "output": -1
+    },
+    {
+      "state": 12,
+      "action": 4,
+      "output": -1
+    },
+    {
+      "state": 12,
+      "action": 5,
+      "output": -1
+    },
+    {
+      "state": 16,
+      "action": 0,
+      "output": -1
+    },
+    {
+      "state": 16,
+      "action": 1,
+      "output": -1
+    },
+    {
+      "state": 16,
+      "action": 2,
+      "output": -1
+    },
+    {
+      "state": 16,
+      "action": 3,
+      "output": -1
+    },
+    {
+      "state": 16,
+      "action": 4,
+      "output": -1
+    },
+    {
+      "state": 16,
+      "action": 5,
+      "output": -1
+    },
+    {
+      "state": 2147483647,
+      "action": 0,
+      "output": -1
+    },
+    {
+      "state": 2147483647,
+      "action": 1,
+      "output": -1
+    },
+    {
+      "state": 2147483647,
+      "action": 2,
+      "output": -1
+    },
+    {
+      "state": 2147483647,
+      "action": 3,
+      "output": -1
+    },
+    {
+      "state": 2147483647,
+      "action": 4,
+      "output": -1
+    },
+    {
+      "state": 2147483647,
+      "action": 5,
+      "output": -1
+    },
+    {
+      "state": 0,
+      "action": -1,
+      "output": -1
+    },
+    {
+      "state": 0,
+      "action": 6,
+      "output": -1
+    },
+    {
+      "state": 0,
+      "action": 2147483647,
+      "output": -1
+    },
+    {
+      "state": 1,
+      "action": -1,
+      "output": -1
+    },
+    {
+      "state": 1,
+      "action": 6,
+      "output": -1
+    },
+    {
+      "state": 1,
+      "action": 2147483647,
+      "output": -1
+    },
+    {
+      "state": 2,
+      "action": -1,
+      "output": -1
+    },
+    {
+      "state": 2,
+      "action": 6,
+      "output": -1
+    },
+    {
+      "state": 2,
+      "action": 2147483647,
+      "output": -1
+    },
+    {
+      "state": 3,
+      "action": -1,
+      "output": -1
+    },
+    {
+      "state": 3,
+      "action": 6,
+      "output": -1
+    },
+    {
+      "state": 3,
+      "action": 2147483647,
+      "output": -1
+    },
+    {
+      "state": 6,
+      "action": -1,
+      "output": -1
+    },
+    {
+      "state": 6,
+      "action": 6,
+      "output": -1
+    },
+    {
+      "state": 6,
+      "action": 2147483647,
+      "output": -1
+    },
+    {
+      "state": 7,
+      "action": -1,
+      "output": -1
+    },
+    {
+      "state": 7,
+      "action": 6,
+      "output": -1
+    },
+    {
+      "state": 7,
+      "action": 2147483647,
+      "output": -1
+    },
+    {
+      "state": 8,
+      "action": -1,
+      "output": -1
+    },
+    {
+      "state": 8,
+      "action": 6,
+      "output": -1
+    },
+    {
+      "state": 8,
+      "action": 2147483647,
+      "output": -1
+    },
+    {
+      "state": 9,
+      "action": -1,
+      "output": -1
+    },
+    {
+      "state": 9,
+      "action": 6,
+      "output": -1
+    },
+    {
+      "state": 9,
+      "action": 2147483647,
+      "output": -1
+    },
+    {
+      "state": 10,
+      "action": -1,
+      "output": -1
+    },
+    {
+      "state": 10,
+      "action": 6,
+      "output": -1
+    },
+    {
+      "state": 10,
+      "action": 2147483647,
+      "output": -1
+    },
+    {
+      "state": 11,
+      "action": -1,
+      "output": -1
+    },
+    {
+      "state": 11,
+      "action": 6,
+      "output": -1
+    },
+    {
+      "state": 11,
+      "action": 2147483647,
+      "output": -1
+    },
+    {
+      "state": 4,
+      "action": -1,
+      "output": -1
+    },
+    {
+      "state": 5,
+      "action": 6,
+      "output": -1
+    },
+    {
+      "state": 12,
+      "action": 6,
+      "output": -1
+    },
+    {
+      "state": -1,
+      "action": -1,
+      "output": -1
+    }
+  ]
+}

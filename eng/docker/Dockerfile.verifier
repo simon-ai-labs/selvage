@@ -1,0 +1,48 @@
+# Pruefer fuer Sizzle (Linux x64): .NET SDK 10 und 11, elan mit der Lean-Toolchain von LeanCIL
+# und `leancil`, gebaut aus der in eng/toolchain.lock.json festgelegten Revision.
+#
+#   docker build -f eng/docker/Dockerfile.verifier -t sizzle-verifier .
+#   docker run --rm -v "$PWD:/work" -w /work sizzle-verifier bash samples/Invoice/Acceptance/run.sh
+#
+# Das Image wurde im Piloten noch nicht gebaut; erprobt ist dieselbe Installation in einer
+# WSL-Umgebung (Ubuntu 24.04). Der Pruefer fuehrt die zu pruefende DLL im Probeprozess aus:
+# fremde DLLs nur mit --network none und ohne Zugangsdaten im Container pruefen.
+FROM ubuntu:24.04
+
+ARG LEANCIL_REVISION=c0e6d185186cccf398ba25e630d18fcc25e82624
+ARG DOTNET_SDK=11.0.100
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    DOTNET_ROOT=/opt/dotnet \
+    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_NOLOGO=1 \
+    ELAN_HOME=/opt/elan \
+    PATH=/opt/leancil/.tools:/opt/dotnet:/opt/elan/bin:$PATH
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl git python3 rsync libicu74 \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN curl -sSfL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
+ && bash /tmp/dotnet-install.sh --version "$DOTNET_SDK" --install-dir /opt/dotnet \
+ && bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /opt/dotnet \
+ && rm /tmp/dotnet-install.sh
+
+RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh \
+ && sh /tmp/elan-init.sh -y --default-toolchain none --no-modify-path \
+ && rm /tmp/elan-init.sh
+
+RUN git clone https://github.com/NethermindEth/LeanCIL.git /opt/leancil \
+ && cd /opt/leancil \
+ && git checkout --detach "$LEANCIL_REVISION" \
+ && elan toolchain install "$(cat lean-toolchain)" \
+ && dotnet pack Extractor -c Release -o artifacts/packages \
+ && dotnet tool install Nethermind.LeanCIL --tool-path /opt/leancil/.tools \
+      --add-source /opt/leancil/artifacts/packages --prerelease \
+ && leancil --version
+
+# Unprivilegierter Benutzer; das Repository wird als /work eingehaengt.
+RUN useradd --create-home --uid 10001 verifier \
+ && chmod -R a+rX /opt/elan /opt/dotnet /opt/leancil
+USER verifier
+WORKDIR /work

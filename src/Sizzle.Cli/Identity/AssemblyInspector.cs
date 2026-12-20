@@ -1,0 +1,280 @@
+using System.Collections.Immutable;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using Sizzle.Evidence;
+
+namespace Sizzle.Cli.Identity;
+
+public sealed record MethodFact(string Signature, string Token, bool IsStatic, bool HasBody);
+
+public sealed record AssemblyFacts(
+    string Path,
+    string Name,
+    string Sha256,
+    string Mvid,
+    string TargetFramework,
+    string Configuration,
+    SortedDictionary<string, string> References,
+    IReadOnlyList<MethodFact> Methods);
+
+public sealed record Resolution(SubjectIdentity? Subject, string? Code, string? Message);
+
+/// <summary>
+/// Liest die Identitaet einer gebauten Assembly aus den Metadaten (LS-08), ohne sie zu laden
+/// oder auszufuehren: Digest der Bytes, MVID, Zielrahmenwerk, Konfiguration, Referenzen und
+/// die kanonischen Signaturen aller Methoden in der Schreibweise von <c>leancil list</c>.
+/// </summary>
+public static class AssemblyInspector
+{
+    public static AssemblyFacts Inspect(string path)
+    {
+        var bytes = File.ReadAllBytes(path);
+        var sha = Hashing.Sha256Hex(bytes);
+        using var pe = new PEReader(new MemoryStream(bytes, writable: false));
+        if (!pe.HasMetadata)
+        {
+            throw new BadImageFormatException("Die Datei enthaelt keine .NET-Metadaten.");
+        }
+
+        var md = pe.GetMetadataReader();
+        if (!md.IsAssembly)
+        {
+            throw new BadImageFormatException("Die Datei ist ein Modul ohne Assemblymanifest.");
+        }
+
+        var name = md.GetString(md.GetAssemblyDefinition().Name);
+        var mvid = md.GetGuid(md.GetModuleDefinition().Mvid).ToString("D");
+        var (framework, configuration) = ReadAssemblyAttributes(md);
+        var references = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        var directory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!;
+        foreach (var handle in md.AssemblyReferences)
+        {
+            var file = md.GetString(md.GetAssemblyReference(handle).Name) + ".dll";
+            var candidate = System.IO.Path.Combine(directory, file);
+            if (File.Exists(candidate))
+            {
+                references[file] = Hashing.Sha256File(candidate);
+            }
+        }
+
+        var provider = new NameProvider(md);
+        var methods = new List<MethodFact>();
+        foreach (var typeHandle in md.TypeDefinitions)
+        {
+            var type = md.GetTypeDefinition(typeHandle);
+            var typeName = provider.GetTypeFromDefinition(md, typeHandle, 0);
+            foreach (var methodHandle in type.GetMethods())
+            {
+                var method = md.GetMethodDefinition(methodHandle);
+                string signature;
+                try
+                {
+                    var decoded = method.DecodeSignature(provider, null);
+                    signature = decoded.ReturnType + " " + typeName + "::" + md.GetString(method.Name) + "(" + string.Join(",", decoded.ParameterTypes) + ")";
+                }
+                catch (BadImageFormatException)
+                {
+                    signature = "? " + typeName + "::" + md.GetString(method.Name) + "(?)";
+                }
+
+                methods.Add(new MethodFact(
+                    signature,
+                    "0x" + MetadataTokens.GetToken(methodHandle).ToString("X8", System.Globalization.CultureInfo.InvariantCulture),
+                    (method.Attributes & MethodAttributes.Static) != 0,
+                    method.RelativeVirtualAddress != 0));
+            }
+        }
+
+        return new AssemblyFacts(path, name, sha, mvid, framework, configuration, references, methods);
+    }
+
+    /// <summary>
+    /// Loest eine kanonische Signatur eindeutig auf. Kein Treffer, mehrere Treffer, eine
+    /// Instanzmethode oder eine Methode ohne Rumpf fuehren zu einer klaren Ablehnung.
+    /// </summary>
+    public static Resolution Resolve(AssemblyFacts facts, string signature)
+    {
+        var matches = facts.Methods.Where(m => m.Signature == signature).ToList();
+        if (matches.Count == 0)
+        {
+            var method = signature.Contains("::", StringComparison.Ordinal) ? signature[(signature.IndexOf("::", StringComparison.Ordinal) + 2)..] : signature;
+            var simple = method.Split('(')[0];
+            var near = facts.Methods.Where(m => m.Signature.Contains("::" + simple + "(", StringComparison.Ordinal)).Select(m => m.Signature).Take(3).ToList();
+            var hint = near.Count == 0 ? "" : " Vorhandene Ueberladungen: " + string.Join("; ", near) + ".";
+            return new Resolution(null, Codes.TargetNotFound, $"Die Methode '{signature}' existiert in {facts.Name} nicht.{hint}");
+        }
+
+        if (matches.Count > 1)
+        {
+            return new Resolution(null, Codes.TargetAmbiguous, $"Die Signatur '{signature}' trifft {matches.Count} Methoden in {facts.Name}.");
+        }
+
+        if (!matches[0].IsStatic || !matches[0].HasBody)
+        {
+            return new Resolution(null, Codes.UnsupportedExtraction, $"'{signature}' ist keine statische Methode mit Rumpf und liegt ausserhalb des freigegebenen Profils.");
+        }
+
+        return new Resolution(new SubjectIdentity
+        {
+            AssemblyName = facts.Name,
+            AssemblySha256 = facts.Sha256,
+            Mvid = facts.Mvid,
+            Signature = signature,
+            MethodToken = matches[0].Token,
+            TargetFramework = facts.TargetFramework,
+            Configuration = facts.Configuration,
+            References = facts.References,
+        }, null, null);
+    }
+
+    private static (string Framework, string Configuration) ReadAssemblyAttributes(MetadataReader md)
+    {
+        var framework = "unknown";
+        var optimized = true;
+        foreach (var handle in md.GetAssemblyDefinition().GetCustomAttributes())
+        {
+            var attribute = md.GetCustomAttribute(handle);
+            var typeName = AttributeTypeName(md, attribute);
+            var blob = md.GetBlobReader(attribute.Value);
+            if (blob.Length < 2 || blob.ReadUInt16() != 1)
+            {
+                continue;
+            }
+
+            if (typeName == "System.Runtime.Versioning.TargetFrameworkAttribute")
+            {
+                framework = ShortFramework(blob.ReadSerializedString() ?? "");
+            }
+            else if (typeName == "System.Diagnostics.DebuggableAttribute")
+            {
+                // (DebuggingModes) oder (bool isJITTrackingEnabled, bool isJITOptimizerDisabled)
+                if (blob.RemainingBytes >= 6)
+                {
+                    optimized = (blob.ReadInt32() & 0x100) == 0;
+                }
+                else if (blob.RemainingBytes >= 4)
+                {
+                    blob.ReadBoolean();
+                    optimized = !blob.ReadBoolean();
+                }
+            }
+        }
+
+        return (framework, optimized ? "Release" : "Debug");
+    }
+
+    /// <summary>".NETCoreApp,Version=v11.0" wird zu "net11.0"; Unbekanntes bleibt woertlich erhalten.</summary>
+    public static string ShortFramework(string attributeValue)
+    {
+        const string core = ".NETCoreApp,Version=v";
+        const string standard = ".NETStandard,Version=v";
+        if (attributeValue.StartsWith(core, StringComparison.Ordinal))
+        {
+            return "net" + attributeValue[core.Length..];
+        }
+
+        return attributeValue.StartsWith(standard, StringComparison.Ordinal) ? "netstandard" + attributeValue[standard.Length..] : attributeValue;
+    }
+
+    private static string AttributeTypeName(MetadataReader md, CustomAttribute attribute)
+    {
+        EntityHandle parent;
+        switch (attribute.Constructor.Kind)
+        {
+            case HandleKind.MemberReference:
+                parent = md.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Parent;
+                break;
+            case HandleKind.MethodDefinition:
+                parent = md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType();
+                break;
+            default:
+                return "";
+        }
+
+        if (parent.Kind == HandleKind.TypeReference)
+        {
+            var reference = md.GetTypeReference((TypeReferenceHandle)parent);
+            return md.GetString(reference.Namespace) + "." + md.GetString(reference.Name);
+        }
+
+        if (parent.Kind == HandleKind.TypeDefinition)
+        {
+            var definition = md.GetTypeDefinition((TypeDefinitionHandle)parent);
+            return md.GetString(definition.Namespace) + "." + md.GetString(definition.Name);
+        }
+
+        return "";
+    }
+
+    private sealed class NameProvider(MetadataReader metadata) : ISignatureTypeProvider<string, object?>
+    {
+        public string GetPrimitiveType(PrimitiveTypeCode typeCode) => typeCode switch
+        {
+            PrimitiveTypeCode.Void => "System.Void",
+            PrimitiveTypeCode.Boolean => "System.Boolean",
+            PrimitiveTypeCode.Char => "System.Char",
+            PrimitiveTypeCode.SByte => "System.SByte",
+            PrimitiveTypeCode.Byte => "System.Byte",
+            PrimitiveTypeCode.Int16 => "System.Int16",
+            PrimitiveTypeCode.UInt16 => "System.UInt16",
+            PrimitiveTypeCode.Int32 => "System.Int32",
+            PrimitiveTypeCode.UInt32 => "System.UInt32",
+            PrimitiveTypeCode.Int64 => "System.Int64",
+            PrimitiveTypeCode.UInt64 => "System.UInt64",
+            PrimitiveTypeCode.Single => "System.Single",
+            PrimitiveTypeCode.Double => "System.Double",
+            PrimitiveTypeCode.String => "System.String",
+            PrimitiveTypeCode.IntPtr => "System.IntPtr",
+            PrimitiveTypeCode.UIntPtr => "System.UIntPtr",
+            PrimitiveTypeCode.Object => "System.Object",
+            PrimitiveTypeCode.TypedReference => "System.TypedReference",
+            _ => typeCode.ToString(),
+        };
+
+        public string GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind)
+        {
+            var definition = reader.GetTypeDefinition(handle);
+            var name = reader.GetString(definition.Name);
+            var declaring = definition.GetDeclaringType();
+            if (!declaring.IsNil)
+            {
+                return GetTypeFromDefinition(reader, declaring, 0) + "/" + name;
+            }
+
+            var ns = reader.GetString(definition.Namespace);
+            return ns.Length == 0 ? name : ns + "." + name;
+        }
+
+        public string GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
+        {
+            var reference = reader.GetTypeReference(handle);
+            var name = reader.GetString(reference.Name);
+            if (reference.ResolutionScope.Kind == HandleKind.TypeReference)
+            {
+                return GetTypeFromReference(reader, (TypeReferenceHandle)reference.ResolutionScope, 0) + "/" + name;
+            }
+
+            var ns = reader.GetString(reference.Namespace);
+            return ns.Length == 0 ? name : ns + "." + name;
+        }
+
+        public string GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind)
+            => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
+
+        public string GetSZArrayType(string elementType) => elementType + "[]";
+        public string GetArrayType(string elementType, ArrayShape shape) => elementType + "[" + new string(',', shape.Rank - 1) + "]";
+        public string GetByReferenceType(string elementType) => elementType + "&";
+        public string GetPointerType(string elementType) => elementType + "*";
+        public string GetPinnedType(string elementType) => elementType;
+        public string GetGenericInstantiation(string genericType, ImmutableArray<string> typeArguments) => genericType + "<" + string.Join(",", typeArguments) + ">";
+        public string GetGenericMethodParameter(object? genericContext, int index) => "!!" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        public string GetGenericTypeParameter(object? genericContext, int index) => "!" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        public string GetModifiedType(string modifier, string unmodifiedType, bool isRequired) => unmodifiedType;
+        public string GetFunctionPointerType(MethodSignature<string> signature) => "method " + signature.ReturnType + " *(" + string.Join(",", signature.ParameterTypes) + ")";
+
+        // Haelt den Leser am Leben, solange der Anbieter benutzt wird.
+        public MetadataReader Metadata { get; } = metadata;
+    }
+}

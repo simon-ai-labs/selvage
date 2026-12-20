@@ -1,0 +1,7 @@
+.git
+artifacts
+**/bin
+**/obj
+**/.lake
+.acceptance
+**/TestResults

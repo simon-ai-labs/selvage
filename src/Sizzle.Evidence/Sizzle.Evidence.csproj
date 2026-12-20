@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Soll-Ist-Abgleich, Identitaeten und Ergebnisregeln. Reine Logik ohne Netzwerk- und Prozesszugriff. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+</Project>
