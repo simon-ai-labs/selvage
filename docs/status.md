@@ -14,7 +14,7 @@ Everything was run natively on Windows, with the package `Sizzle.Sdk` from this 
 
 | What | Result |
 |---|---|
-| Unit tests | 643 of 643 passed (409 + 187 + 47). The project `tests/Sizzle.E2E.Tests` was not run |
+| Unit tests | 638 of 638 passed (404 + 187 + 47). The project `tests/Sizzle.E2E.Tests` was not run |
 | `samples/Invoice/Acceptance/run.sh` | passed: `Outstanding`, `ApplyDiscount`, `Gross` proven; the broken variants I01 to I03 are refuted with named inputs |
 | `samples/Filing/Acceptance/run.sh` | passed: `Decide` proven; the broken variants M1 to M6 are refuted with input, actual and expected value |
 | `samples/Starter` | 4 of 4 methods proven |
@@ -36,7 +36,7 @@ Everything was run natively on Windows, with the package `Sizzle.Sdk` from this 
 | 5 | Wrong type | not verified |
 | 6 | Disallowed call | verified: `SIZ1002` at line and column in the build and as a red marker in the VS Code editor |
 | 7 | Contradictory rules | partial: `SIZ1003` when none of the tried inputs satisfies the precondition (search, no proof of unsatisfiability) |
-| 8 | Timeout | observed once: a build of `samples/Starter` hit the 900 s limit while Lean rebuilt its library and reported `SIZ3001 ... is not proven. Timeout after 900 s`, without a counterexample; the next build proved all rules. Not triggered deliberately |
+| 8 | Timeout | observed once: a build of `samples/Starter` hit the 900 s limit while Lean rebuilt its library and reported `SIZ3001 ... is not proven. Timeout after 900 s`, without a counterexample; the next build proved all rules. Not triggered deliberately, and not tested: no test runs into a time budget (AGENTS.md, section 7), so stopping a process after its budget, `SIZ3001` for a used-up budget and the time budget of the probe process are untested. How a recorded timeout is evaluated from evidence is tested |
 | 9 | Missing verifier | present (`SIZ4001`), not triggered in this version |
 | 10 | Removed required rule | verified: `SIZ4003` as soon as a rule from `sizzle.required.json` is no longer marked. The file is in the project; there is no release authority independent of it |
 | 11 | Swapped DLL | verified on `samples/Starter`: `sizzle check --delivered` with a different DLL rejects every rule with `SIZ4002` (run before the translation) |

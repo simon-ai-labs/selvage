@@ -252,49 +252,6 @@ public sealed class VerifyTests
     }
 
     [TestMethod]
-    public async Task ZeroTimeBudgetLeavesTheRuleOpenAtExtraction()
-    {
-        var fixture = Fixture.Create("Ledger", Sources.Ledger());
-        var outDir = fixture.NewOut();
-
-        var run = await fixture.RunAsync("verify", outDir, "--timeout", "0");
-
-        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-        var rule = E2E.ReadResult(outDir).Results.Single();
-        Assert.AreEqual(ResultStatus.Unknown, rule.Status);
-        Assert.AreEqual(Codes.Timeout, rule.Code);
-        StringAssert.Contains(rule.Reason, "leancil extract");
-    }
-
-    [TestMethod]
-    public async Task ProbeTimeoutIsATechnicalErrorWithTheProbeErrorInTheEvidence()
-    {
-        var fixture = Fixture.Create("Ledger", Sources.Ledger());
-        var outDir = fixture.NewOut();
-        var output = new StringWriter();
-        var options = new VerifyOptions
-        {
-            Projects = [fixture.ProjectPath],
-            LockPath = E2E.LockPath,
-            Profile = E2E.Profile,
-            ProofRoot = E2E.ProofRoot,
-            OutDir = outDir,
-            ProbeTimeout = TimeSpan.Zero,
-            Out = output,
-        };
-
-        var code = await Cli.InToolEnvironmentAsync(() => VerifyPipeline.RunAsync(options));
-
-        Assert.AreEqual(ExitCodes.TechnicalError, code, output.ToString());
-        var rule = E2E.ReadResult(outDir).Results.Single();
-        Assert.AreEqual(Codes.ToolFailure, rule.Code);
-        Assert.AreEqual(ResultStatus.Error, rule.Status);
-        var evidence = ReadEvidence(outDir, rule.Rule);
-        Assert.IsNotNull(evidence.Observations!.ProbeError);
-        Assert.IsNull(evidence.Verifier, "Without observations no proof is attempted.");
-    }
-
-    [TestMethod]
     public async Task MissingProverIsReportedAsMissingComponentAndFirstRunIsAnnounced()
     {
         var fixture = Fixture.Create("Ledger", Sources.Ledger());

@@ -4,8 +4,8 @@ namespace Sizzle.Tests;
 
 /// <summary>
 /// Stand-in for the external verifier in component tests: a small script that prints prepared
-/// output, exits with a chosen code or hangs. It checks nothing and proves
-/// nothing; its sole purpose is to produce every response of the tool (missing, timeout, error code,
+/// output and exits with a chosen code. It checks nothing and proves
+/// nothing; its sole purpose is to produce the responses of the tool (missing, error code,
 /// invalid report, valid report) at the client. The real verifier only runs
 /// in the acceptance tests.
 /// </summary>
@@ -17,7 +17,6 @@ internal sealed class FakeTool : IDisposable
         @echo off
         echo %* > "%~dp0args.txt"
         cd > "%~dp0cwd.txt"
-        if exist "%~dp0hang" ping -n 60 127.0.0.1 > nul
         if exist "%~dp0stdout.txt" type "%~dp0stdout.txt"
         if exist "%~dp0stderr.txt" type "%~dp0stderr.txt" 1>&2
         exit %SIZZLE_FAKE_EXIT%
@@ -28,7 +27,6 @@ internal sealed class FakeTool : IDisposable
         dir=$(dirname "$0")
         echo "$@" > "$dir/args.txt"
         pwd > "$dir/cwd.txt"
-        if [ -f "$dir/hang" ]; then sleep 60; fi
         if [ -f "$dir/stdout.txt" ]; then cat "$dir/stdout.txt"; fi
         if [ -f "$dir/stderr.txt" ]; then cat "$dir/stderr.txt" >&2; fi
         exit "${SIZZLE_FAKE_EXIT:-0}"
@@ -64,13 +62,6 @@ internal sealed class FakeTool : IDisposable
     public FakeTool Complains(string standardError)
     {
         File.WriteAllText(Path.Combine(Home, "stderr.txt"), standardError);
-        return this;
-    }
-
-    /// <summary>The tool does not respond until it is terminated.</summary>
-    public FakeTool Hangs()
-    {
-        File.WriteAllText(Path.Combine(Home, "hang"), "");
         return this;
     }
 
