@@ -42,7 +42,12 @@ RUN git clone https://github.com/NethermindEth/LeanCIL.git /opt/leancil \
  && leancil --version
 
 # Unprivileged user; the repository is mounted as /work.
+# elan writes its settings file on use. The container may run under any user id (CI passes the
+# id of the runner), so /opt/elan itself accepts new files from every user (sticky, like /tmp),
+# while the installed toolchains and the elan binaries stay owned by root and read-only.
 RUN useradd --create-home --uid 10001 verifier \
- && chmod -R a+rX /opt/elan /opt/dotnet /opt/leancil
+ && chmod -R a+rX /opt/elan /opt/dotnet /opt/leancil \
+ && rm -f /opt/elan/settings.toml \
+ && chmod 1777 /opt/elan
 USER verifier
 WORKDIR /work
