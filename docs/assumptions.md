@@ -6,7 +6,7 @@ its scope and how it is safeguarded.
 | No. | Assumption | Safeguarded by | If it does not hold |
 |---|---|---|---|
 | A1 | The Lean kernel and the three permitted axioms are correct | not checked; state pinned | all evidence is void |
-| A2 | LeanCIL models CIL correctly at the pinned revision and binds bytes correctly to the extracted program | not checked; LeanCIL's own binding details are in the original report | CIL evidence is void |
+| A2 | The CIL model in `proofs/Sizzle/Cil/` says what ECMA-335 says for its instructions, and the extractor reads the body of the named method | not proven; opcode table compared with the .NET runtime, self-tests in Lean, tests of the extractor | CIL evidence is void |
 | A3 | The .NET runtime executes the instructions as ECMA-335 describes them | runtime cross-checks (business examples, `tests/Filing`) as a sample | behaviour can differ |
 | A4 | The shipped DLL is byte-identical to the verified one | `sizzle check --delivered` (SIZ4002) | release is refused |
 | A5 | Callers of `Invoice.Amounts` satisfy the preconditions (no negative amounts, no overflow for I03) | not checked; task of the adapter | the rule says nothing for this call |
@@ -15,6 +15,7 @@ its scope and how it is safeguarded.
 | A8 | The state change and the output of the send intent are stored atomically; retries do not create a second entry | not implemented (see below) | duplicate output possible despite a proven core |
 | A9 | The rules at the methods say what the business means | business release by a human, open | the wrong thing is proven |
 | A10 | Nobody weakens code and rule together | review of every change to `Spec.Requires`, `Spec.Ensures`, `Spec.State`, `Spec.Step`; there is no separately protected catalog any more ([ADR-01](adr/ADR-01-contract-language.md)) | a wrong rule is proven |
+| A11 | Callers pass `bool` arguments as 0 or 1 | not checked; C# callers do | the rule says nothing for this call |
 
 ## Not implemented: adapter with database (LS-41, LS-43, LS-44)
 

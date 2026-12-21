@@ -1,4 +1,5 @@
 import Sizzle.Binding
+import Sizzle.Cil.Run
 
 /-!
 # Standard proofs (LS-22)

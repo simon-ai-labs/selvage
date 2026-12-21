@@ -17,7 +17,7 @@ Every diagnostic blocks the build. There is no switch that lets open proofs pass
 | SIZ1009 | Target method outside the profile |
 | SIZ1010 | Overloaded operator in the contract |
 | SIZ1011 | `dynamic` in the contract |
-| SIZ1101 | LeanCIL cannot extract the method |
+| SIZ1101 | The method is outside the CIL model, with the reason: local variables, exception handlers, or an opcode with its offset |
 
 ## Verification result
 
@@ -32,7 +32,7 @@ Every diagnostic blocks the build. There is no switch that lets open proofs pass
 
 | Code | Meaning |
 |---|---|
-| SIZ4001 | A verifier component is missing (Lean, LeanCIL, .NET SDK) |
+| SIZ4001 | A verifier component is missing (Lean, .NET SDK) |
 | SIZ4002 | Evidence belongs to another DLL (hash, also with `--delivered`) |
 | SIZ4003 | A required rule from `sizzle.required.json` is no longer marked in the project |
 | SIZ4004 | Contract differs from the bound hash |

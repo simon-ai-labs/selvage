@@ -6,7 +6,7 @@ When a rule appears as `Proven`, Lean on the verifier has accepted a theorem tha
 
 1. quantifies over **all** inputs that satisfy the precondition,
 2. refers to the instructions of the method in **exactly the DLL** whose SHA-256 is in the
-   evidence (LeanCIL binds body bytes and metadata to the extracted program),
+   evidence (the statement contains the bytes of the method body; Lean decodes them itself),
 3. has as its statement **exactly the required type** that the rule in the method demands: the
    type `contract.Obligation` generated from `Spec.Requires` and `Spec.Ensures`,
 4. uses only the axioms `propext`, `Quot.sound` and `Classical.choice`,
@@ -30,9 +30,9 @@ in addition, at least one admissible input per rule confirmed on the DLL.
   network, identity checks. See [assumptions.md](assumptions.md).
 - Nothing about other builds. A rebuilt DLL has another hash and needs a new
   run. `sizzle check --delivered` compares the shipped bytes.
-- Nothing about the profile `net10.0`. At the pinned state LeanCIL accepts only Release assemblies for
-  .NET 11 ([ADR-02](adr/ADR-02-cil-binding.md)).
-- Nothing about the JIT, the runtime, the hardware, or the correctness of Lean and LeanCIL themselves
+- Nothing about the profile `net10.0`. The only profile with evidence is Release for .NET 11
+  ([ADR-02](adr/ADR-02-cil-binding.md)).
+- Nothing about the JIT, the runtime, the hardware, or the correctness of Lean and of the CIL model themselves
   ([soundness.md](soundness.md)).
 - Observations (business examples, counterexample search) can refute a rule but never prove one.
 - For `[Transition]` the theorem holds for every single transition (every pair of state and
@@ -47,5 +47,5 @@ in addition, at least one admissible input per rule confirmed on the DLL.
 | `Proven` | Theorem checked, all bindings match | 0 |
 | `Refuted` | A concrete counterexample on the DLL exists (SIZ2001, SIZ2002) | 2 |
 | `Unknown` | Proof open, time or resource limit (SIZ3001, SIZ3002) | 3 |
-| `Unsupported` | The method is outside what LeanCIL extracts (SIZ1101) | 3 |
+| `Unsupported` | The method is outside the CIL model (SIZ1101) | 3 |
 | `Error` | Evidence is missing, does not match or was altered (SIZ40xx) | 4 |

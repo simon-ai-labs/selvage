@@ -44,11 +44,6 @@ PY
 step 4 "Check proofs with Lean against the DLL"
 if [ ! -f "$proofs/lakefile.toml" ]; then
   $cli init --proofs "$proofs" --name "$assembly" --lock "$lock" --library /opt/sizzle/lean || exit 4
-elif [ ! -d "$proofs/.lake" ]; then
-  # Reuse the prebuilt Lean cache instead of recompiling LeanCIL for this project.
-  for cached in "${SIZZLE_HOME:-$HOME/.sizzle}"/cache/*/.lake; do
-    [ -d "$cached" ] && cp -a "$cached" "$proofs/.lake" && break
-  done
 fi
 $cli verify --project "$project" --assembly "$assembly=$target" --lock "$lock" --proofs "$proofs" --out "$out"
 code=$?

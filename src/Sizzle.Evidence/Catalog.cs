@@ -52,7 +52,7 @@ public sealed record CatalogTarget
 {
     [JsonRequired] public string Assembly { get; init; } = "";
 
-    /// <summary>Canonical signature as in <c>leancil list</c>.</summary>
+    /// <summary>Canonical signature of the target method, for example <c>System.Int64 N.T::M(System.Int64)</c>.</summary>
     [JsonRequired] public string Signature { get; init; } = "";
 }
 

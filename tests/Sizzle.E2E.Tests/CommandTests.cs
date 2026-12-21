@@ -190,15 +190,14 @@ public sealed class DoctorTests
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
         Assert.AreEqual("", run.Error);
-        Assert.AreEqual(10, Lines(run), run.Out);
-        StringAssert.Contains(run.Out, pinned["leanCil"]!["revision"]!.GetValue<string>());
+        Assert.AreEqual(7, Lines(run), run.Out);
         StringAssert.Contains(run.Out, pinned["leanToolchain"]!.GetValue<string>());
         StringAssert.Contains(run.Out, pinned["verifierSdk"]!["version"]!.GetValue<string>());
 
         // Without a proof package there is nothing to say about it.
         var withoutProofs = await Cli.RunAsync("doctor", "--lock", E2E.LockPath);
         Assert.AreEqual(0, withoutProofs.ExitCode, withoutProofs.ToString());
-        Assert.AreEqual(7, Lines(withoutProofs), withoutProofs.Out);
+        Assert.AreEqual(4, Lines(withoutProofs), withoutProofs.Out);
     }
 
     [TestMethod]
@@ -207,8 +206,6 @@ public sealed class DoctorTests
         var other = E2E.LockWith(l =>
         {
             l["leanToolchain"] = "leanprover/lean4:v0.0.1";
-            l["leanCil"]!["revision"] = new string('0', 40);
-            l["leanCil"]!["packageVersion"] = "9.9.9";
             l["verifierSdk"]!["version"] = "99.0.100";
         });
 
@@ -216,17 +213,8 @@ public sealed class DoctorTests
 
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
         StringAssert.Contains(run.Out, "leanprover/lean4:v0.0.1");
-        StringAssert.Contains(run.Out, new string('0', 40));
-        StringAssert.Contains(run.Out, "9.9.9");
         StringAssert.Contains(run.Out, "99.0.100");
-        Assert.AreEqual(7, Lines(run), run.Out);
-
-        // The package version alone, pinned to the installed one, is accepted.
-        var installed = await Cli.RunAsync("doctor", "--lock", E2E.LockPath);
-        var version = installed.Out.Split('\n').Select(l => l.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries))
-            .First(parts => parts.Length > 2 && parts[1] == "leancil")[2];
-        var exact = await Cli.RunAsync("doctor", "--lock", E2E.LockWith(l => l["leanCil"]!["packageVersion"] = version));
-        Assert.AreEqual(0, exact.ExitCode, exact.ToString());
+        Assert.AreEqual(4, Lines(run), run.Out);
     }
 
     [TestMethod]
@@ -255,10 +243,10 @@ public sealed class DoctorTests
     [TestMethod]
     public async Task MissingProverIsReportedFromOptionAndEnvironment()
     {
-        var missing = Path.Combine(E2E.NewDirectory("no-tool"), "leancil");
+        var missing = Path.Combine(E2E.NewDirectory("no-tool"), "lake");
 
-        var byOption = await Cli.RunAsync("doctor", "--lock", E2E.LockPath, "--leancil", missing);
-        var byEnvironment = await Cli.RunAsync(new Dictionary<string, string?> { ["SIZZLE_LEANCIL"] = missing }, "doctor", "--lock", E2E.LockPath);
+        var byOption = await Cli.RunAsync("doctor", "--lock", E2E.LockPath, "--lake", missing);
+        var byEnvironment = await Cli.RunAsync(new Dictionary<string, string?> { ["SIZZLE_LAKE"] = missing }, "doctor", "--lock", E2E.LockPath);
 
         foreach (var run in new[] { byOption, byEnvironment })
         {
@@ -279,7 +267,7 @@ public sealed class DoctorTests
         var violating = await Cli.RunAsync("doctor", "--lock", E2E.LockPath, "--proofs", withViolation);
 
         Assert.AreEqual(ExitCodes.TechnicalError, unresolved.ExitCode, unresolved.ToString());
-        Assert.AreEqual(10, Lines(unresolved), unresolved.Out);
+        Assert.AreEqual(7, Lines(unresolved), unresolved.Out);
         Assert.AreEqual(ExitCodes.TechnicalError, violating.ExitCode, violating.ToString());
         StringAssert.Contains(violating.Out, "Bad.lean:1");
     }
@@ -289,79 +277,84 @@ public sealed class DoctorTests
 [TestClass]
 public sealed class InitTests
 {
-    private static string Revision => E2E.ReadJson(E2E.LockPath)["leanCil"]!["revision"]!.GetValue<string>();
-
-    /// <summary>
-    /// A tool directory whose cache holds the prebuilt LeanCIL package of the repository's proof
-    /// workspace, as the setup provides it. Only the resolved package is taken, not the editor
-    /// workspace of the repository, so the new package is self-contained.
-    /// </summary>
-    private static string HomeWithPrebuiltLibrary()
+    [TestMethod]
+    public async Task InitCreatesASelfContainedPackageAndNeverOverwritesTheUsersFiles()
     {
-        var home = E2E.NewDirectory("home");
-        E2E.CopyTree(Path.Combine(E2E.RepoRoot, "proofs", ".lake", "packages"), Path.Combine(home, "cache", Revision, ".lake", "packages"), _ => true);
-        return home;
+        var proofs = Path.Combine(E2E.NewDirectory("init"), "proofs");
+        string[] args = ["init", "--proofs", proofs, "--name", "Ledger.Core", "--lock", E2E.LockPath, "--library", E2E.NewLibrary()];
+
+        var first = await Cli.RunAsync(args);
+
+        Assert.AreEqual(0, first.ExitCode, first.ToString());
+        var lakefile = File.ReadAllText(Path.Combine(proofs, "lakefile.toml"));
+        StringAssert.Contains(lakefile, "name = \"ledger_proofs\"");
+        StringAssert.Contains(lakefile, "name = \"Ledger\"");
+        Assert.IsFalse(lakefile.Contains("[[require]]", StringComparison.Ordinal), "The package needs nothing but Lean.");
+        Assert.IsFalse(lakefile.Contains('\r'), "Generated files use line feeds only.");
+        Assert.AreEqual(E2E.ReadJson(E2E.LockPath)["leanToolchain"]!.GetValue<string>() + "\n", File.ReadAllText(Path.Combine(proofs, "lean-toolchain")));
+        StringAssert.Contains(File.ReadAllText(Path.Combine(proofs, ".gitignore")), "SizzleGenerated/");
+        Assert.IsTrue(File.Exists(Path.Combine(proofs, "Sizzle.lean")));
+        Assert.IsTrue(File.Exists(Path.Combine(proofs, "Sizzle", "Cil", "Semantics.lean")));
+        StringAssert.Contains(first.Out, "lakefile.toml");
+        Assert.IsEmpty(ProofPolicy.Check(proofs));
+
+        // The package the tool created is complete in the eyes of its own diagnosis.
+        var doctor = await Cli.RunAsync("doctor", "--lock", E2E.LockPath, "--proofs", proofs);
+        Assert.AreEqual(0, doctor.ExitCode, doctor.ToString());
+
+        // A second run keeps the files of the user, but restores a changed library file.
+        File.WriteAllText(Path.Combine(proofs, ".gitignore"), "mine\n");
+        var library = Path.Combine(proofs, "Sizzle", "Cil", "Semantics.lean");
+        var original = File.ReadAllText(library);
+        File.AppendAllText(library, "-- changed\n");
+        var second = await Cli.RunAsync(args);
+        Assert.AreEqual(0, second.ExitCode, second.ToString());
+        Assert.AreEqual("mine\n", File.ReadAllText(Path.Combine(proofs, ".gitignore")));
+        Assert.AreEqual(lakefile, File.ReadAllText(Path.Combine(proofs, "lakefile.toml")));
+        Assert.AreEqual(original, File.ReadAllText(library));
+        Assert.IsFalse(second.Out.Contains("lakefile.toml", StringComparison.Ordinal), "Only what changed is listed.");
     }
 
     [TestMethod]
-    public async Task InitCreatesThePackageFromThePrebuiltLibraryAndNeverOverwrites()
+    public async Task InitTakesOnlyTheLibraryFromADirectoryUsedForDevelopment()
     {
-        var home = HomeWithPrebuiltLibrary();
-        var environment = new Dictionary<string, string?> { ["SIZZLE_HOME"] = home };
-        var proofs = Path.Combine(E2E.NewDirectory("init"), "proofs");
-        string[] args = ["init", "--proofs", proofs, "--name", "Ledger.Core", "--lock", E2E.LockPath, "--library", E2E.NewLibrary()];
-        try
+        var library = E2E.NewLibrary();
+        foreach (var foreign in new[] { ".lake/packages/other/Other.lean", "SizzleGenerated/R1.lean", "Handwritten.lean" })
         {
-            var first = await Cli.RunAsync(environment, args);
-
-            Assert.AreEqual(0, first.ExitCode, first.ToString());
-            var lakefile = File.ReadAllText(Path.Combine(proofs, "lakefile.toml"));
-            StringAssert.Contains(lakefile, "name = \"ledger_proofs\"");
-            StringAssert.Contains(lakefile, $"rev = \"{Revision}\"");
-            StringAssert.Contains(lakefile, "git = \"https://github.com/NethermindEth/LeanCIL.git\"");
-            StringAssert.Contains(lakefile, "name = \"Ledger\"");
-            Assert.IsFalse(lakefile.Contains('\r'), "Generated files use line feeds only.");
-            Assert.AreEqual(E2E.ReadJson(E2E.LockPath)["leanToolchain"]!.GetValue<string>() + "\n", File.ReadAllText(Path.Combine(proofs, "lean-toolchain")));
-            StringAssert.Contains(File.ReadAllText(Path.Combine(proofs, ".gitignore")), "SizzleGenerated/");
-            Assert.IsTrue(File.Exists(Path.Combine(proofs, "Sizzle.lean")));
-            Assert.IsTrue(File.Exists(Path.Combine(proofs, "Sizzle", "Expr.lean")));
-            Assert.IsTrue(Directory.Exists(Path.Combine(proofs, ".lake", "packages", "leancil")), "The prebuilt library was taken over.");
-            StringAssert.Contains(first.Out, "lakefile.toml");
-            Assert.IsEmpty(ProofPolicy.Check(proofs));
-
-            // The package the tool created is complete in the eyes of its own diagnosis.
-            var doctor = await Cli.RunAsync("doctor", "--lock", E2E.LockPath, "--proofs", proofs);
-            Assert.AreEqual(0, doctor.ExitCode, doctor.ToString());
-
-            // A second run changes nothing, not even a file the user edited.
-            File.WriteAllText(Path.Combine(proofs, ".gitignore"), "mine\n");
-            var second = await Cli.RunAsync(environment, args);
-            Assert.AreEqual(0, second.ExitCode, second.ToString());
-            Assert.AreEqual("mine\n", File.ReadAllText(Path.Combine(proofs, ".gitignore")));
-            Assert.AreEqual(lakefile, File.ReadAllText(Path.Combine(proofs, "lakefile.toml")));
-            Assert.IsFalse(second.Out.Contains("lakefile.toml", StringComparison.Ordinal), "Nothing is listed as created.");
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(library, foreign))!);
+            File.WriteAllText(Path.Combine(library, foreign), "theorem x : True := trivial\n");
         }
-        finally
-        {
-            // Both hold a full copy of the built library; free the space right away.
-            if (Directory.Exists(proofs))
-            {
-                E2E.DeleteTree(proofs);
-            }
 
-            E2E.DeleteTree(home);
-        }
+        var proofs = Path.Combine(E2E.NewDirectory("init-development"), "proofs");
+        var run = await Cli.RunAsync("init", "--proofs", proofs, "--name", "Ledger", "--lock", E2E.LockPath, "--library", library);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual(0, VerifyPipeline.ApplicationProofFiles(proofs));
+        Assert.IsFalse(Directory.Exists(Path.Combine(proofs, "SizzleGenerated")));
+        Assert.IsFalse(Directory.Exists(Path.Combine(proofs, ".lake", "packages", "other")));
+    }
+
+    [TestMethod]
+    public async Task InitRenewsAPackageThatStillRequiresLeanCil()
+    {
+        var proofs = E2E.NewDirectory("init-outdated");
+        File.WriteAllText(Path.Combine(proofs, "lakefile.toml"), "name = \"ledger_proofs\"\n\n[[require]]\nname = \"leancil\"\ngit = \"https://example.invalid/leancil.git\"\nrev = \"0\"\n");
+        File.WriteAllText(Path.Combine(proofs, "lake-manifest.json"), "{\"version\": \"1.1.0\", \"packages\": [{\"name\": \"leancil\"}]}");
+
+        var run = await Cli.RunAsync("init", "--proofs", proofs, "--name", "Ledger", "--lock", E2E.LockPath, "--library", E2E.NewLibrary());
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.IsFalse(File.ReadAllText(Path.Combine(proofs, "lakefile.toml")).Contains("leancil", StringComparison.Ordinal));
+        Assert.IsFalse(File.ReadAllText(Path.Combine(proofs, "lake-manifest.json")).Contains("leancil", StringComparison.Ordinal));
     }
 
     [TestMethod]
     public async Task InitFailsWhenLakeCannotBuildThePackage()
     {
-        var environment = new Dictionary<string, string?> { ["SIZZLE_HOME"] = E2E.NewDirectory("empty-home") };
         var proofs = E2E.NewDirectory("init-broken");
         File.WriteAllText(Path.Combine(proofs, "lakefile.toml"), "this is not a lakefile [[[\n");
-        var lockWithGitSuffix = E2E.LockWith(l => l["leanCil"]!["repository"] = "https://github.com/NethermindEth/LeanCIL.git");
 
-        var run = await Cli.RunAsync(environment, "init", "--proofs", proofs, "--name", "Ledger", "--lock", lockWithGitSuffix, "--library", E2E.NewLibrary());
+        var run = await Cli.RunAsync("init", "--proofs", proofs, "--name", "Ledger", "--lock", E2E.LockPath, "--library", E2E.NewLibrary());
 
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
         StringAssert.Contains(run.Error, "lake build Sizzle");

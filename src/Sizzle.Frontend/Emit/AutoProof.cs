@@ -36,7 +36,7 @@ namespace Sizzle.Frontend.Emit
             /// <summary>Name of the chosen general strategy.</summary>
             public string Strategy { get; }
 
-            /// <summary>The tactic block below <c>theorem required : contract.Obligation Extracted.program 0 := by</c>.</summary>
+            /// <summary>The tactic block that proves <c>Sizzle.Cil.Holds contract Extracted.method</c> (see <see cref="LeanEmitter.AutoHull"/>).</summary>
             public string? Proof { get; }
 
             /// <summary>Why the proof generator does not cover the method.</summary>
@@ -87,7 +87,6 @@ namespace Sizzle.Frontend.Emit
         private sealed class Step
         {
             public string Operator = "";
-            public string Lemma = "";
             public string ToInt = "";
             public Term Left = null!;
             public Term Right = null!;
@@ -235,12 +234,7 @@ namespace Sizzle.Frontend.Emit
             sb.Append("  ").Append(string.Join(" <;> ", names.Select(n => "cases " + n))).Append(" <;>\n");
             sb.Append("    first\n");
             sb.Append("    | (exfalso; revert pre; decide +kernel)\n");
-            foreach (var witness in new[] { "true", "false" })
-            {
-                sb.Append("    | (refine ⟨CIL.executionBound Extracted.program 0, ?_, .bool ").Append(witness).Append(", ?run, rfl, ?post⟩\n");
-                sb.Append("       case run => cil_checked_steps []; try rfl\n");
-                sb.Append("       case post => decide +kernel)\n");
-            }
+            sb.Append("    | exact Cil.checkAt_sound (fuel := Extracted.bound) (by decide +kernel) pre\n");
 
             return new Result(sb.ToString(), null, "bool-cases");
         }
@@ -264,8 +258,8 @@ namespace Sizzle.Frontend.Emit
             pre.Append("/-- The guarantee for a single pair of state and action. -/\n");
             pre.Append("private def Case (s a : BitVec 32) : Prop :=\n");
             pre.Append("  Holds [Val.int32 s, Val.int32 a] none contract.requires →\n");
-            pre.Append("  ∃ fuel final result,\n");
-            pre.Append("    invoke Extracted.program fuel 0 ([Val.int32 s, Val.int32 a].map Val.toCil) Memory.empty = .ok (final, [result.toCil]) ∧\n");
+            pre.Append("  ∃ result,\n");
+            pre.Append("    (∃ fuel, Cil.run Extracted.method ([Val.int32 s, Val.int32 a].map Val.toSVal) fuel 0 [] = .returned result.toSVal) ∧\n");
             pre.Append("    result.ty = contract.returns ∧ Holds [Val.int32 s, Val.int32 a] (some result) contract.ensures\n\n");
             var sb = new StringBuilder();
             sb.Append("  intro args typed pre\n");
@@ -289,10 +283,7 @@ namespace Sizzle.Frontend.Emit
                     pre.Append("private theorem ").Append(name).Append(" : Case (BitVec.ofInt 32 ").Append(s).Append(") (BitVec.ofInt 32 ").Append(a).Append(") := by\n");
                     pre.Append("  first\n");
                     pre.Append("  | (intro pre; exfalso; revert pre; decide +kernel)\n");
-                    pre.Append("  | (intro _\n");
-                    pre.Append("     refine ⟨CIL.executionBound Extracted.program 0, ?_, .int32 ?_, ?run, rfl, ?post⟩\n");
-                    pre.Append("     case run => cil_checked_steps []; try rfl\n");
-                    pre.Append("     case post => decide +kernel)\n\n");
+                    pre.Append("  | exact fun pre => Cil.checkAt_sound (fuel := Extracted.bound) (by decide +kernel) pre\n\n");
                     sb.Append("    · obtain rfl := eq_ofInt_32 ha; exact ").Append(name).Append(" pre\n");
                 }
             }
@@ -397,7 +388,6 @@ namespace Sizzle.Frontend.Emit
                     whole.Steps.Add(new Step
                     {
                         Operator = sign,
-                        Lemma = "CIL.checkedValues_" + name + "_signed_i" + (left.Kind == Kind.Int64 ? "64" : "32"),
                         ToInt = "BitVec.toInt_" + name,
                         Left = left,
                         Right = right,
@@ -586,7 +576,6 @@ namespace Sizzle.Frontend.Emit
             leaves++;
             var leaf = (Leaf)node;
             var reduce = literals.Length == 0 ? "omega" : "first | omega | (simp only [" + literals + "]; omega)";
-            var all = new List<string>(facts);
             sb.Append(pad).Append("first\n");
             sb.Append(pad).Append("| (exfalso; omega)\n");
             sb.Append(pad).Append("| (skip\n");
@@ -607,7 +596,6 @@ namespace Sizzle.Frontend.Emit
                     var rewrite = "simp only [" + string.Join(", ", new[] { "Int.bmod_def" }.Concat(values)) + "]";
                     sb.Append(inner).Append("have f").Append(index).Append(" : -2 ^ ").Append(width).Append(" ≤ ").Append(sum).Append(" ∧ ").Append(sum).Append(" < 2 ^ ").Append(width)
                         .Append(" := by ").Append(reduce).Append("\n");
-                    sb.Append(inner).Append("have k").Append(index).Append(" := ").Append(step.Lemma).Append(" f").Append(index).Append('\n');
                     sb.Append(inner).Append("have v").Append(index).Append(" : ").Append(step.Whole.Bits).Append(".toInt = ").Append(sum).Append(" := by\n");
                     sb.Append(inner).Append("  rw [").Append(step.ToInt).Append("]; ").Append(rewrite).Append("; ").Append(reduce).Append("\n");
                     if (literals.Length > 0)
@@ -615,7 +603,6 @@ namespace Sizzle.Frontend.Emit
                         sb.Append(inner).Append("try simp only [").Append(literals).Append("] at v").Append(index).Append('\n');
                     }
 
-                    all.Add("k" + index);
                     values.Add("v" + index);
                     index++;
                 }
@@ -623,9 +610,10 @@ namespace Sizzle.Frontend.Emit
                 witness = (leaf.Value.Kind == Kind.Int64 ? ".int64 " : ".int32 ") + leaf.Value.Bits;
             }
 
-            var list = string.Join(", ", all);
-            sb.Append(inner).Append("refine ⟨CIL.executionBound Extracted.program 0, ?_, ").Append(witness).Append(", ?run, rfl, ?post⟩\n");
-            sb.Append(inner).Append("case run => cil_checked_steps [").Append(list).Append("]; try rfl\n");
+            sb.Append(inner).Append("refine ⟨").Append(witness).Append(", Cil.returns_of Extracted.bound (fun k => ?run), rfl, ?post⟩\n");
+            sb.Append(inner).Append("case run =>\n");
+            sb.Append(inner).Append("  simp only [Extracted.bound]\n");
+            sb.Append(inner).Append("  sz_run [Extracted.method]\n");
             sb.Append(inner).Append("case post =>\n");
             sb.Append(inner).Append("  simp only [contract]\n");
             sb.Append(inner).Append("  sz_unfold\n");

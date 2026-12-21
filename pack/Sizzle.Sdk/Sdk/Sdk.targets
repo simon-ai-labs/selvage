@@ -12,8 +12,9 @@
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
   <Import Project="$(SizzleSdkRoot)targets/Sizzle.Build.targets" />
 
-  <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Sizzle library). -->
-  <Target Name="SizzleInit" BeforeTargets="SizzleVerify" Condition="!Exists('$(SizzleProofs)/lakefile.toml')">
+  <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Sizzle library), and
+       renews a package from before ADR-04, recognisable by the missing CIL model. -->
+  <Target Name="SizzleInit" BeforeTargets="SizzleVerify" Condition="!Exists('$(SizzleProofs)/lakefile.toml') Or !Exists('$(SizzleProofs)/Sizzle/Cil.lean')">
     <Exec Command="$(SizzleCommand) init --proofs &quot;$(SizzleProofs)&quot; --name &quot;$(AssemblyName)&quot; --lock &quot;$(SizzleLock)&quot;" />
   </Target>
 </Project>

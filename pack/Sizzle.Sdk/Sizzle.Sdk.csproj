@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
     MSBuild SDK: contains everything a project needs to build with verification, except Lean and
-    LeanCIL themselves (eng/setup installs those): CLI, analyzer, contract attributes, build targets,
+    the .NET SDK themselves (eng/setup installs those): CLI, analyzer, contract attributes, build targets,
     toolchain lock and the Lean library Sizzle.
   -->
   <PropertyGroup>

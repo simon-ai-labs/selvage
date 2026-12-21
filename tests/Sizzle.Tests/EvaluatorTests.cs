@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+using Sizzle.Backend.Lean;
 using Sizzle.Cli.Pipeline;
 using Sizzle.Evidence;
 
@@ -15,7 +17,6 @@ public sealed class EvaluatorTests
     private const string OtherSha = "c5e3c93dfea4d18b11a984a3bac7c4acd27cee9299b731cf92abb325404de122";
     private const string ContractSha = "813550dadeb5bd62851c9a147aae5aadf409a7fba41178b96dd727010ebeea22";
     private const string Signature = "System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)";
-    private const string Revision = "c0e6d185186cccf398ba25e630d18fcc25e82624";
 
     internal static Catalog Catalog(params string[] ids) => new()
     {
@@ -40,33 +41,49 @@ public sealed class EvaluatorTests
     internal static ToolchainLock Lock() => new()
     {
         Schema = ToolchainLock.SchemaId,
-        LeanCil = new LockedLeanCil { Repository = "r", Revision = Revision, License = "Apache-2.0" },
         LeanToolchain = "leanprover/lean4:v4.35.0",
         VerifierSdk = new LockedSdk { Version = "11.0.100", RollForward = "patch" },
         Platform = new LockedPlatform { Os = "linux", Architecture = "x64" },
         AllowedAxioms = ["propext", "Quot.sound", "Classical.choice"],
-        VerifyReportSchema = 2,
-        ManifestSchemas = ["3"],
+        VerifyReportSchema = LeanRunner.ReportSchema,
     };
 
-    internal static string Raw(string id = "I01", string result = "verified", string sha = Sha, string axioms = "\"propext\", \"Quot.sound\"", string? failureKind = null)
+    /// <summary>
+    /// An original report as <see cref="LeanRunner.CheckAsync"/> writes it. <paramref name="failureKind"/>
+    /// names the failure the output of Lean stands for; without one the three report messages are present.
+    /// </summary>
+    internal static string Raw(string id = "I01", string sha = Sha, string axioms = "propext, Quot.sound", string? failureKind = null)
     {
-        var failures = failureKind is null ? "[]" : $"[{{\"kind\": \"{failureKind}\", \"message\": \"unsolved goals\", \"source\": {{\"file\": \"/x/Proof.lean\", \"line\": 7}}}}]";
-        var verified = result == "verified";
-        return $$"""
-            {
-              "schema": 2,
-              "result": "{{result}}",
-              "stage": {{(verified ? "null" : "\"proof checking\"")}},
-              "theorem": "SizzleGenerated.{{id}}.required",
-              "method": { "entry": "{{Signature}}", "assembly": "Invoice", "assemblySha256": "{{sha}}" },
-              "axioms": {{(verified ? "[" + axioms + "]" : "null")}},
-              "statement": {{(verified ? "\"SizzleGenerated." + id + ".required : contract.Obligation Extracted.program 0\"" : "null")}},
-              "binding": {{(verified ? "[{\"id\": \"body-bytes\", \"status\": \"trusted\"}]" : "null")}},
-              "failures": {{failures}}
-            }
-            """;
+        var space = "SizzleGenerated." + id;
+        return failureKind switch
+        {
+            null => Report(space + ".required", 0,
+                Message("information", 40, $"{space}.required : {space}.contract.Obligation\n  {space}.Extracted.body"),
+                Message("information", 41, $"def {space}.Extracted.assemblySha256 : String :=\n\"{sha}\""),
+                Message("information", 42, $"'{space}.required' depends on axioms: [{axioms}]")),
+            "unsolved-goal" => Report(space + ".required", 1, Message("error", 7, "unsolved goals")),
+            "resource-limit" => Report(space + ".required", 1, Message("error", 7, "(kernel) deterministic timeout")),
+            "elaboration-error" => Report(space + ".required", 1, Message("error", 7, "Type mismatch")),
+            "tool-error" => Report(space + ".required", 1),
+            _ => throw new ArgumentOutOfRangeException(nameof(failureKind)),
+        };
     }
+
+    /// <summary>One message of <c>lean --json</c>.</summary>
+    internal static string Message(string severity, int line, string data)
+        => new JsonObject
+        {
+            ["severity"] = severity, ["pos"] = new JsonObject { ["line"] = line, ["column"] = 0 }, ["kind"] = "[anonymous]",
+            ["fileName"] = "SizzleGenerated/Proof.lean", ["data"] = data,
+        }.ToJsonString();
+
+    /// <summary>The report around the output of Lean; the report commands start at line 40.</summary>
+    internal static string Report(string theorem, int exitCode, params string[] messages)
+        => new JsonObject
+        {
+            ["schema"] = LeanRunner.ReportSchema, ["theorem"] = theorem, ["file"] = "SizzleGenerated/Proof.lean",
+            ["checkLine"] = 40, ["exitCode"] = exitCode, ["output"] = string.Concat(messages.Select(m => m + "\n")),
+        }.ToJsonString();
 
     internal static EvidenceBundle Bundle(string id = "I01", string? raw = null, Func<JobEvidence, JobEvidence>? change = null)
     {
@@ -95,9 +112,9 @@ public sealed class EvaluatorTests
             ProofModule = "Invoice.Outstanding",
             ProofTheorem = "Invoice.Outstanding.obligation",
             ProofTreeSha256 = new string('b', 64),
-            Tool = new ToolIdentity { LeanCilVersion = "0.1.0-dev", LeanCilRevision = Revision, LeanToolchain = "leanprover/lean4:v4.35.0", SizzleVersion = "0.1.0" },
+            Tool = new ToolIdentity { LeanToolchain = "leanprover/lean4:v4.35.0", SizzleVersion = "0.1.0" },
             Verifier = VerifyPipeline.DecodeRaw(raw),
-            RawReport = "verify.raw.json",
+            RawReport = "lean.raw.json",
             RawReportSha256 = Hashing.Sha256Hex(raw),
             Observations = new Observations { CandidatesTried = 10, InDomain = 4, ExamplesConfirmed = 1 },
         };
@@ -133,7 +150,7 @@ public sealed class EvaluatorTests
         Assert.AreEqual(EvidenceLevel.Cil, doc.Results[0].Level);
         Assert.AreEqual(0, doc.ExitCode);
         Assert.IsTrue(doc.Released);
-        CollectionAssert.AreEqual(new[] { "propext", "Quot.sound" }, doc.Results[0].Axioms);
+        CollectionAssert.AreEqual(new[] { "Quot.sound", "propext" }, doc.Results[0].Axioms);
     }
 
     [TestMethod]
@@ -216,7 +233,7 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void NormalizedFieldsMustMatchRawReport()
     {
-        var failed = Raw(result: "failed", failureKind: "unsolved-goal");
+        var failed = Raw(failureKind: "unsolved-goal");
         var forged = Bundle(raw: failed, change: e => e with { Verifier = VerifyPipeline.DecodeRaw(Raw()) });
         AssertRejected(Evaluate(forged), ResultStatus.Error, Codes.EvidenceTampered, 4);
     }
@@ -231,18 +248,14 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void UnknownReportSchemaIsRejected()
     {
-        const string raw = "{\"schema\": 3, \"result\": \"verified\"}";
+        const string raw = "{\"schema\": \"sizzle.lean-run/2\"}";
         AssertRejected(Evaluate(Bundle(raw: Raw(), change: e => e with { RawReportSha256 = Hashing.Sha256Hex(raw) }) with { RawReportText = raw }),
             ResultStatus.Error, Codes.ReportInvalid, 4);
     }
 
     [TestMethod]
     public void ForbiddenAxiomIsRejected()
-        => AssertRejected(Evaluate(Bundle(raw: Raw(axioms: "\"propext\", \"sorryAx\""))), ResultStatus.Error, Codes.AxiomNotAllowed, 4);
-
-    [TestMethod]
-    public void OtherToolRevisionIsRejected()
-        => AssertRejected(Evaluate(Bundle(change: e => e with { Tool = e.Tool! with { LeanCilRevision = new string('0', 40) } })), ResultStatus.Error, Codes.ToolchainMismatch, 4);
+        => AssertRejected(Evaluate(Bundle(raw: Raw(axioms: "propext, sorryAx"))), ResultStatus.Error, Codes.AxiomNotAllowed, 4);
 
     [TestMethod]
     public void OtherLeanToolchainIsRejected()
@@ -255,7 +268,7 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void OpenProofIsUnknown()
     {
-        var doc = Evaluate(Bundle(raw: Raw(result: "failed", failureKind: "unsolved-goal")));
+        var doc = Evaluate(Bundle(raw: Raw(failureKind: "unsolved-goal")));
         AssertRejected(doc, ResultStatus.Unknown, Codes.ProofOpen, 3);
         Assert.AreEqual("Proof.lean", doc.Results[0].SourceFile);
         Assert.AreEqual(7, doc.Results[0].SourceLine);
@@ -263,15 +276,31 @@ public sealed class EvaluatorTests
 
     [TestMethod]
     public void ResourceLimitIsUnknown()
-        => AssertRejected(Evaluate(Bundle(raw: Raw(result: "failed", failureKind: "resource-limit"))), ResultStatus.Unknown, Codes.ProofResourceLimit, 3);
+        => AssertRejected(Evaluate(Bundle(raw: Raw(failureKind: "resource-limit"))), ResultStatus.Unknown, Codes.ProofResourceLimit, 3);
 
     [TestMethod]
     public void UnsupportedExtractionIsUnsupported()
-        => AssertRejected(Evaluate(Bundle(raw: Raw(result: "failed", failureKind: "unsupported-extraction"))), ResultStatus.Unsupported, Codes.UnsupportedExtraction, 3);
+        => AssertRejected(Evaluate(Bundle(change: e => e with
+        {
+            Verifier = null, RawReport = null, RawReportSha256 = null,
+            Failure = new PipelineFailure(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method has local variables."),
+        }) with { RawReportText = null }), ResultStatus.Unsupported, Codes.UnsupportedExtraction, 3);
+
+    [TestMethod]
+    public void ProofOfAnotherStatementIsRejected()
+    {
+        const string space = "SizzleGenerated.I01";
+        var raw = Report(space + ".required", 0,
+            Message("information", 40, space + ".required : True"),
+            Message("information", 41, $"def {space}.Extracted.assemblySha256 : String :=\n\"{Sha}\""),
+            Message("information", 42, $"'{space}.required' does not depend on any axioms"));
+        AssertRejected(Evaluate(Bundle(change: e => e with { RawReportSha256 = Hashing.Sha256Hex(raw) }) with { RawReportText = raw }),
+            ResultStatus.Error, Codes.ReportInvalid, 4);
+    }
 
     [TestMethod]
     public void ToolCrashIsAnError()
-        => AssertRejected(Evaluate(Bundle(raw: Raw(result: "failed", failureKind: "internal-error"))), ResultStatus.Error, Codes.ToolFailure, 4);
+        => AssertRejected(Evaluate(Bundle(raw: Raw(failureKind: "tool-error"))), ResultStatus.Error, Codes.ToolFailure, 4);
 
     [TestMethod]
     public void CounterexampleRefutesEvenWithVerifiedReport()
@@ -301,7 +330,7 @@ public sealed class EvaluatorTests
         => AssertRejected(Evaluate(Bundle(change: e => e with { ApplicationProofFiles = 1 })), ResultStatus.Error, Codes.ProofPolicy, 4);
 
     [TestMethod]
-    public void ProvenResultCarriesTheSchemaTwoFacts()
+    public void ProvenResultCarriesTheFactsOfTheProof()
     {
         var doc = Evaluate(Bundle(change: e => e with { ProofSource = "SizzleGenerated", Strategy = "paths", ApplicationProofFiles = 0, FreshProof = true, Run = "r1" }));
         var rule = doc.Results.Single(r => r.Status == ResultStatus.Proven);
@@ -309,7 +338,7 @@ public sealed class EvaluatorTests
         Assert.AreEqual("SizzleGenerated", rule.ProofSource);
         Assert.AreEqual("paths", rule.Strategy);
         Assert.AreEqual(0, rule.OpenGoals);
-        Assert.IsTrue(rule.KernelReplayed == true && rule.GoalMatched == true && rule.FreshProof == true);
+        Assert.IsTrue(rule.KernelChecked == true && rule.GoalMatched == true && rule.FreshProof == true);
     }
 
     [TestMethod]

@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Rule metadata and typed API. No dependency on Roslyn, LeanCIL or a solver. -->
+  <!-- Rule metadata and typed API. No dependency on Roslyn or a solver. -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <IsPackable>true</IsPackable>

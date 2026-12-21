@@ -302,7 +302,7 @@ namespace Sizzle.Frontend.Binding
             }
         }
 
-        /// <summary>Metadata name with namespace, nested types with '/' as in <c>leancil list</c>.</summary>
+        /// <summary>Metadata name with namespace, nested types with '/', the separator of ECMA-335 metadata.</summary>
         public static string MetadataName(INamedTypeSymbol type)
         {
             if (type.ContainingType != null)

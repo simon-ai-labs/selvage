@@ -11,7 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Sizzle.Frontend\Sizzle.Frontend.csproj" />
     <ProjectReference Include="..\Sizzle.Evidence\Sizzle.Evidence.csproj" />
-    <ProjectReference Include="..\Sizzle.Backend.LeanCil\Sizzle.Backend.LeanCil.csproj" />
+    <ProjectReference Include="..\Sizzle.Backend.Lean\Sizzle.Backend.Lean.csproj" />
     <ProjectReference Include="..\Sizzle.Reporting\Sizzle.Reporting.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
   </ItemGroup>

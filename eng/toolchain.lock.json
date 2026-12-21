@@ -1,17 +1,10 @@
 {
-  "schema": "sizzle.toolchain-lock/1",
-  "leanCil": {
-    "repository": "https://github.com/NethermindEth/LeanCIL",
-    "revision": "c0e6d185186cccf398ba25e630d18fcc25e82624",
-    "license": "Apache-2.0",
-    "packageId": "Nethermind.LeanCIL"
-  },
+  "schema": "sizzle.toolchain-lock/2",
   "leanToolchain": "leanprover/lean4:v4.35.0",
   "lake": "5.0.0",
   "verifierSdk": { "version": "11.0.100", "rollForward": "patch" },
   "platform": { "os": "linux", "architecture": "x64" },
   "allowedAxioms": ["propext", "Quot.sound", "Classical.choice"],
-  "verifyReportSchema": 2,
-  "manifestSchemas": ["3"],
-  "notes": "LeanCIL is packed locally from the pinned revision; development packages carry a timestamp in the version, so the lock binds the revision and not the package version. Every change to this file needs a review and a full acceptance run."
+  "verifyReportSchema": "sizzle.lean-run/1",
+  "notes": "Since ADR-04 the toolchain is Lean and the .NET SDK only; the CIL model is part of the proof library proofs/Sizzle and bound by the digest of the proof tree. Every change to this file needs a review and a full acceptance run."
 }

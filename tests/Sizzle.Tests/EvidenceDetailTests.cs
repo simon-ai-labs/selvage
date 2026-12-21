@@ -314,9 +314,7 @@ public sealed class IdentityAndSerializationTests
         var text = File.ReadAllText(Path.Combine(Repo.Root, "eng", "toolchain.lock.json"));
         var toolLock = EvidenceJson.Read<ToolchainLock>(text);
         Assert.AreEqual(ToolchainLock.SchemaId, toolLock.Schema);
-        Assert.AreEqual(40, toolLock.LeanCil.Revision.Length);
-        Assert.AreEqual(Backend.LeanCil.LeanCilClient.SupportedReportSchema, toolLock.VerifyReportSchema);
-        CollectionAssert.Contains(toolLock.ManifestSchemas, "3");
+        Assert.AreEqual(Backend.Lean.LeanRunner.ReportSchema, toolLock.VerifyReportSchema);
         CollectionAssert.DoesNotContain(toolLock.AllowedAxioms, "sorryAx");
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<ToolchainLock>(text.Replace("\"leanToolchain\"", "\"leanToolchains\"")));
     }
@@ -329,18 +327,16 @@ public sealed class IdentityAndSerializationTests
         {
             Lake = "5.0.0",
             Notes = "Review needed",
-            LeanCil = full.LeanCil with { PackageId = "Nethermind.LeanCIL", PackageVersion = "0.1.0-dev.1", PackageSha256 = new string('a', 64) },
             VerifierSdk = full.VerifierSdk with { ResolvedVersion = "11.0.101" },
             Platform = full.Platform with { Image = "mcr.example/sdk@sha256:" + new string('b', 64) },
         };
         var json = EvidenceJson.Write(full);
         var read = EvidenceJson.Read<ToolchainLock>(json);
         Assert.AreEqual(json, EvidenceJson.Write(read));
-        Assert.AreEqual("0.1.0-dev.1", read.LeanCil.PackageVersion);
         Assert.AreEqual("11.0.101", read.VerifierSdk.ResolvedVersion);
         Assert.AreEqual(full.Platform.Image, read.Platform.Image);
         Assert.AreEqual("Review needed", read.Notes);
-        Assert.IsFalse(EvidenceJson.Write(EvaluatorTests.Lock()).Contains("packageVersion", StringComparison.Ordinal), "Fields that are not set are not written.");
+        Assert.IsFalse(EvidenceJson.Write(EvaluatorTests.Lock()).Contains("resolvedVersion", StringComparison.Ordinal), "Fields that are not set are not written.");
     }
 
     [TestMethod]
@@ -354,7 +350,6 @@ public sealed class IdentityAndSerializationTests
             DurationMs = 1234,
             StrategySha256 = new string('d', 64),
             Failure = new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, "time") with { Message = "Time budget reached" },
-            Verifier = evidence.Verifier! with { Binding = [new BindingFact("body-bytes", "trusted") with { Status = "verified" }] },
             Observations = evidence.Observations! with
             {
                 ProbeError = "Probe failed",
@@ -367,13 +362,12 @@ public sealed class IdentityAndSerializationTests
         Assert.AreEqual("Spec.Filing.safe", read.StatementDefinition);
         Assert.AreEqual(evidence.CacheKey, read.CacheKey);
         Assert.AreEqual(1234, read.DurationMs);
-        Assert.AreEqual("verify.raw.json", read.RawReport);
+        Assert.AreEqual("lean.raw.json", read.RawReport);
         Assert.AreEqual("Time budget reached", read.Failure!.Message);
-        Assert.AreEqual(new BindingFact("body-bytes", "verified"), read.Verifier!.Binding[0]);
         Assert.AreEqual("Probe failed", read.Observations!.ProbeError);
         Assert.AreEqual(10, read.Observations.CandidatesTried);
         Assert.AreEqual("3", read.Observations.Counterexample!.Expected);
-        Assert.AreEqual(evidence.Verifier!.Entry, read.Verifier.Entry);
+        Assert.AreEqual(evidence.Verifier!.Statement, read.Verifier!.Statement);
         Assert.IsFalse(json.Contains('\r'));
         StringAssert.EndsWith(json, "}\n");
     }
@@ -384,7 +378,7 @@ public sealed class IdentityAndSerializationTests
         Assert.AreEqual("Empty document.", Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>("null")).Message);
         var json = EvidenceJson.Write(EvaluatorTests.Bundle().Evidence);
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>(json.Replace("\"proofModule\"", "\"proofModul\"")));
-        Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>("{ \"schema\": \"sizzle.evidence/1\" }"));
+        Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>("{ \"schema\": \"sizzle.evidence/2\" }"));
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>(json.Replace("\"rule\": \"I01\"", "\"rule\": \"I01\", \"rule\": \"I02\"")));
     }
 }
@@ -411,7 +405,7 @@ public sealed class ReleaseDecisionTests
         Assert.AreEqual(EvidenceLevel.None, result.Level);
         Assert.AreEqual(ExitCodes.From([status]), doc.ExitCode);
         Assert.IsFalse(doc.Released);
-        Assert.IsNull(result.KernelReplayed);
+        Assert.IsNull(result.KernelChecked);
         Assert.IsNull(result.GoalMatched);
         return result;
     }
@@ -425,11 +419,7 @@ public sealed class ReleaseDecisionTests
         Assert.IsTrue(doc.Released);
     }
 
-    private static string FailedRaw(string failures, string? stage = "proof checking")
-        => $$"""
-            { "schema": 2, "result": "failed", "stage": {{(stage is null ? "null" : "\"" + stage + "\"")}}, "theorem": "SizzleGenerated.I01.required",
-              "axioms": null, "statement": null, "binding": null, "failures": {{failures}} }
-            """;
+    private static string FailedRaw(string message) => EvaluatorTests.Report("SizzleGenerated.I01.required", 1, EvaluatorTests.Message("error", 7, message));
 
     private static Catalog NamedCatalog(EvidenceLevel level)
     {
@@ -501,7 +491,7 @@ public sealed class ReleaseDecisionTests
 
     [TestMethod]
     public void UnknownEvidenceSchemaIsRejected()
-        => AssertRejected(Evaluate(Change(e => e with { Schema = "sizzle.evidence/2" })), ResultStatus.Error, Codes.ReportInvalid, "Unknown evidence schema 'sizzle.evidence/2'.");
+        => AssertRejected(Evaluate(Change(e => e with { Schema = "sizzle.evidence/1" })), ResultStatus.Error, Codes.ReportInvalid, "Unknown evidence schema 'sizzle.evidence/1'.");
 
     [TestMethod]
     public void EvidenceForAnotherCatalogVersionIsStale()
@@ -582,19 +572,6 @@ public sealed class ReleaseDecisionTests
         => AssertRejected(Evaluate(Change(e => e with { Tool = null })), ResultStatus.Error, Codes.ToolchainMismatch, "The evidence names no toolchain state.");
 
     [TestMethod]
-    public void PinnedPackageVersionMustMatch()
-    {
-        ReleaseExpectations Pinned(string version)
-        {
-            var expectations = EvaluatorTests.Expectations();
-            return expectations with { Lock = expectations.Lock with { LeanCil = expectations.Lock.LeanCil with { PackageVersion = version } } };
-        }
-
-        AssertProven(Evaluate(EvaluatorTests.Bundle(), Pinned("0.1.0-dev")));
-        AssertRejected(Evaluate(EvaluatorTests.Bundle(), Pinned("0.1.0")), ResultStatus.Error, Codes.ToolchainMismatch, "a toolchain state other than the pinned one");
-    }
-
-    [TestMethod]
     public void ProofTreeIsOnlyComparedWhenExpected()
         => AssertProven(Evaluate(Change(e => e with { ProofTreeSha256 = new string('e', 64) }), EvaluatorTests.Expectations() with { ProofTreeSha256 = null }));
 
@@ -652,8 +629,8 @@ public sealed class ReleaseDecisionTests
     [TestMethod]
     public void ElaborationErrorIsAnOpenProofAtItsLine()
     {
-        var result = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(result: "failed", failureKind: "elaboration-error"))),
-            ResultStatus.Unknown, Codes.ProofOpen, "Proof open: unsolved goals");
+        var result = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(failureKind: "elaboration-error"))),
+            ResultStatus.Unknown, Codes.ProofOpen, "Proof open: Type mismatch");
         Assert.AreEqual("Proof.lean", result.SourceFile);
         Assert.AreEqual(7, result.SourceLine);
         Assert.AreEqual(1, result.OpenGoals);
@@ -662,8 +639,8 @@ public sealed class ReleaseDecisionTests
     [TestMethod]
     public void OpenProofWithoutLocationOrMessageSaysSo()
     {
-        var result = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: FailedRaw("[{\"kind\": \"unsolved-goal\", \"message\": \"  \\n \"}]"))),
-            ResultStatus.Unknown, Codes.ProofOpen, "Proof open: no message");
+        var raw = EvaluatorTests.Report("SizzleGenerated.I01.required", 1, "{\"severity\": \"error\", \"data\": \"  \\n \"}");
+        var result = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: raw)), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: no message");
         Assert.IsNull(result.SourceFile);
         Assert.IsNull(result.SourceLine);
     }
@@ -671,35 +648,26 @@ public sealed class ReleaseDecisionTests
     [TestMethod]
     public void OnlyTheFirstLineOfALongMessageIsQuoted()
     {
-        var longLine = new string('x', 300);
-        var result = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: FailedRaw("[{\"kind\": \"unsolved-goal\", \"message\": \"\\n  " + longLine + "\\nsecond line\"}]"))),
+        var result = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: FailedRaw("\n  " + new string('x', 300) + "\nsecond line"))),
             ResultStatus.Unknown, Codes.ProofOpen, "Proof open: ");
         Assert.AreEqual("Proof open: " + new string('x', 240) + "...", result.Reason);
 
-        var exact = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: FailedRaw("[{\"kind\": \"unsolved-goal\", \"message\": \"" + new string('y', 240) + "\"}]"))),
-            ResultStatus.Unknown, Codes.ProofOpen, "Proof open: ");
+        var exact = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: FailedRaw(new string('y', 240)))), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: ");
         Assert.AreEqual("Proof open: " + new string('y', 240), exact.Reason);
     }
 
     [TestMethod]
-    public void StaleInputIsASubjectMismatch()
-        => AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(result: "failed", failureKind: "stale-input"))),
-            ResultStatus.Error, Codes.SubjectMismatch, "The inputs changed during the check.");
-
-    [TestMethod]
-    public void UnsupportedExtractionQuotesTheToolMessage()
-        => AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(result: "failed", failureKind: "unsupported-extraction"))),
-            ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: unsolved goals");
+    public void ErrorCodeWithoutAMessageOfLeanIsAToolFailure()
+        => AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(failureKind: "tool-error"))),
+            ResultStatus.Error, Codes.ToolFailure, "Verifier reports tool-error in stage lean: Lean exited with code 1 without an error message.");
 
     [TestMethod]
     public void FailureWithoutKindIsAToolFailureNamingTheStage()
-        => AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: FailedRaw("[]", stage: "kernel replay"))),
-            ResultStatus.Error, Codes.ToolFailure, "Verifier reports an error in stage kernel replay: no message");
-
-    [TestMethod]
-    public void UnknownFailureKindIsAToolFailureNamingTheKind()
-        => AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(result: "failed", failureKind: "internal-error"))),
-            ResultStatus.Error, Codes.ToolFailure, "Verifier reports internal-error in stage proof checking: unsolved goals");
+    {
+        // The decoder always names a kind; a report without one is still never read as anything but a failure.
+        var facts = new VerifierFacts { Verified = false, Stage = "lean", Theorem = "SizzleGenerated.I01.required" };
+        AssertRejected(Evaluate(Change(e => e with { Verifier = facts }), decode: _ => facts), ResultStatus.Error, Codes.ToolFailure, "Verifier reports an error in stage lean: no message");
+    }
 
     [TestMethod]
     public void EvidenceWithoutHullDigestIsRejected()
@@ -712,8 +680,8 @@ public sealed class ReleaseDecisionTests
 
     [TestMethod]
     public void ForbiddenAxiomsAreListed()
-        => AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(axioms: "\"sorryAx\", \"propext\", \"Lean.ofReduceBool\""))),
-            ResultStatus.Error, Codes.AxiomNotAllowed, "Axioms not allowed: sorryAx, Lean.ofReduceBool");
+        => AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(axioms: "sorryAx, propext, Lean.ofReduceBool"))),
+            ResultStatus.Error, Codes.AxiomNotAllowed, "Axioms not allowed: Lean.ofReduceBool, sorryAx");
 
     [TestMethod]
     public void AutomatedRuleWithoutExamplesNeedsAnInputInsideThePrecondition()
@@ -865,7 +833,7 @@ public sealed class ReportFormatTests
     }
 
     [TestMethod]
-    public void MarkdownOfAProvenRuleListsSubjectTheoremAxiomsBindingAndTools()
+    public void MarkdownOfAProvenRuleListsSubjectTheoremAxiomsAndTools()
     {
         var bundle = EvaluatorTests.Bundle().Evidence;
         var proven = Result("I01", ResultStatus.Proven, "SIZ0000", EvidenceLevel.Cil) with
@@ -875,7 +843,6 @@ public sealed class ReportFormatTests
             Subject = bundle.Subject,
             Theorem = "SizzleGenerated.I01.required",
             Axioms = ["propext", "Quot.sound"],
-            Binding = [new BindingFact("body-bytes", "trusted"), new BindingFact("tokens", "verified"), new BindingFact("locals", "trusted")],
             Tool = bundle.Tool,
             Evidence = "p/I01",
         };
@@ -887,8 +854,7 @@ public sealed class ReportFormatTests
         StringAssert.Contains(text, $"- Assembly: `Invoice`, SHA-256 `{bundle.Subject!.AssemblySha256}`, net11.0/Release\n");
         StringAssert.Contains(text, "- Theorem: `SizzleGenerated.I01.required`\n");
         StringAssert.Contains(text, "- Axioms: `propext`, `Quot.sound`\n");
-        StringAssert.Contains(text, "- Binding facts of the verifier: 3, of which not deep-checked by machine: body-bytes, locals\n");
-        StringAssert.Contains(text, $"- Tools: LeanCIL `{bundle.Tool!.LeanCilRevision}`, `leanprover/lean4:v4.35.0`, Sizzle 0.1.0\n");
+        StringAssert.Contains(text, "- Tools: `leanprover/lean4:v4.35.0`, Sizzle 0.1.0\n");
         StringAssert.EndsWith(text, "- Evidence artifact: `p/I01`\n");
         Assert.IsFalse(text.Contains("Next step", StringComparison.Ordinal));
         Assert.IsFalse(text.Contains("Counterexample", StringComparison.Ordinal));
@@ -900,14 +866,12 @@ public sealed class ReportFormatTests
         var refuted = Result("I01", ResultStatus.Refuted, Codes.ExampleViolated) with
         {
             Counterexample = new Counterexample { Args = ["100", "30"], Expected = "70", Actual = "71", Source = "catalog-example" },
-            Binding = [new BindingFact("body-bytes", "verified")],
         };
         var searched = Result("I02", ResultStatus.Refuted, Codes.Refuted) with { Counterexample = new Counterexample { Args = ["0", "1"], Actual = "-1", Source = "boundary-search" } };
         var missing = Result("I03", ResultStatus.Error, Codes.MissingResult);
         var text = Reports.Markdown(Document(refuted, searched, missing));
         StringAssert.Contains(text, "**Release: no** (exit code 4).\n\n");
         StringAssert.Contains(text, "| I03 |  | Error | none | SIZ4018 | Reason I03 |\n");
-        StringAssert.Contains(text, "- Binding facts of the verifier: 1, of which not deep-checked by machine: none\n");
         StringAssert.Contains(text, "- Counterexample: input `(100, 30)`, the DLL returns `71`, expected `70` (source: catalog-example)\n");
         StringAssert.Contains(text, "- Counterexample: input `(0, 1)`, the DLL returns `-1` (source: boundary-search)\n");
         StringAssert.EndsWith(text, "\n## I03 · Error\n\n- Next step: Run the check for this rule; a missing result is an error.\n");
@@ -968,7 +932,7 @@ public sealed class ReportFormatTests
         var doc = Document(Result("I01", ResultStatus.Unknown, Codes.ProofOpen) with { Rerun = "sizzle verify --rule I01" }) with { Run = "r1" };
         var read = EvidenceJson.Read<ResultDocument>(EvidenceJson.Write(doc));
         Assert.AreEqual("r1", read.Run);
-        Assert.AreEqual(2, read.SchemaVersion);
+        Assert.AreEqual(3, read.SchemaVersion);
         Assert.AreEqual("sizzle verify --rule I01", read.Results[0].Rerun);
         Assert.AreEqual(ResultStatus.Unknown, read.Results[0].Status);
         Assert.IsFalse(read.Released);

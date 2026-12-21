@@ -41,7 +41,7 @@ public sealed class CheckTests
     public async Task ExistingEvidenceIsAcceptedWithoutANewProof()
     {
         var (sample, outDir, job, _) = await EvidenceCopyAsync("check");
-        var raw = Path.Combine(job, "verify.raw.json");
+        var raw = Path.Combine(job, "lean.raw.json");
         var written = File.GetLastWriteTimeUtc(raw);
         File.Delete(Path.Combine(E2E.ProfileDirectory(outDir), "result.json"));
 
@@ -76,11 +76,25 @@ public sealed class CheckTests
     public async Task AlteredRawReportIsRejectedAsTampered()
     {
         var (sample, outDir, job, rule) = await EvidenceCopyAsync("raw");
-        File.AppendAllText(Path.Combine(job, "verify.raw.json"), " ");
+        File.AppendAllText(Path.Combine(job, "lean.raw.json"), " ");
 
         var run = await sample.Fixture.RunAsync("check", outDir);
 
         AssertRejected(run, outDir, rule, Codes.EvidenceTampered);
+    }
+
+    [TestMethod]
+    public async Task ReportOfAProofOfAnotherStatementIsRejected()
+    {
+        // The attacker adapts the digest as well; the report itself no longer states the obligation.
+        var (sample, outDir, job, rule) = await EvidenceCopyAsync("statement");
+        var raw = Path.Combine(job, "lean.raw.json");
+        File.WriteAllText(raw, File.ReadAllText(raw).Replace(".contract.Obligation", ".contract.Satisfiable", StringComparison.Ordinal));
+        Edit(Path.Combine(job, "evidence.json"), e => e["rawReportSha256"] = Hashing.Sha256Hex(File.ReadAllText(raw)));
+
+        var run = await sample.Fixture.RunAsync("check", outDir);
+
+        AssertRejected(run, outDir, rule, Codes.ReportInvalid);
     }
 
     [TestMethod]
@@ -102,11 +116,11 @@ public sealed class CheckTests
         var (sample, outDir, job, rule) = await EvidenceCopyAsync("no-raw");
         if (delete)
         {
-            File.Delete(Path.Combine(job, "verify.raw.json"));
+            File.Delete(Path.Combine(job, "lean.raw.json"));
         }
         else
         {
-            Edit(Path.Combine(job, "evidence.json"), e => e["rawReport"] = "../" + rule + "/verify.raw.json");
+            Edit(Path.Combine(job, "evidence.json"), e => e["rawReport"] = "../" + rule + "/lean.raw.json");
         }
 
         var run = await sample.Fixture.RunAsync("check", outDir);
@@ -164,21 +178,10 @@ public sealed class CheckTests
     }
 
     [TestMethod]
-    [DataRow("leanToolchain", DisplayName = "other Lean toolchain")]
-    [DataRow("revision", DisplayName = "other LeanCIL revision")]
-    [DataRow("packageVersion", DisplayName = "other pinned package version")]
-    public async Task EvidenceFromAnotherToolchainThanTheLockIsRejected(string field)
+    public async Task EvidenceFromAnotherToolchainThanTheLockIsRejected()
     {
         var (sample, outDir, _, rule) = await EvidenceCopyAsync("lock");
-        var otherLock = E2E.LockWith(l =>
-        {
-            switch (field)
-            {
-                case "leanToolchain": l["leanToolchain"] = "leanprover/lean4:v0.0.1"; break;
-                case "revision": l["leanCil"]!["revision"] = new string('0', 40); break;
-                default: l["leanCil"]!["packageVersion"] = "9.9.9"; break;
-            }
-        });
+        var otherLock = E2E.LockWith(l => l["leanToolchain"] = "leanprover/lean4:v0.0.1");
 
         var run = await Cli.RunAsync("check", "--project", sample.Fixture.ProjectPath, "--lock", otherLock, "--proofs", E2E.ProofRoot, "--out", outDir);
 

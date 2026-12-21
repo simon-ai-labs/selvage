@@ -2,7 +2,6 @@
 # The draft is published by a person, after the acceptance and adversarial runs with the real
 # prover have passed for the tagged commit; this workflow does not run the prover and does not
 # claim that they passed.
-# This workflow has not yet been run on GitHub during the pilot.
 name: release
 
 on:

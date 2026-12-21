@@ -20,7 +20,7 @@ internal sealed record CliResult(int ExitCode, string Out, string Error)
 /// </summary>
 internal static class Cli
 {
-    private static readonly string[] Tracked = ["PATH", "DOTNET_ROOT", "LEANCIL_CACHE_DIR", "LEAN_NUM_THREADS", "SIZZLE_HOME", "SIZZLE_LEANCIL"];
+    private static readonly string[] Tracked = ["PATH", "DOTNET_ROOT", "LEAN_NUM_THREADS", "SIZZLE_HOME", "SIZZLE_LAKE"];
 
     public static Task<CliResult> RunAsync(params string[] args) => RunAsync(null, null, args);
 
@@ -107,7 +107,7 @@ public static class E2E
 
     public static string WorkRoot { get; private set; } = "";
 
-    /// <summary>Proof package shared by the tests: the reviewed library plus the resolved LeanCIL sources.</summary>
+    /// <summary>Proof package shared by the tests: the reviewed library with its package files.</summary>
     public static string ProofRoot { get; private set; } = "";
 
     public static string ContractsDll => Path.Combine(AppContext.BaseDirectory, "Sizzle.Contracts.dll");
@@ -119,21 +119,13 @@ public static class E2E
     [AssemblyInitialize]
     public static async Task InitializeAsync(TestContext context)
     {
-        var resolved = Path.Combine(RepoProofs, ".lake", "packages", "leancil");
-        if (!Directory.Exists(resolved))
-        {
-            throw new InvalidOperationException(
-                $"End-to-end tests need the real prover, and the proof package is not resolved: '{resolved}' is missing. " +
-                "Run 'lake update' in the proofs directory of the repository (needs Lean via elan and network access).");
-        }
-
         WorkRoot = Directory.CreateTempSubdirectory("sizzle-e2e-").FullName;
         ProofRoot = NewProofRoot("proofs");
         var doctor = await Cli.RunAsync("doctor", "--lock", LockPath, "--proofs", ProofRoot);
         if (doctor.ExitCode != 0)
         {
             throw new InvalidOperationException(
-                "End-to-end tests need the real prover (Lean, LeanCIL and the .NET SDK of the toolchain lock), and 'sizzle doctor' reports an incomplete environment. " +
+                "End-to-end tests need the real prover (Lean and the .NET SDK of the toolchain lock), and 'sizzle doctor' reports an incomplete environment. " +
                 "Run the tests with the verifier SDK first on PATH. Findings:\n" + doctor);
         }
     }
@@ -156,9 +148,8 @@ public static class E2E
     }
 
     /// <summary>
-    /// Copies the proof package of the repository without build output: the library, the package
-    /// files and the sources of the resolved LeanCIL dependency. The built LeanCIL library itself
-    /// comes from the cache of the prover and is not copied.
+    /// Copies the proof package of the repository without build output: the library and the package
+    /// files. The first verification builds the library in the copy.
     /// </summary>
     public static string NewProofRoot(string name)
     {
@@ -169,8 +160,6 @@ public static class E2E
         }
 
         CopyTree(Path.Combine(RepoProofs, "Sizzle"), Path.Combine(root, "Sizzle"), _ => true);
-        CopyTree(Path.Combine(RepoProofs, ".lake", "packages", "leancil"), Path.Combine(root, ".lake", "packages", "leancil"),
-            relative => relative != ".lake");
         return root;
     }
 
@@ -379,6 +368,30 @@ internal static class Sources
 
                 return s;
             }
+        }
+        """;
+
+    /// <summary>
+    /// The automation covers the body (only truth values), but the compiled method calls another
+    /// method, which the CIL model does not know. <paramref name="body"/> decides whether it is right.
+    /// </summary>
+    public static string OutsideTheModel(string body) => $$"""
+        using Sizzle;
+
+        namespace Outside;
+
+        public static class Gate
+        {
+            [Verify]
+            public static bool Both(bool a, bool b)
+            {
+                Spec.Ensures((bool r) => r == (a && b));
+
+                return {{body}};
+            }
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+            private static bool Same(bool x) => x;
         }
         """;
 

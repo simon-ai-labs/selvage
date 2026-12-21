@@ -96,7 +96,7 @@ namespace Sizzle.Frontend.Ir
         public IReadOnlyList<IrType> Parameters { get; }
         public IrType Returns { get; }
 
-        /// <summary>Signature in the notation of <c>leancil list</c>.</summary>
+        /// <summary>Canonical signature, for example <c>System.Int64 N.T::M(System.Int64)</c>.</summary>
         public string Signature
         {
             get

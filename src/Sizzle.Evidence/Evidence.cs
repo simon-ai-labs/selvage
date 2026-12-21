@@ -9,7 +9,7 @@ namespace Sizzle.Evidence;
 /// </summary>
 public sealed record JobEvidence
 {
-    public const string SchemaId = "sizzle.evidence/1";
+    public const string SchemaId = "sizzle.evidence/2";
 
     [JsonRequired] public string Schema { get; init; } = "";
     [JsonRequired] public string Rule { get; init; } = "";
@@ -70,15 +70,11 @@ public sealed record VerifierFacts
     public string? Statement { get; init; }
     public List<string> Axioms { get; init; } = [];
     public string? AssemblySha256 { get; init; }
-    public string? Entry { get; init; }
     public string? FailureKind { get; init; }
     public string? FailureMessage { get; init; }
     public string? FailureFile { get; init; }
     public int? FailureLine { get; init; }
-    public List<BindingFact> Binding { get; init; } = [];
 }
-
-public sealed record BindingFact(string Id, string Status);
 
 public sealed record PipelineFailure(ResultStatus Status, string Code, string Message);
 
@@ -128,7 +124,6 @@ public sealed record RuleResult
     public string? Theorem { get; init; }
     public string? Statement { get; init; }
     public List<string> Axioms { get; init; } = [];
-    public List<BindingFact> Binding { get; init; } = [];
     public Counterexample? Counterexample { get; init; }
     public ToolIdentity? Tool { get; init; }
     public string? Evidence { get; init; }
@@ -137,7 +132,7 @@ public sealed record RuleResult
     public string? Rerun { get; init; }
     public long DurationMs { get; init; }
 
-    // Schema 2: evidence that the proof was produced automatically.
+    // Evidence that the proof was produced automatically.
     public string? Run { get; init; }
     public string? ContractSha256 { get; init; }
     public string? ProofSource { get; init; }
@@ -145,18 +140,20 @@ public sealed record RuleResult
     public string? StrategySha256 { get; init; }
     public int? ApplicationProofFiles { get; init; }
     public int? OpenGoals { get; init; }
-    public bool? KernelReplayed { get; init; }
+
+    /// <summary>Lean's kernel accepted the theorem when the proof file was checked.</summary>
+    public bool? KernelChecked { get; init; }
     public bool? GoalMatched { get; init; }
     public bool? FreshProof { get; init; }
 }
 
-/// <summary>Sizzle's own release report (result.json). Independent of LeanCIL's formats.</summary>
+/// <summary>Sizzle's own release report (result.json). Independent of Lean's output format.</summary>
 public sealed record ResultDocument
 {
-    public const string SchemaId = "sizzle.result/2";
+    public const string SchemaId = "sizzle.result/3";
 
     [JsonRequired] public string Schema { get; init; } = "";
-    public int SchemaVersion { get; init; } = 2;
+    public int SchemaVersion { get; init; } = 3;
     public string? Run { get; init; }
     [JsonRequired] public string CatalogVersion { get; init; } = "";
     [JsonRequired] public string Profile { get; init; } = "";

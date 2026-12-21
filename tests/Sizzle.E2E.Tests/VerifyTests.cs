@@ -53,21 +53,20 @@ public sealed class VerifyTests
 
         Assert.IsTrue(evidence.Verifier!.Verified);
         Assert.AreEqual(evidence.HullTheorem, evidence.Verifier.Theorem);
-        Assert.AreEqual(rule.Subject!.Signature, evidence.Verifier.Entry);
-        Assert.AreEqual(Hashing.Sha256Hex(File.ReadAllText(Path.Combine(job, "verify.raw.json"))), evidence.RawReportSha256);
+        Assert.AreEqual(rule.Subject!.AssemblySha256, evidence.Verifier.AssemblySha256, "Lean read the digest from the proof it checked.");
+        Assert.AreEqual(Hashing.Sha256Hex(File.ReadAllText(Path.Combine(job, "lean.raw.json"))), evidence.RawReportSha256);
         Assert.AreEqual(Hashing.Sha256Hex(File.ReadAllText(Path.Combine(job, "hull.lean"))), evidence.HullSha256);
         var hull = File.ReadAllText(Path.Combine(job, "hull.lean"));
         StringAssert.Contains(hull, $"namespace SizzleGenerated.{rule.Rule}");
-        StringAssert.Contains(hull, "theorem required : contract.Obligation Extracted.program 0");
+        StringAssert.Contains(hull, "theorem required : contract.Obligation Extracted.body");
         Assert.IsFalse(hull.Contains("sorry", StringComparison.Ordinal) || hull.Contains("axiom ", StringComparison.Ordinal), "The generated proof uses no escape hatch.");
         Assert.IsTrue(File.Exists(Path.Combine(E2E.ProofRoot, "SizzleGenerated", rule.Rule + ".lean")), "The proof is generated into the proof package.");
         Assert.AreEqual(VerifyPipeline.ProofTreeDigest(E2E.ProofRoot), evidence.ProofTreeSha256);
         Assert.IsGreaterThan(0, evidence.Observations!.InDomain);
         Assert.IsNull(evidence.Observations.Counterexample);
         Assert.IsNull(evidence.Failure);
-        Assert.AreEqual(false, evidence.FreshProof);
+        Assert.AreEqual(true, evidence.FreshProof, "Lean checks every proof afresh.");
         Assert.IsTrue(File.Exists(Path.Combine(job, "subject.json")));
-        Assert.IsTrue(File.Exists(Path.Combine(job, "extraction", "identity.json")));
 
         var catalog = CatalogLoader.Load(File.ReadAllText(Path.Combine(profile, "catalog.generated.json")));
         Assert.IsTrue(catalog.Ok, string.Join("; ", catalog.Errors));
@@ -100,7 +99,7 @@ public sealed class VerifyTests
         Assert.AreEqual(Codes.Refuted, rule.Code);
         CollectionAssert.AreEqual(new[] { "0", "1" }, rule.Counterexample!.Args);
         Assert.AreEqual("-1", rule.Counterexample.Actual);
-        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "verify.raw.json")), "A refuted rule needs no proof attempt.");
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "lean.raw.json")), "A refuted rule needs no proof attempt.");
 
         // A second run replaces the evidence of the first; the text format names the counterexample as well.
         var leftover = Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "leftover.txt");
@@ -130,6 +129,37 @@ public sealed class VerifyTests
         Assert.AreEqual(Codes.ProofOpen, result.Results.Single().Code);
         Assert.AreEqual(EvidenceLevel.None, result.Results.Single().Level);
         Assert.IsFalse(result.Released);
+    }
+
+    [TestMethod]
+    public async Task CorrectMethodOutsideTheCilModelIsUnsupportedAndNeverProven()
+    {
+        var fixture = Fixture.Create("Outside", Sources.OutsideTheModel("Same(a) && b"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SIZ1101");
+        StringAssert.StartsWith(line, fixture.SourcePath + "(8,24)", "The diagnostic points at the method.");
+        StringAssert.Contains(line, "opcode 0x28");
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Unsupported, rule.Status);
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "hull.lean")), "There is nothing to prove.");
+    }
+
+    [TestMethod]
+    public async Task WrongMethodOutsideTheCilModelIsStillRefutedWithInputs()
+    {
+        var fixture = Fixture.Create("Outside", Sources.OutsideTheModel("Same(a) || b"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Refuted, rule.Status);
+        Assert.HasCount(2, rule.Counterexample!.Args);
     }
 
     [TestMethod]
@@ -233,8 +263,7 @@ public sealed class VerifyTests
         var evidence = ReadEvidence(outDir, rule.Rule);
         Assert.IsNull(evidence.Observations, "No probing happened.");
         Assert.IsFalse(evidence.Verifier!.Verified, "The prover itself rejected the proof of the false statement.");
-        Assert.IsTrue(File.Exists(Path.Combine(job, "verify.raw.json")));
-        Assert.IsTrue(File.Exists(Path.Combine(job, "verify.stderr.txt")));
+        Assert.IsTrue(File.Exists(Path.Combine(job, "lean.raw.json")));
     }
 
     [TestMethod]
@@ -252,53 +281,41 @@ public sealed class VerifyTests
     }
 
     [TestMethod]
-    public async Task MissingProverIsReportedAsMissingComponentAndFirstRunIsAnnounced()
+    public async Task MissingProverIsReportedAsMissingComponent()
     {
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
-        var missingTool = Path.Combine(E2E.NewDirectory("no-tool"), "leancil");
-        var emptyCache = new Dictionary<string, string?> { ["LEANCIL_CACHE_DIR"] = E2E.NewDirectory("empty-cache") };
-        var absentCache = new Dictionary<string, string?> { ["LEANCIL_CACHE_DIR"] = Path.Combine(E2E.NewDirectory("absent-cache"), "none") };
+        var missing = Path.Combine(E2E.NewDirectory("no-tool"), "lake");
+        var outDir = fixture.NewOut("a");
 
-        var announced = await Cli.RunAsync(emptyCache, fixture.Args("verify", fixture.NewOut("a"), "--leancil", missingTool));
-        var alsoAnnounced = await Cli.RunAsync(absentCache, fixture.Args("verify", fixture.NewOut("b"), "--leancil", missingTool));
-        var longBudget = fixture.NewOut("c");
-        var silent = await Cli.RunAsync(emptyCache, fixture.Args("verify", longBudget, "--leancil", missingTool, "--timeout", "7200"));
-        var filled = await fixture.RunAsync("verify", fixture.NewOut("d"), "--leancil", missingTool);
+        var byOption = await fixture.RunAsync("verify", outDir, "--lake", missing);
+        var byEnvironment = await Cli.RunAsync(new Dictionary<string, string?> { ["SIZZLE_LAKE"] = missing }, fixture.Args("verify", fixture.NewOut("b")));
 
-        foreach (var run in new[] { announced, alsoAnnounced, silent, filled })
+        foreach (var run in new[] { byOption, byEnvironment })
         {
             Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
             StringAssert.Contains(run.Out, Codes.MissingComponent);
         }
 
-        var rule = E2E.ReadResult(longBudget).Results.Single();
+        var rule = E2E.ReadResult(outDir).Results.Single();
         Assert.AreEqual(Codes.MissingComponent, rule.Code);
         Assert.IsNull(rule.Tool, "Without the prover there is no tool identity.");
         Assert.IsNotNull(rule.Subject, "The assembly was identified before the prover was needed.");
-
-        // With an empty library cache and an ordinary budget the run announces the one-time build of
-        // the library; with a budget that already covers it, or with a filled cache, it does not.
-        static int Lines(CliResult run) => run.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length;
-        Assert.AreEqual(Lines(filled), Lines(silent));
-        Assert.AreEqual(Lines(filled) + 1, Lines(announced));
-        Assert.AreEqual(Lines(filled) + 1, Lines(alsoAnnounced));
-        StringAssert.Contains(announced.Out.Split('\n')[0], "LeanCIL");
     }
 
     [TestMethod]
-    public async Task WithoutSizzleHomeTheDefaultLibraryCacheIsUsedAndAMissingProverStillFails()
+    public async Task ProofPackageWhoseLibraryDoesNotBuildIsATechnicalError()
     {
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
-        var environment = new Dictionary<string, string?>
-        {
-            ["SIZZLE_HOME"] = Path.Combine(E2E.NewDirectory("no-home"), "none"),
-            ["LEANCIL_CACHE_DIR"] = null,
-        };
+        var proofs = E2E.NewProofRoot("broken-library");
+        File.AppendAllText(Path.Combine(proofs, "Sizzle", "Cil", "Semantics.lean"), "\ntheorem broken : False := trivial\n");
+        var outDir = fixture.NewOut();
 
-        var run = await Cli.RunAsync(environment, fixture.Args("verify", fixture.NewOut(), "--leancil", Path.Combine(E2E.WorkRoot, "none", "leancil")));
+        var run = await Cli.RunAsync("verify", "--project", fixture.ProjectPath, "--lock", E2E.LockPath, "--proofs", proofs, "--out", outDir);
 
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
-        StringAssert.Contains(run.Out, Codes.MissingComponent);
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(Codes.ToolFailure, rule.Code);
+        StringAssert.Contains(rule.Reason, "lake build Sizzle");
     }
 
     [TestMethod]
@@ -307,8 +324,8 @@ public sealed class VerifyTests
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
         var outDir = fixture.NewOut();
 
-        // dotnet answers --version, but not in the format of the prover.
-        var run = await fixture.RunAsync("verify", outDir, "--leancil", "dotnet");
+        // dotnet knows no 'env lean' and ends with an error code.
+        var run = await fixture.RunAsync("verify", outDir, "--lake", "dotnet");
 
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
         var rule = E2E.ReadResult(outDir).Results.Single();

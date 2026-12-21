@@ -3,8 +3,8 @@
 #
 #   eng/coverage/run.sh [--unit-only]
 #
-# Without an option the end-to-end tests run as well; they need the real verifier (.NET SDK 11, Lean,
-# LeanCIL) and fail if it is missing. With --unit-only coverage is only measured and nothing is
+# Without an option the end-to-end tests run as well; they need the real verifier (.NET SDK 11, Lean)
+# and fail if it is missing. With --unit-only coverage is only measured and nothing is
 # enforced, because the thresholds apply to component and end-to-end tests together.
 # Run from the repository root. Exit code 0 only if all tests pass and the
 # thresholds are met.
@@ -14,7 +14,10 @@ unit_only=0
 out=artifacts/coverage
 min_line=${COVERAGE_MIN_LINE:-90}
 min_branch=${COVERAGE_MIN_BRANCH:-90}
-python=$(command -v python3 || command -v python) || { echo "Error: Python is missing." >&2; exit 4; }
+# On Windows python3 can be a placeholder of the Microsoft Store that only prints a hint: try it.
+python=""
+for candidate in python3 python; do "$candidate" -c "" > /dev/null 2>&1 && python=$candidate && break; done
+[ -n "$python" ] || { echo "Error: Python is missing." >&2; exit 4; }
 
 projects="tests/Sizzle.Tests tests/Sizzle.Frontend.Tests tests/Filing/Sizzle.Filing.Tests"
 [ $unit_only -eq 0 ] && projects="$projects tests/Sizzle.E2E.Tests"

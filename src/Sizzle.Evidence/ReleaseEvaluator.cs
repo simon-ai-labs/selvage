@@ -184,8 +184,7 @@ public static class ReleaseEvaluator
             return Error(Codes.ToolchainMismatch, "The evidence names no toolchain state.");
         }
 
-        if (tool.LeanCilRevision != expectations.Lock.LeanCil.Revision || tool.LeanToolchain != expectations.Lock.LeanToolchain
-            || (expectations.Lock.LeanCil.PackageVersion is { } pinned && pinned != tool.LeanCilVersion))
+        if (tool.LeanToolchain != expectations.Lock.LeanToolchain)
         {
             return Error(Codes.ToolchainMismatch, "The evidence was produced with a toolchain state other than the pinned one.");
         }
@@ -255,8 +254,6 @@ public static class ReleaseEvaluator
             {
                 "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, "Proof open: " + FirstLine(decoded.FailureMessage)),
                 "resource-limit" => Open(Codes.ProofResourceLimit, "Time or memory budget of the proof reached."),
-                "unsupported-extraction" => Fail(rule, profile, ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: " + FirstLine(decoded.FailureMessage), e, bundle.Location),
-                "stale-input" => Error(Codes.SubjectMismatch, "The inputs changed during the check."),
                 _ => Error(Codes.ToolFailure, $"Verifier reports {decoded.FailureKind ?? "an error"} in stage {decoded.Stage}: " + FirstLine(decoded.FailureMessage)),
             };
 
@@ -319,7 +316,6 @@ public static class ReleaseEvaluator
             Theorem = decoded.Theorem,
             Statement = decoded.Statement,
             Axioms = decoded.Axioms,
-            Binding = decoded.Binding,
             Tool = tool,
             Evidence = bundle.Location,
             DurationMs = e.DurationMs,
@@ -330,7 +326,7 @@ public static class ReleaseEvaluator
             StrategySha256 = e.StrategySha256,
             ApplicationProofFiles = e.ApplicationProofFiles,
             OpenGoals = 0,
-            KernelReplayed = true,
+            KernelChecked = true,
             GoalMatched = true,
             FreshProof = e.FreshProof,
         };

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Acceptance of the invoice pilot: the unmodified project must be proven completely,
 # each broken variant must fail with a concrete counterexample (SIZ2001) at the C# line.
-# Run from the repository root; needs the .NET SDK 11, Lean and LeanCIL.
+# Run from the repository root; needs the .NET SDK 11 and Lean.
 set -u
 project=samples/Invoice/Invoice
 fail=0

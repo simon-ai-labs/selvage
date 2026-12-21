@@ -1,5 +1,5 @@
 using System.Text.Json;
-using Sizzle.Backend.LeanCil;
+using Sizzle.Backend.Lean;
 using Sizzle.Evidence;
 using Sizzle.Frontend.Binding;
 using Sizzle.Frontend.Ir;

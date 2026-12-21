@@ -3,17 +3,12 @@ name = "starter_proofs"
 version = "0.1.0"
 defaultTargets = ["Sizzle"]
 
-[[require]]
-name = "leancil"
-git = "https://github.com/NethermindEth/LeanCIL.git"
-rev = "c0e6d185186cccf398ba25e630d18fcc25e82624"
-
-# Contract semantics and tactics. Do not change; comes from the Sizzle SDK.
+# Contract semantics, CIL model and tactics. Do not change; comes from the Sizzle SDK.
 [[lean_lib]]
 name = "Sizzle"
 
 # Proofs about the methods of Starter: Starter/<Method>.lean, theorem Starter.<Method>.obligation.
-# They import `Extracted` and are therefore built only by the check.
+# They are built only by the verification.
 [[lean_lib]]
 name = "Starter"
 defaultFacets = []

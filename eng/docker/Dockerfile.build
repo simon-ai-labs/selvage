@@ -6,13 +6,12 @@
 #
 #   1 check tools   2 compile C#   3 bind rules   4 check proofs   5 release
 #
-# Included: .NET SDK 10 and 11, Lean (elan), LeanCIL at the pinned revision, the
-# Sizzle CLI, the SDK package Sizzle.Sdk and a prebuilt Lean library.
+# Included: .NET SDK 10 and 11, Lean (elan), the Sizzle CLI, the SDK package
+# Sizzle.Sdk and the Lean library as source. This image has not been built since ADR-04.
 # The verifier executes the DLL under verification in the probe process: build third-party
 # code in the container only without credentials.
 FROM ubuntu:24.04
 
-ARG LEANCIL_REVISION=c0e6d185186cccf398ba25e630d18fcc25e82624
 ARG DOTNET_SDK=11.0.100
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -21,8 +20,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     DOTNET_NOLOGO=1 \
     ELAN_HOME=/opt/elan \
     SIZZLE_HOME=/opt/sizzle/home \
-    LEANCIL_CACHE_DIR=/opt/sizzle/home/cache/leancil \
-    PATH=/opt/sizzle/bin:/opt/leancil/.tools:/opt/dotnet:/opt/elan/bin:$PATH
+    PATH=/opt/sizzle/bin:/opt/dotnet:/opt/elan/bin:$PATH
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git python3 rsync libicu74 \
@@ -37,14 +35,8 @@ RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-ini
  && sh /tmp/elan-init.sh -y --default-toolchain none --no-modify-path \
  && rm /tmp/elan-init.sh
 
-RUN git clone https://github.com/NethermindEth/LeanCIL.git /opt/leancil \
- && cd /opt/leancil \
- && git checkout --detach "$LEANCIL_REVISION" \
- && elan toolchain install "$(cat lean-toolchain)" \
- && dotnet pack Extractor -c Release -o artifacts/packages \
- && dotnet tool install Nethermind.LeanCIL --tool-path /opt/leancil/.tools \
-      --add-source /opt/leancil/artifacts/packages --prerelease \
- && leancil --version
+COPY proofs/lean-toolchain /tmp/lean-toolchain
+RUN elan toolchain install "$(cat /tmp/lean-toolchain)"
 
 # Sizzle itself: CLI, SDK package, Lean library.
 COPY . /src
@@ -60,23 +52,19 @@ RUN cd /src \
  && chmod 755 /opt/sizzle/bin/sizzle \
  && printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><add key="sizzle" value="/opt/sizzle/packages" /></packageSources></configuration>\n' > /opt/sizzle/NuGet.Config
 
-# Unprivileged user; it owns only the cache and the starter project.
+# Unprivileged user; it owns only its home and the starter project.
 RUN useradd --create-home --uid 10001 builder \
  && cp -a /src/samples/Starter /opt/sizzle/starter \
  && cp /opt/sizzle/NuGet.Config /opt/sizzle/starter/nuget.config \
  && rm -rf /src \
  && chown -R builder /opt/sizzle/home /opt/sizzle/starter /opt/elan \
- && chmod -R a+rX /opt/elan /opt/dotnet /opt/leancil /opt/sizzle
+ && chmod -R a+rX /opt/elan /opt/dotnet /opt/sizzle
 USER builder
 
-# Run everything once: the starter project is compiled and proven in five stages. This produces
-# the checked LeanCIL library and the Lean cache that every later project
-# reuses. If this run fails, no image is produced.
+# Run everything once: the starter project is compiled and proven in five stages. If this run fails, no image is produced.
 RUN cd /opt/sizzle/starter \
  && sizzle-build Starter.csproj \
- && mkdir -p "$SIZZLE_HOME/cache/$LEANCIL_REVISION" \
- && mv proofs/.lake "$SIZZLE_HOME/cache/$LEANCIL_REVISION/.lake" \
- && rm -rf artifacts bin obj proofs/SizzleGenerated
+ && rm -rf artifacts bin obj proofs/.lake proofs/SizzleGenerated
 
 WORKDIR /work
 ENTRYPOINT ["sizzle-build"]

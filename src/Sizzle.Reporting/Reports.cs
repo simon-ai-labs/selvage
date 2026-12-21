@@ -123,13 +123,6 @@ public static class Reports
                 sb.Append("- Axioms: ").Append(string.Join(", ", r.Axioms.Select(a => "`" + a + "`"))).Append('\n');
             }
 
-            if (r.Binding.Count > 0)
-            {
-                var trusted = r.Binding.Where(b => b.Status != "verified").Select(b => b.Id).ToList();
-                sb.Append("- Binding facts of the verifier: ").Append(r.Binding.Count).Append(", of which not deep-checked by machine: ")
-                  .Append(trusted.Count == 0 ? "none" : string.Join(", ", trusted)).Append('\n');
-            }
-
             if (r.Counterexample is { } c)
             {
                 sb.Append("- Counterexample: input `(").Append(string.Join(", ", c.Args)).Append(")`, the DLL returns `").Append(c.Actual).Append('`');
@@ -138,7 +131,7 @@ public static class Reports
 
             if (r.Tool is { } t)
             {
-                sb.Append("- Tools: LeanCIL `").Append(t.LeanCilRevision).Append("`, `").Append(t.LeanToolchain).Append("`, Sizzle ").Append(t.SizzleVersion).Append('\n');
+                sb.Append("- Tools: `").Append(t.LeanToolchain).Append("`, Sizzle ").Append(t.SizzleVersion).Append('\n');
             }
 
             if (r.Evidence is not null)

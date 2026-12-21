@@ -1,6 +1,6 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-20, branch `feat/pilot-g01-g12`. This page names what is built and verified and
+As of: 2026-12-21, branch `feat/own-cil-model`. This page names what is built and verified and
 what is missing.
 
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Sizzle
@@ -10,18 +10,22 @@ repository contains only the general library `Sizzle`.
 
 ## Verified
 
-Everything was run natively on Windows, with the package `Sizzle.Sdk` from this state.
+Everything was run natively on Windows from this state, after the change from LeanCIL to Sizzle's own
+CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | What | Result |
 |---|---|
-| Unit tests | 638 of 638 passed (404 + 187 + 47). The project `tests/Sizzle.E2E.Tests` was not run |
+| Unit tests | 660 of 660 passed (431 + 182 + 47) |
+| End-to-end tests with the real Lean | 83 of 83 passed |
+| Coverage of both together | 97.5 % lines, 94.2 % branches |
+| Self-tests of the CIL model (`proofs/Sizzle/Cil/Examples.lean`) | checked by `lake build Sizzle` |
 | `samples/Invoice/Acceptance/run.sh` | passed: `Outstanding`, `ApplyDiscount`, `Gross` proven; the broken variants I01 to I03 are refuted with named inputs |
 | `samples/Filing/Acceptance/run.sh` | passed: `Decide` proven; the broken variants M1 to M6 are refuted with input, actual and expected value |
 | `samples/Starter` | 4 of 4 methods proven |
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
-| `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements (run before the messages were translated to English) |
-| Project from the template (`dotnet new sizzle`) | created, built and proven, 1 of 1 method (run before the translation) |
+| `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements |
+| Project from the template (`dotnet new sizzle`) | 1 of 1 method proven against the packed SDK with an empty package cache; the whole build including the Lean library took 15 seconds. The template files were copied; `dotnet new` itself was run with an earlier state |
 | Reference model `reference/check_workflow.py --check` | passed (10 states, 60 transitions, 6 of 6 broken variants) |
 | VS Code | a disallowed call in the contract is marked red in the editor; the build task was not triggered |
 
@@ -29,7 +33,7 @@ Everything was run natively on Windows, with the package `Sizzle.Sdk` from this 
 
 | No. | Criterion | State |
 |---|---|---|
-| 1 | New project | partial: `dotnet new sizzle -n Name` creates the project (run). Lean, LeanCIL and the SDK 11 still come from `eng/setup/install.ps1`. The SDK package is on no feed: the setup places it in `%USERPROFILE%\.sizzle\packages` and the template's `nuget.config` points there; no GitHub release is published yet |
+| 1 | New project | partial: `dotnet new sizzle -n Name` creates the project (run). Lean and the SDK 11 still come from `eng/setup/install.ps1`. The SDK package is on no feed: the setup places it in `%USERPROFILE%\.sizzle\packages` and the template's `nuget.config` points there; no GitHub release is published yet |
 | 2 | Existing project | verified: a new `[Verify]` method is found and proven without registration |
 | 3 | Wrong version | verified: `SIZ2001` at the `return` line with named inputs, actual value, expected value and the violated postcondition with its location |
 | 4 | Correction | verified: after the correction the next build proves; old evidence is removed automatically |
@@ -37,9 +41,9 @@ Everything was run natively on Windows, with the package `Sizzle.Sdk` from this 
 | 6 | Disallowed call | verified: `SIZ1002` at line and column in the build and as a red marker in the VS Code editor |
 | 7 | Contradictory rules | partial: `SIZ1003` when none of the tried inputs satisfies the precondition (search, no proof of unsatisfiability) |
 | 8 | Timeout | observed once: a build of `samples/Starter` hit the 900 s limit while Lean rebuilt its library and reported `SIZ3001 ... is not proven. Timeout after 900 s`, without a counterexample; the next build proved all rules. Not triggered deliberately, and not tested: no test runs into a time budget (AGENTS.md, section 7), so stopping a process after its budget, `SIZ3001` for a used-up budget and the time budget of the probe process are untested. How a recorded timeout is evaluated from evidence is tested |
-| 9 | Missing verifier | present (`SIZ4001`), not triggered in this version |
+| 9 | Missing verifier | verified by an end-to-end test (`SIZ4001`) |
 | 10 | Removed required rule | verified: `SIZ4003` as soon as a rule from `sizzle.required.json` is no longer marked. The file is in the project; there is no release authority independent of it |
-| 11 | Swapped DLL | verified on `samples/Starter`: `sizzle check --delivered` with a different DLL rejects every rule with `SIZ4002` (run before the translation) |
+| 11 | Swapped DLL | verified on `samples/Starter`: `sizzle check --delivered` with a different DLL rejects every rule with `SIZ4002` (run before the translation; also covered by an end-to-end test) |
 | 12 | Runtime | verified by test: the DLL contains neither Spec calls nor attributes and does not reference `Sizzle.Contracts` |
 | 13 | Missing evidence | verified on `samples/Starter`: after deleting one `evidence.json` the next Release build proves again and writes it anew (run before the translation) |
 | 14 | Double dispatch | verified: `SIZ2001` with `Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Send: returns 22.` Every single transition is proven, not a theorem about whole sequences |
@@ -48,7 +52,7 @@ Everything was run natively on Windows, with the package `Sizzle.Sdk` from this 
 Further points from package 2.1:
 
 - **Two separate fresh runs:** `sizzle accept`; run on `samples/Starter` (twice 4 of 4, same statements). Not run as a pair for the ten pilot rules I01 to I03 and F01 to F07.
-- **Result schema 2:** `result.json` carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelReplayed`, `goalMatched`, `freshProof`. Not validated by machine against `spec/result.schema.json` from the package; in Sizzle the rule identifiers are derived from the method (for example `OUTSTANDINGE681`), not `I01`.
+- **Result schema 3:** `result.json` carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof`. Not validated by machine against `spec/result.schema.json` from the package; in Sizzle the rule identifiers are derived from the method (for example `OUTSTANDINGE681`), not `I01`.
 - **Filing:** Sizzle proves the seven postconditions for each of the 72 pairs of state and action. The Lean domain model with trace theorems and the refinement theorem of the earlier version were dropped together with the handwritten proofs; the induction lemma over event lists required in the package does not exist.
 - **Three unknown variants by a second person:** not carried out.
 
@@ -74,10 +78,13 @@ Further points from package 2.1:
 
 ## Never run so far
 
-- The image `eng/docker/Dockerfile.verifier` and the workflow `.github/workflows/verify.yml`.
+- The image `eng/docker/Dockerfile.verifier` and the workflow `.github/workflows/verify.yml` in the version without LeanCIL. The
+  version before it runs on `main` and passed there.
 - `eng/setup/install.ps1` in the version in the repository, as a whole. Run on one machine: the package part
   with `-SkipToolchain -PackageSource artifacts\release` (packages installed, template registered) and a
-  tampered package (rejected by the checksum). Not run: the download from a GitHub release (none is
-  published) and the toolchain part in this version.
-- The workflow `.github/workflows/release.yml`, which builds the release files and creates a draft release.
+  tampered package (rejected by the checksum). Both were run
+  before LeanCIL was removed from the script. Not run: the download from a GitHub release (none is
+  published) and the toolchain part.
+- The workflow `.github/workflows/release.yml` with this state. It ran once for the tag `v0.1.0-pilot.1`; that draft release
+  still contains the version with LeanCIL.
 - The compilation container `eng/docker/Dockerfile.build` in this version; the earlier image was deleted.

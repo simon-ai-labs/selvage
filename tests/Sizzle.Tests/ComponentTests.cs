@@ -1,4 +1,4 @@
-using Sizzle.Backend.LeanCil;
+using Sizzle.Backend.Lean;
 using Sizzle.Cli.Identity;
 using Sizzle.Cli.Pipeline;
 using Sizzle.Evidence;
@@ -103,7 +103,7 @@ public sealed class HashingTests
     [TestMethod]
     public void EveryFieldChangesTheKey()
     {
-        var fields = new Dictionary<string, string> { ["assembly"] = "a", ["signature"] = "s", ["hull"] = "h", ["proofs"] = "p", ["leancil"] = "l", ["lean"] = "t", ["sizzle"] = "v", ["profile"] = "f" };
+        var fields = new Dictionary<string, string> { ["assembly"] = "a", ["signature"] = "s", ["hull"] = "h", ["proofs"] = "p", ["lean"] = "t", ["sizzle"] = "v", ["profile"] = "f" };
         var baseline = Hashing.CacheKey(fields);
         foreach (var key in fields.Keys.ToList())
         {
@@ -145,57 +145,8 @@ public sealed class HashingTests
 }
 
 [TestClass]
-public sealed class ReportDecoderTests
+public sealed class ProcessArgumentTests
 {
-    [TestMethod]
-    public void VerifiedReportIsDecoded()
-    {
-        var report = LeanCilClient.DecodeVerifyReport(EvaluatorTests.Raw());
-        Assert.IsTrue(report.Verified);
-        Assert.AreEqual("SizzleGenerated.I01.required", report.Theorem);
-        Assert.AreEqual(2, report.Axioms.Count);
-        Assert.AreEqual("body-bytes", report.Binding[0].Id);
-    }
-
-    [TestMethod]
-    public void FailedReportCarriesKindAndLocation()
-    {
-        var report = LeanCilClient.DecodeVerifyReport(EvaluatorTests.Raw(result: "failed", failureKind: "unsolved-goal"));
-        Assert.IsFalse(report.Verified);
-        Assert.AreEqual("unsolved-goal", report.FailureKind);
-        Assert.AreEqual(7, report.FailureLine);
-    }
-
-    [TestMethod]
-    [DataRow("")]
-    [DataRow("[]")]
-    [DataRow("{\"schema\": 1, \"result\": \"verified\", \"theorem\": \"t\"}")]
-    [DataRow("{\"schema\": 2, \"result\": \"ok\", \"theorem\": \"t\"}")]
-    [DataRow("{\"schema\": 2, \"result\": \"verified\", \"theorem\": \"t\"}")]
-    [DataRow("{\"schema\": 2, \"result\": \"verified\", \"theorem\": \"t\", \"axioms\": []}")]
-    [DataRow("{\"schema\": 2, \"schema\": 2, \"result\": \"failed\", \"theorem\": \"t\"}")]
-    [DataRow("{\"schema\": 2, \"result\": \"verified\"")]
-    public void InvalidReportsAreNeverRead(string raw)
-    {
-        try
-        {
-            LeanCilClient.DecodeVerifyReport(raw);
-            Assert.Fail("An invalid report was read.");
-        }
-        catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
-        {
-        }
-    }
-
-    [TestMethod]
-    public void MissingToolIsReportedNotThrown()
-    {
-        var client = new LeanCilClient("leancil-does-not-exist-" + Guid.NewGuid().ToString("N"), TimeSpan.FromSeconds(5));
-        var result = client.VersionAsync().GetAwaiter().GetResult();
-        Assert.AreEqual(ToolOutcome.NotFound, result.Outcome);
-        StringAssert.Contains(result.Diagnostic, "doctor");
-    }
-
     [TestMethod]
     public void ArgumentsWithSpacesArePassedVerbatim()
     {
@@ -259,7 +210,7 @@ public sealed class ProofPolicyTests
     public void GeneratedHullsAreNotPartOfTheProofTree()
     {
         Assert.IsFalse(ProofPolicy.IsProofSource("SizzleGenerated/I01.lean"));
-        Assert.IsFalse(ProofPolicy.IsProofSource(".lake/packages/leancil/CIL.lean"));
+        Assert.IsFalse(ProofPolicy.IsProofSource(".lake/packages/other/Other.lean"));
         Assert.IsTrue(ProofPolicy.IsProofSource("Invoice/Outstanding.lean"));
         Assert.IsTrue(ProofPolicy.IsProofSource("lake-manifest.json"));
     }
@@ -359,10 +310,10 @@ public sealed class EmitterAndProbeTests
     [TestMethod]
     public void HullIsDeterministicAndNamesTheObligation()
     {
-        var a = LeanEmitter.ContractHull(Outstanding(), "Invoice.Outstanding", "Invoice.Outstanding.obligation");
-        var b = LeanEmitter.ContractHull(Outstanding(), "Invoice.Outstanding", "Invoice.Outstanding.obligation");
+        var a = LeanEmitter.AutoHull(Outstanding(), "namespace Extracted\nend Extracted\n", "  sorry");
+        var b = LeanEmitter.AutoHull(Outstanding(), "namespace Extracted\nend Extracted\n", "  sorry");
         Assert.AreEqual(a, b);
-        StringAssert.Contains(a, "theorem required : contract.Obligation Extracted.program 0 :=\n  Invoice.Outstanding.obligation");
+        StringAssert.Contains(a, "theorem required : contract.Obligation Extracted.body := by\n");
         StringAssert.Contains(a, "namespace SizzleGenerated.I01");
         Assert.IsFalse(a.Contains('\r'));
     }
@@ -376,16 +327,6 @@ public sealed class EmitterAndProbeTests
         StringAssert.Contains(text, "(Sizzle.Val.int32 (-2147483648))");
         StringAssert.Contains(text, "(Sizzle.Expr.const (Sizzle.Val.bool true))");
     }
-
-    [TestMethod]
-    [DataRow("Invoice.Outstanding; axiom x : False")]
-    [DataRow("Invoice Outstanding")]
-    [DataRow("Invoice..Outstanding")]
-    [DataRow("")]
-    [DataRow("1nvoice")]
-    [DataRow("Invoice.Outstanding\nimport Evil")]
-    public void HullRejectsNamesThatAreNotLeanIdentifiers(string name)
-        => Assert.ThrowsExactly<ArgumentException>(() => LeanEmitter.ContractHull(Outstanding(), name, "Invoice.Outstanding.obligation"));
 
     [TestMethod]
     public void CandidatesContainBoundariesConstantsAndExamples()
@@ -466,7 +407,7 @@ public sealed class ReportTests
 {
     private static ResultDocument Document()
         => ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01", "I02"), "p", EvaluatorTests.Expectations(ids: ["I01", "I02"]),
-            [EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02", EvaluatorTests.Raw("I02", result: "failed", failureKind: "unsolved-goal"))], VerifyPipeline.DecodeRaw);
+            [EvaluatorTests.Bundle("I01"), EvaluatorTests.Bundle("I02", EvaluatorTests.Raw("I02", failureKind: "unsolved-goal"))], VerifyPipeline.DecodeRaw);
 
     [TestMethod]
     public void AllFormatsCarryTheSameDecision()

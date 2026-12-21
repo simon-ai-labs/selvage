@@ -1,59 +1,64 @@
-using Sizzle.Backend.LeanCil;
+using Sizzle.Backend.Lean;
 using Sizzle.Cli.Pipeline;
 using Sizzle.Evidence;
 
 namespace Sizzle.E2E.Tests;
 
-/// <summary>The calls into the real tools below the pipeline: the prover client and the project build.</summary>
+/// <summary>The calls into the real tools below the pipeline: the Lean runner and the project build.</summary>
 [TestClass]
 public sealed class ToolTests
 {
-    private static LeanCilClient Client() => new("leancil", TimeSpan.FromMinutes(5));
+    private static async Task<LeanCheck> CheckAsync(string name, string text)
+    {
+        var file = Path.Combine(E2E.ProofRoot, "SizzleGenerated", name + ".lean");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, text);
+        try
+        {
+            var runner = new LeanRunner("lake", TimeSpan.FromMinutes(5));
+            var library = await Cli.InToolEnvironmentAsync(() => runner.BuildLibraryAsync(E2E.ProofRoot));
+            Assert.IsTrue(library.Value, library.Diagnostic);
+            var call = await Cli.InToolEnvironmentAsync(() => runner.CheckAsync(E2E.ProofRoot, file, "SizzleGenerated." + name + ".required"));
+            Assert.AreEqual(ToolOutcome.Ok, call.Outcome, call.Diagnostic);
+            return call.Value!;
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
 
-    [TestMethod]
-    public async Task ProverListsTheMethodsOfABuiltAssembly()
+    /// <summary>The generated proof file of a proven rule, moved to another rule name and changed.</summary>
+    private static async Task<string> HullAsync(string name, string from, string to)
     {
         var sample = await Shared.SampleAsync();
-
-        var listed = await Cli.InToolEnvironmentAsync(() => Client().ListAsync(sample.Fixture.AssemblyPath));
-        var absent = await Cli.InToolEnvironmentAsync(() => Client().ListAsync(Path.Combine(sample.Fixture.Directory, "None.dll")));
-
-        Assert.AreEqual(ToolOutcome.Ok, listed.Outcome, listed.Diagnostic);
-        CollectionAssert.Contains(listed.Value!.ToList(), "System.Int64 Sample.Amounts::Pick(System.Boolean,System.Int64,System.Int64)");
-        Assert.IsTrue(listed.Value!.All(l => l.Contains("::", StringComparison.Ordinal)));
-        Assert.AreEqual(ToolOutcome.Failed, absent.Outcome);
-        Assert.IsNull(absent.Value);
-        StringAssert.Contains(absent.Diagnostic, "leancil list");
+        var rule = E2E.ReadResult(sample.OutDir).Results.Single(r => r.Title == "Outstanding").Rule;
+        var hull = File.ReadAllText(Path.Combine(E2E.ProfileDirectory(sample.OutDir), rule, "hull.lean")).Replace(rule, name, StringComparison.Ordinal);
+        Assert.IsTrue(from.Length == 0 || hull.Contains(from, StringComparison.Ordinal), hull);
+        return from.Length == 0 ? hull : hull.Replace(from, to, StringComparison.Ordinal);
     }
 
     [TestMethod]
-    public async Task ProverChecksAnExtractionAndRejectsADirectoryThatIsNone()
+    public async Task UnchangedProofFileIsVerifiedAgain()
+        => Assert.IsTrue((await CheckAsync("SAME01", await HullAsync("SAME01", "", ""))).Report.Verified);
+
+    [TestMethod]
+    public async Task LeanRejectsAMethodThatDoesNotDecodeFromTheBytes()
     {
-        var sample = await Shared.SampleAsync();
-        var rule = E2E.ReadResult(sample.OutDir).Results[0].Rule;
-        var extraction = Path.Combine(E2E.ProfileDirectory(sample.OutDir), rule, "extraction");
-
-        var good = await Cli.InToolEnvironmentAsync(() => Client().CheckAsync(extraction));
-        var bad = await Cli.InToolEnvironmentAsync(() => Client().CheckAsync(E2E.NewDirectory("no-extraction")));
-
-        Assert.AreEqual(ToolOutcome.Ok, good.Outcome, good.Diagnostic);
-        Assert.IsTrue(good.Value);
-        Assert.AreEqual(ToolOutcome.Failed, bad.Outcome);
-        Assert.IsFalse(bad.Value);
-        StringAssert.Contains(bad.Diagnostic, "leancil check");
+        // The readable method loses its overflow check, the bytes keep it: the decoding theorem fails.
+        var check = await CheckAsync("DECODE01", await HullAsync("DECODE01", ".binop .subOvf", ".binop .sub"));
+        Assert.IsFalse(check.Report.Verified);
+        Assert.AreEqual("elaboration-error", check.Report.FailureKind);
     }
 
     [TestMethod]
-    public async Task EditorWorkspaceOfAMissingAssemblyIsAFailedCall()
+    public async Task ProofWithSorryNamesTheForbiddenAxiom()
     {
-        var directory = E2E.NewDirectory("workspace");
-
-        var call = await Cli.InToolEnvironmentAsync(() => Client().WorkspaceAsync(
-            Path.Combine(directory, "None.dll"), "System.Int64 None.Type::Method(System.Int64)", Path.Combine(directory, "Proof.lean"), directory, "None.obligation"));
-
-        Assert.AreEqual(ToolOutcome.Failed, call.Outcome);
-        Assert.IsNull(call.Value);
-        StringAssert.Contains(call.Diagnostic, "leancil workspace");
+        var hull = await HullAsync("SORRY01", "", "");
+        var start = hull.IndexOf("theorem required", StringComparison.Ordinal);
+        var end = hull.IndexOf("end SizzleGenerated.SORRY01", start, StringComparison.Ordinal);
+        var check = await CheckAsync("SORRY01", hull[..start] + "theorem required : contract.Obligation Extracted.body := by\n  sorry\n\n" + hull[end..]);
+        CollectionAssert.Contains(check.Report.Axioms.ToList(), "sorryAx", "The release decision rejects this axiom.");
     }
 
     [TestMethod]

@@ -1,0 +1,370 @@
+using System.Text.Json.Nodes;
+using Sizzle.Backend.Lean;
+
+namespace Sizzle.Tests;
+
+/// <summary>
+/// Every response of Lake and Lean at the runner (LS-16): missing, error code, unreadable and valid
+/// output. The tool here is a script with prepared output (<see cref="FakeTool"/>);
+/// a missing or failing tool must never appear as a success.
+/// </summary>
+[TestClass]
+public sealed class LeanRunnerTests
+{
+    private const string Theorem = "SizzleGenerated.I01.required";
+    private const string VersionText = "Lean (version 4.35.0, x86_64-w64-windows-gnu, commit 0123456789ab, Release)\n";
+
+    private static string Output(string raw) => JsonNode.Parse(raw)!["output"]!.GetValue<string>();
+
+    /// <summary>A proof package with one generated file whose report commands start at line 40.</summary>
+    private static string Package(FakeTool tool, string report = "#check (x)")
+    {
+        var hull = Path.Combine(tool.Home, "SizzleGenerated", "Proof.lean");
+        Directory.CreateDirectory(Path.GetDirectoryName(hull)!);
+        File.WriteAllText(hull, new string('\n', 39) + report + "\n");
+        return hull;
+    }
+
+    [TestMethod]
+    [DataRow(VersionText, "leanprover/lean4:v4.35.0")]
+    [DataRow("info: downloading\nLean (version 4.36.0-rc1, x86_64-unknown-linux-gnu, commit ab, Release)\n", "leanprover/lean4:v4.36.0-rc1")]
+    public async Task ToolchainIsReadFromLeanInTheProofPackage(string output, string expected)
+    {
+        using var tool = new FakeTool().Prints(output);
+        var result = await tool.Runner().ToolchainAsync(tool.Home);
+        Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
+        Assert.AreEqual(expected, result.Value);
+        Assert.AreEqual("env lean --version", tool.Arguments);
+        Assert.AreEqual(Path.GetFileName(tool.Home), Path.GetFileName(tool.WorkingDirectory));
+        Assert.AreEqual(tool.Executable, tool.Runner().Lake);
+    }
+
+    [TestMethod]
+    [DataRow("", DisplayName = "empty output")]
+    [DataRow("Lake version 5.0.0\n", DisplayName = "another tool")]
+    [DataRow("Lean (version four, x)\n", DisplayName = "no version number")]
+    public async Task UnreadableVersionIsAnInvalidReport(string output)
+    {
+        using var tool = new FakeTool().Prints(output);
+        var result = await tool.Runner().ToolchainAsync(tool.Home);
+        Assert.AreEqual(ToolOutcome.InvalidReport, result.Outcome);
+        Assert.IsNull(result.Value);
+        Assert.AreEqual("The output of lean --version has an unknown format.", result.Diagnostic);
+    }
+
+    [TestMethod]
+    public async Task FailingVersionCallReportsCodeAndFirstErrorLines()
+    {
+        using var tool = new FakeTool().Prints(VersionText).Complains("first\nsecond\nthird\nfourth\nfifth\n");
+        var result = await tool.Runner(exitCode: 3).ToolchainAsync(tool.Home);
+        Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
+        Assert.IsNull(result.Value, "Readable output does not turn an error code into a success.");
+        Assert.AreEqual("lake env lean --version exited with code 3: first | second | third | fourth", result.Diagnostic);
+        Assert.AreEqual(3, result.Process!.ExitCode);
+    }
+
+    [TestMethod]
+    public async Task LibraryIsBuiltOnlyWithExitCodeZero()
+    {
+        using var tool = new FakeTool().Prints("only on standard output\n");
+        var ok = await tool.Runner().BuildLibraryAsync(tool.Home);
+        Assert.AreEqual(ToolOutcome.Ok, ok.Outcome);
+        Assert.IsTrue(ok.Value);
+        Assert.AreEqual("build Sizzle", tool.Arguments);
+
+        var failed = await tool.Runner(exitCode: 1).BuildLibraryAsync(tool.Home);
+        Assert.AreEqual(ToolOutcome.Failed, failed.Outcome);
+        Assert.IsFalse(failed.Value);
+        Assert.AreEqual("lake build Sizzle exited with code 1: only on standard output", failed.Diagnostic);
+    }
+
+    [TestMethod]
+    public async Task MissingLeanIsNeverASuccessInAnyOperation()
+    {
+        using var package = new FakeTool();
+        var hull = Package(package);
+        var runner = new LeanRunner("lake-does-not-exist-" + Guid.NewGuid().ToString("N"), TimeSpan.FromSeconds(5));
+        var version = await runner.ToolchainAsync(package.Home);
+        var library = await runner.BuildLibraryAsync(package.Home);
+        var check = await runner.CheckAsync(package.Home, hull, Theorem);
+        foreach (var (outcome, diagnostic) in new[] { (version.Outcome, version.Diagnostic), (library.Outcome, library.Diagnostic), (check.Outcome, check.Diagnostic) })
+        {
+            Assert.AreEqual(ToolOutcome.NotFound, outcome);
+            StringAssert.StartsWith(diagnostic, "Lean was not found: ");
+            StringAssert.EndsWith(diagnostic, "Please run 'sizzle doctor'.");
+        }
+
+        Assert.IsNull(version.Value);
+        Assert.IsFalse(library.Value);
+        Assert.IsNull(check.Value);
+    }
+
+    [TestMethod]
+    public async Task CheckedTheoremIsDecodedAndLeansOutputKeptVerbatim()
+    {
+        var output = Output(EvaluatorTests.Raw());
+        using var tool = new FakeTool().Prints(output);
+        var result = await tool.Runner().CheckAsync(tool.Home, Package(tool), Theorem);
+        Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
+        Assert.IsTrue(result.Value!.Report.Verified);
+        Assert.AreEqual("env lean --json SizzleGenerated/Proof.lean", tool.Arguments);
+        var raw = JsonNode.Parse(result.Value.Raw)!;
+        Assert.AreEqual(output, raw["output"]!.GetValue<string>());
+        Assert.AreEqual(LeanRunner.ReportSchema, raw["schema"]!.GetValue<string>());
+        Assert.AreEqual(40, raw["checkLine"]!.GetValue<int>());
+        Assert.AreEqual(0, raw["exitCode"]!.GetValue<int>());
+        Assert.AreEqual("SizzleGenerated/Proof.lean", raw["file"]!.GetValue<string>());
+        Assert.AreEqual(result.Value.Report.Statement, LeanRunner.Decode(result.Value.Raw).Statement, "The stored report decodes to the same result.");
+    }
+
+    [TestMethod]
+    public async Task FailedProofIsAReportDespiteTheErrorCode()
+    {
+        using var tool = new FakeTool().Prints(Output(EvaluatorTests.Raw(failureKind: "unsolved-goal")));
+        var result = await tool.Runner(exitCode: 1).CheckAsync(tool.Home, Package(tool), Theorem);
+        Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
+        Assert.IsFalse(result.Value!.Report.Verified);
+        Assert.AreEqual("unsolved-goal", result.Value.Report.FailureKind);
+    }
+
+    [TestMethod]
+    public async Task ErrorCodeOverridesACompleteReport()
+    {
+        using var tool = new FakeTool().Prints(Output(EvaluatorTests.Raw()));
+        var result = await tool.Runner(exitCode: 1).CheckAsync(tool.Home, Package(tool), Theorem);
+        Assert.IsFalse(result.Value!.Report.Verified);
+        Assert.AreEqual("tool-error", result.Value.Report.FailureKind);
+    }
+
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    public async Task UnreadableOutputIsAnInvalidReport(int exitCode)
+    {
+        using var tool = new FakeTool().Prints("lake: build failed\n").Complains("error: toolchain broken\n");
+        var result = await tool.Runner(exitCode).CheckAsync(tool.Home, Package(tool), Theorem);
+        Assert.AreEqual(ToolOutcome.InvalidReport, result.Outcome);
+        Assert.IsNull(result.Value);
+        StringAssert.StartsWith(result.Diagnostic, $"Lean's output cannot be read (code {exitCode}): A message of Lean is no JSON: ");
+        StringAssert.EndsWith(result.Diagnostic, "error: toolchain broken");
+    }
+
+    [TestMethod]
+    public async Task ProofFileWithoutReportCommandsIsNotChecked()
+    {
+        using var tool = new FakeTool();
+        var hull = Package(tool, report: "-- no report");
+        var error = await Assert.ThrowsExactlyAsync<ArgumentException>(() => tool.Runner().CheckAsync(tool.Home, hull, Theorem));
+        StringAssert.Contains(error.Message, "has no #check command");
+        Assert.IsFalse(File.Exists(Path.Combine(tool.Home, "args.txt")), "Lean was not started.");
+    }
+}
+
+/// <summary>Start, environment, working directory, time limit and cancellation of the process runner.</summary>
+[TestClass]
+public sealed class ProcessRunnerTests
+{
+    [TestMethod]
+    public async Task OutputErrorAndExitCodeAreCaptured()
+    {
+        using var tool = new FakeTool().Prints("one\ntwo\n").Complains("error\n");
+        var run = await ProcessRunner.RunAsync(tool.Executable, ["a", "b c"], null, TimeSpan.FromMinutes(1), FakeTool.ExitCode(7));
+        Assert.IsTrue(run.Started);
+        Assert.IsFalse(run.TimedOut);
+        Assert.AreEqual(7, run.ExitCode);
+        Assert.AreEqual("one\ntwo\n", run.StandardOutput);
+        Assert.AreEqual("error\n", run.StandardError);
+        Assert.AreEqual(tool.Executable + " a \"b c\"", run.CommandLine);
+    }
+
+    [TestMethod]
+    public async Task WorkingDirectoryIsApplied()
+    {
+        using var tool = new FakeTool();
+        var directory = Directory.CreateTempSubdirectory("sizzle-cwd").FullName;
+        try
+        {
+            var run = await ProcessRunner.RunAsync(tool.Executable, [], directory, TimeSpan.FromMinutes(1), FakeTool.ExitCode(0));
+            Assert.AreEqual(0, run.ExitCode, run.StandardError);
+            Assert.AreEqual(Path.GetFileName(directory), Path.GetFileName(tool.WorkingDirectory));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task MissingExecutableIsNotStarted()
+    {
+        var run = await ProcessRunner.RunAsync(Path.Combine(Path.GetTempPath(), "sizzle-missing-" + Guid.NewGuid().ToString("N")), ["x"], null, TimeSpan.FromSeconds(5));
+        Assert.IsFalse(run.Started);
+        Assert.IsFalse(run.TimedOut);
+        Assert.AreEqual(-1, run.ExitCode);
+        Assert.AreEqual("", run.StandardOutput);
+        Assert.AreNotEqual("", run.StandardError);
+    }
+
+    [TestMethod]
+    public async Task MissingWorkingDirectoryIsNotStarted()
+    {
+        using var tool = new FakeTool();
+        var run = await ProcessRunner.RunAsync(tool.Executable, [], Path.Combine(tool.Home, "does-not-exist"), TimeSpan.FromSeconds(5), FakeTool.ExitCode(0));
+        Assert.IsFalse(run.Started);
+        Assert.AreEqual(-1, run.ExitCode);
+    }
+}
+
+/// <summary>
+/// The decoder of the original report: which output of Lean counts as a proof of the required
+/// statement, and that every other output does not. No process is needed.
+/// </summary>
+[TestClass]
+public sealed class LeanReportDecoderTests
+{
+    private const string Space = "SizzleGenerated.I01";
+    private const string Theorem = Space + ".required";
+    private const string Statement = Theorem + " : " + Space + ".contract.Obligation " + Space + ".Extracted.body";
+    private static readonly string Sha = new('b', 64);
+    private static readonly string Digest = $"def {Space}.Extracted.assemblySha256 : String :=\n\"{Sha}\"";
+    private const string Axioms = "'" + Theorem + "' depends on axioms: [propext, Classical.choice,\n Quot.sound]";
+
+    private static string Report(string statement = Statement, string? digest = null, string axioms = Axioms, params string[] more)
+        => EvaluatorTests.Report(Theorem, 0,
+        [
+            EvaluatorTests.Message("information", 40, statement), EvaluatorTests.Message("information", 41, digest ?? Digest),
+            EvaluatorTests.Message("information", 42, axioms), .. more,
+        ]);
+
+    private static void AssertRejected(string expected, string raw)
+        => StringAssert.StartsWith(Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(raw)).Message, expected);
+
+    [TestMethod]
+    public void CompleteReportIsAProofOfTheRequiredStatement()
+    {
+        var report = LeanRunner.Decode(Report());
+        Assert.IsTrue(report.Verified);
+        Assert.AreEqual(Theorem, report.Theorem);
+        Assert.AreEqual(Statement, report.Statement);
+        Assert.AreEqual(Statement, LeanRunner.RequiredStatement(Theorem));
+        Assert.AreEqual(Sha, report.AssemblySha256);
+        CollectionAssert.AreEqual(new[] { "Classical.choice", "Quot.sound", "propext" }, report.Axioms.ToArray());
+        Assert.IsNull(report.FailureKind);
+    }
+
+    [TestMethod]
+    public void LineBreaksOfLeansPrinterDoNotChangeTheStatement()
+        => Assert.IsTrue(LeanRunner.Decode(Report(statement: Statement.Replace(" SizzleGenerated.I01.Extracted", "\n  SizzleGenerated.I01.Extracted"))).Verified);
+
+    [TestMethod]
+    public void ProofWithoutAxiomsNamesNone()
+        => Assert.AreEqual(0, LeanRunner.Decode(Report(axioms: $"'{Theorem}' does not depend on any axioms")).Axioms.Count);
+
+    [TestMethod]
+    public void WarningsAndOtherLinesDoNotDisturbTheReport()
+        => Assert.IsTrue(LeanRunner.Decode(Report(more:
+        [
+            EvaluatorTests.Message("warning", 40, "unused variable"), EvaluatorTests.Message("information", 12, "Try this"), "{\"severity\": \"information\", \"data\": \"no position\"}",
+        ])).Verified);
+
+    [TestMethod]
+    [DataRow(Theorem + " : True", DisplayName = "other statement")]
+    [DataRow("SizzleGenerated.I02.required : SizzleGenerated.I02.contract.Obligation SizzleGenerated.I02.Extracted.body", DisplayName = "other theorem")]
+    [DataRow(Theorem + " : " + Space + ".contract.Obligation SizzleGenerated.I02.Extracted.body", DisplayName = "body of another method")]
+    [DataRow(Theorem + " : SizzleGenerated.I02.contract.Obligation " + Space + ".Extracted.body", DisplayName = "contract of another rule")]
+    [DataRow(Statement + " ∨ True", DisplayName = "weakened statement")]
+    [DataRow("", DisplayName = "empty statement")]
+    public void ProofOfAnotherStatementIsNotRead(string statement)
+        => AssertRejected("The statement checked is not the required one.", Report(statement: statement));
+
+    [TestMethod]
+    public void DigestMustBelongToTheExtractionOfTheRule()
+    {
+        const string expected = "The assembly digest has an unknown format or belongs to a different extraction.";
+        AssertRejected(expected, Report(digest: Digest.Replace("I01", "I02")));
+        AssertRejected(expected, Report(digest: Digest.Replace(Sha, "abc")));
+        AssertRejected(expected, Report(digest: Digest.Replace(Sha, Sha.ToUpperInvariant())));
+    }
+
+    [TestMethod]
+    public void AxiomListMustBelongToTheTheorem()
+    {
+        const string expected = "The axiom list has an unknown format or names a different theorem.";
+        AssertRejected(expected, Report(axioms: Axioms.Replace("I01", "I02")));
+        AssertRejected(expected, Report(axioms: "depends on axioms"));
+    }
+
+    [TestMethod]
+    public void EachReportMessageMustOccurExactlyOnce()
+    {
+        AssertRejected("Lean's output names 0 statements.", EvaluatorTests.Report(Theorem, 0));
+        AssertRejected("Lean's output names 0 assembly digests.", EvaluatorTests.Report(Theorem, 0, EvaluatorTests.Message("information", 40, Statement)));
+        AssertRejected("Lean's output names 0 axiom lists.",
+            EvaluatorTests.Report(Theorem, 0, EvaluatorTests.Message("information", 40, Statement), EvaluatorTests.Message("information", 41, Digest)));
+        AssertRejected("Lean's output names 2 statements.", Report(more: EvaluatorTests.Message("information", 40, Statement)));
+    }
+
+    [TestMethod]
+    [DataRow("Tactic.unsolvedGoals", "anything", "unsolved-goal")]
+    [DataRow("[anonymous]", "unsolved goals\n⊢ False", "unsolved-goal")]
+    [DataRow("[anonymous]", "maximum recursion depth has been reached", "resource-limit")]
+    [DataRow("[anonymous]", "maximum number of heartbeats (200000) has been reached", "resource-limit")]
+    [DataRow("[anonymous]", "(kernel) deterministic timeout", "resource-limit")]
+    [DataRow("[anonymous]", "`simp` failed: maximum number of steps exceeded", "resource-limit")]
+    [DataRow("[anonymous]", "Type mismatch", "elaboration-error")]
+    public void FirstErrorOfLeanDecidesTheKindOfFailure(string kind, string message, string expected)
+    {
+        var first = JsonNode.Parse(EvaluatorTests.Message("error", 7, message))!;
+        first["kind"] = kind;
+        // The error outweighs a complete report and exit code zero; later errors do not change the kind.
+        var report = LeanRunner.Decode(Report(more: [first.ToJsonString(), EvaluatorTests.Message("error", 9, "later")]));
+        Assert.IsFalse(report.Verified);
+        Assert.AreEqual(expected, report.FailureKind);
+        Assert.AreEqual(message, report.FailureMessage);
+        Assert.AreEqual("SizzleGenerated/Proof.lean", report.FailureFile);
+        Assert.AreEqual(7, report.FailureLine);
+        Assert.AreEqual("lean", report.Stage);
+        Assert.IsNull(report.Statement);
+    }
+
+    [TestMethod]
+    public void ErrorWithoutDetailsIsStillAFailure()
+    {
+        var report = LeanRunner.Decode(EvaluatorTests.Report(Theorem, 1, "{\"severity\": \"error\"}"));
+        Assert.IsFalse(report.Verified);
+        Assert.AreEqual("elaboration-error", report.FailureKind);
+        Assert.AreEqual("", report.FailureMessage);
+        Assert.IsNull(report.FailureFile);
+        Assert.IsNull(report.FailureLine);
+    }
+
+    [TestMethod]
+    [DataRow("", "The report is no JSON: ", DisplayName = "empty")]
+    [DataRow("lean: error", "The report is no JSON: ", DisplayName = "not JSON")]
+    [DataRow("[]", "The report is not an object.", DisplayName = "not an object")]
+    [DataRow("{\"schema\": \"sizzle.lean-run/1\", \"schema\": \"sizzle.lean-run/1\"}", "The report is no JSON: ", DisplayName = "duplicate field")]
+    [DataRow("{\"schema\": \"sizzle.lean-run/2\"}", "Report schema 'sizzle.lean-run/2' is not supported; expected sizzle.lean-run/1.", DisplayName = "other schema")]
+    [DataRow("{\"schema\": 2, \"result\": \"verified\"}", "Report schema '' is not supported", DisplayName = "report from before ADR-04")]
+    public void ForeignReportIsNotRead(string raw, string expected) => AssertRejected(expected, raw);
+
+    [TestMethod]
+    [DataRow("theorem")]
+    [DataRow("checkLine")]
+    [DataRow("exitCode")]
+    [DataRow("output")]
+    public void EveryFieldOfTheReportIsRequired(string field)
+    {
+        var raw = JsonNode.Parse(Report())!.AsObject();
+        raw.Remove(field);
+        AssertRejected(field + " is missing.", raw.ToJsonString());
+        raw[field] = new JsonArray();
+        AssertRejected(field + " is missing.", raw.ToJsonString());
+    }
+
+    [TestMethod]
+    public void MessageThatIsNoObjectIsNotSkipped()
+    {
+        AssertRejected("A message of Lean is not an object.", Report(more: "7"));
+        AssertRejected("A message of Lean is no JSON: ", Report(more: "warning: text"));
+    }
+}
