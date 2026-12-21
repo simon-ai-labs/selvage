@@ -24,7 +24,18 @@ public static class ProcessRunner
         IReadOnlyDictionary<string, string?>? environment = null,
         CancellationToken cancellationToken = default)
     {
-        var start = new ProcessStartInfo(fileName)
+        var commandLine = fileName + " " + string.Join(" ", arguments.Select(a => a.Contains(' ') ? "\"" + a + "\"" : a));
+
+        // A bare tool name is looked up on the search path only. Process.Start would otherwise look in
+        // the directory of the running executable (and on Unix in the working directory) first, so that
+        // a test host started as .../dotnet/dotnet finds dotnet even when it is not on the search path.
+        var executable = Locate(fileName);
+        if (executable is null)
+        {
+            return new ProcessResult(-1, "", $"'{fileName}' was not found on the search path.", false, TimeSpan.Zero, commandLine) { Started = false };
+        }
+
+        var start = new ProcessStartInfo(executable)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -52,7 +63,6 @@ public static class ProcessRunner
             }
         }
 
-        var commandLine = fileName + " " + string.Join(" ", arguments.Select(a => a.Contains(' ') ? "\"" + a + "\"" : a));
         var watch = Stopwatch.StartNew();
         using var process = new Process { StartInfo = start };
         var stdout = new StringBuilder();
@@ -100,5 +110,21 @@ public static class ProcessRunner
         // Wait for pending output of the asynchronous readers.
         process.WaitForExit();
         return new ProcessResult(timedOut ? -1 : process.ExitCode, stdout.ToString(), stderr.ToString(), timedOut, watch.Elapsed, commandLine);
+    }
+
+    /// <summary>
+    /// The path of a tool: a path with a directory is returned unchanged, a bare name is searched in the
+    /// directories of PATH (on Windows also with the extensions .exe, .cmd and .bat). Null if not found.
+    /// </summary>
+    public static string? Locate(string fileName)
+    {
+        if (fileName.IndexOfAny(['/', '\\']) >= 0)
+        {
+            return fileName;
+        }
+
+        string[] extensions = OperatingSystem.IsWindows() ? ["", ".exe", ".cmd", ".bat"] : [""];
+        var path = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        return path.SelectMany(d => extensions.Select(e => Path.Combine(d, fileName + e))).FirstOrDefault(File.Exists);
     }
 }
