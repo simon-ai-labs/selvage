@@ -1,0 +1,538 @@
+using Sizzle.Frontend.Emit;
+using Microsoft.CodeAnalysis;
+
+namespace Sizzle.Frontend.Tests;
+
+/// <summary>The explanation of a counterexample at the source: reached return, violated clause, expected value, action sequence.</summary>
+[TestClass]
+public sealed class SourceTraceTests
+{
+    private const string Amounts = """
+        using Sizzle;
+        public static class Amounts
+        {
+            [Verify]
+            public static long Outstanding(long total, long paid)
+            {
+                Spec.Requires(total >= 0L && paid >= 0L);
+                Spec.Ensures((long result) => result >= 0L);
+                Spec.Ensures((long result) => total >= paid ? result == checked(total - paid) : result == 0L);
+                if (total > paid)
+                {
+                    return checked(total - paid);
+                }
+
+                return 0L;
+            }
+
+            public static long Pick(long a, bool flag)
+            {
+                {
+                    if (flag) { if (a > 10L) { return 10L; } }
+                    else { return -a; }
+                }
+                if (!flag) { return 1L; }
+                return a;
+            }
+
+            public static long Twice(long a) => checked(a * 2L);
+
+            public static long Local(long a)
+            {
+                Spec.Ensures((long r) => r == a);
+                var copy = a;
+                return copy;
+            }
+
+            public static bool MaySend(bool open, bool approved)
+            {
+                Spec.Ensures((bool allowed) => allowed == (open && approved));
+                return open || approved;
+            }
+
+            public static bool Torn(bool open)
+            {
+                Spec.Ensures((bool r) => r == open);
+                Spec.Ensures((bool r) => r != open);
+                return open;
+            }
+
+            public static long Wide(long a)
+            {
+                return checked(a
+                    + 1000000000000000001L + 1000000000000000002L + 1000000000000000003L + 1000000000000000004L
+                    + 1000000000000000005L + 1000000000000000006L + 1000000000000000007L + 1000000000000000008L);
+            }
+
+            [System.Runtime.InteropServices.DllImport("native")]
+            public static extern long Native(long a);
+        }
+        """;
+
+    private static SourceTrace Trace(string source, string type, string method)
+    {
+        var compilation = TestSources.Compile(source);
+        var trace = SourceTrace.For(TestSources.Method(compilation, type, method), compilation);
+        Assert.IsNotNull(trace);
+        return trace;
+    }
+
+    /// <summary>The place is the given occurrence of <paramref name="snippet"/> in <paramref name="source"/>, with its text on one line.</summary>
+    private static void At(SourceTrace.Place? place, string source, string snippet, int occurrence = 0)
+    {
+        Assert.IsNotNull(place, "Expected a place at '" + snippet + "'.");
+        var index = -1;
+        for (var i = 0; i <= occurrence; i++)
+        {
+            index = source.IndexOf(snippet, index + 1, StringComparison.Ordinal);
+            Assert.IsGreaterThanOrEqualTo(0, index, "The test source does not contain '" + snippet + "'.");
+        }
+
+        var before = source.Substring(0, index);
+        Assert.AreEqual("Code.cs", place.File);
+        Assert.AreEqual(before.Count(c => c == '\n') + 1, place.Line, "Line of '" + snippet + "', got text: " + place.Text);
+        Assert.AreEqual(index - before.LastIndexOf('\n'), place.Column, "Column of '" + snippet + "'.");
+        Assert.AreEqual(snippet, place.Text);
+    }
+
+    [TestMethod]
+    public void MethodsWithoutReadableSourceHaveNoTrace()
+    {
+        var compilation = TestSources.Compile(Amounts);
+        Assert.IsNull(SourceTrace.For(TestSources.Method(compilation, "Amounts", "Native"), compilation), "An extern method has no body.");
+        var abs = compilation.GetTypeByMetadataName("System.Math")!.GetMembers("Abs").OfType<IMethodSymbol>()
+            .Single(m => m.Parameters[0].Type.SpecialType == SpecialType.System_Int64);
+        Assert.IsNull(SourceTrace.For(abs, compilation), "A method from a referenced assembly has no source.");
+    }
+
+    [TestMethod]
+    public void ParameterNamesAreThoseOfTheMethod()
+        => CollectionAssert.AreEqual(new[] { "total", "paid" }, Trace(Amounts, "Amounts", "Outstanding").ParameterNames.ToArray());
+
+    [TestMethod]
+    public void ReachedReturnAndFirstViolatedClauseAreLocated()
+    {
+        var trace = Trace(Amounts, "Amounts", "Outstanding");
+
+        var wrongDifference = trace.Explain(["5", "3"], "1");
+        At(wrongDifference.Return, Amounts, "return checked(total - paid);");
+        At(wrongDifference.Clause, Amounts, "(long result) => total >= paid ? result == checked(total - paid) : result == 0L");
+        Assert.IsNull(wrongDifference.Expected, "For numbers the clause does not determine one expected value.");
+        Assert.IsNull(wrongDifference.Sequence);
+
+        var negative = trace.Explain(["5", "3"], "-1");
+        At(negative.Clause, Amounts, "(long result) => result >= 0L");
+
+        var other = trace.Explain(["3", "5"], "7");
+        At(other.Return, Amounts, "return 0L;");
+        At(other.Clause, Amounts, "(long result) => total >= paid ? result == checked(total - paid) : result == 0L");
+    }
+
+    [TestMethod]
+    public void ValueThatSatisfiesEveryClauseHasNoViolatedClause()
+    {
+        var trace = Trace(Amounts, "Amounts", "Outstanding");
+        var fine = trace.Explain(["5", "3"], "2");
+        At(fine.Return, Amounts, "return checked(total - paid);");
+        Assert.IsNull(fine.Clause);
+        Assert.IsNull(fine.Expected);
+        Assert.IsNull(trace.Explain(["3", "5"], "0").Clause);
+        Assert.IsNull(trace.Explain(["3", "3"], "0").Clause, "Boundary: equal amounts.");
+    }
+
+    [TestMethod]
+    public void InputsThatCannotBeReadExplainNothing()
+    {
+        var trace = Trace(Amounts, "Amounts", "Outstanding");
+        foreach (var arguments in new string[][] { ["5"], ["5", "3", "1"], ["five", "3"], ["5", "true"] })
+        {
+            var nothing = trace.Explain(arguments, "1");
+            Assert.IsNull(nothing.Return);
+            Assert.IsNull(nothing.Clause);
+            Assert.IsNull(nothing.Expected);
+            Assert.IsNull(nothing.Sequence);
+        }
+
+        var unreadableResult = trace.Explain(["5", "3"], "overflow");
+        At(unreadableResult.Return, Amounts, "return checked(total - paid);");
+        Assert.IsNull(unreadableResult.Clause, "Without a delivered value no clause is judged.");
+
+        var flags = Trace(Amounts, "Amounts", "MaySend");
+        Assert.IsNull(flags.Explain(["1", "true"], "true").Return, "A truth value is written true or false.");
+    }
+
+    [TestMethod]
+    public void NestedBlocksAndBranchesAreFollowedToTheReturn()
+    {
+        var trace = Trace(Amounts, "Amounts", "Pick");
+        At(trace.Explain(["20", "true"], "0").Return, Amounts, "return 10L;");
+        At(trace.Explain(["5", "true"], "0").Return, Amounts, "return a;");
+        At(trace.Explain(["10", "true"], "0").Return, Amounts, "return a;");
+        At(trace.Explain(["3", "false"], "0").Return, Amounts, "return -a;");
+        At(trace.Explain(["3", "False"], "0").Return, Amounts, "return -a;");
+    }
+
+    [TestMethod]
+    public void ExpressionBodyIsTheReturn()
+        => At(Trace(Amounts, "Amounts", "Twice").Explain(["4"], "9").Return, Amounts, "checked(a * 2L)");
+
+    [TestMethod]
+    public void StatementsOutsideTheReadableSubsetLeaveTheReturnOpenButClausesAreStillJudged()
+    {
+        var explanation = Trace(Amounts, "Amounts", "Local").Explain(["4"], "9");
+        Assert.IsNull(explanation.Return);
+        At(explanation.Clause, Amounts, "(long r) => r == a");
+    }
+
+    [TestMethod]
+    public void ForTruthValuesTheExpectedValueIsTheOtherOneWhenItSatisfiesEveryClause()
+    {
+        var send = Trace(Amounts, "Amounts", "MaySend").Explain(["true", "false"], "true");
+        At(send.Return, Amounts, "return open || approved;");
+        At(send.Clause, Amounts, "(bool allowed) => allowed == (open && approved)");
+        Assert.AreEqual("false", send.Expected);
+
+        var refused = Trace(Amounts, "Amounts", "MaySend").Explain(["true", "true"], "false");
+        Assert.AreEqual("true", refused.Expected);
+        Assert.IsNull(Trace(Amounts, "Amounts", "MaySend").Explain(["true", "true"], "true").Clause);
+
+        var torn = Trace(Amounts, "Amounts", "Torn").Explain(["true"], "true");
+        At(torn.Clause, Amounts, "(bool r) => r != open");
+        Assert.IsNull(torn.Expected, "The other value violates the first clause, so nothing is expected.");
+    }
+
+    [TestMethod]
+    public void PlaceTextIsOnOneLineAndShortened()
+    {
+        var place = Trace(Amounts, "Amounts", "Wide").Explain(["1"], "0").Return;
+        Assert.IsNotNull(place);
+        Assert.AreEqual(123, place.Text.Length);
+        StringAssert.StartsWith(place.Text, "return checked(a + 1000000000000000001L + 1000000000000000002L ");
+        StringAssert.EndsWith(place.Text, "...");
+        Assert.DoesNotContain("\n", place.Text);
+        Assert.AreEqual(Amounts.Substring(0, Amounts.IndexOf("return checked(a", StringComparison.Ordinal)).Count(c => c == '\n') + 1, place.Line);
+    }
+
+    /// <summary>A method with one clause over <c>a</c>, <c>b</c> and the result <c>r</c>; true when the delivered value is reported as violating it.</summary>
+    private static bool Violates(string clause, string a, string b, string actual, string type = "long", string returns = "long", string second = "")
+    {
+        var source = $$"""
+            using Sizzle;
+            public static class Sample
+            {
+                public static {{returns}} M({{type}} a, {{type}} b)
+                {
+                    Spec.Ensures(({{returns}} r) => {{clause}});
+                    {{second}}
+                    return default;
+                }
+            }
+            """;
+        var explanation = Trace(source, "Sample", "M").Explain([a, b], actual);
+        if (explanation.Clause is null)
+        {
+            return false;
+        }
+
+        Assert.AreEqual(second.Length == 0 || !clause.Contains('%') ? "(" + returns + " r) => " + clause : "(long r) => r < 0L", explanation.Clause.Text);
+        return true;
+    }
+
+    [TestMethod]
+    public void ArithmeticAndComparisonsOfAClauseAreEvaluatedForTheConcreteInput()
+    {
+        Assert.IsFalse(Violates("r == a + b", "2", "3", "5"));
+        Assert.IsTrue(Violates("r == a + b", "2", "3", "6"));
+        Assert.IsFalse(Violates("r == a - b", "2", "3", "-1"));
+        Assert.IsTrue(Violates("r == a - b", "2", "3", "1"));
+        Assert.IsFalse(Violates("r == a * b", "2", "3", "6"));
+        Assert.IsTrue(Violates("r == a * b", "2", "3", "5"));
+        Assert.IsFalse(Violates("r == -a", "2", "3", "-2"));
+        Assert.IsTrue(Violates("r == -a", "2", "3", "2"));
+        Assert.IsFalse(Violates("r != a", "2", "3", "3"));
+        Assert.IsTrue(Violates("r != a", "2", "3", "2"));
+        Assert.IsFalse(Violates("r < a", "2", "3", "1"));
+        Assert.IsTrue(Violates("r < a", "2", "3", "2"));
+        Assert.IsFalse(Violates("r <= a", "2", "3", "2"));
+        Assert.IsTrue(Violates("r <= a", "2", "3", "3"));
+        Assert.IsFalse(Violates("r > a", "2", "3", "3"));
+        Assert.IsTrue(Violates("r > a", "2", "3", "2"));
+        Assert.IsFalse(Violates("r >= a", "2", "3", "2"));
+        Assert.IsTrue(Violates("r >= a", "2", "3", "1"));
+        Assert.IsFalse(Violates("r == 7", "2", "3", "7"));
+        Assert.IsTrue(Violates("r == 7", "2", "3", "8"));
+        Assert.IsFalse(Violates("a > b ? r == a : r == b", "2", "3", "3"));
+        Assert.IsTrue(Violates("a > b ? r == a : r == b", "2", "3", "2"));
+        Assert.IsFalse(Violates("a > b ? r == a : r == b", "4", "3", "4"));
+    }
+
+    [TestMethod]
+    public void IntAndBoolClausesAreEvaluatedInTheirOwnTypes()
+    {
+        Assert.IsFalse(Violates("r == a + b", "1", "2", "3", type: "int", returns: "int"));
+        Assert.IsTrue(Violates("r == a + b", "1", "2", "4", type: "int", returns: "int"));
+        Assert.IsFalse(Violates("r == 7", "1", "2", "7", type: "int", returns: "int"));
+        Assert.IsFalse(Violates("r == a + b", "1", "2", "3", type: "int", returns: "long"), "An int sum is widened to the long result.");
+        Assert.IsTrue(Violates("r == a + b", "1", "2", "4", type: "int", returns: "long"));
+        Assert.IsFalse(Violates("r == (a == b)", "true", "true", "true", type: "bool", returns: "bool"));
+        Assert.IsTrue(Violates("r == (a == b)", "true", "false", "true", type: "bool", returns: "bool"));
+        Assert.IsFalse(Violates("r == (a != b)", "true", "false", "true", type: "bool", returns: "bool"));
+        Assert.IsTrue(Violates("r == (a != b)", "true", "true", "true", type: "bool", returns: "bool"));
+        Assert.IsFalse(Violates("r == (a || false)", "true", "false", "true", type: "bool", returns: "bool"));
+    }
+
+    [TestMethod]
+    public void LogicShortCircuitsLikeTheLanguage()
+    {
+        // The right operand divides and cannot be evaluated; it must not be reached.
+        Assert.IsTrue(Violates("r != a && r / b == 1L", "2", "0", "2"), "false && _ is false without the right operand.");
+        Assert.IsTrue(Violates("!(r == a || r / b == 1L)", "2", "0", "2"), "true || _ is true without the right operand.");
+        Assert.IsTrue(Violates("r == a && r == b", "2", "3", "2"));
+        Assert.IsFalse(Violates("r == a && r != b", "2", "3", "2"));
+        Assert.IsFalse(Violates("r == a || r == b", "2", "3", "3"));
+        Assert.IsTrue(Violates("r == a || r == b", "2", "3", "4"));
+    }
+
+    [TestMethod]
+    public void ClauseThatCannotBeEvaluatedIsNeverReportedAsViolated()
+    {
+        Assert.IsFalse(Violates("r % b == 5L", "2", "3", "2"), "The remainder is outside the readable subset.");
+        Assert.IsFalse(Violates("r == checked(a + b)", "9223372036854775807", "1", "0"), "The clause itself overflows for this input.");
+        Assert.IsFalse(Violates("r == checked(a - b)", "-9223372036854775808", "1", "0"));
+        Assert.IsFalse(Violates("r == checked(a * b)", "9223372036854775807", "2", "0"));
+        Assert.IsFalse(Violates("r == a + b", "2000000000", "2000000000", "0", type: "int", returns: "int"), "The sum leaves the int range.");
+        Assert.IsFalse(Violates("r == a - b", "-2000000000", "2000000000", "0", type: "int", returns: "int"));
+        Assert.IsFalse(Violates("r == (a & b)", "true", "true", "false", type: "bool", returns: "bool"), "Logic without short-circuit is outside the subset.");
+        Assert.IsFalse(Violates("r == \"x\".Length", "2", "3", "0"));
+        Assert.IsFalse(Violates("r == System.Math.Abs(a)", "2", "3", "0"));
+    }
+
+    [TestMethod]
+    public void ClauseThatCannotBeEvaluatedDoesNotHideTheNextOne()
+        => Assert.IsTrue(Violates("r % b == 5L", "2", "3", "2", second: "Spec.Ensures((long r) => r < 0L);"));
+
+    [TestMethod]
+    public void StatementBodiedClausesAreRunAndOtherFormsAreNotClauses()
+    {
+        const string source = """
+            using Sizzle;
+            namespace Fake
+            {
+                public static class Spec
+                {
+                    public static void Ensures<T>(System.Func<T, bool> condition) { }
+                }
+            }
+            public static class Sample
+            {
+                private static bool Never(long r) => false;
+
+                public static long Block(long a)
+                {
+                    Spec.Ensures((long r) => { if (a > 0L) { return r == a; } return r == 0L; });
+                    return a;
+                }
+
+                public static long Unreadable(long a)
+                {
+                    Spec.Ensures((long r) => { var copy = a; return r == copy; });
+                    return a;
+                }
+
+                public static long Group(long a)
+                {
+                    Spec.Ensures<long>(Never);
+                    return a;
+                }
+
+                public static long Foreign(long a)
+                {
+                    Fake.Spec.Ensures((long r) => r == a);
+                    return a;
+                }
+            }
+            """;
+        var block = Trace(source, "Sample", "Block");
+        Assert.IsNull(block.Explain(["4"], "4").Clause);
+        Assert.IsNotNull(block.Explain(["4"], "5").Clause);
+        Assert.IsNull(block.Explain(["-4"], "0").Clause);
+        Assert.IsNotNull(block.Explain(["-4"], "-4").Clause);
+
+        Assert.IsNull(Trace(source, "Sample", "Unreadable").Explain(["4"], "5").Clause);
+        Assert.IsNull(Trace(source, "Sample", "Group").Explain(["4"], "5").Clause, "A method group is not read as a clause.");
+        var foreign = Trace(source, "Sample", "Foreign").Explain(["4"], "5");
+        Assert.IsNull(foreign.Clause, "Only Sizzle.Spec states the rule.");
+        At(foreign.Return, source, "return a;", occurrence: 3);
+    }
+
+    private const string Workflow = """
+        using Sizzle;
+        public static class Workflow
+        {
+            private const int Approve = 1, Send = 2;
+
+            [Verify]
+            [Transition(InitialState = 0, StateCount = 5, ActionCount = 3)]
+            public static int Decide(int state, int action)
+            {
+                Spec.State((int s) => s != 3);
+                Spec.Step(action == Approve && state == 0 ? 1 : Send == action && state == 1 ? 18 : state == 2 ? 3 : state == 3 ? 4 : state);
+                Spec.Ensures((int r) => r >= 0);
+                if (action == Approve && state == 0) { return 1; }
+                return state;
+            }
+
+            [Verify]
+            [Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]
+            public static int Jump(int state, int action)
+            {
+                Spec.Step(action == 0 ? state / 1 : state == 1 ? -1 : 7);
+                return state;
+            }
+
+            [Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]
+            public static int NoStep(int state, int action)
+            {
+                Spec.Ensures((int r) => r == state);
+                return state;
+            }
+
+            [Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]
+            public static int Flagged(bool state, int action)
+            {
+                Spec.Step(action);
+                return action;
+            }
+
+            public static int Plain(int state, int action)
+            {
+                Spec.Step(action);
+                return state;
+            }
+        }
+        """;
+
+    private const string Step = "action == Approve && state == 0 ? 1 : Send == action && state == 1 ? 18 : state == 2 ? 3 : state == 3 ? 4 : state";
+
+    [TestMethod]
+    public void TransitionNamesTheExpectedSuccessorAndTheShortestActionSequence()
+    {
+        var trace = Trace(Workflow, "Workflow", "Decide");
+
+        var send = trace.Explain(["1", "2"], "1");
+        At(send.Return, Workflow, "return state;");
+        At(send.Clause, Workflow, Step);
+        Assert.AreEqual("18", send.Expected);
+        Assert.AreEqual("start in state 0, Approve -> state 1, then Send: returns 1", send.Sequence);
+
+        var atStart = trace.Explain(["0", "1"], "0");
+        At(atStart.Return, Workflow, "return 1;");
+        Assert.AreEqual("1", atStart.Expected);
+        Assert.AreEqual("start in state 0, then Approve: returns 0", atStart.Sequence, "The initial state needs no steps.");
+
+        // State 2 is reached through the value 18: the successor state is in the lowest four bits.
+        var coded = trace.Explain(["2", "0"], "5");
+        Assert.AreEqual("3", coded.Expected);
+        Assert.AreEqual("start in state 0, Approve -> state 1, Send -> state 2, then action 0: returns 5", coded.Sequence);
+
+        var last = trace.Explain(["3", "0"], "9");
+        Assert.AreEqual("4", last.Expected);
+        Assert.AreEqual("start in state 0, Approve -> state 1, Send -> state 2, action 0 -> state 3, then action 0: returns 9", last.Sequence);
+    }
+
+    [TestMethod]
+    public void StateThatIsNotReachableThroughValidStatesHasNoSequence()
+    {
+        var trace = Trace(Workflow, "Workflow", "Decide");
+
+        // State 4 follows only from state 3, which Spec.State excludes.
+        var unreachable = trace.Explain(["4", "0"], "9");
+        Assert.AreEqual("4", unreachable.Expected);
+        Assert.IsNull(unreachable.Sequence);
+
+        var outside = trace.Explain(["5", "0"], "5");
+        Assert.IsNull(outside.Clause, "The delivered value is the expected one and satisfies the clause.");
+        Assert.IsNull(outside.Sequence, "State 5 is outside StateCount.");
+        Assert.IsNull(trace.Explain(["-1", "0"], "0").Sequence);
+    }
+
+    [TestMethod]
+    public void DeliveredValueThatMatchesTheStepIsStillCheckedAgainstTheClauses()
+    {
+        var trace = Trace(Workflow, "Workflow", "Decide");
+        var negativeState = trace.Explain(["-1", "0"], "-1");
+        At(negativeState.Clause, Workflow, "(int r) => r >= 0");
+        Assert.IsNull(negativeState.Expected);
+    }
+
+    [TestMethod]
+    public void StepValuesThatAreNoStateEndTheSearch()
+    {
+        var trace = Trace(Workflow, "Workflow", "Jump");
+
+        var seven = trace.Explain(["0", "1"], "0");
+        Assert.AreEqual("7", seven.Expected);
+        Assert.AreEqual("start in state 0, then action 1: returns 0", seven.Sequence);
+
+        // From state 0 the step is unreadable (action 0) or leaves the state space (7): state 1 is never reached.
+        var negative = trace.Explain(["1", "1"], "0");
+        Assert.AreEqual("-1", negative.Expected);
+        Assert.IsNull(negative.Sequence);
+
+        var unreadable = trace.Explain(["1", "0"], "0");
+        Assert.IsNull(unreadable.Clause, "A step that cannot be evaluated is not reported as violated.");
+        Assert.IsNull(unreadable.Expected);
+    }
+
+    [TestMethod]
+    public void SequenceNeedsATransitionWithStepOverIntStateAndAction()
+    {
+        Assert.IsNull(Trace(Workflow, "Workflow", "NoStep").Explain(["0", "1"], "2").Sequence, "Without Spec.Step there is no successor.");
+        Assert.IsNotNull(Trace(Workflow, "Workflow", "NoStep").Explain(["0", "1"], "2").Clause);
+
+        var flagged = Trace(Workflow, "Workflow", "Flagged").Explain(["true", "1"], "0");
+        Assert.AreEqual("1", flagged.Expected);
+        Assert.IsNull(flagged.Sequence);
+
+        var plain = Trace(Workflow, "Workflow", "Plain").Explain(["0", "1"], "0");
+        Assert.AreEqual("1", plain.Expected, "The step is compared even without [Transition].");
+        Assert.IsNull(plain.Sequence);
+    }
+
+    [TestMethod]
+    public void TransitionBoundsOutsideOneToSixtyFourHaveNoSequence()
+    {
+        foreach (var bounds in new[] { "StateCount = 0, ActionCount = 2", "StateCount = 65, ActionCount = 2", "StateCount = 3, ActionCount = 0", "StateCount = 3, ActionCount = 65", "ActionCount = 2" })
+        {
+            var source = $$"""
+                using Sizzle;
+                public static class Sample
+                {
+                    [Transition(InitialState = 0, {{bounds}})]
+                    public static int Decide(int state, int action)
+                    {
+                        Spec.Step(state);
+                        return state;
+                    }
+                }
+                """;
+            var explanation = Trace(source, "Sample", "Decide").Explain(["0", "1"], "2");
+            Assert.AreEqual("0", explanation.Expected, bounds);
+            Assert.IsNull(explanation.Sequence, bounds);
+        }
+
+        var largest = """
+            using Sizzle;
+            public static class Sample
+            {
+                [Transition(InitialState = 63, StateCount = 64, ActionCount = 64)]
+                public static int Decide(int state, int action)
+                {
+                    Spec.Step(state);
+                    return state;
+                }
+            }
+            """;
+        Assert.AreEqual("start in state 63, then action 63: returns 2", Trace(largest, "Sample", "Decide").Explain(["63", "63"], "2").Sequence);
+    }
+}

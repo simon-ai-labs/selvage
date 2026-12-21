@@ -37,6 +37,10 @@ jobs:
             set -e
             bash samples/Invoice/Acceptance/run.sh
             bash samples/Filing/Acceptance/run.sh'
+      - name: Coverage of unit and end-to-end tests (at least 90 % lines and branches)
+        run: |
+          docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work sizzle-verifier \
+            bash eng/coverage/run.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -47,3 +51,4 @@ jobs:
             artifacts/acceptance/**/report.sarif
             artifacts/acceptance/**/evidence.json
             artifacts/acceptance/**/*.log
+            artifacts/coverage/**/*.cobertura.xml

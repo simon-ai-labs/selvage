@@ -14,13 +14,14 @@ Everything was run natively on Windows, with the package `Sizzle.Sdk` from this 
 
 | What | Result |
 |---|---|
-| Unit tests | 179 of 179 passed (113 + 29 + 37) |
+| Unit tests | 643 of 643 passed (409 + 187 + 47). The project `tests/Sizzle.E2E.Tests` was not run |
 | `samples/Invoice/Acceptance/run.sh` | passed: `Outstanding`, `ApplyDiscount`, `Gross` proven; the broken variants I01 to I03 are refuted with named inputs |
 | `samples/Filing/Acceptance/run.sh` | passed: `Decide` proven; the broken variants M1 to M6 are refuted with input, actual and expected value |
 | `samples/Starter` | 4 of 4 methods proven |
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
-| `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements |
+| `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements (run before the messages were translated to English) |
+| Project from the template (`dotnet new sizzle`) | created, built and proven, 1 of 1 method (run before the translation) |
 | Reference model `reference/check_workflow.py --check` | passed (10 states, 60 transitions, 6 of 6 broken variants) |
 | VS Code | a disallowed call in the contract is marked red in the editor; the build task was not triggered |
 
@@ -28,19 +29,19 @@ Everything was run natively on Windows, with the package `Sizzle.Sdk` from this 
 
 | No. | Criterion | State |
 |---|---|---|
-| 1 | New project | partial: `dotnet new sizzle -n Name` creates the project (run). Lean, LeanCIL and the SDK 11 still come from `eng/setup/install.ps1`, and the SDK package needs a `nuget.config` as long as it is on no feed |
+| 1 | New project | partial: `dotnet new sizzle -n Name` creates the project (run). Lean, LeanCIL and the SDK 11 still come from `eng/setup/install.ps1`. The SDK package is on no feed: the setup places it in `%USERPROFILE%\.sizzle\packages` and the template's `nuget.config` points there; no GitHub release is published yet |
 | 2 | Existing project | verified: a new `[Verify]` method is found and proven without registration |
 | 3 | Wrong version | verified: `SIZ2001` at the `return` line with named inputs, actual value, expected value and the violated postcondition with its location |
 | 4 | Correction | verified: after the correction the next build proves; old evidence is removed automatically |
 | 5 | Wrong type | not verified |
 | 6 | Disallowed call | verified: `SIZ1002` at line and column in the build and as a red marker in the VS Code editor |
 | 7 | Contradictory rules | partial: `SIZ1003` when none of the tried inputs satisfies the precondition (search, no proof of unsatisfiability) |
-| 8 | Timeout | present (`SIZ3001`, no counterexample), not triggered in this version |
+| 8 | Timeout | observed once: a build of `samples/Starter` hit the 900 s limit while Lean rebuilt its library and reported `SIZ3001 ... is not proven. Timeout after 900 s`, without a counterexample; the next build proved all rules. Not triggered deliberately |
 | 9 | Missing verifier | present (`SIZ4001`), not triggered in this version |
 | 10 | Removed required rule | verified: `SIZ4003` as soon as a rule from `sizzle.required.json` is no longer marked. The file is in the project; there is no release authority independent of it |
-| 11 | Swapped DLL | present (`sizzle check --delivered`, `SIZ4002`, by unit test); not run on the built sample in this version |
+| 11 | Swapped DLL | verified on `samples/Starter`: `sizzle check --delivered` with a different DLL rejects every rule with `SIZ4002` (run before the translation) |
 | 12 | Runtime | verified by test: the DLL contains neither Spec calls nor attributes and does not reference `Sizzle.Contracts` |
-| 13 | Missing evidence | present (every Release build verifies anew); deleting a piece of evidence was not run in this version |
+| 13 | Missing evidence | verified on `samples/Starter`: after deleting one `evidence.json` the next Release build proves again and writes it anew (run before the translation) |
 | 14 | Double dispatch | verified: `SIZ2001` with `Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Send: returns 22.` Every single transition is proven, not a theorem about whole sequences |
 | 15 | Offline build | not verified |
 
@@ -74,6 +75,9 @@ Further points from package 2.1:
 ## Never run so far
 
 - The image `eng/docker/Dockerfile.verifier` and the workflow `.github/workflows/verify.yml`.
-- `eng/setup/install.ps1` in the version in the repository. What was tried is a preliminary version of the
-  same script on one machine; the steps are the same.
+- `eng/setup/install.ps1` in the version in the repository, as a whole. Run on one machine: the package part
+  with `-SkipToolchain -PackageSource artifacts\release` (packages installed, template registered) and a
+  tampered package (rejected by the checksum). Not run: the download from a GitHub release (none is
+  published) and the toolchain part in this version.
+- The workflow `.github/workflows/release.yml`, which builds the release files and creates a draft release.
 - The compilation container `eng/docker/Dockerfile.build` in this version; the earlier image was deleted.

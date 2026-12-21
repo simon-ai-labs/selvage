@@ -1,0 +1,34 @@
+# Builds the release files for a version tag and attaches them to a DRAFT release.
+# The draft is published by a person, after the acceptance and adversarial runs with the real
+# prover have passed for the tagged commit; this workflow does not run the prover and does not
+# claim that they passed.
+# This workflow has not yet been run on GitHub during the pilot.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test tests/Sizzle.Tests -c Release
+      - run: dotnet test tests/Sizzle.Frontend.Tests -c Release
+      - name: Build the release files
+        run: bash eng/release/pack.sh "$GITHUB_REF_NAME"
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" artifacts/release/*
+          --draft --prerelease --verify-tag
+          --title "Sizzle ${GITHUB_REF_NAME#v}"
+          --notes "Pilot. Setup on Windows: download install.ps1 from this release and run it with powershell -ExecutionPolicy Bypass -File install.ps1. Packages are not signed."

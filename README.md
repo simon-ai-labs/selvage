@@ -47,10 +47,12 @@ The verifier needs Lean (elan), the .NET SDK 11 and LeanCIL at the revision pinn
 **Windows (native, no administrator rights):**
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File eng\setup\install.ps1
+powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The script places the tools under `%USERPROFILE%\.sizzle` and `%USERPROFILE%\.elan` and changes no search path; the Sizzle CLI finds them itself. `dotnet build` must use the SDK 11: `. eng\setup\env.ps1` puts it first for the current session.
+`install.ps1` is a file of the GitHub release (and `eng\setup\install.ps1` in the repository). It downloads `Sizzle.Sdk` and `Sizzle.Templates` from the release into `%USERPROFILE%\.sizzle\packages`, compares them with the release's `SHA256SUMS` and stops on a mismatch, registers the template with `dotnet new`, and sets up Lean, the SDK 11 and LeanCIL under `%USERPROFILE%\.sizzle` and `%USERPROFILE%\.elan`. It changes no search path; the Sizzle CLI finds the tools itself. `dotnet build` must use the SDK 11: `. $env:USERPROFILE\.sizzle\env.ps1` puts it first for the current session.
+
+No release is published yet, so the download has not been run. Until then, `bash eng/release/pack.sh` builds the release files into `artifacts/release`, and `install.ps1 -PackageSource artifacts\release` installs from there. The checksums come from the same release as the packages: they detect a damaged download, not a replaced release.
 
 **Container (Linux x64):**
 
@@ -68,15 +70,14 @@ The first verification on a machine builds the checked LeanCIL library once (abo
 ### New project
 
 ```powershell
-dotnet new install artifacts\packages\Sizzle.Templates.0.1.0-pilot.1.nupkg
 dotnet new sizzle -n MyProject
 ```
 
-The template creates `MyProject.csproj` (`<Project Sdk="Sizzle.Sdk" />`), `global.json` and one proven example method. The package `Sizzle.Sdk` is not on a feed yet, so the project needs a `nuget.config` that points at `artifacts/packages` (see [samples/Starter](samples/Starter)).
+The template (registered by the setup) creates `MyProject.csproj` (`<Project Sdk="Sizzle.Sdk" />`), `global.json`, one proven example method and a `nuget.config` that takes `Sizzle.*` packages only from `%USERPROFILE%\.sizzle\packages`. The package is on no feed; with `SIZZLE_HOME` set, adapt the path in `nuget.config`.
 
 ### Existing project
 
-Replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"` in the project file and enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json`. This is not tried for web projects (`Microsoft.NET.Sdk.Web`).
+Replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"` in the project file, enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json` and copy the template's `nuget.config`. This is not tried for web projects (`Microsoft.NET.Sdk.Web`).
 
 ### Build
 

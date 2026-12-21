@@ -6,9 +6,9 @@ using Microsoft.CodeAnalysis.CSharp;
 namespace Sizzle.Tests;
 
 /// <summary>
-/// Kleine, im Test uebersetzte Assemblies als Pruefgegenstand fuer Inspektion und Probelauf.
-/// Sie enthalten genau die Formen (Signaturen, Attribute, Verhalten), die ein Test braucht, und
-/// haben nichts mit den Beispielprojekten zu tun.
+/// Small assemblies compiled in the test as subjects for inspection and probe runs.
+/// They contain exactly the shapes (signatures, attributes, behaviour) a test needs and
+/// have nothing to do with the sample projects.
 /// </summary>
 internal static class TestAssemblies
 {
@@ -30,14 +30,14 @@ internal static class TestAssemblies
         var result = compilation.Emit(stream);
         if (!result.Success)
         {
-            throw new InvalidOperationException("Der Pruefgegenstand laesst sich nicht uebersetzen: "
+            throw new InvalidOperationException("The test subject cannot be compiled: "
                 + string.Join("; ", result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)));
         }
 
         return stream.ToArray();
     }
 
-    /// <summary>Eine gueltige PE-Datei ohne .NET-Metadaten.</summary>
+    /// <summary>A valid PE file without .NET metadata.</summary>
     public static byte[] NativeImage()
     {
         var blob = new BlobBuilder();
@@ -61,7 +61,7 @@ internal static class TestAssemblies
     }
 }
 
-/// <summary>Faengt Konsole und Umgebungsvariablen eines Aufrufs ein und stellt beides wieder her.</summary>
+/// <summary>Captures console and environment variables of an invocation and restores both.</summary>
 internal sealed class ProcessState : IDisposable
 {
     private static readonly string[] Variables =
@@ -93,7 +93,7 @@ internal sealed class ProcessState : IDisposable
         }
     }
 
-    /// <summary>Ruft die Kommandozeile im selben Prozess auf.</summary>
+    /// <summary>Invokes the command line in the same process.</summary>
     public static (int Exit, string Out, string Error) Run(params string[] args)
     {
         using var state = new ProcessState();

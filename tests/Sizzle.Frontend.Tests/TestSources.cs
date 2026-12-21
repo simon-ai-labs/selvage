@@ -9,6 +9,7 @@ internal static class TestSources
     private static readonly Lazy<MetadataReference[]> Platform = new(() =>
         ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
             .Split(Path.PathSeparator)
+            .Where(p => !string.Equals(Path.GetFileName(p), "Sizzle.Contracts.dll", StringComparison.OrdinalIgnoreCase))
             .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p))
             .Append(MetadataReference.CreateFromFile(typeof(Sizzle.Spec).Assembly.Location))
             .ToArray());

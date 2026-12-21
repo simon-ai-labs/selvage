@@ -14,6 +14,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
+REPOSITORY = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CONDITION = re.compile(r"\((\d+)/(\d+)\)")
 
 
@@ -23,7 +24,10 @@ def source_key(path):
     if index < 0 and not path.startswith("src/"):
         return None
     key = path[index + 1:] if index >= 0 else path
-    return None if "/obj/" in key or "/bin/" in key else key
+    if "/obj/" in key or "/bin/" in key:
+        return None
+    # Only files of this repository count: debug information of packages also carries src/ paths.
+    return key if os.path.isfile(os.path.join(REPOSITORY, key)) else None
 
 
 def load(directory):

@@ -23,6 +23,7 @@
     <Project Path="src/Sizzle.Reporting/Sizzle.Reporting.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Sizzle.E2E.Tests/Sizzle.E2E.Tests.csproj" />
     <Project Path="tests/Sizzle.Frontend.Tests/Sizzle.Frontend.Tests.csproj" />
     <Project Path="tests/Sizzle.Tests/Sizzle.Tests.csproj" />
   </Folder>

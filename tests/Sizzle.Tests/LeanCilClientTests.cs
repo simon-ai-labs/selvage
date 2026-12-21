@@ -3,9 +3,9 @@ using Sizzle.Backend.LeanCil;
 namespace Sizzle.Tests;
 
 /// <summary>
-/// Jede Antwort des Pruefwerkzeugs am Klienten (LS-16): fehlt, haengt, Fehlercode, unlesbare und
-/// gueltige Ausgabe. Das Werkzeug ist hier ein Skript mit vorbereiteter Ausgabe (<see cref="FakeTool"/>);
-/// ein fehlendes oder scheiterndes Werkzeug darf nie als Erfolg erscheinen.
+/// Every response of the verifier at the client (LS-16): missing, hanging, error code, unreadable and
+/// valid output. The tool here is a script with prepared output (<see cref="FakeTool"/>);
+/// a missing or failing tool must never appear as a success.
 /// </summary>
 [TestClass]
 public sealed class LeanCilClientTests
@@ -35,38 +35,38 @@ public sealed class LeanCilClientTests
     }
 
     [TestMethod]
-    [DataRow("leancil 0.1.0\nLean toolchain: leanprover/lean4:v4.35.0\n", DisplayName = "Revision fehlt")]
-    [DataRow("LeanCIL revision: abc\nLean toolchain: leanprover/lean4:v4.35.0\n", DisplayName = "Version fehlt")]
-    [DataRow("leancil 0.1.0\nLeanCIL revision: abc\n", DisplayName = "Toolchain fehlt")]
-    [DataRow("", DisplayName = "leere Ausgabe")]
+    [DataRow("leancil 0.1.0\nLean toolchain: leanprover/lean4:v4.35.0\n", DisplayName = "revision missing")]
+    [DataRow("LeanCIL revision: abc\nLean toolchain: leanprover/lean4:v4.35.0\n", DisplayName = "version missing")]
+    [DataRow("leancil 0.1.0\nLeanCIL revision: abc\n", DisplayName = "toolchain missing")]
+    [DataRow("", DisplayName = "empty output")]
     public async Task UnreadableVersionOutputIsAnInvalidReport(string output)
     {
         using var tool = new FakeTool().Prints(output);
         var result = await tool.Client().VersionAsync();
         Assert.AreEqual(ToolOutcome.InvalidReport, result.Outcome);
         Assert.IsNull(result.Value);
-        StringAssert.Contains(result.Diagnostic, "unbekanntes Format");
+        StringAssert.Contains(result.Diagnostic, "unknown format");
     }
 
     [TestMethod]
     public async Task FailingVersionCallReportsCodeAndFirstErrorLines()
     {
-        using var tool = new FakeTool().Prints(VersionText).Complains("PROGRESS 1/2\nerste\nzweite\ndritte\nvierte\nfuenfte\n");
+        using var tool = new FakeTool().Prints(VersionText).Complains("PROGRESS 1/2\nfirst\nsecond\nthird\nfourth\nfifth\n");
         var result = await tool.Client(exitCode: 3).VersionAsync();
         Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
-        Assert.IsNull(result.Value, "Eine lesbare Ausgabe macht aus einem Fehlercode keinen Erfolg.");
-        Assert.AreEqual("leancil --version endete mit Code 3: erste | zweite | dritte | vierte", result.Diagnostic);
+        Assert.IsNull(result.Value, "Readable output does not turn an error code into a success.");
+        Assert.AreEqual("leancil --version exited with code 3: first | second | third | fourth", result.Diagnostic);
         Assert.AreEqual(3, result.Process!.ExitCode);
     }
 
     [TestMethod]
     public async Task FailureWithoutErrorOutputQuotesStandardOutput()
     {
-        using var tool = new FakeTool().Prints("nur auf der Standardausgabe\n");
+        using var tool = new FakeTool().Prints("only on standard output\n");
         var result = await tool.Client(exitCode: 1).CheckAsync(tool.Home);
         Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
         Assert.IsFalse(result.Value);
-        Assert.AreEqual("leancil check endete mit Code 1: nur auf der Standardausgabe", result.Diagnostic);
+        Assert.AreEqual("leancil check exited with code 1: only on standard output", result.Diagnostic);
     }
 
     [TestMethod]
@@ -86,7 +86,7 @@ public sealed class LeanCilClientTests
         {
             Assert.AreEqual(ToolOutcome.NotFound, call.Outcome);
             Assert.IsFalse(call.HasValue);
-            StringAssert.Contains(call.Diagnostic, "nicht gefunden");
+            StringAssert.Contains(call.Diagnostic, "was not found");
             StringAssert.Contains(call.Diagnostic, "sizzle doctor");
         }
 
@@ -106,11 +106,11 @@ public sealed class LeanCilClientTests
         var list = await client.ListAsync("a.dll");
         Assert.AreEqual(ToolOutcome.TimedOut, list.Outcome);
         Assert.IsNull(list.Value);
-        StringAssert.Contains(list.Diagnostic, "Zeitueberschreitung");
+        StringAssert.Contains(list.Diagnostic, "Timeout");
         StringAssert.Contains(list.Diagnostic, "leancil list");
         Assert.IsTrue(list.Process!.TimedOut);
         Assert.AreEqual(-1, list.Process.ExitCode);
-        Assert.IsTrue(list.Process.Elapsed < TimeSpan.FromSeconds(30), "Der Prozessbaum wurde nicht beendet.");
+        Assert.IsTrue(list.Process.Elapsed < TimeSpan.FromSeconds(30), "The process tree was not terminated.");
 
         var verify = await client.VerifyAsync(tool.Home, "P.lean", tool.Home, "T.required", fresh: false, deepChecks: null);
         Assert.AreEqual(ToolOutcome.TimedOut, verify.Outcome);
@@ -134,14 +134,14 @@ public sealed class LeanCilClientTests
         var result = await tool.Client(exitCode: 2).ListAsync("Invoice.dll");
         Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
         Assert.IsNull(result.Value);
-        Assert.AreEqual("leancil list endete mit Code 2: error: not a managed assembly", result.Diagnostic);
+        Assert.AreEqual("leancil list exited with code 2: error: not a managed assembly", result.Diagnostic);
     }
 
     [TestMethod]
     public async Task ExtractReadsTheIdentityOfTheExtraction()
     {
         using var tool = new FakeTool();
-        // Das Werkzeug legt identity.json in das Ausgabeverzeichnis; hier liegt sie vorbereitet dort.
+        // The tool puts identity.json into the output directory; here it is already prepared there.
         File.WriteAllText(Path.Combine(tool.Home, "identity.json"), Identity());
         var result = await tool.Client().ExtractAsync("Invoice.dll", Signature, tool.Home);
         Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
@@ -157,13 +157,13 @@ public sealed class LeanCilClientTests
         var result = await tool.Client().ExtractAsync("Invoice.dll", Signature, tool.Home);
         Assert.AreEqual(ToolOutcome.InvalidReport, result.Outcome);
         Assert.IsNull(result.Value);
-        StringAssert.StartsWith(result.Diagnostic, "identity.json ist nicht lesbar: ");
+        StringAssert.StartsWith(result.Diagnostic, "identity.json cannot be read: ");
     }
 
     [TestMethod]
-    [DataRow("{ \"schema\": 3, ", DisplayName = "abgeschnittenes Dokument")]
-    [DataRow("{ \"schema\": 3 }", DisplayName = "Pflichtfeld fehlt")]
-    [DataRow("{ \"schema\": \"3\" }", DisplayName = "Schema ist keine Zahl")]
+    [DataRow("{ \"schema\": 3, ", DisplayName = "truncated document")]
+    [DataRow("{ \"schema\": 3 }", DisplayName = "required field missing")]
+    [DataRow("{ \"schema\": \"3\" }", DisplayName = "schema is not a number")]
     public async Task UnreadableIdentityIsAnInvalidReport(string identity)
     {
         using var tool = new FakeTool();
@@ -171,7 +171,7 @@ public sealed class LeanCilClientTests
         var result = await tool.Client().ExtractAsync("Invoice.dll", Signature, tool.Home);
         Assert.AreEqual(ToolOutcome.InvalidReport, result.Outcome);
         Assert.IsNull(result.Value);
-        StringAssert.StartsWith(result.Diagnostic, "identity.json ist nicht lesbar: ");
+        StringAssert.StartsWith(result.Diagnostic, "identity.json cannot be read: ");
     }
 
     [TestMethod]
@@ -182,7 +182,7 @@ public sealed class LeanCilClientTests
         var result = await tool.Client().ExtractAsync("Invoice.dll", Signature, tool.Home);
         Assert.AreEqual(ToolOutcome.InvalidReport, result.Outcome);
         Assert.IsNull(result.Value);
-        StringAssert.Contains(result.Diagnostic, "identity.json hat Schema 4, unterstuetzt ist 3.");
+        StringAssert.Contains(result.Diagnostic, "identity.json has schema 4, supported is 3.");
         Assert.AreEqual(3, LeanCilClient.SupportedManifestSchema);
     }
 
@@ -194,7 +194,7 @@ public sealed class LeanCilClientTests
         var result = await tool.Client(exitCode: 1).ExtractAsync("Invoice.dll", Signature, tool.Home);
         Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
         Assert.IsNull(result.Value);
-        Assert.AreEqual("leancil extract endete mit Code 1: error: unsupported opcode", result.Diagnostic);
+        Assert.AreEqual("leancil extract exited with code 1: error: unsupported opcode", result.Diagnostic);
     }
 
     [TestMethod]
@@ -225,7 +225,7 @@ public sealed class LeanCilClientTests
         var result = await tool.Client().WorkspaceAsync("Invoice.dll", Signature, "Proof.lean", "proofs", null);
         Assert.AreEqual(ToolOutcome.InvalidReport, result.Outcome);
         Assert.IsNull(result.Value);
-        Assert.AreEqual("leancil workspace nennt kein Editor-Modul.", result.Diagnostic);
+        Assert.AreEqual("leancil workspace names no editor module.", result.Diagnostic);
     }
 
     [TestMethod]
@@ -235,7 +235,7 @@ public sealed class LeanCilClientTests
         var result = await tool.Client(exitCode: 1).WorkspaceAsync("Invoice.dll", Signature, "Proof.lean", "proofs", null);
         Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
         Assert.IsNull(result.Value);
-        StringAssert.StartsWith(result.Diagnostic, "leancil workspace endete mit Code 1: ");
+        StringAssert.StartsWith(result.Diagnostic, "leancil workspace exited with code 1: ");
     }
 
     [TestMethod]
@@ -262,7 +262,7 @@ public sealed class LeanCilClientTests
         Assert.IsTrue(result.Value!.Verified);
         Assert.AreEqual("SizzleGenerated.I01.required", result.Value.Theorem);
         Assert.AreEqual(Signature, result.Value.Entry);
-        Assert.AreEqual(raw.ReplaceLineEndings("\n"), result.Process!.StandardOutput.TrimEnd('\n'), "Der Originalbericht steht in der Prozessausgabe.");
+        Assert.AreEqual(raw.ReplaceLineEndings("\n"), result.Process!.StandardOutput.TrimEnd('\n'), "The original report is in the process output.");
         Assert.AreEqual("verify out --proof Proof.lean --proof-root proofs --theorem SizzleGenerated.I01.required --format json --fresh --deep-checks all", tool.Arguments);
     }
 
@@ -297,19 +297,19 @@ public sealed class LeanCilClientTests
     }
 
     [TestMethod]
-    [DataRow("lake: build failed\n", "Code 1", DisplayName = "kein JSON")]
-    [DataRow("", "Der Bericht ist leer.", DisplayName = "keine Ausgabe")]
-    [DataRow("[1, 2]", "Der Bericht ist kein Objekt.", DisplayName = "kein Objekt")]
-    [DataRow("{\"schema\": 3, \"result\": \"verified\", \"theorem\": \"t\"}", "Berichtsschema 3 ist nicht unterstuetzt; erwartet 2.", DisplayName = "unbekanntes Schema")]
-    [DataRow("{\"schema\": 2, \"result\": \"proved\", \"theorem\": \"t\"}", "Unbekanntes Ergebnis 'proved'.", DisplayName = "unbekanntes Ergebnis")]
-    [DataRow("{\"schema\": 2, \"result\": \"verified\"}", "Code 1", DisplayName = "Satz fehlt")]
+    [DataRow("lake: build failed\n", "code 1", DisplayName = "not JSON")]
+    [DataRow("", "The report is empty.", DisplayName = "no output")]
+    [DataRow("[1, 2]", "The report is not an object.", DisplayName = "not an object")]
+    [DataRow("{\"schema\": 3, \"result\": \"verified\", \"theorem\": \"t\"}", "Report schema 3 is not supported; expected 2.", DisplayName = "unknown schema")]
+    [DataRow("{\"schema\": 2, \"result\": \"proved\", \"theorem\": \"t\"}", "Unknown result 'proved'.", DisplayName = "unknown result")]
+    [DataRow("{\"schema\": 2, \"result\": \"verified\"}", "code 1", DisplayName = "theorem missing")]
     public async Task UnreadableVerifyOutputIsAnInvalidReport(string output, string expected)
     {
         using var tool = new FakeTool().Prints(output).Complains("PROGRESS 3/9\nerror: toolchain broken\n");
         var result = await tool.Client(exitCode: 1).VerifyAsync("out", "Proof.lean", "proofs", "T.required", fresh: false, deepChecks: null);
         Assert.AreEqual(ToolOutcome.InvalidReport, result.Outcome);
         Assert.IsNull(result.Value);
-        StringAssert.StartsWith(result.Diagnostic, "Ungueltiges Berichtsformat von leancil verify (Code 1): ");
+        StringAssert.StartsWith(result.Diagnostic, "Invalid report format from leancil verify (code 1): ");
         StringAssert.Contains(result.Diagnostic, expected);
         StringAssert.EndsWith(result.Diagnostic, "error: toolchain broken");
         Assert.IsFalse(result.Diagnostic.Contains("PROGRESS", StringComparison.Ordinal));
@@ -322,24 +322,24 @@ public sealed class LeanCilClientTests
         var result = await tool.Client().VerifyAsync("out", "Proof.lean", "proofs", "t", fresh: false, deepChecks: null);
         Assert.AreEqual(ToolOutcome.InvalidReport, result.Outcome);
         Assert.IsNull(result.Value);
-        StringAssert.Contains(result.Diagnostic, "Ein verifizierter Bericht muss seine Axiome nennen.");
+        StringAssert.Contains(result.Diagnostic, "A verified report must name its axioms.");
     }
 }
 
-/// <summary>Start, Umgebung, Arbeitsverzeichnis, Zeitgrenze und Abbruch des Prozessstarters.</summary>
+/// <summary>Start, environment, working directory, time limit and cancellation of the process runner.</summary>
 [TestClass]
 public sealed class ProcessRunnerTests
 {
     [TestMethod]
     public async Task OutputErrorAndExitCodeAreCaptured()
     {
-        using var tool = new FakeTool().Prints("eins\nzwei\n").Complains("fehler\n");
+        using var tool = new FakeTool().Prints("one\ntwo\n").Complains("error\n");
         var run = await ProcessRunner.RunAsync(tool.Executable, ["a", "b c"], null, TimeSpan.FromMinutes(1), FakeTool.ExitCode(7));
         Assert.IsTrue(run.Started);
         Assert.IsFalse(run.TimedOut);
         Assert.AreEqual(7, run.ExitCode);
-        Assert.AreEqual("eins\nzwei\n", run.StandardOutput);
-        Assert.AreEqual("fehler\n", run.StandardError);
+        Assert.AreEqual("one\ntwo\n", run.StandardOutput);
+        Assert.AreEqual("error\n", run.StandardError);
         Assert.AreEqual(tool.Executable + " a \"b c\"", run.CommandLine);
         Assert.IsTrue(run.Elapsed > TimeSpan.Zero);
     }
@@ -364,7 +364,7 @@ public sealed class ProcessRunnerTests
     [TestMethod]
     public async Task MissingExecutableIsNotStarted()
     {
-        var run = await ProcessRunner.RunAsync(Path.Combine(Path.GetTempPath(), "sizzle-fehlt-" + Guid.NewGuid().ToString("N")), ["x"], null, TimeSpan.FromSeconds(5));
+        var run = await ProcessRunner.RunAsync(Path.Combine(Path.GetTempPath(), "sizzle-missing-" + Guid.NewGuid().ToString("N")), ["x"], null, TimeSpan.FromSeconds(5));
         Assert.IsFalse(run.Started);
         Assert.IsFalse(run.TimedOut);
         Assert.AreEqual(-1, run.ExitCode);
@@ -376,7 +376,7 @@ public sealed class ProcessRunnerTests
     public async Task MissingWorkingDirectoryIsNotStarted()
     {
         using var tool = new FakeTool();
-        var run = await ProcessRunner.RunAsync(tool.Executable, [], Path.Combine(tool.Home, "gibt-es-nicht"), TimeSpan.FromSeconds(5), FakeTool.ExitCode(0));
+        var run = await ProcessRunner.RunAsync(tool.Executable, [], Path.Combine(tool.Home, "does-not-exist"), TimeSpan.FromSeconds(5), FakeTool.ExitCode(0));
         Assert.IsFalse(run.Started);
         Assert.AreEqual(-1, run.ExitCode);
     }
@@ -389,7 +389,7 @@ public sealed class ProcessRunnerTests
         Assert.IsTrue(run.Started);
         Assert.IsTrue(run.TimedOut);
         Assert.AreEqual(-1, run.ExitCode);
-        Assert.IsTrue(run.Elapsed < TimeSpan.FromSeconds(30), "Der Prozessbaum wurde nicht beendet.");
+        Assert.IsTrue(run.Elapsed < TimeSpan.FromSeconds(30), "The process tree was not terminated.");
     }
 
     [TestMethod]
@@ -400,11 +400,11 @@ public sealed class ProcessRunnerTests
         var watch = System.Diagnostics.Stopwatch.StartNew();
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => ProcessRunner.RunAsync(tool.Executable, [], null, TimeSpan.FromMinutes(5), FakeTool.ExitCode(0), cancel.Token));
-        Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(30), "Der Abbruch hat den Prozess nicht beendet.");
+        Assert.IsTrue(watch.Elapsed < TimeSpan.FromSeconds(30), "The cancellation did not terminate the process.");
     }
 }
 
-/// <summary>Grenzfaelle des Berichtsdekoders, die ohne Prozess pruefbar sind.</summary>
+/// <summary>Edge cases of the report decoder that can be checked without a process.</summary>
 [TestClass]
 public sealed class ReportDecoderDetailTests
 {
@@ -426,23 +426,23 @@ public sealed class ReportDecoderDetailTests
 
     [TestMethod]
     public void NullTheoremIsRejected()
-        => Assert.AreEqual("theorem fehlt.",
+        => Assert.AreEqual("theorem is missing.",
             Assert.ThrowsExactly<FormatException>(() => LeanCilClient.DecodeVerifyReport("{\"schema\": 2, \"result\": \"failed\", \"theorem\": null}")).Message);
 
     [TestMethod]
-    [DataRow("\"axioms\": [], \"statement\": \"s\"", DisplayName = "Methode fehlt")]
-    [DataRow("\"axioms\": [], \"statement\": \"s\", \"method\": \"N.T::M()\"", DisplayName = "Methode ist kein Objekt")]
-    [DataRow("\"axioms\": [], \"statement\": \"s\", \"method\": { \"entry\": \"N.T::M()\" }", DisplayName = "Digest fehlt")]
-    [DataRow("\"axioms\": [], \"statement\": \"s\", \"method\": { \"assemblySha256\": \"abc\" }", DisplayName = "Einstieg fehlt")]
-    [DataRow("\"axioms\": [], " + Method, DisplayName = "Aussage fehlt")]
-    [DataRow("\"axioms\": [], \"statement\": 7, " + Method, DisplayName = "Aussage ist kein Text")]
+    [DataRow("\"axioms\": [], \"statement\": \"s\"", DisplayName = "method missing")]
+    [DataRow("\"axioms\": [], \"statement\": \"s\", \"method\": \"N.T::M()\"", DisplayName = "method is not an object")]
+    [DataRow("\"axioms\": [], \"statement\": \"s\", \"method\": { \"entry\": \"N.T::M()\" }", DisplayName = "digest missing")]
+    [DataRow("\"axioms\": [], \"statement\": \"s\", \"method\": { \"assemblySha256\": \"abc\" }", DisplayName = "entry missing")]
+    [DataRow("\"axioms\": [], " + Method, DisplayName = "statement missing")]
+    [DataRow("\"axioms\": [], \"statement\": 7, " + Method, DisplayName = "statement is not text")]
     public void VerifiedReportMustNameMethodDigestAndStatement(string fields)
-        => Assert.AreEqual("Ein verifizierter Bericht muss Methode, Digest und Aussage nennen.",
+        => Assert.AreEqual("A verified report must name method, digest and statement.",
             Assert.ThrowsExactly<FormatException>(() => LeanCilClient.DecodeVerifyReport("{\"schema\": 2, \"result\": \"verified\", \"theorem\": \"t\", " + fields + "}")).Message);
 
     [TestMethod]
     public void VerifiedReportWithAxiomsThatAreNotAListIsRejected()
-        => Assert.AreEqual("Ein verifizierter Bericht muss seine Axiome nennen.",
+        => Assert.AreEqual("A verified report must name its axioms.",
             Assert.ThrowsExactly<FormatException>(() => LeanCilClient.DecodeVerifyReport(
                 "{\"schema\": 2, \"result\": \"verified\", \"theorem\": \"t\", \"statement\": \"s\", \"axioms\": \"propext\", " + Method + "}")).Message);
 
@@ -465,7 +465,7 @@ public sealed class ReportDecoderDetailTests
         CollectionAssert.AreEqual(new[] { "requires a", "", "", "ensures b" }, report.Specification.ToArray());
         CollectionAssert.AreEqual(new[] { "propext" }, report.Axioms.ToArray());
         Assert.AreEqual("s", report.Statement);
-        Assert.IsNull(report.FailureKind, "Ein verifizierter Bericht traegt keine Fehlerart.");
+        Assert.IsNull(report.FailureKind, "A verified report carries no failure kind.");
     }
 
     [TestMethod]
@@ -483,10 +483,10 @@ public sealed class ReportDecoderDetailTests
     }
 
     [TestMethod]
-    [DataRow("{ \"file\": \"P.lean\" }", "P.lean", null, DisplayName = "Zeile fehlt")]
-    [DataRow("{ \"file\": \"P.lean\", \"line\": \"7\" }", "P.lean", null, DisplayName = "Zeile ist keine Zahl")]
-    [DataRow("{ \"line\": 9 }", null, 9, DisplayName = "Datei fehlt")]
-    [DataRow("\"P.lean:7\"", null, null, DisplayName = "Stelle ist kein Objekt")]
+    [DataRow("{ \"file\": \"P.lean\" }", "P.lean", null, DisplayName = "line missing")]
+    [DataRow("{ \"file\": \"P.lean\", \"line\": \"7\" }", "P.lean", null, DisplayName = "line is not a number")]
+    [DataRow("{ \"line\": 9 }", null, 9, DisplayName = "file missing")]
+    [DataRow("\"P.lean:7\"", null, null, DisplayName = "location is not an object")]
     public void FailureLocationIsReadOnlyWhereWellFormed(string source, string? file, int? line)
     {
         var report = LeanCilClient.DecodeVerifyReport(
@@ -497,11 +497,11 @@ public sealed class ReportDecoderDetailTests
     }
 
     [TestMethod]
-    [DataRow("\"failures\": [], \"kind\": \"resource-limit\", \"message\": \"out of memory\"", "resource-limit", "out of memory", DisplayName = "Art und Meldung an der Wurzel")]
-    [DataRow("\"failures\": \"none\", \"stage\": \"metadata and CIL validation\", \"error\": \"bad opcode\"", "unsupported-extraction", "bad opcode", DisplayName = "Stufe Validierung")]
-    [DataRow("\"stage\": \"extraction integrity\"", "stale-input", null, DisplayName = "Stufe Integritaet")]
-    [DataRow("\"stage\": \"proof checking\"", null, null, DisplayName = "Stufe ohne Zuordnung")]
-    [DataRow("\"failures\": [ { \"message\": \"m\" } ], \"stage\": \"extraction integrity\"", "stale-input", "m", DisplayName = "Fehler ohne Art")]
+    [DataRow("\"failures\": [], \"kind\": \"resource-limit\", \"message\": \"out of memory\"", "resource-limit", "out of memory", DisplayName = "kind and message at the root")]
+    [DataRow("\"failures\": \"none\", \"stage\": \"metadata and CIL validation\", \"error\": \"bad opcode\"", "unsupported-extraction", "bad opcode", DisplayName = "validation stage")]
+    [DataRow("\"stage\": \"extraction integrity\"", "stale-input", null, DisplayName = "integrity stage")]
+    [DataRow("\"stage\": \"proof checking\"", null, null, DisplayName = "stage without mapping")]
+    [DataRow("\"failures\": [ { \"message\": \"m\" } ], \"stage\": \"extraction integrity\"", "stale-input", "m", DisplayName = "failure without kind")]
     public void FailureKindFallsBackToRootFieldsAndStage(string fields, string? kind, string? message)
     {
         var report = LeanCilClient.DecodeVerifyReport("{ \"schema\": 2, \"result\": \"failed\", \"theorem\": \"t\", " + fields + " }");
