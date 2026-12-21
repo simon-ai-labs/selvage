@@ -23,7 +23,10 @@ rm -rf "$out"
 fail=0
 for project in $projects; do
   echo "== $project"
+  # The console logger names every failed test with its message even at -v q; a TRX file per
+  # project keeps the full results next to the coverage files.
   dotnet test "$project" -c Release -nologo -v q \
+    --logger "console;verbosity=normal" --logger "trx;LogFilePrefix=$(basename "$project")" \
     --collect "Code Coverage;Format=cobertura" --results-directory "$out" || fail=1
 done
 [ $fail -eq 0 ] || { echo "Coverage: not evaluated because tests failed." >&2; exit 1; }
