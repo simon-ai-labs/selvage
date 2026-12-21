@@ -91,6 +91,22 @@ public sealed class DerivationTests
     }
 
     [TestMethod]
+    public async Task BindingAProjectYieldsItsRulesDigestsAndTheBuiltAssembly()
+    {
+        var legacy = await Shared.LegacyAsync();
+
+        var bound = await Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(legacy.Fixture.ProjectPath, "Release"));
+
+        Assert.IsEmpty(bound.Errors);
+        Assert.AreEqual("Legacy", bound.AssemblyName);
+        Assert.AreEqual(legacy.Fixture.AssemblyPath, bound.TargetPath);
+        Assert.AreEqual(legacy.Digest, bound.Digests["L01"]);
+        Assert.AreEqual("System.Int64 Legacy.Calc::Twice(System.Int64)", bound.Rules["L01"].Target.Signature);
+        Assert.IsEmpty(bound.CodeRules, "A contract chain declares no rule at a method.");
+        StringAssert.Contains(bound.IrJson, "\"rule\": \"L01\"");
+    }
+
+    [TestMethod]
     public async Task BindReportsProjectsItCannotReadBuildOrBind()
     {
         var directory = E2E.NewDirectory("bind-errors");

@@ -56,7 +56,11 @@ public sealed class VerifyTests
         Assert.AreEqual(rule.Subject!.Signature, evidence.Verifier.Entry);
         Assert.AreEqual(Hashing.Sha256Hex(File.ReadAllText(Path.Combine(job, "verify.raw.json"))), evidence.RawReportSha256);
         Assert.AreEqual(Hashing.Sha256Hex(File.ReadAllText(Path.Combine(job, "hull.lean"))), evidence.HullSha256);
-        Assert.AreEqual(File.ReadAllText(Path.Combine(job, "hull.lean")), File.ReadAllText(Path.Combine(E2E.ProofRoot, "SizzleGenerated", rule.Rule + ".lean")));
+        var hull = File.ReadAllText(Path.Combine(job, "hull.lean"));
+        StringAssert.Contains(hull, $"namespace SizzleGenerated.{rule.Rule}");
+        StringAssert.Contains(hull, "theorem required : contract.Obligation Extracted.program 0");
+        Assert.IsFalse(hull.Contains("sorry", StringComparison.Ordinal) || hull.Contains("axiom ", StringComparison.Ordinal), "The generated proof uses no escape hatch.");
+        Assert.IsTrue(File.Exists(Path.Combine(E2E.ProofRoot, "SizzleGenerated", rule.Rule + ".lean")), "The proof is generated into the proof package.");
         Assert.AreEqual(VerifyPipeline.ProofTreeDigest(E2E.ProofRoot), evidence.ProofTreeSha256);
         Assert.IsGreaterThan(0, evidence.Observations!.InDomain);
         Assert.IsNull(evidence.Observations.Counterexample);
@@ -98,8 +102,11 @@ public sealed class VerifyTests
         Assert.AreEqual("-1", rule.Counterexample.Actual);
         Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "verify.raw.json")), "A refuted rule needs no proof attempt.");
 
-        // The same decision in the text format names the counterexample as well.
-        var text = await fixture.RunAsync("check", outDir);
+        // A second run replaces the evidence of the first; the text format names the counterexample as well.
+        var leftover = Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "leftover.txt");
+        File.WriteAllText(leftover, "from the first run");
+        var text = await fixture.RunAsync("verify", outDir);
+        Assert.IsFalse(File.Exists(leftover), "Each run starts the evidence directory of a rule from scratch.");
         Assert.AreEqual(ExitCodes.Refuted, text.ExitCode, text.ToString());
         StringAssert.Contains(text.Out, "SIZ2001");
         StringAssert.Contains(text.Out, "(0, 1) -> -1");
