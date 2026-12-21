@@ -6,7 +6,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace Sizzle.Frontend.Tests;
 
-/// <summary>LS-15: der Analyzer meldet dieselben Kennungen am selben Ort wie die CLI.</summary>
+/// <summary>LS-15: the analyzer reports the same codes at the same location as the CLI.</summary>
 [TestClass]
 public sealed class AnalyzerTests
 {
@@ -32,7 +32,7 @@ public sealed class AnalyzerTests
             Verify.For<long, long, long>(Calc.Diff).Rule("R01")
                 .Ensures((a, b, r) => r == System.Math.Abs(a))
             """);
-        Assert.IsTrue(diagnostics.Any(d => d.Id == "SZ1006"), string.Join(", ", diagnostics.Select(d => d.Id)));
+        Assert.IsTrue(diagnostics.Any(d => d.Id == "SIZ1002"), string.Join(", ", diagnostics.Select(d => d.Id)));
         Assert.IsTrue(diagnostics.All(d => d.Location.IsInSource && d.Severity == DiagnosticSeverity.Error));
     }
 

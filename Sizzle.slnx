@@ -2,6 +2,7 @@
   <Folder Name="/pack/">
     <Project Path="pack/Sizzle.Build/Sizzle.Build.csproj" />
     <Project Path="pack/Sizzle.Sdk/Sizzle.Sdk.csproj" />
+    <Project Path="pack/Sizzle.Templates/Sizzle.Templates.csproj" />
   </Folder>
   <Folder Name="/samples/" />
   <Folder Name="/samples/Filing/">
@@ -22,6 +23,7 @@
     <Project Path="src/Sizzle.Reporting/Sizzle.Reporting.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Sizzle.E2E.Tests/Sizzle.E2E.Tests.csproj" />
     <Project Path="tests/Sizzle.Frontend.Tests/Sizzle.Frontend.Tests.csproj" />
     <Project Path="tests/Sizzle.Tests/Sizzle.Tests.csproj" />
   </Folder>

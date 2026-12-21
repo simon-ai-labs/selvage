@@ -9,18 +9,18 @@ using Sizzle.Frontend.Ir;
 namespace Sizzle.Cli.Pipeline;
 
 /// <summary>
-/// Konkrete Ausfuehrungen der identifizierten DLL (LS-24, LS-25). Die Methode laeuft in einem
-/// getrennten Prozess mit Zeitgrenze, nie im Prozess der Pipeline. Beobachtungen koennen eine
-/// Regel widerlegen oder einen zulaessigen Fachfall bestaetigen; sie beweisen nichts.
+/// Concrete executions of the identified DLL (LS-24, LS-25). The method runs in a
+/// separate process with a time limit, never in the process of the pipeline. Observations can
+/// refute a rule or confirm an admissible example; they prove nothing.
 /// </summary>
 public static class Prober
 {
-    /// <summary>Einstieg des Kindprozesses: <c>probe dll typ methode typen eingabedatei</c>.</summary>
+    /// <summary>Entry point of the child process: <c>probe dll type method types inputfile</c>.</summary>
     public static int RunChild(string[] args)
     {
         if (args.Length != 5)
         {
-            Console.Error.WriteLine("probe: fuenf Argumente erwartet.");
+            Console.Error.WriteLine("probe: five arguments expected.");
             return 4;
         }
 
@@ -72,12 +72,12 @@ public static class Prober
         "Bool" => typeof(bool),
         "Int32" => typeof(int),
         "Int64" => typeof(long),
-        _ => throw new FormatException("Unbekannter Typ " + name),
+        _ => throw new FormatException("Unknown type " + name),
     };
 
     private static object Parse(Type type, string text)
     {
-        // Jeder Zweig wird einzeln geboxt: ein gemeinsamer Bedingungsausdruck wuerde int zu long erweitern.
+        // Each branch is boxed separately: a shared conditional expression would widen int to long.
         if (type == typeof(bool))
         {
             return text == "true";
@@ -101,7 +101,7 @@ public static class Prober
 
     public sealed record Outcome(bool Returned, string Text);
 
-    /// <summary>Fuehrt die Zielmethode fuer alle Eingaben in einem Kindprozess aus.</summary>
+    /// <summary>Executes the target method for all inputs in a child process.</summary>
     public static async Task<(IReadOnlyList<Outcome>? Outcomes, string? Error)> ExecuteAsync(
         string assemblyPath, string declaringType, string method, IReadOnlyList<IrType> parameters,
         IReadOnlyList<IReadOnlyList<string>> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct)
@@ -118,29 +118,29 @@ public static class Prober
         var run = await ProcessRunner.RunAsync(host, arguments, workDirectory, timeout, null, ct).ConfigureAwait(false);
         if (!run.Started)
         {
-            return (null, "Der Probeprozess liess sich nicht starten: " + run.StandardError.Trim());
+            return (null, "The probe process could not be started: " + run.StandardError.Trim());
         }
 
         if (run.TimedOut)
         {
-            return (null, $"Der Probeprozess ueberschritt das Zeitbudget von {timeout.TotalSeconds:F0} s und wurde beendet.");
+            return (null, $"The probe process exceeded the time budget of {timeout.TotalSeconds:F0} s and was terminated.");
         }
 
         if (run.ExitCode != 0)
         {
-            return (null, "Der Probeprozess scheiterte: " + run.StandardError.Trim());
+            return (null, "The probe process failed: " + run.StandardError.Trim());
         }
 
         var lines = run.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length != inputs.Count)
         {
-            return (null, $"Der Probeprozess lieferte {lines.Length} statt {inputs.Count} Ergebnisse.");
+            return (null, $"The probe process returned {lines.Length} instead of {inputs.Count} results.");
         }
 
         return (lines.Select(l => l.StartsWith("ok ", StringComparison.Ordinal) ? new Outcome(true, l[3..]) : new Outcome(false, l)).ToList(), null);
     }
 
-    /// <summary>Grenzwerte je Typ, Konstanten des Vertrags mit Nachbarn, alle Katalogwerte.</summary>
+    /// <summary>Boundary values per type, constants of the contract with their neighbours, all catalog values.</summary>
     public static IReadOnlyList<IReadOnlyList<string>> Candidates(IrRule rule, IEnumerable<CatalogExample> examples, int limit = 4096)
     {
         var constants = new SortedSet<BigInteger>();
@@ -232,8 +232,8 @@ public static class Prober
     };
 
     /// <summary>
-    /// Vergleicht die Ausfuehrungen mit Vertrag und Fachfaellen. <paramref name="rule"/> ist null
-    /// bei benannten Aussagen; dann zaehlen nur die Fachfaelle des Katalogs.
+    /// Compares the executions with the contract and the examples. <paramref name="rule"/> is null
+    /// for named statements; then only the examples of the catalog count.
     /// </summary>
     public static Observations Judge(IrRule? rule, IReadOnlyList<IrType> parameters, IrType returns,
         IReadOnlyList<CatalogExample> examples, IReadOnlyList<IReadOnlyList<string>> inputs, IReadOnlyList<Outcome> outcomes)
@@ -268,7 +268,7 @@ public static class Prober
         {
             if (example.Args.Count != parameters.Count)
             {
-                conflict ??= $"Fachfall ({string.Join(", ", example.Args)}) hat die falsche Stelligkeit.";
+                conflict ??= $"Example ({string.Join(", ", example.Args)}) has the wrong arity.";
                 continue;
             }
 
@@ -277,7 +277,7 @@ public static class Prober
             {
                 if (domain == true)
                 {
-                    conflict ??= $"Fachfall ({string.Join(", ", example.Args)}) soll ausserhalb des Vertrags liegen, die Vorbedingung laesst ihn aber zu.";
+                    conflict ??= $"Example ({string.Join(", ", example.Args)}) is meant to be outside the contract, but the precondition admits it.";
                 }
 
                 continue;
@@ -285,13 +285,13 @@ public static class Prober
 
             if (domain == false)
             {
-                conflict ??= $"Fachfall ({string.Join(", ", example.Args)}) soll zulaessig sein, die Vorbedingung schliesst ihn aber aus.";
+                conflict ??= $"Example ({string.Join(", ", example.Args)}) is meant to be admissible, but the precondition excludes it.";
                 continue;
             }
 
             if (rule is not null && !Satisfies(example.Args, example.Expect))
             {
-                conflict ??= $"Der Sollwert {example.Expect} des Fachfalls ({string.Join(", ", example.Args)}) erfuellt die Nachbedingung nicht.";
+                conflict ??= $"The expected value {example.Expect} of the example ({string.Join(", ", example.Args)}) does not satisfy the postcondition.";
                 continue;
             }
 

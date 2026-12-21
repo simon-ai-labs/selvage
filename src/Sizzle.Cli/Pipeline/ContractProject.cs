@@ -10,16 +10,16 @@ namespace Sizzle.Cli.Pipeline;
 
 public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, IReadOnlyDictionary<string, string> Digests, IReadOnlyList<string> Errors, string IrJson)
 {
-    /// <summary>Regeln, die per Attribut an Methoden des Projekts erklaert sind.</summary>
+    /// <summary>Rules that are declared by attribute on methods of the project.</summary>
     public IReadOnlyList<CodeRule> CodeRules { get; init; } = [];
 
-    /// <summary>Die vom Projekt gebaute Assembly, wenn MSBuild sie nennt.</summary>
+    /// <summary>The assembly built by the project, if MSBuild names it.</summary>
     public string? TargetPath { get; init; }
 
     public string? AssemblyName { get; init; }
 }
 
-/// <summary>Eine Regel aus dem Quelltext samt Fundstelle fuer Build-Meldungen.</summary>
+/// <summary>A rule from the source code together with its location for build messages.</summary>
 public sealed record CodeRule
 {
     public required string Id { get; init; }
@@ -33,15 +33,31 @@ public sealed record CodeRule
     public string? Level { get; init; }
     public int Version { get; init; } = 1;
     public List<CatalogExample> Examples { get; init; } = [];
+    /// <summary>The automatically generated proof, if the automation covers the method.</summary>
+    public string? AutoProof { get; init; }
+
+    /// <summary>Why the automation does not cover the method.</summary>
+    public string? AutoProofReason { get; init; }
+
+    /// <summary>Lemmas of the automatic proof.</summary>
+    public string AutoProofPreamble { get; init; } = "";
+
+    /// <summary>Name of the chosen proof strategy.</summary>
+    public string AutoProofStrategy { get; init; } = "";
+
+    /// <summary>Explains counterexamples at the source code (return, violated postcondition, event sequence).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Sizzle.Frontend.Emit.SourceTrace? Trace { get; init; }
+
     public string File { get; init; } = "";
     public int Line { get; init; }
     public int Column { get; init; }
 }
 
 /// <summary>
-/// Bindet ein Vertragsprojekt (LS-14): MSBuild liefert Quellen, Referenzen und Optionen des
-/// gebauten Projekts, Roslyn loest alle Symbole auf, der Binder uebertraegt nur erkannte
-/// Operationen. Vertragslambdas werden dabei nie ausgefuehrt.
+/// Binds a contract project (LS-14): MSBuild supplies sources, references and options of the
+/// built project, Roslyn resolves all symbols, the binder translates only recognised
+/// operations. Contract lambdas are never executed in the process.
 /// </summary>
 public static class ContractProject
 {
@@ -53,7 +69,7 @@ public static class ContractProject
         var errors = new List<string>();
         if (!File.Exists(projectPath))
         {
-            return Failed($"Das Vertragsprojekt '{projectPath}' wurde nicht gefunden.");
+            return Failed($"The contract project '{projectPath}' was not found.");
         }
 
         var arguments = new List<string>
@@ -67,13 +83,13 @@ public static class ContractProject
         var workingDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath));
         if (targetFramework is not null)
         {
-            // Erst ohne Zielframework wiederherstellen: als globale Eigenschaft wuerde es auch an
-            // referenzierte Projekte (netstandard2.0) weitergereicht und deren Restore verfaelschen.
+            // Restore without a target framework first: as a global property it would also be passed
+            // on to referenced projects (netstandard2.0) and corrupt their restore.
             var restore = await ProcessRunner.RunAsync("dotnet", ["restore", Path.GetFullPath(projectPath), "-nologo", "-v:q"], workingDirectory,
                 TimeSpan.FromMinutes(10), inner, ct).ConfigureAwait(false);
             if (!restore.Started || restore.TimedOut || restore.ExitCode != 0)
             {
-                return Failed("Das Projekt laesst sich nicht wiederherstellen: " + Tail(restore.StandardOutput + restore.StandardError));
+                return Failed("The project cannot be restored: " + Tail(restore.StandardOutput + restore.StandardError));
             }
 
             arguments.Remove("-restore");
@@ -83,7 +99,7 @@ public static class ContractProject
         var run = await ProcessRunner.RunAsync("dotnet", arguments, workingDirectory, TimeSpan.FromMinutes(10), inner, ct).ConfigureAwait(false);
         if (!run.Started || run.TimedOut || run.ExitCode != 0)
         {
-            return Failed("Das Vertragsprojekt laesst sich nicht bauen: " + Tail(run.StandardOutput + run.StandardError));
+            return Failed("The contract project cannot be built: " + Tail(run.StandardOutput + run.StandardError));
         }
 
         List<string> sources, references;
@@ -104,7 +120,7 @@ public static class ContractProject
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or ArgumentOutOfRangeException or InvalidOperationException)
         {
-            return Failed("Die MSBuild-Ausgabe des Vertragsprojekts ist nicht lesbar: " + e.Message);
+            return Failed("The MSBuild output of the contract project is not readable: " + e.Message);
         }
 
         if (!LanguageVersionFacts.TryParse(langVersion, out var language))
@@ -146,7 +162,7 @@ public static class ContractProject
         {
             if (!rules.TryAdd(bound.Rule.Id, bound.Rule))
             {
-                errors.Add($"Die Regel-ID {bound.Rule.Id} ist im Vertragsprojekt mehrfach vergeben.");
+                errors.Add($"The rule ID {bound.Rule.Id} is assigned more than once in the contract project.");
                 continue;
             }
 
@@ -160,19 +176,25 @@ public static class ContractProject
             var target = ContractBinder.TargetOf(declared.Method, p => problem = p);
             if (target is null)
             {
-                errors.Add($"{declared.Id}: {problem ?? "Zielmethode ausserhalb des Profils"}");
+                errors.Add($"{declared.Id}: {problem ?? "target method outside the profile"}");
                 continue;
             }
 
             if (declared.IsContract && !rules.ContainsKey(declared.Id))
             {
-                // Der Vertrag liess sich nicht binden; die Diagnose dazu steht bereits in errors.
+                // The contract could not be bound; the diagnostic for it is already in errors.
                 continue;
             }
 
             var position = declared.Location.GetLineSpan();
+            var auto = declared.IsContract ? Sizzle.Frontend.Emit.AutoProof.For(declared.Method, compilation) : null;
             code.Add(new CodeRule
             {
+                Trace = declared.IsContract ? Sizzle.Frontend.Emit.SourceTrace.For(declared.Method, compilation) : null,
+                AutoProof = auto?.Proof,
+                AutoProofReason = auto?.Reason,
+                AutoProofPreamble = auto?.Preamble ?? "",
+                AutoProofStrategy = auto?.Strategy ?? "",
                 Id = declared.Id,
                 IsContract = declared.IsContract,
                 Assembly = target.Assembly,
@@ -199,6 +221,6 @@ public static class ContractProject
     private static string Tail(string text)
     {
         var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        return string.Join(" | ", lines.Where(l => l.Contains("error", StringComparison.OrdinalIgnoreCase)).DefaultIfEmpty(lines.LastOrDefault() ?? "keine Ausgabe").Take(5));
+        return string.Join(" | ", lines.Where(l => l.Contains("error", StringComparison.OrdinalIgnoreCase)).DefaultIfEmpty(lines.LastOrDefault() ?? "no output").Take(5));
     }
 }

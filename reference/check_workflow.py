@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Referenzmodell Freigabe und Versand (LS-31, LS-34, Abschnitte 20 bis 22 des Umsetzungsplans).
+"""Reference model for approval and sending (LS-31, LS-34, sections 20 to 22 of the implementation plan).
 
-Das Modell wird vom Startzustand aus vollstaendig durchlaufen. Eine Breitensuche speichert fuer
-jede verletzte Regel eine kuerzeste Ereignisfolge. Sechs eingebaute Fehlervarianten muessen
-erkannt werden. Zusaetzlich wird die getrennt formulierte Ganzzahlfunktion `decide_int` auf
-allen Kanten mit dem Modell verglichen und auf ausgewaehlten ungueltigen Eingaben geprueft.
+The model is explored exhaustively from the initial state. A breadth-first search stores a
+shortest event sequence for every violated rule. Six built-in broken variants must be
+detected. In addition, the separately formulated integer function `decide_int` is compared
+with the model on all edges and checked on selected invalid inputs.
 
-    python3 reference/check_workflow.py --check    Abgleich mit expected.json und dem Korpus
-    python3 reference/check_workflow.py --write    expected.json und Korpus neu schreiben
+    python3 reference/check_workflow.py --check    compare with expected.json and the corpus
+    python3 reference/check_workflow.py --write    rewrite expected.json and the corpus
 
-Reichweite: Die endliche Suche prueft dieses kleine Python-Modell. Sie liefert keine
-Lean-Beweise und keine C#-Laufzeitergebnisse; diese entstehen in proofs/ und tests/.
+Scope: the finite search checks this small Python model. It yields no
+Lean proofs and no C# runtime results; those are produced in proofs/ and tests/.
 """
 from __future__ import annotations
 
@@ -25,19 +25,19 @@ ACTIONS = ["approve_A", "approve_B", "edit", "cancel", "send", "send_other"]
 OPEN, SENT, CANCELLED = 0, 1, 2
 RULES = ["F01", "F02", "F03", "F04", "F05", "F06", "F07"]
 VARIANTS = {
-    "M1": "Alte Freigabe bleibt wirksam",
-    "M2": "Selbstfreigabe reicht",
-    "M3": "Fremder Mandant wird akzeptiert",
-    "M4": "Doppelversand",
-    "M5": "Jeder Versand wird blockiert",
-    "M6": "Versand nach Storno",
+    "M1": "Old approval stays in effect",
+    "M2": "Self-approval suffices",
+    "M3": "Foreign tenant is accepted",
+    "M4": "Double send",
+    "M5": "Every send is blocked",
+    "M6": "Send after cancellation",
 }
-# Regeln, die der Umsetzungsplan der jeweiligen Variante zuordnet.
+# Rules that the implementation plan assigns to the respective variant.
 PLANNED = {"M1": ["F01"], "M2": ["F02"], "M3": ["F03"], "M4": ["F04"], "M5": ["F05"], "M6": ["F04", "F07"]}
 
 
 class State(NamedTuple):
-    """Zustand der Implementierung: Version 1 oder 2, Freigabemerker, Phase."""
+    """State of the implementation: version 1 or 2, approval flag, phase."""
 
     version: int
     approved: bool
@@ -45,7 +45,7 @@ class State(NamedTuple):
 
 
 class Ghost(NamedTuple):
-    """Protokollierte Tatsachen, die nur die Pruefung kennt: wer welche Revision freigab."""
+    """Recorded facts known only to the check: who approved which revision."""
 
     approved_revision: Optional[int]
     approver: Optional[str]
@@ -57,7 +57,7 @@ INIT_GHOST = Ghost(None, None, 0)
 
 
 def step(state: State, action: str, variant: Optional[str] = None) -> tuple[State, int]:
-    """Uebergangsfunktion. Liefert Folgezustand und Versandabsicht (0 = keine)."""
+    """Transition function. Returns successor state and send intent (0 = none)."""
     v, a, p = state
     if p != OPEN:
         if variant == "M4" and p == SENT and action == "send":
@@ -91,12 +91,12 @@ def advance_ghost(ghost: Ghost, pre: State, action: str, post: State, emitted: i
             revision, approver = pre.version, "A"
         elif action == "edit" and not post.approved:
             revision, approver = None, None
-    # Der Zaehler saettigt bei 2: fuer die Regeln zaehlt nur "keine", "eine" oder "mehr als eine".
+    # The counter saturates at 2: for the rules only "none", "one" or "more than one" matters.
     return Ghost(revision, approver, min(2, count + (1 if emitted else 0)))
 
 
 def violations(pre: State, ghost: Ghost, action: str, post: State, emitted: int) -> list[str]:
-    """Die sieben Regeln als Aussagen ueber einen Uebergang."""
+    """The seven rules as statements about a transition."""
     found = []
     approved_now = ghost.approver == "B" and ghost.approved_revision == pre.version
     allowed = action == "send" and pre.phase == OPEN and approved_now
@@ -118,7 +118,7 @@ def violations(pre: State, ghost: Ghost, action: str, post: State, emitted: int)
 
 
 def explore(variant: Optional[str] = None) -> dict:
-    """Breitensuche ueber Zustand und protokollierte Tatsachen."""
+    """Breadth-first search over state and recorded facts."""
     start = (INIT, INIT_GHOST)
     queue = deque([start])
     trace: dict = {start: []}
@@ -145,9 +145,9 @@ def encode(state: State) -> int:
 
 
 def decide_int(state: int, action: int) -> int:
-    """Die Entscheidung als Ganzzahlfunktion, unabhaengig vom Modell formuliert.
+    """The decision as an integer function, formulated independently of the model.
 
-    state = v + 2 * a + 4 * p, action = 0..5, output = next + 16 * emittedVersion, Fehler = -1.
+    state = v + 2 * a + 4 * p, action = 0..5, output = next + 16 * emittedVersion, error = -1.
     """
     if state < 0 or state > 11 or action < 0 or action > 5:
         return -1
@@ -179,26 +179,26 @@ def build() -> tuple[dict, dict]:
     base = explore()
     problems = []
     if base["violations"]:
-        problems.append(f"Das fehlerfreie Modell verletzt {sorted(base['violations'])}")
+        problems.append(f"The fault-free model violates {sorted(base['violations'])}")
     edges = []
     for (state, action), (post, emitted) in sorted(base["edges"].items(), key=lambda e: (encode(e[0][0]), ACTIONS.index(e[0][1]))):
         expected = encode(post) + 16 * emitted
         actual = decide_int(encode(state), ACTIONS.index(action))
         if actual != expected:
-            problems.append(f"decide_int({encode(state)}, {ACTIONS.index(action)}) = {actual}, Modell: {expected}")
+            problems.append(f"decide_int({encode(state)}, {ACTIONS.index(action)}) = {actual}, model: {expected}")
         edges.append({"state": encode(state), "action": ACTIONS.index(action), "name": action,
                       "next": encode(post), "emitted": emitted, "output": expected})
     for state, action in INVALID_INPUTS:
         if decide_int(state, action) != -1:
-            problems.append(f"decide_int({state}, {action}) akzeptiert eine ungueltige Eingabe")
+            problems.append(f"decide_int({state}, {action}) accepts an invalid input")
     if sorted(encode(s) for s in base["states"]) != VALID_STATES:
-        problems.append("Die erreichbaren Zustaende sind nicht genau die zehn zulaessigen Kodierungen")
+        problems.append("The reachable states are not exactly the ten admissible encodings")
     sends = [e for e in edges if e["name"] in ("send", "send_other")]
     variants = {}
     for name, title in VARIANTS.items():
         found = explore(name)["violations"]
         if not all(rule in found for rule in PLANNED[name]):
-            problems.append(f"Variante {name} wird nicht an {PLANNED[name]} erkannt")
+            problems.append(f"Variant {name} is not detected at {PLANNED[name]}")
         variants[name] = {
             "title": title,
             "planned": PLANNED[name],
@@ -232,31 +232,31 @@ def dump(value: dict) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--check", action="store_true", help="mit expected.json und dem Korpus abgleichen")
-    group.add_argument("--write", action="store_true", help="expected.json und Korpus neu schreiben")
+    group.add_argument("--check", action="store_true", help="compare with expected.json and the corpus")
+    group.add_argument("--write", action="store_true", help="rewrite expected.json and the corpus")
     args = parser.parse_args()
     here = Path(__file__).resolve().parent
     expected_path = here / "expected.json"
     corpus_path = here.parent / "tests" / "Filing" / "Corpus" / "edges.json"
     expected, corpus = build()
     for problem in expected["problems"]:
-        print("FEHLER:", problem)
+        print("ERROR:", problem)
     if args.write:
         expected_path.write_text(dump(expected), encoding="utf-8", newline="\n")
         corpus_path.parent.mkdir(parents=True, exist_ok=True)
         corpus_path.write_text(dump(corpus), encoding="utf-8", newline="\n")
-        print(f"geschrieben: {expected_path.name}, {corpus_path.relative_to(here.parent).as_posix()}")
+        print(f"written: {expected_path.name}, {corpus_path.relative_to(here.parent).as_posix()}")
         return 1 if expected["problems"] else 0
     ok = not expected["problems"]
     for path, value in ((expected_path, expected), (corpus_path, corpus)):
         if not path.exists() or json.loads(path.read_text(encoding="utf-8")) != value:
-            print(f"ABWEICHUNG: {path.name} stimmt nicht mit dem Modell ueberein")
+            print(f"MISMATCH: {path.name} does not match the model")
             ok = False
-    print(f"{expected['states']} erreichbare Zustaende, {expected['edges']} Uebergaenge, "
-          f"{expected['sendEdges']} Sendekanten, {expected['rejectedSends']} abgelehnte Sendeversuche, "
-          f"{expected['invalidInputs']} ungueltige Eingaben, "
-          f"{expected['variantsDetected']} / {len(VARIANTS)} Fehlervarianten erkannt")
-    print("Abgleich bestanden." if ok else "Abgleich NICHT bestanden.")
+    print(f"{expected['states']} reachable states, {expected['edges']} transitions, "
+          f"{expected['sendEdges']} send edges, {expected['rejectedSends']} rejected send attempts, "
+          f"{expected['invalidInputs']} invalid inputs, "
+          f"{expected['variantsDetected']} / {len(VARIANTS)} broken variants detected")
+    print("Check passed." if ok else "Check FAILED.")
     return 0 if ok else 1
 
 

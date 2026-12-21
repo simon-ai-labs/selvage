@@ -1,33 +1,33 @@
 namespace Sizzle.Evidence;
 
-/// <summary>Ein Nachweis samt Originalbericht, wie er aus dem Artefaktverzeichnis gelesen wurde.</summary>
+/// <summary>A piece of evidence with its original report, as read from the artifact directory.</summary>
 public sealed record EvidenceBundle(JobEvidence Evidence, string? RawReportText, string? Location = null);
 
-/// <summary>Unabhaengig erhobene Sollwerte, gegen die jeder Nachweis geprueft wird.</summary>
+/// <summary>Independently gathered expected values against which every piece of evidence is checked.</summary>
 public sealed record ReleaseExpectations
 {
-    /// <summary>Digests der tatsaechlich auszuliefernden DLLs: Assemblyname ohne Endung auf SHA-256.</summary>
+    /// <summary>Digests of the DLLs actually to be delivered: assembly name without extension to SHA-256.</summary>
     public required IReadOnlyDictionary<string, string> DeliveredAssemblies { get; init; }
 
-    /// <summary>Digests der gebundenen Referenzen (Dateiname auf SHA-256). Leer: Referenzen werden nicht geprueft.</summary>
+    /// <summary>Digests of the bound references (file name to SHA-256). Empty: references are not checked.</summary>
     public IReadOnlyDictionary<string, string> References { get; init; } = new Dictionary<string, string>();
     public required ToolchainLock Lock { get; init; }
 
-    /// <summary>Digest je Regel der aktuell gebundenen Vertragsdarstellung.</summary>
+    /// <summary>Digest per rule of the currently bound contract representation.</summary>
     public required IReadOnlyDictionary<string, string> ContractDigests { get; init; }
 
-    /// <summary>Digest des Beweisbaums, der freigegeben werden soll. Null: nicht geprueft.</summary>
+    /// <summary>Digest of the proof tree that is to be released. Null: not checked.</summary>
     public string? ProofTreeSha256 { get; init; }
 }
 
 /// <summary>
-/// Der Soll-Ist-Abgleich (LS-18, Abschnitt 25). Er fordert jede Regel der Sollmenge und bindet das
-/// Urteil an Methodensignatur, Zielprofil, Beweissatz, Werkzeugstand und ausgelieferte Bytes.
-/// Reine Funktion: keine Dateien, keine Prozesse, kein Netzwerk.
+/// The required-versus-actual comparison (LS-18, section 25). It demands every rule of the required set and binds the
+/// verdict to method signature, target profile, proof theorem, toolchain state and delivered bytes.
+/// Pure function: no files, no processes, no network.
 /// </summary>
 public static class ReleaseEvaluator
 {
-    /// <param name="decodeRaw">Dekodiert einen Originalbericht neu. Null oder Ausnahme bedeutet ungueltiges Format.</param>
+    /// <param name="decodeRaw">Decodes an original report afresh. Null or an exception means invalid format.</param>
     public static ResultDocument Evaluate(
         Catalog catalog,
         string profile,
@@ -39,19 +39,19 @@ public static class ReleaseEvaluator
         var results = new List<RuleResult>();
         if (!catalog.Profiles.TryGetValue(profile, out var catalogProfile))
         {
-            problems.Add($"Profil '{profile}' ist im Katalog nicht definiert.");
+            problems.Add($"Profile '{profile}' is not defined in the catalog.");
         }
 
         var required = CatalogLoader.RequiredSet(catalog, profile);
         if (required.Count == 0)
         {
-            problems.Add($"Die Sollmenge fuer Profil '{profile}' ist leer. Eine leere Pruefung ist keine Freigabe.");
+            problems.Add($"The required set for profile '{profile}' is empty. An empty check is not a release.");
         }
 
         var requiredIds = required.Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var stray in bundles.Where(b => b.Evidence.Profile == profile && !requiredIds.Contains(b.Evidence.Rule)))
         {
-            problems.Add($"Nachweis fuer {stray.Evidence.Rule} gehoert nicht zur Sollmenge und wird ignoriert.");
+            problems.Add($"Evidence for {stray.Evidence.Rule} does not belong to the required set and is ignored.");
         }
 
         foreach (var (rule, _) in required)
@@ -59,9 +59,9 @@ public static class ReleaseEvaluator
             var matching = bundles.Where(b => b.Evidence.Rule == rule.Id && b.Evidence.Profile == profile).ToList();
             results.Add(matching.Count switch
             {
-                0 => Fail(rule, profile, ResultStatus.Error, Codes.MissingResult, "Fuer diese Pflichtregel liegt kein Ergebnis vor."),
+                0 => Fail(rule, profile, ResultStatus.Error, Codes.MissingResult, "There is no result for this required rule."),
                 1 => EvaluateRule(catalog, rule, profile, catalogProfile, expectations, matching[0], decodeRaw),
-                _ => Fail(rule, profile, ResultStatus.Error, Codes.MissingResult, $"Fuer diese Pflichtregel liegen {matching.Count} Ergebnisse vor; die Zuordnung ist uneindeutig."),
+                _ => Fail(rule, profile, ResultStatus.Error, Codes.MissingResult, $"There are {matching.Count} results for this required rule; the assignment is ambiguous."),
             });
         }
 
@@ -91,135 +91,141 @@ public static class ReleaseEvaluator
 
         if (e.Schema != JobEvidence.SchemaId)
         {
-            return Error(Codes.ReportInvalid, $"Unbekanntes Nachweisschema '{e.Schema}'.");
+            return Error(Codes.ReportInvalid, $"Unknown evidence schema '{e.Schema}'.");
         }
 
         if (e.CatalogVersion != catalog.CatalogVersion || e.ContractVersion != rule.ContractVersion)
         {
-            return Error(Codes.EvidenceTampered, "Der Nachweis entstand gegen einen anderen Katalogstand oder eine andere Vertragsversion und ist veraltet.");
+            return Error(Codes.EvidenceTampered, "The evidence was produced against a different catalog state or contract version and is stale.");
         }
 
-        // 1. Aussage: der Nachweis muss die im Katalog freigegebene Aussage betreffen.
+        // 1. Statement: the evidence must concern the statement approved in the catalog.
         if (e.StatementKind != rule.Statement.Kind)
         {
-            return Error(Codes.StatementMismatch, "Die Art der Sollaussage weicht vom Katalog ab.");
+            return Error(Codes.StatementMismatch, "The kind of the required statement differs from the catalog.");
         }
 
         if (rule.Statement.Kind == "contract")
         {
             if (!expectations.ContractDigests.TryGetValue(rule.Id, out var current))
             {
-                return Error(Codes.ContractMissing, "Das Vertragsprojekt enthaelt diese Regel nicht. Das Loeschen einer Regel ist ein eigener Fehler.");
+                return Error(Codes.ContractMissing, "The contract project does not contain this rule. Deleting a rule is an error of its own.");
             }
 
             if (current != rule.Statement.ContractSha256)
             {
-                return Error(Codes.ContractMismatch, "Der Vertrag im Vertragsprojekt weicht von der freigegebenen Fassung im Katalog ab. Jede Aenderung der Aussage braucht eine neue fachliche Freigabe.");
+                return Error(Codes.ContractMismatch, "The contract in the contract project differs from the approved version in the catalog. Every change to the statement needs a new business approval.");
             }
 
             if (e.ContractSha256 != rule.Statement.ContractSha256)
             {
-                return Error(Codes.StatementMismatch, "Der Nachweis wurde fuer eine andere Fassung des Vertrags gefuehrt.");
+                return Error(Codes.StatementMismatch, "The evidence was produced for a different version of the contract.");
             }
         }
         else if (e.StatementDefinition != rule.Statement.Definition)
         {
-            return Error(Codes.StatementMismatch, "Der Nachweis betrifft eine andere benannte Sollaussage.");
+            return Error(Codes.StatementMismatch, "The evidence concerns a different named required statement.");
         }
 
         if (e.ProofModule != rule.Proof.Module || e.ProofTheorem != rule.Proof.Theorem)
         {
-            return Error(Codes.StatementMismatch, "Der Nachweis verwendet ein anderes Beweislemma als im Katalog zugeordnet.");
+            return Error(Codes.StatementMismatch, "The evidence uses a different proof lemma than the one assigned in the catalog.");
         }
 
-        // 2. Fehler der Pipeline vor dem Pruefwerkzeug (Aufloesung, Extraktion, Politik).
+        // 2. Pipeline failures before the verifier (resolution, extraction, policy).
         if (e.Failure is { } failure && failure.Status is ResultStatus.Error or ResultStatus.Unsupported)
         {
             return Fail(rule, profile, failure.Status, failure.Code, failure.Message, e, bundle.Location);
         }
 
-        // 3. Bindung an die ausgelieferten Bytes.
+        // 3. Binding to the delivered bytes.
         if (e.Subject is not { } subject)
         {
-            return Error(Codes.SubjectMismatch, "Der Nachweis nennt keine Identitaet des geprueften Artefakts.");
+            return Error(Codes.SubjectMismatch, "The evidence names no identity of the checked artifact.");
         }
 
         if (subject.Signature != rule.Target.Signature || subject.AssemblyName != rule.Target.Assembly)
         {
-            return Error(Codes.SubjectMismatch, "Der Nachweis betrifft eine andere Methode als im Katalog festgelegt.");
+            return Error(Codes.SubjectMismatch, "The evidence concerns a different method than the one fixed in the catalog.");
         }
 
         if (!expectations.DeliveredAssemblies.TryGetValue(subject.AssemblyName, out var delivered))
         {
-            return Error(Codes.SubjectMismatch, $"Fuer die Assembly {subject.AssemblyName} liegt kein Digest der Auslieferung vor.");
+            return Error(Codes.SubjectMismatch, $"There is no delivery digest for the assembly {subject.AssemblyName}.");
         }
 
         if (!string.Equals(delivered, subject.AssemblySha256, StringComparison.Ordinal))
         {
-            return Error(Codes.SubjectMismatch, "Identitaet der Auslieferungs-DLL weicht ab: der Nachweis gilt fuer andere Bytes.");
+            return Error(Codes.SubjectMismatch, "The identity of the delivered DLL differs: the evidence holds for different bytes.");
         }
 
         if (catalogProfile is not null && (subject.TargetFramework != catalogProfile.TargetFramework
             || !string.Equals(subject.Configuration, catalogProfile.Configuration, StringComparison.OrdinalIgnoreCase)))
         {
-            return Error(Codes.ProfileMismatch, $"Das Artefakt ist {subject.TargetFramework}/{subject.Configuration}, das Profil verlangt {catalogProfile.TargetFramework}/{catalogProfile.Configuration}.");
+            return Error(Codes.ProfileMismatch, $"The artifact is {subject.TargetFramework}/{subject.Configuration}, the profile requires {catalogProfile.TargetFramework}/{catalogProfile.Configuration}.");
         }
 
         foreach (var reference in expectations.References)
         {
             if (!subject.References.TryGetValue(reference.Key, out var bound))
             {
-                return Error(Codes.SubjectMismatch, $"Der Digest der gebundenen Referenz {reference.Key} fehlt im Nachweis.");
+                return Error(Codes.SubjectMismatch, $"The digest of the bound reference {reference.Key} is missing from the evidence.");
             }
 
             if (bound != reference.Value)
             {
-                return Error(Codes.SubjectMismatch, $"Die gebundene Referenz {reference.Key} wurde vertauscht.");
+                return Error(Codes.SubjectMismatch, $"The bound reference {reference.Key} was swapped.");
             }
         }
 
-        // 4. Werkzeugstand.
+        // 4. Toolchain state.
         if (e.Tool is not { } tool)
         {
-            return Error(Codes.ToolchainMismatch, "Der Nachweis nennt keinen Werkzeugstand.");
+            return Error(Codes.ToolchainMismatch, "The evidence names no toolchain state.");
         }
 
         if (tool.LeanCilRevision != expectations.Lock.LeanCil.Revision || tool.LeanToolchain != expectations.Lock.LeanToolchain
             || (expectations.Lock.LeanCil.PackageVersion is { } pinned && pinned != tool.LeanCilVersion))
         {
-            return Error(Codes.ToolchainMismatch, "Der Nachweis entstand mit einem anderen als dem festgelegten Werkzeugstand.");
+            return Error(Codes.ToolchainMismatch, "The evidence was produced with a toolchain state other than the pinned one.");
         }
 
         if (expectations.ProofTreeSha256 is { } tree && tree != e.ProofTreeSha256)
         {
-            return Error(Codes.EvidenceTampered, "Der Beweisbaum des Nachweises stimmt nicht mit dem freizugebenden Stand ueberein.");
+            return Error(Codes.EvidenceTampered, "The proof tree of the evidence does not match the state to be released.");
         }
 
-        // 5. Beobachtungen auf der DLL: eine bestaetigte Abweichung widerlegt die Regel.
+        // Application-specific proof files are not an admissible way to obtain evidence.
+        if (e.ApplicationProofFiles is > 0)
+        {
+            return Error(Codes.ProofPolicy, $"The proof directory contains {e.ApplicationProofFiles} application-specific Lean files. Sizzle generates every proof itself; handwritten proofs are not allowed.");
+        }
+
+        // 5. Observations on the DLL: a confirmed deviation refutes the rule.
         if (e.Observations?.ExampleConflict is { } conflict)
         {
-            return Error(Codes.WitnessMissing, "Fachfall und Vertrag widersprechen sich: " + conflict);
+            return Error(Codes.WitnessMissing, "Business case and contract contradict each other: " + conflict);
         }
 
         if (e.Observations?.Counterexample is { } counterexample)
         {
             var code = counterexample.Source == "catalog-example" ? Codes.ExampleViolated : Codes.Refuted;
-            var expected = counterexample.Expected is null ? "die Nachbedingung" : "Sollwert " + counterexample.Expected;
+            var expected = counterexample.Expected is null ? "the postcondition" : "value " + counterexample.Expected;
             return Fail(rule, profile, ResultStatus.Refuted, code,
-                $"Eingabe ({string.Join(", ", counterexample.Args)}): erwartet {expected}, die DLL liefert {counterexample.Actual}.", e, bundle.Location) with { Counterexample = counterexample };
+                $"Input ({string.Join(", ", counterexample.Args)}): expected {expected}, the DLL returns {counterexample.Actual}.", e, bundle.Location) with { Counterexample = counterexample };
         }
 
-        // 6. Originalbericht: vorhanden, unveraendert, dekodierbar und deckungsgleich mit den normalisierten Feldern.
+        // 6. Original report: present, unchanged, decodable and consistent with the normalized fields.
         if (e.Verifier is not { } normalized || bundle.RawReportText is null || e.RawReportSha256 is null)
         {
             return e.Failure is { } open
                 ? Fail(rule, profile, open.Status, open.Code, open.Message, e, bundle.Location)
-                : Error(Codes.MissingResult, "Der Originalbericht des Pruefwerkzeugs fehlt.");
+                : Error(Codes.MissingResult, "The verifier's original report is missing.");
         }
 
         if (Hashing.Sha256Hex(bundle.RawReportText) != e.RawReportSha256)
         {
-            return Error(Codes.EvidenceTampered, "Der Originalbericht wurde nach der Pruefung veraendert.");
+            return Error(Codes.EvidenceTampered, "The original report was changed after the check.");
         }
 
         VerifierFacts? decoded;
@@ -229,29 +235,29 @@ public static class ReleaseEvaluator
         }
         catch (Exception ex) when (ex is FormatException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException)
         {
-            return Error(Codes.ReportInvalid, "Ungueltiges Berichtsformat: " + ex.Message);
+            return Error(Codes.ReportInvalid, "Invalid report format: " + ex.Message);
         }
 
         if (decoded is null)
         {
-            return Error(Codes.ReportInvalid, "Ungueltiges Berichtsformat des Pruefwerkzeugs.");
+            return Error(Codes.ReportInvalid, "Invalid report format from the verifier.");
         }
 
         if (decoded.Verified != normalized.Verified || decoded.Theorem != normalized.Theorem
             || !decoded.Axioms.SequenceEqual(normalized.Axioms) || decoded.AssemblySha256 != normalized.AssemblySha256)
         {
-            return Error(Codes.EvidenceTampered, "Normalisierte Felder und Originalbericht stimmen nicht ueberein.");
+            return Error(Codes.EvidenceTampered, "Normalized fields and original report do not match.");
         }
 
         if (!decoded.Verified)
         {
             return decoded.FailureKind switch
             {
-                "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, "Beweis offen: " + FirstLine(decoded.FailureMessage)),
-                "resource-limit" => Open(Codes.ProofResourceLimit, "Zeit- oder Speicherbudget des Beweises erreicht."),
-                "unsupported-extraction" => Fail(rule, profile, ResultStatus.Unsupported, Codes.UnsupportedExtraction, "Die Methode liegt ausserhalb des CIL-Modells: " + FirstLine(decoded.FailureMessage), e, bundle.Location),
-                "stale-input" => Error(Codes.SubjectMismatch, "Die Eingaben haben sich waehrend der Pruefung geaendert."),
-                _ => Error(Codes.ToolFailure, $"Pruefwerkzeug meldet {decoded.FailureKind ?? "einen Fehler"} in Stufe {decoded.Stage}: " + FirstLine(decoded.FailureMessage)),
+                "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, "Proof open: " + FirstLine(decoded.FailureMessage)),
+                "resource-limit" => Open(Codes.ProofResourceLimit, "Time or memory budget of the proof reached."),
+                "unsupported-extraction" => Fail(rule, profile, ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: " + FirstLine(decoded.FailureMessage), e, bundle.Location),
+                "stale-input" => Error(Codes.SubjectMismatch, "The inputs changed during the check."),
+                _ => Error(Codes.ToolFailure, $"Verifier reports {decoded.FailureKind ?? "an error"} in stage {decoded.Stage}: " + FirstLine(decoded.FailureMessage)),
             };
 
             RuleResult Open(string code, string reason) => Fail(rule, profile, ResultStatus.Unknown, code, reason, e, bundle.Location) with
@@ -263,32 +269,39 @@ public static class ReleaseEvaluator
 
         if (decoded.Theorem != e.HullTheorem || e.HullSha256 is null)
         {
-            return Error(Codes.StatementMismatch, "Geprueft wurde nicht der von der Pipeline erzeugte Huellsatz.");
+            return Error(Codes.StatementMismatch, "The theorem checked was not the hull theorem generated by the pipeline.");
         }
 
         if (decoded.AssemblySha256 != subject.AssemblySha256)
         {
-            return Error(Codes.SubjectMismatch, "Das Pruefwerkzeug hat andere Bytes geprueft als im Auftrag genannt.");
+            return Error(Codes.SubjectMismatch, "The verifier checked different bytes than those named in the job.");
         }
 
         var forbidden = decoded.Axioms.Where(a => !expectations.Lock.AllowedAxioms.Contains(a, StringComparer.Ordinal)).ToList();
         if (forbidden.Count > 0)
         {
-            return Error(Codes.AxiomNotAllowed, "Nicht zugelassene Axiome: " + string.Join(", ", forbidden));
+            return Error(Codes.AxiomNotAllowed, "Axioms not allowed: " + string.Join(", ", forbidden));
         }
 
-        // 7. Sinnlose Vertraege: mindestens ein zulaessiger Fachfall muss auf der DLL bestaetigt sein.
-        if (e.Observations is not { ExamplesConfirmed: > 0 })
+        // 7. Vacuous contracts: at least one admissible business case must be confirmed on the DLL.
+        if (rule.Proof.Kind == ProofKind.Automated && rule.Examples.Count == 0)
         {
-            return Error(Codes.WitnessMissing, "Kein zulaessiger Eingang wurde bestaetigt. Eine unerfuellbare Vorbedingung besteht die Abnahme nicht.");
+            if (e.Observations is not { InDomain: > 0 })
+            {
+                return Error(Codes.EmptyDomain, "None of the checked inputs satisfies the precondition. If the Spec.Requires conditions contradict each other, the rule would be vacuously true.");
+            }
+        }
+        else if (e.Observations is not { ExamplesConfirmed: > 0 })
+        {
+            return Error(Codes.EmptyDomain, "No admissible input was confirmed. An unsatisfiable precondition does not pass acceptance.");
         }
 
-        // 8. Ebene. Ein Vertragssatz ueber den extrahierten Einstieg ist Cil; benannte Aussagen tragen die
-        //    im Katalog geschuetzte Ebene, weil ihre Definition den Uebergangssatz einschliesst.
+        // 8. Level. A contract theorem about the extracted entry point is Cil; named statements carry the
+        //    level protected in the catalog, because their definition includes the refinement theorem.
         var level = rule.Statement.Kind == "contract" ? EvidenceLevel.Cil : rule.Level;
         if (level < rule.Level)
         {
-            return Error(Codes.LevelInsufficient, $"Nachgewiesen ist die Ebene {level}, verlangt ist {rule.Level}.");
+            return Error(Codes.LevelInsufficient, $"The proven level is {level}, the required level is {rule.Level}.");
         }
 
         return new RuleResult
@@ -299,8 +312,8 @@ public static class ReleaseEvaluator
             Status = ResultStatus.Proven,
             Level = level,
             RequiredLevel = rule.Level,
-            Code = "SZ0000",
-            Reason = "Der verlangte Satz ist fuer das bezeichnete Artefakt geprueft.",
+            Code = "SIZ0000",
+            Reason = "The required theorem is checked for the named artifact.",
             ProofKind = rule.Proof.Kind.ToString(),
             Subject = subject,
             Theorem = decoded.Theorem,
@@ -310,6 +323,16 @@ public static class ReleaseEvaluator
             Tool = tool,
             Evidence = bundle.Location,
             DurationMs = e.DurationMs,
+            Run = e.Run,
+            ContractSha256 = e.ContractSha256,
+            ProofSource = e.ProofSource,
+            Strategy = e.Strategy,
+            StrategySha256 = e.StrategySha256,
+            ApplicationProofFiles = e.ApplicationProofFiles,
+            OpenGoals = 0,
+            KernelReplayed = true,
+            GoalMatched = true,
+            FreshProof = e.FreshProof,
         };
     }
 
@@ -329,13 +352,21 @@ public static class ReleaseEvaluator
             Tool = e?.Tool,
             Evidence = location,
             DurationMs = e?.DurationMs ?? 0,
+            Run = e?.Run,
+            ContractSha256 = e?.ContractSha256,
+            ProofSource = e?.ProofSource,
+            Strategy = e?.Strategy,
+            StrategySha256 = e?.StrategySha256,
+            ApplicationProofFiles = e?.ApplicationProofFiles,
+            OpenGoals = status == ResultStatus.Unknown ? 1 : null,
+            FreshProof = e?.FreshProof,
         };
 
     private static string FirstLine(string? message)
     {
         if (string.IsNullOrWhiteSpace(message))
         {
-            return "keine Meldung";
+            return "no message";
         }
 
         var line = message.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0) ?? "";

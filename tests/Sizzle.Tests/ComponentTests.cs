@@ -117,7 +117,7 @@ public sealed class HashingTests
     {
         var digest = new string('a', 64);
         Assert.AreEqual(digest, Hashing.ParseDigestFile($"{digest}  lib/A.dll\n")["lib/A.dll"]);
-        Assert.ThrowsExactly<FormatException>(() => Hashing.ParseDigestFile("kurz  a\n"));
+        Assert.ThrowsExactly<FormatException>(() => Hashing.ParseDigestFile("short  a\n"));
         Assert.ThrowsExactly<FormatException>(() => Hashing.ParseDigestFile($"{digest}  a\n{digest}  a\n"));
         Assert.ThrowsExactly<FormatException>(() => Hashing.ParseDigestFile($"{new string('A', 64)}  a\n"));
     }
@@ -180,7 +180,7 @@ public sealed class ReportDecoderTests
         try
         {
             LeanCilClient.DecodeVerifyReport(raw);
-            Assert.Fail("Ein ungueltiger Bericht wurde gelesen.");
+            Assert.Fail("An invalid report was read.");
         }
         catch (Exception e) when (e is FormatException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
         {
@@ -190,7 +190,7 @@ public sealed class ReportDecoderTests
     [TestMethod]
     public void MissingToolIsReportedNotThrown()
     {
-        var client = new LeanCilClient("leancil-gibt-es-nicht-" + Guid.NewGuid().ToString("N"), TimeSpan.FromSeconds(5));
+        var client = new LeanCilClient("leancil-does-not-exist-" + Guid.NewGuid().ToString("N"), TimeSpan.FromSeconds(5));
         var result = client.VersionAsync().GetAwaiter().GetResult();
         Assert.AreEqual(ToolOutcome.NotFound, result.Outcome);
         StringAssert.Contains(result.Diagnostic, "doctor");
@@ -206,7 +206,7 @@ public sealed class ReportDecoderTests
     [TestMethod]
     public void ArgumentsWithSpacesArePassedVerbatim()
     {
-        var directory = Directory.CreateTempSubdirectory("sizzle mit leerzeichen & sonderzeichen").FullName;
+        var directory = Directory.CreateTempSubdirectory("sizzle with spaces & special characters").FullName;
         try
         {
             var file = Path.Combine(directory, "a b;c.txt");
@@ -244,7 +244,7 @@ public sealed class ProofPolicyTests
     [TestMethod]
     public void CommentsAndStringsAreIgnored()
     {
-        const string source = "/- axiom in einem Kommentar, sorry /- verschachtelt macro -/ -/\n-- sorry\ndef s := \"axiom sorry\"\ntheorem t : True := trivial\n";
+        const string source = "/- axiom in a comment, sorry /- nested macro -/ -/\n-- sorry\ndef s := \"axiom sorry\"\ntheorem t : True := trivial\n";
         Assert.AreEqual(0, ProofPolicy.CheckSource("Invoice/X.lean", source).Count);
     }
 
@@ -315,7 +315,7 @@ public sealed class IdentityTests
         var file = Path.GetTempFileName();
         try
         {
-            File.WriteAllText(file, "keine Assembly");
+            File.WriteAllText(file, "not an assembly");
             Assert.ThrowsExactly<BadImageFormatException>(() => AssemblyInspector.Inspect(file));
         }
         finally
@@ -483,14 +483,14 @@ public sealed class ReportTests
         var console = Reports.Console(doc);
         var markdown = Reports.Markdown(doc);
         var sarif = Reports.Sarif(doc, "1.0.0");
-        StringAssert.Contains(console, "Freigabe: NEIN (Code 3)");
-        StringAssert.Contains(console, "I02   Unknown     SZ3001");
-        StringAssert.Contains(markdown, "| I02 | Regel I02 | Unknown |");
-        StringAssert.Contains(markdown, "**Freigabe: nein**");
+        StringAssert.Contains(console, "Release: NO (code 3)");
+        StringAssert.Contains(console, "I02   Unknown     SIZ3001");
+        StringAssert.Contains(markdown, "| I02 | Rule I02 | Unknown |");
+        StringAssert.Contains(markdown, "**Release: no**");
         using var parsed = System.Text.Json.JsonDocument.Parse(sarif);
         var results = parsed.RootElement.GetProperty("runs")[0].GetProperty("results");
         Assert.AreEqual(1, results.GetArrayLength());
-        Assert.AreEqual("SZ3001", results[0].GetProperty("ruleId").GetString());
+        Assert.AreEqual("SIZ3001", results[0].GetProperty("ruleId").GetString());
         Assert.AreEqual("warning", results[0].GetProperty("level").GetString());
     }
 
@@ -500,7 +500,7 @@ public sealed class ReportTests
         var doc = Document();
         var json = EvidenceJson.Write(doc);
         Assert.AreEqual(json, EvidenceJson.Write(EvidenceJson.Read<ResultDocument>(json)));
-        Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<ResultDocument>(json.Replace("\"released\"", "\"freigegeben\"")));
+        Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<ResultDocument>(json.Replace("\"released\"", "\"approved\"")));
     }
 }
 
@@ -516,6 +516,6 @@ internal static class Repo
             directory = directory.Parent;
         }
 
-        return directory?.FullName ?? throw new InvalidOperationException("Repositorywurzel nicht gefunden.");
+        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
     }
 }

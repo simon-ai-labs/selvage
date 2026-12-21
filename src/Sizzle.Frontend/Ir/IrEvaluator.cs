@@ -4,7 +4,7 @@ using System.Numerics;
 
 namespace Sizzle.Frontend.Ir
 {
-    /// <summary>Ergebnis einer Auswertung: ein Wert oder der Fehlerzustand eines geprueften Ueberlaufs.</summary>
+    /// <summary>Result of an evaluation: a value or the error state of a checked overflow.</summary>
     public readonly struct IrValue : IEquatable<IrValue>
     {
         private IrValue(bool overflow, IrType type, BigInteger number)
@@ -15,7 +15,7 @@ namespace Sizzle.Frontend.Ir
         public bool IsOverflow { get; }
         public IrType Type { get; }
 
-        /// <summary>Ganzzahlwert, bei Bool 0 oder 1.</summary>
+        /// <summary>Integer value; for Bool 0 or 1.</summary>
         public BigInteger Number { get; }
 
         public bool IsTrue => !IsOverflow && Type == IrType.Bool && Number.IsOne;
@@ -35,11 +35,11 @@ namespace Sizzle.Frontend.Ir
     }
 
     /// <summary>
-    /// Unabhaengiger Auswerter der Vertragsdarstellung (LS-15). Rechnet auf mathematischen
-    /// ganzen Zahlen und bildet Breite, Vorzeichen und Ueberlaufmodus explizit nach, statt die
-    /// C#-Operatoren des Wirtsprogramms zu verwenden. Die Lean-Semantik in
-    /// proofs/Sizzle/Expr.lean folgt denselben Regeln; tests/ContractSemantics vergleicht
-    /// beide mit kompiliertem C#.
+    /// Independent evaluator of the contract representation (LS-15). Computes on mathematical
+    /// integers and models width, sign and overflow mode explicitly, instead of using the
+    /// C# operators of the host program. The Lean semantics in
+    /// proofs/Sizzle/Expr.lean follow the same rules; tests/ContractSemantics compares
+    /// both with compiled C#.
     /// </summary>
     public static class IrEvaluator
     {
@@ -54,7 +54,7 @@ namespace Sizzle.Frontend.Ir
                 case IrKind.Param:
                     return parameters[e.Index];
                 case IrKind.Result:
-                    return result ?? throw new InvalidOperationException("Kein Ergebnis gebunden.");
+                    return result ?? throw new InvalidOperationException("No result bound.");
                 case IrKind.Widen:
                 {
                     var v = Evaluate(e.Children[0], parameters, result);
@@ -80,7 +80,7 @@ namespace Sizzle.Frontend.Ir
                         return c;
                     }
 
-                    // Nur der gewaehlte Zweig wird ausgewertet.
+                    // Only the chosen branch is evaluated.
                     return Evaluate(e.Children[c.Number.IsOne ? 1 : 2], parameters, result);
                 }
 
@@ -92,7 +92,7 @@ namespace Sizzle.Frontend.Ir
                         return l;
                     }
 
-                    // Kurzschluss: der rechte Operand wird nicht ausgewertet und kann nicht ueberlaufen.
+                    // Short-circuit: the right operand is not evaluated and cannot overflow.
                     if (e.Op == IrOp.And && l.Number.IsZero)
                     {
                         return IrValue.Of(false);
@@ -128,10 +128,10 @@ namespace Sizzle.Frontend.Ir
                 }
             }
 
-            throw new InvalidOperationException("Nicht typgepruefter Knoten " + e.Kind + "/" + e.Op + ".");
+            throw new InvalidOperationException("Node not type-checked: " + e.Kind + "/" + e.Op + ".");
         }
 
-        /// <summary>Checked: Fehlerzustand ausserhalb des Bereichs. Unchecked: modulo 2^Breite, vorzeichenbehaftet gedeutet.</summary>
+        /// <summary>Checked: error state outside the range. Unchecked: modulo 2^width, interpreted as signed.</summary>
         private static IrValue Fit(IrType type, BigInteger exact, bool isChecked)
         {
             var bits = type == IrType.Int32 ? 32 : 64;

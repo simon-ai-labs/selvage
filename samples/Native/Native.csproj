@@ -1,0 +1,6 @@
+<Project Sdk="Sizzle.Sdk">
+  <PropertyGroup>
+    <!-- Shares the Lean workspace with samples/Starter; each copy takes about 0.5 GB. -->
+    <SizzleProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SizzleProofs>
+  </PropertyGroup>
+</Project>

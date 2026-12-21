@@ -1,20 +1,20 @@
 import Sizzle.Binding
 
 /-!
-# Standardbeweise (LS-22)
+# Standard proofs (LS-22)
 
-Strukturlemmata, die `Holds` ueber die Knoten eines Vertrags zerlegen, und die Taktik
-`sz_unfold`, die ein Vertragspraedikat auf konkreten Argumenten in eine Aussage ueber
-mathematische ganze Zahlen ueberfuehrt. Danach schliesst `omega` lineare Ganzzahlarithmetik.
+Structural lemmas that decompose `Holds` over the nodes of a contract, and the tactic
+`sz_unfold`, which turns a contract predicate on concrete arguments into a statement about
+mathematical integers. After that `omega` closes linear integer arithmetic.
 
-Die Zerlegung ist begrenzt: `sz_unfold` ist ein einzelner `simp only`-Aufruf ueber eine feste
-Lemmamenge, ohne Suche. Ein nicht geschlossenes Ziel bleibt als Restziel stehen und wird
-von der Pipeline als `Unknown` gemeldet; ein erlaubter Handbeweis kann es schliessen.
+The decomposition is bounded: `sz_unfold` is a single `simp only` call over a fixed
+lemma set, without search. A goal that is not closed remains as a residual goal and is
+reported by the pipeline as `Unknown`; a permitted handwritten proof can close it.
 -/
 
 namespace Sizzle
 
-/-- Das Praedikat wertet fehlerfrei zu `false` aus. -/
+/-- The predicate evaluates to `false` without error. -/
 def Fails (params : List Val) (result : Option Val) (predicate : Expr) : Prop :=
   eval params result predicate = .ok (.bool false)
 
@@ -113,13 +113,13 @@ theorem fails_not : Fails ps r (.unary .not c a) ↔ Holds ps r a := by
     | int32 _ => simp [unop]
     | int64 _ => simp [unop]
 
-/-- Eine typgerechte Argumentliste fuer zwei `long`-Parameter besteht aus zwei 64-Bit-Werten. -/
+/-- A well-typed argument list for two `long` parameters consists of two 64-bit values. -/
 theorem args_int64_int64 {args : List Val} (typed : args.map Val.ty = [.int64, .int64]) :
     ∃ x y : BitVec 64, args = [.int64 x, .int64 y] := by
   match args, typed with
   | [.int64 x, .int64 y], _ => exact ⟨x, y, rfl⟩
 
-/-- Eine typgerechte Argumentliste fuer zwei `int`-Parameter besteht aus zwei 32-Bit-Werten. -/
+/-- A well-typed argument list for two `int` parameters consists of two 32-bit values. -/
 theorem args_int32_int32 {args : List Val} (typed : args.map Val.ty = [.int32, .int32]) :
     ∃ x y : BitVec 32, args = [.int32 x, .int32 y] := by
   match args, typed with
@@ -141,23 +141,23 @@ theorem toInt_range_32 (x : BitVec 32) : -2 ^ 31 ≤ x.toInt ∧ x.toInt < 2 ^ 3
   have h2 := BitVec.toInt_lt (x := x)
   constructor <;> omega
 
-/-- Ein 32-Bit-Wert mit bekannter Ganzzahldeutung ist das zugehoerige Literal. Damit lassen sich
-    endliche Wertebereiche vollstaendig aufzaehlen. -/
+/-- A 32-bit value with a known integer interpretation is the corresponding literal. This allows
+    finite value ranges to be enumerated completely. -/
 theorem eq_ofInt_32 {x : BitVec 32} {n : Int} (h : x.toInt = n) : x = BitVec.ofInt 32 n := by
   rw [← h, BitVec.ofInt_toInt]
 
 theorem eq_ofInt_64 {x : BitVec 64} {n : Int} (h : x.toInt = n) : x = BitVec.ofInt 64 n := by
   rw [← h, BitVec.ofInt_toInt]
 
-/-- Ueberfuehrt `Holds`/`Fails` auf konkreten Argumenten in Ganzzahlaussagen.
-    `sz_unfold` wirkt auf das Ziel, `sz_unfold at h` auf eine Hypothese. -/
+/-- Turns `Holds`/`Fails` on concrete arguments into integer statements.
+    `sz_unfold` acts on the goal, `sz_unfold at h` on a hypothesis. -/
 syntax "sz_unfold" (" at " ident)? : tactic
 
 macro_rules
   | `(tactic| sz_unfold) => `(tactic| (
-      -- Phase 1: nur die Struktur zerlegen, Blaetter bleiben als `Holds`/`Fails` stehen.
+      -- Phase 1: decompose only the structure, leaves remain as `Holds`/`Fails`.
       try simp only [holds_and, holds_or, holds_cond, holds_not, fails_and, fails_or, fails_not]
-      -- Phase 2: Blaetter auswerten.
+      -- Phase 2: evaluate the leaves.
       simp only [Holds, Fails, eval, binop, unop, fit64, fit32, Val.ty,
         List.getElem?_cons_zero, List.getElem?_cons_succ, List.getElem?_nil,
         ite_true, ite_false, reduceIte, reduceCtorEq,
@@ -173,19 +173,31 @@ macro_rules
         decide_eq_true_eq, decide_eq_false_iff_not, Bool.not_eq_true', Bool.not_eq_false',
         BitVec.toInt_zero, BitVec.reduceToInt, ge_iff_le, gt_iff_lt] at $h:ident))
 
-/-- Schliesst die nach `sz_unfold` verbleibende lineare Ganzzahlaussage. Bereichsbedingungen
-    geprüfter Arithmetik und `toInt (ofInt n)` werden mit `omega` als Nebenbedingung entladen;
-    dafuer muessen die Wertebereiche der beteiligten Variablen im Kontext stehen
-    (`toInt_range_64`). Was `omega` nicht entscheidet, bleibt als Restziel offen. -/
+/-- Closes the linear integer statement remaining after `sz_unfold`. Range conditions
+    of checked arithmetic and `toInt (ofInt n)` are discharged with `omega` as a side condition;
+    for this the value ranges of the variables involved must be in the context
+    (`toInt_range_64`). Whatever `omega` does not decide remains open as a residual goal. -/
 macro "sz_arith" : tactic => `(tactic| (
   try simp (disch := omega) only [ite_eq_left, ite_eq_right, toInt_ofInt_64, toInt_ofInt_32, BitVec.toInt_zero, BitVec.reduceToInt,
     Except.ok.injEq, Val.bool.injEq, decide_eq_true_eq, decide_eq_false_iff_not, reduceCtorEq,
     ge_iff_le, gt_iff_lt, and_true, true_and, and_false, false_and, or_false, false_or]
   try omega))
 
+/-- Evaluates checked arithmetic in a hypothesis: `toInt (ofInt n)` becomes `n` as soon as
+    `omega` shows from the rest of the context that `n` is representable. For this the hypothesis
+    remains as a copy in the context. -/
+syntax "sz_facts" " at " ident : tactic
+
+macro_rules
+  | `(tactic| sz_facts at $h:ident) => `(tactic| (
+      have hcopy := $h
+      try simp (disch := omega) only [ite_eq_left, ite_eq_right, toInt_ofInt_64, toInt_ofInt_32, BitVec.toInt_zero, BitVec.reduceToInt,
+        Except.ok.injEq, Val.bool.injEq, decide_eq_true_eq, decide_eq_false_iff_not, reduceCtorEq,
+        ge_iff_le, gt_iff_lt, and_true, true_and, and_false, false_and, or_false, false_or] at $h:ident))
+
 end Sizzle
 
-/-! Selbsttest der Zerlegung am Vertrag I01. -/
+/-! Self-test of the decomposition on contract I01. -/
 section SelfTest
 open Sizzle
 

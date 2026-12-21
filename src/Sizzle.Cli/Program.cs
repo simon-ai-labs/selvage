@@ -9,26 +9,29 @@ namespace Sizzle.Cli;
 public static class Program
 {
     private const string Usage = """
-        sizzle - formale Nachweise fuer bestehende C#-Projekte
+        sizzle - formal evidence for existing C# projects
 
-          sizzle init      --proofs <verzeichnis> --name <Assembly> --lock <datei> [--library <verzeichnis>]
-                              Legt das Lean-Paket eines Projekts an und baut die Bibliothek Sizzle.
-          sizzle doctor    --lock <datei> [--leancil <pfad>] [--proofs <verzeichnis>]
-          sizzle inspect   <assembly.dll> [--method <signatur>]
-          sizzle bind      --contracts <projekt.csproj> [--framework <tfm>] [--out <contract.ir.json>]
-          sizzle emit-lean --contracts <projekt.csproj> [--framework <tfm>] --rule <ID>
-          sizzle verify    --project <projekt.csproj>... --lock <datei> --proofs <verzeichnis> --out <verzeichnis>
-                              [--profile <name>] [--format text|msbuild] [--unproved]
-                              Regeln stehen als [Rule]/[Requires]/[Ensures] an den Methoden; die DLL baut der Aufruf selbst.
-          sizzle verify    --catalog <datei> --lock <datei> --profile <name> --proofs <verzeichnis> --out <verzeichnis>
-                              --assembly <Name>=<pfad.dll> [--contracts <projekt.csproj>] [--delivered <Name>=<pfad.dll>]
-                              [--rule <ID>]... [--timeout <sekunden>] [--fresh] [--no-probe] [--leancil <pfad>]
-          sizzle catalog   --project <projekt.csproj>... [--profile <name>] [--out <datei>]
-                              Schreibt die aus dem Quelltext abgeleitete Sollmenge.
-          sizzle check     (wie verify) entscheidet nur ueber vorhandene Nachweise und prueft nichts neu
+          sizzle init      --proofs <directory> --name <Assembly> --lock <file> [--library <directory>]
+                              Creates the Lean package of a project and builds the Sizzle library.
+          sizzle doctor    --lock <file> [--leancil <path>] [--proofs <directory>]
+          sizzle inspect   <assembly.dll> [--method <signature>]
+          sizzle bind      --contracts <project.csproj> [--framework <tfm>] [--out <contract.ir.json>]
+          sizzle emit-lean --contracts <project.csproj> [--framework <tfm>] --rule <ID>
+          sizzle verify    --project <project.csproj>... --lock <file> --proofs <directory> --out <directory>
+                              [--profile <name>] [--format text|msbuild]
+                              [--required <sizzle.required.json>]
+                              Rules are written as [Verify] with Spec.Requires/Spec.Ensures in the methods; Sizzle generates the proof.
+          sizzle accept    (like verify) release run: two separate fresh runs, both must prove everything
+          sizzle approve   --project <project.csproj> --required <file>  records the required rules as the required set
+          sizzle verify    --catalog <file> --lock <file> --profile <name> --proofs <directory> --out <directory>
+                              --assembly <Name>=<path.dll> [--contracts <project.csproj>] [--delivered <Name>=<path.dll>]
+                              [--rule <ID>]... [--timeout <seconds>] [--fresh] [--no-probe] [--leancil <path>]
+          sizzle catalog   --project <project.csproj>... [--profile <name>] [--out <file>]
+                              Writes the required set derived from the source code.
+          sizzle check     (like verify) only decides on existing evidence and re-verifies nothing
 
-        Rueckgabecodes: 0 erfuellt, 2 widerlegt, 3 offen oder nicht unterstuetzt, 4 technischer Fehler.
-        Sind mehrere Zustaende vorhanden, gilt 4 vor 2 vor 3.
+        Exit codes: 0 satisfied, 2 refuted, 3 open or unsupported, 4 technical error.
+        If several states are present, 4 takes precedence over 2, and 2 over 3.
         """;
 
     public static async Task<int> Main(string[] args)
@@ -52,6 +55,8 @@ public static class Program
                 "emit-lean" => await EmitLeanAsync(Arguments.Parse(rest)).ConfigureAwait(false),
                 "verify" => await VerifyPipeline.RunAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
                 "check" => await VerifyPipeline.DecideAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
+                "accept" => await VerifyPipeline.AcceptAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
+                "approve" => await VerifyPipeline.ApproveAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
                 "catalog" => await CatalogAsync(Arguments.Parse(rest)).ConfigureAwait(false),
                 "init" => await InitAsync(Arguments.Parse(rest)).ConfigureAwait(false),
                 "--version" => Version(),
@@ -60,7 +65,7 @@ public static class Program
         }
         catch (ArgumentException e)
         {
-            Console.Error.WriteLine("Fehler: " + e.Message);
+            Console.Error.WriteLine("Error: " + e.Message);
             return ExitCodes.TechnicalError;
         }
     }
@@ -83,7 +88,7 @@ public static class Program
 
     private static int Unknown(string command)
     {
-        Console.Error.WriteLine($"Unbekannter Befehl '{command}'.\n\n{Usage}");
+        Console.Error.WriteLine($"Unknown command '{command}'.\n\n{Usage}");
         return ExitCodes.TechnicalError;
     }
 
@@ -94,7 +99,6 @@ public static class Program
             CatalogPath = a.Single("catalog"),
             Projects = a.Many("project").Select(Path.GetFullPath).ToList(),
             Format = a.Single("format") ?? "text",
-            Unproved = a.Flag("unproved"),
             LockPath = a.Required("lock"),
             Profile = a.Single("profile") ?? "net11-release",
             ProofRoot = Path.GetFullPath(a.Required("proofs")),
@@ -104,6 +108,7 @@ public static class Program
             Assemblies = a.Pairs("assembly"),
             Delivered = a.Pairs("delivered"),
             Fresh = a.Flag("fresh"),
+            RequiredPath = a.Single("required"),
             Probe = !a.Flag("no-probe"),
             OnlyRules = a.Many("rule").Count == 0 ? null : a.Many("rule").ToHashSet(StringComparer.Ordinal),
         };
@@ -121,13 +126,13 @@ public static class Program
         return options;
     }
 
-    /// <summary>Schreibt die aus dem Quelltext abgeleitete Sollmenge, zum Beispiel fuer ein Review.</summary>
+    /// <summary>Writes the required set derived from the source code, for example for a review.</summary>
     private static async Task<int> CatalogAsync(Arguments a)
     {
         var projects = a.Many("project").Select(Path.GetFullPath).ToList();
         if (projects.Count == 0)
         {
-            throw new ArgumentException("Die Option --project fehlt.");
+            throw new ArgumentException("The option --project is missing.");
         }
 
         var result = await CodeCatalog.BuildAsync(projects, a.Single("profile") ?? "net11-release").ConfigureAwait(false);
@@ -135,7 +140,7 @@ public static class Program
         a.RejectUnused();
         foreach (var error in result.Errors)
         {
-            Console.Error.WriteLine("Fehler: " + error);
+            Console.Error.WriteLine("Error: " + error);
         }
 
         if (result.Catalog is null)
@@ -159,7 +164,7 @@ public static class Program
 
     private static int Inspect(Arguments a)
     {
-        var path = a.Positional(0) ?? throw new ArgumentException("inspect erwartet den Pfad einer Assembly.");
+        var path = a.Positional(0) ?? throw new ArgumentException("inspect expects the path of an assembly.");
         AssemblyFacts facts;
         try
         {
@@ -187,10 +192,10 @@ public static class Program
         Console.Out.WriteLine($"Assembly   {facts.Name}");
         Console.Out.WriteLine($"SHA-256    {facts.Sha256}");
         Console.Out.WriteLine($"MVID       {facts.Mvid}");
-        Console.Out.WriteLine($"Profil     {facts.TargetFramework}/{facts.Configuration}");
+        Console.Out.WriteLine($"Profile    {facts.TargetFramework}/{facts.Configuration}");
         foreach (var (name, digest) in facts.References)
         {
-            Console.Out.WriteLine($"Referenz   {name} {digest}");
+            Console.Out.WriteLine($"Reference  {name} {digest}");
         }
 
         foreach (var method in facts.Methods.Where(m => m.IsStatic && m.HasBody))
@@ -238,7 +243,7 @@ public static class Program
                 Console.Error.WriteLine(error);
             }
 
-            Console.Error.WriteLine($"{Codes.ContractMissing}: Die Regel {id} ist im Vertragsprojekt nicht vorhanden.");
+            Console.Error.WriteLine($"{Codes.ContractMissing}: The rule {id} is not present in the contract project.");
             return ExitCodes.TechnicalError;
         }
 
@@ -252,18 +257,18 @@ public static class Program
         void Line(bool good, string text)
         {
             ok &= good;
-            Console.Out.WriteLine((good ? "  ok     " : "  FEHLT  ") + text);
+            Console.Out.WriteLine((good ? "  ok       " : "  MISSING  ") + text);
         }
 
         ToolchainLock? toolLock = null;
         try
         {
             toolLock = EvidenceJson.Read<ToolchainLock>(await File.ReadAllTextAsync(a.Required("lock")).ConfigureAwait(false));
-            Line(true, $"Werkzeugfestlegung gelesen: LeanCIL {toolLock.LeanCil.Revision[..12]}, {toolLock.LeanToolchain}");
+            Line(true, $"Toolchain lock read: LeanCIL {toolLock.LeanCil.Revision[..12]}, {toolLock.LeanToolchain}");
         }
         catch (Exception e) when (e is IOException or System.Text.Json.JsonException)
         {
-            Line(false, "Werkzeugfestlegung nicht lesbar: " + e.Message);
+            Line(false, "Toolchain lock is not readable: " + e.Message);
         }
 
         var client = new LeanCilClient(a.Single("leancil") ?? Environment.GetEnvironmentVariable("SIZZLE_LEANCIL") ?? "leancil", TimeSpan.FromMinutes(1));
@@ -274,13 +279,13 @@ public static class Program
         }
         else
         {
-            Line(true, $"leancil {version.Value.Version} gefunden");
+            Line(true, $"leancil {version.Value.Version} found");
             if (toolLock is not null)
             {
-                Line(version.Value.Revision == toolLock.LeanCil.Revision, $"LeanCIL-Revision {version.Value.Revision} (festgelegt {toolLock.LeanCil.Revision})");
-                Line(version.Value.LeanToolchain == toolLock.LeanToolchain, $"Lean-Toolchain {version.Value.LeanToolchain} (festgelegt {toolLock.LeanToolchain})");
+                Line(version.Value.Revision == toolLock.LeanCil.Revision, $"LeanCIL revision {version.Value.Revision} (pinned {toolLock.LeanCil.Revision})");
+                Line(version.Value.LeanToolchain == toolLock.LeanToolchain, $"Lean toolchain {version.Value.LeanToolchain} (pinned {toolLock.LeanToolchain})");
                 Line(toolLock.LeanCil.PackageVersion is null || toolLock.LeanCil.PackageVersion == version.Value.Version,
-                    $"Paketversion {version.Value.Version} (festgelegt {toolLock.LeanCil.PackageVersion ?? "nicht festgelegt"})");
+                    $"Package version {version.Value.Version} (pinned {toolLock.LeanCil.PackageVersion ?? "not pinned"})");
             }
         }
 
@@ -290,30 +295,30 @@ public static class Program
         {
             var wanted = toolLock.VerifierSdk.Version;
             var band = wanted[..wanted.LastIndexOf('.')];
-            Line(sdks.Any(s => s.StartsWith(band, StringComparison.Ordinal)), $".NET SDK {wanted} fuer den Pruefer (vorhanden: {string.Join(", ", sdks)})");
+            Line(sdks.Any(s => s.StartsWith(band, StringComparison.Ordinal)), $".NET SDK {wanted} for the verifier (present: {string.Join(", ", sdks)})");
         }
 
         if (a.Single("proofs") is { } proofs)
         {
-            Line(File.Exists(Path.Combine(proofs, "lake-manifest.json")), "proofs/lake-manifest.json vorhanden");
-            Line(Directory.Exists(Path.Combine(proofs, ".lake", "packages", "leancil")), "LeanCIL-Abhaengigkeit des Beweispakets aufgeloest (sonst: 'lake update' in proofs/)");
+            Line(File.Exists(Path.Combine(proofs, "lake-manifest.json")), "proofs/lake-manifest.json present");
+            Line(Directory.Exists(Path.Combine(proofs, ".lake", "packages", "leancil")), "LeanCIL dependency of the proof package resolved (otherwise: 'lake update' in proofs/)");
             var violations = ProofPolicy.Check(proofs);
-            Line(violations.Count == 0, violations.Count == 0 ? "Quelltextregeln der Beweismodule eingehalten" : $"{violations[0].File}:{violations[0].Line}: {violations[0].Message}");
+            Line(violations.Count == 0, violations.Count == 0 ? "Source rules of the proof modules observed" : $"{violations[0].File}:{violations[0].Line}: {violations[0].Message}");
         }
 
         a.RejectUnused();
-        Console.Out.WriteLine(ok ? "Umgebung vollstaendig." : "Umgebung unvollstaendig; Pruefungen wuerden mit SZ4009 oder SZ4010 enden.");
+        Console.Out.WriteLine(ok ? "Environment complete." : "Environment incomplete; verification runs would end with SIZ4009 or SIZ4010.");
         return ok ? 0 : ExitCodes.TechnicalError;
     }
 }
 
-/// <summary>Einfache, strenge Argumentanalyse: unbekannte Optionen sind ein Fehler.</summary>
+/// <summary>Simple, strict argument parsing: unknown options are an error.</summary>
 public sealed class Arguments
 {
     private readonly Dictionary<string, List<string>> _options = new(StringComparer.Ordinal);
     private readonly List<string> _positional = [];
     private readonly HashSet<string> _used = new(StringComparer.Ordinal);
-    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { "fresh", "no-probe", "unproved" };
+    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { "fresh", "no-probe" };
 
     public static Arguments Parse(string[] args)
     {
@@ -342,7 +347,7 @@ public sealed class Arguments
             }
             else
             {
-                throw new ArgumentException($"Die Option --{name} erwartet einen Wert.");
+                throw new ArgumentException($"The option --{name} expects a value.");
             }
         }
 
@@ -364,11 +369,11 @@ public sealed class Arguments
         {
             0 => null,
             1 => values[0],
-            _ => throw new ArgumentException($"Die Option --{name} darf nur einmal angegeben werden."),
+            _ => throw new ArgumentException($"The option --{name} may be given only once."),
         };
     }
 
-    public string Required(string name) => Single(name) ?? throw new ArgumentException($"Die Option --{name} fehlt.");
+    public string Required(string name) => Single(name) ?? throw new ArgumentException($"The option --{name} is missing.");
 
     public bool Flag(string name) => Many(name).Count > 0;
 
@@ -380,7 +385,7 @@ public sealed class Arguments
             var split = value.IndexOf('=');
             if (split <= 0 || !result.TryAdd(value[..split], Path.GetFullPath(value[(split + 1)..])))
             {
-                throw new ArgumentException($"--{name} erwartet <Name>=<Pfad>, je Name einmal: '{value}'.");
+                throw new ArgumentException($"--{name} expects <Name>=<path>, once per name: '{value}'.");
             }
         }
 
@@ -392,7 +397,7 @@ public sealed class Arguments
         var unknown = _options.Keys.Where(k => !_used.Contains(k)).ToList();
         if (unknown.Count > 0)
         {
-            throw new ArgumentException("Unbekannte Option: --" + string.Join(", --", unknown));
+            throw new ArgumentException("Unknown option: --" + string.Join(", --", unknown));
         }
     }
 }

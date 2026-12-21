@@ -2,82 +2,85 @@ using System.Text.Json.Serialization;
 
 namespace Sizzle.Evidence;
 
-/// <summary>Ergebnisstatus einer Pflichtregel (Abschnitt 18 des Umsetzungsplans).</summary>
+/// <summary>Result status of a required rule (section 18 of the implementation plan).</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ResultStatus>))]
 public enum ResultStatus
 {
-    /// <summary>Genau der verlangte Satz wurde fuer das bezeichnete Artefakt unter freigegebenen Annahmen geprueft.</summary>
+    /// <summary>Exactly the required theorem was checked for the named artifact under approved assumptions.</summary>
     Proven,
 
-    /// <summary>Ein auf der zugehoerigen DLL reproduzierbarer Gegenfall verletzt die Regel.</summary>
+    /// <summary>A counterexample reproducible on the corresponding DLL violates the rule.</summary>
     Refuted,
 
-    /// <summary>Beweis offen, Zeitbudget erschoepft oder Analyse im gewaehlten Verfahren unentscheidbar.</summary>
+    /// <summary>Proof open, time budget exhausted or analysis undecidable in the chosen strategy.</summary>
     Unknown,
 
-    /// <summary>Ein benoetigter Typ, Aufruf oder Opcode liegt ausserhalb des freigegebenen Profils.</summary>
+    /// <summary>A required type, call or opcode lies outside the approved profile.</summary>
     Unsupported,
 
-    /// <summary>Fehlende Ergebnisse, Toolabsturz, uneindeutige Zuordnung, veralteter Nachweis oder ungueltiges Format.</summary>
+    /// <summary>Missing results, tool crash, ambiguous assignment, stale evidence or invalid format.</summary>
     Error,
 }
 
-/// <summary>Nachgewiesene Ebene. Tests und begrenzte Suche sind Beobachtungen und heben nie eine Ebene an.</summary>
+/// <summary>Proven level. Tests and bounded search are observations and never raise a level.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<EvidenceLevel>))]
 public enum EvidenceLevel
 {
     None = 0,
 
-    /// <summary>Theorem ueber ein abstraktes Modell.</summary>
+    /// <summary>Theorem about an abstract model.</summary>
     Model = 1,
 
-    /// <summary>Nachweis zum extrahierten CIL-Einstieg.</summary>
+    /// <summary>Evidence for the extracted CIL entry point.</summary>
     Cil = 2,
 
-    /// <summary>Modellaussage, ueber einen bewiesenen Uebergangssatz mit dem CIL-Einstieg verbunden.</summary>
+    /// <summary>Model statement, connected to the CIL entry point by a proven refinement theorem.</summary>
     CilRefinement = 3,
 }
 
-/// <summary>Wie der Nachweis einer Regel entsteht.</summary>
+/// <summary>How the evidence for a rule is produced.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ProofKind>))]
 public enum ProofKind
 {
-    /// <summary>Standardtaktik aus proofs/Sizzle/Tactics.lean.</summary>
+    /// <summary>Standard tactic from proofs/Sizzle/Tactics.lean.</summary>
     Automated,
 
-    /// <summary>Von Hand gefuehrter und im Review geprueften Beweis.</summary>
+    /// <summary>Proof written by hand and checked in review.</summary>
     Manual,
 }
 
-/// <summary>Stabile Diagnosekennungen der CLI. Die erste Ziffer ordnet den Status zu.</summary>
+/// <summary>Stable diagnostic codes of the CLI. The first digit maps to the status.</summary>
 public static class Codes
 {
-    public const string UnsupportedExtraction = "SZ1101";
-    public const string Refuted = "SZ2001";
-    public const string ExampleViolated = "SZ2002";
-    public const string ProofOpen = "SZ3001";
-    public const string ProofResourceLimit = "SZ3002";
-    public const string MissingResult = "SZ4001";
-    public const string SubjectMismatch = "SZ4002";
-    public const string CatalogInvalid = "SZ4003";
-    public const string ContractMismatch = "SZ4004";
-    public const string TargetNotFound = "SZ4005";
-    public const string TargetAmbiguous = "SZ4006";
-    public const string ReportInvalid = "SZ4007";
-    public const string AxiomNotAllowed = "SZ4008";
-    public const string ToolchainMismatch = "SZ4009";
-    public const string ToolFailure = "SZ4010";
-    public const string ProofPolicy = "SZ4011";
-    public const string StatementMismatch = "SZ4012";
-    public const string LevelInsufficient = "SZ4013";
-    public const string WitnessMissing = "SZ4014";
-    public const string ContractMissing = "SZ4015";
-    public const string ProfileMismatch = "SZ4016";
-    public const string EvidenceTampered = "SZ4017";
-    public const string Timeout = "SZ3003";
+    public const string UnsupportedExtraction = "SIZ1101";
+    public const string Refuted = "SIZ2001";
+    public const string ExampleViolated = "SIZ2002";
+    public const string ProofOpen = "SIZ3001";
+    public const string ProofResourceLimit = "SIZ3002";
+    public const string MissingComponent = "SIZ4001";
+    public const string MissingResult = "SIZ4018";
+    public const string SubjectMismatch = "SIZ4002";
+    public const string RequiredMissing = "SIZ4003";
+    public const string CatalogInvalid = "SIZ4019";
+    public const string ContractMismatch = "SIZ4004";
+    public const string TargetNotFound = "SIZ4005";
+    public const string TargetAmbiguous = "SIZ4006";
+    public const string ReportInvalid = "SIZ4007";
+    public const string AxiomNotAllowed = "SIZ4008";
+    public const string ToolchainMismatch = "SIZ4009";
+    public const string ToolFailure = "SIZ4010";
+    public const string ProofPolicy = "SIZ4011";
+    public const string StatementMismatch = "SIZ4012";
+    public const string LevelInsufficient = "SIZ4013";
+    public const string WitnessMissing = "SIZ4014";
+    public const string ContractMissing = "SIZ4015";
+    public const string ProfileMismatch = "SIZ4016";
+    public const string EvidenceTampered = "SIZ4017";
+    public const string Timeout = "SIZ3001";
+    public const string EmptyDomain = "SIZ1003";
 }
 
-/// <summary>Rueckgabecodes der eigenen CLI. Vorrang 4 vor 2 vor 3.</summary>
+/// <summary>Exit codes of Sizzle's own CLI. Precedence: 4 before 2 before 3.</summary>
 public static class ExitCodes
 {
     public const int Fulfilled = 0;

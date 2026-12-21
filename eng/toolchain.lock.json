@@ -13,5 +13,5 @@
   "allowedAxioms": ["propext", "Quot.sound", "Classical.choice"],
   "verifyReportSchema": 2,
   "manifestSchemas": ["3"],
-  "notes": "LeanCIL wird aus der festgelegten Revision lokal gepackt; Entwicklungspakete tragen einen Zeitstempel in der Version, deshalb bindet die Festlegung die Revision und nicht die Paketversion. Jede Aenderung dieser Datei braucht ein Review und einen vollstaendigen Abnahmelauf."
+  "notes": "LeanCIL is packed locally from the pinned revision; development packages carry a timestamp in the version, so the lock binds the revision and not the package version. Every change to this file needs a review and a full acceptance run."
 }

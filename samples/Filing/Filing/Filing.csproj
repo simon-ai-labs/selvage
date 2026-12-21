@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Entscheidungskern des Prozesspiloten (LS-31). Zustandslos, ohne Datenbank, Identitaetspruefung
-    oder Netzwerk. FilingVariant baut eine der sechs Fehlervarianten in ein eigenes Verzeichnis.
+    Decision core of the process pilot (LS-31). Stateless, without database, identity checks
+    or network. FilingVariant builds one of the six broken variants into its own directory.
   -->
   <Import Project="$(MSBuildThisFileDirectory)..\..\..\eng\build\Product.props" />
   <PropertyGroup>
@@ -13,7 +13,7 @@
     <ArtifactsProjectName>Filing.Mutant.$(FilingVariant)</ArtifactsProjectName>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Vertragsattribute und Analyzer: Regeln stehen direkt an der Methode. -->
+    <!-- Contract language and analyzer. -->
     <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\..\src\Sizzle.Contracts\Sizzle.Contracts.csproj" />
     <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\..\src\Sizzle.Analyzers\Sizzle.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>

@@ -1,0 +1,5 @@
+# LuaLaTeX is required (fontspec, Inter).  Build:  latexmk
+$pdf_mode = 4;
+@default_files = ("Sizzle-EN.tex");
+$out_dir = ".build";
+$clean_ext = "out toc listing";

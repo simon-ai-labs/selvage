@@ -1,55 +1,83 @@
-# Stand des Piloten gegen den Umsetzungsplan
+# State of the pilot against the implementation plan
 
-Stand: 2026-12-20, Branch `feat/pilot-g01-g12`. Diese Seite nennt, was gebaut und geprueft ist und
-was fehlt.
+As of: 2026-12-20, branch `feat/pilot-g01-g12`. This page names what is built and verified and
+what is missing.
 
-**Abweichung vom Plan:** Regeln stehen als Attribute an der Methode und werden im Build geprueft;
-das getrennte Vertragsprojekt und der von Hand gepflegte Katalog des Plans entfallen
-([ADR-01](adr/ADR-01-vertragssprache.md)). Zeitplan, Personentage und Freigaben des Plans sind hier nicht abgebildet.
+**Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Sizzle
+generates every proof itself. Handwritten proofs, the attributes `[Rule]`/`[Requires]`/`[Ensures]`
+with strings, the switch `SizzleUnproved` and the proof skill are removed; under `proofs/` the
+repository contains only the general library `Sizzle`.
 
-## Geprueft
+## Verified
 
-| Etappe | Ergebnis | Wie geprueft |
+Everything was run natively on Windows, with the package `Sizzle.Sdk` from this state.
+
+| What | Result |
+|---|---|
+| Unit tests | 643 of 643 passed (409 + 187 + 47). The project `tests/Sizzle.E2E.Tests` was not run |
+| `samples/Invoice/Acceptance/run.sh` | passed: `Outstanding`, `ApplyDiscount`, `Gross` proven; the broken variants I01 to I03 are refuted with named inputs |
+| `samples/Filing/Acceptance/run.sh` | passed: `Decide` proven; the broken variants M1 to M6 are refuted with input, actual and expected value |
+| `samples/Starter` | 4 of 4 methods proven |
+| `samples/Examples` | 10 of 10 methods proven |
+| `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
+| `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements (run before the messages were translated to English) |
+| Project from the template (`dotnet new sizzle`) | created, built and proven, 1 of 1 method (run before the translation) |
+| Reference model `reference/check_workflow.py --check` | passed (10 states, 60 transitions, 6 of 6 broken variants) |
+| VS Code | a disallowed call in the contract is marked red in the editor; the build task was not triggered |
+
+## State against the 15 acceptance criteria
+
+| No. | Criterion | State |
 |---|---|---|
-| G01 Werkzeugstand | LeanCIL an fester Revision gebaut, Add-Beispiel von LeanCIL verifiziert, `eng/toolchain.lock.json` | `leancil verify`, `sizzle doctor` |
-| G02 Machbarkeit | `Invoice.Amounts.Outstanding` mit CIL-Satz ueber alle Eingaben | `sizzle verify`, Regel I01 |
-| G03 Vertraege | Attribute an der Methode, Binder, IR v1, Analyzer SZ1001 bis SZ1010 mit zeichengenauer Fundstelle | 34 Tests |
-| G04 Satzbindung | Erzeugter Solltyp, Huelle, vier Gegenproben | `tests/adversarial/Statement/run.sh` |
-| G05 Nachweis und Freigabe | Sollmenge aus dem Quelltext, Nachweisformat, Soll-Ist-Abgleich, Berichte, CLI | 106 Tests |
-| Pruefung im Build | `dotnet build -p:SizzleVerifyOnBuild=true` prueft die gebaute DLL; Fehler erscheinen an der Methode; `SizzleUnproved` macht offene Beweise zu Warnungen | `samples/Invoice/Acceptance/run.sh` |
-| Nativ unter Windows | `dotnet build -c Release -p:SizzleVerifyOnBuild=true` beweist I01 bis I03 ohne WSL; die Fehlervariante I01 bricht den Build ab | erster Lauf 17 Minuten (einmaliger Bau der LeanCIL-Bibliothek), danach 10 Sekunden |
-| SDK-Paket | `<Project Sdk="Sizzle.Sdk" />` baut und prueft `samples/Starter`: legt das Lean-Paket an, beweist S01; der Analyzer meldet einen Tippfehler im Vertrag an der Stelle im Attribut | im Container und nativ unter Windows (erster Build 6 Minuten, danach 5 Sekunden) |
-| Kompilierungscontainer | `sizzle-build` uebersetzt in fuenf Stufen; Invoice freigegeben, Fehlervariante mit Code 2 abgelehnt | `eng/docker/Dockerfile.build`, Image 14,1 GB |
-| G06 Rechnungspilot | I01 bis I03 `Proven`, drei Fehlervarianten brechen den Build, acht Manipulationsfaelle abgelehnt | `samples/Invoice/Acceptance/run.sh` |
-| G07 Fachmodell | Lean-Modell, F01 bis F07 am Modell, Spursaetze, Python-Referenzmodell | `lake build Filing`, `reference/check_workflow.py --check` |
-| G08 Uebergangssatz | `Filing.Core.Decide` stimmt fuer alle 2^64 Eingaben mit dem Modell ueberein; F01 bis F07 `Proven` auf Ebene CilRefinement | `sizzle verify`, 37 Tests, `samples/Filing/Acceptance/run.sh` |
+| 1 | New project | partial: `dotnet new sizzle -n Name` creates the project (run). Lean, LeanCIL and the SDK 11 still come from `eng/setup/install.ps1`. The SDK package is on no feed: the setup places it in `%USERPROFILE%\.sizzle\packages` and the template's `nuget.config` points there; no GitHub release is published yet |
+| 2 | Existing project | verified: a new `[Verify]` method is found and proven without registration |
+| 3 | Wrong version | verified: `SIZ2001` at the `return` line with named inputs, actual value, expected value and the violated postcondition with its location |
+| 4 | Correction | verified: after the correction the next build proves; old evidence is removed automatically |
+| 5 | Wrong type | not verified |
+| 6 | Disallowed call | verified: `SIZ1002` at line and column in the build and as a red marker in the VS Code editor |
+| 7 | Contradictory rules | partial: `SIZ1003` when none of the tried inputs satisfies the precondition (search, no proof of unsatisfiability) |
+| 8 | Timeout | observed once: a build of `samples/Starter` hit the 900 s limit while Lean rebuilt its library and reported `SIZ3001 ... is not proven. Timeout after 900 s`, without a counterexample; the next build proved all rules. Not triggered deliberately |
+| 9 | Missing verifier | present (`SIZ4001`), not triggered in this version |
+| 10 | Removed required rule | verified: `SIZ4003` as soon as a rule from `sizzle.required.json` is no longer marked. The file is in the project; there is no release authority independent of it |
+| 11 | Swapped DLL | verified on `samples/Starter`: `sizzle check --delivered` with a different DLL rejects every rule with `SIZ4002` (run before the translation) |
+| 12 | Runtime | verified by test: the DLL contains neither Spec calls nor attributes and does not reference `Sizzle.Contracts` |
+| 13 | Missing evidence | verified on `samples/Starter`: after deleting one `evidence.json` the next Release build proves again and writes it anew (run before the translation) |
+| 14 | Double dispatch | verified: `SIZ2001` with `Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Send: returns 22.` Every single transition is proven, not a theorem about whole sequences |
+| 15 | Offline build | not verified |
 
-## Nicht umgesetzt
+Further points from package 2.1:
 
-| Paket | Inhalt | Grund |
+- **Two separate fresh runs:** `sizzle accept`; run on `samples/Starter` (twice 4 of 4, same statements). Not run as a pair for the ten pilot rules I01 to I03 and F01 to F07.
+- **Result schema 2:** `result.json` carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelReplayed`, `goalMatched`, `freshProof`. Not validated by machine against `spec/result.schema.json` from the package; in Sizzle the rule identifiers are derived from the method (for example `OUTSTANDINGE681`), not `I01`.
+- **Filing:** Sizzle proves the seven postconditions for each of the 72 pairs of state and action. The Lean domain model with trace theorems and the refinement theorem of the earlier version were dropped together with the handwritten proofs; the induction lemma over event lists required in the package does not exist.
+- **Three unknown variants by a second person:** not carried out.
+
+## Not implemented
+
+| Package | Content | Reason |
 |---|---|---|
-| LS-41, LS-43, LS-44 (G09) | Adapter mit Datenbank und Outbox, Ausfall- und Nebenlaeufigkeitstests | bewusst weggelassen, siehe [assumptions.md](assumptions.md) |
-| G10 Paketkonsumenten | `samples/Consumers/`, `tests/ConsumerSmoke/`, `pack/compatibility/` | offen; das Paket `Sizzle.Build` wird gebaut, aber von keinem zweiten Projekt installiert und erprobt |
-| G10 Messungen | `eng/bench/`, Laufzeitbudgets | offen; beobachtet: rund eine Minute fuer zehn Regeln bei aufgebauter Lean-Bibliothek |
-| G11 Betrieb | Runbook, Rueckfallprobe, Wiederherstellung des Werkzeugstands aus einem Archiv | offen |
-| G12 Release | Signierte Pakete, Release-Entscheidung, `eng/release/` | offen |
-| Manifestschema | `spec/manifest-v1.schema.json` | offen; die Formate sind nur im Code definiert |
-| G01 Reste | Negativvariante des Add-Beispiels, `tests/fixtures/Add/` | offen |
+| LS-41, LS-43, LS-44 (G09) | Adapter with database and outbox, failure and concurrency tests | deliberately omitted, see [assumptions.md](assumptions.md) |
+| G10 package consumers | `samples/Consumers/`, `tests/ConsumerSmoke/`, `pack/compatibility/` | open; the package `Sizzle.Build` is built, but not installed and tried by any second project |
+| G10 measurements | `eng/bench/`, runtime budgets | open; observed: about one minute for ten rules with the Lean library already built |
+| G11 operations | Runbook, rollback test, restoring the toolchain state from an archive | open |
+| G12 release | Signed packages, release decision, `eng/release/` | open |
+| Manifest schema | `spec/manifest-v1.schema.json` | open; the formats are defined only in code |
+| G01 leftovers | Negative variant of the Add example, `tests/fixtures/Add/` | open |
 
-## Braucht Menschen
+## Needs people
 
-- Fachliche Freigabe der Regeln an den Methoden und der Solldefinitionen in `proofs/Spec/` (Annahme A9).
-- Erneute Pruefung durch eine zweite, unabhaengige Person (LS-52).
-- Erprobung der Anleitung durch ein zweites Team ohne Vorwissen.
-- Entscheidung, ob die Beschraenkung auf .NET 11 ([ADR-02](adr/ADR-02-cil-bindung.md)) fuer echten
-  Produktcode tragbar ist.
+- Business release of the rules at the methods (assumption A9).
+- Repeated check by a second, independent person (LS-52).
+- Trial of the instructions by a second team without prior knowledge.
+- Decision whether the restriction to .NET 11 ([ADR-02](adr/ADR-02-cil-binding.md)) is acceptable for real
+  product code.
 
-## Noch nie ausgefuehrt
+## Never run so far
 
-- Das Image `eng/docker/Dockerfile.verifier` und der Ablauf `.github/workflows/verify.yml`.
-- `eng/setup/install.ps1` in der Fassung im Repository. Erprobt ist eine Vorfassung desselben
-  Skripts auf einem Rechner; die Schritte sind dieselben.
-- Der Skill `.claude/skills/sizzle-proof`: geschrieben, aber noch mit keinem Modell an einer neuen Regel erprobt.
-- Die Abnahmeskripte (`samples/*/Acceptance/run.sh`, Gegenproben) unter dem Namen Sizzle. Ihr
-  letzter vollstaendiger Lauf (alle bestanden) war unmittelbar vor der rein mechanischen
-  Umbenennung von DoubtNet in Sizzle.
+- The image `eng/docker/Dockerfile.verifier` and the workflow `.github/workflows/verify.yml`.
+- `eng/setup/install.ps1` in the version in the repository, as a whole. Run on one machine: the package part
+  with `-SkipToolchain -PackageSource artifacts\release` (packages installed, template registered) and a
+  tampered package (rejected by the checksum). Not run: the download from a GitHub release (none is
+  published) and the toolchain part in this version.
+- The workflow `.github/workflows/release.yml`, which builds the release files and creates a draft release.
+- The compilation container `eng/docker/Dockerfile.build` in this version; the earlier image was deleted.

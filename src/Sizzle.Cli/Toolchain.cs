@@ -1,15 +1,15 @@
 namespace Sizzle.Cli;
 
 /// <summary>
-/// Findet die Werkzeuge des Pruefers ohne Zutun des Aufrufers. Wer Sizzle ueber
-/// <c>eng/setup</c> eingerichtet hat, muss keinen Suchpfad pflegen: Lean (elan), LeanCIL und das
-/// .NET SDK des laufenden Builds werden dem Prozess und allen Kindprozessen vorangestellt.
-/// Ein Werkzeug, das schon im Suchpfad steht, behaelt den Vorrang nicht: der Build, der die
-/// Pruefung ausloest, bestimmt das SDK.
+/// Finds the tools of the verifier without any action by the caller. Anyone who set up Sizzle via
+/// <c>eng/setup</c> does not have to maintain a search path: Lean (elan), LeanCIL and the
+/// .NET SDK of the running build are put first for the process and all child processes.
+/// A tool that is already on the search path does not keep precedence: the build that
+/// triggers the verification determines the SDK.
 /// </summary>
 public static class Toolchain
 {
-    /// <summary>Verzeichnis der Sizzle-Werkzeuge; <c>SIZZLE_HOME</c> ueberschreibt es.</summary>
+    /// <summary>Directory of the Sizzle tools; <c>SIZZLE_HOME</c> overrides it.</summary>
     public static string Home =>
         Environment.GetEnvironmentVariable("SIZZLE_HOME") is { Length: > 0 } home
             ? home
@@ -20,7 +20,7 @@ public static class Toolchain
         var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var front = new List<string>();
 
-        // Das SDK, unter dem dieser Prozess laeuft (bei einem Build: das SDK des Builds).
+        // The SDK this process runs under (in a build: the SDK of the build).
         var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? Environment.ProcessPath;
         if (host is not null && Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
         {
@@ -44,16 +44,16 @@ public static class Toolchain
             }
         }
 
-        // Die gepruefte LeanCIL-Bibliothek (rund 1,2 GB, einmal gebaut) liegt bei den Sizzle-Werkzeugen,
-        // damit Build, Kommandozeile und Entwicklungsumgebung denselben Vorrat benutzen.
+        // The checked LeanCIL library (about 1.2 GB, built once) is kept with the Sizzle tools,
+        // so that build, command line and IDE use the same cache.
         if (Environment.GetEnvironmentVariable("LEANCIL_CACHE_DIR") is null or "" && Directory.Exists(Home))
         {
             Environment.SetEnvironmentVariable("LEANCIL_CACHE_DIR", Path.Combine(Home, "cache", "leancil"));
         }
 
-        // Lake startet je Arbeiter einen Lean-Prozess, und jeder belegt beim Bau der LeanCIL-Bibliothek
-        // rund 3 GB. Ohne Grenze starten so viele Prozesse wie Kerne; auf Rechnern mit vielen Kernen
-        // und wenig Speicher scheitert der Bau dann mit "failed to read file". Ein gesetzter Wert gilt.
+        // Lake starts one Lean process per worker, and each takes about 3 GB while building the LeanCIL
+        // library. Without a limit as many processes start as there are cores; on machines with many cores
+        // and little memory the build then fails with "failed to read file". A value that is set is kept.
         if (Environment.GetEnvironmentVariable("LEAN_NUM_THREADS") is null or "")
         {
             Environment.SetEnvironmentVariable("LEAN_NUM_THREADS", LeanWorkers(
@@ -71,7 +71,7 @@ public static class Toolchain
         }
     }
 
-    /// <summary>Ein Arbeiter je 4 GB Arbeitsspeicher, mindestens einer, hoechstens einer je Kern.</summary>
+    /// <summary>One worker per 4 GB of memory, at least one, at most one per core.</summary>
     public static int LeanWorkers(int processors, long memoryBytes)
         => (int)Math.Clamp(memoryBytes / (4L << 30), 1, Math.Max(1, processors));
 

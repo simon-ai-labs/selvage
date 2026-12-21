@@ -2,38 +2,38 @@ import Sizzle.Expr
 import CIL.Verification
 
 /-!
-# Satzbindung (LS-20)
+# Theorem binding (LS-20)
 
-`Contract.Obligation` ist der Solltyp einer Vertragsregel ueber einer extrahierten
-CIL-Methode. Die Pipeline erzeugt aus geprueften Vertragsdaten und dem extrahierten Einstieg
-einen Huellsatz genau dieses Typs und laesst ihn durch `leancil verify` pruefen. Ein
-Kandidatenlemma schliesst den Huellsatz nur, wenn sein eigener Typ mit dem Solltyp
-uebereinstimmt; ein Beweis von `True`, ein Satz ueber eine einzelne Eingabe, eine staerkere
-Vorbedingung oder eine andere Methode scheitern an der Typpruefung des Kernels.
+`Contract.Obligation` is the required type of a contract rule over an extracted
+CIL method. From checked contract data and the extracted entry point the pipeline generates
+a hull theorem of exactly this type and has it checked by `leancil verify`. A
+candidate lemma closes the hull theorem only if its own type matches the required
+type; a proof of `True`, a theorem about a single input, a stronger
+precondition or a different method fail the kernel's type check.
 
-Die Verpflichtung lautet (Abschnitt 17 des Umsetzungsplans):
+The obligation reads (section 17 of the implementation plan):
 
-    Fuer jede zulaessige Eingabe x im festgelegten Profil gilt
-      Vorbedingung(x)  =>  es gibt genuegend Schritte und ein Ergebnis y,
-      sodass die extrahierte Methode erfolgreich y liefert und Nachbedingung(x, y) gilt.
+    For every admissible input x in the fixed profile,
+      precondition(x)  =>  there are enough steps and a result y
+      such that the extracted method successfully returns y and postcondition(x, y) holds.
 
-Eine Aussage nur fuer den Fall einer normalen Rueckgabe liesse immer werfende Programme zu;
-deshalb fordert die Verpflichtung die erfolgreiche Ausfuehrung selbst.
+A statement only for the case of a normal return would admit programs that always throw;
+therefore the obligation demands the successful execution itself.
 -/
 
 namespace Sizzle
 
 open CIL.Safety
 
-/-- Kodierung eines Vertragswertes als CIL-Stapelwert. `bool` ist auf dem Auswertungsstapel
-    ein `int32` mit 0 oder 1. -/
+/-- Encoding of a contract value as a CIL stack value. On the evaluation stack `bool` is
+    an `int32` with 0 or 1. -/
 def Val.toCil : Val → Value
   | .bool b => .scalar (.i32 (if b then 1 else 0))
   | .int32 bits => .scalar (.i32 bits)
   | .int64 bits => .scalar (.i64 bits)
 
-/-- Der Solltyp einer Regel: totale Korrektheit der Methode `method` von `program`
-    bezueglich des Vertrags, fuer alle typgerechten Eingaben und mit leerem Aufruferspeicher. -/
+/-- The required type of a rule: total correctness of the method `method` of `program`
+    with respect to the contract, for all well-typed inputs and with empty caller memory. -/
 def Contract.Obligation (contract : Contract) (program : CIL.Program) (method : Nat) : Prop :=
   ∀ args : List Val, args.map Val.ty = contract.params →
     Holds args none contract.requires →
@@ -42,9 +42,9 @@ def Contract.Obligation (contract : Contract) (program : CIL.Program) (method : 
       result.ty = contract.returns ∧
       Holds args (some result) contract.ensures
 
-/-- Die Vorbedingung ist erfuellbar: mindestens ein typgerechter Eingang liegt im Vertrag
-    (LS-25). Ohne diesen Nachweis waere eine Regel mit widerspruechlicher Vorbedingung leer
-    wahr. -/
+/-- The precondition is satisfiable: at least one well-typed input lies within the contract
+    (LS-25). Without this evidence a rule with a contradictory precondition would be vacuously
+    true. -/
 def Contract.Satisfiable (contract : Contract) : Prop :=
   ∃ args : List Val, args.map Val.ty = contract.params ∧ Holds args none contract.requires
 

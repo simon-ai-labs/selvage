@@ -1,34 +1,34 @@
-# Vertrauensbasis und Restrisiken
+# Trust base and residual risks
 
-## Worauf sich ein `Proven` stuetzt
+## What a `Proven` rests on
 
-1. Lean 4 (`v4.35.0`) und sein Kern.
-2. LeanCIL an der festgelegten Revision: Dekodierung, Semantik der Instruktionen, Bindung der
-   Rumpf-Bytes. Dessen eigene Annahmen stehen in seinem `docs/SOUNDNESS.md`.
-3. Die begutachtete Lean-Bibliothek `proofs/Sizzle/` (Ausdruckssemantik, `Obligation`).
-4. Der Sizzle-Code, der Huellen erzeugt, Hashes bildet und abgleicht.
-5. Die Regeln an den Methoden und die Solldefinitionen unter `proofs/Spec/`.
+1. Lean 4 (`v4.35.0`) and its kernel.
+2. LeanCIL at the pinned revision: decoding, semantics of the instructions, binding of the
+   body bytes. Its own assumptions are in its `docs/SOUNDNESS.md`.
+3. The reviewed Lean library `proofs/Sizzle/` (expression semantics, `Obligation`).
+4. The Sizzle code that generates wrappers, computes hashes and compares.
+5. The rules at the methods.
 
-## Abwehr gegen falsche Beweise
+## Defence against false proofs
 
-Beweisdateien ausserhalb von `proofs/Sizzle/` unterliegen einer Quelltextregel (SZ4011): kein
+Proof files outside `proofs/Sizzle/` are subject to a source rule (SIZ4011): no
 `axiom`, `sorry`, `native_decide`, `macro`, `syntax`, `notation`, `elab`, `unsafe`,
-`implemented_by`, `extern`, `#eval`, keine neuen `OfNat`- oder Koerzionsinstanzen. `set_option`
-ist erlaubt (der Filing-Beweis hebt `maxHeartbeats` an). Zusaetzlich prueft der Abgleich die von Lean gemeldeten Axiome (SZ4008).
+`implemented_by`, `extern`, `#eval`, no new `OfNat` or coercion instances. `set_option`
+is allowed (the Filing proof raises `maxHeartbeats`). In addition, the comparison checks the axioms reported by Lean (SIZ4008).
 
-## Bekannte Restrisiken
+## Known residual risks
 
-- **Quelltextregel ist ein Textfilter.** Sie erkennt Muster, keine Semantik. Ein Beweisautor mit
-  boeser Absicht koennte Lean-Mechanismen finden, die der Filter nicht kennt (zum Beispiel lokale
-  Instanzen, die Literale umdeuten). Gegenmittel: Review der Beweisdateien und der Abgleich des
-  von LeanCIL gemeldeten Satztyps mit dem erwarteten Text.
-- **Namensbindung des Solltyps.** Die Huelle nennt Definitionen voll qualifiziert. Wer
-  `proofs/Sizzle/` oder `proofs/Spec/` aendert, aendert die Bedeutung aller Regeln. Der Hash des
-  Beweisbaums steht im Nachweis; eine fachliche Freigabe dieser Verzeichnisse ist Pflicht.
-- **Kein unabhaengiger Zweitpruefer.** Der Plan verlangt eine erneute Pruefung durch eine zweite
-  Person (LS-52). Das ist offen.
-- **Entwicklungsstand von LeanCIL.** Keine stabile Version, keine Sicherheitszusagen des Herstellers.
-- **Probeprozess fuehrt die DLL aus.** Fachfaelle und Gegenfallsuche laden die zu pruefende DLL in
-  einem Kindprozess. Fremde DLLs nur in einer isolierten Umgebung pruefen (`eng/docker/`).
-- **Abdeckung.** LeanCIL unterstuetzt nur einen Teil von CIL. Schleifen, Objekte, Aufrufe und
-  Gleitkommazahlen sind im Piloten nicht erprobt; erprobt sind Ganzzahlarithmetik und Verzweigungen.
+- **The source rule is a text filter.** It recognizes patterns, not semantics. A proof author with
+  malicious intent could find Lean mechanisms that the filter does not know (for example local
+  instances that reinterpret literals). Countermeasures: review of the proof files and the comparison of
+  the theorem type reported by LeanCIL with the expected text.
+- **Name binding of the required type.** The wrapper names definitions fully qualified. Whoever
+  changes `proofs/Sizzle/` changes the meaning of all rules. The hash of the
+  proof tree is in the evidence; a business release of these directories is mandatory.
+- **No independent second verifier.** The plan requires a repeated check by a second
+  person (LS-52). This is open.
+- **Development state of LeanCIL.** No stable version, no security commitments by its maintainers.
+- **The probe process runs the DLL.** Business examples and the counterexample search load the DLL under
+  test in a child process. Verify foreign DLLs only in an isolated environment (`eng/docker/`).
+- **Coverage.** LeanCIL supports only part of CIL. Loops, objects, calls and
+  floating point are not tried in the pilot; tried are integer arithmetic and branches.

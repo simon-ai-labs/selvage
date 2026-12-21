@@ -3,13 +3,13 @@ using Sizzle.Contracts;
 namespace Invoice.Contracts;
 
 /// <summary>
-/// Die drei Pflichtregeln des Rechnungspiloten (Abschnitt 19 des Umsetzungsplans).
-/// Jede Nachbedingung legt den exakten Wert fest: eine blosse Forderung nach einem nicht
-/// negativen Ergebnis liesse eine Implementierung zu, die immer null zurueckgibt.
+/// The three required rules of the invoice pilot (section 19 of the implementation plan).
+/// Every postcondition fixes the exact value: merely demanding a non-negative
+/// result would admit an implementation that always returns zero.
 /// </summary>
 public static class InvoiceRules
 {
-    /// <summary>I01: Fuer t, p &gt;= 0 gilt r = max(0, t - p).</summary>
+    /// <summary>I01: for t, p &gt;= 0, r = max(0, t - p) holds.</summary>
     public static readonly IRule I01 = Verify.For<long, long, long>(Amounts.Outstanding)
         .Rule("I01")
         .Requires((total, paid) => total >= 0L && paid >= 0L)
@@ -19,15 +19,15 @@ public static class InvoiceRules
                 ? result == checked(total - paid)
                 : result == 0L));
 
-    /// <summary>I02: Fuer 0 &lt;= d &lt;= b gilt r = b - d.</summary>
+    /// <summary>I02: for 0 &lt;= d &lt;= b, r = b - d holds.</summary>
     public static readonly IRule I02 = Verify.For<long, long, long>(Amounts.ApplyDiscount)
         .Rule("I02")
         .Requires((amount, discount) => 0L <= discount && discount <= amount)
         .Ensures((amount, discount, result) => result == checked(amount - discount));
 
     /// <summary>
-    /// I03: Fuer n, v &gt;= 0 und n &lt;= MaxInt64 - v gilt r = n + v.
-    /// Die Vorbedingung prueft zuerst v &gt;= 0; danach kann MaxInt64 - v nicht ueberlaufen.
+    /// I03: for n, v &gt;= 0 and n &lt;= MaxInt64 - v, r = n + v holds.
+    /// The precondition checks v &gt;= 0 first; after that MaxInt64 - v cannot overflow.
     /// </summary>
     public static readonly IRule I03 = Verify.For<long, long, long>(Amounts.Gross)
         .Rule("I03")

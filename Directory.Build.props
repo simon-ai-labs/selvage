@@ -10,6 +10,7 @@
     <DebugType>portable</DebugType>
     <Version>0.1.0-pilot.1</Version>
     <Authors>Simon AI Labs</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
     <ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
     <InvariantGlobalization>true</InvariantGlobalization>

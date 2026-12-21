@@ -2,27 +2,27 @@ using Sizzle.Filing.Encoding;
 
 namespace Sizzle.Filing;
 
-/// <summary>Der Entscheidungskern meldete den Fehlerwert oder eine nicht dekodierbare Ausgabe.</summary>
+/// <summary>The decision kernel reported the error value or an output that cannot be decoded.</summary>
 public sealed class FilingKernelException(string message) : InvalidOperationException(message);
 
 /// <summary>
-/// Einziger Zugang der Anwendung zum bewiesenen Entscheidungskern. Kodiert die Eingaben, ruft
-/// <c>Filing.Core.Decide</c> und prueft den Fehlerwert, bevor die Ausgabe gelesen wird.
+/// The application's only access to the proven decision kernel. Encodes the inputs, calls
+/// <c>Filing.Core.Decide</c> and checks for the error value before the output is read.
 /// </summary>
 public static class FilingKernel
 {
-    /// <summary>Entscheidet ein Ereignis. Wirft <see cref="FilingKernelException"/>, statt einen Fehlerwert weiterzugeben.</summary>
+    /// <summary>Decides an event. Throws <see cref="FilingKernelException"/> instead of passing on an error value.</summary>
     public static FilingDecision Decide(FilingState state, FilingAction action)
     {
         int output = global::Filing.Core.Decide(FilingCodec.Encode(state), FilingCodec.Encode(action));
         if (output == global::Filing.Core.Error)
         {
-            throw new FilingKernelException($"Der Entscheidungskern lehnte ({state}, {action}) als ungueltige Eingabe ab.");
+            throw new FilingKernelException($"The decision kernel rejected ({state}, {action}) as invalid input.");
         }
 
         if (!FilingCodec.TryDecodeOutput(output, out var decision))
         {
-            throw new FilingKernelException($"Die Ausgabe {output} des Entscheidungskerns ist keine gueltige Kodierung.");
+            throw new FilingKernelException($"The output {output} of the decision kernel is not a valid encoding.");
         }
 
         return decision;

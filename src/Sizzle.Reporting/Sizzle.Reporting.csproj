@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Konsolentext, Markdown, JSON und SARIF aus dem Freigabebericht. Trifft keine Entscheidung. -->
+  <!-- Console text, Markdown, JSON and SARIF from the release report. Makes no decision. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>

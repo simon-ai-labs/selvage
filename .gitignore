@@ -11,3 +11,6 @@ __pycache__/
 .tools/
 proofs/SizzleGenerated/
 .acceptance/
+
+# LaTeX build folder of the data sheet
+docs/datasheet/.build/

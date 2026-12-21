@@ -22,9 +22,9 @@ public sealed record AssemblyFacts(
 public sealed record Resolution(SubjectIdentity? Subject, string? Code, string? Message);
 
 /// <summary>
-/// Liest die Identitaet einer gebauten Assembly aus den Metadaten (LS-08), ohne sie zu laden
-/// oder auszufuehren: Digest der Bytes, MVID, Zielrahmenwerk, Konfiguration, Referenzen und
-/// die kanonischen Signaturen aller Methoden in der Schreibweise von <c>leancil list</c>.
+/// Reads the identity of a built assembly from the metadata (LS-08), without loading or
+/// executing it: digest of the bytes, MVID, target framework, configuration, references and
+/// the canonical signatures of all methods in the notation of <c>leancil list</c>.
 /// </summary>
 public static class AssemblyInspector
 {
@@ -35,13 +35,13 @@ public static class AssemblyInspector
         using var pe = new PEReader(new MemoryStream(bytes, writable: false));
         if (!pe.HasMetadata)
         {
-            throw new BadImageFormatException("Die Datei enthaelt keine .NET-Metadaten.");
+            throw new BadImageFormatException("The file contains no .NET metadata.");
         }
 
         var md = pe.GetMetadataReader();
         if (!md.IsAssembly)
         {
-            throw new BadImageFormatException("Die Datei ist ein Modul ohne Assemblymanifest.");
+            throw new BadImageFormatException("The file is a module without an assembly manifest.");
         }
 
         var name = md.GetString(md.GetAssemblyDefinition().Name);
@@ -91,8 +91,8 @@ public static class AssemblyInspector
     }
 
     /// <summary>
-    /// Loest eine kanonische Signatur eindeutig auf. Kein Treffer, mehrere Treffer, eine
-    /// Instanzmethode oder eine Methode ohne Rumpf fuehren zu einer klaren Ablehnung.
+    /// Resolves a canonical signature unambiguously. No match, several matches, an
+    /// instance method or a method without a body lead to a clear rejection.
     /// </summary>
     public static Resolution Resolve(AssemblyFacts facts, string signature)
     {
@@ -102,18 +102,18 @@ public static class AssemblyInspector
             var method = signature.Contains("::", StringComparison.Ordinal) ? signature[(signature.IndexOf("::", StringComparison.Ordinal) + 2)..] : signature;
             var simple = method.Split('(')[0];
             var near = facts.Methods.Where(m => m.Signature.Contains("::" + simple + "(", StringComparison.Ordinal)).Select(m => m.Signature).Take(3).ToList();
-            var hint = near.Count == 0 ? "" : " Vorhandene Ueberladungen: " + string.Join("; ", near) + ".";
-            return new Resolution(null, Codes.TargetNotFound, $"Die Methode '{signature}' existiert in {facts.Name} nicht.{hint}");
+            var hint = near.Count == 0 ? "" : " Existing overloads: " + string.Join("; ", near) + ".";
+            return new Resolution(null, Codes.TargetNotFound, $"The method '{signature}' does not exist in {facts.Name}.{hint}");
         }
 
         if (matches.Count > 1)
         {
-            return new Resolution(null, Codes.TargetAmbiguous, $"Die Signatur '{signature}' trifft {matches.Count} Methoden in {facts.Name}.");
+            return new Resolution(null, Codes.TargetAmbiguous, $"The signature '{signature}' matches {matches.Count} methods in {facts.Name}.");
         }
 
         if (!matches[0].IsStatic || !matches[0].HasBody)
         {
-            return new Resolution(null, Codes.UnsupportedExtraction, $"'{signature}' ist keine statische Methode mit Rumpf und liegt ausserhalb des freigegebenen Profils.");
+            return new Resolution(null, Codes.UnsupportedExtraction, $"'{signature}' is not a static method with a body and is outside the released profile.");
         }
 
         return new Resolution(new SubjectIdentity
@@ -149,7 +149,7 @@ public static class AssemblyInspector
             }
             else if (typeName == "System.Diagnostics.DebuggableAttribute")
             {
-                // (DebuggingModes) oder (bool isJITTrackingEnabled, bool isJITOptimizerDisabled)
+                // (DebuggingModes) or (bool isJITTrackingEnabled, bool isJITOptimizerDisabled)
                 if (blob.RemainingBytes >= 6)
                 {
                     optimized = (blob.ReadInt32() & 0x100) == 0;
@@ -165,7 +165,7 @@ public static class AssemblyInspector
         return (framework, optimized ? "Release" : "Debug");
     }
 
-    /// <summary>".NETCoreApp,Version=v11.0" wird zu "net11.0"; Unbekanntes bleibt woertlich erhalten.</summary>
+    /// <summary>".NETCoreApp,Version=v11.0" becomes "net11.0"; anything unknown is kept verbatim.</summary>
     public static string ShortFramework(string attributeValue)
     {
         const string core = ".NETCoreApp,Version=v";
@@ -274,7 +274,7 @@ public static class AssemblyInspector
         public string GetModifiedType(string modifier, string unmodifiedType, bool isRequired) => unmodifiedType;
         public string GetFunctionPointerType(MethodSignature<string> signature) => "method " + signature.ReturnType + " *(" + string.Join(",", signature.ParameterTypes) + ")";
 
-        // Haelt den Leser am Leben, solange der Anbieter benutzt wird.
+        // Keeps the reader alive as long as the provider is in use.
         public MetadataReader Metadata { get; } = metadata;
     }
 }

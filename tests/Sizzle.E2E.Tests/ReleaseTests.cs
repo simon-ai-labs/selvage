@@ -1,0 +1,212 @@
+using System.Text.Json.Nodes;
+using Sizzle.Evidence;
+
+namespace Sizzle.E2E.Tests;
+
+/// <summary>approve records the required set, accept is the release run of two fresh proofs.</summary>
+[TestClass]
+public sealed class ReleaseTests
+{
+    private static JsonObject Acceptance(string outDir) => E2E.ReadJson(Path.Combine(outDir, "acceptance.json"));
+
+    [TestMethod]
+    public async Task ApprovedRequiredSetRejectsALaterRunWithoutOneOfItsRules()
+    {
+        var fixture = Fixture.Create("Mixed", Sources.Mixed);
+        var required = Path.Combine(fixture.Directory, "sizzle.required.json");
+        var outDir = fixture.NewOut();
+
+        var approve = await fixture.RunAsync("approve", outDir, "--required", required);
+
+        Assert.AreEqual(0, approve.ExitCode, approve.ToString());
+        StringAssert.Contains(approve.Out, required);
+        var set = E2E.ReadJson(required);
+        Assert.AreEqual("sizzle.required/1", set["schema"]!.GetValue<string>());
+        Assert.AreEqual(E2E.Profile, set["profile"]!.GetValue<string>());
+        var rules = set["rules"]!.AsArray();
+        CollectionAssert.AreEqual(new[] { "Outstanding", "SumTo" }, rules.Select(r => r!["title"]!.GetValue<string>()).ToList());
+        Assert.AreEqual("System.Int64 Mixed.Amounts::SumTo(System.Int64)", rules[1]!["signature"]!.GetValue<string>());
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), "result.json")), "approve proves nothing and decides nothing.");
+
+        // Unchanged project: the required set is met, the run reaches its verdict on the rules.
+        var unchanged = await fixture.RunAsync("verify", outDir, "--required", required);
+        Assert.AreEqual(ExitCodes.Refuted, unchanged.ExitCode, unchanged.ToString());
+
+        // [Verify] removed from SumTo: the project still builds, but the required rule is gone.
+        fixture.WriteSource(Sources.Mixed.Remove(Sources.Mixed.LastIndexOf("[Verify]", StringComparison.Ordinal), "[Verify]".Length));
+        var removedOut = fixture.NewOut("removed");
+        var removed = await fixture.RunAsync("verify", removedOut, "--required", required);
+        var removedBuild = await fixture.RunAsync("check", removedOut, "--required", required, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.TechnicalError, removed.ExitCode, removed.ToString());
+        StringAssert.Contains(removed.Out, Codes.RequiredMissing);
+        StringAssert.Contains(removed.Out, "SumTo");
+        StringAssert.Contains(removed.Out, "sizzle.required.json");
+        Assert.IsFalse(removed.Out.Contains("Outstanding", StringComparison.Ordinal), "Only the missing rule is reported.");
+        Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(removedOut)), "No rule is checked while a required rule is missing.");
+        Assert.AreEqual(ExitCodes.TechnicalError, removedBuild.ExitCode, removedBuild.ToString());
+        StringAssert.StartsWith(removedBuild.Out, "Sizzle: error " + Codes.RequiredMissing + ":");
+    }
+
+    [TestMethod]
+    public async Task RequiredSetThatIsUnreadableOrNamesUnknownRulesStopsTheRun()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));
+        var directory = E2E.NewDirectory("required");
+        var unreadable = Path.Combine(directory, "unreadable.json");
+        File.WriteAllText(unreadable, "{ \"schema\": ");
+        var untitled = Path.Combine(directory, "untitled.json");
+        File.WriteAllText(untitled, """{ "schema": "sizzle.required/1", "profile": "net11-release", "rules": [ { "id": "GONE01", "signature": "System.Int64 Ledger.Amounts::Gone(System.Int64)" } ] }""");
+        var outDir = Path.Combine(directory, "out");
+
+        var broken = await fixture.RunAsync("verify", outDir, "--required", unreadable);
+        var gone = await fixture.RunAsync("verify", outDir, "--required", untitled);
+        var goneWithoutCatalog = await fixture.RunAsync("verify", outDir, "--required", untitled, "--profile", "net9-debug");
+
+        Assert.AreEqual(ExitCodes.TechnicalError, broken.ExitCode, broken.ToString());
+        StringAssert.Contains(broken.Out, Codes.CatalogInvalid);
+        StringAssert.Contains(broken.Out, unreadable);
+        Assert.AreEqual(ExitCodes.TechnicalError, gone.ExitCode, gone.ToString());
+        StringAssert.Contains(gone.Out, Codes.RequiredMissing);
+        StringAssert.Contains(gone.Out, "GONE01");
+        StringAssert.Contains(gone.Out, "Ledger.Amounts::Gone");
+        Assert.AreEqual(ExitCodes.TechnicalError, goneWithoutCatalog.ExitCode, goneWithoutCatalog.ToString());
+        StringAssert.Contains(goneWithoutCatalog.Out, Codes.RequiredMissing);
+        StringAssert.Contains(goneWithoutCatalog.Out, Codes.CatalogInvalid);
+        Assert.IsFalse(Directory.Exists(outDir));
+    }
+
+    [TestMethod]
+    public async Task ApproveNeedsATargetFileAndALoadableProject()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var directory = E2E.NewDirectory("approve");
+        var required = Path.Combine(directory, "sizzle.required.json");
+        var outDir = Path.Combine(directory, "out");
+
+        var noFile = await fixture.RunAsync("approve", outDir);
+        var noProject = await Cli.RunAsync("approve", "--project", Path.Combine(directory, "None.csproj"), "--lock", E2E.LockPath, "--proofs", E2E.ProofRoot, "--out", outDir, "--required", required);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, noFile.ExitCode, noFile.ToString());
+        StringAssert.Contains(noFile.Error, "--required");
+        Assert.AreEqual(ExitCodes.TechnicalError, noProject.ExitCode, noProject.ToString());
+        StringAssert.Contains(noProject.Out, "None.csproj");
+        Assert.IsFalse(File.Exists(required), "Nothing is recorded for a project that cannot be loaded.");
+    }
+
+    [TestMethod]
+    public async Task AcceptProvesEveryRuleTwiceFromScratch()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = fixture.NewOut("accept");
+
+        var run = await fixture.RunAsync("accept", outDir);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        var acceptance = Acceptance(outDir);
+        Assert.AreEqual("sizzle.acceptance/1", acceptance["schema"]!.GetValue<string>());
+        Assert.IsTrue(acceptance["accepted"]!.GetValue<bool>());
+        Assert.IsEmpty(acceptance["differences"]!.AsArray());
+        var runs = acceptance["runs"]!.AsArray();
+        Assert.HasCount(2, runs);
+        var first = E2E.ReadResult(Path.Combine(outDir, "run-1")).Results.Single();
+        var second = E2E.ReadResult(Path.Combine(outDir, "run-2")).Results.Single();
+        foreach (var (summary, result) in new[] { (runs[0]!, first), (runs[1]!, second) })
+        {
+            Assert.AreEqual(0, summary["exitCode"]!.GetValue<int>());
+            Assert.IsTrue(summary["released"]!.GetValue<bool>());
+            Assert.AreEqual(1, summary["proven"]!.GetValue<int>());
+            Assert.AreEqual(1, summary["rules"]!.GetValue<int>());
+            Assert.AreEqual(ResultStatus.Proven, result.Status, result.Reason);
+            Assert.AreEqual(true, result.FreshProof);
+            Assert.AreEqual(summary["run"]!.GetValue<string>(), result.Run);
+        }
+
+        Assert.AreNotEqual(first.Run, second.Run);
+        StringAssert.EndsWith(first.Run!, "-1");
+        StringAssert.EndsWith(second.Run!, "-2");
+        Assert.AreEqual(first.Statement, second.Statement);
+        Assert.AreEqual(first.Subject!.AssemblySha256, second.Subject!.AssemblySha256);
+    }
+
+    [TestMethod]
+    public async Task AcceptRejectsAProjectWithARefutedRule()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));
+        var outDir = fixture.NewOut("accept");
+
+        var run = await fixture.RunAsync("accept", outDir);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        var acceptance = Acceptance(outDir);
+        Assert.IsFalse(acceptance["accepted"]!.GetValue<bool>());
+        var rule = E2E.ReadResult(Path.Combine(outDir, "run-1")).Results.Single().Rule;
+        var difference = acceptance["differences"]!.AsArray().Single()!.GetValue<string>();
+        StringAssert.StartsWith(difference, rule + ":");
+        StringAssert.Contains(difference, "Refuted");
+        Assert.AreEqual(ExitCodes.Refuted, acceptance["runs"]![0]!["exitCode"]!.GetValue<int>());
+        Assert.AreEqual(0, acceptance["runs"]![1]!["proven"]!.GetValue<int>());
+        StringAssert.Contains(run.Out, "Sizzle: error " + Codes.ReportInvalid + ": " + rule);
+    }
+
+    [TestMethod]
+    public async Task AcceptRejectsRunsThatWroteNoResult()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = fixture.NewOut("accept");
+
+        var run = await fixture.RunAsync("accept", outDir, "--profile", "net9-debug");
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        var acceptance = Acceptance(outDir);
+        Assert.IsFalse(acceptance["accepted"]!.GetValue<bool>());
+        Assert.HasCount(1, acceptance["differences"]!.AsArray());
+        Assert.IsNull(acceptance["runs"]![0]!["exitCode"]);
+        StringAssert.Contains(run.Out, Codes.CatalogInvalid);
+    }
+
+    [TestMethod]
+    public async Task AcceptRejectsRunsOverDifferentRules()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));
+        var outDir = fixture.NewOut("accept");
+
+        // The method is renamed between the two runs: each run knows a rule the other does not.
+        var output = new TriggerWriter("Z-2)", () => fixture.WriteSource(Sources.Ledger(Sources.LedgerBroken, method: "Remaining")));
+        var run = await Cli.RunAsync(null, output, fixture.Args("accept", outDir));
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        var first = E2E.ReadResult(Path.Combine(outDir, "run-1")).Results.Single().Rule;
+        var second = E2E.ReadResult(Path.Combine(outDir, "run-2")).Results.Single().Rule;
+        Assert.AreNotEqual(first, second);
+        var differences = Acceptance(outDir)["differences"]!.AsArray().Select(d => d!.GetValue<string>()).ToList();
+        Assert.HasCount(2, differences);
+        StringAssert.StartsWith(differences[0], first + ":");
+        StringAssert.StartsWith(differences[1], second + ":");
+        Assert.IsFalse(Acceptance(outDir)["accepted"]!.GetValue<bool>());
+    }
+
+    [TestMethod]
+    public async Task AcceptRejectsTwoProofsAboutDifferentAssemblies()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = fixture.NewOut("accept");
+
+        // The body changes between the two runs. Both versions are correct and proven, but the
+        // second proof is about other bytes: this is no release of one assembly.
+        var output = new TriggerWriter("Z-2)", () => fixture.WriteSource(Sources.Ledger(Sources.LedgerCorrectOtherBody)));
+        var run = await Cli.RunAsync(null, output, fixture.Args("accept", outDir));
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        var first = E2E.ReadResult(Path.Combine(outDir, "run-1")).Results.Single();
+        var second = E2E.ReadResult(Path.Combine(outDir, "run-2")).Results.Single();
+        Assert.AreEqual(ResultStatus.Proven, first.Status, first.Reason);
+        Assert.AreEqual(ResultStatus.Proven, second.Status, second.Reason);
+        Assert.AreEqual(first.Rule, second.Rule);
+        Assert.AreNotEqual(first.Subject!.AssemblySha256, second.Subject!.AssemblySha256);
+        var acceptance = Acceptance(outDir);
+        Assert.IsFalse(acceptance["accepted"]!.GetValue<bool>());
+        StringAssert.StartsWith(acceptance["differences"]!.AsArray().Single()!.GetValue<string>(), first.Rule + ":");
+        Assert.AreEqual(0, acceptance["runs"]![1]!["exitCode"]!.GetValue<int>(), "Each run alone is fulfilled; only the pair is rejected.");
+    }
+}

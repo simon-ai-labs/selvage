@@ -6,8 +6,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace Sizzle.Analyzers
 {
     /// <summary>
-    /// Meldet Vertragskonstrukte ausserhalb der freigegebenen Sprache bereits beim Schreiben.
-    /// Verwendet den Binder der CLI unveraendert; es gibt keine zweite Uebersetzung.
+    /// Reports contract constructs outside the approved language already while writing.
+    /// Uses the CLI's binder unchanged; there is no second translation.
     /// </summary>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class ContractAnalyzer : DiagnosticAnalyzer
@@ -28,13 +28,31 @@ namespace Sizzle.Analyzers
         {
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
             context.EnableConcurrentExecution();
-            context.RegisterCompilationAction(compilationContext =>
+            // Report per file so that the editor shows the diagnostic while typing; diagnostics at the end of the
+            // compilation only appear there after a build.
+            context.RegisterCompilationStartAction(start =>
             {
-                var result = ContractBinder.Bind(compilationContext.Compilation, compilationContext.CancellationToken);
-                foreach (var diagnostic in result.Diagnostics)
+                var bound = new System.Lazy<BindingResult>(() => ContractBinder.Bind(start.Compilation, start.CancellationToken));
+                start.RegisterSemanticModelAction(model =>
                 {
-                    compilationContext.ReportDiagnostic(diagnostic);
-                }
+                    foreach (var diagnostic in bound.Value.Diagnostics)
+                    {
+                        if (diagnostic.Location.SourceTree == model.SemanticModel.SyntaxTree)
+                        {
+                            model.ReportDiagnostic(diagnostic);
+                        }
+                    }
+                });
+                start.RegisterCompilationEndAction(end =>
+                {
+                    foreach (var diagnostic in bound.Value.Diagnostics)
+                    {
+                        if (diagnostic.Location.SourceTree is null)
+                        {
+                            end.ReportDiagnostic(diagnostic);
+                        }
+                    }
+                });
             });
         }
     }

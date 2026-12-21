@@ -1,0 +1,23 @@
+# ADR-02 - Evidence on the DLL via LeanCIL, profile net11-release only
+
+**Status:** accepted (pilot)
+
+**Decision.** The evidence refers to the compiled method. For this Sizzle uses
+NethermindEth/LeanCIL at revision `c0e6d185186cccf398ba25e630d18fcc25e82624` with Lean
+`v4.35.0`. The toolchain state is in `eng/toolchain.lock.json`; every piece of evidence names it,
+and the comparison rejects evidence from another state (SIZ4009).
+
+**Finding.** At this revision LeanCIL accepts only Release assemblies with
+`.NETCoreApp,Version=v11.0`. A DLL built for `net10.0` is not extracted. Therefore there is
+exactly one profile with CIL evidence: `net11-release`. The sample libraries are additionally
+built and tested for `net10.0`, but appear in no release list.
+
+**Consequences.**
+- The verifier needs the .NET SDK 11 and runs on Linux x64. On a development machine with
+  SDK 10, build, analyzer and tests run, but no `verify`.
+- Product code that ships `net10.0` is not covered by this state. This is the
+  most important limitation of the pilot.
+- LeanCIL is a development state without a published package; it is built locally from the
+  revision. The pin therefore binds the revision, not the package version.
+- The wrapper files must be in the real proof directory (`proofs/SizzleGenerated/`,
+  not versioned), because `leancil verify` requires a resolved Lake project.

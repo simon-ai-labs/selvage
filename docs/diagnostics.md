@@ -1,49 +1,55 @@
-# Diagnosen
+# Diagnostics
 
-## Waehrend der Entwicklung (Analyzer und `sizzle bind`)
+Every diagnostic blocks the build. There is no switch that lets open proofs pass.
 
-| Code | Bedeutung |
+## Contract (analyzer in the editor and in the build)
+
+| Code | Meaning |
 |---|---|
-| SZ1001 | Nicht unterstuetztes Konstrukt im Vertrag |
-| SZ1002 | Nicht unterstuetzte Konversion im Vertrag |
-| SZ1003 | `dynamic` im Vertrag |
-| SZ1004 | Zugriff auf Daten ausserhalb des Vertrags (Felder, erfasste Variablen) |
-| SZ1005 | Unvollstaendige Regel (fehlende ID, `Requires` oder `Ensures`) |
-| SZ1006 | Unbekannter Aufruf im Vertrag |
-| SZ1007 | Ungueltige Regel-ID |
-| SZ1008 | Doppelte Regel-ID |
-| SZ1009 | Zielmethode ausserhalb des Profils |
-| SZ1010 | Ueberladener Operator im Vertrag |
-| SZ1101 | LeanCIL kann die Methode nicht extrahieren (`Unsupported`) |
+| SIZ1001 | Unsupported construct or unsupported type in the contract |
+| SIZ1002 | Unknown or disallowed call in the contract |
+| SIZ1003 | No tried input satisfies the precondition (contradictory `Spec.Requires`) |
+| SIZ1004 | Access to data outside the contract (fields, captured variables) |
+| SIZ1005 | Incomplete rule (for example `[Verify]` without `Spec.Ensures`) |
+| SIZ1006 | Unsupported conversion in the contract |
+| SIZ1007 | Invalid rule ID |
+| SIZ1008 | Duplicate rule ID |
+| SIZ1009 | Target method outside the profile |
+| SIZ1010 | Overloaded operator in the contract |
+| SIZ1011 | `dynamic` in the contract |
+| SIZ1101 | LeanCIL cannot extract the method |
 
-## Ergebnis der Pruefung
+## Verification result
 
-| Code | Status | Bedeutung | Naechster Schritt |
-|---|---|---|---|
-| SZ2001 | Refuted | Gegenfall: Eingabe erfuellt die Vorbedingung, Ergebnis verletzt die Nachbedingung | Implementierung oder Regel korrigieren |
-| SZ2002 | Refuted | Ein Fachfall (`[Example]`) liefert an der DLL einen anderen Wert | wie oben |
-| SZ3001 | Unknown | Lean akzeptiert das Beweislemma fuer diese DLL nicht als verlangten Satz | Beweis anpassen; Lean-Meldung im Bericht lesen |
-| SZ3002 | Unknown | Ressourcengrenze von Lean erreicht | Beweis vereinfachen oder Grenze begruendet anheben |
-| SZ3003 | Unknown | Zeitbudget erreicht | wie oben |
+| Code | Status | Meaning |
+|---|---|---|
+| SIZ2001 | Refuted | Counterexample. The diagnostic is placed at the reached `return` line and names the inputs by parameter name, the actual value, the expected value where it is unambiguous, the violated postcondition with its location and, for `[Transition]`, the shortest event sequence from the initial state |
+| SIZ2002 | Refuted | A recorded business example returns a different value on the DLL |
+| SIZ3001 | Unknown | Proof open: the automation does not cover the method, Lean does not accept the generated proof, or the time budget is used up. No counterexample is invented |
+| SIZ3002 | Unknown | Resource limit of Lean reached |
 
-## Technische Fehler (Code 4)
+## Technical errors (code 4)
 
-| Code | Bedeutung |
+| Code | Meaning |
 |---|---|
-| SZ4001 | Fuer eine Pflichtregel fehlt das Ergebnis |
-| SZ4002 | Nachweis gehoert zu einer anderen DLL (Hash, auch bei `--delivered`) |
-| SZ4003 | Sollmenge ungueltig oder leer (keine Methode mit `[Rule]`) |
-| SZ4004 | Vertrag weicht vom gebundenen Hash ab |
-| SZ4005 | Zielmethode nicht gefunden |
-| SZ4006 | Zielmethode mehrdeutig |
-| SZ4007 | Originalbericht hat ein unbekanntes Format |
-| SZ4008 | Beweis verwendet ein nicht erlaubtes Axiom |
-| SZ4009 | Werkzeugstand weicht von `eng/toolchain.lock.json` ab |
-| SZ4010 | Ein Werkzeug oder der Probeprozess ist gescheitert |
-| SZ4011 | Beweisdatei verletzt die Quelltextregel |
-| SZ4012 | Geprueft wurde ein anderer Satz als verlangt |
-| SZ4013 | Nachweisebene reicht nicht (zum Beispiel `Model` statt `Cil`) |
-| SZ4014 | Kein bestaetigter Fachfall, oder Beobachtungen widersprechen sich |
-| SZ4015 | Zur Regel gibt es keinen Vertrag |
-| SZ4016 | Nachweis gehoert zu einem anderen Profil |
-| SZ4017 | Nachweis wurde veraendert (Hash oder Felder passen nicht zum Originalbericht) |
+| SIZ4001 | A verifier component is missing (Lean, LeanCIL, .NET SDK) |
+| SIZ4002 | Evidence belongs to another DLL (hash, also with `--delivered`) |
+| SIZ4003 | A required rule from `sizzle.required.json` is no longer marked in the project |
+| SIZ4004 | Contract differs from the bound hash |
+| SIZ4005 | Target method not found |
+| SIZ4006 | Target method ambiguous |
+| SIZ4007 | Original report has an unknown format |
+| SIZ4008 | Proof uses an axiom that is not allowed |
+| SIZ4009 | Toolchain state differs from `toolchain.lock.json` |
+| SIZ4010 | A tool or the probe process failed |
+| SIZ4011 | The proof directory contains an application-specific Lean file, or a file violates the source rule |
+| SIZ4012 | A different theorem than the required one was checked |
+| SIZ4013 | Evidence level is not sufficient |
+| SIZ4014 | Observations on the DLL contradict the contract |
+| SIZ4015 | There is no contract for the rule |
+| SIZ4016 | Evidence belongs to another profile |
+| SIZ4017 | Evidence was altered |
+| SIZ4018 | The result for a required rule is missing |
+| SIZ4019 | Required set invalid or empty (no method with `[Verify]`) |
+
+The summary diagnostics `SIZ2000`, `SIZ3000` and `SIZ4000` of the build target summarize the result.

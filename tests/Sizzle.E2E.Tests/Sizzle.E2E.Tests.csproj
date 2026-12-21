@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    End-to-end tests: they drive the command-line tool in-process against the real prover
+    (Lean, LeanCIL, .NET SDK 11). Without the toolchain every test fails; none is skipped.
+    Sizzle.Contracts is referenced so that the fixture projects built by the tests can bind to it.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+    <RollForward>LatestMajor</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+    <ProjectReference Include="..\..\src\Sizzle.Cli\Sizzle.Cli.csproj" />
+    <ProjectReference Include="..\..\src\Sizzle.Contracts\Sizzle.Contracts.csproj" />
+  </ItemGroup>
+</Project>

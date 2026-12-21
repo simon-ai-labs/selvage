@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    Fruehe Hinweise im Editor und Build (LS-15, LS-21). Der Analyzer bindet dieselben Quellen
-    wie die CLI ein; Editor und Pruefer melden dadurch dieselbe Kennung am selben Quellort.
-    Er entscheidet nichts: massgeblich bleibt die Pruefung der gebauten DLL.
+    Early hints in the editor and build (LS-15, LS-21). The analyzer includes the same sources
+    as the CLI; editor and checker therefore report the same code at the same source location.
+    It decides nothing: the check of the built DLL remains authoritative.
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>

@@ -1,0 +1,11 @@
+{
+  "terminal.integrated.env.windows": {
+    "PATH": "${env:USERPROFILE}\\.sizzle\\dotnet;${env:PATH}",
+    "DOTNET_ROOT": "${env:USERPROFILE}\\.sizzle\\dotnet"
+  },
+  "files.exclude": {
+    "proofs": true,
+    "bin": true,
+    "obj": true
+  }
+}

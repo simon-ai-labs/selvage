@@ -4,7 +4,7 @@ using Microsoft.CodeAnalysis;
 
 namespace Sizzle.Frontend.Tests;
 
-/// <summary>A01: Regelbindung, unbekannte API, Ueberladung und Aliase.</summary>
+/// <summary>A01: rule binding, unknown API, overloading and aliases.</summary>
 [TestClass]
 public sealed class BinderTests
 {
@@ -12,7 +12,7 @@ public sealed class BinderTests
     {
         var compilation = TestCompilation.Create(TestCompilation.Wrap(rule, usings));
         var compileErrors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
-        Assert.IsEmpty(compileErrors, "Testquelle muss uebersetzbar sein: " + string.Join("\n", compileErrors.Select(e => e.ToString())));
+        Assert.IsEmpty(compileErrors, "Test source must compile: " + string.Join("\n", compileErrors.Select(e => e.ToString())));
         return ContractBinder.Bind(compilation);
     }
 
@@ -25,11 +25,11 @@ public sealed class BinderTests
 
     private static void Rejected(BindingResult result, string id)
     {
-        Assert.IsEmpty(result.Rules, "Eine abgelehnte Regel darf nicht gebunden werden.");
-        Assert.IsTrue(result.Diagnostics.Any(d => d.Id == id), "Erwartet " + id + ", erhalten: " + string.Join(", ", result.Diagnostics.Select(d => d.Id)));
+        Assert.IsEmpty(result.Rules, "A rejected rule must not be bound.");
+        Assert.IsTrue(result.Diagnostics.Any(d => d.Id == id), "Expected " + id + ", got: " + string.Join(", ", result.Diagnostics.Select(d => d.Id)));
         foreach (var d in result.Diagnostics)
         {
-            Assert.IsTrue(d.Location.IsInSource, "Abgelehnte Konstrukte haben einen Ort.");
+            Assert.IsTrue(d.Location.IsInSource, "Rejected constructs have a location.");
         }
     }
 
@@ -44,7 +44,7 @@ public sealed class BinderTests
         Assert.AreEqual("R01", rule.Id);
         Assert.AreEqual("System.Int64 Shop.Calc::Diff(System.Int64,System.Int64)", rule.Target.Signature);
         Assert.AreEqual("Shop", rule.Target.Assembly);
-        Assert.IsTrue(rule.Ensures.Children[1].Checked, "checked muss erhalten bleiben.");
+        Assert.IsTrue(rule.Ensures.Children[1].Checked, "checked must be preserved.");
     }
 
     [TestMethod]
@@ -52,7 +52,7 @@ public sealed class BinderTests
     {
         var rule = Single(Bind("""Verify.For<int, int, int>(Calc.Diff).Rule("R02").Ensures((a, b, r) => r == a - b)"""));
         Assert.AreEqual("System.Int32 Shop.Calc::Diff(System.Int32,System.Int32)", rule.Target.Signature);
-        Assert.IsFalse(rule.Ensures.Children[1].Checked, "Ohne checked gilt der Standard unchecked.");
+        Assert.IsFalse(rule.Ensures.Children[1].Checked, "Without checked the default unchecked applies.");
     }
 
     [TestMethod]
@@ -84,7 +84,7 @@ public sealed class BinderTests
             }
             """;
         var result = ContractBinder.Bind(TestCompilation.Create(source));
-        Assert.IsEmpty(result.Rules, "Nur Symbole aus Sizzle.Contracts zaehlen, nicht gleichnamige Methoden.");
+        Assert.IsEmpty(result.Rules, "Only symbols from Sizzle.Contracts count, not methods of the same name.");
         Assert.IsEmpty(result.Diagnostics);
     }
 
@@ -108,27 +108,27 @@ public sealed class BinderTests
     [TestMethod]
     public void RejectsDynamic()
     {
-        // Der C#-Compiler lehnt dynamic in Ausdrucksbaeumen selbst ab (CS1963). Der Binder darf
-        // aus einer solchen fehlerhaften Uebersetzung trotzdem keine Regel gewinnen.
+        // The C# compiler itself rejects dynamic in expression trees (CS1963). The binder must
+        // nevertheless not obtain a rule from such a faulty compilation.
         var compilation = TestCompilation.Create(TestCompilation.Wrap(
             """Verify.For<long, long, long>(Calc.Diff).Rule("R06").Ensures((a, b, r) => (dynamic)r == a)"""));
         Assert.IsTrue(compilation.GetDiagnostics().Any(d => d.Id == "CS1963"));
         var result = ContractBinder.Bind(compilation);
         Assert.IsEmpty(result.Rules);
-        Assert.IsTrue(result.Diagnostics.Any(d => d.Id is "SZ1003" or "SZ1001" or "SZ1002"));
+        Assert.IsTrue(result.Diagnostics.Any(d => d.Id is "SIZ1011" or "SIZ1001" or "SIZ1006"));
     }
 
     [TestMethod]
     public void RejectsOverloadedOperator()
-        => Rejected(Bind("""Verify.For<decimal, decimal>(Calc.Money).Rule("R07").Ensures((a, r) => r == a)"""), "SZ1009");
+        => Rejected(Bind("""Verify.For<decimal, decimal>(Calc.Money).Rule("R07").Ensures((a, r) => r == a)"""), "SIZ1009");
 
     [TestMethod]
     public void RejectsUserDefinedOperatorInsidePredicate()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R08").Ensures((a, b, r) => (decimal)r == 1m)"""), "SZ1002");
+        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R08").Ensures((a, b, r) => (decimal)r == 1m)"""), "SIZ1006");
 
     [TestMethod]
     public void RejectsNarrowingConversion()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R09").Ensures((a, b, r) => (int)r == 0)"""), "SZ1002");
+        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R09").Ensures((a, b, r) => (int)r == 0)"""), "SIZ1006");
 
     [TestMethod]
     public void RejectsCapturedLocalAndStaticField()
@@ -146,39 +146,39 @@ public sealed class BinderTests
                 }
             }
             """;
-        Rejected(ContractBinder.Bind(TestCompilation.Create(source)), "SZ1004");
+        Rejected(ContractBinder.Bind(TestCompilation.Create(source)), "SIZ1004");
     }
 
     [TestMethod]
     public void RejectsMethodCallInsidePredicate()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R11").Ensures((a, b, r) => r == System.Math.Abs(a))"""), "SZ1006");
+        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R11").Ensures((a, b, r) => r == System.Math.Abs(a))"""), "SIZ1002");
 
     [TestMethod]
     public void RejectsNonShortCircuitLogic()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R12").Ensures((a, b, r) => r == a & b == 0L)"""), "SZ1001");
+        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R12").Ensures((a, b, r) => r == a & b == 0L)"""), "SIZ1001");
 
     [TestMethod]
     public void RejectsMultiplication()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R13").Ensures((a, b, r) => r == a * b)"""), "SZ1001");
+        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R13").Ensures((a, b, r) => r == a * b)"""), "SIZ1001");
 
     [TestMethod]
     public void RejectsInstanceGenericAndByRefTargets()
     {
-        Rejected(Bind("""Verify.For<long, long>(new Service().Instance).Rule("R14").Ensures((a, r) => r == a)"""), "SZ1009");
-        Rejected(Bind("""Verify.For<long, long>(Calc.Generic<int>).Rule("R15").Ensures((a, r) => r == a)"""), "SZ1009");
-        Rejected(Bind("""Verify.For<long, long>(x => x).Rule("R16").Ensures((a, r) => r == a)"""), "SZ1009");
+        Rejected(Bind("""Verify.For<long, long>(new Service().Instance).Rule("R14").Ensures((a, r) => r == a)"""), "SIZ1009");
+        Rejected(Bind("""Verify.For<long, long>(Calc.Generic<int>).Rule("R15").Ensures((a, r) => r == a)"""), "SIZ1009");
+        Rejected(Bind("""Verify.For<long, long>(x => x).Rule("R16").Ensures((a, r) => r == a)"""), "SIZ1009");
     }
 
     [TestMethod]
     public void RejectsNonLiteralAndMalformedRuleId()
     {
-        Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("r-17").Ensures((a, b, r) => r == a)"""), "SZ1007");
-        Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule(string.Concat("R", "18")).Ensures((a, b, r) => r == a)"""), "SZ1007");
+        Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("r-17").Ensures((a, b, r) => r == a)"""), "SIZ1007");
+        Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule(string.Concat("R", "18")).Ensures((a, b, r) => r == a)"""), "SIZ1007");
     }
 
     [TestMethod]
     public void RejectsRuleWithoutPostcondition()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R19").Requires((a, b) => a > b)"""), "SZ1005");
+        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R19").Requires((a, b) => a > b)"""), "SIZ1005");
 
     [TestMethod]
     public void RejectsDuplicateRuleIds()
@@ -193,8 +193,8 @@ public sealed class BinderTests
             }
             """;
         var result = ContractBinder.Bind(TestCompilation.Create(source));
-        Assert.IsEmpty(result.Rules, "Bei doppelter Kennung darf keine der Regeln gebunden bleiben.");
-        Assert.AreEqual(2, result.Diagnostics.Count(d => d.Id == "SZ1008"));
+        Assert.IsEmpty(result.Rules, "With a duplicate identifier none of the rules may remain bound.");
+        Assert.AreEqual(2, result.Diagnostics.Count(d => d.Id == "SIZ1008"));
     }
 
     [TestMethod]
@@ -213,9 +213,9 @@ public sealed class BinderTests
         var second = ContractBinder.Bind(TestCompilation.Create(rules.Replace("\n", "\r\n"), "/home/ci/two/Rules.cs"));
         var a = IrJsonWriter.Write(first.Rules.Select(r => r.Rule).ToList());
         var b = IrJsonWriter.Write(second.Rules.Select(r => r.Rule).ToList());
-        Assert.AreEqual(a, b, "Dieselbe Regel ergibt auf zwei Rechnern dieselbe Darstellung.");
+        Assert.AreEqual(a, b, "The same rule yields the same representation on two machines.");
         Assert.DoesNotContain("work", a);
-        Assert.IsLessThan(a.IndexOf("R22", StringComparison.Ordinal), a.IndexOf("R21", StringComparison.Ordinal), "Regeln sind nach ID sortiert.");
+        Assert.IsLessThan(a.IndexOf("R22", StringComparison.Ordinal), a.IndexOf("R21", StringComparison.Ordinal), "Rules are sorted by ID.");
     }
 
     [TestMethod]
@@ -223,7 +223,7 @@ public sealed class BinderTests
     {
         var source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Sources", "InvoiceRules.cs"));
         var product = MetadataReference.CreateFromFile(typeof(Invoice.Amounts).Assembly.Location);
-        var compilation = TestCompilation.Create("// leer").RemoveAllSyntaxTrees()
+        var compilation = TestCompilation.Create("// empty").RemoveAllSyntaxTrees()
             .AddSyntaxTrees(Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText("global using System.Collections.Generic;\n" + source, path: "InvoiceRules.cs"))
             .AddReferences(product);
         var result = ContractBinder.Bind(compilation);

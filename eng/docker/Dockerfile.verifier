@@ -1,12 +1,12 @@
-# Pruefer fuer Sizzle (Linux x64): .NET SDK 10 und 11, elan mit der Lean-Toolchain von LeanCIL
-# und `leancil`, gebaut aus der in eng/toolchain.lock.json festgelegten Revision.
+# Verifier for Sizzle (Linux x64): .NET SDK 10 and 11, elan with the Lean toolchain of LeanCIL
+# and `leancil`, built from the revision pinned in eng/toolchain.lock.json.
 #
 #   docker build -f eng/docker/Dockerfile.verifier -t sizzle-verifier .
 #   docker run --rm -v "$PWD:/work" -w /work sizzle-verifier bash samples/Invoice/Acceptance/run.sh
 #
-# Das Image wurde im Piloten noch nicht gebaut; erprobt ist dieselbe Installation in einer
-# WSL-Umgebung (Ubuntu 24.04). Der Pruefer fuehrt die zu pruefende DLL im Probeprozess aus:
-# fremde DLLs nur mit --network none und ohne Zugangsdaten im Container pruefen.
+# The image has not yet been built during the pilot; the same installation has been tried in a
+# WSL environment (Ubuntu 24.04). The verifier executes the DLL under verification in the probe
+# process: verify third-party DLLs in the container only with --network none and without credentials.
 FROM ubuntu:24.04
 
 ARG LEANCIL_REVISION=c0e6d185186cccf398ba25e630d18fcc25e82624
@@ -41,8 +41,13 @@ RUN git clone https://github.com/NethermindEth/LeanCIL.git /opt/leancil \
       --add-source /opt/leancil/artifacts/packages --prerelease \
  && leancil --version
 
-# Unprivilegierter Benutzer; das Repository wird als /work eingehaengt.
+# Unprivileged user; the repository is mounted as /work.
+# elan writes its settings file on use. The container may run under any user id (CI passes the
+# id of the runner), so /opt/elan itself accepts new files from every user (sticky, like /tmp),
+# while the installed toolchains and the elan binaries stay owned by root and read-only.
 RUN useradd --create-home --uid 10001 verifier \
- && chmod -R a+rX /opt/elan /opt/dotnet /opt/leancil
+ && chmod -R a+rX /opt/elan /opt/dotnet /opt/leancil \
+ && rm -f /opt/elan/settings.toml \
+ && chmod 1777 /opt/elan
 USER verifier
 WORKDIR /work

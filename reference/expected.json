@@ -9,7 +9,7 @@
   "variantsDetected": 6,
   "variants": {
     "M1": {
-      "title": "Alte Freigabe bleibt wirksam",
+      "title": "Old approval stays in effect",
       "planned": [
         "F01"
       ],
@@ -31,7 +31,7 @@
       }
     },
     "M2": {
-      "title": "Selbstfreigabe reicht",
+      "title": "Self-approval suffices",
       "planned": [
         "F02"
       ],
@@ -51,7 +51,7 @@
       }
     },
     "M3": {
-      "title": "Fremder Mandant wird akzeptiert",
+      "title": "Foreign tenant is accepted",
       "planned": [
         "F03"
       ],
@@ -71,7 +71,7 @@
       }
     },
     "M4": {
-      "title": "Doppelversand",
+      "title": "Double send",
       "planned": [
         "F04"
       ],
@@ -99,7 +99,7 @@
       }
     },
     "M5": {
-      "title": "Jeder Versand wird blockiert",
+      "title": "Every send is blocked",
       "planned": [
         "F05"
       ],
@@ -114,7 +114,7 @@
       }
     },
     "M6": {
-      "title": "Versand nach Storno",
+      "title": "Send after cancellation",
       "planned": [
         "F04",
         "F07"

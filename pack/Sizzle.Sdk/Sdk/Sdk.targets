@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <SizzleProofs Condition="'$(SizzleProofs)' == ''">$(MSBuildProjectDirectory)/proofs</SizzleProofs>
-    <!-- Zwischenstaende von Lean gehoeren nicht zu den Projektdateien. -->
+    <!-- Intermediate Lean output is not part of the project files. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);proofs/.lake/**;proofs/SizzleGenerated/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
@@ -12,7 +12,7 @@
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
   <Import Project="$(SizzleSdkRoot)targets/Sizzle.Build.targets" />
 
-  <!-- Legt beim ersten Build das Lean-Paket des Projekts an (lakefile, Toolchain, Sizzle-Bibliothek). -->
+  <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Sizzle library). -->
   <Target Name="SizzleInit" BeforeTargets="SizzleVerify" Condition="!Exists('$(SizzleProofs)/lakefile.toml')">
     <Exec Command="$(SizzleCommand) init --proofs &quot;$(SizzleProofs)&quot; --name &quot;$(AssemblyName)&quot; --lock &quot;$(SizzleLock)&quot;" />
   </Target>
