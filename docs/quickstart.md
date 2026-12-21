@@ -11,7 +11,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 `install.ps1` is a file of the GitHub release (in the repository: `eng\setup\install.ps1`). It
 downloads `Sizzle.Sdk` and `Sizzle.Templates` from the release into `%USERPROFILE%\.sizzle\packages`,
 compares them with the release's `SHA256SUMS` and stops on a mismatch, registers the template with
-`dotnet new`, and places Lean (elan), the .NET SDK 11 and LeanCIL under `%USERPROFILE%\.sizzle` and
+`dotnet new`, and places Lean (elan) and the .NET SDK 11 under `%USERPROFILE%\.sizzle` and
 `%USERPROFILE%\.elan`. It changes no search path; the Sizzle CLI finds the tools itself.
 `dotnet build` must use the SDK 11: `. $env:USERPROFILE\.sizzle\env.ps1` puts it first for the
 current session.
@@ -30,7 +30,7 @@ docker run --rm -v "$PWD:/work" sizzle-build samples/Invoice/Invoice/Invoice.csp
 
 Building the image compiles and proves the starter project; if that fails, no image is produced.
 
-`sizzle doctor --lock eng/toolchain.lock.json` checks whether SDK, Lean and LeanCIL match the pinned
+`sizzle doctor --lock eng/toolchain.lock.json` checks whether SDK and Lean match the pinned
 state.
 
 ## 2. New project
@@ -73,7 +73,7 @@ dotnet build -c Release
 ```
 
 Sizzle generates the proof, Lean checks it against the built DLL. Results are under
-`obj/sizzle/net11-release/` (`result.json` in schema 2, `report.md`, the evidence per rule).
+`obj/sizzle/net11-release/` (`result.json` in schema 3, `report.md`, the evidence per rule).
 Debug builds do not verify.
 
 ## 5. Release
@@ -91,5 +91,7 @@ sizzle check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --de
 
 ## First run
 
-The first verification job on a machine builds the checked LeanCIL library once. Sizzle
-reports this and raises the time limit for it. The cache is under `~/.sizzle/cache`.
+The first build of a project creates its Lean package under `proofs/` and builds the Lean library in
+it (measured on one machine: about 15 seconds). A package from before
+[ADR-04](adr/ADR-04-own-cil-model.md) is renewed by the next build; its folder `proofs/.lake/packages`
+and the LeanCIL files under `~/.sizzle` (`LeanCIL`, `cache`) are no longer used and can be deleted.

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Acceptance of the process pilot: the unmodified project must be proven completely,
 # each of the six broken variants must fail with a concrete counterexample (SIZ2001).
-# Run from the repository root; needs the .NET SDK 11, Lean and LeanCIL.
+# Run from the repository root; needs the .NET SDK 11 and Lean.
 set -u
 project=samples/Filing/Filing
 fail=0

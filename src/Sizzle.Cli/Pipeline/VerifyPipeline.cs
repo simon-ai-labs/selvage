@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
-using Sizzle.Backend.LeanCil;
+using Sizzle.Backend.Lean;
 using Sizzle.Cli.Identity;
 using Sizzle.Evidence;
 using Sizzle.Frontend.Emit;
@@ -34,10 +34,10 @@ public sealed record VerifyOptions
 
     /// <summary>DLLs to be delivered. Empty: the same paths as <see cref="Assemblies"/>, read again at decision time.</summary>
     public Dictionary<string, string> Delivered { get; init; } = new(StringComparer.Ordinal);
-    public string LeanCil { get; init; } = Environment.GetEnvironmentVariable("SIZZLE_LEANCIL") ?? "leancil";
+    /// <summary>The Lake executable that runs Lean in the proof package.</summary>
+    public string Lake { get; init; } = Environment.GetEnvironmentVariable("SIZZLE_LAKE") ?? "lake";
     public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(60);
-    public bool Fresh { get; init; }
 
     /// <summary>Identifier of this run; recorded in every piece of evidence.</summary>
     public string RunId { get; init; } = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
@@ -116,7 +116,7 @@ public static class VerifyPipeline
         var worst = 0;
         for (var i = 1; i <= 2; i++)
         {
-            var run = o with { OutDir = Path.Combine(o.OutDir, "run-" + i), Fresh = true, RunId = o.RunId + "-" + i };
+            var run = o with { OutDir = Path.Combine(o.OutDir, "run-" + i), RunId = o.RunId + "-" + i };
             o.Out.WriteLine($"Sizzle: release run {i} of 2 ({run.RunId})");
             var code = await RunAsync(run, ct).ConfigureAwait(false);
             worst = Math.Max(worst, code);
@@ -191,14 +191,6 @@ public static class VerifyPipeline
         }
     }
 
-    private static bool LibraryCacheIsEmpty()
-    {
-        var cache = Environment.GetEnvironmentVariable("LEANCIL_CACHE_DIR") is { Length: > 0 } set
-            ? set
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LeanCIL", "libraries");
-        return !Directory.Exists(cache) || !Directory.EnumerateDirectories(cache).Any();
-    }
-
     public static string ProofTreeDigest(string proofRoot)
         => Hashing.TreeSha256(proofRoot, ProofPolicy.IsProofSource);
 
@@ -210,15 +202,13 @@ public static class VerifyPipeline
         Statement = report.Statement,
         Axioms = report.Axioms.ToList(),
         AssemblySha256 = report.AssemblySha256,
-        Entry = report.Entry,
         FailureKind = report.FailureKind,
         FailureMessage = report.FailureMessage,
         FailureFile = report.FailureFile,
         FailureLine = report.FailureLine,
-        Binding = report.Binding.Select(b => new BindingFact(b.Id, b.Status)).ToList(),
     };
 
-    public static VerifierFacts? DecodeRaw(string raw) => ToFacts(LeanCilClient.DecodeVerifyReport(raw));
+    public static VerifierFacts? DecodeRaw(string raw) => ToFacts(LeanRunner.Decode(raw));
 
     private sealed record Inputs(Catalog Catalog, ToolchainLock Lock, BoundContracts Contracts)
     {
@@ -326,23 +316,24 @@ public static class VerifyPipeline
             await File.WriteAllTextAsync(Path.Combine(directory, "catalog.generated.json"), EvidenceJson.Write(inputs.Catalog), ct).ConfigureAwait(false);
         }
 
-        // First run on this machine: LeanCIL builds its checked library once. That takes
-        // longer than any single verification and must not fail on the time limit of the rule.
-        if (LibraryCacheIsEmpty() && o.Timeout < TimeSpan.FromHours(2))
-        {
-            o.Out.WriteLine("Sizzle: first run on this machine. LeanCIL builds its checked library once (about 1.2 GB, 10 to 40 minutes depending on the machine); later runs reuse it.");
-            o = o with { Timeout = TimeSpan.FromHours(2) };
-        }
-
-        var client = new LeanCilClient(o.LeanCil, o.Timeout);
-        var version = await client.VersionAsync(ct).ConfigureAwait(false);
+        var runner = new LeanRunner(o.Lake, o.Timeout);
+        var version = await runner.ToolchainAsync(o.ProofRoot, ct).ConfigureAwait(false);
         var tool = version.Value is null ? null : new ToolIdentity
         {
-            LeanCilVersion = version.Value.Version,
-            LeanCilRevision = version.Value.Revision,
-            LeanToolchain = version.Value.LeanToolchain,
+            LeanToolchain = version.Value,
             SizzleVersion = ToolVersion,
         };
+
+        // The reviewed library is built once for all rules; without it no proof file can be checked.
+        if (tool is not null)
+        {
+            var library = await runner.BuildLibraryAsync(o.ProofRoot, ct).ConfigureAwait(false);
+            if (library.Value is not true)
+            {
+                version = new ToolCall<string>(library.Outcome, null, library.Diagnostic, library.Process);
+                tool = null;
+            }
+        }
         var policy = ProofPolicy.Check(o.ProofRoot);
         var proofTree = ProofTreeDigest(o.ProofRoot);
         var inspected = new Dictionary<string, AssemblyFacts>(StringComparer.Ordinal);
@@ -379,7 +370,7 @@ public static class VerifyPipeline
                 o.Out.WriteLine($"[{rule.Id}] {rule.Title}");
             }
 
-            var evidence = await RunJobAsync(o, inputs, rule, profile, client, version, tool, policy, proofTree, inspected, jobDirectory, ct).ConfigureAwait(false);
+            var evidence = await RunJobAsync(o, inputs, rule, profile, runner, version, tool, policy, proofTree, inspected, jobDirectory, ct).ConfigureAwait(false);
             evidence = evidence with { DurationMs = watch.ElapsedMilliseconds };
             await File.WriteAllTextAsync(Path.Combine(jobDirectory, "evidence.json"), EvidenceJson.Write(evidence), ct).ConfigureAwait(false);
             if (evidence.Subject is not null)
@@ -391,8 +382,8 @@ public static class VerifyPipeline
         return await DecideAsync(o, inputs, ct).ConfigureAwait(false);
     }
 
-    private static async Task<JobEvidence> RunJobAsync(VerifyOptions o, Inputs inputs, CatalogRule rule, string profile, LeanCilClient client,
-        ToolCall<LeanCilVersion> version, ToolIdentity? tool, IReadOnlyList<PolicyViolation> policy, string proofTree,
+    private static async Task<JobEvidence> RunJobAsync(VerifyOptions o, Inputs inputs, CatalogRule rule, string profile, LeanRunner runner,
+        ToolCall<string> version, ToolIdentity? tool, IReadOnlyList<PolicyViolation> policy, string proofTree,
         Dictionary<string, AssemblyFacts> inspected, string jobDirectory, CancellationToken ct)
     {
         var isContract = rule.Statement.Kind == "contract";
@@ -472,52 +463,69 @@ public static class VerifyPipeline
             return Fail(ResultStatus.Error, version.Outcome == ToolOutcome.NotFound ? Codes.MissingComponent : Codes.ToolFailure, version.Diagnostic);
         }
 
-        // Extraction of the method from exactly these bytes.
-        var extraction = Path.Combine(jobDirectory, "extraction");
-        var extracted = await client.ExtractAsync(assemblyPath, rule.Target.Signature, extraction, ct).ConfigureAwait(false);
-        if (extracted.Value is null)
+        // Extraction of the method body from exactly these bytes, read as data (ADR-04).
+        byte[] image;
+        try
         {
-            return extracted.Outcome switch
-            {
-                ToolOutcome.TimedOut => Fail(ResultStatus.Unknown, Codes.Timeout, extracted.Diagnostic),
-                ToolOutcome.Failed when extracted.Diagnostic.Contains("nsupported", StringComparison.Ordinal)
-                    => Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, extracted.Diagnostic),
-                ToolOutcome.InvalidReport => Fail(ResultStatus.Error, Codes.ReportInvalid, extracted.Diagnostic),
-                ToolOutcome.NotFound => Fail(ResultStatus.Error, Codes.MissingComponent, extracted.Diagnostic),
-                _ => Fail(ResultStatus.Error, Codes.ToolFailure, extracted.Diagnostic),
-            };
+            image = await File.ReadAllBytesAsync(assemblyPath, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"'{assemblyPath}' cannot be read: {e.Message}");
         }
 
-        if (extracted.Value.AssemblySha256 != facts.Sha256 || extracted.Value.Entry != rule.Target.Signature)
+        var token = int.Parse(resolution.Subject.MethodToken.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
+        var (extraction, unreadable) = CilExtractor.Extract(image, token);
+        if (extraction is null)
         {
-            return Fail(ResultStatus.Error, Codes.SubjectMismatch, "The extraction names different bytes or a different entry point than the job.");
+            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"The body of '{rule.Target.Signature}' cannot be read: {unreadable}");
+        }
+
+        if (extraction.AssemblySha256 != facts.Sha256)
+        {
+            return Fail(ResultStatus.Error, Codes.SubjectMismatch, "The extraction names different bytes than the job.");
         }
 
         // Hull theorem: the required type is derived from the bound contract, Sizzle generates the proof itself.
         // There is no handwritten proof as a fallback.
         inputs.Sources.TryGetValue(rule.Id, out var source);
+        JobEvidence OutsideTheModel() => Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: " + extraction.Decoding.Reason);
+        var modelled = extraction.Decoding.Method is not null;
         if (!isContract || source?.AutoProof is null)
         {
+            // Without source code there is no expression to name; the instruction is the better reason.
+            if (source is null && !modelled)
+            {
+                return OutsideTheModel();
+            }
+
             return Fail(ResultStatus.Unknown, Codes.ProofOpen,
                 "Proof open: the automation does not cover this method yet (" + (source?.AutoProofReason ?? "no source code for the rule") + ").");
         }
 
-        var hull = LeanEmitter.AutoHull(bound!, source.AutoProof, source.AutoProofPreamble);
+        // A method outside the CIL model gets no proof file, but the search below may still refute it.
+        var hull = modelled
+            ? LeanEmitter.AutoHull(bound!, ExtractedText.Section(extraction, rule.Target.Signature), source.AutoProof, source.AutoProofPreamble)
+            : null;
         evidence = evidence with
         {
             ProofSource = "SizzleGenerated",
             Strategy = source.AutoProofStrategy,
             StrategySha256 = Hashing.Sha256Hex(source.AutoProofStrategy + "\n" + ToolVersion),
             ApplicationProofFiles = ApplicationProofFiles(o.ProofRoot),
-            FreshProof = o.Fresh,
+            // There is no proof cache: every check runs Lean afresh.
+            FreshProof = true,
             Run = o.RunId,
         };
         var generated = Path.Combine(o.ProofRoot, LeanEmitter.GeneratedNamespace);
         Directory.CreateDirectory(generated);
         var hullPath = Path.Combine(generated, rule.Id + ".lean");
-        await File.WriteAllTextAsync(hullPath, hull, ct).ConfigureAwait(false);
-        await File.WriteAllTextAsync(Path.Combine(jobDirectory, "hull.lean"), hull, ct).ConfigureAwait(false);
-        evidence = evidence with { HullTheorem = LeanEmitter.HullTheorem(rule.Id), HullSha256 = Hashing.Sha256Hex(hull) };
+        if (hull is not null)
+        {
+            await File.WriteAllTextAsync(hullPath, hull, ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "hull.lean"), hull, ct).ConfigureAwait(false);
+            evidence = evidence with { HullTheorem = LeanEmitter.HullTheorem(rule.Id), HullSha256 = Hashing.Sha256Hex(hull) };
+        }
 
         // Examples and boundary values on the DLL.
         if (o.Probe)
@@ -546,13 +554,21 @@ public static class VerifyPipeline
             }
         }
 
-        var verified = await client.VerifyAsync(extraction, hullPath, o.ProofRoot, LeanEmitter.HullTheorem(rule.Id), o.Fresh, null, ct).ConfigureAwait(false);
-        if (verified.Process is { Started: true, TimedOut: false } process && process.StandardOutput.Length > 0)
+        if (!modelled)
         {
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "verify.raw.json"), process.StandardOutput, ct).ConfigureAwait(false);
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "verify.stderr.txt"),
-                string.Join('\n', process.StandardError.Split('\n').Where(l => !l.StartsWith("PROGRESS", StringComparison.Ordinal))), ct).ConfigureAwait(false);
-            evidence = evidence with { RawReport = "verify.raw.json", RawReportSha256 = Hashing.Sha256Hex(process.StandardOutput) };
+            return OutsideTheModel();
+        }
+
+        var verified = await runner.CheckAsync(o.ProofRoot, hullPath, LeanEmitter.HullTheorem(rule.Id), ct).ConfigureAwait(false);
+        if (verified.Value is { } check)
+        {
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "lean.raw.json"), check.Raw, ct).ConfigureAwait(false);
+            evidence = evidence with { RawReport = "lean.raw.json", RawReportSha256 = Hashing.Sha256Hex(check.Raw) };
+        }
+
+        if (verified.Process is { Started: true, StandardError.Length: > 0 } process)
+        {
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "lean.stderr.txt"), process.StandardError, ct).ConfigureAwait(false);
         }
 
         if (verified.Value is null)
@@ -567,14 +583,13 @@ public static class VerifyPipeline
 
         return evidence with
         {
-            Verifier = ToFacts(verified.Value),
+            Verifier = ToFacts(verified.Value.Report),
             CacheKey = Hashing.CacheKey(new Dictionary<string, string>
             {
                 ["assembly"] = facts.Sha256,
                 ["signature"] = rule.Target.Signature,
                 ["hull"] = evidence.HullSha256!,
                 ["proofs"] = proofTree,
-                ["leancil"] = tool.LeanCilRevision + "/" + tool.LeanCilVersion,
                 ["lean"] = tool.LeanToolchain,
                 ["sizzle"] = tool.SizzleVersion,
                 ["profile"] = profile,

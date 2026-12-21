@@ -706,9 +706,10 @@ public sealed class CommandLineTests
         [
             "verify", "--catalog", "c.json", "--project", "a.csproj", "--project", "b.csproj", "--format", "msbuild", "--lock", "l.json", "--profile", "p",
             "--proofs", "proofs", "--out", "out", "--contracts", "k.csproj", "--framework", "net10.0", "--assembly", "A=a.dll", "--delivered", "A=b.dll",
-            "--fresh", "--required", "r.json", "--no-probe", "--rule", "I01", "--rule", "I02", "--timeout", "30", "--leancil", "leancil",
+            "--required", "r.json", "--no-probe", "--rule", "I01", "--rule", "I02", "--timeout", "30", "--lake", "lake",
         ];
         AssertUsageError("Unknown option: --bogus", [.. complete, "--bogus", "1"]);
+        AssertUsageError("Unknown option: --fresh", [.. complete, "--fresh", "1"]);
         AssertUsageError("Unknown option: --bogus, --other", [.. complete, "--bogus", "1", "--other", "2"]);
         AssertUsageError("The option --timeout expects a value.", [.. complete, "--timeout"]);
         AssertUsageError("The option --profile may be given only once.", [.. complete, "--profile", "q"]);
@@ -738,14 +739,13 @@ public sealed class CommandLineTests
     [TestMethod]
     public void ArgumentsSeparatePositionalsOptionsFlagsAndPairs()
     {
-        var arguments = Arguments.Parse(["a.dll", "--rule", "I01", "b", "--fresh", "--rule", "I02", "--assembly", "A=x.dll", "--assembly", "B=sub=dir.dll", "--no-probe"]);
+        var arguments = Arguments.Parse(["a.dll", "--rule", "I01", "b", "--rule", "I02", "--assembly", "A=x.dll", "--assembly", "B=sub=dir.dll", "--no-probe"]);
         Assert.AreEqual("a.dll", arguments.Positional(0));
         Assert.AreEqual("b", arguments.Positional(1));
         Assert.IsNull(arguments.Positional(2));
         CollectionAssert.AreEqual(new[] { "I01", "I02" }, arguments.Many("rule").ToArray());
         Assert.AreEqual(0, arguments.Many("profile").Count);
         Assert.IsNull(arguments.Single("profile"));
-        Assert.IsTrue(arguments.Flag("fresh"));
         Assert.IsFalse(arguments.Flag("verbose"));
         var pairs = arguments.Pairs("assembly");
         Assert.AreEqual(Path.GetFullPath("x.dll"), pairs["A"]);
@@ -771,24 +771,24 @@ public sealed class DoctorTests
 
     private static string[] Lines(string output) => output.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
-    private static string VersionText(string? revision = null, string? toolchain = null)
-        => $"leancil 0.1.0-dev\nLeanCIL revision: {revision ?? Lock.LeanCil.Revision}\nLean toolchain: {toolchain ?? Lock.LeanToolchain}\n";
+    private static string VersionText(string? toolchain = null)
+        => $"Lean (version {(toolchain ?? Lock.LeanToolchain).Split(":v")[1]}, x86_64-unknown-linux-gnu, commit 0123456789ab, Release)\n";
 
     [TestMethod]
-    public void MissingLockAndMissingToolAreBothReported()
+    public void MissingLockAndMissingLeanAreBothReported()
     {
         var run = ProcessState.Run("doctor", "--lock", Path.Combine(Path.GetTempPath(), "sizzle-fehlt-" + Guid.NewGuid().ToString("N") + ".json"),
-            "--leancil", "leancil-gibt-es-nicht-" + Guid.NewGuid().ToString("N"));
+            "--lake", "lake-gibt-es-nicht-" + Guid.NewGuid().ToString("N"));
         Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
         var lines = Lines(run.Out);
         StringAssert.StartsWith(lines[0], "  MISSING  Toolchain lock is not readable: ");
-        StringAssert.StartsWith(lines[1], "  MISSING  leancil: The verifier was not found: ");
+        StringAssert.StartsWith(lines[1], "  MISSING  Lean was not found: ");
         Assert.AreEqual("Environment incomplete; verification runs would end with SIZ4009 or SIZ4010.", lines[^1]);
         Assert.AreEqual(3, lines.Length, "Without a lock there is nothing to compare.");
     }
 
     [TestMethod]
-    public void UnreadableLockIsReportedAndTheToolStillChecked()
+    public void UnreadableLockIsReportedAndLeanStillChecked()
     {
         using var tool = new FakeTool().Prints(VersionText());
         var broken = Path.GetTempFileName();
@@ -797,11 +797,11 @@ public sealed class DoctorTests
             File.WriteAllText(broken, "{ \"schema\": ");
             using var state = new ProcessState();
             Environment.SetEnvironmentVariable(FakeToolExit, "0");
-            var exit = Program.Main(["doctor", "--lock", broken, "--leancil", tool.Executable]).GetAwaiter().GetResult();
+            var exit = Program.Main(["doctor", "--lock", broken, "--lake", tool.Executable]).GetAwaiter().GetResult();
             Assert.AreEqual(ExitCodes.TechnicalError, exit);
             var lines = Lines(state.Out);
             StringAssert.StartsWith(lines[0], "  MISSING  Toolchain lock is not readable: ");
-            Assert.AreEqual("  ok       leancil 0.1.0-dev found", lines[1]);
+            Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} found", lines[1]);
             Assert.AreEqual(3, lines.Length);
         }
         finally
@@ -822,11 +822,11 @@ public sealed class DoctorTests
             string[] args = ["doctor", "--lock", LockPath, .. more];
             if (throughEnvironment)
             {
-                Environment.SetEnvironmentVariable("SIZZLE_LEANCIL", tool.Executable);
+                Environment.SetEnvironmentVariable("SIZZLE_LAKE", tool.Executable);
             }
             else
             {
-                args = [.. args, "--leancil", tool.Executable];
+                args = [.. args, "--lake", tool.Executable];
             }
 
             var exit = Program.Main(args).GetAwaiter().GetResult();
@@ -841,45 +841,42 @@ public sealed class DoctorTests
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
-    public void ToolAtThePinnedStateIsAccepted(bool throughEnvironment)
+    public void LeanAtThePinnedStateIsAccepted(bool throughEnvironment)
     {
         using var tool = new FakeTool().Prints(VersionText());
         var (exit, lines) = Doctor(tool, throughEnvironment);
-        Assert.AreEqual($"  ok       Toolchain lock read: LeanCIL {Lock.LeanCil.Revision[..12]}, {Lock.LeanToolchain}", lines[0]);
-        Assert.AreEqual("  ok       leancil 0.1.0-dev found", lines[1]);
-        Assert.AreEqual($"  ok       LeanCIL revision {Lock.LeanCil.Revision} (pinned {Lock.LeanCil.Revision})", lines[2]);
-        Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} (pinned {Lock.LeanToolchain})", lines[3]);
-        StringAssert.StartsWith(lines[4], "  ok       Package version 0.1.0-dev (pinned ");
-        StringAssert.Contains(lines[5], $".NET SDK {Lock.VerifierSdk.Version} for the verifier (present: ");
-        Assert.AreEqual(7, lines.Length);
+        Assert.AreEqual($"  ok       Toolchain lock read: {Lock.LeanToolchain}, .NET SDK {Lock.VerifierSdk.Version}", lines[0]);
+        Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} (pinned {Lock.LeanToolchain})", lines[1]);
+        StringAssert.Contains(lines[2], $".NET SDK {Lock.VerifierSdk.Version} for the verifier (present: ");
+        Assert.AreEqual(4, lines.Length);
         // Whether the pinned SDK is installed depends on the machine; the last line follows exactly from that.
-        var sdkPresent = lines[5].StartsWith("  ok       ", StringComparison.Ordinal);
+        var sdkPresent = lines[2].StartsWith("  ok       ", StringComparison.Ordinal);
         Assert.AreEqual(sdkPresent ? 0 : ExitCodes.TechnicalError, exit);
-        Assert.AreEqual(sdkPresent ? "Environment complete." : "Environment incomplete; verification runs would end with SIZ4009 or SIZ4010.", lines[6]);
+        Assert.AreEqual(sdkPresent ? "Environment complete." : "Environment incomplete; verification runs would end with SIZ4009 or SIZ4010.", lines[3]);
+        Assert.AreEqual("env lean --version", tool.Arguments);
     }
 
     [TestMethod]
-    public void ToolAtAnotherStateIsRejected()
+    public void LeanAtAnotherStateIsRejected()
     {
-        using var tool = new FakeTool().Prints(VersionText(revision: new string('0', 40), toolchain: "leanprover/lean4:v4.36.0"));
+        using var tool = new FakeTool().Prints(VersionText("leanprover/lean4:v4.36.0"));
         var (exit, lines) = Doctor(tool, throughEnvironment: false);
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
-        Assert.AreEqual($"  MISSING  LeanCIL revision {new string('0', 40)} (pinned {Lock.LeanCil.Revision})", lines[2]);
-        Assert.AreEqual($"  MISSING  Lean toolchain leanprover/lean4:v4.36.0 (pinned {Lock.LeanToolchain})", lines[3]);
+        Assert.AreEqual($"  MISSING  Lean toolchain leanprover/lean4:v4.36.0 (pinned {Lock.LeanToolchain})", lines[1]);
         Assert.AreEqual("Environment incomplete; verification runs would end with SIZ4009 or SIZ4010.", lines[^1]);
     }
 
     [TestMethod]
-    public void ToolWithUnreadableVersionIsNotAccepted()
+    public void LeanWithUnreadableVersionIsNotAccepted()
     {
-        using var tool = new FakeTool().Prints("leancil\n");
+        using var tool = new FakeTool().Prints("Lean\n");
         var (exit, lines) = Doctor(tool, throughEnvironment: false);
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
-        Assert.AreEqual("  MISSING  leancil: The output of leancil --version has an unknown format.", lines[1]);
+        Assert.AreEqual("  MISSING  The output of lean --version has an unknown format.", lines[1]);
     }
 
     [TestMethod]
-    public void ProofDirectoryIsCheckedForManifestDependencyAndPolicy()
+    public void ProofDirectoryIsCheckedForPackageLibraryAndPolicy()
     {
         using var tool = new FakeTool().Prints(VersionText());
         var proofs = Directory.CreateTempSubdirectory("sizzle-doctor").FullName;
@@ -888,16 +885,18 @@ public sealed class DoctorTests
             File.WriteAllText(Path.Combine(proofs, "Open.lean"), "theorem a : True := by\n  sorry\n");
             var (exit, lines) = Doctor(tool, throughEnvironment: false, "--proofs", proofs);
             Assert.AreEqual(ExitCodes.TechnicalError, exit);
-            CollectionAssert.Contains(lines, "  MISSING  proofs/lake-manifest.json present");
-            CollectionAssert.Contains(lines, "  MISSING  LeanCIL dependency of the proof package resolved (otherwise: 'lake update' in proofs/)");
+            CollectionAssert.Contains(lines, "  MISSING  proofs/lakefile.toml present");
+            CollectionAssert.Contains(lines, "  MISSING  Sizzle library with the CIL model present (otherwise: 'sizzle init')");
             CollectionAssert.Contains(lines, "  MISSING  Open.lean:2: 'sorry' is not allowed in proof modules.");
+            Assert.AreEqual(Path.GetFileName(proofs), Path.GetFileName(tool.WorkingDirectory), "The version is asked for where the proofs are checked.");
 
             File.WriteAllText(Path.Combine(proofs, "Open.lean"), "theorem a : True := trivial\n");
-            File.WriteAllText(Path.Combine(proofs, "lake-manifest.json"), "{}");
-            Directory.CreateDirectory(Path.Combine(proofs, ".lake", "packages", "leancil"));
+            File.WriteAllText(Path.Combine(proofs, "lakefile.toml"), "");
+            Directory.CreateDirectory(Path.Combine(proofs, "Sizzle"));
+            File.WriteAllText(Path.Combine(proofs, "Sizzle", "Cil.lean"), "");
             var complete = Doctor(tool, throughEnvironment: false, "--proofs", proofs).Lines;
-            CollectionAssert.Contains(complete, "  ok       proofs/lake-manifest.json present");
-            CollectionAssert.Contains(complete, "  ok       LeanCIL dependency of the proof package resolved (otherwise: 'lake update' in proofs/)");
+            CollectionAssert.Contains(complete, "  ok       proofs/lakefile.toml present");
+            CollectionAssert.Contains(complete, "  ok       Sizzle library with the CIL model present (otherwise: 'sizzle init')");
             CollectionAssert.Contains(complete, "  ok       Source rules of the proof modules observed");
         }
         finally
@@ -914,7 +913,7 @@ public sealed class DoctorTests
         try
         {
             Environment.SetEnvironmentVariable(FakeToolExit, "0");
-            var exit = Program.Main(["doctor", "--lock", LockPath, "--leancil", tool.Executable, "--bogus", "1"]).GetAwaiter().GetResult();
+            var exit = Program.Main(["doctor", "--lock", LockPath, "--lake", tool.Executable, "--bogus", "1"]).GetAwaiter().GetResult();
             Assert.AreEqual(ExitCodes.TechnicalError, exit);
             Assert.AreEqual("Error: Unknown option: --bogus\n", state.Error.ReplaceLineEndings("\n"));
         }
@@ -944,7 +943,6 @@ public sealed class ToolchainPrepareTests
             Environment.SetEnvironmentVariable("SIZZLE_HOME", home);
             Environment.SetEnvironmentVariable("DOTNET_HOST_PATH", Path.Combine(home, "host", "testhost"));
             Environment.SetEnvironmentVariable("DOTNET_ROOT", null);
-            Environment.SetEnvironmentVariable("LEANCIL_CACHE_DIR", null);
             Environment.SetEnvironmentVariable("LEAN_NUM_THREADS", null);
             test(home);
         }
@@ -1013,36 +1011,19 @@ public sealed class ToolchainPrepareTests
         });
 
     [TestMethod]
-    public void InstalledProverToolsAreAddedUnlessAlreadyOnTheSearchPath()
+    public void InstalledLeanIsAddedUnlessLakeIsOnTheSearchPath()
         => WithHome(home =>
         {
-            var tools = Directory.CreateDirectory(Path.Combine(home, "LeanCIL", ".tools")).FullName;
+            var elan = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".elan", "bin");
             Environment.SetEnvironmentVariable("PATH", Path.Combine(home, "other"));
             Toolchain.Prepare();
-            CollectionAssert.Contains(SearchPath(), tools);
+            Assert.AreEqual(Directory.Exists(elan), SearchPath().Contains(elan), "An installed Lean is found without a maintained search path.");
 
             using var onPath = new FakeTool();
             Environment.SetEnvironmentVariable("PATH", onPath.Home);
             Toolchain.Prepare();
-            CollectionAssert.DoesNotContain(SearchPath(), tools, "A tool on the search path is not shadowed.");
+            CollectionAssert.DoesNotContain(SearchPath(), elan, "A Lake on the search path is not shadowed.");
             CollectionAssert.Contains(SearchPath(), onPath.Home);
-        });
-
-    [TestMethod]
-    public void ProverCacheIsPlacedInTheHomeUnlessSet()
-        => WithHome(home =>
-        {
-            Toolchain.Prepare();
-            Assert.AreEqual(Path.Combine(home, "cache", "leancil"), Environment.GetEnvironmentVariable("LEANCIL_CACHE_DIR"));
-
-            Environment.SetEnvironmentVariable("LEANCIL_CACHE_DIR", Path.Combine(home, "eigener-cache"));
-            Toolchain.Prepare();
-            Assert.AreEqual(Path.Combine(home, "eigener-cache"), Environment.GetEnvironmentVariable("LEANCIL_CACHE_DIR"));
-
-            Environment.SetEnvironmentVariable("LEANCIL_CACHE_DIR", "");
-            Environment.SetEnvironmentVariable("SIZZLE_HOME", Path.Combine(home, "gibt-es-nicht"));
-            Toolchain.Prepare();
-            Assert.IsTrue(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("LEANCIL_CACHE_DIR")), "Without a Sizzle home no cache is set.");
         });
 
     [TestMethod]
@@ -1165,7 +1146,7 @@ public sealed class ProofPolicyDetailTests
 }
 
 /// <summary>
-/// <c>sizzle doctor</c> against locks written for the test: a pinned package version and the SDK
+/// <c>sizzle doctor</c> against locks written for the test: the SDK
 /// that is installed on this machine. The tool is again only a prepared version report.
 /// </summary>
 [TestClass]
@@ -1177,14 +1158,14 @@ public sealed class DoctorPinTests
 
     private static (int Exit, string[] Lines) Doctor(ToolchainLock toolLock)
     {
-        using var tool = new FakeTool().Prints($"leancil 0.1.0-dev\nLeanCIL revision: {toolLock.LeanCil.Revision}\nLean toolchain: {toolLock.LeanToolchain}\n");
+        using var tool = new FakeTool().Prints($"Lean (version {toolLock.LeanToolchain.Split(":v")[1]}, x86_64-unknown-linux-gnu, commit 0123456789ab, Release)\n");
         var lockFile = Path.Combine(tool.Home, "toolchain.lock.json");
         File.WriteAllText(lockFile, EvidenceJson.Write(toolLock));
         using var state = new ProcessState();
         try
         {
             Environment.SetEnvironmentVariable(FakeToolExit, "0");
-            var exit = Program.Main(["doctor", "--lock", lockFile, "--leancil", tool.Executable]).GetAwaiter().GetResult();
+            var exit = Program.Main(["doctor", "--lock", lockFile, "--lake", tool.Executable]).GetAwaiter().GetResult();
             return (exit, state.Out.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries));
         }
         finally
@@ -1195,24 +1176,9 @@ public sealed class DoctorPinTests
 
     private static string InstalledSdk()
     {
-        var run = Backend.LeanCil.ProcessRunner.RunAsync("dotnet", ["--list-sdks"], null, TimeSpan.FromMinutes(1)).GetAwaiter().GetResult();
+        var run = Backend.Lean.ProcessRunner.RunAsync("dotnet", ["--list-sdks"], null, TimeSpan.FromMinutes(1)).GetAwaiter().GetResult();
         Assert.AreEqual(0, run.ExitCode, run.StandardError);
         return run.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries)[^1].Split(' ')[0];
-    }
-
-    [TestMethod]
-    public void PinnedPackageVersionMustMatchTheTool()
-    {
-        var matching = Doctor(Pinned with { LeanCil = Pinned.LeanCil with { PackageVersion = "0.1.0-dev" } });
-        CollectionAssert.Contains(matching.Lines, "  ok       Package version 0.1.0-dev (pinned 0.1.0-dev)");
-
-        var other = Doctor(Pinned with { LeanCil = Pinned.LeanCil with { PackageVersion = "0.2.0" } });
-        Assert.AreEqual(ExitCodes.TechnicalError, other.Exit);
-        CollectionAssert.Contains(other.Lines, "  MISSING  Package version 0.1.0-dev (pinned 0.2.0)");
-        Assert.AreEqual("Environment incomplete; verification runs would end with SIZ4009 or SIZ4010.", other.Lines[^1]);
-
-        var unpinned = Doctor(Pinned with { LeanCil = Pinned.LeanCil with { PackageVersion = null } });
-        CollectionAssert.Contains(unpinned.Lines, "  ok       Package version 0.1.0-dev (pinned not pinned)");
     }
 
     [TestMethod]

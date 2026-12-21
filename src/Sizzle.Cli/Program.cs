@@ -1,4 +1,4 @@
-using Sizzle.Backend.LeanCil;
+using Sizzle.Backend.Lean;
 using Sizzle.Cli.Identity;
 using Sizzle.Cli.Pipeline;
 using Sizzle.Evidence;
@@ -13,7 +13,7 @@ public static class Program
 
           sizzle init      --proofs <directory> --name <Assembly> --lock <file> [--library <directory>]
                               Creates the Lean package of a project and builds the Sizzle library.
-          sizzle doctor    --lock <file> [--leancil <path>] [--proofs <directory>]
+          sizzle doctor    --lock <file> [--lake <path>] [--proofs <directory>]
           sizzle inspect   <assembly.dll> [--method <signature>]
           sizzle bind      --contracts <project.csproj> [--framework <tfm>] [--out <contract.ir.json>]
           sizzle emit-lean --contracts <project.csproj> [--framework <tfm>] --rule <ID>
@@ -25,7 +25,7 @@ public static class Program
           sizzle approve   --project <project.csproj> --required <file>  records the required rules as the required set
           sizzle verify    --catalog <file> --lock <file> --profile <name> --proofs <directory> --out <directory>
                               --assembly <Name>=<path.dll> [--contracts <project.csproj>] [--delivered <Name>=<path.dll>]
-                              [--rule <ID>]... [--timeout <seconds>] [--fresh] [--no-probe] [--leancil <path>]
+                              [--rule <ID>]... [--timeout <seconds>] [--no-probe] [--lake <path>]
           sizzle catalog   --project <project.csproj>... [--profile <name>] [--out <file>]
                               Writes the required set derived from the source code.
           sizzle check     (like verify) only decides on existing evidence and re-verifies nothing
@@ -107,7 +107,6 @@ public static class Program
             ContractsFramework = a.Single("framework"),
             Assemblies = a.Pairs("assembly"),
             Delivered = a.Pairs("delivered"),
-            Fresh = a.Flag("fresh"),
             RequiredPath = a.Single("required"),
             Probe = !a.Flag("no-probe"),
             OnlyRules = a.Many("rule").Count == 0 ? null : a.Many("rule").ToHashSet(StringComparer.Ordinal),
@@ -117,9 +116,9 @@ public static class Program
             options = options with { Timeout = TimeSpan.FromSeconds(int.Parse(timeout, System.Globalization.CultureInfo.InvariantCulture)) };
         }
 
-        if (a.Single("leancil") is { } leancil)
+        if (a.Single("lake") is { } lake)
         {
-            options = options with { LeanCil = leancil };
+            options = options with { Lake = lake };
         }
 
         a.RejectUnused();
@@ -264,29 +263,32 @@ public static class Program
         try
         {
             toolLock = EvidenceJson.Read<ToolchainLock>(await File.ReadAllTextAsync(a.Required("lock")).ConfigureAwait(false));
-            Line(true, $"Toolchain lock read: LeanCIL {toolLock.LeanCil.Revision[..12]}, {toolLock.LeanToolchain}");
+            Line(true, $"Toolchain lock read: {toolLock.LeanToolchain}, .NET SDK {toolLock.VerifierSdk.Version}");
         }
         catch (Exception e) when (e is IOException or System.Text.Json.JsonException)
         {
             Line(false, "Toolchain lock is not readable: " + e.Message);
         }
 
-        var client = new LeanCilClient(a.Single("leancil") ?? Environment.GetEnvironmentVariable("SIZZLE_LEANCIL") ?? "leancil", TimeSpan.FromMinutes(1));
-        var version = await client.VersionAsync().ConfigureAwait(false);
-        if (version.Value is null)
+        var proofRoot = a.Single("proofs");
+        var package = proofRoot is not null && Directory.Exists(proofRoot);
+
+        // A proof package names its toolchain itself. Without one the pinned toolchain is asked for:
+        // the setup installs it without making it the default of elan.
+        var pinned = !package && toolLock is not null ? new Dictionary<string, string?> { ["ELAN_TOOLCHAIN"] = toolLock.LeanToolchain } : null;
+        var runner = new LeanRunner(a.Single("lake") ?? Environment.GetEnvironmentVariable("SIZZLE_LAKE") ?? "lake", TimeSpan.FromMinutes(1), pinned);
+        var lean = await runner.ToolchainAsync(package ? proofRoot! : Directory.GetCurrentDirectory()).ConfigureAwait(false);
+        if (lean.Value is null)
         {
-            Line(false, "leancil: " + version.Diagnostic);
+            Line(false, lean.Diagnostic);
+        }
+        else if (toolLock is not null)
+        {
+            Line(lean.Value == toolLock.LeanToolchain, $"Lean toolchain {lean.Value} (pinned {toolLock.LeanToolchain})");
         }
         else
         {
-            Line(true, $"leancil {version.Value.Version} found");
-            if (toolLock is not null)
-            {
-                Line(version.Value.Revision == toolLock.LeanCil.Revision, $"LeanCIL revision {version.Value.Revision} (pinned {toolLock.LeanCil.Revision})");
-                Line(version.Value.LeanToolchain == toolLock.LeanToolchain, $"Lean toolchain {version.Value.LeanToolchain} (pinned {toolLock.LeanToolchain})");
-                Line(toolLock.LeanCil.PackageVersion is null || toolLock.LeanCil.PackageVersion == version.Value.Version,
-                    $"Package version {version.Value.Version} (pinned {toolLock.LeanCil.PackageVersion ?? "not pinned"})");
-            }
+            Line(true, $"Lean toolchain {lean.Value} found");
         }
 
         var sdk = await ProcessRunner.RunAsync("dotnet", ["--list-sdks"], null, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
@@ -298,10 +300,10 @@ public static class Program
             Line(sdks.Any(s => s.StartsWith(band, StringComparison.Ordinal)), $".NET SDK {wanted} for the verifier (present: {string.Join(", ", sdks)})");
         }
 
-        if (a.Single("proofs") is { } proofs)
+        if (proofRoot is { } proofs)
         {
-            Line(File.Exists(Path.Combine(proofs, "lake-manifest.json")), "proofs/lake-manifest.json present");
-            Line(Directory.Exists(Path.Combine(proofs, ".lake", "packages", "leancil")), "LeanCIL dependency of the proof package resolved (otherwise: 'lake update' in proofs/)");
+            Line(File.Exists(Path.Combine(proofs, "lakefile.toml")), "proofs/lakefile.toml present");
+            Line(File.Exists(Path.Combine(proofs, "Sizzle", "Cil.lean")), "Sizzle library with the CIL model present (otherwise: 'sizzle init')");
             var violations = ProofPolicy.Check(proofs);
             Line(violations.Count == 0, violations.Count == 0 ? "Source rules of the proof modules observed" : $"{violations[0].File}:{violations[0].Line}: {violations[0].Message}");
         }
@@ -318,7 +320,7 @@ public sealed class Arguments
     private readonly Dictionary<string, List<string>> _options = new(StringComparer.Ordinal);
     private readonly List<string> _positional = [];
     private readonly HashSet<string> _used = new(StringComparer.Ordinal);
-    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { "fresh", "no-probe" };
+    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { "no-probe" };
 
     public static Arguments Parse(string[] args)
     {

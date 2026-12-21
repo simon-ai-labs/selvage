@@ -103,7 +103,7 @@ public sealed class VerifySpecTests
         var outstanding = Sizzle.Frontend.Emit.AutoProof.For(Method("Outstanding"), compilation);
         Assert.IsNotNull(outstanding.Proof);
         StringAssert.Contains(outstanding.Proof, "by_cases c0 : p1.toInt < p0.toInt");
-        StringAssert.Contains(outstanding.Proof, "CIL.checkedValues_sub_signed_i64");
+        StringAssert.Contains(outstanding.Proof, "rw [BitVec.toInt_sub]");
         Assert.IsFalse(outstanding.Proof.Contains("sorry"));
 
         var larger = Sizzle.Frontend.Emit.AutoProof.For(Method("Larger"), compilation);
@@ -111,7 +111,7 @@ public sealed class VerifySpecTests
 
         // Multiplication by a constant: range proof before the linear arithmetic.
         var twice = Sizzle.Frontend.Emit.AutoProof.For(Method("Twice"), compilation);
-        StringAssert.Contains(twice.Proof!, "CIL.checkedValues_mul_signed_i64");
+        StringAssert.Contains(twice.Proof!, "rw [BitVec.toInt_mul]");
         Assert.AreEqual("paths", twice.Strategy);
 
         // Outside the subset: no proof, but a reason with the expression.

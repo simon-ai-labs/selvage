@@ -1,15 +1,10 @@
 # Lean package of the Sizzle evidence.
-# Toolchain and LeanCIL revision are bound to eng/toolchain.lock.json; lake-manifest.json
-# pins the resolved revisions. Changes to either file need a review.
+# The toolchain is bound to eng/toolchain.lock.json. The package has no dependencies besides
+# Lean itself (ADR-04). Changes to this file need a review.
 name = "sizzle_proofs"
 version = "0.1.0"
 defaultTargets = ["Sizzle"]
 
-[[require]]
-name = "leancil"
-git = "https://github.com/NethermindEth/LeanCIL.git"
-rev = "c0e6d185186cccf398ba25e630d18fcc25e82624"
-
-# Contract semantics, theorem binding, tactics. Does not import `Extracted`.
+# Contract semantics, CIL model, theorem binding, tactics.
 [[lean_lib]]
 name = "Sizzle"

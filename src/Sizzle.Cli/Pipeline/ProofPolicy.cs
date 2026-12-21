@@ -10,8 +10,8 @@ public sealed record PolicyViolation(string File, int Line, string Message);
 /// imports the candidate module. A module that redefines syntax, notation or instances for
 /// literals there could reinterpret the required type before the kernel sees it. Such declarations
 /// are therefore forbidden outside the reviewed library <c>Sizzle/</c>; axioms,
-/// <c>sorry</c> and unsafe evaluation are forbidden everywhere. The axiom check of LeanCIL
-/// remains in place independently of this.
+/// <c>sorry</c> and unsafe evaluation are forbidden everywhere. The axiom check of the
+/// release decision remains in place independently of this.
 /// </summary>
 public static partial class ProofPolicy
 {

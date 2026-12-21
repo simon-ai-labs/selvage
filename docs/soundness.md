@@ -3,11 +3,18 @@
 ## What a `Proven` rests on
 
 1. Lean 4 (`v4.35.0`) and its kernel.
-2. LeanCIL at the pinned revision: decoding, semantics of the instructions, binding of the
-   body bytes. Its own assumptions are in its `docs/SOUNDNESS.md`.
-3. The reviewed Lean library `proofs/Sizzle/` (expression semantics, `Obligation`).
-4. The Sizzle code that generates wrappers, computes hashes and compares.
-5. The rules at the methods.
+2. The CIL model in `proofs/Sizzle/Cil/`: that decoder (`Decode.lean`) and semantics
+   (`Semantics.lean`) say what ECMA-335 says for the instructions of the profile
+   ([ADR-04](adr/ADR-04-own-cil-model.md)). It is Sizzle's own code.
+3. The rest of the reviewed Lean library `proofs/Sizzle/` (expression semantics, `Obligation`).
+4. The extractor (`Sizzle.Backend.Lean/CilExtractor.cs`): that the bytes in the proof file are the
+   body of the named method in the DLL with the named hash.
+5. The Sizzle code that generates the proof files, computes hashes, reads Lean's output and compares.
+6. The rules at the methods.
+
+Not trusted: the C# decoder. The proof file contains the method it read as a readable program, and
+Lean checks that the bytes decode to exactly this program. The proof tactics are not trusted
+either; whatever they produce is checked by the kernel.
 
 ## Defence against false proofs
 
@@ -21,14 +28,26 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **The source rule is a text filter.** It recognizes patterns, not semantics. A proof author with
   malicious intent could find Lean mechanisms that the filter does not know (for example local
   instances that reinterpret literals). Countermeasures: review of the proof files and the comparison of
-  the theorem type reported by LeanCIL with the expected text.
-- **Name binding of the required type.** The wrapper names definitions fully qualified. Whoever
+  the theorem type printed by Lean with the required statement, character by character except for
+  line breaks.
+- **Name binding of the required type.** The proof file names definitions fully qualified. Whoever
   changes `proofs/Sizzle/` changes the meaning of all rules. The hash of the
   proof tree is in the evidence; a business release of these directories is mandatory.
 - **No independent second verifier.** The plan requires a repeated check by a second
   person (LS-52). This is open.
-- **Development state of LeanCIL.** No stable version, no security commitments by its maintainers.
+- **The CIL model is reviewed by nobody outside this project.** A mistake in it makes proofs wrong
+  without Lean noticing. Countermeasures: the model is small; its opcode table is compared with
+  `System.Reflection.Emit.OpCodes` by a test; self-tests in `proofs/Sizzle/Cil/Examples.lean` cover
+  overflow, stuck and rejected bodies; the counterexample search runs the same method on the real runtime.
+- **One kernel pass.** The kernel checks each proof when Lean checks the proof file. There is no
+  second, independent replay of the finished proof.
+- **Compiled library.** Lean loads the library from `proofs/.lake`, as Lake built it. Whoever can
+  write there can change what the names mean without changing the hashed sources. For a release,
+  verify from a clean checkout.
 - **The probe process runs the DLL.** Business examples and the counterexample search load the DLL under
   test in a child process. Verify foreign DLLs only in an isolated environment (`eng/docker/`).
-- **Coverage.** LeanCIL supports only part of CIL. Loops, objects, calls and
-  floating point are not tried in the pilot; tried are integer arithmetic and branches.
+- **Coverage.** The model contains `int32` and `int64` arithmetic, comparisons and branches. Local
+  variables, exception handlers, calls, objects and floating point are outside it and are reported
+  as `SIZ1101`, never proven.
+- **`bool` arguments.** CIL allows any non-zero value as `true`. The proof covers callers that
+  pass 0 or 1, as C# does.

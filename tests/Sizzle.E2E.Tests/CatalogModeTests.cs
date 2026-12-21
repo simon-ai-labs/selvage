@@ -72,12 +72,12 @@ public sealed class CatalogModeTests
         AssertRule(outDir, "L01", ResultStatus.Unknown, Codes.ProofOpen);
         AssertRule(outDir, "L02", ResultStatus.Error, Codes.ContractMissing);
         AssertRule(outDir, "N01", ResultStatus.Unsupported, Codes.UnsupportedExtraction);
-        AssertRule(outDir, "N02", ResultStatus.Error, Codes.ToolFailure);
+        AssertRule(outDir, "N02", ResultStatus.Unsupported, Codes.UnsupportedExtraction);
         AssertRule(outDir, "N03", ResultStatus.Unsupported, Codes.UnsupportedExtraction);
         AssertRule(outDir, "N04", ResultStatus.Unknown, Codes.ProofOpen);
         AssertRule(outDir, "N05", ResultStatus.Error, Codes.TargetNotFound);
-        StringAssert.Contains(Result(outDir, "N02").Reason, "System.String::Concat");
-        StringAssert.Contains(Result(outDir, "N03").Reason, "System.Double");
+        StringAssert.Contains(Result(outDir, "N02").Reason, "opcode 0x72");
+        StringAssert.Contains(Result(outDir, "N03").Reason, "opcode 0x23");
         Assert.IsNull(Result(outDir, "N05").Subject);
         Assert.AreEqual(Hashing.Sha256File(legacy.Fixture.AssemblyPath), Result(outDir, "L01").Subject!.AssemblySha256);
         Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), "catalog.generated.json")), "A catalog file is not regenerated.");

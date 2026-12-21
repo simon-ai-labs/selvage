@@ -2,7 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.Loader;
-using Sizzle.Backend.LeanCil;
+using Sizzle.Backend.Lean;
 using Sizzle.Evidence;
 using Sizzle.Frontend.Ir;
 

@@ -1,6 +1,7 @@
 # ADR-02 - Evidence on the DLL via LeanCIL, profile net11-release only
 
-**Status:** accepted (pilot)
+**Status:** replaced by [ADR-04](ADR-04-own-cil-model.md). Still in force from it: `net11-release` is
+the only profile with CIL evidence.
 
 **Decision.** The evidence refers to the compiled method. For this Sizzle uses
 NethermindEth/LeanCIL at revision `c0e6d185186cccf398ba25e630d18fcc25e82624` with Lean

@@ -2,7 +2,7 @@ namespace Sizzle.Cli;
 
 /// <summary>
 /// Finds the tools of the verifier without any action by the caller. Anyone who set up Sizzle via
-/// <c>eng/setup</c> does not have to maintain a search path: Lean (elan), LeanCIL and the
+/// <c>eng/setup</c> does not have to maintain a search path: Lean (elan) and the
 /// .NET SDK of the running build are put first for the process and all child processes.
 /// A tool that is already on the search path does not keep precedence: the build that
 /// triggers the verification determines the SDK.
@@ -32,28 +32,15 @@ public static class Toolchain
         }
 
         var current = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
-        foreach (var (tool, directory) in new[]
+        var elan = Path.Combine(profile, ".elan", "bin");
+        if (!OnPath("lake", current) && Directory.Exists(elan))
         {
-            ("lake", Path.Combine(profile, ".elan", "bin")),
-            ("leancil", Path.Combine(Home, "LeanCIL", ".tools")),
-        })
-        {
-            if (!OnPath(tool, current) && Directory.Exists(directory))
-            {
-                front.Add(directory);
-            }
+            front.Add(elan);
         }
 
-        // The checked LeanCIL library (about 1.2 GB, built once) is kept with the Sizzle tools,
-        // so that build, command line and IDE use the same cache.
-        if (Environment.GetEnvironmentVariable("LEANCIL_CACHE_DIR") is null or "" && Directory.Exists(Home))
-        {
-            Environment.SetEnvironmentVariable("LEANCIL_CACHE_DIR", Path.Combine(Home, "cache", "leancil"));
-        }
-
-        // Lake starts one Lean process per worker, and each takes about 3 GB while building the LeanCIL
-        // library. Without a limit as many processes start as there are cores; on machines with many cores
-        // and little memory the build then fails with "failed to read file". A value that is set is kept.
+        // Lake starts one Lean process per worker. Without a limit as many processes start as there are
+        // cores; on machines with many cores and little memory a build can then fail with "failed to read
+        // file". A value that is set is kept.
         if (Environment.GetEnvironmentVariable("LEAN_NUM_THREADS") is null or "")
         {
             Environment.SetEnvironmentVariable("LEAN_NUM_THREADS", LeanWorkers(

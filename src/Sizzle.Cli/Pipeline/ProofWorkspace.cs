@@ -1,13 +1,14 @@
 using System.Text;
-using Sizzle.Backend.LeanCil;
+using Sizzle.Backend.Lean;
 using Sizzle.Evidence;
 
 namespace Sizzle.Cli.Pipeline;
 
 /// <summary>
-/// Creates the Lean package of a project: lakefile with the pinned LeanCIL revision, the
-/// toolchain and the Lean library Sizzle (contract semantics and tactics). Existing files
-/// are never overwritten.
+/// Creates the Lean package of a project: lakefile, the pinned toolchain and the Lean library
+/// Sizzle (contract semantics, CIL model, tactics). The library comes from the SDK and is
+/// replaced whenever it differs; the package's own files are never overwritten, except a lakefile
+/// from before ADR-04 that still requires LeanCIL.
 /// </summary>
 public static class ProofWorkspace
 {
@@ -29,65 +30,69 @@ public static class ProofWorkspace
         Directory.CreateDirectory(proofs);
         var created = new List<string>();
 
-        async Task Write(string relative, string content)
+        async Task Write(string relative, string content, bool replace = false)
         {
             var path = Path.Combine(proofs, relative);
-            if (File.Exists(path))
+            content = content.ReplaceLineEndings("\n");
+            if (File.Exists(path) && (!replace || await File.ReadAllTextAsync(path).ConfigureAwait(false) == content))
             {
                 return;
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            await File.WriteAllTextAsync(path, content.ReplaceLineEndings("\n"), new UTF8Encoding(false)).ConfigureAwait(false);
+            await File.WriteAllTextAsync(path, content, new UTF8Encoding(false)).ConfigureAwait(false);
             created.Add(relative);
         }
 
         var root = name.Split('.')[0];
+        var lakefile = Path.Combine(proofs, "lakefile.toml");
+        var outdated = File.Exists(lakefile) && (await File.ReadAllTextAsync(lakefile).ConfigureAwait(false)).Contains("name = \"leancil\"", StringComparison.Ordinal);
         await Write("lakefile.toml", $"""
             # Lean package of the evidence for {name}. Created by 'sizzle init'.
             name = "{root.ToLowerInvariant()}_proofs"
             version = "0.1.0"
             defaultTargets = ["Sizzle"]
 
-            [[require]]
-            name = "leancil"
-            git = "{(toolLock.LeanCil.Repository.EndsWith(".git", StringComparison.Ordinal) ? toolLock.LeanCil.Repository : toolLock.LeanCil.Repository + ".git")}"
-            rev = "{toolLock.LeanCil.Revision}"
-
-            # Contract semantics and tactics. Do not change; comes from the Sizzle SDK.
+            # Contract semantics, CIL model and tactics. Do not change; comes from the Sizzle SDK.
             [[lean_lib]]
             name = "Sizzle"
 
             # Proofs about the methods of {name}: {root}/<Method>.lean, theorem {root}.<Method>.obligation.
-            # They import `Extracted` and are therefore built only by the verification.
+            # They are built only by the verification.
             [[lean_lib]]
             name = "{root}"
             defaultFacets = []
 
-            """).ConfigureAwait(false);
+            """, replace: outdated).ConfigureAwait(false);
+        if (outdated)
+        {
+            await Write("lake-manifest.json", """
+                {"version": "1.3.0",
+                 "packagesDir": ".lake/packages",
+                 "packages": [],
+                 "name": "{root.ToLowerInvariant()}_proofs",
+                 "lakeDir": ".lake",
+                 "fixedToolchain": false}
+
+                """.Replace("{root.ToLowerInvariant()}", root.ToLowerInvariant(), StringComparison.Ordinal), replace: true).ConfigureAwait(false);
+        }
+
         await Write("lean-toolchain", toolLock.LeanToolchain + "\n").ConfigureAwait(false);
         await Write(".gitignore", ".lake/\nSizzleGenerated/\n").ConfigureAwait(false);
 
-        foreach (var file in Directory.EnumerateFiles(library, "*.lean", SearchOption.AllDirectories))
+        // Only the library itself: a library directory used for development also holds build output.
+        var modules = Path.Combine(library, "Sizzle");
+        var files = Directory.Exists(modules) ? Directory.EnumerateFiles(modules, "*.lean", SearchOption.AllDirectories) : [];
+        foreach (var file in files.Prepend(Path.Combine(library, "Sizzle.lean")))
         {
-            await Write(Path.GetRelativePath(library, file), await File.ReadAllTextAsync(file).ConfigureAwait(false)).ConfigureAwait(false);
+            await Write(Path.GetRelativePath(library, file), await File.ReadAllTextAsync(file).ConfigureAwait(false), replace: true).ConfigureAwait(false);
         }
 
         output.WriteLine(created.Count == 0
             ? $"Lean package {proofs} already exists; nothing changed."
             : $"Lean package {proofs} created: {string.Join(", ", created.Order(StringComparer.Ordinal))}");
 
-        // Resolve the dependency and build the library. A prebuilt state from
-        // SIZZLE_HOME/cache saves the long first compilation of LeanCIL.
-        var lake = Path.Combine(proofs, ".lake");
-        var cache = Path.Combine(Toolchain.Home, "cache", toolLock.LeanCil.Revision, ".lake");
-        if (!Directory.Exists(lake) && Directory.Exists(cache))
-        {
-            output.WriteLine("Reusing the prebuilt LeanCIL library ...");
-            CopyTree(cache, lake);
-        }
-
-        output.WriteLine("Building the Lean library (the first time without a cache: several minutes) ...");
+        output.WriteLine("Building the Lean library ...");
         var build = await ProcessRunner.RunAsync("lake", ["build", "Sizzle"], proofs, TimeSpan.FromHours(2)).ConfigureAwait(false);
         if (build.ExitCode != 0)
         {
@@ -97,19 +102,5 @@ public static class ProofWorkspace
         }
 
         return 0;
-    }
-
-    public static void CopyTree(string from, string to)
-    {
-        foreach (var directory in Directory.EnumerateDirectories(from, "*", SearchOption.AllDirectories))
-        {
-            Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, directory)));
-        }
-
-        Directory.CreateDirectory(to);
-        foreach (var file in Directory.EnumerateFiles(from, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }))
-        {
-            File.Copy(file, Path.Combine(to, Path.GetRelativePath(from, file)), overwrite: true);
-        }
     }
 }

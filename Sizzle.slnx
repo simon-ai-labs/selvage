@@ -14,7 +14,7 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/Sizzle.Analyzers/Sizzle.Analyzers.csproj" />
-    <Project Path="src/Sizzle.Backend.LeanCil/Sizzle.Backend.LeanCil.csproj" />
+    <Project Path="src/Sizzle.Backend.Lean/Sizzle.Backend.Lean.csproj" />
     <Project Path="src/Sizzle.Cli/Sizzle.Cli.csproj" />
     <Project Path="src/Sizzle.Contracts/Sizzle.Contracts.csproj" />
     <Project Path="src/Sizzle.Evidence/Sizzle.Evidence.csproj" />

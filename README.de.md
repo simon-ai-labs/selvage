@@ -28,9 +28,10 @@ Amounts.cs(25,9): error SIZ2001: Methode Outstanding ist widerlegt. Eingabe (tot
 Im Projekt liegt keine Lean-Datei. Sizzle erzeugt den Beweis selbst und laesst ihn von Lean pruefen;
 einen handgeschriebenen Beweis als Ausweichweg gibt es nicht.
 
-Der Nachweis gilt fuer die DLL, nicht fuer den Quelltext: Die Methode wird mit
-[LeanCIL](https://github.com/NethermindEth/LeanCIL) aus der Assembly extrahiert, und Lean prueft
-einen Satz ueber genau diese Instruktionen und fuer alle Eingaben.
+Der Nachweis gilt fuer die DLL, nicht fuer den Quelltext: Sizzle liest den
+Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese Bytes und fuer alle
+Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
+Lean wird nichts gebraucht.
 
 Stand: interner Pilot `0.1.0-pilot.1`. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
@@ -66,8 +67,8 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Verfahren | Fuer | Wie |
 |---|---|---|
 | `paths` | `long`-, `int`- und `bool`-Parameter, Rueckgabe `long`, `int` oder `bool` | folgt den Verzweigungen des Rumpfs (`if`, `?:`, `&&`, `||`, `!`, Vergleiche mit Parametern und Konstanten); je Pfad zuerst der Bereichsbeweis fuer gepruefte Addition, Subtraktion und Multiplikation mit einer Konstanten, dann lineare Arithmetik |
-| `bool-cases` | nur `bool`-Parameter, `bool`-Rueckgabe | fuehrt die kompilierte Methode fuer jede Belegung aus; der Rumpf ist beliebig |
-| `transition-cases` | `[Transition]` | ein Hilfssatz je Paar aus Zustand und Aktion (hoechstens 64 x 64); der Rumpf ist beliebig |
+| `bool-cases` | nur `bool`-Parameter, `bool`-Rueckgabe | fuehrt die kompilierte Methode fuer jede Belegung aus; jeder Rumpf innerhalb des CIL-Modells |
+| `transition-cases` | `[Transition]` | ein Hilfssatz je Paar aus Zustand und Aktion (hoechstens 64 x 64); jeder Rumpf innerhalb des CIL-Modells |
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples/Examples.cs)
 (zehn Methoden), [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
@@ -87,7 +88,7 @@ sizzle accept  --project <Projekt.csproj> --required sizzle.required.json ...   
 
 `accept` prueft alles zweimal neu in getrennten Verzeichnissen; beide Laeufe muessen jede Regel
 automatisch beweisen und dieselbe Aussage ueber dieselbe DLL nachweisen. `result.json` hat das
-Schema 2 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kernelReplayed`,
+Schema 3 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kernelChecked`,
 `goalMatched`, `freshProof`).
 
 ## Wichtigste Einschraenkungen
@@ -95,8 +96,8 @@ Schema 2 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kern
 - Was ausserhalb der drei Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
   der offene Beweise durchlaesst, gibt es nicht.
 - Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
-- Der erste Lauf auf einem Rechner baut einmalig die gepruefte LeanCIL-Bibliothek (rund 1,2 GB,
-  10 bis 40 Minuten).
+- Das CIL-Modell umfasst Arithmetik mit `int` und `long`, Vergleiche und Spruenge. Lokale Variablen,
+  Ausnahmebehandlung, Aufrufe, Objekte und Gleitkomma liegen ausserhalb (`SIZ1101`).
 - `SIZ1003` beruht auf einer Suche ueber Probeeingaben, nicht auf einem Beweis der Unerfuellbarkeit.
 
 ## Aufbau
@@ -106,7 +107,7 @@ Schema 2 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kern
 | `src/Sizzle.Contracts` | `[Verify]`, `[Transition]` und die Spec-Aufrufe |
 | `src/Sizzle.Frontend` | Bindet Vertraege (IR v1), erzeugt Lean-Solltypen und die Beweise |
 | `src/Sizzle.Analyzers` | Meldet ungueltige Vertraege beim Tippen, an der Stelle im Ausdruck |
-| `src/Sizzle.Backend.LeanCil` | Aufruf von `leancil` und Dekodierung seiner Berichte |
+| `src/Sizzle.Backend.Lean` | Liest den Methodenrumpf aus der DLL, ruft Lean auf und dekodiert dessen Ausgabe |
 | `src/Sizzle.Evidence` | Nachweisformat, Soll-Ist-Abgleich und Freigabeentscheidung |
 | `src/Sizzle.Cli` | `sizzle verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
 | `pack/Sizzle.Sdk` | MSBuild-SDK: Compiler, Attribute, Analyzer, CLI und Lean-Bibliothek in einem Paket |
@@ -121,4 +122,4 @@ Einstieg: [docs/quickstart.md](docs/quickstart.md).
 
 ## Lizenz
 
-MIT, siehe [LICENSE](LICENSE): frei nutzbar, veraenderbar und weitergebbar, auch kommerziell. LeanCIL und Lean sind eigene Projekte mit eigenen Lizenzen (LeanCIL: MIT oder Apache 2.0, Lean: Apache 2.0).
+MIT, siehe [LICENSE](LICENSE): frei nutzbar, veraenderbar und weitergebbar, auch kommerziell. Lean ist ein eigenes Projekt mit eigener Lizenz (Apache 2.0).

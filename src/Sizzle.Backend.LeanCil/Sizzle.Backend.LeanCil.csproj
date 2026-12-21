@@ -1,7 +1,0 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <!-- Exclusively tool invocations and decoding of the respective report version. No business decision. -->
-  <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <RootNamespace>Sizzle.Backend.LeanCil</RootNamespace>
-  </PropertyGroup>
-</Project>

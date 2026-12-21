@@ -1,12 +1,12 @@
-using Sizzle.Backend.LeanCil;
+using Sizzle.Backend.Lean;
 
 namespace Sizzle.Tests;
 
 /// <summary>
-/// Stand-in for the external verifier in component tests: a small script that prints prepared
+/// Stand-in for Lake and Lean in component tests: a small script that prints prepared
 /// output and exits with a chosen code. It checks nothing and proves
 /// nothing; its sole purpose is to produce the responses of the tool (missing, error code,
-/// invalid report, valid report) at the client. The real verifier only runs
+/// invalid report, valid report) at the runner. The real verifier only runs
 /// in the acceptance tests.
 /// </summary>
 internal sealed class FakeTool : IDisposable
@@ -37,12 +37,12 @@ internal sealed class FakeTool : IDisposable
         Home = Directory.CreateTempSubdirectory("sizzle-fake-tool").FullName;
         if (OperatingSystem.IsWindows())
         {
-            Executable = Path.Combine(Home, "leancil.cmd");
+            Executable = Path.Combine(Home, "lake.cmd");
             File.WriteAllText(Executable, WindowsScript.ReplaceLineEndings("\r\n") + "\r\n");
         }
         else
         {
-            Executable = Path.Combine(Home, "leancil");
+            Executable = Path.Combine(Home, "lake");
             File.WriteAllText(Executable, UnixScript.ReplaceLineEndings("\n") + "\n");
             File.SetUnixFileMode(Executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
@@ -74,7 +74,7 @@ internal sealed class FakeTool : IDisposable
     public static IReadOnlyDictionary<string, string?> ExitCode(int code)
         => new Dictionary<string, string?> { [ExitVariable] = code.ToString(System.Globalization.CultureInfo.InvariantCulture) };
 
-    public LeanCilClient Client(int exitCode = 0, TimeSpan? timeout = null)
+    public LeanRunner Runner(int exitCode = 0, TimeSpan? timeout = null)
         => new(Executable, timeout ?? TimeSpan.FromMinutes(1), ExitCode(exitCode));
 
     public void Dispose()

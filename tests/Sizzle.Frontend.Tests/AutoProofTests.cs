@@ -38,7 +38,7 @@ public sealed class AutoProofTests
 
     /// <summary>The witnesses of the leaves in the order of the proof.</summary>
     private static string[] Witnesses(string proof)
-        => Regex.Matches(proof, @"refine ⟨CIL\.executionBound Extracted\.program 0, \?_, (.+), \?run, rfl, \?post⟩").Select(m => m.Groups[1].Value).ToArray();
+        => Regex.Matches(proof, @"refine ⟨(.+), Cil\.returns_of Extracted\.bound \(fun k => \?run\), rfl, \?post⟩").Select(m => m.Groups[1].Value).ToArray();
 
     private static string[] Cases(string proof)
         => Regex.Matches(proof, @"by_cases c\d+ : (.+)").Select(m => m.Groups[1].Value.TrimEnd('\r')).ToArray();
@@ -61,8 +61,10 @@ public sealed class AutoProofTests
               first
               | (exfalso; omega)
               | (skip
-                 refine ⟨CIL.executionBound Extracted.program 0, ?_, .int64 p0, ?run, rfl, ?post⟩
-                 case run => cil_checked_steps []; try rfl
+                 refine ⟨.int64 p0, Cil.returns_of Extracted.bound (fun k => ?run), rfl, ?post⟩
+                 case run =>
+                   simp only [Extracted.bound]
+                   sz_run [Extracted.method]
                  case post =>
                    simp only [contract]
                    sz_unfold
@@ -122,7 +124,7 @@ public sealed class AutoProofTests
         Assert.Contains("have typed' : args.map Val.ty = [.bool] := typed\n", one.Proof!);
         Assert.Contains("obtain ⟨p0, rfl⟩ : ∃ p0 : Bool, args = [.bool p0] := by\n", one.Proof!);
         Assert.Contains("  cases p0 <;>\n    first\n    | (exfalso; revert pre; decide +kernel)\n", one.Proof!);
-        CollectionAssert.AreEqual(new[] { ".bool true", ".bool false" }, Witnesses(one.Proof!));
+        Assert.Contains("    | exact Cil.checkAt_sound (fuel := Extracted.bound) (by decide +kernel) pre\n", one.Proof!);
 
         var six = For("public static bool M(bool a, bool b, bool c, bool d, bool e, bool f) => a;");
         Assert.AreEqual("bool-cases", six.Strategy);
@@ -184,11 +186,9 @@ public sealed class AutoProofTests
         Assert.IsEmpty(Cases(proof), "A truth value needs no by_cases.");
         CollectionAssert.AreEqual(new[] { ".int32 p1", ".int32 (p1 + (1 : BitVec 32))" }, Witnesses(proof), "false is handled before true.");
         Assert.Contains("have f0 : -2 ^ 31 ≤ p1.toInt + (1 : BitVec 32).toInt ∧ p1.toInt + (1 : BitVec 32).toInt < 2 ^ 31 := by first | omega | (simp only [l0]; omega)\n", proof);
-        Assert.Contains("have k0 := CIL.checkedValues_add_signed_i32 f0\n", proof);
         Assert.Contains("have v0 : (p1 + (1 : BitVec 32)).toInt = p1.toInt + (1 : BitVec 32).toInt := by\n", proof);
         Assert.Contains("rw [BitVec.toInt_add]; simp only [Int.bmod_def]; first | omega | (simp only [l0]; omega)\n", proof);
         Assert.Contains("try simp only [l0] at v0\n", proof);
-        Assert.Contains("case run => cil_checked_steps [k0]; try rfl\n", proof);
     }
 
     [TestMethod]
@@ -218,7 +218,6 @@ public sealed class AutoProofTests
         CollectionAssert.AreEqual(aThenB, less.Witnesses);
         Assert.Contains("  · have d0 : ¬ p1.toInt ≤ p0.toInt := by omega\n", less.Proof);
         Assert.Contains("  · have d0 : p1.toInt ≤ p0.toInt := by omega\n", less.Proof);
-        Assert.Contains("case run => cil_checked_steps [c0, d0]; try rfl\n", less.Proof);
         Assert.Contains("| (simp [c0, d0] <;> omega)\n", less.Proof);
 
         var greater = Branch("a > b");
@@ -260,7 +259,6 @@ public sealed class AutoProofTests
         var and = Proof("public static long M(long a, long b) { if (a < b && a < 0L) { return a; } return b; }");
         CollectionAssert.AreEqual(new[] { "p0.toInt < p1.toInt", "p0.toInt < 0" }, Cases(and));
         CollectionAssert.AreEqual(new[] { ".int64 p0", ".int64 p1", ".int64 p1" }, Witnesses(and));
-        Assert.Contains("case run => cil_checked_steps [c0, d0, c1, d1]; try rfl\n", and);
 
         var or = Proof("public static long M(long a, long b) { if (a < b || a < 0L) { return a; } return b; }");
         CollectionAssert.AreEqual(new[] { "p0.toInt < p1.toInt", "p0.toInt < 0" }, Cases(or));
@@ -316,16 +314,12 @@ public sealed class AutoProofTests
     public void CheckedArithmeticGetsOneRangeLemmaPerOperationInTheWidthOfTheType()
     {
         var chain = Proof("public static long M(long a, long b) => checked(checked(a + b) - 1L);");
-        Assert.Contains("have k0 := CIL.checkedValues_add_signed_i64 f0\n", chain);
-        Assert.Contains("have k1 := CIL.checkedValues_sub_signed_i64 f1\n", chain);
         Assert.Contains("have f0 : -2 ^ 63 ≤ p0.toInt + p1.toInt ∧ p0.toInt + p1.toInt < 2 ^ 63 := by", chain);
         Assert.Contains("have v1 : ((p0 + p1) - (1 : BitVec 64)).toInt = (p0 + p1).toInt - (1 : BitVec 64).toInt := by\n", chain);
         Assert.Contains("rw [BitVec.toInt_sub]; simp only [Int.bmod_def, v0];", chain);
-        Assert.Contains("case run => cil_checked_steps [k0, k1]; try rfl\n", chain);
         CollectionAssert.AreEqual(new[] { ".int64 ((p0 + p1) - (1 : BitVec 64))" }, Witnesses(chain));
 
         var times = Proof("public static int M(int a) => checked(3 * a);");
-        Assert.Contains("have k0 := CIL.checkedValues_mul_signed_i32 f0\n", times);
         Assert.Contains("rw [BitVec.toInt_mul];", times);
         CollectionAssert.AreEqual(new[] { ".int32 ((3 : BitVec 32) * p0)" }, Witnesses(times));
 

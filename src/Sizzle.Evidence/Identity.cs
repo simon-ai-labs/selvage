@@ -24,8 +24,6 @@ public sealed record SubjectIdentity
 /// <summary>Identity of the tools that produced a piece of evidence.</summary>
 public sealed record ToolIdentity
 {
-    [JsonRequired] public string LeanCilVersion { get; init; } = "";
-    [JsonRequired] public string LeanCilRevision { get; init; } = "";
     [JsonRequired] public string LeanToolchain { get; init; } = "";
     [JsonRequired] public string SizzleVersion { get; init; } = "";
 }
@@ -33,30 +31,18 @@ public sealed record ToolIdentity
 /// <summary>Pinned toolchain state (eng/toolchain.lock.json).</summary>
 public sealed record ToolchainLock
 {
-    public const string SchemaId = "sizzle.toolchain-lock/1";
+    public const string SchemaId = "sizzle.toolchain-lock/2";
 
     [JsonRequired] public string Schema { get; init; } = "";
-    [JsonRequired] public LockedLeanCil LeanCil { get; init; } = new();
     [JsonRequired] public string LeanToolchain { get; init; } = "";
     public string? Lake { get; init; }
     [JsonRequired] public LockedSdk VerifierSdk { get; init; } = new();
     [JsonRequired] public LockedPlatform Platform { get; init; } = new();
     [JsonRequired] public List<string> AllowedAxioms { get; init; } = [];
-    [JsonRequired] public int VerifyReportSchema { get; init; }
-    [JsonRequired] public List<string> ManifestSchemas { get; init; } = [];
+
+    /// <summary>Schema of the original report of a check run.</summary>
+    [JsonRequired] public string VerifyReportSchema { get; init; } = "";
     public string? Notes { get; init; }
-}
-
-public sealed record LockedLeanCil
-{
-    [JsonRequired] public string Repository { get; init; } = "";
-    [JsonRequired] public string Revision { get; init; } = "";
-    [JsonRequired] public string License { get; init; } = "";
-    public string? PackageId { get; init; }
-
-    /// <summary>Version of the locally built package. Development packages carry a timestamp.</summary>
-    public string? PackageVersion { get; init; }
-    public string? PackageSha256 { get; init; }
 }
 
 public sealed record LockedSdk

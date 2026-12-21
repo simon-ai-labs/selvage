@@ -24,7 +24,7 @@ public sealed record Resolution(SubjectIdentity? Subject, string? Code, string? 
 /// <summary>
 /// Reads the identity of a built assembly from the metadata (LS-08), without loading or
 /// executing it: digest of the bytes, MVID, target framework, configuration, references and
-/// the canonical signatures of all methods in the notation of <c>leancil list</c>.
+/// the canonical signatures of all methods in the form <c>System.Int64 N.T::M(System.Int64)</c>.
 /// </summary>
 public static class AssemblyInspector
 {

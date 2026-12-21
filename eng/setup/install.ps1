@@ -6,19 +6,18 @@
     %USERPROFILE%\.sizzle\env.ps1   puts the .NET SDK 11 first for one PowerShell session
     %USERPROFILE%\.elan             elan and the pinned Lean toolchain
     %USERPROFILE%\.sizzle\dotnet    .NET SDK 11 (verifier) and 10
-    %USERPROFILE%\.sizzle\LeanCIL   LeanCIL at the pinned revision, built as a tool
 
   The Sizzle packages come from the release v<Version> of <Repository> and are compared with the
   SHA256SUMS file of that release; a file that does not match stops the setup. Lean and the .NET
-  SDK come from their publishers, LeanCIL is built from the pinned revision. The project template
-  is registered with 'dotnet new'.
+  SDK come from their publishers; nothing else is needed. The project template is registered with
+  'dotnet new'.
 
     powershell -ExecutionPolicy Bypass -File install.ps1
 
   -PackageSource <directory>  takes the release files from a local directory (the output of
                               eng/release/pack.sh) instead of downloading them.
-  -SkipToolchain              only fetches the Sizzle packages; Lean, the SDK and LeanCIL are
-                              left as they are.
+  -SkipToolchain              only fetches the Sizzle packages; Lean and the SDK are left as
+                              they are.
 #>
 param(
   [string]$Lock = '',
@@ -99,15 +98,8 @@ if (-not $SkipToolchain) {
     & powershell -ExecutionPolicy Bypass -File .\dotnet-install.ps1 -Channel 10.0 -InstallDir "$root\dotnet"
   }
 
-  if (-not (Test-Path "$root\LeanCIL\.git")) { git clone "$($pin.leanCil.repository)" "$root\LeanCIL" }
-  Set-Location "$root\LeanCIL"
-  git fetch --quiet origin
-  git checkout --quiet --detach $pin.leanCil.revision
   elan toolchain install $pin.leanToolchain
-  dotnet pack Extractor -c Release -o artifacts\packages
-  if (Test-Path .tools) { Remove-Item -Recurse -Force .tools }
-  dotnet tool install Nethermind.LeanCIL --tool-path "$root\LeanCIL\.tools" --add-source "$root\LeanCIL\artifacts\packages" --prerelease
-  & "$root\LeanCIL\.tools\leancil.exe" --version
+  if ($LASTEXITCODE -ne 0) { throw "elan toolchain install $($pin.leanToolchain) failed with exit code $LASTEXITCODE." }
 }
 
 # Registers the template. The SDK 11 under $root is used when it is there.
