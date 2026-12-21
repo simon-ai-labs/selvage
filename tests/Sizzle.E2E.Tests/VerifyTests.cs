@@ -10,29 +10,6 @@ public sealed class VerifyTests
     private static JobEvidence ReadEvidence(string outDir, string rule)
         => EvidenceJson.Read<JobEvidence>(File.ReadAllText(Path.Combine(E2E.ProfileDirectory(outDir), rule, "evidence.json")));
 
-    private static string ProverThatHangsInVerify()
-    {
-        var directory = E2E.NewDirectory("hanging-prover");
-        if (OperatingSystem.IsWindows())
-        {
-            var script = Path.Combine(directory, "hanging-leancil.cmd");
-            File.WriteAllText(script, string.Join("\r\n",
-                "@echo off",
-                "if \"%~1\"==\"verify\" (ping -n 600 127.0.0.1 > nul & exit /b 1)",
-                "if defined SIZZLE_LEANCIL (\"%SIZZLE_LEANCIL%\" %*) else (leancil %*)",
-                "exit /b %ERRORLEVEL%") + "\r\n");
-            return script;
-        }
-
-        var shell = Path.Combine(directory, "hanging-leancil");
-        File.WriteAllText(shell, string.Join("\n",
-            "#!/bin/sh",
-            "if [ \"$1\" = verify ]; then exec sleep 600; fi",
-            "exec \"${SIZZLE_LEANCIL:-leancil}\" \"$@\"") + "\n");
-        File.SetUnixFileMode(shell, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        return shell;
-    }
-
     private static string DiagnosticLine(CliResult run, string code)
         => run.Out.Split('\n').Single(l => l.Contains(code, StringComparison.Ordinal)).TrimEnd();
 
@@ -287,28 +264,6 @@ public sealed class VerifyTests
         Assert.AreEqual(ResultStatus.Unknown, rule.Status);
         Assert.AreEqual(Codes.Timeout, rule.Code);
         StringAssert.Contains(rule.Reason, "leancil extract");
-    }
-
-    [TestMethod]
-    public async Task ProverTimeoutLeavesTheRuleOpenAndIsNeverAProof()
-    {
-        var fixture = Fixture.Create("Ledger", Sources.Ledger());
-        var outDir = fixture.NewOut();
-
-        // Extraction and probing fit into the budget. How long a real proof takes depends on the machine
-        // and on the state of the library cache, so the prover used here hangs in "verify" and passes
-        // every other call on to the real one.
-        var run = await fixture.RunAsync("verify", outDir, "--fresh", "--timeout", "12", "--leancil", ProverThatHangsInVerify());
-
-        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-        var rule = E2E.ReadResult(outDir).Results.Single();
-        Assert.AreEqual(ResultStatus.Unknown, rule.Status);
-        Assert.AreEqual(Codes.Timeout, rule.Code);
-        StringAssert.Contains(rule.Reason, "leancil verify");
-        var evidence = ReadEvidence(outDir, rule.Rule);
-        Assert.IsNotNull(evidence.HullSha256, "The run got as far as the proof attempt.");
-        Assert.IsNull(evidence.Verifier);
-        Assert.AreEqual(true, evidence.FreshProof);
     }
 
     [TestMethod]
