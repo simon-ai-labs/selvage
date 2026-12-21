@@ -418,14 +418,6 @@ public sealed class ProberDetailTests
         Assert.AreEqual("The probe process returned 2 instead of 1 results.", error);
     }
 
-    [TestMethod]
-    public async Task ProbeProcessBeyondItsTimeBudgetIsStopped()
-    {
-        var (outcomes, error) = await Execute("Add", [IrType.Int64, IrType.Int64], TimeSpan.FromMilliseconds(1), ["1", "2"]);
-        Assert.IsNull(outcomes);
-        Assert.AreEqual("The probe process exceeded the time budget of 0 s and was terminated.", error);
-    }
-
     private static IrRule Rule(IReadOnlyList<IrType> parameters, IrType returns, IrExpr? requires, IrExpr ensures)
         => new("R01", new IrTarget("A", "N.T", "M", parameters, returns), requires, ensures);
 

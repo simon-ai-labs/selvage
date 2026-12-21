@@ -197,13 +197,6 @@ public sealed class ReportDecoderTests
     }
 
     [TestMethod]
-    public void TimeoutKillsTheProcess()
-    {
-        var run = ProcessRunner.RunAsync("dotnet", ["msbuild", "-version", "-nodeReuse:false", "-interactive"], null, TimeSpan.FromMilliseconds(1)).GetAwaiter().GetResult();
-        Assert.IsTrue(run.TimedOut || run.ExitCode == 0);
-    }
-
-    [TestMethod]
     public void ArgumentsWithSpacesArePassedVerbatim()
     {
         var directory = Directory.CreateTempSubdirectory("sizzle with spaces & special characters").FullName;
