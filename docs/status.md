@@ -1,6 +1,6 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-22, branch `feat/enums`. This page names what is built and verified and
+As of: 2026-12-22, branch `release/candidate-2`. This page names what is built and verified and
 what is missing.
 
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Sizzle
@@ -15,9 +15,9 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | What | Result |
 |---|---|
-| Unit tests | 737 of 737 passed (478 + 212 + 47) |
-| End-to-end tests with the real Lean | 109 of 109 passed, run in parts |
-| Coverage of both together | 97.4 % lines, 93.5 % branches |
+| Unit tests | 809 of 809 passed (534 + 212 + 47, and 16 for `samples/Payments`) |
+| End-to-end tests with the real Lean | 134 of 134 passed, run in parts. In the first run 132 of 133 passed: one test still expected an error for programs with top-level statements, which are supported now; it was replaced by two tests, and only these were run again |
+| Coverage of both together | 97.4 % lines (4310/4427), 93.3 % branches (3771/4040), measured with the collector and `eng/coverage/summary.py` of `eng/coverage/run.sh` in the first run; the script itself was not run as a whole |
 | Self-tests of the CIL model (`proofs/Sizzle/Cil/Examples.lean`) | checked by `lake build Sizzle` |
 | Conformance of the CIL model (`proofs/Sizzle/Cil/Conformance.lean`) | 1732 of 1732 cases agree between model and .NET runtime (1576 from the runtime's IL tests, 156 own); eight deliberately wrong models were all noticed (2026-12-22, not in the repository) |
 | `samples/Invoice/Acceptance/run.sh` | passed: `Outstanding`, `ApplyDiscount`, `Gross` proven; the broken variants I01 to I03 are refuted with named inputs |
@@ -27,15 +27,20 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
+| `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
-| `samples/Refuted/Acceptance/run.sh` | passed: the five samples above are proven, and with one defect in each method (`#if REFUTED`) 55 of 55 methods are refuted with inputs at the source line. The parts were run separately, the five proofs in parallel in copies of the samples. With one defect undone in a copy the script fails (54 of 55) |
+| `samples/Refuted/Acceptance/run.sh` | passed: the six samples (Starter, Examples, Objects, Enums, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 58 of 58 methods are refuted. Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
 | `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements, with a newly approved required set of schema 2 (in a copy) |
+| `eng/release/pack.sh` | the first pack of a copy without `artifacts` contains all 31 required files of `Sizzle.Build` and of `Sizzle.Sdk` |
 | Project from the template (`dotnet new sizzle`) | 1 of 1 method proven against the packed SDK with an empty package cache; the whole build including the Lean library took 20 seconds. The template files were copied; `dotnet new` itself was run with an earlier state |
-| The packages used as a user does (`eng/release/try.ps1`) | passed on Windows with the SDK 11, without Lean, package cache or template on hand: `dotnet add package Sizzle.Build` to a new class library and `dotnet new sizzle`; both projects proven, and with one defect both refuted (`SIZ2001`, inputs total = 0, paid = 1). The packages came from `eng/release/pack.sh`, Lean from the pinned archive as a file (`-LeanArchive`) |
-| Lean fetched by the build | passed on Windows: a class library and a web project built at the same time without Lean; one build downloaded, checked and unpacked it, the other waited. Download, unpacking, library and proof took 71 seconds on one machine |
+| The packages used as a user does (`eng/release/try.ps1`), before this state | passed on Windows with the SDK 11, without Lean, package cache or template on hand: `dotnet add package Sizzle.Build` to a new class library and `dotnet new sizzle`; both projects proven, and with one defect both refuted (`SIZ2001`, inputs total = 0, paid = 1). The packages came from `eng/release/pack.sh`, Lean from the pinned archive as a file (`-LeanArchive`) |
+| The same with the packages of this state | passed, with a copy of `try.ps1` that uses the Lean installed by elan instead of fetching it. Afterwards `sizzle doctor`, `approve`, `accept` and `check --delivered` as in [quickstart.md](quickstart.md) passed, and a foreign DLL as `--delivered` was rejected |
+| Lean fetched by the build, before this state | passed on Windows: a class library and a web project built at the same time without Lean; one build downloaded, checked and unpacked it, the other waited. Download, unpacking, library and proof took 71 seconds on one machine |
+| The compilation container `eng/docker/Dockerfile.build` | built from `adfbf6e`, before Lean was fetched in the build, with Docker on Windows (2026-12-22): Starter 4 of 4 proven while building, and Invoice 3 of 3 with the finished image, run as root. Not run as the unprivileged user of the image with a mounted project |
+| Rules from source generators | end-to-end tests: such a rule is proven or refuted at its line in the generated file; compiler inputs without the generated file are rejected (`SIZ4019`) |
 | Reference model `reference/check_workflow.py --check` | passed (10 states, 60 transitions, 6 of 6 broken variants) |
-| SAST with Semgrep 1.190.0, community rules (`.github/workflows/semgrep.yml`) | no open finding in 305 files; seven findings are excepted at the line with rule id and reason. The commands were run locally with the image of the workflow; a finding of the lowest severity, an exception without rule id and an empty scan were each rejected |
-| SCA with Trivy 0.77.0 (`.github/workflows/trivy.yml`) | no finding in the NuGet packages of the 18 projects, transitive packages included. Run locally as above; a package with a finding of severity LOW and an empty report were each rejected. Not covered: the .NET SDK, Lean and the container images |
+| SAST with Semgrep 1.190.0, community rules (`.github/workflows/semgrep.yml`) | no open finding in 323 files; seven findings are excepted at the line with rule id and reason. The commands were run locally with the image of the workflow; a finding of the lowest severity, an exception without rule id and an empty scan were each rejected |
+| SCA with Trivy 0.77.0 (`.github/workflows/trivy.yml`) | no finding in the NuGet packages of the 18 projects, transitive packages included, before `samples/Payments` was added. Run locally as above; a package with a finding of severity LOW and an empty report were each rejected. Not covered: the .NET SDK, Lean and the container images |
 | VS Code | a disallowed call in the contract is marked red in the editor; the build task was not triggered |
 
 ## State against the 15 acceptance criteria
@@ -51,7 +56,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | 7 | Contradictory rules | partial: `SIZ1003` when none of the tried inputs satisfies the precondition (search, no proof of unsatisfiability) |
 | 8 | Timeout | observed once: a build of `samples/Starter` hit the 900 s limit while Lean rebuilt its library and reported `SIZ3001 ... is not proven. Timeout after 900 s`, without a counterexample; the next build proved all rules. Not triggered deliberately, and not tested: no test runs into a time budget (AGENTS.md, section 7), so stopping a process after its budget, `SIZ3001` for a used-up budget and the time budget of the probe process are untested. How a recorded timeout is evaluated from evidence is tested |
 | 9 | Missing verifier | verified by an end-to-end test (`SIZ4001`) |
-| 10 | Removed required rule | verified: `SIZ4003` as soon as a rule from `sizzle.required.json` is no longer marked, `SIZ4004` as soon as its contract is another one than the approved (schema 2 of the file; `samples/Starter` still has schema 1, which protects only the presence). The file is in the project; there is no release authority independent of it |
+| 10 | Removed required rule | verified: `SIZ4003` as soon as a rule from `sizzle.required.json` is no longer marked, `SIZ4004` as soon as its contract is another one than the approved (schema 2 of the file). `samples/Starter` has schema 2 with the digest of the contract for each of its four rules, so presence and contracts are protected. A file in the old schema 1 is still read; it protects only the presence, and the run says so. The file is in the project; there is no release authority independent of it |
 | 11 | Swapped DLL | verified on `samples/Starter`: `sizzle check --delivered` with a different DLL rejects every rule with `SIZ4002` (run before the translation; also covered by an end-to-end test) |
 | 12 | Runtime | verified by test: the DLL contains neither Spec calls nor attributes and does not reference `Sizzle.Contracts` |
 | 13 | Missing evidence | verified on `samples/Starter`: after deleting one `evidence.json` the next Release build proves again and writes it anew (run before the translation) |
@@ -73,7 +78,7 @@ Further points from package 2.1:
 | G10 package consumers | `samples/Consumers/`, `tests/ConsumerSmoke/`, `pack/compatibility/` | partial: `eng/release/try.ps1` installs `Sizzle.Build` and `Sizzle.Templates` and builds two projects with them |
 | G10 measurements | `eng/bench/`, runtime budgets | open; observed: about one minute for ten rules with the Lean library already built |
 | G11 operations | Runbook, rollback test, restoring the toolchain state from an archive | open |
-| G12 release | Signed packages, release decision, `eng/release/` | partial: `eng/release/` builds the packages and tries them; signing and the release decision are open |
+| G12 release | Signed packages, release decision, `eng/release/` | partial: `eng/release/` builds the packages, checks their content and tries them; signing and the release decision are open. What is missing for a candidate is in [release-evidence.md](release-evidence.md) |
 | Manifest schema | `spec/manifest-v1.schema.json` | open; the formats are defined only in code |
 | G01 leftovers | Negative variant of the Add example, `tests/fixtures/Add/` | open |
 
@@ -87,21 +92,18 @@ Further points from package 2.1:
 
 ## Never run so far
 
-- The image `eng/docker/Dockerfile.verifier` and the workflow `.github/workflows/verify.yml` in the version without LeanCIL. The
-  version before it runs on `main` and passed there. The step with `samples/Refuted/Acceptance/run.sh` is new and
-  has not run in the image.
+- The workflow `.github/workflows/verify.yml` with `samples/Payments`, with the check that every test project
+  ran (`eng/ci/check_tests.py`) and as a part of `release.yml`. Without these three it passed on GitHub for
+  `adfbf6e`, the acceptance scripts in the image `eng/docker/Dockerfile.verifier` included.
 - `dotnet build` with the package on Linux. Only its parts were run there, in a container with the .NET SDK 10:
   `sizzle setup` downloaded, checked and unpacked Lean, and `sizzle init` built the library with it.
 - The time limits of the download (no connection, no data) are not tested, as section 7 of `AGENTS.md` demands.
 - The workflow `.github/workflows/release.yml` with this state, including its job that installs and uses the packages
-  on a fresh Windows machine before a draft is created. An earlier version ran once for the tag `v0.1.0-pilot.1`; that draft release
+  on a fresh Windows machine and its precondition `verify` before a draft is created. An earlier version ran once for the tag `v0.1.0-pilot.1`; that draft release
   still contains the version with LeanCIL.
 - The workflow `.github/workflows/publish.yml`, which puts the packages of a published release on nuget.org, and
   the restore of the packages from there.
-- The compilation container `eng/docker/Dockerfile.build` in this version; the earlier image was deleted. Its
-  second stage now compiles without the target `Build`; only this one command was run, natively on Windows.
-- The workflows `semgrep.yml` and `trivy.yml` on GitHub, their upload to code scanning, and their use as a
-  precondition in `release.yml`.
-- The upload of the evidence folder `artifacts/acceptance` in the workflow; the folder itself was produced locally.
+- The workflows `semgrep.yml` and `trivy.yml` as a precondition in `release.yml`. On pull requests and on `main`
+  they passed on GitHub.
 - The data sheet `docs/datasheet` was not regenerated; it does not name `SIZ1012`, `SIZ1013` and `SIZ4020`,
   the approved contracts and the changes to `accept` and `check`.

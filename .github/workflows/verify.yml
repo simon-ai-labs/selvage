@@ -5,6 +5,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
 
 permissions:
   contents: read
@@ -18,9 +19,15 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: python3 reference/check_workflow.py --check
-      - run: dotnet test tests/Sizzle.Tests -c Release
-      - run: dotnet test tests/Sizzle.Frontend.Tests -c Release
-      - run: dotnet test tests/Filing/Sizzle.Filing.Tests -c Release
+      - run: python3 eng/acceptance/test_check.py
+      - run: python3 eng/ci/test_check_tests.py
+      - run: dotnet test tests/Sizzle.Tests -c Release --logger trx --results-directory artifacts/tests
+      - run: dotnet test tests/Sizzle.Frontend.Tests -c Release --logger trx --results-directory artifacts/tests
+      - run: dotnet test tests/Filing/Sizzle.Filing.Tests -c Release --logger trx --results-directory artifacts/tests
+      - run: dotnet test tests/Payments/Payments.Tests -c Release --logger trx --results-directory artifacts/tests
+      # dotnet test ends with 0 also when it finds no test. The end-to-end tests run in the job proofs.
+      - name: Every test project ran and nothing was skipped
+        run: python3 eng/ci/check_tests.py artifacts/tests --elsewhere Sizzle.E2E.Tests
 
   proofs:
     needs: tests

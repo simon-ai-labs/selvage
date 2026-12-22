@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.CodeAnalysis.Emit;
+using Sizzle.Cli.Identity;
 using Sizzle.Backend.Lean;
 using Sizzle.Evidence;
 using Sizzle.Frontend.Binding;
@@ -17,6 +19,12 @@ public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, I
     public string? TargetPath { get; init; }
 
     public string? AssemblyName { get; init; }
+
+    /// <summary>The .NET SDK that supplied the compiler inputs.</summary>
+    public string? SdkVersion { get; init; }
+
+    /// <summary>What was bound; compared with the methods of the DLL.</summary>
+    public Compilation? Compilation { get; init; }
 }
 
 /// <summary>A rule from the source code together with its location for build messages.</summary>
@@ -78,6 +86,12 @@ public sealed record CompilationInputs
     public required string TargetPath { get; init; }
     public required string LangVersion { get; init; }
     public required string CheckedArithmetic { get; init; }
+
+    /// <summary>Version of the .NET SDK whose compiler received these inputs.</summary>
+    public required string SdkVersion { get; init; }
+
+    /// <summary>Namespaces in which the project allows interceptors, separated by semicolons.</summary>
+    public string Interceptors { get; init; } = "";
     public required IReadOnlyList<string> Defines { get; init; }
     public required IReadOnlyList<string> Sources { get; init; }
     public required IReadOnlyList<string> References { get; init; }
@@ -95,14 +109,14 @@ public sealed record CompilationInputs
         }
 
         var values = File.ReadAllLines(file).Where(l => l.Length > 0).Select(l => l.Split('=', 2)).ToLookup(p => p[0], p => p.Length == 2 ? p[1] : "", StringComparer.Ordinal);
-        string[] single = ["project", "assemblyName", "targetPath", "langVersion", "checked"];
+        string[] single = ["project", "assemblyName", "targetPath", "langVersion", "checked", "sdk"];
         if (single.FirstOrDefault(k => values[k].Count() != 1) is { } key)
         {
             return (null, $"The compiler inputs '{file}' name '{key}' {values[key].Count()} times instead of once.");
         }
 
         string One(string name) => values[name].Single();
-        if (One("project").Length == 0 || One("assemblyName").Length == 0 || !values["compile"].Any() || !values["reference"].Any())
+        if (One("project").Length == 0 || One("assemblyName").Length == 0 || One("sdk").Length == 0 || !values["compile"].Any() || !values["reference"].Any())
         {
             return (null, $"The compiler inputs '{file}' are incomplete.");
         }
@@ -116,6 +130,8 @@ public sealed record CompilationInputs
                 TargetPath = One("targetPath"),
                 LangVersion = One("langVersion"),
                 CheckedArithmetic = One("checked"),
+                SdkVersion = One("sdk"),
+                Interceptors = string.Join(';', values["interceptors"]),
                 Defines = values["define"].Where(d => d.Length > 0).ToList(),
                 Sources = values["compile"].ToList(),
                 References = values["reference"].ToList(),
@@ -173,6 +189,12 @@ public static class ContractProject
             }
         }
 
+        // Without a build a referenced project may never have been built.
+        if (inputs.Sources.Concat(inputs.References).FirstOrDefault(p => !File.Exists(p)) is { } absent)
+        {
+            return Failed($"{Codes.CatalogInvalid}: The project '{projectPath}' needs '{absent}', which does not exist. Build it first.");
+        }
+
         var (sources, references, assemblyName, langVersion, checkedArithmetic, targetPath) =
             (inputs.Sources, inputs.References, inputs.AssemblyName, inputs.LangVersion, inputs.CheckedArithmetic, inputs.TargetPath);
         if (!LanguageVersionFacts.TryParse(langVersion, out var language))
@@ -181,13 +203,15 @@ public static class ContractProject
             return Failed($"The project uses C# {langVersion}, which this version of Sizzle cannot read; it supports up to C# {LanguageVersion.Latest.MapSpecifiedToEffectiveVersion().ToDisplayString()}.");
         }
 
-        var parse = new CSharpParseOptions(language, preprocessorSymbols: inputs.Defines);
+        var parse = new CSharpParseOptions(language, preprocessorSymbols: inputs.Defines)
+            .WithFeatures([new("InterceptorsNamespaces", inputs.Interceptors)]);
         var trees = sources.Order(StringComparer.Ordinal).Select(s => CSharpSyntaxTree.ParseText(File.ReadAllText(s), parse, s, cancellationToken: ct)).ToList();
 
         // The kind of output has no influence on a contract, but only an executable may have top-level statements.
         var program = trees.Any(t => t.GetCompilationUnitRoot(ct).Members.Any(m => m is Microsoft.CodeAnalysis.CSharp.Syntax.GlobalStatementSyntax));
         var options = new CSharpCompilationOptions(program ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary,
             checkOverflow: string.Equals(checkedArithmetic, "true", StringComparison.OrdinalIgnoreCase),
+            allowUnsafe: true, // The compiler of the build decided about it; generated code may need it.
             nullableContextOptions: NullableContextOptions.Enable);
         var compilation = CSharpCompilation.Create(assemblyName, trees, references.Select(r => MetadataReference.CreateFromFile(r)), options);
         foreach (var diagnostic in compilation.GetDiagnostics(ct).Where(d => d.Severity == DiagnosticSeverity.Error))
@@ -200,7 +224,47 @@ public static class ContractProject
             return new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), errors, "");
         }
 
-        return FromCompilation(compilation, ct) with { TargetPath = targetPath.Length == 0 ? null : targetPath, AssemblyName = assemblyName };
+        return FromCompilation(compilation, ct) with { TargetPath = targetPath.Length == 0 ? null : targetPath, AssemblyName = assemblyName, SdkVersion = inputs.SdkVersion, Compilation = compilation };
+    }
+
+    /// <summary>
+    /// The error if the DLL contains a static method that the bound sources do not declare: then a rule on
+    /// it would be missing from the required set without a word. That is so when a source generator ran
+    /// and its output was not recorded. Null if every method is known, or if the DLL cannot be read,
+    /// which the check of the rules reports. Names with '&lt;' belong to the compiler alone.
+    /// </summary>
+    public static string? UndeclaredMethod(Compilation compilation, string assemblyPath, CancellationToken ct = default)
+    {
+        IReadOnlyList<MethodFact> built;
+        try
+        {
+            using var file = File.OpenRead(assemblyPath);
+            built = AssemblyInspector.Methods(file);
+        }
+        catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        using var image = new MemoryStream();
+        var emitted = compilation.Emit(image, options: new EmitOptions(metadataOnly: true), cancellationToken: ct);
+        if (!emitted.Success)
+        {
+            return $"{Codes.CatalogInvalid}: The sources of '{assemblyPath}' cannot be compared with it: {emitted.Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error)}";
+        }
+
+        image.Position = 0;
+        var known = AssemblyInspector.Methods(image).Select(m => m.Signature).ToHashSet(StringComparer.Ordinal);
+        return built.FirstOrDefault(m => m is { IsStatic: true, HasBody: true } && !QualifiedName(m.Signature).Contains('<') && !known.Contains(m.Signature)) is { } unknown
+            ? $"{Codes.CatalogInvalid}: '{assemblyPath}' contains the method '{unknown.Signature}', which no known source file declares; a source generator may have added it. "
+                + "Its rules would be missed. Build the project anew, or hand over the compiler inputs of the build with --compilation."
+            : null;
+
+        static string QualifiedName(string signature)
+        {
+            var separator = signature.IndexOf("::", StringComparison.Ordinal);
+            return signature[(signature.LastIndexOf(' ', separator) + 1)..signature.IndexOf('(', separator)];
+        }
     }
 
     public static BoundContracts FromCompilation(Compilation compilation, CancellationToken ct = default)
@@ -285,12 +349,15 @@ public static class ContractProject
             "-getItem:Compile", "-getItem:ReferencePath",
             "-getProperty:AssemblyName", "-getProperty:DefineConstants", "-getProperty:LangVersion",
             "-getProperty:CheckForOverflowUnderflow", "-getProperty:Nullable", "-getProperty:TargetPath",
+            "-getItem:_SizzleGenerated", "-getProperty:NETCoreSdkVersion", "-getProperty:InterceptorsNamespaces", "-getProperty:InterceptorsPreviewNamespaces",
+            "-p:CustomAfterMicrosoftCSharpTargets=" + Path.Combine(AppContext.BaseDirectory, "Sizzle.Capture.targets"),
+            "-p:_SizzleCaptureProject=" + Path.GetFullPath(projectPath),
         };
 
         // The steps of Build without Build itself: the verification hangs on Build and is what is running here.
         arguments.AddRange(build
-            ? ["-t:BeforeBuild;CoreBuild;AfterBuild"]
-            : ["-t:Compile", "-p:SkipCompilerExecution=true", "-p:ProvideCommandLineArgs=true", "-p:BuildProjectReferences=false"]);
+            ? ["-t:BeforeBuild;CoreBuild;AfterBuild;_SizzleCollectGenerated"]
+            : ["-t:Compile;_SizzleCollectGenerated", "-p:SkipCompilerExecution=true", "-p:ProvideCommandLineArgs=true", "-p:BuildProjectReferences=false"]);
         var workingDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath));
         if (targetFramework is not null)
         {
@@ -323,7 +390,9 @@ public static class ContractProject
             return (new CompilationInputs
             {
                 Project = Path.GetFullPath(projectPath),
-                Sources = Paths("Compile"),
+                Sources = [.. Paths("Compile"), .. Paths("_SizzleGenerated")],
+                SdkVersion = properties.GetProperty("NETCoreSdkVersion").GetString() ?? "",
+                Interceptors = properties.GetProperty("InterceptorsNamespaces").GetString() + ";" + properties.GetProperty("InterceptorsPreviewNamespaces").GetString(),
                 References = Paths("ReferencePath"),
                 AssemblyName = properties.GetProperty("AssemblyName").GetString()!,
                 Defines = (properties.GetProperty("DefineConstants").GetString() ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),

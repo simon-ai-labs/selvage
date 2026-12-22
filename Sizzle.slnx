@@ -7,6 +7,7 @@
   <Folder Name="/samples/" />
   <Folder Name="/samples/Filing/">
     <Project Path="samples/Filing/Filing/Filing.csproj" />
+    <Project Path="samples/Filing/Sizzle.Filing/Sizzle.Filing.csproj" />
   </Folder>
   <Folder Name="/samples/Invoice/">
     <Project Path="tests/fixtures/Invoice.Contracts/Invoice.Contracts.csproj" />
@@ -18,7 +19,6 @@
     <Project Path="src/Sizzle.Cli/Sizzle.Cli.csproj" />
     <Project Path="src/Sizzle.Contracts/Sizzle.Contracts.csproj" />
     <Project Path="src/Sizzle.Evidence/Sizzle.Evidence.csproj" />
-    <Project Path="src/Sizzle.Filing/Sizzle.Filing.csproj" />
     <Project Path="src/Sizzle.Frontend/Sizzle.Frontend.csproj" />
     <Project Path="src/Sizzle.Reporting/Sizzle.Reporting.csproj" />
   </Folder>
@@ -29,5 +29,8 @@
   </Folder>
   <Folder Name="/tests/Filing/">
     <Project Path="tests/Filing/Sizzle.Filing.Tests/Sizzle.Filing.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/Payments/">
+    <Project Path="tests/Payments/Payments.Tests/Payments.Tests.csproj" />
   </Folder>
 </Solution>

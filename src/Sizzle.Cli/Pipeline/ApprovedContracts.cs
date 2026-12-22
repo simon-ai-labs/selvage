@@ -37,6 +37,18 @@ public static class ApprovedContracts
             return (null, $"{Codes.CatalogInvalid}: The required set '{path}' was approved for the profile '{set.Profile}', not for '{profile}'.");
         }
 
+        // An approval of nothing protects nothing: a missing, empty or damaged list is refused in both schemas.
+        if (set.Rules is not { Count: > 0 })
+        {
+            return (null, $"{Codes.CatalogInvalid}: The required set '{path}' names no rule. Approve it again with 'sizzle approve'.");
+        }
+
+        if (set.Rules.Any(r => r is null || string.IsNullOrWhiteSpace(r.Signature) || r.Clauses is null)
+            || set.Rules.Select(r => r.Signature).Distinct(StringComparer.Ordinal).Count() != set.Rules.Count)
+        {
+            return (null, $"{Codes.CatalogInvalid}: The required set '{path}' has an entry without a signature or two entries for the same method.");
+        }
+
         return set.Schema == RequiredSet.SchemaId && set.Rules.FirstOrDefault(r => string.IsNullOrEmpty(r.ContractSha256)) is { } open
             ? (null, $"{Codes.CatalogInvalid}: The required set '{path}' records no contract for {open.Title ?? open.Id}. Approve it again with 'sizzle approve'.")
             : (set, null);

@@ -204,6 +204,80 @@ public sealed class CheckTests
     }
 
     [TestMethod]
+    public async Task EverySuppliedAssemblyMustExistAndBelongToTheRules()
+    {
+        var (sample, outDir, _, _) = await EvidenceCopyAsync("assemblies");
+        var own = "Sample=" + sample.Fixture.AssemblyPath;
+        var copy = Path.Combine(E2E.NewDirectory("supplied"), "Sample.dll");
+        File.Copy(sample.Fixture.AssemblyPath, copy);
+        var swapped = Path.Combine(E2E.NewDirectory("supplied"), "Sample.dll");
+        File.WriteAllBytes(swapped, [.. File.ReadAllBytes(copy), 0]);
+        var absent = Path.Combine(E2E.NewDirectory("supplied"), "Sample.dll");
+
+        foreach (var valid in new string[][] { ["--assembly", own], ["--assembly", "Sample=" + copy], ["--assembly", own, "--delivered", "Sample=" + copy] })
+        {
+            var run = await sample.Fixture.RunAsync("check", outDir, valid);
+            Assert.AreEqual(0, run.ExitCode, run.ToString());
+        }
+
+        foreach (var invalid in new string[][]
+        {
+            ["--assembly", own, "--assembly", "Unused=" + E2E.ContractsDll], ["--assembly", "Sample=" + absent], ["--assembly", "Sample=" + swapped],
+            ["--assembly", "Sample=" + swapped, "--delivered", own], ["--assembly", "sample=" + copy],
+        })
+        {
+            var run = await sample.Fixture.RunAsync("check", outDir, invalid);
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, string.Join(' ', invalid) + run);
+            StringAssert.Contains(run.Out, Codes.SubjectMismatch, string.Join(' ', invalid));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(null, DisplayName = "not recorded")]
+    [DataRow("10.0.405", DisplayName = "another SDK")]
+    public async Task EvidenceWithoutTheSdkOfTheLockIsRejected(string? sdk)
+    {
+        var (sample, outDir, job, rule) = await EvidenceCopyAsync("sdk");
+        Edit(Path.Combine(job, "evidence.json"), e =>
+        {
+            e["tool"]!.AsObject().Remove("sdkVersion");
+            if (sdk is not null)
+            {
+                e["tool"]!["sdkVersion"] = sdk;
+            }
+        });
+
+        AssertRejected(await sample.Fixture.RunAsync("check", outDir), outDir, rule, Codes.ToolchainMismatch);
+    }
+
+    [TestMethod]
+    public async Task EvidenceOfAnotherSchemaIsRejected()
+    {
+        var (sample, outDir, job, rule) = await EvidenceCopyAsync("schema");
+        Edit(Path.Combine(job, "evidence.json"), e => e["schema"] = "sizzle.evidence/2");
+
+        var run = await sample.Fixture.RunAsync("check", outDir);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        Assert.AreEqual(ResultStatus.Error, E2E.ReadResult(outDir).Results.Single(r => r.Rule == rule).Status);
+    }
+
+    [TestMethod]
+    public async Task LockWithAnotherSdkRejectsVerifyAndCheckAlike()
+    {
+        var sample = await Shared.SampleAsync();
+        var other = E2E.LockWith(l => l["verifierSdk"]!["version"] = "99.0.100");
+        foreach (var command in new[] { "check", "verify" })
+        {
+            var outDir = sample.CopyEvidence("lock-sdk");
+            var run = await Cli.RunAsync(command, "--project", sample.Fixture.ProjectPath, "--lock", other, "--proofs", E2E.ProofRoot, "--out", outDir);
+
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.Code == Codes.ToolchainMismatch), run.ToString());
+        }
+    }
+
+    [TestMethod]
     public async Task CheckBuildsNothingAndLeavesEveryDeliveryUnchanged()
     {
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
@@ -246,8 +320,14 @@ public sealed class CheckTests
         var other = Path.Combine(E2E.NewDirectory("other"), "Other.dll");
         File.Copy(E2E.ContractsDll, other);
 
-        var built = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Other=" + other);
-        Assert.AreEqual(0, built.ExitCode, built.ToString());
+        // The rules are proven, but no rule speaks about the supplied DLL: it was not checked.
+        var outDir = fixture.NewOut();
+        var built = await fixture.RunAsync("verify", outDir, "--assembly", "Other=" + other);
+        Assert.AreEqual(ExitCodes.TechnicalError, built.ExitCode, built.ToString());
+        StringAssert.Contains(built.Out, Codes.SubjectMismatch);
+        StringAssert.Contains(built.Out, "--assembly names the assembly 'Other'");
+        Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(outDir).Results.Single().Status);
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), "verified.txt")), "No receipt for a run that is not released.");
         Assert.IsTrue(File.Exists(fixture.AssemblyPath));
 
         // A build step of the project writes over the supplied file.
@@ -265,7 +345,7 @@ public sealed class CheckTests
         var sample = await Shared.SampleAsync();
         var outDir = sample.CopyEvidence("inputs");
         var file = Path.Combine(outDir, "compilation.txt");
-        File.WriteAllLines(file, ["project=" + sample.Fixture.ProjectPath + ".other", "assemblyName=Sample", "targetPath=", "langVersion=", "checked=",
+        File.WriteAllLines(file, ["project=" + sample.Fixture.ProjectPath + ".other", "assemblyName=Sample", "targetPath=", "langVersion=", "checked=", "sdk=11.0.100",
             "compile=" + sample.Fixture.SourcePath, "reference=" + E2E.ContractsDll]);
 
         var foreign = await sample.Fixture.RunAsync("check", outDir, "--compilation", file);

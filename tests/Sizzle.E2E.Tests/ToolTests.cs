@@ -10,8 +10,7 @@ public sealed class ToolTests
 {
     private static async Task<LeanCheck> CheckAsync(string name, string text)
     {
-        var file = Path.Combine(E2E.ProofRoot, "SizzleGenerated", name + ".lean");
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var file = Path.Combine(E2E.NewDirectory("hull"), "hull.lean");
         await File.WriteAllTextAsync(file, text);
         try
         {
@@ -62,7 +61,7 @@ public sealed class ToolTests
     }
 
     [TestMethod]
-    public async Task ProjectThatBuildsButNeedsCompilerSwitchesTheBinderDoesNotApplyIsReported()
+    public async Task UnsafeCodeNextToARuleIsLeftToTheCompiler()
     {
         var fixture = Fixture.Create("Raw", """
             using Sizzle;
@@ -86,11 +85,79 @@ public sealed class ToolTests
 
         var run = await Cli.RunAsync("catalog", "--project", fixture.ProjectPath);
 
+        Assert.AreEqual(ExitCodes.Fulfilled, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, "Raw.Memory::Twice");
+    }
+
+    [TestMethod]
+    public async Task ProjectThatBuildsButNeedsCompilerSwitchesTheBinderDoesNotApplyIsReported()
+    {
+        // An alias of a reference is not recorded with the compiler inputs.
+        var fixture = Fixture.Create("Raw", """
+            extern alias terminal;
+            using Sizzle;
+
+            namespace Raw
+            {
+                public static class Numbers
+                {
+                    [Verify]
+                    public static long Twice(long x)
+                    {
+                        Spec.Requires(x >= 0L && x <= 1000L);
+                        Spec.Ensures((long result) => result == x + x);
+                        return x + x;
+                    }
+                }
+            }
+            """);
+        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>", """
+              <Target Name="Alias" BeforeTargets="CoreCompile">
+                <ItemGroup>
+                  <ReferencePathWithRefAssemblies Condition="'%(Filename)' == 'System.Console'" Aliases="global,terminal" />
+                </ItemGroup>
+              </Target>
+            </Project>
+            """));
+
+        var run = await Cli.RunAsync("catalog", "--project", fixture.ProjectPath);
+
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
         Assert.AreEqual("", run.Out);
-        StringAssert.Contains(run.Error, "CS0227");
-        StringAssert.Contains(run.Error, fixture.SourcePath + "(15,31)");
+        StringAssert.Contains(run.Error, "CS0430");
+        StringAssert.Contains(run.Error, fixture.SourcePath + "(1,14)");
         Assert.IsTrue(File.Exists(fixture.AssemblyPath), "The build itself succeeded.");
+    }
+
+    [TestMethod]
+    public async Task RuleInAProgramWithTopLevelStatementsIsFound()
+    {
+        // Statements outside a type need an executable; the rules next to them are bound all the same.
+        var fixture = Fixture.Create("Raw", """
+            using Sizzle;
+
+            System.Console.WriteLine(Raw.Numbers.Twice(2L));
+
+            namespace Raw
+            {
+                public static class Numbers
+                {
+                    [Verify]
+                    public static long Twice(long x)
+                    {
+                        Spec.Requires(x >= 0L && x <= 1000L);
+                        Spec.Ensures((long result) => result == x + x);
+                        return x + x;
+                    }
+                }
+            }
+            """);
+        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("<Nullable>", "<OutputType>Exe</OutputType><Nullable>"));
+
+        var run = await Cli.RunAsync("catalog", "--project", fixture.ProjectPath);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, "System.Int64 Raw.Numbers::Twice(System.Int64)");
     }
 
     [TestMethod]

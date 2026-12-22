@@ -126,6 +126,9 @@ Each step leaves the build and the unit tests green.
 - **Formats.** `sizzle.evidence/2` and `sizzle.result/3`: the binding facts of LeanCIL are gone,
   and `kernelReplayed` became `kernelChecked`. LeanCIL replayed the finished proof through the
   kernel in a second pass; now the kernel checks it once, when Lean checks the proof file.
+  Later, `sizzle.evidence/3` added the .NET SDK ([ADR-03](ADR-03-release.md)).
+- **Place of the proof file.** Lean checks `hull.lean` in the output directory of the run. The proof package
+  is shared by simultaneous builds; a file there could be overwritten between writing and checking.
 - **Statement.** The comparison requires the printed type of the theorem to be exactly the
   obligation of this rule about the body extracted for this rule, not only a matching name.
 - **No proof cache.** Every run checks every proof afresh; the option `--fresh` is gone.

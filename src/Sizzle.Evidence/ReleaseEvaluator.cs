@@ -206,6 +206,11 @@ public static class ReleaseEvaluator
             return Error(Codes.ToolchainMismatch, "The evidence was produced with a toolchain state other than the pinned one.");
         }
 
+        if (!expectations.Lock.VerifierSdk.Accepts(tool.SdkVersion))
+        {
+            return Error(Codes.ToolchainMismatch, $"The evidence was produced with .NET SDK {tool.SdkVersion ?? "(not recorded)"}; the toolchain lock pins {expectations.Lock.VerifierSdk.Version} (rollForward {expectations.Lock.VerifierSdk.RollForward}).");
+        }
+
         if (expectations.ProofTreeSha256 is { } tree && tree != e.ProofTreeSha256)
         {
             return Error(Codes.EvidenceTampered, "The proof tree of the evidence does not match the state to be released.");

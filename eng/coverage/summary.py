@@ -3,9 +3,9 @@
 
   summary.py <directory-with-reports> [--min-line 90] [--min-branch 90] [--files] [--missing <file>]
 
-Handwritten code under src/ is counted. A line counts as covered if any test project reaches it;
+Handwritten code under ROOTS is counted: src/ and the tested wrapper of the Filing sample. A line counts as covered if any test project reaches it;
 for each branching line the best single value of the test projects counts (a conservative
-lower bound). A file under src/ that no report names fails the check. Exit code 0 if both thresholds
+lower bound). A file under ROOTS that no report names fails the check. Exit code 0 if both thresholds
 are met, otherwise 1.
 """
 import argparse
@@ -16,6 +16,9 @@ import sys
 import xml.etree.ElementTree as ET
 
 REPOSITORY = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+# src/ is the toolchain. The wrapper is sample code, but the unit tests of tests/Filing cover it, and moving it
+# out of src/ must not take it out of the measurement.
+ROOTS = ("src/", "samples/Filing/Sizzle.Filing/")
 # Files without executable lines, each with the reason.
 WITHOUT_CODE = {}
 CONDITION = re.compile(r"\((\d+)/(\d+)\)")
@@ -23,10 +26,11 @@ CONDITION = re.compile(r"\((\d+)/(\d+)\)")
 
 def source_key(path):
     path = path.replace("\\", "/")
-    index = path.rfind("/src/")
-    if index < 0 and not path.startswith("src/"):
+    # The root nearest to the file counts; the path before it depends on the machine.
+    index = max(("/" + path).rfind("/" + root) for root in ROOTS)
+    if index < 0:
         return None
-    key = path[index + 1:] if index >= 0 else path
+    key = path[index:]
     if "/obj/" in key or "/bin/" in key:
         return None
     # Only files of this repository count: debug information of packages also carries src/ paths.
@@ -55,14 +59,17 @@ def load(directory):
 
 
 def missing_sources(lines):
-    """Handwritten files under src/ that no report names: without this check a file could leave the measurement unnoticed."""
+    """Handwritten files under ROOTS that no report names: without this check a file could leave the measurement unnoticed."""
     found = []
-    for directory, names, files in os.walk(os.path.join(REPOSITORY, "src")):
-        names[:] = [n for n in names if n not in ("bin", "obj")]
-        for name in files:
-            key = os.path.relpath(os.path.join(directory, name), REPOSITORY).replace("\\", "/")
-            if name.endswith(".cs") and key not in lines and key not in WITHOUT_CODE:
-                found.append(key)
+    for root in ROOTS:
+        if not os.path.isdir(os.path.join(REPOSITORY, root)):
+            found.append(root + " (directory does not exist)")
+        for directory, names, files in os.walk(os.path.join(REPOSITORY, root)):
+            names[:] = [n for n in names if n not in ("bin", "obj")]
+            for name in files:
+                key = os.path.relpath(os.path.join(directory, name), REPOSITORY).replace("\\", "/")
+                if name.endswith(".cs") and key not in lines and key not in WITHOUT_CODE:
+                    found.append(key)
     return sorted(found)
 
 
@@ -81,7 +88,7 @@ def main():
 
     count, lines, branches = load(args.directory)
     if count == 0 or not lines:
-        print(f"Error: no coverage reports with code under src/ in '{args.directory}'.", file=sys.stderr)
+        print(f"Error: no coverage reports with code under {', '.join(ROOTS)} in '{args.directory}'.", file=sys.stderr)
         return 1
 
     total_lines = covered_lines = total_branches = covered_branches = 0

@@ -25,8 +25,17 @@ docker run --rm -v "$PWD:/work" sizzle-build samples/Invoice/Invoice/Invoice.csp
 
 Building the image compiles and proves the starter project; if that fails, no image is produced.
 
-`sizzle doctor --lock eng/toolchain.lock.json` checks whether SDK and Lean match the pinned
-state.
+**The command `sizzle`** is the CLI in the package. The build calls it itself; for the commands of section 5 define
+it for the session, with the version that the project uses:
+
+```powershell
+$tools = "$env:USERPROFILE\.nuget\packages\sizzle.build\0.1.0-pilot.1\tools"
+function sizzle { dotnet "$tools\sizzle.dll" @args }
+sizzle doctor --lock "$tools\toolchain.lock.json"
+```
+
+`doctor` checks whether SDK and Lean match the pinned state. The lock in the package is the one that the build uses.
+In this repository it is `eng/toolchain.lock.json`.
 
 ## 2. New project
 
@@ -69,17 +78,19 @@ and so does one of a project that builds no `net11.0` (`SIZ4021`).
 
 ## 5. Release
 
-```bash
-sizzle approve --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle --required sizzle.required.json
-sizzle accept  --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle-accept --required sizzle.required.json
-sizzle check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
+In the project directory, after the first Release build (it creates `proofs`), with `sizzle` and `$tools` from section 1:
+
+```powershell
+sizzle approve --project MyProject.csproj --lock "$tools\toolchain.lock.json" --proofs proofs --out obj/sizzle --required sizzle.required.json
+sizzle accept --project MyProject.csproj --lock "$tools\toolchain.lock.json" --proofs proofs --out obj/sizzle-accept --required sizzle.required.json
+sizzle check --project MyProject.csproj --lock "$tools\toolchain.lock.json" --proofs proofs --out obj/sizzle-accept/run-1 --required sizzle.required.json --delivered MyProject=<shipped.dll>
 ```
 
 - `approve` records the required rules in `sizzle.required.json`. With the file in the project,
   every build reports `SIZ4003` as soon as one of these rules disappears and `SIZ4004` as soon as one
   of their contracts changes. Approving again prints what changed.
 - `accept` performs two separate fresh runs over all rules and writes `acceptance.json`.
-- `check` repeats only the decision and compares the shipped bytes (`SIZ4002`). It builds nothing. If the
+- `check` repeats only the decision over the evidence in `--out` and compares the shipped bytes (`SIZ4002`). It builds nothing. If the
   build got properties on the command line, add `--compilation obj/sizzle/<Project>.compilation.txt`:
   the file with the compiler inputs that this build left behind.
 

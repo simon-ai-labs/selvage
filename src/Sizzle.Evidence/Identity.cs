@@ -26,6 +26,12 @@ public sealed record ToolIdentity
 {
     [JsonRequired] public string LeanToolchain { get; init; } = "";
     [JsonRequired] public string SizzleVersion { get; init; } = "";
+
+    /// <summary>
+    /// The .NET SDK that supplied the compiler inputs of the contract: the SDK of the build, or for a DLL
+    /// that was handed over the SDK its project was read with. Missing in evidence before schema 3.
+    /// </summary>
+    public string? SdkVersion { get; init; }
 }
 
 /// <summary>Pinned toolchain state (eng/toolchain.lock.json).</summary>
@@ -60,6 +66,42 @@ public sealed record LockedSdk
     [JsonRequired] public string Version { get; init; } = "";
     [JsonRequired] public string RollForward { get; init; } = "";
     public string? ResolvedVersion { get; init; }
+
+    /// <summary>
+    /// Whether an SDK is the pinned one or one that <see cref="RollForward"/> admits, with the meaning the
+    /// values have in global.json. A version or policy that cannot be read admits nothing, and a preview
+    /// only counts if exactly it is pinned.
+    /// </summary>
+    public bool Accepts(string? sdk)
+    {
+        if (string.IsNullOrEmpty(sdk) || Parse(Version) is not { } wanted)
+        {
+            return false;
+        }
+
+        if (sdk == Version)
+        {
+            return true;
+        }
+
+        if (Parse(sdk) is not { } found || found.CompareTo(wanted) < 0)
+        {
+            return false;
+        }
+
+        return RollForward switch
+        {
+            "patch" or "latestPatch" => found.Major == wanted.Major && found.Minor == wanted.Minor && found.Build / 100 == wanted.Build / 100,
+            "feature" or "latestFeature" => found.Major == wanted.Major && found.Minor == wanted.Minor,
+            "minor" or "latestMinor" => found.Major == wanted.Major,
+            "major" or "latestMajor" => true,
+            _ => false,
+        };
+
+        // The release a version names; for a pinned preview the release it leads to.
+        Version? Parse(string text)
+            => System.Version.TryParse(text == Version ? text.Split('-')[0] : text, out var version) && version is { Build: >= 0, Revision: -1 } ? version : null;
+    }
 }
 
 public sealed record LockedPlatform
