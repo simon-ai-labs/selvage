@@ -11,12 +11,14 @@ Every diagnostic blocks the build. There is no switch that lets open proofs pass
 | SIZ1003 | No tried input satisfies the precondition (contradictory `Spec.Requires`) |
 | SIZ1004 | Access to data outside the contract (fields, captured variables) |
 | SIZ1005 | Incomplete rule (for example `[Verify]` without `Spec.Ensures`) |
-| SIZ1006 | Unsupported conversion in the contract |
+| SIZ1006 | Unsupported conversion in the contract, also a `Spec.Ensures` whose lambda parameter has another type than the return value |
 | SIZ1007 | Invalid rule ID |
 | SIZ1008 | Duplicate rule ID |
 | SIZ1009 | Target method outside the profile |
 | SIZ1010 | Overloaded operator in the contract |
 | SIZ1011 | `dynamic` in the contract |
+| SIZ1012 | A `Spec` call is not a statement of its own at the start of the method body (in a branch, loop, lambda or local function, or after the first other statement). Only constants and local functions may stand between the clauses |
+| SIZ1013 | A `Spec` call in a member without `[Verify]`; without the attribute nothing is proven |
 | SIZ1101 | The method is outside the CIL model, with the reason: local variables, exception handlers, an opcode with its offset, or a static constructor or module initializer that runs before the method |
 
 ## Verification result

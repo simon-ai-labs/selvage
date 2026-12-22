@@ -22,7 +22,9 @@ namespace Sizzle.Analyzers
             SzDiagnostics.InvalidRuleId,
             SzDiagnostics.DuplicateRuleId,
             SzDiagnostics.UnsupportedTarget,
-            SzDiagnostics.OverloadedOperator);
+            SzDiagnostics.OverloadedOperator,
+            SzDiagnostics.MisplacedClause,
+            SzDiagnostics.OrphanedClause);
 
         public override void Initialize(AnalysisContext context)
         {
