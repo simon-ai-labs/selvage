@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Sizzle}
 \docversion{0.1}
-\docdate{20\,Dec\,2026}
+\docdate{22\,Dec\,2026}
 \docclassification{Public}
 
 % Sizzle is a toolchain, not a hosted service: the note under the table of contents says what is
@@ -41,7 +41,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 0.1.0-pilot.1}{Date}{20 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 0.1.0-pilot.2}{Date}{22 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/sizzle}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -55,7 +55,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-Sizzle is an \term{internal pilot} (version \code{0.1.0-pilot.1}). This document states what is
+Sizzle is an \term{internal pilot} (version \code{0.1.0-pilot.2}). This document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
@@ -173,21 +173,23 @@ Chapter~\ref{sec:claims} lists this trust base and the remaining risks.
 
 \begin{labstable}{P{38mm}P{48mm}L}
   \labsheadrow\thc{Component} & \thc{Pinned state} & \thc{Note}\\
-  Lean\,4       & \code{leanprover/lean4:v4.35.0}, Lake 5.0.0 & Installed through elan.\\
-  .NET SDK      & 11.0.100 for the verifier & Only \code{net11.0} in Release is verified.\\
-  Platform      & Windows (native) or Linux x64 (container) & See the two setups below.\\
+  Lean\,4       & \code{leanprover/lean4:v4.35.0}, Lake 5.0.0 & Fetched by the first Release build and compared with the pinned SHA-256.\\
+  .NET SDK      & 11.0.100 for the verifier & Precondition, installed by the user. Only \code{net11.0} in Release is verified.\\
+  Platform      & Windows (native) or Linux x64 (container) & See the setups below.\\
 \end{labstable}
 
-\subsection{Windows}
+\subsection{Package}
 
-\begin{codeblockt}{shell}{Native setup, no administrator rights}
-powershell -ExecutionPolicy Bypass -File eng\setup\install.ps1
+\begin{codeblockt}{shell}{In a project that builds net11.0}
+dotnet add package Sizzle.Build --prerelease
 \end{codeblockt}
 
-The script places Lean and the .NET SDK 11 in the user profile (folders
-\texttt{.sizzle} and \texttt{.elan}) and changes no search path. The Sizzle command-line tool
-finds the tools itself. \code{dotnet build} must use the SDK 11; the script
-\texttt{eng\textbackslash setup\textbackslash env.ps1} puts it first for the current session.
+The package holds the attributes, the analyzer, the command-line tool, the build targets and the
+Lean library. Lean itself is too large for a package: the first Release build on a machine
+downloads the pinned archive (about 860 MB), compares its SHA-256 with the toolchain lock and
+unpacks it to \texttt{.sizzle\textbackslash lean} in the user profile (3.3 GB). Another file than
+the pinned one is rejected (\code{SIZ4009}). Without network access,
+\code{-p:SizzleLeanArchive=<file>} names an archive fetched elsewhere; the same digest is required.
 
 \subsection{Container}
 
@@ -197,16 +199,16 @@ docker run --rm -v "$PWD:/work" sizzle-build samples/Invoice/Invoice/Invoice.csp
 \end{codeblockt}
 
 Building the image compiles and proves the starter project; if that fails, no image is
-produced. The container has not been run in the version in the repository.
+produced. It was last built and run before Lean was fetched by the build.
 
 \subsection{Checking the setup}
 
-\code{sizzle doctor --lock eng/toolchain.lock.json} checks that SDK and Lean match
-the pinned state. A deviation is reported as \code{SIZ4009}, a missing component as
+\code{sizzle doctor --lock <toolchain.lock.json>} checks that SDK and Lean match
+the pinned state; the lock lies next to the tool in the package. A deviation is reported as \code{SIZ4009}, a missing component as
 \code{SIZ4001}.
 
 \begin{labsnote}[First run]
-The first build of a project builds the Lean library in its \texttt{proofs} folder; measured on
+The first Release build on a machine also fetches Lean. The first build of a project builds the Lean library in its \texttt{proofs} folder; measured on
 one machine, this took about 15 seconds.
 \end{labsnote}
 
@@ -216,25 +218,18 @@ one machine, this took about 15 seconds.
 \subsection{New project}
 
 \begin{codeblockt}{shell}{Project template}
-dotnet new install artifacts\packages\Sizzle.Templates.0.1.0-pilot.1.nupkg
+dotnet new install Sizzle.Templates::0.1.0-pilot.2
 dotnet new sizzle -n MyProject
 \end{codeblockt}
 
-The template creates the project file, \code{global.json} and one proven example method. The
-project file consists of one line:
-
-\begin{codeblock}{xml}
-<Project Sdk="Sizzle.Sdk" />
-\end{codeblock}
-
-The package \code{Sizzle.Sdk} is not on a feed yet. Until it is, the project needs a
-\code{nuget.config} that points at \code{artifacts/packages}, as in \code{samples/Starter}.
+The template creates a class library with the package \code{Sizzle.Build}, a \code{global.json}
+that asks for the SDK 11, and one proven example method.
 
 \subsection{Existing project}
 
-Replace \code{Sdk="Microsoft.NET.Sdk"} with \code{Sdk="Sizzle.Sdk"} in the project file and
-enter \code{Sizzle.Sdk} under \code{msbuild-sdks} in \code{global.json}. This has not been
-tried for web projects (\code{Microsoft.NET.Sdk.Web}).
+Add the package \code{Sizzle.Build}. The project keeps its own SDK; class libraries, console
+programs and web projects (\code{Microsoft.NET.Sdk.Web}) were tried. The package
+\code{Sizzle.Sdk} has the same content as an MSBuild project SDK.
 
 \subsection{Build}
 
@@ -243,8 +238,9 @@ dotnet build -c Release
 \end{codeblock}
 
 Sizzle generates the proof, and Lean checks it against the built DLL. Results are written to
-\code{obj/sizzle/net11-release/}: \code{result.json} in schema 2, \code{report.md} and the
-evidence per rule. Debug builds do not verify.
+\code{obj/sizzle/net11-release/}: \code{result.json} in schema 3, \code{report.md} and the
+evidence per rule. Debug builds do not verify. A Release build with the verification switched off
+fails (\code{SIZ4020}), and so does one that builds no \code{net11.0} (\code{SIZ4021}).
 
 % =============================================================================
 \section{Contract language}\label{sec:language}
@@ -281,6 +277,8 @@ what it cannot bind, at the position in the expression:
   \code{SIZ1006} & Unsupported conversion in the contract.\\
   \code{SIZ1010} & Overloaded operator in the contract.\\
   \code{SIZ1011} & \code{dynamic} in the contract.\\
+  \code{SIZ1012} & A \code{Spec} call that is not a statement of its own at the start of the body.\\
+  \code{SIZ1013} & A \code{Spec} call in a member without \code{[Verify]}.\\
 \end{labstable}
 
 % =============================================================================
@@ -291,7 +289,7 @@ Sizzle chooses a strategy by signature and body. The names are the identifiers t
 
 \begin{labstable}{P{30mm}P{46mm}L}
   \labsheadrow\thc{Strategy} & \thc{For} & \thc{How}\\
-  \code{paths} & Parameters of type \code{long}, \code{int} and \code{bool}; return type \code{long}, \code{int} or \code{bool} & Follows the branches of the body: \code{if}, the conditional operator, logical and, or and not, comparisons with parameters and constants. Per path first the range proof for checked addition, subtraction and multiplication by a constant, then linear arithmetic.\\
+  \code{paths} & Parameters and return type \code{long}, \code{int}, \code{bool} or an enum over \code{int} or \code{long} & Follows the branches of the body: \code{if}, the conditional operator, logical and, or and not, comparisons with parameters and constants. Per path first the range proof for checked addition, subtraction and multiplication by a constant, then linear arithmetic.\\
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
 \end{labstable}
@@ -318,7 +316,8 @@ the build exactly like a refuted one.
 \subsection{Samples}
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
-in the project: \code{samples/Examples} (ten methods), \code{samples/Native} (five methods),
+in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
+(six), \code{samples/Native} (five), \code{samples/Payments} (three),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -361,17 +360,21 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
 
 \begin{labstable}{P{22mm}L}
   \labsheadrow\thc{Code} & \thc{Meaning}\\
-  \code{SIZ4001} & A verifier component is missing (Lean, .NET SDK).\\
+  \code{SIZ4001} & A verifier component is missing: an SDK older than 11, or Lean could not be fetched.\\
   \code{SIZ4002} & The evidence belongs to another DLL (hash, also with \code{--delivered}).\\
   \code{SIZ4003} & A required rule from \code{sizzle.required.json} is no longer marked in the project.\\
-  \code{SIZ4004} & The contract differs from the bound hash.\\
+  \code{SIZ4004} & The contract differs from the bound hash or from the approved contract.\\
   \code{SIZ4008} & The proof uses an axiom that is not allowed.\\
-  \code{SIZ4009} & The tool state differs from \code{toolchain.lock.json}.\\
+  \code{SIZ4009} & The tool state differs from \code{toolchain.lock.json}, or the Lean archive has another SHA-256.\\
   \code{SIZ4011} & The proof directory contains an application-specific Lean file, or a file violates the source rule.\\
   \code{SIZ4012} & A different theorem was checked than the one required.\\
   \code{SIZ4017} & The evidence was altered.\\
   \code{SIZ4018} & The result for a required rule is missing.\\
-  \code{SIZ4019} & The required set is invalid or empty (no method with \code{[Verify]}).\\
+  \code{SIZ4019} & The required set is invalid or empty (no method with \code{[Verify]}), or the profile or the compiler inputs are unusable.\\
+  \code{SIZ4020} & The verification of a Release build was switched off by a property.\\
+  \code{SIZ4021} & The Release build builds no \code{net11.0}, so nothing could be proven.\\
+  \code{SIZ4022} & Unusable argument or property, for example a timeout that is no number.\\
+  \code{SIZ4023} & The build has no receipt that this run proved the DLL of this build.\\
 \end{labstable}
 
 The complete list of codes is in \code{docs/diagnostics.md}. A code is never reused for a
@@ -382,9 +385,9 @@ different meaning.
 
 \begin{labstable}{P{24mm}L}
   \labsheadrow\thc{Command} & \thc{Effect}\\
-  \code{sizzle approve} & Records the required rules in \code{sizzle.required.json}. With the file in the project, every build reports \code{SIZ4003} as soon as one of these rules disappears.\\
+  \code{sizzle approve} & Records the required rules and their contracts in \code{sizzle.required.json}. With the file in the project, every build reports \code{SIZ4003} as soon as one of these rules disappears and \code{SIZ4004} as soon as its contract changes.\\
   \code{sizzle accept}  & Verifies everything twice from scratch in separate directories and writes \code{acceptance.json}. Both runs must prove every rule automatically and show the same statement about the same DLL.\\
-  \code{sizzle check}   & Repeats only the decision over existing evidence and compares the shipped bytes (\code{SIZ4002}). Nothing is verified again.\\
+  \code{sizzle check}   & Repeats only the decision over existing evidence and compares the shipped bytes (\code{SIZ4002}). Evidence from an SDK the lock does not admit is rejected (\code{SIZ4009}). Nothing is verified again.\\
 \end{labstable}
 
 \begin{codeblockt}{shell}{Commands}
@@ -408,8 +411,8 @@ sizzle check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --de
   \code{freshProof}            & Whether the proof was produced in this run.\\
 \end{labstable}
 
-Further commands of the tool are \code{sizzle verify}, \code{catalog}, \code{emit-lean},
-\code{doctor} and \code{inspect}.
+Further commands: \code{setup}, \code{init}, \code{verify}, \code{catalog}, \code{emit-lean},
+\code{doctor}, \code{inspect}.
 
 % =============================================================================
 \section{What a proof claims}\label{sec:claims}
@@ -509,8 +512,8 @@ Each project has exactly one job. The command-line tool is the only composition 
   \code{src/Sizzle.Evidence}       & Evidence format, comparison of required and actual, release decision.\\
   \code{src/Sizzle.Reporting}      & Reports from the results.\\
   \code{src/Sizzle.Cli}            & The command-line tool \code{sizzle}.\\
-  \code{pack/Sizzle.Sdk}           & MSBuild SDK: compiler, attributes, analyzer, CLI and Lean library in one package.\\
-  \code{pack/Sizzle.Build}         & MSBuild target that hooks the verification into \code{dotnet build}.\\
+  \code{pack/Sizzle.Build}         & The package: attributes, analyzer, CLI, build targets and Lean library.\\
+  \code{pack/Sizzle.Sdk}           & The same content as an MSBuild project SDK.\\
   \code{pack/Sizzle.Templates}     & Project template for \code{dotnet new sizzle}.\\
   \code{proofs/}                   & Lean library \code{Sizzle} with contract semantics, CIL model and tactics; no proofs of individual methods.\\
   \code{samples/}, \code{tests/}   & Sample projects and unit tests; acceptance scripts are under \code{samples/*/Acceptance}.\\
@@ -518,7 +521,7 @@ Each project has exactly one job. The command-line tool is the only composition 
 
 \subsection{Pinned components}
 
-\code{eng/toolchain.lock.json} pins the Lean toolchain, the verifier
+\code{eng/toolchain.lock.json} pins the Lean toolchain with the digests of its archives, the verifier
 SDK and the list of allowed axioms. A change to this file or to the Lean library changes what
 every rule means and what is trusted. It requires a review and a full acceptance run.
 
@@ -564,25 +567,30 @@ without a container and without network access.
 
 \subsection{Executed in the pilot}
 
-Everything below was executed natively on Windows with the package \code{Sizzle.Sdk} of this
-state (21 December 2026).
+Everything below was executed natively on Windows on 22 December 2026, before the version number
+was raised to \code{0.1.0-pilot.2}. \code{docs/status.md} names the exceptions.
 
 \noindent
-\begin{minipage}[t]{.235\linewidth}\statbox{660\,/\,660}{unit tests passed, without prover, container or network}\end{minipage}\hfill
-\begin{minipage}[t]{.235\linewidth}\statbox{19\,/\,19}{methods of the samples Starter, Examples and Native proven}\end{minipage}\hfill
+\begin{minipage}[t]{.235\linewidth}\statbox{809\,/\,809}{unit tests passed, without prover, container or network}\end{minipage}\hfill
+\begin{minipage}[t]{.235\linewidth}\statbox{58\,/\,58}{methods of six samples proven, and refuted with one defect each}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{9\,/\,9}{broken variants of Invoice and Filing refuted with concrete inputs}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{2\,\texttimes\,4\,/\,4}{two fresh runs of \texttt{sizzle accept} on the starter project, same statements}\end{minipage}
 
 \vspace{2mm}
 \begin{labstable}{P{50mm}L}
   \labsheadrow\thc{What} & \thc{Result}\\
-  Unit tests              & 660 of 660 passed.\\
-  End-to-end tests        & 83 of 83 passed with the real Lean.\\
+  Unit tests              & 809 of 809 passed.\\
+  End-to-end tests        & 134 of 134 passed with the real Lean, run in parts.\\
   Acceptance run of \code{samples/Invoice} & Passed: \code{Outstanding}, \code{ApplyDiscount} and \code{Gross} proven; the three broken variants are refuted with named inputs.\\
   Acceptance run of \code{samples/Filing}  & Passed: \code{Decide} proven; the six broken variants are refuted with input, actual and expected value.\\
   \code{samples/Starter}  & 4 of 4 methods proven.\\
   \code{samples/Examples} & 10 of 10 methods proven.\\
   \code{samples/Native}   & 5 of 5 methods proven.\\
+  \code{samples/Objects}  & 30 of 30 methods proven.\\
+  \code{samples/Enums}    & 6 of 6 methods proven.\\
+  \code{samples/Payments} & 3 of 3 methods proven.\\
+  \code{samples/Refuted}  & 58 of 58 methods with one defect refuted at the expected line with the expected inputs.\\
+  Packages                & \code{Sizzle.Build} added to a new project, and a project from the template: both proven, and refuted with one defect.\\
   \code{sizzle accept} on \code{samples/Starter} & Released: two fresh runs, 4 of 4 each, same statements.\\
   Existing project        & A new \code{[Verify]} method is found and proven without registration.\\
   Correction              & After the correction the next build proves; old evidence is removed.\\
@@ -595,11 +603,10 @@ state (21 December 2026).
 \subsection{Present but not executed}
 
 \begin{itemize}
-  \item The workflow \code{.github/workflows/verify.yml} and the image
-        \code{eng/docker/Dockerfile.verifier} have not been run in the version without LeanCIL,
-        which earlier versions used.
-  \item The setup script and the build container have not been run in the version in the
-        repository; tried is an earlier version of the setup script on one machine.
+  \item The workflows \code{release.yml} in its present version and \code{publish.yml}, and the
+        restore of the packages from nuget.org.
+  \item A project build with the package on Linux; only fetching Lean and building the library
+        were run there.
   \item The time limit (\code{SIZ3001}) is implemented but not covered by a test.
   \item A contract with a wrong type and the offline build are not checked.
   \item \code{sizzle accept} was not run for the ten rules of Invoice and Filing as a pair.
@@ -613,8 +620,8 @@ The state against the plan of the pilot is kept in \code{docs/status.md}.
 \subsection{Recommended workflow}
 
 \begin{steps}
-  \item Set up the verifier and confirm it with \code{sizzle doctor}.
-  \item Create a project from the template, or switch an existing project to \code{Sizzle.Sdk}.
+  \item Install the .NET SDK 11.
+  \item Create a project from the template, or add \code{Sizzle.Build} to an existing one.
   \item Mark a method with \code{[Verify]} and write \code{Spec.Requires} and
         \code{Spec.Ensures} at the start of its body.
   \item Run \code{dotnet build -c Release} and correct the code or the rule until every rule is
@@ -661,9 +668,9 @@ public static long ApplyDiscount(long amount, long discount)
   \item Whatever lies outside the three strategies stays open and blocks the build.
   \item Only \code{net11.0} in Release is verified.
   \item \code{SIZ1003} rests on a search over trial inputs, not on a proof of unsatisfiability.
-  \item Tried in the pilot are integer arithmetic and branches. Loops, objects, calls and
+  \item Tried in the pilot are integer arithmetic, enums and branches. Loops, objects, calls and
         floating point are not.
-  \item The packages are not signed and not on a feed.
+  \item The packages are not signed. When this edition was written, none was published.
   \item A required rule is protected by a file in the project; there is no approval authority
         independent of the project.
 \end{itemize}
@@ -688,8 +695,8 @@ software is provided as it is, without warranty of any kind, as the licence stat
 
 \subsection{Third-party components}
 
-Lean is a separate project under its own licence. It is not part of Sizzle and is obtained at
-the pinned version during setup.
+Lean is a separate project under its own licence. It is not part of Sizzle and is fetched at
+the pinned version by the build.
 
 \subsection{Technical tool, no assurance of fitness}
 
