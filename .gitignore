@@ -9,7 +9,7 @@ __pycache__/
 *.nupkg
 !pack/compatibility/**/*.nupkg
 .tools/
-proofs/SizzleGenerated/
+proofs/SelvageGenerated/
 .acceptance/
 
 # LaTeX build folder of the data sheet

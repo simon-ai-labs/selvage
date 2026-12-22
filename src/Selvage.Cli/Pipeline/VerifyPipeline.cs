@@ -1,0 +1,1095 @@
+using System.Diagnostics;
+using System.Reflection;
+using Selvage.Backend.Lean;
+using Selvage.Cli.Identity;
+using Selvage.Evidence;
+using Selvage.Frontend.Emit;
+using Selvage.Frontend.Ir;
+using Selvage.Reporting;
+
+namespace Selvage.Cli.Pipeline;
+
+public sealed record VerifyOptions
+{
+    /// <summary>Catalog file. Omitted if the required set comes from the source code via <see cref="Projects"/>.</summary>
+    public string? CatalogPath { get; init; }
+
+    /// <summary>Projects whose methods declare required rules via <c>[Verify]</c>.</summary>
+    public List<string> Projects { get; init; } = [];
+
+    /// <summary>
+    /// Captured compiler inputs of a build that has already run (<see cref="CompilationInputs"/>). The project
+    /// each file names is bound against exactly these inputs and is not built again.
+    /// </summary>
+    public List<string> Compilations { get; init; } = [];
+
+    /// <summary><c>text</c> or <c>msbuild</c> (messages in the format <c>File(line,column): error LSxxxx: ...</c>).</summary>
+    public string Format { get; init; } = "text";
+
+    public required string LockPath { get; init; }
+    public required string Profile { get; init; }
+    public string? ContractsProject { get; init; }
+
+    /// <summary>Target framework with which a multi-targeting contract project is bound.</summary>
+    public string? ContractsFramework { get; init; }
+    public required string ProofRoot { get; init; }
+    public required string OutDir { get; init; }
+
+    /// <summary>Verified DLLs: assembly name to path.</summary>
+    public Dictionary<string, string> Assemblies { get; init; } = new(StringComparer.Ordinal);
+
+    /// <summary>DLLs to be delivered. Empty: the same paths as <see cref="Assemblies"/>, read again at decision time.</summary>
+    public Dictionary<string, string> Delivered { get; init; } = new(StringComparer.Ordinal);
+    /// <summary>The Lake executable that runs Lean in the proof package.</summary>
+    public string Lake { get; init; } = Environment.GetEnvironmentVariable("SELVAGE_LAKE") ?? "lake";
+    public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(15);
+    public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Identifier of this run; recorded in every piece of evidence.</summary>
+    public string RunId { get; init; } = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Approved required set (selvage.required.json). If one of its rules is missing in the project, SEL4003 blocks.</summary>
+    public string? RequiredPath { get; init; }
+    public bool Probe { get; init; } = true;
+    public HashSet<string>? OnlyRules { get; init; }
+    public string ContractsConfiguration { get; init; } = "Release";
+    public TextWriter Out { get; init; } = Console.Out;
+}
+
+/// <summary>
+/// The verification chain (LS-18 to LS-28): load the catalog, bind the contracts, and for each
+/// required rule identify the DLL, extract, generate the hull theorem, run the examples, have the
+/// theorem checked and store the evidence. The release decision is then made separately in
+/// <see cref="DecideAsync(VerifyOptions, CancellationToken)"/> and reads all evidence again from disk.
+/// </summary>
+public static class VerifyPipeline
+{
+    public static string ToolVersion { get; } =
+        typeof(VerifyPipeline).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
+
+    /// <summary>Written by a run that proved every rule itself: run, profile, and per assembly name and digest. The build target demands it.</summary>
+    public const string ReceiptFile = "verified.txt";
+
+    public static string ProfileDirectory(VerifyOptions o) => Path.Combine(o.OutDir, o.Profile);
+
+    /// <summary>A name that is one directory entry on every system and cannot lead out of its directory.</summary>
+    public static bool IsSimpleName(string name)
+        => name.Length is > 0 and <= 100 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')
+            && char.IsAsciiLetterOrDigit(name[0]) && char.IsAsciiLetterOrDigit(name[^1]);
+
+    /// <summary>
+    /// The profile names a directory in which results of earlier runs are deleted. It is therefore checked
+    /// before the first change to a file.
+    /// </summary>
+    private static bool RejectProfile(VerifyOptions o)
+    {
+        var problem = !IsSimpleName(o.Profile)
+            ? $"{Codes.CatalogInvalid}: The profile '{o.Profile}' is not a valid name; letters, digits, '.', '_' and '-' are allowed."
+            : o.Projects.Count > 0 ? CodeCatalog.UnknownProfile(o.Profile) : null;
+        if (problem is not null)
+        {
+            WriteLoadErrors(o, [problem]);
+        }
+
+        return problem is not null;
+    }
+
+    /// <summary>
+    /// Lean files in the proof directory that belong neither to the bundled library nor to the
+    /// proofs generated by Selvage. Each of them would be a handwritten proof.
+    /// </summary>
+    public static int ApplicationProofFiles(string proofRoot)
+    {
+        if (!Directory.Exists(proofRoot))
+        {
+            return 0;
+        }
+
+        var own = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Selvage", LeanEmitter.GeneratedNamespace, ".lake" };
+        var count = Directory.EnumerateFiles(proofRoot, "*.lean", SearchOption.TopDirectoryOnly).Count(f => !string.Equals(Path.GetFileName(f), "Selvage.lean", StringComparison.OrdinalIgnoreCase));
+        foreach (var directory in Directory.EnumerateDirectories(proofRoot))
+        {
+            if (!own.Contains(Path.GetFileName(directory)))
+            {
+                count += Directory.EnumerateFiles(directory, "*.lean", SearchOption.AllDirectories).Count();
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>Record the rules of the project as the approved required set (selvage.required.json).</summary>
+    public static async Task<int> ApproveAsync(VerifyOptions o, CancellationToken ct = default)
+    {
+        var path = o.RequiredPath ?? throw new ArgumentException("approve needs --required <file>.");
+        if (RejectProfile(o))
+        {
+            return ExitCodes.TechnicalError;
+        }
+
+        var (inputs, errors) = await LoadAsync(o with { RequiredPath = null }, mayBuild: true, ct).ConfigureAwait(false);
+        if (inputs is null)
+        {
+            WriteLoadErrors(o, errors);
+            return ExitCodes.TechnicalError;
+        }
+
+        var rules = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule)
+            .OrderBy(r => r.Id, StringComparer.Ordinal)
+            .Select(r => new RequiredRule
+            {
+                Id = r.Id,
+                Signature = r.Target.Signature,
+                Title = r.Title,
+                ContractSha256 = inputs.Contracts.Rules.TryGetValue(r.Id, out var rule) ? ApprovedContracts.Digest(rule) : null,
+                Clauses = inputs.Sources.TryGetValue(r.Id, out var source) ? source.Clauses : [],
+            }).ToList();
+        if (File.Exists(path))
+        {
+            // Approving again is a decision about the change, so the change is shown.
+            var (previous, _) = ApprovedContracts.Read(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), path, o.Profile);
+            foreach (var change in previous is null ? [] : ApprovedContracts.Changes(previous, rules))
+            {
+                o.Out.WriteLine("Selvage: newly approved: " + change);
+            }
+        }
+
+        await File.WriteAllTextAsync(path, EvidenceJson.Write(new RequiredSet { Schema = RequiredSet.SchemaId, Profile = o.Profile, Rules = rules }), ct).ConfigureAwait(false);
+        o.Out.WriteLine($"Selvage: {rules.Count} required rules recorded in {path}.");
+        return 0;
+    }
+
+    /// <summary>
+    /// Release run: two separate, fresh runs over all rules in their own working directories.
+    /// Both must prove every rule and establish the same statement about the same DLL.
+    /// </summary>
+    public static async Task<int> AcceptAsync(VerifyOptions o, CancellationToken ct = default)
+    {
+        if (o.OnlyRules is not null)
+        {
+            throw new ArgumentException("accept checks every required rule; --rule is only allowed with verify.");
+        }
+
+        if (RejectProfile(o))
+        {
+            return ExitCodes.TechnicalError;
+        }
+
+        // Nothing of an earlier release run may count for this one, not even if this one ends early.
+        var runs = Enumerable.Range(1, 2).Select(i => o with
+        {
+            OutDir = Path.Combine(o.OutDir, "run-" + i),
+            RunId = o.RunId + "-" + i,
+            Assemblies = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal),
+        }).ToList();
+        File.Delete(Path.Combine(Directory.CreateDirectory(o.OutDir).FullName, "acceptance.json"));
+        foreach (var run in runs)
+        {
+            DeleteDecision(run);
+            foreach (var job in JobDirectories(ProfileDirectory(run)))
+            {
+                DeleteJob(job);
+            }
+        }
+
+        var documents = new List<ResultDocument?>();
+        var worst = 0;
+        for (var i = 1; i <= 2; i++)
+        {
+            var run = runs[i - 1];
+            o.Out.WriteLine($"Selvage: release run {i} of 2 ({run.RunId})");
+            var code = await RunAsync(run, ct).ConfigureAwait(false);
+            worst = Math.Max(worst, code);
+            var file = Path.Combine(ProfileDirectory(run), "result.json");
+            documents.Add(File.Exists(file) ? EvidenceJson.Read<ResultDocument>(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false)) : null);
+        }
+
+        var differences = new List<string>();
+        if (documents[0] is { } first && documents[1] is { } second)
+        {
+            var other = second.Results.ToDictionary(r => r.Rule, StringComparer.Ordinal);
+            foreach (var r in first.Results)
+            {
+                if (!other.TryGetValue(r.Rule, out var twin))
+                {
+                    differences.Add($"{r.Rule}: missing in the second run");
+                    continue;
+                }
+
+                if (r.Status != ResultStatus.Proven || twin.Status != ResultStatus.Proven)
+                {
+                    differences.Add($"{r.Rule}: {r.Status} and {twin.Status}");
+                }
+                else if (r.Statement != twin.Statement || r.ContractSha256 != twin.ContractSha256 || r.Subject?.AssemblySha256 != twin.Subject?.AssemblySha256)
+                {
+                    differences.Add($"{r.Rule}: the runs do not establish the same statement about the same DLL");
+                }
+                else if (r.Run != runs[0].RunId || twin.Run != runs[1].RunId)
+                {
+                    differences.Add($"{r.Rule}: the evidence does not come from these two runs");
+                }
+                else if (r.ProofSource != "SelvageGenerated" || twin.ProofSource != "SelvageGenerated" || r.FreshProof != true || twin.FreshProof != true
+                    || r.ApplicationProofFiles != 0 || twin.ApplicationProofFiles != 0)
+                {
+                    differences.Add($"{r.Rule}: no fresh, automatically generated proof in both runs");
+                }
+            }
+
+            differences.AddRange(second.Results.Where(r => first.Results.All(x => x.Rule != r.Rule)).Select(r => $"{r.Rule}: missing in the first run"));
+        }
+        else
+        {
+            differences.Add("at least one run did not write a result");
+        }
+
+        var accepted = worst == 0 && differences.Count == 0;
+        var summary = new
+        {
+            schema = "selvage.acceptance/1",
+            accepted,
+            profile = o.Profile,
+            runs = documents.Select((d, i) => new { run = o.RunId + "-" + (i + 1), exitCode = d?.ExitCode, released = d?.Released, proven = d?.Results.Count(r => r.Status == ResultStatus.Proven), rules = d?.Results.Count }),
+            differences,
+        };
+        await File.WriteAllTextAsync(Path.Combine(o.OutDir, "acceptance.json"), System.Text.Json.JsonSerializer.Serialize(summary, EvidenceJson.Options) + "\n", ct).ConfigureAwait(false);
+        foreach (var difference in differences)
+        {
+            o.Out.WriteLine("Selvage: error " + Codes.ReportInvalid + ": " + difference);
+        }
+
+        o.Out.WriteLine(accepted
+            ? $"Selvage: release yes. Two fresh runs, {documents[0]!.Results.Count} rules each proven automatically, same statements."
+            : "Selvage: release no.");
+        return accepted ? 0 : Math.Max(worst, ExitCodes.TechnicalError);
+    }
+
+    private static void WriteLoadErrors(VerifyOptions o, IEnumerable<string> errors)
+    {
+        foreach (var error in errors)
+        {
+            var colon = error.IndexOf(": ", StringComparison.Ordinal);
+            var coded = colon > 0 && error.StartsWith("SEL", StringComparison.Ordinal);
+            o.Out.WriteLine(o.Format == "msbuild"
+                ? $"Selvage: error {(coded ? error[..colon] : Codes.ToolFailure)}: {(coded ? error[(colon + 2)..] : error).ReplaceLineEndings(" ")}"
+                : "Error: " + error);
+        }
+    }
+
+    public static string ProofTreeDigest(string proofRoot)
+        => Hashing.TreeSha256(proofRoot, ProofPolicy.IsProofSource);
+
+    public static VerifierFacts ToFacts(VerifyReport report) => new()
+    {
+        Verified = report.Verified,
+        Stage = report.Stage,
+        Theorem = report.Theorem,
+        Statement = report.Statement,
+        Axioms = report.Axioms.ToList(),
+        AssemblySha256 = report.AssemblySha256,
+        FailureKind = report.FailureKind,
+        FailureMessage = report.FailureMessage,
+        FailureFile = report.FailureFile,
+        FailureLine = report.FailureLine,
+    };
+
+    public static VerifierFacts? DecodeRaw(string raw) => ToFacts(LeanRunner.Decode(raw));
+
+    private sealed record Inputs(Catalog Catalog, ToolchainLock Lock, BoundContracts Contracts)
+    {
+        public IReadOnlyDictionary<string, CodeRule> Sources { get; init; } = new Dictionary<string, CodeRule>();
+
+        /// <summary>The DLLs the caller named with <c>--assembly</c>, without those the projects contributed.</summary>
+        public IReadOnlyDictionary<string, string> DeclaredAssemblies { get; init; } = new Dictionary<string, string>();
+
+        /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name. From a contract project it holds for every assembly.</summary>
+        public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
+    }
+
+    /// <param name="mayBuild">False for a decision about an existing delivery: then no project is built.</param>
+    private static async Task<(Inputs? Inputs, List<string> Errors)> LoadAsync(VerifyOptions o, bool mayBuild, CancellationToken ct)
+    {
+        var errors = new List<string>();
+        var supplied = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal);
+        var before = supplied.Values.Concat(o.Delivered.Values).Distinct().Where(File.Exists).ToDictionary(p => p, Hashing.Sha256File);
+        var access = new ProjectAccess(mayBuild, supplied.Concat(o.Delivered.Where(d => !supplied.ContainsKey(d.Key))).ToDictionary(), o.Compilations);
+        Catalog? catalog = null;
+        ToolchainLock? toolLock = null;
+        CodeCatalogResult? code = null;
+        if (o.Projects.Count > 0)
+        {
+            // Required set from the source code: every method with [Verify] is a required rule.
+            code = await CodeCatalog.BuildAsync(o.Projects, o.Profile, access, ct).ConfigureAwait(false);
+            errors.AddRange(code.Errors);
+            catalog = code.Catalog;
+            foreach (var (name, path) in code.Assemblies)
+            {
+                o.Assemblies.TryAdd(name, path);
+            }
+        }
+        else if (o.CatalogPath is null)
+        {
+            errors.Add($"{Codes.CatalogInvalid}: --project <project> or --catalog <file> is missing.");
+        }
+        else if (!File.Exists(o.CatalogPath))
+        {
+            errors.Add($"{Codes.CatalogInvalid}: The catalog '{o.CatalogPath}' was not found.");
+        }
+        else
+        {
+            var loaded = CatalogLoader.Load(await File.ReadAllTextAsync(o.CatalogPath, ct).ConfigureAwait(false));
+            errors.AddRange(loaded.Errors.Select(e => $"{Codes.CatalogInvalid}: {e}"));
+            catalog = loaded.Catalog;
+        }
+
+        foreach (var (path, digest) in before.Where(b => !File.Exists(b.Key) || Hashing.Sha256File(b.Key) != b.Value))
+        {
+            errors.Add($"{Codes.SubjectMismatch}: The supplied DLL '{path}' (SHA-256 {digest[..12]}) was changed while the project was read. Build first, then supply the DLL.");
+        }
+
+        if (o.RequiredPath is not null && !File.Exists(o.RequiredPath))
+        {
+            errors.Add($"{Codes.CatalogInvalid}: The required set '{o.RequiredPath}' was not found.");
+        }
+
+        // Approved required set: a required rule that disappeared is noticed, even if the code builds, and
+        // so is a contract that is no longer the approved one.
+        if (o.RequiredPath is not null && File.Exists(o.RequiredPath))
+        {
+            var (required, problem) = ApprovedContracts.Read(await File.ReadAllTextAsync(o.RequiredPath, ct).ConfigureAwait(false), o.RequiredPath, o.Profile);
+            if (required is null)
+            {
+                errors.Add(problem!);
+            }
+            else if (catalog is not null)
+            {
+                // Without a catalog the project could not be read; that error says more than every rule as missing.
+                // The signature names the method completely; the ID is only a short name for people and files.
+                var present = CatalogLoader.RequiredSet(catalog, o.Profile).Select(r => r.Rule.Target.Signature).ToHashSet(StringComparer.Ordinal);
+                foreach (var rule in required.Rules.Where(r => !present.Contains(r.Signature)))
+                {
+                    errors.Add($"{Codes.RequiredMissing}: The required rule {rule.Title ?? rule.Id} ({rule.Signature}) from {Path.GetFileName(o.RequiredPath)} is no longer marked in the project. If [Verify] was removed or the signature changed, the required set must be approved again.");
+                }
+
+                if (code is not null)
+                {
+                    errors.AddRange(ApprovedContracts.Compare(required, code, Path.GetFileName(o.RequiredPath)));
+                    if (required.Schema == RequiredSet.LegacySchemaId)
+                    {
+                        o.Out.WriteLine($"Selvage: {Path.GetFileName(o.RequiredPath)} has the old schema and protects only the presence of the rules, not their contracts. Record them with 'selvage approve'.");
+                    }
+                }
+            }
+        }
+
+        try
+        {
+            toolLock = EvidenceJson.Read<ToolchainLock>(await File.ReadAllTextAsync(o.LockPath, ct).ConfigureAwait(false));
+            if (LockProblem(toolLock) is { } problem)
+            {
+                errors.Add($"{Codes.ToolchainMismatch}: {problem}");
+            }
+        }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException)
+        {
+            errors.Add($"{Codes.ToolchainMismatch}: The toolchain lock '{o.LockPath}' is not readable: {e.Message}");
+        }
+
+        var contracts = new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), [], "");
+        if (code is not null)
+        {
+            contracts = code.Contracts;
+        }
+        else if (o.ContractsProject is not null)
+        {
+            contracts = await ContractProject.BindAsync(Path.GetFullPath(o.ContractsProject), o.ContractsConfiguration, o.ContractsFramework, null, access, ct).ConfigureAwait(false);
+            errors.AddRange(contracts.Errors);
+        }
+        else if (catalog is not null && CatalogLoader.RequiredSet(catalog, o.Profile).Any(r => r.Rule.Statement.Kind == "contract"))
+        {
+            errors.Add("The catalog contains contract rules; --contracts <project> is required.");
+        }
+
+        return errors.Count == 0 && catalog is not null && toolLock is not null
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>() }, errors)
+            : (null, errors);
+    }
+
+    /// <summary>What makes a toolchain lock unusable for this version of Selvage, the same for doctor, verify and check.</summary>
+    public static string? LockProblem(ToolchainLock toolLock)
+        => toolLock.Schema != ToolchainLock.SchemaId ? $"Unknown schema of the toolchain lock '{toolLock.Schema}'."
+            : toolLock.VerifyReportSchema != LeanRunner.ReportSchema ? $"The toolchain lock demands reports in the schema '{toolLock.VerifyReportSchema}'; this version writes {LeanRunner.ReportSchema}."
+            : !toolLock.VerifierSdk.Accepts(toolLock.VerifierSdk.Version) ? $"The toolchain lock pins no readable .NET SDK version: '{toolLock.VerifierSdk.Version}'."
+            : null;
+
+    public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct = default)
+    {
+        if (RejectProfile(o))
+        {
+            return ExitCodes.TechnicalError;
+        }
+
+        DeleteDecision(o);
+        var (inputs, errors) = await LoadAsync(o, mayBuild: true, ct).ConfigureAwait(false);
+        if (inputs is not null && o.OnlyRules is not null)
+        {
+            var known = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
+            errors.AddRange(o.OnlyRules.Where(r => !known.Contains(r)).Select(r => $"{Codes.CatalogInvalid}: --rule {r} names no required rule."));
+        }
+
+        if (inputs is null || errors.Count > 0)
+        {
+            WriteLoadErrors(o, errors);
+
+            return ExitCodes.TechnicalError;
+        }
+
+        var directory = ProfileDirectory(o);
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(Path.Combine(directory, "contract.ir.json"), inputs.Contracts.IrJson, ct).ConfigureAwait(false);
+        if (o.Projects.Count > 0)
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory, "catalog.generated.json"), EvidenceJson.Write(inputs.Catalog), ct).ConfigureAwait(false);
+        }
+
+        Toolchain.UseLean(inputs.Lock.LeanToolchain);
+        var runner = new LeanRunner(o.Lake, o.Timeout);
+        var version = await runner.ToolchainAsync(o.ProofRoot, ct).ConfigureAwait(false);
+        var tool = version.Value is null ? null : new ToolIdentity
+        {
+            LeanToolchain = version.Value,
+            SelvageVersion = ToolVersion,
+        };
+
+        // The reviewed library is built once for all rules; without it no proof file can be checked.
+        if (tool is not null)
+        {
+            var library = await runner.BuildLibraryAsync(o.ProofRoot, ct).ConfigureAwait(false);
+            if (library.Value is not true)
+            {
+                version = new ToolCall<string>(library.Outcome, null, library.Diagnostic, library.Process);
+                tool = null;
+            }
+        }
+        var policy = ProofPolicy.Check(o.ProofRoot);
+        var proofTree = ProofTreeDigest(o.ProofRoot);
+        var inspected = new Dictionary<string, AssemblyFacts>(StringComparer.Ordinal);
+
+        // The run itself clears away evidence of rules that no longer exist in the source code
+        // (renamed, removed). Only when the required set is derived from the project: there a removal
+        // cannot hide a required rule that a protected catalog demands.
+        if (o.Projects.Count > 0 && Directory.Exists(directory))
+        {
+            var current = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var stale in JobDirectories(directory).Where(d => !current.Contains(Path.GetFileName(d))))
+            {
+                DeleteJob(stale);
+            }
+        }
+
+        foreach (var (rule, profile) in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile))
+        {
+            if (o.OnlyRules is not null && !o.OnlyRules.Contains(rule.Id))
+            {
+                continue;
+            }
+
+            var watch = Stopwatch.StartNew();
+            var jobDirectory = Path.Combine(directory, rule.Id);
+            DeleteJob(jobDirectory);
+            Directory.CreateDirectory(jobDirectory);
+            if (o.Format != "msbuild")
+            {
+                o.Out.WriteLine($"[{rule.Id}] {rule.Title}");
+            }
+
+            var evidence = await RunJobAsync(o, inputs, rule, profile, runner, version, tool, policy, proofTree, inspected, jobDirectory, ct).ConfigureAwait(false);
+            evidence = evidence with { DurationMs = watch.ElapsedMilliseconds };
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "evidence.json"), EvidenceJson.Write(evidence), ct).ConfigureAwait(false);
+            if (evidence.Subject is not null)
+            {
+                await File.WriteAllTextAsync(Path.Combine(jobDirectory, "subject.json"), EvidenceJson.Write(evidence.Subject), ct).ConfigureAwait(false);
+            }
+        }
+
+        return await DecideAsync(o, inputs, ct, ownRun: true).ConfigureAwait(false);
+    }
+
+    private static async Task<JobEvidence> RunJobAsync(VerifyOptions o, Inputs inputs, CatalogRule rule, string profile, LeanRunner runner,
+        ToolCall<string> version, ToolIdentity? tool, IReadOnlyList<PolicyViolation> policy, string proofTree,
+        Dictionary<string, AssemblyFacts> inspected, string jobDirectory, CancellationToken ct)
+    {
+        var isContract = rule.Statement.Kind == "contract";
+        inputs.Contracts.Rules.TryGetValue(rule.Id, out var bound);
+        var evidence = new JobEvidence
+        {
+            Schema = JobEvidence.SchemaId,
+            Rule = rule.Id,
+            Profile = profile,
+            ContractVersion = rule.ContractVersion,
+            CatalogVersion = inputs.Catalog.CatalogVersion,
+            StatementKind = rule.Statement.Kind,
+            ContractSha256 = isContract && bound is not null ? inputs.Contracts.Digests[rule.Id] : null,
+            StatementDefinition = isContract ? null : rule.Statement.Definition,
+            ProofModule = rule.Proof.Module,
+            ProofTheorem = rule.Proof.Theorem,
+            ProofTreeSha256 = proofTree,
+            Tool = tool is null ? null : tool with { SdkVersion = inputs.Sdks.GetValueOrDefault(rule.Target.Assembly) ?? inputs.Contracts.SdkVersion },
+        };
+        JobEvidence Fail(ResultStatus status, string code, string message) => evidence with { Failure = new PipelineFailure(status, code, message) };
+
+        if (isContract && bound is null)
+        {
+            return Fail(ResultStatus.Error, Codes.ContractMissing, "The contract project does not contain this rule.");
+        }
+
+        if (isContract && bound!.Target.Signature != rule.Target.Signature)
+        {
+            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"The contract targets '{bound.Target.Signature}', the catalog requires '{rule.Target.Signature}'.");
+        }
+
+        if (!o.Assemblies.TryGetValue(rule.Target.Assembly, out var assemblyPath) || !File.Exists(assemblyPath))
+        {
+            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"No built DLL was given or found for the assembly '{rule.Target.Assembly}'.");
+        }
+
+        if (!inspected.TryGetValue(assemblyPath, out var facts))
+        {
+            try
+            {
+                facts = AssemblyInspector.Inspect(assemblyPath);
+            }
+            catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
+            {
+                return Fail(ResultStatus.Error, Codes.TargetNotFound, $"'{assemblyPath}' is not a readable .NET assembly: {e.Message}");
+            }
+
+            inspected[assemblyPath] = facts;
+        }
+
+        if (facts.Name != rule.Target.Assembly)
+        {
+            return Fail(ResultStatus.Error, Codes.SubjectMismatch, $"The file '{assemblyPath}' is the assembly '{facts.Name}', required is '{rule.Target.Assembly}'.");
+        }
+
+        var resolution = AssemblyInspector.Resolve(facts, rule.Target.Signature);
+        if (resolution.Subject is null)
+        {
+            return Fail(resolution.Code == Codes.UnsupportedExtraction ? ResultStatus.Unsupported : ResultStatus.Error, resolution.Code!, resolution.Message!);
+        }
+
+        evidence = evidence with { Subject = resolution.Subject };
+        // Only violations in files that the proof of this rule imports affect this rule.
+        var violations = ProofPolicy.Relevant(policy, o.ProofRoot, [rule.Proof.Module, rule.Statement.Module]);
+        if (violations.Count > 0)
+        {
+            var first = violations[0];
+            var where = $"{first.File}:{first.Line}";
+            // An open sorry is an unfinished proof, not an attack: the rule is not proven.
+            return violations.All(v => v.Message.Contains("'sorry'", StringComparison.Ordinal))
+                ? Fail(ResultStatus.Unknown, Codes.ProofOpen, $"Proof open: sorry in {where}.")
+                : Fail(ResultStatus.Error, Codes.ProofPolicy, $"{where}: {first.Message}" + (violations.Count > 1 ? $" (and {violations.Count - 1} more)" : ""));
+        }
+
+        if (tool is null)
+        {
+            return Fail(ResultStatus.Error, version.Outcome == ToolOutcome.NotFound ? Codes.MissingComponent : Codes.ToolFailure, version.Diagnostic);
+        }
+
+        // Extraction of the method body from exactly these bytes, read as data (ADR-04).
+        byte[] image;
+        try
+        {
+            image = await File.ReadAllBytesAsync(assemblyPath, ct).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"'{assemblyPath}' cannot be read: {e.Message}");
+        }
+
+        var (extraction, unreadable) = CilExtractor.Extract(image, Token(resolution.Subject));
+        if (extraction is null)
+        {
+            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"The body of '{rule.Target.Signature}' cannot be read: {unreadable}");
+        }
+
+        if (extraction.AssemblySha256 != facts.Sha256)
+        {
+            return Fail(ResultStatus.Error, Codes.SubjectMismatch, "The extraction names different bytes than the job.");
+        }
+
+        // The contract was read from the source; the types it speaks about must be those of the DLL.
+        var (parameters, returns, declaringType, method) = ParseSignature(rule.Target.Signature, facts.Enums);
+        if (bound is not null && parameters is null)
+        {
+            return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, int, long, enums of the DLL over int or long).");
+        }
+
+        if (bound is not null && (returns != bound.Target.Returns || !parameters!.SequenceEqual(bound.Target.Parameters)))
+        {
+            return Fail(ResultStatus.Error, Codes.SubjectMismatch, "The DLL declares other parameter or return types than the contract.");
+        }
+
+        if (bound is not null)
+        {
+            extraction = WithValidPaths(extraction, bound.Target);
+        }
+
+        // Hull theorem: the required type is derived from the bound contract, Selvage generates the proof itself.
+        // There is no handwritten proof as a fallback.
+        inputs.Sources.TryGetValue(rule.Id, out var source);
+        JobEvidence OutsideTheModel() => Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: " + extraction.Decoding.Reason);
+        var modelled = extraction.Decoding.Method is not null;
+        if (!isContract || source?.AutoProof is null)
+        {
+            // Without source code there is no expression to name; the instruction is the better reason.
+            if (source is null && !modelled)
+            {
+                return OutsideTheModel();
+            }
+
+            return Fail(ResultStatus.Unknown, Codes.ProofOpen,
+                "Proof open: the automation does not cover this method yet (" + (source?.AutoProofReason ?? "no source code for the rule") + ").");
+        }
+
+        // A method outside the CIL model gets no proof file, but the search below may still refute it.
+        var hull = modelled
+            ? Hull(bound!, extraction, source)
+            : null;
+        evidence = evidence with
+        {
+            ProofSource = "SelvageGenerated",
+            Strategy = source.AutoProofStrategy,
+            StrategySha256 = Hashing.Sha256Hex(source.AutoProofStrategy + "\n" + ToolVersion),
+            ApplicationProofFiles = ApplicationProofFiles(o.ProofRoot),
+            Run = o.RunId,
+        };
+        // Lean checks the file in the output of this run. A place shared through the proof package could be
+        // overwritten by another run between writing and checking.
+        var hullPath = Path.Combine(jobDirectory, "hull.lean");
+        if (hull is not null)
+        {
+            await File.WriteAllTextAsync(hullPath, hull, ct).ConfigureAwait(false);
+            evidence = evidence with { HullTheorem = LeanEmitter.HullTheorem(rule.Id), HullSha256 = Hashing.Sha256Hex(hull) };
+        }
+
+        // Examples and boundary values on the DLL.
+        if (o.Probe)
+        {
+            // A rule without a contract ended above, so the types are known here.
+            var enums = TypeNames(rule.Target.Signature).Select(n => facts.Enums.TryGetValue(n, out var fact) ? (Name: n, fact.Values) : (Name: null, Values: [])).ToList();
+            var names = enums.Select((e, i) => e.Name ?? parameters![i].ToString()).ToList();
+            var candidates = Prober.Candidates(bound!, rule.Examples, members: enums.Select(e => e.Values).ToList());
+            var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
+            if (outcomes is null)
+            {
+                return evidence with { Observations = new Observations { ProbeError = probeError }, Failure = new PipelineFailure(ResultStatus.Error, Codes.ToolFailure, probeError!) };
+            }
+
+            var observations = Prober.Judge(bound, parameters!, returns, rule.Examples, candidates, outcomes);
+            evidence = evidence with { Observations = observations };
+            if (observations.Counterexample is not null || observations.ExampleConflict is not null)
+            {
+                // A refuted rule needs no proof attempt.
+                return evidence;
+            }
+        }
+
+        if (!modelled)
+        {
+            return OutsideTheModel();
+        }
+
+        var verified = await runner.CheckAsync(o.ProofRoot, hullPath, LeanEmitter.HullTheorem(rule.Id), ct).ConfigureAwait(false);
+        if (verified.Value is { } check)
+        {
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "lean.raw.json"), check.Raw, ct).ConfigureAwait(false);
+            evidence = evidence with { RawReport = "lean.raw.json", RawReportSha256 = Hashing.Sha256Hex(check.Raw) };
+        }
+
+        if (verified.Process is { Started: true, StandardError.Length: > 0 } process)
+        {
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "lean.stderr.txt"), process.StandardError, ct).ConfigureAwait(false);
+        }
+
+        if (verified.Value is null)
+        {
+            return verified.Outcome switch
+            {
+                ToolOutcome.TimedOut => evidence with { Failure = new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, verified.Diagnostic) },
+                ToolOutcome.InvalidReport => evidence with { Failure = new PipelineFailure(ResultStatus.Error, Codes.ReportInvalid, verified.Diagnostic) },
+                _ => evidence with { Failure = new PipelineFailure(ResultStatus.Error, Codes.ToolFailure, verified.Diagnostic) },
+            };
+        }
+
+        return evidence with
+        {
+            Verifier = ToFacts(verified.Value.Report),
+            // There is no proof cache: this is the proof that Lean accepted in this run.
+            FreshProof = verified.Value.Report.Verified ? true : null,
+            CacheKey = Hashing.CacheKey(new Dictionary<string, string>
+            {
+                ["assembly"] = facts.Sha256,
+                ["signature"] = rule.Target.Signature,
+                ["hull"] = evidence.HullSha256!,
+                ["proofs"] = proofTree,
+                ["lean"] = tool.LeanToolchain,
+                ["sdk"] = evidence.Tool!.SdkVersion ?? "",
+                ["selvage"] = tool.SelvageVersion,
+                ["profile"] = profile,
+            }),
+        };
+    }
+
+    /// <summary>
+    /// The release decision. Reads the evidence again, computes the digests of the delivery itself
+    /// and passes everything to the pure <see cref="ReleaseEvaluator"/>.
+    /// </summary>
+    public static async Task<int> DecideAsync(VerifyOptions o, CancellationToken ct = default)
+    {
+        if (RejectProfile(o))
+        {
+            return ExitCodes.TechnicalError;
+        }
+
+        DeleteDecision(o);
+        var (inputs, errors) = await LoadAsync(o, mayBuild: false, ct).ConfigureAwait(false);
+        if (inputs is null)
+        {
+            WriteLoadErrors(o, errors);
+
+            return ExitCodes.TechnicalError;
+        }
+
+        return await DecideAsync(o, inputs, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>A run that ends early must not leave the decision of an earlier run behind.</summary>
+    private static void DeleteDecision(VerifyOptions o)
+    {
+        if (Directory.Exists(ProfileDirectory(o)))
+        {
+            foreach (var name in new[] { "result.json", "report.md", "report.sarif", ReceiptFile })
+            {
+                File.Delete(Path.Combine(ProfileDirectory(o), name));
+            }
+        }
+    }
+
+    /// <summary>Everything a run writes for one rule.</summary>
+    private static readonly string[] JobFiles = ["evidence.json", "subject.json", "hull.lean", "lean.raw.json", "lean.stderr.txt", "probe-input.txt"];
+
+    /// <summary>The directories in which a run left evidence.</summary>
+    private static List<string> JobDirectories(string profileDirectory)
+        => Directory.Exists(profileDirectory)
+            ? Directory.EnumerateDirectories(profileDirectory).Where(d => File.Exists(Path.Combine(d, "evidence.json"))).ToList()
+            : [];
+
+    /// <summary>Removes the output for one rule. Only files that Selvage writes are deleted; a directory with anything else in it stays.</summary>
+    private static void DeleteJob(string jobDirectory)
+    {
+        if (!Directory.Exists(jobDirectory))
+        {
+            return;
+        }
+
+        foreach (var name in JobFiles)
+        {
+            File.Delete(Path.Combine(jobDirectory, name));
+        }
+
+        if (!Directory.EnumerateFileSystemEntries(jobDirectory).Any())
+        {
+            Directory.Delete(jobDirectory);
+        }
+    }
+
+    /// <summary>The proof file of a rule: a pure function of the contract, the method body and the source text.</summary>
+    private static string Hull(IrRule bound, CilExtraction extraction, CodeRule source)
+        => LeanEmitter.AutoHull(bound, ExtractedText.Section(extraction, bound.Target.Signature), source.AutoProof!, source.AutoProofPreamble);
+
+    /// <summary>
+    /// The proof file each rule must have for the current contract and the delivered bytes, generated
+    /// anew and independently of the evidence. Rules without one are missing from the result.
+    /// </summary>
+    private static Dictionary<string, ExpectedProof> ExpectedProofs(VerifyOptions o, Inputs inputs, Dictionary<string, (string Path, byte[] Image)> delivered)
+    {
+        var expected = new Dictionary<string, ExpectedProof>(StringComparer.Ordinal);
+        var inspected = new Dictionary<string, AssemblyFacts>(StringComparer.Ordinal);
+        foreach (var rule in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule))
+        {
+            if (!inputs.Contracts.Rules.TryGetValue(rule.Id, out var bound) || !inputs.Sources.TryGetValue(rule.Id, out var source) || source.AutoProof is null
+                || !delivered.TryGetValue(rule.Target.Assembly, out var dll))
+            {
+                continue;
+            }
+
+            if (!inspected.TryGetValue(dll.Path, out var facts))
+            {
+                try
+                {
+                    inspected[dll.Path] = facts = AssemblyInspector.Inspect(dll.Path);
+                }
+                catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
+                {
+                    continue; // The evaluator reports the rule: its digest does not match, or no proof is expected.
+                }
+            }
+
+            if (AssemblyInspector.Resolve(facts, rule.Target.Signature).Subject is { } subject
+                && CilExtractor.Extract(dll.Image, Token(subject)).Extraction is { Decoding.Method: not null } extraction
+                && extraction.AssemblySha256 == facts.Sha256
+                && WithValidPaths(extraction, bound.Target).Decoding.Method is not null)
+            {
+                expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(Hull(bound, extraction, source)));
+            }
+        }
+
+        return expected;
+    }
+
+    /// <summary>
+    /// The extraction, without a method if one of its paths is invalid code for the types of the contract: the
+    /// runtime would refuse such a method, and Lean would not accept a proof about it (ADR-08).
+    /// </summary>
+    private static CilExtraction WithValidPaths(CilExtraction extraction, IrTarget target)
+    {
+        static CilWidth Width(IrType type) => type == IrType.Int64 ? CilWidth.W64 : CilWidth.W32;
+        return extraction.Decoding.Method is { } method
+            && CilPaths.Invalid(method, target.Parameters.Select(Width).ToList(), Width(target.Returns)) is { } reason
+                ? extraction with { Decoding = new CilDecoding(null, reason) }
+                : extraction;
+    }
+
+    private static int Token(SubjectIdentity subject)
+        => int.Parse(subject.MethodToken.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <param name="ownRun">True if the evidence was just produced by this run; only then a receipt is written.</param>
+    private static async Task<int> DecideAsync(VerifyOptions o, Inputs inputs, CancellationToken ct, bool ownRun = false)
+    {
+        var directory = ProfileDirectory(o);
+        var bundles = new List<EvidenceBundle>();
+        var problems = new List<string>();
+        if (Directory.Exists(directory))
+        {
+            foreach (var jobDirectory in Directory.EnumerateDirectories(directory).Order(StringComparer.Ordinal))
+            {
+                var file = Path.Combine(jobDirectory, "evidence.json");
+                if (!File.Exists(file))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var evidence = EvidenceJson.Read<JobEvidence>(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false));
+                    string? raw = null;
+                    if (evidence.RawReport is { } name && name == Path.GetFileName(name) && File.Exists(Path.Combine(jobDirectory, name)))
+                    {
+                        raw = await File.ReadAllTextAsync(Path.Combine(jobDirectory, name), ct).ConfigureAwait(false);
+                    }
+
+                    bundles.Add(new EvidenceBundle(evidence, raw, Path.GetRelativePath(o.OutDir, jobDirectory).Replace('\\', '/')));
+                }
+                catch (System.Text.Json.JsonException e)
+                {
+                    problems.Add($"{Codes.ReportInvalid}: {Path.GetFileName(jobDirectory)}/evidence.json is invalid: {e.Message}");
+                }
+            }
+        }
+
+        // Everything declared, in either list, must exist and belong to the required set: an input that is not
+        // checked is an error. The names allowed come from the rules alone, never from the inputs.
+        var assemblies = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Target.Assembly).ToHashSet(StringComparer.Ordinal);
+        foreach (var (option, name) in inputs.DeclaredAssemblies.Keys.Select(n => ("--assembly", n)).Concat(o.Delivered.Keys.Select(n => ("--delivered", n))).Where(d => !assemblies.Contains(d.n)))
+        {
+            problems.Add($"{Codes.SubjectMismatch}: {option} names the assembly '{name}', which no required rule belongs to.");
+        }
+
+        var delivered = new Dictionary<string, (string Path, byte[] Image)>(StringComparer.Ordinal);
+        foreach (var (name, path) in (o.Delivered.Count > 0 ? o.Delivered : o.Assemblies).Where(d => assemblies.Contains(d.Key)))
+        {
+            if (File.Exists(path))
+            {
+                delivered[name] = (path, await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false));
+            }
+            else
+            {
+                problems.Add($"{Codes.SubjectMismatch}: The delivery DLL '{path}' was not found.");
+            }
+        }
+
+        // With a separate delivery the DLLs named with --assembly are compared as well: both sides must be the same bytes.
+        foreach (var (name, path) in inputs.DeclaredAssemblies.Where(d => o.Delivered.Count > 0 && assemblies.Contains(d.Key)))
+        {
+            if (!File.Exists(path))
+            {
+                problems.Add($"{Codes.SubjectMismatch}: The DLL '{path}' named with --assembly was not found.");
+            }
+            else if (delivered.TryGetValue(name, out var shipped) && Hashing.Sha256File(path) != Hashing.Sha256Hex(shipped.Image))
+            {
+                problems.Add($"{Codes.SubjectMismatch}: The DLL '{path}' named with --assembly and the delivered DLL '{shipped.Path}' are not the same.");
+            }
+        }
+
+        var expectations = new ReleaseExpectations
+        {
+            DeliveredAssemblies = delivered.ToDictionary(d => d.Key, d => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(d.Value.Image)), StringComparer.Ordinal),
+            ExpectedProofs = ExpectedProofs(o, inputs, delivered),
+            InputProblems = problems,
+            Lock = inputs.Lock,
+            ContractDigests = inputs.Contracts.Digests,
+            ProofTreeSha256 = ProofTreeDigest(o.ProofRoot),
+        };
+        var result = ReleaseEvaluator.Evaluate(inputs.Catalog, o.Profile, expectations, bundles, DecodeRaw);
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result), ct).ConfigureAwait(false);
+        await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, ToolVersion), ct).ConfigureAwait(false);
+        if (ownRun && result.Released && result.Results.All(r => r.Run == o.RunId))
+        {
+            var proven = result.Results.Select(r => $"{o.RunId} {o.Profile} {r.Subject!.AssemblyName} {r.Subject.AssemblySha256}").Distinct(StringComparer.Ordinal);
+            await File.WriteAllLinesAsync(Path.Combine(directory, ReceiptFile), proven, ct).ConfigureAwait(false);
+        }
+
+        if (o.Format == "msbuild")
+        {
+            WriteBuildDiagnostics(o, inputs, result);
+        }
+        else
+        {
+            o.Out.Write(Reports.Console(result));
+        }
+
+        return result.ExitCode;
+    }
+
+    /// <summary>
+    /// Messages in MSBuild format, so that editor and build show them at the method. Proven
+    /// rules produce no line.
+    /// </summary>
+    private static void WriteBuildDiagnostics(VerifyOptions o, Inputs inputs, ResultDocument result)
+    {
+        foreach (var r in result.Results)
+        {
+            if (r.Status == ResultStatus.Proven)
+            {
+                continue;
+            }
+
+            const string severity = "error";
+            var origin = inputs.Sources.TryGetValue(r.Rule, out var source) && source.File.Length > 0
+                ? $"{source.File}({source.Line},{source.Column})"
+                : "Selvage";
+            var reason = r.Reason.ReplaceLineEndings(" ");
+            if (r.Status == ResultStatus.Refuted && r.Counterexample is { } counter && source?.Trace is { } trace)
+            {
+                // Explain at the source code: named inputs, the return reached, the violated postcondition.
+                var names = trace.ParameterNames;
+                var inputs2 = string.Join(", ", counter.Args.Select((a, i) => i < names.Count ? names[i] + " = " + trace.DisplayArgument(i, a) : a));
+                var why = trace.Explain(counter.Args, counter.Actual);
+                var expected = why.Expected ?? counter.Expected;
+                reason = $"Input ({inputs2}): the DLL returns {trace.DisplayResult(counter.Actual)}" + (expected is null ? "." : $", expected {expected}.");
+                if (why.Clause is { } clause)
+                {
+                    reason += $" Violated: {clause.Text} in {clause.File}({clause.Line},{clause.Column}).";
+                }
+
+                if (why.Sequence is { } sequence)
+                {
+                    reason += $" Event sequence: {sequence}.";
+                }
+
+                if (why.Return is { } reached)
+                {
+                    origin = $"{reached.File}({reached.Line},{reached.Column})";
+                }
+            }
+
+            // With [Verify] the identifier is internal; the developer knows the method.
+            var subject = source is { IsContract: true, Examples.Count: 0, Title: not null } ? $"Method {source.Title}" : $"Rule {r.Rule}";
+            o.Out.WriteLine($"{origin}: {severity} {r.Code}: {subject} {Label(r.Status)}. {reason}");
+        }
+
+        WriteLoadErrors(o, result.Problems);
+        foreach (var note in result.Notes)
+        {
+            o.Out.WriteLine("Selvage: " + note.ReplaceLineEndings(" "));
+        }
+    }
+
+    /// <summary>The names of the parameter types in a canonical signature.</summary>
+    private static IReadOnlyList<string> TypeNames(string signature)
+    {
+        var inner = signature[(signature.IndexOf('(') + 1)..^1];
+        return inner.Length == 0 ? [] : inner.Split(',');
+    }
+
+    private static string Label(ResultStatus status) => status switch
+    {
+        ResultStatus.Refuted => "is refuted",
+        ResultStatus.Unknown => "is not proven",
+        ResultStatus.Unsupported => "is not supported",
+        ResultStatus.Error => "cannot be checked",
+        _ => "is " + status,
+    };
+
+    /// <summary>
+    /// Splits a canonical signature of the released profile. A name from <paramref name="enums"/>, the
+    /// enums the DLL declares, stands for the underlying type it has there.
+    /// </summary>
+    public static (IReadOnlyList<IrType>? Parameters, IrType Returns, string DeclaringType, string Method) ParseSignature(string signature,
+        IReadOnlyDictionary<string, EnumFact>? enums = null)
+    {
+        var space = signature.IndexOf(' ');
+        var separator = signature.IndexOf("::", StringComparison.Ordinal);
+        var open = signature.IndexOf('(');
+        if (space < 0 || separator < space || open < separator || !signature.EndsWith(')'))
+        {
+            return (null, IrType.Bool, "", "");
+        }
+
+        IrType? Map(string name) => (enums is not null && enums.TryGetValue(name, out var fact) ? fact.Underlying : name) switch
+        {
+            "System.Boolean" => IrType.Bool,
+            "System.Int32" => IrType.Int32,
+            "System.Int64" => IrType.Int64,
+            _ => null,
+        };
+        var returns = Map(signature[..space]);
+        var inner = signature[(open + 1)..^1];
+        var parameters = inner.Length == 0 ? [] : inner.Split(',').Select(Map).ToList();
+        if (returns is null || parameters.Any(p => p is null))
+        {
+            return (null, IrType.Bool, "", "");
+        }
+
+        return (parameters.Select(p => p!.Value).ToList(), returns.Value, signature[(space + 1)..separator], signature[(separator + 2)..open]);
+    }
+}
+
+/// <summary>The approved required set of a project.</summary>
+public sealed record RequiredSet
+{
+    /// <summary>Since version 2 the approval binds the contract of every rule, not only its presence.</summary>
+    public const string SchemaId = "selvage.required/2";
+
+    /// <summary>Records only which rules exist. Still read, so that existing projects keep building.</summary>
+    public const string LegacySchemaId = "selvage.required/1";
+
+    public string Schema { get; init; } = "";
+    public string Profile { get; init; } = "";
+    public List<RequiredRule> Rules { get; init; } = [];
+}
+
+public sealed record RequiredRule
+{
+    public string Id { get; init; } = "";
+    public string Signature { get; init; } = "";
+    public string? Title { get; init; }
+
+    /// <summary>Digest of target and contract without the rule ID. Required since version 2.</summary>
+    public string? ContractSha256 { get; init; }
+
+    /// <summary>The clauses as written, for the reader and for the message about a change. The digest decides.</summary>
+    public List<string> Clauses { get; init; } = [];
+}

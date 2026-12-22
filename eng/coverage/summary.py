@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 REPOSITORY = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 # src/ is the toolchain. The wrapper is sample code, but the unit tests of tests/Filing cover it, and moving it
 # out of src/ must not take it out of the measurement.
-ROOTS = ("src/", "samples/Filing/Sizzle.Filing/")
+ROOTS = ("src/", "samples/Filing/Selvage.Filing/")
 # Files without executable lines, each with the reason.
 WITHOUT_CODE = {}
 CONDITION = re.compile(r"\((\d+)/(\d+)\)")

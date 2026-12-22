@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Entry point of the Sizzle build container: compiles a project in five stages.
+# Entry point of the Selvage build container: compiles a project in five stages.
 #
-#   sizzle-build <project.csproj> [--proofs <directory>] [--out <directory>]
+#   selvage-build <project.csproj> [--proofs <directory>] [--out <directory>]
 #
 # Exit code as for the CLI: 0 satisfied, 2 refuted, 3 open, 4 technical error.
 set -u
@@ -14,14 +14,14 @@ while [ $# -gt 0 ]; do
     *) project="$1"; shift ;;
   esac
 done
-[ -n "$project" ] && [ -f "$project" ] || { echo "Error: project file is missing. Usage: sizzle-build <project.csproj>" >&2; exit 4; }
+[ -n "$project" ] && [ -f "$project" ] || { echo "Error: project file is missing. Usage: selvage-build <project.csproj>" >&2; exit 4; }
 dir=$(cd "$(dirname "$project")" && pwd); name=$(basename "$project" .csproj)
 if [ -z "$proofs" ]; then
   if [ -f "$dir/proofs/lakefile.toml" ] || [ ! -f "proofs/lakefile.toml" ]; then proofs="$dir/proofs"; else proofs="proofs"; fi
 fi
-out=${out:-artifacts/sizzle/$name}
-lock=${SIZZLE_LOCK:-/opt/sizzle/toolchain.lock.json}
-cli="dotnet /opt/sizzle/cli/sizzle.dll"
+out=${out:-artifacts/selvage/$name}
+lock=${SELVAGE_LOCK:-/opt/selvage/toolchain.lock.json}
+cli="dotnet /opt/selvage/cli/selvage.dll"
 step() { printf '\n== Stage %s of 5: %s\n' "$1" "$2"; }
 
 step 1 "Check tools"
@@ -43,7 +43,7 @@ PY
 
 step 4 "Check proofs with Lean against the DLL"
 if [ ! -f "$proofs/lakefile.toml" ]; then
-  $cli init --proofs "$proofs" --name "$assembly" --lock "$lock" --library /opt/sizzle/lean || exit 4
+  $cli init --proofs "$proofs" --name "$assembly" --lock "$lock" --library /opt/selvage/lean || exit 4
 fi
 $cli verify --project "$project" --assembly "$assembly=$target" --lock "$lock" --proofs "$proofs" --out "$out"
 code=$?

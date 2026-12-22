@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Acceptance of the invoice pilot: the unmodified project must be proven completely,
-# each broken variant must fail with a concrete counterexample (SIZ2001) at the C# line.
+# each broken variant must fail with a concrete counterexample (SEL2001) at the C# line.
 # expected.tsv next to this script names, for every build, every method with its verdict and, if it is
 # refuted, the C# line and the inputs; eng/acceptance/check.py compares them with result.json and the log.
 # Every run keeps its own directory artifacts/acceptance/Invoice/<variant> with the build log and the
@@ -17,7 +17,7 @@ rm -rf "$out"
 build() {
   local variant=$1 dir=$out/$1; shift
   mkdir -p "$dir"
-  dotnet build "$project" -c Release -v m -nologo -p:SizzleVerifyOnBuild=true "-p:SizzleOutput=$root/$dir" "$@" > "$dir/build.log" 2>&1
+  dotnet build "$project" -c Release -v m -nologo -p:SelvageVerifyOnBuild=true "-p:SelvageOutput=$root/$dir" "$@" > "$dir/build.log" 2>&1
   evaluate "$expected" "$variant" "$dir" $? Invoice
 }
 

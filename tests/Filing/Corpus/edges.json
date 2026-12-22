@@ -1,5 +1,5 @@
 {
-  "schema": "sizzle.filing-corpus/1",
+  "schema": "selvage.filing-corpus/1",
   "edges": [
     {
       "state": 0,

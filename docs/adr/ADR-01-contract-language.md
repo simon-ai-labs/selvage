@@ -20,15 +20,15 @@ Rattle, in which code and proof are built together.
 **What is lost, and the replacement.** The protected catalog prevented someone from weakening
 code and rule together. With the contract in the source code, only the review of the change
 does that: a changed rule is visible in the diff, and the old evidence becomes
-invalid (SIZ4017, SIZ3001). `sizzle catalog` writes the derived required set as a file when
-a review wants to see it separately. `sizzle approve` records the required rules in
-`sizzle.required.json`; if one of them disappears, `SIZ4003` blocks. Since schema 2 the file also
+invalid (SEL4017, SEL3001). `selvage catalog` writes the derived required set as a file when
+a review wants to see it separately. `selvage approve` records the required rules in
+`selvage.required.json`; if one of them disappears, `SEL4003` blocks. Since schema 2 the file also
 records the digest and the text of every contract: a clause that is removed, narrowed or added
-blocks with `SIZ4004` until the change is approved, while a change of the implementation alone keeps
+blocks with `SEL4004` until the change is approved, while a change of the implementation alone keeps
 the approval. The file lies in the project, so its own change is still a matter of review. A file
 with schema 1 is still read and protects only the presence of the rules; the run says so.
 
-**Unchanged.** The proof cannot choose what it shows: Sizzle generates the required type from
+**Unchanged.** The proof cannot choose what it shows: Selvage generates the required type from
 the contract ([spec/contract-ir-v1.md](../../spec/contract-ir-v1.md)), and the proof lemma must
 have exactly this type. Rules about state machines are also written in the method, as
 `[Transition]` with `Spec.State` and `Spec.Step`.
@@ -38,5 +38,5 @@ understands for the second notation, and maps every diagnostic back to the posit
 expression. The build explicitly passes the verification the DLL that it produced itself.
 
 **Cross-checks.** `samples/Invoice/Acceptance/run.sh` (every broken variant aborts the build with a
-counterexample), `tests/Sizzle.Tests/EvaluatorTests.cs`
-(evidence for a different theorem is rejected with `SIZ4012`).
+counterexample), `tests/Selvage.Tests/EvaluatorTests.cs`
+(evidence for a different theorem is rejected with `SEL4012`).

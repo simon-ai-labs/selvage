@@ -1,6 +1,6 @@
-# Sizzle
+# Selvage
 
-Sizzle bringt formale Verifikation direkt in den .NET-Build. Die Regel steht an der Methode,
+Selvage bringt formale Verifikation direkt in den .NET-Build. Die Regel steht an der Methode,
 der Build prueft sie mit Lean 4 gegen die kompilierte DLL, und ein gescheiterter Nachweis ist ein
 Build-Fehler an der Codezeile.
 
@@ -18,17 +18,17 @@ public static long Outstanding(long total, long paid)
 
 ```text
 $ dotnet build -c Release
-  Sizzle: alle Regeln von Invoice sind fuer .../Invoice.dll bewiesen.
+  Selvage: alle Regeln von Invoice sind fuer .../Invoice.dll bewiesen.
 
 # nach einem Fehler im Code (Begrenzung auf null entfernt):
-Amounts.cs(25,9): error SIZ2001: Methode Outstanding ist widerlegt. Eingabe (total = 0, paid = 1):
+Amounts.cs(25,9): error SEL2001: Methode Outstanding ist widerlegt. Eingabe (total = 0, paid = 1):
   die DLL liefert -1. Verletzt: (long result) => result >= 0L in Amounts.cs(18,22).
 ```
 
-Im Projekt liegt keine Lean-Datei. Sizzle erzeugt den Beweis selbst und laesst ihn von Lean pruefen;
+Im Projekt liegt keine Lean-Datei. Selvage erzeugt den Beweis selbst und laesst ihn von Lean pruefen;
 einen handgeschriebenen Beweis als Ausweichweg gibt es nicht.
 
-Der Nachweis gilt fuer die DLL, nicht fuer den Quelltext: Sizzle liest den
+Der Nachweis gilt fuer die DLL, nicht fuer den Quelltext: Selvage liest den
 Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese Bytes und fuer alle
 Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
 Lean wird nichts gebraucht.
@@ -41,16 +41,16 @@ Stand: interner Pilot `0.1.0-pilot.3`. Was nachgewiesen ist und was nicht, steht
 Voraussetzung ist das [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0); das Projekt muss `net11.0` bauen.
 
 ```powershell
-dotnet add package Sizzle.Build --prerelease
+dotnet add package Selvage.Build --prerelease
 dotnet build -c Release
 ```
 
 Lean ist fuer ein Paket zu gross: Der erste Release-Build laedt die festgelegte Version einmal je Rechner
 (rund 860 MB, entpackt 3,3 GB) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`. Ohne Netz gibt
-`-p:SizzleLeanArchive=<Datei>` ein vorher geladenes Archiv an. Auf nuget.org ist noch keine Version
+`-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Auf nuget.org ist noch keine Version
 veroeffentlicht; bis dahin baut `bash eng/release/pack.sh` die Pakete nach `artifacts/release`.
 
-## Sizzle als Sprache
+## Selvage als Sprache
 
 Die Regel steht in der Methode, in gewoehnlichem C#:
 
@@ -63,26 +63,26 @@ Die Regel steht in der Methode, in gewoehnlichem C#:
 | `Spec.State((int s) => ...)`, `Spec.Step(ausdruck)` | gueltige Zustaende und der gewollte Uebergang |
 
 Attribute und Spec-Aufrufe sind bedingt uebersetzt: der Compiler prueft Namen und Typen, schreibt sie
-aber nicht in die DLL. Die ausgelieferte Assembly verweist nicht auf `Sizzle.Contracts`.
+aber nicht in die DLL. Die ausgelieferte Assembly verweist nicht auf `Selvage.Contracts`.
 
 Was der Build meldet (an den Beispielen ausgefuehrt):
 
 | Fall | Meldung |
 |---|---|
-| Code verletzt die Regel | `SIZ2001` an der erreichten `return`-Zeile, mit benannten Eingaben, Istwert, verletzter Nachbedingung samt Fundstelle |
-| Unzulaessiger zweiter Versand | `SIZ2001 ... Eingabe (state = 6, action = 4): die DLL liefert 22, erwartet ist 6. ... Ereignisfolge: Start in Zustand 0, ApproveB -> Zustand 2, Send -> Zustand 6, dann Send: liefert 22.` |
-| Unzulaessiger Aufruf im Vertrag | `SIZ1002` an der Stelle im Ausdruck |
-| Keine Eingabe erfuellt die Vorbedingung | `SIZ1003` |
-| Methode ausserhalb der Automatik | `SIZ3001 Beweis offen: ...` mit dem Ausdruck, an dem die Automatik endet |
-| Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SIZ1012`, `SIZ1013` an der Klausel |
-| Pflichtregel entfernt | `SIZ4003`, wenn `sizzle.required.json` sie nennt |
-| Freigegebener Vertrag geaendert | `SIZ4004` mit den fehlenden und neuen Klauseln |
-| Pruefung im Release-Build abgeschaltet | `SIZ4020` |
-| Projekt baut kein `net11.0` | `SIZ4021` |
-| Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SIZ4022` |
-| Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SIZ4023` |
+| Code verletzt die Regel | `SEL2001` an der erreichten `return`-Zeile, mit benannten Eingaben, Istwert, verletzter Nachbedingung samt Fundstelle |
+| Unzulaessiger zweiter Versand | `SEL2001 ... Eingabe (state = 6, action = 4): die DLL liefert 22, erwartet ist 6. ... Ereignisfolge: Start in Zustand 0, ApproveB -> Zustand 2, Send -> Zustand 6, dann Send: liefert 22.` |
+| Unzulaessiger Aufruf im Vertrag | `SEL1002` an der Stelle im Ausdruck |
+| Keine Eingabe erfuellt die Vorbedingung | `SEL1003` |
+| Methode ausserhalb der Automatik | `SEL3001 Beweis offen: ...` mit dem Ausdruck, an dem die Automatik endet |
+| Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SEL1012`, `SEL1013` an der Klausel |
+| Pflichtregel entfernt | `SEL4003`, wenn `selvage.required.json` sie nennt |
+| Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln |
+| Pruefung im Release-Build abgeschaltet | `SEL4020` |
+| Projekt baut kein `net11.0` | `SEL4021` |
+| Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
+| Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SEL4023` |
 
-**Drei allgemeine Beweisverfahren.** Sizzle waehlt nach Signatur und Rumpf, nie nach Namen:
+**Drei allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
 
 | Verfahren | Fuer | Wie |
 |---|---|---|
@@ -103,7 +103,7 @@ Native, Examples, Objects, Enums und Payments auf diese Weise; der Build muss fe
 jede Methode. Invoice und Filing haben eigene fehlerhafte Varianten. Beide Richtungen prueft
 `bash samples/Refuted/Acceptance/run.sh`.
 
-Ausserhalb der Automatik (der Build meldet `SIZ3001`): Multiplikation zweier Variablen, Division,
+Ausserhalb der Automatik (der Build meldet `SEL3001`): Multiplikation zweier Variablen, Division,
 Mischung von `int` und `long` in einem Ausdruck, Konversionen, Arithmetik innerhalb von Vergleichen,
 lokale Variablen, Schleifen, Aufrufe anderer Methoden und Aussagen ueber ganze Ereignisfolgen
 (bewiesen wird jeder einzelne Uebergang).
@@ -111,8 +111,8 @@ lokale Variablen, Schleifen, Aufrufe anderer Methoden und Aussagen ueber ganze E
 ## Freigabe
 
 ```bash
-sizzle approve --project <Projekt.csproj> --required sizzle.required.json ...   # Pflichtregeln und ihre Vertraege festhalten
-sizzle accept  --project <Projekt.csproj> --required sizzle.required.json ...   # zwei getrennte Frischlaeufe
+selvage approve --project <Projekt.csproj> --required selvage.required.json ...   # Pflichtregeln und ihre Vertraege festhalten
+selvage accept  --project <Projekt.csproj> --required selvage.required.json ...   # zwei getrennte Frischlaeufe
 ```
 
 `accept` prueft alles zweimal neu in getrennten Verzeichnissen; beide Laeufe muessen jede Regel
@@ -126,25 +126,25 @@ Schema 3 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kern
   der offene Beweise durchlaesst, gibt es nicht.
 - Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - Das CIL-Modell umfasst Arithmetik mit `int` und `long`, Vergleiche und Spruenge. Lokale Variablen,
-  Ausnahmebehandlung, Aufrufe, Objekte und Gleitkomma liegen ausserhalb (`SIZ1101`),
+  Ausnahmebehandlung, Aufrufe, Objekte und Gleitkomma liegen ausserhalb (`SEL1101`),
   ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
-- `SIZ1003` beruht auf einer Suche ueber Probeeingaben, nicht auf einem Beweis der Unerfuellbarkeit.
+- `SEL1003` beruht auf einer Suche ueber Probeeingaben, nicht auf einem Beweis der Unerfuellbarkeit.
 
 ## Aufbau
 
 | Pfad | Inhalt |
 |---|---|
-| `src/Sizzle.Contracts` | `[Verify]`, `[Transition]` und die Spec-Aufrufe |
-| `src/Sizzle.Frontend` | Bindet Vertraege (IR v1), erzeugt Lean-Solltypen und die Beweise |
-| `src/Sizzle.Analyzers` | Meldet ungueltige Vertraege beim Tippen, an der Stelle im Ausdruck |
-| `src/Sizzle.Backend.Lean` | Liest den Methodenrumpf aus der DLL, ruft Lean auf und dekodiert dessen Ausgabe |
-| `src/Sizzle.Evidence` | Nachweisformat, Soll-Ist-Abgleich und Freigabeentscheidung |
-| `src/Sizzle.Cli` | `sizzle setup / verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
-| `pack/Sizzle.Build` | Das Paket fuer jedes Projekt: Attribute, Analyzer, CLI, Build-Ziele und Lean-Bibliothek |
-| `pack/Sizzle.Sdk` | Derselbe Inhalt als MSBuild-SDK (`<Project Sdk="Sizzle.Sdk" />`); die Beispiele nutzen es |
-| `pack/Sizzle.Templates` | Projektvorlage: `dotnet new sizzle -n MeinProjekt` |
+| `src/Selvage.Contracts` | `[Verify]`, `[Transition]` und die Spec-Aufrufe |
+| `src/Selvage.Frontend` | Bindet Vertraege (IR v1), erzeugt Lean-Solltypen und die Beweise |
+| `src/Selvage.Analyzers` | Meldet ungueltige Vertraege beim Tippen, an der Stelle im Ausdruck |
+| `src/Selvage.Backend.Lean` | Liest den Methodenrumpf aus der DLL, ruft Lean auf und dekodiert dessen Ausgabe |
+| `src/Selvage.Evidence` | Nachweisformat, Soll-Ist-Abgleich und Freigabeentscheidung |
+| `src/Selvage.Cli` | `selvage setup / verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
+| `pack/Selvage.Build` | Das Paket fuer jedes Projekt: Attribute, Analyzer, CLI, Build-Ziele und Lean-Bibliothek |
+| `pack/Selvage.Sdk` | Derselbe Inhalt als MSBuild-SDK (`<Project Sdk="Selvage.Sdk" />`); die Beispiele nutzen es |
+| `pack/Selvage.Templates` | Projektvorlage: `dotnet new selvage -n MeinProjekt` |
 | `eng/release`, `eng/docker` | Bauen und Ausprobieren der Pakete; Kompilierungscontainer |
-| `proofs/` | Lean-Bibliothek `Sizzle` (allgemeine Hilfssaetze und Taktiken); keine Beweise einzelner Methoden |
+| `proofs/` | Lean-Bibliothek `Selvage` (allgemeine Hilfssaetze und Taktiken); keine Beweise einzelner Methoden |
 | `samples/` | Beispielprojekte: Starter, Examples, Objects, Enums, Payments, Native, Refuted (deren fehlerhafte Varianten), Invoice, Filing |
 | `tests/` | Komponententests; Abnahmeskripte liegen unter `samples/*/Acceptance` |
 

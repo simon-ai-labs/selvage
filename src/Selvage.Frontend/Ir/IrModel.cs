@@ -1,0 +1,150 @@
+using System;
+using System.Collections.Generic;
+
+namespace Selvage.Frontend.Ir
+{
+    /// <summary>Scalar types of the first profile (spec/contract-ir-v1.md).</summary>
+    public enum IrType
+    {
+        Bool,
+        Int32,
+        Int64,
+    }
+
+    public enum IrKind
+    {
+        Const,
+        Param,
+        Result,
+        Unary,
+        Binary,
+        Cond,
+        Widen,
+    }
+
+    public enum IrOp
+    {
+        None,
+        Not,
+        Neg,
+        Add,
+        Sub,
+        Eq,
+        Ne,
+        Lt,
+        Le,
+        Gt,
+        Ge,
+        And,
+        Or,
+    }
+
+    /// <summary>
+    /// A typed contract node. Immutable. Parameters are bound by their position,
+    /// integers are encoded as a decimal string. Source positions are not part of the identity
+    /// and are kept separately (<see cref="BoundRule.Sources"/>).
+    /// </summary>
+    public sealed class IrExpr
+    {
+        private IrExpr(IrKind kind, IrType type, IrOp op, bool isChecked, string? value, int index, IReadOnlyList<IrExpr> children)
+        {
+            Kind = kind; Type = type; Op = op; Checked = isChecked; Value = value; Index = index; Children = children;
+        }
+
+        public IrKind Kind { get; }
+        public IrType Type { get; }
+        public IrOp Op { get; }
+
+        /// <summary>Overflow mode for add, sub and neg. Otherwise false.</summary>
+        public bool Checked { get; }
+
+        /// <summary>Constant: "true", "false" or a decimal integer.</summary>
+        public string? Value { get; }
+
+        /// <summary>Parameter position, starting at 0.</summary>
+        public int Index { get; }
+
+        public IReadOnlyList<IrExpr> Children { get; }
+
+        private static readonly IrExpr[] None = new IrExpr[0];
+
+        public static IrExpr Const(IrType type, string value) => new IrExpr(IrKind.Const, type, IrOp.None, false, value, -1, None);
+        public static IrExpr Bool(bool value) => Const(IrType.Bool, value ? "true" : "false");
+        public static IrExpr Int32(int value) => Const(IrType.Int32, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        public static IrExpr Int64(long value) => Const(IrType.Int64, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        public static IrExpr Param(int index, IrType type) => new IrExpr(IrKind.Param, type, IrOp.None, false, null, index, None);
+        public static IrExpr Result(IrType type) => new IrExpr(IrKind.Result, type, IrOp.None, false, null, -1, None);
+        public static IrExpr Unary(IrOp op, IrType type, bool isChecked, IrExpr operand) => new IrExpr(IrKind.Unary, type, op, isChecked, null, -1, new[] { operand });
+        public static IrExpr Binary(IrOp op, IrType type, bool isChecked, IrExpr left, IrExpr right) => new IrExpr(IrKind.Binary, type, op, isChecked, null, -1, new[] { left, right });
+        public static IrExpr Cond(IrType type, IrExpr condition, IrExpr whenTrue, IrExpr whenFalse) => new IrExpr(IrKind.Cond, type, IrOp.None, false, null, -1, new[] { condition, whenTrue, whenFalse });
+        public static IrExpr Widen(IrExpr operand) => new IrExpr(IrKind.Widen, IrType.Int64, IrOp.None, false, null, -1, new[] { operand });
+    }
+
+    /// <summary>Canonical target method of a rule.</summary>
+    public sealed class IrTarget
+    {
+        private readonly IReadOnlyList<string>? parameterNames;
+        private readonly string? returnName;
+
+        /// <param name="parameterNames">Type names in the signature where they differ from the integer behind them (enums).</param>
+        /// <param name="returnName">The same for the return type.</param>
+        public IrTarget(string assembly, string declaringType, string method, IReadOnlyList<IrType> parameters, IrType returns,
+            IReadOnlyList<string>? parameterNames = null, string? returnName = null)
+        {
+            Assembly = assembly; DeclaringType = declaringType; Method = method; Parameters = parameters; Returns = returns;
+            this.parameterNames = parameterNames; this.returnName = returnName;
+        }
+
+        public string Assembly { get; }
+
+        /// <summary>Fully qualified type name in metadata form, nested types with '/'.</summary>
+        public string DeclaringType { get; }
+        public string Method { get; }
+        public IReadOnlyList<IrType> Parameters { get; }
+        public IrType Returns { get; }
+
+        /// <summary>Canonical signature, for example <c>System.Int64 N.T::M(System.Int64)</c>.</summary>
+        public string Signature
+        {
+            get
+            {
+                var names = new List<string>();
+                for (var i = 0; i < Parameters.Count; i++)
+                {
+                    names.Add(parameterNames?[i] ?? ClrName(Parameters[i]));
+                }
+
+                return (returnName ?? ClrName(Returns)) + " " + DeclaringType + "::" + Method + "(" + string.Join(",", names) + ")";
+            }
+        }
+
+        public static string ClrName(IrType type)
+        {
+            switch (type)
+            {
+                case IrType.Bool: return "System.Boolean";
+                case IrType.Int32: return "System.Int32";
+                case IrType.Int64: return "System.Int64";
+                default: throw new ArgumentOutOfRangeException(nameof(type));
+            }
+        }
+    }
+
+    /// <summary>A bound rule in contract representation version 1.</summary>
+    public sealed class IrRule
+    {
+        public const string Schema = "selvage.contract-ir/1";
+
+        public IrRule(string id, IrTarget target, IrExpr? requires, IrExpr ensures)
+        {
+            Id = id; Target = target; Requires = requires; Ensures = ensures;
+        }
+
+        public string Id { get; }
+        public IrTarget Target { get; }
+
+        /// <summary>Precondition, or null for true.</summary>
+        public IrExpr? Requires { get; }
+        public IrExpr Ensures { get; }
+    }
+}

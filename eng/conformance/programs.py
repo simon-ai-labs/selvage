@@ -3,10 +3,10 @@
 
     python eng/conformance/programs.py
 
-Writes proofs/Sizzle/Cil/ConformancePrograms.lean. The programs are random but the same in every run
+Writes proofs/Selvage/Cil/ConformancePrograms.lean. The programs are random but the same in every run
 (fixed seed). Three implementations have to agree on them: the interpreter in this script, which
 records the result and is written after ECMA-335 and not after the Lean source, the model
-(proofs/Sizzle/Cil/ConformanceRuns.lean), and for the valid programs the .NET runtime
+(proofs/Selvage/Cil/ConformanceRuns.lean), and for the valid programs the .NET runtime
 (ConformanceTests).
 
 `valid` holds programs a compiler could emit: nested arithmetic, comparisons, branches in both
@@ -18,7 +18,7 @@ stay valid; those have to run on the runtime as well. `rejected` holds the damag
 import pathlib
 import random
 
-TARGET = pathlib.Path(__file__).resolve().parents[2] / "proofs/Sizzle/Cil/ConformancePrograms.lean"
+TARGET = pathlib.Path(__file__).resolve().parents[2] / "proofs/Selvage/Cil/ConformancePrograms.lean"
 SEED, VALID, DAMAGED, REJECTED, FUEL = 335, 160, 240, 80, 200
 
 BINARY = {0x58: "add", 0x59: "sub", 0x5A: "mul", 0x5F: "and", 0x60: "or", 0x61: "xor", 0xD6: "add.ovf", 0xD8: "mul.ovf", 0xDA: "sub.ovf"}
@@ -426,7 +426,7 @@ def main():
 profile. Of the runs {counts['returned']} return, {counts['threw']} throw, {counts['stuck']} get stuck and {counts['running']} do not end within {FUEL} steps.
 -/
 
-namespace Sizzle.Cil.Conformance
+namespace Selvage.Cil.Conformance
 
 inductive Outcome where
   | i32 (bits : Nat)
@@ -449,7 +449,7 @@ def fuel : Nat := {FUEL}
 {table('valid', 'Program', [lean(*p) for p in valid])}
 {table('damaged', 'Program', [lean(*p) for p in damaged])}
 {table('rejected', '(List Nat)', ['  ' + numbers(f'0x{b:02X}' for b in body) for body in rejected])}
-end Sizzle.Cil.Conformance
+end Selvage.Cil.Conformance
 """
     TARGET.write_text(text, encoding="utf-8", newline="\n")
     print(f"{total} runs, {counts}, written to {TARGET}")

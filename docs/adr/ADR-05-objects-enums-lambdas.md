@@ -6,7 +6,7 @@
 ## Context
 
 Before this ADR `[Verify]` accepted only static methods over `bool`, `int` and `long`. Instance methods, `enum` and
-object parameters are rejected (`SIZ1009`); `new` and lambdas in the body stay open (`SIZ3001`).
+object parameters are rejected (`SEL1009`); `new` and lambdas in the body stay open (`SEL3001`).
 Thirty examples ([samples/Objects](../../samples/Objects)) show the workaround: the decision is a
 proven static method, the object around it is not proven.
 
@@ -34,7 +34,7 @@ The compiled form is simpler than the C# suggests. Measured on a Release build f
    about a parameter; what is needed is written as `Spec.Requires`.
 4. **Calls are executed, not assumed.** A call runs the body of the called method in the model. Only a
    target that is fixed is followed: static, non-virtual, sealed, or an object created in the
-   same run. Everything else is `SIZ1101`.
+   same run. Everything else is `SEL1101`.
 5. **Lambdas.** `Invoke` is followed only for a delegate created in the same method. A `Func`
    parameter stays outside: nothing is known about it.
 6. **Case splits come from the IL.** The generator follows the branches of the decoded method
@@ -58,7 +58,7 @@ Each step is usable by itself, keeps all tests green, and ends with the full acc
 
 Read on 2026-12-21: `dotnet/runtime` at `v11.0.0` (`deae2e32`), `dotnet/roslyn` branch
 `release/11.0.1xx` (`b7037d7c`), `dotnet/docs` (`614ef6a1`). Marked **checked** where it was also
-reproduced with Sizzle.
+reproduced with Selvage.
 
 - **Which .NET classes.** `System.Reflection.Metadata` is enough: `MetadataReader`,
   `TypeDefinition`, `FieldDefinition`, `MemberReference`, `SignatureDecoder` with an
@@ -67,13 +67,13 @@ reproduced with Sizzle.
   live objects and does not help. `MetadataLoadContext` is a separate package and shows no bodies.
 - **Conformance vectors.** The runtime's own IL tests (`src/tests/JIT/IL_Conformance`) contain value
   tables for our arithmetic, comparisons and branches. 1576 of them run as a self-test
-  (`proofs/Sizzle/Cil/Conformance.lean`, imported by `eng/conformance/import.py`) and agree with the model.
-- **Static constructors** run before a static method and can throw. Sizzle reported such a method as
+  (`proofs/Selvage/Cil/Conformance.lean`, imported by `eng/conformance/import.py`) and agree with the model.
+- **Static constructors** run before a static method and can throw. Selvage reported such a method as
   proven (**checked**; fixed in step 0).
-- **C# version.** Sizzle read C# with Roslyn 4.14, which ends at C# 13; a project that used `field`
+- **C# version.** Selvage read C# with Roslyn 4.14, which ends at C# 13; a project that used `field`
   anywhere could not be verified (**checked**; fixed, the CLI now carries the compiler of SDK 11).
 - **Rule ids** were derived from the method name only, so two methods of the same name in one project
-  collided (`SIZ1008`, **checked**; fixed with `GetDocumentationCommentId()`, which names type and parameters).
+  collided (`SEL1008`, **checked**; fixed with `GetDocumentationCommentId()`, which names type and parameters).
 - **The IL shape is no contract** of the compiler: `a && (b || c)` is compiled to one branch and an
   `or`. This is why case splits should come from the IL.
 - **ILVerify** can run in CI as a second opinion on type safety. It reports no null dereference, and

@@ -21,13 +21,13 @@ jobs:
       - run: python3 reference/check_workflow.py --check
       - run: python3 eng/acceptance/test_check.py
       - run: python3 eng/ci/test_check_tests.py
-      - run: dotnet test tests/Sizzle.Tests -c Release --logger trx --results-directory artifacts/tests
-      - run: dotnet test tests/Sizzle.Frontend.Tests -c Release --logger trx --results-directory artifacts/tests
-      - run: dotnet test tests/Filing/Sizzle.Filing.Tests -c Release --logger trx --results-directory artifacts/tests
+      - run: dotnet test tests/Selvage.Tests -c Release --logger trx --results-directory artifacts/tests
+      - run: dotnet test tests/Selvage.Frontend.Tests -c Release --logger trx --results-directory artifacts/tests
+      - run: dotnet test tests/Filing/Selvage.Filing.Tests -c Release --logger trx --results-directory artifacts/tests
       - run: dotnet test tests/Payments/Payments.Tests -c Release --logger trx --results-directory artifacts/tests
       # dotnet test ends with 0 also when it finds no test. The end-to-end tests run in the job proofs.
       - name: Every test project ran and nothing was skipped
-        run: python3 eng/ci/check_tests.py artifacts/tests --elsewhere Sizzle.E2E.Tests
+        run: python3 eng/ci/check_tests.py artifacts/tests --elsewhere Selvage.E2E.Tests
 
   proofs:
     needs: tests
@@ -36,29 +36,29 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the verifier image
-        run: docker build -f eng/docker/Dockerfile.verifier -t sizzle-verifier .
+        run: docker build -f eng/docker/Dockerfile.verifier -t selvage-verifier .
       - name: Acceptance runs and cross-checks
         run: |
-          docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work sizzle-verifier bash -c '
+          docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work selvage-verifier bash -c '
             set -e
             # The samples invoke the CLI from artifacts/bin, which a fresh checkout does not have.
-            dotnet build src/Sizzle.Cli -c Release -v q -nologo
+            dotnet build src/Selvage.Cli -c Release -v q -nologo
             # The library with the CIL model and its self-tests: Examples.lean, and the cases from the
             # IL tests of the .NET runtime in Conformance.lean. No apostrophes here: the script is quoted.
-            (cd proofs && lake build Sizzle Sizzle.Cil.Conformance)
+            (cd proofs && lake build Selvage Selvage.Cil.Conformance)
             bash samples/Invoice/Acceptance/run.sh
             bash samples/Filing/Acceptance/run.sh
             # The small samples use the SDK package, as a user project does.
-            dotnet pack pack/Sizzle.Sdk -c Release -o artifacts/packages -v q -nologo
+            dotnet pack pack/Selvage.Sdk -c Release -o artifacts/packages -v q -nologo
             bash samples/Refuted/Acceptance/run.sh'
       - name: Coverage of unit and end-to-end tests (at least 90 % lines and branches)
         run: |
-          docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work sizzle-verifier \
+          docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work selvage-verifier \
             bash eng/coverage/run.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: sizzle-evidence
+          name: selvage-evidence
           path: |
             artifacts/acceptance/
             artifacts/coverage/**/*.cobertura.xml

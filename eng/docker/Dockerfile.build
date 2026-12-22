@@ -1,13 +1,13 @@
-# Sizzle build container (Linux x64): compiles a C# project with rules on its
+# Selvage build container (Linux x64): compiles a C# project with rules on its
 # methods and verifies them with Lean against the built DLL. Five stages, one call:
 #
-#   docker build -f eng/docker/Dockerfile.build -t sizzle-build .
-#   docker run --rm -v "$PWD:/work" sizzle-build samples/Invoice/Invoice/Invoice.csproj
+#   docker build -f eng/docker/Dockerfile.build -t selvage-build .
+#   docker run --rm -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
 #
 #   1 check tools   2 compile C#   3 bind rules   4 check proofs   5 release
 #
-# Included: .NET SDK 10 and 11, Lean (elan), the Sizzle CLI, the SDK package
-# Sizzle.Sdk and the Lean library as source.
+# Included: .NET SDK 10 and 11, Lean (elan), the Selvage CLI, the SDK package
+# Selvage.Sdk and the Lean library as source.
 # The verifier executes the DLL under verification in the probe process: build third-party
 # code in the container only without credentials.
 FROM ubuntu:24.04
@@ -19,8 +19,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     DOTNET_NOLOGO=1 \
     ELAN_HOME=/opt/elan \
-    SIZZLE_HOME=/opt/sizzle/home \
-    PATH=/opt/sizzle/bin:/opt/dotnet:/opt/elan/bin:$PATH
+    SELVAGE_HOME=/opt/selvage/home \
+    PATH=/opt/selvage/bin:/opt/dotnet:/opt/elan/bin:$PATH
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git python3 rsync libicu74 \
@@ -38,33 +38,33 @@ RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-ini
 COPY proofs/lean-toolchain /tmp/lean-toolchain
 RUN elan toolchain install "$(cat /tmp/lean-toolchain)"
 
-# Sizzle itself: CLI, SDK package, Lean library.
+# Selvage itself: CLI, SDK package, Lean library.
 COPY . /src
 RUN cd /src \
- && dotnet build src/Sizzle.Cli -c Release -v q \
- && dotnet pack pack/Sizzle.Sdk -c Release -v q -o /opt/sizzle/packages \
- && mkdir -p /opt/sizzle/bin /opt/sizzle/lean "$SIZZLE_HOME" \
- && cp -a artifacts/bin/Sizzle.Cli/release /opt/sizzle/cli \
- && cp eng/toolchain.lock.json /opt/sizzle/ \
- && cp -a proofs/Sizzle.lean proofs/Sizzle /opt/sizzle/lean/ \
- && install -m 755 eng/docker/build.sh /opt/sizzle/bin/sizzle-build \
- && printf '#!/bin/sh\nexec dotnet /opt/sizzle/cli/sizzle.dll "$@"\n' > /opt/sizzle/bin/sizzle \
- && chmod 755 /opt/sizzle/bin/sizzle \
- && printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><add key="sizzle" value="/opt/sizzle/packages" /></packageSources></configuration>\n' > /opt/sizzle/NuGet.Config
+ && dotnet build src/Selvage.Cli -c Release -v q \
+ && dotnet pack pack/Selvage.Sdk -c Release -v q -o /opt/selvage/packages \
+ && mkdir -p /opt/selvage/bin /opt/selvage/lean "$SELVAGE_HOME" \
+ && cp -a artifacts/bin/Selvage.Cli/release /opt/selvage/cli \
+ && cp eng/toolchain.lock.json /opt/selvage/ \
+ && cp -a proofs/Selvage.lean proofs/Selvage /opt/selvage/lean/ \
+ && install -m 755 eng/docker/build.sh /opt/selvage/bin/selvage-build \
+ && printf '#!/bin/sh\nexec dotnet /opt/selvage/cli/selvage.dll "$@"\n' > /opt/selvage/bin/selvage \
+ && chmod 755 /opt/selvage/bin/selvage \
+ && printf '<?xml version="1.0" encoding="utf-8"?>\n<configuration><packageSources><add key="selvage" value="/opt/selvage/packages" /></packageSources></configuration>\n' > /opt/selvage/NuGet.Config
 
 # Unprivileged user; it owns only its home and the starter project.
 RUN useradd --create-home --uid 10001 builder \
- && cp -a /src/samples/Starter /opt/sizzle/starter \
- && cp /opt/sizzle/NuGet.Config /opt/sizzle/starter/nuget.config \
+ && cp -a /src/samples/Starter /opt/selvage/starter \
+ && cp /opt/selvage/NuGet.Config /opt/selvage/starter/nuget.config \
  && rm -rf /src \
- && chown -R builder /opt/sizzle/home /opt/sizzle/starter /opt/elan \
- && chmod -R a+rX /opt/elan /opt/dotnet /opt/sizzle
+ && chown -R builder /opt/selvage/home /opt/selvage/starter /opt/elan \
+ && chmod -R a+rX /opt/elan /opt/dotnet /opt/selvage
 USER builder
 
 # Run everything once: the starter project is compiled and proven in five stages. If this run fails, no image is produced.
-RUN cd /opt/sizzle/starter \
- && sizzle-build Starter.csproj \
- && rm -rf artifacts bin obj proofs/.lake proofs/SizzleGenerated
+RUN cd /opt/selvage/starter \
+ && selvage-build Starter.csproj \
+ && rm -rf artifacts bin obj proofs/.lake proofs/SelvageGenerated
 
 WORKDIR /work
-ENTRYPOINT ["sizzle-build"]
+ENTRYPOINT ["selvage-build"]

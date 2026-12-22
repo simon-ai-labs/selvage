@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Selvage as an MSBuild SDK: <Project Sdk="Selvage.Sdk" />. The content is that of the package Selvage.Build. -->
+  <PropertyGroup>
+    <PackageId>Selvage.Sdk</PackageId>
+    <PackageType>MSBuildSdk</PackageType>
+    <Description>MSBuild SDK for C# projects whose rules are proven in the build with Lean 4 against the compiled DLL.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="Sdk\**" Pack="true" PackagePath="Sdk" />
+  </ItemGroup>
+  <Import Project="..\Contents.targets" />
+</Project>

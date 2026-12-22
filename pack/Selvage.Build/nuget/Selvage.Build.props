@@ -1,0 +1,14 @@
+<Project>
+  <!-- Imported by NuGet before the project file. A project may override the properties; a Release build
+       without verification fails (SEL4020). -->
+  <PropertyGroup>
+    <SelvagePackageRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</SelvagePackageRoot>
+    <SelvageVerifyOnBuild>true</SelvageVerifyOnBuild>
+    <!-- The dotnet of this build: it is the one known to have the SDK 11. -->
+    <_SelvageDotnet>$(DOTNET_HOST_PATH)</_SelvageDotnet>
+    <_SelvageDotnet Condition="'$(_SelvageDotnet)' == ''">dotnet</_SelvageDotnet>
+    <SelvageCommand>"$(_SelvageDotnet)" "$(SelvagePackageRoot)tools/selvage.dll"</SelvageCommand>
+    <SelvageLock>$(SelvagePackageRoot)tools/toolchain.lock.json</SelvageLock>
+  </PropertyGroup>
+  <Import Project="$(SelvagePackageRoot)targets/Selvage.Build.props" />
+</Project>

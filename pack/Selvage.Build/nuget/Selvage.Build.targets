@@ -1,0 +1,13 @@
+<Project>
+  <!-- Imported by NuGet after the project file. The analyzer is added by NuGet itself. -->
+  <PropertyGroup>
+    <SelvageProofs Condition="'$(SelvageProofs)' == ''">$(MSBuildProjectDirectory)/proofs</SelvageProofs>
+    <!-- The Lean package is no part of the project; a web project would otherwise publish its JSON files. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);proofs/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Selvage.Contracts" HintPath="$(SelvagePackageRoot)contracts/Selvage.Contracts.dll" Private="false" />
+  </ItemGroup>
+  <Import Project="$(SelvagePackageRoot)targets/Selvage.Build.targets" />
+  <Import Project="$(SelvagePackageRoot)targets/Selvage.Package.targets" />
+</Project>

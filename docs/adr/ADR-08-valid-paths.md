@@ -16,14 +16,14 @@ runtime, showed this. C# compilers do not write such bodies; a hand-made or dama
 
 1. **Obligation.** `Obligation contract body` asks for `Valid contract.params contract.returns m` in addition
    to `Holds contract m`.
-2. **Meaning of `Valid`** (`proofs/Sizzle/Cil/Paths.lean`). Every offset that a path reaches has one stack
+2. **Meaning of `Valid`** (`proofs/Selvage/Cil/Paths.lean`). Every offset that a path reaches has one stack
    shape, the widths of its values. Each instruction finds the operands it needs, stays within `maxStack` and
    leaves the shape its successors expect; `ret` finds exactly one value of the result type. A branch counts
    in both directions, whatever its condition. Code that no path reaches is not looked at, as in the runtime.
 3. **Check instead of trust.** `shapes` computes the table of shapes, `consistent` checks it. A mistake in
    `shapes` can only reject a valid method.
 4. **Diagnostic.** `CilPaths` in C# does the same check before Lean runs and names the reason and the IL
-   offset as `SIZ1101`. It is not trusted; the generated proof contains the check as `by decide +kernel`.
+   offset as `SEL1101`. It is not trusted; the generated proof contains the check as `by decide +kernel`.
 
 ## Consequences
 
@@ -35,4 +35,4 @@ runtime, showed this. C# compilers do not write such bodies; a hand-made or dama
 - Every generated proof has one more part. Evidence from before this change does not match the new proof file
   and has to be produced again.
 - The Lean package of a project holds a copy of the library. The build renews a copy without `Paths.lean`;
-  with such a copy no proof of this version would hold (`SIZ3001`).
+  with such a copy no proof of this version would hold (`SEL3001`).

@@ -16,7 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Contract language and analyzer. -->
-    <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\..\src\Sizzle.Contracts\Sizzle.Contracts.csproj" />
-    <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\..\src\Sizzle.Analyzers\Sizzle.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\..\src\Selvage.Contracts\Selvage.Contracts.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)..\..\..\src\Selvage.Analyzers\Selvage.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 </Project>

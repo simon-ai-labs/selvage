@@ -2,14 +2,14 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "Sizzle: build and prove",
+      "label": "Selvage: build and prove",
       "type": "process",
       "command": "dotnet",
       "args": ["build", "-c", "Release", "-nologo"],
       "options": {
         "env": {
-          "PATH": "${env:USERPROFILE}\\.sizzle\\dotnet;${env:PATH}",
-          "DOTNET_ROOT": "${env:USERPROFILE}\\.sizzle\\dotnet"
+          "PATH": "${env:USERPROFILE}\\.selvage\\dotnet;${env:PATH}",
+          "DOTNET_ROOT": "${env:USERPROFILE}\\.selvage\\dotnet"
         }
       },
       "problemMatcher": "$msCompile",

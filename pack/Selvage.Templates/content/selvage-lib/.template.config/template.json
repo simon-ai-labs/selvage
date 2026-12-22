@@ -1,0 +1,11 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "simon-ai-labs",
+  "classifications": [ "Library", "Selvage", "Verification" ],
+  "identity": "Selvage.Templates.Library",
+  "name": "Selvage library (proven C# methods)",
+  "shortName": "selvage",
+  "sourceName": "SelvageLib",
+  "tags": { "language": "C#", "type": "project" },
+  "preferNameDirectory": true
+}

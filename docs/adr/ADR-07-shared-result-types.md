@@ -3,13 +3,13 @@
 **Status:** accepted (2026-12-22)
 
 **Context.** AGENTS.md, section 1, says that the projects do not reference each other sideways and that only
-the command-line tool composes them. `Sizzle.Reporting` references `Sizzle.Evidence`. It is the only
+the command-line tool composes them. `Selvage.Reporting` references `Selvage.Evidence`. It is the only
 reference between two projects under `src/` that does not start at the command-line tool.
 
 **Decision.** The reference stays, limited to the result types: `ResultDocument`, `RuleResult`,
 `Counterexample`, `SubjectIdentity`, `ToolIdentity`, `ResultStatus`, `EvidenceLevel`, and the JSON options and exit codes
-that belong to them. They are the versioned format `sizzle.result/3`, which other readers use as a file.
-`Sizzle.Reporting` does not call the release decision (`ReleaseEvaluator`) and takes no evidence apart. It
+that belong to them. They are the versioned format `selvage.result/3`, which other readers use as a file.
+`Selvage.Reporting` does not call the release decision (`ReleaseEvaluator`) and takes no evidence apart. It
 turns a finished decision into text. `ArchitectureTests.ReportingReadsOnlyTheResult` checks this
 against the compiled assembly.
 

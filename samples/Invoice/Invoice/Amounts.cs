@@ -1,11 +1,11 @@
-using Sizzle;
+using Selvage;
 
 namespace Invoice;
 
 /// <summary>
 /// Pure invoice core over integer cent amounts. No external calls, no loops,
 /// no mutable references. Each method carries its own rule: [Verify] marks it,
-/// Spec.Requires and Spec.Ensures are the contract. Sizzle generates the proof during the build.
+/// Spec.Requires and Spec.Ensures are the contract. Selvage generates the proof during the build.
 /// The broken variants (MUTANT_I01 to I03) serve the acceptance: each must be refuted.
 /// </summary>
 public static class Amounts

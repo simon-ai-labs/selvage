@@ -1,13 +1,13 @@
-<Project Sdk="Sizzle.Sdk">
+<Project Sdk="Selvage.Sdk">
   <!--
     Thirty examples in ordinary object-oriented and functional C#, numbered in the comments, one file per
     class. In each one the decision is a static method with [Verify]; that method is proven. The object,
-    lambda or collection around it calls the proven method but is not proven itself: Sizzle's CIL model
+    lambda or collection around it calls the proven method but is not proven itself: Selvage's CIL model
     contains no objects and no calls.
   -->
   <PropertyGroup>
     <Nullable>enable</Nullable>
     <!-- Shares the Lean package with samples/Starter. -->
-    <SizzleProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SizzleProofs>
+    <SelvageProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SelvageProofs>
   </PropertyGroup>
 </Project>
