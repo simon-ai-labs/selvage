@@ -827,6 +827,86 @@ public sealed class CommandLineTests
     }
 
     [TestMethod]
+    public void EveryCommandRejectsAnOptionItDoesNotKnow()
+    {
+        AssertUsageError("Unknown option: --methd", "inspect", InvoiceDll, "--methd", Outstanding);
+        AssertUsageError("Unknown option: --bogus", "bind", "--contracts", "k.csproj", "--bogus", "1");
+        AssertUsageError("Unknown option: --bogus", "emit-lean", "--contracts", "k.csproj", "--rule", "I01", "--bogus", "1");
+        AssertUsageError("Unknown option: --bogus", "catalog", "--project", "a.csproj", "--bogus", "1");
+        AssertUsageError("Unknown option: --bogus", "init", "--lock", "l.json", "--proofs", "p", "--name", "N", "--bogus", "1");
+        AssertUsageError("Unknown option: --bogus", "setup", "--lock", "l.json", "--bogus", "1");
+        AssertUsageError("Unknown option: --bogus", "doctor", "--lock", "l.json", "--bogus", "1");
+    }
+
+    [TestMethod]
+    public void ArgumentNobodyAskedForIsAUsageError()
+    {
+        AssertUsageError("Unexpected argument: 'stray'.", "check", "--lock", "l.json", "--proofs", "p", "--out", "o", "stray");
+        AssertUsageError("Unexpected argument: 'second.dll'.", "inspect", InvoiceDll, "second.dll");
+        AssertUsageError("Unexpected argument: 'stray'.", "doctor", "--lock", "l.json", "stray");
+    }
+
+    [TestMethod]
+    [DataRow("json")]
+    [DataRow("")]
+    [DataRow("MSBuild")]
+    public void UnknownFormatIsAUsageError(string format)
+        => AssertUsageError($"--format expects text or msbuild: '{format}'.", "verify", "--lock", "l.json", "--proofs", "p", "--out", "o", "--format", format);
+
+    [TestMethod]
+    [DataRow("text")]
+    [DataRow("msbuild")]
+    public void KnownFormatIsRead(string format)
+        => AssertUsageError("Unknown option: --bogus", "verify", "--lock", "l.json", "--proofs", "p", "--out", "o", "--format", format, "--bogus", "1");
+
+    /// <summary>A missing file, a file without JSON and a directory in place of the file.</summary>
+    [TestMethod]
+    public void UnreadableLockIsADiagnosticInEveryCommand()
+    {
+        var directory = Directory.CreateTempSubdirectory("selvage-lock-").FullName;
+        try
+        {
+            var broken = Path.Combine(directory, "broken.json");
+            File.WriteAllText(broken, "{ broken");
+            foreach (var path in new[] { Path.Combine(directory, "absent.json"), broken, directory })
+            {
+                var message = $"SEL4009: The toolchain lock '{path}' is not readable: ";
+                var proofs = Path.Combine(directory, "proofs");
+
+                var init = ProcessState.Run("init", "--lock", path, "--proofs", proofs, "--name", "N");
+                Assert.AreEqual(ExitCodes.TechnicalError, init.Exit);
+                StringAssert.StartsWith(init.Error, "Error: " + message);
+                Assert.IsFalse(Directory.Exists(proofs), "Nothing is created without a lock.");
+
+                var setup = ProcessState.Run("setup", "--lock", path);
+                Assert.AreEqual(ExitCodes.TechnicalError, setup.Exit);
+                StringAssert.StartsWith(setup.Out, "Selvage: error " + message);
+
+                var check = ProcessState.Run("check", "--catalog", Path.Combine(directory, "none.json"), "--lock", path, "--proofs", proofs, "--out", Path.Combine(directory, "out"));
+                Assert.AreEqual(ExitCodes.TechnicalError, check.Exit);
+                StringAssert.Contains(check.Out, "Error: " + message);
+
+                var doctor = ProcessState.Run("doctor", "--lock", path, "--lake", "lake-gibt-es-nicht");
+                Assert.AreEqual(ExitCodes.TechnicalError, doctor.Exit);
+                StringAssert.StartsWith(doctor.Out, "  MISSING  Toolchain lock is not readable: ");
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void InspectReportsADirectoryInPlaceOfAnAssembly()
+    {
+        var run = ProcessState.Run("inspect", AppContext.BaseDirectory);
+        Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
+        StringAssert.StartsWith(run.Error, "SEL4005: ");
+        Assert.AreEqual("", run.Out);
+    }
+
+    [TestMethod]
     public void ArgumentsSeparatePositionalsOptionsFlagsAndPairs()
     {
         var arguments = Arguments.Parse(["a.dll", "--rule", "I01", "b", "--rule", "I02", "--assembly", "A=x.dll", "--assembly", "B=sub=dir.dll", "--no-probe"]);

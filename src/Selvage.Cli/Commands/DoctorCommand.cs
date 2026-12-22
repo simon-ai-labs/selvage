@@ -1,0 +1,82 @@
+using Selvage.Backend.Lean;
+using Selvage.Cli.Pipeline;
+using Selvage.Evidence;
+using static Selvage.Cli.Constants;
+
+namespace Selvage.Cli.Commands;
+
+/// <summary>Compares the tools of this machine and the proof package with the toolchain lock.</summary>
+public static class DoctorCommand
+{
+    public static async Task<int> RunAsync(Arguments a)
+    {
+        var lockPath = a.Required(OptionNames.Lock);
+        var proofRoot = a.Single(OptionNames.Proofs);
+        var lake = a.Single(OptionNames.Lake) ?? Environment.GetEnvironmentVariable(EnvironmentVariables.SelvageLake) ?? Tools.Lake;
+        a.RejectUnused();
+
+        var ok = true;
+        void Line(bool good, string text)
+        {
+            ok &= good;
+            Console.Out.WriteLine((good ? "  ok       " : "  MISSING  ") + text);
+        }
+
+        var read = await ToolchainLockFile.ReadAsync(lockPath).ConfigureAwait(false);
+        var toolLock = read.Lock;
+        if (toolLock is not null)
+        {
+            Line(true, $"Toolchain lock read: {toolLock.LeanToolchain}, .NET SDK {toolLock.VerifierSdk.Version}");
+            if (VerifyPipeline.LockProblem(toolLock) is { } problem)
+            {
+                Line(false, problem);
+            }
+
+            Toolchain.UseLean(toolLock.LeanToolchain);
+        }
+        else
+        {
+            Line(false, "Toolchain lock is not readable: " + read.Failure);
+        }
+
+        var package = proofRoot is not null && Directory.Exists(proofRoot);
+
+        // A proof package names its toolchain itself. Without one the pinned toolchain is asked for:
+        // the setup installs it without making it the default of elan.
+        var pinned = !package && toolLock is not null ? new Dictionary<string, string?> { [EnvironmentVariables.ElanToolchain] = toolLock.LeanToolchain } : null;
+        var runner = new LeanRunner(lake, TimeSpan.FromMinutes(1), pinned);
+        var lean = await runner.ToolchainAsync(package ? proofRoot! : Directory.GetCurrentDirectory()).ConfigureAwait(false);
+        if (lean.Value is null)
+        {
+            Line(false, lean.Diagnostic);
+        }
+        else if (toolLock is not null)
+        {
+            Line(lean.Value == toolLock.LeanToolchain, $"Lean toolchain {lean.Value} (pinned {toolLock.LeanToolchain})");
+        }
+        else
+        {
+            Line(true, $"Lean toolchain {lean.Value} found");
+        }
+
+        // The SDK that a build started here would use (global.json decides). That the right one is installed
+        // somewhere is not enough.
+        var sdk = await ProcessRunner.RunAsync(Tools.Dotnet, ["--version"], null, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+        if (toolLock is not null)
+        {
+            var selected = sdk.ExitCode == 0 ? sdk.StandardOutput.Trim() : null;
+            Line(toolLock.VerifierSdk.Accepts(selected), $".NET SDK {toolLock.VerifierSdk.Version} for the verifier, rollForward {toolLock.VerifierSdk.RollForward} (selected here: {selected ?? "none"})");
+        }
+
+        if (proofRoot is { } proofs)
+        {
+            Line(File.Exists(Path.Combine(proofs, "lakefile.toml")), "proofs/lakefile.toml present");
+            Line(File.Exists(Path.Combine(proofs, "Selvage", "Cil.lean")) && File.Exists(Path.Combine(proofs, "Selvage", "Cil", "Paths.lean")), "Selvage library with the CIL model present (otherwise: 'selvage init')");
+            var violations = ProofPolicy.Check(proofs);
+            Line(violations.Count == 0, violations.Count == 0 ? "Source rules of the proof modules observed" : $"{violations[0].File}:{violations[0].Line}: {violations[0].Message}");
+        }
+
+        Console.Out.WriteLine(ok ? "Environment complete." : "Environment incomplete; verification runs would end with SEL4009 or SEL4010.");
+        return ok ? 0 : ExitCodes.TechnicalError;
+    }
+}

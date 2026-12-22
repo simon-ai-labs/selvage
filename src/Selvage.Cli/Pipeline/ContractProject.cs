@@ -7,6 +7,7 @@ using Selvage.Frontend.Binding;
 using Selvage.Frontend.Ir;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using static Selvage.Cli.Constants;
 
 namespace Selvage.Cli.Pipeline;
 
@@ -363,7 +364,7 @@ public static class ContractProject
         {
             // Restore without a target framework first: as a global property it would also be passed
             // on to referenced projects (netstandard2.0) and corrupt their restore.
-            var restore = await ProcessRunner.RunAsync("dotnet", ["restore", Path.GetFullPath(projectPath), "-nologo", "-v:q"], workingDirectory,
+            var restore = await ProcessRunner.RunAsync(Tools.Dotnet, ["restore", Path.GetFullPath(projectPath), "-nologo", "-v:q"], workingDirectory,
                 TimeSpan.FromMinutes(10), null, ct).ConfigureAwait(false);
             if (!restore.Started || restore.TimedOut || restore.ExitCode != 0)
             {
@@ -374,7 +375,7 @@ public static class ContractProject
             arguments.Add("-p:TargetFramework=" + targetFramework);
         }
 
-        var run = await ProcessRunner.RunAsync("dotnet", arguments, workingDirectory, TimeSpan.FromMinutes(10), null, ct).ConfigureAwait(false);
+        var run = await ProcessRunner.RunAsync(Tools.Dotnet, arguments, workingDirectory, TimeSpan.FromMinutes(10), null, ct).ConfigureAwait(false);
         if (!run.Started || run.TimedOut || run.ExitCode != 0)
         {
             return (null, "The contract project cannot be built: " + Tail(run.StandardOutput + run.StandardError));

@@ -20,7 +20,10 @@ REPOSITORY = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")
 # out of src/ must not take it out of the measurement.
 ROOTS = ("src/", "samples/Filing/Selvage.Filing/")
 # Files without executable lines, each with the reason.
-WITHOUT_CODE = {}
+WITHOUT_CODE = {
+    "src/Selvage.Cli/Constants.cs": "only constants; the compiler writes their values into the places that use them",
+    "src/Selvage.Cli/HelpText.cs": "only a constant, the text of selvage --help",
+}
 CONDITION = re.compile(r"\((\d+)/(\d+)\)")
 
 

@@ -21,9 +21,9 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | What | Result |
 |---|---|
-| Unit tests | 828 of 828 passed (553 + 212 + 47, and 16 for `samples/Payments`) |
-| End-to-end tests with the real Lean | 135 of 135 passed in one run. After it only `selvage doctor` and the renewal of an old Lean package were changed; the 14 tests of `init`, `doctor` and the invalid path were run again |
-| Coverage of both together | 97.4 % lines (4364/4479), 93.4 % branches (3853/4124), measured after the change of the name; the test projects ran in parts, `eng/coverage/summary.py` merged them |
+| Unit tests | 837 of 837 passed (562 + 212 + 47, and 16 for `samples/Payments`) |
+| End-to-end tests with the real Lean | 135 of 135 passed (2026-12-22, after the commands were split into files of their own; the test classes ran in four parts at the same time) |
+| Coverage of both together | 97.4 % lines (4386/4501), 93.5 % branches (3869/4138), measured after the commands were split into files of their own; the test projects ran in parts, `eng/coverage/summary.py` merged them |
 | Self-tests of the CIL model (`proofs/Selvage/Cil/Examples.lean`) | checked by `lake build Selvage` |
 | Conformance of the CIL model (`proofs/Selvage/Cil/Conformance.lean`) | 1732 of 1732 cases agree between model and .NET runtime (1576 from the runtime's IL tests, 156 own); eight deliberately wrong models were all noticed (2026-12-22, not in the repository) |
 | Whole programs in the CIL model (`ConformanceRuns.lean`) | 160 valid programs: 1280 of 1280 runs agree between model, independent interpreter and .NET runtime (10.0.16 and 11.0.0). 240 damaged programs: 960 of 960 runs agree between model and interpreter; 71 of these programs are still valid code, and their runs agree with the runtime as well. 80 of 80 bodies outside the profile are refused by both decoders |
