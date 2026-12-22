@@ -1,6 +1,6 @@
 <Project Sdk="Sizzle.Sdk">
   <!--
-    The counterpart of the samples Starter, Native, Examples, Objects and Enums: the same files, compiled
+    The counterpart of the samples Starter, Native, Examples, Objects, Enums and Payments: the same files, compiled
     with REFUTED. Every [Verify] method then has a body with one defect under an unchanged contract, so
     this build MUST FAIL: each method is refuted with a concrete input at its return statement.
     Acceptance/run.sh checks that none is missing.
@@ -12,7 +12,7 @@
     <SizzleProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SizzleProofs>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Starter/**/*.cs;../Native/**/*.cs;../Examples/**/*.cs;../Objects/**/*.cs;../Enums/**/*.cs"
+    <Compile Include="../Starter/**/*.cs;../Native/**/*.cs;../Examples/**/*.cs;../Objects/**/*.cs;../Enums/**/*.cs;../Payments/**/*.cs"
              Exclude="../*/bin/**;../*/obj/**;../*/proofs/**" />
   </ItemGroup>
 </Project>

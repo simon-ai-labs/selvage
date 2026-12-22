@@ -6,6 +6,8 @@
     <PackageId>Sizzle.Templates</PackageId>
     <PackageType>Template</PackageType>
     <Description>Project template for Sizzle: C# library whose [Verify] methods are proven in the build.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/simon-ai-labs/sizzle</PackageProjectUrl>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <IncludeContentInPack>true</IncludeContentInPack>
     <ContentTargetFolders>content</ContentTargetFolders>
@@ -14,6 +16,7 @@
     <NoDefaultExcludes>true</NoDefaultExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <None Include="..\README.md" Pack="true" PackagePath="" Visible="false" />
     <Content Include="content\**\*" Exclude="content\**\bin\**;content\**\obj\**" />
     <Compile Remove="**\*" />
   </ItemGroup>

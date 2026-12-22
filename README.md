@@ -50,9 +50,11 @@ The verifier needs Lean (elan) and the .NET SDK 11 at the versions pinned in [`e
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-`install.ps1` is a file of the GitHub release (and `eng\setup\install.ps1` in the repository). It downloads `Sizzle.Sdk` and `Sizzle.Templates` from the release into `%USERPROFILE%\.sizzle\packages`, compares them with the release's `SHA256SUMS` and stops on a mismatch, registers the template with `dotnet new`, and sets up Lean and the SDK 11 under `%USERPROFILE%\.sizzle` and `%USERPROFILE%\.elan`. It changes no search path; the Sizzle CLI finds the tools itself. `dotnet build` must use the SDK 11: `. $env:USERPROFILE\.sizzle\env.ps1` puts it first for the current session.
+`install.ps1` is a file of the GitHub release (and `eng\setup\install.ps1` in the repository). It downloads `Sizzle.Templates` from the release, compares it with the release's `SHA256SUMS` and stops on a mismatch, registers the template with `dotnet new`, and sets up Lean and the SDK 11 under `%USERPROFILE%\.sizzle` and `%USERPROFILE%\.elan`. It changes no search path; the Sizzle CLI finds the tools itself. `dotnet build` must use the SDK 11: `. $env:USERPROFILE\.sizzle\env.ps1` puts it first for the current session.
 
-No release is published yet, so the download has not been run. Until then, `bash eng/release/pack.sh` builds the release files into `artifacts/release`, and `install.ps1 -PackageSource artifacts\release` installs from there. The checksums come from the same release as the packages: they detect a damaged download, not a replaced release.
+The first build of a project gets `Sizzle.Sdk` from nuget.org.
+
+No release is published yet, on GitHub or on nuget.org, so neither download has been run. Until then, `bash eng/release/pack.sh` builds the release files into `artifacts/release`, `install.ps1 -PackageSource artifacts\release` installs from there, and the project needs a `nuget.config` that names this directory as a source. The checksums come from the same release as the packages: they detect a damaged download, not a replaced release.
 
 **Container (Linux x64):**
 
@@ -73,11 +75,11 @@ The first build of a project builds the Lean library in its `proofs` folder (mea
 dotnet new sizzle -n MyProject
 ```
 
-The template (registered by the setup) creates `MyProject.csproj` (`<Project Sdk="Sizzle.Sdk" />`), `global.json`, one proven example method and a `nuget.config` that takes `Sizzle.*` packages only from `%USERPROFILE%\.sizzle\packages`. The package is on no feed; with `SIZZLE_HOME` set, adapt the path in `nuget.config`.
+The template (registered by the setup) creates `MyProject.csproj` (`<Project Sdk="Sizzle.Sdk" />`), `global.json` with the version of `Sizzle.Sdk`, and one proven example method.
 
 ### Existing project
 
-Replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"` in the project file, enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json` and copy the template's `nuget.config`. This is not tried for web projects (`Microsoft.NET.Sdk.Web`).
+Replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"` in the project file and enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json`. This is not tried for web projects (`Microsoft.NET.Sdk.Web`).
 
 ### Build
 
@@ -116,9 +118,9 @@ Sizzle chooses a strategy by signature and body, never by a method, type or samp
 
 Outside the automation, where the build reports `SIZ3001`: multiplication of two variables, division, mixing `int` and `long` in one expression, conversions, arithmetic inside comparisons, local variables, loops, calls to other methods, and statements about whole event sequences (each single transition is proven).
 
-Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
+Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
-Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects and Enums that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
+Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects, Enums and Payments that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
 
 ## Diagnostics
 
@@ -211,7 +213,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 - `SIZ1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
 - The CIL model covers `int` and `long` arithmetic, comparisons and branches. Local variables, exception handlers, calls, objects and floating point are outside it (`SIZ1101`). The model is Sizzle's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
 - The counterexample search runs the assembly under test in a child process. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
-- The build container `eng/docker/Dockerfile.build` has not been built in this version. Packages are not signed and not on a feed. The open items are listed in [docs/status.md](docs/status.md).
+- Packages are not signed and not yet on nuget.org. The open items are listed in [docs/status.md](docs/status.md).
 
 ## Recommended workflow
 
@@ -238,7 +240,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 | `pack/Sizzle.Templates` | Project template: `dotnet new sizzle -n MyProject` |
 | `eng/setup`, `eng/docker` | Verifier setup on Windows; build containers |
 | `proofs/` | Lean library `Sizzle` (contract semantics, CIL model, tactics); no proofs of individual methods |
-| `samples/` | Sample projects: Starter, Examples, Objects, Enums, Native, Refuted (their broken variants), Invoice, Filing |
+| `samples/` | Sample projects: Starter, Examples, Objects, Enums, Payments, Native, Refuted (their broken variants), Invoice, Filing |
 | `tests/` | Unit tests; acceptance scripts are under `samples/*/Acceptance` |
 
 Getting started step by step: [docs/quickstart.md](docs/quickstart.md).

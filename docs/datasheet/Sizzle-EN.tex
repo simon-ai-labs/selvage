@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Sizzle}
 \docversion{0.1}
-\docdate{20\,Dec\,2026}
+\docdate{22\,Dec\,2026}
 \docclassification{Public}
 
 % Sizzle is a toolchain, not a hosted service: the note under the table of contents says what is
@@ -41,7 +41,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 0.1.0-pilot.1}{Date}{20 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 0.1.0-pilot.1}{Date}{22 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/sizzle}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -181,13 +181,24 @@ Chapter~\ref{sec:claims} lists this trust base and the remaining risks.
 \subsection{Windows}
 
 \begin{codeblockt}{shell}{Native setup, no administrator rights}
-powershell -ExecutionPolicy Bypass -File eng\setup\install.ps1
+powershell -ExecutionPolicy Bypass -File install.ps1
 \end{codeblockt}
 
-The script places Lean and the .NET SDK 11 in the user profile (folders
-\texttt{.sizzle} and \texttt{.elan}) and changes no search path. The Sizzle command-line tool
-finds the tools itself. \code{dotnet build} must use the SDK 11; the script
-\texttt{eng\textbackslash setup\textbackslash env.ps1} puts it first for the current session.
+\code{install.ps1} is a file of the GitHub release; in the repository it is
+\texttt{eng\textbackslash setup\textbackslash install.ps1}. It downloads \code{Sizzle.Templates}
+from the release, compares it with the \code{SHA256SUMS} of the release and stops on a mismatch,
+registers the template with \code{dotnet new}, and places Lean and the .NET SDK 11 in the user
+profile (folders \texttt{.sizzle} and \texttt{.elan}). It changes no search path; the Sizzle
+command-line tool finds the tools itself. \code{dotnet build} must use the SDK 11; the script
+\texttt{.sizzle\textbackslash env.ps1} in the user profile puts it first for the current session.
+
+\begin{labsnote}[No release is published yet]
+Nothing is published yet, neither on GitHub nor on nuget.org, so neither download has been run.
+Until then, \code{bash eng/release/pack.sh} builds the release files into
+\code{artifacts/release}, and \code{install.ps1 -PackageSource} with this directory installs from
+there. The checksums come from the same release as the packages: they detect a damaged download,
+not a replaced release.
+\end{labsnote}
 
 \subsection{Container}
 
@@ -197,7 +208,7 @@ docker run --rm -v "$PWD:/work" sizzle-build samples/Invoice/Invoice/Invoice.csp
 \end{codeblockt}
 
 Building the image compiles and proves the starter project; if that fails, no image is
-produced. The container has not been run in the version in the repository.
+produced.
 
 \subsection{Checking the setup}
 
@@ -216,19 +227,19 @@ one machine, this took about 15 seconds.
 \subsection{New project}
 
 \begin{codeblockt}{shell}{Project template}
-dotnet new install artifacts\packages\Sizzle.Templates.0.1.0-pilot.1.nupkg
 dotnet new sizzle -n MyProject
 \end{codeblockt}
 
-The template creates the project file, \code{global.json} and one proven example method. The
-project file consists of one line:
+The template, registered by the setup, creates the project file, \code{global.json} with the
+version of \code{Sizzle.Sdk}, and one proven example method. The project file consists of one
+line:
 
 \begin{codeblock}{xml}
 <Project Sdk="Sizzle.Sdk" />
 \end{codeblock}
 
-The package \code{Sizzle.Sdk} is not on a feed yet. Until it is, the project needs a
-\code{nuget.config} that points at \code{artifacts/packages}, as in \code{samples/Starter}.
+The first build gets \code{Sizzle.Sdk} from nuget.org. Until it is published there, the project
+needs a \code{nuget.config} that names \code{artifacts/release} as a source.
 
 \subsection{Existing project}
 
@@ -243,8 +254,9 @@ dotnet build -c Release
 \end{codeblock}
 
 Sizzle generates the proof, and Lean checks it against the built DLL. Results are written to
-\code{obj/sizzle/net11-release/}: \code{result.json} in schema 2, \code{report.md} and the
-evidence per rule. Debug builds do not verify.
+\code{obj/sizzle/net11-release/}: \code{result.json} in schema 3, \code{report.md} and the
+evidence per rule. Debug builds do not verify. A Release build with the verification switched off
+fails (\code{SIZ4020}).
 
 % =============================================================================
 \section{Contract language}\label{sec:language}
@@ -278,10 +290,21 @@ what it cannot bind, at the position in the expression:
   \code{SIZ1002} & Unknown call, or a call that is not allowed in a contract.\\
   \code{SIZ1004} & Access to data outside the contract, such as fields or captured variables.\\
   \code{SIZ1005} & Incomplete rule, for example \code{[Verify]} without \code{Spec.Ensures}.\\
-  \code{SIZ1006} & Unsupported conversion in the contract.\\
+  \code{SIZ1006} & Unsupported conversion in the contract, also a \code{Spec.Ensures} whose lambda parameter has another type than the return value.\\
   \code{SIZ1010} & Overloaded operator in the contract.\\
   \code{SIZ1011} & \code{dynamic} in the contract.\\
+  \code{SIZ1012} & A \code{Spec} call is not a statement of its own at the start of the method body, for example in a branch, loop or lambda, or after other code.\\
+  \code{SIZ1013} & A \code{Spec} call in a member without \code{[Verify]}; without the attribute nothing is proven.\\
 \end{labstable}
+
+\subsection{Which methods can be verified}
+
+\code{[Verify]} accepts static, non-generic methods with \code{bool}, \code{int}, \code{long} and
+enums over \code{int} or \code{long} that the same assembly declares. A proof about an enum
+covers all values of the underlying type, also those without a name, because \code{(Light)7} is
+legal C\#. Instance methods, object parameters, \code{new} and lambdas in the body are rejected
+or stay open. Such code can call a proven method, as \code{samples/Objects} shows; the code
+around the call is not proven.
 
 % =============================================================================
 \section{Proof strategies}\label{sec:strategies}
@@ -291,21 +314,23 @@ Sizzle chooses a strategy by signature and body. The names are the identifiers t
 
 \begin{labstable}{P{30mm}P{46mm}L}
   \labsheadrow\thc{Strategy} & \thc{For} & \thc{How}\\
-  \code{paths} & Parameters of type \code{long}, \code{int} and \code{bool}; return type \code{long}, \code{int} or \code{bool} & Follows the branches of the body: \code{if}, the conditional operator, logical and, or and not, comparisons with parameters and constants. Per path first the range proof for checked addition, subtraction and multiplication by a constant, then linear arithmetic.\\
+  \code{paths} & Parameters of type \code{long}, \code{int}, \code{bool} and enums; return type of the same kinds & Follows the branches of the body: \code{if}, the conditional operator, logical and, or and not, comparisons with parameters and constants. Per path first the range proof for checked addition, subtraction and multiplication by a constant, then linear arithmetic.\\
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
 \end{labstable}
 
 \subsection{Outside the automation}
 
-The following stays open, and the build reports \code{SIZ3001} with the expression at which
-the automation ends:
+The following is not covered. The build reports \code{SIZ3001} with the expression at which the
+automation ends, or \code{SIZ1101} when the compiled method is outside the CIL model:
 
 \begin{itemize}
   \item multiplication of two variables, and division;
   \item mixing \code{int} and \code{long} in one expression, and conversions;
   \item arithmetic inside comparisons;
-  \item local variables, loops and calls to other methods;
+  \item local variables, loops, \code{switch} and calls to other methods;
+  \item methods behind a static constructor or a module initializer, which runs before the
+        method and can throw;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.
 \end{itemize}
@@ -317,9 +342,23 @@ the build exactly like a refuted one.
 
 \subsection{Samples}
 
-The sample projects are subjects for demonstration. All of them are proven without a Lean file
-in the project: \code{samples/Examples} (ten methods), \code{samples/Native} (five methods),
-\code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
+The sample projects are subjects for demonstration. All methods marked with \code{[Verify]} are
+proven without a Lean file in the project:
+
+\begin{labstable}{P{44mm}L}
+  \labsheadrow\thc{Sample} & \thc{Content}\\
+  \code{samples/Starter}  & Four methods; the starting point for a new project.\\
+  \code{samples/Examples} & Ten methods.\\
+  \code{samples/Objects}  & Thirty decisions inside classes, records, lambdas, collections and state machines.\\
+  \code{samples/Enums}    & Six methods with enum parameters and results.\\
+  \code{samples/Payments} & An incoming payment spread over open invoices. The three rules about the amounts are proven; the code that filters, sorts and walks through the list is not.\\
+  \code{samples/Native}   & Five methods.\\
+  \code{samples/Invoice}, \code{samples/Filing} & Three amount rules and one finite workflow, each with its own broken variants.\\
+\end{labstable}
+
+Every proven method also has a falsification: a body with one defect under the same contract.
+\code{samples/Refuted} compiles the first six samples that way. Its build must fail with a
+counterexample for every method.
 
 % =============================================================================
 \section{Results and diagnostics}\label{sec:diagnostics}
@@ -349,7 +388,11 @@ When several are present, exit code 4 takes precedence over 2, and 2 over 3.
   Call that is not allowed in a contract & \code{SIZ1002} at the position in the expression.\\
   No tried input satisfies the precondition & \code{SIZ1003}.\\
   Method outside the automation & \code{SIZ3001} with the expression at which the automation ends. No counterexample is invented.\\
+  Clause in a branch, after other code, or in a method without \code{[Verify]} & \code{SIZ1012}, \code{SIZ1013} at the clause.\\
+  Method outside the CIL model & \code{SIZ1101} with the reason, for example local variables or a static constructor that runs before the method.\\
   Required rule removed & \code{SIZ4003}, when \code{sizzle.required.json} names it.\\
+  Approved contract changed & \code{SIZ4004} with the clauses that are missing or new.\\
+  Verification switched off in a Release build & \code{SIZ4020}, with \code{Sizzle.Sdk}.\\
 \end{labstable}
 
 \begin{codeblockt}{text}{Refuted transition, as printed}
@@ -362,16 +405,17 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
 \begin{labstable}{P{22mm}L}
   \labsheadrow\thc{Code} & \thc{Meaning}\\
   \code{SIZ4001} & A verifier component is missing (Lean, .NET SDK).\\
-  \code{SIZ4002} & The evidence belongs to another DLL (hash, also with \code{--delivered}).\\
+  \code{SIZ4002} & The evidence or the contract does not belong to this DLL: another hash (also with \code{--delivered}) or other types in the signature.\\
   \code{SIZ4003} & A required rule from \code{sizzle.required.json} is no longer marked in the project.\\
-  \code{SIZ4004} & The contract differs from the bound hash.\\
+  \code{SIZ4004} & The contract differs from the bound hash, or from the contract approved in \code{sizzle.required.json}.\\
   \code{SIZ4008} & The proof uses an axiom that is not allowed.\\
   \code{SIZ4009} & The tool state differs from \code{toolchain.lock.json}.\\
   \code{SIZ4011} & The proof directory contains an application-specific Lean file, or a file violates the source rule.\\
-  \code{SIZ4012} & A different theorem was checked than the one required.\\
-  \code{SIZ4017} & The evidence was altered.\\
+  \code{SIZ4012} & A different theorem was checked than the one required, or a proof file other than the one Sizzle generates.\\
+  \code{SIZ4017} & The evidence was altered, contradicts itself or is incomplete about how the proof was produced.\\
   \code{SIZ4018} & The result for a required rule is missing.\\
-  \code{SIZ4019} & The required set is invalid or empty (no method with \code{[Verify]}).\\
+  \code{SIZ4019} & The required set is invalid or empty, for example no method with \code{[Verify]} or an unreadable required file.\\
+  \code{SIZ4020} & The verification of a Release build with \code{Sizzle.Sdk} was switched off by a property.\\
 \end{labstable}
 
 The complete list of codes is in \code{docs/diagnostics.md}. A code is never reused for a
@@ -382,9 +426,9 @@ different meaning.
 
 \begin{labstable}{P{24mm}L}
   \labsheadrow\thc{Command} & \thc{Effect}\\
-  \code{sizzle approve} & Records the required rules in \code{sizzle.required.json}. With the file in the project, every build reports \code{SIZ4003} as soon as one of these rules disappears.\\
-  \code{sizzle accept}  & Verifies everything twice from scratch in separate directories and writes \code{acceptance.json}. Both runs must prove every rule automatically and show the same statement about the same DLL.\\
-  \code{sizzle check}   & Repeats only the decision over existing evidence and compares the shipped bytes (\code{SIZ4002}). Nothing is verified again.\\
+  \code{sizzle approve} & Records the required rules and their contracts in \code{sizzle.required.json}. With the file in the project, every build reports \code{SIZ4003} as soon as one of these rules disappears and \code{SIZ4004} as soon as one of their contracts changes. Approving again prints what changed.\\
+  \code{sizzle accept}  & Verifies every rule, without a filter, twice from scratch in separate directories and writes \code{acceptance.json}. Both runs must prove every rule automatically and show the same statement about the same DLL.\\
+  \code{sizzle check}   & Repeats only the decision over existing evidence and compares the shipped bytes (\code{SIZ4002}). Nothing is verified again and nothing is built.\\
 \end{labstable}
 
 \begin{codeblockt}{shell}{Commands}
@@ -392,6 +436,10 @@ sizzle approve --project <Project.csproj> --lock <toolchain.lock.json> --proofs 
 sizzle accept  --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle-accept --required sizzle.required.json
 sizzle check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
 \end{codeblockt}
+
+After a build with properties on the command line, \code{check} also needs \code{--compilation}
+with the file \code{<Project>.compilation.txt} from \code{obj/sizzle}. Further commands:
+\code{verify}, \code{catalog}, \code{emit-lean}, \code{doctor}, \code{inspect}.
 
 \subsection{Result file}
 
@@ -403,13 +451,9 @@ sizzle check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --de
   \code{strategy}, \code{strategySha256} & The strategy that produced the proof, and its hash.\\
   \code{applicationProofFiles} & Application-specific proof files; none are allowed.\\
   \code{openGoals}             & Goals the proof left open.\\
-  \code{kernelChecked}         & Whether the Lean kernel accepted the proof.\\
-  \code{goalMatched}           & Whether the checked statement is the required one.\\
+  \code{kernelChecked}, \code{goalMatched} & Whether the kernel accepted the proof, and its statement is the required one.\\
   \code{freshProof}            & Whether the proof was produced in this run.\\
 \end{labstable}
-
-Further commands of the tool are \code{sizzle verify}, \code{catalog}, \code{emit-lean},
-\code{doctor} and \code{inspect}.
 
 % =============================================================================
 \section{What a proof claims}\label{sec:claims}
@@ -460,12 +504,13 @@ input per rule confirmed on the DLL.
 \begin{labstable}{LP{58mm}}
   \labsheadrow\thc{Assumption} & \thc{Secured by}\\
   The Lean kernel and the three allowed axioms are correct. & Not checked; the state is pinned.\\
-  The CIL model says what ECMA-335 says, and the extractor reads the body of the named method. & Tests and self-tests; not proven.\\
+  The CIL model says what ECMA-335 says, and the extractor reads the body of the named method. & Comparison of the opcode table and of 1732 executed cases with the .NET runtime, self-tests; not proven.\\
   The .NET runtime executes the instructions as ECMA-335 describes them. & Runtime cross-checks as a sample.\\
   The shipped DLL is byte-identical to the verified one. & \code{sizzle check --delivered} (\code{SIZ4002}).\\
   Callers fulfil the preconditions. & Not checked; this is the caller's task.\\
   The rules at the methods say what the business means. & Approval by a person; open.\\
-  Nobody weakens code and rule together. & Review of every change to a \code{Spec} call.\\
+  Nobody weakens code and rule together. & Review of every change to a \code{Spec} call; \code{SIZ4004} for a contract other than the approved one.\\
+  Callers pass \code{bool} arguments as 0 or 1. & Not checked; C\# callers do.\\
 \end{labstable}
 
 The full list with its consequences is in \code{docs/assumptions.md}.
@@ -513,6 +558,7 @@ Each project has exactly one job. The command-line tool is the only composition 
   \code{pack/Sizzle.Build}         & MSBuild target that hooks the verification into \code{dotnet build}.\\
   \code{pack/Sizzle.Templates}     & Project template for \code{dotnet new sizzle}.\\
   \code{proofs/}                   & Lean library \code{Sizzle} with contract semantics, CIL model and tactics; no proofs of individual methods.\\
+  \code{eng/setup}, \code{eng/docker}, \code{eng/release} & Verifier setup on Windows, containers, building and trying the release packages.\\
   \code{samples/}, \code{tests/}   & Sample projects and unit tests; acceptance scripts are under \code{samples/*/Acceptance}.\\
 \end{labstable}
 
@@ -545,8 +591,10 @@ the containers under \code{eng/docker/} are intended.
 
 \begin{labswarn}[Remaining risks]
 The source rule is a text filter: it recognises patterns, not semantics. There is no
-independent second verifier yet. The CIL model is reviewed by nobody outside the project.
-The risks are described in
+independent second verifier yet. The CIL model is reviewed by nobody outside the project. The
+evidence is not signed: \code{sizzle check} needs evidence from a trusted place, and where that is
+missing, \code{sizzle accept} proves everything again. Whoever controls the build can bypass it;
+what is shipped is decided by \code{sizzle check --delivered}. All risks are described in
 \code{docs/soundness.md}.
 \end{labswarn}
 
@@ -564,43 +612,50 @@ without a container and without network access.
 
 \subsection{Executed in the pilot}
 
-Everything below was executed natively on Windows with the package \code{Sizzle.Sdk} of this
-state (21 December 2026).
+Everything below was executed natively on Windows unless a row says otherwise (state of
+22 December 2026, recorded in \code{docs/status.md}).
 
 \noindent
-\begin{minipage}[t]{.235\linewidth}\statbox{660\,/\,660}{unit tests passed, without prover, container or network}\end{minipage}\hfill
-\begin{minipage}[t]{.235\linewidth}\statbox{19\,/\,19}{methods of the samples Starter, Examples and Native proven}\end{minipage}\hfill
-\begin{minipage}[t]{.235\linewidth}\statbox{9\,/\,9}{broken variants of Invoice and Filing refuted with concrete inputs}\end{minipage}\hfill
-\begin{minipage}[t]{.235\linewidth}\statbox{2\,\texttimes\,4\,/\,4}{two fresh runs of \texttt{sizzle accept} on the starter project, same statements}\end{minipage}
+\begin{minipage}[t]{.235\linewidth}\statbox{723\,/\,723}{unit tests passed, without prover, container or network}\end{minipage}\hfill
+\begin{minipage}[t]{.235\linewidth}\statbox{103\,/\,103}{end-to-end tests passed with the real Lean}\end{minipage}\hfill
+\begin{minipage}[t]{.235\linewidth}\statbox{58\,/\,58}{methods of six samples proven, and each refuted with one defect in it}\end{minipage}\hfill
+\begin{minipage}[t]{.235\linewidth}\statbox{9\,/\,9}{broken variants of Invoice and Filing refuted with concrete inputs}\end{minipage}
 
 \vspace{2mm}
 \begin{labstable}{P{50mm}L}
   \labsheadrow\thc{What} & \thc{Result}\\
-  Unit tests              & 660 of 660 passed.\\
-  End-to-end tests        & 83 of 83 passed with the real Lean.\\
+  Unit tests              & 723 of 723 passed.\\
+  End-to-end tests        & 103 of 103 passed with the real Lean.\\
+  Coverage of both together & 97.4\,\% of lines, 94.0\,\% of branches.\\
+  Conformance of the CIL model & 1732 of 1732 cases agree between the model and the .NET runtime: 1576 from the IL tests of the runtime, 156 own.\\
   Acceptance run of \code{samples/Invoice} & Passed: \code{Outstanding}, \code{ApplyDiscount} and \code{Gross} proven; the three broken variants are refuted with named inputs.\\
   Acceptance run of \code{samples/Filing}  & Passed: \code{Decide} proven; the six broken variants are refuted with input, actual and expected value.\\
-  \code{samples/Starter}  & 4 of 4 methods proven.\\
-  \code{samples/Examples} & 10 of 10 methods proven.\\
-  \code{samples/Native}   & 5 of 5 methods proven.\\
+  Six samples             & All proven: Starter 4, Examples 10, Objects 30, Enums 6, Payments 3, Native 5.\\
+  Acceptance run of \code{samples/Refuted} & Passed: with one defect in each method, 58 of 58 methods are refuted with inputs at the source line. The parts were run separately.\\
+  List code of \code{samples/Payments} & Not proven but tested: 16 of 16 tests passed.\\
   \code{sizzle accept} on \code{samples/Starter} & Released: two fresh runs, 4 of 4 each, same statements.\\
+  Release packages        & Installed and used as a user does (\code{eng/release/try.ps1}) in an empty profile directory: setup, \code{dotnet new sizzle}, the template proven, and refuted with one defect.\\
+  Build container         & Built with Docker on Windows: Starter 4 of 4 proven while building, Invoice 3 of 3 with the finished image, run as root.\\
   Existing project        & A new \code{[Verify]} method is found and proven without registration.\\
   Correction              & After the correction the next build proves; old evidence is removed.\\
   Disallowed call         & \code{SIZ1002} at line and column in the build and as a marking in the editor.\\
   Removed required rule   & \code{SIZ4003} as soon as a rule from \code{sizzle.required.json} is no longer marked.\\
+  Changed approved contract & \code{SIZ4004} as soon as the contract is another one than the approved.\\
   Runtime                 & By test: the DLL contains neither \code{Spec} calls nor attributes and does not reference \code{Sizzle.Contracts}.\\
   Double dispatch         & \code{SIZ2001} with the event sequence. For Filing, the seven postconditions are proven for each of the 72 pairs of state and action, not a theorem about whole sequences.\\
+  Static analysis (Semgrep) and dependency scan (Trivy) & No open finding before \code{samples/Payments} was added; seven Semgrep findings are excepted with a reason. Not covered by the dependency scan: the .NET SDK, Lean and the container images.\\
 \end{labstable}
 
 \subsection{Present but not executed}
 
 \begin{itemize}
-  \item The workflow \code{.github/workflows/verify.yml} and the image
-        \code{eng/docker/Dockerfile.verifier} have not been run in the version without LeanCIL,
-        which earlier versions used.
-  \item The setup script and the build container have not been run in the version in the
-        repository; tried is an earlier version of the setup script on one machine.
-  \item The time limit (\code{SIZ3001}) is implemented but not covered by a test.
+  \item The downloads from a GitHub release and from nuget.org, because nothing is published yet,
+        and the workflow \code{publish.yml} that puts the packages there.
+  \item The workflow \code{release.yml} in this state, and \code{verify.yml} with
+        \code{samples/Payments} and the check that every test project ran.
+  \item The build container as the unprivileged user of the image with a mounted project.
+  \item Stopping a process after its time budget and \code{SIZ3001} for a used-up budget are
+        implemented but not covered by a test.
   \item A contract with a wrong type and the offline build are not checked.
   \item \code{sizzle accept} was not run for the ten rules of Invoice and Filing as a pair.
 \end{itemize}
@@ -642,8 +697,7 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Practical notes}
 
 \begin{itemize}
-  \item Keep verified methods small and free of calls, loops and local variables; that is what
-        the automation covers today.
+  \item Keep verified methods small, without calls, loops and local variables.
   \item Use \code{checked} arithmetic. The range proof is part of the strategy, and overflow is
         then a case the proof has to exclude instead of a silent wrap-around.
   \item Read \code{SIZ3001} as a statement about the automation, not about the code: the
@@ -661,9 +715,10 @@ public static long ApplyDiscount(long amount, long discount)
   \item Whatever lies outside the three strategies stays open and blocks the build.
   \item Only \code{net11.0} in Release is verified.
   \item \code{SIZ1003} rests on a search over trial inputs, not on a proof of unsatisfiability.
-  \item Tried in the pilot are integer arithmetic and branches. Loops, objects, calls and
-        floating point are not.
-  \item The packages are not signed and not on a feed.
+  \item The CIL model covers \code{int} and \code{long} arithmetic, comparisons and branches.
+        Local variables, exception handlers, calls, objects and floating point are outside it
+        (\code{SIZ1101}). \code{switch} is not supported yet.
+  \item The packages are not signed and not yet on nuget.org.
   \item A required rule is protected by a file in the project; there is no approval authority
         independent of the project.
 \end{itemize}
@@ -671,7 +726,7 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Open items}
 
 \begin{itemize}
-  \item Trial of the packages by a second project, and measured runtime budgets.
+  \item Trial of the package \code{Sizzle.Build} by a second project, and measured runtime budgets.
   \item Operation: runbook, fallback and restoring the tool state from an archive.
   \item Release: signed packages and the release decision.
   \item A second, independent verification by another person, and a trial of the instructions
@@ -714,7 +769,7 @@ rules by the people responsible for the subject matter.
   CIL model         & Definition in Lean of what the instructions of a method do\\
   Postcondition     & What a method guarantees about its result\\
   Precondition      & What a method assumes about its inputs\\
-  Required rule     & A rule recorded in \code{sizzle.required.json} that must not disappear\\
+  Required rule     & A rule recorded in \code{sizzle.required.json} that must not disappear and whose contract must not change unapproved\\
   Strategy          & One of the three general ways in which Sizzle generates a proof\\
   Transition        & A method that maps a state and an action of a finite workflow to the next value\\
 \end{labstable}

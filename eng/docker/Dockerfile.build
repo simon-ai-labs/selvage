@@ -7,7 +7,7 @@
 #   1 check tools   2 compile C#   3 bind rules   4 check proofs   5 release
 #
 # Included: .NET SDK 10 and 11, Lean (elan), the Sizzle CLI, the SDK package
-# Sizzle.Sdk and the Lean library as source. This image has not been built since ADR-04.
+# Sizzle.Sdk and the Lean library as source.
 # The verifier executes the DLL under verification in the probe process: build third-party
 # code in the container only without credentials.
 FROM ubuntu:24.04

@@ -1,0 +1,4 @@
+{
+  "sdk": { "version": "11.0.100", "rollForward": "latestFeature" },
+  "msbuild-sdks": { "Sizzle.Sdk": "0.1.0-pilot.1" }
+}

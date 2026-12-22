@@ -9,16 +9,19 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
 `install.ps1` is a file of the GitHub release (in the repository: `eng\setup\install.ps1`). It
-downloads `Sizzle.Sdk` and `Sizzle.Templates` from the release into `%USERPROFILE%\.sizzle\packages`,
-compares them with the release's `SHA256SUMS` and stops on a mismatch, registers the template with
+downloads `Sizzle.Templates` from the release,
+compares it with the release's `SHA256SUMS` and stops on a mismatch, registers the template with
 `dotnet new`, and places Lean (elan) and the .NET SDK 11 under `%USERPROFILE%\.sizzle` and
 `%USERPROFILE%\.elan`. It changes no search path; the Sizzle CLI finds the tools itself.
 `dotnet build` must use the SDK 11: `. $env:USERPROFILE\.sizzle\env.ps1` puts it first for the
 current session.
 
-No release is published yet, so the download has not been run. Until then, `bash eng/release/pack.sh`
-builds the release files into `artifacts/release`, and `install.ps1 -PackageSource artifacts\release`
-installs from there. The checksums come from the same release as the packages: they detect a damaged
+The first build of a project gets `Sizzle.Sdk` from nuget.org.
+
+No release is published yet, on GitHub or on nuget.org, so neither download has been run. Until then,
+`bash eng/release/pack.sh` builds the release files into `artifacts/release`,
+`install.ps1 -PackageSource artifacts\release` installs from there, and the project needs a
+`nuget.config` that names this directory as a source. The checksums come from the same release as the packages: they detect a damaged
 download, not a replaced release.
 
 **Container (Linux x64):**
@@ -40,12 +43,10 @@ dotnet new sizzle -n MyProject
 ```
 
 The template (registered by the setup) creates `MyProject.csproj` (`<Project Sdk="Sizzle.Sdk" />`),
-`global.json`, one proven example method and a `nuget.config` that takes `Sizzle.*` packages only
-from `%USERPROFILE%\.sizzle\packages`. The package is on no feed; with `SIZZLE_HOME` set, adapt the
-path in `nuget.config`.
+`global.json` with the version of `Sizzle.Sdk`, and one proven example method.
 
-**Existing project:** in the project file replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"`,
-enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json` and copy the template's `nuget.config`. This is not yet tried for web
+**Existing project:** in the project file replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"`
+and enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json`. This is not yet tried for web
 projects (`Microsoft.NET.Sdk.Web`).
 
 ## 3. Write the rule into the method
