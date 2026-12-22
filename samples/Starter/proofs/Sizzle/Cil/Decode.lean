@@ -1,4 +1,5 @@
 import Sizzle.Cil.Semantics
+import Sizzle.Cil.Paths
 
 /-!
 # Decoder of method bodies (ADR-04)
@@ -123,10 +124,10 @@ def decode (body : List Nat) : Option Method :=
     | [] => none
   else none
 
-/-- The rule holds for the method body: the bytes decode within the profile and the decoded
-    method satisfies the contract. This is the statement a generated proof establishes; it names
+/-- The rule holds for the method body: the bytes decode within the profile, every path of the decoded
+    method is valid code for the types of the contract, and the method satisfies the contract. This is the statement a generated proof establishes; it names
     the bytes the extractor copied out of the assembly, not the source text. -/
 def Obligation (contract : Sizzle.Contract) (body : List Nat) : Prop :=
-  ∃ m, decode body = some m ∧ Holds contract m
+  ∃ m, decode body = some m ∧ Valid contract.params contract.returns m ∧ Holds contract m
 
 end Sizzle.Cil

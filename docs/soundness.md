@@ -5,15 +5,16 @@
 1. Lean 4 (`v4.35.0`) and its kernel.
 2. The CIL model in `proofs/Sizzle/Cil/`: that decoder (`Decode.lean`) and semantics
    (`Semantics.lean`) say what ECMA-335 says for the instructions of the profile
-   ([ADR-04](adr/ADR-04-own-cil-model.md)). It is Sizzle's own code.
+   ([ADR-04](adr/ADR-04-own-cil-model.md)), and the path check (`Paths.lean`) accepts only methods the
+   runtime runs ([ADR-08](adr/ADR-08-valid-paths.md)). It is Sizzle's own code.
 3. The rest of the reviewed Lean library `proofs/Sizzle/` (expression semantics, `Obligation`).
 4. The extractor (`Sizzle.Backend.Lean/CilExtractor.cs`): that the bytes in the proof file are the
    body of the named method in the DLL with the named hash.
 5. The Sizzle code that generates the proof files, computes hashes, reads Lean's output and compares.
 6. The rules at the methods.
 
-Not trusted: the C# decoder. The proof file contains the method it read as a readable program, and
-Lean checks that the bytes decode to exactly this program. The proof tactics are not trusted
+Not trusted: the C# decoder and path check. The proof file contains the method it read as a readable program, and
+Lean checks that the bytes decode to exactly this program and that every path of it is valid code. The proof tactics are not trusted
 either; whatever they produce is checked by the kernel.
 
 ## Defence against false proofs
@@ -40,7 +41,12 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   `System.Reflection.Emit.OpCodes` by a test; self-tests in `proofs/Sizzle/Cil/Examples.lean` cover
   overflow, stuck and rejected bodies; `Conformance.lean` runs 1576 cases from the IL tests of the .NET
   runtime and 156 own cases through decoder and semantics, and a unit test runs the same bytes on the
-  .NET runtime. Every instruction of the profile has at least one case. These are samples, not a proof; the counterexample search runs the same method on the real runtime.
+  .NET runtime. Every instruction of the profile has at least one case. `ConformanceRuns.lean` runs 160 valid whole programs
+  (1280 runs, also on the .NET runtime) and 240 damaged ones (960 runs; 71 of them are still valid code), and compares them with an independent
+  interpreter (`eng/conformance/programs.py`); 80 further bodies have to be refused. All these are samples, not a proof.
+  `ConformanceLaws.lean` proves for all values what the instructions compute and refuse, in terms of integers, and that
+  wrong rules about given bytes have no proof. It also proves that a method the path check accepts never gets
+  stuck in the model; that the runtime accepts it too is tested, not proven. The laws were written by the authors of the model; the counterexample search runs the same method on the real runtime.
 - **One kernel pass.** The kernel checks each proof when Lean checks the proof file. There is no
   second, independent replay of the finished proof.
 - **The download of Lean.** `sizzle setup` unpacks only an archive with the SHA-256 in

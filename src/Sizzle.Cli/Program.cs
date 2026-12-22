@@ -386,7 +386,7 @@ public static class Program
         if (proofRoot is { } proofs)
         {
             Line(File.Exists(Path.Combine(proofs, "lakefile.toml")), "proofs/lakefile.toml present");
-            Line(File.Exists(Path.Combine(proofs, "Sizzle", "Cil.lean")), "Sizzle library with the CIL model present (otherwise: 'sizzle init')");
+            Line(File.Exists(Path.Combine(proofs, "Sizzle", "Cil.lean")) && File.Exists(Path.Combine(proofs, "Sizzle", "Cil", "Paths.lean")), "Sizzle library with the CIL model present (otherwise: 'sizzle init')");
             var violations = ProofPolicy.Check(proofs);
             Line(violations.Count == 0, violations.Count == 0 ? "Source rules of the proof modules observed" : $"{violations[0].File}:{violations[0].Line}: {violations[0].Message}");
         }

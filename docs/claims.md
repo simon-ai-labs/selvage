@@ -6,7 +6,8 @@ When a rule appears as `Proven`, Lean on the verifier has accepted a theorem tha
 
 1. quantifies over **all** inputs that satisfy the precondition,
 2. refers to the instructions of the method in **exactly the DLL** whose SHA-256 is in the
-   evidence (the statement contains the bytes of the method body; Lean decodes them itself),
+   evidence (the statement contains the bytes of the method body; Lean decodes them itself
+  and checks that every path is valid code),
 3. has as its statement **exactly the required type** that the rule in the method demands: the
    type `contract.Obligation` generated from `Spec.Requires` and `Spec.Ensures`,
 4. uses only the axioms `propext`, `Quot.sound` and `Classical.choice`,

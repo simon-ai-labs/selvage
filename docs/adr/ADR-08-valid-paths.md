@@ -1,0 +1,38 @@
+# ADR-08 - Every path of a proven method is valid code
+
+**Status:** accepted and implemented. It extends
+[ADR-04](ADR-04-own-cil-model.md) and changes the proof library and the obligation, so it needs a full
+acceptance run (AGENTS.md, section 3).
+
+## Context
+
+The .NET runtime compiles a method as a whole. If an instruction on any reachable path is invalid, for
+example a `ret` with an empty stack, it refuses the method with `InvalidProgramException` for every input.
+The model of ADR-04 judged one run at a time. A rule whose precondition excludes the invalid path was
+therefore provable, although every call throws. Random damaged programs, run in the model and on the
+runtime, showed this. C# compilers do not write such bodies; a hand-made or damaged DLL can contain one.
+
+## Decision
+
+1. **Obligation.** `Obligation contract body` asks for `Valid contract.params contract.returns m` in addition
+   to `Holds contract m`.
+2. **Meaning of `Valid`** (`proofs/Sizzle/Cil/Paths.lean`). Every offset that a path reaches has one stack
+   shape, the widths of its values. Each instruction finds the operands it needs, stays within `maxStack` and
+   leaves the shape its successors expect; `ret` finds exactly one value of the result type. A branch counts
+   in both directions, whatever its condition. Code that no path reaches is not looked at, as in the runtime.
+3. **Check instead of trust.** `shapes` computes the table of shapes, `consistent` checks it. A mistake in
+   `shapes` can only reject a valid method.
+4. **Diagnostic.** `CilPaths` in C# does the same check before Lean runs and names the reason and the IL
+   offset as `SIZ1101`. It is not trusted; the generated proof contains the check as `by decide +kernel`.
+
+## Consequences
+
+- A method that `Valid` accepts never gets stuck in the model, for any arguments of its types
+  (`valid_never_stuck` in `ConformanceLaws.lean`, proven).
+- That the runtime accepts what `Valid` accepts is tested on whole programs, not proven.
+- `Valid` is stricter than the runtime for operands of different widths and for a result of another width
+  than declared: the runtime tolerates some of them and cuts the value off.
+- Every generated proof has one more part. Evidence from before this change does not match the new proof file
+  and has to be produced again.
+- The Lean package of a project holds a copy of the library. The build renews a copy without `Paths.lean`;
+  with such a copy no proof of this version would hold (`SIZ3001`).

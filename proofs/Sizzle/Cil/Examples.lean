@@ -27,7 +27,7 @@ def subContract : Sizzle.Contract where
   ensures := .binary .eq false (.result .int64) (.binary .sub true (.param 0 .int64) (.param 1 .int64))
 
 theorem subHolds : Obligation subContract subBody := by
-  refine ⟨subMethod, subDecoded, ?_⟩
+  refine ⟨subMethod, subDecoded, by decide +kernel, ?_⟩
   intro args typed pre
   have typed' : args.map Val.ty = [.int64, .int64] := typed
   obtain ⟨p0, p1, rfl⟩ : ∃ (p0 : BitVec 64) (p1 : BitVec 64), args = [.int64 p0, .int64 p1] := by

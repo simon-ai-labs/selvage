@@ -240,6 +240,40 @@ public sealed class VerifyTests
         Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "hull.lean")), "There is nothing to prove.");
     }
 
+    /// <summary>
+    /// One byte of the DLL is changed so that the path the precondition excludes returns without a value. Every
+    /// admissible run still gives the right result in the CIL model, but the runtime refuses the method as a whole.
+    /// </summary>
+    [TestMethod]
+    public async Task MethodWithAnInvalidPathIsNeverProven()
+    {
+        var fixture = Fixture.Create("Damaged", Sources.TwoPaths);
+        var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        byte[] il = [0x02, 0x2C, 0x02, 0x1D, 0x2A, 0x1B, 0x2A]; // ldarg.0; brfalse.s +2; ldc.i4.7; ret; ldc.i4.5; ret
+        var at = image.AsSpan().IndexOf(il);
+        Assert.IsGreaterThan(0, at, "The compiler wrote the expected code.");
+        image[at + 3] = 0x00; // nop instead of ldc.i4.7
+        var damaged = Path.Combine(E2E.NewDirectory("damaged"), "Damaged.dll");
+        File.WriteAllBytes(damaged, image);
+
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--no-probe", "--format", "msbuild", "--assembly", "Damaged=" + damaged);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        StringAssert.Contains(DiagnosticLine(run, "SIZ1101"), "The method has an invalid path: the instruction finds too few values on the stack (IL offset 4).");
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Unsupported, rule.Status);
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "hull.lean")), "There is nothing to prove.");
+
+        // With the probe the runtime itself refutes the rule.
+        var probed = await fixture.RunAsync("verify", fixture.NewOut("probed"), "--assembly", "Damaged=" + damaged);
+        Assert.AreEqual(ExitCodes.Refuted, probed.ExitCode, probed.ToString());
+        StringAssert.Contains(probed.All, "InvalidProgramException");
+    }
+
     [TestMethod]
     public async Task ProjectInTheNewestLanguageWithMethodsOfTheSameNameIsProven()
     {

@@ -629,6 +629,11 @@ public static class VerifyPipeline
             return Fail(ResultStatus.Error, Codes.SubjectMismatch, "The DLL declares other parameter or return types than the contract.");
         }
 
+        if (bound is not null)
+        {
+            extraction = WithValidPaths(extraction, bound.Target);
+        }
+
         // Hull theorem: the required type is derived from the bound contract, Sizzle generates the proof itself.
         // There is no handwritten proof as a fallback.
         inputs.Sources.TryGetValue(rule.Id, out var source);
@@ -832,13 +837,27 @@ public static class VerifyPipeline
 
             if (AssemblyInspector.Resolve(facts, rule.Target.Signature).Subject is { } subject
                 && CilExtractor.Extract(dll.Image, Token(subject)).Extraction is { Decoding.Method: not null } extraction
-                && extraction.AssemblySha256 == facts.Sha256)
+                && extraction.AssemblySha256 == facts.Sha256
+                && WithValidPaths(extraction, bound.Target).Decoding.Method is not null)
             {
                 expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(Hull(bound, extraction, source)));
             }
         }
 
         return expected;
+    }
+
+    /// <summary>
+    /// The extraction, without a method if one of its paths is invalid code for the types of the contract: the
+    /// runtime would refuse such a method, and Lean would not accept a proof about it (ADR-08).
+    /// </summary>
+    private static CilExtraction WithValidPaths(CilExtraction extraction, IrTarget target)
+    {
+        static CilWidth Width(IrType type) => type == IrType.Int64 ? CilWidth.W64 : CilWidth.W32;
+        return extraction.Decoding.Method is { } method
+            && CilPaths.Invalid(method, target.Parameters.Select(Width).ToList(), Width(target.Returns)) is { } reason
+                ? extraction with { Decoding = new CilDecoding(null, reason) }
+                : extraction;
     }
 
     private static int Token(SubjectIdentity subject)

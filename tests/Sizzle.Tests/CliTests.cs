@@ -984,6 +984,10 @@ public sealed class DoctorTests
             File.WriteAllText(Path.Combine(proofs, "lakefile.toml"), "");
             Directory.CreateDirectory(Path.Combine(proofs, "Sizzle"));
             File.WriteAllText(Path.Combine(proofs, "Sizzle", "Cil.lean"), "");
+            CollectionAssert.Contains(Doctor(tool, throughEnvironment: false, "--proofs", proofs).Lines,
+                "  MISSING  Sizzle library with the CIL model present (otherwise: 'sizzle init')", "A library from before the path check is outdated.");
+            Directory.CreateDirectory(Path.Combine(proofs, "Sizzle", "Cil"));
+            File.WriteAllText(Path.Combine(proofs, "Sizzle", "Cil", "Paths.lean"), "");
             var complete = Doctor(tool, throughEnvironment: false, "--proofs", proofs).Lines;
             CollectionAssert.Contains(complete, "  ok       proofs/lakefile.toml present");
             CollectionAssert.Contains(complete, "  ok       Sizzle library with the CIL model present (otherwise: 'sizzle init')");

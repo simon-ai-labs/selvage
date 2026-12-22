@@ -1,5 +1,7 @@
 import Sizzle.Cil.Decode
 import Sizzle.Cil.ConformanceData
+import Sizzle.Cil.ConformanceRuns
+import Sizzle.Cil.ConformanceLaws
 
 /-!
 # Conformance of the CIL model with the IL tests of the .NET runtime
