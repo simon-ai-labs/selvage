@@ -331,6 +331,46 @@ public sealed class VerifyTests
     }
 
     [TestMethod]
+    public async Task ConstantOfTheOwnNamespaceIsNotMistakenForOneOfTheSameNameOutside()
+    {
+        var fixture = Fixture.Create("Decoy", """
+            using Selvage;
+            namespace N
+            {
+                public static class Limits { public const short Max = 5; }
+                public static class Decoy
+                {
+                    [Verify] public static int Five(int a) { Spec.Ensures((int r) => r == Limits.Max); return 99; }
+                }
+            }
+            public static class Limits { public const short Max = 99; }
+            """);
+
+        var run = await fixture.RunAsync("verify", fixture.NewOut());
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+    }
+
+    [TestMethod]
+    public async Task FieldNamedLikeTheReturnValueIsRejectedAndNotProven()
+    {
+        var fixture = Fixture.Create("Tautology", """
+            using Selvage;
+            public static class Tautology
+            {
+                internal static int result;
+                [Verify, Transition(InitialState = 0, StateCount = 4, ActionCount = 2)]
+                public static int Decide(int state, int action) { Spec.Step(result); return state; }
+            }
+            """);
+
+        var run = await fixture.RunAsync("verify", fixture.NewOut());
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.All, fixture.SourcePath + "(6,65): error SEL1004");
+    }
+
+    [TestMethod]
     public async Task MethodBehindAStaticConstructorIsNotProven()
     {
         var fixture = Fixture.Create("Early", Sources.StaticConstructor);

@@ -12,16 +12,16 @@ structured result, where the build places the message at the method.
 | Code | Produced by | Neighbour without it | Position |
 |---|---|---|---|
 | SEL1001 | `BinderDiagnosticTests.UnsupportedUnaryOperatorsAreReportedAtTheOperator` | `BinderDiagnosticTests.NegationKeepsItsOverflowModeAndWidth` | operator |
-| SEL1002 | `AnalyzerTests.MethodCallInContractIsReportedInTheEditor` | `AnalyzerTests.ValidRuleProducesNoDiagnostic` | call |
+| SEL1002 | `ClauseNameTests.MemberInAClauseIsReportedOnceAtTheExpression` | `ClauseNameTests.ConstantIsItsValueWhereverItIsDeclared` | call |
 | SEL1003 | `ReleaseDecisionTests.AutomatedRuleWithoutExamplesNeedsAnInputInsideThePrecondition` | `EvaluatorTests.ValidEvidenceIsProven` | result |
-| SEL1004 | `BinderDiagnosticTests.ConstantLocalIsInlinedAndMutableLocalIsACapture` | `BinderDiagnosticTests.ConstantLocalIsInlinedAndMutableLocalIsACapture` | variable |
+| SEL1004 | `ClauseNameTests.MemberInAClauseIsReportedOnceAtTheExpression` | `ClauseNameTests.ConstantIsItsValueWhereverItIsDeclared` | field |
 | SEL1005 | `VerifyLoweringTests.TransitionWithoutStepAndMethodWithoutPostconditionAreReportedAtTheName` | `VerifyLoweringTests.VerifyMethodIsDeclaredAndBoundAtItsName` | method |
 | SEL1006 | `ClausePlacementTests.PostconditionAboutAnotherTypeThanTheReturnTypeIsReported` | `ClausePlacementTests.PostconditionAboutTheReturnTypeIsBound` | clause |
 | SEL1007 | `BinderDiagnosticTests.RuleIdDiagnosticsPointAtTheArgument` | `BinderTests.BindsRuleWithExactOverloadAndSignature` | argument |
 | SEL1008 | `BinderDiagnosticTests.DuplicateRuleIdsAreReportedAtBothRules` | `BinderTests.BindsInvoicePilotRules` | both rules |
 | SEL1009 | `VerifyLoweringTests.MethodsOutsideTheProfileAreReportedAtTheirName` | `VerifyLoweringTests.OneAndFiveParametersAndInternalMethodsAreInsideTheProfile` | method |
 | SEL1010 | `BinderDiagnosticTests.UserDefinedOperatorsAreReportedWithTheirMetadataName` | `BinderTests.KeepsShortCircuitConversionAndConditional` | operator |
-| SEL1011 | `BinderTests.RejectsDynamic` | `BinderTests.KeepsShortCircuitConversionAndConditional` | code only |
+| SEL1011 | `ClauseNameTests.DynamicArgumentIsReportedAtTheArgument` | `BinderTests.KeepsShortCircuitConversionAndConditional` | argument |
 | SEL1012 | `ClausePlacementTests.ClauseOutsideTheContractBlockIsReportedAtItsPosition` | `ClausePlacementTests.ClausesAtTheStartOfTheBodyAreBoundAlsoAroundConstants` | line and clause |
 | SEL1013 | `ClausePlacementTests.ClauseWithoutVerifyIsReportedInEveryKindOfMember` | `ClausePlacementTests.MethodsOfAnotherSpecClassAreNotClauses` | line and clause |
 | SEL1101 | `VerifyTests.CorrectMethodOutsideTheCilModelIsUnsupportedAndNeverProven` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | method |
@@ -65,6 +65,5 @@ Only what an elapsed time budget triggers, because no test runs into one (AGENTS
 for a used-up budget of Lean, `SEL4010` for a used-up budget of the probe process, and the stopping of the
 process itself. How a recorded timeout is evaluated is tested (`EvaluatorTests.PipelineTimeoutIsUnknown`).
 
-`SEL1011` is asserted by its code; its position is the compiler's and not asserted. `SEL2002`, `SEL3002`,
-`SEL4013`, `SEL4014` and `SEL4016` are produced from prepared evidence in component tests, not by a run of
-the real prover.
+`SEL2002`, `SEL3002`, `SEL4013`, `SEL4014` and `SEL4016` are produced from prepared evidence in component
+tests, not by a run of the real prover.

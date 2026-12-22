@@ -7,9 +7,9 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 | Code | Meaning |
 |---|---|
 | SEL1001 | Unsupported construct or unsupported type in the contract |
-| SEL1002 | Unknown or disallowed call in the contract |
+| SEL1002 | Disallowed call in the contract: every method and property, whether of the own class or of another one |
 | SEL1003 | No tried input satisfies the precondition (contradictory `Spec.Requires`) |
-| SEL1004 | Access to data outside the contract (fields, captured variables) |
+| SEL1004 | Access to data outside the contract (fields, also `static readonly` ones, and captured variables) |
 | SEL1005 | Incomplete rule (for example `[Verify]` without `Spec.Ensures`) |
 | SEL1006 | Unsupported conversion in the contract, also a `Spec.Ensures` whose lambda parameter has another type than the return value |
 | SEL1007 | Invalid rule ID |
@@ -21,6 +21,12 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 | SEL1013 | A `Spec` call in a member without `[Verify]`; without the attribute nothing is proven |
 | SEL1101 | The method is outside the CIL model, with the reason: local variables, exception handlers, an opcode with its offset, a path that is not valid code with its offset (the runtime refuses such a method as a whole; compilers do not write one), or a static constructor or module initializer that runs before the method |
 | SEL1102 | Warning of the build: the project builds only a framework for which there is no evidence, so its rules are unverified |
+
+A name in a clause means what it means at that place in the source. A constant (`const`, enum member,
+`nameof`) of any type and visibility stands for its value, as long as the expression around it is a `bool`, `int`,
+`long` or enum value. An enum that is `private` or `file` local cannot be converted to in a clause (SEL1001). A clause that
+does not compile, for example because of an unknown name, is blocked by the error of the C# compiler (`CS...`); no
+second diagnostic is added.
 
 ## Verification result
 

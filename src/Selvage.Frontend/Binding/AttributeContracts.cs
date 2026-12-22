@@ -227,6 +227,13 @@ namespace Selvage.Frontend.Binding
             => call.Expression is MemberAccessExpressionSyntax access ? access.Name.Identifier.ValueText
                 : (call.Expression as SimpleNameSyntax)?.Identifier.ValueText ?? "";
 
+        /// <summary>The called method. An argument that does not compile leaves only a candidate; the call is a clause nevertheless.</summary>
+        private static IMethodSymbol? Called(SemanticModel model, InvocationExpressionSyntax call)
+        {
+            var info = model.GetSymbolInfo(call);
+            return (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) as IMethodSymbol;
+        }
+
         private static bool IsClauseName(string name) => name == "Requires" || name == "Ensures" || name == "State" || name == "Step";
 
         /// <summary>
@@ -257,7 +264,7 @@ namespace Selvage.Frontend.Binding
             foreach (var call in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 // The name is only a cheap filter before the semantic model is asked; the symbol decides.
-                if (IsClauseName(CalledName(call)) && model.GetSymbolInfo(call).Symbol is IMethodSymbol target && target.ContainingType?.Name == "Spec"
+                if (IsClauseName(CalledName(call)) && Called(model, call) is { } target && target.ContainingType?.Name == "Spec"
                     && target.ContainingNamespace?.ToDisplayString() == "Selvage" && target.ContainingAssembly?.Name == Contracts)
                 {
                     yield return call;
@@ -301,7 +308,7 @@ namespace Selvage.Frontend.Binding
             {
                 problem = "only static, non-generic methods with a return value";
             }
-            else if (!compilation.IsSymbolAccessibleWithin(method, compilation.Assembly))
+            else if (!compilation.IsSymbolAccessibleWithin(method, compilation.Assembly) || !Visible(compilation, method.ContainingType))
             {
                 problem = "the method must be visible within the assembly (at least internal)";
             }
@@ -316,7 +323,7 @@ namespace Selvage.Frontend.Binding
             var model = compilation.GetSemanticModel(syntax.SyntaxTree);
             var transition = method.GetAttributes().FirstOrDefault(a => a.AttributeClass is INamedTypeSymbol t && t.Name == "TransitionAttribute"
                 && t.ContainingNamespace?.ToDisplayString() == "Selvage" && t.ContainingAssembly?.Name == Contracts);
-            string? stateClause = null;
+            (ExpressionSyntax Body, string Parameter)? stateClause = null;
             Location? stateLocation = null;
             ExpressionSyntax? stepClause = null;
             string? bounds = null;
@@ -356,14 +363,18 @@ namespace Selvage.Frontend.Binding
                 return;
             }
 
+            // A clause that does not compile has no meaning. The compiler's own error blocks the rule, at its own position.
+            var invalid = calls.SelectMany(c => model.GetDiagnostics(c.Span)).Where(d => d.DefaultSeverity == DiagnosticSeverity.Error).ToList();
+            if (invalid.Count > 0)
+            {
+                invalid.ForEach(report);
+                return;
+            }
+
             foreach (var call in calls)
             {
-                var name = (model.GetSymbolInfo(call).Symbol as IMethodSymbol)?.Name;
-                var argument = call.ArgumentList.Arguments.Count == 1 ? call.ArgumentList.Arguments[0].Expression : null;
-                if (argument is null)
-                {
-                    continue; // The compiler reports the missing parameter itself.
-                }
+                var name = CalledName(call);
+                var argument = call.ArgumentList.Arguments[0].Expression;
 
                 if (name == "State" || name == "Step")
                 {
@@ -391,7 +402,7 @@ namespace Selvage.Frontend.Binding
                     }
 
                     // The lambda parameter stands for the state, i.e. the first parameter of the method.
-                    stateClause = Inline(model, stateBody, one, method.Parameters[0].Name, out _);
+                    stateClause = (stateBody, one);
                     stateLocation = argument.GetLocation();
                 }
                 else if (name == "Requires")
@@ -450,6 +461,29 @@ namespace Selvage.Frontend.Binding
             }
 
             declared.Add(new DeclaredRule(id, method, location, method.Name, null, null, null, null, 1, new List<DeclaredExample>()));
+
+            // The clauses are judged where the user wrote them: only there do the names mean what the user
+            // meant. What is lowered afterwards consists of parameters, constants and operators.
+            var accepted = ContractBinder.Accepts(method, id, location, calls.Select(c => model.GetOperation(c)), report);
+            var sources = new Dictionary<ExpressionSyntax, (string Text, bool Changed)>();
+            foreach (var clause in requires.Concat(ensures).Concat(new[] { stateClause?.Body, stepClause }).OfType<ExpressionSyntax>())
+            {
+                if (accepted && Inline(compilation, model, clause, clause == stateClause?.Body ? stateClause?.Parameter : null, method.Parameters[0].Name,
+                    node => report(Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, node.GetLocation(), id, node.ToString()))) is { } source)
+                {
+                    sources.Add(clause, source);
+                }
+                else
+                {
+                    accepted = false;
+                }
+            }
+
+            if (!accepted)
+            {
+                return;
+            }
+
             var format = SymbolDisplayFormat.FullyQualifiedFormat;
             var names = string.Join(", ", method.Parameters.Select(p => "@" + p.Name));
             var types = string.Join(", ", method.Parameters.Select(p => p.Type.ToDisplayString(format)).Concat(new[] { method.ReturnType.ToDisplayString(format) }));
@@ -464,7 +498,7 @@ namespace Selvage.Frontend.Binding
                 if (bounds != null)
                 {
                     var whole = new Lowering.Segment { Start = text.Length, Rule = id, Origin = stateLocation ?? location };
-                    text.Append("(").Append(bounds).Append(stateClause is null ? "" : " && (" + stateClause + ")").Append(")");
+                    text.Append("(").Append(bounds).Append(stateClause is null ? "" : " && (" + sources[stateClause.Value.Body].Text + ")").Append(")");
                     whole.Length = text.Length - whole.Start;
                     inner.Add(whole);
                     text.Append(requires.Count > 0 ? " && " : "");
@@ -473,7 +507,7 @@ namespace Selvage.Frontend.Binding
                 for (var i = 0; i < requires.Count; i++)
                 {
                     text.Append(i == 0 ? "(" : " && (");
-                    inner.Add(Source(model, requires[i], id, text));
+                    inner.Add(Source(requires[i], sources[requires[i]], id, text));
                     text.Append(")");
                 }
 
@@ -484,14 +518,14 @@ namespace Selvage.Frontend.Binding
             if (stepClause != null)
             {
                 text.Append("(@").Append(resultName).Append(" == (");
-                inner.Add(Source(model, stepClause, id, text));
+                inner.Add(Source(stepClause, sources[stepClause], id, text));
                 text.Append("))").Append(ensures.Count > 0 ? " && " : "");
             }
 
             for (var i = 0; i < ensures.Count; i++)
             {
                 text.Append(i == 0 ? "(" : " && (");
-                inner.Add(Source(model, ensures[i], id, text));
+                inner.Add(Source(ensures[i], sources[ensures[i]], id, text));
                 text.Append(")");
             }
 
@@ -502,78 +536,115 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>Copies an expression character for character so that diagnostics appear at the position in the method body.</summary>
-        private static Lowering.Segment Source(SemanticModel model, ExpressionSyntax expression, string rule, StringBuilder text)
+        private static Lowering.Segment Source(ExpressionSyntax expression, (string Text, bool Changed) source, string rule, StringBuilder text)
         {
-            var source = Inline(model, expression, null, null, out var changed);
-            var segment = new Lowering.Segment { Start = text.Length, Length = source.Length, Rule = rule, Origin = expression.GetLocation(), PreciseStart = changed ? -1 : expression.SpanStart };
-            text.Append(source);
+            var segment = new Lowering.Segment { Start = text.Length, Length = source.Text.Length, Rule = rule, Origin = expression.GetLocation(), PreciseStart = source.Changed ? -1 : expression.SpanStart };
+            text.Append(source.Text);
             return segment;
         }
 
         /// <summary>
-        /// The expression as text for transfer into the contract: named constants (<c>const</c>)
-        /// are replaced by their value, because the contract is bound outside the class, and
-        /// optionally a lambda parameter by a parameter of the method. Enum types get their full name for
-        /// the same reason, and an enum constant keeps its type.
+        /// The expression as text for transfer into the contract. The contract is bound outside the class,
+        /// where a name can be missing or mean something else. Therefore no name but that of a parameter is
+        /// taken over: constants are replaced by their value, types by their full name and
+        /// optionally a lambda parameter by a parameter of the method. An enum constant keeps its type.
+        /// <c>null</c> if a name cannot be replaced; it is handed to <paramref name="refuse"/>.
         /// </summary>
-        private static string Inline(SemanticModel model, ExpressionSyntax expression, string? from, string? to, out bool changed)
+        private static (string Text, bool Changed)? Inline(Compilation compilation, SemanticModel model, ExpressionSyntax expression, string? from, string to, System.Action<SyntaxNode> refuse)
         {
             var replacements = new Dictionary<SyntaxNode, string>();
             foreach (var node in expression.DescendantNodesAndSelf().OfType<ExpressionSyntax>())
             {
-                if (node is CastExpressionSyntax cast && model.GetTypeInfo(cast.Type).Type is INamedTypeSymbol { TypeKind: TypeKind.Enum } target)
-                {
-                    replacements[cast.Type] = target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                }
-
-                if (!(node is IdentifierNameSyntax) && !(node is MemberAccessExpressionSyntax))
+                if (!(node is NameSyntax) && !(node is MemberAccessExpressionSyntax))
                 {
                     continue;
                 }
 
-                if (node.Parent is MemberAccessExpressionSyntax parent && parent.Name == node)
+                if (node.Ancestors().Any(replacements.ContainsKey) || node.Parent is MemberAccessExpressionSyntax parent && parent.Name == node)
                 {
                     continue; // The access as a whole is replaced.
                 }
 
                 var symbol = model.GetSymbolInfo(node).Symbol;
-                object? constant = symbol is IFieldSymbol field && field.HasConstantValue ? field.ConstantValue
-                    : symbol is ILocalSymbol local && local.HasConstantValue ? local.ConstantValue : null;
-                var type = symbol is IFieldSymbol { Type: INamedTypeSymbol { TypeKind: TypeKind.Enum } named } ? named : null;
-                if (type != null && constant != null)
+                if (symbol is IParameterSymbol)
                 {
-                    replacements[node] = "((" + type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")(" + System.Convert.ToString(constant, CultureInfo.InvariantCulture) + "))";
+                    if (from != null && symbol.Name == from)
+                    {
+                        replacements[node] = "@" + to;
+                    }
+
+                    continue;
                 }
-                else if (constant is int number)
+
+                if (SyntaxFacts.IsInTypeOnlyContext(node) && symbol is ITypeSymbol type && Visible(compilation, type))
                 {
-                    replacements[node] = number < 0 ? "(" + number.ToString(CultureInfo.InvariantCulture) + ")" : number.ToString(CultureInfo.InvariantCulture);
+                    replacements[node] = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                    continue;
                 }
-                else if (constant is long wide)
+
+                // A constant of a type without a literal here, such as string, is replaced together with the
+                // expression around it that is a truth value or a number.
+                var constant = node.AncestorsAndSelf().TakeWhile(expression.Contains).OfType<ExpressionSyntax>()
+                    .Select(e => (Node: e, Literal: Literal(compilation, model, e))).FirstOrDefault(c => c.Literal != null);
+                if (constant.Literal is null)
                 {
-                    replacements[node] = wide < 0 ? "(" + wide.ToString(CultureInfo.InvariantCulture) + "L)" : wide.ToString(CultureInfo.InvariantCulture) + "L";
+                    refuse(node);
+                    return null;
                 }
-                else if (constant is bool flag)
-                {
-                    replacements[node] = flag ? "true" : "false";
-                }
-                else if (from != null && node is IdentifierNameSyntax name && name.Identifier.ValueText == from)
-                {
-                    replacements[node] = "@" + to;
-                }
+
+                replacements[constant.Node] = constant.Literal;
             }
 
-            changed = replacements.Count > 0;
-            if (!changed)
+            if (replacements.Count == 0)
             {
-                return expression.ToString();
+                return (expression.ToString(), false);
             }
 
             // Outer matches first; a replaced node contains no further matches.
             var outer = replacements.Keys.Where(n => !n.Ancestors().Any(replacements.ContainsKey)).ToList();
-            return expression.ReplaceNodes(outer, (node, _) =>
-                (node.Parent is CastExpressionSyntax cast && cast.Type == node ? SyntaxFactory.ParseTypeName(replacements[node]) : SyntaxFactory.ParseExpression(replacements[node]))
-                    .WithTriviaFrom(node)).ToString();
+            return (expression.ReplaceNodes(outer, (node, _) =>
+                (SyntaxFacts.IsInTypeOnlyContext((ExpressionSyntax)node) ? SyntaxFactory.ParseTypeName(replacements[node]) : SyntaxFactory.ParseExpression(replacements[node]))
+                    .WithTriviaFrom(node)).ToString(), true);
         }
 
+        /// <summary>The value of a constant expression as a literal of its type, or of the type its position gives it; <c>null</c> if there is none.</summary>
+        private static string? Literal(Compilation compilation, SemanticModel model, ExpressionSyntax expression)
+        {
+            var value = model.GetConstantValue(expression).Value;
+            var info = model.GetTypeInfo(expression);
+            if (value is null || (ContractBinder.MapType(info.Type) is null ? info.ConvertedType : info.Type) is not { } type || ContractBinder.MapType(type) is not { } kind)
+            {
+                return null;
+            }
+
+            if (kind == IrType.Bool)
+            {
+                return (bool)value ? "true" : "false";
+            }
+
+            var number = System.Convert.ToInt64(value, CultureInfo.InvariantCulture);
+            var digits = number.ToString(CultureInfo.InvariantCulture);
+            if (type.TypeKind == TypeKind.Enum)
+            {
+                return Visible(compilation, type) ? "((" + type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")(" + digits + "))" : null;
+            }
+
+            digits += kind == IrType.Int64 ? "L" : "";
+            return number < 0 ? "(" + digits + ")" : digits;
+        }
+
+        /// <summary>True if the contract, which stands outside the class and in another file, can name the type.</summary>
+        private static bool Visible(Compilation compilation, ITypeSymbol type)
+        {
+            for (var outer = type as INamedTypeSymbol; outer != null; outer = outer.ContainingType)
+            {
+                if (outer.IsFileLocal)
+                {
+                    return false;
+                }
+            }
+
+            return compilation.IsSymbolAccessibleWithin(type, compilation.Assembly);
+        }
     }
 }

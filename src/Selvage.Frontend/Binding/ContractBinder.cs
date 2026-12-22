@@ -59,11 +59,13 @@ namespace Selvage.Frontend.Binding
             // Contracts on methods ([Verify] with Spec calls) are lowered into the same call chain.
             var lowering = AttributeContracts.Lower(compilation, diagnostics.Add, cancellationToken);
             compilation = lowering.Compilation;
+            var broken = new HashSet<string?>();
             if (lowering.Tree != null)
             {
                 foreach (var error in compilation.GetSemanticModel(lowering.Tree).GetDiagnostics(null, cancellationToken)
                              .Where(d => d.Severity == DiagnosticSeverity.Error))
                 {
+                    broken.Add(lowering.RuleAt(error.Location));
                     diagnostics.Add(Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, lowering.Map(error.Location),
                         lowering.RuleAt(error.Location) ?? "?", error.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
                 }
@@ -75,7 +77,8 @@ namespace Selvage.Frontend.Binding
                 var model = compilation.GetSemanticModel(tree);
                 foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>())
                 {
-                    if (model.GetOperation(node, cancellationToken) is IInvocationOperation invocation && IsRuleCall(invocation))
+                    if (model.GetOperation(node, cancellationToken) is IInvocationOperation invocation && IsRuleCall(invocation)
+                        && !(tree == lowering.Tree && broken.Contains(lowering.RuleAt(node.GetLocation()))))
                     {
                         var bound = BindRule(invocation, d => diagnostics.Add(lowering.Map(d)));
                         if (bound != null)
@@ -232,6 +235,21 @@ namespace Selvage.Frontend.Binding
             return new BoundRule(rule, location, target!);
         }
 
+        /// <summary>
+        /// True if target and clauses of a method with <c>[Verify]</c> lie in the approved language. The
+        /// clauses are the Spec calls as bound in the user's own source; whatever is not allowed is reported there.
+        /// </summary>
+        internal static bool Accepts(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report)
+        {
+            if (BindTarget(method, id, location, report) is not { } target)
+            {
+                return false;
+            }
+
+            var translator = new ExpressionTranslator(id, target, report);
+            return clauses.Select(c => translator.Accepts(c, method)).ToList().TrueForAll(ok => ok);
+        }
+
         /// <summary>Target of a rule declared via attribute; <c>null</c> if the method lies outside the profile.</summary>
         public static IrTarget? TargetOf(IMethodSymbol method, System.Action<string>? problem = null)
             => BindTarget(method, "?", Location.None, d => problem?.Invoke(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
@@ -372,8 +390,7 @@ namespace Selvage.Frontend.Binding
         private readonly string _rule;
         private readonly IrTarget _target;
         private readonly System.Action<Diagnostic> _report;
-        private IMethodSymbol? _lambda;
-        private bool _hasResult;
+        private readonly Dictionary<ISymbol, IrExpr> _parameters = new Dictionary<ISymbol, IrExpr>(SymbolEqualityComparer.Default);
 
         public ExpressionTranslator(string rule, IrTarget target, System.Action<Diagnostic> report)
         {
@@ -382,14 +399,14 @@ namespace Selvage.Frontend.Binding
 
         public IrExpr? TranslateLambda(IAnonymousFunctionOperation lambda, bool hasResult)
         {
-            _lambda = lambda.Symbol;
-            _hasResult = hasResult;
             var expected = _target.Parameters.Count + (hasResult ? 1 : 0);
             if (lambda.Symbol.Parameters.Length != expected)
             {
                 Unsupported(lambda.Syntax, "predicate with unexpected number of parameters");
                 return null;
             }
+
+            Name(lambda.Symbol, hasResult);
 
             var statements = lambda.Body.Operations;
             if (statements.Length != 1 || !(statements[0] is IReturnOperation ret) || ret.ReturnedValue is null)
@@ -406,6 +423,40 @@ namespace Selvage.Frontend.Binding
             }
 
             return body;
+        }
+
+        /// <summary>
+        /// Whether the argument of a Spec call lies in the approved language. A lambda parameter stands for the
+        /// return value in Spec.Ensures and for the state, the first parameter, in Spec.State.
+        /// </summary>
+        public bool Accepts(IOperation? operation, IMethodSymbol method)
+        {
+            if (!(operation is IInvocationOperation clause))
+            {
+                // With a dynamic argument the call itself is bound only at run time.
+                _report(Diagnostic.Create(SelDiagnostics.Dynamic, ((InvocationExpressionSyntax)operation!.Syntax).ArgumentList.Arguments[0].GetLocation(), _rule));
+                return false;
+            }
+
+            Name(method, false);
+            var argument = ContractBinder.Unwrap(clause.Arguments[0].Value);
+            if (argument is IAnonymousFunctionOperation lambda)
+            {
+                _parameters[lambda.Symbol.Parameters[0]] = clause.TargetMethod.Name == "Ensures" ? IrExpr.Result(_target.Returns) : IrExpr.Param(0, _target.Parameters[0]);
+                argument = ((IReturnOperation)lambda.Body.Operations[0]).ReturnedValue!;
+            }
+
+            return Translate(argument) != null;
+        }
+
+        /// <summary>The parameters a predicate may use: those of the target, and the return value as the last one if there is one.</summary>
+        private void Name(IMethodSymbol owner, bool hasResult)
+        {
+            _parameters.Clear();
+            foreach (var p in owner.Parameters)
+            {
+                _parameters[p] = hasResult && p.Ordinal == _target.Parameters.Count ? IrExpr.Result(_target.Returns) : IrExpr.Param(p.Ordinal, _target.Parameters[p.Ordinal]);
+            }
         }
 
         private IrExpr? Translate(IOperation op)
@@ -503,19 +554,13 @@ namespace Selvage.Frontend.Binding
 
         private IrExpr? TranslateParameter(IParameterReferenceOperation parameter)
         {
-            if (!SymbolEqualityComparer.Default.Equals(parameter.Parameter.ContainingSymbol, _lambda))
+            if (_parameters.TryGetValue(parameter.Parameter, out var known))
             {
-                _report(Diagnostic.Create(SelDiagnostics.Capture, parameter.Syntax.GetLocation(), _rule, parameter.Parameter.Name));
-                return null;
+                return known;
             }
 
-            var ordinal = parameter.Parameter.Ordinal;
-            if (_hasResult && ordinal == _target.Parameters.Count)
-            {
-                return IrExpr.Result(_target.Returns);
-            }
-
-            return IrExpr.Param(ordinal, _target.Parameters[ordinal]);
+            _report(Diagnostic.Create(SelDiagnostics.Capture, parameter.Syntax.GetLocation(), _rule, parameter.Parameter.Name));
+            return null;
         }
 
         private IrExpr? TranslateConversion(IConversionOperation conversion)
