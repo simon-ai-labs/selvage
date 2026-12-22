@@ -38,14 +38,14 @@ Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
 
-State: internal pilot `0.1.0-pilot.3`. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+State: version `1.0.0`, without a review by an outside party. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
 ## Setup
 
 **Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
 ```powershell
-dotnet add package Selvage.Build --prerelease
+dotnet add package Selvage.Build
 ```
 
 The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
@@ -71,12 +71,12 @@ The first build of a project builds the Lean library in its `proofs` folder (mea
 
 ### Existing project
 
-`dotnet add package Selvage.Build --prerelease`, then write a rule at a method.
+`dotnet add package Selvage.Build`, then write a rule at a method.
 
 ### New project
 
 ```powershell
-dotnet new install Selvage.Templates::0.1.0-pilot.3
+dotnet new install Selvage.Templates::1.0.0
 dotnet new selvage -n MyProject
 ```
 

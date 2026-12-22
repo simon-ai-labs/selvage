@@ -5,7 +5,7 @@
 **Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
 ```powershell
-dotnet add package Selvage.Build --prerelease
+dotnet add package Selvage.Build
 ```
 
 The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
@@ -29,7 +29,7 @@ Building the image compiles and proves the starter project; if that fails, no im
 it for the session, with the version that the project uses:
 
 ```powershell
-$tools = "$env:USERPROFILE\.nuget\packages\selvage.build\0.1.0-pilot.3\tools"
+$tools = "$env:USERPROFILE\.nuget\packages\selvage.build\1.0.0\tools"
 function selvage { dotnet "$tools\selvage.dll" @args }
 selvage doctor --lock "$tools\toolchain.lock.json"
 ```
@@ -40,7 +40,7 @@ In this repository it is `eng/toolchain.lock.json`.
 ## 2. New project
 
 ```powershell
-dotnet new install Selvage.Templates::0.1.0-pilot.3
+dotnet new install Selvage.Templates::1.0.0
 dotnet new selvage -n MyProject
 ```
 

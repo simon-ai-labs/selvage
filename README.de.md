@@ -33,7 +33,7 @@ Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese
 Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
 Lean wird nichts gebraucht.
 
-Stand: interner Pilot `0.1.0-pilot.3`. Was nachgewiesen ist und was nicht, steht in
+Stand: Version `1.0.0`, ohne Pruefung durch Aussenstehende. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
 ## Installation
@@ -44,7 +44,7 @@ Mit einem aelteren SDK haelt der Build an: Bei einem `net11.0`-Projekt mit dem P
 `Selvage.Sdk`, ist es `SEL4001`.
 
 ```powershell
-dotnet add package Selvage.Build --prerelease
+dotnet add package Selvage.Build
 dotnet build -c Release
 ```
 
