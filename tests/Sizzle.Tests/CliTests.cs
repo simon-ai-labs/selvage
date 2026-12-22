@@ -450,6 +450,24 @@ public sealed class ProberDetailTests
     }
 
     [TestMethod]
+    public void CandidatesOfManyParametersAreSpreadOverAllValuesOfEach()
+    {
+        var types = Enumerable.Repeat(IrType.Int32, 4).ToArray();
+        var rule = Rule(types, IrType.Int32, null, IrExpr.Bool(true));
+
+        var candidates = Prober.Candidates(rule, []);
+
+        Assert.AreEqual(4096, candidates.Count);
+        Assert.AreEqual(4096, candidates.Select(c => string.Join(' ', c)).Distinct().Count());
+        for (var parameter = 0; parameter < types.Length; parameter++)
+        {
+            CollectionAssert.IsSubsetOf(new[] { "-2147483648", "-1", "0", "1", "100", "2147483647" }, candidates.Select(c => c[parameter]).Distinct().ToArray(), $"parameter {parameter}");
+        }
+
+        CollectionAssert.AreEqual(candidates.Select(c => string.Join(' ', c)).ToArray(), Prober.Candidates(rule, []).Select(c => string.Join(' ', c)).ToArray(), "Every run tries the same inputs.");
+    }
+
+    [TestMethod]
     public void CandidatesStopAtTheLimitAndKeepExamplesFirst()
     {
         var rule = Rule([IrType.Int64, IrType.Int64], IrType.Int64, null, IrExpr.Bool(true));

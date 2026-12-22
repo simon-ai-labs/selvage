@@ -196,32 +196,39 @@ public static class Prober
             }
         }
 
-        void Product(int index, List<string> current)
+        // Every combination, or, when there are more than the limit, a selection spread over all of
+        // them: a fixed step without a common divisor visits each combination at most once, so that
+        // no parameter is stuck at its smallest values. The choice is the same in every run.
+        var total = perParameter.Aggregate(BigInteger.One, (product, values) => product * values.Count);
+        var step = BigInteger.One;
+        if (total > limit)
         {
-            if (result.Count >= limit)
+            step = total * 618 / 1000;
+            while (BigInteger.GreatestCommonDivisor(step, total) != 1)
             {
-                return;
-            }
-
-            if (index == perParameter.Count)
-            {
-                if (seen.Add(string.Join(' ', current)))
-                {
-                    result.Add(current.ToList());
-                }
-
-                return;
-            }
-
-            foreach (var value in perParameter[index])
-            {
-                current.Add(value);
-                Product(index + 1, current);
-                current.RemoveAt(current.Count - 1);
+                step++;
             }
         }
 
-        Product(0, []);
+        var position = BigInteger.Zero;
+        for (var visited = BigInteger.Zero; visited < total && result.Count < limit; visited++)
+        {
+            var arguments = new string[perParameter.Count];
+            var rest = position;
+            for (var index = perParameter.Count - 1; index >= 0; index--)
+            {
+                rest = BigInteger.DivRem(rest, perParameter[index].Count, out var choice);
+                arguments[index] = perParameter[index][(int)choice];
+            }
+
+            if (seen.Add(string.Join(' ', arguments)))
+            {
+                result.Add(arguments);
+            }
+
+            position = (position + step) % total;
+        }
+
         return result;
     }
 

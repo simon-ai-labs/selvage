@@ -71,7 +71,8 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | `transition-cases` | `[Transition]` | ein Hilfssatz je Paar aus Zustand und Aktion (hoechstens 64 x 64); jeder Rumpf innerhalb des CIL-Modells |
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples/Examples.cs)
-(zehn Methoden), [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
+(zehn Methoden), [samples/Objects](samples/Objects) (dreissig bewiesene Entscheidungen in Klassen, Records,
+Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
 [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
 Ausserhalb der Automatik (der Build meldet `SIZ3001`): Multiplikation zweier Variablen, Division,
@@ -115,7 +116,7 @@ Schema 3 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kern
 | `pack/Sizzle.Templates` | Projektvorlage: `dotnet new sizzle -n MeinProjekt` |
 | `eng/setup`, `eng/docker` | Einrichtung des Pruefers unter Windows; Kompilierungscontainer |
 | `proofs/` | Lean-Bibliothek `Sizzle` (allgemeine Hilfssaetze und Taktiken); keine Beweise einzelner Methoden |
-| `samples/` | Beispielprojekte: Starter, Examples, Native, Invoice, Filing |
+| `samples/` | Beispielprojekte: Starter, Examples, Objects, Native, Invoice, Filing |
 | `tests/` | Komponententests; Abnahmeskripte liegen unter `samples/*/Acceptance` |
 
 Einstieg: [docs/quickstart.md](docs/quickstart.md).

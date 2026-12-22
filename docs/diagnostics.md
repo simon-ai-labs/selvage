@@ -17,7 +17,7 @@ Every diagnostic blocks the build. There is no switch that lets open proofs pass
 | SIZ1009 | Target method outside the profile |
 | SIZ1010 | Overloaded operator in the contract |
 | SIZ1011 | `dynamic` in the contract |
-| SIZ1101 | The method is outside the CIL model, with the reason: local variables, exception handlers, or an opcode with its offset |
+| SIZ1101 | The method is outside the CIL model, with the reason: local variables, exception handlers, an opcode with its offset, or a static constructor or module initializer that runs before the method |
 
 ## Verification result
 
