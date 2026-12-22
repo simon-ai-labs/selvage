@@ -76,6 +76,7 @@ public static class Codes
     public const string ContractMissing = "SIZ4015";
     public const string ProfileMismatch = "SIZ4016";
     public const string EvidenceTampered = "SIZ4017";
+    public const string InvalidArguments = "SIZ4021";
     public const string Timeout = "SIZ3001";
     public const string EmptyDomain = "SIZ1003";
 }

@@ -14,5 +14,7 @@
     <ProjectReference Include="..\Sizzle.Backend.Lean\Sizzle.Backend.Lean.csproj" />
     <ProjectReference Include="..\Sizzle.Reporting\Sizzle.Reporting.csproj" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <!-- The CLI records generated sources with the same targets as the build. -->
+    <Content Include="..\..\pack\Sizzle.Build\build\Sizzle.Capture.targets" Link="Sizzle.Capture.targets" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

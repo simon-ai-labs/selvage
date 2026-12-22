@@ -64,6 +64,8 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Pflichtregel entfernt | `SIZ4003`, wenn `sizzle.required.json` sie nennt |
 | Freigegebener Vertrag geaendert | `SIZ4004` mit den fehlenden und neuen Klauseln |
 | Pruefung im Release-Build mit `Sizzle.Sdk` abgeschaltet | `SIZ4020` |
+| Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SIZ4021` |
+| Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SIZ4022` |
 
 **Drei allgemeine Beweisverfahren.** Sizzle waehlt nach Signatur und Rumpf, nie nach Namen:
 

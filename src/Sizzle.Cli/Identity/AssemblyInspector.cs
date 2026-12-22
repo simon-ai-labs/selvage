@@ -67,6 +67,19 @@ public static class AssemblyInspector
         }
 
         var provider = new NameProvider(md);
+        return new AssemblyFacts(path, name, sha, mvid, framework, configuration, references, ReadMethods(md, provider)) { Enums = ReadEnums(md, provider) };
+    }
+
+    /// <summary>The methods of an assembly image, without anything that needs its file.</summary>
+    public static IReadOnlyList<MethodFact> Methods(Stream image)
+    {
+        using var pe = new PEReader(image, PEStreamOptions.LeaveOpen);
+        var md = pe.HasMetadata ? pe.GetMetadataReader() : throw new BadImageFormatException("The file contains no .NET metadata.");
+        return ReadMethods(md, new NameProvider(md));
+    }
+
+    private static List<MethodFact> ReadMethods(MetadataReader md, NameProvider provider)
+    {
         var methods = new List<MethodFact>();
         foreach (var typeHandle in md.TypeDefinitions)
         {
@@ -94,7 +107,7 @@ public static class AssemblyInspector
             }
         }
 
-        return new AssemblyFacts(path, name, sha, mvid, framework, configuration, references, methods) { Enums = ReadEnums(md, provider) };
+        return methods;
     }
 
     /// <summary>

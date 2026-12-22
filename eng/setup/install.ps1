@@ -3,7 +3,8 @@
   search path:
 
     %USERPROFILE%\.sizzle\packages  Sizzle.Sdk and Sizzle.Templates from the GitHub release
-    %USERPROFILE%\.sizzle\env.ps1   puts the .NET SDK 11 first for one PowerShell session
+    %USERPROFILE%\.sizzle\sdk       the unpacked Sizzle.Sdk, from which 'sizzle' runs outside a project
+    %USERPROFILE%\.sizzle\env.ps1   for one PowerShell session: the .NET SDK 11 first, and the command 'sizzle'
     %USERPROFILE%\.elan             elan and the pinned Lean toolchain
     %USERPROFILE%\.sizzle\dotnet    .NET SDK 11 (verifier) and 10
 
@@ -63,6 +64,11 @@ $sdkPackage = "Sizzle.Sdk.$Version.nupkg"
 $templatePackage = "Sizzle.Templates.$Version.nupkg"
 Install-ReleaseFile $sdkPackage (Join-Path $packages $sdkPackage)
 Install-ReleaseFile $templatePackage (Join-Path $packages $templatePackage)
+# The command 'sizzle' of env.ps1 must work before the first project has restored the package.
+$unpacked = Join-Path $root "sdk\$Version"
+if (Test-Path $unpacked) { Remove-Item $unpacked -Recurse -Force }
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+[IO.Compression.ZipFile]::ExtractToDirectory((Join-Path $packages $sdkPackage), $unpacked)
 Install-ReleaseFile 'env.ps1' (Join-Path $root 'env.ps1')
 
 # The lock: given explicitly, next to this script (release download), in the repository, or from the release.
@@ -111,4 +117,4 @@ dotnet new install (Join-Path $packages $templatePackage) --force
 if ($LASTEXITCODE -ne 0) { throw "dotnet new install failed with exit code $LASTEXITCODE." }
 
 Write-Output "Sizzle $Version set up under $root."
-Write-Output "Next:  . `"$root\env.ps1`"   then   dotnet new sizzle -n MyProject   and   dotnet build -c Release"
+Write-Output "Next:  . `"$root\env.ps1`"   then   sizzle doctor ,   dotnet new sizzle -n MyProject   and   dotnet build -c Release"

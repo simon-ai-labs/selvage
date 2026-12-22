@@ -53,6 +53,14 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **The build can be bypassed.** `Sizzle.Sdk` refuses a Release build whose verification was switched off
   (SIZ4020), but whoever controls the build can call the compiler alone or replace the tool. What is
   shipped is decided by `sizzle check --delivered`, which does not rely on the build.
+- **The receipt of the build is not signed.** `verified.txt` protects against a run that checked nothing
+  and against old results, not against someone who writes the file.
+- **The recorded SDK is that of the compiler inputs.** In a build it is the SDK that compiled the DLL. For a
+  DLL handed over with `--assembly` or `--delivered` it is the SDK its project was read with; the DLL itself
+  does not say which SDK built it. The proof is about the bytes either way.
+- **Generated sources are compared by method.** That a method of the DLL is missing in the recorded sources is
+  noticed (SIZ4019). `[Verify]` is not compiled into the DLL, so only the capture from the compiler run
+  tells which of them are marked.
 - **The probe process runs the DLL.** Business examples and the counterexample search load the DLL under
   test in a child process. Verify foreign DLLs only in an isolated environment (`eng/docker/`).
 - **Coverage.** The model contains `int32` and `int64` arithmetic, comparisons and branches. Local

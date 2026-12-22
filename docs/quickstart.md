@@ -12,9 +12,16 @@ powershell -ExecutionPolicy Bypass -File install.ps1
 downloads `Sizzle.Sdk` and `Sizzle.Templates` from the release into `%USERPROFILE%\.sizzle\packages`,
 compares them with the release's `SHA256SUMS` and stops on a mismatch, registers the template with
 `dotnet new`, and places Lean (elan) and the .NET SDK 11 under `%USERPROFILE%\.sizzle` and
-`%USERPROFILE%\.elan`. It changes no search path; the Sizzle CLI finds the tools itself.
-`dotnet build` must use the SDK 11: `. $env:USERPROFILE\.sizzle\env.ps1` puts it first for the
-current session.
+`%USERPROFILE%\.elan`. It changes no search path. For the current PowerShell session
+
+```powershell
+. $env:USERPROFILE\.sizzle\env.ps1
+sizzle doctor
+```
+
+puts the SDK 11 first, as `dotnet build` needs it, and defines the command `sizzle`. It runs the CLI of the
+`Sizzle.Sdk` that the nearest `global.json` pins, outside a project the one from the setup. `doctor` then
+checks whether SDK and Lean match the pinned state.
 
 No release is published yet, so the download has not been run. Until then, `bash eng/release/pack.sh`
 builds the release files into `artifacts/release`, and `install.ps1 -PackageSource artifacts\release`
@@ -30,8 +37,10 @@ docker run --rm -v "$PWD:/work" sizzle-build samples/Invoice/Invoice/Invoice.csp
 
 Building the image compiles and proves the starter project; if that fails, no image is produced.
 
-`sizzle doctor --lock eng/toolchain.lock.json` checks whether SDK and Lean match the pinned
-state.
+**Without PowerShell** the CLI is called as `dotnet <Sizzle.Sdk>/tools/sizzle.dll`, where `<Sizzle.Sdk>` is
+the package in the NuGet cache (`~/.nuget/packages/sizzle.sdk/<version>`), and takes the toolchain lock
+explicitly: `--lock <Sizzle.Sdk>/tools/toolchain.lock.json`. The build uses the same file. The PowerShell command adds this
+option itself unless it is given. In this repository the lock is `eng/toolchain.lock.json`.
 
 ## 2. New project
 
@@ -78,17 +87,21 @@ Debug builds do not verify. A Release build with the verification switched off f
 
 ## 5. Release
 
-```bash
-sizzle approve --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle --required sizzle.required.json
-sizzle accept  --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle-accept --required sizzle.required.json
-sizzle check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
+In the project directory, after the first Release build (it creates `proofs`):
+
+```powershell
+sizzle approve --project MyProject.csproj --proofs proofs --out obj/sizzle --required sizzle.required.json
+sizzle accept --project MyProject.csproj --proofs proofs --out obj/sizzle-accept --required sizzle.required.json
+sizzle check --project MyProject.csproj --proofs proofs --out obj/sizzle-accept/run-1 --required sizzle.required.json --delivered MyProject=<shipped.dll>
 ```
+
+Outside PowerShell, add `--lock` as in section 1.
 
 - `approve` records the required rules in `sizzle.required.json`. With the file in the project,
   every build reports `SIZ4003` as soon as one of these rules disappears and `SIZ4004` as soon as one
   of their contracts changes. Approving again prints what changed.
 - `accept` performs two separate fresh runs over all rules and writes `acceptance.json`.
-- `check` repeats only the decision and compares the shipped bytes (`SIZ4002`). It builds nothing. If the
+- `check` repeats only the decision over the evidence in `--out` and compares the shipped bytes (`SIZ4002`). It builds nothing. If the
   build got properties on the command line, add `--compilation obj/sizzle/<Project>.compilation.txt`:
   the file with the compiler inputs that this build left behind.
 

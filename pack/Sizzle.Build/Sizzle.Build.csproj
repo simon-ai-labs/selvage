@@ -14,6 +14,7 @@
   <ItemGroup>
     <None Include="build\Sizzle.Build.props" Pack="true" PackagePath="build" />
     <None Include="build\Sizzle.Build.targets" Pack="true" PackagePath="build" />
+    <None Include="build\Sizzle.Capture.targets" Pack="true" PackagePath="build" />
     <ProjectReference Include="..\..\src\Sizzle.Analyzers\Sizzle.Analyzers.csproj" ReferenceOutputAssembly="false" />
     <None Include="$(ArtifactsPath)\bin\Sizzle.Analyzers\$(Configuration.ToLowerInvariant())\Sizzle.Analyzers.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
   </ItemGroup>

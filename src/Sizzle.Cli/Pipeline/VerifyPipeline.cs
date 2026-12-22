@@ -67,7 +67,32 @@ public static class VerifyPipeline
     public static string ToolVersion { get; } =
         typeof(VerifyPipeline).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
+    /// <summary>Written by a run that proved every rule itself: run, profile, and per assembly name and digest. The build target demands it.</summary>
+    public const string ReceiptFile = "verified.txt";
+
     public static string ProfileDirectory(VerifyOptions o) => Path.Combine(o.OutDir, o.Profile);
+
+    /// <summary>A name that is one directory entry on every system and cannot lead out of its directory.</summary>
+    public static bool IsSimpleName(string name)
+        => name.Length is > 0 and <= 100 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-')
+            && char.IsAsciiLetterOrDigit(name[0]) && char.IsAsciiLetterOrDigit(name[^1]);
+
+    /// <summary>
+    /// The profile names a directory in which results of earlier runs are deleted. It is therefore checked
+    /// before the first change to a file.
+    /// </summary>
+    private static bool RejectProfile(VerifyOptions o)
+    {
+        var problem = !IsSimpleName(o.Profile)
+            ? $"{Codes.CatalogInvalid}: The profile '{o.Profile}' is not a valid name; letters, digits, '.', '_' and '-' are allowed."
+            : o.Projects.Count > 0 ? CodeCatalog.UnknownProfile(o.Profile) : null;
+        if (problem is not null)
+        {
+            WriteLoadErrors(o, [problem]);
+        }
+
+        return problem is not null;
+    }
 
     /// <summary>
     /// Lean files in the proof directory that belong neither to the bundled library nor to the
@@ -97,6 +122,11 @@ public static class VerifyPipeline
     public static async Task<int> ApproveAsync(VerifyOptions o, CancellationToken ct = default)
     {
         var path = o.RequiredPath ?? throw new ArgumentException("approve needs --required <file>.");
+        if (RejectProfile(o))
+        {
+            return ExitCodes.TechnicalError;
+        }
+
         var (inputs, errors) = await LoadAsync(o with { RequiredPath = null }, mayBuild: true, ct).ConfigureAwait(false);
         if (inputs is null)
         {
@@ -140,6 +170,11 @@ public static class VerifyPipeline
             throw new ArgumentException("accept checks every required rule; --rule is only allowed with verify.");
         }
 
+        if (RejectProfile(o))
+        {
+            return ExitCodes.TechnicalError;
+        }
+
         // Nothing of an earlier release run may count for this one, not even if this one ends early.
         var runs = Enumerable.Range(1, 2).Select(i => o with
         {
@@ -148,9 +183,13 @@ public static class VerifyPipeline
             Assemblies = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal),
         }).ToList();
         File.Delete(Path.Combine(Directory.CreateDirectory(o.OutDir).FullName, "acceptance.json"));
-        foreach (var directory in runs.Select(ProfileDirectory).Where(Directory.Exists))
+        foreach (var run in runs)
         {
-            Directory.Delete(directory, recursive: true);
+            DeleteDecision(run);
+            foreach (var job in JobDirectories(ProfileDirectory(run)))
+            {
+                DeleteJob(job);
+            }
         }
 
         var documents = new List<ResultDocument?>();
@@ -258,6 +297,12 @@ public static class VerifyPipeline
     private sealed record Inputs(Catalog Catalog, ToolchainLock Lock, BoundContracts Contracts)
     {
         public IReadOnlyDictionary<string, CodeRule> Sources { get; init; } = new Dictionary<string, CodeRule>();
+
+        /// <summary>The DLLs the caller named with <c>--assembly</c>, without those the projects contributed.</summary>
+        public IReadOnlyDictionary<string, string> DeclaredAssemblies { get; init; } = new Dictionary<string, string>();
+
+        /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name. From a contract project it holds for every assembly.</summary>
+        public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
     }
 
     /// <param name="mayBuild">False for a decision about an existing delivery: then no project is built.</param>
@@ -266,13 +311,14 @@ public static class VerifyPipeline
         var errors = new List<string>();
         var supplied = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal);
         var before = supplied.Values.Concat(o.Delivered.Values).Distinct().Where(File.Exists).ToDictionary(p => p, Hashing.Sha256File);
+        var access = new ProjectAccess(mayBuild, supplied.Concat(o.Delivered.Where(d => !supplied.ContainsKey(d.Key))).ToDictionary(), o.Compilations);
         Catalog? catalog = null;
         ToolchainLock? toolLock = null;
         CodeCatalogResult? code = null;
         if (o.Projects.Count > 0)
         {
             // Required set from the source code: every method with [Verify] is a required rule.
-            code = await CodeCatalog.BuildAsync(o.Projects, o.Profile, new ProjectAccess(mayBuild, supplied.Concat(o.Delivered.Where(d => !supplied.ContainsKey(d.Key))).ToDictionary(), o.Compilations), ct).ConfigureAwait(false);
+            code = await CodeCatalog.BuildAsync(o.Projects, o.Profile, access, ct).ConfigureAwait(false);
             errors.AddRange(code.Errors);
             catalog = code.Catalog;
             foreach (var (name, path) in code.Assemblies)
@@ -338,9 +384,9 @@ public static class VerifyPipeline
         try
         {
             toolLock = EvidenceJson.Read<ToolchainLock>(await File.ReadAllTextAsync(o.LockPath, ct).ConfigureAwait(false));
-            if (toolLock.Schema != ToolchainLock.SchemaId)
+            if (LockProblem(toolLock) is { } problem)
             {
-                errors.Add($"{Codes.ToolchainMismatch}: Unknown schema of the toolchain lock '{toolLock.Schema}'.");
+                errors.Add($"{Codes.ToolchainMismatch}: {problem}");
             }
         }
         catch (Exception e) when (e is IOException or System.Text.Json.JsonException)
@@ -355,7 +401,7 @@ public static class VerifyPipeline
         }
         else if (o.ContractsProject is not null)
         {
-            contracts = await ContractProject.BindAsync(Path.GetFullPath(o.ContractsProject), o.ContractsConfiguration, o.ContractsFramework, ct).ConfigureAwait(false);
+            contracts = await ContractProject.BindAsync(Path.GetFullPath(o.ContractsProject), o.ContractsConfiguration, o.ContractsFramework, null, access, ct).ConfigureAwait(false);
             errors.AddRange(contracts.Errors);
         }
         else if (catalog is not null && CatalogLoader.RequiredSet(catalog, o.Profile).Any(r => r.Rule.Statement.Kind == "contract"))
@@ -364,12 +410,24 @@ public static class VerifyPipeline
         }
 
         return errors.Count == 0 && catalog is not null && toolLock is not null
-            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>() }, errors)
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>() }, errors)
             : (null, errors);
     }
 
+    /// <summary>What makes a toolchain lock unusable for this version of Sizzle, the same for doctor, verify and check.</summary>
+    public static string? LockProblem(ToolchainLock toolLock)
+        => toolLock.Schema != ToolchainLock.SchemaId ? $"Unknown schema of the toolchain lock '{toolLock.Schema}'."
+            : toolLock.VerifyReportSchema != LeanRunner.ReportSchema ? $"The toolchain lock demands reports in the schema '{toolLock.VerifyReportSchema}'; this version writes {LeanRunner.ReportSchema}."
+            : !toolLock.VerifierSdk.Accepts(toolLock.VerifierSdk.Version) ? $"The toolchain lock pins no readable .NET SDK version: '{toolLock.VerifierSdk.Version}'."
+            : null;
+
     public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct = default)
     {
+        if (RejectProfile(o))
+        {
+            return ExitCodes.TechnicalError;
+        }
+
         DeleteDecision(o);
         var (inputs, errors) = await LoadAsync(o, mayBuild: true, ct).ConfigureAwait(false);
         if (inputs is not null && o.OnlyRules is not null)
@@ -421,9 +479,9 @@ public static class VerifyPipeline
         if (o.Projects.Count > 0 && Directory.Exists(directory))
         {
             var current = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
-            foreach (var stale in Directory.EnumerateDirectories(directory).Where(d => !current.Contains(Path.GetFileName(d)) && File.Exists(Path.Combine(d, "evidence.json"))))
+            foreach (var stale in JobDirectories(directory).Where(d => !current.Contains(Path.GetFileName(d))))
             {
-                Directory.Delete(stale, recursive: true);
+                DeleteJob(stale);
             }
         }
 
@@ -436,11 +494,7 @@ public static class VerifyPipeline
 
             var watch = Stopwatch.StartNew();
             var jobDirectory = Path.Combine(directory, rule.Id);
-            if (Directory.Exists(jobDirectory))
-            {
-                Directory.Delete(jobDirectory, recursive: true);
-            }
-
+            DeleteJob(jobDirectory);
             Directory.CreateDirectory(jobDirectory);
             if (o.Format != "msbuild")
             {
@@ -456,7 +510,7 @@ public static class VerifyPipeline
             }
         }
 
-        return await DecideAsync(o, inputs, ct).ConfigureAwait(false);
+        return await DecideAsync(o, inputs, ct, ownRun: true).ConfigureAwait(false);
     }
 
     private static async Task<JobEvidence> RunJobAsync(VerifyOptions o, Inputs inputs, CatalogRule rule, string profile, LeanRunner runner,
@@ -478,7 +532,7 @@ public static class VerifyPipeline
             ProofModule = rule.Proof.Module,
             ProofTheorem = rule.Proof.Theorem,
             ProofTreeSha256 = proofTree,
-            Tool = tool,
+            Tool = tool is null ? null : tool with { SdkVersion = inputs.Sdks.GetValueOrDefault(rule.Target.Assembly) ?? inputs.Contracts.SdkVersion },
         };
         JobEvidence Fail(ResultStatus status, string code, string message) => evidence with { Failure = new PipelineFailure(status, code, message) };
 
@@ -603,13 +657,12 @@ public static class VerifyPipeline
             ApplicationProofFiles = ApplicationProofFiles(o.ProofRoot),
             Run = o.RunId,
         };
-        var generated = Path.Combine(o.ProofRoot, LeanEmitter.GeneratedNamespace);
-        Directory.CreateDirectory(generated);
-        var hullPath = Path.Combine(generated, rule.Id + ".lean");
+        // Lean checks the file in the output of this run. A place shared through the proof package could be
+        // overwritten by another run between writing and checking.
+        var hullPath = Path.Combine(jobDirectory, "hull.lean");
         if (hull is not null)
         {
             await File.WriteAllTextAsync(hullPath, hull, ct).ConfigureAwait(false);
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "hull.lean"), hull, ct).ConfigureAwait(false);
             evidence = evidence with { HullTheorem = LeanEmitter.HullTheorem(rule.Id), HullSha256 = Hashing.Sha256Hex(hull) };
         }
 
@@ -674,6 +727,7 @@ public static class VerifyPipeline
                 ["hull"] = evidence.HullSha256!,
                 ["proofs"] = proofTree,
                 ["lean"] = tool.LeanToolchain,
+                ["sdk"] = evidence.Tool!.SdkVersion ?? "",
                 ["sizzle"] = tool.SizzleVersion,
                 ["profile"] = profile,
             }),
@@ -686,6 +740,11 @@ public static class VerifyPipeline
     /// </summary>
     public static async Task<int> DecideAsync(VerifyOptions o, CancellationToken ct = default)
     {
+        if (RejectProfile(o))
+        {
+            return ExitCodes.TechnicalError;
+        }
+
         DeleteDecision(o);
         var (inputs, errors) = await LoadAsync(o, mayBuild: false, ct).ConfigureAwait(false);
         if (inputs is null)
@@ -703,10 +762,38 @@ public static class VerifyPipeline
     {
         if (Directory.Exists(ProfileDirectory(o)))
         {
-            foreach (var name in new[] { "result.json", "report.md", "report.sarif" })
+            foreach (var name in new[] { "result.json", "report.md", "report.sarif", ReceiptFile })
             {
                 File.Delete(Path.Combine(ProfileDirectory(o), name));
             }
+        }
+    }
+
+    /// <summary>Everything a run writes for one rule.</summary>
+    private static readonly string[] JobFiles = ["evidence.json", "subject.json", "hull.lean", "lean.raw.json", "lean.stderr.txt", "probe-input.txt"];
+
+    /// <summary>The directories in which a run left evidence.</summary>
+    private static List<string> JobDirectories(string profileDirectory)
+        => Directory.Exists(profileDirectory)
+            ? Directory.EnumerateDirectories(profileDirectory).Where(d => File.Exists(Path.Combine(d, "evidence.json"))).ToList()
+            : [];
+
+    /// <summary>Removes the output for one rule. Only files that Sizzle writes are deleted; a directory with anything else in it stays.</summary>
+    private static void DeleteJob(string jobDirectory)
+    {
+        if (!Directory.Exists(jobDirectory))
+        {
+            return;
+        }
+
+        foreach (var name in JobFiles)
+        {
+            File.Delete(Path.Combine(jobDirectory, name));
+        }
+
+        if (!Directory.EnumerateFileSystemEntries(jobDirectory).Any())
+        {
+            Directory.Delete(jobDirectory);
         }
     }
 
@@ -756,7 +843,8 @@ public static class VerifyPipeline
     private static int Token(SubjectIdentity subject)
         => int.Parse(subject.MethodToken.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
 
-    private static async Task<int> DecideAsync(VerifyOptions o, Inputs inputs, CancellationToken ct)
+    /// <param name="ownRun">True if the evidence was just produced by this run; only then a receipt is written.</param>
+    private static async Task<int> DecideAsync(VerifyOptions o, Inputs inputs, CancellationToken ct, bool ownRun = false)
     {
         var directory = ProfileDirectory(o);
         var bundles = new List<EvidenceBundle>();
@@ -789,22 +877,37 @@ public static class VerifyPipeline
             }
         }
 
-        // Everything declared must exist and belong to the required set: an input that is not checked is an error.
-        var assemblies = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Target.Assembly).Concat(o.Assemblies.Keys).ToHashSet(StringComparer.Ordinal);
-        var delivered = new Dictionary<string, (string Path, byte[] Image)>(StringComparer.Ordinal);
-        foreach (var (name, path) in o.Delivered.Count > 0 ? o.Delivered : o.Assemblies)
+        // Everything declared, in either list, must exist and belong to the required set: an input that is not
+        // checked is an error. The names allowed come from the rules alone, never from the inputs.
+        var assemblies = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Target.Assembly).ToHashSet(StringComparer.Ordinal);
+        foreach (var (option, name) in inputs.DeclaredAssemblies.Keys.Select(n => ("--assembly", n)).Concat(o.Delivered.Keys.Select(n => ("--delivered", n))).Where(d => !assemblies.Contains(d.n)))
         {
-            if (!assemblies.Contains(name))
-            {
-                problems.Add($"{Codes.SubjectMismatch}: --delivered names the assembly '{name}', which no required rule belongs to.");
-            }
-            else if (File.Exists(path))
+            problems.Add($"{Codes.SubjectMismatch}: {option} names the assembly '{name}', which no required rule belongs to.");
+        }
+
+        var delivered = new Dictionary<string, (string Path, byte[] Image)>(StringComparer.Ordinal);
+        foreach (var (name, path) in (o.Delivered.Count > 0 ? o.Delivered : o.Assemblies).Where(d => assemblies.Contains(d.Key)))
+        {
+            if (File.Exists(path))
             {
                 delivered[name] = (path, await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false));
             }
             else
             {
                 problems.Add($"{Codes.SubjectMismatch}: The delivery DLL '{path}' was not found.");
+            }
+        }
+
+        // With a separate delivery the DLLs named with --assembly are compared as well: both sides must be the same bytes.
+        foreach (var (name, path) in inputs.DeclaredAssemblies.Where(d => o.Delivered.Count > 0 && assemblies.Contains(d.Key)))
+        {
+            if (!File.Exists(path))
+            {
+                problems.Add($"{Codes.SubjectMismatch}: The DLL '{path}' named with --assembly was not found.");
+            }
+            else if (delivered.TryGetValue(name, out var shipped) && Hashing.Sha256File(path) != Hashing.Sha256Hex(shipped.Image))
+            {
+                problems.Add($"{Codes.SubjectMismatch}: The DLL '{path}' named with --assembly and the delivered DLL '{shipped.Path}' are not the same.");
             }
         }
 
@@ -822,6 +925,12 @@ public static class VerifyPipeline
         await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, ToolVersion), ct).ConfigureAwait(false);
+        if (ownRun && result.Released && result.Results.All(r => r.Run == o.RunId))
+        {
+            var proven = result.Results.Select(r => $"{o.RunId} {o.Profile} {r.Subject!.AssemblyName} {r.Subject.AssemblySha256}").Distinct(StringComparer.Ordinal);
+            await File.WriteAllLinesAsync(Path.Combine(directory, ReceiptFile), proven, ct).ConfigureAwait(false);
+        }
+
         if (o.Format == "msbuild")
         {
             WriteBuildDiagnostics(o, inputs, result);

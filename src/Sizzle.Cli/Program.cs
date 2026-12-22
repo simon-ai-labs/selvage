@@ -23,10 +23,11 @@ public static class Program
                               [--compilation <file>]   compiler inputs that the build target captured; the project is not built again
                               Rules are written as [Verify] with Spec.Requires/Spec.Ensures in the methods; Sizzle generates the proof.
           sizzle accept    (like verify) release run: two separate fresh runs over all rules (no --rule), both must prove everything
-          sizzle approve   --project <project.csproj> --required <file>  records the required rules and their contracts as the required set
+          sizzle approve   --project <project.csproj> --lock <file> --proofs <directory> --out <directory> --required <file>
+                              Records the required rules and their contracts as the required set.
           sizzle verify    --catalog <file> --lock <file> --profile <name> --proofs <directory> --out <directory>
                               --assembly <Name>=<path.dll> [--contracts <project.csproj>] [--delivered <Name>=<path.dll>]
-                              [--rule <ID>]... [--timeout <seconds>] [--no-probe] [--lake <path>]
+                              [--rule <ID>]... [--timeout <seconds>] [--run <name>] [--no-probe] [--lake <path>]
           sizzle catalog   --project <project.csproj>... [--profile <name>] [--out <file>]
                               Writes the required set derived from the source code.
           sizzle check     (like verify) only decides on existing evidence; re-verifies nothing and builds nothing
@@ -37,8 +38,9 @@ public static class Program
 
     public static async Task<int> Main(string[] args)
     {
-        // Help is answered before any argument of the command is read, wherever it stands.
-        if (args.Length == 0 || args[0] is "help" || args.Any(a => a is "-h" or "--help"))
+        // Only a request for help and nothing else is answered with success. As the value of an option, or next
+        // to other arguments, the word must not turn a verification into a run that checked nothing.
+        if (args.Length == 0 || args is ["help" or "-h" or "--help"] or [_, "-h" or "--help"])
         {
             Console.Out.WriteLine(Usage);
             return args.Length == 0 ? ExitCodes.TechnicalError : 0;
@@ -67,7 +69,7 @@ public static class Program
         }
         catch (ArgumentException e)
         {
-            Console.Error.WriteLine("Error: " + e.Message);
+            Console.Error.WriteLine($"Error: {Codes.InvalidArguments}: {e.Message}");
             return ExitCodes.TechnicalError;
         }
     }
@@ -90,7 +92,7 @@ public static class Program
 
     private static int Unknown(string command)
     {
-        Console.Error.WriteLine($"Unknown command '{command}'.\n\n{Usage}");
+        Console.Error.WriteLine($"Error: {Codes.InvalidArguments}: Unknown command '{command}'.\n\n{Usage}");
         return ExitCodes.TechnicalError;
     }
 
@@ -116,7 +118,12 @@ public static class Program
         };
         if (a.Single("timeout") is { } timeout)
         {
-            options = options with { Timeout = TimeSpan.FromSeconds(int.Parse(timeout, System.Globalization.CultureInfo.InvariantCulture)) };
+            options = options with { Timeout = TimeSpan.FromSeconds(Seconds(timeout)) };
+        }
+
+        if (a.Single("run") is { } run)
+        {
+            options = options with { RunId = VerifyPipeline.IsSimpleName(run) ? run : throw new ArgumentException($"--run expects a name of letters, digits, '.', '_' and '-': '{run}'.") };
         }
 
         if (a.Single("lake") is { } lake)
@@ -127,6 +134,14 @@ public static class Program
         a.RejectUnused();
         return options;
     }
+
+    /// <summary>Largest value of <c>--timeout</c>: one day.</summary>
+    public const int MaxTimeoutSeconds = 86_400;
+
+    private static int Seconds(string text)
+        => int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var seconds) && seconds is >= 1 and <= MaxTimeoutSeconds
+            ? seconds
+            : throw new ArgumentException($"--timeout expects whole seconds from 1 to {MaxTimeoutSeconds}: '{text}'.");
 
     /// <summary>Writes the required set derived from the source code, for example for a review.</summary>
     private static async Task<int> CatalogAsync(Arguments a)
@@ -267,6 +282,10 @@ public static class Program
         {
             toolLock = EvidenceJson.Read<ToolchainLock>(await File.ReadAllTextAsync(a.Required("lock")).ConfigureAwait(false));
             Line(true, $"Toolchain lock read: {toolLock.LeanToolchain}, .NET SDK {toolLock.VerifierSdk.Version}");
+            if (VerifyPipeline.LockProblem(toolLock) is { } problem)
+            {
+                Line(false, problem);
+            }
         }
         catch (Exception e) when (e is IOException or System.Text.Json.JsonException)
         {
@@ -294,13 +313,13 @@ public static class Program
             Line(true, $"Lean toolchain {lean.Value} found");
         }
 
-        var sdk = await ProcessRunner.RunAsync("dotnet", ["--list-sdks"], null, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
-        var sdks = sdk.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.Split(' ')[0]).ToList();
+        // The SDK that a build started here would use (global.json decides). That the right one is installed
+        // somewhere is not enough.
+        var sdk = await ProcessRunner.RunAsync("dotnet", ["--version"], null, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
         if (toolLock is not null)
         {
-            var wanted = toolLock.VerifierSdk.Version;
-            var band = wanted[..wanted.LastIndexOf('.')];
-            Line(sdks.Any(s => s.StartsWith(band, StringComparison.Ordinal)), $".NET SDK {wanted} for the verifier (present: {string.Join(", ", sdks)})");
+            var selected = sdk.ExitCode == 0 ? sdk.StandardOutput.Trim() : null;
+            Line(toolLock.VerifierSdk.Accepts(selected), $".NET SDK {toolLock.VerifierSdk.Version} for the verifier, rollForward {toolLock.VerifierSdk.RollForward} (selected here: {selected ?? "none"})");
         }
 
         if (proofRoot is { } proofs)

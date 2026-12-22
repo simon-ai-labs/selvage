@@ -1,0 +1,11 @@
+# Expected result of every method for every build of run.sh, read by eng/acceptance/check.py.
+# Recorded from a real run (ACCEPTANCE_RECORD=1) and reviewed against the sources: every refuted line is the
+# defective return statement of its variant. A new method or a new input is entered here by hand after review.
+# variant	signature	verdict	source	input
+Reference	System.Int32 Filing.Core::Decide(System.Int32,System.Int32)	proven	-	-
+M1	System.Int32 Filing.Core::Decide(System.Int32,System.Int32)	refuted	Decide.cs:118	state = 2, action = 2
+M2	System.Int32 Filing.Core::Decide(System.Int32,System.Int32)	refuted	Decide.cs:104	state = 0, action = 0
+M3	System.Int32 Filing.Core::Decide(System.Int32,System.Int32)	refuted	Decide.cs:140	state = 2, action = 5
+M4	System.Int32 Filing.Core::Decide(System.Int32,System.Int32)	refuted	Decide.cs:83	state = 6, action = 4
+M5	System.Int32 Filing.Core::Decide(System.Int32,System.Int32)	refuted	Decide.cs:138	state = 2, action = 4
+M6	System.Int32 Filing.Core::Decide(System.Int32,System.Int32)	refuted	Decide.cs:90	state = 11, action = 4

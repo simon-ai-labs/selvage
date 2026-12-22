@@ -9,7 +9,7 @@ namespace Sizzle.Evidence;
 /// </summary>
 public sealed record JobEvidence
 {
-    public const string SchemaId = "sizzle.evidence/2";
+    public const string SchemaId = "sizzle.evidence/3";
 
     [JsonRequired] public string Schema { get; init; } = "";
     [JsonRequired] public string Rule { get; init; } = "";

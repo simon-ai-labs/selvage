@@ -112,7 +112,7 @@ public sealed class EvaluatorTests
             ProofModule = "Invoice.Outstanding",
             ProofTheorem = "Invoice.Outstanding.obligation",
             ProofTreeSha256 = new string('b', 64),
-            Tool = new ToolIdentity { LeanToolchain = "leanprover/lean4:v4.35.0", SizzleVersion = "0.1.0" },
+            Tool = new ToolIdentity { LeanToolchain = "leanprover/lean4:v4.35.0", SizzleVersion = "0.1.0", SdkVersion = "11.0.100" },
             Verifier = VerifyPipeline.DecodeRaw(raw),
             RawReport = "lean.raw.json",
             RawReportSha256 = Hashing.Sha256Hex(raw),
@@ -159,6 +159,45 @@ public sealed class EvaluatorTests
         Assert.IsTrue(doc.Released);
         CollectionAssert.AreEqual(new[] { "Quot.sound", "propext" }, doc.Results[0].Axioms);
     }
+
+    [TestMethod]
+    public void EvidenceNeedsTheSdkTheLockAdmits()
+    {
+        ResultDocument With(string? sdk) => Evaluate(Bundle(change: e => e with { Tool = e.Tool! with { SdkVersion = sdk } }));
+
+        Assert.IsTrue(With("11.0.107").Released, "A patch of the pinned feature band is admitted by rollForward patch.");
+        AssertRejected(With(null), ResultStatus.Error, Codes.ToolchainMismatch, ExitCodes.TechnicalError);
+        StringAssert.Contains(With(null).Results[0].Reason, "(not recorded)");
+        AssertRejected(With("11.0.200"), ResultStatus.Error, Codes.ToolchainMismatch, ExitCodes.TechnicalError);
+        AssertRejected(With("10.0.405"), ResultStatus.Error, Codes.ToolchainMismatch, ExitCodes.TechnicalError);
+    }
+
+    [TestMethod]
+    [DataRow("11.0.105", "patch", "11.0.105", true)]
+    [DataRow("11.0.105", "patch", "11.0.199", true)]
+    [DataRow("11.0.105", "patch", "11.0.104", false, DisplayName = "older patch")]
+    [DataRow("11.0.105", "patch", "11.0.200", false, DisplayName = "next feature band")]
+    [DataRow("11.0.105", "latestPatch", "11.0.110", true)]
+    [DataRow("11.0.105", "disable", "11.0.105", true)]
+    [DataRow("11.0.105", "disable", "11.0.106", false)]
+    [DataRow("11.0.105", "feature", "11.0.200", true)]
+    [DataRow("11.0.105", "latestFeature", "11.1.100", false)]
+    [DataRow("11.0.105", "minor", "11.1.100", true)]
+    [DataRow("11.0.105", "latestMinor", "12.0.100", false)]
+    [DataRow("11.0.105", "major", "12.0.100", true)]
+    [DataRow("11.0.105", "latestMajor", "10.0.400", false)]
+    [DataRow("11.0.105", "sometimes", "11.0.106", false, DisplayName = "unknown policy")]
+    [DataRow("11.0.105", "latestMajor", "12.0.100-preview.1", false, DisplayName = "preview that is not pinned")]
+    [DataRow("11.0.100-rc.1", "patch", "11.0.100-rc.1", true)]
+    [DataRow("11.0.100-rc.1", "patch", "11.0.100-rc.2", false)]
+    [DataRow("11.0.100-rc.1", "patch", "11.0.100", true)]
+    [DataRow("11.0.105", "patch", null, false)]
+    [DataRow("11.0.105", "patch", "", false)]
+    [DataRow("11.0.105", "patch", "11.0", false)]
+    [DataRow("11.0", "major", "11.0.100", false, DisplayName = "unreadable lock")]
+    [DataRow("11.0", "major", "11.0", false, DisplayName = "unreadable lock and SDK")]
+    public void LockedSdkAdmitsWhatItsRollForwardSays(string pinned, string rollForward, string? sdk, bool admitted)
+        => Assert.AreEqual(admitted, new LockedSdk { Version = pinned, RollForward = rollForward }.Accepts(sdk));
 
     [TestMethod]
     public void MissingResultIsAnError()

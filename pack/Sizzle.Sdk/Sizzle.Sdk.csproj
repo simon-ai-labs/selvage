@@ -22,12 +22,19 @@
     <ProjectReference Include="..\..\src\Sizzle.Cli\Sizzle.Cli.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" UndefineProperties="TargetFramework" />
     <None Include="Sdk\**" Pack="true" PackagePath="Sdk" />
     <None Include="..\Sizzle.Build\build\**" Pack="true" PackagePath="targets" Visible="false" />
-    <None Include="$(ArtifactsPath)\bin\Sizzle.Analyzers\$(Cfg)\Sizzle.Analyzers.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
-    <None Include="$(ArtifactsPath)\bin\Sizzle.Contracts\$(Cfg)\Sizzle.Contracts.dll" Pack="true" PackagePath="lib/netstandard2.0" Visible="false" />
-    <None Include="$(ArtifactsPath)\bin\Sizzle.Cli\$(Cfg)\**" Exclude="$(ArtifactsPath)\bin\Sizzle.Cli\$(Cfg)\**\*.pdb" Pack="true" PackagePath="tools" Visible="false" />
     <None Include="..\..\eng\toolchain.lock.json" Pack="true" PackagePath="tools" Visible="false" />
     <None Include="..\..\proofs\Sizzle.lean;..\..\proofs\lean-toolchain;..\..\proofs\lake-manifest.json" Pack="true" PackagePath="lean" Visible="false" />
     <!-- The conformance cases are a self-test of this repository; no project needs to build them. -->
     <None Include="..\..\proofs\Sizzle\**\*.lean" Exclude="..\..\proofs\Sizzle\Cil\Conformance*.lean" Pack="true" PackagePath="lean/Sizzle" Visible="false" />
   </ItemGroup>
+  <!-- The build outputs are collected when packing, after the referenced projects are built. Collected
+       during evaluation, a clean checkout would yield a package without the CLI. -->
+  <Target Name="_SizzleCollectBuildOutput" BeforeTargets="_GetPackageFiles">
+    <ItemGroup>
+      <None Include="$(ArtifactsPath)\bin\Sizzle.Analyzers\$(Cfg)\Sizzle.Analyzers.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+      <None Include="$(ArtifactsPath)\bin\Sizzle.Contracts\$(Cfg)\Sizzle.Contracts.dll" Pack="true" PackagePath="lib/netstandard2.0" Visible="false" />
+      <None Include="$(ArtifactsPath)\bin\Sizzle.Cli\$(Cfg)\**" Exclude="$(ArtifactsPath)\bin\Sizzle.Cli\$(Cfg)\**\*.pdb" Pack="true" PackagePath="tools" Visible="false" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(ArtifactsPath)\bin\Sizzle.Cli\$(Cfg)\sizzle.dll')" Text="The Sizzle CLI was not built; the package would not be usable." />
+  </Target>
 </Project>
