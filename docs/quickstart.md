@@ -74,7 +74,7 @@ dotnet build -c Release
 
 Sizzle generates the proof, Lean checks it against the built DLL. Results are under
 `obj/sizzle/net11-release/` (`result.json` in schema 3, `report.md`, the evidence per rule).
-Debug builds do not verify.
+Debug builds do not verify. A Release build with the verification switched off fails (`SIZ4020`).
 
 ## 5. Release
 
@@ -85,9 +85,12 @@ sizzle check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --de
 ```
 
 - `approve` records the required rules in `sizzle.required.json`. With the file in the project,
-  every build reports `SIZ4003` as soon as one of these rules disappears.
-- `accept` performs two separate fresh runs and writes `acceptance.json`.
-- `check` repeats only the decision and compares the shipped bytes (`SIZ4002`).
+  every build reports `SIZ4003` as soon as one of these rules disappears and `SIZ4004` as soon as one
+  of their contracts changes. Approving again prints what changed.
+- `accept` performs two separate fresh runs over all rules and writes `acceptance.json`.
+- `check` repeats only the decision and compares the shipped bytes (`SIZ4002`). It builds nothing. If the
+  build got properties on the command line, add `--compilation obj/sizzle/<Project>.compilation.txt`:
+  the file with the compiler inputs that this build left behind.
 
 ## First run
 

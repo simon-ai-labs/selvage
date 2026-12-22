@@ -33,6 +33,9 @@ public sealed record CodeRule
     public string? Level { get; init; }
     public int Version { get; init; } = 1;
     public List<CatalogExample> Examples { get; init; } = [];
+    /// <summary>The clauses as written, with uniform white space, for an approval and its diff.</summary>
+    public List<string> Clauses { get; init; } = [];
+
     /// <summary>The automatically generated proof, if the automation covers the method.</summary>
     public string? AutoProof { get; init; }
 
@@ -55,6 +58,72 @@ public sealed record CodeRule
 }
 
 /// <summary>
+/// How projects may be read. <paramref name="Supplied"/> are the DLLs (assembly name to path) that the
+/// caller handed over: a project that would write one of them is not built. <paramref name="Compilations"/>
+/// are files with captured compiler inputs.
+/// </summary>
+public sealed record ProjectAccess(bool MayBuild, IReadOnlyDictionary<string, string> Supplied, IReadOnlyList<string> Compilations)
+{
+    public static ProjectAccess Build { get; } = new(true, new Dictionary<string, string>(), []);
+}
+
+/// <summary>
+/// What the compiler received: sources, references and the options that decide what the text means. Taken
+/// from the build itself (<see cref="Read"/>) or asked of MSBuild.
+/// </summary>
+public sealed record CompilationInputs
+{
+    public required string Project { get; init; }
+    public required string AssemblyName { get; init; }
+    public required string TargetPath { get; init; }
+    public required string LangVersion { get; init; }
+    public required string CheckedArithmetic { get; init; }
+    public required IReadOnlyList<string> Defines { get; init; }
+    public required IReadOnlyList<string> Sources { get; init; }
+    public required IReadOnlyList<string> References { get; init; }
+
+    /// <summary>
+    /// Reads the file that the build target writes after the compilation, one <c>key=value</c> per line.
+    /// A missing key or a listed file that does not exist is an error: the contract would be bound
+    /// against something else than the build compiled.
+    /// </summary>
+    public static (CompilationInputs? Inputs, string? Problem) Read(string file)
+    {
+        if (!File.Exists(file))
+        {
+            return (null, $"The compiler inputs '{file}' were not found.");
+        }
+
+        var values = File.ReadAllLines(file).Where(l => l.Length > 0).Select(l => l.Split('=', 2)).ToLookup(p => p[0], p => p.Length == 2 ? p[1] : "", StringComparer.Ordinal);
+        string[] single = ["project", "assemblyName", "targetPath", "langVersion", "checked"];
+        if (single.FirstOrDefault(k => values[k].Count() != 1) is { } key)
+        {
+            return (null, $"The compiler inputs '{file}' name '{key}' {values[key].Count()} times instead of once.");
+        }
+
+        string One(string name) => values[name].Single();
+        if (One("project").Length == 0 || One("assemblyName").Length == 0 || !values["compile"].Any() || !values["reference"].Any())
+        {
+            return (null, $"The compiler inputs '{file}' are incomplete.");
+        }
+
+        return values["compile"].Concat(values["reference"]).FirstOrDefault(p => !File.Exists(p)) is { } missing
+            ? (null, $"The compiler inputs '{file}' name '{missing}', which does not exist.")
+            : (new CompilationInputs
+            {
+                Project = Path.GetFullPath(One("project")),
+                AssemblyName = One("assemblyName"),
+                TargetPath = One("targetPath"),
+                LangVersion = One("langVersion"),
+                CheckedArithmetic = One("checked"),
+                Defines = values["define"].Where(d => d.Length > 0).ToList(),
+                Sources = values["compile"].ToList(),
+                References = values["reference"].ToList(),
+            }, null);
+    }
+}
+
+/// <summary>
 /// Binds a contract project (LS-14): MSBuild supplies sources, references and options of the
 /// built project, Roslyn resolves all symbols, the binder translates only recognised
 /// operations. Contract lambdas are never executed in the process.
@@ -64,7 +133,11 @@ public static class ContractProject
     public static Task<BoundContracts> BindAsync(string projectPath, string configuration, CancellationToken ct = default)
         => BindAsync(projectPath, configuration, null, ct);
 
-    public static async Task<BoundContracts> BindAsync(string projectPath, string configuration, string? targetFramework, CancellationToken ct = default)
+    public static Task<BoundContracts> BindAsync(string projectPath, string configuration, string? targetFramework, CancellationToken ct = default)
+        => BindAsync(projectPath, configuration, targetFramework, null, ProjectAccess.Build, ct);
+
+    public static async Task<BoundContracts> BindAsync(string projectPath, string configuration, string? targetFramework,
+        CompilationInputs? captured, ProjectAccess access, CancellationToken ct = default)
     {
         var errors = new List<string>();
         if (!File.Exists(projectPath))
@@ -72,63 +145,42 @@ public static class ContractProject
             return Failed($"The contract project '{projectPath}' was not found.");
         }
 
-        var arguments = new List<string>
+        var inputs = captured;
+        if (inputs is null)
         {
-            "msbuild", Path.GetFullPath(projectPath), "-restore", "-nologo", "-v:q", "-t:Build", "-p:Configuration=" + configuration,
-            "-getItem:Compile", "-getItem:ReferencePath",
-            "-getProperty:AssemblyName", "-getProperty:DefineConstants", "-getProperty:LangVersion",
-            "-getProperty:CheckForOverflowUnderflow", "-getProperty:Nullable", "-getProperty:TargetPath",
-        };
-        var inner = new Dictionary<string, string?> { ["SIZZLE_INNER"] = "1" };
-        var workingDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath));
-        if (targetFramework is not null)
-        {
-            // Restore without a target framework first: as a global property it would also be passed
-            // on to referenced projects (netstandard2.0) and corrupt their restore.
-            var restore = await ProcessRunner.RunAsync("dotnet", ["restore", Path.GetFullPath(projectPath), "-nologo", "-v:q"], workingDirectory,
-                TimeSpan.FromMinutes(10), inner, ct).ConfigureAwait(false);
-            if (!restore.Started || restore.TimedOut || restore.ExitCode != 0)
+            // A project whose DLL was supplied is only read: building it would replace that DLL.
+            string? problem;
+            var build = access.MayBuild;
+            if (build && access.Supplied.Count > 0)
             {
-                return Failed("The project cannot be restored: " + Tail(restore.StandardOutput + restore.StandardError));
+                (inputs, problem) = await AskAsync(projectPath, configuration, targetFramework, build: false, ct).ConfigureAwait(false);
+                if (inputs is null)
+                {
+                    return Failed(problem!);
+                }
+
+                build = !access.Supplied.ContainsKey(inputs.AssemblyName)
+                    && !access.Supplied.Values.Any(p => string.Equals(p, inputs.TargetPath, StringComparison.OrdinalIgnoreCase));
             }
 
-            arguments.Remove("-restore");
-            arguments.Add("-p:TargetFramework=" + targetFramework);
+            if (inputs is null || build)
+            {
+                (inputs, problem) = await AskAsync(projectPath, configuration, targetFramework, build, ct).ConfigureAwait(false);
+                if (inputs is null)
+                {
+                    return Failed(problem!);
+                }
+            }
         }
 
-        var run = await ProcessRunner.RunAsync("dotnet", arguments, workingDirectory, TimeSpan.FromMinutes(10), inner, ct).ConfigureAwait(false);
-        if (!run.Started || run.TimedOut || run.ExitCode != 0)
-        {
-            return Failed("The contract project cannot be built: " + Tail(run.StandardOutput + run.StandardError));
-        }
-
-        List<string> sources, references;
-        string assemblyName, defines, langVersion, checkedArithmetic, targetPath;
-        try
-        {
-            var start = run.StandardOutput.IndexOf('{');
-            using var document = JsonDocument.Parse(run.StandardOutput[start..]);
-            var items = document.RootElement.GetProperty("Items");
-            var properties = document.RootElement.GetProperty("Properties");
-            sources = items.GetProperty("Compile").EnumerateArray().Select(i => i.GetProperty("FullPath").GetString()!).ToList();
-            references = items.GetProperty("ReferencePath").EnumerateArray().Select(i => i.GetProperty("FullPath").GetString()!).ToList();
-            assemblyName = properties.GetProperty("AssemblyName").GetString()!;
-            defines = properties.GetProperty("DefineConstants").GetString() ?? "";
-            langVersion = properties.GetProperty("LangVersion").GetString() ?? "";
-            checkedArithmetic = properties.GetProperty("CheckForOverflowUnderflow").GetString() ?? "";
-            targetPath = properties.GetProperty("TargetPath").GetString() ?? "";
-        }
-        catch (Exception e) when (e is JsonException or KeyNotFoundException or ArgumentOutOfRangeException or InvalidOperationException)
-        {
-            return Failed("The MSBuild output of the contract project is not readable: " + e.Message);
-        }
-
+        var (sources, references, assemblyName, langVersion, checkedArithmetic, targetPath) =
+            (inputs.Sources, inputs.References, inputs.AssemblyName, inputs.LangVersion, inputs.CheckedArithmetic, inputs.TargetPath);
         if (!LanguageVersionFacts.TryParse(langVersion, out var language))
         {
             language = LanguageVersion.Latest;
         }
 
-        var parse = new CSharpParseOptions(language, preprocessorSymbols: defines.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        var parse = new CSharpParseOptions(language, preprocessorSymbols: inputs.Defines);
         var trees = sources.Order(StringComparer.Ordinal).Select(s => CSharpSyntaxTree.ParseText(File.ReadAllText(s), parse, s, cancellationToken: ct)).ToList();
         var options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
             checkOverflow: string.Equals(checkedArithmetic, "true", StringComparison.OrdinalIgnoreCase),
@@ -195,6 +247,7 @@ public static class ContractProject
                 AutoProofReason = auto?.Reason,
                 AutoProofPreamble = auto?.Preamble ?? "",
                 AutoProofStrategy = auto?.Strategy ?? "",
+                Clauses = declared.IsContract ? Clauses(declared.Method, compilation) : [],
                 Id = declared.Id,
                 IsContract = declared.IsContract,
                 Assembly = target.Assembly,
@@ -213,6 +266,85 @@ public static class ContractProject
         }
 
         return new BoundContracts(rules, digests, errors, IrJsonWriter.Write(result.Rules.Select(r => r.Rule).ToList())) { CodeRules = code };
+    }
+
+    /// <summary>
+    /// Asks MSBuild for the compiler inputs of the project. With <paramref name="build"/> the project is
+    /// built; without it all steps up to the compiler run, the compiler itself and every step that writes
+    /// to the output directory do not. Referenced projects are then used as they were built.
+    /// </summary>
+    private static async Task<(CompilationInputs? Inputs, string? Problem)> AskAsync(string projectPath, string configuration, string? targetFramework, bool build, CancellationToken ct)
+    {
+        var arguments = new List<string>
+        {
+            "msbuild", Path.GetFullPath(projectPath), "-restore", "-nologo", "-v:q", "-p:Configuration=" + configuration,
+            "-getItem:Compile", "-getItem:ReferencePath",
+            "-getProperty:AssemblyName", "-getProperty:DefineConstants", "-getProperty:LangVersion",
+            "-getProperty:CheckForOverflowUnderflow", "-getProperty:Nullable", "-getProperty:TargetPath",
+        };
+
+        // The steps of Build without Build itself: the verification hangs on Build and is what is running here.
+        arguments.AddRange(build
+            ? ["-t:BeforeBuild;CoreBuild;AfterBuild"]
+            : ["-t:Compile", "-p:SkipCompilerExecution=true", "-p:ProvideCommandLineArgs=true", "-p:BuildProjectReferences=false"]);
+        var workingDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath));
+        if (targetFramework is not null)
+        {
+            // Restore without a target framework first: as a global property it would also be passed
+            // on to referenced projects (netstandard2.0) and corrupt their restore.
+            var restore = await ProcessRunner.RunAsync("dotnet", ["restore", Path.GetFullPath(projectPath), "-nologo", "-v:q"], workingDirectory,
+                TimeSpan.FromMinutes(10), null, ct).ConfigureAwait(false);
+            if (!restore.Started || restore.TimedOut || restore.ExitCode != 0)
+            {
+                return (null, "The project cannot be restored: " + Tail(restore.StandardOutput + restore.StandardError));
+            }
+
+            arguments.Remove("-restore");
+            arguments.Add("-p:TargetFramework=" + targetFramework);
+        }
+
+        var run = await ProcessRunner.RunAsync("dotnet", arguments, workingDirectory, TimeSpan.FromMinutes(10), null, ct).ConfigureAwait(false);
+        if (!run.Started || run.TimedOut || run.ExitCode != 0)
+        {
+            return (null, "The contract project cannot be built: " + Tail(run.StandardOutput + run.StandardError));
+        }
+
+        try
+        {
+            var start = run.StandardOutput.IndexOf('{');
+            using var document = JsonDocument.Parse(run.StandardOutput[start..]);
+            var items = document.RootElement.GetProperty("Items");
+            var properties = document.RootElement.GetProperty("Properties");
+            List<string> Paths(string item) => items.GetProperty(item).EnumerateArray().Select(i => i.GetProperty("FullPath").GetString()!).ToList();
+            return (new CompilationInputs
+            {
+                Project = Path.GetFullPath(projectPath),
+                Sources = Paths("Compile"),
+                References = Paths("ReferencePath"),
+                AssemblyName = properties.GetProperty("AssemblyName").GetString()!,
+                Defines = (properties.GetProperty("DefineConstants").GetString() ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                LangVersion = properties.GetProperty("LangVersion").GetString() ?? "",
+                CheckedArithmetic = properties.GetProperty("CheckForOverflowUnderflow").GetString() ?? "",
+                TargetPath = properties.GetProperty("TargetPath").GetString() ?? "",
+            }, null);
+        }
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or ArgumentOutOfRangeException or InvalidOperationException)
+        {
+            return (null, "The MSBuild output of the contract project is not readable: " + e.Message);
+        }
+    }
+
+    /// <summary>The clauses of a method as text, for [Transition] with the bounds that belong to the contract.</summary>
+    private static List<string> Clauses(IMethodSymbol method, Compilation compilation)
+    {
+        if (method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is not { } syntax)
+        {
+            return [];
+        }
+
+        var bounds = method.GetAttributes().Where(a => a.AttributeClass?.Name == "TransitionAttribute").Select(a => a.ApplicationSyntaxReference?.GetSyntax()).OfType<SyntaxNode>();
+        return bounds.Concat(AttributeContracts.SpecCalls(compilation.GetSemanticModel(syntax.SyntaxTree), syntax))
+            .Select(n => n.NormalizeWhitespace(indentation: "", eol: " ").ToString()).ToList();
     }
 
     private static BoundContracts Failed(string message)

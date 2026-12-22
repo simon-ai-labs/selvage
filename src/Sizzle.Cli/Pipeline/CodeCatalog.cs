@@ -24,7 +24,10 @@ public static class CodeCatalog
         ["net11-release"] = new() { TargetFramework = "net11.0", Configuration = "Release" },
     };
 
-    public static async Task<CodeCatalogResult> BuildAsync(IReadOnlyList<string> projects, string profile, CancellationToken ct = default)
+    public static Task<CodeCatalogResult> BuildAsync(IReadOnlyList<string> projects, string profile, CancellationToken ct = default)
+        => BuildAsync(projects, profile, ProjectAccess.Build, ct);
+
+    public static async Task<CodeCatalogResult> BuildAsync(IReadOnlyList<string> projects, string profile, ProjectAccess access, CancellationToken ct = default)
     {
         var errors = new List<string>();
         var empty = new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), [], "");
@@ -39,9 +42,20 @@ public static class CodeCatalog
         var assemblies = new Dictionary<string, string>(StringComparer.Ordinal);
         var sources = new Dictionary<string, CodeRule>(StringComparer.Ordinal);
         var entries = new List<CatalogRule>();
+        var captured = new Dictionary<string, CompilationInputs>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in access.Compilations)
+        {
+            var (inputs, problem) = CompilationInputs.Read(file);
+            if (inputs is null || !projects.Any(p => string.Equals(Path.GetFullPath(p), inputs.Project, StringComparison.OrdinalIgnoreCase)) || !captured.TryAdd(inputs.Project, inputs))
+            {
+                errors.Add($"{Codes.CatalogInvalid}: {problem ?? $"'{file}' describes '{inputs!.Project}', which is not named once with --project."}");
+            }
+        }
+
         foreach (var project in projects)
         {
-            var bound = await ContractProject.BindAsync(project, facts.Configuration, facts.TargetFramework, ct).ConfigureAwait(false);
+            var bound = await ContractProject.BindAsync(project, facts.Configuration, facts.TargetFramework,
+                captured.GetValueOrDefault(Path.GetFullPath(project)), access, ct).ConfigureAwait(false);
             errors.AddRange(bound.Errors);
             if (bound.Errors.Count > 0)
             {

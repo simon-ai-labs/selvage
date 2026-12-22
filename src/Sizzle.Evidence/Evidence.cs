@@ -54,7 +54,7 @@ public sealed record JobEvidence
     /// <summary>Number of application-specific Lean files in the proof directory. Must be zero.</summary>
     public int? ApplicationProofFiles { get; init; }
 
-    /// <summary>The proof was checked afresh in this run, not taken from a cache.</summary>
+    /// <summary>Lean accepted the proof in this run. Set only after the successful check, never before it.</summary>
     public bool? FreshProof { get; init; }
 
     /// <summary>Identifier of the run.</summary>
@@ -76,7 +76,11 @@ public sealed record VerifierFacts
     public int? FailureLine { get; init; }
 }
 
-public sealed record PipelineFailure(ResultStatus Status, string Code, string Message);
+/// <summary>Why a job ended without a verdict of the verifier. Every field is required: a missing status must never read as the first value of the enumeration.</summary>
+public sealed record PipelineFailure(
+    [property: JsonRequired] ResultStatus Status,
+    [property: JsonRequired] string Code,
+    [property: JsonRequired] string Message);
 
 /// <summary>
 /// Observations from concrete executions on the identified DLL (LS-24). They can
@@ -160,7 +164,12 @@ public sealed record ResultDocument
     [JsonRequired] public int ExitCode { get; init; }
     [JsonRequired] public bool Released { get; init; }
     [JsonRequired] public List<RuleResult> Results { get; init; } = [];
+
+    /// <summary>Errors outside a single rule, each starting with its code. One of them is enough to refuse the release.</summary>
     public List<string> Problems { get; init; } = [];
+
+    /// <summary>Remarks without influence on the decision.</summary>
+    public List<string> Notes { get; init; } = [];
 }
 
 public static class EvidenceJson

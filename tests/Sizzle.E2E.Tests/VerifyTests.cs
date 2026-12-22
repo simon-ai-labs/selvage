@@ -191,6 +191,11 @@ public sealed class VerifyTests
         Assert.AreEqual(ResultStatus.Refuted, refuted.Status);
         Assert.AreEqual(ResultStatus.Unknown, open.Status);
 
+        var unknown = await fixture.RunAsync("verify", all, "--rule", "NONEXISTING");
+        Assert.AreEqual(ExitCodes.TechnicalError, unknown.ExitCode, unknown.ToString());
+        StringAssert.Contains(unknown.Out, "NONEXISTING");
+        Assert.IsNull(refuted.FreshProof, "Nothing was proven for a refuted rule.");
+
         // Only one rule checked: the other required rule has no result, which is an error, not a pass.
         var partial = fixture.NewOut("partial");
         var only = await fixture.RunAsync("verify", partial, "--rule", refuted.Rule);

@@ -17,18 +17,40 @@
       cannot be checked   error SIZ40xx
 
     The target runs only for the target framework $(SizzleTargetFramework) and in Release, because
-    evidence is possible only for that. The guard SIZZLE_INNER prevents the build that the CLI
-    itself triggers from starting the verification again.
+    evidence is possible only for that. The CLI does not build the project again: it receives the
+    compiler inputs of this build (_SizzleCaptureCompilation) and the DLL that came out of it.
   -->
-  <Target Name="SizzleVerify" DependsOnTargets="_SizzleArguments">
+  <Target Name="SizzleVerify" DependsOnTargets="_SizzleArguments;_SizzleCaptureCompilation">
     <Exec Command="$(SizzleCommand) verify @(_SizzleArgument, ' ')" WorkingDirectory="$(MSBuildProjectDirectory)"
-          IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*" EnvironmentVariables="SIZZLE_INNER=1">
+          IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
       <Output TaskParameter="ExitCode" PropertyName="SizzleExitCode" />
     </Exec>
     <Error Condition="'$(SizzleExitCode)' == '2'" Code="SIZ2000" Text="Sizzle: at least one rule is refuted. Report: $(SizzleOutput)/$(SizzleProfile)/report.md" />
     <Error Condition="'$(SizzleExitCode)' == '3'" Code="SIZ3000" Text="Sizzle: at least one rule is not proven. Report: $(SizzleOutput)/$(SizzleProfile)/report.md" />
     <Error Condition="'$(SizzleExitCode)' != '0' and '$(SizzleExitCode)' != '2' and '$(SizzleExitCode)' != '3'" Code="SIZ4000" Text="Sizzle: verification could not be run (code $(SizzleExitCode)). Report: $(SizzleOutput)/$(SizzleProfile)/report.md" />
     <Message Condition="'$(SizzleExitCode)' == '0'" Importance="high" Text="Sizzle: all rules of $(MSBuildProjectName) are proven for $(TargetPath)." />
+  </Target>
+
+  <!--
+    What the compiler of this build received: sources including generated and conditional ones, references,
+    symbols, language version and checked arithmetic. A second evaluation of the project would not know
+    properties from the command line and could bind another contract than the one compiled.
+  -->
+  <Target Name="_SizzleCaptureCompilation" DependsOnTargets="_SizzleArguments">
+    <ItemGroup>
+      <_SizzleDefine Remove="@(_SizzleDefine)" />
+      <_SizzleDefine Include="$(DefineConstants)" />
+      <_SizzleCaptured Remove="@(_SizzleCaptured)" />
+      <_SizzleCaptured Include="project=$(MSBuildProjectFullPath)" />
+      <_SizzleCaptured Include="assemblyName=$(AssemblyName)" />
+      <_SizzleCaptured Include="targetPath=$(TargetPath)" />
+      <_SizzleCaptured Include="langVersion=$(LangVersion)" />
+      <_SizzleCaptured Include="checked=$(CheckForOverflowUnderflow)" />
+      <_SizzleCaptured Include="@(_SizzleDefine->'define=%(Identity)')" />
+      <_SizzleCaptured Include="@(Compile->'compile=%(FullPath)')" />
+      <_SizzleCaptured Include="@(ReferencePath->'reference=%(FullPath)')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_SizzleCompilation)" Lines="@(_SizzleCaptured)" Overwrite="true" Encoding="UTF-8" />
   </Target>
 
   <Target Name="_SizzleArguments">
@@ -38,7 +60,11 @@
     </PropertyGroup>
     <Error Condition="'$(SizzleLock)' == ''" Code="SIZ4009" Text="SizzleLock is not set (path to toolchain.lock.json)." />
     <Error Condition="'$(SizzleProofs)' == ''" Code="SIZ4010" Text="SizzleProofs is not set (directory of the Lean proofs)." />
+    <PropertyGroup>
+      <_SizzleCompilation>$(SizzleOutput)/$(MSBuildProjectName).compilation.txt</_SizzleCompilation>
+    </PropertyGroup>
     <ItemGroup>
+      <_SizzleArgument Include="--compilation &quot;$(_SizzleCompilation)&quot;" />
       <_SizzleArgument Include="--project &quot;$(MSBuildProjectFullPath)&quot;" />
       <!-- Exactly the DLL that this build produced is verified, with all of its properties. -->
       <_SizzleArgument Include="--assembly &quot;$(AssemblyName)=$(TargetPath)&quot;" />
@@ -55,13 +81,13 @@
   </Target>
 
   <Target Name="_SizzleVerifyAfterBuild" AfterTargets="Build"
-          Condition="'$(SizzleVerifyOnBuild)' == 'true' and '$(SIZZLE_INNER)' != '1' and '$(TargetFramework)' == '$(SizzleTargetFramework)' and '$(Configuration)' == 'Release'">
+          Condition="'$(SizzleVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SizzleTargetFramework)' and '$(Configuration)' == 'Release'">
     <CallTarget Targets="SizzleVerify" />
   </Target>
 
   <!-- A project that builds only other frameworks gets no evidence. This is stated, not concealed. -->
   <Target Name="_SizzleNoEvidence" AfterTargets="Build"
-          Condition="'$(SizzleVerifyOnBuild)' == 'true' and '$(SIZZLE_INNER)' != '1' and '$(TargetFrameworks)' == '' and '$(TargetFramework)' != '$(SizzleTargetFramework)'">
+          Condition="'$(SizzleVerifyOnBuild)' == 'true' and '$(TargetFrameworks)' == '' and '$(TargetFramework)' != '$(SizzleTargetFramework)'">
     <Warning Code="SIZ1101" Text="Sizzle: there is no evidence for $(TargetFramework); only $(SizzleTargetFramework) in Release is verified. The rules of this build are unverified." />
   </Target>
 </Project>

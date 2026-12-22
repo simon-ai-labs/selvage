@@ -21,7 +21,7 @@ public sealed class ReleaseTests
         Assert.AreEqual(0, approve.ExitCode, approve.ToString());
         StringAssert.Contains(approve.Out, required);
         var set = E2E.ReadJson(required);
-        Assert.AreEqual("sizzle.required/1", set["schema"]!.GetValue<string>());
+        Assert.AreEqual("sizzle.required/2", set["schema"]!.GetValue<string>());
         Assert.AreEqual(E2E.Profile, set["profile"]!.GetValue<string>());
         var rules = set["rules"]!.AsArray();
         CollectionAssert.AreEqual(new[] { "Outstanding", "SumTo" }, rules.Select(r => r!["title"]!.GetValue<string>()).ToList());
@@ -32,8 +32,16 @@ public sealed class ReleaseTests
         var unchanged = await fixture.RunAsync("verify", outDir, "--required", required);
         Assert.AreEqual(ExitCodes.Refuted, unchanged.ExitCode, unchanged.ToString());
 
-        // [Verify] removed from SumTo: the project still builds, but the required rule is gone.
-        fixture.WriteSource(Sources.Mixed.Remove(Sources.Mixed.LastIndexOf("[Verify]", StringComparison.Ordinal), "[Verify]".Length));
+        // Only [Verify] removed from SumTo: the clauses that stay behind are reported where they are.
+        var unmarked = Sources.Mixed.Remove(Sources.Mixed.LastIndexOf("[Verify]", StringComparison.Ordinal), "[Verify]".Length);
+        fixture.WriteSource(unmarked);
+        var orphaned = await fixture.RunAsync("check", fixture.NewOut("orphaned"), "--required", required);
+        Assert.AreEqual(ExitCodes.TechnicalError, orphaned.ExitCode, orphaned.ToString());
+        StringAssert.Contains(orphaned.Out, "SIZ1013");
+        Assert.IsFalse(orphaned.Out.Contains(Codes.RequiredMissing, StringComparison.Ordinal), orphaned.Out);
+
+        // The whole rule removed from SumTo: the project still builds, but the required rule is gone.
+        fixture.WriteSource(unmarked.Replace("Spec.Requires(n >= 0L && n <= 1000L);", "", StringComparison.Ordinal).Replace("Spec.Ensures((long r) => r >= 0L);", "", StringComparison.Ordinal));
         var removedOut = fixture.NewOut("removed");
         var removed = await fixture.RunAsync("verify", removedOut, "--required", required);
         var removedBuild = await fixture.RunAsync("check", removedOut, "--required", required, "--format", "msbuild");
@@ -49,6 +57,71 @@ public sealed class ReleaseTests
     }
 
     [TestMethod]
+    public async Task ApprovalBindsTheContractButNotTheImplementation()
+    {
+        const string exact = "Spec.Ensures((long result) => total >= paid ? result == checked(total - paid) : result == 0L)";
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var required = Path.Combine(fixture.Directory, "sizzle.required.json");
+        var approve = await fixture.RunAsync("approve", fixture.NewOut(), "--required", required);
+        Assert.AreEqual(0, approve.ExitCode, approve.ToString());
+        var approved = File.ReadAllText(required);
+
+        // A clause is deleted so that a wrong implementation satisfies the rest: the approval no longer holds.
+        fixture.WriteSource(Sources.Ledger("return 0L;").Replace(exact + ";", "", StringComparison.Ordinal));
+        var weakened = await fixture.RunAsync("accept", fixture.NewOut("weakened"), "--required", required);
+        Assert.AreEqual(ExitCodes.TechnicalError, weakened.ExitCode, weakened.ToString());
+        StringAssert.Contains(weakened.Out, Codes.ContractMismatch);
+        StringAssert.Contains(weakened.Out, "Approved and now missing: " + exact);
+
+        // A narrower precondition is a weaker rule as well.
+        fixture.WriteSource(Sources.Ledger().Replace("total >= 0L && paid >= 0L", "total >= 0L && paid == 0L", StringComparison.Ordinal));
+        var narrowed = await fixture.RunAsync("check", fixture.NewOut("narrowed"), "--required", required);
+        StringAssert.Contains(narrowed.Out, Codes.ContractMismatch);
+
+        // Another layout of the same clauses and another correct body keep the approval.
+        fixture.WriteSource(Sources.Ledger(Sources.LedgerCorrectOtherBody).Replace("total >= 0L && paid >= 0L", "total   >= 0L\n && paid >= 0L", StringComparison.Ordinal));
+        var harmless = await fixture.RunAsync("verify", fixture.NewOut("harmless"), "--required", required);
+        Assert.AreEqual(0, harmless.ExitCode, harmless.ToString());
+        Assert.AreEqual(approved, File.ReadAllText(required));
+
+        // The change is possible, but only as an approval that shows it.
+        fixture.WriteSource(Sources.Ledger("return 0L;").Replace(exact + ";", "", StringComparison.Ordinal));
+        var again = await fixture.RunAsync("approve", fixture.NewOut(), "--required", required);
+        Assert.AreEqual(0, again.ExitCode, again.ToString());
+        StringAssert.Contains(again.Out, "newly approved: Outstanding");
+        StringAssert.Contains(again.Out, exact);
+    }
+
+    [TestMethod]
+    public async Task AcceptTakesNoFilterAndNoResultOfAnEarlierRelease()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = fixture.NewOut("accept");
+        var release = await fixture.RunAsync("accept", outDir);
+        Assert.AreEqual(0, release.ExitCode, release.ToString());
+        var rule = E2E.ReadResult(Path.Combine(outDir, "run-1")).Results.Single().Rule;
+        var noProver = Path.Combine(E2E.NewDirectory("no-tool"), "lake");
+
+        foreach (var filter in new[] { "NONEXISTING", rule })
+        {
+            var filtered = await fixture.RunAsync("accept", outDir, "--rule", filter, "--lake", noProver);
+            Assert.AreEqual(ExitCodes.TechnicalError, filtered.ExitCode, filtered.ToString());
+            StringAssert.Contains(filtered.Error, "--rule");
+        }
+
+        // Without the prover nothing can be proven anew, and the earlier proofs do not count.
+        var stale = await fixture.RunAsync("accept", outDir, "--lake", noProver);
+        Assert.AreEqual(ExitCodes.TechnicalError, stale.ExitCode, stale.ToString());
+        Assert.IsFalse(Acceptance(outDir)["accepted"]!.GetValue<bool>());
+        Assert.AreEqual(Codes.MissingComponent, E2E.ReadResult(Path.Combine(outDir, "run-1")).Results.Single().Code);
+        Assert.IsNull(E2E.ReadResult(Path.Combine(outDir, "run-1")).Results.Single().FreshProof);
+
+        var unloadable = await fixture.RunAsync("accept", outDir, "--profile", "net9-debug");
+        Assert.AreEqual(ExitCodes.TechnicalError, unloadable.ExitCode, unloadable.ToString());
+        Assert.IsFalse(Acceptance(outDir)["accepted"]!.GetValue<bool>());
+    }
+
+    [TestMethod]
     public async Task RequiredSetThatIsUnreadableOrNamesUnknownRulesStopsTheRun()
     {
         var fixture = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));
@@ -61,7 +134,9 @@ public sealed class ReleaseTests
 
         var broken = await fixture.RunAsync("verify", outDir, "--required", unreadable);
         var gone = await fixture.RunAsync("verify", outDir, "--required", untitled);
-        var goneWithoutCatalog = await fixture.RunAsync("verify", outDir, "--required", untitled, "--profile", "net9-debug");
+        var otherProfile = Path.Combine(directory, "other-profile.json");
+        File.WriteAllText(otherProfile, File.ReadAllText(untitled).Replace(E2E.Profile, "net9-debug", StringComparison.Ordinal));
+        var wrongProfile = await fixture.RunAsync("verify", outDir, "--required", otherProfile);
 
         Assert.AreEqual(ExitCodes.TechnicalError, broken.ExitCode, broken.ToString());
         StringAssert.Contains(broken.Out, Codes.CatalogInvalid);
@@ -70,9 +145,8 @@ public sealed class ReleaseTests
         StringAssert.Contains(gone.Out, Codes.RequiredMissing);
         StringAssert.Contains(gone.Out, "GONE01");
         StringAssert.Contains(gone.Out, "Ledger.Amounts::Gone");
-        Assert.AreEqual(ExitCodes.TechnicalError, goneWithoutCatalog.ExitCode, goneWithoutCatalog.ToString());
-        StringAssert.Contains(goneWithoutCatalog.Out, Codes.RequiredMissing);
-        StringAssert.Contains(goneWithoutCatalog.Out, Codes.CatalogInvalid);
+        Assert.AreEqual(ExitCodes.TechnicalError, wrongProfile.ExitCode, wrongProfile.ToString());
+        StringAssert.Contains(wrongProfile.Out, "approved for the profile 'net9-debug'");
         Assert.IsFalse(Directory.Exists(outDir));
     }
 
