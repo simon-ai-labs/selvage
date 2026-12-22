@@ -44,5 +44,11 @@ namespace Sizzle.Frontend.Binding
 
         public static readonly DiagnosticDescriptor OverloadedOperator = D("SIZ1010", "Overloaded operator in contract",
             "Rule {0}: the user-defined operator '{1}' is not allowed");
+
+        public static readonly DiagnosticDescriptor MisplacedClause = D("SIZ1012", "Clause outside the contract block",
+            "Rule {0}: Spec.{1} must be a statement of its own at the start of the method body; here it would silently hold for every call");
+
+        public static readonly DiagnosticDescriptor OrphanedClause = D("SIZ1013", "Clause without [Verify]",
+            "Spec.{0} has no effect in '{1}': only a method marked with [Verify] is proven");
     }
 }

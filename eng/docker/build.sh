@@ -28,7 +28,7 @@ step 1 "Check tools"
 $cli doctor --lock "$lock" || exit 4
 
 step 2 "Compile C# (Release, net11.0)"
-target=$(dotnet build "$project" -c Release -p:TargetFramework=net11.0 -p:SizzleVerifyOnBuild=false -nologo -v q -getProperty:TargetPath) \
+target=$(dotnet build "$project" -c Release -p:TargetFramework=net11.0 "-t:BeforeBuild;CoreBuild;AfterBuild" -nologo -v q -getProperty:TargetPath) \
   || { echo "$target"; echo "Error: the C# compiler reports errors." >&2; exit 4; }
 assembly=$(basename "$target" .dll)
 echo "  $target"

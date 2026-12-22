@@ -1,0 +1,124 @@
+extern alias analyzers;
+
+using System.Collections.Immutable;
+using Sizzle.Frontend.Binding;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+
+namespace Sizzle.Frontend.Tests;
+
+/// <summary>
+/// A clause counts only as a statement at the start of a method marked with [Verify] and about its own
+/// return type. Everywhere else it is reported at its position; it never changes meaning or disappears.
+/// </summary>
+[TestClass]
+public sealed class ClausePlacementTests
+{
+    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+        .Split(Path.PathSeparator).Append(typeof(Spec).Assembly.Location).Distinct()
+        .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p)).ToArray();
+
+    private static CSharpCompilation Compile(string members)
+    {
+        var source = "using Sizzle;\npublic static class C\n{\n" + members.ReplaceLineEndings("\n") + "\n}\n";
+        var compilation = CSharpCompilation.Create("Clauses", [CSharpSyntaxTree.ParseText(source, path: "C.cs")], References,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        Assert.IsEmpty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.ToString()).ToList());
+        return compilation;
+    }
+
+    private static List<(string Id, int Line, string Text)> Places(IEnumerable<Diagnostic> diagnostics)
+        => diagnostics.Select(d => (d.Id, d.Location.GetLineSpan().StartLinePosition.Line + 1,
+            d.Location.SourceTree!.ToString().Substring(d.Location.SourceSpan.Start, d.Location.SourceSpan.Length))).Order().ToList();
+
+    /// <summary>The diagnostics of the build; the analyzer in the editor must report the same ones.</summary>
+    private static List<(string Id, int Line, string Text)> Diagnose(string members)
+    {
+        var compilation = Compile(members);
+        var build = Places(ContractBinder.Bind(compilation).Diagnostics);
+        var editor = compilation.WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new analyzers::Sizzle.Analyzers.ContractAnalyzer()))
+            .GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
+        CollectionAssert.AreEqual(build, Places(editor), "Editor and build report the same diagnostics.");
+        return build;
+    }
+
+    [TestMethod]
+    [DataRow("if (x > 0L) { Spec.Requires(x > 0L); }", "Spec.Requires(x > 0L)", DisplayName = "in a branch")]
+    [DataRow("while (x < 0L) { Spec.Requires(x > 0L); }", "Spec.Requires(x > 0L)", DisplayName = "in a loop")]
+    [DataRow("{ Spec.Requires(x > 0L); }", "Spec.Requires(x > 0L)", DisplayName = "in a nested block")]
+    [DataRow("void Local() { Spec.Requires(x > 0L); }", "Spec.Requires(x > 0L)", DisplayName = "in a local function")]
+    [DataRow("System.Action f = () => Spec.Requires(x > 0L);", "Spec.Requires(x > 0L)", DisplayName = "in a lambda")]
+    [DataRow("if (x < 0L) return 0L; Spec.Requires(x > 0L);", "Spec.Requires(x > 0L)", DisplayName = "after an early return")]
+    [DataRow("x = 5L; Spec.Requires(x > 0L);", "Spec.Requires(x > 0L)", DisplayName = "after an assignment to the parameter")]
+    [DataRow("if (x < 0L) return 0L; Spec.Ensures((long r) => r == x);", "Spec.Ensures((long r) => r == x)", DisplayName = "a late postcondition")]
+    public void ClauseOutsideTheContractBlockIsReportedAtItsPosition(string statement, string clause)
+    {
+        var diagnostics = Diagnose("[Verify] public static long M(long x)\n{\nSpec.Ensures((long r) => r >= 0L);\n" + statement + "\nreturn 0L; }");
+
+        CollectionAssert.AreEqual(new[] { ("SIZ1012", 7, clause) }, diagnostics);
+    }
+
+    [TestMethod]
+    public void ClausesAtTheStartOfTheBodyAreBoundAlsoAroundConstants()
+    {
+        var compilation = Compile("""
+            [Verify] public static long M(long x)
+            {
+                const long low = 1L;
+                Spec.Requires(x >= low);
+                const long high = 9L;
+                Spec.Requires(x <= high);
+                Spec.Ensures((long r) => r == x);
+                if (x < 0L) { return 0L; }
+                return x;
+            }
+            """);
+        var result = ContractBinder.Bind(compilation);
+
+        Assert.IsEmpty(result.Diagnostics, string.Join("\n", result.Diagnostics));
+        Assert.HasCount(1, result.Rules);
+    }
+
+    [TestMethod]
+    [DataRow("long", "int", "0")]
+    [DataRow("int", "long", "0L")]
+    [DataRow("bool", "int", "0")]
+    public void PostconditionAboutAnotherTypeThanTheReturnTypeIsReported(string returns, string written, string zero)
+    {
+        var diagnostics = Diagnose($"[Verify] public static {returns} M(long x)\n{{\nSpec.Ensures(({written} r) => r == {zero});\nreturn default; }}");
+
+        CollectionAssert.AreEqual(new[] { ("SIZ1006", 6, written + " r") }, diagnostics);
+    }
+
+    [TestMethod]
+    [DataRow("long", "0L")]
+    [DataRow("int", "0")]
+    public void PostconditionAboutTheReturnTypeIsBound(string type, string zero)
+        => Assert.IsEmpty(Diagnose($"[Verify] public static {type} M(long x) {{ Spec.Ensures(({type} r) => r == {zero}); return default; }}"));
+
+    [TestMethod]
+    public void ClauseWithoutVerifyIsReportedInEveryKindOfMember()
+    {
+        var diagnostics = Diagnose("""
+            public static long Forgotten(long x) { Spec.Ensures((long r) => r == 1L); return 0L; }
+            public static long Property { get { Spec.Requires(true); return 0L; } }
+            public static readonly System.Action Field = () => Spec.Requires(false);
+            """);
+
+        CollectionAssert.AreEqual(new[]
+        {
+            ("SIZ1013", 4, "Spec.Ensures((long r) => r == 1L)"),
+            ("SIZ1013", 5, "Spec.Requires(true)"),
+            ("SIZ1013", 6, "Spec.Requires(false)"),
+        }, diagnostics);
+    }
+
+    [TestMethod]
+    public void MethodsOfAnotherSpecClassAreNotClauses()
+        => Assert.IsEmpty(Diagnose("""
+            public static class Other { public static class Spec { public static void Requires(bool c) { } public static void Ensures(long c) { } } }
+            public static long Free(long x) { if (x > 0L) { Other.Spec.Requires(x > 0L); } Other.Spec.Ensures(x); return x; }
+            [Verify] public static long M(long x) { Spec.Ensures((long r) => r == x); Other.Spec.Requires(x > 0L); return x; }
+            """));
+}

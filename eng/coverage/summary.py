@@ -5,7 +5,8 @@
 
 Handwritten code under src/ is counted. A line counts as covered if any test project reaches it;
 for each branching line the best single value of the test projects counts (a conservative
-lower bound). Exit code 0 if both thresholds are met, otherwise 1.
+lower bound). A file under src/ that no report names fails the check. Exit code 0 if both thresholds
+are met, otherwise 1.
 """
 import argparse
 import glob
@@ -15,6 +16,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 REPOSITORY = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+# Files without executable lines, each with the reason.
+WITHOUT_CODE = {}
 CONDITION = re.compile(r"\((\d+)/(\d+)\)")
 
 
@@ -49,6 +52,18 @@ def load(directory):
                     seen = file_branches.get(number, (0, total))
                     file_branches[number] = (max(seen[0], covered), max(seen[1], total))
     return len(reports), lines, branches
+
+
+def missing_sources(lines):
+    """Handwritten files under src/ that no report names: without this check a file could leave the measurement unnoticed."""
+    found = []
+    for directory, names, files in os.walk(os.path.join(REPOSITORY, "src")):
+        names[:] = [n for n in names if n not in ("bin", "obj")]
+        for name in files:
+            key = os.path.relpath(os.path.join(directory, name), REPOSITORY).replace("\\", "/")
+            if name.endswith(".cs") and key not in lines and key not in WITHOUT_CODE:
+                found.append(key)
+    return sorted(found)
 
 
 def percent(covered, total):
@@ -95,6 +110,12 @@ def main():
     line_rate, branch_rate = percent(covered_lines, total_lines), percent(covered_branches, total_branches)
     print(f"Lines:     {line_rate:.1f}% ({covered_lines}/{total_lines}), required {args.min_line:.0f}%")
     print(f"Branches:  {branch_rate:.1f}% ({covered_branches}/{total_branches}), required {args.min_branch:.0f}%")
+    missing = missing_sources(lines)
+    for key in missing:
+        print(f"Not measured: {key}")
+    if missing and (args.min_line > 0 or args.min_branch > 0):
+        print("Coverage: NOT met, files are missing from the reports.")
+        return 1
     if line_rate < args.min_line or branch_rate < args.min_branch:
         print("Coverage: NOT met.")
         return 1

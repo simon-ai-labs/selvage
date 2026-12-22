@@ -468,6 +468,24 @@ public sealed class ProberDetailTests
     }
 
     [TestMethod]
+    [DataRow(4)]
+    [DataRow(5)]
+    public void CandidatesOfManyParametersContainEqualValuesInAllOfThem(int count)
+    {
+        // A precondition such as a == 0 && b == 0 && ... admits a single input; a mere selection can miss it.
+        var types = Enumerable.Repeat(IrType.Int64, count).ToArray();
+        var rule = Rule(types, IrType.Int64, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, IrType.Int64), IrExpr.Int64(777)), IrExpr.Bool(true));
+
+        var candidates = Prober.Candidates(rule, []).Select(c => string.Join(' ', c)).ToHashSet();
+
+        Assert.HasCount(4096, candidates);
+        foreach (var value in new[] { "0", "1", "777", "9223372036854775807", "-9223372036854775808" })
+        {
+            Assert.Contains(string.Join(' ', Enumerable.Repeat(value, count)), candidates);
+        }
+    }
+
+    [TestMethod]
     public void CandidatesStopAtTheLimitAndKeepExamplesFirst()
     {
         var rule = Rule([IrType.Int64, IrType.Int64], IrType.Int64, null, IrExpr.Bool(true));
@@ -592,6 +610,7 @@ public sealed class CommandLineTests
     {
         var run = ProcessState.Run(argument, "ignored");
         Assert.AreEqual(0, run.Exit);
+        Assert.AreEqual(argument == "help" ? run.Out : ProcessState.Run("verify", argument).Out, run.Out, "Help works after a command without its arguments.");
         StringAssert.Contains(run.Out, "sizzle verify    --project <project.csproj>...");
         StringAssert.Contains(run.Out, "sizzle inspect   <assembly.dll> [--method <signature>]");
         Assert.AreEqual("", run.Error);

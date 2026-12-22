@@ -117,6 +117,12 @@ public sealed class EvaluatorTests
             RawReport = "lean.raw.json",
             RawReportSha256 = Hashing.Sha256Hex(raw),
             Observations = new Observations { CandidatesTried = 10, InDomain = 4, ExamplesConfirmed = 1 },
+            ProofSource = "SizzleGenerated",
+            Strategy = "paths",
+            StrategySha256 = Hashing.Sha256Hex("paths\n0.1.0"),
+            ApplicationProofFiles = 0,
+            FreshProof = true,
+            Run = "r0",
         };
         return new EvidenceBundle(change is null ? evidence : change(evidence), raw, "p/" + id);
     }
@@ -126,6 +132,7 @@ public sealed class EvaluatorTests
         DeliveredAssemblies = new Dictionary<string, string> { ["Invoice"] = delivered },
         Lock = Lock(),
         ContractDigests = (ids.Length == 0 ? ["I01"] : ids).ToDictionary(i => i, _ => contract),
+        ExpectedProofs = (ids.Length == 0 ? ["I01"] : ids).ToDictionary(i => i, i => new ExpectedProof($"SizzleGenerated.{i}.required", new string('a', 64))),
         ProofTreeSha256 = new string('b', 64),
     };
 
@@ -332,13 +339,95 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void ProvenResultCarriesTheFactsOfTheProof()
     {
-        var doc = Evaluate(Bundle(change: e => e with { ProofSource = "SizzleGenerated", Strategy = "paths", ApplicationProofFiles = 0, FreshProof = true, Run = "r1" }));
+        var doc = Evaluate(Bundle(change: e => e with { Run = "r1" }));
         var rule = doc.Results.Single(r => r.Status == ResultStatus.Proven);
         Assert.AreEqual(ResultDocument.SchemaId, doc.Schema);
         Assert.AreEqual("SizzleGenerated", rule.ProofSource);
         Assert.AreEqual("paths", rule.Strategy);
         Assert.AreEqual(0, rule.OpenGoals);
         Assert.IsTrue(rule.KernelChecked == true && rule.GoalMatched == true && rule.FreshProof == true);
+    }
+
+    private static EvidenceBundle WithoutReport(PipelineFailure failure)
+        => Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null, Failure = failure }) with { RawReportText = null };
+
+    [TestMethod]
+    [DataRow(ResultStatus.Proven, "SIZ0000", "done", DisplayName = "success as a failure")]
+    [DataRow(ResultStatus.Refuted, "SIZ2001", "refuted", DisplayName = "refuted without a counterexample")]
+    [DataRow((ResultStatus)99, "SIZ4010", "crash", DisplayName = "undefined status")]
+    [DataRow(ResultStatus.Unknown, "", "open", DisplayName = "no code")]
+    [DataRow(ResultStatus.Unknown, "SIZ3001", null, DisplayName = "no message")]
+    public void ContradictoryOrIncompleteFailureIsNeverAVerdict(ResultStatus status, string code, string? message)
+    {
+        AssertRejected(Evaluate(WithoutReport(new PipelineFailure(status, code, message!))), ResultStatus.Error, Codes.ReportInvalid, 4);
+        AssertRejected(Evaluate(Bundle(change: e => e with { Failure = new PipelineFailure(status, code, message!) })), ResultStatus.Error, Codes.ReportInvalid, 4);
+    }
+
+    [TestMethod]
+    public void OpenFailureNextToASuccessfulReportIsAContradiction()
+    {
+        var failure = new PipelineFailure(ResultStatus.Unknown, Codes.ProofOpen, "open");
+        AssertRejected(Evaluate(WithoutReport(failure)), ResultStatus.Unknown, Codes.ProofOpen, 3);
+        AssertRejected(Evaluate(Bundle(change: e => e with { Failure = failure })), ResultStatus.Error, Codes.EvidenceTampered, 4);
+    }
+
+    [TestMethod]
+    [DataRow("{}")]
+    [DataRow("""{ "code": "SIZ3001", "message": "open" }""")]
+    [DataRow("""{ "status": "Unknown", "message": "open" }""")]
+    [DataRow("""{ "status": "Unknown", "code": "SIZ3001" }""")]
+    public void FailureRecordWithoutOneOfItsFieldsIsNotReadable(string json)
+        => Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<PipelineFailure>(json));
+
+    [TestMethod]
+    [DataRow("I01", "I02")]
+    [DataRow("I02", "I01")]
+    public void ReportOfAnotherMethodOfTheSameAssemblyIsRejected(string rule, string other)
+    {
+        // Everything inside the evidence fits together; only the independently derived theorem does not.
+        var swapped = Bundle(rule, Raw(other), e => e with { HullTheorem = $"SizzleGenerated.{other}.required" });
+        var expectations = Expectations(ids: ["I01", "I02"]);
+        AssertRejected(Evaluate(swapped, expectations, Catalog(rule)), ResultStatus.Error, Codes.StatementMismatch, 4);
+        Assert.IsTrue(Evaluate(Bundle(rule), expectations, Catalog(rule)).Released, "The own report of the rule passes.");
+    }
+
+    [TestMethod]
+    public void ProofFileThatIsNotTheExpectedOneIsRejected()
+    {
+        // For example the proof of an earlier contract about the same method bytes.
+        AssertRejected(Evaluate(Bundle(change: e => e with { HullSha256 = new string('f', 64) })), ResultStatus.Error, Codes.StatementMismatch, 4);
+        AssertRejected(Evaluate(Bundle(change: e => e with { HullSha256 = null })), ResultStatus.Error, Codes.StatementMismatch, 4);
+        AssertRejected(Evaluate(Bundle(), Expectations() with { ExpectedProofs = new Dictionary<string, ExpectedProof>() }), ResultStatus.Error, Codes.StatementMismatch, 4);
+    }
+
+    [TestMethod]
+    public void EveryStatementAboutTheOriginOfTheProofIsRequired()
+    {
+        Func<JobEvidence, JobEvidence>[] gaps =
+        [
+            e => e with { ProofSource = null }, e => e with { ProofSource = "Handwritten" }, e => e with { Strategy = null }, e => e with { Strategy = "other" },
+            e => e with { StrategySha256 = null }, e => e with { ApplicationProofFiles = null }, e => e with { FreshProof = null }, e => e with { FreshProof = false },
+            e => e with { Run = null },
+        ];
+        foreach (var gap in gaps)
+        {
+            AssertRejected(Evaluate(Bundle(change: gap)), ResultStatus.Error, Codes.EvidenceTampered, 4);
+        }
+    }
+
+    [TestMethod]
+    public void ErrorInADeclaredInputRefusesTheReleaseOfProvenRules()
+    {
+        var doc = Evaluate(Bundle(), Expectations() with { InputProblems = ["SIZ4002: The delivery DLL 'x.dll' was not found."] });
+        Assert.AreEqual(ResultStatus.Proven, doc.Results[0].Status);
+        Assert.AreEqual(ExitCodes.TechnicalError, doc.ExitCode);
+        Assert.IsFalse(doc.Released);
+        CollectionAssert.AreEqual(new[] { "SIZ4002: The delivery DLL 'x.dll' was not found." }, doc.Problems);
+        StringAssert.Contains(Sizzle.Reporting.Reports.Console(doc), "  Error: SIZ4002: The delivery DLL");
+        StringAssert.Contains(Sizzle.Reporting.Reports.Markdown(doc), "**Error:** SIZ4002: The delivery DLL");
+        var run = JsonNode.Parse(Sizzle.Reporting.Reports.Sarif(doc, "1"))!["runs"]![0]!;
+        Assert.AreEqual("SIZ4002", run["results"]![0]!["ruleId"]!.GetValue<string>());
+        Assert.AreEqual("SIZ4002", run["tool"]!["driver"]!["rules"]![0]!["id"]!.GetValue<string>());
     }
 
     [TestMethod]

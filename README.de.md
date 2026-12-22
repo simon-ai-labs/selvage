@@ -60,7 +60,10 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Unzulaessiger Aufruf im Vertrag | `SIZ1002` an der Stelle im Ausdruck |
 | Keine Eingabe erfuellt die Vorbedingung | `SIZ1003` |
 | Methode ausserhalb der Automatik | `SIZ3001 Beweis offen: ...` mit dem Ausdruck, an dem die Automatik endet |
+| Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SIZ1012`, `SIZ1013` an der Klausel |
 | Pflichtregel entfernt | `SIZ4003`, wenn `sizzle.required.json` sie nennt |
+| Freigegebener Vertrag geaendert | `SIZ4004` mit den fehlenden und neuen Klauseln |
+| Pruefung im Release-Build mit `Sizzle.Sdk` abgeschaltet | `SIZ4020` |
 
 **Drei allgemeine Beweisverfahren.** Sizzle waehlt nach Signatur und Rumpf, nie nach Namen:
 
@@ -89,7 +92,7 @@ lokale Variablen, Schleifen, Aufrufe anderer Methoden und Aussagen ueber ganze E
 ## Freigabe
 
 ```bash
-sizzle approve --project <Projekt.csproj> --required sizzle.required.json ...   # Pflichtregeln festhalten
+sizzle approve --project <Projekt.csproj> --required sizzle.required.json ...   # Pflichtregeln und ihre Vertraege festhalten
 sizzle accept  --project <Projekt.csproj> --required sizzle.required.json ...   # zwei getrennte Frischlaeufe
 ```
 

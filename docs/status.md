@@ -15,21 +15,22 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | What | Result |
 |---|---|
-| Unit tests | 687 of 687 passed (444 + 196 + 47) |
-| End-to-end tests with the real Lean | 89 of 89 passed |
+| Unit tests | 723 of 723 passed (464 + 212 + 47) |
+| End-to-end tests with the real Lean | 103 of 103 passed |
 | Coverage of both together | 97.4 % lines, 94.0 % branches |
 | Self-tests of the CIL model (`proofs/Sizzle/Cil/Examples.lean`) | checked by `lake build Sizzle` |
 | Conformance of the CIL model (`proofs/Sizzle/Cil/Conformance.lean`) | 1732 of 1732 cases agree between model and .NET runtime (1576 from the runtime's IL tests, 156 own); eight deliberately wrong models were all noticed (2026-12-22, not in the repository) |
 | `samples/Invoice/Acceptance/run.sh` | passed: `Outstanding`, `ApplyDiscount`, `Gross` proven; the broken variants I01 to I03 are refuted with named inputs |
 | `samples/Filing/Acceptance/run.sh` | passed: `Decide` proven; the broken variants M1 to M6 are refuted with input, actual and expected value |
+| `dotnet build` with properties on the command line | end-to-end tests with the files of `Sizzle.Sdk`: a symbol, a conditional source file and checked arithmetic apply to the contract as to the DLL; both return values with and without the symbol |
 | `samples/Starter` | 4 of 4 methods proven |
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the five samples above are proven, and with one defect in each method (`#if REFUTED`) 55 of 55 methods are refuted with inputs at the source line. The parts were run separately, the five proofs in parallel in copies of the samples. With one defect undone in a copy the script fails (54 of 55) |
-| `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements |
-| Project from the template (`dotnet new sizzle`) | 1 of 1 method proven against the packed SDK with an empty package cache; the whole build including the Lean library took 15 seconds. The template files were copied; `dotnet new` itself was run with an earlier state |
+| `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements, with a newly approved required set of schema 2 (in a copy) |
+| Project from the template (`dotnet new sizzle`) | 1 of 1 method proven against the packed SDK with an empty package cache; the whole build including the Lean library took 20 seconds. The template files were copied; `dotnet new` itself was run with an earlier state |
 | Reference model `reference/check_workflow.py --check` | passed (10 states, 60 transitions, 6 of 6 broken variants) |
 | VS Code | a disallowed call in the contract is marked red in the editor; the build task was not triggered |
 
@@ -46,7 +47,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | 7 | Contradictory rules | partial: `SIZ1003` when none of the tried inputs satisfies the precondition (search, no proof of unsatisfiability) |
 | 8 | Timeout | observed once: a build of `samples/Starter` hit the 900 s limit while Lean rebuilt its library and reported `SIZ3001 ... is not proven. Timeout after 900 s`, without a counterexample; the next build proved all rules. Not triggered deliberately, and not tested: no test runs into a time budget (AGENTS.md, section 7), so stopping a process after its budget, `SIZ3001` for a used-up budget and the time budget of the probe process are untested. How a recorded timeout is evaluated from evidence is tested |
 | 9 | Missing verifier | verified by an end-to-end test (`SIZ4001`) |
-| 10 | Removed required rule | verified: `SIZ4003` as soon as a rule from `sizzle.required.json` is no longer marked. The file is in the project; there is no release authority independent of it |
+| 10 | Removed required rule | verified: `SIZ4003` as soon as a rule from `sizzle.required.json` is no longer marked, `SIZ4004` as soon as its contract is another one than the approved (schema 2 of the file; `samples/Starter` still has schema 1, which protects only the presence). The file is in the project; there is no release authority independent of it |
 | 11 | Swapped DLL | verified on `samples/Starter`: `sizzle check --delivered` with a different DLL rejects every rule with `SIZ4002` (run before the translation; also covered by an end-to-end test) |
 | 12 | Runtime | verified by test: the DLL contains neither Spec calls nor attributes and does not reference `Sizzle.Contracts` |
 | 13 | Missing evidence | verified on `samples/Starter`: after deleting one `evidence.json` the next Release build proves again and writes it anew (run before the translation) |
@@ -92,4 +93,8 @@ Further points from package 2.1:
   published) and the toolchain part.
 - The workflow `.github/workflows/release.yml` with this state. It ran once for the tag `v0.1.0-pilot.1`; that draft release
   still contains the version with LeanCIL.
-- The compilation container `eng/docker/Dockerfile.build` in this version; the earlier image was deleted.
+- The compilation container `eng/docker/Dockerfile.build` in this version; the earlier image was deleted. Its
+  second stage now compiles without the target `Build`; only this one command was run, natively on Windows.
+- The upload of the evidence folder `artifacts/acceptance` in the workflow; the folder itself was produced locally.
+- The data sheet `docs/datasheet` was not regenerated; it does not name `SIZ1012`, `SIZ1013` and `SIZ4020`,
+  the approved contracts and the changes to `accept` and `check`.

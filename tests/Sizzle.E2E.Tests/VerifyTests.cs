@@ -170,7 +170,7 @@ public sealed class VerifyTests
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
         // The compiler ran with a known version; afterwards the project reports one from the future.
         File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>",
-            "<Target Name=\"Future\" AfterTargets=\"Build\"><PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup></Target></Project>"));
+            "<Target Name=\"Future\" AfterTargets=\"CoreBuild\"><PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup></Target></Project>"));
         var outDir = fixture.NewOut();
 
         var run = await fixture.RunAsync("verify", outDir);
@@ -246,6 +246,11 @@ public sealed class VerifyTests
         var open = results.Single(r => r.Title == "SumTo");
         Assert.AreEqual(ResultStatus.Refuted, refuted.Status);
         Assert.AreEqual(ResultStatus.Unknown, open.Status);
+
+        var unknown = await fixture.RunAsync("verify", all, "--rule", "NONEXISTING");
+        Assert.AreEqual(ExitCodes.TechnicalError, unknown.ExitCode, unknown.ToString());
+        StringAssert.Contains(unknown.Out, "NONEXISTING");
+        Assert.IsNull(refuted.FreshProof, "Nothing was proven for a refuted rule.");
 
         // Only one rule checked: the other required rule has no result, which is an error, not a pass.
         var partial = fixture.NewOut("partial");

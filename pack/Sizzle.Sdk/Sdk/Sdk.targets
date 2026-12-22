@@ -12,6 +12,13 @@
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
   <Import Project="$(SizzleSdkRoot)targets/Sizzle.Build.targets" />
 
+  <!-- A Release build of this SDK is a verified build. No property may turn that off without a word:
+       Debug builds are the ones without verification. -->
+  <Target Name="_SizzleNotVerified" AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Release' and '$(TargetFramework)' == 'net11.0' and ('$(SizzleVerifyOnBuild)' != 'true' or '$(SizzleTargetFramework)' != 'net11.0')">
+    <Error Code="SIZ4020" Text="Sizzle: the verification of this Release build was switched off (SizzleVerifyOnBuild, SizzleTargetFramework). Its rules are not proven; use -c Debug for a build without verification." />
+  </Target>
+
   <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Sizzle library), and
        renews a package from before ADR-04, recognisable by the missing CIL model. -->
   <Target Name="SizzleInit" BeforeTargets="SizzleVerify" Condition="!Exists('$(SizzleProofs)/lakefile.toml') Or !Exists('$(SizzleProofs)/Sizzle/Cil.lean')">

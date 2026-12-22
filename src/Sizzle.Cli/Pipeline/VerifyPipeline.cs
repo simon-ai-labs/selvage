@@ -17,6 +17,12 @@ public sealed record VerifyOptions
     /// <summary>Projects whose methods declare required rules via <c>[Verify]</c>.</summary>
     public List<string> Projects { get; init; } = [];
 
+    /// <summary>
+    /// Captured compiler inputs of a build that has already run (<see cref="CompilationInputs"/>). The project
+    /// each file names is bound against exactly these inputs and is not built again.
+    /// </summary>
+    public List<string> Compilations { get; init; } = [];
+
     /// <summary><c>text</c> or <c>msbuild</c> (messages in the format <c>File(line,column): error LSxxxx: ...</c>).</summary>
     public string Format { get; init; } = "text";
 
@@ -91,7 +97,7 @@ public static class VerifyPipeline
     public static async Task<int> ApproveAsync(VerifyOptions o, CancellationToken ct = default)
     {
         var path = o.RequiredPath ?? throw new ArgumentException("approve needs --required <file>.");
-        var (inputs, errors) = await LoadAsync(o with { RequiredPath = null }, ct).ConfigureAwait(false);
+        var (inputs, errors) = await LoadAsync(o with { RequiredPath = null }, mayBuild: true, ct).ConfigureAwait(false);
         if (inputs is null)
         {
             WriteLoadErrors(o, errors);
@@ -100,7 +106,24 @@ public static class VerifyPipeline
 
         var rules = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule)
             .OrderBy(r => r.Id, StringComparer.Ordinal)
-            .Select(r => new RequiredRule { Id = r.Id, Signature = r.Target.Signature, Title = r.Title }).ToList();
+            .Select(r => new RequiredRule
+            {
+                Id = r.Id,
+                Signature = r.Target.Signature,
+                Title = r.Title,
+                ContractSha256 = inputs.Contracts.Rules.TryGetValue(r.Id, out var rule) ? ApprovedContracts.Digest(rule) : null,
+                Clauses = inputs.Sources.TryGetValue(r.Id, out var source) ? source.Clauses : [],
+            }).ToList();
+        if (File.Exists(path))
+        {
+            // Approving again is a decision about the change, so the change is shown.
+            var (previous, _) = ApprovedContracts.Read(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), path, o.Profile);
+            foreach (var change in previous is null ? [] : ApprovedContracts.Changes(previous, rules))
+            {
+                o.Out.WriteLine("Sizzle: newly approved: " + change);
+            }
+        }
+
         await File.WriteAllTextAsync(path, EvidenceJson.Write(new RequiredSet { Schema = RequiredSet.SchemaId, Profile = o.Profile, Rules = rules }), ct).ConfigureAwait(false);
         o.Out.WriteLine($"Sizzle: {rules.Count} required rules recorded in {path}.");
         return 0;
@@ -112,11 +135,29 @@ public static class VerifyPipeline
     /// </summary>
     public static async Task<int> AcceptAsync(VerifyOptions o, CancellationToken ct = default)
     {
+        if (o.OnlyRules is not null)
+        {
+            throw new ArgumentException("accept checks every required rule; --rule is only allowed with verify.");
+        }
+
+        // Nothing of an earlier release run may count for this one, not even if this one ends early.
+        var runs = Enumerable.Range(1, 2).Select(i => o with
+        {
+            OutDir = Path.Combine(o.OutDir, "run-" + i),
+            RunId = o.RunId + "-" + i,
+            Assemblies = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal),
+        }).ToList();
+        File.Delete(Path.Combine(Directory.CreateDirectory(o.OutDir).FullName, "acceptance.json"));
+        foreach (var directory in runs.Select(ProfileDirectory).Where(Directory.Exists))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+
         var documents = new List<ResultDocument?>();
         var worst = 0;
         for (var i = 1; i <= 2; i++)
         {
-            var run = o with { OutDir = Path.Combine(o.OutDir, "run-" + i), RunId = o.RunId + "-" + i };
+            var run = runs[i - 1];
             o.Out.WriteLine($"Sizzle: release run {i} of 2 ({run.RunId})");
             var code = await RunAsync(run, ct).ConfigureAwait(false);
             worst = Math.Max(worst, code);
@@ -143,6 +184,10 @@ public static class VerifyPipeline
                 else if (r.Statement != twin.Statement || r.ContractSha256 != twin.ContractSha256 || r.Subject?.AssemblySha256 != twin.Subject?.AssemblySha256)
                 {
                     differences.Add($"{r.Rule}: the runs do not establish the same statement about the same DLL");
+                }
+                else if (r.Run != runs[0].RunId || twin.Run != runs[1].RunId)
+                {
+                    differences.Add($"{r.Rule}: the evidence does not come from these two runs");
                 }
                 else if (r.ProofSource != "SizzleGenerated" || twin.ProofSource != "SizzleGenerated" || r.FreshProof != true || twin.FreshProof != true
                     || r.ApplicationProofFiles != 0 || twin.ApplicationProofFiles != 0)
@@ -215,16 +260,19 @@ public static class VerifyPipeline
         public IReadOnlyDictionary<string, CodeRule> Sources { get; init; } = new Dictionary<string, CodeRule>();
     }
 
-    private static async Task<(Inputs? Inputs, List<string> Errors)> LoadAsync(VerifyOptions o, CancellationToken ct)
+    /// <param name="mayBuild">False for a decision about an existing delivery: then no project is built.</param>
+    private static async Task<(Inputs? Inputs, List<string> Errors)> LoadAsync(VerifyOptions o, bool mayBuild, CancellationToken ct)
     {
         var errors = new List<string>();
+        var supplied = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal);
+        var before = supplied.Values.Concat(o.Delivered.Values).Distinct().Where(File.Exists).ToDictionary(p => p, Hashing.Sha256File);
         Catalog? catalog = null;
         ToolchainLock? toolLock = null;
         CodeCatalogResult? code = null;
         if (o.Projects.Count > 0)
         {
             // Required set from the source code: every method with [Verify] is a required rule.
-            code = await CodeCatalog.BuildAsync(o.Projects, o.Profile, ct).ConfigureAwait(false);
+            code = await CodeCatalog.BuildAsync(o.Projects, o.Profile, new ProjectAccess(mayBuild, supplied.Concat(o.Delivered.Where(d => !supplied.ContainsKey(d.Key))).ToDictionary(), o.Compilations), ct).ConfigureAwait(false);
             errors.AddRange(code.Errors);
             catalog = code.Catalog;
             foreach (var (name, path) in code.Assemblies)
@@ -247,22 +295,43 @@ public static class VerifyPipeline
             catalog = loaded.Catalog;
         }
 
-        // Approved required set: a required rule that disappeared is noticed, even if the code builds.
+        foreach (var (path, digest) in before.Where(b => !File.Exists(b.Key) || Hashing.Sha256File(b.Key) != b.Value))
+        {
+            errors.Add($"{Codes.SubjectMismatch}: The supplied DLL '{path}' (SHA-256 {digest[..12]}) was changed while the project was read. Build first, then supply the DLL.");
+        }
+
+        if (o.RequiredPath is not null && !File.Exists(o.RequiredPath))
+        {
+            errors.Add($"{Codes.CatalogInvalid}: The required set '{o.RequiredPath}' was not found.");
+        }
+
+        // Approved required set: a required rule that disappeared is noticed, even if the code builds, and
+        // so is a contract that is no longer the approved one.
         if (o.RequiredPath is not null && File.Exists(o.RequiredPath))
         {
-            try
+            var (required, problem) = ApprovedContracts.Read(await File.ReadAllTextAsync(o.RequiredPath, ct).ConfigureAwait(false), o.RequiredPath, o.Profile);
+            if (required is null)
             {
-                var required = EvidenceJson.Read<RequiredSet>(await File.ReadAllTextAsync(o.RequiredPath, ct).ConfigureAwait(false));
+                errors.Add(problem!);
+            }
+            else if (catalog is not null)
+            {
+                // Without a catalog the project could not be read; that error says more than every rule as missing.
                 // The signature names the method completely; the ID is only a short name for people and files.
-                var present = catalog is null ? [] : CatalogLoader.RequiredSet(catalog, o.Profile).Select(r => r.Rule.Target.Signature).ToHashSet(StringComparer.Ordinal);
+                var present = CatalogLoader.RequiredSet(catalog, o.Profile).Select(r => r.Rule.Target.Signature).ToHashSet(StringComparer.Ordinal);
                 foreach (var rule in required.Rules.Where(r => !present.Contains(r.Signature)))
                 {
                     errors.Add($"{Codes.RequiredMissing}: The required rule {rule.Title ?? rule.Id} ({rule.Signature}) from {Path.GetFileName(o.RequiredPath)} is no longer marked in the project. If [Verify] was removed or the signature changed, the required set must be approved again.");
                 }
-            }
-            catch (System.Text.Json.JsonException e)
-            {
-                errors.Add($"{Codes.CatalogInvalid}: The required set '{o.RequiredPath}' is not readable: {e.Message}");
+
+                if (code is not null)
+                {
+                    errors.AddRange(ApprovedContracts.Compare(required, code, Path.GetFileName(o.RequiredPath)));
+                    if (required.Schema == RequiredSet.LegacySchemaId)
+                    {
+                        o.Out.WriteLine($"Sizzle: {Path.GetFileName(o.RequiredPath)} has the old schema and protects only the presence of the rules, not their contracts. Record them with 'sizzle approve'.");
+                    }
+                }
             }
         }
 
@@ -301,8 +370,15 @@ public static class VerifyPipeline
 
     public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct = default)
     {
-        var (inputs, errors) = await LoadAsync(o, ct).ConfigureAwait(false);
-        if (inputs is null)
+        DeleteDecision(o);
+        var (inputs, errors) = await LoadAsync(o, mayBuild: true, ct).ConfigureAwait(false);
+        if (inputs is not null && o.OnlyRules is not null)
+        {
+            var known = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
+            errors.AddRange(o.OnlyRules.Where(r => !known.Contains(r)).Select(r => $"{Codes.CatalogInvalid}: --rule {r} names no required rule."));
+        }
+
+        if (inputs is null || errors.Count > 0)
         {
             WriteLoadErrors(o, errors);
 
@@ -475,8 +551,7 @@ public static class VerifyPipeline
             return Fail(ResultStatus.Error, Codes.TargetNotFound, $"'{assemblyPath}' cannot be read: {e.Message}");
         }
 
-        var token = int.Parse(resolution.Subject.MethodToken.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
-        var (extraction, unreadable) = CilExtractor.Extract(image, token);
+        var (extraction, unreadable) = CilExtractor.Extract(image, Token(resolution.Subject));
         if (extraction is null)
         {
             return Fail(ResultStatus.Error, Codes.TargetNotFound, $"The body of '{rule.Target.Signature}' cannot be read: {unreadable}");
@@ -518,7 +593,7 @@ public static class VerifyPipeline
 
         // A method outside the CIL model gets no proof file, but the search below may still refute it.
         var hull = modelled
-            ? LeanEmitter.AutoHull(bound!, ExtractedText.Section(extraction, rule.Target.Signature), source.AutoProof, source.AutoProofPreamble)
+            ? Hull(bound!, extraction, source)
             : null;
         evidence = evidence with
         {
@@ -526,8 +601,6 @@ public static class VerifyPipeline
             Strategy = source.AutoProofStrategy,
             StrategySha256 = Hashing.Sha256Hex(source.AutoProofStrategy + "\n" + ToolVersion),
             ApplicationProofFiles = ApplicationProofFiles(o.ProofRoot),
-            // There is no proof cache: every check runs Lean afresh.
-            FreshProof = true,
             Run = o.RunId,
         };
         var generated = Path.Combine(o.ProofRoot, LeanEmitter.GeneratedNamespace);
@@ -592,6 +665,8 @@ public static class VerifyPipeline
         return evidence with
         {
             Verifier = ToFacts(verified.Value.Report),
+            // There is no proof cache: this is the proof that Lean accepted in this run.
+            FreshProof = verified.Value.Report.Verified ? true : null,
             CacheKey = Hashing.CacheKey(new Dictionary<string, string>
             {
                 ["assembly"] = facts.Sha256,
@@ -611,7 +686,8 @@ public static class VerifyPipeline
     /// </summary>
     public static async Task<int> DecideAsync(VerifyOptions o, CancellationToken ct = default)
     {
-        var (inputs, errors) = await LoadAsync(o, ct).ConfigureAwait(false);
+        DeleteDecision(o);
+        var (inputs, errors) = await LoadAsync(o, mayBuild: false, ct).ConfigureAwait(false);
         if (inputs is null)
         {
             WriteLoadErrors(o, errors);
@@ -621,6 +697,64 @@ public static class VerifyPipeline
 
         return await DecideAsync(o, inputs, ct).ConfigureAwait(false);
     }
+
+    /// <summary>A run that ends early must not leave the decision of an earlier run behind.</summary>
+    private static void DeleteDecision(VerifyOptions o)
+    {
+        if (Directory.Exists(ProfileDirectory(o)))
+        {
+            foreach (var name in new[] { "result.json", "report.md", "report.sarif" })
+            {
+                File.Delete(Path.Combine(ProfileDirectory(o), name));
+            }
+        }
+    }
+
+    /// <summary>The proof file of a rule: a pure function of the contract, the method body and the source text.</summary>
+    private static string Hull(IrRule bound, CilExtraction extraction, CodeRule source)
+        => LeanEmitter.AutoHull(bound, ExtractedText.Section(extraction, bound.Target.Signature), source.AutoProof!, source.AutoProofPreamble);
+
+    /// <summary>
+    /// The proof file each rule must have for the current contract and the delivered bytes, generated
+    /// anew and independently of the evidence. Rules without one are missing from the result.
+    /// </summary>
+    private static Dictionary<string, ExpectedProof> ExpectedProofs(VerifyOptions o, Inputs inputs, Dictionary<string, (string Path, byte[] Image)> delivered)
+    {
+        var expected = new Dictionary<string, ExpectedProof>(StringComparer.Ordinal);
+        var inspected = new Dictionary<string, AssemblyFacts>(StringComparer.Ordinal);
+        foreach (var rule in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule))
+        {
+            if (!inputs.Contracts.Rules.TryGetValue(rule.Id, out var bound) || !inputs.Sources.TryGetValue(rule.Id, out var source) || source.AutoProof is null
+                || !delivered.TryGetValue(rule.Target.Assembly, out var dll))
+            {
+                continue;
+            }
+
+            if (!inspected.TryGetValue(dll.Path, out var facts))
+            {
+                try
+                {
+                    inspected[dll.Path] = facts = AssemblyInspector.Inspect(dll.Path);
+                }
+                catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
+                {
+                    continue; // The evaluator reports the rule: its digest does not match, or no proof is expected.
+                }
+            }
+
+            if (AssemblyInspector.Resolve(facts, rule.Target.Signature).Subject is { } subject
+                && CilExtractor.Extract(dll.Image, Token(subject)).Extraction is { Decoding.Method: not null } extraction
+                && extraction.AssemblySha256 == facts.Sha256)
+            {
+                expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(Hull(bound, extraction, source)));
+            }
+        }
+
+        return expected;
+    }
+
+    private static int Token(SubjectIdentity subject)
+        => int.Parse(subject.MethodToken.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
 
     private static async Task<int> DecideAsync(VerifyOptions o, Inputs inputs, CancellationToken ct)
     {
@@ -655,12 +789,18 @@ public static class VerifyPipeline
             }
         }
 
-        var delivered = new Dictionary<string, string>(StringComparer.Ordinal);
+        // Everything declared must exist and belong to the required set: an input that is not checked is an error.
+        var assemblies = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Target.Assembly).Concat(o.Assemblies.Keys).ToHashSet(StringComparer.Ordinal);
+        var delivered = new Dictionary<string, (string Path, byte[] Image)>(StringComparer.Ordinal);
         foreach (var (name, path) in o.Delivered.Count > 0 ? o.Delivered : o.Assemblies)
         {
-            if (File.Exists(path))
+            if (!assemblies.Contains(name))
             {
-                delivered[name] = Hashing.Sha256File(path);
+                problems.Add($"{Codes.SubjectMismatch}: --delivered names the assembly '{name}', which no required rule belongs to.");
+            }
+            else if (File.Exists(path))
+            {
+                delivered[name] = (path, await File.ReadAllBytesAsync(path, ct).ConfigureAwait(false));
             }
             else
             {
@@ -670,13 +810,14 @@ public static class VerifyPipeline
 
         var expectations = new ReleaseExpectations
         {
-            DeliveredAssemblies = delivered,
+            DeliveredAssemblies = delivered.ToDictionary(d => d.Key, d => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(d.Value.Image)), StringComparer.Ordinal),
+            ExpectedProofs = ExpectedProofs(o, inputs, delivered),
+            InputProblems = problems,
             Lock = inputs.Lock,
             ContractDigests = inputs.Contracts.Digests,
             ProofTreeSha256 = ProofTreeDigest(o.ProofRoot),
         };
         var result = ReleaseEvaluator.Evaluate(inputs.Catalog, o.Profile, expectations, bundles, DecodeRaw);
-        result.Problems.AddRange(problems);
         Directory.CreateDirectory(directory);
         await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result), ct).ConfigureAwait(false);
@@ -740,9 +881,10 @@ public static class VerifyPipeline
             o.Out.WriteLine($"{origin}: {severity} {r.Code}: {subject} {Label(r.Status)}. {reason}");
         }
 
-        foreach (var problem in result.Problems)
+        WriteLoadErrors(o, result.Problems);
+        foreach (var note in result.Notes)
         {
-            o.Out.WriteLine($"Sizzle: error {Codes.ToolFailure}: {problem.ReplaceLineEndings(" ")}");
+            o.Out.WriteLine("Sizzle: " + note.ReplaceLineEndings(" "));
         }
     }
 
@@ -799,7 +941,11 @@ public static class VerifyPipeline
 /// <summary>The approved required set of a project.</summary>
 public sealed record RequiredSet
 {
-    public const string SchemaId = "sizzle.required/1";
+    /// <summary>Since version 2 the approval binds the contract of every rule, not only its presence.</summary>
+    public const string SchemaId = "sizzle.required/2";
+
+    /// <summary>Records only which rules exist. Still read, so that existing projects keep building.</summary>
+    public const string LegacySchemaId = "sizzle.required/1";
 
     public string Schema { get; init; } = "";
     public string Profile { get; init; } = "";
@@ -811,4 +957,10 @@ public sealed record RequiredRule
     public string Id { get; init; } = "";
     public string Signature { get; init; } = "";
     public string? Title { get; init; }
+
+    /// <summary>Digest of target and contract without the rule ID. Required since version 2.</summary>
+    public string? ContractSha256 { get; init; }
+
+    /// <summary>The clauses as written, for the reader and for the message about a change. The digest decides.</summary>
+    public List<string> Clauses { get; init; } = [];
 }
