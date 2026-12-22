@@ -30,6 +30,8 @@ evidence, for example before delivery with `--delivered`.
 - A run that proved every rule itself writes `verified.txt`: its identifier, the profile, and name and digest
   of each DLL. The build gives every verification a new identifier and demands exactly this entry for its own
   DLL (SEL4023). An exit code alone, or the success of an earlier build, does not count.
+- Publishing and packing a Release output demand an entry with the digest of the DLL they take, whichever run
+  wrote it (SEL4024); this holds with `--no-build` too. Every Release build deletes the receipt before it compiles.
 - `selvage accept` takes no rule filter, removes the results of an earlier release run first and accepts
   only evidence that carries the identifiers of its own two runs.
 - The original report of the Lean run is stored with its hash and decoded again during the comparison.
