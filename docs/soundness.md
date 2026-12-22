@@ -55,5 +55,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   static field initialisers) and a module initialiser run before the first call and can throw. The theorem
   speaks about the body only; such a method is reported as `SIZ1101` and not proven.
 - **Memory and stack.** The theorem assumes that the runtime has enough of both for the call.
+- **Enums.** A rule about an enum is a rule about the integer behind it. The underlying type is read from
+  the DLL and compared with the one the contract was bound to; a difference is `SIZ4002`.
 - **`bool` arguments.** CIL allows any non-zero value as `true`. The proof covers callers that
   pass 0 or 1, as C# does.

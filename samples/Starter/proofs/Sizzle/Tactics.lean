@@ -114,6 +114,141 @@ theorem fails_not : Fails ps r (.unary .not c a) ↔ Holds ps r a := by
     | int32 _ => simp [unop]
     | int64 _ => simp [unop]
 
+theorem fails_cond : Fails ps r (.cond cnd a b) ↔
+    (Holds ps r cnd ∧ Fails ps r a) ∨ (Fails ps r cnd ∧ Fails ps r b) := by
+  simp only [Holds, Fails, eval]
+  cases hc : eval ps r cnd with
+  | error e => simp
+  | ok v =>
+    cases v with
+    | bool x => cases x <;> simp
+    | int32 _ => simp
+    | int64 _ => simp
+
+/-- The node can only evaluate to a truth value. -/
+def Expr.truth : Expr → Bool
+  | .const (.bool _) | .param _ .bool | .result .bool | .unary .not _ _ => true
+  | .binary .add _ _ _ | .binary .sub _ _ _ => false
+  | .binary _ _ _ _ => true
+  | .cond _ a b => a.truth && b.truth
+  | _ => false
+
+theorem truth_or_error (e : Expr) (h : e.truth = true) :
+    Holds ps r e ∨ Fails ps r e ∨ ∃ err, eval ps r e = .error err := by
+  induction e with
+  | const v => cases v with
+    | bool b => cases b <;> simp [Holds, Fails, eval]
+    | int32 _ => simp [Expr.truth] at h
+    | int64 _ => simp [Expr.truth] at h
+  | param i ty => cases ty with
+    | bool =>
+      simp only [Holds, Fails, eval]
+      cases ps[i]? with
+      | none => simp
+      | some v => cases v with
+        | bool b => cases b <;> simp
+        | int32 _ => simp
+        | int64 _ => simp
+    | int32 => simp [Expr.truth] at h
+    | int64 => simp [Expr.truth] at h
+  | result ty => cases ty with
+    | bool =>
+      simp only [Holds, Fails, eval]
+      cases r with
+      | none => simp
+      | some v => cases v with
+        | bool b => cases b <;> simp
+        | int32 _ => simp
+        | int64 _ => simp
+    | int32 => simp [Expr.truth] at h
+    | int64 => simp [Expr.truth] at h
+  | unary op c x _ => cases op with
+    | not =>
+      simp only [Holds, Fails, eval]
+      cases eval ps r x with
+      | error e => simp
+      | ok v => cases v with
+        | bool b => cases b <;> simp [unop]
+        | int32 _ => simp [unop]
+        | int64 _ => simp [unop]
+    | neg => simp [Expr.truth] at h
+  | binary op c x y _ _ =>
+    simp only [Holds, Fails]
+    cases op <;> simp only [Expr.truth, Bool.false_eq_true] at h <;> simp only [eval] <;>
+      cases eval ps r x with
+      | error e => simp
+      | ok v =>
+        cases eval ps r y with
+        | error e =>
+          cases v with
+          | bool t => cases t <;> simp
+          | int32 _ => simp
+          | int64 _ => simp
+        | ok w =>
+          cases v with
+          | bool t => cases w with
+            | bool u => cases t <;> cases u <;> simp [binop]
+            | int32 _ => cases t <;> simp [binop]
+            | int64 _ => cases t <;> simp [binop]
+          | int32 m => cases w with
+            | int32 n => first | (simp [binop]; done) | (simp [binop]; omega)
+            | bool _ => simp [binop]
+            | int64 _ => simp [binop]
+          | int64 m => cases w with
+            | int64 n => first | (simp [binop]; done) | (simp [binop]; omega)
+            | bool _ => simp [binop]
+            | int32 _ => simp [binop]
+  | cond c x y _ hx hy =>
+    simp only [Expr.truth, Bool.and_eq_true] at h
+    simp only [Holds, Fails, eval]
+    cases eval ps r c with
+    | error e => simp
+    | ok v => cases v with
+      | bool t => cases t with
+        | true => simpa [Holds, Fails] using hx h.1
+        | false => simpa [Holds, Fails] using hy h.2
+      | int32 _ => simp
+      | int64 _ => simp
+  | widen x _ => simp [Expr.truth] at h
+
+/-- Equality of two truth values is a statement about both sides, not about a computed value. This
+    way a rule of the form `result == (condition)` falls apart into its comparisons. -/
+theorem holds_eq_truth (hl : l.truth = true) (hr : rr.truth = true) :
+    Holds ps r (.binary .eq c l rr) ↔ (Holds ps r l ∧ Holds ps r rr) ∨ (Fails ps r l ∧ Fails ps r rr) := by
+  have a := truth_or_error (ps := ps) (r := r) l hl
+  have b := truth_or_error (ps := ps) (r := r) rr hr
+  simp only [Holds, Fails] at a b
+  simp only [Holds, Fails, eval]
+  rcases a with a | a | ⟨e, a⟩ <;> rcases b with b | b | ⟨f, b⟩ <;> simp [a, b, binop]
+
+theorem fails_eq_truth (hl : l.truth = true) (hr : rr.truth = true) :
+    Fails ps r (.binary .eq c l rr) ↔ (Holds ps r l ∧ Fails ps r rr) ∨ (Fails ps r l ∧ Holds ps r rr) := by
+  have a := truth_or_error (ps := ps) (r := r) l hl
+  have b := truth_or_error (ps := ps) (r := r) rr hr
+  simp only [Holds, Fails] at a b
+  simp only [Holds, Fails, eval]
+  rcases a with a | a | ⟨e, a⟩ <;> rcases b with b | b | ⟨f, b⟩ <;> simp [a, b, binop]
+
+theorem holds_ne_truth (hl : l.truth = true) (hr : rr.truth = true) :
+    Holds ps r (.binary .ne c l rr) ↔ (Holds ps r l ∧ Fails ps r rr) ∨ (Fails ps r l ∧ Holds ps r rr) := by
+  have a := truth_or_error (ps := ps) (r := r) l hl
+  have b := truth_or_error (ps := ps) (r := r) rr hr
+  simp only [Holds, Fails] at a b
+  simp only [Holds, Fails, eval]
+  rcases a with a | a | ⟨e, a⟩ <;> rcases b with b | b | ⟨f, b⟩ <;> simp [a, b, binop]
+
+theorem fails_ne_truth (hl : l.truth = true) (hr : rr.truth = true) :
+    Fails ps r (.binary .ne c l rr) ↔ (Holds ps r l ∧ Holds ps r rr) ∨ (Fails ps r l ∧ Fails ps r rr) := by
+  have a := truth_or_error (ps := ps) (r := r) l hl
+  have b := truth_or_error (ps := ps) (r := r) rr hr
+  simp only [Holds, Fails] at a b
+  simp only [Holds, Fails, eval]
+  rcases a with a | a | ⟨e, a⟩ <;> rcases b with b | b | ⟨f, b⟩ <;> simp [a, b, binop]
+
+/-- Decomposes a contract predicate completely, also through equalities of truth values. -/
+macro "sz_split" : tactic => `(tactic| simp (disch := decide) only [holds_and, holds_or, holds_cond, holds_not,
+  fails_and, fails_or, fails_cond, fails_not, holds_eq_truth, fails_eq_truth, holds_ne_truth, fails_ne_truth])
+
 /-- A well-typed argument list for two `long` parameters consists of two 64-bit values. -/
 theorem args_int64_int64 {args : List Val} (typed : args.map Val.ty = [.int64, .int64]) :
     ∃ x y : BitVec 64, args = [.int64 x, .int64 y] := by

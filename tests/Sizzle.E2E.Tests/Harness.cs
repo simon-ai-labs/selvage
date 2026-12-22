@@ -478,6 +478,29 @@ internal static class Sources
         }
         """;
 
+    /// <summary>A rule about an enum; <paramref name="last"/> is returned for everything that is not red.</summary>
+    public static string Signal(string last) => $$"""
+        using Sizzle;
+
+        namespace Signal;
+
+        public enum Light { Red, Green, Yellow }
+
+        public static class Lights
+        {
+            [Verify]
+            public static Light Next(Light current)
+            {
+                Spec.Ensures((Light r) => r == Light.Red || r == Light.Green);
+                Spec.Ensures((Light r) => (r == Light.Green) == (current == Light.Red));
+
+                if (current == Light.Red)
+                    return Light.Green;
+                return {{last}};
+            }
+        }
+        """;
+
     /// <summary>One refuted and one open method in the same project.</summary>
     public const string Mixed = """
         using Sizzle;

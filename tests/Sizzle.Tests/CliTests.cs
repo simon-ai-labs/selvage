@@ -384,7 +384,7 @@ public sealed class ProberDetailTests
         var work = Directory.CreateTempSubdirectory("sizzle-probe").FullName;
         try
         {
-            var result = await Prober.ExecuteAsync(_subject, "Probe.Subject", method, parameters, inputs, work, timeout, CancellationToken.None);
+            var result = await Prober.ExecuteAsync(_subject, "Probe.Subject", method, parameters.Select(p => p.ToString()).ToList(), inputs, work, timeout, CancellationToken.None);
             Assert.AreEqual(string.Join('\n', inputs.Select(i => string.Join(' ', i))), string.Join('\n', File.ReadAllLines(Path.Combine(work, "probe-input.txt"))));
             return result;
         }

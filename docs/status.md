@@ -25,6 +25,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Starter` | 4 of 4 methods proven |
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven; in a copy with one defect in each method, 30 of 30 were refuted with inputs (2026-12-21, the copy is not in the repository) |
+| `samples/Enums` | 6 of 6 methods proven |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements |
 | Project from the template (`dotnet new sizzle`) | 1 of 1 method proven against the packed SDK with an empty package cache; the whole build including the Lean library took 15 seconds. The template files were copied; `dotnet new` itself was run with an earlier state |

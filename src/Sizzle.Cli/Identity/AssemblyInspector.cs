@@ -9,6 +9,9 @@ namespace Sizzle.Cli.Identity;
 
 public sealed record MethodFact(string Signature, string Token, bool IsStatic, bool HasBody);
 
+/// <summary>An enum declared in the assembly: its underlying type and the values of its members.</summary>
+public sealed record EnumFact(string Underlying, IReadOnlyList<long> Values);
+
 public sealed record AssemblyFacts(
     string Path,
     string Name,
@@ -17,7 +20,11 @@ public sealed record AssemblyFacts(
     string TargetFramework,
     string Configuration,
     SortedDictionary<string, string> References,
-    IReadOnlyList<MethodFact> Methods);
+    IReadOnlyList<MethodFact> Methods)
+{
+    /// <summary>The enums the assembly declares, by the name they have in signatures.</summary>
+    public IReadOnlyDictionary<string, EnumFact> Enums { get; init; } = new Dictionary<string, EnumFact>();
+}
 
 public sealed record Resolution(SubjectIdentity? Subject, string? Code, string? Message);
 
@@ -87,7 +94,48 @@ public static class AssemblyInspector
             }
         }
 
-        return new AssemblyFacts(path, name, sha, mvid, framework, configuration, references, methods);
+        return new AssemblyFacts(path, name, sha, mvid, framework, configuration, references, methods) { Enums = ReadEnums(md, provider) };
+    }
+
+    /// <summary>
+    /// The enums over int and long. The underlying type is the type of the one instance field
+    /// (ECMA-335 II.14.3); the members are constants of the enum type.
+    /// </summary>
+    private static Dictionary<string, EnumFact> ReadEnums(MetadataReader md, NameProvider provider)
+    {
+        var enums = new Dictionary<string, EnumFact>(StringComparer.Ordinal);
+        foreach (var handle in md.TypeDefinitions)
+        {
+            var type = md.GetTypeDefinition(handle);
+            if (type.BaseType.Kind != HandleKind.TypeReference || provider.GetTypeFromReference(md, (TypeReferenceHandle)type.BaseType, 0) != "System.Enum")
+            {
+                continue;
+            }
+
+            var fields = type.GetFields().Select(md.GetFieldDefinition).ToList();
+            var underlying = fields.Where(f => (f.Attributes & FieldAttributes.Static) == 0).Select(f => f.DecodeSignature(provider, null)).ToList();
+            if (underlying is not ["System.Int32" or "System.Int64"])
+            {
+                continue;
+            }
+
+            var values = new List<long>();
+            foreach (var field in fields.Where(f => (f.Attributes & FieldAttributes.Literal) != 0 && !f.GetDefaultValue().IsNil))
+            {
+                var value = md.GetBlobReader(md.GetConstant(field.GetDefaultValue()).Value);
+                values.Add(underlying[0] == "System.Int32" ? value.ReadInt32() : value.ReadInt64());
+            }
+
+            enums[provider.GetTypeFromDefinition(md, handle, 0)] = new EnumFact(underlying[0], values);
+        }
+
+        // In a signature a type of another assembly looks the same; a name that means both is not used.
+        foreach (var reference in md.TypeReferences)
+        {
+            enums.Remove(provider.GetTypeFromReference(md, reference, 0));
+        }
+
+        return enums;
     }
 
     /// <summary>

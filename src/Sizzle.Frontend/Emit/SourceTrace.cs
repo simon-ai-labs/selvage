@@ -154,7 +154,7 @@ namespace Sizzle.Frontend.Emit
                     if (!Equals(expected, delivered))
                     {
                         explanation.Clause = At(step.Syntax);
-                        explanation.Expected = Show(expected);
+                        explanation.Expected = Display(method.ReturnType, Show(expected));
                     }
                 }
                 catch (Stop)
@@ -386,7 +386,7 @@ namespace Sizzle.Frontend.Emit
                         throw new Stop();
                     }
 
-                    var narrowed = binary.Type?.SpecialType == SpecialType.System_Int32;
+                    var narrowed = Binding.ContractBinder.Underlying(binary.Type) == SpecialType.System_Int32;
                     long Fit(long result) => narrowed && (result < int.MinValue || result > int.MaxValue) ? throw new Stop() : result;
                     try
                     {
@@ -455,6 +455,23 @@ namespace Sizzle.Frontend.Emit
         }
 
         private static string Show(object value) => value is bool flag ? (flag ? "true" : "false") : Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+
+        /// <summary>A parameter value for the reader: <c>Red (0)</c> for a named enum value, <c>7 (no name in Color)</c> for another one.</summary>
+        public string DisplayArgument(int index, string value) => index < method.Parameters.Length ? Display(method.Parameters[index].Type, value) : value;
+
+        /// <summary>The same for the returned value; the name of an exception stays as it is.</summary>
+        public string DisplayResult(string value) => Display(method.ReturnType, value);
+
+        private static string Display(ITypeSymbol type, string value)
+        {
+            if (type.TypeKind != TypeKind.Enum || !long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number))
+            {
+                return value;
+            }
+
+            var member = type.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(f => f.HasConstantValue && Convert.ToInt64(f.ConstantValue, CultureInfo.InvariantCulture) == number);
+            return member is null ? value + " (no name in " + type.Name + ")" : member.Name + " (" + value + ")";
+        }
 
         private static Place At(SyntaxNode node)
         {

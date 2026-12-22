@@ -487,6 +487,18 @@ public static class VerifyPipeline
             return Fail(ResultStatus.Error, Codes.SubjectMismatch, "The extraction names different bytes than the job.");
         }
 
+        // The contract was read from the source; the types it speaks about must be those of the DLL.
+        var (parameters, returns, declaringType, method) = ParseSignature(rule.Target.Signature, facts.Enums);
+        if (bound is not null && parameters is null)
+        {
+            return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, int, long, enums of the DLL over int or long).");
+        }
+
+        if (bound is not null && (returns != bound.Target.Returns || !parameters!.SequenceEqual(bound.Target.Parameters)))
+        {
+            return Fail(ResultStatus.Error, Codes.SubjectMismatch, "The DLL declares other parameter or return types than the contract.");
+        }
+
         // Hull theorem: the required type is derived from the bound contract, Sizzle generates the proof itself.
         // There is no handwritten proof as a fallback.
         inputs.Sources.TryGetValue(rule.Id, out var source);
@@ -531,22 +543,17 @@ public static class VerifyPipeline
         // Examples and boundary values on the DLL.
         if (o.Probe)
         {
-            var (parameters, returns, declaringType, method) = ParseSignature(rule.Target.Signature);
-            if (parameters is null)
-            {
-                return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, int, long).");
-            }
-
-            var candidates = bound is not null
-                ? Prober.Candidates(bound, rule.Examples)
-                : rule.Examples.Where(e => e.Args.Count == parameters.Count).Select(e => (IReadOnlyList<string>)e.Args).ToList();
-            var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, parameters, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
+            // A rule without a contract ended above, so the types are known here.
+            var enums = TypeNames(rule.Target.Signature).Select(n => facts.Enums.TryGetValue(n, out var fact) ? (Name: n, fact.Values) : (Name: null, Values: [])).ToList();
+            var names = enums.Select((e, i) => e.Name ?? parameters![i].ToString()).ToList();
+            var candidates = Prober.Candidates(bound!, rule.Examples, members: enums.Select(e => e.Values).ToList());
+            var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
             if (outcomes is null)
             {
                 return evidence with { Observations = new Observations { ProbeError = probeError }, Failure = new PipelineFailure(ResultStatus.Error, Codes.ToolFailure, probeError!) };
             }
 
-            var observations = Prober.Judge(bound, parameters, returns, rule.Examples, candidates, outcomes);
+            var observations = Prober.Judge(bound, parameters!, returns, rule.Examples, candidates, outcomes);
             evidence = evidence with { Observations = observations };
             if (observations.Counterexample is not null || observations.ExampleConflict is not null)
             {
@@ -708,10 +715,10 @@ public static class VerifyPipeline
             {
                 // Explain at the source code: named inputs, the return reached, the violated postcondition.
                 var names = trace.ParameterNames;
-                var inputs2 = string.Join(", ", counter.Args.Select((a, i) => i < names.Count ? names[i] + " = " + a : a));
+                var inputs2 = string.Join(", ", counter.Args.Select((a, i) => i < names.Count ? names[i] + " = " + trace.DisplayArgument(i, a) : a));
                 var why = trace.Explain(counter.Args, counter.Actual);
                 var expected = why.Expected ?? counter.Expected;
-                reason = $"Input ({inputs2}): the DLL returns {counter.Actual}" + (expected is null ? "." : $", expected {expected}.");
+                reason = $"Input ({inputs2}): the DLL returns {trace.DisplayResult(counter.Actual)}" + (expected is null ? "." : $", expected {expected}.");
                 if (why.Clause is { } clause)
                 {
                     reason += $" Violated: {clause.Text} in {clause.File}({clause.Line},{clause.Column}).";
@@ -739,6 +746,13 @@ public static class VerifyPipeline
         }
     }
 
+    /// <summary>The names of the parameter types in a canonical signature.</summary>
+    private static IReadOnlyList<string> TypeNames(string signature)
+    {
+        var inner = signature[(signature.IndexOf('(') + 1)..^1];
+        return inner.Length == 0 ? [] : inner.Split(',');
+    }
+
     private static string Label(ResultStatus status) => status switch
     {
         ResultStatus.Refuted => "is refuted",
@@ -748,8 +762,12 @@ public static class VerifyPipeline
         _ => "is " + status,
     };
 
-    /// <summary>Splits a canonical signature of the released profile.</summary>
-    public static (IReadOnlyList<IrType>? Parameters, IrType Returns, string DeclaringType, string Method) ParseSignature(string signature)
+    /// <summary>
+    /// Splits a canonical signature of the released profile. A name from <paramref name="enums"/>, the
+    /// enums the DLL declares, stands for the underlying type it has there.
+    /// </summary>
+    public static (IReadOnlyList<IrType>? Parameters, IrType Returns, string DeclaringType, string Method) ParseSignature(string signature,
+        IReadOnlyDictionary<string, EnumFact>? enums = null)
     {
         var space = signature.IndexOf(' ');
         var separator = signature.IndexOf("::", StringComparison.Ordinal);
@@ -759,7 +777,7 @@ public static class VerifyPipeline
             return (null, IrType.Bool, "", "");
         }
 
-        static IrType? Map(string name) => name switch
+        IrType? Map(string name) => (enums is not null && enums.TryGetValue(name, out var fact) ? fact.Underlying : name) switch
         {
             "System.Boolean" => IrType.Bool,
             "System.Int32" => IrType.Int32,
