@@ -1,6 +1,6 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-22, branch `release/candidate-2`. This page names what is built and verified and
+As of: 2026-12-22, version `0.1.0-pilot.2`. The runs below were made on the branch `release/candidate-2`, before the version number was raised. This page names what is built and verified and
 what is missing.
 
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Sizzle
@@ -105,5 +105,3 @@ Further points from package 2.1:
   the restore of the packages from there.
 - The workflows `semgrep.yml` and `trivy.yml` as a precondition in `release.yml`. On pull requests and on `main`
   they passed on GitHub.
-- The data sheet `docs/datasheet` was not regenerated; it does not name `SIZ1012`, `SIZ1013` and `SIZ4020`,
-  the approved contracts and the changes to `accept` and `check`.

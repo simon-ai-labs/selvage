@@ -29,7 +29,7 @@ Building the image compiles and proves the starter project; if that fails, no im
 it for the session, with the version that the project uses:
 
 ```powershell
-$tools = "$env:USERPROFILE\.nuget\packages\sizzle.build\0.1.0-pilot.1\tools"
+$tools = "$env:USERPROFILE\.nuget\packages\sizzle.build\0.1.0-pilot.2\tools"
 function sizzle { dotnet "$tools\sizzle.dll" @args }
 sizzle doctor --lock "$tools\toolchain.lock.json"
 ```
@@ -40,7 +40,7 @@ In this repository it is `eng/toolchain.lock.json`.
 ## 2. New project
 
 ```powershell
-dotnet new install Sizzle.Templates::0.1.0-pilot.1
+dotnet new install Sizzle.Templates::0.1.0-pilot.2
 dotnet new sizzle -n MyProject
 ```
 

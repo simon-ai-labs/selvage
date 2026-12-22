@@ -38,7 +38,7 @@ Amounts.cs(25,9): error SIZ2001: Method Outstanding is refuted. Input (total = 0
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
 
-State: internal pilot `0.1.0-pilot.1`. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+State: internal pilot `0.1.0-pilot.2`. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
 ## Setup
 
@@ -76,7 +76,7 @@ The first build of a project builds the Lean library in its `proofs` folder (mea
 ### New project
 
 ```powershell
-dotnet new install Sizzle.Templates::0.1.0-pilot.1
+dotnet new install Sizzle.Templates::0.1.0-pilot.2
 dotnet new sizzle -n MyProject
 ```
 
