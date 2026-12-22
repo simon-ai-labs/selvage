@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -54,14 +55,39 @@ public static class CilExtractor
 
             var block = pe.GetSectionData(method.RelativeVirtualAddress);
             var body = RawBody(block.GetReader());
-            return body is null
-                ? (null, "The method body does not fit into its section.")
-                : (new CilExtraction(sha, methodToken, body, CilDecoder.Decode(body)), null);
+            if (body is null)
+            {
+                return (null, "The method body does not fit into its section.");
+            }
+
+            var decoding = CodeBefore(md, method) is { } reason ? new CilDecoding(null, reason) : CilDecoder.Decode(body);
+            return (new CilExtraction(sha, methodToken, body, decoding), null);
         }
         catch (BadImageFormatException e)
         {
             return (null, "The file is not a readable .NET assembly: " + e.Message);
         }
+    }
+
+    /// <summary>
+    /// Code that the runtime runs before the first instruction of the method and that can throw: the
+    /// static constructor of its type, unless the type is marked <c>beforefieldinit</c> (then only
+    /// an access to a static field runs it, which the CIL model does not contain), and a module
+    /// initializer. The theorem speaks about the body alone, so such a method is not proven.
+    /// </summary>
+    private static string? CodeBefore(MetadataReader md, MethodDefinition method)
+    {
+        bool HasInitializer(TypeDefinition type) => type.GetMethods().Any(h => md.StringComparer.Equals(md.GetMethodDefinition(h).Name, ".cctor"));
+        var declaring = md.GetTypeDefinition(method.GetDeclaringType());
+        if ((declaring.Attributes & TypeAttributes.BeforeFieldInit) == 0 && HasInitializer(declaring))
+        {
+            return "The type has a static constructor; it runs before the method and can throw.";
+        }
+
+        // The first type definition is always the module itself (ECMA-335 II.22.37).
+        return HasInitializer(md.GetTypeDefinition(MetadataTokens.TypeDefinitionHandle(1)))
+            ? "The assembly has a module initializer; it runs before the method and can throw."
+            : null;
     }
 
     /// <summary>

@@ -31,9 +31,11 @@ public sealed partial class CilExtractorTests
 
     private static readonly byte[] Image = TestAssemblies.Compile("Extract", Source);
 
-    private static int Token(string type, string method)
+    private static int Token(string type, string method) => Token(Image, type, method);
+
+    private static int Token(byte[] image, string type, string method)
     {
-        using var pe = new PEReader(new MemoryStream(Image, writable: false));
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
         var md = pe.GetMetadataReader();
         var handle = md.TypeDefinitions.Select(md.GetTypeDefinition)
             .Single(t => md.GetString(t.Name) == type)
@@ -56,6 +58,40 @@ public sealed partial class CilExtractorTests
         CollectionAssert.AreEqual(
             new[] { new CilInstruction(0, CilOp.Ldarg, 0, 1), new CilInstruction(1, CilOp.Ldarg, 1, 2), new CilInstruction(2, CilOp.SubOvf, 0, 3), new CilInstruction(3, CilOp.Ret, 0, 4) },
             extraction.Decoding.Method.Code.ToArray());
+    }
+
+    [TestMethod]
+    [DataRow("static T() { if (System.Environment.ProcessId < 0) throw new System.Exception(); }", "", "The type has a static constructor; it runs before the method and can throw.", DisplayName = "static constructor")]
+    [DataRow("", "static class I { [System.Runtime.CompilerServices.ModuleInitializer] internal static void Run() { } }", "The assembly has a module initializer; it runs before the method and can throw.", DisplayName = "module initializer")]
+    [DataRow("static readonly int Field = int.Parse(\"1\");", "", null, DisplayName = "field initialiser: beforefieldinit, runs only for a field access")]
+    [DataRow("", "static class Other { static Other() { } }", null, DisplayName = "static constructor of another type")]
+    public void CodeThatRunsBeforeTheMethodPreventsTheProof(string member, string type, string? reason)
+    {
+        var image = TestAssemblies.Compile("Before", $"public static class T {{ {member} public static int Id(int a) => a; }} {type}");
+
+        var (extraction, unreadable) = CilExtractor.Extract(image, Token(image, "T", "Id"));
+
+        Assert.IsNull(unreadable);
+        Assert.AreEqual(reason, extraction!.Decoding.Reason);
+        Assert.AreEqual(reason is null, extraction.Decoding.Method is not null);
+    }
+
+    [TestMethod]
+    public void MethodAddressOutsideTheFileIsAReasonNotACrash()
+    {
+        int address;
+        using (var pe = new PEReader(new MemoryStream(Image, writable: false)))
+        {
+            address = pe.GetMetadataReader().GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(Token("T", "Sub") & 0xFFFFFF)).RelativeVirtualAddress;
+        }
+
+        var broken = Image.ToArray();
+        BitConverter.GetBytes(address | int.MinValue).CopyTo(broken, broken.AsSpan().IndexOf(BitConverter.GetBytes(address)));
+
+        var (extraction, reason) = CilExtractor.Extract(broken, Token("T", "Sub"));
+
+        Assert.IsNull(extraction);
+        StringAssert.StartsWith(reason, "The file is not a readable .NET assembly: ");
     }
 
     [TestMethod]

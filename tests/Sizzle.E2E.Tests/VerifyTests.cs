@@ -149,6 +149,20 @@ public sealed class VerifyTests
     }
 
     [TestMethod]
+    public async Task MethodBehindAStaticConstructorIsNotProven()
+    {
+        var fixture = Fixture.Create("Early", Sources.StaticConstructor);
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(Codes.UnsupportedExtraction, rule.Code);
+        StringAssert.Contains(rule.Reason, "static constructor");
+    }
+
+    [TestMethod]
     public async Task WrongMethodOutsideTheCilModelIsStillRefutedWithInputs()
     {
         var fixture = Fixture.Create("Outside", Sources.OutsideTheModel("Same(a) || b"));

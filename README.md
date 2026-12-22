@@ -116,7 +116,7 @@ Sizzle chooses a strategy by signature and body, never by a method, type or samp
 
 Outside the automation, where the build reports `SIZ3001`: multiplication of two variables, division, mixing `int` and `long` in one expression, conversions, arithmetic inside comparisons, local variables, loops, calls to other methods, and statements about whole event sequences (each single transition is proven).
 
-Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples/Examples.cs) (ten methods), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
+Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples/Examples.cs) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
 ## Diagnostics
 
@@ -202,6 +202,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 
 - Whatever lies outside the three strategies stays open and blocks the build.
 - Only `net11.0` in Release is verified ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
+- `[Verify]` accepts static, non-generic methods with `bool`, `int` and `long` only. Instance methods, object and `enum` parameters, `new` and lambdas in the body are rejected or stay open. [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
 - `SIZ1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
 - The CIL model covers `int` and `long` arithmetic, comparisons and branches. Local variables, exception handlers, calls, objects and floating point are outside it (`SIZ1101`). The model is Sizzle's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
 - The counterexample search runs the assembly under test in a child process. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
@@ -232,7 +233,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 | `pack/Sizzle.Templates` | Project template: `dotnet new sizzle -n MyProject` |
 | `eng/setup`, `eng/docker` | Verifier setup on Windows; build containers |
 | `proofs/` | Lean library `Sizzle` (contract semantics, CIL model, tactics); no proofs of individual methods |
-| `samples/` | Sample projects: Starter, Examples, Native, Invoice, Filing |
+| `samples/` | Sample projects: Starter, Examples, Objects, Native, Invoice, Filing |
 | `tests/` | Unit tests; acceptance scripts are under `samples/*/Acceptance` |
 
 Getting started step by step: [docs/quickstart.md](docs/quickstart.md).

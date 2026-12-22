@@ -1,6 +1,6 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-21, branch `feat/own-cil-model`. This page names what is built and verified and
+As of: 2026-12-21, branch `feat/diverse-examples`. This page names what is built and verified and
 what is missing.
 
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Sizzle
@@ -15,14 +15,15 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | What | Result |
 |---|---|
-| Unit tests | 660 of 660 passed (431 + 182 + 47) |
-| End-to-end tests with the real Lean | 83 of 83 passed |
+| Unit tests | 666 of 666 passed (437 + 182 + 47) |
+| End-to-end tests with the real Lean | 84 of 84 passed |
 | Coverage of both together | 97.5 % lines, 94.2 % branches |
 | Self-tests of the CIL model (`proofs/Sizzle/Cil/Examples.lean`) | checked by `lake build Sizzle` |
 | `samples/Invoice/Acceptance/run.sh` | passed: `Outstanding`, `ApplyDiscount`, `Gross` proven; the broken variants I01 to I03 are refuted with named inputs |
 | `samples/Filing/Acceptance/run.sh` | passed: `Decide` proven; the broken variants M1 to M6 are refuted with input, actual and expected value |
 | `samples/Starter` | 4 of 4 methods proven |
 | `samples/Examples` | 10 of 10 methods proven |
+| `samples/Objects` | 30 of 30 methods proven; in a copy with one defect in each method, 30 of 30 were refuted with inputs (2026-12-21, the copy is not in the repository) |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements |
 | Project from the template (`dotnet new sizzle`) | 1 of 1 method proven against the packed SDK with an empty package cache; the whole build including the Lean library took 15 seconds. The template files were copied; `dotnet new` itself was run with an earlier state |

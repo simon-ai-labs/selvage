@@ -49,5 +49,9 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **Coverage.** The model contains `int32` and `int64` arithmetic, comparisons and branches. Local
   variables, exception handlers, calls, objects and floating point are outside it and are reported
   as `SIZ1101`, never proven.
+- **Code before the method.** A static constructor (unless the type is `beforefieldinit`, as for plain
+  static field initialisers) and a module initialiser run before the first call and can throw. The theorem
+  speaks about the body only; such a method is reported as `SIZ1101` and not proven.
+- **Memory and stack.** The theorem assumes that the runtime has enough of both for the call.
 - **`bool` arguments.** CIL allows any non-zero value as `true`. The proof covers callers that
   pass 0 or 1, as C# does.

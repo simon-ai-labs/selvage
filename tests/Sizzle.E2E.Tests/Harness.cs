@@ -395,6 +395,32 @@ internal static class Sources
         }
         """;
 
+    /// <summary>The body is right, but the static constructor can throw before it runs.</summary>
+    public const string StaticConstructor = """
+        using Sizzle;
+
+        namespace Early;
+
+        public static class Gate
+        {
+            static Gate()
+            {
+                if (System.Environment.GetEnvironmentVariable("SIZZLE_TEST_NEVER_SET") is not null)
+                {
+                    throw new System.InvalidOperationException();
+                }
+            }
+
+            [Verify]
+            public static int Same(int a)
+            {
+                Spec.Ensures((int r) => r == a);
+
+                return a;
+            }
+        }
+        """;
+
     /// <summary>One refuted and one open method in the same project.</summary>
     public const string Mixed = """
         using Sizzle;
