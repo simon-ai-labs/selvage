@@ -1,0 +1,24 @@
+<Project>
+  <!--
+    Selvage as an MSBuild SDK. A project only writes
+
+      <Project Sdk="Selvage.Sdk/0.1.0-pilot.3" />
+
+    and gets: the C# compiler as usual, the contract attributes, the analyzer, and in Release
+    the verification of the rules with Lean against the built DLL. The Lean proofs are in the
+    project under proofs/ and are part of the build.
+  -->
+  <PropertyGroup>
+    <UsingSelvageSdk>true</UsingSelvageSdk>
+    <SelvageSdkRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..'))</SelvageSdkRoot>
+  </PropertyGroup>
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <!-- Only this target framework has evidence; the project may override it. -->
+    <TargetFramework>net11.0</TargetFramework>
+    <SelvageVerifyOnBuild>true</SelvageVerifyOnBuild>
+    <SelvageCommand>dotnet "$(SelvageSdkRoot)tools/selvage.dll"</SelvageCommand>
+    <SelvageLock>$(SelvageSdkRoot)tools/toolchain.lock.json</SelvageLock>
+  </PropertyGroup>
+  <Import Project="$(SelvageSdkRoot)targets/Selvage.Build.props" />
+</Project>

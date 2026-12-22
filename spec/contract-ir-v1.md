@@ -1,4 +1,4 @@
-# Contract representation v1 (`sizzle.contract-ir/1`)
+# Contract representation v1 (`selvage.contract-ir/1`)
 
 The contract representation is the only bridge between the C# contract and the Lean required type. It is
 created from `Spec.Requires` and `Spec.Ensures` in the method. Its SHA-256 (over the canonical JSON output of one
@@ -7,7 +7,7 @@ rule) is recorded as `contractSha256` in the derived required set and in every p
 ## Document
 
 ```json
-{ "schema": "sizzle.contract-ir/1", "rules": [ <Rule>, ... ] }
+{ "schema": "selvage.contract-ir/1", "rules": [ <Rule>, ... ] }
 ```
 
 ## Rule
@@ -38,7 +38,7 @@ Every node carries `k` (kind) and `t` (type).
 
 ## Meaning
 
-The semantics is defined in `proofs/Sizzle/Expr.lean` and reproduced in `IrEvaluator.cs` for the
+The semantics is defined in `proofs/Selvage/Expr.lean` and reproduced in `IrEvaluator.cs` for the
 counterexample search.
 
 - Evaluation yields a value or an error. `checked` arithmetic that leaves the value range

@@ -9,6 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\samples\Invoice\Invoice\Invoice.csproj" />
-    <ProjectReference Include="..\..\..\src\Sizzle.Contracts\Sizzle.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\src\Selvage.Contracts\Selvage.Contracts.csproj" />
   </ItemGroup>
 </Project>

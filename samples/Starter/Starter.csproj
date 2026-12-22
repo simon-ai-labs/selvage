@@ -1,2 +1,2 @@
-<!-- A Sizzle project: rules are at the methods, proofs under proofs/, `dotnet build -c Release` verifies. -->
-<Project Sdk="Sizzle.Sdk" />
+<!-- A Selvage project: rules are at the methods, proofs under proofs/, `dotnet build -c Release` verifies. -->
+<Project Sdk="Selvage.Sdk" />

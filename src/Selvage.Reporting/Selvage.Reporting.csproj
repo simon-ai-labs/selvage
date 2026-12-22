@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Console text, Markdown, JSON and SARIF from the release report. Makes no decision. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Selvage.Evidence\Selvage.Evidence.csproj" />
+  </ItemGroup>
+</Project>

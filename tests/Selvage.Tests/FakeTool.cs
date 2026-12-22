@@ -1,0 +1,108 @@
+using Selvage.Backend.Lean;
+
+namespace Selvage.Tests;
+
+/// <summary>
+/// Stand-in for Lake and Lean in component tests: a small script that prints prepared
+/// output and exits with a chosen code. It checks nothing and proves
+/// nothing; its sole purpose is to produce the responses of the tool (missing, error code,
+/// invalid report, valid report) at the runner. The real verifier only runs
+/// in the acceptance tests.
+/// </summary>
+internal sealed class FakeTool : IDisposable
+{
+    private const string ExitVariable = "SELVAGE_FAKE_EXIT";
+
+    private const string WindowsScript = """
+        @echo off
+        echo %* > "%~dp0args.txt"
+        cd > "%~dp0cwd.txt"
+        if exist "%~dp0stdout.txt" type "%~dp0stdout.txt"
+        if exist "%~dp0stderr.txt" type "%~dp0stderr.txt" 1>&2
+        exit %SELVAGE_FAKE_EXIT%
+        """;
+
+    private const string UnixScript = """
+        #!/bin/sh
+        dir=$(dirname "$0")
+        echo "$@" > "$dir/args.txt"
+        pwd > "$dir/cwd.txt"
+        if [ -f "$dir/stdout.txt" ]; then cat "$dir/stdout.txt"; fi
+        if [ -f "$dir/stderr.txt" ]; then cat "$dir/stderr.txt" >&2; fi
+        exit "${SELVAGE_FAKE_EXIT:-0}"
+        """;
+
+    public FakeTool()
+    {
+        Home = Directory.CreateTempSubdirectory("selvage-fake-tool").FullName;
+        if (OperatingSystem.IsWindows())
+        {
+            Executable = Path.Combine(Home, "lake.cmd");
+            File.WriteAllText(Executable, WindowsScript.ReplaceLineEndings("\r\n") + "\r\n");
+        }
+        else
+        {
+            Executable = Path.Combine(Home, "lake");
+            File.WriteAllText(Executable, UnixScript.ReplaceLineEndings("\n") + "\n");
+            File.SetUnixFileMode(Executable, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    /// <summary>Directory of the script; the prepared outputs are stored here as well.</summary>
+    public string Home { get; }
+
+    public string Executable { get; }
+
+    public FakeTool Prints(string standardOutput)
+    {
+        File.WriteAllText(Path.Combine(Home, "stdout.txt"), standardOutput);
+        return this;
+    }
+
+    public FakeTool Complains(string standardError)
+    {
+        File.WriteAllText(Path.Combine(Home, "stderr.txt"), standardError);
+        return this;
+    }
+
+    /// <summary>The arguments of the last invocation, as they arrived at the tool.</summary>
+    public string Arguments => File.ReadAllText(Path.Combine(Home, "args.txt")).Trim();
+
+    /// <summary>The working directory of the last invocation.</summary>
+    public string WorkingDirectory => File.ReadAllText(Path.Combine(Home, "cwd.txt")).Trim();
+
+    public static IReadOnlyDictionary<string, string?> ExitCode(int code)
+        => new Dictionary<string, string?> { [ExitVariable] = code.ToString(System.Globalization.CultureInfo.InvariantCulture) };
+
+    public LeanRunner Runner(int exitCode = 0, TimeSpan? timeout = null)
+        => new(Executable, timeout ?? TimeSpan.FromMinutes(1), ExitCode(exitCode));
+
+    /// <summary>
+    /// The runner returns only after the script has exited, so nothing holds the directory any more. If it
+    /// cannot be deleted, the test fails: a process that is still running would be the finding.
+    /// </summary>
+    public void Dispose() => Directory.Delete(Home, recursive: true);
+}
+
+/// <summary>The cleanup of the stand-in: complete, and a failure of it is not swallowed.</summary>
+[TestClass]
+public sealed class FakeToolTests
+{
+    [TestMethod]
+    public async Task DirectoryIsGoneAfterTheToolRan()
+    {
+        var tool = new FakeTool().Prints("out");
+        var run = await ProcessRunner.RunAsync(tool.Executable, [], tool.Home, TimeSpan.FromMinutes(1), FakeTool.ExitCode(0));
+        Assert.AreEqual(0, run.ExitCode, run.StandardError);
+        tool.Dispose();
+        Assert.IsFalse(Directory.Exists(tool.Home));
+    }
+
+    [TestMethod]
+    public void FailedCleanupIsVisible()
+    {
+        var tool = new FakeTool();
+        Directory.Delete(tool.Home, recursive: true);
+        Assert.ThrowsExactly<DirectoryNotFoundException>(tool.Dispose);
+    }
+}

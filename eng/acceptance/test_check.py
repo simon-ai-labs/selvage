@@ -18,17 +18,17 @@ PROVEN = {FIRST: ("proven", "-", "-"), SECOND: ("proven", "-", "-")}
 
 
 def error(title, line, shown, file="T.cs"):
-    return f"C:\\w\\{file}({line},9): error SIZ2001: Method {title} is refuted. Input ({shown}): the DLL returns 1, expected 2. [C:\\w\\P.csproj::TargetFramework=net11.0]"
+    return f"C:\\w\\{file}({line},9): error SEL2001: Method {title} is refuted. Input ({shown}): the DLL returns 1, expected 2. [C:\\w\\P.csproj::TargetFramework=net11.0]"
 
 
 def result(status="Refuted", released=False, code=2, args=(["-1", "0"], ["false"])):
-    entries = [{"rule": f"R{i}", "title": check.title_of(s), "status": status, "code": "SIZ2001", "subject": {"signature": s}, "counterexample": {"args": a}}
+    entries = [{"rule": f"R{i}", "title": check.title_of(s), "status": status, "code": "SEL2001", "subject": {"signature": s}, "counterexample": {"args": a}}
                for i, (s, a) in enumerate(zip((FIRST, SECOND), args))]
     return {"exitCode": code, "released": released, "results": entries, "problems": []}
 
 
 LOG = "\n".join([error("First", 8, "a = -1, b = Red (0)"), error("Second", 20, "x = false"),
-                 "C:\\w\\Sizzle.Build.targets(33,5): error SIZ2000: Sizzle: at least one rule is refuted. [C:\\w\\P.csproj]"])
+                 "C:\\w\\Selvage.Build.targets(33,5): error SEL2000: Selvage: at least one rule is refuted. [C:\\w\\P.csproj]"])
 
 
 class RefutedBuild(unittest.TestCase):
@@ -61,8 +61,8 @@ class RefutedBuild(unittest.TestCase):
         self.assertTrue(any("counterexample" in p for p in self.deviations(outcome=result(args=(["-1"], ["false"])))))
 
     def test_further_errors_are_rejected(self):
-        for line in ("C:\\w\\T.cs(3,1): error CS0103: Unknown name [C:\\w\\P.csproj]", "Sizzle : error SIZ4002: x", "MSBUILD : error MSB1009: x",
-                     "C:\\w\\T.cs(8,9): error SIZ3001: Method First is not proven. x [C:\\w\\P.csproj]"):
+        for line in ("C:\\w\\T.cs(3,1): error CS0103: Unknown name [C:\\w\\P.csproj]", "Selvage : error SEL4002: x", "MSBUILD : error MSB1009: x",
+                     "C:\\w\\T.cs(8,9): error SEL3001: Method First is not proven. x [C:\\w\\P.csproj]"):
             self.assertTrue(any("further error" in p for p in self.deviations(log=LOG + "\n" + line)), line)
 
     def test_second_message_for_a_method_is_rejected(self):
@@ -72,7 +72,7 @@ class RefutedBuild(unittest.TestCase):
         twice = result()
         twice["results"].append(twice["results"][0])
         self.assertIn(f"{FIRST}: more than one result", self.deviations(outcome=twice))
-        self.assertTrue(self.deviations(outcome={**result(), "problems": ["SIZ4013: x"]}))
+        self.assertTrue(self.deviations(outcome={**result(), "problems": ["SEL4013: x"]}))
 
     def test_other_verdict_is_rejected(self):
         self.assertTrue(any("expected refuted" in p for p in self.deviations(outcome=result(status="Unknown"))))
@@ -84,7 +84,7 @@ class RefutedBuild(unittest.TestCase):
 
 
 class ProvenBuild(unittest.TestCase):
-    LOG = "  Sizzle: all rules of P are proven for C:\\w\\P.dll."
+    LOG = "  Selvage: all rules of P are proven for C:\\w\\P.dll."
 
     def deviations(self, outcome=None, log=LOG, exit_code=0, expected=None):
         return check.compare(PROVEN if expected is None else expected, outcome or result("Proven", True, 0), log, exit_code, "P")

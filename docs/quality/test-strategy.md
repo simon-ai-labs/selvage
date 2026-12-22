@@ -1,12 +1,12 @@
 # Test and QA strategy
 
-Permanent rules for testing Sizzle. The state of one release candidate is in a dated review
+Permanent rules for testing Selvage. The state of one release candidate is in a dated review
 ([production-readiness-review.md](production-readiness-review.md)), not here. The rules of
 [AGENTS.md](../../AGENTS.md) take precedence.
 
 ## What is at stake
 
-Sizzle is a command-line tool, an MSBuild SDK and a project template that run on developer machines and
+Selvage is a command-line tool, an MSBuild SDK and a project template that run on developer machines and
 in CI. There is no server, no database, no user account and no tenant. "Production" is a user's Release
 build that relies on the word *proven*. In order of damage:
 
@@ -28,15 +28,15 @@ release is silent; a false alarm is loud.
 | R01 | Broken method passes | Refuted with inputs at the `return` line; AGENTS 8 | Acceptance, real Lean, one defect per method | `samples/*/Acceptance/run.sh` | Proof | every broken variant refuted, every sample proven |
 | R02 | Build reports success without a proof | A missing or open proof blocks; AGENTS 3 | E2E with the build targets | Gap: only the exit code was checked | Proof | an odd option value never yields "proven" |
 | R03 | Rule from a source generator is not seen | Every marked method in the DLL is a required rule; ADR-03 | E2E, generator plus handwritten method | Gap | Proof | wrong generated method is refuted |
-| R04 | Evidence altered, swapped or of another theorem | SIZ4002, 4007, 4008, 4012, 4017; ADR-03 | E2E on copies of real evidence | `CheckTests`, `EvaluatorTests` | Proof | each case rejected with its code |
-| R05 | Declared DLL is missing or belongs to no rule | SIZ4002; ADR-03 | E2E | Gap on the build side | Proof | both lists checked |
-| R06 | Approval protects nothing | Empty or damaged approval is SIZ4019 | Unit and E2E | Gap: empty list accepted | PR, Proof | empty, `null` and missing rejected |
-| R07 | Evidence from another toolchain | SIZ4009; ADR-03 | E2E with a changed lock | Gap: SDK not compared | Proof | another Lean or SDK rejected |
+| R04 | Evidence altered, swapped or of another theorem | SEL4002, 4007, 4008, 4012, 4017; ADR-03 | E2E on copies of real evidence | `CheckTests`, `EvaluatorTests` | Proof | each case rejected with its code |
+| R05 | Declared DLL is missing or belongs to no rule | SEL4002; ADR-03 | E2E | Gap on the build side | Proof | both lists checked |
+| R06 | Approval protects nothing | Empty or damaged approval is SEL4019 | Unit and E2E | Gap: empty list accepted | PR, Proof | empty, `null` and missing rejected |
+| R07 | Evidence from another toolchain | SEL4009; ADR-03 | E2E with a changed lock | Gap: SDK not compared | Proof | another Lean or SDK rejected |
 | R08 | Clean-up deletes foreign files | Only own output is deleted; input is checked first; AGENTS 4 to 6 | E2E with marker files in a temporary directory | Gap | Proof | marker files untouched, exit 4 |
 | R09 | CIL model says something else than the runtime | Same result as the .NET runtime; ADR-04 | 1732 cases and 1280 program runs in Lean and on the runtime; 960 runs of damaged programs and 80 refused bodies; validity of all paths of 400 programs; laws for all values | `Conformance*.lean`, `ConformanceTests`, `ConformanceProgramTests` | PR, Proof | no deviation |
 | R10 | Overflow, limits, enum values without a name | Reference value computed by hand or by the runtime | Unit | `AutoProofTests`, `EnumTests` | PR | all pass |
 | R11 | Two verifications at once | Each run judges its own proof file | E2E, two projects with a method of the same signature | Gap | Proof | results as when run alone |
-| R12 | Workflow sends twice | Independent model, 10 states and 60 transitions | Python model, corpus, `Sizzle.Filing.Tests` | exists | PR | 6 of 6 broken variants found |
+| R12 | Workflow sends twice | Independent model, 10 states and 60 transitions | Python model, corpus, `Selvage.Filing.Tests` | exists | PR | 6 of 6 broken variants found |
 | R13 | Package lacks files | A project with an empty cache builds and proves | Real package from a clean checkout | `eng/release/pack.sh`, `eng/release/try.ps1` | RC | template proven, defect refuted |
 | R14 | A run without tests counts as success | No tests found is a failure; AGENTS 9 | Test of the check itself | `eng/ci/check_tests.py` | PR, Proof | every project ran, none skipped |
 | R15 | Release from an unchecked commit | The whole workflow `verify` passed for the tag | Workflow | `release.yml`, job `verify` | RC | no draft without it |
@@ -47,11 +47,11 @@ release is silent; a false alarm is loud.
 
 | Suite | Trigger | Budget | Data and isolation | When it fails |
 |---|---|---|---|---|
-| `Sizzle.Tests`, `Sizzle.Frontend.Tests` | every PR, local | 1 min | sources in the test, own temporary directory, no prover and no network | PR blocked |
-| `Sizzle.Filing.Tests`, `Payments.Tests` | every PR, local | 1 min | corpus in the repository; sample code, not product | PR blocked |
-| `Sizzle.E2E.Tests` | every PR, job `proofs` | 5 min | own projects under the temporary directory, one copy of the proof library per run, removed at the end | PR blocked |
-| Acceptance scripts | every PR, job `proofs` | 5 min | the unchanged samples and their broken variants; logs kept as artifact `sizzle-evidence` | PR blocked |
-| `lake build Sizzle Sizzle.Cil.Conformance` | every PR, job `proofs` | 1 min | recorded cases, bound to the library | PR blocked |
+| `Selvage.Tests`, `Selvage.Frontend.Tests` | every PR, local | 1 min | sources in the test, own temporary directory, no prover and no network | PR blocked |
+| `Selvage.Filing.Tests`, `Payments.Tests` | every PR, local | 1 min | corpus in the repository; sample code, not product | PR blocked |
+| `Selvage.E2E.Tests` | every PR, job `proofs` | 5 min | own projects under the temporary directory, one copy of the proof library per run, removed at the end | PR blocked |
+| Acceptance scripts | every PR, job `proofs` | 5 min | the unchanged samples and their broken variants; logs kept as artifact `selvage-evidence` | PR blocked |
+| `lake build Selvage Selvage.Cil.Conformance` | every PR, job `proofs` | 1 min | recorded cases, bound to the library | PR blocked |
 | Semgrep, Trivy | every PR, `main`, daily | 1 min | rules and vulnerability data are always current | PR blocked; an unchanged commit can turn red |
 | `eng/release/try.ps1` | tag | 60 min limit | fresh Windows machine, only the release files | no draft release |
 
@@ -71,9 +71,9 @@ automatic retry.
 ## Commands
 
 ```bash
-dotnet build Sizzle.slnx -c Release
-dotnet test tests/Sizzle.Tests -c Release --logger trx --results-directory artifacts/tests   # and the other projects
-python3 eng/ci/check_tests.py artifacts/tests --elsewhere Sizzle.E2E.Tests                   # delete artifacts/tests first
+dotnet build Selvage.slnx -c Release
+dotnet test tests/Selvage.Tests -c Release --logger trx --results-directory artifacts/tests   # and the other projects
+python3 eng/ci/check_tests.py artifacts/tests --elsewhere Selvage.E2E.Tests                   # delete artifacts/tests first
 python3 reference/check_workflow.py --check
 ```
 
@@ -82,7 +82,7 @@ With the SDK 11 first on the path and Lean installed:
 ```bash
 bash samples/Invoice/Acceptance/run.sh
 bash samples/Filing/Acceptance/run.sh
-dotnet pack pack/Sizzle.Sdk -c Release -o artifacts/packages && bash samples/Refuted/Acceptance/run.sh
+dotnet pack pack/Selvage.Sdk -c Release -o artifacts/packages && bash samples/Refuted/Acceptance/run.sh
 bash eng/coverage/run.sh
 ```
 
@@ -94,9 +94,9 @@ Two builds of the same checkout at the same time lock each other's files. Use a 
 |---|---|---|---|---|
 | Release build | 0 warnings, 0 errors | log of `tests` | no merge | job `tests` |
 | Unit tests | all pass, none skipped, every project ran | TRX, `check_tests.py` | no merge | job `tests` |
-| End-to-end tests | as above, with real Lean | TRX in `sizzle-evidence` | no merge | job `proofs` |
+| End-to-end tests | as above, with real Lean | TRX in `selvage-evidence` | no merge | job `proofs` |
 | Acceptance | every method proven, every variant refuted | `artifacts/acceptance` | no merge | job `proofs` |
-| Coverage | at least 90 % lines and 90 % branches | Cobertura in `sizzle-evidence` | no merge | job `proofs` |
+| Coverage | at least 90 % lines and 90 % branches | Cobertura in `selvage-evidence` | no merge | job `proofs` |
 | SAST, SCA | no finding | code scanning | no merge | jobs `sast`, `sca` |
 | Release files | installed and used on a fresh machine | log of `try` | no draft | `release.yml` |
 | Publication | approved by a person | environment `nuget` | no package | protection of the environment |
@@ -116,7 +116,7 @@ are read again for every release, because a file in the repository does not show
 
 **After publication** (release owner):
 
-1. On a machine without Sizzle, run the quickstart against nuget.org: the template is proven and the defect
+1. On a machine without Selvage, run the quickstart against nuget.org: the template is proven and the defect
    from `try.ps1` is refuted.
 2. Compare the SHA-256 of the files from GitHub with `SHA256SUMS` from the release run.
 3. For seven days, check new issues and the daily scans each working day.

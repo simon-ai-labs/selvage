@@ -1,0 +1,722 @@
+using Selvage.Cli.Pipeline;
+using Selvage.Evidence;
+
+namespace Selvage.E2E.Tests;
+
+/// <summary>verify against the real prover: proven, refuted and open rules, and what the run leaves on disk.</summary>
+[TestClass]
+public sealed class VerifyTests
+{
+    private static JobEvidence ReadEvidence(string outDir, string rule)
+        => EvidenceJson.Read<JobEvidence>(File.ReadAllText(Path.Combine(E2E.ProfileDirectory(outDir), rule, "evidence.json")));
+
+    private static string DiagnosticLine(CliResult run, string code)
+        => run.Out.Split('\n').Single(l => l.Contains(code, StringComparison.Ordinal)).TrimEnd();
+
+    [TestMethod]
+    public async Task SampleWithCorrectMethodsIsProvenAndReleased()
+    {
+        var sample = await Shared.SampleAsync();
+        var result = E2E.ReadResult(sample.OutDir);
+        var allowed = E2E.ReadJson(E2E.LockPath)["allowedAxioms"]!.AsArray().Select(a => a!.GetValue<string>()).ToList();
+        var delivered = Hashing.Sha256File(sample.Fixture.AssemblyPath);
+
+        Assert.AreEqual(0, sample.Run.ExitCode, sample.Run.ToString());
+        Assert.IsTrue(result.Released);
+        Assert.AreEqual(0, result.ExitCode);
+        Assert.IsEmpty(result.Problems);
+        Assert.HasCount(2, result.Results);
+        foreach (var rule in result.Results)
+        {
+            Assert.AreEqual(ResultStatus.Proven, rule.Status, rule.Reason);
+            Assert.AreEqual("SEL0000", rule.Code);
+            Assert.AreEqual(EvidenceLevel.Cil, rule.Level);
+            Assert.AreEqual(delivered, rule.Subject!.AssemblySha256, "The proof is bound to the bytes of the built assembly.");
+            Assert.AreEqual("net11.0", rule.Subject.TargetFramework);
+            Assert.IsTrue(rule.Axioms.All(allowed.Contains), string.Join(", ", rule.Axioms));
+            Assert.AreEqual("SelvageGenerated", rule.ProofSource);
+            Assert.AreEqual(0, rule.ApplicationProofFiles);
+            StringAssert.Contains(sample.Run.Out, $"[{rule.Rule}]");
+        }
+
+        CollectionAssert.AreEquivalent(new[] { "Outstanding", "Pick" }, result.Results.Select(r => r.Title).ToList());
+    }
+
+    [TestMethod]
+    public async Task ProvenRuleLeavesEvidenceHullAndReports()
+    {
+        var sample = await Shared.SampleAsync();
+        var profile = E2E.ProfileDirectory(sample.OutDir);
+        var rule = E2E.ReadResult(sample.OutDir).Results.Single(r => r.Title == "Outstanding");
+        var job = Path.Combine(profile, rule.Rule);
+        var evidence = ReadEvidence(sample.OutDir, rule.Rule);
+
+        Assert.IsTrue(evidence.Verifier!.Verified);
+        Assert.AreEqual(evidence.HullTheorem, evidence.Verifier.Theorem);
+        Assert.AreEqual(rule.Subject!.AssemblySha256, evidence.Verifier.AssemblySha256, "Lean read the digest from the proof it checked.");
+        Assert.AreEqual(Hashing.Sha256Hex(File.ReadAllText(Path.Combine(job, "lean.raw.json"))), evidence.RawReportSha256);
+        Assert.AreEqual(Hashing.Sha256Hex(File.ReadAllText(Path.Combine(job, "hull.lean"))), evidence.HullSha256);
+        var hull = File.ReadAllText(Path.Combine(job, "hull.lean"));
+        StringAssert.Contains(hull, $"namespace SelvageGenerated.{rule.Rule}");
+        StringAssert.Contains(hull, "theorem required : contract.Obligation Extracted.body");
+        Assert.IsFalse(hull.Contains("sorry", StringComparison.Ordinal) || hull.Contains("axiom ", StringComparison.Ordinal), "The generated proof uses no escape hatch.");
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProofRoot, "SelvageGenerated", rule.Rule + ".lean")), "Runs share the proof package, so none writes its proof there.");
+        Assert.AreEqual(Hashing.Sha256File(sample.Fixture.AssemblyPath), File.ReadAllText(Path.Combine(profile, "verified.txt")).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[^1]);
+        Assert.AreEqual(VerifyPipeline.ProofTreeDigest(E2E.ProofRoot), evidence.ProofTreeSha256);
+        Assert.IsGreaterThan(0, evidence.Observations!.InDomain);
+        Assert.IsNull(evidence.Observations.Counterexample);
+        Assert.IsNull(evidence.Failure);
+        Assert.AreEqual(true, evidence.FreshProof, "Lean checks every proof afresh.");
+        Assert.IsTrue(File.Exists(Path.Combine(job, "subject.json")));
+
+        var catalog = CatalogLoader.Load(File.ReadAllText(Path.Combine(profile, "catalog.generated.json")));
+        Assert.IsTrue(catalog.Ok, string.Join("; ", catalog.Errors));
+        Assert.AreEqual(evidence.CatalogVersion, catalog.Catalog!.CatalogVersion);
+        StringAssert.Contains(File.ReadAllText(Path.Combine(profile, "contract.ir.json")), rule.Rule);
+        StringAssert.Contains(File.ReadAllText(Path.Combine(profile, "report.md")), rule.Rule);
+        Assert.IsNotNull(E2E.ReadJson(Path.Combine(profile, "report.sarif"))["runs"]);
+    }
+
+    [TestMethod]
+    public async Task SimultaneousRunsOverTheSameRuleKeepTheirOwnProofFiles()
+    {
+        // Same rule id, same proof package, different bodies: each run must have checked its own file.
+        var outputs = new List<string>();
+        async Task<int> Run(string body)
+        {
+            var fixture = Fixture.Create("Ledger", Sources.Ledger(body));
+            var outDir = fixture.NewOut();
+            outputs.Add(outDir);
+            return await VerifyPipeline.RunAsync(new VerifyOptions
+            {
+                Projects = [fixture.ProjectPath], LockPath = E2E.LockPath, ProofRoot = E2E.ProofRoot, Profile = E2E.Profile, OutDir = outDir, Out = TextWriter.Null,
+            });
+        }
+
+        var codes = await Cli.InToolEnvironmentAsync(() => Task.WhenAll(Run(Sources.LedgerCorrect), Run(Sources.LedgerCorrectOtherBody)));
+
+        CollectionAssert.AreEqual(new[] { 0, 0 }, codes);
+        var results = outputs.Select(o => E2E.ReadResult(o).Results.Single()).ToList();
+        Assert.AreEqual(results[0].Rule, results[1].Rule);
+        Assert.AreNotEqual(results[0].Subject!.AssemblySha256, results[1].Subject!.AssemblySha256);
+        foreach (var (outDir, result) in outputs.Zip(results))
+        {
+            var evidence = ReadEvidence(outDir, result.Rule);
+            var hull = Path.Combine(E2E.ProfileDirectory(outDir), result.Rule, "hull.lean");
+            Assert.AreEqual(Hashing.Sha256Hex(File.ReadAllText(hull)), evidence.HullSha256);
+            Assert.AreEqual(result.Subject!.AssemblySha256, evidence.Verifier!.AssemblySha256);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("..")]
+    [DataRow("../victim")]
+    [DataRow("a/../../victim")]
+    [DataRow("a\\b")]
+    [DataRow("")]
+    [DataRow(".")]
+    [DataRow("net9-debug")]
+    [DataRow(null, DisplayName = "absolute path")]
+    public async Task InvalidProfileChangesNoFile(string? profile)
+    {
+        // Everything here belongs to the test. The names are those the tool deletes in its own output.
+        var root = E2E.NewDirectory("profile");
+        var outDir = Path.Combine(root, "out");
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        foreach (var directory in new[] { root, outDir, Path.Combine(root, "victim"), Path.Combine(root, "victim", "job"), Path.Combine(outDir, "net9-debug", "job"), Path.Combine(outDir, "a", "job") })
+        {
+            Directory.CreateDirectory(directory);
+            foreach (var name in new[] { "result.json", "report.md", "report.sarif", "evidence.json", "hull.lean", "acceptance.json", "verified.txt", "marker" })
+            {
+                File.WriteAllText(Path.Combine(directory, name), "keep");
+            }
+        }
+
+        string[] State() => [.. Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
+        var before = State();
+        foreach (var command in new[] { "verify", "check", "accept", "approve" })
+        {
+            var run = await fixture.RunAsync(command, outDir, "--profile", profile ?? Path.Combine(root, "victim"), "--required", Path.Combine(root, "required.json"));
+
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            StringAssert.Contains(run.Out, Codes.CatalogInvalid);
+            CollectionAssert.AreEqual(before, State(), command);
+            Assert.IsTrue(before.Where(File.Exists).All(f => File.ReadAllText(f) == "keep"), command);
+        }
+    }
+
+    [TestMethod]
+    public async Task ASecondRunRemovesOnlyItsOwnOutput()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));
+        var outDir = fixture.NewOut();
+        Assert.AreEqual(ExitCodes.Refuted, (await fixture.RunAsync("verify", outDir)).ExitCode);
+        var profile = E2E.ProfileDirectory(outDir);
+        var old = E2E.ReadResult(outDir).Results.Single().Rule;
+        var foreign = new[] { Path.Combine(profile, old, "notes.txt"), Path.Combine(profile, "mine", "notes.txt"), Path.Combine(outDir, "notes.txt") };
+        foreach (var file in foreign)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "keep");
+        }
+
+        fixture.WriteSource(Sources.Ledger(Sources.LedgerBroken, method: "Remaining"));
+        Assert.AreEqual(ExitCodes.Refuted, (await fixture.RunAsync("verify", outDir)).ExitCode);
+
+        Assert.IsTrue(foreign.All(File.Exists));
+        Assert.IsFalse(File.Exists(Path.Combine(profile, old, "evidence.json")), "The evidence of the renamed rule is gone.");
+        Assert.AreNotEqual(old, E2E.ReadResult(outDir).Results.Single().Rule);
+    }
+
+    [TestMethod]
+    public async Task BrokenVariantIsRefutedWithNamedInputsAtTheReturnStatement()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SEL2001");
+        StringAssert.StartsWith(line, fixture.SourcePath + "(14,", "The diagnostic points at the return statement that produced the value.");
+        StringAssert.Contains(line, "error SEL2001");
+        StringAssert.Contains(line, "total = 0, paid = 1");
+        StringAssert.Contains(line, "-1");
+        StringAssert.Contains(line, "Outstanding");
+        StringAssert.Contains(line, "(long result) => result >= 0L");
+        StringAssert.Contains(line, fixture.SourcePath + "(11,", "The violated postcondition is named with its location.");
+
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Refuted, rule.Status);
+        Assert.AreEqual(Codes.Refuted, rule.Code);
+        CollectionAssert.AreEqual(new[] { "0", "1" }, rule.Counterexample!.Args);
+        Assert.AreEqual("-1", rule.Counterexample.Actual);
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "lean.raw.json")), "A refuted rule needs no proof attempt.");
+
+        // A second run replaces the evidence of the first; the text format names the counterexample as well.
+        var leftover = Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "lean.raw.json");
+        File.WriteAllText(leftover, "from the first run");
+        var text = await fixture.RunAsync("verify", outDir);
+        Assert.IsFalse(File.Exists(leftover), "No report of an earlier run stays next to the new evidence.");
+        Assert.AreEqual(ExitCodes.Refuted, text.ExitCode, text.ToString());
+        StringAssert.Contains(text.Out, "SEL2001");
+        StringAssert.Contains(text.Out, "(0, 1) -> -1");
+    }
+
+    [TestMethod]
+    public async Task MethodOutsideTheAutomationStaysOpen()
+    {
+        var fixture = Fixture.Create("Open", Sources.Open);
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SEL3001");
+        StringAssert.StartsWith(line, fixture.SourcePath + "(8,24)", "An open rule is reported at the method.");
+        StringAssert.Contains(line, "SumTo");
+        StringAssert.Contains(line, "long s = 0;");
+        var result = E2E.ReadResult(outDir);
+        Assert.AreEqual(ResultStatus.Unknown, result.Results.Single().Status);
+        Assert.AreEqual(Codes.ProofOpen, result.Results.Single().Code);
+        Assert.AreEqual(EvidenceLevel.None, result.Results.Single().Level);
+        Assert.IsFalse(result.Released);
+    }
+
+    [TestMethod]
+    public async Task CorrectMethodOutsideTheCilModelIsUnsupportedAndNeverProven()
+    {
+        var fixture = Fixture.Create("Outside", Sources.OutsideTheModel("Same(a) && b"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SEL1101");
+        StringAssert.StartsWith(line, fixture.SourcePath + "(8,24)", "The diagnostic points at the method.");
+        StringAssert.Contains(line, "opcode 0x28");
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Unsupported, rule.Status);
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "hull.lean")), "There is nothing to prove.");
+    }
+
+    /// <summary>
+    /// One byte of the DLL is changed so that the path the precondition excludes returns without a value. Every
+    /// admissible run still gives the right result in the CIL model, but the runtime refuses the method as a whole.
+    /// </summary>
+    [TestMethod]
+    public async Task MethodWithAnInvalidPathIsNeverProven()
+    {
+        var fixture = Fixture.Create("Damaged", Sources.TwoPaths);
+        var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        byte[] il = [0x02, 0x2C, 0x02, 0x1D, 0x2A, 0x1B, 0x2A]; // ldarg.0; brfalse.s +2; ldc.i4.7; ret; ldc.i4.5; ret
+        var at = image.AsSpan().IndexOf(il);
+        Assert.IsGreaterThan(0, at, "The compiler wrote the expected code.");
+        image[at + 3] = 0x00; // nop instead of ldc.i4.7
+        var damaged = Path.Combine(E2E.NewDirectory("damaged"), "Damaged.dll");
+        File.WriteAllBytes(damaged, image);
+
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--no-probe", "--format", "msbuild", "--assembly", "Damaged=" + damaged);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        StringAssert.Contains(DiagnosticLine(run, "SEL1101"), "The method has an invalid path: the instruction finds too few values on the stack (IL offset 4).");
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Unsupported, rule.Status);
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "hull.lean")), "There is nothing to prove.");
+
+        // With the probe the runtime itself refutes the rule.
+        var probed = await fixture.RunAsync("verify", fixture.NewOut("probed"), "--assembly", "Damaged=" + damaged);
+        Assert.AreEqual(ExitCodes.Refuted, probed.ExitCode, probed.ToString());
+        StringAssert.Contains(probed.All, "InvalidProgramException");
+    }
+
+    [TestMethod]
+    public async Task ProjectInTheNewestLanguageWithMethodsOfTheSameNameIsProven()
+    {
+        var fixture = Fixture.Create("Modern", Sources.Modern);
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        var results = E2E.ReadResult(outDir).Results;
+        Assert.HasCount(3, results);
+        Assert.AreEqual(3, results.Select(r => r.Rule).Distinct().Count());
+        Assert.AreEqual(3, results.Select(r => r.Subject!.Signature).Distinct().Count());
+        Assert.IsTrue(results.All(r => r.Title == "Next"));
+    }
+
+    [TestMethod]
+    public async Task LanguageVersionSelvageCannotReadStopsTheRun()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        // The compiler ran with a known version; afterwards the project reports one from the future.
+        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>",
+            "<Target Name=\"Future\" AfterTargets=\"CoreBuild\"><PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup></Target></Project>"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.All, "The project uses C# 99.0, which this version of Selvage cannot read; it supports up to C# 15.0.");
+    }
+
+    [TestMethod]
+    public async Task RuleAboutAnEnumIsProvenForAllValues()
+    {
+        var fixture = Fixture.Create("Signal", Sources.Signal("Light.Red"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual("Signal.Light Signal.Lights::Next(Signal.Light)", E2E.ReadResult(outDir).Results.Single().Subject!.Signature);
+    }
+
+    [TestMethod]
+    public async Task EnumValueWithoutANameRefutesARuleThatForgotIt()
+    {
+        // Right for every named value; only a value like (Light)3 comes back unchanged.
+        var fixture = Fixture.Create("Signal", Sources.Signal("current == Light.Green || current == Light.Yellow ? Light.Red : current"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        StringAssert.Contains(DiagnosticLine(run, "SEL2001"), "(no name in Light)");
+    }
+
+    [TestMethod]
+    public async Task MethodBehindAStaticConstructorIsNotProven()
+    {
+        var fixture = Fixture.Create("Early", Sources.StaticConstructor);
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(Codes.UnsupportedExtraction, rule.Code);
+        StringAssert.Contains(rule.Reason, "static constructor");
+    }
+
+    [TestMethod]
+    public async Task WrongMethodOutsideTheCilModelIsStillRefutedWithInputs()
+    {
+        var fixture = Fixture.Create("Outside", Sources.OutsideTheModel("Same(a) || b"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Refuted, rule.Status);
+        Assert.HasCount(2, rule.Counterexample!.Args);
+    }
+
+    [TestMethod]
+    public async Task RefutedOutranksOpenAndAnUncheckedRuleIsAnError()
+    {
+        var fixture = Fixture.Create("Mixed", Sources.Mixed);
+        var all = fixture.NewOut("all");
+
+        var run = await fixture.RunAsync("verify", all);
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var results = E2E.ReadResult(all).Results;
+        var refuted = results.Single(r => r.Title == "Outstanding");
+        var open = results.Single(r => r.Title == "SumTo");
+        Assert.AreEqual(ResultStatus.Refuted, refuted.Status);
+        Assert.AreEqual(ResultStatus.Unknown, open.Status);
+
+        var unknown = await fixture.RunAsync("verify", all, "--rule", "NONEXISTING");
+        Assert.AreEqual(ExitCodes.TechnicalError, unknown.ExitCode, unknown.ToString());
+        StringAssert.Contains(unknown.Out, "NONEXISTING");
+        Assert.IsNull(refuted.FreshProof, "Nothing was proven for a refuted rule.");
+
+        // Only one rule checked: the other required rule has no result, which is an error, not a pass.
+        var partial = fixture.NewOut("partial");
+        var only = await fixture.RunAsync("verify", partial, "--rule", refuted.Rule);
+        Assert.AreEqual(ExitCodes.TechnicalError, only.ExitCode, only.ToString());
+        var missing = E2E.ReadResult(partial).Results.Single(r => r.Rule == open.Rule);
+        Assert.AreEqual(Codes.MissingResult, missing.Code);
+        Assert.AreEqual(ResultStatus.Error, missing.Status);
+        Assert.IsFalse(Directory.Exists(Path.Combine(E2E.ProfileDirectory(partial), open.Rule)));
+        Assert.AreEqual(ResultStatus.Refuted, E2E.ReadResult(partial).Results.Single(r => r.Rule == refuted.Rule).Status);
+    }
+
+    [TestMethod]
+    public async Task RenamedMethodLeavesNoStaleEvidenceBehind()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));
+        var outDir = fixture.NewOut();
+        var first = await fixture.RunAsync("verify", outDir);
+        var before = E2E.ReadResult(outDir).Results.Single().Rule;
+        var unrelated = Path.Combine(E2E.ProfileDirectory(outDir), "notes");
+        Directory.CreateDirectory(unrelated);
+
+        fixture.WriteSource(Sources.Ledger(Sources.LedgerBroken, method: "Remaining"));
+        var second = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(ExitCodes.Refuted, first.ExitCode, first.ToString());
+        Assert.AreEqual(ExitCodes.Refuted, second.ExitCode, second.ToString());
+        var after = E2E.ReadResult(outDir);
+        Assert.AreNotEqual(before, after.Results.Single().Rule);
+        Assert.AreEqual("Remaining", after.Results.Single().Title);
+        Assert.IsEmpty(after.Problems, "Evidence of the removed rule must not linger as a stray result.");
+        Assert.IsFalse(Directory.Exists(Path.Combine(E2E.ProfileDirectory(outDir), before)));
+        Assert.IsTrue(Directory.Exists(unrelated), "Only evidence directories are cleaned up.");
+    }
+
+    [TestMethod]
+    public async Task TransitionMethodIsProven()
+    {
+        var fixture = Fixture.Create("Door", Sources.Door());
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual("", run.Out.Trim(), "Proven rules produce no build diagnostic.");
+        var result = E2E.ReadResult(outDir);
+        Assert.IsTrue(result.Released);
+        Assert.AreEqual(ResultStatus.Proven, result.Results.Single().Status);
+        Assert.AreEqual("Step", result.Results.Single().Title);
+    }
+
+    [TestMethod]
+    public async Task BrokenTransitionIsRefutedWithStateAndAction()
+    {
+        var fixture = Fixture.Create("Door", Sources.Door(Sources.DoorBroken));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SEL2001");
+        StringAssert.StartsWith(line, fixture.SourcePath + "(19,");
+        StringAssert.Contains(line, "state = 0, action = 0");
+        StringAssert.Contains(line, "action == 0 ? 1 - state : state");
+        StringAssert.Contains(line, fixture.SourcePath + "(11,", "The expected step is named with its location.");
+        var counter = E2E.ReadResult(outDir).Results.Single().Counterexample!;
+        CollectionAssert.AreEqual(new[] { "0", "0" }, counter.Args);
+        Assert.AreEqual("0", counter.Actual);
+    }
+
+    [TestMethod]
+    public async Task WithoutProbingABrokenMethodIsNotProvenByTheProver()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--no-probe");
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Unknown, rule.Status);
+        Assert.AreEqual(Codes.ProofOpen, rule.Code);
+        Assert.AreEqual("hull.lean", rule.SourceFile);
+        var job = Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule);
+        var evidence = ReadEvidence(outDir, rule.Rule);
+        Assert.IsNull(evidence.Observations, "No probing happened.");
+        Assert.IsFalse(evidence.Verifier!.Verified, "The prover itself rejected the proof of the false statement.");
+        Assert.IsTrue(File.Exists(Path.Combine(job, "lean.raw.json")));
+    }
+
+    [TestMethod]
+    public async Task WithoutProbingAProofAloneIsNoRelease()
+    {
+        var sample = await Shared.SampleAsync();
+        var outDir = sample.Fixture.NewOut("no-probe");
+
+        var run = await sample.Fixture.RunAsync("verify", outDir, "--no-probe");
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        var result = E2E.ReadResult(outDir);
+        Assert.IsFalse(result.Released);
+        Assert.IsTrue(result.Results.All(r => r.Code == Codes.EmptyDomain && r.Status == ResultStatus.Error), run.Out);
+    }
+
+    [TestMethod]
+    public async Task MissingProverIsReportedAsMissingComponent()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var missing = Path.Combine(E2E.NewDirectory("no-tool"), "lake");
+        var outDir = fixture.NewOut("a");
+
+        var byOption = await fixture.RunAsync("verify", outDir, "--lake", missing);
+        var byEnvironment = await Cli.RunAsync(new Dictionary<string, string?> { ["SELVAGE_LAKE"] = missing }, fixture.Args("verify", fixture.NewOut("b")));
+
+        foreach (var run in new[] { byOption, byEnvironment })
+        {
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            StringAssert.Contains(run.Out, Codes.MissingComponent);
+        }
+
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(Codes.MissingComponent, rule.Code);
+        Assert.IsNull(rule.Tool, "Without the prover there is no tool identity.");
+        Assert.IsNotNull(rule.Subject, "The assembly was identified before the prover was needed.");
+    }
+
+    [TestMethod]
+    public async Task ProofPackageWhoseLibraryDoesNotBuildIsATechnicalError()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var proofs = E2E.NewProofRoot("broken-library");
+        File.AppendAllText(Path.Combine(proofs, "Selvage", "Cil", "Semantics.lean"), "\ntheorem broken : False := trivial\n");
+        var outDir = fixture.NewOut();
+
+        var run = await Cli.RunAsync("verify", "--project", fixture.ProjectPath, "--lock", E2E.LockPath, "--proofs", proofs, "--out", outDir);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(Codes.ToolFailure, rule.Code);
+        StringAssert.Contains(rule.Reason, "lake build Selvage");
+    }
+
+    [TestMethod]
+    public async Task ToolThatIsNotTheProverIsATechnicalError()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = fixture.NewOut();
+
+        // dotnet knows no 'env lean' and ends with an error code.
+        var run = await fixture.RunAsync("verify", outDir, "--lake", "dotnet");
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(Codes.ToolFailure, rule.Code);
+        Assert.AreEqual(ResultStatus.Error, rule.Status);
+    }
+
+    [TestMethod]
+    public async Task OpenSorryInTheProofModuleLeavesTheRuleOpen()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = fixture.NewOut();
+        var module = Path.Combine(E2E.ProofRoot, "Ledger");
+        Directory.CreateDirectory(module);
+        try
+        {
+            File.WriteAllText(Path.Combine(module, "Outstanding.lean"), "theorem obligation : True := by\n  sorry\n");
+
+            var run = await fixture.RunAsync("verify", outDir);
+
+            Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+            var rule = E2E.ReadResult(outDir).Results.Single();
+            Assert.AreEqual(Codes.ProofOpen, rule.Code);
+            Assert.AreEqual(ResultStatus.Unknown, rule.Status);
+            StringAssert.Contains(rule.Reason, "Ledger/Outstanding.lean:2");
+        }
+        finally
+        {
+            Directory.Delete(module, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("axiom cheat : False\n", "Ledger/Outstanding.lean:1", DisplayName = "one forbidden declaration")]
+    [DataRow("theorem a : True := trivial\naxiom cheat : False\n#eval 1\n", "Ledger/Outstanding.lean:2", DisplayName = "several violations")]
+    public async Task ForbiddenDeclarationInTheProofModuleIsAPolicyError(string lean, string location)
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = fixture.NewOut();
+        var module = Path.Combine(E2E.ProofRoot, "Ledger");
+        Directory.CreateDirectory(module);
+        try
+        {
+            File.WriteAllText(Path.Combine(module, "Outstanding.lean"), lean);
+
+            var run = await fixture.RunAsync("verify", outDir);
+
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            var rule = E2E.ReadResult(outDir).Results.Single();
+            Assert.AreEqual(Codes.ProofPolicy, rule.Code);
+            Assert.AreEqual(ResultStatus.Error, rule.Status);
+            StringAssert.Contains(rule.Reason, location);
+        }
+        finally
+        {
+            Directory.Delete(module, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task ApplicationProofFileInTheProofPackageBlocksEveryResult()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));
+        var outDir = fixture.NewOut();
+        var foreign = Path.Combine(E2E.ProofRoot, "Handwritten");
+        Directory.CreateDirectory(foreign);
+        try
+        {
+            File.WriteAllText(Path.Combine(foreign, "Lemma.lean"), "theorem helper : True := trivial\n");
+
+            var run = await fixture.RunAsync("verify", outDir);
+
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            var rule = E2E.ReadResult(outDir).Results.Single();
+            Assert.AreEqual(Codes.ProofPolicy, rule.Code);
+            Assert.AreEqual(1, rule.ApplicationProofFiles);
+        }
+        finally
+        {
+            Directory.Delete(foreign, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void ApplicationProofFilesCountsOnlyFilesOutsideTheLibraryAndTheGeneratedProofs()
+    {
+        var root = E2E.NewDirectory("proof-files");
+        foreach (var relative in new[] { "Selvage.lean", "Top.lean", "Selvage/Expr.lean", "SelvageGenerated/R1.lean", ".lake/packages/x/Y.lean", "App/A.lean", "App/Deep/B.lean", "App/readme.txt" })
+        {
+            var path = Path.Combine(root, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "");
+        }
+
+        Assert.AreEqual(3, VerifyPipeline.ApplicationProofFiles(root), "Top.lean, App/A.lean and App/Deep/B.lean.");
+        Assert.AreEqual(0, VerifyPipeline.ApplicationProofFiles(Path.Combine(root, "missing")));
+    }
+
+    [TestMethod]
+    [DataRow("System.Int64 N.T::M(System.Int64,System.Boolean)", 2, "N.T", "M")]
+    [DataRow("System.Int32 N.T::M()", 0, "N.T", "M")]
+    [DataRow("System.Boolean N.Outer/Inner::Check(System.Int32)", 1, "N.Outer/Inner", "Check")]
+    public void SignatureOfTheProfileIsParsed(string signature, int parameters, string type, string method)
+    {
+        var parsed = VerifyPipeline.ParseSignature(signature);
+
+        Assert.HasCount(parameters, parsed.Parameters!);
+        Assert.AreEqual(type, parsed.DeclaringType);
+        Assert.AreEqual(method, parsed.Method);
+    }
+
+    [TestMethod]
+    [DataRow("NoSpace", DisplayName = "no return type")]
+    [DataRow("System.Int64 NoSeparator(System.Int64)", DisplayName = "no type separator")]
+    [DataRow("System.Int64 N.T::M", DisplayName = "no parameter list")]
+    [DataRow("System.Int64 N.T::M(System.Int64", DisplayName = "unterminated parameter list")]
+    [DataRow("System.Int64 N.T(a)::M", DisplayName = "parenthesis before the separator")]
+    [DataRow("System.String N.T::M(System.Int64)", DisplayName = "return type outside the profile")]
+    [DataRow("System.Int64 N.T::M(System.Double)", DisplayName = "parameter type outside the profile")]
+    public void SignatureOutsideTheProfileIsNotParsed(string signature)
+        => Assert.IsNull(VerifyPipeline.ParseSignature(signature).Parameters);
+
+    [TestMethod]
+    public async Task UnreadableArgumentsAreUsageErrorsBeforeAnythingRuns()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = Path.Combine(E2E.NewDirectory("usage"), "out");
+        string[] valid = fixture.Args("verify", outDir);
+        string[] Without(string option) => valid.Where((_, i) => valid[i] != option && (i == 0 || valid[i - 1] != option)).ToArray();
+
+        var cases = new (string Expected, string[] Args)[]
+        {
+            ("--lock", Without("--lock")),
+            ("--proofs", Without("--proofs")),
+            ("--out", Without("--out")),
+            ("--bogus", [.. valid, "--bogus", "1"]),
+            ("--profile", [.. valid, "--profile"]),
+            ("--lock", [.. valid, "--lock", "second.json"]),
+            ("--assembly", [.. valid, "--assembly", "NoPath"]),
+            ("--assembly", [.. valid, "--assembly", "A=one.dll", "--assembly", "A=two.dll"]),
+            ("--delivered", [.. valid, "--delivered", "=x.dll"]),
+        };
+        foreach (var (expected, args) in cases)
+        {
+            var run = await Cli.RunAsync(args);
+
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, string.Join(' ', args) + "\n" + run);
+            StringAssert.Contains(run.Error, expected, string.Join(' ', args));
+            Assert.AreEqual("", run.Out);
+        }
+
+        Assert.IsFalse(Directory.Exists(outDir), "A usage error writes nothing.");
+    }
+
+    [TestMethod]
+    public async Task UnloadableInputsAreReportedWithTheirCodes()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var directory = E2E.NewDirectory("inputs");
+        var missingProject = Path.Combine(directory, "Missing.csproj");
+        var badLock = Path.Combine(directory, "bad.lock.json");
+        File.WriteAllText(badLock, "{ not json");
+        var otherSchema = E2E.LockWith(l => l["schema"] = "selvage.toolchain-lock/0");
+        var outDir = Path.Combine(directory, "out");
+        string[] Common(string lockPath) => ["--lock", lockPath, "--proofs", E2E.ProofRoot, "--out", outDir];
+
+        var noProject = await Cli.RunAsync(["verify", "--project", missingProject, .. Common(E2E.LockPath)]);
+        var noProjectBuild = await Cli.RunAsync(["verify", "--project", missingProject, .. Common(E2E.LockPath), "--format", "msbuild"]);
+        var unknownProfile = await Cli.RunAsync(["check", "--project", fixture.ProjectPath, .. Common(E2E.LockPath), "--profile", "net9-debug", "--format", "msbuild"]);
+        var missingLock = await Cli.RunAsync(["verify", "--project", fixture.ProjectPath, .. Common(Path.Combine(directory, "none.json"))]);
+        var unreadableLock = await Cli.RunAsync(["verify", "--project", fixture.ProjectPath, .. Common(badLock)]);
+        var foreignLock = await Cli.RunAsync(["check", "--project", fixture.ProjectPath, .. Common(otherSchema)]);
+        var nothing = await Cli.RunAsync(["verify", .. Common(E2E.LockPath)]);
+
+        foreach (var run in new[] { noProject, noProjectBuild, unknownProfile, missingLock, unreadableLock, foreignLock, nothing })
+        {
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        }
+
+        StringAssert.Contains(noProject.Out, missingProject);
+        StringAssert.StartsWith(noProjectBuild.Out, "Selvage: error " + Codes.ToolFailure + ":", "An error without its own code is a tool failure in the build.");
+        StringAssert.Contains(noProjectBuild.Out, missingProject);
+        StringAssert.StartsWith(unknownProfile.Out, "Selvage: error " + Codes.CatalogInvalid + ":");
+        StringAssert.Contains(unknownProfile.Out, "net9-debug");
+        StringAssert.Contains(unknownProfile.Out, E2E.Profile);
+        StringAssert.Contains(missingLock.Out, Codes.ToolchainMismatch);
+        StringAssert.Contains(unreadableLock.Out, Codes.ToolchainMismatch);
+        StringAssert.Contains(foreignLock.Out, Codes.ToolchainMismatch);
+        StringAssert.Contains(foreignLock.Out, "selvage.toolchain-lock/0");
+        StringAssert.Contains(nothing.Out, Codes.CatalogInvalid);
+        Assert.IsFalse(Directory.Exists(outDir), "Without loadable inputs nothing is written.");
+    }
+}

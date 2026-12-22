@@ -206,7 +206,7 @@ def build() -> tuple[dict, dict]:
             "shortest": {rule: found[rule] for rule in sorted(found)},
         }
     expected = {
-        "schema": "sizzle.filing-reference/1",
+        "schema": "selvage.filing-reference/1",
         "states": len(base["states"]),
         "edges": len(edges),
         "sendEdges": sum(1 for e in edges if e["emitted"]),
@@ -218,7 +218,7 @@ def build() -> tuple[dict, dict]:
         "problems": problems,
     }
     corpus = {
-        "schema": "sizzle.filing-corpus/1",
+        "schema": "selvage.filing-corpus/1",
         "edges": edges,
         "invalid": [{"state": s, "action": a, "output": -1} for s, a in INVALID_INPUTS],
     }

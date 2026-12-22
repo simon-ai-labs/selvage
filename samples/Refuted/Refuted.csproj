@@ -1,4 +1,4 @@
-<Project Sdk="Sizzle.Sdk">
+<Project Sdk="Selvage.Sdk">
   <!--
     The counterpart of the samples Starter, Native, Examples, Objects, Enums and Payments: the same files, compiled
     with REFUTED. Every [Verify] method then has a body with one defect under an unchanged contract, so
@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
     <DefineConstants>$(DefineConstants);REFUTED</DefineConstants>
     <!-- Shares the Lean package with samples/Starter. -->
-    <SizzleProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SizzleProofs>
+    <SelvageProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SelvageProofs>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Starter/**/*.cs;../Native/**/*.cs;../Examples/**/*.cs;../Objects/**/*.cs;../Enums/**/*.cs;../Payments/**/*.cs"

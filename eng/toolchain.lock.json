@@ -1,5 +1,5 @@
 {
-  "schema": "sizzle.toolchain-lock/2",
+  "schema": "selvage.toolchain-lock/2",
   "leanToolchain": "leanprover/lean4:v4.35.0",
   "lake": "5.0.0",
   "leanArchives": {
@@ -15,6 +15,6 @@
   "verifierSdk": { "version": "11.0.100", "rollForward": "patch" },
   "platform": { "os": "linux", "architecture": "x64" },
   "allowedAxioms": ["propext", "Quot.sound", "Classical.choice"],
-  "verifyReportSchema": "sizzle.lean-run/1",
-  "notes": "Since ADR-04 the toolchain is Lean and the .NET SDK only; the CIL model is part of the proof library proofs/Sizzle and bound by the digest of the proof tree. Every change to this file needs a review and a full acceptance run."
+  "verifyReportSchema": "selvage.lean-run/1",
+  "notes": "Since ADR-04 the toolchain is Lean and the .NET SDK only; the CIL model is part of the proof library proofs/Selvage and bound by the digest of the proof tree. Every change to this file needs a review and a full acceptance run."
 }

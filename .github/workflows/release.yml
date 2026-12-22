@@ -38,8 +38,8 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 10.0.x
-      - run: dotnet test tests/Sizzle.Tests -c Release
-      - run: dotnet test tests/Sizzle.Frontend.Tests -c Release
+      - run: dotnet test tests/Selvage.Tests -c Release
+      - run: dotnet test tests/Selvage.Frontend.Tests -c Release
       - name: Build the release files
         run: bash eng/release/pack.sh "$GITHUB_REF_NAME"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -81,5 +81,5 @@ jobs:
         run: >
           gh release create "$GITHUB_REF_NAME" release-files/*
           --draft --prerelease --verify-tag
-          --title "Sizzle ${GITHUB_REF_NAME#v}"
-          --notes "Pilot. Needs the .NET SDK 11. In a net11.0 project: dotnet add package Sizzle.Build --prerelease, then dotnet build -c Release. Packages are not signed."
+          --title "Selvage ${GITHUB_REF_NAME#v}"
+          --notes "Pilot. Needs the .NET SDK 11. In a net11.0 project: dotnet add package Selvage.Build --prerelease, then dotnet build -c Release. Packages are not signed."

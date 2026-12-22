@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Typed wrapper around the decision kernel Filing.Core.Decide (LS-36): encoding, decoding
+    and handling of the error value. This layer is tested but not formally proven
+    (docs/assumptions.md). It belongs to the Filing sample and to no part of the toolchain; the
+    coverage of its code is measured nevertheless (eng/coverage/summary.py).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Selvage.Filing</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Filing\Filing.csproj" />
+  </ItemGroup>
+</Project>

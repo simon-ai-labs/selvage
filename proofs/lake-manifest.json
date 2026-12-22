@@ -1,6 +1,6 @@
 {"version": "1.3.0",
  "packagesDir": ".lake/packages",
  "packages": [],
- "name": "sizzle_proofs",
+ "name": "selvage_proofs",
  "lakeDir": ".lake",
  "fixedToolchain": false}

@@ -1,0 +1,36 @@
+<Solution>
+  <Folder Name="/pack/">
+    <Project Path="pack/Selvage.Build/Selvage.Build.csproj" />
+    <Project Path="pack/Selvage.Sdk/Selvage.Sdk.csproj" />
+    <Project Path="pack/Selvage.Templates/Selvage.Templates.csproj" />
+  </Folder>
+  <Folder Name="/samples/" />
+  <Folder Name="/samples/Filing/">
+    <Project Path="samples/Filing/Filing/Filing.csproj" />
+    <Project Path="samples/Filing/Selvage.Filing/Selvage.Filing.csproj" />
+  </Folder>
+  <Folder Name="/samples/Invoice/">
+    <Project Path="tests/fixtures/Invoice.Contracts/Invoice.Contracts.csproj" />
+    <Project Path="samples/Invoice/Invoice/Invoice.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Selvage.Analyzers/Selvage.Analyzers.csproj" />
+    <Project Path="src/Selvage.Backend.Lean/Selvage.Backend.Lean.csproj" />
+    <Project Path="src/Selvage.Cli/Selvage.Cli.csproj" />
+    <Project Path="src/Selvage.Contracts/Selvage.Contracts.csproj" />
+    <Project Path="src/Selvage.Evidence/Selvage.Evidence.csproj" />
+    <Project Path="src/Selvage.Frontend/Selvage.Frontend.csproj" />
+    <Project Path="src/Selvage.Reporting/Selvage.Reporting.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Selvage.E2E.Tests/Selvage.E2E.Tests.csproj" />
+    <Project Path="tests/Selvage.Frontend.Tests/Selvage.Frontend.Tests.csproj" />
+    <Project Path="tests/Selvage.Tests/Selvage.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/Filing/">
+    <Project Path="tests/Filing/Selvage.Filing.Tests/Selvage.Filing.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tests/Payments/">
+    <Project Path="tests/Payments/Payments.Tests/Payments.Tests.csproj" />
+  </Folder>
+</Solution>

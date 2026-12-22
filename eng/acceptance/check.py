@@ -29,8 +29,8 @@ PROFILE = "net11-release"
 ERROR = re.compile(r"^\s*(?:\d+>)?(?P<origin>.*?)\s*:\s*(?:[\w ]+ )?error (?P<code>[A-Z]+\d+)\s*:\s*(?P<text>.*?)\s*(?:\[[^\[\]]*proj(?:::[^\[\]]*)?\])?\s*$")
 PLACE = re.compile(r"^(?P<file>.*)\((?P<line>\d+),\d+\)$")
 REFUTED = re.compile(r"^Method (?P<title>\S+) is refuted\. Input \((?P<input>.*?)\): the DLL ")
-# The summary errors of the build target itself: SIZ2000 follows from the refuted methods.
-SUMMARY = "SIZ2000"
+# The summary errors of the build target itself: SEL2000 follows from the refuted methods.
+SUMMARY = "SEL2000"
 
 
 def read_expected(path, variant):
@@ -76,7 +76,7 @@ def refutations_of(errors):
     refuted, other = [], []
     for origin, code, text in errors:
         place, message = PLACE.match(origin), REFUTED.match(text)
-        if code == "SIZ2001" and place and message:
+        if code == "SEL2001" and place and message:
             refuted.append((message["title"], f"{source_name(place['file'])}:{place['line']}", message["input"]))
         elif code != SUMMARY:
             other.append(f"{origin}: {code}: {text}")
@@ -134,7 +134,7 @@ def compare(expected, result, log, exit_code, project):
     broken = any(verdict == "refuted" for verdict, _, _ in expected.values())
     if broken and (exit_code == 0 or result.get("released") is not False or result.get("exitCode") != 2):
         problems.append(f"the build must fail as refuted (exit code {exit_code}, released {result.get('released')}, result code {result.get('exitCode')})")
-    if not broken and (exit_code != 0 or result.get("released") is not True or f"Sizzle: all rules of {project} are proven" not in log):
+    if not broken and (exit_code != 0 or result.get("released") is not True or f"Selvage: all rules of {project} are proven" not in log):
         problems.append(f"the build must be released (exit code {exit_code}, released {result.get('released')})")
     return problems
 

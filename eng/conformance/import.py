@@ -3,10 +3,10 @@
 
     python eng/conformance/import.py <checkout of dotnet/runtime at COMMIT>
 
-Writes proofs/Sizzle/Cil/ConformanceData.lean. The IL tests are text; this script reads the operands
+Writes proofs/Selvage/Cil/ConformanceData.lean. The IL tests are text; this script reads the operands
 and the expected result of every operation out of them. It does not decide whether they are right:
 the unit test ConformanceTests runs the same bytes with the same operands on the .NET runtime, and
-proofs/Sizzle/Cil/Conformance.lean runs them in the model.
+proofs/Selvage/Cil/Conformance.lean runs them in the model.
 """
 import pathlib
 import re
@@ -15,7 +15,7 @@ import sys
 
 COMMIT = "deae2e32bf0e018e09d64597b7c59b62b73bb3ce"  # tag v11.0.0
 TESTS = "src/tests/JIT/IL_Conformance/Old/Conformance_Base"
-TARGET = pathlib.Path(__file__).resolve().parents[2] / "proofs/Sizzle/Cil/ConformanceData.lean"
+TARGET = pathlib.Path(__file__).resolve().parents[2] / "proofs/Selvage/Cil/ConformanceData.lean"
 
 # File of the runtime tests -> instruction. The last digit of the name is the operand size in bytes.
 ARITHMETIC = {"add": "add", "sub": "sub", "mul": "mul", "and": "and", "or": "or", "xor": "xor"}
@@ -173,7 +173,7 @@ OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 -/
 
-namespace Sizzle.Cil.Conformance
+namespace Selvage.Cil.Conformance
 
 /-- One instruction applied to its two arguments by `body`; `operands` and `result` are widths in
     bits. A case is (first, second, result), with `none` for an overflow exception. -/
@@ -187,7 +187,7 @@ structure Vectors where
 {chr(10).join(groups)}
 def all : List Vectors := [{", ".join(FILES)}]
 
-end Sizzle.Cil.Conformance
+end Selvage.Cil.Conformance
 """
     TARGET.write_text(text, encoding="utf-8", newline="\n")
     print(f"{total} cases of {len(FILES)} files written to {TARGET}")

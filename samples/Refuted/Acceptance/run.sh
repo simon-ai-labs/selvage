@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Acceptance of the small samples: each unmodified project must be proven completely, and in
 # samples/Refuted, which compiles the same files with one defect per method, every single method
-# must be refuted with a concrete counterexample (SIZ2001) at its C# line.
+# must be refuted with a concrete counterexample (SEL2001) at its C# line.
 # expected.tsv next to this script names every method with its verdict and, if it is refuted, the C# line
 # and the inputs; eng/acceptance/check.py compares them with result.json and the log.
 # Every run keeps its build log and the complete evidence in artifacts/acceptance/<project>.
 # Run from the repository root; needs the .NET SDK 11, Lean, Python and the SDK package:
-#   dotnet pack pack/Sizzle.Sdk -c Release -o artifacts/packages
+#   dotnet pack pack/Selvage.Sdk -c Release -o artifacts/packages
 # Arguments: the parts to run, for example "Enums Refuted"; without arguments all.
 set -u
 samples="Starter Native Examples Objects Enums Payments"
@@ -25,7 +25,7 @@ for part in ${*:-$samples Refuted}; do
   dir=artifacts/acceptance/$part
   rm -rf "$dir"; mkdir -p "$dir"
   # The projects pin their SDK in global.json, which is found from the working directory.
-  (cd "samples/$part" && dotnet build "$part.csproj" -c Release -v m -nologo "-p:SizzleOutput=$root/$dir") > "$dir/build.log" 2>&1
+  (cd "samples/$part" && dotnet build "$part.csproj" -c Release -v m -nologo "-p:SelvageOutput=$root/$dir") > "$dir/build.log" 2>&1
   evaluate "$expected" "$part" "$dir" $? "$part"
 done
 exit $fail

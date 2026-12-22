@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <ProjectReference Include="..\..\src\Selvage.Frontend\Selvage.Frontend.csproj" />
+    <ProjectReference Include="..\..\src\Selvage.Contracts\Selvage.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Selvage.Analyzers\Selvage.Analyzers.csproj" Aliases="analyzers" />
+    <ProjectReference Include="..\..\samples\Invoice\Invoice\Invoice.csproj" />
+    <ProjectReference Include="..\fixtures\Invoice.Contracts\Invoice.Contracts.csproj" />
+    <Content Include="..\fixtures\Invoice.Contracts\InvoiceRules.cs" Link="Sources\InvoiceRules.cs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

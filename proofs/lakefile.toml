@@ -1,10 +1,10 @@
-# Lean package of the Sizzle evidence.
+# Lean package of the Selvage evidence.
 # The toolchain is bound to eng/toolchain.lock.json. The package has no dependencies besides
 # Lean itself (ADR-04). Changes to this file need a review.
-name = "sizzle_proofs"
+name = "selvage_proofs"
 version = "0.1.0"
-defaultTargets = ["Sizzle"]
+defaultTargets = ["Selvage"]
 
 # Contract semantics, CIL model, theorem binding, tactics.
 [[lean_lib]]
-name = "Sizzle"
+name = "Selvage"

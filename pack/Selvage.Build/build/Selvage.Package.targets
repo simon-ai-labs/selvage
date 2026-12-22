@@ -1,0 +1,45 @@
+<Project>
+  <!--
+    For the packages that bring their own CLI (Selvage.Build, Selvage.Sdk): the conditions of a verified build,
+    Lean at the pinned version, and the Lean package of the project.
+  -->
+
+  <!-- The .NET SDK 11 is a precondition. It runs the build, so no package can bring it. -->
+  <Target Name="_SelvageRequiresSdk" BeforeTargets="_CheckForUnsupportedTargetFramework;BeforeBuild"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(NETCoreSdkVersion)' != ''">
+    <Error Condition="$([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '11.0.100'))" Code="SEL4001"
+           Text="Selvage needs the .NET SDK 11; this build runs with $(NETCoreSdkVersion). Install it from https://dotnet.microsoft.com/download/dotnet/11.0 and check that global.json does not select an older one." />
+  </Target>
+
+  <!-- Rules in a project that builds no net11.0 would never be proven; the Release build says so and stops. -->
+  <Target Name="_SelvageRequiresFramework" BeforeTargets="BeforeBuild"
+          Condition="'$(Configuration)' == 'Release' and '$(TargetFramework)' != 'net11.0' and !$([System.String]::new(';$(TargetFrameworks);').Replace(' ', '').Contains(';net11.0;'))">
+    <Error Code="SEL4021" Text="Selvage: this project builds $(TargetFramework), but only net11.0 can be verified. Its rules are not proven; add net11.0, or use -c Debug for a build without verification." />
+  </Target>
+
+  <!-- A Release build is a verified build. No property may turn that off without a word:
+       Debug builds are the ones without verification. -->
+  <Target Name="_SelvageNotVerified" AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Release' and '$(TargetFramework)' == 'net11.0' and ('$(SelvageVerifyOnBuild)' != 'true' or '$(SelvageTargetFramework)' != 'net11.0')">
+    <Error Code="SEL4020" Text="Selvage: the verification of this Release build was switched off (SelvageVerifyOnBuild, SelvageTargetFramework). Its rules are not proven; use -c Debug for a build without verification." />
+  </Target>
+
+  <!-- Installs Lean on the first verification on this machine; afterwards it only looks whether it is there.
+       SelvageLeanArchive names an archive fetched beforehand, for machines without network access. -->
+  <Target Name="SelvageSetup" BeforeTargets="SelvageVerify">
+    <PropertyGroup>
+      <_SelvageArchive Condition="'$(SelvageLeanArchive)' != ''"> --archive "$(SelvageLeanArchive)"</_SelvageArchive>
+    </PropertyGroup>
+    <Exec Command="$(SelvageCommand) setup --lock &quot;$(SelvageLock)&quot;$(_SelvageArchive)" StandardOutputImportance="high" IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_SelvageSetupExitCode" />
+    </Exec>
+    <Error Condition="'$(_SelvageSetupExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run, because Lean is not available." />
+  </Target>
+
+  <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Selvage library), and
+       renews a package from before ADR-04 or ADR-08, recognisable by the missing CIL model or path check: the
+       proofs of this version need both. -->
+  <Target Name="SelvageInit" BeforeTargets="SelvageVerify" DependsOnTargets="SelvageSetup" Condition="!Exists('$(SelvageProofs)/lakefile.toml') Or !Exists('$(SelvageProofs)/Selvage/Cil.lean') Or !Exists('$(SelvageProofs)/Selvage/Cil/Paths.lean')">
+    <Exec Command="$(SelvageCommand) init --proofs &quot;$(SelvageProofs)&quot; --name &quot;$(AssemblyName)&quot; --lock &quot;$(SelvageLock)&quot;" />
+  </Target>
+</Project>

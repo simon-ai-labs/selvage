@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <SelvageProofs Condition="'$(SelvageProofs)' == ''">$(MSBuildProjectDirectory)/proofs</SelvageProofs>
+    <!-- Intermediate Lean output is not part of the project files. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);proofs/.lake/**;proofs/SelvageGenerated/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="Selvage.Contracts" HintPath="$(SelvageSdkRoot)contracts/Selvage.Contracts.dll" />
+    <Analyzer Include="$(SelvageSdkRoot)analyzers/dotnet/cs/Selvage.Analyzers.dll" />
+    <Using Include="Selvage.Contracts" Condition="'$(ImplicitUsings)' == 'enable' or '$(ImplicitUsings)' == 'true'" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+  <Import Project="$(SelvageSdkRoot)targets/Selvage.Build.targets" />
+  <Import Project="$(SelvageSdkRoot)targets/Selvage.Package.targets" />
+</Project>
