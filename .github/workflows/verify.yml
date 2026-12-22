@@ -40,7 +40,10 @@ jobs:
             # IL tests of the .NET runtime in Conformance.lean. No apostrophes here: the script is quoted.
             (cd proofs && lake build Sizzle Sizzle.Cil.Conformance)
             bash samples/Invoice/Acceptance/run.sh
-            bash samples/Filing/Acceptance/run.sh'
+            bash samples/Filing/Acceptance/run.sh
+            # The small samples use the SDK package, as a user project does.
+            dotnet pack pack/Sizzle.Sdk -c Release -o artifacts/packages -v q -nologo
+            bash samples/Refuted/Acceptance/run.sh'
       - name: Coverage of unit and end-to-end tests (at least 90 % lines and branches)
         run: |
           docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work sizzle-verifier \
