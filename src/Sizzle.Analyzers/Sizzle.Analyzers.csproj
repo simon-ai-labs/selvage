@@ -13,7 +13,8 @@
   <ItemGroup>
     <Compile Include="..\Sizzle.Frontend\Binding\*.cs" Link="Frontend\Binding\%(Filename)%(Extension)" />
     <Compile Include="..\Sizzle.Frontend\Ir\*.cs" Link="Frontend\Ir\%(Filename)%(Extension)" />
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <!-- The oldest compiler and editor the analyzer loads in; it uses the Roslyn of its host. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="4.14.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
   </ItemGroup>
 </Project>
