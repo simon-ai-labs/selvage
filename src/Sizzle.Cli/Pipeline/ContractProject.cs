@@ -177,7 +177,8 @@ public static class ContractProject
             (inputs.Sources, inputs.References, inputs.AssemblyName, inputs.LangVersion, inputs.CheckedArithmetic, inputs.TargetPath);
         if (!LanguageVersionFacts.TryParse(langVersion, out var language))
         {
-            language = LanguageVersion.Latest;
+            // No guess: another version could read the contract differently than the compiler did.
+            return Failed($"The project uses C# {langVersion}, which this version of Sizzle cannot read; it supports up to C# {LanguageVersion.Latest.MapSpecifiedToEffectiveVersion().ToDisplayString()}.");
         }
 
         var parse = new CSharpParseOptions(language, preprocessorSymbols: inputs.Defines);

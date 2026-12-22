@@ -265,20 +265,26 @@ namespace Sizzle.Frontend.Binding
             }
         }
 
-        /// <summary>The internal identifier of a method marked with [Verify]: derived from the name and stable.</summary>
+        /// <summary>
+        /// The internal identifier of a method marked with [Verify]: up to eight characters of the name
+        /// for the reader, then 32 bits of the hash over the whole method identity. The documentation
+        /// comment ID names namespace, type, method and parameters, so that methods of the same name
+        /// in different types and overloads differ. Stable across builds.
+        /// </summary>
         public static string VerifyId(IMethodSymbol method)
         {
-            var name = new string(method.Name.ToUpperInvariant().Where(c => (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')).Take(11).ToArray());
+            var name = new string(method.Name.ToUpperInvariant().Where(c => (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')).ToArray());
             if (name.Length == 0 || name[0] < 'A')
             {
                 name = "V" + name;
             }
 
-            var signature = method.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            name = name.Substring(0, System.Math.Min(name.Length, 8));
+            var identity = method.GetDocumentationCommentId() ?? method.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
             using (var sha = System.Security.Cryptography.SHA256.Create())
             {
-                var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(signature));
-                return name + hash[0].ToString("X2", CultureInfo.InvariantCulture) + hash[1].ToString("X2", CultureInfo.InvariantCulture);
+                var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(identity));
+                return name + string.Concat(hash.Take(4).Select(b => b.ToString("X2", CultureInfo.InvariantCulture)));
             }
         }
 
@@ -507,13 +513,19 @@ namespace Sizzle.Frontend.Binding
         /// <summary>
         /// The expression as text for transfer into the contract: named constants (<c>const</c>)
         /// are replaced by their value, because the contract is bound outside the class, and
-        /// optionally a lambda parameter by a parameter of the method.
+        /// optionally a lambda parameter by a parameter of the method. Enum types get their full name for
+        /// the same reason, and an enum constant keeps its type.
         /// </summary>
         private static string Inline(SemanticModel model, ExpressionSyntax expression, string? from, string? to, out bool changed)
         {
             var replacements = new Dictionary<SyntaxNode, string>();
             foreach (var node in expression.DescendantNodesAndSelf().OfType<ExpressionSyntax>())
             {
+                if (node is CastExpressionSyntax cast && model.GetTypeInfo(cast.Type).Type is INamedTypeSymbol { TypeKind: TypeKind.Enum } target)
+                {
+                    replacements[cast.Type] = target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                }
+
                 if (!(node is IdentifierNameSyntax) && !(node is MemberAccessExpressionSyntax))
                 {
                     continue;
@@ -527,7 +539,12 @@ namespace Sizzle.Frontend.Binding
                 var symbol = model.GetSymbolInfo(node).Symbol;
                 object? constant = symbol is IFieldSymbol field && field.HasConstantValue ? field.ConstantValue
                     : symbol is ILocalSymbol local && local.HasConstantValue ? local.ConstantValue : null;
-                if (constant is int number)
+                var type = symbol is IFieldSymbol { Type: INamedTypeSymbol { TypeKind: TypeKind.Enum } named } ? named : null;
+                if (type != null && constant != null)
+                {
+                    replacements[node] = "((" + type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")(" + System.Convert.ToString(constant, CultureInfo.InvariantCulture) + "))";
+                }
+                else if (constant is int number)
                 {
                     replacements[node] = number < 0 ? "(" + number.ToString(CultureInfo.InvariantCulture) + ")" : number.ToString(CultureInfo.InvariantCulture);
                 }
@@ -554,7 +571,8 @@ namespace Sizzle.Frontend.Binding
             // Outer matches first; a replaced node contains no further matches.
             var outer = replacements.Keys.Where(n => !n.Ancestors().Any(replacements.ContainsKey)).ToList();
             return expression.ReplaceNodes(outer, (node, _) =>
-                SyntaxFactory.ParseExpression(replacements[node]).WithTriviaFrom(node)).ToString();
+                (node.Parent is CastExpressionSyntax cast && cast.Type == node ? SyntaxFactory.ParseTypeName(replacements[node]) : SyntaxFactory.ParseExpression(replacements[node]))
+                    .WithTriviaFrom(node)).ToString();
         }
 
     }

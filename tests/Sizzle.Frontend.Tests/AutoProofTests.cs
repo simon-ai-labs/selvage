@@ -67,11 +67,11 @@ public sealed class AutoProofTests
                    sz_run [Extracted.method]
                  case post =>
                    simp only [contract]
-                   sz_unfold
                    first
-                   | (sz_arith; done)
-                   | (simp [] <;> omega)
-                   | omega)
+                   | (sz_unfold; sz_arith; done)
+                   | (sz_unfold; simp [] <;> omega)
+                   | (sz_split; sz_unfold; sz_arith; done)
+                   | (sz_unfold; omega))
 
             """), Proof(General));
 
@@ -218,7 +218,7 @@ public sealed class AutoProofTests
         CollectionAssert.AreEqual(aThenB, less.Witnesses);
         Assert.Contains("  · have d0 : ¬ p1.toInt ≤ p0.toInt := by omega\n", less.Proof);
         Assert.Contains("  · have d0 : p1.toInt ≤ p0.toInt := by omega\n", less.Proof);
-        Assert.Contains("| (simp [c0, d0] <;> omega)\n", less.Proof);
+        Assert.Contains("| (sz_unfold; simp [c0, d0] <;> omega)\n", less.Proof);
 
         var greater = Branch("a > b");
         CollectionAssert.AreEqual(new[] { "p1.toInt < p0.toInt" }, greater.Cases);

@@ -19,12 +19,14 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | End-to-end tests with the real Lean | 98 of 98 passed |
 | Coverage of both together | 97.5 % lines, 94.0 % branches |
 | Self-tests of the CIL model (`proofs/Sizzle/Cil/Examples.lean`) | checked by `lake build Sizzle` |
+| Conformance of the CIL model (`proofs/Sizzle/Cil/Conformance.lean`) | 1732 of 1732 cases agree between model and .NET runtime (1576 from the runtime's IL tests, 156 own); eight deliberately wrong models were all noticed (2026-12-22, not in the repository) |
 | `samples/Invoice/Acceptance/run.sh` | passed: `Outstanding`, `ApplyDiscount`, `Gross` proven; the broken variants I01 to I03 are refuted with named inputs |
 | `samples/Filing/Acceptance/run.sh` | passed: `Decide` proven; the broken variants M1 to M6 are refuted with input, actual and expected value |
 | `dotnet build` with properties on the command line | end-to-end tests with the files of `Sizzle.Sdk`: a symbol, a conditional source file and checked arithmetic apply to the contract as to the DLL; both return values with and without the symbol |
 | `samples/Starter` | 4 of 4 methods proven |
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven; in a copy with one defect in each method, 30 of 30 were refuted with inputs (2026-12-21, the copy is not in the repository) |
+| `samples/Enums` | 6 of 6 methods proven |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements, with a newly approved required set of schema 2 (in a copy) |
 | Project from the template (`dotnet new sizzle`) | 1 of 1 method proven against the packed SDK with an empty package cache; the whole build including the Lean library took 20 seconds. The template files were copied; `dotnet new` itself was run with an earlier state |
@@ -54,7 +56,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 Further points from package 2.1:
 
 - **Two separate fresh runs:** `sizzle accept`; run on `samples/Starter` (twice 4 of 4, same statements). Not run as a pair for the ten pilot rules I01 to I03 and F01 to F07.
-- **Result schema 3:** `result.json` carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof`. Not validated by machine against `spec/result.schema.json` from the package; in Sizzle the rule identifiers are derived from the method (for example `OUTSTANDINGE681`), not `I01`.
+- **Result schema 3:** `result.json` carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof`. Not validated by machine against `spec/result.schema.json` from the package; in Sizzle the rule identifiers are derived from the method (for example `OUTSTAND` and eight hexadecimal digits of the hash over type, name and parameters), not `I01`.
 - **Filing:** Sizzle proves the seven postconditions for each of the 72 pairs of state and action. The Lean domain model with trace theorems and the refinement theorem of the earlier version were dropped together with the handwritten proofs; the induction lemma over event lists required in the package does not exist.
 - **Three unknown variants by a second person:** not carried out.
 

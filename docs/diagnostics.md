@@ -35,7 +35,7 @@ Every diagnostic blocks the build. There is no switch that lets open proofs pass
 | Code | Meaning |
 |---|---|
 | SIZ4001 | A verifier component is missing (Lean, .NET SDK) |
-| SIZ4002 | Evidence belongs to another DLL (hash, also with `--delivered`); a declared DLL is missing, belongs to no required rule, or changed while the project was read |
+| SIZ4002 | Evidence or contract does not belong to this DLL: another hash (also with `--delivered`) or other types in the signature; a declared DLL is missing, belongs to no required rule, or changed while the project was read |
 | SIZ4003 | A required rule from `sizzle.required.json` is no longer marked in the project |
 | SIZ4004 | Contract differs from the bound hash, or from the contract approved in `sizzle.required.json`; the message names the clauses that are missing or new |
 | SIZ4005 | Target method not found |

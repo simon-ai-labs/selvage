@@ -36,8 +36,9 @@ jobs:
             set -e
             # The samples invoke the CLI from artifacts/bin, which a fresh checkout does not have.
             dotnet build src/Sizzle.Cli -c Release -v q -nologo
-            # The library with the CIL model and its self-tests (proofs/Sizzle/Cil/Examples.lean).
-            (cd proofs && lake build Sizzle)
+            # The library with the CIL model and its self-tests: Examples.lean, and the cases from the
+            # IL tests of the .NET runtime in Conformance.lean. No apostrophes here: the script is quoted.
+            (cd proofs && lake build Sizzle Sizzle.Cil.Conformance)
             bash samples/Invoice/Acceptance/run.sh
             bash samples/Filing/Acceptance/run.sh'
       - name: Coverage of unit and end-to-end tests (at least 90 % lines and branches)

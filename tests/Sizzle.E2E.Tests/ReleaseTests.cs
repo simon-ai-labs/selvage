@@ -122,6 +122,25 @@ public sealed class ReleaseTests
     }
 
     [TestMethod]
+    public async Task RequiredRulesAreRecognisedByTheirSignatureNotByTheirId()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var required = Path.Combine(fixture.Directory, "sizzle.required.json");
+        static string Set(string signature) => $$"""{ "schema": "sizzle.required/1", "profile": "net11-release", "rules": [ { "id": "OUTSTANDINGE681", "signature": "{{signature}}", "title": "Outstanding" } ] }""";
+
+        // A set approved before the IDs changed still names the same method.
+        File.WriteAllText(required, Set("System.Int64 Ledger.Amounts::Outstanding(System.Int64,System.Int64)"));
+        var older = await fixture.RunAsync("verify", fixture.NewOut("older"), "--required", required);
+        // The same name in another type is another method and does not satisfy the approval.
+        File.WriteAllText(required, Set("System.Int64 Ledger.Other::Outstanding(System.Int64,System.Int64)"));
+        var moved = await fixture.RunAsync("verify", fixture.NewOut("moved"), "--required", required);
+
+        Assert.AreEqual(0, older.ExitCode, older.ToString());
+        Assert.AreEqual(ExitCodes.TechnicalError, moved.ExitCode, moved.ToString());
+        StringAssert.Contains(moved.Out, Codes.RequiredMissing);
+    }
+
+    [TestMethod]
     public async Task RequiredSetThatIsUnreadableOrNamesUnknownRulesStopsTheRun()
     {
         var fixture = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));

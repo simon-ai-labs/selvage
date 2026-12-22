@@ -129,7 +129,7 @@ namespace Sizzle.Frontend.Emit
                 || !Known(method.ReturnType, out var returns)
                 || method.Parameters.Any(p => !Known(p.Type, out _) || p.RefKind != RefKind.None))
             {
-                return new Result(null, "the proof generator handles static methods with one to six parameters of type long, int or bool and a return value of such a type");
+                return new Result(null, "the proof generator handles static methods with one to six parameters of type long, int, bool or an enum over int or long and a return value of such a type");
             }
 
             var reference = method.DeclaringSyntaxReferences.FirstOrDefault();
@@ -198,7 +198,7 @@ namespace Sizzle.Frontend.Emit
 
         private static bool Known(ITypeSymbol type, out Kind kind)
         {
-            switch (type.SpecialType)
+            switch (Binding.ContractBinder.Underlying(type))
             {
                 case SpecialType.System_Int64:
                     kind = Kind.Int64;
@@ -485,7 +485,8 @@ namespace Sizzle.Frontend.Emit
                     case IParenthesizedOperation parenthesized:
                         operation = parenthesized.Operand;
                         continue;
-                    case IConversionOperation conversion when conversion.Conversion.IsIdentity && !operation.ConstantValue.HasValue:
+                    case IConversionOperation conversion when !operation.ConstantValue.HasValue && (conversion.Conversion.IsIdentity
+                        || (!conversion.Conversion.IsUserDefined && Binding.ContractBinder.IsEnumConversion(conversion.Operand.Type, conversion.Type) && Binding.ContractBinder.Underlying(conversion.Operand.Type) == Binding.ContractBinder.Underlying(conversion.Type))):
                         operation = conversion.Operand;
                         continue;
                     default:
@@ -616,11 +617,11 @@ namespace Sizzle.Frontend.Emit
             sb.Append(inner).Append("  sz_run [Extracted.method]\n");
             sb.Append(inner).Append("case post =>\n");
             sb.Append(inner).Append("  simp only [contract]\n");
-            sb.Append(inner).Append("  sz_unfold\n");
             sb.Append(inner).Append("  first\n");
-            sb.Append(inner).Append("  | (sz_arith; done)\n");
-            sb.Append(inner).Append("  | (simp [").Append(string.Join(", ", facts)).Append("] <;> omega)\n");
-            sb.Append(inner).Append("  | omega)\n");
+            sb.Append(inner).Append("  | (sz_unfold; sz_arith; done)\n");
+            sb.Append(inner).Append("  | (sz_unfold; simp [").Append(string.Join(", ", facts)).Append("] <;> omega)\n");
+            sb.Append(inner).Append("  | (sz_split; sz_unfold; sz_arith; done)\n");
+            sb.Append(inner).Append("  | (sz_unfold; omega))\n");
         }
     }
 }

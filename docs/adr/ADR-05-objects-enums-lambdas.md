@@ -1,11 +1,11 @@
 # ADR-05 - Enums, objects, `new` and lambdas in the CIL model
 
-**Status:** proposed (draft). Nothing of it is implemented except step 0. It extends
+**Status:** proposed (draft). Nothing of it is implemented except steps 0 and 1. It extends
 [ADR-04](ADR-04-own-cil-model.md).
 
 ## Context
 
-`[Verify]` accepts only static methods over `bool`, `int` and `long`. Instance methods, `enum` and
+Before this ADR `[Verify]` accepted only static methods over `bool`, `int` and `long`. Instance methods, `enum` and
 object parameters are rejected (`SIZ1009`); `new` and lambdas in the body stay open (`SIZ3001`).
 Thirty examples ([samples/Objects](../../samples/Objects)) show the workaround: the decision is a
 proven static method, the object around it is not proven.
@@ -47,7 +47,7 @@ Each step is usable by itself, keeps all tests green, and ends with the full acc
 | Step | Result for the user | Size |
 |---|---|---|
 | 0 | Methods behind a static constructor or module initialiser are no longer proven (done) | small |
-| 1 | `enum` parameters and results, over all values, also undefined ones; rule ids that include type and parameters; a Roslyn that reads C# 14 and 15 | small |
+| 1 | `enum` parameters and results, over all values, also undefined ones (done, for enums over `int` and `long` of the same assembly); rule ids that include type and parameters (done); a Roslyn that reads C# 14 and 15 (done) | small |
 | 2 | Local variables, `switch`, patterns | medium |
 | 3 | Instance methods and record parameters that read fields and properties | medium |
 | 4 | Calls to methods of the same assembly | large |
@@ -66,14 +66,14 @@ reproduced with Sizzle.
   scope; a type of another assembly needs that assembly as well. `System.TypedReference` works on
   live objects and does not help. `MetadataLoadContext` is a separate package and shows no bodies.
 - **Conformance vectors.** The runtime's own IL tests (`src/tests/JIT/IL_Conformance`) contain value
-  tables for our arithmetic, comparisons and branches. An evaluation of 1576 of them against
-  `Semantics.lean` found no difference. They should become a self-test of the library.
+  tables for our arithmetic, comparisons and branches. 1576 of them run as a self-test
+  (`proofs/Sizzle/Cil/Conformance.lean`, imported by `eng/conformance/import.py`) and agree with the model.
 - **Static constructors** run before a static method and can throw. Sizzle reported such a method as
   proven (**checked**; fixed in step 0).
-- **C# version.** Sizzle reads C# with Roslyn 4.14, which ends at C# 13; a project that uses `field`
-  anywhere cannot be verified (**checked**).
-- **Rule ids** are derived from the method name only, so two methods of the same name in one project
-  collide (`SIZ1008`, **checked**). `GetDocumentationCommentId()` names type and parameters.
+- **C# version.** Sizzle read C# with Roslyn 4.14, which ends at C# 13; a project that used `field`
+  anywhere could not be verified (**checked**; fixed, the CLI now carries the compiler of SDK 11).
+- **Rule ids** were derived from the method name only, so two methods of the same name in one project
+  collided (`SIZ1008`, **checked**; fixed with `GetDocumentationCommentId()`, which names type and parameters).
 - **The IL shape is no contract** of the compiler: `a && (b || c)` is compiled to one branch and an
   `or`. This is why case splits should come from the IL.
 - **ILVerify** can run in CI as a second opinion on type safety. It reports no null dereference, and

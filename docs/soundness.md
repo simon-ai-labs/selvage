@@ -38,7 +38,9 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **The CIL model is reviewed by nobody outside this project.** A mistake in it makes proofs wrong
   without Lean noticing. Countermeasures: the model is small; its opcode table is compared with
   `System.Reflection.Emit.OpCodes` by a test; self-tests in `proofs/Sizzle/Cil/Examples.lean` cover
-  overflow, stuck and rejected bodies; the counterexample search runs the same method on the real runtime.
+  overflow, stuck and rejected bodies; `Conformance.lean` runs 1576 cases from the IL tests of the .NET
+  runtime and 156 own cases through decoder and semantics, and a unit test runs the same bytes on the
+  .NET runtime. Every instruction of the profile has at least one case. These are samples, not a proof; the counterexample search runs the same method on the real runtime.
 - **One kernel pass.** The kernel checks each proof when Lean checks the proof file. There is no
   second, independent replay of the finished proof.
 - **Compiled library.** Lean loads the library from `proofs/.lake`, as Lake built it. Whoever can
@@ -60,5 +62,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   static field initialisers) and a module initialiser run before the first call and can throw. The theorem
   speaks about the body only; such a method is reported as `SIZ1101` and not proven.
 - **Memory and stack.** The theorem assumes that the runtime has enough of both for the call.
+- **Enums.** A rule about an enum is a rule about the integer behind it. The underlying type is read from
+  the DLL and compared with the one the contract was bound to; a difference is `SIZ4002`.
 - **`bool` arguments.** CIL allows any non-zero value as `true`. The proof covers callers that
   pass 0 or 1, as C# does.

@@ -149,6 +149,62 @@ public sealed class VerifyTests
     }
 
     [TestMethod]
+    public async Task ProjectInTheNewestLanguageWithMethodsOfTheSameNameIsProven()
+    {
+        var fixture = Fixture.Create("Modern", Sources.Modern);
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        var results = E2E.ReadResult(outDir).Results;
+        Assert.HasCount(3, results);
+        Assert.AreEqual(3, results.Select(r => r.Rule).Distinct().Count());
+        Assert.AreEqual(3, results.Select(r => r.Subject!.Signature).Distinct().Count());
+        Assert.IsTrue(results.All(r => r.Title == "Next"));
+    }
+
+    [TestMethod]
+    public async Task LanguageVersionSizzleCannotReadStopsTheRun()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        // The compiler ran with a known version; afterwards the project reports one from the future.
+        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>",
+            "<Target Name=\"Future\" AfterTargets=\"Build\"><PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup></Target></Project>"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.All, "The project uses C# 99.0, which this version of Sizzle cannot read; it supports up to C# 15.0.");
+    }
+
+    [TestMethod]
+    public async Task RuleAboutAnEnumIsProvenForAllValues()
+    {
+        var fixture = Fixture.Create("Signal", Sources.Signal("Light.Red"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual("Signal.Light Signal.Lights::Next(Signal.Light)", E2E.ReadResult(outDir).Results.Single().Subject!.Signature);
+    }
+
+    [TestMethod]
+    public async Task EnumValueWithoutANameRefutesARuleThatForgotIt()
+    {
+        // Right for every named value; only a value like (Light)3 comes back unchanged.
+        var fixture = Fixture.Create("Signal", Sources.Signal("current == Light.Green || current == Light.Yellow ? Light.Red : current"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        StringAssert.Contains(DiagnosticLine(run, "SIZ2001"), "(no name in Light)");
+    }
+
+    [TestMethod]
     public async Task MethodBehindAStaticConstructorIsNotProven()
     {
         var fixture = Fixture.Create("Early", Sources.StaticConstructor);
