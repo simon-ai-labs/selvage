@@ -56,7 +56,7 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 | SEL4019 | Required set invalid or empty (no method with `[Verify]`, the file named with `--required` is missing, unreadable or names no rule or one signature twice, an unknown rule in `--rule`), an invalid or unknown profile (rejected before any file is changed), or unusable compiler inputs: sources or references that do not exist yet, or a method in the DLL that the recorded sources do not contain, for example the output of a source generator |
 | SEL4020 | The verification of a Release build was switched off by a property |
 | SEL4021 | The Release build of a project that does not build `net11.0`; nothing in it could be proven |
-| SEL4022 | Unusable argument: an unknown command or option, a missing or repeated one, or a value outside its range, for example `--timeout` (whole seconds from 1 to 86400). The same check applies to `SelvageTimeoutSeconds` and `SelvageProfile` in the build |
+| SEL4022 | Unusable argument: an unknown command or option, a missing or repeated one, an argument the command does not take, or a value outside its range, for example `--timeout` (whole seconds from 1 to 86400) or `--format` (`text` or `msbuild`). The same check applies to `SelvageTimeoutSeconds` and `SelvageProfile` in the build |
 | SEL4023 | The verifier ended without an error in the build but left no receipt that this very run proved the DLL of this build |
 
 The summary diagnostics `SEL2000`, `SEL3000` and `SEL4000` of the build target summarize the result.

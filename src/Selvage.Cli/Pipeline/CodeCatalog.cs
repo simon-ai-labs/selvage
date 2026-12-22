@@ -1,5 +1,6 @@
 using Selvage.Evidence;
 using Selvage.Frontend.Ir;
+using static Selvage.Cli.Constants;
 
 namespace Selvage.Cli.Pipeline;
 
@@ -25,7 +26,7 @@ public static class CodeCatalog
     /// <summary>Profiles for which the pinned toolchain revision provides CIL evidence.</summary>
     public static readonly IReadOnlyDictionary<string, CatalogProfile> KnownProfiles = new Dictionary<string, CatalogProfile>(StringComparer.Ordinal)
     {
-        ["net11-release"] = new() { TargetFramework = "net11.0", Configuration = "Release" },
+        [Defaults.Profile] = new() { TargetFramework = "net11.0", Configuration = Defaults.Configuration },
     };
 
     /// <summary>The error for a profile without evidence, otherwise null.</summary>
