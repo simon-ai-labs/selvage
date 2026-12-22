@@ -208,6 +208,17 @@ public static class Prober
             {
                 step++;
             }
+
+            // First the inputs with the same value everywhere (as far as a type admits it): conditions that
+            // tie all parameters to one value would otherwise be met only by chance.
+            foreach (var value in perParameter.SelectMany(v => v).Distinct(StringComparer.Ordinal))
+            {
+                var equal = perParameter.Select(v => v.Contains(value) ? value : v.Contains("0") ? "0" : "false").ToArray();
+                if (result.Count < limit && seen.Add(string.Join(' ', equal)))
+                {
+                    result.Add(equal);
+                }
+            }
         }
 
         var position = BigInteger.Zero;
