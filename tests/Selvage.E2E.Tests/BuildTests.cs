@@ -300,9 +300,8 @@ public sealed class BuildTests
         var wrapping = File.ReadAllText(ir);
         var strict = await BuildAsync(fixture, "-c", "Release", "-p:CheckForOverflowUnderflow=true");
 
-        // x + x is only proven where the build checks it; both the DLL and the contract follow the property.
-        StringAssert.Contains(plain.StandardOutput, "error SEL3001");
-        StringAssert.Contains(plain.StandardOutput, "error SEL3000");
+        // Both the DLL and the contract follow the property. Without it both wrap around, and the proof is one about wrapping arithmetic.
+        Assert.AreEqual(0, plain.ExitCode, plain.StandardOutput);
         Assert.AreEqual(0, strict.ExitCode, strict.StandardOutput);
         Assert.AreNotEqual(wrapping, File.ReadAllText(ir));
     }

@@ -325,6 +325,10 @@ namespace Selvage.Frontend.Binding
             {
                 problem = "only non-generic methods of non-generic types";
             }
+            else if (!method.IsStatic && ContractBinder.NoClass(method) is { } noClass)
+            {
+                problem = noClass;
+            }
             else if (!objects && (!compilation.IsSymbolAccessibleWithin(method, compilation.Assembly) || !Visible(compilation, method.ContainingType)))
             {
                 problem = "the method must be visible within the assembly (at least internal)";

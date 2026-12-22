@@ -70,8 +70,7 @@ public sealed class LeanEmitterTests
         var error = Assert.ThrowsExactly<ArgumentException>(() => LeanEmitter.Contract(outOfRange));
         StringAssert.Contains(error.Message, "2147483648");
 
-        var unknownParameter = new IrRule("R01", new IrTarget("Shop", "Shop.Calc", "M", [(IrType)99], IrType.Bool), null, Ir.True);
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => LeanEmitter.Contract(unknownParameter));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => LeanEmitter.Contract(new IrRule("R01", new IrTarget("Shop", "Shop.Calc", "M", [(IrType)99], IrType.Bool), null, Ir.True)));
     }
 
     [TestMethod]

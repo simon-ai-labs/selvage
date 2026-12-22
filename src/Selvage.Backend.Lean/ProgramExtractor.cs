@@ -435,7 +435,7 @@ public static class ProgramExtractor
                 return;
             }
 
-            // Before every store the same delegate is made: the object or null, ldftn, newobj, dup.
+            // Before every store the same delegate is made: the object or null, ldftn, newobj and mostly dup.
             var contents = stores.Select(s => Cached(s.Code, s.At, instance)).Distinct().ToList();
             if (contents is not [{ } content])
             {
@@ -449,15 +449,17 @@ public static class ProgramExtractor
         /// <summary>The method of the delegate the store at this position caches; <c>null</c> if it can store anything else.</summary>
         private (int Method, bool Bound)? Cached(List<IlInstruction> code, int at, int instance)
         {
-            if (at < 4 || code[at - 1].Op != ILOpCode.Dup || code[at - 2].Op != ILOpCode.Newobj || !IsDelegateConstructor(code[at - 2].Operand)
-                || code[at - 3].Op != ILOpCode.Ldftn || MetadataTokens.EntityHandle(code[at - 3].Operand).Kind != HandleKind.MethodDefinition)
+            // A delegate the method makes but never uses is stored without a copy.
+            var create = at > 0 && code[at - 1].Op == ILOpCode.Dup ? at - 2 : at - 1;
+            if (create < 2 || code[create].Op != ILOpCode.Newobj || !IsDelegateConstructor(code[create].Operand)
+                || code[create - 1].Op != ILOpCode.Ldftn || MetadataTokens.EntityHandle(code[create - 1].Operand).Kind != HandleKind.MethodDefinition)
             {
                 return null;
             }
 
-            var (first, last) = (code[at - 4], code[at]);
+            var (first, last) = (code[create - 2], code[at]);
             var bound = first.Op == ILOpCode.Ldsfld && first.Operand == instance;
-            return (bound || first.Op == ILOpCode.Ldnull) && !code.Exists(i => i.Targets.Any(t => t > first.Offset && t <= last.Offset)) ? (code[at - 3].Operand, bound) : null;
+            return (bound || first.Op == ILOpCode.Ldnull) && !code.Exists(i => i.Targets.Any(t => t > first.Offset && t <= last.Offset)) ? (code[create - 1].Operand, bound) : null;
         }
 
         private bool IsDelegateConstructor(int token)

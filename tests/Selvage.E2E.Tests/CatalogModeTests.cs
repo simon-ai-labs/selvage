@@ -76,7 +76,7 @@ public sealed class CatalogModeTests
         AssertRule(outDir, "N03", ResultStatus.Unsupported, Codes.UnsupportedExtraction);
         AssertRule(outDir, "N04", ResultStatus.Unknown, Codes.ProofOpen);
         AssertRule(outDir, "N05", ResultStatus.Error, Codes.TargetNotFound);
-        StringAssert.Contains(Result(outDir, "N02").Reason, "opcode 0x72");
+        StringAssert.Contains(Result(outDir, "N02").Reason, "uses a string");
         StringAssert.Contains(Result(outDir, "N03").Reason, "opcode 0x23");
 
         // What is missing is the rule at the method or a contract, not a strategy of the automation.
@@ -170,7 +170,7 @@ public sealed class CatalogModeTests
         StringAssert.Contains(refuted.Out, Codes.Refuted + ": Method Outstanding is refuted. Input (total = ");
         Assert.AreEqual(ExitCodes.Open, uncovered.ExitCode, uncovered.ToString());
         StringAssert.Contains(uncovered.Out, open.SourcePath + "(8,24)");
-        StringAssert.Contains(uncovered.Out, "long s = 0;");
+        StringAssert.Contains(uncovered.Out, "SumTo contains a loop");
     }
 
     [TestMethod]

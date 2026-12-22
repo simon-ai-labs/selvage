@@ -281,10 +281,9 @@ namespace Selvage.Frontend.Binding
             {
                 problem = "ref, out and in parameters are not allowed";
             }
-
-            else if (!method.IsStatic && !IsObjectClass(method.ContainingType, method.ContainingAssembly))
+            else if (!method.IsStatic)
             {
-                problem = "'" + method.ContainingType.ToDisplayString() + "' is not a class; instance methods of structs and interfaces are outside the profile";
+                problem = NoClass(method);
             }
 
             var parameters = new List<IrSlot>();
@@ -319,6 +318,10 @@ namespace Selvage.Frontend.Binding
         /// </summary>
         internal static bool IsAboutObjects(IMethodSymbol method)
             => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => IsObjectClass(t, method.ContainingAssembly));
+
+        /// <summary>Why the objects of an instance method are outside the profile; <c>null</c> if they are inside.</summary>
+        internal static string? NoClass(IMethodSymbol method) => IsObjectClass(method.ContainingType, method.ContainingAssembly) ? null
+            : "'" + method.ContainingType.ToDisplayString() + "' is not a class; instance methods of structs and interfaces are outside the profile";
 
         /// <summary>A class whose objects the model describes: declared in this assembly, without type parameters, and no delegate.</summary>
         internal static bool IsObjectClass(ITypeSymbol? type, IAssemblySymbol assembly)

@@ -631,6 +631,11 @@ public static class VerifyPipeline
         inputs.Sources.TryGetValue(rule.Id, out var source);
         if (!isContract)
         {
+            if (ProgramExtractor.Extract(image, Token(resolution.Subject), []).Unsupported is { } beyond)
+            {
+                return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: " + beyond);
+            }
+
             return Fail(ResultStatus.Unknown, Codes.ProofOpen, $"Proof open: the rule names the statement {rule.Statement.Definition}; a proof is generated only from a contract.");
         }
 

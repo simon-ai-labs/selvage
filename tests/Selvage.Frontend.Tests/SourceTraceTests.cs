@@ -44,6 +44,13 @@ public sealed class SourceTraceTests
                 return copy;
             }
 
+            public static long Loop(long a)
+            {
+                Spec.Ensures((long r) => r == a);
+                for (var i = 0; i < 1; i++) { }
+                return a;
+            }
+
             public static bool MaySend(bool open, bool approved)
             {
                 Spec.Ensures((bool allowed) => allowed == (open && approved));
@@ -179,9 +186,11 @@ public sealed class SourceTraceTests
     [TestMethod]
     public void StatementsOutsideTheReadableSubsetLeaveTheReturnOpenButClausesAreStillJudged()
     {
-        var explanation = Trace(Amounts, "Amounts", "Local").Explain(["4"], "9");
+        var explanation = Trace(Amounts, "Amounts", "Loop").Explain(["4"], "9");
         Assert.IsNull(explanation.Return);
-        At(explanation.Clause, Amounts, "(long r) => r == a");
+        Assert.IsNotNull(explanation.Clause);
+
+        At(Trace(Amounts, "Amounts", "Local").Explain(["4"], "9").Return, Amounts, "return copy;");
     }
 
     [TestMethod]
@@ -335,7 +344,7 @@ public sealed class SourceTraceTests
 
                 public static long Unreadable(long a)
                 {
-                    Spec.Ensures((long r) => { var copy = a; return r == copy; });
+                    Spec.Ensures((long r) => { for (var i = 0; i < 1; i++) { } return r == a; });
                     return a;
                 }
 

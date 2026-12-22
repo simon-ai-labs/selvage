@@ -215,7 +215,7 @@ public sealed class VerifyTests
         var line = DiagnosticLine(run, "SEL3001");
         StringAssert.StartsWith(line, fixture.SourcePath + "(8,24)", "An open rule is reported at the method.");
         StringAssert.Contains(line, "SumTo");
-        StringAssert.Contains(line, "long s = 0;");
+        StringAssert.Contains(line, "SumTo contains a loop");
         var result = E2E.ReadResult(outDir);
         Assert.AreEqual(ResultStatus.Unknown, result.Results.Single().Status);
         Assert.AreEqual(Codes.ProofOpen, result.Results.Single().Code);

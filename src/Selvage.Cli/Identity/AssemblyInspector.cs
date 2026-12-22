@@ -175,7 +175,7 @@ public static class AssemblyInspector
 
         if (matches[0].IsStatic == instance || !matches[0].HasBody)
         {
-            return new Resolution(null, Codes.UnsupportedExtraction, $"'{signature}' is not {(instance == true ? "an instance" : "a static")} method with a body and is outside the released profile.");
+            return new Resolution(null, Codes.UnsupportedExtraction, $"'{signature}' is not {instance switch { true => "an instance", false => "a static", _ => "a" }} method with a body and is outside the released profile.");
         }
 
         return new Resolution(new SubjectIdentity

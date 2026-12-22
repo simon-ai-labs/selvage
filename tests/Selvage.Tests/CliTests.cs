@@ -340,10 +340,10 @@ public sealed class ProberDetailTests
         => Assert.AreEqual("ok 1\nok 2\n", Child("Probe.Subject", "Noisy", "Int32", "1", "2").Out);
 
     [TestMethod]
-    public void ChildNeedsExactlyFiveArguments()
+    public void ChildNeedsThreeOrFiveArguments()
     {
-        AssertChildFails("probe: five arguments expected.", ChildRaw(_subject, "Probe.Subject", "Add", "Int64,Int64"));
-        AssertChildFails("probe: five arguments expected.", ChildRaw());
+        AssertChildFails("probe: three or five arguments expected.", ChildRaw(_subject, "Probe.Subject", "Add", "Int64,Int64"));
+        AssertChildFails("probe: three or five arguments expected.", ChildRaw());
     }
 
     [TestMethod]
@@ -759,14 +759,14 @@ public sealed class CommandLineTests
     }
 
     [TestMethod]
-    public void InspectListsNeitherInstanceNorBodylessMethods()
+    public void InspectListsInstanceMethodsButNeitherConstructorsNorBodylessMethods()
     {
         var run = ProcessState.Run("inspect", AssemblyInspectorShapeTests.ShapesPath);
         Assert.AreEqual(0, run.Exit, run.Error);
         StringAssert.Contains(run.Out, "System.Int32 Global::Zero()");
         var dependency = Path.Combine(Path.GetDirectoryName(AssemblyInspectorShapeTests.ShapesPath)!, "ProbeDep.dll");
         StringAssert.Contains(run.Out.ReplaceLineEndings("\n"), "Reference  ProbeDep.dll " + Hashing.Sha256File(dependency) + "\n");
-        Assert.IsFalse(run.Out.Contains("::Instance(", StringComparison.Ordinal));
+        StringAssert.Contains(run.Out, "::Instance(");
         Assert.IsFalse(run.Out.Contains("::NoBody(", StringComparison.Ordinal));
         Assert.IsFalse(run.Out.Contains("::.ctor(", StringComparison.Ordinal));
     }
@@ -793,9 +793,11 @@ public sealed class CommandLineTests
 
         var shapes = AssemblyInspectorShapeTests.ShapesPath;
         StringAssert.StartsWith(ProcessState.Run("inspect", shapes, "--method", "System.Void Shapes.Kinds`1::Same(System.Int32)").Error, "SEL4006: ");
-        var instance = ProcessState.Run("inspect", shapes, "--method", "System.Int32 Shapes.Kinds`1::Instance()");
-        Assert.AreEqual(ExitCodes.TechnicalError, instance.Exit);
-        StringAssert.StartsWith(instance.Error, "SEL1101: ");
+        Assert.AreEqual(0, ProcessState.Run("inspect", shapes, "--method", "System.Int32 Shapes.Kinds`1::Instance()").Exit);
+        var signature = AssemblyInspector.Inspect(shapes).Methods.Single(m => m.Signature.Contains("::NoBody(", StringComparison.Ordinal)).Signature;
+        var bodyless = ProcessState.Run("inspect", shapes, "--method", signature);
+        Assert.AreEqual(ExitCodes.TechnicalError, bodyless.Exit);
+        StringAssert.StartsWith(bodyless.Error, $"SEL1101: '{signature}' is not a method with a body");
     }
 
     [TestMethod]

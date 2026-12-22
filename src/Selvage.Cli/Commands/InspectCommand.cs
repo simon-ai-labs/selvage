@@ -46,7 +46,7 @@ public static class InspectCommand
             Console.Out.WriteLine($"Reference  {name} {digest}");
         }
 
-        foreach (var method in facts.Methods.Where(m => m.HasBody))
+        foreach (var method in facts.Methods.Where(m => m.HasBody && !m.Signature.Contains("::.", StringComparison.Ordinal)))
         {
             Console.Out.WriteLine($"{method.Token}  {method.Signature}");
         }
