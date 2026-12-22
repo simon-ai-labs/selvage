@@ -170,7 +170,7 @@ public sealed class VerifyTests
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
         // The compiler ran with a known version; afterwards the project reports one from the future.
         File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>",
-            "<Target Name=\"Future\" AfterTargets=\"Build\"><PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup></Target></Project>"));
+            "<Target Name=\"Future\" AfterTargets=\"CoreBuild\"><PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup></Target></Project>"));
         var outDir = fixture.NewOut();
 
         var run = await fixture.RunAsync("verify", outDir);
