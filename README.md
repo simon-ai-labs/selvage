@@ -10,7 +10,7 @@ Selvage supports:
 
 - Contracts in ordinary C# at the method: `[Verify]`, `Spec.Requires`, `Spec.Ensures`, and `[Transition]` with `Spec.State` and `Spec.Step` for finite workflows
 - Automatic proof generation by three general strategies; the project contains no Lean file and there is no handwritten proof as a fallback
-- Proof checking with Lean 4 (`v4.35.0`) over the bytes of the method in the built assembly, bound to its SHA-256; what the instructions mean is defined by a CIL model in Lean that is part of Selvage. Beyond .NET and Lean nothing is needed
+- Proof checking with Lean 4 (`v4.37.1`) over the bytes of the method in the built assembly, bound to its SHA-256; what the instructions mean is defined by a CIL model in Lean that is part of Selvage. Beyond .NET and Lean nothing is needed
 - Verification inside `dotnet build -c Release`; a refuted, open or missing proof is a build error at the source line
 - A Roslyn analyzer that reports invalid contracts in the editor, at the position in the expression
 - A release decision over the evidence: `selvage approve`, `selvage accept`, `selvage check`

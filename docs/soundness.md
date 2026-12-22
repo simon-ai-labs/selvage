@@ -2,7 +2,7 @@
 
 ## What a `Proven` rests on
 
-1. Lean 4 (`v4.35.0`) and its kernel.
+1. Lean 4 (`v4.37.1`) and its kernel.
 2. The CIL model in `proofs/Selvage/Cil/`: that decoder (`Decode.lean`) and semantics
    (`Semantics.lean`) say what ECMA-335 says for the instructions of the profile
    ([ADR-04](adr/ADR-04-own-cil-model.md)), and the path check (`Paths.lean`) accepts only methods the

@@ -149,7 +149,7 @@ the boundary values where overflow happens.
 \subsection{Lean 4 and the CIL model}
 
 \term{Lean\,4} is a proof assistant with a small kernel that checks every proof step. Selvage
-uses Lean \code{v4.35.0}. The \term{CIL model} is a part of Selvage's Lean library: it decodes
+uses Lean \code{v4.37.1}. The \term{CIL model} is a part of Selvage's Lean library: it decodes
 the bytes of a method body and defines what each instruction does. It covers integer
 arithmetic, comparisons and branches, and it accepts a method only if every path through it
 is valid code, because the runtime refuses a method with an invalid path as a whole. The pinned versions are in \code{eng/toolchain.lock.json}.
@@ -174,7 +174,7 @@ Chapter~\ref{sec:claims} lists this trust base and the remaining risks.
 
 \begin{labstable}{P{38mm}P{48mm}L}
   \labsheadrow\thc{Component} & \thc{Pinned state} & \thc{Note}\\
-  Lean\,4       & \code{leanprover/lean4:v4.35.0}, Lake 5.0.0 & Fetched by the first Release build and compared with the pinned SHA-256.\\
+  Lean\,4       & \code{leanprover/lean4:v4.37.1}, Lake 5.0.0 & Fetched by the first Release build and compared with the pinned SHA-256.\\
   .NET SDK      & 11.0.100 for the verifier & Precondition, installed by the user. Only \code{net11.0} in Release is verified.\\
   Platform      & Windows (native) or Linux x64 (container) & See the setups below.\\
 \end{labstable}
@@ -452,7 +452,7 @@ input per rule confirmed on the DLL.
 \subsection{Trust base}
 
 \begin{steps}
-  \item Lean\,4 at \code{v4.35.0} and its kernel.
+  \item Lean\,4 at \code{v4.37.1} and its kernel.
   \item The CIL model in \code{proofs/Selvage/Cil/} and the extractor that reads the body bytes.
   \item The rest of the reviewed Lean library under \code{proofs/Selvage/}.
   \item The Selvage code that generates statements, builds hashes and compares them.
@@ -568,8 +568,8 @@ without a container and without network access.
 
 \subsection{Executed in the pilot}
 
-Everything below was executed natively on Windows on 22 December 2026, before the version number
-was raised to \code{0.1.0-pilot.3}. \code{docs/status.md} names the exceptions.
+The tests, acceptance runs, package trial and \code{selvage accept} below were executed natively on
+Windows on 22 December 2026 with Lean \code{v4.37.1}. \code{docs/status.md} names the exceptions.
 
 \noindent
 \begin{minipage}[t]{.235\linewidth}\statbox{837\,/\,837}{unit tests passed, without prover, container or network}\end{minipage}\hfill

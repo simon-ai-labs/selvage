@@ -72,7 +72,7 @@ public static partial class Toolchain
 
     /// <summary>
     /// Directory into which <c>selvage setup</c> puts the pinned Lean, one per version; <see langword="null"/>
-    /// if the lock names no release of Lean (<c>leanprover/lean4:v4.35.0</c>), because the name becomes a path.
+    /// if the lock names no release of Lean (<c>leanprover/lean4:v4.37.1</c>), because the name becomes a path.
     /// </summary>
     public static string? LeanDirectory(string leanToolchain)
         => PinnedLean().Match(leanToolchain) is { Success: true } pinned ? Path.Combine(Home, "lean", pinned.Groups[1].Value) : null;
