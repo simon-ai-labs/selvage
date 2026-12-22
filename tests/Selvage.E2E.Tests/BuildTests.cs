@@ -64,8 +64,13 @@ public sealed class BuildTests
 
     private static Task<ProcessResult> BuildAsync(Fixture fixture, params string[] extra) => DotnetAsync("build", fixture, extra);
 
+    /// <summary>
+    /// Without node reuse: a build of several frameworks starts a worker process of MSBuild that otherwise outlives
+    /// the build and keeps its output open, so that the caller waits for the worker instead of the build.
+    /// </summary>
     private static Task<ProcessResult> DotnetAsync(string command, Fixture fixture, params string[] extra)
-        => Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", [command, fixture.ProjectPath, "-nologo", "-v:m", .. extra], fixture.Directory, TimeSpan.FromMinutes(10)));
+        => Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", [command, fixture.ProjectPath, "-nologo", "-v:m", .. extra], fixture.Directory, TimeSpan.FromMinutes(10),
+            new Dictionary<string, string?> { ["MSBUILDDISABLENODEREUSE"] = "1" }));
 
     private static string OutDir(Fixture fixture) => Path.Combine(fixture.Directory, "obj", "selvage");
 
