@@ -1,0 +1,58 @@
+# SCA: Trivy compares the NuGet packages, transitive and test packages included, with the known
+# vulnerabilities. Every finding fails the run: any severity, unknown ones, and those without a fix.
+# The scanner is pinned by digest; the vulnerability database is always current, so an unchanged
+# commit can turn red. Not covered: the .NET SDK, Lean and the container images.
+name: trivy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '47 4 * * *'
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  sca:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    env:
+      TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+      - name: Resolve all packages
+        # Trivy sees transitive packages only in lock files. They are made here and not committed.
+        run: dotnet restore Sizzle.slnx --use-lock-file
+      - name: Scan, every severity blocks
+        run: |
+          mkdir -p "$RUNNER_TEMP/scan"
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/scan:/out" -w /src \
+            "$TRIVY_IMAGE" fs --no-progress --scanners vuln --include-dev-deps --list-all-pkgs \
+            --severity UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL --exit-code 1 \
+            --format json --output /out/trivy.json .
+      - name: Nothing was left out
+        if: always()
+        run: python3 eng/security/check_scope.py trivy "$RUNNER_TEMP/scan/trivy.json"
+      - name: Show the findings
+        if: always()
+        run: |
+          trivy() { docker run --rm -v "$RUNNER_TEMP/scan:/out" "$TRIVY_IMAGE" "$@"; }
+          trivy convert --format table /out/trivy.json
+          trivy convert --format sarif --output /out/trivy.sarif /out/trivy.json
+      - name: Report to code scanning
+        # A pull request from a fork has a read-only token; the steps above still block it.
+        if: always() && github.event.pull_request.head.repo.fork != true
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: ${{ runner.temp }}/scan/trivy.sarif
+          category: trivy

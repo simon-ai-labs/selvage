@@ -37,7 +37,7 @@ def load(directory):
     lines, branches = {}, {}
     reports = glob.glob(os.path.join(directory, "**", "*.cobertura.xml"), recursive=True)
     for report in reports:
-        for cls in ET.parse(report).getroot().iter("class"):
+        for cls in ET.parse(report).getroot().iter("class"):  # nosemgrep: python.lang.security.use-defused-xml-parse.use-defused-xml-parse - reports written by the same run
             key = source_key(cls.get("filename", ""))
             if key is None:
                 continue

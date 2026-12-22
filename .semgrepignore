@@ -1,0 +1,1 @@
+# Deliberately without entries. Without this file Semgrep skips tests/ and more by default.

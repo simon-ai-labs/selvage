@@ -34,18 +34,21 @@ public static class ProofWorkspace
         {
             var path = Path.Combine(proofs, relative);
             content = content.ReplaceLineEndings("\n");
+            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed names and names from the library
             if (File.Exists(path) && (!replace || await File.ReadAllTextAsync(path).ConfigureAwait(false) == content))
             {
                 return;
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed names and names from the library
             await File.WriteAllTextAsync(path, content, new UTF8Encoding(false)).ConfigureAwait(false);
             created.Add(relative);
         }
 
         var root = name.Split('.')[0];
         var lakefile = Path.Combine(proofs, "lakefile.toml");
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the proof directory
         var outdated = File.Exists(lakefile) && (await File.ReadAllTextAsync(lakefile).ConfigureAwait(false)).Contains("name = \"leancil\"", StringComparison.Ordinal);
         await Write("lakefile.toml", $"""
             # Lean package of the evidence for {name}. Created by 'sizzle init'.
@@ -85,6 +88,7 @@ public static class ProofWorkspace
         var files = Directory.Exists(modules) ? Directory.EnumerateFiles(modules, "*.lean", SearchOption.AllDirectories) : [];
         foreach (var file in files.Prepend(Path.Combine(library, "Sizzle.lean")))
         {
+            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - file enumerated in the library
             await Write(Path.GetRelativePath(library, file), await File.ReadAllTextAsync(file).ConfigureAwait(false), replace: true).ConfigureAwait(false);
         }
 

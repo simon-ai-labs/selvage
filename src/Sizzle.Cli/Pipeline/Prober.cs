@@ -113,6 +113,7 @@ public static class Prober
         IReadOnlyList<IReadOnlyList<string>> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct)
     {
         var inputFile = Path.Combine(workDirectory, "probe-input.txt");
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the work directory of the tool
         await File.WriteAllLinesAsync(inputFile, inputs.Select(i => string.Join(' ', i)), ct).ConfigureAwait(false);
         var self = typeof(Prober).Assembly.Location;
         var host = Environment.ProcessPath is { } p && Path.GetFileNameWithoutExtension(p).Equals("dotnet", StringComparison.OrdinalIgnoreCase) ? p : "dotnet";

@@ -56,6 +56,7 @@ public static partial class ProofPolicy
                 continue;
             }
 
+            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - dots become separators, so no parent directory; only read
             foreach (var line in File.ReadLines(path))
             {
                 var trimmed = line.Trim();
