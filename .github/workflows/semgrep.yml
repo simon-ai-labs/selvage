@@ -40,10 +40,18 @@ jobs:
       - name: Nothing was left out
         if: always()
         run: python3 eng/security/check_scope.py semgrep "$RUNNER_TEMP/scan/semgrep.json"
+      - name: List the exceptions and take them out of the report
+        # Code scanning ignores the suppression mark in SARIF and would report them as open alerts.
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/scan"
+          jq -r '.runs[].results[] | select(any(.suppressions[]?; .kind == "inSource"))
+            | "excepted: \(.ruleId) \(.locations[0].physicalLocation | "\(.artifactLocation.uri):\(.region.startLine)")"' semgrep.sarif
+          jq 'del(.runs[].results[] | select(any(.suppressions[]?; .kind == "inSource")))' semgrep.sarif > open.sarif
       - name: Report to code scanning
         # A pull request from a fork has a read-only token; the steps above still block it.
         if: always() && github.event.pull_request.head.repo.fork != true
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          sarif_file: ${{ runner.temp }}/scan/semgrep.sarif
+          sarif_file: ${{ runner.temp }}/scan/open.sarif
           category: semgrep
