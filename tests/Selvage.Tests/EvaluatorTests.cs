@@ -360,6 +360,18 @@ public sealed class EvaluatorTests
     }
 
     [TestMethod]
+    public void CounterexampleOutranksAnOpenProof()
+    {
+        var open = WithoutReport(new PipelineFailure(ResultStatus.Unknown, Codes.ProofOpen, "open"));
+        var counterexample = new Counterexample { Args = ["1", "0"], Actual = "1", Source = "boundary-search" };
+        EvidenceBundle With(Observations observations) => open with { Evidence = open.Evidence with { Observations = observations } };
+
+        AssertRejected(Evaluate(With(new Observations { CandidatesTried = 5, InDomain = 5, Counterexample = counterexample })), ResultStatus.Refuted, Codes.Refuted, 2);
+        AssertRejected(Evaluate(With(new Observations { CandidatesTried = 5, InDomain = 5 })), ResultStatus.Unknown, Codes.ProofOpen, 3);
+        AssertRejected(Evaluate(With(new Observations())), ResultStatus.Unknown, Codes.ProofOpen, 3);
+    }
+
+    [TestMethod]
     public void ObservationsAloneNeverProve()
     {
         var doc = Evaluate(Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null }) with { RawReportText = null });

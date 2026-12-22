@@ -119,6 +119,8 @@ Selvage chooses a strategy by signature and body, never by a method, type or sam
 
 Outside the automation, where the build reports `SEL3001`: multiplication of two variables, division, mixing `int` and `long` in one expression, conversions, arithmetic inside comparisons, local variables, loops, calls to other methods, and statements about whole event sequences (each single transition is proven).
 
+The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`.
+
 Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
 Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects, Enums and Payments that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
@@ -160,7 +162,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Call that is not allowed in a contract | `SEL1002` at the position in the expression |
 | Field or other data in a contract that is neither a parameter nor a constant | `SEL1004` at the position in the expression |
 | No tried input satisfies the precondition | `SEL1003` |
-| Method outside the automation | `SEL3001 Proof open: ...` with the expression at which the automation ends |
+| Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the expression at which the automation ends |
 | Clause in a branch, after other code, or in a method without `[Verify]` | `SEL1012`, `SEL1013` at the clause |
 | Required rule removed | `SEL4003`, when `selvage.required.json` names it |
 | Approved contract changed | `SEL4004` with the clauses that are missing or new |
@@ -220,7 +222,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 - `[Verify]` accepts static, non-generic methods with `bool`, `int`, `long` and enums over `int` or `long` that the same assembly declares. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. `switch` is not supported yet. Instance methods, object parameters, `new` and lambdas in the body are rejected or stay open. [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
 - `SEL1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
 - The CIL model covers `int` and `long` arithmetic, comparisons and branches. Local variables, exception handlers, calls, objects and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
-- The counterexample search runs the assembly under test in a child process. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
+- The counterexample search runs the assembly under test in a child process: every `[Verify]` method, also one outside the automation, usually up to 4096 times with inputs its precondition admits, and with whatever that method calls. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
 - Packages are not signed and not yet on nuget.org. The open items are listed in [docs/status.md](docs/status.md).
 
 ## Recommended workflow

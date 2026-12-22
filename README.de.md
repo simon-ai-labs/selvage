@@ -74,7 +74,7 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Unzulaessiger Aufruf im Vertrag | `SEL1002` an der Stelle im Ausdruck |
 | Feld oder andere Daten im Vertrag, die weder Parameter noch Konstante sind | `SEL1004` an der Stelle im Ausdruck |
 | Keine Eingabe erfuellt die Vorbedingung | `SEL1003` |
-| Methode ausserhalb der Automatik | `SEL3001 Beweis offen: ...` mit dem Ausdruck, an dem die Automatik endet |
+| Methode ausserhalb der Automatik, kein Gegenbeispiel gefunden | `SEL3001 Beweis offen: ...` mit dem Ausdruck, an dem die Automatik endet |
 | Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SEL1012`, `SEL1013` an der Klausel |
 | Pflichtregel entfernt | `SEL4003`, wenn `selvage.required.json` sie nennt |
 | Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln |
@@ -109,6 +109,10 @@ Mischung von `int` und `long` in einem Ausdruck, Konversionen, Arithmetik innerh
 lokale Variablen, Schleifen, Aufrufe anderer Methoden und Aussagen ueber ganze Ereignisfolgen
 (bewiesen wird jeder einzelne Uebergang).
 
+Die Suche nach Gegenbeispielen laeuft auch fuer solche Methoden: ein gefundener Verstoss wird als `SEL2001`
+gemeldet, sonst bleibt die Regel bei `SEL3001`. Scheitert die Suche selbst oder endet sie nicht innerhalb von
+60 Sekunden, zum Beispiel in einer Schleife ohne obere Grenze, ist das Ergebnis `SEL4010`.
+
 ## Freigabe
 
 ```bash
@@ -135,6 +139,9 @@ dem ein Beweis erzeugt werden kann.
   Ausnahmebehandlung, Aufrufe, Objekte und Gleitkomma liegen ausserhalb (`SEL1101`),
   ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
 - `SEL1003` beruht auf einer Suche ueber Probeeingaben, nicht auf einem Beweis der Unerfuellbarkeit.
+- Die Suche nach Gegenbeispielen fuehrt die DLL in einem Kindprozess aus: jede `[Verify]`-Methode, auch ausserhalb
+  der Automatik, in der Regel bis zu 4096-mal mit Eingaben, die ihre Vorbedingung zulaesst, samt allem, was sie
+  aufruft. Fremde Assemblies nur in einer isolierten Umgebung pruefen (`eng/docker/`).
 
 ## Aufbau
 
