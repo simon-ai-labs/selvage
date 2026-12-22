@@ -65,7 +65,7 @@ and the signed compare-and-branch forms (`beq`, `bne.un`, `bge`, `bgt`, `ble`, `
 long. Operands are `int32` and `int64`; `bool` is an `int32` that is 0 or 1. Everything else
 is outside the profile and ends as an open result, never as a proof.
 
-**Extended by [ADR-06](ADR-06-valid-paths.md):** the obligation also asks that every path of the method is valid code.
+**Extended by [ADR-08](ADR-08-valid-paths.md):** the obligation also asks that every path of the method is valid code.
 
 ## Trust base after the change
 

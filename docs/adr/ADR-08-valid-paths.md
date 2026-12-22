@@ -1,4 +1,4 @@
-# ADR-06 - Every path of a proven method is valid code
+# ADR-08 - Every path of a proven method is valid code
 
 **Status:** accepted and implemented. It extends
 [ADR-04](ADR-04-own-cil-model.md) and changes the proof library and the obligation, so it needs a full

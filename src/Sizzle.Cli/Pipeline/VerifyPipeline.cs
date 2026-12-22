@@ -849,7 +849,7 @@ public static class VerifyPipeline
 
     /// <summary>
     /// The extraction, without a method if one of its paths is invalid code for the types of the contract: the
-    /// runtime would refuse such a method, and Lean would not accept a proof about it (ADR-06).
+    /// runtime would refuse such a method, and Lean would not accept a proof about it (ADR-08).
     /// </summary>
     private static CilExtraction WithValidPaths(CilExtraction extraction, IrTarget target)
     {

@@ -1,7 +1,7 @@
 import Sizzle.Cil.Semantics
 
 /-!
-# Valid code on every reachable path (ADR-06)
+# Valid code on every reachable path (ADR-08)
 
 The runtime compiles a method as a whole and refuses it with `InvalidProgramException` when an instruction
 on any path is invalid, whatever the arguments are; where it tolerates different widths, it cuts values off. `run` judges only the path of one input. So the

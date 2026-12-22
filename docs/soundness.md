@@ -6,7 +6,7 @@
 2. The CIL model in `proofs/Sizzle/Cil/`: that decoder (`Decode.lean`) and semantics
    (`Semantics.lean`) say what ECMA-335 says for the instructions of the profile
    ([ADR-04](adr/ADR-04-own-cil-model.md)), and the path check (`Paths.lean`) accepts only methods the
-   runtime runs ([ADR-06](adr/ADR-06-valid-paths.md)). It is Sizzle's own code.
+   runtime runs ([ADR-08](adr/ADR-08-valid-paths.md)). It is Sizzle's own code.
 3. The rest of the reviewed Lean library `proofs/Sizzle/` (expression semantics, `Obligation`).
 4. The extractor (`Sizzle.Backend.Lean/CilExtractor.cs`): that the bytes in the proof file are the
    body of the named method in the DLL with the named hash.

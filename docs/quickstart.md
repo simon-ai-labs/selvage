@@ -98,5 +98,5 @@ sizzle check --project MyProject.csproj --lock "$tools\toolchain.lock.json" --pr
 
 The first Release build on a machine downloads and unpacks Lean. The first build of a project creates its Lean package under `proofs/` and builds the Lean library in
 it (measured on one machine: about 15 seconds). A package from before
-[ADR-04](adr/ADR-04-own-cil-model.md) or [ADR-06](adr/ADR-06-valid-paths.md) is renewed by the next build; after ADR-04 its folder `proofs/.lake/packages`
+[ADR-04](adr/ADR-04-own-cil-model.md) or [ADR-08](adr/ADR-08-valid-paths.md) is renewed by the next build; after ADR-04 its folder `proofs/.lake/packages`
 and the LeanCIL files under `~/.sizzle` (`LeanCIL`, `cache`) are no longer used and can be deleted.
