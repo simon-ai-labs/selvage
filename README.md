@@ -63,7 +63,7 @@ docker build -f eng/docker/Dockerfile.build -t sizzle-build .
 docker run --rm -v "$PWD:/work" sizzle-build samples/Invoice/Invoice/Invoice.csproj
 ```
 
-`sizzle doctor --lock eng/toolchain.lock.json` checks that SDK and Lean match the pinned state.
+`sizzle doctor --lock <file>` checks that SDK and Lean match the pinned state. The command `sizzle` is the CLI in the package, `dotnet <Sizzle.Build>/tools/sizzle.dll`, and the toolchain lock lies next to it (`tools/toolchain.lock.json`); [docs/quickstart.md](docs/quickstart.md) shows how to call it.
 
 The first build of a project builds the Lean library in its `proofs` folder (measured on one machine: about 15 seconds).
 
@@ -146,6 +146,7 @@ When several are present, `4` takes precedence over `2`, and `2` over `3`.
 | `SIZ10xx`, `SIZ1101` | Contract binding; analyzer in the editor and in the build | `SIZ1001` unsupported construct or type, `SIZ1002` call that is not allowed, `SIZ1005` incomplete rule |
 | `SIZ20xx` | Verification result, refuted | `SIZ2001` counterexample with concrete inputs |
 | `SIZ30xx` | Verification result, open | `SIZ3001` proof open, `SIZ3002` resource limit of Lean reached |
+| `SIZ1102` | Build, warning | the project builds only a framework without evidence |
 | `SIZ40xx` | Technical and evidence errors | `SIZ4001` verifier component missing, `SIZ4002` evidence belongs to another DLL, `SIZ4003` required rule removed, `SIZ4008` axiom not allowed, `SIZ4012` a different theorem was checked, `SIZ4017` evidence altered |
 
 The complete list is [docs/diagnostics.md](docs/diagnostics.md).
@@ -162,7 +163,10 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Clause in a branch, after other code, or in a method without `[Verify]` | `SIZ1012`, `SIZ1013` at the clause |
 | Required rule removed | `SIZ4003`, when `sizzle.required.json` names it |
 | Approved contract changed | `SIZ4004` with the clauses that are missing or new |
-| Verification switched off in a Release build with `Sizzle.Sdk` | `SIZ4020` |
+| Verification switched off in a Release build | `SIZ4020` |
+| Project builds no `net11.0` | `SIZ4021` |
+| Unusable argument or property, for example a timeout that is no number | `SIZ4022` |
+| Verifier ended without an error but proved nothing in this run | `SIZ4023` |
 
 A counterexample is reported only with concrete inputs; for an open proof none is invented.
 

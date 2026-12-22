@@ -6,6 +6,37 @@ were reproduced on the candidate. The corrections exist, uncommitted, and passed
 
 This is a technical recommendation. The release itself is decided by the release owner.
 
+## Second assessment: the merged candidate
+
+**Still NO-GO, but no longer because of the product.** On 2026-12-22 the pull request (by then `83a6b22`), the
+corrections and the working tree were merged on the local branch `release/candidate-2`. All product defects
+that were run again are closed. What blocks is the release itself: B7 and B8, and B6 until `release.yml` ran for a tag.
+
+| Check on the merged state | Result |
+|---|---|
+| Release build of the solution | exit 0, 0 warnings |
+| Unit tests | 809 of 809 (534 + 212 + 47 + 16) |
+| End-to-end tests with real Lean | 134 of 134, in parts. First run 132 of 133: a test of the corrections expected an error for top-level statements, which `83a6b22` supports on purpose. It was replaced by one test for the support and one for the error path (`extern alias`) |
+| Coverage | 97.4 % lines (4310/4427), 93.3 % branches (3771/4040) |
+| Acceptance | six samples proven, 58 of 58 refuted; Invoice I01 to I03 and Filing M1 to M6 refuted; each compared by method, line and inputs |
+| The 14 probes from outside | 0 defects (B1, B2, B4, B5, B9) |
+| Parallel probe, 6 rounds of 3 projects (B10) | 0 wrong results |
+| Packages from a clean copy, used by two new projects | proven, defect refuted; `doctor`, `approve`, `accept`, `check` passed. Lean was the installed one, not fetched |
+| Semgrep 1.190.0, whole tree | 0 findings in 323 files |
+
+| Finding | State on the merged branch |
+|---|---|
+| B1, B2, B4, B5, B9, B10 | closed, shown by the probes above |
+| B3 | closed, shown by the end-to-end tests for source generators |
+| B13 | the corrections are merged with their tests; no probe of its own |
+| B6, B11 | closed in the workflows, not yet run on GitHub |
+| B7, B8, B14 | open |
+| B12 | open. `install.ps1` is gone; both images still run the elan installer from the branch `master` |
+
+Not run on the merged state: GitHub Actions, Linux, the containers, the download of Lean by the build, Trivy.
+Diagnostic codes: `SIZ4021` belongs to the package check of `83a6b22`; an unusable argument is `SIZ4022`, a missing
+receipt `SIZ4023`. The sections below are the first assessment, of `adfbf6e`, and stay as they were.
+
 ## What was assessed
 
 | | |
@@ -21,7 +52,7 @@ Not given by the project: expected load, availability, latency, RTO and RPO. The
 data of its own, so RPO does not apply. A proposal for the return to the previous version is in
 [test-strategy.md](test-strategy.md); it is not an agreed target.
 
-The findings with an earlier ID come from [CODE_REVIEW.md](../../CODE_REVIEW.md), which assessed `1d8cdc8`. They
+The findings with an earlier ID come from `CODE_REVIEW.md` (not in the repository), which assessed `1d8cdc8`. They
 were run again here, not taken over, unless the table says so.
 
 ## Criteria
@@ -115,8 +146,7 @@ Product code was not changed: it was not requested, and the corrections are bein
 
 ## Way to GO
 
-1. Finish `fix/code-review`, bring it together with the candidate and with this working tree, and merge with
-   all four required checks green. Closes B1 to B5, B9, B10 and B13.
+1. Push `release/candidate-2` and merge it with all four required checks green. Closes B1 to B5, B9, B10 and B13.
 2. Raise the version, delete the old draft, create the environment `nuget` with a required reviewer (B7).
 3. Tag it. `release.yml` must run completely, `verify` and `try` included (B6, B11).
 4. Rehearse the return to an earlier version with two locally packed versions (B8).

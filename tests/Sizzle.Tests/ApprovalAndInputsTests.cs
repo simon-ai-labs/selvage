@@ -30,6 +30,28 @@ public sealed class ApprovalAndInputsTests
     }
 
     [TestMethod]
+    [DataRow("", DisplayName = "missing")]
+    [DataRow(""", "rules": null""", DisplayName = "null")]
+    [DataRow(""", "rules": []""", DisplayName = "empty")]
+    public void ApprovalWithoutRulesIsRejected(string rules)
+    {
+        var (set, problem) = ApprovedContracts.Read($$"""{ "schema": "sizzle.required/2", "profile": "p"{{rules}} }""", "f", "p");
+        Assert.IsNull(set, "An approval that requires nothing would release everything.");
+        StringAssert.StartsWith(problem, Codes.CatalogInvalid);
+    }
+
+    [TestMethod]
+    [DataRow(""""{ "id": "A1", "signature": "", "title": "T", "contractSha256": "ab" }"""", DisplayName = "no signature")]
+    [DataRow(""""null"""", DisplayName = "null entry")]
+    [DataRow(""""{ "id": "A1", "signature": "S", "title": "T", "contractSha256": "ab" }, { "id": "A2", "signature": "S", "title": "T", "contractSha256": "cd" }"""", DisplayName = "twice")]
+    public void ApprovalNeedsEverySignatureOnce(string rules)
+    {
+        var (set, problem) = ApprovedContracts.Read($$"""{ "schema": "sizzle.required/2", "profile": "p", "rules": [ {{rules}} ] }""", "f", "p");
+        Assert.IsNull(set);
+        StringAssert.StartsWith(problem, Codes.CatalogInvalid);
+    }
+
+    [TestMethod]
     public void NewApprovalNamesEveryChange()
     {
         static RequiredRule Rule(string signature, string? digest, params string[] clauses) => new() { Id = signature, Signature = signature, Title = signature, ContractSha256 = digest, Clauses = [.. clauses] };
@@ -53,7 +75,7 @@ public sealed class ApprovalAndInputsTests
         {
             var source = Path.Combine(directory, "A=B.cs");
             File.WriteAllText(source, "");
-            string[] lines = ["project=" + Path.Combine(directory, "A.csproj"), "assemblyName=A", "targetPath=A.dll", "langVersion=", "checked=true",
+            string[] lines = ["project=" + Path.Combine(directory, "A.csproj"), "assemblyName=A", "targetPath=A.dll", "langVersion=", "checked=true", "sdk=11.0.100",
                 "define=STRICT", "define=", "compile=" + source, "reference=" + source];
             var file = Path.Combine(directory, "compilation.txt");
             (CompilationInputs? Inputs, string? Problem) Read(params string[] content)
@@ -66,7 +88,8 @@ public sealed class ApprovalAndInputsTests
             CollectionAssert.AreEqual(new[] { "STRICT" }, read.Defines.ToList());
             CollectionAssert.AreEqual(new[] { source }, read.Sources.ToList());
             Assert.AreEqual("true", read.CheckedArithmetic);
-            foreach (var key in new[] { "project", "assemblyName", "targetPath", "langVersion", "checked", "compile", "reference" })
+            Assert.AreEqual("11.0.100", read.SdkVersion);
+            foreach (var key in new[] { "project", "assemblyName", "targetPath", "langVersion", "checked", "sdk", "compile", "reference" })
             {
                 Assert.IsNotNull(Read([.. lines.Where(l => !l.StartsWith(key + "=", StringComparison.Ordinal))]).Problem, key);
             }

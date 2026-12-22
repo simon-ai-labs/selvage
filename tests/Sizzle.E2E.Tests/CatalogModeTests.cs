@@ -96,6 +96,27 @@ public sealed class CatalogModeTests
     }
 
     [TestMethod]
+    public async Task CheckWithAContractProjectBuildsNothing()
+    {
+        var legacy = await Shared.LegacyAsync();
+        var delivery = Path.Combine(E2E.NewDirectory("shipped"), "Legacy.dll");
+        File.Copy(legacy.Fixture.AssemblyPath, delivery);
+        var digest = Hashing.Sha256File(delivery);
+        var unbuilt = Fixture.Create("Legacy", Sources.Legacy);
+        var catalog = Write(Catalog(Contract("L01", Twice, legacy.Digest)));
+        var outDir = unbuilt.NewOut("check");
+
+        var run = await Cli.RunAsync(Args("check", catalog, outDir, "--contracts", unbuilt.ProjectPath, "--framework", "net11.0", "--assembly", "Legacy=" + delivery));
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        var bin = Path.Combine(unbuilt.Directory, "bin");
+        Assert.IsTrue(!Directory.Exists(bin) || Directory.GetFiles(bin, "*", SearchOption.AllDirectories).Length == 0, "check decides about what exists; it builds nothing.");
+        Assert.IsFalse(File.Exists(unbuilt.AssemblyPath));
+        Assert.AreEqual(digest, Hashing.Sha256File(delivery));
+        AssertRule(outDir, "L01", ResultStatus.Error, Codes.MissingResult);
+    }
+
+    [TestMethod]
     public async Task ContractForAnotherMethodThanTheCatalogNamesIsRejected()
     {
         var legacy = await Shared.LegacyAsync();

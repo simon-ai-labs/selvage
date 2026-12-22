@@ -116,7 +116,10 @@ public sealed class ReleaseTests
         Assert.AreEqual(Codes.MissingComponent, E2E.ReadResult(Path.Combine(outDir, "run-1")).Results.Single().Code);
         Assert.IsNull(E2E.ReadResult(Path.Combine(outDir, "run-1")).Results.Single().FreshProof);
 
-        var unloadable = await fixture.RunAsync("accept", outDir, "--profile", "net9-debug");
+        // A run that cannot even load the project leaves no earlier release behind either.
+        File.WriteAllText(Path.Combine(outDir, "acceptance.json"), """{ "accepted": true }""");
+        File.Move(fixture.ProjectPath, fixture.ProjectPath + ".gone");
+        var unloadable = await fixture.RunAsync("accept", outDir);
         Assert.AreEqual(ExitCodes.TechnicalError, unloadable.ExitCode, unloadable.ToString());
         Assert.IsFalse(Acceptance(outDir)["accepted"]!.GetValue<bool>());
     }
@@ -247,15 +250,16 @@ public sealed class ReleaseTests
     {
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
         var outDir = fixture.NewOut("accept");
+        File.Move(fixture.ProjectPath, fixture.ProjectPath + ".gone");
 
-        var run = await fixture.RunAsync("accept", outDir, "--profile", "net9-debug");
+        var run = await fixture.RunAsync("accept", outDir);
 
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
         var acceptance = Acceptance(outDir);
         Assert.IsFalse(acceptance["accepted"]!.GetValue<bool>());
         Assert.HasCount(1, acceptance["differences"]!.AsArray());
         Assert.IsNull(acceptance["runs"]![0]!["exitCode"]);
-        StringAssert.Contains(run.Out, Codes.CatalogInvalid);
+        StringAssert.Contains(run.Out, fixture.ProjectPath);
     }
 
     [TestMethod]

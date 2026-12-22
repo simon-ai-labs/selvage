@@ -588,7 +588,7 @@ public sealed class CommandLineTests
     {
         var run = ProcessState.Run(args);
         Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
-        Assert.AreEqual("Error: " + expected + "\n", run.Error.ReplaceLineEndings("\n"));
+        Assert.AreEqual($"Error: {Codes.InvalidArguments}: {expected}\n", run.Error.ReplaceLineEndings("\n"));
         Assert.AreEqual("", run.Out);
     }
 
@@ -608,13 +608,66 @@ public sealed class CommandLineTests
     [DataRow("help")]
     public void HelpPrintsUsageAndSucceeds(string argument)
     {
-        var run = ProcessState.Run(argument, "ignored");
+        var run = ProcessState.Run(argument);
         Assert.AreEqual(0, run.Exit);
         Assert.AreEqual(argument == "help" ? run.Out : ProcessState.Run("verify", argument).Out, run.Out, "Help works after a command without its arguments.");
         StringAssert.Contains(run.Out, "sizzle verify    --project <project.csproj>...");
         StringAssert.Contains(run.Out, "sizzle inspect   <assembly.dll> [--method <signature>]");
         Assert.AreEqual("", run.Error);
     }
+
+    [TestMethod]
+    [DataRow("--timeout")]
+    [DataRow("--profile")]
+    [DataRow("--rule")]
+    public void HelpAsTheValueOfAnOptionNeverSucceeds(string option)
+    {
+        foreach (var value in new[] { "--help", "-h", "help" })
+        {
+            var run = ProcessState.Run("verify", "--lock", "l.json", "--proofs", "p", "--out", "o", option, value, "--bogus", "1");
+            Assert.AreEqual(ExitCodes.TechnicalError, run.Exit, value);
+            StringAssert.StartsWith(run.Error, $"Error: {Codes.InvalidArguments}: ");
+            Assert.AreEqual("", run.Out, "No help text, which reads like an answered request.");
+        }
+    }
+
+    [TestMethod]
+    public void HelpNextToOtherArgumentsIsNotARequestForHelp()
+    {
+        foreach (var args in new string[][] { ["help", "verify"], ["--help", "x"], ["verify", "--no-probe", "--help"] })
+        {
+            var run = ProcessState.Run(args);
+            Assert.AreEqual(ExitCodes.TechnicalError, run.Exit, string.Join(' ', args));
+            StringAssert.StartsWith(run.Error, $"Error: {Codes.InvalidArguments}: ");
+        }
+    }
+
+    [TestMethod]
+    [DataRow("abc")]
+    [DataRow("")]
+    [DataRow("0")]
+    [DataRow("-1")]
+    [DataRow("+5")]
+    [DataRow(" 5")]
+    [DataRow("1.5")]
+    [DataRow("86401")]
+    [DataRow("2147483648")]
+    [DataRow("99999999999999999999")]
+    public void TimeoutOutsideItsBoundsIsAUsageError(string value)
+        => AssertUsageError($"--timeout expects whole seconds from 1 to 86400: '{value}'.", "verify", "--lock", "l.json", "--proofs", "p", "--out", "o", "--timeout", value);
+
+    [TestMethod]
+    [DataRow("1")]
+    [DataRow("86400")]
+    public void TimeoutAtItsBoundsIsRead(string value)
+        => AssertUsageError("Unknown option: --bogus", "verify", "--lock", "l.json", "--proofs", "p", "--out", "o", "--timeout", value, "--bogus", "1");
+
+    [TestMethod]
+    [DataRow("..")]
+    [DataRow("a/b")]
+    [DataRow("a b")]
+    public void RunNameThatIsNoSimpleNameIsAUsageError(string name)
+        => AssertUsageError($"--run expects a name of letters, digits, '.', '_' and '-': '{name}'.", "verify", "--lock", "l.json", "--proofs", "p", "--out", "o", "--run", name);
 
     [TestMethod]
     public void VersionPrintsTheToolVersion()
@@ -633,7 +686,7 @@ public sealed class CommandLineTests
     {
         var run = ProcessState.Run(command, "--lock", "x");
         Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
-        StringAssert.StartsWith(run.Error, $"Unknown command '{command}'.");
+        StringAssert.StartsWith(run.Error, $"Error: {Codes.InvalidArguments}: Unknown command '{command}'.");
         StringAssert.Contains(run.Error, "sizzle doctor    --lock <file>");
         Assert.AreEqual("", run.Out);
     }
@@ -884,9 +937,9 @@ public sealed class DoctorTests
         var (exit, lines) = Doctor(tool, throughEnvironment);
         Assert.AreEqual($"  ok       Toolchain lock read: {Lock.LeanToolchain}, .NET SDK {Lock.VerifierSdk.Version}", lines[0]);
         Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} (pinned {Lock.LeanToolchain})", lines[1]);
-        StringAssert.Contains(lines[2], $".NET SDK {Lock.VerifierSdk.Version} for the verifier (present: ");
+        StringAssert.Contains(lines[2], $".NET SDK {Lock.VerifierSdk.Version} for the verifier, rollForward {Lock.VerifierSdk.RollForward} (selected here: ");
         Assert.AreEqual(4, lines.Length);
-        // Whether the pinned SDK is installed depends on the machine; the last line follows exactly from that.
+        // Whether the pinned SDK is selected depends on the machine; the last line follows exactly from that.
         var sdkPresent = lines[2].StartsWith("  ok       ", StringComparison.Ordinal);
         Assert.AreEqual(sdkPresent ? 0 : ExitCodes.TechnicalError, exit);
         Assert.AreEqual(sdkPresent ? "Environment complete." : "Environment incomplete; verification runs would end with SIZ4009 or SIZ4010.", lines[3]);
@@ -952,7 +1005,7 @@ public sealed class DoctorTests
             Environment.SetEnvironmentVariable(FakeToolExit, "0");
             var exit = Program.Main(["doctor", "--lock", LockPath, "--lake", tool.Executable, "--bogus", "1"]).GetAwaiter().GetResult();
             Assert.AreEqual(ExitCodes.TechnicalError, exit);
-            Assert.AreEqual("Error: Unknown option: --bogus\n", state.Error.ReplaceLineEndings("\n"));
+            Assert.AreEqual($"Error: {Codes.InvalidArguments}: Unknown option: --bogus\n", state.Error.ReplaceLineEndings("\n"));
         }
         finally
         {
@@ -1211,21 +1264,22 @@ public sealed class DoctorPinTests
         }
     }
 
-    private static string InstalledSdk()
+    /// <summary>The SDK that is selected in the current directory.</summary>
+    private static string SelectedSdk()
     {
-        var run = Backend.Lean.ProcessRunner.RunAsync("dotnet", ["--list-sdks"], null, TimeSpan.FromMinutes(1)).GetAwaiter().GetResult();
+        var run = Backend.Lean.ProcessRunner.RunAsync("dotnet", ["--version"], null, TimeSpan.FromMinutes(1)).GetAwaiter().GetResult();
         Assert.AreEqual(0, run.ExitCode, run.StandardError);
-        return run.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries)[^1].Split(' ')[0];
+        return run.StandardOutput.Trim();
     }
 
     [TestMethod]
     public void EnvironmentIsCompleteWhenToolAndSdkMatchTheLock()
     {
-        var sdk = InstalledSdk();
+        var sdk = SelectedSdk();
         var (exit, lines) = Doctor(Pinned with { VerifierSdk = Pinned.VerifierSdk with { Version = sdk } });
         Assert.AreEqual(0, exit, string.Join(" | ", lines));
         Assert.IsTrue(lines[..^1].All(l => l.StartsWith("  ok       ", StringComparison.Ordinal)), string.Join(" | ", lines));
-        StringAssert.StartsWith(lines[^2], $"  ok       .NET SDK {sdk} for the verifier (present: ");
+        StringAssert.StartsWith(lines[^2], $"  ok       .NET SDK {sdk} for the verifier, rollForward {Pinned.VerifierSdk.RollForward} (selected here: {sdk})");
         Assert.AreEqual("Environment complete.", lines[^1]);
     }
 
@@ -1234,7 +1288,36 @@ public sealed class DoctorPinTests
     {
         var (exit, lines) = Doctor(Pinned with { VerifierSdk = Pinned.VerifierSdk with { Version = "1.0.100" } });
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
-        StringAssert.StartsWith(lines[^2], "  MISSING  .NET SDK 1.0.100 for the verifier (present: ");
+        StringAssert.StartsWith(lines[^2], "  MISSING  .NET SDK 1.0.100 for the verifier, rollForward patch (selected here: ");
+    }
+
+    [TestMethod]
+    public void InstalledSdkThatIsNotSelectedDoesNotCount()
+    {
+        var sdk = SelectedSdk();
+        var before = Environment.CurrentDirectory;
+        var directory = Directory.CreateTempSubdirectory("sizzle-global-json").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "global.json"), """{ "sdk": { "version": "99.0.100", "rollForward": "disable" } }""");
+            Environment.CurrentDirectory = directory;
+            var (exit, lines) = Doctor(Pinned with { VerifierSdk = Pinned.VerifierSdk with { Version = sdk } });
+            Assert.AreEqual(ExitCodes.TechnicalError, exit);
+            Assert.AreEqual($"  MISSING  .NET SDK {sdk} for the verifier, rollForward {Pinned.VerifierSdk.RollForward} (selected here: none)", lines[^2]);
+        }
+        finally
+        {
+            Environment.CurrentDirectory = before;
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void LockOfAnUnknownSchemaIsNamed()
+    {
+        var (exit, lines) = Doctor(Pinned with { Schema = "sizzle.toolchain-lock/0" });
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        Assert.IsTrue(lines.Any(l => l.StartsWith("  MISSING  ", StringComparison.Ordinal) && l.Contains("sizzle.toolchain-lock/0", StringComparison.Ordinal)), string.Join(" | ", lines));
     }
 }
 
@@ -1352,7 +1435,7 @@ public sealed class ContractCommandTests
     {
         var run = ProcessState.Run("emit-lean", "--contracts", Missing);
         Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
-        Assert.AreEqual("Error: The option --rule is missing.\n", run.Error.ReplaceLineEndings("\n"));
+        Assert.AreEqual($"Error: {Codes.InvalidArguments}: The option --rule is missing.\n", run.Error.ReplaceLineEndings("\n"));
     }
 
     [TestMethod]
@@ -1369,6 +1452,6 @@ public sealed class ContractCommandTests
     {
         var run = ProcessState.Run("catalog", "--project", Missing, "--profile", "net6-debug", "--bogus", "1");
         Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
-        Assert.AreEqual("Error: Unknown option: --bogus\n", run.Error.ReplaceLineEndings("\n"));
+        Assert.AreEqual($"Error: {Codes.InvalidArguments}: Unknown option: --bogus\n", run.Error.ReplaceLineEndings("\n"));
     }
 }

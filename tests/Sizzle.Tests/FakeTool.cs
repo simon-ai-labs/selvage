@@ -77,20 +77,32 @@ internal sealed class FakeTool : IDisposable
     public LeanRunner Runner(int exitCode = 0, TimeSpan? timeout = null)
         => new(Executable, timeout ?? TimeSpan.FromMinutes(1), ExitCode(exitCode));
 
-    public void Dispose()
+    /// <summary>
+    /// The runner returns only after the script has exited, so nothing holds the directory any more. If it
+    /// cannot be deleted, the test fails: a process that is still running would be the finding.
+    /// </summary>
+    public void Dispose() => Directory.Delete(Home, recursive: true);
+}
+
+/// <summary>The cleanup of the stand-in: complete, and a failure of it is not swallowed.</summary>
+[TestClass]
+public sealed class FakeToolTests
+{
+    [TestMethod]
+    public async Task DirectoryIsGoneAfterTheToolRan()
     {
-        // After a terminated process tree, Windows occasionally releases the files only shortly afterwards.
-        for (var attempt = 0; attempt < 20; attempt++)
-        {
-            try
-            {
-                Directory.Delete(Home, recursive: true);
-                return;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            {
-                Thread.Sleep(50);
-            }
-        }
+        var tool = new FakeTool().Prints("out");
+        var run = await ProcessRunner.RunAsync(tool.Executable, [], tool.Home, TimeSpan.FromMinutes(1), FakeTool.ExitCode(0));
+        Assert.AreEqual(0, run.ExitCode, run.StandardError);
+        tool.Dispose();
+        Assert.IsFalse(Directory.Exists(tool.Home));
+    }
+
+    [TestMethod]
+    public void FailedCleanupIsVisible()
+    {
+        var tool = new FakeTool();
+        Directory.Delete(tool.Home, recursive: true);
+        Assert.ThrowsExactly<DirectoryNotFoundException>(tool.Dispose);
     }
 }

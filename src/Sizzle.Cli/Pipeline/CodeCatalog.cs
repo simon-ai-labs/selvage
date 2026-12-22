@@ -9,7 +9,11 @@ public sealed record CodeCatalogResult(
     BoundContracts Contracts,
     IReadOnlyDictionary<string, string> Assemblies,
     IReadOnlyDictionary<string, CodeRule> Sources,
-    IReadOnlyList<string> Errors);
+    IReadOnlyList<string> Errors)
+{
+    /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name.</summary>
+    public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
+}
 
 /// <summary>
 /// Derives the required set from the source code: every method with <c>[Verify]</c> is a required rule.
@@ -24,6 +28,10 @@ public static class CodeCatalog
         ["net11-release"] = new() { TargetFramework = "net11.0", Configuration = "Release" },
     };
 
+    /// <summary>The error for a profile without evidence, otherwise null.</summary>
+    public static string? UnknownProfile(string profile)
+        => KnownProfiles.ContainsKey(profile) ? null : $"{Codes.CatalogInvalid}: The profile '{profile}' is not known. Known: {string.Join(", ", KnownProfiles.Keys)}.";
+
     public static Task<CodeCatalogResult> BuildAsync(IReadOnlyList<string> projects, string profile, CancellationToken ct = default)
         => BuildAsync(projects, profile, ProjectAccess.Build, ct);
 
@@ -33,7 +41,7 @@ public static class CodeCatalog
         var empty = new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), [], "");
         if (!KnownProfiles.TryGetValue(profile, out var facts))
         {
-            errors.Add($"{Codes.CatalogInvalid}: The profile '{profile}' is not known. Known: {string.Join(", ", KnownProfiles.Keys)}.");
+            errors.Add(UnknownProfile(profile)!);
             return new CodeCatalogResult(null, empty, new Dictionary<string, string>(), new Dictionary<string, CodeRule>(), errors);
         }
 
@@ -41,6 +49,7 @@ public static class CodeCatalog
         var digests = new Dictionary<string, string>(StringComparer.Ordinal);
         var assemblies = new Dictionary<string, string>(StringComparer.Ordinal);
         var sources = new Dictionary<string, CodeRule>(StringComparer.Ordinal);
+        var sdks = new Dictionary<string, string>(StringComparer.Ordinal);
         var entries = new List<CatalogRule>();
         var captured = new Dictionary<string, CompilationInputs>(StringComparer.OrdinalIgnoreCase);
         foreach (var file in access.Compilations)
@@ -65,6 +74,15 @@ public static class CodeCatalog
             if (bound.TargetPath is not null && bound.AssemblyName is not null)
             {
                 assemblies[bound.AssemblyName] = bound.TargetPath;
+            }
+
+            if (bound is { AssemblyName: { } name, Compilation: { } compilation })
+            {
+                sdks[name] = bound.SdkVersion ?? "";
+                if ((access.Supplied.GetValueOrDefault(name) ?? bound.TargetPath) is { } dll && ContractProject.UndeclaredMethod(compilation, dll, ct) is { } undeclared)
+                {
+                    errors.Add(undeclared);
+                }
             }
 
             foreach (var (id, rule) in bound.Rules)
@@ -118,7 +136,7 @@ public static class CodeCatalog
         // The same check as for a catalog from a file.
         var loaded = CatalogLoader.Load(EvidenceJson.Write(catalog));
         errors.AddRange(loaded.Errors.Select(e => $"{Codes.CatalogInvalid}: {e}"));
-        return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors);
+        return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors) { Sdks = sdks };
     }
 
     private static CatalogRule? Entry(CodeRule code, string profile, Dictionary<string, string> digests, List<string> errors)

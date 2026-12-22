@@ -79,6 +79,8 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Freigegebener Vertrag geaendert | `SIZ4004` mit den fehlenden und neuen Klauseln |
 | Pruefung im Release-Build abgeschaltet | `SIZ4020` |
 | Projekt baut kein `net11.0` | `SIZ4021` |
+| Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SIZ4022` |
+| Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SIZ4023` |
 
 **Drei allgemeine Beweisverfahren.** Sizzle waehlt nach Signatur und Rumpf, nie nach Namen:
 

@@ -60,7 +60,8 @@ public sealed class VerifyTests
         StringAssert.Contains(hull, $"namespace SizzleGenerated.{rule.Rule}");
         StringAssert.Contains(hull, "theorem required : contract.Obligation Extracted.body");
         Assert.IsFalse(hull.Contains("sorry", StringComparison.Ordinal) || hull.Contains("axiom ", StringComparison.Ordinal), "The generated proof uses no escape hatch.");
-        Assert.IsTrue(File.Exists(Path.Combine(E2E.ProofRoot, "SizzleGenerated", rule.Rule + ".lean")), "The proof is generated into the proof package.");
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProofRoot, "SizzleGenerated", rule.Rule + ".lean")), "Runs share the proof package, so none writes its proof there.");
+        Assert.AreEqual(Hashing.Sha256File(sample.Fixture.AssemblyPath), File.ReadAllText(Path.Combine(profile, "verified.txt")).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[^1]);
         Assert.AreEqual(VerifyPipeline.ProofTreeDigest(E2E.ProofRoot), evidence.ProofTreeSha256);
         Assert.IsGreaterThan(0, evidence.Observations!.InDomain);
         Assert.IsNull(evidence.Observations.Counterexample);
@@ -74,6 +75,97 @@ public sealed class VerifyTests
         StringAssert.Contains(File.ReadAllText(Path.Combine(profile, "contract.ir.json")), rule.Rule);
         StringAssert.Contains(File.ReadAllText(Path.Combine(profile, "report.md")), rule.Rule);
         Assert.IsNotNull(E2E.ReadJson(Path.Combine(profile, "report.sarif"))["runs"]);
+    }
+
+    [TestMethod]
+    public async Task SimultaneousRunsOverTheSameRuleKeepTheirOwnProofFiles()
+    {
+        // Same rule id, same proof package, different bodies: each run must have checked its own file.
+        var outputs = new List<string>();
+        async Task<int> Run(string body)
+        {
+            var fixture = Fixture.Create("Ledger", Sources.Ledger(body));
+            var outDir = fixture.NewOut();
+            outputs.Add(outDir);
+            return await VerifyPipeline.RunAsync(new VerifyOptions
+            {
+                Projects = [fixture.ProjectPath], LockPath = E2E.LockPath, ProofRoot = E2E.ProofRoot, Profile = E2E.Profile, OutDir = outDir, Out = TextWriter.Null,
+            });
+        }
+
+        var codes = await Cli.InToolEnvironmentAsync(() => Task.WhenAll(Run(Sources.LedgerCorrect), Run(Sources.LedgerCorrectOtherBody)));
+
+        CollectionAssert.AreEqual(new[] { 0, 0 }, codes);
+        var results = outputs.Select(o => E2E.ReadResult(o).Results.Single()).ToList();
+        Assert.AreEqual(results[0].Rule, results[1].Rule);
+        Assert.AreNotEqual(results[0].Subject!.AssemblySha256, results[1].Subject!.AssemblySha256);
+        foreach (var (outDir, result) in outputs.Zip(results))
+        {
+            var evidence = ReadEvidence(outDir, result.Rule);
+            var hull = Path.Combine(E2E.ProfileDirectory(outDir), result.Rule, "hull.lean");
+            Assert.AreEqual(Hashing.Sha256Hex(File.ReadAllText(hull)), evidence.HullSha256);
+            Assert.AreEqual(result.Subject!.AssemblySha256, evidence.Verifier!.AssemblySha256);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("..")]
+    [DataRow("../victim")]
+    [DataRow("a/../../victim")]
+    [DataRow("a\\b")]
+    [DataRow("")]
+    [DataRow(".")]
+    [DataRow("net9-debug")]
+    [DataRow(null, DisplayName = "absolute path")]
+    public async Task InvalidProfileChangesNoFile(string? profile)
+    {
+        // Everything here belongs to the test. The names are those the tool deletes in its own output.
+        var root = E2E.NewDirectory("profile");
+        var outDir = Path.Combine(root, "out");
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        foreach (var directory in new[] { root, outDir, Path.Combine(root, "victim"), Path.Combine(root, "victim", "job"), Path.Combine(outDir, "net9-debug", "job"), Path.Combine(outDir, "a", "job") })
+        {
+            Directory.CreateDirectory(directory);
+            foreach (var name in new[] { "result.json", "report.md", "report.sarif", "evidence.json", "hull.lean", "acceptance.json", "verified.txt", "marker" })
+            {
+                File.WriteAllText(Path.Combine(directory, name), "keep");
+            }
+        }
+
+        string[] State() => [.. Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal)];
+        var before = State();
+        foreach (var command in new[] { "verify", "check", "accept", "approve" })
+        {
+            var run = await fixture.RunAsync(command, outDir, "--profile", profile ?? Path.Combine(root, "victim"), "--required", Path.Combine(root, "required.json"));
+
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            StringAssert.Contains(run.Out, Codes.CatalogInvalid);
+            CollectionAssert.AreEqual(before, State(), command);
+            Assert.IsTrue(before.Where(File.Exists).All(f => File.ReadAllText(f) == "keep"), command);
+        }
+    }
+
+    [TestMethod]
+    public async Task ASecondRunRemovesOnlyItsOwnOutput()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));
+        var outDir = fixture.NewOut();
+        Assert.AreEqual(ExitCodes.Refuted, (await fixture.RunAsync("verify", outDir)).ExitCode);
+        var profile = E2E.ProfileDirectory(outDir);
+        var old = E2E.ReadResult(outDir).Results.Single().Rule;
+        var foreign = new[] { Path.Combine(profile, old, "notes.txt"), Path.Combine(profile, "mine", "notes.txt"), Path.Combine(outDir, "notes.txt") };
+        foreach (var file in foreign)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "keep");
+        }
+
+        fixture.WriteSource(Sources.Ledger(Sources.LedgerBroken, method: "Remaining"));
+        Assert.AreEqual(ExitCodes.Refuted, (await fixture.RunAsync("verify", outDir)).ExitCode);
+
+        Assert.IsTrue(foreign.All(File.Exists));
+        Assert.IsFalse(File.Exists(Path.Combine(profile, old, "evidence.json")), "The evidence of the renamed rule is gone.");
+        Assert.AreNotEqual(old, E2E.ReadResult(outDir).Results.Single().Rule);
     }
 
     [TestMethod]
@@ -102,10 +194,10 @@ public sealed class VerifyTests
         Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "lean.raw.json")), "A refuted rule needs no proof attempt.");
 
         // A second run replaces the evidence of the first; the text format names the counterexample as well.
-        var leftover = Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "leftover.txt");
+        var leftover = Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "lean.raw.json");
         File.WriteAllText(leftover, "from the first run");
         var text = await fixture.RunAsync("verify", outDir);
-        Assert.IsFalse(File.Exists(leftover), "Each run starts the evidence directory of a rule from scratch.");
+        Assert.IsFalse(File.Exists(leftover), "No report of an earlier run stays next to the new evidence.");
         Assert.AreEqual(ExitCodes.Refuted, text.ExitCode, text.ToString());
         StringAssert.Contains(text.Out, "SIZ2001");
         StringAssert.Contains(text.Out, "(0, 1) -> -1");
@@ -333,7 +425,7 @@ public sealed class VerifyTests
         var rule = E2E.ReadResult(outDir).Results.Single();
         Assert.AreEqual(ResultStatus.Unknown, rule.Status);
         Assert.AreEqual(Codes.ProofOpen, rule.Code);
-        Assert.AreEqual(rule.Rule + ".lean", rule.SourceFile);
+        Assert.AreEqual("hull.lean", rule.SourceFile);
         var job = Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule);
         var evidence = ReadEvidence(outDir, rule.Rule);
         Assert.IsNull(evidence.Observations, "No probing happened.");
