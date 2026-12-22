@@ -2,6 +2,16 @@
   "schema": "sizzle.toolchain-lock/2",
   "leanToolchain": "leanprover/lean4:v4.35.0",
   "lake": "5.0.0",
+  "leanArchives": {
+    "win-x64": {
+      "url": "https://github.com/leanprover/lean4/releases/download/v4.35.0/lean-4.35.0-windows.zip",
+      "sha256": "5fc033e93e1a7bc59c5ebf311103d2c9cd18d4b3eddda4ffa3414e8adb0ef79e"
+    },
+    "linux-x64": {
+      "url": "https://github.com/leanprover/lean4/releases/download/v4.35.0/lean-4.35.0-linux.zip",
+      "sha256": "c8531faaa4a93d5a4dae0c742cbc1bd42a2993594d02f93a9d629ebf299fb2c8"
+    }
+  },
   "verifierSdk": { "version": "11.0.100", "rollForward": "patch" },
   "platform": { "os": "linux", "architecture": "x64" },
   "allowedAxioms": ["propext", "Quot.sound", "Classical.choice"],

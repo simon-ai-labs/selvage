@@ -393,6 +393,7 @@ public static class VerifyPipeline
             await File.WriteAllTextAsync(Path.Combine(directory, "catalog.generated.json"), EvidenceJson.Write(inputs.Catalog), ct).ConfigureAwait(false);
         }
 
+        Toolchain.UseLean(inputs.Lock.LeanToolchain);
         var runner = new LeanRunner(o.Lake, o.Timeout);
         var version = await runner.ToolchainAsync(o.ProofRoot, ct).ConfigureAwait(false);
         var tool = version.Value is null ? null : new ToolIdentity

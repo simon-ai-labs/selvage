@@ -1,20 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Distribution as a NuGet package: MSBuild target, analyzer and contract library (LS-29, LS-55). -->
+  <!--
+    The package for any C# project: 'dotnet add package Sizzle.Build', then 'dotnet build -c Release' verifies.
+    nuget/ holds the two files that NuGet imports; build/ holds the targets shared with Sizzle.Sdk.
+  -->
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
-    <IsPackable>true</IsPackable>
     <PackageId>Sizzle.Build</PackageId>
-    <Description>MSBuild target and analyzer for Sizzle contract projects. Invokes the separately installed CLI 'sizzle'.</Description>
-    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <Description>Proves the rules of C# methods in dotnet build with Lean 4, against the compiled DLL. Needs the .NET SDK 11; Lean is fetched by the first Release build.</Description>
+    <!-- The project that verifies uses it; whoever references that project does not get it. -->
     <DevelopmentDependency>true</DevelopmentDependency>
-    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
-    <NoWarn>$(NoWarn);NU5128;CS2008</NoWarn>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <None Include="build\Sizzle.Build.props" Pack="true" PackagePath="build" />
-    <None Include="build\Sizzle.Build.targets" Pack="true" PackagePath="build" />
-    <ProjectReference Include="..\..\src\Sizzle.Analyzers\Sizzle.Analyzers.csproj" ReferenceOutputAssembly="false" />
-    <None Include="$(ArtifactsPath)\bin\Sizzle.Analyzers\$(Configuration.ToLowerInvariant())\Sizzle.Analyzers.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+    <None Include="nuget\**" Pack="true" PackagePath="build" />
   </ItemGroup>
+  <Import Project="..\Contents.targets" />
 </Project>

@@ -42,19 +42,19 @@ State: internal pilot `0.1.0-pilot.1`. What is proven, what is assumed and what 
 
 ## Setup
 
-The verifier needs Lean (elan) and the .NET SDK 11 at the versions pinned in [`eng/toolchain.lock.json`](eng/toolchain.lock.json).
-
-**Windows (native, no administrator rights):**
+**Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops (`SIZ4001`). The project must build `net11.0`.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1
+dotnet add package Sizzle.Build --prerelease
 ```
 
-`install.ps1` is a file of the GitHub release (and `eng\setup\install.ps1` in the repository). It downloads `Sizzle.Templates` from the release, compares it with the release's `SHA256SUMS` and stops on a mismatch, registers the template with `dotnet new`, and sets up Lean and the SDK 11 under `%USERPROFILE%\.sizzle` and `%USERPROFILE%\.elan`. It changes no search path; the Sizzle CLI finds the tools itself. `dotnet build` must use the SDK 11: `. $env:USERPROFILE\.sizzle\env.ps1` puts it first for the current session.
+The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
 
-The first build of a project gets `Sizzle.Sdk` from nuget.org.
+**Lean** is not in the package, because it is too large for one. The first Release build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.sizzle\lean` (`SIZZLE_HOME` moves it). The download has about 860 MB, unpacked it takes 3.3 GB. Another file than the pinned one is rejected (`SIZ4009`). Windows and Linux on x64 are supported; elsewhere Lean has to be installed with elan. A pinned Lean that elan already installed is used.
 
-No release is published yet, on GitHub or on nuget.org, so neither download has been run. Until then, `bash eng/release/pack.sh` builds the release files into `artifacts/release`, `install.ps1 -PackageSource artifacts\release` installs from there, and the project needs a `nuget.config` that names this directory as a source. The checksums come from the same release as the packages: they detect a damaged download, not a replaced release.
+**Without network access:** fetch the archive named in the lock on another machine and build with `-p:SizzleLeanArchive=<file>`. The same digest is required.
+
+No version is published on nuget.org yet. Until then, `bash eng/release/pack.sh` builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
 
 **Container (Linux x64):**
 
@@ -69,17 +69,18 @@ The first build of a project builds the Lean library in its `proofs` folder (mea
 
 ## Projects
 
+### Existing project
+
+`dotnet add package Sizzle.Build --prerelease`, then write a rule at a method.
+
 ### New project
 
 ```powershell
+dotnet new install Sizzle.Templates::0.1.0-pilot.1
 dotnet new sizzle -n MyProject
 ```
 
-The template (registered by the setup) creates `MyProject.csproj` (`<Project Sdk="Sizzle.Sdk" />`), `global.json` with the version of `Sizzle.Sdk`, and one proven example method.
-
-### Existing project
-
-Replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"` in the project file and enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json`. This is not tried for web projects (`Microsoft.NET.Sdk.Web`).
+The template creates a class library with the package, a `global.json` that asks for the SDK 11, and one proven example method.
 
 ### Build
 
@@ -234,11 +235,11 @@ Observations such as examples and the counterexample search can refute a rule bu
 | `src/Sizzle.Backend.Lean` | Extracts the method body from the DLL, runs Lean and decodes its output |
 | `src/Sizzle.Evidence` | Evidence format, comparison of required and actual, release decision |
 | `src/Sizzle.Reporting` | Reports from the results |
-| `src/Sizzle.Cli` | `sizzle verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
-| `pack/Sizzle.Sdk` | MSBuild SDK: compiler, attributes, analyzer, CLI and Lean library in one package |
-| `pack/Sizzle.Build` | MSBuild target that hooks the verification into `dotnet build` |
+| `src/Sizzle.Cli` | `sizzle setup / verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
+| `pack/Sizzle.Build` | The package for any project: attributes, analyzer, CLI, build targets and Lean library |
+| `pack/Sizzle.Sdk` | The same content as an MSBuild SDK (`<Project Sdk="Sizzle.Sdk" />`); the samples use it |
 | `pack/Sizzle.Templates` | Project template: `dotnet new sizzle -n MyProject` |
-| `eng/setup`, `eng/docker` | Verifier setup on Windows; build containers |
+| `eng/release`, `eng/docker` | Building and trying the packages; build containers |
 | `proofs/` | Lean library `Sizzle` (contract semantics, CIL model, tactics); no proofs of individual methods |
 | `samples/` | Sample projects: Starter, Examples, Objects, Enums, Native, Refuted (their broken variants), Invoice, Filing |
 | `tests/` | Unit tests; acceptance scripts are under `samples/*/Acceptance` |

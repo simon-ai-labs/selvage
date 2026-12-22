@@ -2,10 +2,16 @@
 
 C# projects whose rules are proven in `dotnet build` with Lean 4, against the compiled assembly.
 
-- `Sizzle.Sdk`: MSBuild SDK with the contract attributes, the analyzer, the verifier CLI and the Lean library.
-- `Sizzle.Templates`: `dotnet new sizzle -n MyProject` creates a project that uses it.
+```powershell
+dotnet add package Sizzle.Build --prerelease
+```
 
-Lean and the .NET SDK 11 are not in the packages; `install.ps1` of the GitHub release sets them up on Windows.
+- `Sizzle.Build`: the package for any `net11.0` project, with the contract attributes, the analyzer, the verifier CLI and the Lean library.
+- `Sizzle.Sdk`: the same as an MSBuild SDK.
+- `Sizzle.Templates`: `dotnet new sizzle -n MyProject` creates a project that uses `Sizzle.Build`.
+
+The .NET SDK 11 must be installed. The first Release build on a machine fetches the pinned version of Lean
+(about 860 MB, 3.3 GB unpacked) and checks its SHA-256.
 
 ```csharp
 [Verify]

@@ -11,6 +11,8 @@ public static class Program
     private const string Usage = """
         sizzle - formal evidence for existing C# projects
 
+          sizzle setup     --lock <file> [--archive <lean.zip>]
+                              Installs the pinned Lean for this user if it is missing; --archive takes a file fetched beforehand.
           sizzle init      --proofs <directory> --name <Assembly> --lock <file> [--library <directory>]
                               Creates the Lean package of a project and builds the Sizzle library.
           sizzle doctor    --lock <file> [--lake <path>] [--proofs <directory>]
@@ -60,6 +62,7 @@ public static class Program
                 "accept" => await VerifyPipeline.AcceptAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
                 "approve" => await VerifyPipeline.ApproveAsync(Options(Arguments.Parse(rest))).ConfigureAwait(false),
                 "catalog" => await CatalogAsync(Arguments.Parse(rest)).ConfigureAwait(false),
+                "setup" => await SetupAsync(Arguments.Parse(rest)).ConfigureAwait(false),
                 "init" => await InitAsync(Arguments.Parse(rest)).ConfigureAwait(false),
                 "--version" => Version(),
                 _ => Unknown(args[0]),
@@ -72,6 +75,61 @@ public static class Program
         }
     }
 
+    /// <summary>
+    /// Installs the pinned Lean unless it is there. The build calls this before every verification, so
+    /// failures are written as build errors. With SIZZLE_LAKE the caller brings Lean; nothing is installed.
+    /// </summary>
+    private static async Task<int> SetupAsync(Arguments a)
+    {
+        var lockPath = a.Required("lock");
+        var archive = a.Single("archive");
+        a.RejectUnused();
+
+        static int Fail(string code, string message)
+        {
+            Console.Out.WriteLine($"Sizzle: error {code}: {message.ReplaceLineEndings(" ")}");
+            return ExitCodes.TechnicalError;
+        }
+
+        ToolchainLock toolLock;
+        try
+        {
+            toolLock = EvidenceJson.Read<ToolchainLock>(await File.ReadAllTextAsync(lockPath).ConfigureAwait(false));
+        }
+        catch (Exception e) when (e is IOException or System.Text.Json.JsonException)
+        {
+            return Fail(Codes.ToolchainMismatch, $"The toolchain lock '{lockPath}' is not readable: {e.Message}");
+        }
+
+        if (Environment.GetEnvironmentVariable("SIZZLE_LAKE") is { Length: > 0 } || Toolchain.FindLean(toolLock.LeanToolchain) is not null)
+        {
+            return 0;
+        }
+
+        if (Toolchain.LeanDirectory(toolLock.LeanToolchain) is not { } target)
+        {
+            return Fail(Codes.ToolchainMismatch, $"The toolchain lock names no release of Lean: '{toolLock.LeanToolchain}'.");
+        }
+
+        var platform = Toolchain.Platform;
+        if (toolLock.LeanArchives?.GetValueOrDefault(platform) is not { } pinned)
+        {
+            return Fail(Codes.MissingComponent, $"Lean ({toolLock.LeanToolchain}) is not installed, and the toolchain lock names no archive for {platform}. Install it with elan.");
+        }
+
+        if (!Uri.TryCreate(pinned.Url, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps)
+        {
+            return Fail(Codes.ToolchainMismatch, $"The toolchain lock names no https address for Lean: '{pinned.Url}'.");
+        }
+
+        var result = await new LeanInstaller().InstallAsync(target, url, pinned.Sha256, archive, Console.Out).ConfigureAwait(false);
+        return result.Ready ? 0 : Fail(
+            result.Outcome == LeanInstallOutcome.WrongArchive ? Codes.ToolchainMismatch : Codes.MissingComponent,
+            result.Diagnostic + (archive is null && result.Outcome == LeanInstallOutcome.Unavailable
+                ? $" Without network access, fetch {url} elsewhere and set the property SizzleLeanArchive to the file."
+                : ""));
+    }
+
     private static async Task<int> InitAsync(Arguments a)
     {
         var toolLock = EvidenceJson.Read<ToolchainLock>(await File.ReadAllTextAsync(a.Required("lock")).ConfigureAwait(false));
@@ -79,6 +137,7 @@ public static class Program
         var name = a.Required("name");
         var library = a.Single("library") ?? ProofWorkspace.DefaultLibrary;
         a.RejectUnused();
+        Toolchain.UseLean(toolLock.LeanToolchain);
         return await ProofWorkspace.InitAsync(proofs, name, toolLock, library, Console.Out).ConfigureAwait(false);
     }
 
@@ -267,6 +326,7 @@ public static class Program
         {
             toolLock = EvidenceJson.Read<ToolchainLock>(await File.ReadAllTextAsync(a.Required("lock")).ConfigureAwait(false));
             Line(true, $"Toolchain lock read: {toolLock.LeanToolchain}, .NET SDK {toolLock.VerifierSdk.Version}");
+            Toolchain.UseLean(toolLock.LeanToolchain);
         }
         catch (Exception e) when (e is IOException or System.Text.Json.JsonException)
         {

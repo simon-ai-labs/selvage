@@ -65,7 +65,7 @@ internal static class TestAssemblies
 internal sealed class ProcessState : IDisposable
 {
     private static readonly string[] Variables =
-        ["PATH", "SIZZLE_HOME", "SIZZLE_LAKE", "DOTNET_HOST_PATH", "DOTNET_ROOT", "LEAN_NUM_THREADS"];
+        ["PATH", "SIZZLE_HOME", "SIZZLE_LAKE", "ELAN_HOME", "DOTNET_HOST_PATH", "DOTNET_ROOT", "LEAN_NUM_THREADS"];
 
     private readonly Dictionary<string, string?> _saved = Variables.ToDictionary(v => v, Environment.GetEnvironmentVariable);
     private readonly TextWriter _out = Console.Out;

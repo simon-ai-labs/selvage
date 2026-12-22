@@ -1,26 +1,44 @@
 <#
   Uses the release files the way a user does, with the real prover and nothing from the repository:
-  install.ps1, 'dotnet new sizzle', 'dotnet build -c Release'. The project of the template must be
-  proven, and with one defect in its method the same build must fail with a counterexample.
-  It installs into the profile of the current user, so it is meant for a fresh machine.
+  an ordinary class library, 'dotnet add package Sizzle.Build', 'dotnet build -c Release', and the same
+  with 'dotnet new sizzle'. Both projects must be proven, and with one defect in the method the same
+  build must fail with a counterexample. The .NET SDK 11 must be installed; the first build fetches Lean.
+
+  Packages, templates and Lean go into the work directory, not into the profile of the user.
 
     powershell -ExecutionPolicy Bypass -File eng\release\try.ps1 -Files artifacts\release
+
+  -LeanArchive <file>  takes the pinned Lean archive from a file instead of downloading it.
 #>
 param(
   [Parameter(Mandatory)][string]$Files,
+  [string]$LeanArchive = '',
   [string]$Work = (Join-Path ([IO.Path]::GetTempPath()) "sizzle-try-$([Guid]::NewGuid().ToString('N').Substring(0, 8))")
 )
 $ErrorActionPreference = 'Stop'
 $Files = (Resolve-Path $Files).Path
 New-Item -ItemType Directory $Work | Out-Null
+$Work = (Resolve-Path $Work).Path
 
-& powershell -NoProfile -ExecutionPolicy Bypass -File "$Files\install.ps1" -PackageSource $Files
-if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit code $LASTEXITCODE." }
-$root = if ($env:SIZZLE_HOME) { $env:SIZZLE_HOME } else { "$env:USERPROFILE\.sizzle" }
-. "$root\env.ps1"
+# Nothing that is already on this machine may help: no Lean, no cached package, no registered template.
+$env:SIZZLE_HOME = "$Work\home"
+$env:ELAN_HOME = "$Work\no-elan"
+$env:SIZZLE_LAKE = ''
+$env:NUGET_PACKAGES = "$Work\packages"
+$env:DOTNET_CLI_HOME = "$Work\cli"
+$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+$env:DOTNET_NOLOGO = '1'
+# English messages, whatever the language of the machine; the output is shown and searched.
+$env:DOTNET_CLI_UI_LANGUAGE = 'en'
+if ($LeanArchive) { $env:SizzleLeanArchive = (Resolve-Path $LeanArchive).Path }
+
+function Invoke-Dotnet {
+  & dotnet @args | Out-Host
+  if ($LASTEXITCODE -ne 0) { throw "dotnet $args failed with exit code $LASTEXITCODE." }
+}
 
 Set-Location $Work
-# Users get Sizzle.Sdk from nuget.org. This version is not there yet, so here it comes from the files.
+# Users get the packages from nuget.org. This version is not there yet, so here they come from the files.
 Set-Content nuget.config @"
 <configuration>
   <packageSources>
@@ -34,24 +52,30 @@ Set-Content nuget.config @"
   </packageSourceMapping>
 </configuration>
 "@
-dotnet new sizzle -n MyProject
-if ($LASTEXITCODE -ne 0) { throw "dotnet new sizzle failed with exit code $LASTEXITCODE." }
-Set-Location MyProject
 
-# English messages, whatever the language of the machine; the output is shown and searched.
-$env:DOTNET_CLI_UI_LANGUAGE = 'en'
-dotnet build -c Release | Tee-Object -Variable proven
-if ($LASTEXITCODE -ne 0 -or -not ($proven -match 'Sizzle: all rules of MyProject are proven')) {
-  throw 'The project of the template was not proven with the packages.'
-}
+$template = @(Get-ChildItem $Files -Filter 'Sizzle.Templates.*.nupkg')
+if ($template.Count -ne 1) { throw "$Files holds $($template.Count) template packages." }
+Invoke-Dotnet new install $template[0].FullName
+Invoke-Dotnet new sizzle -n FromTemplate
+Invoke-Dotnet new classlib -n FromPackage --framework net11.0
+Invoke-Dotnet add FromPackage package Sizzle.Build --prerelease
+Remove-Item FromPackage\Class1.cs
+Copy-Item FromTemplate\Amounts.cs FromPackage\Amounts.cs
 
-$source = Get-Content Amounts.cs -Raw
 $body = 'return total > paid ? checked(total - paid) : 0L;'
-if (-not $source.Contains($body)) { throw 'The template no longer contains the method body this script breaks.' }
-Set-Content Amounts.cs $source.Replace($body, 'return checked(total - paid);')
-dotnet build -c Release | Tee-Object -Variable refuted
-if ($LASTEXITCODE -eq 0 -or -not ($refuted -match 'Amounts\.cs\(\d+,\d+\): error SIZ2001: .*Input \(total = ')) {
-  throw 'The defect was not refuted with concrete inputs.'
+foreach ($project in 'FromPackage', 'FromTemplate') {
+  dotnet build $project -c Release | Tee-Object -Variable proven
+  if ($LASTEXITCODE -ne 0 -or -not ($proven -match "Sizzle: all rules of $project are proven")) {
+    throw "$project was not proven with the packages."
+  }
+
+  $source = Get-Content $project\Amounts.cs -Raw
+  if (-not $source.Contains($body)) { throw 'The template no longer contains the method body this script breaks.' }
+  Set-Content $project\Amounts.cs $source.Replace($body, 'return checked(total - paid);')
+  dotnet build $project -c Release | Tee-Object -Variable refuted
+  if ($LASTEXITCODE -eq 0 -or -not ($refuted -match 'Amounts\.cs\(\d+,\d+\): error SIZ2001: .*Input \(total = ')) {
+    throw "The defect in $project was not refuted with concrete inputs."
+  }
 }
-Write-Output 'The packages are usable: the template is proven, and a defect in it is refuted.'
+Write-Output 'The packages are usable: both projects are proven, and a defect in each is refuted.'
 exit 0

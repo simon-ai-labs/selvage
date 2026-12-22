@@ -54,6 +54,10 @@ jobs:
         with:
           name: release-files
           path: release-files
+      # The .NET SDK 11 is what a user must have; Lean comes with the first build.
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 11.0.x
       - name: Install and use the packages like a user
         shell: powershell
         run: eng\release\try.ps1 -Files release-files
@@ -73,4 +77,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" release-files/*
           --draft --prerelease --verify-tag
           --title "Sizzle ${GITHUB_REF_NAME#v}"
-          --notes "Pilot. Setup on Windows: download install.ps1 from this release and run it with powershell -ExecutionPolicy Bypass -File install.ps1. Packages are not signed."
+          --notes "Pilot. Needs the .NET SDK 11. In a net11.0 project: dotnet add package Sizzle.Build --prerelease, then dotnet build -c Release. Packages are not signed."

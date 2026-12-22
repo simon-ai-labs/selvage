@@ -1,19 +1,27 @@
+using System.Text.RegularExpressions;
+using Sizzle.Backend.Lean;
+
 namespace Sizzle.Cli;
 
 /// <summary>
-/// Finds the tools of the verifier without any action by the caller. Anyone who set up Sizzle via
-/// <c>eng/setup</c> does not have to maintain a search path: Lean (elan) and the
+/// Finds the tools of the verifier without any action by the caller. Anyone who set up Lean via
+/// <c>sizzle setup</c> does not have to maintain a search path: Lean and the
 /// .NET SDK of the running build are put first for the process and all child processes.
 /// A tool that is already on the search path does not keep precedence: the build that
 /// triggers the verification determines the SDK.
 /// </summary>
-public static class Toolchain
+public static partial class Toolchain
 {
     /// <summary>Directory of the Sizzle tools; <c>SIZZLE_HOME</c> overrides it.</summary>
     public static string Home =>
         Environment.GetEnvironmentVariable("SIZZLE_HOME") is { Length: > 0 } home
             ? home
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".sizzle");
+
+    /// <summary>Platform of this process in the notation of the toolchain lock, for example <c>win-x64</c>.</summary>
+    public static string Platform =>
+        (OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsLinux() ? "linux" : OperatingSystem.IsMacOS() ? "osx" : "other")
+        + "-" + System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant();
 
     public static void Prepare()
     {
@@ -55,6 +63,47 @@ public static class Toolchain
         if (front.Count > 0 && File.Exists(Path.Combine(front[0], OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet")))
         {
             Environment.SetEnvironmentVariable("DOTNET_ROOT", front[0]);
+        }
+    }
+
+    [GeneratedRegex(@"^leanprover/lean4:(v[0-9]+(?:\.[0-9]+)*(?:-[0-9A-Za-z]+)?)$")]
+    private static partial Regex PinnedLean();
+
+    /// <summary>
+    /// Directory into which <c>sizzle setup</c> puts the pinned Lean, one per version; <see langword="null"/>
+    /// if the lock names no release of Lean (<c>leanprover/lean4:v4.35.0</c>), because the name becomes a path.
+    /// </summary>
+    public static string? LeanDirectory(string leanToolchain)
+        => PinnedLean().Match(leanToolchain) is { Success: true } pinned ? Path.Combine(Home, "lean", pinned.Groups[1].Value) : null;
+
+    /// <summary>
+    /// The installed distribution of exactly this toolchain: the one of <c>sizzle setup</c>, otherwise the
+    /// one of elan. <see langword="null"/> if neither has it; another version is never taken instead.
+    /// </summary>
+    public static string? FindLean(string leanToolchain)
+    {
+        if (LeanDirectory(leanToolchain) is not { } own)
+        {
+            return null;
+        }
+
+        var elan = Environment.GetEnvironmentVariable("ELAN_HOME") is { Length: > 0 } home
+            ? home
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".elan");
+        var name = leanToolchain.Replace("/", "--", StringComparison.Ordinal).Replace(":", "---", StringComparison.Ordinal);
+        string[] candidates = [own, Path.Combine(elan, "toolchains", name)];
+        return candidates.FirstOrDefault(LeanInstaller.HasLake);
+    }
+
+    /// <summary>
+    /// Puts the pinned Lean first for this process and its child processes. If it is not installed,
+    /// the search path stays as it is, and the version check of the run decides.
+    /// </summary>
+    public static void UseLean(string leanToolchain)
+    {
+        if (FindLean(leanToolchain) is { } lean)
+        {
+            Environment.SetEnvironmentVariable("PATH", Path.Combine(lean, "bin") + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"));
         }
     }
 
