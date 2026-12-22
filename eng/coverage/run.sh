@@ -33,6 +33,10 @@ for project in $projects; do
     --collect "Code Coverage;Format=cobertura" --results-directory "$out" || fail=1
 done
 [ $fail -eq 0 ] || { echo "Coverage: not evaluated because tests failed." >&2; exit 1; }
+# Payments.Tests tests sample code and is not measured; the job tests runs it.
+elsewhere="--elsewhere Payments.Tests"
+[ $unit_only -eq 1 ] && elsewhere="$elsewhere --elsewhere Sizzle.E2E.Tests"
+"$python" eng/ci/check_tests.py "$out" $elsewhere || { echo "Coverage: not evaluated because tests are missing." >&2; exit 1; }
 
 if [ $unit_only -eq 1 ]; then
   "$python" eng/coverage/summary.py "$out" --files --min-line 0 --min-branch 0

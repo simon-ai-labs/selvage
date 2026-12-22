@@ -1,8 +1,8 @@
 # Builds the release files for a version tag and attaches them to a DRAFT release.
-# The draft is published by a person, which puts the packages on nuget.org (publish.yml), after the acceptance and adversarial runs with the real
-# prover have passed for the tagged commit; this workflow does not run them and does not claim that
-# they passed. It runs the prover only to show that the packages are usable: on a fresh Windows
-# machine they are installed and used as a user does, and without that there is no draft.
+# There is no draft unless, for the tagged commit, the whole workflow verify has passed (all tests, the
+# acceptance and adversarial runs with the real prover, the coverage floors) and the packages were
+# installed and used on a fresh Windows machine as a user does. The draft is published by a person,
+# which puts the packages on nuget.org (publish.yml).
 name: release
 
 on:
@@ -24,6 +24,11 @@ jobs:
     permissions:
       contents: read
       security-events: write
+  # A tag can name any commit, also one that no pull request has checked.
+  verify:
+    uses: ./.github/workflows/verify.yml
+    permissions:
+      contents: read
   package:
     runs-on: ubuntu-24.04
     permissions:
@@ -58,7 +63,7 @@ jobs:
         shell: powershell
         run: eng\release\try.ps1 -Files release-files
   release:
-    needs: [semgrep, trivy, package, try]
+    needs: [semgrep, trivy, verify, package, try]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0

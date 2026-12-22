@@ -118,9 +118,9 @@ Sizzle chooses a strategy by signature and body, never by a method, type or samp
 
 Outside the automation, where the build reports `SIZ3001`: multiplication of two variables, division, mixing `int` and `long` in one expression, conversions, arithmetic inside comparisons, local variables, loops, calls to other methods, and statements about whole event sequences (each single transition is proven).
 
-Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
+Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
-Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects and Enums that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
+Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects, Enums and Payments that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
 
 ## Diagnostics
 
@@ -213,7 +213,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 - `SIZ1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
 - The CIL model covers `int` and `long` arithmetic, comparisons and branches. Local variables, exception handlers, calls, objects and floating point are outside it (`SIZ1101`). The model is Sizzle's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
 - The counterexample search runs the assembly under test in a child process. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
-- The build container `eng/docker/Dockerfile.build` has not been built in this version. Packages are not signed and not yet on nuget.org. The open items are listed in [docs/status.md](docs/status.md).
+- Packages are not signed and not yet on nuget.org. The open items are listed in [docs/status.md](docs/status.md).
 
 ## Recommended workflow
 
@@ -240,7 +240,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 | `pack/Sizzle.Templates` | Project template: `dotnet new sizzle -n MyProject` |
 | `eng/setup`, `eng/docker` | Verifier setup on Windows; build containers |
 | `proofs/` | Lean library `Sizzle` (contract semantics, CIL model, tactics); no proofs of individual methods |
-| `samples/` | Sample projects: Starter, Examples, Objects, Enums, Native, Refuted (their broken variants), Invoice, Filing |
+| `samples/` | Sample projects: Starter, Examples, Objects, Enums, Payments, Native, Refuted (their broken variants), Invoice, Filing |
 | `tests/` | Unit tests; acceptance scripts are under `samples/*/Acceptance` |
 
 Getting started step by step: [docs/quickstart.md](docs/quickstart.md).

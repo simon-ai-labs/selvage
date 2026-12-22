@@ -1,0 +1,13 @@
+<Project Sdk="Sizzle.Sdk">
+  <!--
+    An example from accounting: an incoming payment is spread over a list of open invoices, the oldest
+    first, with cash discount, partial payment and credit. The rules about the amounts (PaymentRules)
+    are proven. The code that filters, sorts and walks through the list (PaymentAllocator) calls them
+    but is not proven itself: Sizzle's CIL model contains no loops over objects and no calls.
+  -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <!-- Shares the Lean package with samples/Starter. -->
+    <SizzleProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SizzleProofs>
+  </PropertyGroup>
+</Project>
