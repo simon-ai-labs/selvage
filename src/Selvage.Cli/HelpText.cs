@@ -25,6 +25,8 @@ public static class HelpText
           selvage verify    --catalog <file> --lock <file> --profile <name> --proofs <directory> --out <directory>
                               --assembly <Name>=<path.dll> [--contracts <project.csproj>] [--delivered <Name>=<path.dll>]
                               [--rule <ID>]... [--timeout <seconds>] [--run <name>] [--no-probe] [--lake <path>]
+                              The catalog names the required rules. --contracts names the project with their [Verify] methods;
+                              without it there is no source code to generate a proof from, and no contract rule is checked.
           selvage catalog   --project <project.csproj>... [--profile <name>] [--out <file>]
                               Writes the required set derived from the source code.
           selvage check     (like verify) only decides on existing evidence; re-verifies nothing and builds nothing
