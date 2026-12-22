@@ -61,6 +61,10 @@ public sealed record CodeRule
     [System.Text.Json.Serialization.JsonIgnore]
     public Selvage.Frontend.Emit.SourceTrace? Trace { get; init; }
 
+    /// <summary>For a rule about objects: every postcondition with its place in the source text.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<(IrExpr Condition, Selvage.Frontend.Emit.SourceTrace.Place Place)> Postconditions { get; init; } = [];
+
     public string File { get; init; } = "";
     public int Line { get; init; }
     public int Column { get; init; }
@@ -256,7 +260,7 @@ public static class ContractProject
 
         image.Position = 0;
         var known = AssemblyInspector.Methods(image).Select(m => m.Signature).ToHashSet(StringComparer.Ordinal);
-        return built.FirstOrDefault(m => m is { IsStatic: true, HasBody: true } && !QualifiedName(m.Signature).Contains('<') && !known.Contains(m.Signature)) is { } unknown
+        return built.FirstOrDefault(m => m is { HasBody: true } && !m.Signature.Contains("::.", StringComparison.Ordinal) && !QualifiedName(m.Signature).Contains('<') && !known.Contains(m.Signature)) is { } unknown
             ? $"{Codes.CatalogInvalid}: '{assemblyPath}' contains the method '{unknown.Signature}', which no known source file declares; a source generator may have added it. "
                 + "Its rules would be missed. Build the project anew, or hand over the compiler inputs of the build with --compilation."
             : null;
@@ -279,15 +283,15 @@ public static class ContractProject
 
         var rules = new Dictionary<string, IrRule>(StringComparer.Ordinal);
         var digests = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var bound in result.Rules)
+        foreach (var known in result.Rules)
         {
-            if (!rules.TryAdd(bound.Rule.Id, bound.Rule))
+            if (!rules.TryAdd(known.Rule.Id, known.Rule))
             {
-                errors.Add($"The rule ID {bound.Rule.Id} is assigned more than once in the contract project.");
+                errors.Add($"The rule ID {known.Rule.Id} is assigned more than once in the contract project.");
                 continue;
             }
 
-            digests[bound.Rule.Id] = Hashing.Sha256Hex(IrJsonWriter.WriteRule(bound.Rule));
+            digests[known.Rule.Id] = Hashing.Sha256Hex(IrJsonWriter.WriteRule(known.Rule));
         }
 
         var code = new List<CodeRule>();
@@ -308,10 +312,12 @@ public static class ContractProject
             }
 
             var position = declared.Location.GetLineSpan();
-            var auto = declared.IsContract ? Selvage.Frontend.Emit.AutoProof.For(declared.Method, compilation) : null;
+            var bound = result.Rules.FirstOrDefault(r => r.Rule.Id == declared.Id);
+            var auto = bound is { Rule.Target.IsScalar: true } ? Selvage.Frontend.Emit.AutoProof.For(declared.Method, compilation) : null;
             code.Add(new CodeRule
             {
                 Trace = declared.IsContract ? Selvage.Frontend.Emit.SourceTrace.For(declared.Method, compilation) : null,
+                Postconditions = bound?.Postconditions.Select(p => (p.Condition, Selvage.Frontend.Emit.SourceTrace.At(p.Location))).ToList() ?? [],
                 AutoProof = auto?.Proof,
                 AutoProofReason = auto?.Reason,
                 AutoProofPreamble = auto?.Preamble ?? "",

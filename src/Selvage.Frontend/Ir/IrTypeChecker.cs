@@ -17,16 +17,22 @@ namespace Selvage.Frontend.Ir
                 errors.Add("Rule ID '" + rule.Id + "' is invalid.");
             }
 
+            if (rule.Observations is null ? !rule.Target.IsScalar : !Observations(rule, errors))
+            {
+                errors.Add("target: a rule about objects needs observations that fit its signature.");
+                return errors;
+            }
+
             if (rule.Requires != null)
             {
-                Check(rule.Requires, rule.Target, false, "requires", errors);
+                Check(rule.Requires, rule, false, "requires", errors);
                 if (rule.Requires.Type != IrType.Bool)
                 {
                     errors.Add("requires: precondition must be Bool.");
                 }
             }
 
-            Check(rule.Ensures, rule.Target, true, "ensures", errors);
+            Check(rule.Ensures, rule, true, "ensures", errors);
             if (rule.Ensures.Type != IrType.Bool)
             {
                 errors.Add("ensures: postcondition must be Bool.");
@@ -35,11 +41,50 @@ namespace Selvage.Frontend.Ir
             return errors;
         }
 
-        private static void Check(IrExpr e, IrTarget target, bool resultAllowed, string path, List<string> errors)
+        /// <summary>Every place starts at an argument or the result and goes on only from a reference; the precondition cannot read what the call leaves behind.</summary>
+        private static bool Observations(IrRule rule, List<string> errors)
+        {
+            var before = errors.Count;
+            var used = rule.Requires is null ? new HashSet<int>() : Indices(rule.Requires);
+            for (var i = 0; i < rule.Observations!.Count; i++)
+            {
+                var observation = rule.Observations[i];
+                foreach (var place in observation.Places)
+                {
+                    var root = place.Root == IrPlace.ResultRoot ? rule.Target.Result
+                        : place.Root >= 0 && place.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[place.Root] : null;
+                    var path = "observe/" + i;
+                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : root.IsReference),
+                        path, "the place does not fit the signature.", errors);
+                    Require(place.Root != IrPlace.ResultRoot || (!place.Old && !used.Contains(i)), path, "the result does not exist before the call.", errors);
+                    Require(place.Old || place.Fields.Count == 0 || !used.Contains(i), path, "the precondition reads fields as they are before the call.", errors);
+                }
+            }
+
+            return errors.Count == before;
+        }
+
+        private static HashSet<int> Indices(IrExpr e)
+        {
+            var found = new HashSet<int>();
+            if (e.Kind == IrKind.Param)
+            {
+                found.Add(e.Index);
+            }
+
+            foreach (var child in e.Children)
+            {
+                found.UnionWith(Indices(child));
+            }
+
+            return found;
+        }
+
+        private static void Check(IrExpr e, IrRule rule, bool resultAllowed, string path, List<string> errors)
         {
             for (var i = 0; i < e.Children.Count; i++)
             {
-                Check(e.Children[i], target, resultAllowed, path + "/" + i, errors);
+                Check(e.Children[i], rule, resultAllowed, path + "/" + i, errors);
             }
 
             switch (e.Kind)
@@ -52,13 +97,13 @@ namespace Selvage.Frontend.Ir
 
                     break;
                 case IrKind.Param:
-                    if (e.Index < 0 || e.Index >= target.Parameters.Count)
+                    if (e.Index < 0 || e.Index >= rule.Inputs.Count)
                     {
                         errors.Add(path + ": parameter index " + e.Index + " is outside the signature.");
                     }
-                    else if (target.Parameters[e.Index] != e.Type)
+                    else if (rule.Inputs[e.Index] != e.Type)
                     {
-                        errors.Add(path + ": parameter " + e.Index + " has type " + target.Parameters[e.Index] + ", not " + e.Type + ".");
+                        errors.Add(path + ": parameter " + e.Index + " has type " + rule.Inputs[e.Index] + ", not " + e.Type + ".");
                     }
 
                     break;
@@ -67,9 +112,9 @@ namespace Selvage.Frontend.Ir
                     {
                         errors.Add(path + ": the result is not available in the precondition.");
                     }
-                    else if (target.Returns != e.Type)
+                    else if (rule.Target.Result.Scalar != e.Type)
                     {
-                        errors.Add(path + ": result has type " + target.Returns + ", not " + e.Type + ".");
+                        errors.Add(path + ": result has type " + rule.Target.Result.Kind + ", not " + e.Type + ".");
                     }
 
                     break;

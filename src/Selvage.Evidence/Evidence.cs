@@ -108,7 +108,16 @@ public sealed record Counterexample
     /// <summary>Actual behaviour: return value or exception type.</summary>
     [JsonRequired] public string Actual { get; init; } = "";
     [JsonRequired] public string Source { get; init; } = "";
+
+    /// <summary>For a rule about objects: the statement at which the method leaves for this input. It only serves the message.</summary>
+    public SourcePlace? Leaves { get; init; }
+
+    /// <summary>For a rule about objects: the postcondition that is violated.</summary>
+    public SourcePlace? Violated { get; init; }
 }
+
+/// <summary>A place in the source text.</summary>
+public sealed record SourcePlace(string File, int Line, int Column, string Text);
 
 /// <summary>Result of a required rule in a profile.</summary>
 public sealed record RuleResult

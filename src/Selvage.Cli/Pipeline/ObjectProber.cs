@@ -1,0 +1,407 @@
+using System.Numerics;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using Selvage.Backend.Lean;
+using Selvage.Evidence;
+using Selvage.Frontend.Emit;
+using Selvage.Frontend.Ir;
+
+namespace Selvage.Cli.Pipeline;
+
+/// <summary>
+/// Concrete executions of a method that works on objects. The objects are made without a constructor, because the rule admits every value
+/// of the fields; the child process fills them by reflection, calls the method and reports the objects as they are afterwards. As with
+/// <see cref="Prober"/>, an observation can refute a rule and proves nothing.
+/// </summary>
+public static class ObjectProber
+{
+    private const string Null = "null";
+
+    /// <summary>More inputs than this are not looked at to find those the precondition admits.</summary>
+    private const int MaxLooked = 100_000;
+
+    /// <summary>An object with the fields that matter. A reference is written <c>#n</c>, the position of its object, or <c>null</c>.</summary>
+    public sealed record Cell(string Type, Dictionary<string, string> Fields);
+
+    /// <summary>One input: all objects, and the arguments with <c>this</c> first.</summary>
+    public sealed record Input(List<Cell> Objects, List<string> Arguments);
+
+    /// <summary>One execution. Without <paramref name="Threw"/> the method returned; <paramref name="Built"/> is false if a class of the input has no objects.</summary>
+    public sealed record Output(bool Built, string? Threw, string Result, List<Cell> Objects);
+
+    /* The child process */
+
+    /// <summary>The first line lists the fields to read afterwards, every other one is an input. False if a library is missing.</summary>
+    internal static bool RunChild(Assembly assembly, int token, string[] lines, TextWriter results, Func<Exception?, bool> lacks)
+    {
+        var method = (MethodInfo)assembly.ManifestModule.ResolveMethod(token)!;
+        var fields = JsonSerializer.Deserialize<List<string>>(lines[0])!.ToDictionary(n => n, n => FieldOf(assembly, n));
+        var types = method.GetParameters().Select(p => p.ParameterType).ToList();
+        foreach (var line in lines.Skip(1))
+        {
+            var input = JsonSerializer.Deserialize<Input>(line)!;
+            var made = input.Objects.Select(o => Concrete(assembly, o.Type)).ToList();
+            if (made.Contains(null))
+            {
+                results.WriteLine(JsonSerializer.Serialize(new Output(false, null, "", [])));
+                continue;
+            }
+
+            var objects = made.Select(t => RuntimeHelpers.GetUninitializedObject(t!)).ToList();
+            object? Value(Type type, string text) => text == Null ? null : text[0] == '#' ? objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] : Prober.Parse(type, text);
+            foreach (var (at, cell) in objects.Zip(input.Objects).ToList())
+            {
+                foreach (var (name, text) in cell.Fields)
+                {
+                    fields[name].SetValue(at, Value(fields[name].FieldType, text));
+                }
+            }
+
+            var self = method.IsStatic ? null : Value(typeof(object), input.Arguments[0]);
+            var arguments = input.Arguments.Skip(method.IsStatic ? 0 : 1).Zip(types, (a, t) => Value(t, a)).ToArray();
+            string? threw = null;
+            object? result = null;
+            try
+            {
+                result = method.Invoke(self, arguments);
+            }
+            catch (TargetInvocationException e)
+            {
+                if (lacks(e.InnerException))
+                {
+                    return false;
+                }
+
+                threw = e.InnerException?.GetType().FullName ?? "unknown";
+            }
+
+            string Text(object? value)
+            {
+                if (value is null or bool or int or long or Enum)
+                {
+                    return value is null ? Null : Prober.Format(value);
+                }
+
+                var index = objects.FindIndex(o => ReferenceEquals(o, value));
+                if (index < 0)
+                {
+                    index = objects.Count;
+                    objects.Add(value);
+                }
+
+                return "#" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+
+            var returned = method.ReturnType == typeof(void) ? "void" : Text(result);
+            var after = new List<Cell>();
+            for (var i = 0; i < objects.Count; i++)
+            {
+                after.Add(new Cell(objects[i].GetType().FullName!.Replace('+', '/'),
+                    fields.Where(f => f.Value.DeclaringType!.IsInstanceOfType(objects[i])).ToDictionary(f => f.Key, f => Text(f.Value.GetValue(objects[i])))));
+            }
+
+            results.WriteLine(JsonSerializer.Serialize(new Output(true, threw, returned, after)));
+        }
+
+        return true;
+    }
+
+    private static FieldInfo FieldOf(Assembly assembly, string name)
+    {
+        var separator = name.IndexOf("::", StringComparison.Ordinal);
+        return assembly.GetType(name[..separator].Replace('/', '+'), throwOnError: true)!
+            .GetField(name[(separator + 2)..], BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+            ?? throw new FormatException("Unknown field " + name);
+    }
+
+    /// <summary>The class itself, or for an abstract one the first class derived from it that has objects.</summary>
+    private static Type? Concrete(Assembly assembly, string name)
+    {
+        var type = assembly.GetType(name.Replace('/', '+'), throwOnError: true)!;
+        return type.IsAbstract ? assembly.GetTypes().FirstOrDefault(t => t is { IsAbstract: false, ContainsGenericParameters: false } && t.IsSubclassOf(type)) : type;
+    }
+
+    /* The inputs */
+
+    /// <summary>A place that an input fills: a number, or a reference with the fields of the object that can stand there.</summary>
+    private sealed class Slot
+    {
+        public required string Path { get; init; }
+        public required ProgramKind Kind { get; init; }
+        public IrField? Field { get; init; }
+        public List<Slot> Fields { get; } = [];
+        public List<string> Choices { get; } = [];
+    }
+
+    private const string New = "new";
+
+    private static IrField FieldName(ProgramField field)
+    {
+        var separator = field.Name.IndexOf("::", StringComparison.Ordinal);
+        return new IrField(field.Name[..separator], field.Name[(separator + 2)..]);
+    }
+
+    /// <summary>The name of a field for the reader; behind an automatic property that of the property.</summary>
+    public static string Display(IrField field)
+        => field.Name.StartsWith('<') && field.Name.IndexOf('>') is var end and > 0 ? field.Name[1..end] : field.Name;
+
+    public static string Display(IrPlace place, IReadOnlyList<string> names)
+        => string.Join('.', new[] { place.Root == IrPlace.ResultRoot ? "result" : names[place.Root] }.Concat(place.Fields.Select(Display)));
+
+    /// <summary>The places an input fills, objects before their fields. Below a parameter two objects deep, and as deep as the contract reads.</summary>
+    private static (List<Slot> Roots, List<Slot> All) Slots(IrRule rule, ProgramImage image, IReadOnlyList<string> names, SortedSet<BigInteger> constants)
+    {
+        var all = new List<Slot>();
+        var classes = image.Classes.ToDictionary(c => c.Token);
+        var read = rule.Observed.SelectMany(o => o.Places).Where(p => p.Root != IrPlace.ResultRoot).ToList();
+        Slot Add(string path, ProgramKind kind, IrField? field, int depth, List<IrPlace> below)
+        {
+            var slot = new Slot { Path = path, Kind = kind, Field = field };
+            all.Add(slot);
+            switch (kind.Shape)
+            {
+                case ProgramShape.Bool:
+                    slot.Choices.AddRange(["false", "true"]);
+                    break;
+                case ProgramShape.Int32 or ProgramShape.Int64:
+                    var (min, max) = kind.Shape == ProgramShape.Int32 ? ((BigInteger)int.MinValue, (BigInteger)int.MaxValue) : (long.MinValue, long.MaxValue);
+                    slot.Choices.AddRange(constants.Concat([0, 1, 2, 3, 7, 100, -1, -2, min, min + 1, max / 2, max / 2 + 1, max - 1, max]).Where(v => v >= min && v <= max).Distinct()
+                        .OrderBy(BigInteger.Abs).ThenBy(v => v.Sign < 0).Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+                    break;
+                case ProgramShape.Reference when classes.TryGetValue(kind.Class, out var type) && (depth < 2 || below.Exists(p => p.Fields.Count > depth)):
+                    slot.Choices.Add(New);
+                    if (!(rule.Target.IsInstance && all.Count == 1))
+                    {
+                        slot.Choices.Add(Null);
+                        slot.Choices.AddRange(all.Where(s => s != slot && s.Choices.Contains(New) && classes[s.Kind.Class].Bases.Contains(kind.Class)).Select(s => s.Path));
+                    }
+
+                    foreach (var f in image.Fields.Where(f => type.Bases.Contains(f.Owner) && f.Kind.Shape != ProgramShape.Other))
+                    {
+                        var name = FieldName(f);
+                        slot.Fields.Add(Add(path + "." + Display(name), f.Kind, name, depth + 1, below.Where(p => p.Fields.Count > depth && p.Fields[depth].Equals(name)).ToList()));
+                    }
+
+                    break;
+                default:
+                    slot.Choices.Add(Null);
+                    break;
+            }
+
+            return slot;
+        }
+
+        var parameters = image.Methods.First(m => m.Token == image.Entry).Parameters;
+        return (parameters.Select((k, i) => Add(names[i], k, null, 0, read.Where(p => p.Root == i).ToList())).ToList(), all);
+    }
+
+    /// <summary>An input as objects of the contract and as the text for the child process, with the choices that made it.</summary>
+    public sealed class Candidate
+    {
+        internal List<(string Path, string Value, IrField? Field, int Root)> Choices { get; } = [];
+        public required Input Input { get; init; }
+
+        /// <summary>The arguments with new objects on every call, so that a reader may change them.</summary>
+        public List<object?> Arguments() => Heap(Input.Objects, Input.Arguments);
+    }
+
+    /// <summary>The objects behind a list of cells. A number has the type its text and its field say; both are the same for the expressions.</summary>
+    private static List<object?> Heap(List<Cell> cells, IEnumerable<string> values)
+    {
+        var objects = cells.Select((c, i) => new IrObject(i, c.Type)).ToList();
+        object? Value(string text) => text switch
+        {
+            Null => null,
+            "true" or "false" => IrValue.Of(text == "true"),
+            _ when text[0] == '#' => objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)],
+            _ => IrValue.Of(long.Parse(text, System.Globalization.CultureInfo.InvariantCulture)),
+        };
+        foreach (var (at, cell) in objects.Zip(cells))
+        {
+            foreach (var (name, text) in cell.Fields)
+            {
+                var separator = name.IndexOf("::", StringComparison.Ordinal);
+                at.Fields[new IrField(name[..separator], name[(separator + 2)..])] = Value(text);
+            }
+        }
+
+        return values.Select(Value).ToList();
+    }
+
+    /// <summary>
+    /// Inputs that the precondition admits: small numbers first, all combinations or a selection spread over them, the same in every run.
+    /// </summary>
+    public static IReadOnlyList<Candidate> Candidates(IrRule rule, ProgramImage image, IReadOnlyList<string> names, int limit = 4096)
+    {
+        var constants = Prober.Constants(rule);
+        var (roots, all) = Slots(rule, image, names, constants);
+        var classes = image.Classes.ToDictionary(c => c.Token, c => c.Name);
+        var found = new List<Candidate>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Try(Func<int, string> choice)
+        {
+            var values = all.Select((s, i) => (Slot: s, Value: choice(i))).ToDictionary(s => s.Slot, s => s.Value);
+            var cells = new List<Cell>();
+            var indices = new Dictionary<string, string>(StringComparer.Ordinal);
+            var candidate = new Candidate { Input = new Input(cells, []) };
+            string? Place(Slot slot, int root)
+            {
+                var value = values[slot];
+                candidate.Choices.Add((slot.Path, value, slot.Field, root));
+                if (value != New)
+                {
+                    // Another place: only if there is an object of its own.
+                    return slot.Kind.Shape != ProgramShape.Reference || value == Null ? value : indices.GetValueOrDefault(value);
+                }
+
+                var index = "#" + cells.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                indices[slot.Path] = index;
+                var cell = new Cell(classes[slot.Kind.Class], []);
+                cells.Add(cell);
+                foreach (var field in slot.Fields)
+                {
+                    if (Place(field, root) is not { } content)
+                    {
+                        return null;
+                    }
+
+                    cell.Fields[field.Field!.ToString()] = content;
+                }
+
+                return index;
+            }
+
+            for (var i = 0; i < roots.Count; i++)
+            {
+                if (Place(roots[i], i) is not { } argument)
+                {
+                    return;
+                }
+
+                candidate.Input.Arguments.Add(argument);
+            }
+
+            if (seen.Add(JsonSerializer.Serialize(candidate.Input))
+                && (rule.Requires is null || IrEvaluator.Evaluate(rule.Requires, IrCall.Entered(candidate.Arguments()).Read(rule), null).IsTrue))
+            {
+                found.Add(candidate);
+            }
+        }
+
+        var total = all.Aggregate(BigInteger.One, (product, s) => product * s.Choices.Count);
+        var step = BigInteger.One;
+        if (total > limit)
+        {
+            step = total * 618 / 1000;
+            while (BigInteger.GreatestCommonDivisor(step, total) != 1)
+            {
+                step++;
+            }
+
+            // First the inputs with one value everywhere, once with an object at every reference and once with none.
+            foreach (var value in all.SelectMany(s => s.Choices).Distinct(StringComparer.Ordinal).ToList())
+            {
+                Try(i => all[i].Choices.Contains(value) ? value : all[i].Choices[0]);
+            }
+        }
+
+        var position = BigInteger.Zero;
+        for (var looked = 0; looked < total && looked < MaxLooked && found.Count < limit; looked++)
+        {
+            var chosen = new string[all.Count];
+            var rest = position;
+            for (var i = all.Count - 1; i >= 0; i--)
+            {
+                rest = BigInteger.DivRem(rest, all[i].Choices.Count, out var choice);
+                chosen[i] = all[i].Choices[(int)choice];
+            }
+
+            Try(i => chosen[i]);
+            position = (position + step) % total;
+        }
+
+        return found;
+    }
+
+    /* The comparison */
+
+    /// <summary>Runs the inputs in a child process.</summary>
+    public static async Task<(IReadOnlyList<Output>? Outputs, string? Error)> ExecuteAsync(string assemblyPath, int token, ProgramImage image,
+        IReadOnlyList<Candidate> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct)
+    {
+        var fields = JsonSerializer.Serialize(image.Fields.Where(f => f.Kind.Shape != ProgramShape.Other).Select(f => f.Name));
+        var (lines, error) = await Prober.RunAsync([Path.GetFullPath(assemblyPath), token.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+            [fields, .. inputs.Select(i => JsonSerializer.Serialize(i.Input))], inputs.Count, workDirectory, timeout, ct).ConfigureAwait(false);
+        if (lines is null)
+        {
+            return (null, error);
+        }
+
+        try
+        {
+            return (lines.Select(l => JsonSerializer.Deserialize<Output>(l) ?? throw new JsonException("Empty line.")).ToList(), null);
+        }
+        catch (JsonException e)
+        {
+            return (null, "The probe process returned an unreadable result: " + e.Message);
+        }
+    }
+
+    /// <summary>Compares the executions with the contract. The first one that violates it is the counterexample.</summary>
+    /// <param name="names">The names of the arguments, <c>this</c> first.</param>
+    public static Observations Judge(IrRule rule, IReadOnlyList<string> names, IReadOnlyList<(IrExpr Condition, SourceTrace.Place Place)> postconditions,
+        SourceTrace? trace, IReadOnlyList<Candidate> inputs, IReadOnlyList<Output> outputs)
+    {
+        Counterexample? counterexample = null;
+        foreach (var (input, output) in inputs.Zip(outputs).Where(p => p.Second.Built))
+        {
+            IrCall? call = null;
+            IrValue? result = null;
+            if (output.Threw is null)
+            {
+                var after = Heap(output.Objects, output.Result == "void" ? input.Input.Arguments : [.. input.Input.Arguments, output.Result]);
+                var returned = output.Result == "void" ? null : after[^1];
+                call = IrCall.Returned(input.Arguments(), after, returned);
+                result = returned as IrValue?;
+                if (IrEvaluator.Evaluate(rule.Ensures, call.Read(rule), result).IsTrue)
+                {
+                    continue;
+                }
+            }
+
+            var violated = call is null ? null : postconditions.Where(p => !IrEvaluator.Evaluate(p.Condition, call.Read(rule), result).IsTrue).Select(p => p.Place).FirstOrDefault();
+            counterexample = new Counterexample
+            {
+                Args = input.Choices.Select(c => $"{c.Path} = {Shown(rule, trace, c.Field, c.Root, c.Value)}").ToList(),
+                Actual = call is null ? "throw " + output.Threw : Actual(rule, names, trace, call, output),
+                Source = "boundary-search",
+                Leaves = Place(trace?.Leaves(input.Arguments())),
+                Violated = Place(violated),
+            };
+            break;
+        }
+
+        return new Observations { CandidatesTried = inputs.Count, InDomain = outputs.Count(o => o.Built), Counterexample = counterexample };
+    }
+
+    private static SourcePlace? Place(SourceTrace.Place? place) => place is null ? null : new SourcePlace(place.File, place.Line, place.Column, place.Text);
+
+    private static string Shown(IrRule rule, SourceTrace? trace, IrField? field, int root, string value)
+    {
+        var parameter = root - (rule.Target.IsInstance ? 1 : 0);
+        return trace is null ? value : field is not null ? trace.DisplayField(field, value) : parameter < 0 ? value : trace.DisplayArgument(parameter, value);
+    }
+
+    /// <summary>The returned value, the fields of a returned object and the changed fields, as far as the contract reads them.</summary>
+    private static string Actual(IrRule rule, IReadOnlyList<string> names, SourceTrace? trace, IrCall call, Output output)
+    {
+        var result = output.Result[0] == '#' ? "an object of " + output.Objects[int.Parse(output.Result.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)].Type
+            : trace?.DisplayResult(output.Result) ?? output.Result;
+        var fields = rule.Observed.Where(o => o.Kind == IrObservationKind.Value && !o.Place.Old && o.Place.Fields.Count > 0).Distinct()
+            .Select(o => (o.Place, Value: call.Read(o))).Where(o => !o.Value.IsOverflow
+                && (o.Place.Root == IrPlace.ResultRoot || !o.Value.Equals(call.Read(IrObservation.Value(new IrPlace(o.Place.Root, o.Place.Fields, true), o.Value.Type)))))
+            .Select(o => $"{Display(o.Place, names)} = {Shown(rule, trace, o.Place.Fields[^1], 0, o.Value.ToString())}").ToList();
+        return fields.Count == 0 ? result : $"{result}, afterwards {string.Join(", ", fields)}";
+    }
+}

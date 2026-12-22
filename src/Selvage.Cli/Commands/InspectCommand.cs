@@ -26,7 +26,7 @@ public static class InspectCommand
 
         if (signature is not null)
         {
-            var resolution = AssemblyInspector.Resolve(facts, signature);
+            var resolution = AssemblyInspector.Resolve(facts, signature, instance: null);
             if (resolution.Subject is null)
             {
                 Console.Error.WriteLine($"{resolution.Code}: {resolution.Message}");
@@ -46,7 +46,7 @@ public static class InspectCommand
             Console.Out.WriteLine($"Reference  {name} {digest}");
         }
 
-        foreach (var method in facts.Methods.Where(m => m.IsStatic && m.HasBody))
+        foreach (var method in facts.Methods.Where(m => m.HasBody))
         {
             Console.Out.WriteLine($"{method.Token}  {method.Signature}");
         }

@@ -1,0 +1,77 @@
+using Selvage.Backend.Lean;
+using Selvage.Frontend.Emit;
+using Selvage.Frontend.Ir;
+
+namespace Selvage.Cli.Pipeline;
+
+/// <summary>
+/// The proof file a rule gets for the bytes of an assembly, or why it gets none. It is a pure function of the contract, the
+/// assembly and the source text; the run that proves and the decision that checks use the same one.
+/// </summary>
+/// <param name="Hull">The proof file.</param>
+/// <param name="Strategy">The strategy that generated it.</param>
+/// <param name="Unsupported">What lies outside the model.</param>
+/// <param name="Uncovered">What the automation does not cover.</param>
+/// <param name="Program">For a rule about objects: the method with everything it reaches, also without a proof file.</param>
+internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsupported, string? Uncovered, ProgramImage? Program = null)
+{
+    /// <summary>The proof about a method and everything it can reach (ADR-05).</summary>
+    public const string ProgramStrategy = "program";
+
+    /// <summary>
+    /// A static method on values whose C# form the automation knows and whose body needs no other method is proven in the model
+    /// of a single method (ADR-04). Everything else is a program.
+    /// </summary>
+    public static ProofPlan For(IrRule bound, CodeRule? source, byte[] image, int methodToken)
+    {
+        if (source is null)
+        {
+            return new ProofPlan(null, "", null, "the contract project does not declare the rule with [Verify] at the method, so there is no source code to generate a proof from");
+        }
+
+        if (bound.Target.IsScalar && source.AutoProof is { } proof && CilExtractor.Extract(image, methodToken).Extraction is { Decoding.Method: { } method } single
+            && CilPaths.Invalid(method, bound.Target.Parameters.Select(Width).ToList(), Width(bound.Target.Returns)) is null)
+        {
+            return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof, source.AutoProofPreamble), source.AutoProofStrategy, null, null);
+        }
+
+        var named = bound.Observed.SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
+        var program = ProgramExtractor.Extract(image, methodToken, named.Values);
+        if (program.Image is not { } read)
+        {
+            return new ProofPlan(null, "", program.Unsupported, null);
+        }
+
+        // The rule names classes, the program their tokens. Which is which follows from the signature of the method itself.
+        var entry = read.Methods[0];
+        var slots = bound.Target.Arguments.Zip(entry.Parameters).ToList();
+        if (entry.Returns is { } returns)
+        {
+            slots.Add((bound.Target.Result, returns));
+        }
+
+        if (entry.Parameters.Count != bound.Target.Arguments.Count || bound.Target.Result.IsVoid != (entry.Returns is null) || slots.Exists(s => !Fits(s.First, s.Second)))
+        {
+            return new ProofPlan(null, "", "the DLL declares other parameter or return types than the contract", null);
+        }
+
+        if (program.Uncovered is { } uncovered)
+        {
+            return new ProofPlan(null, "", null, uncovered, read);
+        }
+
+        var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);
+        var contract = LeanEmitter.ProgramContract(bound, name => ProgramText.Token(classes[name]), field => ProgramText.Token(program.Named[named[field]]));
+        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, program.Fuel), ProgramStrategy, null, null, read);
+    }
+
+    private static CilWidth Width(IrType type) => type == IrType.Int64 ? CilWidth.W64 : CilWidth.W32;
+
+    private static bool Fits(IrSlot slot, ProgramKind kind) => slot.Scalar switch
+    {
+        IrType.Bool => kind.Shape == ProgramShape.Bool,
+        IrType.Int32 => kind.Shape == ProgramShape.Int32,
+        IrType.Int64 => kind.Shape == ProgramShape.Int64,
+        _ => kind.Shape == ProgramShape.Reference && kind.Class != 0,
+    };
+}

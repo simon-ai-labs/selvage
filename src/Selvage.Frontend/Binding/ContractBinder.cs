@@ -13,10 +13,13 @@ namespace Selvage.Frontend.Binding
     /// <summary>A bound rule together with its source location. The source location is purely diagnostic information.</summary>
     public sealed class BoundRule
     {
-        public BoundRule(IrRule rule, Location location, IMethodSymbol targetSymbol)
+        public BoundRule(IrRule rule, Location location, IMethodSymbol targetSymbol, IReadOnlyList<(IrExpr Condition, Location Location)>? postconditions = null)
         {
-            Rule = rule; Location = location; TargetSymbol = targetSymbol;
+            Rule = rule; Location = location; TargetSymbol = targetSymbol; Postconditions = postconditions ?? new (IrExpr, Location)[0];
         }
+
+        /// <summary>For a rule about objects: every postcondition with the place where it is written.</summary>
+        public IReadOnlyList<(IrExpr Condition, Location Location)> Postconditions { get; }
 
         public IrRule Rule { get; }
         public Location Location { get; }
@@ -59,6 +62,7 @@ namespace Selvage.Frontend.Binding
             // Contracts on methods ([Verify] with Spec calls) are lowered into the same call chain.
             var lowering = AttributeContracts.Lower(compilation, diagnostics.Add, cancellationToken);
             compilation = lowering.Compilation;
+            rules.AddRange(lowering.Direct);
             var broken = new HashSet<string?>();
             if (lowering.Tree != null)
             {
@@ -169,7 +173,7 @@ namespace Selvage.Frontend.Binding
             IrTarget? irTarget = null;
             if (target != null)
             {
-                irTarget = BindTarget(target, id, ruleCall.Instance!.Syntax.GetLocation(), Report);
+                irTarget = BindTarget(target, id, ruleCall.Instance!.Syntax.GetLocation(), false, Report);
             }
 
             // 3. Clauses: the call chain above Rule.
@@ -241,7 +245,7 @@ namespace Selvage.Frontend.Binding
         /// </summary>
         internal static bool Accepts(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report)
         {
-            if (BindTarget(method, id, location, report) is not { } target)
+            if (BindTarget(method, id, location, false, report) is not { } target)
             {
                 return false;
             }
@@ -252,12 +256,12 @@ namespace Selvage.Frontend.Binding
 
         /// <summary>Target of a rule declared via attribute; <c>null</c> if the method lies outside the profile.</summary>
         public static IrTarget? TargetOf(IMethodSymbol method, System.Action<string>? problem = null)
-            => BindTarget(method, "?", Location.None, d => problem?.Invoke(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
+            => BindTarget(method, "?", Location.None, true, d => problem?.Invoke(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
 
-        private static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, System.Action<Diagnostic> report)
+        private static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, bool objects, System.Action<Diagnostic> report)
         {
             string? problem = null;
-            if (!method.IsStatic)
+            if (!objects && !method.IsStatic)
             {
                 problem = "'" + method.Name + "' is not a static method";
             }
@@ -278,33 +282,102 @@ namespace Selvage.Frontend.Binding
                 problem = "ref, out and in parameters are not allowed";
             }
 
-            var parameters = new List<IrType>();
-            if (problem is null)
+            else if (!method.IsStatic && !IsObjectClass(method.ContainingType, method.ContainingAssembly))
             {
-                foreach (var p in method.Parameters)
-                {
-                    var t = MapType(p.Type);
-                    problem = Outside("parameter type ", p.Type, method.ContainingAssembly);
-                    if (t is null || problem != null)
-                    {
-                        break;
-                    }
-
-                    parameters.Add(t.Value);
-                }
+                problem = "'" + method.ContainingType.ToDisplayString() + "' is not a class; instance methods of structs and interfaces are outside the profile";
             }
 
-            var returns = MapType(method.ReturnType);
-            problem ??= Outside("return type ", method.ReturnType, method.ContainingAssembly);
+            var parameters = new List<IrSlot>();
+            foreach (var p in problem is null ? method.Parameters : ImmutableArray<IParameterSymbol>.Empty)
+            {
+                problem = Outside("parameter type ", p.Type, method.ContainingAssembly, objects);
+                if (problem != null)
+                {
+                    break;
+                }
 
+                parameters.Add(Slot(p.Type));
+            }
+
+            problem ??= objects && method.ReturnsVoid ? null : Outside("return type ", method.ReturnType, method.ContainingAssembly, objects);
             if (problem != null)
             {
                 report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, location, id, problem));
                 return null;
             }
 
-            return new IrTarget(method.ContainingAssembly.Name, MetadataName(method.ContainingType), method.MetadataName, parameters, returns!.Value,
-                method.Parameters.Select(p => ClrName(p.Type)).ToList(), ClrName(method.ReturnType));
+            return new IrTarget(method.ContainingAssembly.Name, MetadataName(method.ContainingType), method.MetadataName, !method.IsStatic, parameters,
+                method.ReturnsVoid ? IrSlot.Void : Slot(method.ReturnType));
+        }
+
+        private static IrSlot Slot(ITypeSymbol type)
+            => MapType(type) is { } scalar ? IrSlot.Of(scalar, type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : null) : IrSlot.Class(MetadataName((INamedTypeSymbol)type));
+
+        /// <summary>
+        /// True for a method whose rule can speak about objects: an instance method, or one that takes or returns an
+        /// object or returns nothing. All others keep the rule on values alone.
+        /// </summary>
+        internal static bool IsAboutObjects(IMethodSymbol method)
+            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => IsObjectClass(t, method.ContainingAssembly));
+
+        /// <summary>A class whose objects the model describes: declared in this assembly, without type parameters, and no delegate.</summary>
+        internal static bool IsObjectClass(ITypeSymbol? type, IAssemblySymbol assembly)
+        {
+            if (!(type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsStatic: false }) || !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, assembly))
+            {
+                return false;
+            }
+
+            for (var outer = (INamedTypeSymbol)type; outer != null; outer = outer.ContainingType)
+            {
+                if (outer.IsGenericType)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Binds a rule about objects. Its clauses are read where they stand in the method, because only there the private fields
+        /// they may name are accessible.
+        /// </summary>
+        internal static BoundRule? BindObjects(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report)
+        {
+            if (BindTarget(method, id, location, true, report) is not { } target)
+            {
+                return null;
+            }
+
+            var translator = new ObjectTranslator(id, target, method, report);
+            IrExpr? requires = null, ensures = null;
+            var postconditions = new List<(IrExpr, Location)>();
+            var complete = true;
+            foreach (var clause in clauses)
+            {
+                if (translator.TranslateClause(clause) is not { } condition)
+                {
+                    complete = false;
+                }
+                else if (((IInvocationOperation)clause!).TargetMethod.Name == "Requires")
+                {
+                    requires = requires is null ? condition : IrExpr.Binary(IrOp.And, IrType.Bool, false, requires, condition);
+                }
+                else
+                {
+                    postconditions.Add((condition, ((IInvocationOperation)clause).Arguments[0].Syntax.GetLocation()));
+                    ensures = ensures is null ? condition : IrExpr.Binary(IrOp.And, IrType.Bool, false, ensures, condition);
+                }
+            }
+
+            if (!complete)
+            {
+                return null;
+            }
+
+            var rule = new IrRule(id, target, requires, ensures!, translator.Observations);
+            return IrTypeChecker.Check(rule) is { Count: 0 } ? new BoundRule(rule, location, method, postconditions) : throw new System.InvalidOperationException("The bound rule " + id + " is not well typed.");
         }
 
         /// <summary>
@@ -312,22 +385,24 @@ namespace Selvage.Frontend.Binding
         /// integer of its underlying type and may hold any value of it, not only the named ones. It
         /// has to be declared in the same assembly, because only there the DLL itself states the underlying type.
         /// </summary>
-        private static string? Outside(string what, ITypeSymbol type, IAssemblySymbol assembly)
+        private static string? Outside(string what, ITypeSymbol type, IAssemblySymbol assembly, bool objects = false)
         {
+            if (objects && IsObjectClass(type, assembly))
+            {
+                return null;
+            }
+
             if (MapType(type) is null)
             {
                 return type is INamedTypeSymbol { EnumUnderlyingType: { } underlying }
                     ? what + type.ToDisplayString() + " is an enum over " + underlying.ToDisplayString() + "; only enums over int and long are in the profile"
-                    : what + type.ToDisplayString() + " is outside the profile (bool, int, long, enum)";
+                    : what + type.ToDisplayString() + " is outside the profile (bool, int, long, enum" + (objects ? ", non-generic class of the same assembly)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, assembly)
                 ? what + type.ToDisplayString() + " is an enum of another assembly; only enums of the same assembly are in the profile"
                 : null;
         }
-
-        private static string ClrName(ITypeSymbol type)
-            => type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : IrTarget.ClrName(MapType(type)!.Value);
 
         /// <summary>The type itself, or the underlying type of an enum: in the DLL an enum value is just this integer.</summary>
         public static SpecialType Underlying(ITypeSymbol? type)
@@ -385,11 +460,11 @@ namespace Selvage.Frontend.Binding
     }
 
     /// <summary>Translates a bound lambda body node by node into the contract representation.</summary>
-    internal sealed class ExpressionTranslator
+    internal class ExpressionTranslator
     {
-        private readonly string _rule;
-        private readonly IrTarget _target;
-        private readonly System.Action<Diagnostic> _report;
+        protected readonly string _rule;
+        protected readonly IrTarget _target;
+        protected readonly System.Action<Diagnostic> _report;
         private readonly Dictionary<ISymbol, IrExpr> _parameters = new Dictionary<ISymbol, IrExpr>(SymbolEqualityComparer.Default);
 
         public ExpressionTranslator(string rule, IrTarget target, System.Action<Diagnostic> report)
@@ -459,7 +534,7 @@ namespace Selvage.Frontend.Binding
             }
         }
 
-        private IrExpr? Translate(IOperation op)
+        protected virtual IrExpr? Translate(IOperation op)
         {
             if (op.Type?.TypeKind == TypeKind.Dynamic || op is IDynamicInvocationOperation || op is IDynamicMemberReferenceOperation)
             {
@@ -723,12 +798,12 @@ namespace Selvage.Frontend.Binding
             }
         }
 
-        private void Unsupported(SyntaxNode syntax, string what)
+        protected void Unsupported(SyntaxNode syntax, string what)
             => _report(Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, syntax.GetLocation(), _rule, what));
 
         private static string Show(ITypeSymbol? type) => type?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat) ?? "?";
 
-        private static string Describe(IOperation op)
+        protected static string Describe(IOperation op)
         {
             var text = op.Syntax.ToString();
             return text.Length > 60 ? text.Substring(0, 57) + "..." : text;

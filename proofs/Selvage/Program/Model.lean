@@ -82,7 +82,7 @@ structure Class where
   deriving DecidableEq, Repr
 
 /-- A method with its body. `params` begins with `this` for an instance method. `isVirtual` says that a class
-    may override it: it is virtual, and neither the method nor its class is final. -/
+    may override it: it is virtual, and neither the method nor its class is final. An abstract method has an empty `body`. -/
 structure Method where
   token : Nat
   owner : Nat

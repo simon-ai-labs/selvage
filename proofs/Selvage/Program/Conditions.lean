@@ -327,7 +327,12 @@ theorem place_sound {q : Place} {w : SWorld} {W : World} {k : Option SVal → SW
       refine ⟨r, w', h1, h2, h3, h4, ?_⟩
       revert hat; unfold Place.at
       cases q.root <;> intro hat <;> simp only at hat ⊢ <;> rw [hat] <;> exact h5
-  · exact h.elim
+  · rename_i hstart
+    refine ⟨none, w, .refl w, hr, (by intro u hu; cases hu), h, ?_⟩
+    have hat : (match q.root with | .arg n => (viewOf E args W result).args[n]? | .result => (viewOf E args W result).result) = none := by
+      split at hstart <;> simp only [viewOf, *, List.getElem?_map, Option.map_none]
+    revert hat; unfold Place.at
+    cases q.root <;> intro hat <;> simp only at hat ⊢ <;> rw [hat] <;> rfl
 
 theorem valueTerm_sound {n : Nat} {ty : Ty} {v : SVal} {t : Term} (hv : v.Ok E n) (h : valueTerm ty v = some t) :
     ∃ x, toVal ty (v.den E) = some x ∧ ValRep E ty t x := by

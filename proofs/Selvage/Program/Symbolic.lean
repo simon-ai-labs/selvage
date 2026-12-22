@@ -477,7 +477,7 @@ def placeVC (args : List SVal) (result : Option SVal) (q : Place) (w : SWorld) (
   | some start => match q.old, start with
     | true, .new _ => .fail
     | _, _ => derefVC params p q.old start q.fields w k
-  | none => .fail
+  | none => k none w
 
 def valueTerm : Ty → SVal → Option Term
   | .bool, .i32 t => t.asFlag

@@ -142,9 +142,9 @@ def successors : List (Nat × Instr × Nat) → Nat
   | (_, .switch ts, _) :: rest => ts.length + 1 + successors rest
   | _ :: rest => 2 + successors rest
 
-/-- Every path through every method of the image is valid code. -/
+/-- Every path through every method of the image that has a body is valid code. -/
 def Program.valid (p : Program) : Bool :=
-  p.image.methods.all fun m => match assoc p.codes m.token with
+  p.image.methods.all fun m => m.body == [] || match assoc p.codes m.token with
     | some c => consistent p.image m c (shapes p.image m c (successors c.instrs) [(0, [])] [])
     | none => false
 

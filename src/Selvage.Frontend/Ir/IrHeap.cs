@@ -1,0 +1,85 @@
+using System.Collections.Generic;
+using System.Linq;
+
+namespace Selvage.Frontend.Ir
+{
+    /// <summary>
+    /// An object of a concrete input or output: its class and the content of the fields that matter. A value is an
+    /// <see cref="IrValue"/>, another object, or null for the null reference. The same number means the same object, before and after a call.
+    /// </summary>
+    public sealed class IrObject
+    {
+        public IrObject(int id, string type)
+        {
+            Id = id; Type = type;
+        }
+
+        public int Id { get; }
+        public string Type { get; }
+        public Dictionary<IrField, object?> Fields { get; } = new Dictionary<IrField, object?>();
+    }
+
+    /// <summary>What a rule about objects can see of one call.</summary>
+    public sealed class IrCall
+    {
+        private readonly object? result;
+        private readonly bool returned;
+
+        private IrCall(IReadOnlyList<object?> before, IReadOnlyList<object?> after, bool returned, object? result)
+        {
+            Before = before; After = after; this.returned = returned; this.result = result;
+        }
+
+        /// <summary>The arguments with their objects before the call.</summary>
+        public IReadOnlyList<object?> Before { get; }
+
+        /// <summary>The same arguments with their objects after the call.</summary>
+        public IReadOnlyList<object?> After { get; }
+
+        public static IrCall Entered(IReadOnlyList<object?> arguments) => new IrCall(arguments, arguments, false, null);
+        public static IrCall Returned(IReadOnlyList<object?> before, IReadOnlyList<object?> after, object? result) => new IrCall(before, after, true, result);
+
+        /// <summary>
+        /// The values of the observations, as <c>Observation.read</c> in proofs/Selvage/Program/Rule.lean gives them. A place that does not
+        /// exist is an error.
+        /// </summary>
+        public IReadOnlyList<IrValue> Read(IrRule rule) => rule.Observed.Select(Read).ToList();
+
+        public IrValue Read(IrObservation observation)
+        {
+            if (!TryFind(observation.Place, out var first))
+            {
+                return IrValue.Overflow;
+            }
+
+            switch (observation.Kind)
+            {
+                case IrObservationKind.Value:
+                    return first is IrValue value ? value : IrValue.Overflow;
+                case IrObservationKind.IsNull:
+                    return IrValue.Of(first is null);
+                default:
+                    return TryFind(observation.Other!, out var second) ? IrValue.Of((first as IrObject)?.Id == (second as IrObject)?.Id) : IrValue.Overflow;
+            }
+        }
+
+        private bool TryFind(IrPlace place, out object? value)
+        {
+            value = place.Root == IrPlace.ResultRoot ? result : (place.Old ? Before : After)[place.Root];
+            if (place.Root == IrPlace.ResultRoot && !returned)
+            {
+                return false;
+            }
+
+            foreach (var field in place.Fields)
+            {
+                if (!(value is IrObject at) || !at.Fields.TryGetValue(field, out value))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+    }
+}

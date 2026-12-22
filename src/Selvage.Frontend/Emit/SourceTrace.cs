@@ -43,6 +43,15 @@ namespace Selvage.Frontend.Emit
         {
         }
 
+        /// <summary>A <c>break</c> on its way to the switch around it.</summary>
+        private sealed class Break : Exception
+        {
+        }
+
+        /// <summary>The null reference; the environment holds no null.</summary>
+        private static readonly object Null = new object();
+
+        private readonly Compilation compilation;
         private readonly IMethodSymbol method;
         private readonly IBlockOperation body;
         private readonly List<IAnonymousFunctionOperation> ensures = new List<IAnonymousFunctionOperation>();
@@ -50,8 +59,9 @@ namespace Selvage.Frontend.Emit
         private IAnonymousFunctionOperation? state;
         private int initial = -1, states, actions;
 
-        private SourceTrace(IMethodSymbol method, IBlockOperation body)
+        private SourceTrace(Compilation compilation, IMethodSymbol method, IBlockOperation body)
         {
+            this.compilation = compilation;
             this.method = method;
             this.body = body;
         }
@@ -60,19 +70,12 @@ namespace Selvage.Frontend.Emit
 
         public static SourceTrace? For(IMethodSymbol method, Compilation compilation)
         {
-            var syntax = method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
-            if (syntax is null || !(compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax) is IMethodBodyOperation whole))
+            if (Body(method, compilation) is not { } block)
             {
                 return null;
             }
 
-            var block = whole.BlockBody ?? whole.ExpressionBody;
-            if (block is null)
-            {
-                return null;
-            }
-
-            var trace = new SourceTrace(method, block);
+            var trace = new SourceTrace(compilation, method, block);
             foreach (var call in block.Operations.OfType<IExpressionStatementOperation>().Select(s => s.Operation).OfType<IInvocationOperation>())
             {
                 if (call.TargetMethod.ContainingType?.Name != "Spec" || call.TargetMethod.ContainingNamespace?.ToDisplayString() != "Selvage" || call.Arguments.Length != 1)
@@ -107,6 +110,54 @@ namespace Selvage.Frontend.Emit
             return trace;
         }
 
+        private static IBlockOperation? Body(IMethodSymbol method, Compilation compilation)
+            => method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is { } syntax && compilation.ContainsSyntaxTree(syntax.SyntaxTree)
+                && compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax) is IMethodBodyOperation whole ? whole.BlockBody ?? whole.ExpressionBody : null;
+
+        /// <summary>
+        /// Where the method leaves for these objects, or null if the source text does not say it clearly. The arguments begin with
+        /// <c>this</c> for an instance method; their objects are changed as the method does it.
+        /// </summary>
+        public Place? Leaves(IReadOnlyList<object?> arguments)
+        {
+            var environment = new Dictionary<ISymbol, object>(SymbolEqualityComparer.Default);
+            var values = arguments.Select(FromHeap).ToList();
+            if (!method.IsStatic)
+            {
+                environment[method] = values[0];
+                values.RemoveAt(0);
+            }
+
+            for (var i = 0; i < values.Count; i++)
+            {
+                environment[method.Parameters[i]] = values[i];
+            }
+
+            try
+            {
+                return Run(body.Operations, environment, method, 0) is { } reached ? At(reached.Syntax) : null;
+            }
+            catch (Stop)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>The place of a clause for the message.</summary>
+        public static Place At(Location location) => At(location.SourceTree!.GetRoot().FindNode(location.SourceSpan, getInnermostNodeForTie: true));
+
+        /// <summary>The value of a field for the reader, with the name of an enum value.</summary>
+        public string DisplayField(Ir.IrField field, string value)
+        {
+            var type = compilation.GetTypeByMetadataName(field.DeclaringType.Replace('/', '+'))?.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(f => f.MetadataName == field.Name)?.Type;
+            return type is null ? value : Display(type, value);
+        }
+
+        private static object FromHeap(object? value) => value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : (long)scalar.Number : value ?? Null;
+
+        private static object? ToHeap(object value)
+            => value is bool flag ? Ir.IrValue.Of(flag) : value is long number ? Ir.IrValue.Of(number) : ReferenceEquals(value, Null) ? null : value;
+
         /// <summary>Explains the input <paramref name="arguments"/> with the value returned by the DLL.</summary>
         public Explanation Explain(IReadOnlyList<string> arguments, string actual)
         {
@@ -130,7 +181,7 @@ namespace Selvage.Frontend.Emit
 
             try
             {
-                var reached = Run(body.Operations, environment);
+                var reached = Run(body.Operations, environment, method, 0);
                 if (reached != null)
                 {
                     explanation.Return = At(reached.Syntax);
@@ -199,8 +250,7 @@ namespace Selvage.Frontend.Emit
         {
             var scope = new Dictionary<ISymbol, object>(environment, SymbolEqualityComparer.Default);
             scope[clause.Symbol.Parameters[0]] = result;
-            var returned = Run(clause.Body.Operations, scope);
-            return returned?.ReturnedValue != null && Evaluate(returned.ReturnedValue, scope) is bool holds && holds;
+            return Run(clause.Body.Operations, scope, clause.Symbol, 0) is IReturnOperation { ReturnedValue: { } value } && Evaluate(value, scope) is bool holds && holds;
         }
 
         /// <summary>
@@ -293,41 +343,172 @@ namespace Selvage.Frontend.Emit
             return "action " + action.ToString(CultureInfo.InvariantCulture);
         }
 
-        private static IReturnOperation? Run(IEnumerable<IOperation> statements, Dictionary<ISymbol, object> environment)
+        /// <summary>The return or throw that the statements reach, or null if they run to their end.</summary>
+        private IOperation? Run(IEnumerable<IOperation> statements, Dictionary<ISymbol, object> environment, IMethodSymbol owner, int depth)
         {
             foreach (var statement in statements)
             {
+                IOperation? reached = null;
                 switch (statement)
                 {
                     case IReturnOperation returned:
                         return returned;
+                    case IThrowOperation thrown:
+                        return thrown;
+                    case IExpressionStatementOperation { Operation: IThrowOperation thrown }:
+                        return thrown;
                     case IBlockOperation block:
-                        if (Run(block.Operations, environment) is IReturnOperation inner)
-                        {
-                            return inner;
-                        }
-
+                        reached = Run(block.Operations, environment, owner, depth);
                         break;
                     case IConditionalOperation branch:
-                        var taken = Evaluate(branch.Condition, environment) is bool yes && yes ? branch.WhenTrue : branch.WhenFalse;
-                        if (taken != null && Run(new[] { taken }, environment) is IReturnOperation chosen)
+                        var taken = Evaluate(branch.Condition, environment, depth) is bool yes && yes ? branch.WhenTrue : branch.WhenFalse;
+                        reached = taken is null ? null : Run(new[] { taken }, environment, owner, depth);
+                        break;
+                    case ISwitchOperation choice:
+                        reached = Switch(choice, environment, owner, depth);
+                        break;
+                    case IBranchOperation { BranchKind: BranchKind.Break }:
+                        throw new Break();
+                    case IVariableDeclarationGroupOperation declarations:
+                        foreach (var variable in declarations.Declarations.SelectMany(d => d.Declarators))
                         {
-                            return chosen;
+                            if ((variable.Initializer ?? ((IVariableDeclarationOperation)variable.Parent!).Initializer) is { } initializer)
+                            {
+                                environment[variable.Symbol] = Evaluate(initializer.Value, environment, depth);
+                            }
                         }
 
                         break;
-                    case IExpressionStatementOperation expression when expression.Operation is IInvocationOperation call
-                        && call.TargetMethod.ContainingType?.Name == "Spec":
+                    case IEmptyOperation _:
+                    case ILocalFunctionOperation _:
+                    case IExpressionStatementOperation { Operation: IInvocationOperation { TargetMethod: { ContainingType: { Name: "Spec" } } } }:
+                        break;
+                    case IExpressionStatementOperation { Operation: IAssignmentOperation or IIncrementOrDecrementOperation } change:
+                        Evaluate(change.Operation, environment, depth);
+                        break;
+                    case IExpressionStatementOperation { Operation: IInvocationOperation call }:
+                        Call(call, environment, depth);
                         break;
                     default:
                         throw new Stop();
+                }
+
+                if (reached != null)
+                {
+                    return reached;
                 }
             }
 
             return null;
         }
 
-        private static object Evaluate(IOperation operation, Dictionary<ISymbol, object> environment)
+        private IOperation? Switch(ISwitchOperation choice, Dictionary<ISymbol, object> environment, IMethodSymbol owner, int depth)
+        {
+            var value = Evaluate(choice.Value, environment, depth);
+            bool Selects(ICaseClauseOperation clause)
+            {
+                switch (clause)
+                {
+                    case ISingleValueCaseClauseOperation single:
+                        return Same(value, Evaluate(single.Value, environment, depth));
+                    case IPatternCaseClauseOperation pattern:
+                        return Matches(value, pattern.Pattern, environment, depth) && (pattern.Guard is null || (bool)Evaluate(pattern.Guard, environment, depth));
+                    case IDefaultCaseClauseOperation _:
+                        return false;
+                    default:
+                        throw new Stop();
+                }
+            }
+
+            var chosen = choice.Cases.FirstOrDefault(c => c.Clauses.Any(Selects)) ?? choice.Cases.FirstOrDefault(c => c.Clauses.Any(l => l is IDefaultCaseClauseOperation));
+            try
+            {
+                return chosen is null ? null : Run(chosen.Body, environment, owner, depth);
+            }
+            catch (Break)
+            {
+                return null;
+            }
+        }
+
+        private static bool Same(object left, object right) => left is Ir.IrObject || right is Ir.IrObject ? ReferenceEquals(left, right) : Equals(left, right);
+
+        private bool Matches(object value, IPatternOperation pattern, Dictionary<ISymbol, object> environment, int depth)
+        {
+            switch (pattern)
+            {
+                case IDiscardPatternOperation _:
+                    return true;
+                case IConstantPatternOperation constant:
+                    return Same(value, Evaluate(constant.Value, environment, depth));
+                case INegatedPatternOperation not:
+                    return !Matches(value, not.Pattern, environment, depth);
+                case IBinaryPatternOperation both:
+                    return both.OperatorKind == BinaryOperatorKind.And
+                        ? Matches(value, both.LeftPattern, environment, depth) && Matches(value, both.RightPattern, environment, depth)
+                        : Matches(value, both.LeftPattern, environment, depth) || Matches(value, both.RightPattern, environment, depth);
+                case IRelationalPatternOperation relation:
+                    return Operate(relation.OperatorKind, value, Evaluate(relation.Value, environment, depth), relation.Value.Type) is bool holds && holds;
+                case IDeclarationPatternOperation { MatchesNull: true, DeclaredSymbol: { } variable }:
+                    environment[variable] = value;
+                    return true;
+                default:
+                    throw new Stop();
+            }
+        }
+
+        /// <summary>Runs a called method whose source text is at hand, for its value and its changes to objects.</summary>
+        private object Call(IInvocationOperation call, Dictionary<ISymbol, object> environment, int depth)
+        {
+            if (depth > 20 || call.IsVirtual || Body(call.TargetMethod, compilation) is not { } called)
+            {
+                throw new Stop();
+            }
+
+            var inner = new Dictionary<ISymbol, object>(SymbolEqualityComparer.Default);
+            if (call.Instance != null)
+            {
+                inner[call.TargetMethod] = Evaluate(call.Instance, environment, depth);
+            }
+
+            foreach (var argument in call.Arguments)
+            {
+                inner[argument.Parameter!] = Evaluate(argument.Value, environment, depth);
+            }
+
+            // What throws there leaves this method in the middle of an expression.
+            return Run(called.Operations, inner, call.TargetMethod, depth + 1) switch
+            {
+                IReturnOperation { ReturnedValue: { } value } => Evaluate(value, inner, depth + 1),
+                IThrowOperation _ => throw new Stop(),
+                _ => Null,
+            };
+        }
+
+        private object Assign(IOperation target, object value, Dictionary<ISymbol, object> environment, int depth)
+        {
+            switch (target)
+            {
+                case ILocalReferenceOperation local:
+                    environment[local.Local] = value;
+                    return value;
+                case IParameterReferenceOperation parameter:
+                    environment[parameter.Parameter] = value;
+                    return value;
+                case IMemberReferenceOperation { Instance: { } owner } member when FieldOf(member) is { } field && Evaluate(owner, environment, depth) is Ir.IrObject at:
+                    at.Fields[field] = ToHeap(value);
+                    return value;
+                default:
+                    throw new Stop();
+            }
+        }
+
+        private static Ir.IrField? FieldOf(IMemberReferenceOperation member)
+            => (member is IPropertyReferenceOperation property ? Binding.ObjectTranslator.Stored(property.Property) : (member as IFieldReferenceOperation)?.Field) is { } field
+                ? new Ir.IrField(Binding.ContractBinder.MetadataName(field.ContainingType), field.MetadataName)
+                : null;
+
+        private object Evaluate(IOperation operation, Dictionary<ISymbol, object> environment, int depth = 0)
         {
             operation = Unwrap(operation);
             if (operation.ConstantValue.HasValue)
@@ -340,6 +521,8 @@ namespace Selvage.Frontend.Emit
                         return (long)narrow;
                     case long wide:
                         return wide;
+                    case null:
+                        return Null;
                 }
             }
 
@@ -347,9 +530,33 @@ namespace Selvage.Frontend.Emit
             {
                 case IParameterReferenceOperation parameter when environment.TryGetValue(parameter.Parameter, out var value):
                     return value;
+                case ILocalReferenceOperation local when environment.TryGetValue(local.Local, out var held):
+                    return held;
+                case IInstanceReferenceOperation _ when environment.FirstOrDefault(e => e.Key is IMethodSymbol).Value is { } self:
+                    return self;
+                case IMemberReferenceOperation { Instance: { } owner } member when FieldOf(member) is { } field:
+                    return Evaluate(owner, environment, depth) is Ir.IrObject at && at.Fields.TryGetValue(field, out var content) ? FromHeap(content) : throw new Stop();
+                case ISimpleAssignmentOperation assignment:
+                    return Assign(assignment.Target, Evaluate(assignment.Value, environment, depth), environment, depth);
+                case ICompoundAssignmentOperation { OperatorMethod: null } compound:
+                    return Assign(compound.Target, Operate(compound.OperatorKind, Evaluate(compound.Target, environment, depth), Evaluate(compound.Value, environment, depth), compound.Type), environment, depth);
+                case IIncrementOrDecrementOperation { OperatorMethod: null } step:
+                    var before = Evaluate(step.Target, environment, depth);
+                    var after = Assign(step.Target, Operate(step.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract, before, 1L, step.Type), environment, depth);
+                    return step.IsPostfix ? before : after;
+                case IInvocationOperation call:
+                    return Call(call, environment, depth);
+                case IIsPatternOperation test:
+                    return Matches(Evaluate(test.Value, environment, depth), test.Pattern, environment, depth);
+                case ISwitchExpressionOperation choose:
+                    var subject = Evaluate(choose.Value, environment, depth);
+                    var arm = choose.Arms.FirstOrDefault(a => Matches(subject, a.Pattern, environment, depth) && (a.Guard is null || (bool)Evaluate(a.Guard, environment, depth)));
+                    return Evaluate((arm ?? throw new Stop()).Value, environment, depth);
+                case IConversionOperation { OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true } } widening:
+                    return Evaluate(widening.Operand, environment, depth);
                 case IConversionOperation conversion:
                     // Only what keeps the value; a narrowed or foreign value would lead to the wrong return.
-                    var converted = Evaluate(conversion.Operand, environment);
+                    var converted = Evaluate(conversion.Operand, environment, depth);
                     return Binding.ContractBinder.MapType(conversion.Type) switch
                     {
                         Ir.IrType.Bool when converted is bool => converted,
@@ -358,80 +565,88 @@ namespace Selvage.Frontend.Emit
                         _ => throw new Stop(),
                     };
                 case IUnaryOperation not when not.OperatorKind == UnaryOperatorKind.Not:
-                    return !(bool)Evaluate(not.Operand, environment);
+                    return !(bool)Evaluate(not.Operand, environment, depth);
                 case IUnaryOperation minus when minus.OperatorKind == UnaryOperatorKind.Minus:
                     // Outside the range the DLL throws or wraps.
-                    var operand = (long)Evaluate(minus.Operand, environment);
+                    var operand = (long)Evaluate(minus.Operand, environment, depth);
                     var least = Binding.ContractBinder.Underlying(minus.Type) == SpecialType.System_Int32 ? int.MinValue : long.MinValue;
                     return operand == least ? throw new Stop() : -operand;
                 case IConditionalOperation choice when choice.WhenFalse != null:
-                    return Evaluate((bool)Evaluate(choice.Condition, environment) ? choice.WhenTrue : choice.WhenFalse, environment);
+                    return Evaluate((bool)Evaluate(choice.Condition, environment) ? choice.WhenTrue : choice.WhenFalse, environment, depth);
                 case IBinaryOperation binary:
                     if (binary.OperatorKind == BinaryOperatorKind.ConditionalAnd)
                     {
-                        return (bool)Evaluate(binary.LeftOperand, environment) && (bool)Evaluate(binary.RightOperand, environment);
+                        return (bool)Evaluate(binary.LeftOperand, environment, depth) && (bool)Evaluate(binary.RightOperand, environment, depth);
                     }
 
                     if (binary.OperatorKind == BinaryOperatorKind.ConditionalOr)
                     {
-                        return (bool)Evaluate(binary.LeftOperand, environment) || (bool)Evaluate(binary.RightOperand, environment);
+                        return (bool)Evaluate(binary.LeftOperand, environment, depth) || (bool)Evaluate(binary.RightOperand, environment, depth);
                     }
 
-                    var left = Evaluate(binary.LeftOperand, environment);
-                    var right = Evaluate(binary.RightOperand, environment);
-                    if (left is bool a && right is bool b)
-                    {
-                        switch (binary.OperatorKind)
-                        {
-                            case BinaryOperatorKind.Equals:
-                                return a == b;
-                            case BinaryOperatorKind.NotEquals:
-                                return a != b;
-                        }
-
-                        throw new Stop();
-                    }
-
-                    if (!(left is long x) || !(right is long y))
-                    {
-                        throw new Stop();
-                    }
-
-                    var narrowed = Binding.ContractBinder.Underlying(binary.Type) == SpecialType.System_Int32;
-                    long Fit(long result) => narrowed && (result < int.MinValue || result > int.MaxValue) ? throw new Stop() : result;
-                    try
-                    {
-                        switch (binary.OperatorKind)
-                        {
-                            case BinaryOperatorKind.Add:
-                                return Fit(checked(x + y));
-                            case BinaryOperatorKind.Subtract:
-                                return Fit(checked(x - y));
-                            case BinaryOperatorKind.Multiply:
-                                return Fit(checked(x * y));
-                            case BinaryOperatorKind.Equals:
-                                return x == y;
-                            case BinaryOperatorKind.NotEquals:
-                                return x != y;
-                            case BinaryOperatorKind.LessThan:
-                                return x < y;
-                            case BinaryOperatorKind.LessThanOrEqual:
-                                return x <= y;
-                            case BinaryOperatorKind.GreaterThan:
-                                return x > y;
-                            case BinaryOperatorKind.GreaterThanOrEqual:
-                                return x >= y;
-                        }
-                    }
-                    catch (OverflowException)
-                    {
-                        throw new Stop();
-                    }
-
-                    throw new Stop();
+                    return Operate(binary.OperatorKind, Evaluate(binary.LeftOperand, environment, depth), Evaluate(binary.RightOperand, environment, depth), binary.Type);
                 default:
                     throw new Stop();
             }
+        }
+
+        private static object Operate(BinaryOperatorKind kind, object left, object right, ITypeSymbol? type)
+        {
+            if (left is Ir.IrObject || right is Ir.IrObject || ReferenceEquals(left, Null) || ReferenceEquals(right, Null))
+            {
+                return kind == BinaryOperatorKind.Equals ? ReferenceEquals(left, right) : kind == BinaryOperatorKind.NotEquals ? !ReferenceEquals(left, right) : throw new Stop();
+            }
+
+            if (left is bool a && right is bool b)
+            {
+                switch (kind)
+                {
+                    case BinaryOperatorKind.Equals:
+                        return a == b;
+                    case BinaryOperatorKind.NotEquals:
+                        return a != b;
+                }
+
+                throw new Stop();
+            }
+
+            if (!(left is long x) || !(right is long y))
+            {
+                throw new Stop();
+            }
+
+            var narrowed = Binding.ContractBinder.Underlying(type) == SpecialType.System_Int32;
+            long Fit(long result) => narrowed && (result < int.MinValue || result > int.MaxValue) ? throw new Stop() : result;
+            try
+            {
+                switch (kind)
+                {
+                    case BinaryOperatorKind.Add:
+                        return Fit(checked(x + y));
+                    case BinaryOperatorKind.Subtract:
+                        return Fit(checked(x - y));
+                    case BinaryOperatorKind.Multiply:
+                        return Fit(checked(x * y));
+                    case BinaryOperatorKind.Equals:
+                        return x == y;
+                    case BinaryOperatorKind.NotEquals:
+                        return x != y;
+                    case BinaryOperatorKind.LessThan:
+                        return x < y;
+                    case BinaryOperatorKind.LessThanOrEqual:
+                        return x <= y;
+                    case BinaryOperatorKind.GreaterThan:
+                        return x > y;
+                    case BinaryOperatorKind.GreaterThanOrEqual:
+                        return x >= y;
+                }
+            }
+            catch (OverflowException)
+            {
+                throw new Stop();
+            }
+
+            throw new Stop();
         }
 
         private static IOperation Unwrap(IOperation operation)

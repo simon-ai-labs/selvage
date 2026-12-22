@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
@@ -62,10 +63,13 @@ namespace Selvage.Frontend.Binding
         private readonly SyntaxTree? _tree;
         private readonly List<Segment> _segments;
 
-        internal Lowering(Compilation compilation, SyntaxTree? tree, List<Segment> segments, ImmutableArray<DeclaredRule> declared)
+        internal Lowering(Compilation compilation, SyntaxTree? tree, List<Segment> segments, ImmutableArray<DeclaredRule> declared, IReadOnlyList<BoundRule> direct)
         {
-            Compilation = compilation; _tree = tree; _segments = segments; Declared = declared;
+            Compilation = compilation; _tree = tree; _segments = segments; Declared = declared; Direct = direct;
         }
+
+        /// <summary>Rules about objects. They name private members, so they are bound where they stand and not in the generated text.</summary>
+        public IReadOnlyList<BoundRule> Direct { get; }
 
         public Compilation Compilation { get; }
         public ImmutableArray<DeclaredRule> Declared { get; }
@@ -152,9 +156,10 @@ namespace Selvage.Frontend.Binding
         {
             var declared = ImmutableArray.CreateBuilder<DeclaredRule>();
             var segments = new List<Lowering.Segment>();
+            var direct = new List<BoundRule>();
             if (compilation.GetTypeByMetadataName("Selvage.VerifyAttribute") is null)
             {
-                return new Lowering(compilation, null, segments, declared.ToImmutable());
+                return new Lowering(compilation, null, segments, declared.ToImmutable(), direct);
             }
 
             var text = new StringBuilder();
@@ -175,28 +180,28 @@ namespace Selvage.Frontend.Binding
                     model ??= compilation.GetSemanticModel(tree);
                     if (model.GetDeclaredSymbol(node, cancellationToken) is IMethodSymbol method)
                     {
-                        Read(compilation, method, node.Identifier.GetLocation(), declared, segments, text, ref count, report);
+                        Read(compilation, method, node.Identifier.GetLocation(), declared, direct, segments, text, ref count, report);
                     }
                 }
             }
 
             if (count == 0)
             {
-                return new Lowering(compilation, null, segments, declared.ToImmutable());
+                return new Lowering(compilation, null, segments, declared.ToImmutable(), direct);
             }
 
             text.Append("}\n");
             var options = compilation.SyntaxTrees.FirstOrDefault()?.Options as CSharpParseOptions ?? CSharpParseOptions.Default;
             var generated = CSharpSyntaxTree.ParseText(text.ToString(), options, "Selvage.Generated.Contracts.g.cs", Encoding.UTF8, cancellationToken);
-            return new Lowering(compilation.AddSyntaxTrees(generated), generated, segments, declared.ToImmutable());
+            return new Lowering(compilation.AddSyntaxTrees(generated), generated, segments, declared.ToImmutable(), direct);
         }
 
         private static void Read(Compilation compilation, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
-            List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report)
+            List<BoundRule> direct, List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report)
         {
             if (IsVerified(method))
             {
-                ReadVerify(compilation, method, location, declared, segments, text, ref count, report);
+                ReadVerify(compilation, method, location, declared, direct, segments, text, ref count, report);
             }
         }
 
@@ -220,6 +225,15 @@ namespace Selvage.Frontend.Binding
                     report(Diagnostic.Create(SelDiagnostics.OrphanedClause, call.GetLocation(), CalledName(call),
                         symbol?.Name ?? "this place"));
                 }
+            }
+
+            // Spec.Old is compiled. Outside a postcondition it would quietly be the present value.
+            var root = tree.GetRoot(cancellationToken);
+            var clauses = new Lazy<List<TextSpan>>(() => SpecCalls(model, root).Select(c => c.Span).ToList());
+            foreach (var call in Calls(model, root, name => name == "Old").Where(c => !clauses.Value.Any(s => s.Contains(c.Span))))
+            {
+                report(Diagnostic.Create(SelDiagnostics.IncompleteRule, call.GetLocation(), model.GetEnclosingSymbol(call.SpanStart, cancellationToken)?.Name ?? "?",
+                    "Spec.Old belongs in Spec.Ensures; here it is an ordinary call that returns the present value"));
             }
         }
 
@@ -259,12 +273,14 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>The calls to <c>Selvage.Spec</c> in the body of a method, in source order.</summary>
-        public static IEnumerable<InvocationExpressionSyntax> SpecCalls(SemanticModel model, SyntaxNode method)
+        public static IEnumerable<InvocationExpressionSyntax> SpecCalls(SemanticModel model, SyntaxNode method) => Calls(model, method, IsClauseName);
+
+        private static IEnumerable<InvocationExpressionSyntax> Calls(SemanticModel model, SyntaxNode method, Func<string, bool> named)
         {
             foreach (var call in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
                 // The name is only a cheap filter before the semantic model is asked; the symbol decides.
-                if (IsClauseName(CalledName(call)) && Called(model, call) is { } target && target.ContainingType?.Name == "Spec"
+                if (named(CalledName(call)) && Called(model, call) is { } target && target.ContainingType?.Name == "Spec"
                     && target.ContainingNamespace?.ToDisplayString() == "Selvage" && target.ContainingAssembly?.Name == Contracts)
                 {
                     yield return call;
@@ -296,19 +312,20 @@ namespace Selvage.Frontend.Binding
         }
 
         private static void ReadVerify(Compilation compilation, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
-            List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report)
+            List<BoundRule> direct, List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report)
         {
             var id = VerifyId(method);
             string? problem = null;
-            if (method.Parameters.Length < 1 || method.Parameters.Length > 5)
+            var objects = ContractBinder.IsAboutObjects(method);
+            if ((method.Parameters.Length < 1 && method.IsStatic) || method.Parameters.Length > 5)
             {
                 problem = "contracts on the method support one to five parameters";
             }
-            else if (!method.IsStatic || method.IsGenericMethod || method.ContainingType.IsGenericType || method.ReturnsVoid)
+            else if (method.IsGenericMethod || method.ContainingType.IsGenericType)
             {
-                problem = "only static, non-generic methods with a return value";
+                problem = "only non-generic methods of non-generic types";
             }
-            else if (!compilation.IsSymbolAccessibleWithin(method, compilation.Assembly) || !Visible(compilation, method.ContainingType))
+            else if (!objects && (!compilation.IsSymbolAccessibleWithin(method, compilation.Assembly) || !Visible(compilation, method.ContainingType)))
             {
                 problem = "the method must be visible within the assembly (at least internal)";
             }
@@ -331,7 +348,7 @@ namespace Selvage.Frontend.Binding
             {
                 int Number(string key) => transition.NamedArguments.Where(a => a.Key == key).Select(a => a.Value.Value as int? ?? 0).FirstOrDefault();
                 int states = Number("StateCount"), actions = Number("ActionCount"), initial = Number("InitialState");
-                if (method.Parameters.Length != 2 || method.Parameters.Any(p => p.Type.SpecialType != SpecialType.System_Int32)
+                if (!method.IsStatic || method.Parameters.Length != 2 || method.Parameters.Any(p => p.Type.SpecialType != SpecialType.System_Int32)
                     || method.ReturnType.SpecialType != SpecialType.System_Int32 || states < 1 || states > 64 || actions < 1 || actions > 64
                     || initial < 0 || initial >= states)
                 {
@@ -409,6 +426,17 @@ namespace Selvage.Frontend.Binding
                 {
                     requires.Add(argument);
                 }
+                else if (name == "Ensures" && method.ReturnsVoid)
+                {
+                    if (!(argument is ParenthesizedLambdaExpressionSyntax { ParameterList: { Parameters: { Count: 0 } }, Body: ExpressionSyntax condition }))
+                    {
+                        report(Diagnostic.Create(SelDiagnostics.IncompleteRule, call.GetLocation(), method.Name,
+                            "the method returns nothing; Spec.Ensures expects a lambda of the form () => condition"));
+                        return;
+                    }
+
+                    ensures.Add(condition);
+                }
                 else if (name == "Ensures")
                 {
                     string? parameter = argument is ParenthesizedLambdaExpressionSyntax wide && wide.ParameterList.Parameters.Count == 1
@@ -461,6 +489,16 @@ namespace Selvage.Frontend.Binding
             }
 
             declared.Add(new DeclaredRule(id, method, location, method.Name, null, null, null, null, 1, new List<DeclaredExample>()));
+
+            if (objects)
+            {
+                if (ContractBinder.BindObjects(method, id, location, calls.Select(c => model.GetOperation(c)), report) is { } rule)
+                {
+                    direct.Add(rule);
+                }
+
+                return;
+            }
 
             // The clauses are judged where the user wrote them: only there do the names mean what the user
             // meant. What is lowered afterwards consists of parameters, constants and operators.

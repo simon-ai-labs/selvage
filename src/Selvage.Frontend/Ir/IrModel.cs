@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Selvage.Frontend.Ir
 {
@@ -83,16 +84,19 @@ namespace Selvage.Frontend.Ir
     /// <summary>Canonical target method of a rule.</summary>
     public sealed class IrTarget
     {
-        private readonly IReadOnlyList<string>? parameterNames;
-        private readonly string? returnName;
-
         /// <param name="parameterNames">Type names in the signature where they differ from the integer behind them (enums).</param>
         /// <param name="returnName">The same for the return type.</param>
         public IrTarget(string assembly, string declaringType, string method, IReadOnlyList<IrType> parameters, IrType returns,
             IReadOnlyList<string>? parameterNames = null, string? returnName = null)
+            : this(assembly, declaringType, method, false, parameters.Select((p, i) => IrSlot.Of(p, parameterNames?[i])).ToList(), IrSlot.Of(returns, returnName))
         {
-            Assembly = assembly; DeclaringType = declaringType; Method = method; Parameters = parameters; Returns = returns;
-            this.parameterNames = parameterNames; this.returnName = returnName;
+        }
+
+        /// <param name="parameters">The declared parameters, without <c>this</c>.</param>
+        public IrTarget(string assembly, string declaringType, string method, bool isInstance, IReadOnlyList<IrSlot> parameters, IrSlot result)
+        {
+            Assembly = assembly; DeclaringType = declaringType; Method = method; IsInstance = isInstance; Declared = parameters; Result = result;
+            Arguments = isInstance ? new[] { IrSlot.Class(declaringType) }.Concat(parameters).ToList() : parameters;
         }
 
         public string Assembly { get; }
@@ -100,23 +104,23 @@ namespace Selvage.Frontend.Ir
         /// <summary>Fully qualified type name in metadata form, nested types with '/'.</summary>
         public string DeclaringType { get; }
         public string Method { get; }
-        public IReadOnlyList<IrType> Parameters { get; }
-        public IrType Returns { get; }
+        public bool IsInstance { get; }
+
+        /// <summary>The declared parameters, without <c>this</c>.</summary>
+        public IReadOnlyList<IrSlot> Declared { get; }
+
+        /// <summary>What a call passes: for an instance method <c>this</c> first.</summary>
+        public IReadOnlyList<IrSlot> Arguments { get; }
+        public IrSlot Result { get; }
+
+        /// <summary>True for a static method on integers and truth values alone. Only then <see cref="Parameters"/> and <see cref="Returns"/> exist.</summary>
+        public bool IsScalar => !IsInstance && Result.Scalar != null && Declared.All(p => p.Scalar != null);
+
+        public IReadOnlyList<IrType> Parameters => Declared.Select(p => p.Scalar ?? throw new InvalidOperationException(p.Name + " is not a value type.")).ToList();
+        public IrType Returns => Result.Scalar ?? throw new InvalidOperationException(Result.Name + " is not a value type.");
 
         /// <summary>Canonical signature, for example <c>System.Int64 N.T::M(System.Int64)</c>.</summary>
-        public string Signature
-        {
-            get
-            {
-                var names = new List<string>();
-                for (var i = 0; i < Parameters.Count; i++)
-                {
-                    names.Add(parameterNames?[i] ?? ClrName(Parameters[i]));
-                }
-
-                return (returnName ?? ClrName(Returns)) + " " + DeclaringType + "::" + Method + "(" + string.Join(",", names) + ")";
-            }
-        }
+        public string Signature => Result.Name + " " + DeclaringType + "::" + Method + "(" + string.Join(",", Declared.Select(p => p.Name)) + ")";
 
         public static string ClrName(IrType type)
         {
@@ -135,9 +139,9 @@ namespace Selvage.Frontend.Ir
     {
         public const string Schema = "selvage.contract-ir/1";
 
-        public IrRule(string id, IrTarget target, IrExpr? requires, IrExpr ensures)
+        public IrRule(string id, IrTarget target, IrExpr? requires, IrExpr ensures, IReadOnlyList<IrObservation>? observations = null)
         {
-            Id = id; Target = target; Requires = requires; Ensures = ensures;
+            Id = id; Target = target; Requires = requires; Ensures = ensures; Observations = observations;
         }
 
         public string Id { get; }
@@ -146,5 +150,15 @@ namespace Selvage.Frontend.Ir
         /// <summary>Precondition, or null for true.</summary>
         public IrExpr? Requires { get; }
         public IrExpr Ensures { get; }
+
+        /// <summary>For a rule about objects: what its parameter nodes read. Null for a rule on values alone, where they are the parameters.</summary>
+        public IReadOnlyList<IrObservation>? Observations { get; }
+
+        /// <summary>The types of the parameter nodes.</summary>
+        public IReadOnlyList<IrType> Inputs => Observations?.Select(o => o.Type).ToList() ?? Target.Parameters;
+
+        /// <summary>The observations, also for a rule on values alone: there each parameter is one.</summary>
+        public IReadOnlyList<IrObservation> Observed
+            => Observations ?? Target.Parameters.Select((p, i) => IrObservation.Value(new IrPlace(i, new IrField[0], true), p)).ToList();
     }
 }

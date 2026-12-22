@@ -1,0 +1,643 @@
+using System.Collections.Immutable;
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using System.Security.Cryptography;
+
+namespace Selvage.Backend.Lean;
+
+/// <summary>A field a contract speaks about: the class that declares it, in metadata form, and its name.</summary>
+public readonly record struct FieldName(string Class, string Name);
+
+/// <summary>
+/// A method together with everything it can reach, read out of exactly these assembly bytes. <see cref="Unsupported"/> says what
+/// lies outside the model; then there is no image. <see cref="Uncovered"/> says what the automation does not cover.
+/// </summary>
+public sealed record ProgramExtraction(string AssemblySha256, int MethodToken, ProgramImage? Image, int Fuel, string? Unsupported, string? Uncovered)
+{
+    /// <summary>The tokens of the fields the contract names.</summary>
+    public IReadOnlyDictionary<FieldName, int> Named { get; init; } = new Dictionary<FieldName, int>();
+}
+
+/// <summary>
+/// Reads a method, the methods of the same assembly it can reach and the tables that say what their metadata tokens
+/// mean (ADR-05). The assembly is treated as data. Lean decodes the bodies itself, but it believes the tables: they are part of
+/// what is trusted. Whatever a table could not state exactly is refused here with a reason.
+/// </summary>
+public static class ProgramExtractor
+{
+    private sealed class Refused(string reason) : Exception(reason);
+
+    /// <param name="named">The fields the contract speaks about; they join those the code uses.</param>
+    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        ArgumentNullException.ThrowIfNull(named);
+        var empty = new ProgramExtraction(Convert.ToHexStringLower(SHA256.HashData(image)), methodToken, null, 0, null, null);
+        try
+        {
+            using var pe = new PEReader(new MemoryStream(image, writable: false));
+            var reader = new Reader(pe, pe.GetMetadataReader());
+            var (program, tokens) = reader.Read(methodToken, named.Distinct().ToList());
+            var analysis = ProgramPaths.Analyze(program);
+            return analysis.Invalid is { } invalid
+                ? empty with { Unsupported = invalid }
+                : empty with { Image = program, Fuel = analysis.Fuel, Named = tokens, Uncovered = analysis.Uncovered };
+        }
+        catch (Refused e)
+        {
+            return empty with { Unsupported = e.Message };
+        }
+        catch (BadImageFormatException e)
+        {
+            return empty with { Unsupported = "The assembly cannot be read: " + e.Message };
+        }
+    }
+
+    private sealed class Reader(PEReader pe, MetadataReader md)
+    {
+        private readonly KindProvider kinds = new(md);
+        private readonly Dictionary<int, ProgramMethod> methods = [];
+        private readonly Dictionary<int, ProgramExternal> externals = [];
+        private readonly Dictionary<int, ProgramField> fields = [];
+        private readonly Dictionary<int, ProgramClass> classes = [];
+        private readonly Dictionary<int, ProgramStatic> statics = [];
+        private readonly Dictionary<(int Class, int Method), int> overrides = [];
+        private readonly HashSet<int> created = [];
+        private readonly HashSet<int> virtuals = [];
+        private readonly Queue<int> pending = [];
+        private ILookup<int, (List<IlInstruction> Code, int At)>? uses;
+
+        public (ProgramImage Image, Dictionary<FieldName, int> Named) Read(int entry, List<FieldName> named)
+        {
+            // The first type definition is always the module itself (ECMA-335 II.22.37).
+            if (Initializer(md.GetTypeDefinition(MetadataTokens.TypeDefinitionHandle(1))) is not null)
+            {
+                throw new Refused("The assembly has a module initializer; it runs before the method and can throw.");
+            }
+
+            var tokens = named.ToDictionary(n => n, Field);
+            pending.Enqueue(entry);
+            while (pending.Count > 0)
+            {
+                while (pending.TryDequeue(out var token))
+                {
+                    if (!methods.ContainsKey(token))
+                    {
+                        Method(token);
+                    }
+                }
+
+                foreach (var kind in methods.Values.SelectMany(m => m.Parameters.Concat(m.Locals).Append(m.Returns ?? ProgramKind.Other)).Concat(fields.Values.Select(f => f.Kind))
+                    .Where(k => k.Shape == ProgramShape.Reference && k.Class != 0).ToList())
+                {
+                    Class(kind.Class);
+                }
+
+                Dispatch();
+            }
+
+            return (new ProgramImage(entry, [.. methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. externals.Values.OrderBy(e => e.Token)],
+                [.. fields.Values.OrderBy(f => f.Token)], [.. classes.Values.OrderBy(c => c.Token)],
+                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)]), tokens);
+        }
+
+        /* Methods */
+
+        private void Method(int token)
+        {
+            var definition = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token));
+            var name = Name(token);
+            var owner = MetadataTokens.GetToken(definition.GetDeclaringType());
+            var type = Class(owner);
+            var isAbstract = (definition.Attributes & MethodAttributes.Abstract) != 0;
+            if (definition.RelativeVirtualAddress == 0 && !isAbstract)
+            {
+                throw new Refused($"{name} has no body.");
+            }
+
+            const MethodImplAttributes harmless = MethodImplAttributes.NoInlining | MethodImplAttributes.NoOptimization | MethodImplAttributes.AggressiveInlining | MethodImplAttributes.AggressiveOptimization;
+            var signature = definition.DecodeSignature(kinds, []);
+            if (definition.GetGenericParameters().Count > 0 || signature.Header.CallingConvention != SignatureCallingConvention.Default || (definition.ImplAttributes & ~harmless) != 0)
+            {
+                throw new Refused($"{name} is generic, synchronized or has another special form; that is outside the profile.");
+            }
+
+            if (isAbstract)
+            {
+                // Only a virtual call names it; what runs is an override.
+                methods.Add(token, new ProgramMethod(token, owner, false, true, [ProgramKind.Of(owner), .. signature.ParameterTypes], Returned(signature), 0, [], [], new ProgramCode(0, []), name));
+                return;
+            }
+
+            var body = CilExtractor.RawBody(pe.GetSectionData(definition.RelativeVirtualAddress).GetReader()) ?? throw new Refused($"The body of {name} does not fit into its section.");
+            var localsToken = ProgramDecoder.LocalsToken(body);
+            ImmutableArray<ProgramKind> locals = localsToken == 0 ? [] : md.GetStandaloneSignature((StandaloneSignatureHandle)MetadataTokens.EntityHandle(localsToken)).DecodeLocalSignature(kinds, []);
+            var (code, reason) = ProgramDecoder.Decode(body, locals.Length > 0);
+            if (code is null)
+            {
+                throw new Refused($"{name}: {reason}");
+            }
+
+            var isStatic = (definition.Attributes & MethodAttributes.Static) != 0;
+            var isVirtual = (definition.Attributes & (MethodAttributes.Virtual | MethodAttributes.Final)) == MethodAttributes.Virtual && !type.IsSealed;
+            methods.Add(token, new ProgramMethod(token, owner, isStatic, isVirtual, isStatic ? signature.ParameterTypes : [ProgramKind.Of(owner), .. signature.ParameterTypes],
+                Returned(signature), localsToken, locals, body, code, name));
+            foreach (var i in code.Instructions)
+            {
+                switch (i.Op)
+                {
+                    case ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj or ProgramOp.Ldftn:
+                        Reference(i, name);
+                        break;
+                    case ProgramOp.Ldfld or ProgramOp.Stfld:
+                        Field((int)i.Operand, name);
+                        break;
+                    case ProgramOp.Ldsfld or ProgramOp.Stsfld:
+                        Static((int)i.Operand, name);
+                        break;
+                }
+            }
+        }
+
+        private static ProgramKind? Returned(MethodSignature<ProgramKind> signature) => signature.ReturnType == KindProvider.Void ? null : signature.ReturnType;
+
+        private void Reference(ProgramInstruction i, string from)
+        {
+            var token = (int)i.Operand;
+            var handle = MetadataTokens.EntityHandle(token);
+            if (handle.Kind == HandleKind.MethodDefinition)
+            {
+                var definition = md.GetMethodDefinition((MethodDefinitionHandle)handle);
+                var owner = definition.GetDeclaringType();
+                if (kinds.IsDelegate(owner))
+                {
+                    if (md.GetTypeDefinition(owner).GetGenericParameters().Count > 0)
+                    {
+                        throw new Refused($"{from} uses {Name(token)}; a generic delegate type of the assembly is outside the profile.");
+                    }
+
+                    Delegate(token, md.GetString(definition.Name), definition.DecodeSignature(kinds, []));
+                    return;
+                }
+
+                if (i.Op == ProgramOp.Newobj)
+                {
+                    created.Add(MetadataTokens.GetToken(owner));
+                }
+                else if (i.Op == ProgramOp.Callvirt)
+                {
+                    virtuals.Add(token);
+                }
+
+                pending.Enqueue(token);
+                return;
+            }
+
+            if (handle.Kind != HandleKind.MemberReference || i.Op == ProgramOp.Ldftn)
+            {
+                throw new Refused($"{from} uses a generic method or takes the address of a method of another assembly (IL offset {i.Offset}); that is outside the profile.");
+            }
+
+            var member = md.GetMemberReference((MemberReferenceHandle)handle);
+            var name = md.GetString(member.Name);
+            var (type, arguments) = kinds.Parent(member.Parent);
+            var signature = member.DecodeMethodSignature(kinds, arguments);
+            if (name == ".ctor" && i.Op == ProgramOp.Call && type == "System.Object" && kinds.IsCore(member.Parent))
+            {
+                externals[token] = new ProgramExternal(token, ExternalKind.ObjectInit, [], null, "System.Object::.ctor");
+                return;
+            }
+
+            if (IsActionOrFunc(type) && kinds.IsCore(member.Parent) && name is ".ctor" or "Invoke")
+            {
+                Delegate(token, name, signature);
+                return;
+            }
+
+            ProgramKind[] self = signature.Header.IsInstance && i.Op != ProgramOp.Newobj ? [ProgramKind.Object] : [];
+            var external = new ProgramExternal(token, ExternalKind.Opaque, [.. self, .. signature.ParameterTypes], Returned(signature), $"{type}::{name}");
+            if (externals.TryGetValue(token, out var known) && known.Parameters.Count != external.Parameters.Count)
+            {
+                throw new Refused($"{from} uses {external.Name} both as a call and to create an object; that is outside the profile.");
+            }
+
+            externals[token] = external;
+        }
+
+        private static bool IsActionOrFunc(string type) => type == "System.Action" || type.StartsWith("System.Action`", StringComparison.Ordinal) || type.StartsWith("System.Func`", StringComparison.Ordinal);
+
+        private void Delegate(int token, string name, MethodSignature<ProgramKind> signature)
+            => externals[token] = name switch
+            {
+                ".ctor" => new ProgramExternal(token, ExternalKind.DelegateNew, [], null, "delegate constructor"),
+                "Invoke" => new ProgramExternal(token, ExternalKind.DelegateInvoke, signature.ParameterTypes, Returned(signature), "delegate Invoke"),
+                _ => throw new Refused($"The method {name} of a delegate is outside the profile."),
+            };
+
+        /* Classes */
+
+        private ProgramClass Class(int token)
+        {
+            if (classes.TryGetValue(token, out var known))
+            {
+                return known;
+            }
+
+            var handle = (TypeDefinitionHandle)MetadataTokens.EntityHandle(token);
+            var bases = new List<int>();
+            for (var at = handle; ;)
+            {
+                var type = md.GetTypeDefinition(at);
+                var name = kinds.NameOf(at);
+                if (kinds.IsValueType(at) || kinds.IsDelegate(at) || (type.Attributes & TypeAttributes.Interface) != 0 || type.GetGenericParameters().Count > 0)
+                {
+                    throw new Refused($"{name} is not an ordinary class without type parameters; structs, interfaces and generic types are outside the profile.");
+                }
+
+                // Two fields of such a class can share their bytes.
+                if ((type.Attributes & TypeAttributes.LayoutMask) == TypeAttributes.ExplicitLayout)
+                {
+                    throw new Refused($"The fields of {name} have an explicit layout; that is outside the profile.");
+                }
+
+                // Without beforefieldinit the runtime runs it before a constructor or a static method, otherwise only before an access to a static field.
+                if ((type.Attributes & TypeAttributes.BeforeFieldInit) == 0 && Initializer(type) is not null)
+                {
+                    throw new Refused($"{name} has a static constructor; it can run before the method and can throw.");
+                }
+
+                bases.Add(MetadataTokens.GetToken(at));
+                if (type.BaseType.Kind != HandleKind.TypeDefinition)
+                {
+                    break;
+                }
+
+                at = (TypeDefinitionHandle)type.BaseType;
+            }
+
+            var definition = md.GetTypeDefinition(handle);
+            return classes[token] = new ProgramClass(token, bases, (definition.Attributes & TypeAttributes.Sealed) != 0, kinds.NameOf(handle));
+        }
+
+        private MethodDefinitionHandle? Initializer(TypeDefinition type)
+        {
+            foreach (var handle in type.GetMethods())
+            {
+                if (md.StringComparer.Equals(md.GetMethodDefinition(handle).Name, ".cctor"))
+                {
+                    return handle;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// What a virtual call runs, for every class whose objects the program knows exactly: those it creates and the
+        /// sealed ones. The methods found join the program.
+        /// </summary>
+        private void Dispatch()
+        {
+            foreach (var slot in virtuals.Where(v => methods[v].IsVirtual))
+            {
+                foreach (var type in classes.Values.Where(c => (c.IsSealed || created.Contains(c.Token)) && c.Bases.Contains(methods[slot].Owner)))
+                {
+                    if (overrides.TryAdd((type.Token, slot), 0))
+                    {
+                        var target = Override(type, slot);
+                        overrides[(type.Token, slot)] = target;
+                        pending.Enqueue(target);
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// The last override of the slot from its class down to <paramref name="type"/> (ECMA-335 II.10.3). A method
+        /// of the same name with <c>newslot</c> starts another slot: what follows it overrides that one.
+        /// </summary>
+        private int Override(ProgramClass type, int slot)
+        {
+            var called = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(slot));
+            var name = md.GetString(called.Name);
+            var signature = md.GetBlobBytes(called.Signature);
+            var target = slot;
+            foreach (var token in type.Bases.TakeWhile(b => b != methods[slot].Owner).Reverse())
+            {
+                var definition = md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(token));
+                if (definition.GetMethodImplementations().Select(md.GetMethodImplementation).Any(i => Declared(i.MethodDeclaration) == name))
+                {
+                    throw new Refused($"{Name(slot)} is overridden explicitly in {kinds.NameOf((TypeDefinitionHandle)MetadataTokens.EntityHandle(token))}; that is outside the profile.");
+                }
+
+                var same = definition.GetMethods().Select(h => (Handle: h, Method: md.GetMethodDefinition(h)))
+                    .Where(m => (m.Method.Attributes & MethodAttributes.Virtual) != 0 && md.StringComparer.Equals(m.Method.Name, name) && md.GetBlobBytes(m.Method.Signature).AsSpan().SequenceEqual(signature)).ToList();
+                if (same.Exists(m => (m.Method.Attributes & MethodAttributes.NewSlot) != 0))
+                {
+                    break;
+                }
+
+                target = same.Count > 0 ? MetadataTokens.GetToken(same[0].Handle) : target;
+            }
+
+            return target;
+        }
+
+        private string Declared(EntityHandle method) => method.Kind == HandleKind.MethodDefinition
+            ? md.GetString(md.GetMethodDefinition((MethodDefinitionHandle)method).Name)
+            : md.GetString(md.GetMemberReference((MemberReferenceHandle)method).Name);
+
+        /* Fields */
+
+        private void Field(int token, string from)
+        {
+            if (fields.ContainsKey(token))
+            {
+                return;
+            }
+
+            var handle = MetadataTokens.EntityHandle(token);
+            if (handle.Kind != HandleKind.FieldDefinition)
+            {
+                throw new Refused($"{from} uses a field of a generic type or of another assembly; that is outside the profile.");
+            }
+
+            var definition = md.GetFieldDefinition((FieldDefinitionHandle)handle);
+            var owner = MetadataTokens.GetToken(definition.GetDeclaringType());
+            fields[token] = new ProgramField(token, owner, definition.DecodeSignature(kinds, []), $"{Class(owner).Name}::{md.GetString(definition.Name)}");
+        }
+
+        private int Field(FieldName name)
+        {
+            foreach (var type in md.TypeDefinitions.Where(t => kinds.NameOf(t) == name.Class))
+            {
+                foreach (var field in md.GetTypeDefinition(type).GetFields().Where(f => md.StringComparer.Equals(md.GetFieldDefinition(f).Name, name.Name)
+                    && (md.GetFieldDefinition(f).Attributes & FieldAttributes.Static) == 0))
+                {
+                    Field(MetadataTokens.GetToken(field), "The contract");
+                    return MetadataTokens.GetToken(field);
+                }
+            }
+
+            throw new Refused($"The assembly has no field {name.Class}::{name.Name}, which the contract names.");
+        }
+
+        /* Static fields of the compiler */
+
+        /// <summary>
+        /// Only the two static fields for which the C# compiler guarantees a fixed content: the cache of a delegate and
+        /// the object a delegate without captured variables is called on. The content is not believed because of the name; every
+        /// store to the field in the whole assembly is checked. The type is private to another one, so that no other assembly can store to it.
+        /// </summary>
+        private void Static(int token, string from)
+        {
+            if (statics.ContainsKey(token))
+            {
+                return;
+            }
+
+            var handle = MetadataTokens.EntityHandle(token);
+            if (handle.Kind != HandleKind.FieldDefinition)
+            {
+                throw new Refused($"{from} uses a static field of a generic type or of another assembly; that is outside the profile.");
+            }
+
+            var field = md.GetFieldDefinition((FieldDefinitionHandle)handle);
+            var owner = field.GetDeclaringType();
+            var type = md.GetTypeDefinition(owner);
+            var name = $"{kinds.NameOf(owner)}::{md.GetString(field.Name)}";
+            var refused = new Refused($"{from} uses the static field {name}; static fields are outside the profile.");
+            if ((type.Attributes & TypeAttributes.VisibilityMask) != TypeAttributes.NestedPrivate || !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal)
+                || (type.Attributes & TypeAttributes.BeforeFieldInit) == 0)
+            {
+                throw refused;
+            }
+
+            // An access runs the static constructor of the type. It must do nothing but create the one object.
+            var instance = 0;
+            if (Initializer(type) is { } initializer)
+            {
+                instance = Instance(initializer, owner) ?? throw refused;
+            }
+
+            var stores = Stores(token) ?? throw refused;
+            if (token == instance)
+            {
+                if (stores.Count != 1)
+                {
+                    throw refused;
+                }
+
+                statics[token] = new ProgramStatic(token, 0, false, MetadataTokens.GetToken(owner), name);
+                Class(MetadataTokens.GetToken(owner));
+                return;
+            }
+
+            // Before every store the same delegate is made: the object or null, ldftn, newobj, dup.
+            var contents = stores.Select(s => Cached(s.Code, s.At, instance)).Distinct().ToList();
+            if (contents is not [{ } content])
+            {
+                throw refused;
+            }
+
+            statics[token] = new ProgramStatic(token, content.Method, content.Bound, 0, name);
+            pending.Enqueue(content.Method);
+        }
+
+        /// <summary>The method of the delegate the store at this position caches; <c>null</c> if it can store anything else.</summary>
+        private (int Method, bool Bound)? Cached(List<IlInstruction> code, int at, int instance)
+        {
+            if (at < 4 || code[at - 1].Op != ILOpCode.Dup || code[at - 2].Op != ILOpCode.Newobj || !IsDelegateConstructor(code[at - 2].Operand)
+                || code[at - 3].Op != ILOpCode.Ldftn || MetadataTokens.EntityHandle(code[at - 3].Operand).Kind != HandleKind.MethodDefinition)
+            {
+                return null;
+            }
+
+            var (first, last) = (code[at - 4], code[at]);
+            var bound = first.Op == ILOpCode.Ldsfld && first.Operand == instance;
+            return (bound || first.Op == ILOpCode.Ldnull) && !code.Exists(i => i.Targets.Any(t => t > first.Offset && t <= last.Offset)) ? (code[at - 3].Operand, bound) : null;
+        }
+
+        private bool IsDelegateConstructor(int token)
+        {
+            var handle = MetadataTokens.EntityHandle(token);
+            return handle.Kind switch
+            {
+                HandleKind.MethodDefinition => kinds.IsDelegate(md.GetMethodDefinition((MethodDefinitionHandle)handle).GetDeclaringType()),
+                HandleKind.MemberReference => md.GetMemberReference((MemberReferenceHandle)handle).Parent is var parent && kinds.IsCore(parent) && IsActionOrFunc(kinds.Parent(parent).Name),
+                _ => false,
+            };
+        }
+
+        /// <summary>The field in which the static constructor puts a new object of its own type, if that is all it does.</summary>
+        private int? Instance(MethodDefinitionHandle initializer, TypeDefinitionHandle owner)
+        {
+            if (Body(initializer) is not [{ Op: ILOpCode.Newobj } create, { Op: ILOpCode.Stsfld } store, { Op: ILOpCode.Ret }]
+                || MetadataTokens.EntityHandle(create.Operand) is not { Kind: HandleKind.MethodDefinition } constructor
+                || md.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType() != owner
+                || Body((MethodDefinitionHandle)constructor) is not [{ Op: ILOpCode.Ldarg_0 }, { Op: ILOpCode.Call } call, { Op: ILOpCode.Ret }]
+                || MetadataTokens.EntityHandle(call.Operand) is not { Kind: HandleKind.MemberReference } parent
+                || md.GetMemberReference((MemberReferenceHandle)parent).Parent is var type && !(kinds.IsCore(type) && kinds.Parent(type).Name == "System.Object"))
+            {
+                return null;
+            }
+
+            return store.Operand;
+        }
+
+        /// <summary>The instructions of a body without <c>nop</c>.</summary>
+        private List<IlInstruction> Body(MethodDefinitionHandle handle)
+            => IlReader.Read(pe.GetMethodBody(md.GetMethodDefinition(handle).RelativeVirtualAddress).GetILReader()).Where(i => i.Op != ILOpCode.Nop).ToList();
+
+        /// <summary>Every store to a static field in the assembly; <c>null</c> if anything else than a load or a store names the field.</summary>
+        private List<(List<IlInstruction> Code, int At)>? Stores(int field)
+        {
+            uses ??= md.MethodDefinitions.Where(h => md.GetMethodDefinition(h) is { RelativeVirtualAddress: not 0 } m && (m.ImplAttributes & MethodImplAttributes.CodeTypeMask) == MethodImplAttributes.IL)
+                .Select(Body).SelectMany(code => code.Select((_, at) => (Code: code, At: at)))
+                .Where(u => u.Code[u.At].Op is ILOpCode.Stsfld or ILOpCode.Ldsflda or ILOpCode.Ldtoken).ToLookup(u => u.Code[u.At].Operand);
+            var found = uses[field].ToList();
+            return found.Exists(u => u.Code[u.At].Op != ILOpCode.Stsfld) ? null : found;
+        }
+
+        private string Name(int token)
+        {
+            var definition = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token));
+            return kinds.NameOf(definition.GetDeclaringType()) + "::" + md.GetString(definition.Name);
+        }
+    }
+
+    /// <summary>Types as the model sees them. The context holds the type arguments of a generic delegate.</summary>
+    private sealed class KindProvider(MetadataReader md) : ISignatureTypeProvider<ProgramKind, ImmutableArray<ProgramKind>>
+    {
+        /// <summary>The result of a method without one; no slot has this kind.</summary>
+        public static ProgramKind Void => new(ProgramShape.Other, -1);
+
+        public ProgramKind GetPrimitiveType(PrimitiveTypeCode typeCode) => typeCode switch
+        {
+            PrimitiveTypeCode.Void => Void,
+            PrimitiveTypeCode.Boolean => ProgramKind.Bool,
+            PrimitiveTypeCode.Int32 => ProgramKind.Int32,
+            PrimitiveTypeCode.Int64 => ProgramKind.Int64,
+            PrimitiveTypeCode.String or PrimitiveTypeCode.Object => ProgramKind.Object,
+            _ => ProgramKind.Other,
+        };
+
+        public ProgramKind GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind)
+        {
+            var type = reader.GetTypeDefinition(handle);
+            if (!IsValueType(handle))
+            {
+                return IsDelegate(handle) || (type.Attributes & TypeAttributes.Interface) != 0 || type.GetGenericParameters().Count > 0
+                    ? ProgramKind.Object
+                    : ProgramKind.Of(MetadataTokens.GetToken(handle));
+            }
+
+            // An enum is the integer behind it: the type of its one instance field (ECMA-335 II.14.3).
+            return BaseName(type) == "System.Enum"
+                ? type.GetFields().Select(reader.GetFieldDefinition).Single(f => (f.Attributes & FieldAttributes.Static) == 0).DecodeSignature(this, [])
+                : ProgramKind.Other;
+        }
+
+        public ProgramKind GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
+            => rawTypeKind == (byte)SignatureTypeKind.Class ? ProgramKind.Object : ProgramKind.Other;
+
+        public ProgramKind GetTypeFromSpecification(MetadataReader reader, ImmutableArray<ProgramKind> genericContext, TypeSpecificationHandle handle, byte rawTypeKind)
+            => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
+
+        public ProgramKind GetSZArrayType(ProgramKind elementType) => ProgramKind.Object;
+        public ProgramKind GetArrayType(ProgramKind elementType, ArrayShape shape) => ProgramKind.Object;
+        public ProgramKind GetByReferenceType(ProgramKind elementType) => ProgramKind.Other;
+        public ProgramKind GetPointerType(ProgramKind elementType) => ProgramKind.Other;
+        public ProgramKind GetPinnedType(ProgramKind elementType) => ProgramKind.Other;
+        public ProgramKind GetFunctionPointerType(MethodSignature<ProgramKind> signature) => ProgramKind.Other;
+        public ProgramKind GetGenericMethodParameter(ImmutableArray<ProgramKind> genericContext, int index) => ProgramKind.Other;
+        public ProgramKind GetGenericTypeParameter(ImmutableArray<ProgramKind> genericContext, int index) => index < genericContext.Length ? genericContext[index] : ProgramKind.Other;
+
+        // A generic class of the assembly has no token of its own here, so its objects are of an unknown class.
+        public ProgramKind GetGenericInstantiation(ProgramKind genericType, ImmutableArray<ProgramKind> typeArguments)
+            => genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other;
+
+        // The marker of an init accessor stands on its result; the calling code is the same.
+        public ProgramKind GetModifiedType(ProgramKind modifier, ProgramKind unmodifiedType, bool isRequired) => unmodifiedType;
+
+        public bool IsValueType(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) is "System.ValueType" or "System.Enum";
+
+        public bool IsDelegate(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) == "System.MulticastDelegate";
+
+        private string? BaseName(TypeDefinition type) => type.BaseType.Kind == HandleKind.TypeReference ? NameOf((TypeReferenceHandle)type.BaseType) : null;
+
+        public string NameOf(TypeDefinitionHandle handle)
+        {
+            var type = md.GetTypeDefinition(handle);
+            var name = md.GetString(type.Name);
+            return type.GetDeclaringType() is { IsNil: false } outer ? NameOf(outer) + "/" + name : Qualified(md.GetString(type.Namespace), name);
+        }
+
+        private string NameOf(TypeReferenceHandle handle)
+        {
+            var type = md.GetTypeReference(handle);
+            var name = md.GetString(type.Name);
+            return type.ResolutionScope.Kind == HandleKind.TypeReference ? NameOf((TypeReferenceHandle)type.ResolutionScope) + "/" + name : Qualified(md.GetString(type.Namespace), name);
+        }
+
+        private static string Qualified(string space, string name) => space.Length == 0 ? name : space + "." + name;
+
+        /// <summary>The name of the type a member belongs to and, for a generic one, its type arguments.</summary>
+        public (string Name, ImmutableArray<ProgramKind> Arguments) Parent(EntityHandle parent)
+        {
+            switch (parent.Kind)
+            {
+                case HandleKind.TypeReference:
+                    return (NameOf((TypeReferenceHandle)parent), []);
+                case HandleKind.TypeSpecification:
+                    var arguments = md.GetTypeSpecification((TypeSpecificationHandle)parent).DecodeSignature(new ArgumentProvider(this), []).Arguments;
+                    return Generic(parent) is { } generic ? (NameOf(generic), arguments) : ("a generic type of the assembly", arguments);
+                default:
+                    return ("a type of the assembly", []);
+            }
+        }
+
+        /// <summary>The generic type of another assembly behind a specification: ELEMENT_TYPE_GENERICINST, the kind, the type (ECMA-335 II.23.2.12).</summary>
+        private TypeReferenceHandle? Generic(EntityHandle parent)
+        {
+            var blob = md.GetBlobReader(md.GetTypeSpecification((TypeSpecificationHandle)parent).Signature);
+            return blob.ReadSignatureTypeCode() == SignatureTypeCode.GenericTypeInstance && blob.ReadByte() == (byte)SignatureTypeKind.Class
+                && blob.ReadTypeHandle() is { Kind: HandleKind.TypeReference } type ? (TypeReferenceHandle)type : null;
+        }
+
+        /// <summary>Whether the type comes from the core library, under one of the names through which an assembly refers to it.</summary>
+        public bool IsCore(EntityHandle parent)
+        {
+            var reference = parent.Kind == HandleKind.TypeReference ? (TypeReferenceHandle)parent : parent.Kind == HandleKind.TypeSpecification ? Generic(parent) : null;
+            return reference is { } type && md.GetTypeReference(type).ResolutionScope is { Kind: HandleKind.AssemblyReference } scope
+                && md.GetString(md.GetAssemblyReference((AssemblyReferenceHandle)scope).Name) is "System.Runtime" or "System.Private.CoreLib" or "netstandard" or "mscorlib";
+        }
+
+        /// <summary>A type together with the type arguments it was written with.</summary>
+        private readonly record struct Applied(ProgramKind Kind, ImmutableArray<ProgramKind> Arguments);
+
+        /// <summary>Keeps the type arguments of a generic type, which <see cref="ProgramKind"/> does not.</summary>
+        private sealed class ArgumentProvider(KindProvider kinds) : ISignatureTypeProvider<Applied, ImmutableArray<ProgramKind>>
+        {
+            private static Applied Plain(ProgramKind kind) => new(kind, []);
+            public Applied GetPrimitiveType(PrimitiveTypeCode typeCode) => Plain(kinds.GetPrimitiveType(typeCode));
+            public Applied GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => Plain(kinds.GetTypeFromDefinition(reader, handle, rawTypeKind));
+            public Applied GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind) => Plain(kinds.GetTypeFromReference(reader, handle, rawTypeKind));
+            public Applied GetGenericInstantiation(Applied genericType, ImmutableArray<Applied> typeArguments)
+                => new(kinds.GetGenericInstantiation(genericType.Kind, []), [.. typeArguments.Select(a => a.Kind)]);
+            public Applied GetTypeFromSpecification(MetadataReader reader, ImmutableArray<ProgramKind> genericContext, TypeSpecificationHandle handle, byte rawTypeKind)
+                => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
+            public Applied GetSZArrayType(Applied elementType) => Plain(ProgramKind.Object);
+            public Applied GetArrayType(Applied elementType, ArrayShape shape) => Plain(ProgramKind.Object);
+            public Applied GetByReferenceType(Applied elementType) => Plain(ProgramKind.Other);
+            public Applied GetPointerType(Applied elementType) => Plain(ProgramKind.Other);
+            public Applied GetPinnedType(Applied elementType) => Plain(ProgramKind.Other);
+            public Applied GetFunctionPointerType(MethodSignature<Applied> signature) => Plain(ProgramKind.Other);
+            public Applied GetGenericMethodParameter(ImmutableArray<ProgramKind> genericContext, int index) => Plain(ProgramKind.Other);
+            public Applied GetGenericTypeParameter(ImmutableArray<ProgramKind> genericContext, int index) => Plain(ProgramKind.Other);
+            public Applied GetModifiedType(Applied modifier, Applied unmodifiedType, bool isRequired) => unmodifiedType;
+        }
+    }
+}

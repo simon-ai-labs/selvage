@@ -35,10 +35,9 @@ open Classical in
 theorem int_ite (p a b : Term) : E.int (.ite p a b) = if E.prop p then E.int a else E.int b := by simp only [Env.int]
 end
 
-/-- An unknown of the conditions: an argument, a field, an address. -/
-private def isAtom (e : Lean.Expr) : Bool :=
-  e.isAppOfArity ``Env.int 2 &&
-    (e.appArg!.isAppOf ``Term.arg || e.appArg!.isAppOf ``Term.field || e.appArg!.isAppOf ``Term.addr)
+/-- What is left of `Env.int` after unfolding is an unknown: an argument, a field, an address, or a place that does not exist
+    and whose value does not matter. -/
+private def isAtom (e : Lean.Expr) : Bool := e.isAppOfArity ``Env.int 2
 
 /-- Replaces every unknown by a variable, so that `omega` compares names and not terms. -/
 elab "sel_unknowns" : tactic => withMainContext do
@@ -236,7 +235,9 @@ macro "sel_program " fuel:num : tactic => `(tactic| (
   · decide +kernel
   · decide +kernel
   · intro E
-    simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite]
+    simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite,
+      true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
+      true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
     try sel_unknowns
     sel_paths
     all_goals try omega))

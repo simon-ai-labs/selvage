@@ -102,9 +102,10 @@ def decode (localsToken : Nat) (locals : List Kind) (body : List Nat) : Option C
     | [] => none
   else none
 
+/-- The code of every method that has a body. An abstract one has none; to run it is `stuck`. -/
 def loadAll : List Method → Option (List (Nat × Code))
   | [] => some []
-  | m :: rest => do
+  | m :: rest => if m.body = [] then loadAll rest else do
     let c ← decode m.localsToken m.locals m.body
     let cs ← loadAll rest
     pure ((m.token, c) :: cs)
