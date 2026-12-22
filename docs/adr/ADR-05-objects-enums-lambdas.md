@@ -66,8 +66,8 @@ reproduced with Sizzle.
   scope; a type of another assembly needs that assembly as well. `System.TypedReference` works on
   live objects and does not help. `MetadataLoadContext` is a separate package and shows no bodies.
 - **Conformance vectors.** The runtime's own IL tests (`src/tests/JIT/IL_Conformance`) contain value
-  tables for our arithmetic, comparisons and branches. An evaluation of 1576 of them against
-  `Semantics.lean` found no difference. They should become a self-test of the library.
+  tables for our arithmetic, comparisons and branches. 1576 of them run as a self-test
+  (`proofs/Sizzle/Cil/Conformance.lean`, imported by `eng/conformance/import.py`) and agree with the model.
 - **Static constructors** run before a static method and can throw. Sizzle reported such a method as
   proven (**checked**; fixed in step 0).
 - **C# version.** Sizzle read C# with Roslyn 4.14, which ends at C# 13; a project that used `field`
