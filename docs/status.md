@@ -52,7 +52,8 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `eng/release/pack.sh` | the first pack of a copy without `artifacts` contains all 32 required files of `Selvage.Build` and of `Selvage.Sdk` |
 | Project from the template (`dotnet new selvage`) | 1 of 1 method proven against the packed SDK with an empty package cache; the whole build including the Lean library took 20 seconds. The template files were copied; `dotnet new` itself was run with an earlier state |
 | The packages used as a user does (`eng/release/try.ps1`), before this state | passed on Windows with the SDK 11, without Lean, package cache or template on hand: `dotnet add package Selvage.Build` to a new class library and `dotnet new selvage`; both projects proven, and with one defect both refuted (`SEL2001`, inputs total = 0, paid = 1). The packages came from `eng/release/pack.sh`, Lean from the pinned archive as a file (`-LeanArchive`) |
-| The same with the packages of `0.1.0-pilot.3` | passed, with a copy of `try.ps1` that uses the Lean installed by elan instead of fetching it; the seven sample projects gave the expected results with this SDK package as well |
+| The packages of `0.1.0-pilot.3` from nuget.org | passed on Windows (2026-12-22) with the SDK 11 and nuget.org as the only package source: `dotnet add package Selvage.Build --prerelease` to a new class library, and `dotnet new install` and `dotnet new selvage`. Both projects proven, and with one defect both refuted (`SEL2001`, inputs total = 0, paid = 1). Lean was downloaded, checked and unpacked by the build in a first attempt; that attempt then stopped with `SEL4001`, because the test had set `SELVAGE_LAKE` to an empty value. An attempt before it hung in the C# compiler, waiting for a compiler server that had been running since the morning; with a new server, and without one, the compilation passed. The cause is not known. `Selvage.Sdk` was not installed from there |
+| The same with the packages of `0.1.0-pilot.3`, before publication | passed, with a copy of `try.ps1` that uses the Lean installed by elan instead of fetching it; the seven sample projects gave the expected results with this SDK package as well |
 | The same with the packages of `0.1.0-pilot.2` | passed, with a copy of `try.ps1` that uses the Lean installed by elan instead of fetching it. Afterwards `selvage doctor`, `approve`, `accept` and `check --delivered` as in [quickstart.md](quickstart.md) passed, and a foreign DLL as `--delivered` was rejected |
 | Lean fetched by the build, before this state | passed on Windows: a class library and a web project built at the same time without Lean; one build downloaded, checked and unpacked it, the other waited. Download, unpacking, library and proof took 71 seconds on one machine |
 | The compilation container `eng/docker/Dockerfile.build` | built from `adfbf6e`, before Lean was fetched in the build, with Docker on Windows (2026-12-22): Starter 4 of 4 proven while building, and Invoice 3 of 3 with the finished image, run as root. Not run as the unprivileged user of the image with a mounted project |
@@ -66,7 +67,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | No. | Criterion | State |
 |---|---|---|
-| 1 | New project | partial: `dotnet new selvage -n Name` or `dotnet add package Selvage.Build`, then a Release build (both run). The .NET SDK 11 is a precondition; Lean comes with the first build. Nothing is published yet, on nuget.org or on GitHub |
+| 1 | New project | partial: `dotnet new selvage -n Name` or `dotnet add package Selvage.Build`, then a Release build (both run). The .NET SDK 11 is a precondition; Lean comes with the first build. Published as the prerelease `0.1.0-pilot.3` on nuget.org |
 | 2 | Existing project | verified: a new `[Verify]` method is found and proven without registration |
 | 3 | Wrong version | verified: `SEL2001` at the `return` line with named inputs, actual value, expected value and the violated postcondition with its location |
 | 4 | Correction | verified: after the correction the next build proves; old evidence is removed automatically |
@@ -114,8 +115,4 @@ Further points from package 2.1:
 - `dotnet build` with the package on Linux. Only its parts were run there, in a container with the .NET SDK 10:
   `selvage setup` downloaded, checked and unpacked Lean, and `selvage init` built the library with it.
 - The time limits of the download (no connection, no data) are not tested, as section 7 of `AGENTS.md` demands.
-- The workflow `.github/workflows/release.yml` for `0.1.0-pilot.3`. For the tag `v0.1.0-pilot.2` it ran as a whole on
-  GitHub (run 51060496454): `verify`, `semgrep` and `trivy` as preconditions, the packages, and their installation and
-  use on a fresh Windows machine. That draft was not published and is deleted, see [release-evidence.md](release-evidence.md).
-- The workflow `.github/workflows/publish.yml`, which puts the packages of a published release on nuget.org, and
-  the restore of the packages from there.
+- `Selvage.Sdk` from nuget.org. `Selvage.Build` and `Selvage.Templates` were used from there, see above.

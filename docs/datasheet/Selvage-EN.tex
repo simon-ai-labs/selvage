@@ -13,6 +13,9 @@
 \docdate{22\,Dec\,2026}
 \docclassification{Public}
 
+% The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
+\newcommand\repodoc[1]{\href{https://github.com/simon-ai-labs/selvage/blob/main/docs/#1}{\code{docs/#1}}}
+
 % Selvage is a toolchain, not a hosted service: the note under the table of contents says what is
 % authoritative for it instead of the service wording of the class.
 \renewcommand\labsdisclaimer{%
@@ -20,7 +23,7 @@
   This document is provided for technical orientation and is not a legally binding document.
   Selvage is an internal pilot and is developed continuously, so the actual state of the
   toolchain may differ from this description. The repository, its documentation under
-  \code{docs/} and the behaviour of the toolchain at the pinned versions are authoritative.
+  \href{https://github.com/simon-ai-labs/selvage/tree/main/docs}{\code{docs/}} and the behaviour of the toolchain at the pinned versions are authoritative.
   \end{labsnote}}
 
 \lstdefinelanguage{csharp}{
@@ -193,6 +196,8 @@ the pinned one is rejected (\code{SEL4009}). Without network access,
 \code{-p:SelvageLeanArchive=<file>} names an archive fetched elsewhere; the same digest is required.
 
 \subsection{Container}
+
+The container is built from a checkout of the \href{https://github.com/simon-ai-labs/selvage}{repository}, not from the package.
 
 \begin{codeblockt}{shell}{Linux x64}
 docker build -f eng/docker/Dockerfile.build -t selvage-build .
@@ -378,7 +383,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build.\\
 \end{labstable}
 
-The complete list of codes is in \code{docs/diagnostics.md}. A code is never reused for a
+The complete list of codes is in \repodoc{diagnostics.md}. A code is never reused for a
 different meaning.
 
 % =============================================================================
@@ -472,7 +477,7 @@ input per rule confirmed on the DLL.
   Nobody weakens code and rule together. & Review of every change to a \code{Spec} call.\\
 \end{labstable}
 
-The full list with its consequences is in \code{docs/assumptions.md}.
+The full list with its consequences is in \repodoc{assumptions.md}.
 
 % =============================================================================
 \section{Technical architecture}
@@ -551,7 +556,7 @@ the containers under \code{eng/docker/} are intended.
 The source rule is a text filter: it recognises patterns, not semantics. There is no
 independent second verifier yet. The CIL model is reviewed by nobody outside the project.
 The risks are described in
-\code{docs/soundness.md}.
+\repodoc{soundness.md}.
 \end{labswarn}
 
 \subsection{Logs and evidence}
@@ -569,7 +574,7 @@ without a container and without network access.
 \subsection{Executed in the pilot}
 
 The tests, acceptance runs, package trial and \code{selvage accept} below were executed natively on
-Windows on 22 December 2026 with Lean \code{v4.37.1}. \code{docs/status.md} names the exceptions.
+Windows on 22 December 2026 with Lean \code{v4.37.1}. \repodoc{status.md} names the exceptions.
 
 \noindent
 \begin{minipage}[t]{.235\linewidth}\statbox{837\,/\,837}{unit tests passed, without prover, container or network}\end{minipage}\hfill
@@ -591,7 +596,7 @@ Windows on 22 December 2026 with Lean \code{v4.37.1}. \code{docs/status.md} name
   \code{samples/Enums}    & 6 of 6 methods proven.\\
   \code{samples/Payments} & 3 of 3 methods proven.\\
   \code{samples/Refuted}  & 58 of 58 methods with one defect refuted at the expected line with the expected inputs.\\
-  Packages                & \code{Selvage.Build} added to a new project, and a project from the template: both proven, and refuted with one defect.\\
+  Packages from nuget.org & \code{Selvage.Build} \code{0.1.0-pilot.3}, which pins Lean \code{v4.35.0}, added to a new project, and a project from the template: both proven, and refuted with one defect.\\
   \code{selvage accept} on \code{samples/Starter} & Released: two fresh runs, 4 of 4 each, same statements.\\
   Existing project        & A new \code{[Verify]} method is found and proven without registration.\\
   Correction              & After the correction the next build proves; old evidence is removed.\\
@@ -604,8 +609,7 @@ Windows on 22 December 2026 with Lean \code{v4.37.1}. \code{docs/status.md} name
 \subsection{Present but not executed}
 
 \begin{itemize}
-  \item The workflows \code{release.yml} in its present version and \code{publish.yml}, and the
-        restore of the packages from nuget.org.
+  \item The use of \code{Selvage.Sdk} from nuget.org, and a release with Lean \code{v4.37.1}.
   \item A project build with the package on Linux; only fetching Lean and building the library
         were run there.
   \item The time limit (\code{SEL3001}) is implemented but not covered by a test.
@@ -613,7 +617,7 @@ Windows on 22 December 2026 with Lean \code{v4.37.1}. \code{docs/status.md} name
   \item \code{selvage accept} was not run for the ten rules of Invoice and Filing as a pair.
 \end{itemize}
 
-The state against the plan of the pilot is kept in \code{docs/status.md}.
+The state against the plan of the pilot is kept in \repodoc{status.md}.
 
 % =============================================================================
 \section{Integration guide}
@@ -671,7 +675,7 @@ public static long ApplyDiscount(long amount, long discount)
   \item \code{SEL1003} rests on a search over trial inputs, not on a proof of unsatisfiability.
   \item Tried in the pilot are integer arithmetic, enums and branches. Loops, objects, calls and
         floating point are not.
-  \item The packages are not signed. When this edition was written, none was published.
+  \item The packages are published on nuget.org as prereleases and are not signed by the author. The published \code{0.1.0-pilot.3} still uses Lean \code{v4.35.0}.
   \item A required rule is protected by a file in the project; there is no approval authority
         independent of the project.
 \end{itemize}
@@ -738,13 +742,14 @@ rules by the people responsible for the subject matter.
 \end{labstable}
 
 \subsection*{Documents in the repository}
+These documents are on GitHub, not in the package. Each name is a link.
 \begin{itemize}
-  \item \code{docs/quickstart.md}: setup and first project
-  \item \code{docs/claims.md}: what a proof claims
-  \item \code{docs/assumptions.md}: assumptions about the environment
-  \item \code{docs/soundness.md}: trust base and remaining risks
-  \item \code{docs/diagnostics.md}: all diagnostic codes
-  \item \code{docs/status.md}: state of the pilot
+  \item \repodoc{quickstart.md}: setup and first project
+  \item \repodoc{claims.md}: what a proof claims
+  \item \repodoc{assumptions.md}: assumptions about the environment
+  \item \repodoc{soundness.md}: trust base and remaining risks
+  \item \repodoc{diagnostics.md}: all diagnostic codes
+  \item \repodoc{status.md}: state of the pilot
 \end{itemize}
 
 \subsection*{Standards}

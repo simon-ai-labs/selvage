@@ -54,7 +54,7 @@ The package holds the attributes, the analyzer, the command-line tool, the build
 
 **Without network access:** fetch the archive named in the lock on another machine and build with `-p:SelvageLeanArchive=<file>`. The same digest is required.
 
-No version is published on nuget.org yet. Until then, `bash eng/release/pack.sh` builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
+The packages are [on nuget.org](https://www.nuget.org/packages/Selvage.Build) as prereleases, so `--prerelease` is needed. `bash eng/release/pack.sh` builds them from this repository into `artifacts/release`.
 
 **Container (Linux x64):**
 
@@ -218,7 +218,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 - `SEL1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
 - The CIL model covers `int` and `long` arithmetic, comparisons and branches. Local variables, exception handlers, calls, objects and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
 - The counterexample search runs the assembly under test in a child process. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
-- Packages are not signed and not yet on nuget.org. The open items are listed in [docs/status.md](docs/status.md).
+- The packages on nuget.org are prereleases and not signed by the author. The open items are listed in [docs/status.md](docs/status.md).
 
 ## Recommended workflow
 

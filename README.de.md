@@ -47,8 +47,9 @@ dotnet build -c Release
 
 Lean ist fuer ein Paket zu gross: Der erste Release-Build laedt die festgelegte Version einmal je Rechner
 (rund 860 MB, entpackt 3,3 GB) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`. Ohne Netz gibt
-`-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Auf nuget.org ist noch keine Version
-veroeffentlicht; bis dahin baut `bash eng/release/pack.sh` die Pakete nach `artifacts/release`.
+`-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Die Pakete stehen als
+Vorabversion auf [nuget.org](https://www.nuget.org/packages/Selvage.Build), deshalb ist `--prerelease` noetig.
+`bash eng/release/pack.sh` baut sie aus diesem Repository nach `artifacts/release`.
 
 ## Selvage als Sprache
 
