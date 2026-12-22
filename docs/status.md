@@ -1,6 +1,6 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-22, version `0.1.0-pilot.3`. The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised. This page names what is built and verified and
+As of: 2026-12-22, version `1.0.0`. The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
 **Name:** Until 2026-12-22 the project was called Sizzle, with the packages `Sizzle.*`, the command `sizzle` and the codes `SIZ…`.
@@ -17,6 +17,18 @@ and `eng/release/try.ps1` unchanged, with packages built from this state and the
 Not run with it: Linux, the container images and the workflows on GitHub; of the Linux archive only the digest was checked.
 The deliberate changes to the model and the runs marked "before this state" were made with `v4.35.0`.
 
+**Do not use `0.1.0-pilot.3`.** The published version can report a rule as proven that does not hold. The clauses were bound outside the
+class and namespace of the method, where a name can mean something else: a field called `result` in `Spec.Step(result)` was taken for the
+return value, and `Limits.Max` of a type such as `short` for a constant of the same name in the global namespace. Both were reproduced with
+the package from nuget.org. Since `1.0.0` a clause is judged where it is written. Verify projects again that were proven with `0.1.0-pilot.3`.
+
+**Version 1.0.0 (2026-12-22):** Run on Linux x64 (Ubuntu 24.04, SDK 11.0.101, Lean 4.37.1) after the changes for this version: all unit and
+end-to-end tests with coverage, the library with self-tests, conformance and laws, the acceptance runs of Invoice, Filing and Refuted with its
+six samples, and the packages from `eng/release/pack.sh` used by hand with an empty package cache: a project from the template and a console
+project proven, then published and packed with `--no-build`; a defect refuted, and its publication refused with `SEL4024`; the two cases above
+refused with `SEL1004` and refuted with `SEL2001`. Not run on Windows for this version before its tag; `release.yml` does that. The version
+number does not mean an outside review; there was none.
+
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Selvage
 generates every proof itself. Handwritten proofs, the attributes `[Rule]`/`[Requires]`/`[Ensures]`
 with strings, the switch `SelvageUnproved` and the proof skill are removed; under `proofs/` the
@@ -29,9 +41,9 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | What | Result |
 |---|---|
-| Unit tests | 837 of 837 passed (562 + 212 + 47, and 16 for `samples/Payments`) |
-| End-to-end tests with the real Lean | 135 of 135 passed (2026-12-22, after the commands were split into files of their own; with Lean 4.37.1; the test classes ran in three parts at the same time) |
-| Coverage of both together | 97.4 % lines (4386/4501), 93.5 % branches (3871/4138), measured with Lean 4.37.1 after the commands were split into files of their own; the test projects ran in parts, `eng/coverage/summary.py` merged them |
+| Unit tests | 910 of 910 passed (575 + 272 + 47, and 16 for `samples/Payments`) |
+| End-to-end tests with the real Lean | 160 of 160 passed (2026-12-22, on Linux with Lean 4.37.1; the test classes ran in parts at the same time, and the list of tests was compared with the results). Three tests call `lake` directly and need it on the search path |
+| Coverage of both together | 97.5 % lines (4494/4610), 93.6 % branches (3993/4268), measured on Linux with Lean 4.37.1; the test projects ran in parts, `eng/coverage/summary.py` merged them |
 | Self-tests of the CIL model (`proofs/Selvage/Cil/Examples.lean`) | checked by `lake build Selvage` |
 | Conformance of the CIL model (`proofs/Selvage/Cil/Conformance.lean`) | 1732 of 1732 cases agree between model and .NET runtime (1576 from the runtime's IL tests, 156 own); eight deliberately wrong models were all noticed (2026-12-22, not in the repository) |
 | Whole programs in the CIL model (`ConformanceRuns.lean`) | 160 valid programs: 1280 of 1280 runs agree between model, independent interpreter and .NET runtime (10.0.16 and 11.0.0). 240 damaged programs: 960 of 960 runs agree between model and interpreter; 71 of these programs are still valid code, and their runs agree with the runtime as well. 80 of 80 bodies outside the profile are refused by both decoders |
@@ -54,6 +66,9 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | The packages used as a user does (`eng/release/try.ps1`), before this state | passed on Windows with the SDK 11, without Lean, package cache or template on hand: `dotnet add package Selvage.Build` to a new class library and `dotnet new selvage`; both projects proven, and with one defect both refuted (`SEL2001`, inputs total = 0, paid = 1). The packages came from `eng/release/pack.sh`, Lean from the pinned archive as a file (`-LeanArchive`) |
 | The same with the packages of `0.1.0-pilot.3` | passed, with a copy of `try.ps1` that uses the Lean installed by elan instead of fetching it; the seven sample projects gave the expected results with this SDK package as well |
 | The same with the packages of `0.1.0-pilot.2` | passed, with a copy of `try.ps1` that uses the Lean installed by elan instead of fetching it. Afterwards `selvage doctor`, `approve`, `accept` and `check --delivered` as in [quickstart.md](quickstart.md) passed, and a foreign DLL as `--delivered` was rejected |
+| The published packages `0.1.0-pilot.3` from nuget.org on Linux | run on 2026-12-22 on Ubuntu 24.04 x64 with the SDK 11.0.101 and nothing cached: a console project with `dotnet add package Selvage.Build --prerelease`, 5 of 5 rules proven, with Lean downloaded by the build (50 seconds on one machine); with one defect in each method 5 of 5 refuted with inputs. Also run: the template (1 of 1), a web project, a solution with two projects, `net10.0;net11.0`, a project with `Selvage.Sdk`, Lean from the archive (`SelvageLeanArchive`, empty `SELVAGE_HOME`), another archive rejected with `SEL4009`, and the commands `doctor`, `inspect`, `bind`, `emit-lean`, `catalog`, `verify --project`, `approve`, `accept`, `check` and `check --delivered` |
+| Release and publication of `0.1.0-pilot.3` on GitHub | `release.yml` passed for the tag on `fadfb71` (run 51115856869): `verify`, `semgrep` and `trivy`, the packages, and their installation and use on a fresh Windows machine. `publish.yml` passed (run 51122414399) and put the three packages on nuget.org |
+| Build with the .NET SDK 10.0.405 | run by hand on Linux with the packages of this state: a `net11.0` project with `Selvage.Build` stops in the restore with `NETSDK1045` of the SDK, a `net10.0` project with it and a project with `Selvage.Sdk` with `SEL4001`. In `0.1.0-pilot.3` the project with `Selvage.Sdk` still gets `NETSDK1045` |
 | Lean fetched by the build, before this state | passed on Windows: a class library and a web project built at the same time without Lean; one build downloaded, checked and unpacked it, the other waited. Download, unpacking, library and proof took 71 seconds on one machine |
 | The compilation container `eng/docker/Dockerfile.build` | built from `adfbf6e`, before Lean was fetched in the build, with Docker on Windows (2026-12-22): Starter 4 of 4 proven while building, and Invoice 3 of 3 with the finished image, run as root. Not run as the unprivileged user of the image with a mounted project |
 | Rules from source generators | end-to-end tests: such a rule is proven or refuted at its line in the generated file; compiler inputs without the generated file are rejected (`SEL4019`) |
@@ -66,21 +81,21 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | No. | Criterion | State |
 |---|---|---|
-| 1 | New project | partial: `dotnet new selvage -n Name` or `dotnet add package Selvage.Build`, then a Release build (both run). The .NET SDK 11 is a precondition; Lean comes with the first build. Nothing is published yet, on nuget.org or on GitHub |
+| 1 | New project | partial: `dotnet new selvage -n Name` or `dotnet add package Selvage.Build`, then a Release build (both run). The .NET SDK 11 is a precondition; Lean comes with the first build. The packages are on nuget.org since 2026-12-22 (`0.1.0-pilot.3`) |
 | 2 | Existing project | verified: a new `[Verify]` method is found and proven without registration |
 | 3 | Wrong version | verified: `SEL2001` at the `return` line with named inputs, actual value, expected value and the violated postcondition with its location |
 | 4 | Correction | verified: after the correction the next build proves; old evidence is removed automatically |
 | 5 | Wrong type | not verified |
 | 6 | Disallowed call | verified: `SEL1002` at line and column in the build and as a red marker in the VS Code editor |
 | 7 | Contradictory rules | partial: `SEL1003` when none of the tried inputs satisfies the precondition (search, no proof of unsatisfiability) |
-| 8 | Timeout | observed once: a build of `samples/Starter` hit the 900 s limit while Lean rebuilt its library and reported `SEL3001 ... is not proven. Timeout after 900 s`, without a counterexample; the next build proved all rules. Not triggered deliberately, and not tested: no test runs into a time budget (AGENTS.md, section 7), so stopping a process after its budget, `SEL3001` for a used-up budget and the time budget of the probe process are untested. How a recorded timeout is evaluated from evidence is tested |
+| 8 | Timeout | observed once: a build of `samples/Starter` hit the 900 s limit while Lean rebuilt its library and reported `SEL3001 ... is not proven. Timeout after 900 s`, without a counterexample; the next build proved all rules. Not triggered deliberately, and not tested: no test runs into a time budget (AGENTS.md, section 7), so stopping a process after its budget, `SEL3001` for a used-up budget and the time budget of the probe process are untested. A counterexample search that does not end is `SEL4010`; an endless loop was observed once by hand to give it after 60 s. How a recorded timeout is evaluated from evidence is tested |
 | 9 | Missing verifier | verified by an end-to-end test (`SEL4001`) |
 | 10 | Removed required rule | verified: `SEL4003` as soon as a rule from `selvage.required.json` is no longer marked, `SEL4004` as soon as its contract is another one than the approved (schema 2 of the file). `samples/Starter` has schema 2 with the digest of the contract for each of its four rules, so presence and contracts are protected. A file in the old schema 1 is still read; it protects only the presence, and the run says so. The file is in the project; there is no release authority independent of it |
 | 11 | Swapped DLL | verified on `samples/Starter`: `selvage check --delivered` with a different DLL rejects every rule with `SEL4002` (run before the translation; also covered by an end-to-end test) |
 | 12 | Runtime | verified by test: the DLL contains neither Spec calls nor attributes and does not reference `Selvage.Contracts` |
 | 13 | Missing evidence | verified on `samples/Starter`: after deleting one `evidence.json` the next Release build proves again and writes it anew (run before the translation) |
 | 14 | Double dispatch | verified: `SEL2001` with `Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Send: returns 22.` Every single transition is proven, not a theorem about whole sequences |
-| 15 | Offline build | not verified |
+| 15 | Offline build | not verified. Lean from an archive file was run, but with the network available |
 
 Further points from package 2.1:
 
@@ -97,7 +112,7 @@ Further points from package 2.1:
 | G10 package consumers | `samples/Consumers/`, `tests/ConsumerSmoke/`, `pack/compatibility/` | partial: `eng/release/try.ps1` installs `Selvage.Build` and `Selvage.Templates` and builds two projects with them |
 | G10 measurements | `eng/bench/`, runtime budgets | open; observed: about one minute for ten rules with the Lean library already built |
 | G11 operations | Runbook, rollback test, restoring the toolchain state from an archive | open |
-| G12 release | Signed packages, release decision, `eng/release/` | partial: `eng/release/` builds the packages, checks their content and tries them; signing and the release decision are open. What is missing for a candidate is in [release-evidence.md](release-evidence.md) |
+| G12 release | Signed packages, release decision, `eng/release/` | partial: `eng/release/` builds the packages, checks their content and tries them, and `0.1.0-pilot.3` is published; signing by the author and a dated release decision are open. What is missing is in [release-evidence.md](release-evidence.md) |
 | Manifest schema | `spec/manifest-v1.schema.json` | open; the formats are defined only in code |
 | G01 leftovers | Negative variant of the Add example, `tests/fixtures/Add/` | open |
 
@@ -111,11 +126,5 @@ Further points from package 2.1:
 
 ## Never run so far
 
-- `dotnet build` with the package on Linux. Only its parts were run there, in a container with the .NET SDK 10:
-  `selvage setup` downloaded, checked and unpacked Lean, and `selvage init` built the library with it.
+- The packages restored from nuget.org on Windows: no such run is recorded. There they were used from the release files, before the publication.
 - The time limits of the download (no connection, no data) are not tested, as section 7 of `AGENTS.md` demands.
-- The workflow `.github/workflows/release.yml` for `0.1.0-pilot.3`. For the tag `v0.1.0-pilot.2` it ran as a whole on
-  GitHub (run 51060496454): `verify`, `semgrep` and `trivy` as preconditions, the packages, and their installation and
-  use on a fresh Windows machine. That draft was not published and is deleted, see [release-evidence.md](release-evidence.md).
-- The workflow `.github/workflows/publish.yml`, which puts the packages of a published release on nuget.org, and
-  the restore of the packages from there.

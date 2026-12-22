@@ -500,6 +500,47 @@ public sealed class SourceTraceTests
     }
 
     [TestMethod]
+    public void ValueThatAConversionOrNegationChangesNamesNoReturn()
+    {
+        const string source = """
+            public static class Sample
+            {
+                public static int Low(long a)
+                {
+                    if (unchecked((int)a) == 0) return 1;
+                    return 2;
+                }
+
+                public static int Unsigned(int a)
+                {
+                    if (unchecked((uint)a) > 5u) return 1;
+                    return 2;
+                }
+
+                public static int Negated(int a)
+                {
+                    if (unchecked(-a) > 0) return 1;
+                    return 2;
+                }
+
+                public static int Same(bool a)
+                {
+                    if ((bool)(object)a) return 1;
+                    return 2;
+                }
+            }
+            """;
+
+        At(Trace(source, "Sample", "Low").Explain(["0"], "1").Return, source, "return 1;");
+        At(Trace(source, "Sample", "Low").Explain(["7"], "2").Return, source, "return 2;");
+        Assert.IsNull(Trace(source, "Sample", "Low").Explain(["4294967296"], "1").Return, "The DLL returns 1 here, not 2.");
+        Assert.IsNull(Trace(source, "Sample", "Unsigned").Explain(["-1"], "1").Return);
+        At(Trace(source, "Sample", "Negated").Explain(["-1"], "1").Return, source, "return 1;", 2);
+        Assert.IsNull(Trace(source, "Sample", "Negated").Explain(["-2147483648"], "2").Return);
+        Assert.IsNull(Trace(source, "Sample", "Same").Explain(["true"], "1").Return);
+    }
+
+    [TestMethod]
     public void TransitionBoundsOutsideOneToSixtyFourHaveNoSequence()
     {
         foreach (var bounds in new[] { "StateCount = 0, ActionCount = 2", "StateCount = 65, ActionCount = 2", "StateCount = 3, ActionCount = 0", "StateCount = 3, ActionCount = 65", "ActionCount = 2" })

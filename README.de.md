@@ -33,22 +33,26 @@ Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese
 Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
 Lean wird nichts gebraucht.
 
-Stand: interner Pilot `0.1.0-pilot.3`. Was nachgewiesen ist und was nicht, steht in
+Stand: Version `1.0.0`, ohne Pruefung durch Aussenstehende. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
 ## Installation
 
 Voraussetzung ist das [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0); das Projekt muss `net11.0` bauen.
+Mit einem aelteren SDK haelt der Build an: Bei einem `net11.0`-Projekt mit dem Paket erscheint die eigene Meldung des SDK,
+`NETSDK1045`, weil schon der Restore scheitert und keine Ziele eines Pakets laedt; gelingt der Restore, und mit
+`Selvage.Sdk`, ist es `SEL4001`.
 
 ```powershell
-dotnet add package Selvage.Build --prerelease
+dotnet add package Selvage.Build
 dotnet build -c Release
 ```
 
 Lean ist fuer ein Paket zu gross: Der erste Release-Build laedt die festgelegte Version einmal je Rechner
 (rund 860 MB, entpackt 3,3 GB) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`. Ohne Netz gibt
-`-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Auf nuget.org ist noch keine Version
-veroeffentlicht; bis dahin baut `bash eng/release/pack.sh` die Pakete nach `artifacts/release`.
+`-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Die Pakete liegen auf
+[nuget.org](https://www.nuget.org/packages/Selvage.Build); der Autor hat sie nicht signiert. Aus dem Stand dieses
+Repositorys baut `bash eng/release/pack.sh` sie nach `artifacts/release`.
 
 ## Selvage als Sprache
 
@@ -59,7 +63,7 @@ Die Regel steht in der Methode, in gewoehnlichem C#:
 | `[Verify]` | Diese Methode wird beim Release-Build bewiesen |
 | `Spec.Requires(bedingung)` | Vorbedingung ueber die Parameter |
 | `Spec.Ensures((T r) => bedingung)` | Nachbedingung ueber Parameter und Rueckgabewert; mehrere sind erlaubt |
-| `[Transition(InitialState, StateCount, ActionCount)]` | `int Decide(int state, int action)` ist der Uebergang eines endlichen Ablaufs |
+| `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` ist der Uebergang eines endlichen Ablaufs. `[Transition]` ergaenzt `[Verify]` nur; ohne `[Verify]` melden die Spec-Aufrufe `SEL1013` |
 | `Spec.State((int s) => ...)`, `Spec.Step(ausdruck)` | gueltige Zustaende und der gewollte Uebergang |
 
 Attribute und Spec-Aufrufe sind bedingt uebersetzt: der Compiler prueft Namen und Typen, schreibt sie
@@ -72,8 +76,9 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Code verletzt die Regel | `SEL2001` an der erreichten `return`-Zeile, mit benannten Eingaben, Istwert, verletzter Nachbedingung samt Fundstelle |
 | Unzulaessiger zweiter Versand | `SEL2001 ... Eingabe (state = 6, action = 4): die DLL liefert 22, erwartet ist 6. ... Ereignisfolge: Start in Zustand 0, ApproveB -> Zustand 2, Send -> Zustand 6, dann Send: liefert 22.` |
 | Unzulaessiger Aufruf im Vertrag | `SEL1002` an der Stelle im Ausdruck |
+| Feld oder andere Daten im Vertrag, die weder Parameter noch Konstante sind | `SEL1004` an der Stelle im Ausdruck |
 | Keine Eingabe erfuellt die Vorbedingung | `SEL1003` |
-| Methode ausserhalb der Automatik | `SEL3001 Beweis offen: ...` mit dem Ausdruck, an dem die Automatik endet |
+| Methode ausserhalb der Automatik, kein Gegenbeispiel gefunden | `SEL3001 Beweis offen: ...` mit dem Ausdruck, an dem die Automatik endet |
 | Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SEL1012`, `SEL1013` an der Klausel |
 | Pflichtregel entfernt | `SEL4003`, wenn `selvage.required.json` sie nennt |
 | Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln |
@@ -81,6 +86,13 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Projekt baut kein `net11.0` | `SEL4021` |
 | Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
 | Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SEL4023` |
+| Veroeffentlichen oder Packen eines Release-Stands, auch mit `--no-build`, dessen Bytes die letzte Pruefung nicht bewiesen hat | `SEL4024` |
+
+Ein fehlgeschlagener Build laesst seine DLL in `bin` und `obj` liegen. `dotnet publish --no-build` und
+`dotnet pack --no-build` liefern eine Release-DLL nur aus, wenn sie Byte fuer Byte die zuletzt bewiesene ist;
+ein neuer Beweislauf findet nicht statt. Nicht abgedeckt sind `dotnet run --no-build`, ein anderes Projekt, das
+dieses referenziert und selbst mit `--no-build` gebaut oder veroeffentlicht wird, und die uebrigen Frameworks
+eines Projekts, das auch `net11.0` baut (siehe [docs/soundness.md](docs/soundness.md)).
 
 **Drei allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
 
@@ -108,6 +120,10 @@ Mischung von `int` und `long` in einem Ausdruck, Konversionen, Arithmetik innerh
 lokale Variablen, Schleifen, Aufrufe anderer Methoden und Aussagen ueber ganze Ereignisfolgen
 (bewiesen wird jeder einzelne Uebergang).
 
+Die Suche nach Gegenbeispielen laeuft auch fuer solche Methoden: ein gefundener Verstoss wird als `SEL2001`
+gemeldet, sonst bleibt die Regel bei `SEL3001`. Scheitert die Suche selbst oder endet sie nicht innerhalb von
+60 Sekunden, zum Beispiel in einer Schleife ohne obere Grenze, ist das Ergebnis `SEL4010`.
+
 ## Freigabe
 
 ```bash
@@ -120,6 +136,11 @@ automatisch beweisen und dieselbe Aussage ueber dieselbe DLL nachweisen. `result
 Schema 3 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kernelChecked`,
 `goalMatched`, `freshProof`).
 
+`selvage catalog` schreibt die Pflichtmenge als Datei. `selvage verify --catalog <Datei> --contracts <Projekt.csproj>
+--assembly <Name>=<gebaut.dll> ...` beweist das Projekt gegen diese Datei: Ein abweichender Vertrag, eine andere
+Methode oder eine `[Verify]`-Methode, die dort fehlt, blockiert. Ohne `--contracts` gibt es keinen Quelltext, aus
+dem ein Beweis erzeugt werden kann.
+
 ## Wichtigste Einschraenkungen
 
 - Was ausserhalb der drei Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
@@ -129,6 +150,9 @@ Schema 3 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kern
   Ausnahmebehandlung, Aufrufe, Objekte und Gleitkomma liegen ausserhalb (`SEL1101`),
   ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
 - `SEL1003` beruht auf einer Suche ueber Probeeingaben, nicht auf einem Beweis der Unerfuellbarkeit.
+- Die Suche nach Gegenbeispielen fuehrt die DLL in einem Kindprozess aus: jede `[Verify]`-Methode, auch ausserhalb
+  der Automatik, in der Regel bis zu 4096-mal mit Eingaben, die ihre Vorbedingung zulaesst, samt allem, was sie
+  aufruft. Fremde Assemblies nur in einer isolierten Umgebung pruefen (`eng/docker/`).
 
 ## Aufbau
 

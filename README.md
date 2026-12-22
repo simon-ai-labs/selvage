@@ -38,14 +38,14 @@ Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
 
-State: internal pilot `0.1.0-pilot.3`. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+State: version `1.0.0`, without a review by an outside party. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
 ## Setup
 
-**Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops (`SEL4001`). The project must build `net11.0`.
+**Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
 ```powershell
-dotnet add package Selvage.Build --prerelease
+dotnet add package Selvage.Build
 ```
 
 The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
@@ -54,7 +54,7 @@ The package holds the attributes, the analyzer, the command-line tool, the build
 
 **Without network access:** fetch the archive named in the lock on another machine and build with `-p:SelvageLeanArchive=<file>`. The same digest is required.
 
-No version is published on nuget.org yet. Until then, `bash eng/release/pack.sh` builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
+The packages are on [nuget.org](https://www.nuget.org/packages/Selvage.Build); the author has not signed them. To use a state of this repository instead, `bash eng/release/pack.sh` builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
 
 **Container (Linux x64):**
 
@@ -71,12 +71,12 @@ The first build of a project builds the Lean library in its `proofs` folder (mea
 
 ### Existing project
 
-`dotnet add package Selvage.Build --prerelease`, then write a rule at a method.
+`dotnet add package Selvage.Build`, then write a rule at a method.
 
 ### New project
 
 ```powershell
-dotnet new install Selvage.Templates::0.1.0-pilot.3
+dotnet new install Selvage.Templates::1.0.0
 dotnet new selvage -n MyProject
 ```
 
@@ -99,7 +99,7 @@ The rule is written inside the method, at the start of its body:
 | `[Verify]` | This method is proven in the Release build |
 | `Spec.Requires(condition)` | Precondition over the parameters |
 | `Spec.Ensures((T r) => condition)` | Postcondition over the parameters and the return value; several are allowed |
-| `[Transition(InitialState, StateCount, ActionCount)]` | `int Decide(int state, int action)` is the transition of a finite workflow, 1 to 64 states and 1 to 64 actions |
+| `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` is the transition of a finite workflow, 1 to 64 states and 1 to 64 actions. `[Transition]` only adds to `[Verify]`; without `[Verify]` the `Spec` calls are `SEL1013` |
 | `Spec.State((int s) => ...)` | Which states within the bounds are valid |
 | `Spec.Step(expression)` | The expected next value for valid pairs of state and action |
 
@@ -118,6 +118,8 @@ Selvage chooses a strategy by signature and body, never by a method, type or sam
 | `transition-cases` | `[Transition]` | One lemma per pair of state and action (at most 64 x 64); any body within the CIL model |
 
 Outside the automation, where the build reports `SEL3001`: multiplication of two variables, division, mixing `int` and `long` in one expression, conversions, arithmetic inside comparisons, local variables, loops, calls to other methods, and statements about whole event sequences (each single transition is proven).
+
+The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`.
 
 Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
@@ -158,8 +160,9 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Code violates the rule | `SEL2001` at the reached `return` line, with the inputs by parameter name, the actual value, and the violated postcondition with its location |
 | Disallowed second dispatch in a workflow | `SEL2001 ... Input (state = 6, action = 4): the DLL returns 22, expected 6. ... Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Send: returns 22.` |
 | Call that is not allowed in a contract | `SEL1002` at the position in the expression |
+| Field or other data in a contract that is neither a parameter nor a constant | `SEL1004` at the position in the expression |
 | No tried input satisfies the precondition | `SEL1003` |
-| Method outside the automation | `SEL3001 Proof open: ...` with the expression at which the automation ends |
+| Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the expression at which the automation ends |
 | Clause in a branch, after other code, or in a method without `[Verify]` | `SEL1012`, `SEL1013` at the clause |
 | Required rule removed | `SEL4003`, when `selvage.required.json` names it |
 | Approved contract changed | `SEL4004` with the clauses that are missing or new |
@@ -167,8 +170,11 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Project builds no `net11.0` | `SEL4021` |
 | Unusable argument or property, for example a timeout that is no number | `SEL4022` |
 | Verifier ended without an error but proved nothing in this run | `SEL4023` |
+| Publishing or packing a Release output, also with `--no-build`, whose bytes the last verification did not prove | `SEL4024` |
 
 A counterexample is reported only with concrete inputs; for an open proof none is invented.
+
+A build that fails leaves its DLL in `bin` and `obj`. `dotnet publish --no-build` and `dotnet pack --no-build` deliver a Release DLL only if it is, byte for byte, the one the last verification proved; no new proof is run. Not covered: `dotnet run --no-build`, another project that references this one and is itself built or published with `--no-build`, and the other frameworks of a project that also builds `net11.0` (see [docs/soundness.md](docs/soundness.md)).
 
 ## Release
 
@@ -187,6 +193,8 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 `result.json` has schema 3 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched` and `freshProof`.
 
 Further commands: `selvage verify`, `catalog`, `emit-lean`, `doctor`, `inspect`.
+
+`selvage catalog` writes the required set as a file. `selvage verify --catalog <file> --contracts <Project.csproj> --assembly <Name>=<built.dll> ...` proves the project against that file: a contract or method that differs from it, or a `[Verify]` method it does not name, blocks. Without `--contracts` there is no source code to generate a proof from.
 
 ## What a proof claims
 
@@ -217,8 +225,8 @@ Observations such as examples and the counterexample search can refute a rule bu
 - `[Verify]` accepts static, non-generic methods with `bool`, `int`, `long` and enums over `int` or `long` that the same assembly declares. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. `switch` is not supported yet. Instance methods, object parameters, `new` and lambdas in the body are rejected or stay open. [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
 - `SEL1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
 - The CIL model covers `int` and `long` arithmetic, comparisons and branches. Local variables, exception handlers, calls, objects and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
-- The counterexample search runs the assembly under test in a child process. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
-- Packages are not signed and not yet on nuget.org. The open items are listed in [docs/status.md](docs/status.md).
+- The counterexample search runs the assembly under test in a child process: every `[Verify]` method, also one outside the automation, usually up to 4096 times with inputs its precondition admits, and with whatever that method calls. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
+- The author has not signed the packages; they carry only the repository signature of nuget.org. The open items are listed in [docs/status.md](docs/status.md).
 
 ## Recommended workflow
 

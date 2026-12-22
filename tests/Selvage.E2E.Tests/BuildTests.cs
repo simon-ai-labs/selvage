@@ -62,8 +62,15 @@ public sealed class BuildTests
         return fixture;
     }
 
-    private static Task<ProcessResult> BuildAsync(Fixture fixture, params string[] extra)
-        => Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", ["build", fixture.ProjectPath, "-nologo", "-v:m", .. extra], fixture.Directory, TimeSpan.FromMinutes(10)));
+    private static Task<ProcessResult> BuildAsync(Fixture fixture, params string[] extra) => DotnetAsync("build", fixture, extra);
+
+    /// <summary>
+    /// Without node reuse: a build of several frameworks starts a worker process of MSBuild that otherwise outlives
+    /// the build and keeps its output open, so that the caller waits for the worker instead of the build.
+    /// </summary>
+    private static Task<ProcessResult> DotnetAsync(string command, Fixture fixture, params string[] extra)
+        => Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", [command, fixture.ProjectPath, "-nologo", "-v:m", .. extra], fixture.Directory, TimeSpan.FromMinutes(10),
+            new Dictionary<string, string?> { ["MSBUILDDISABLENODEREUSE"] = "1" }));
 
     private static string OutDir(Fixture fixture) => Path.Combine(fixture.Directory, "obj", "selvage");
 
@@ -432,6 +439,135 @@ public sealed class BuildTests
         StringAssert.Contains(switchedOff.StandardOutput, "error SEL4020");
     }
 
+    private static string Receipt(Fixture fixture) => Path.Combine(E2E.ProfileDirectory(OutDir(fixture)), "verified.txt");
+
+    /// <summary>The digest of the net11.0 DLL in the package in this directory.</summary>
+    private static string PackedSha256(string directory)
+    {
+        using var archive = System.IO.Compression.ZipFile.OpenRead(Directory.GetFiles(directory, "*.nupkg").Single());
+        using var entry = archive.GetEntry("lib/net11.0/Delivery.dll")!.Open();
+        return Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(entry));
+    }
+
+    /// <summary>Both ways to deliver. Of several frameworks publishing takes one, packing takes all.</summary>
+    private static (string Command, string[] Framework)[] Deliveries(Fixture fixture)
+        => [("publish", File.ReadAllText(fixture.ProjectPath).Contains("<TargetFrameworks>", StringComparison.Ordinal) ? ["-f", "net11.0"] : []), ("pack", [])];
+
+    /// <summary>'dotnet publish' and 'dotnet pack' with --no-build are refused, and nothing is delivered.</summary>
+    private static async Task DeliveryRefusedAsync(Fixture fixture, params string[] extra)
+    {
+        foreach (var (command, framework) in Deliveries(fixture))
+        {
+            var output = E2E.NewDirectory("refused");
+            var delivery = await DotnetAsync(command, fixture, ["-c", "Release", "--no-build", "-o", output, .. framework, .. extra]);
+            Assert.AreNotEqual(0, delivery.ExitCode, command + delivery.StandardOutput);
+            StringAssert.Contains(delivery.StandardOutput, "error SEL4024");
+            Assert.IsFalse(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Any(), command);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("Selvage.Sdk", "")]
+    [DataRow("Selvage.Build", "<TargetFramework>net11.0</TargetFramework>")]
+    [DataRow("Selvage.Build", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    public async Task DeliveryWithoutABuildNeedsTheProofOfItsBytes(string package, string framework)
+    {
+        var refuted = Conditional.Replace("RESULT", "1L", StringComparison.Ordinal);
+        var fixture = package == "Selvage.Sdk" ? Create(refuted) : CreateWithPackage(refuted, framework: framework);
+
+        var broken = await BuildAsync(fixture, "-c", "Release");
+        StringAssert.Contains(broken.StandardOutput, "error SEL2001");
+        Assert.IsTrue(File.Exists(fixture.AssemblyPath), "The refuted DLL stays behind.");
+        await DeliveryRefusedAsync(fixture);
+        await DeliveryRefusedAsync(fixture, "-p:SelvageVerifyOnBuild=false");
+
+        // Debug stays free. Its output lies newer in the same place in which the Release is delivered below.
+        var published = E2E.NewDirectory("published");
+        var packed = E2E.NewDirectory("packed");
+        async Task Delivered(string configuration, params string[] extra)
+        {
+            foreach (var (command, target) in Deliveries(fixture))
+            {
+                var output = command == "publish" ? published : packed;
+                var delivery = await DotnetAsync(command, fixture, ["-c", configuration, "-o", output, .. target, .. extra]);
+                Assert.AreEqual(0, delivery.ExitCode, command + delivery.StandardOutput);
+                Assert.IsFalse(delivery.StandardOutput.Contains("are proven", StringComparison.Ordinal), "No new proof run.");
+            }
+        }
+
+        File.WriteAllText(fixture.SourcePath, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        var proven = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, proven.ExitCode, proven.StandardOutput);
+        var receipt = File.ReadAllText(Receipt(fixture));
+        await Delivered("Release", "--no-build");
+        File.WriteAllText(fixture.SourcePath, refuted);
+        await Delivered("Debug");
+        Assert.AreNotEqual(Hashing.Sha256File(fixture.AssemblyPath), PackedSha256(packed));
+
+        await Delivered("Release", "--no-build");
+        Assert.AreEqual(receipt, File.ReadAllText(Receipt(fixture)));
+        StringAssert.EndsWith(receipt.TrimEnd(), Hashing.Sha256File(Path.Combine(published, "Delivery.dll")));
+        StringAssert.EndsWith(receipt.TrimEnd(), PackedSha256(packed));
+
+        File.Delete(Receipt(fixture));
+        await DeliveryRefusedAsync(fixture);
+    }
+
+    [TestMethod]
+    public async Task ReceiptOfAnEarlierBuildDoesNotCoverALaterOne()
+    {
+        // Without debug information a changed contract leaves the DLL byte for byte the same.
+        var source = Conditional.Replace("RESULT", "0L", StringComparison.Ordinal);
+        var fixture = CreateWithPackage(source, framework: "<TargetFramework>net11.0</TargetFramework><DebugType>none</DebugType>");
+        var proven = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, proven.ExitCode, proven.StandardOutput);
+        var digest = Hashing.Sha256File(fixture.AssemblyPath);
+
+        File.WriteAllText(fixture.SourcePath, source.Replace("r == 0L", "r == 5L", StringComparison.Ordinal));
+        var switchedOff = await BuildAsync(fixture, "-c", "Release", "-p:SelvageVerifyOnBuild=false");
+        StringAssert.Contains(switchedOff.StandardOutput, "error SEL4020");
+        Assert.AreEqual(digest, Hashing.Sha256File(fixture.AssemblyPath));
+        await DeliveryRefusedAsync(fixture);
+
+        // Publishing takes the DLL from obj: compiled again without a build, it is not the one that was proven.
+        File.WriteAllText(fixture.SourcePath, source);
+        Assert.AreEqual(0, (await BuildAsync(fixture, "-c", "Release")).ExitCode);
+        File.WriteAllText(fixture.SourcePath, source.Replace("return 0L", "return 1L", StringComparison.Ordinal));
+        Assert.AreEqual(0, (await BuildAsync(fixture, "-c", "Release", "-t:Compile")).ExitCode);
+        Assert.AreEqual(digest, Hashing.Sha256File(fixture.AssemblyPath));
+        var publish = await DotnetAsync("publish", fixture, "-c", "Release", "--no-build");
+        Assert.AreNotEqual(0, publish.ExitCode, publish.StandardOutput);
+        StringAssert.Contains(publish.StandardOutput, "error SEL4024");
+    }
+
+    [TestMethod]
+    public async Task DeliveryOfAnotherFrameworkAloneIsRefused()
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), framework: "<TargetFramework>net10.0</TargetFramework>");
+        var compiled = await BuildAsync(fixture, "-c", "Release", "-t:Compile;CopyFilesToOutputDirectory");
+        Assert.AreEqual(0, compiled.ExitCode, compiled.StandardOutput);
+
+        await DeliveryRefusedAsync(fixture);
+    }
+
+    [TestMethod]
+    [DataRow("<TargetFramework>net11.0</TargetFramework>")]
+    [DataRow("<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    public async Task PackageOnBuildIsMadeAfterTheProof(string framework)
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "1L", StringComparison.Ordinal), framework: framework + "<GeneratePackageOnBuild>true</GeneratePackageOnBuild>");
+        var output = Path.Combine(fixture.Directory, "bin", "Release");
+
+        var refuted = await BuildAsync(fixture, "-c", "Release");
+        StringAssert.Contains(refuted.StandardOutput, "error SEL2001");
+        Assert.IsEmpty(Directory.GetFiles(output, "*.nupkg"));
+
+        File.WriteAllText(fixture.SourcePath, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        var proven = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, proven.ExitCode, proven.StandardOutput);
+        Assert.AreEqual(Hashing.Sha256File(fixture.AssemblyPath), PackedSha256(output));
+    }
+
     [TestMethod]
     public async Task PackageNeedsTheSdk11InEveryConfiguration()
     {
@@ -441,6 +577,21 @@ public sealed class BuildTests
 
         Assert.AreNotEqual(0, old.ExitCode);
         StringAssert.Contains(old.StandardOutput, "error SEL4001: Selvage needs the .NET SDK 11; this build runs with 10.0.400");
+    }
+
+    /// <summary>An older SDK ends the restore of a net11.0 project with its own NETSDK1045; the SDK package answers first.</summary>
+    [TestMethod]
+    public async Task SdkPackageNamesTheMissingSdk11AlreadyInTheRestore()
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+
+        var old = await BuildAsync(fixture, "-c", "Debug", "-p:NETCoreSdkVersion=10.0.400", "-p:NETCoreAppMaximumVersion=10.0");
+        Assert.AreNotEqual(0, old.ExitCode);
+        StringAssert.Contains(old.StandardOutput, "error SEL4001: Selvage needs the .NET SDK 11; this build runs with 10.0.400");
+        Assert.IsFalse(old.StandardOutput.Contains("NETSDK1045", StringComparison.Ordinal), old.StandardOutput);
+
+        var current = await BuildAsync(fixture, "-c", "Debug");
+        Assert.AreEqual(0, current.ExitCode, current.StandardOutput);
     }
 
     [TestMethod]

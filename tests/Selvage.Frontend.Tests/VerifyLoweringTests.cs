@@ -453,22 +453,22 @@ public sealed class VerifyLoweringTests
     }
 
     [TestMethod]
-    public void DiagnosticInAClauseWithInlinedConstantsAppearsAtTheWholeClause()
+    public void DiagnosticInAClauseWithInlinedConstantsAppearsAtTheExactExpression()
     {
         var result = Bind(Method("public static long Scaled(long a) { Spec.Ensures((long r) => r == a * Factor); return a; }", members: "private const long Factor = 3L;"));
         Assert.IsEmpty(result.Rules);
-        TestSources.AssertAt(result.Diagnostics.Single(), "r == a * Factor");
+        TestSources.AssertAt(result.Diagnostics.Single(), "a * Factor");
     }
 
     [TestMethod]
-    public void DiagnosticInStateAndStepAppearsAtTheirArguments()
+    public void DiagnosticInStateAndStepAppearsAtTheExactExpression()
     {
         const string transition = "[Verify, Transition(InitialState = 0, StateCount = 4, ActionCount = 2)]";
         var state = Bind(Method("public static int Decide(int state, int action) { Spec.State((int s) => s * 2 != 4); Spec.Step(state); return state; }", transition));
         Assert.IsEmpty(state.Rules);
         var inState = state.Diagnostics.Single();
         Assert.AreEqual("SEL1001", inState.Id);
-        TestSources.AssertAt(inState, "(int s) => s * 2 != 4");
+        TestSources.AssertAt(inState, "s * 2");
 
         var step = Bind(Method("public static int Decide(int state, int action) { Spec.Step(state * 2); return state; }", transition));
         Assert.IsEmpty(step.Rules);
@@ -478,16 +478,16 @@ public sealed class VerifyLoweringTests
     }
 
     [TestMethod]
-    public void ClauseThatDoesNotCompileOutsideTheClassIsReportedAtTheOffendingName()
+    public void PrivateMethodOfTheClassIsACallLikeAnyOther()
     {
         var result = Bind(Method("public static long Twice(long a) { Spec.Ensures((long r) => r == Hidden(a)); return a; }", members: "private static long Hidden(long a) => a;"));
         Assert.IsEmpty(result.Rules);
         var id = result.Declared.Single().Id;
-        var compile = TestSources.Single(result.Diagnostics, "SEL1001");
-        TestSources.AssertAt(compile, "Hidden", occurrence: 1);
-        StringAssert.Contains(compile.GetMessage(), "Rule " + id + ":");
-        StringAssert.Contains(compile.GetMessage(), "'Hidden'");
-        Assert.IsTrue(result.Diagnostics.All(d => d.Location.SourceTree!.FilePath == "Code.cs"), "Nothing points into generated text.");
+        var call = result.Diagnostics.Single();
+        Assert.AreEqual("SEL1002", call.Id);
+        TestSources.AssertAt(call, "Hidden(a)");
+        StringAssert.Contains(call.GetMessage(), "Rule " + id + ":");
+        StringAssert.Contains(call.GetMessage(), "'Sample.Hidden(long)'");
     }
 
     [TestMethod]

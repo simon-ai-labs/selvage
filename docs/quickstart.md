@@ -2,10 +2,10 @@
 
 ## 1. Add the package
 
-**Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops (`SEL4001`). The project must build `net11.0`.
+**Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
 ```powershell
-dotnet add package Selvage.Build --prerelease
+dotnet add package Selvage.Build
 ```
 
 The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
@@ -14,7 +14,7 @@ The package holds the attributes, the analyzer, the command-line tool, the build
 
 **Without network access:** fetch the archive named in the lock on another machine and build with `-p:SelvageLeanArchive=<file>`. The same digest is required.
 
-No version is published on nuget.org yet. Until then, `bash eng/release/pack.sh` builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
+The packages are on [nuget.org](https://www.nuget.org/packages/Selvage.Build); the author has not signed them. To use a state of this repository instead, `bash eng/release/pack.sh` builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
 
 **Container (Linux x64):**
 
@@ -29,7 +29,7 @@ Building the image compiles and proves the starter project; if that fails, no im
 it for the session, with the version that the project uses:
 
 ```powershell
-$tools = "$env:USERPROFILE\.nuget\packages\selvage.build\0.1.0-pilot.3\tools"
+$tools = "$env:USERPROFILE\.nuget\packages\selvage.build\1.0.0\tools"
 function selvage { dotnet "$tools\selvage.dll" @args }
 selvage doctor --lock "$tools\toolchain.lock.json"
 ```
@@ -40,7 +40,7 @@ In this repository it is `eng/toolchain.lock.json`.
 ## 2. New project
 
 ```powershell
-dotnet new install Selvage.Templates::0.1.0-pilot.3
+dotnet new install Selvage.Templates::1.0.0
 dotnet new selvage -n MyProject
 ```
 
@@ -65,6 +65,22 @@ public static long ApplyDiscount(long amount, long discount)
 No registration, no additional project, no Lean file. The analyzer reports typos and
 unsupported constructs in the contract ([diagnostics.md](diagnostics.md)).
 
+The transition of a finite workflow needs `[Transition]` in addition to `[Verify]`; without `[Verify]` its `Spec` calls are
+reported as `SEL1013`. The arguments are named:
+
+```csharp
+// States: 0 open, 1 closed, 2 locked. Actions: 0 close, 1 lock.
+[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]
+public static int Decide(int state, int action)
+{
+    Spec.Step(state == 0 && action == 0 ? 1 : state == 1 && action == 1 ? 2 : state);
+
+    if (state == 0 && action == 0) return 1;
+    if (state == 1 && action == 1) return 2;
+    return state;
+}
+```
+
 ## 4. Build
 
 ```bash
@@ -74,7 +90,8 @@ dotnet build -c Release
 Selvage generates the proof, Lean checks it against the built DLL. Results are under
 `obj/selvage/net11-release/` (`result.json` in schema 3, `report.md`, the evidence per rule).
 Debug builds do not verify. A Release build with the verification switched off fails (`SEL4020`),
-and so does one of a project that builds no `net11.0` (`SEL4021`).
+and so does one of a project that builds no `net11.0` (`SEL4021`). `dotnet publish --no-build` and
+`dotnet pack --no-build` deliver only the DLL that the last verification proved (`SEL4024`).
 
 ## 5. Release
 
