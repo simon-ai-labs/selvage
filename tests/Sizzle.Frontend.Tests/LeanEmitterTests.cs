@@ -104,7 +104,7 @@ public sealed class LeanEmitterTests
             private theorem c_0_0 : True := trivial
 
             theorem required : contract.Obligation Extracted.body := by
-              refine ⟨Extracted.method, Extracted.decoded, ?_⟩
+              refine ⟨Extracted.method, Extracted.decoded, by decide +kernel, ?_⟩
               intro args typed pre
 
             end SizzleGenerated.R01

@@ -6,7 +6,7 @@ its scope and how it is safeguarded.
 | No. | Assumption | Safeguarded by | If it does not hold |
 |---|---|---|---|
 | A1 | The Lean kernel and the three permitted axioms are correct | not checked; state pinned | all evidence is void |
-| A2 | The CIL model in `proofs/Sizzle/Cil/` says what ECMA-335 says for its instructions, and the extractor reads the body of the named method | not proven; opcode table and 1732 executed cases compared with the .NET runtime, self-tests in Lean, tests of the extractor | CIL evidence is void |
+| A2 | The CIL model in `proofs/Sizzle/Cil/` says what ECMA-335 says for its instructions, and the extractor reads the body of the named method | not proven; opcode table, 1732 executed cases and 1280 runs of whole programs compared with the .NET runtime, laws and self-tests in Lean, tests of the extractor | CIL evidence is void |
 | A3 | The .NET runtime executes the instructions as ECMA-335 describes them | runtime cross-checks (business examples, `tests/Filing`) as a sample | behaviour can differ |
 | A4 | The shipped DLL is byte-identical to the verified one | `sizzle check --delivered` (SIZ4002) | release is refused |
 | A5 | Callers of `Invoice.Amounts` satisfy the preconditions (no negative amounts, no overflow for I03) | not checked; task of the adapter | the rule says nothing for this call |

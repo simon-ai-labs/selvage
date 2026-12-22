@@ -395,6 +395,27 @@ internal static class Sources
         }
         """;
 
+    /// <summary>The precondition admits only the second path.</summary>
+    public const string TwoPaths = """
+        using Sizzle;
+
+        namespace Damaged;
+
+        public static class Choice
+        {
+            [Verify]
+            public static int Pick(int a)
+            {
+                Spec.Requires(a == 0);
+                Spec.Ensures((int r) => r == 5);
+
+                if (a != 0)
+                    return 7;
+                return 5;
+            }
+        }
+        """;
+
     /// <summary>The body is right, but the static constructor can throw before it runs.</summary>
     public const string StaticConstructor = """
         using Sizzle;

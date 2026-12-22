@@ -19,7 +19,7 @@ Every diagnostic blocks the build, except the warning SIZ1102. There is no switc
 | SIZ1011 | `dynamic` in the contract |
 | SIZ1012 | A `Spec` call is not a statement of its own at the start of the method body (in a branch, loop, lambda or local function, or after the first other statement). Only constants and local functions may stand between the clauses |
 | SIZ1013 | A `Spec` call in a member without `[Verify]`; without the attribute nothing is proven |
-| SIZ1101 | The method is outside the CIL model, with the reason: local variables, exception handlers, an opcode with its offset, or a static constructor or module initializer that runs before the method |
+| SIZ1101 | The method is outside the CIL model, with the reason: local variables, exception handlers, an opcode with its offset, a path that is not valid code with its offset (the runtime refuses such a method as a whole; compilers do not write one), or a static constructor or module initializer that runs before the method |
 | SIZ1102 | Warning of the build: the project builds only a framework for which there is no evidence, so its rules are unverified |
 
 ## Verification result

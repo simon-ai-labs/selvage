@@ -151,7 +151,8 @@ the boundary values where overflow happens.
 \term{Lean\,4} is a proof assistant with a small kernel that checks every proof step. Sizzle
 uses Lean \code{v4.35.0}. The \term{CIL model} is a part of Sizzle's Lean library: it decodes
 the bytes of a method body and defines what each instruction does. It covers integer
-arithmetic, comparisons and branches. The pinned versions are in \code{eng/toolchain.lock.json}.
+arithmetic, comparisons and branches, and it accepts a method only if every path through it
+is valid code, because the runtime refuses a method with an invalid path as a whole. The pinned versions are in \code{eng/toolchain.lock.json}.
 
 \subsection{Why the assembly and not the source}
 
@@ -333,7 +334,7 @@ matching exit code. Every diagnostic blocks the build.
   \code{Proven}      & Theorem checked, all bindings match. & 0\\
   \code{Refuted}     & A concrete counterexample on the DLL exists (\code{SIZ2001}, \code{SIZ2002}). & 2\\
   \code{Unknown}     & Proof open, or a time or resource limit was reached (\code{SIZ3001}, \code{SIZ3002}). & 3\\
-  \code{Unsupported} & The method is outside the CIL model (\code{SIZ1101}). & 3\\
+  \code{Unsupported} & The method is outside the CIL model or has an invalid path (\code{SIZ1101}). & 3\\
   \code{Error}       & Evidence is missing, does not match or was altered (\code{SIZ40xx}). & 4\\
 \end{labstable}
 
@@ -571,7 +572,7 @@ Everything below was executed natively on Windows on 22 December 2026, before th
 was raised to \code{0.1.0-pilot.2}. \code{docs/status.md} names the exceptions.
 
 \noindent
-\begin{minipage}[t]{.235\linewidth}\statbox{809\,/\,809}{unit tests passed, without prover, container or network}\end{minipage}\hfill
+\begin{minipage}[t]{.235\linewidth}\statbox{828\,/\,828}{unit tests passed, without prover, container or network}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{58\,/\,58}{methods of six samples proven, and refuted with one defect each}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{9\,/\,9}{broken variants of Invoice and Filing refuted with concrete inputs}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{2\,\texttimes\,4\,/\,4}{two fresh runs of \texttt{sizzle accept} on the starter project, same statements}\end{minipage}
@@ -579,8 +580,8 @@ was raised to \code{0.1.0-pilot.2}. \code{docs/status.md} names the exceptions.
 \vspace{2mm}
 \begin{labstable}{P{50mm}L}
   \labsheadrow\thc{What} & \thc{Result}\\
-  Unit tests              & 809 of 809 passed.\\
-  End-to-end tests        & 134 of 134 passed with the real Lean, run in parts.\\
+  Unit tests              & 828 of 828 passed.\\
+  End-to-end tests        & 135 of 135 passed with the real Lean.\\
   Acceptance run of \code{samples/Invoice} & Passed: \code{Outstanding}, \code{ApplyDiscount} and \code{Gross} proven; the three broken variants are refuted with named inputs.\\
   Acceptance run of \code{samples/Filing}  & Passed: \code{Decide} proven; the six broken variants are refuted with input, actual and expected value.\\
   \code{samples/Starter}  & 4 of 4 methods proven.\\

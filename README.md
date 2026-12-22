@@ -216,7 +216,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 - Only `net11.0` in Release is verified ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - `[Verify]` accepts static, non-generic methods with `bool`, `int`, `long` and enums over `int` or `long` that the same assembly declares. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. `switch` is not supported yet. Instance methods, object parameters, `new` and lambdas in the body are rejected or stay open. [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
 - `SIZ1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
-- The CIL model covers `int` and `long` arithmetic, comparisons and branches. Local variables, exception handlers, calls, objects and floating point are outside it (`SIZ1101`). The model is Sizzle's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
+- The CIL model covers `int` and `long` arithmetic, comparisons and branches. Local variables, exception handlers, calls, objects and floating point are outside it (`SIZ1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Sizzle's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
 - The counterexample search runs the assembly under test in a child process. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
 - Packages are not signed and not yet on nuget.org. The open items are listed in [docs/status.md](docs/status.md).
 

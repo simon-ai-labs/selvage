@@ -37,8 +37,9 @@
   </Target>
 
   <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Sizzle library), and
-       renews a package from before ADR-04, recognisable by the missing CIL model. -->
-  <Target Name="SizzleInit" BeforeTargets="SizzleVerify" DependsOnTargets="SizzleSetup" Condition="!Exists('$(SizzleProofs)/lakefile.toml') Or !Exists('$(SizzleProofs)/Sizzle/Cil.lean')">
+       renews a package from before ADR-04 or ADR-06, recognisable by the missing CIL model or path check: the
+       proofs of this version need both. -->
+  <Target Name="SizzleInit" BeforeTargets="SizzleVerify" DependsOnTargets="SizzleSetup" Condition="!Exists('$(SizzleProofs)/lakefile.toml') Or !Exists('$(SizzleProofs)/Sizzle/Cil.lean') Or !Exists('$(SizzleProofs)/Sizzle/Cil/Paths.lean')">
     <Exec Command="$(SizzleCommand) init --proofs &quot;$(SizzleProofs)&quot; --name &quot;$(AssemblyName)&quot; --lock &quot;$(SizzleLock)&quot;" />
   </Target>
 </Project>

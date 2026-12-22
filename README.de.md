@@ -126,7 +126,8 @@ Schema 3 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kern
   der offene Beweise durchlaesst, gibt es nicht.
 - Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - Das CIL-Modell umfasst Arithmetik mit `int` und `long`, Vergleiche und Spruenge. Lokale Variablen,
-  Ausnahmebehandlung, Aufrufe, Objekte und Gleitkomma liegen ausserhalb (`SIZ1101`).
+  Ausnahmebehandlung, Aufrufe, Objekte und Gleitkomma liegen ausserhalb (`SIZ1101`),
+  ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
 - `SIZ1003` beruht auf einer Suche ueber Probeeingaben, nicht auf einem Beweis der Unerfuellbarkeit.
 
 ## Aufbau

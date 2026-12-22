@@ -11,7 +11,8 @@ input, a stronger precondition or a different body fail the kernel's type check.
 
 The obligation reads (section 17 of the implementation plan):
 
-    The bytes decode to a method of the profile, and for every admissible input x,
+    The bytes decode to a method of the profile, every path of it is valid code, and for every
+    admissible input x,
       precondition(x)  =>  there are enough steps and a result y
       such that the method successfully returns y and postcondition(x, y) holds.
 
@@ -21,8 +22,8 @@ therefore the obligation demands the successful execution itself (`Sizzle.Cil.Ho
 
 namespace Sizzle
 
-/-- The required type of a rule: the body decodes and the decoded method is totally correct
-    with respect to the contract, for all well-typed inputs. -/
+/-- The required type of a rule: the body decodes, every path of the decoded method is
+    valid code, and the method is totally correct with respect to the contract, for all well-typed inputs. -/
 def Contract.Obligation (contract : Contract) (body : List Nat) : Prop :=
   Cil.Obligation contract body
 

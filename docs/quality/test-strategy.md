@@ -33,7 +33,7 @@ release is silent; a false alarm is loud.
 | R06 | Approval protects nothing | Empty or damaged approval is SIZ4019 | Unit and E2E | Gap: empty list accepted | PR, Proof | empty, `null` and missing rejected |
 | R07 | Evidence from another toolchain | SIZ4009; ADR-03 | E2E with a changed lock | Gap: SDK not compared | Proof | another Lean or SDK rejected |
 | R08 | Clean-up deletes foreign files | Only own output is deleted; input is checked first; AGENTS 4 to 6 | E2E with marker files in a temporary directory | Gap | Proof | marker files untouched, exit 4 |
-| R09 | CIL model says something else than the runtime | Same result as the .NET runtime; ADR-04 | 1732 cases in Lean and on the runtime | `Conformance.lean`, `ConformanceTests` | PR, Proof | no deviation |
+| R09 | CIL model says something else than the runtime | Same result as the .NET runtime; ADR-04 | 1732 cases and 1280 program runs in Lean and on the runtime; 960 runs of damaged programs and 80 refused bodies; validity of all paths of 400 programs; laws for all values | `Conformance*.lean`, `ConformanceTests`, `ConformanceProgramTests` | PR, Proof | no deviation |
 | R10 | Overflow, limits, enum values without a name | Reference value computed by hand or by the runtime | Unit | `AutoProofTests`, `EnumTests` | PR | all pass |
 | R11 | Two verifications at once | Each run judges its own proof file | E2E, two projects with a method of the same signature | Gap | Proof | results as when run alone |
 | R12 | Workflow sends twice | Independent model, 10 states and 60 transitions | Python model, corpus, `Sizzle.Filing.Tests` | exists | PR | 6 of 6 broken variants found |

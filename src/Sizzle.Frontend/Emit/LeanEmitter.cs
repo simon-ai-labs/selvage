@@ -64,7 +64,7 @@ namespace Sizzle.Frontend.Emit
             sb.Append(Contract(rule)).Append('\n');
             sb.Append(preamble);
             sb.Append("theorem required : contract.Obligation Extracted.body := by\n");
-            sb.Append("  refine ⟨Extracted.method, Extracted.decoded, ?_⟩\n");
+            sb.Append("  refine ⟨Extracted.method, Extracted.decoded, by decide +kernel, ?_⟩\n");
             sb.Append(proof).Append('\n');
             sb.Append("end ").Append(space).Append("\n\n");
             sb.Append("#check (").Append(space).Append(".required : ").Append(space).Append(".contract.Obligation ").Append(space).Append(".Extracted.body)\n");
