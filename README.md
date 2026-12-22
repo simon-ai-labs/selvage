@@ -42,7 +42,7 @@ State: internal pilot `0.1.0-pilot.3`. What is proven, what is assumed and what 
 
 ## Setup
 
-**Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops (`SEL4001`). The project must build `net11.0`.
+**Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
 ```powershell
 dotnet add package Selvage.Build --prerelease
@@ -54,7 +54,7 @@ The package holds the attributes, the analyzer, the command-line tool, the build
 
 **Without network access:** fetch the archive named in the lock on another machine and build with `-p:SelvageLeanArchive=<file>`. The same digest is required.
 
-No version is published on nuget.org yet. Until then, `bash eng/release/pack.sh` builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
+The packages are on [nuget.org](https://www.nuget.org/packages/Selvage.Build); the author has not signed them. To use a state of this repository instead, `bash eng/release/pack.sh` builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
 
 **Container (Linux x64):**
 
@@ -99,7 +99,7 @@ The rule is written inside the method, at the start of its body:
 | `[Verify]` | This method is proven in the Release build |
 | `Spec.Requires(condition)` | Precondition over the parameters |
 | `Spec.Ensures((T r) => condition)` | Postcondition over the parameters and the return value; several are allowed |
-| `[Transition(InitialState, StateCount, ActionCount)]` | `int Decide(int state, int action)` is the transition of a finite workflow, 1 to 64 states and 1 to 64 actions |
+| `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` is the transition of a finite workflow, 1 to 64 states and 1 to 64 actions. `[Transition]` only adds to `[Verify]`; without `[Verify]` the `Spec` calls are `SEL1013` |
 | `Spec.State((int s) => ...)` | Which states within the bounds are valid |
 | `Spec.Step(expression)` | The expected next value for valid pairs of state and action |
 
@@ -223,7 +223,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 - `SEL1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
 - The CIL model covers `int` and `long` arithmetic, comparisons and branches. Local variables, exception handlers, calls, objects and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
 - The counterexample search runs the assembly under test in a child process: every `[Verify]` method, also one outside the automation, usually up to 4096 times with inputs its precondition admits, and with whatever that method calls. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
-- Packages are not signed and not yet on nuget.org. The open items are listed in [docs/status.md](docs/status.md).
+- The author has not signed the packages; they carry only the repository signature of nuget.org. The open items are listed in [docs/status.md](docs/status.md).
 
 ## Recommended workflow
 

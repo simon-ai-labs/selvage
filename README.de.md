@@ -39,6 +39,9 @@ Stand: interner Pilot `0.1.0-pilot.3`. Was nachgewiesen ist und was nicht, steht
 ## Installation
 
 Voraussetzung ist das [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0); das Projekt muss `net11.0` bauen.
+Mit einem aelteren SDK haelt der Build an: Bei einem `net11.0`-Projekt mit dem Paket erscheint die eigene Meldung des SDK,
+`NETSDK1045`, weil schon der Restore scheitert und keine Ziele eines Pakets laedt; gelingt der Restore, und mit
+`Selvage.Sdk`, ist es `SEL4001`.
 
 ```powershell
 dotnet add package Selvage.Build --prerelease
@@ -47,8 +50,9 @@ dotnet build -c Release
 
 Lean ist fuer ein Paket zu gross: Der erste Release-Build laedt die festgelegte Version einmal je Rechner
 (rund 860 MB, entpackt 3,3 GB) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`. Ohne Netz gibt
-`-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Auf nuget.org ist noch keine Version
-veroeffentlicht; bis dahin baut `bash eng/release/pack.sh` die Pakete nach `artifacts/release`.
+`-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Die Pakete liegen auf
+[nuget.org](https://www.nuget.org/packages/Selvage.Build); der Autor hat sie nicht signiert. Aus dem Stand dieses
+Repositorys baut `bash eng/release/pack.sh` sie nach `artifacts/release`.
 
 ## Selvage als Sprache
 
@@ -59,7 +63,7 @@ Die Regel steht in der Methode, in gewoehnlichem C#:
 | `[Verify]` | Diese Methode wird beim Release-Build bewiesen |
 | `Spec.Requires(bedingung)` | Vorbedingung ueber die Parameter |
 | `Spec.Ensures((T r) => bedingung)` | Nachbedingung ueber Parameter und Rueckgabewert; mehrere sind erlaubt |
-| `[Transition(InitialState, StateCount, ActionCount)]` | `int Decide(int state, int action)` ist der Uebergang eines endlichen Ablaufs |
+| `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` ist der Uebergang eines endlichen Ablaufs. `[Transition]` ergaenzt `[Verify]` nur; ohne `[Verify]` melden die Spec-Aufrufe `SEL1013` |
 | `Spec.State((int s) => ...)`, `Spec.Step(ausdruck)` | gueltige Zustaende und der gewollte Uebergang |
 
 Attribute und Spec-Aufrufe sind bedingt uebersetzt: der Compiler prueft Namen und Typen, schreibt sie

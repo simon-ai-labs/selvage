@@ -41,7 +41,7 @@ second diagnostic is added.
 
 | Code | Meaning |
 |---|---|
-| SEL4001 | A verifier component is missing: the build runs with a .NET SDK older than 11, or Lean is not installed and could not be fetched or unpacked |
+| SEL4001 | A verifier component is missing: the build runs with a .NET SDK older than 11 (when a `net11.0` project uses the package `Selvage.Build`, the restore of such an SDK fails first, with its own `NETSDK1045`), or Lean is not installed and could not be fetched or unpacked |
 | SEL4002 | Evidence or contract does not belong to this DLL: another hash (also with `--delivered`) or other types in the signature; a declared DLL is missing, belongs to no required rule, differs between `--assembly` and `--delivered`, or changed while the project was read |
 | SEL4003 | A required rule from `selvage.required.json` is no longer marked in the project |
 | SEL4004 | Contract differs from the bound hash, or from the contract approved in `selvage.required.json`; the message names the clauses that are missing or new |

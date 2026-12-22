@@ -4,8 +4,10 @@
     Lean at the pinned version, and the Lean package of the project.
   -->
 
-  <!-- The .NET SDK 11 is a precondition. It runs the build, so no package can bring it. -->
-  <Target Name="_SelvageRequiresSdk" BeforeTargets="_CheckForUnsupportedTargetFramework;BeforeBuild"
+  <!-- The .NET SDK 11 is a precondition. It runs the build, so no package can bring it. An older SDK reports net11.0
+       as NETSDK1045 in _CheckForUnsupportedNETCoreVersion, which already runs in the restore. Only Selvage.Sdk is
+       there in time: the restore does not import the targets of a package reference such as Selvage.Build. -->
+  <Target Name="_SelvageRequiresSdk" BeforeTargets="_CheckForUnsupportedNETCoreVersion;_CheckForUnsupportedTargetFramework;BeforeBuild"
           Condition="'$(DesignTimeBuild)' != 'true' and '$(NETCoreSdkVersion)' != ''">
     <Error Condition="$([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '11.0.100'))" Code="SEL4001"
            Text="Selvage needs the .NET SDK 11; this build runs with $(NETCoreSdkVersion). Install it from https://dotnet.microsoft.com/download/dotnet/11.0 and check that global.json does not select an older one." />
