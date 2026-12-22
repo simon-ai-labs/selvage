@@ -266,9 +266,9 @@ namespace Sizzle.Frontend.Binding
                 foreach (var p in method.Parameters)
                 {
                     var t = MapType(p.Type);
-                    if (t is null)
+                    problem = Outside("parameter type ", p.Type, method.ContainingAssembly);
+                    if (t is null || problem != null)
                     {
-                        problem = "parameter type " + p.Type.ToDisplayString() + " is outside the profile (bool, int, long)";
                         break;
                     }
 
@@ -277,10 +277,7 @@ namespace Sizzle.Frontend.Binding
             }
 
             var returns = MapType(method.ReturnType);
-            if (problem is null && returns is null)
-            {
-                problem = "return type " + method.ReturnType.ToDisplayString() + " is outside the profile (bool, int, long)";
-            }
+            problem ??= Outside("return type ", method.ReturnType, method.ContainingAssembly);
 
             if (problem != null)
             {
@@ -288,12 +285,42 @@ namespace Sizzle.Frontend.Binding
                 return null;
             }
 
-            return new IrTarget(method.ContainingAssembly.Name, MetadataName(method.ContainingType), method.MetadataName, parameters, returns!.Value);
+            return new IrTarget(method.ContainingAssembly.Name, MetadataName(method.ContainingType), method.MetadataName, parameters, returns!.Value,
+                method.Parameters.Select(p => ClrName(p.Type)).ToList(), ClrName(method.ReturnType));
         }
+
+        /// <summary>
+        /// Why a type cannot stand in the signature of a rule; <c>null</c> if it can. An enum is an
+        /// integer of its underlying type and may hold any value of it, not only the named ones. It
+        /// has to be declared in the same assembly, because only there the DLL itself states the underlying type.
+        /// </summary>
+        private static string? Outside(string what, ITypeSymbol type, IAssemblySymbol assembly)
+        {
+            if (MapType(type) is null)
+            {
+                return type is INamedTypeSymbol { EnumUnderlyingType: { } underlying }
+                    ? what + type.ToDisplayString() + " is an enum over " + underlying.ToDisplayString() + "; only enums over int and long are in the profile"
+                    : what + type.ToDisplayString() + " is outside the profile (bool, int, long, enum)";
+            }
+
+            return type.TypeKind == TypeKind.Enum && !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, assembly)
+                ? what + type.ToDisplayString() + " is an enum of another assembly; only enums of the same assembly are in the profile"
+                : null;
+        }
+
+        private static string ClrName(ITypeSymbol type)
+            => type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : IrTarget.ClrName(MapType(type)!.Value);
+
+        /// <summary>The type itself, or the underlying type of an enum: in the DLL an enum value is just this integer.</summary>
+        public static SpecialType Underlying(ITypeSymbol? type)
+            => type is INamedTypeSymbol { EnumUnderlyingType: { } underlying } ? underlying.SpecialType : type?.SpecialType ?? SpecialType.None;
+
+        /// <summary>A built-in conversion from or to an enum; it converts the underlying integers.</summary>
+        public static bool IsEnumConversion(ITypeSymbol? from, ITypeSymbol? to) => from?.TypeKind == TypeKind.Enum || to?.TypeKind == TypeKind.Enum;
 
         internal static IrType? MapType(ITypeSymbol? type)
         {
-            switch (type?.SpecialType)
+            switch (Underlying(type))
             {
                 case SpecialType.System_Boolean: return IrType.Bool;
                 case SpecialType.System_Int32: return IrType.Int32;
@@ -514,12 +541,13 @@ namespace Sizzle.Frontend.Binding
 
             var source = ContractBinder.MapType(from);
             var target = ContractBinder.MapType(to);
-            if (common.IsIdentity && source != null)
+            // Between an enum and its underlying type no instruction runs; the value stays the same.
+            if (source != null && (common.IsIdentity || (source == target && ContractBinder.IsEnumConversion(from, to))))
             {
                 return Translate(conversion.Operand);
             }
 
-            if (source == IrType.Int32 && target == IrType.Int64 && common.IsNumeric)
+            if (source == IrType.Int32 && target == IrType.Int64 && (common.IsNumeric || ContractBinder.IsEnumConversion(from, to)))
             {
                 var operand = Translate(conversion.Operand);
                 return operand is null ? null : IrExpr.Widen(operand);

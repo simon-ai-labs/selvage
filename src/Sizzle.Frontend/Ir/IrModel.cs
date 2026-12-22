@@ -83,9 +83,16 @@ namespace Sizzle.Frontend.Ir
     /// <summary>Canonical target method of a rule.</summary>
     public sealed class IrTarget
     {
-        public IrTarget(string assembly, string declaringType, string method, IReadOnlyList<IrType> parameters, IrType returns)
+        private readonly IReadOnlyList<string>? parameterNames;
+        private readonly string? returnName;
+
+        /// <param name="parameterNames">Type names in the signature where they differ from the integer behind them (enums).</param>
+        /// <param name="returnName">The same for the return type.</param>
+        public IrTarget(string assembly, string declaringType, string method, IReadOnlyList<IrType> parameters, IrType returns,
+            IReadOnlyList<string>? parameterNames = null, string? returnName = null)
         {
             Assembly = assembly; DeclaringType = declaringType; Method = method; Parameters = parameters; Returns = returns;
+            this.parameterNames = parameterNames; this.returnName = returnName;
         }
 
         public string Assembly { get; }
@@ -102,12 +109,12 @@ namespace Sizzle.Frontend.Ir
             get
             {
                 var names = new List<string>();
-                foreach (var p in Parameters)
+                for (var i = 0; i < Parameters.Count; i++)
                 {
-                    names.Add(ClrName(p));
+                    names.Add(parameterNames?[i] ?? ClrName(Parameters[i]));
                 }
 
-                return ClrName(Returns) + " " + DeclaringType + "::" + Method + "(" + string.Join(",", names) + ")";
+                return (returnName ?? ClrName(Returns)) + " " + DeclaringType + "::" + Method + "(" + string.Join(",", names) + ")";
             }
         }
 

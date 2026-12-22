@@ -66,7 +66,7 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 
 | Verfahren | Fuer | Wie |
 |---|---|---|
-| `paths` | `long`-, `int`- und `bool`-Parameter, Rueckgabe `long`, `int` oder `bool` | folgt den Verzweigungen des Rumpfs (`if`, `?:`, `&&`, `||`, `!`, Vergleiche mit Parametern und Konstanten); je Pfad zuerst der Bereichsbeweis fuer gepruefte Addition, Subtraktion und Multiplikation mit einer Konstanten, dann lineare Arithmetik |
+| `paths` | `long`-, `int`-, `bool`- und Enum-Parameter, Rueckgabe derselben Arten; bei Enums gilt der Beweis auch fuer Werte ohne Namen | folgt den Verzweigungen des Rumpfs (`if`, `?:`, `&&`, `||`, `!`, Vergleiche mit Parametern und Konstanten); je Pfad zuerst der Bereichsbeweis fuer gepruefte Addition, Subtraktion und Multiplikation mit einer Konstanten, dann lineare Arithmetik |
 | `bool-cases` | nur `bool`-Parameter, `bool`-Rueckgabe | fuehrt die kompilierte Methode fuer jede Belegung aus; jeder Rumpf innerhalb des CIL-Modells |
 | `transition-cases` | `[Transition]` | ein Hilfssatz je Paar aus Zustand und Aktion (hoechstens 64 x 64); jeder Rumpf innerhalb des CIL-Modells |
 
@@ -116,7 +116,7 @@ Schema 3 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kern
 | `pack/Sizzle.Templates` | Projektvorlage: `dotnet new sizzle -n MeinProjekt` |
 | `eng/setup`, `eng/docker` | Einrichtung des Pruefers unter Windows; Kompilierungscontainer |
 | `proofs/` | Lean-Bibliothek `Sizzle` (allgemeine Hilfssaetze und Taktiken); keine Beweise einzelner Methoden |
-| `samples/` | Beispielprojekte: Starter, Examples, Objects, Native, Invoice, Filing |
+| `samples/` | Beispielprojekte: Starter, Examples, Objects, Enums, Native, Invoice, Filing |
 | `tests/` | Komponententests; Abnahmeskripte liegen unter `samples/*/Acceptance` |
 
 Einstieg: [docs/quickstart.md](docs/quickstart.md).

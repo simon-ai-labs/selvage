@@ -180,6 +180,31 @@ public sealed class VerifyTests
     }
 
     [TestMethod]
+    public async Task RuleAboutAnEnumIsProvenForAllValues()
+    {
+        var fixture = Fixture.Create("Signal", Sources.Signal("Light.Red"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual("Signal.Light Signal.Lights::Next(Signal.Light)", E2E.ReadResult(outDir).Results.Single().Subject!.Signature);
+    }
+
+    [TestMethod]
+    public async Task EnumValueWithoutANameRefutesARuleThatForgotIt()
+    {
+        // Right for every named value; only a value like (Light)3 comes back unchanged.
+        var fixture = Fixture.Create("Signal", Sources.Signal("current == Light.Green || current == Light.Yellow ? Light.Red : current"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        StringAssert.Contains(DiagnosticLine(run, "SIZ2001"), "(no name in Light)");
+    }
+
+    [TestMethod]
     public async Task MethodBehindAStaticConstructorIsNotProven()
     {
         var fixture = Fixture.Create("Early", Sources.StaticConstructor);

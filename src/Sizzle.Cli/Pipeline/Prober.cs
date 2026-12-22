@@ -35,7 +35,7 @@ public static class Prober
             };
             var assembly = context.LoadFromAssemblyPath(Path.GetFullPath(args[0]));
             var type = assembly.GetType(args[1].Replace('/', '+'), throwOnError: true)!;
-            var types = args[3].Length == 0 ? [] : args[3].Split(',').Select(ClrType).ToArray();
+            var types = args[3].Length == 0 ? [] : args[3].Split(',').Select(n => ClrType(n, assembly)).ToArray();
             var method = type.GetMethod(args[2], BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, types, null)
                 ?? throw new MissingMethodException(args[1], args[2]);
             foreach (var line in File.ReadAllLines(args[4]))
@@ -67,12 +67,12 @@ public static class Prober
         }
     }
 
-    private static Type ClrType(string name) => name switch
+    private static Type ClrType(string name, Assembly assembly) => name switch
     {
         "Bool" => typeof(bool),
         "Int32" => typeof(int),
         "Int64" => typeof(long),
-        _ => throw new FormatException("Unknown type " + name),
+        _ => assembly.GetType(name.Replace('/', '+')) is { IsEnum: true } type ? type : throw new FormatException("Unknown type " + name),
     };
 
     private static object Parse(Type type, string text)
@@ -81,6 +81,11 @@ public static class Prober
         if (type == typeof(bool))
         {
             return text == "true";
+        }
+
+        if (type.IsEnum)
+        {
+            return Enum.ToObject(type, Parse(Enum.GetUnderlyingType(type), text));
         }
 
         if (type == typeof(int))
@@ -94,6 +99,7 @@ public static class Prober
     private static string Format(object? value) => value switch
     {
         bool b => b ? "true" : "false",
+        Enum e => e.ToString("D"),
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
         null => "void",
         _ => value.ToString() ?? "",
@@ -103,7 +109,7 @@ public static class Prober
 
     /// <summary>Executes the target method for all inputs in a child process.</summary>
     public static async Task<(IReadOnlyList<Outcome>? Outcomes, string? Error)> ExecuteAsync(
-        string assemblyPath, string declaringType, string method, IReadOnlyList<IrType> parameters,
+        string assemblyPath, string declaringType, string method, IReadOnlyList<string> parameterTypes,
         IReadOnlyList<IReadOnlyList<string>> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct)
     {
         var inputFile = Path.Combine(workDirectory, "probe-input.txt");
@@ -113,7 +119,7 @@ public static class Prober
         var arguments = new List<string>
         {
             "exec", "--roll-forward", "LatestMajor", self, "probe",
-            Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameters), inputFile,
+            Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes), inputFile,
         };
         var run = await ProcessRunner.RunAsync(host, arguments, workDirectory, timeout, null, ct).ConfigureAwait(false);
         if (!run.Started)
@@ -140,8 +146,12 @@ public static class Prober
         return (lines.Select(l => l.StartsWith("ok ", StringComparison.Ordinal) ? new Outcome(true, l[3..]) : new Outcome(false, l)).ToList(), null);
     }
 
-    /// <summary>Boundary values per type, constants of the contract with their neighbours, all catalog values.</summary>
-    public static IReadOnlyList<IReadOnlyList<string>> Candidates(IrRule rule, IEnumerable<CatalogExample> examples, int limit = 4096)
+    /// <summary>
+    /// Boundary values per type, constants of the contract with their neighbours, all catalog values and,
+    /// for an enum parameter, its members (<paramref name="members"/>) besides the values without a name.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<string>> Candidates(IrRule rule, IEnumerable<CatalogExample> examples, int limit = 4096,
+        IReadOnlyList<IReadOnlyList<long>>? members = null)
     {
         var constants = new SortedSet<BigInteger>();
         void Collect(IrExpr? e)
@@ -168,7 +178,7 @@ public static class Prober
         Collect(rule.Requires);
         Collect(rule.Ensures);
         var perParameter = new List<List<string>>();
-        foreach (var type in rule.Target.Parameters)
+        foreach (var (type, index) in rule.Target.Parameters.Select((t, i) => (t, i)))
         {
             if (type == IrType.Bool)
             {
@@ -178,6 +188,7 @@ public static class Prober
 
             var (min, max) = type == IrType.Int32 ? ((BigInteger)int.MinValue, (BigInteger)int.MaxValue) : (long.MinValue, long.MaxValue);
             var values = new SortedSet<BigInteger> { min, min + 1, -2, -1, 0, 1, 2, 3, 7, 100, max / 2, max / 2 + 1, max - 1, max };
+            values.UnionWith((members?[index] ?? []).Select(m => (BigInteger)m));
             foreach (var constant in constants.Where(c => c >= min && c <= max))
             {
                 values.Add(constant);
@@ -215,10 +226,10 @@ public static class Prober
         {
             var arguments = new string[perParameter.Count];
             var rest = position;
-            for (var index = perParameter.Count - 1; index >= 0; index--)
+            for (var parameter = perParameter.Count - 1; parameter >= 0; parameter--)
             {
-                rest = BigInteger.DivRem(rest, perParameter[index].Count, out var choice);
-                arguments[index] = perParameter[index][(int)choice];
+                rest = BigInteger.DivRem(rest, perParameter[parameter].Count, out var choice);
+                arguments[parameter] = perParameter[parameter][(int)choice];
             }
 
             if (seen.Add(string.Join(' ', arguments)))
