@@ -224,6 +224,102 @@ public sealed class VerifyTests
     }
 
     [TestMethod]
+    [DataRow("return checked(a * a);", "a >= 0 && a <= 1000", "r == 0", "a = 1", "13,9", DisplayName = "multiplication of two variables")]
+    [DataRow("return unchecked(a + 1);", "a >= 0", "r > a", "a = 2147483647", "13,9", DisplayName = "unchecked addition")]
+    [DataRow("int s = 0; for (int i = 0; i <= a; i++) { s += i; } return s;", "a >= 0 && a <= 1000", "r == a", "a = 2", "8,23", DisplayName = "loop")]
+    public async Task WrongMethodOutsideTheAutomationIsRefutedAndCheckAgrees(string body, string requires, string ensures, string input, string place)
+    {
+        var fixture = Fixture.Create("Uncovered", Sources.Uncovered(body, requires, ensures));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SEL2001");
+        StringAssert.StartsWith(line, $"{fixture.SourcePath}({place})");
+        StringAssert.Contains(line, $"Input ({input})");
+        StringAssert.Contains(line, fixture.SourcePath + "(11,", "The violated postcondition is named with its location.");
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Refuted, rule.Status);
+        AssertNothingWasGenerated(outDir, rule.Rule);
+
+        var check = await fixture.RunAsync("check", outDir, "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Refuted, check.ExitCode, check.ToString());
+        Assert.AreEqual(run.Out, check.Out);
+
+        // Without the search nothing is known: the rule is open, as before.
+        var unprobed = await fixture.RunAsync("verify", fixture.NewOut("no-probe"), "--no-probe", "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Open, unprobed.ExitCode, unprobed.ToString());
+        StringAssert.Contains(DiagnosticLine(unprobed, "SEL3001"), "the automation does not cover this method yet (");
+    }
+
+    [TestMethod]
+    [DataRow("return unchecked(a + 1);", "a >= 0 && a <= 1000", "r > a", true, DisplayName = "the neighbour of the refuted methods")]
+    [DataRow("return unchecked(a + 1);", "a > 0 && a < 0", "r > a", false, DisplayName = "no input satisfies the precondition")]
+    public async Task MethodOutsideTheAutomationWithoutACounterexampleStaysOpen(string body, string requires, string ensures, bool inDomain)
+    {
+        var fixture = Fixture.Create("Uncovered", Sources.Uncovered(body, requires, ensures));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        var check = await fixture.RunAsync("check", outDir, "--format", "msbuild");
+        var unprobed = await fixture.RunAsync("verify", fixture.NewOut("no-probe"), "--no-probe", "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        StringAssert.Contains(DiagnosticLine(run, "SEL3001"), "Proof open: the automation does not cover this method yet (");
+        Assert.AreEqual(run.Out, check.Out);
+        Assert.AreEqual(run.Out, unprobed.Out, "A search without a result changes nothing in the message.");
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        AssertNothingWasGenerated(outDir, rule.Rule);
+        Assert.AreEqual(inDomain, ReadEvidence(outDir, rule.Rule).Observations!.InDomain > 0);
+    }
+
+    /// <summary>The evidence of a method outside the automation names neither a proof file nor a strategy.</summary>
+    private static void AssertNothingWasGenerated(string outDir, string rule)
+    {
+        var evidence = ReadEvidence(outDir, rule);
+        Assert.IsNull(evidence.ProofSource);
+        Assert.IsNull(evidence.Strategy);
+        Assert.IsNull(evidence.HullTheorem);
+        Assert.IsNull(evidence.HullSha256);
+        Assert.IsNull(evidence.Verifier);
+        Assert.IsNull(evidence.FreshProof);
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule, "hull.lean")));
+    }
+
+    [TestMethod]
+    public async Task FailedSearchInAMethodOutsideTheAutomationIsAnError()
+    {
+        // The process ends without a result; that must read neither as "no counterexample" nor as one.
+        var fixture = Fixture.Create("Uncovered", Sources.Uncovered("System.Environment.Exit(0); return a;"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SEL4010");
+        StringAssert.StartsWith(line, fixture.SourcePath + "(8,23)");
+        StringAssert.Contains(line, "The probe process returned 0 instead of ");
+        StringAssert.Contains(line, "No proof either: the automation does not cover this method yet (");
+        Assert.AreEqual(run.Out, (await fixture.RunAsync("check", outDir, "--format", "msbuild")).Out);
+    }
+
+    [TestMethod]
+    [DataRow("a", ExitCodes.Open, Codes.ProofOpen, DisplayName = "correct")]
+    [DataRow("1", ExitCodes.Refuted, Codes.Refuted, DisplayName = "wrong")]
+    public async Task MethodOutsideTheAutomationBehindAStaticConstructorIsSearchedToo(string factor, int exit, string code)
+    {
+        var fixture = Fixture.Create("Uncovered", Sources.Uncovered($"return checked(a * {factor});", "a >= 0 && a <= 1000", "a <= 1 || r > a",
+            "static Gate() { System.Console.WriteLine(\"ok 0\"); }"));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(exit, run.ExitCode, run.ToString());
+        Assert.AreEqual(code, E2E.ReadResult(outDir).Results.Single().Code);
+    }
+
+    [TestMethod]
     public async Task CorrectMethodOutsideTheCilModelIsUnsupportedAndNeverProven()
     {
         var fixture = Fixture.Create("Outside", Sources.OutsideTheModel("Same(a) && b"));

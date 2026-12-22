@@ -633,30 +633,31 @@ public static class VerifyPipeline
         inputs.Sources.TryGetValue(rule.Id, out var source);
         JobEvidence OutsideTheModel() => Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: " + extraction.Decoding.Reason);
         var modelled = extraction.Decoding.Method is not null;
-        if (!isContract || source?.AutoProof is null)
+        var covered = isContract && source?.AutoProof is not null;
+        var uncovered = "the automation does not cover this method yet (" + (source?.AutoProofReason ?? "no source code for the rule") + ").";
+        // Without source code there is no expression to name; the instruction is the better reason.
+        JobEvidence NotCovered() => source is null && !modelled ? OutsideTheModel() : Fail(ResultStatus.Unknown, Codes.ProofOpen, "Proof open: " + uncovered);
+        if (!isContract)
         {
-            // Without source code there is no expression to name; the instruction is the better reason.
-            if (source is null && !modelled)
-            {
-                return OutsideTheModel();
-            }
-
-            return Fail(ResultStatus.Unknown, Codes.ProofOpen,
-                "Proof open: the automation does not cover this method yet (" + (source?.AutoProofReason ?? "no source code for the rule") + ").");
+            return NotCovered();
         }
 
-        // A method outside the CIL model gets no proof file, but the search below may still refute it.
-        var hull = modelled
-            ? Hull(bound!, extraction, source)
+        // A method outside the CIL model or the automation gets no proof file, but the search below may still refute it.
+        var hull = covered && modelled
+            ? Hull(bound!, extraction, source!)
             : null;
-        evidence = evidence with
+        if (covered)
         {
-            ProofSource = "SelvageGenerated",
-            Strategy = source.AutoProofStrategy,
-            StrategySha256 = Hashing.Sha256Hex(source.AutoProofStrategy + "\n" + ToolVersion),
-            ApplicationProofFiles = ApplicationProofFiles(o.ProofRoot),
-            Run = o.RunId,
-        };
+            evidence = evidence with
+            {
+                ProofSource = "SelvageGenerated",
+                Strategy = source!.AutoProofStrategy,
+                StrategySha256 = Hashing.Sha256Hex(source.AutoProofStrategy + "\n" + ToolVersion),
+                ApplicationProofFiles = ApplicationProofFiles(o.ProofRoot),
+                Run = o.RunId,
+            };
+        }
+
         // Lean checks the file in the output of this run. A place shared through the proof package could be
         // overwritten by another run between writing and checking.
         var hullPath = Path.Combine(jobDirectory, "hull.lean");
@@ -669,14 +670,22 @@ public static class VerifyPipeline
         // Examples and boundary values on the DLL.
         if (o.Probe)
         {
+            if (Prober.UnreadableExample(bound!.Target, rule.Examples) is { } unreadableExample)
+            {
+                return evidence with { Observations = new Observations { ExampleConflict = unreadableExample } };
+            }
+
             // A rule without a contract ended above, so the types are known here.
             var enums = TypeNames(rule.Target.Signature).Select(n => facts.Enums.TryGetValue(n, out var fact) ? (Name: n, fact.Values) : (Name: null, Values: [])).ToList();
             var names = enums.Select((e, i) => e.Name ?? parameters![i].ToString()).ToList();
-            var candidates = Prober.Candidates(bound!, rule.Examples, members: enums.Select(e => e.Values).ToList());
+            // The rule says nothing about other inputs, and a loop may never end for them.
+            var candidates = Prober.Candidates(bound, rule.Examples, members: enums.Select(e => e.Values).ToList()).Where(c => Prober.InDomain(bound, c)).ToList();
             var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
             if (outcomes is null)
             {
-                return evidence with { Observations = new Observations { ProbeError = probeError }, Failure = new PipelineFailure(ResultStatus.Error, Codes.ToolFailure, probeError!) };
+                // Also without a proof an error: a search that failed is not a search without a counterexample.
+                var message = covered ? probeError! : $"{probeError} No proof either: {uncovered}";
+                return evidence with { Observations = new Observations { ProbeError = probeError }, Failure = new PipelineFailure(ResultStatus.Error, Codes.ToolFailure, message) };
             }
 
             var observations = Prober.Judge(bound, parameters!, returns, rule.Examples, candidates, outcomes);
@@ -686,6 +695,11 @@ public static class VerifyPipeline
                 // A refuted rule needs no proof attempt.
                 return evidence;
             }
+        }
+
+        if (!covered)
+        {
+            return NotCovered();
         }
 
         if (!modelled)

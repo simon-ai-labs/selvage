@@ -241,7 +241,11 @@ public sealed class ProberDetailTests
                 public static void Nothing() { }
                 public static string Name() => "text";
                 public static object Quiet() => new Mute();
-                public static int Noisy(int a) { Console.WriteLine("extra"); return a; }
+                public static int Noisy(int a) { Console.WriteLine("ok 5"); Console.Write("x"); return a; }
+                public static int Raw(int a) { Console.OpenStandardOutput().WriteByte((byte)'x'); return a; }
+                public static int Crashes(int a) { Environment.FailFast("stop"); return a; }
+                public static int Leaves(int a) { Environment.Exit(0); return a; }
+                public static int OwnException(int a) => throw new System.IO.FileNotFoundException();
                 public static int UsesDependency(int a) => ProbeDep.Helper.Inc(a);
                 public static int UsesMissing(int a) => ProbeGone.Helper.Inc(a);
                 internal static int Hidden(int a) => -a;
@@ -326,10 +330,14 @@ public sealed class ProberDetailTests
     public void ChildLoadsDependenciesFromTheDirectoryOfTheAssembly()
     {
         Assert.AreEqual("ok 6\n", Child("Probe.Subject", "UsesDependency", "Int32", "5").Out);
-        var missing = Child("Probe.Subject", "UsesMissing", "Int32", "5");
-        Assert.AreEqual(0, missing.Exit);
-        Assert.AreEqual("throw System.IO.FileNotFoundException\n", missing.Out, "A missing dependency is observed behaviour, not an abort.");
+        // The build does not copy the packages of a library next to its DLL: their absence refutes nothing.
+        AssertChildFails("probe: The method needs the assembly 'ProbeGone', which is not next to the DLL.", Child("Probe.Subject", "UsesMissing", "Int32", "5"));
+        Assert.AreEqual("throw System.IO.FileNotFoundException\n", Child("Probe.Subject", "OwnException", "Int32", "5").Out, "The same exception from the method itself is its behaviour.");
     }
+
+    [TestMethod]
+    public void WhatTheMethodWritesIsNotReadAsAResult()
+        => Assert.AreEqual("ok 1\nok 2\n", Child("Probe.Subject", "Noisy", "Int32", "1", "2").Out);
 
     [TestMethod]
     public void ChildNeedsExactlyFiveArguments()
@@ -408,14 +416,23 @@ public sealed class ProberDetailTests
         var (outcomes, error) = await Execute("Missing", [IrType.Int32], TimeSpan.FromMinutes(2), ["1"]);
         Assert.IsNull(outcomes);
         StringAssert.StartsWith(error, "The probe process failed: probe: MissingMethodException: ");
+
+        var (crashed, reason) = await Execute("Crashes", [IrType.Int32], TimeSpan.FromMinutes(2), ["1"]);
+        Assert.IsNull(crashed);
+        StringAssert.StartsWith(reason, "The probe process failed: ");
+        Assert.IsFalse(reason!.Contains('\n') || reason.Contains("Prober", StringComparison.Ordinal), reason);
     }
 
     [TestMethod]
     public async Task OutputThatDoesNotMatchTheInputsIsAnError()
     {
-        var (outcomes, error) = await Execute("Noisy", [IrType.Int32], TimeSpan.FromMinutes(2), ["1"]);
+        var (outcomes, error) = await Execute("Leaves", [IrType.Int32], TimeSpan.FromMinutes(2), ["1"]);
         Assert.IsNull(outcomes);
-        Assert.AreEqual("The probe process returned 2 instead of 1 results.", error);
+        Assert.AreEqual("The probe process returned 0 instead of 1 results.", error);
+
+        var (unreadable, reason) = await Execute("Raw", [IrType.Int32], TimeSpan.FromMinutes(2), ["1"]);
+        Assert.IsNull(unreadable);
+        Assert.AreEqual("The probe process returned the unreadable result 'xok 1'.", reason);
     }
 
     private static IrRule Rule(IReadOnlyList<IrType> parameters, IrType returns, IrExpr? requires, IrExpr ensures)
@@ -437,6 +454,41 @@ public sealed class ProberDetailTests
         Assert.AreEqual(int.MaxValue, numbers.Max());
         Assert.IsFalse(numbers.Contains(5_000_000_000), "Constants outside the type are not candidates.");
         Assert.AreEqual(2 * numbers.Count, candidates.Count);
+    }
+
+    [TestMethod]
+    public void OnlyInputsThePreconditionAdmitsAreInTheDomain()
+    {
+        var rule = Rule([IrType.Int32], IrType.Int32, Positive(0, IrType.Int32), IrExpr.Bool(true));
+        Assert.IsTrue(Prober.InDomain(rule, ["1"]));
+        Assert.IsFalse(Prober.InDomain(rule, ["0"]));
+        Assert.IsTrue(Prober.InDomain(Rule([IrType.Int32], IrType.Int32, null, IrExpr.Bool(true)), ["0"]));
+    }
+
+    [TestMethod]
+    [DataRow("1", "true", true)]
+    [DataRow("-2147483648", null, true)]
+    [DataRow("2147483648", "true", false)]
+    [DataRow("one", "true", false)]
+    [DataRow("01", "true", false)]
+    [DataRow("1", "yes", false)]
+    public void ExampleValueThatIsNotOneOfItsTypeIsNamed(string argument, string? expect, bool readable)
+    {
+        var target = new IrTarget("A", "N.T", "M", [IrType.Int32], IrType.Bool);
+        var message = Prober.UnreadableExample(target, [new CatalogExample { Args = ["x", "y"], Expect = "true" }, new CatalogExample { Args = [argument], Expect = expect }]);
+        Assert.AreEqual(readable, message is null, message);
+        if (!readable)
+        {
+            StringAssert.Contains(message, argument);
+        }
+    }
+
+    [TestMethod]
+    public void ExampleWithLongValuesIsReadInTheRangeOfLong()
+    {
+        var target = new IrTarget("A", "N.T", "M", [IrType.Int64, IrType.Bool], IrType.Int64);
+        Assert.IsNull(Prober.UnreadableExample(target, [new CatalogExample { Args = ["9223372036854775807", "false"], Expect = "2147483648" }]));
+        Assert.IsNotNull(Prober.UnreadableExample(target, [new CatalogExample { Args = ["9223372036854775808", "false"], Expect = "0" }]));
     }
 
     [TestMethod]

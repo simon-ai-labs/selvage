@@ -348,11 +348,22 @@ namespace Selvage.Frontend.Emit
                 case IParameterReferenceOperation parameter when environment.TryGetValue(parameter.Parameter, out var value):
                     return value;
                 case IConversionOperation conversion:
-                    return Evaluate(conversion.Operand, environment);
+                    // Only what keeps the value; a narrowed or foreign value would lead to the wrong return.
+                    var converted = Evaluate(conversion.Operand, environment);
+                    return Binding.ContractBinder.MapType(conversion.Type) switch
+                    {
+                        Ir.IrType.Bool when converted is bool => converted,
+                        Ir.IrType.Int32 when converted is long narrow && narrow >= int.MinValue && narrow <= int.MaxValue => converted,
+                        Ir.IrType.Int64 when converted is long => converted,
+                        _ => throw new Stop(),
+                    };
                 case IUnaryOperation not when not.OperatorKind == UnaryOperatorKind.Not:
                     return !(bool)Evaluate(not.Operand, environment);
                 case IUnaryOperation minus when minus.OperatorKind == UnaryOperatorKind.Minus:
-                    return checked(-(long)Evaluate(minus.Operand, environment));
+                    // Outside the range the DLL throws or wraps.
+                    var operand = (long)Evaluate(minus.Operand, environment);
+                    var least = Binding.ContractBinder.Underlying(minus.Type) == SpecialType.System_Int32 ? int.MinValue : long.MinValue;
+                    return operand == least ? throw new Stop() : -operand;
                 case IConditionalOperation choice when choice.WhenFalse != null:
                     return Evaluate((bool)Evaluate(choice.Condition, environment) ? choice.WhenTrue : choice.WhenFalse, environment);
                 case IBinaryOperation binary:

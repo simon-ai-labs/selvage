@@ -96,6 +96,24 @@ public sealed class CatalogModeTests
     }
 
     [TestMethod]
+    [DataRow("checked(a * 2L)", "2", ExitCodes.Open, ResultStatus.Unknown, Codes.ProofOpen, DisplayName = "correct")]
+    [DataRow("a == 1L ? 2L : 0L", "2", ExitCodes.Refuted, ResultStatus.Refuted, Codes.Refuted, DisplayName = "wrong")]
+    [DataRow("checked(a * 2L)", "two", ExitCodes.TechnicalError, ResultStatus.Error, Codes.WitnessMissing, DisplayName = "unreadable example")]
+    public async Task ContractRuleOfACatalogIsSearchedForACounterexample(string body, string expect, int exit, ResultStatus status, string code)
+    {
+        var legacy = await Shared.LegacyAsync();
+        var fixture = Fixture.Create("Legacy", Sources.Legacy.Replace("checked(a * 2L)", body, StringComparison.Ordinal));
+        Assert.AreEqual(0, (await Cli.RunAsync("bind", "--contracts", fixture.ProjectPath)).ExitCode);
+        var catalog = Write(Catalog(Contract("L01", Twice, legacy.Digest)).Replace("\"expect\": \"2\"", $"\"expect\": \"{expect}\"", StringComparison.Ordinal));
+        var outDir = fixture.NewOut("search");
+
+        var run = await Cli.RunAsync(Args("verify", catalog, outDir, "--contracts", fixture.ProjectPath, "--framework", "net11.0", "--assembly", "Legacy=" + fixture.AssemblyPath));
+
+        Assert.AreEqual(exit, run.ExitCode, run.ToString());
+        AssertRule(outDir, "L01", status, code);
+    }
+
+    [TestMethod]
     public async Task CheckWithAContractProjectBuildsNothing()
     {
         var legacy = await Shared.LegacyAsync();

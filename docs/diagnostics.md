@@ -28,7 +28,7 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 |---|---|---|
 | SEL2001 | Refuted | Counterexample. The diagnostic is placed at the reached `return` line and names the inputs by parameter name, the actual value, the expected value where it is unambiguous, the violated postcondition with its location and, for `[Transition]`, the shortest event sequence from the initial state |
 | SEL2002 | Refuted | A recorded business example returns a different value on the DLL |
-| SEL3001 | Unknown | Proof open: the automation does not cover the method, Lean does not accept the generated proof, or the time budget is used up. No counterexample is invented |
+| SEL3001 | Unknown | Proof open: the automation does not cover the method and the search found no counterexample, Lean does not accept the generated proof, or the time budget is used up. No counterexample is invented |
 | SEL3002 | Unknown | Resource limit of Lean reached |
 
 ## Technical errors (code 4)
@@ -44,11 +44,11 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 | SEL4007 | Original report or evidence has an unknown format, for example a failure record without a status or with the status "proven" |
 | SEL4008 | Proof uses an axiom that is not allowed |
 | SEL4009 | Toolchain state differs from `toolchain.lock.json`: another Lean, a Lean archive with another SHA-256 than the pinned one, or evidence whose compiler inputs came from a .NET SDK that the pinned version and its `rollForward` do not admit, or that records no SDK; also a lock that is unreadable or not set |
-| SEL4010 | A tool or the probe process failed, or the directory of the proofs is not set |
+| SEL4010 | A tool or the probe process failed (for example the method did not end within the time budget, ended the process, or needs an assembly that is not next to the DLL), or the directory of the proofs is not set |
 | SEL4011 | The proof directory contains an application-specific Lean file, or a file violates the source rule |
 | SEL4012 | A different theorem than the required one was checked, or a proof file other than the one Selvage generates for the current contract and the delivered method |
 | SEL4013 | Evidence level is not sufficient |
-| SEL4014 | Observations on the DLL contradict the contract |
+| SEL4014 | Observations on the DLL contradict the contract, or an example of the catalog has a value that is not one of its type |
 | SEL4015 | There is no contract for the rule |
 | SEL4016 | Evidence belongs to another profile |
 | SEL4017 | Evidence was altered, contradicts itself or does not state completely how the proof was produced |
