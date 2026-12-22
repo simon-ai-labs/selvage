@@ -90,7 +90,8 @@ dotnet build -c Release
 Selvage generates the proof, Lean checks it against the built DLL. Results are under
 `obj/selvage/net11-release/` (`result.json` in schema 3, `report.md`, the evidence per rule).
 Debug builds do not verify. A Release build with the verification switched off fails (`SEL4020`),
-and so does one of a project that builds no `net11.0` (`SEL4021`).
+and so does one of a project that builds no `net11.0` (`SEL4021`). `dotnet publish --no-build` and
+`dotnet pack --no-build` deliver only the DLL that the last verification proved (`SEL4024`).
 
 ## 5. Release
 

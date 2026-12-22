@@ -63,6 +63,14 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **The build can be bypassed.** `Selvage.Build` and `Selvage.Sdk` refuse a Release build whose verification was switched off
   (SEL4020), but whoever controls the build can call the compiler alone or replace the tool. What is
   shipped is decided by `selvage check --delivered`, which does not rely on the build.
+- **A failed build leaves its DLL behind.** `dotnet publish` and `dotnet pack` compare the DLL they take, also with
+  `--no-build`, with the receipt of the last verification (SEL4024). Not covered: `dotnet run --no-build`; copying
+  the file from `bin` or `obj`; another project that references this one and is itself built or published with
+  `--no-build`; a package made from a `.nuspec` file or from a copy of the DLL under another path; and the other
+  frameworks of a project that also builds `net11.0`, which are never verified. ReadyToRun, trimming, single-file
+  and native publishing change or wrap the DLL after the check: what was compared is their input. There is one
+  receipt per project and profile, so after builds for several runtime identifiers only the last one can be
+  delivered without a build.
 - **The receipt of the build is not signed.** `verified.txt` protects against a run that checked nothing
   and against old results, not against someone who writes the file.
 - **The recorded SDK is that of the compiler inputs.** In a build it is the SDK that compiled the DLL. For a

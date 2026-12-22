@@ -64,6 +64,7 @@ second diagnostic is added.
 | SEL4021 | The Release build of a project that does not build `net11.0`; nothing in it could be proven |
 | SEL4022 | Unusable argument: an unknown command or option, a missing or repeated one, an argument the command does not take, or a value outside its range, for example `--timeout` (whole seconds from 1 to 86400) or `--format` (`text` or `msbuild`). The same check applies to `SelvageTimeoutSeconds` and `SelvageProfile` in the build |
 | SEL4023 | The verifier ended without an error in the build but left no receipt that this very run proved the DLL of this build |
+| SEL4024 | Publishing or packing a Release output was refused: the last verification did not prove the bytes of the DLL to be delivered. This happens above all with `--no-build` after a build that failed, was not verified or never ran; also when the project builds no `net11.0`, or when the DLL was changed after the verification |
 
 The summary diagnostics `SEL2000`, `SEL3000` and `SEL4000` of the build target summarize the result.
 

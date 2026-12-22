@@ -170,8 +170,11 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Project builds no `net11.0` | `SEL4021` |
 | Unusable argument or property, for example a timeout that is no number | `SEL4022` |
 | Verifier ended without an error but proved nothing in this run | `SEL4023` |
+| Publishing or packing a Release output, also with `--no-build`, whose bytes the last verification did not prove | `SEL4024` |
 
 A counterexample is reported only with concrete inputs; for an open proof none is invented.
+
+A build that fails leaves its DLL in `bin` and `obj`. `dotnet publish --no-build` and `dotnet pack --no-build` deliver a Release DLL only if it is, byte for byte, the one the last verification proved; no new proof is run. Not covered: `dotnet run --no-build`, another project that references this one and is itself built or published with `--no-build`, and the other frameworks of a project that also builds `net11.0` (see [docs/soundness.md](docs/soundness.md)).
 
 ## Release
 

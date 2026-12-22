@@ -86,6 +86,13 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Projekt baut kein `net11.0` | `SEL4021` |
 | Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
 | Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SEL4023` |
+| Veroeffentlichen oder Packen eines Release-Stands, auch mit `--no-build`, dessen Bytes die letzte Pruefung nicht bewiesen hat | `SEL4024` |
+
+Ein fehlgeschlagener Build laesst seine DLL in `bin` und `obj` liegen. `dotnet publish --no-build` und
+`dotnet pack --no-build` liefern eine Release-DLL nur aus, wenn sie Byte fuer Byte die zuletzt bewiesene ist;
+ein neuer Beweislauf findet nicht statt. Nicht abgedeckt sind `dotnet run --no-build`, ein anderes Projekt, das
+dieses referenziert und selbst mit `--no-build` gebaut oder veroeffentlicht wird, und die uebrigen Frameworks
+eines Projekts, das auch `net11.0` baut (siehe [docs/soundness.md](docs/soundness.md)).
 
 **Drei allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
 

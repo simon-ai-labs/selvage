@@ -56,6 +56,7 @@ structured result, where the build places the message at the method.
 | SEL4021 | `BuildTests.PackageRefusesAReleaseBuildInWhichNothingCanBeProven` | `BuildTests.PackageRefusesAReleaseBuildInWhichNothingCanBeProven` | run |
 | SEL4022 | `CommandLineTests.TimeoutOutsideItsBoundsIsAUsageError` | `CommandLineTests.TimeoutAtItsBoundsIsRead` | run |
 | SEL4023 | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | run |
+| SEL4024 | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | run |
 
 A test that stands in both columns contains both cases.
 

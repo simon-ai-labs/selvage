@@ -32,9 +32,6 @@
     <Error Condition="'$(SelvageExitCode)' != '0' and '$(SelvageExitCode)' != '2' and '$(SelvageExitCode)' != '3'" Code="SEL4000" Text="Selvage: verification could not be run (code $(SelvageExitCode)). Report: $(SelvageOutput)/$(SelvageProfile)/report.md" />
     <!-- An exit code alone is no proof. The run writes a receipt only after it proved every rule itself; it must
          name this run, the profile and the bytes of the DLL of this build. An older receipt names another run. -->
-    <PropertyGroup>
-      <_SelvageReceiptFile>$(SelvageOutput)/$(SelvageProfile)/verified.txt</_SelvageReceiptFile>
-    </PropertyGroup>
     <GetFileHash Condition="'$(SelvageExitCode)' == '0'" Files="$(TargetPath)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Hash" PropertyName="_SelvageHash" />
     </GetFileHash>
@@ -73,15 +70,22 @@
     <WriteLinesToFile File="$(_SelvageCompilation)" Lines="@(_SelvageCaptured)" Overwrite="true" Encoding="UTF-8" />
   </Target>
 
-  <Target Name="_SelvageArguments">
+  <!-- Where the verifier leaves its receipt. The checks of a delivery need this and no other argument. -->
+  <Target Name="_SelvageReceiptPath">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(SelvageProfile)', '^[A-Za-z0-9._-]+$'))" Code="SEL4022" Text="SelvageProfile must be a plain name: '$(SelvageProfile)'." />
     <PropertyGroup>
       <SelvageOutput Condition="'$(SelvageOutput)' == ''">$(MSBuildProjectDirectory)/obj/selvage</SelvageOutput>
+      <_SelvageReceiptFile>$(SelvageOutput)/$(SelvageProfile)/verified.txt</_SelvageReceiptFile>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_SelvageArguments" DependsOnTargets="_SelvageReceiptPath">
+    <PropertyGroup>
       <SelvageRequired Condition="'$(SelvageRequired)' == '' and Exists('$(MSBuildProjectDirectory)/selvage.required.json')">$(MSBuildProjectDirectory)/selvage.required.json</SelvageRequired>
     </PropertyGroup>
     <Error Condition="'$(SelvageLock)' == ''" Code="SEL4009" Text="SelvageLock is not set (path to toolchain.lock.json)." />
     <Error Condition="'$(SelvageProofs)' == ''" Code="SEL4010" Text="SelvageProofs is not set (directory of the Lean proofs)." />
     <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(SelvageTimeoutSeconds)', '^[1-9][0-9]{0,4}$'))" Code="SEL4022" Text="SelvageTimeoutSeconds must be a whole number of seconds from 1 to 86400: '$(SelvageTimeoutSeconds)'." />
-    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(SelvageProfile)', '^[A-Za-z0-9._-]+$'))" Code="SEL4022" Text="SelvageProfile must be a plain name: '$(SelvageProfile)'." />
     <PropertyGroup>
       <_SelvageRun>$([System.Guid]::NewGuid().ToString('N'))</_SelvageRun>
       <_SelvageCompilation>$(SelvageOutput)/$(MSBuildProjectName).compilation.txt</_SelvageCompilation>
