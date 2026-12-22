@@ -138,11 +138,11 @@ public static class Batches
     public static IEnumerable<int> Sizes(int total, int size)
     {
         for (var rest = total; rest > 0; rest -= size)
-            yield return NextSize(rest, size);
+            yield return Next(rest, size);
     }
 
     [Verify]
-    public static int NextSize(int rest, int size)
+    public static int Next(int rest, int size)
     {
         Spec.Requires(rest > 0 && size > 0);
         Spec.Ensures((int r) => r >= 1 && r <= rest && r <= size);

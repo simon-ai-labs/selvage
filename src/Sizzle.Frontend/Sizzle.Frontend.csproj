@@ -8,6 +8,7 @@
     <NoWarn>$(NoWarn);RS2008;RS1035</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <!-- The API level of the analyzer, which shares these sources; the CLI runs them with its newer Roslyn. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="4.14.0" />
   </ItemGroup>
 </Project>

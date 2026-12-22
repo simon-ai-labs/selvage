@@ -105,6 +105,7 @@ public sealed class VerifyLoweringTests
                 public static long Outstanding(long a) => a;
                 public static long OutstandingAmountOfTheInvoice(long a) => a;
                 public static long _1Up(long a) => a;
+                public static long _12345678(long a) => a;
                 public static long Ärger(long a) => a;
                 public static long Ä(long a) => a;
                 public static long x(long a) => a;
@@ -112,20 +113,38 @@ public sealed class VerifyLoweringTests
             """);
         string Id(string name) => AttributeContracts.VerifyId(TestSources.Method(compilation, "Names", name));
 
-        Assert.IsTrue(Regex.IsMatch(Id("Outstanding"), "^OUTSTANDING[0-9A-F]{4}$"), Id("Outstanding"));
-        Assert.IsTrue(Regex.IsMatch(Id("OutstandingAmountOfTheInvoice"), "^OUTSTANDING[0-9A-F]{4}$"), "At most eleven characters of the name are kept.");
+        Assert.IsTrue(Regex.IsMatch(Id("Outstanding"), "^OUTSTAND[0-9A-F]{8}$"), Id("Outstanding"));
+        Assert.IsTrue(Regex.IsMatch(Id("OutstandingAmountOfTheInvoice"), "^OUTSTAND[0-9A-F]{8}$"), "At most eight characters of the name are kept.");
         Assert.AreNotEqual(Id("Outstanding"), Id("OutstandingAmountOfTheInvoice"), "The suffix separates names with the same beginning.");
-        Assert.IsTrue(Regex.IsMatch(Id("_1Up"), "^V1UP[0-9A-F]{4}$"), "An ID starts with a letter: " + Id("_1Up"));
-        Assert.IsTrue(Regex.IsMatch(Id("Ärger"), "^RGER[0-9A-F]{4}$"), "Only A-Z and digits are kept: " + Id("Ärger"));
-        Assert.IsTrue(Regex.IsMatch(Id("Ä"), "^V[0-9A-F]{4}$"), Id("Ä"));
-        Assert.IsTrue(Regex.IsMatch(Id("x"), "^X[0-9A-F]{4}$"), Id("x"));
-        foreach (var name in new[] { "Outstanding", "OutstandingAmountOfTheInvoice", "_1Up", "Ärger", "Ä", "x" })
+        Assert.IsTrue(Regex.IsMatch(Id("_1Up"), "^V1UP[0-9A-F]{8}$"), "An ID starts with a letter: " + Id("_1Up"));
+        Assert.IsTrue(Regex.IsMatch(Id("_12345678"), "^V1234567[0-9A-F]{8}$"), "The added letter counts: " + Id("_12345678"));
+        Assert.IsTrue(Regex.IsMatch(Id("Ärger"), "^RGER[0-9A-F]{8}$"), "Only A-Z and digits are kept: " + Id("Ärger"));
+        Assert.IsTrue(Regex.IsMatch(Id("Ä"), "^V[0-9A-F]{8}$"), Id("Ä"));
+        Assert.IsTrue(Regex.IsMatch(Id("x"), "^X[0-9A-F]{8}$"), Id("x"));
+        foreach (var name in new[] { "Outstanding", "OutstandingAmountOfTheInvoice", "_1Up", "_12345678", "Ärger", "Ä", "x" })
         {
             Assert.IsTrue(SizzleRuleId.IsValid(Id(name)), Id(name));
         }
 
         var again = TestSources.Compile("public static class Names { public static long Outstanding(long a) => a; }", path: "Elsewhere.cs");
         Assert.AreEqual(Id("Outstanding"), AttributeContracts.VerifyId(TestSources.Method(again, "Names", "Outstanding")), "The ID is stable across compilations.");
+    }
+
+    [TestMethod]
+    public void MethodsOfTheSameNameInOtherTypesAndOverloadsAreSeparateRules()
+    {
+        const string body = "{ Spec.Ensures((int r) => r == a); return a; }";
+        var compilation = TestSources.Compile($$"""
+            using Sizzle;
+            namespace One { public static class T { [Verify] public static int Next(int a) {{body}} [Verify] public static int Next(int a, int b) {{body}} } }
+            namespace Two { public static class T { [Verify] public static int Next(int a) {{body}} public static class Inner { [Verify] public static int Next(int a) {{body}} } } }
+            """);
+
+        var result = ContractBinder.Bind(compilation);
+
+        Assert.IsEmpty(result.Diagnostics, string.Join("\n", result.Diagnostics));
+        Assert.HasCount(4, result.Rules);
+        Assert.AreEqual(4, result.Rules.Select(r => r.Rule.Id).Distinct().Count());
     }
 
     [TestMethod]
@@ -469,41 +488,6 @@ public sealed class VerifyLoweringTests
         StringAssert.Contains(compile.GetMessage(), "Rule " + id + ":");
         StringAssert.Contains(compile.GetMessage(), "'Hidden'");
         Assert.IsTrue(result.Diagnostics.All(d => d.Location.SourceTree!.FilePath == "Code.cs"), "Nothing points into generated text.");
-    }
-
-    [TestMethod]
-    public void SameNamedVerifyMethodsShareAnIdAndAreReportedAtBothNames()
-    {
-        // The ID is derived from the method name alone, so two classes with the same method name collide.
-        const string source = """
-            using Sizzle;
-            public static class First
-            {
-                [Verify]
-                public static long Check(long a) { Spec.Ensures((long r) => r == a); return a; }
-            }
-            public static class Second
-            {
-                [Verify]
-                public static long Check(long a) { BODY; return a; }
-            }
-            """;
-        var both = Bind(source.Replace("BODY", "Spec.Ensures((long r) => r >= a)"));
-        Assert.IsEmpty(both.Rules, "Neither of two rules with the same ID stays bound.");
-        Assert.HasCount(2, both.Declared);
-        Assert.AreEqual(both.Declared[0].Id, both.Declared[1].Id);
-        var duplicates = both.Diagnostics.OrderBy(d => d.Location.SourceSpan.Start).ToArray();
-        Assert.HasCount(2, duplicates, TestSources.Show(both.Diagnostics));
-        Assert.IsTrue(duplicates.All(d => d.Id == "SIZ1008" && d.GetMessage().Contains(both.Declared[0].Id)));
-        TestSources.AssertAt(duplicates[0], "Check");
-        TestSources.AssertAt(duplicates[1], "Check", occurrence: 1);
-
-        // Also when only one of them binds: the duplicate is a property of the declarations.
-        var oneBound = Bind(source.Replace("BODY", "Spec.Ensures((long r) => r == a * a)"));
-        var reported = oneBound.Diagnostics.Where(d => d.Id == "SIZ1008").OrderBy(d => d.Location.SourceSpan.Start).ToArray();
-        Assert.HasCount(2, reported, TestSources.Show(oneBound.Diagnostics));
-        TestSources.AssertAt(reported[0], "Check");
-        TestSources.AssertAt(reported[1], "Check", occurrence: 1);
     }
 
     [TestMethod]

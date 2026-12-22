@@ -253,8 +253,9 @@ public static class VerifyPipeline
             try
             {
                 var required = EvidenceJson.Read<RequiredSet>(await File.ReadAllTextAsync(o.RequiredPath, ct).ConfigureAwait(false));
-                var present = catalog is null ? [] : CatalogLoader.RequiredSet(catalog, o.Profile).Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
-                foreach (var rule in required.Rules.Where(r => !present.Contains(r.Id)))
+                // The signature names the method completely; the ID is only a short name for people and files.
+                var present = catalog is null ? [] : CatalogLoader.RequiredSet(catalog, o.Profile).Select(r => r.Rule.Target.Signature).ToHashSet(StringComparer.Ordinal);
+                foreach (var rule in required.Rules.Where(r => !present.Contains(r.Signature)))
                 {
                     errors.Add($"{Codes.RequiredMissing}: The required rule {rule.Title ?? rule.Id} ({rule.Signature}) from {Path.GetFileName(o.RequiredPath)} is no longer marked in the project. If [Verify] was removed or the signature changed, the required set must be approved again.");
                 }
