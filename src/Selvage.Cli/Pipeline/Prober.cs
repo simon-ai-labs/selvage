@@ -5,6 +5,7 @@ using System.Runtime.Loader;
 using Selvage.Backend.Lean;
 using Selvage.Evidence;
 using Selvage.Frontend.Ir;
+using static Selvage.Cli.Constants;
 
 namespace Selvage.Cli.Pipeline;
 
@@ -116,10 +117,10 @@ public static class Prober
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the work directory of the tool
         await File.WriteAllLinesAsync(inputFile, inputs.Select(i => string.Join(' ', i)), ct).ConfigureAwait(false);
         var self = typeof(Prober).Assembly.Location;
-        var host = Environment.ProcessPath is { } p && Path.GetFileNameWithoutExtension(p).Equals("dotnet", StringComparison.OrdinalIgnoreCase) ? p : "dotnet";
+        var host = Environment.ProcessPath is { } p && Path.GetFileNameWithoutExtension(p).Equals(Tools.Dotnet, StringComparison.OrdinalIgnoreCase) ? p : Tools.Dotnet;
         var arguments = new List<string>
         {
-            "exec", "--roll-forward", "LatestMajor", self, "probe",
+            "exec", "--roll-forward", "LatestMajor", self, CommandNames.Probe,
             Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes), inputFile,
         };
         var run = await ProcessRunner.RunAsync(host, arguments, workDirectory, timeout, null, ct).ConfigureAwait(false);

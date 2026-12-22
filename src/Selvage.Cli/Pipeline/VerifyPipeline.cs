@@ -6,6 +6,7 @@ using Selvage.Evidence;
 using Selvage.Frontend.Emit;
 using Selvage.Frontend.Ir;
 using Selvage.Reporting;
+using static Selvage.Cli.Constants;
 
 namespace Selvage.Cli.Pipeline;
 
@@ -24,7 +25,7 @@ public sealed record VerifyOptions
     public List<string> Compilations { get; init; } = [];
 
     /// <summary><c>text</c> or <c>msbuild</c> (messages in the format <c>File(line,column): error LSxxxx: ...</c>).</summary>
-    public string Format { get; init; } = "text";
+    public string Format { get; init; } = Formats.Text;
 
     public required string LockPath { get; init; }
     public required string Profile { get; init; }
@@ -41,7 +42,7 @@ public sealed record VerifyOptions
     /// <summary>DLLs to be delivered. Empty: the same paths as <see cref="Assemblies"/>, read again at decision time.</summary>
     public Dictionary<string, string> Delivered { get; init; } = new(StringComparer.Ordinal);
     /// <summary>The Lake executable that runs Lean in the proof package.</summary>
-    public string Lake { get; init; } = Environment.GetEnvironmentVariable("SELVAGE_LAKE") ?? "lake";
+    public string Lake { get; init; } = Environment.GetEnvironmentVariable(EnvironmentVariables.SelvageLake) ?? Tools.Lake;
     public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
@@ -52,7 +53,7 @@ public sealed record VerifyOptions
     public string? RequiredPath { get; init; }
     public bool Probe { get; init; } = true;
     public HashSet<string>? OnlyRules { get; init; }
-    public string ContractsConfiguration { get; init; } = "Release";
+    public string ContractsConfiguration { get; init; } = Defaults.Configuration;
     public TextWriter Out { get; init; } = Console.Out;
 }
 
@@ -269,7 +270,7 @@ public static class VerifyPipeline
         {
             var colon = error.IndexOf(": ", StringComparison.Ordinal);
             var coded = colon > 0 && error.StartsWith("SEL", StringComparison.Ordinal);
-            o.Out.WriteLine(o.Format == "msbuild"
+            o.Out.WriteLine(o.Format == Formats.MsBuild
                 ? $"Selvage: error {(coded ? error[..colon] : Codes.ToolFailure)}: {(coded ? error[(colon + 2)..] : error).ReplaceLineEndings(" ")}"
                 : "Error: " + error);
         }
@@ -313,7 +314,6 @@ public static class VerifyPipeline
         var before = supplied.Values.Concat(o.Delivered.Values).Distinct().Where(File.Exists).ToDictionary(p => p, Hashing.Sha256File);
         var access = new ProjectAccess(mayBuild, supplied.Concat(o.Delivered.Where(d => !supplied.ContainsKey(d.Key))).ToDictionary(), o.Compilations);
         Catalog? catalog = null;
-        ToolchainLock? toolLock = null;
         CodeCatalogResult? code = null;
         if (o.Projects.Count > 0)
         {
@@ -381,17 +381,11 @@ public static class VerifyPipeline
             }
         }
 
-        try
+        var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
+        var toolLock = read.Lock;
+        if ((toolLock is null ? read.Message : LockProblem(toolLock)) is { } lockProblem)
         {
-            toolLock = EvidenceJson.Read<ToolchainLock>(await File.ReadAllTextAsync(o.LockPath, ct).ConfigureAwait(false));
-            if (LockProblem(toolLock) is { } problem)
-            {
-                errors.Add($"{Codes.ToolchainMismatch}: {problem}");
-            }
-        }
-        catch (Exception e) when (e is IOException or System.Text.Json.JsonException)
-        {
-            errors.Add($"{Codes.ToolchainMismatch}: The toolchain lock '{o.LockPath}' is not readable: {e.Message}");
+            errors.Add($"{Codes.ToolchainMismatch}: {lockProblem}");
         }
 
         var contracts = new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), [], "");
@@ -497,7 +491,7 @@ public static class VerifyPipeline
             var jobDirectory = Path.Combine(directory, rule.Id);
             DeleteJob(jobDirectory);
             Directory.CreateDirectory(jobDirectory);
-            if (o.Format != "msbuild")
+            if (o.Format != Formats.MsBuild)
             {
                 o.Out.WriteLine($"[{rule.Id}] {rule.Title}");
             }
@@ -951,7 +945,7 @@ public static class VerifyPipeline
             await File.WriteAllLinesAsync(Path.Combine(directory, ReceiptFile), proven, ct).ConfigureAwait(false);
         }
 
-        if (o.Format == "msbuild")
+        if (o.Format == Formats.MsBuild)
         {
             WriteBuildDiagnostics(o, inputs, result);
         }

@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Selvage.Backend.Lean;
+using static Selvage.Cli.Constants;
 
 namespace Selvage.Cli;
 
@@ -14,7 +15,7 @@ public static partial class Toolchain
 {
     /// <summary>Directory of the Selvage tools; <c>SELVAGE_HOME</c> overrides it.</summary>
     public static string Home =>
-        Environment.GetEnvironmentVariable("SELVAGE_HOME") is { Length: > 0 } home
+        Environment.GetEnvironmentVariable(EnvironmentVariables.SelvageHome) is { Length: > 0 } home
             ? home
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".selvage");
 
@@ -29,19 +30,19 @@ public static partial class Toolchain
         var front = new List<string>();
 
         // The SDK this process runs under (in a build: the SDK of the build).
-        var host = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? Environment.ProcessPath;
-        if (host is not null && Path.GetFileNameWithoutExtension(host).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
+        var host = Environment.GetEnvironmentVariable(EnvironmentVariables.DotnetHostPath) ?? Environment.ProcessPath;
+        if (host is not null && Path.GetFileNameWithoutExtension(host).Equals(Tools.Dotnet, StringComparison.OrdinalIgnoreCase))
         {
             front.Add(Path.GetDirectoryName(host)!);
         }
-        else if (Directory.Exists(Path.Combine(Home, "dotnet")))
+        else if (Directory.Exists(Path.Combine(Home, Tools.Dotnet)))
         {
-            front.Add(Path.Combine(Home, "dotnet"));
+            front.Add(Path.Combine(Home, Tools.Dotnet));
         }
 
-        var current = (Environment.GetEnvironmentVariable("PATH") ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        var current = (Environment.GetEnvironmentVariable(EnvironmentVariables.Path) ?? string.Empty).Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
         var elan = Path.Combine(profile, ".elan", "bin");
-        if (!OnPath("lake", current) && Directory.Exists(elan))
+        if (!OnPath(Tools.Lake, current) && Directory.Exists(elan))
         {
             front.Add(elan);
         }
@@ -49,20 +50,20 @@ public static partial class Toolchain
         // Lake starts one Lean process per worker. Without a limit as many processes start as there are
         // cores; on machines with many cores and little memory a build can then fail with "failed to read
         // file". A value that is set is kept.
-        if (Environment.GetEnvironmentVariable("LEAN_NUM_THREADS") is null or "")
+        if (Environment.GetEnvironmentVariable(EnvironmentVariables.LeanNumThreads) is null or "")
         {
-            Environment.SetEnvironmentVariable("LEAN_NUM_THREADS", LeanWorkers(
+            Environment.SetEnvironmentVariable(EnvironmentVariables.LeanNumThreads, LeanWorkers(
                 Environment.ProcessorCount, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes).ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
         if (front.Count > 0)
         {
-            Environment.SetEnvironmentVariable("PATH", string.Join(Path.PathSeparator, front.Concat(current)));
+            Environment.SetEnvironmentVariable(EnvironmentVariables.Path, string.Join(Path.PathSeparator, front.Concat(current)));
         }
 
-        if (front.Count > 0 && File.Exists(Path.Combine(front[0], OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet")))
+        if (front.Count > 0 && File.Exists(Path.Combine(front[0], OperatingSystem.IsWindows() ? "dotnet.exe" : Tools.Dotnet)))
         {
-            Environment.SetEnvironmentVariable("DOTNET_ROOT", front[0]);
+            Environment.SetEnvironmentVariable(EnvironmentVariables.DotnetRoot, front[0]);
         }
     }
 
@@ -87,7 +88,7 @@ public static partial class Toolchain
             return null;
         }
 
-        var elan = Environment.GetEnvironmentVariable("ELAN_HOME") is { Length: > 0 } home
+        var elan = Environment.GetEnvironmentVariable(EnvironmentVariables.ElanHome) is { Length: > 0 } home
             ? home
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".elan");
         var name = leanToolchain.Replace("/", "--", StringComparison.Ordinal).Replace(":", "---", StringComparison.Ordinal);
@@ -103,7 +104,7 @@ public static partial class Toolchain
     {
         if (FindLean(leanToolchain) is { } lean)
         {
-            Environment.SetEnvironmentVariable("PATH", Path.Combine(lean, "bin") + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"));
+            Environment.SetEnvironmentVariable(EnvironmentVariables.Path, Path.Combine(lean, "bin") + Path.PathSeparator + Environment.GetEnvironmentVariable(EnvironmentVariables.Path));
         }
     }
 

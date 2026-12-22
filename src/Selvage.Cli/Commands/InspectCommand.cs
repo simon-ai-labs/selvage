@@ -1,0 +1,56 @@
+using Selvage.Cli.Identity;
+using Selvage.Evidence;
+using static Selvage.Cli.Constants;
+
+namespace Selvage.Cli.Commands;
+
+/// <summary>Prints the identity of an assembly and its static methods, or the identity of one method.</summary>
+public static class InspectCommand
+{
+    public static int Run(Arguments a)
+    {
+        var path = a.Positional(0) ?? throw new ArgumentException("inspect expects the path of an assembly.");
+        var signature = a.Single(OptionNames.Method);
+        a.RejectUnused();
+
+        AssemblyFacts facts;
+        try
+        {
+            facts = AssemblyInspector.Inspect(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
+        {
+            Console.Error.WriteLine($"{Codes.TargetNotFound}: {e.Message}");
+            return ExitCodes.TechnicalError;
+        }
+
+        if (signature is not null)
+        {
+            var resolution = AssemblyInspector.Resolve(facts, signature);
+            if (resolution.Subject is null)
+            {
+                Console.Error.WriteLine($"{resolution.Code}: {resolution.Message}");
+                return ExitCodes.TechnicalError;
+            }
+
+            Console.Out.Write(EvidenceJson.Write(resolution.Subject));
+            return 0;
+        }
+
+        Console.Out.WriteLine($"Assembly   {facts.Name}");
+        Console.Out.WriteLine($"SHA-256    {facts.Sha256}");
+        Console.Out.WriteLine($"MVID       {facts.Mvid}");
+        Console.Out.WriteLine($"Profile    {facts.TargetFramework}/{facts.Configuration}");
+        foreach (var (name, digest) in facts.References)
+        {
+            Console.Out.WriteLine($"Reference  {name} {digest}");
+        }
+
+        foreach (var method in facts.Methods.Where(m => m.IsStatic && m.HasBody))
+        {
+            Console.Out.WriteLine($"{method.Token}  {method.Signature}");
+        }
+
+        return 0;
+    }
+}

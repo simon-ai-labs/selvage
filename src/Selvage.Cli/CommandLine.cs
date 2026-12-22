@@ -1,0 +1,62 @@
+using Selvage.Cli.Commands;
+using Selvage.Cli.Pipeline;
+using Selvage.Evidence;
+using static Selvage.Cli.Constants;
+
+namespace Selvage.Cli;
+
+/// <summary>Chooses the command and turns an unusable argument into its diagnostic.</summary>
+public static class CommandLine
+{
+    public static async Task<int> RunAsync(string[] args)
+    {
+        // Only a request for help and nothing else is answered with success. As the value of an option, or next
+        // to other arguments, the word must not turn a verification into a run that checked nothing.
+        if (args.Length == 0 || args is [CommandNames.Help or "-h" or "--help"] or [_, "-h" or "--help"])
+        {
+            Console.Out.WriteLine(HelpText.Usage);
+            return args.Length == 0 ? ExitCodes.TechnicalError : 0;
+        }
+
+        try
+        {
+            Toolchain.Prepare();
+            return await DispatchAsync(args[0], args[1..]).ConfigureAwait(false);
+        }
+        catch (ArgumentException e)
+        {
+            Console.Error.WriteLine($"Error: {Codes.InvalidArguments}: {e.Message}");
+            return ExitCodes.TechnicalError;
+        }
+    }
+
+    private static async Task<int> DispatchAsync(string command, string[] rest) => command switch
+    {
+        CommandNames.Probe => Prober.RunChild(rest),
+        CommandNames.Doctor => await DoctorCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
+        CommandNames.Inspect => InspectCommand.Run(Arguments.Parse(rest)),
+        CommandNames.Bind => await BindCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
+        CommandNames.EmitLean => await EmitLeanCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
+        CommandNames.Verify => await VerifyPipeline.RunAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
+        CommandNames.Check => await VerifyPipeline.DecideAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
+        CommandNames.Accept => await VerifyPipeline.AcceptAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
+        CommandNames.Approve => await VerifyPipeline.ApproveAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
+        CommandNames.Catalog => await CatalogCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
+        CommandNames.Setup => await SetupCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
+        CommandNames.Init => await InitCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
+        CommandNames.Version => Version(),
+        _ => Unknown(command),
+    };
+
+    private static int Version()
+    {
+        Console.Out.WriteLine("selvage " + VerifyPipeline.ToolVersion);
+        return 0;
+    }
+
+    private static int Unknown(string command)
+    {
+        Console.Error.WriteLine($"Error: {Codes.InvalidArguments}: Unknown command '{command}'.\n\n{HelpText.Usage}");
+        return ExitCodes.TechnicalError;
+    }
+}

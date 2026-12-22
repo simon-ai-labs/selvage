@@ -1,6 +1,7 @@
 using System.Text;
 using Selvage.Backend.Lean;
 using Selvage.Evidence;
+using static Selvage.Cli.Constants;
 
 namespace Selvage.Cli.Pipeline;
 
@@ -97,7 +98,7 @@ public static class ProofWorkspace
             : $"Lean package {proofs} created: {string.Join(", ", created.Order(StringComparer.Ordinal))}");
 
         output.WriteLine("Building the Lean library ...");
-        var build = await ProcessRunner.RunAsync("lake", ["build", "Selvage"], proofs, TimeSpan.FromHours(2)).ConfigureAwait(false);
+        var build = await ProcessRunner.RunAsync(Tools.Lake, ["build", "Selvage"], proofs, TimeSpan.FromHours(2)).ConfigureAwait(false);
         if (build.ExitCode != 0)
         {
             output.WriteLine(build.StandardOutput);
