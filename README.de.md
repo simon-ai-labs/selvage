@@ -33,7 +33,7 @@ Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese
 Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
 Lean wird nichts gebraucht.
 
-Stand: interner Pilot `0.1.0-pilot.2`. Was nachgewiesen ist und was nicht, steht in
+Stand: interner Pilot `0.1.0-pilot.3`. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
 ## Installation

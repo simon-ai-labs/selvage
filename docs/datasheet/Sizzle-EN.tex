@@ -41,7 +41,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 0.1.0-pilot.2}{Date}{22 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 0.1.0-pilot.3}{Date}{22 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/sizzle}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -55,7 +55,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-Sizzle is an \term{internal pilot} (version \code{0.1.0-pilot.2}). This document states what is
+Sizzle is an \term{internal pilot} (version \code{0.1.0-pilot.3}). This document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
@@ -219,7 +219,7 @@ one machine, this took about 15 seconds.
 \subsection{New project}
 
 \begin{codeblockt}{shell}{Project template}
-dotnet new install Sizzle.Templates::0.1.0-pilot.2
+dotnet new install Sizzle.Templates::0.1.0-pilot.3
 dotnet new sizzle -n MyProject
 \end{codeblockt}
 
@@ -569,7 +569,7 @@ without a container and without network access.
 \subsection{Executed in the pilot}
 
 Everything below was executed natively on Windows on 22 December 2026, before the version number
-was raised to \code{0.1.0-pilot.2}. \code{docs/status.md} names the exceptions.
+was raised to \code{0.1.0-pilot.3}. \code{docs/status.md} names the exceptions.
 
 \noindent
 \begin{minipage}[t]{.235\linewidth}\statbox{828\,/\,828}{unit tests passed, without prover, container or network}\end{minipage}\hfill
