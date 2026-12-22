@@ -23,7 +23,7 @@ generated proofs run on. Consequences of that:
 
 ## Decision
 
-Selvage drops LeanCIL. The toolchain uses only .NET and Lean 4 (`v4.35.0`); everything in
+Selvage drops LeanCIL. The toolchain uses only .NET and Lean 4 (`v4.37.1`); everything in
 between is Selvage's own code:
 
 1. **Extractor (C#).** `System.Reflection.Metadata` reads the assembly as data; it is not
@@ -69,7 +69,7 @@ is outside the profile and ends as an open result, never as a proof.
 
 ## Trust base after the change
 
-1. Lean 4 `v4.35.0`, its kernel and the three allowed axioms (unchanged).
+1. Lean 4 `v4.37.1`, its kernel and the three allowed axioms (unchanged).
 2. The CIL model in `proofs/Selvage/Cil/`: that decoder and semantics say what ECMA-335 says for
    the profile. This replaces "LeanCIL models CIL correctly". It is Selvage's own code and is
    reviewed by nobody else.
