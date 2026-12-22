@@ -1,6 +1,6 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-22, version `0.1.0-pilot.3`. The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
+As of: 2026-12-22, version `1.0.0`. The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
 **Name:** Until 2026-12-22 the project was called Sizzle, with the packages `Sizzle.*`, the command `sizzle` and the codes `SIZ…`.
@@ -17,6 +17,18 @@ and `eng/release/try.ps1` unchanged, with packages built from this state and the
 Not run with it: Linux, the container images and the workflows on GitHub; of the Linux archive only the digest was checked.
 The deliberate changes to the model and the runs marked "before this state" were made with `v4.35.0`.
 
+**Do not use `0.1.0-pilot.3`.** The published version can report a rule as proven that does not hold. The clauses were bound outside the
+class and namespace of the method, where a name can mean something else: a field called `result` in `Spec.Step(result)` was taken for the
+return value, and `Limits.Max` of a type such as `short` for a constant of the same name in the global namespace. Both were reproduced with
+the package from nuget.org. Since `1.0.0` a clause is judged where it is written. Verify projects again that were proven with `0.1.0-pilot.3`.
+
+**Version 1.0.0 (2026-12-22):** Run on Linux x64 (Ubuntu 24.04, SDK 11.0.101, Lean 4.37.1) after the changes for this version: all unit and
+end-to-end tests with coverage, the library with self-tests, conformance and laws, the acceptance runs of Invoice, Filing and Refuted with its
+six samples, and the packages from `eng/release/pack.sh` used by hand with an empty package cache: a project from the template and a console
+project proven, then published and packed with `--no-build`; a defect refuted, and its publication refused with `SEL4024`; the two cases above
+refused with `SEL1004` and refuted with `SEL2001`. Not run on Windows for this version before its tag; `release.yml` does that. The version
+number does not mean an outside review; there was none.
+
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Selvage
 generates every proof itself. Handwritten proofs, the attributes `[Rule]`/`[Requires]`/`[Ensures]`
 with strings, the switch `SelvageUnproved` and the proof skill are removed; under `proofs/` the
@@ -29,9 +41,9 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | What | Result |
 |---|---|
-| Unit tests | 837 of 837 passed (562 + 212 + 47, and 16 for `samples/Payments`) |
-| End-to-end tests with the real Lean | 135 of 135 passed (2026-12-22, after the commands were split into files of their own; with Lean 4.37.1; the test classes ran in three parts at the same time) |
-| Coverage of both together | 97.4 % lines (4386/4501), 93.5 % branches (3871/4138), measured with Lean 4.37.1 after the commands were split into files of their own; the test projects ran in parts, `eng/coverage/summary.py` merged them |
+| Unit tests | 910 of 910 passed (575 + 272 + 47, and 16 for `samples/Payments`) |
+| End-to-end tests with the real Lean | 160 of 160 passed (2026-12-22, on Linux with Lean 4.37.1; the test classes ran in parts at the same time, and the list of tests was compared with the results). Three tests call `lake` directly and need it on the search path |
+| Coverage of both together | 97.5 % lines (4494/4610), 93.6 % branches (3993/4268), measured on Linux with Lean 4.37.1; the test projects ran in parts, `eng/coverage/summary.py` merged them |
 | Self-tests of the CIL model (`proofs/Selvage/Cil/Examples.lean`) | checked by `lake build Selvage` |
 | Conformance of the CIL model (`proofs/Selvage/Cil/Conformance.lean`) | 1732 of 1732 cases agree between model and .NET runtime (1576 from the runtime's IL tests, 156 own); eight deliberately wrong models were all noticed (2026-12-22, not in the repository) |
 | Whole programs in the CIL model (`ConformanceRuns.lean`) | 160 valid programs: 1280 of 1280 runs agree between model, independent interpreter and .NET runtime (10.0.16 and 11.0.0). 240 damaged programs: 960 of 960 runs agree between model and interpreter; 71 of these programs are still valid code, and their runs agree with the runtime as well. 80 of 80 bodies outside the profile are refused by both decoders |
@@ -76,7 +88,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | 5 | Wrong type | not verified |
 | 6 | Disallowed call | verified: `SEL1002` at line and column in the build and as a red marker in the VS Code editor |
 | 7 | Contradictory rules | partial: `SEL1003` when none of the tried inputs satisfies the precondition (search, no proof of unsatisfiability) |
-| 8 | Timeout | observed once: a build of `samples/Starter` hit the 900 s limit while Lean rebuilt its library and reported `SEL3001 ... is not proven. Timeout after 900 s`, without a counterexample; the next build proved all rules. Not triggered deliberately, and not tested: no test runs into a time budget (AGENTS.md, section 7), so stopping a process after its budget, `SEL3001` for a used-up budget and the time budget of the probe process are untested. How a recorded timeout is evaluated from evidence is tested |
+| 8 | Timeout | observed once: a build of `samples/Starter` hit the 900 s limit while Lean rebuilt its library and reported `SEL3001 ... is not proven. Timeout after 900 s`, without a counterexample; the next build proved all rules. Not triggered deliberately, and not tested: no test runs into a time budget (AGENTS.md, section 7), so stopping a process after its budget, `SEL3001` for a used-up budget and the time budget of the probe process are untested. A counterexample search that does not end is `SEL4010`; an endless loop was observed once by hand to give it after 60 s. How a recorded timeout is evaluated from evidence is tested |
 | 9 | Missing verifier | verified by an end-to-end test (`SEL4001`) |
 | 10 | Removed required rule | verified: `SEL4003` as soon as a rule from `selvage.required.json` is no longer marked, `SEL4004` as soon as its contract is another one than the approved (schema 2 of the file). `samples/Starter` has schema 2 with the digest of the contract for each of its four rules, so presence and contracts are protected. A file in the old schema 1 is still read; it protects only the presence, and the run says so. The file is in the project; there is no release authority independent of it |
 | 11 | Swapped DLL | verified on `samples/Starter`: `selvage check --delivered` with a different DLL rejects every rule with `SEL4002` (run before the translation; also covered by an end-to-end test) |
