@@ -32,6 +32,8 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements, with a newly approved required set of schema 2 (in a copy) |
 | Project from the template (`dotnet new sizzle`) | 1 of 1 method proven against the packed SDK with an empty package cache; the whole build including the Lean library took 20 seconds. The template files were copied; `dotnet new` itself was run with an earlier state |
 | Reference model `reference/check_workflow.py --check` | passed (10 states, 60 transitions, 6 of 6 broken variants) |
+| SAST with Semgrep 1.190.0, community rules (`.github/workflows/semgrep.yml`) | no open finding in 305 files; seven findings are excepted at the line with rule id and reason. The commands were run locally with the image of the workflow; a finding of the lowest severity, an exception without rule id and an empty scan were each rejected |
+| SCA with Trivy 0.77.0 (`.github/workflows/trivy.yml`) | no finding in the NuGet packages of the 18 projects, transitive packages included. Run locally as above; a package with a finding of severity LOW and an empty report were each rejected. Not covered: the .NET SDK, Lean and the container images |
 | VS Code | a disallowed call in the contract is marked red in the editor; the build task was not triggered |
 
 ## State against the 15 acceptance criteria
@@ -95,6 +97,8 @@ Further points from package 2.1:
   still contains the version with LeanCIL.
 - The compilation container `eng/docker/Dockerfile.build` in this version; the earlier image was deleted. Its
   second stage now compiles without the target `Build`; only this one command was run, natively on Windows.
+- The workflows `semgrep.yml` and `trivy.yml` on GitHub, their upload to code scanning, and their use as a
+  precondition in `release.yml`.
 - The upload of the evidence folder `artifacts/acceptance` in the workflow; the folder itself was produced locally.
 - The data sheet `docs/datasheet` was not regenerated; it does not name `SIZ1012`, `SIZ1013` and `SIZ4020`,
   the approved contracts and the changes to `accept` and `check`.
