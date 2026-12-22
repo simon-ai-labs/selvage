@@ -240,6 +240,47 @@ public sealed class CheckTests
     }
 
     [TestMethod]
+    public async Task ProjectIsBuiltWhenAnotherDllIsSuppliedAndMustNotChangeThatDll()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var other = Path.Combine(E2E.NewDirectory("other"), "Other.dll");
+        File.Copy(E2E.ContractsDll, other);
+
+        var built = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Other=" + other);
+        Assert.AreEqual(0, built.ExitCode, built.ToString());
+        Assert.IsTrue(File.Exists(fixture.AssemblyPath));
+
+        // A build step of the project writes over the supplied file.
+        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>",
+            $"""<Target Name="Overwrite" AfterTargets="CoreBuild"><WriteLinesToFile File="{other}" Lines="x" Overwrite="true" /></Target></Project>""", StringComparison.Ordinal));
+        var changed = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Other=" + other);
+        Assert.AreEqual(ExitCodes.TechnicalError, changed.ExitCode, changed.ToString());
+        StringAssert.Contains(changed.Out, Codes.SubjectMismatch);
+        StringAssert.Contains(changed.Out, other);
+    }
+
+    [TestMethod]
+    public async Task CompilerInputsMustDescribeANamedProject()
+    {
+        var sample = await Shared.SampleAsync();
+        var outDir = sample.CopyEvidence("inputs");
+        var file = Path.Combine(outDir, "compilation.txt");
+        File.WriteAllLines(file, ["project=" + sample.Fixture.ProjectPath + ".other", "assemblyName=Sample", "targetPath=", "langVersion=", "checked=",
+            "compile=" + sample.Fixture.SourcePath, "reference=" + E2E.ContractsDll]);
+
+        var foreign = await sample.Fixture.RunAsync("check", outDir, "--compilation", file);
+        var absent = await sample.Fixture.RunAsync("check", outDir, "--compilation", file + ".gone");
+
+        foreach (var run in new[] { foreign, absent })
+        {
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            StringAssert.Contains(run.Out, Codes.CatalogInvalid);
+        }
+
+        StringAssert.Contains(foreign.Out, "not named once with --project");
+    }
+
+    [TestMethod]
     public async Task ReportOfTheOtherMethodOfTheSameAssemblyIsRejected()
     {
         var sample = await Shared.SampleAsync();

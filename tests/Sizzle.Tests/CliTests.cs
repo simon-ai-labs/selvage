@@ -610,6 +610,7 @@ public sealed class CommandLineTests
     {
         var run = ProcessState.Run(argument, "ignored");
         Assert.AreEqual(0, run.Exit);
+        Assert.AreEqual(argument == "help" ? run.Out : ProcessState.Run("verify", argument).Out, run.Out, "Help works after a command without its arguments.");
         StringAssert.Contains(run.Out, "sizzle verify    --project <project.csproj>...");
         StringAssert.Contains(run.Out, "sizzle inspect   <assembly.dll> [--method <signature>]");
         Assert.AreEqual("", run.Error);
