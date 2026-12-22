@@ -421,6 +421,63 @@ internal static class Sources
         }
         """;
 
+    /// <summary>
+    /// Syntax of C# 14 (<c>field</c>, <c>extension</c>) and C# 15 (<c>closed</c>) next to verified methods,
+    /// and the same method name in two types and as an overload.
+    /// </summary>
+    public const string Modern = """
+        using Sizzle;
+
+        namespace Modern;
+
+        public sealed class Name
+        {
+            public string Text { get => field; set => field = value.Trim(); } = "";
+        }
+
+        public static class Extensions
+        {
+            extension(string text)
+            {
+                public bool IsShort => text.Length < 3;
+            }
+        }
+
+        public closed class Shape;
+        public sealed class Circle : Shape;
+
+        public static class Ring
+        {
+            [Verify]
+            public static int Next(int a, int last)
+            {
+                Spec.Requires(a >= 0 && a <= last);
+                Spec.Ensures((int r) => r >= 0 && r <= last);
+
+                return a == last ? 0 : checked(a + 1);
+            }
+
+            [Verify]
+            public static int Next(int a)
+            {
+                Spec.Ensures((int r) => r == a);
+
+                return a;
+            }
+        }
+
+        public static class Light
+        {
+            [Verify]
+            public static int Next(int a)
+            {
+                Spec.Ensures((int r) => r >= a);
+
+                return a;
+            }
+        }
+        """;
+
     /// <summary>One refuted and one open method in the same project.</summary>
     public const string Mixed = """
         using Sizzle;

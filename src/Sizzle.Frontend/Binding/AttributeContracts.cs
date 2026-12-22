@@ -215,20 +215,26 @@ namespace Sizzle.Frontend.Binding
             }
         }
 
-        /// <summary>The internal identifier of a method marked with [Verify]: derived from the name and stable.</summary>
+        /// <summary>
+        /// The internal identifier of a method marked with [Verify]: up to eight characters of the name
+        /// for the reader, then 32 bits of the hash over the whole method identity. The documentation
+        /// comment ID names namespace, type, method and parameters, so that methods of the same name
+        /// in different types and overloads differ. Stable across builds.
+        /// </summary>
         public static string VerifyId(IMethodSymbol method)
         {
-            var name = new string(method.Name.ToUpperInvariant().Where(c => (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')).Take(11).ToArray());
+            var name = new string(method.Name.ToUpperInvariant().Where(c => (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')).ToArray());
             if (name.Length == 0 || name[0] < 'A')
             {
                 name = "V" + name;
             }
 
-            var signature = method.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            name = name.Substring(0, System.Math.Min(name.Length, 8));
+            var identity = method.GetDocumentationCommentId() ?? method.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
             using (var sha = System.Security.Cryptography.SHA256.Create())
             {
-                var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(signature));
-                return name + hash[0].ToString("X2", CultureInfo.InvariantCulture) + hash[1].ToString("X2", CultureInfo.InvariantCulture);
+                var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(identity));
+                return name + string.Concat(hash.Take(4).Select(b => b.ToString("X2", CultureInfo.InvariantCulture)));
             }
         }
 
