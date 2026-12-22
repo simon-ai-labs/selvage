@@ -46,6 +46,13 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **Compiled library.** Lean loads the library from `proofs/.lake`, as Lake built it. Whoever can
   write there can change what the names mean without changing the hashed sources. For a release,
   verify from a clean checkout.
+- **The evidence is not signed.** The decision recomputes everything that can be derived from the
+  contract and the DLL, but whoever may write to the evidence directory can invent a report of Lean
+  about the right proof file. `sizzle check` therefore needs evidence from a trusted place; where that
+  is missing, `sizzle accept` proves everything again.
+- **The build can be bypassed.** `Sizzle.Sdk` refuses a Release build whose verification was switched off
+  (SIZ4020), but whoever controls the build can call the compiler alone or replace the tool. What is
+  shipped is decided by `sizzle check --delivered`, which does not rely on the build.
 - **The probe process runs the DLL.** Business examples and the counterexample search load the DLL under
   test in a child process. Verify foreign DLLs only in an isolated environment (`eng/docker/`).
 - **Coverage.** The model contains `int32` and `int64` arithmetic, comparisons and branches. Local

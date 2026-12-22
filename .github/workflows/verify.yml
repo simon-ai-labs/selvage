@@ -50,10 +50,6 @@ jobs:
         with:
           name: sizzle-evidence
           path: |
-            artifacts/acceptance/**/result.json
-            artifacts/acceptance/**/report.md
-            artifacts/acceptance/**/report.sarif
-            artifacts/acceptance/**/evidence.json
-            artifacts/acceptance/**/*.log
+            artifacts/acceptance/
             artifacts/coverage/**/*.cobertura.xml
             artifacts/coverage/**/*.trx

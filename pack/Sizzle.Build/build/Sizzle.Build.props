@@ -3,7 +3,6 @@
   <PropertyGroup>
     <!-- true: every build verifies the rules of this project and fails if one is not proven. -->
     <SizzleVerifyOnBuild Condition="'$(SizzleVerifyOnBuild)' == ''">false</SizzleVerifyOnBuild>
-    <!-- true: open proofs are warnings. Refuted rules and technical errors remain errors. -->
     <SizzleProfile Condition="'$(SizzleProfile)' == ''">net11-release</SizzleProfile>
     <!-- Only this target framework has CIL evidence at the pinned toolchain revision. -->
     <SizzleTargetFramework Condition="'$(SizzleTargetFramework)' == ''">net11.0</SizzleTargetFramework>

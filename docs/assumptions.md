@@ -14,7 +14,7 @@ its scope and how it is safeguarded.
 | A7 | "Who is B", "which tenant" and "which revision is current" are determined correctly outside the core | not implemented | F02 and F03 hold only for the values passed in |
 | A8 | The state change and the output of the send intent are stored atomically; retries do not create a second entry | not implemented (see below) | duplicate output possible despite a proven core |
 | A9 | The rules at the methods say what the business means | business release by a human, open | the wrong thing is proven |
-| A10 | Nobody weakens code and rule together | review of every change to `Spec.Requires`, `Spec.Ensures`, `Spec.State`, `Spec.Step`; there is no separately protected catalog any more ([ADR-01](adr/ADR-01-contract-language.md)) | a wrong rule is proven |
+| A10 | Nobody weakens code and rule together | review of every change to `Spec.Requires`, `Spec.Ensures`, `Spec.State`, `Spec.Step`; `sizzle.required.json` blocks a contract other than the approved one (SIZ4004), but lies in the same project ([ADR-01](adr/ADR-01-contract-language.md)) | a wrong rule is proven |
 | A11 | Callers pass `bool` arguments as 0 or 1 | not checked; C# callers do | the rule says nothing for this call |
 
 ## Not implemented: adapter with database (LS-41, LS-43, LS-44)

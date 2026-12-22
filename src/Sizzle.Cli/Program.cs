@@ -19,16 +19,17 @@ public static class Program
           sizzle emit-lean --contracts <project.csproj> [--framework <tfm>] --rule <ID>
           sizzle verify    --project <project.csproj>... --lock <file> --proofs <directory> --out <directory>
                               [--profile <name>] [--format text|msbuild]
-                              [--required <sizzle.required.json>]
+                              [--required <sizzle.required.json>] [--assembly <Name>=<path.dll>]
+                              [--compilation <file>]   compiler inputs that the build target captured; the project is not built again
                               Rules are written as [Verify] with Spec.Requires/Spec.Ensures in the methods; Sizzle generates the proof.
-          sizzle accept    (like verify) release run: two separate fresh runs, both must prove everything
-          sizzle approve   --project <project.csproj> --required <file>  records the required rules as the required set
+          sizzle accept    (like verify) release run: two separate fresh runs over all rules (no --rule), both must prove everything
+          sizzle approve   --project <project.csproj> --required <file>  records the required rules and their contracts as the required set
           sizzle verify    --catalog <file> --lock <file> --profile <name> --proofs <directory> --out <directory>
                               --assembly <Name>=<path.dll> [--contracts <project.csproj>] [--delivered <Name>=<path.dll>]
                               [--rule <ID>]... [--timeout <seconds>] [--no-probe] [--lake <path>]
           sizzle catalog   --project <project.csproj>... [--profile <name>] [--out <file>]
                               Writes the required set derived from the source code.
-          sizzle check     (like verify) only decides on existing evidence and re-verifies nothing
+          sizzle check     (like verify) only decides on existing evidence; re-verifies nothing and builds nothing
 
         Exit codes: 0 satisfied, 2 refuted, 3 open or unsupported, 4 technical error.
         If several states are present, 4 takes precedence over 2, and 2 over 3.
@@ -36,7 +37,8 @@ public static class Program
 
     public static async Task<int> Main(string[] args)
     {
-        if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
+        // Help is answered before any argument of the command is read, wherever it stands.
+        if (args.Length == 0 || args[0] is "help" || args.Any(a => a is "-h" or "--help"))
         {
             Console.Out.WriteLine(Usage);
             return args.Length == 0 ? ExitCodes.TechnicalError : 0;
@@ -98,6 +100,7 @@ public static class Program
         {
             CatalogPath = a.Single("catalog"),
             Projects = a.Many("project").Select(Path.GetFullPath).ToList(),
+            Compilations = a.Many("compilation").Select(Path.GetFullPath).ToList(),
             Format = a.Single("format") ?? "text",
             LockPath = a.Required("lock"),
             Profile = a.Single("profile") ?? "net11-release",

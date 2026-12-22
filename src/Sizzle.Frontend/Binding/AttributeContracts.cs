@@ -164,6 +164,7 @@ namespace Sizzle.Frontend.Binding
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 SemanticModel? model = null;
+                Orphans(compilation, tree, report, cancellationToken);
                 foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes().OfType<MethodDeclarationSyntax>())
                 {
                     if (node.AttributeLists.Count == 0)
@@ -193,13 +194,61 @@ namespace Sizzle.Frontend.Binding
         private static void Read(Compilation compilation, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
             List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report)
         {
-            var attributes = method.GetAttributes();
-            var verify = attributes.FirstOrDefault(a => a.AttributeClass is INamedTypeSymbol t && t.Name == "VerifyAttribute"
-                && t.ContainingNamespace?.ToDisplayString() == "Sizzle" && t.ContainingAssembly?.Name == Contracts);
-            if (verify != null)
+            if (IsVerified(method))
             {
                 ReadVerify(compilation, method, location, declared, segments, text, ref count, report);
             }
+        }
+
+        private static bool IsVerified(IMethodSymbol method)
+            => method.GetAttributes().Any(a => a.AttributeClass is INamedTypeSymbol t && t.Name == "VerifyAttribute"
+                && t.ContainingNamespace?.ToDisplayString() == "Sizzle" && t.ContainingAssembly?.Name == Contracts);
+
+        /// <summary>
+        /// Clauses in a member without <c>[Verify]</c>. The compiler removes the calls, so without a
+        /// diagnostic the rule would disappear without a trace.
+        /// </summary>
+        private static void Orphans(Compilation compilation, SyntaxTree tree, System.Action<Diagnostic> report, CancellationToken cancellationToken)
+        {
+            var model = compilation.GetSemanticModel(tree);
+            foreach (var call in SpecCalls(model, tree.GetRoot(cancellationToken)))
+            {
+                var member = call.Ancestors().OfType<MemberDeclarationSyntax>().First();
+                var symbol = model.GetDeclaredSymbol(member, cancellationToken);
+                if (!(symbol is IMethodSymbol method && IsVerified(method)))
+                {
+                    report(Diagnostic.Create(SzDiagnostics.OrphanedClause, call.GetLocation(), CalledName(call),
+                        symbol?.Name ?? "this place"));
+                }
+            }
+        }
+
+        private static string CalledName(InvocationExpressionSyntax call)
+            => call.Expression is MemberAccessExpressionSyntax access ? access.Name.Identifier.ValueText
+                : (call.Expression as SimpleNameSyntax)?.Identifier.ValueText ?? "";
+
+        private static bool IsClauseName(string name) => name == "Requires" || name == "Ensures" || name == "State" || name == "Step";
+
+        /// <summary>
+        /// The statements of the contract block: the Spec calls at the start of the body. Constants and
+        /// local functions may stand between them, because neither of them executes anything.
+        /// </summary>
+        private static HashSet<SyntaxNode> ContractBlock(SemanticModel model, SyntaxNode method)
+        {
+            var block = new HashSet<SyntaxNode>();
+            foreach (var statement in (method as MethodDeclarationSyntax)?.Body?.Statements ?? default)
+            {
+                if (statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax call } && SpecCalls(model, statement).Contains(call))
+                {
+                    block.Add(call);
+                }
+                else if (!(statement is LocalDeclarationStatementSyntax { IsConst: true } || statement is LocalFunctionStatementSyntax || statement is EmptyStatementSyntax))
+                {
+                    break;
+                }
+            }
+
+            return block;
         }
 
         /// <summary>The calls to <c>Sizzle.Spec</c> in the body of a method, in source order.</summary>
@@ -207,7 +256,8 @@ namespace Sizzle.Frontend.Binding
         {
             foreach (var call in method.DescendantNodes().OfType<InvocationExpressionSyntax>())
             {
-                if (model.GetSymbolInfo(call).Symbol is IMethodSymbol target && target.ContainingType?.Name == "Spec"
+                // The name is only a cheap filter before the semantic model is asked; the symbol decides.
+                if (IsClauseName(CalledName(call)) && model.GetSymbolInfo(call).Symbol is IMethodSymbol target && target.ContainingType?.Name == "Spec"
                     && target.ContainingNamespace?.ToDisplayString() == "Sizzle" && target.ContainingAssembly?.Name == Contracts)
                 {
                     yield return call;
@@ -293,7 +343,20 @@ namespace Sizzle.Frontend.Binding
             var ensures = new List<ExpressionSyntax>();
             Location? ensuresLocation = null;
             string? resultName = null;
-            foreach (var call in SpecCalls(model, syntax))
+            var calls = SpecCalls(model, syntax).ToList();
+            var contractBlock = ContractBlock(model, syntax);
+            var misplaced = calls.Where(c => !contractBlock.Contains(c)).ToList();
+            foreach (var call in misplaced)
+            {
+                report(Diagnostic.Create(SzDiagnostics.MisplacedClause, call.GetLocation(), method.Name, CalledName(call)));
+            }
+
+            if (misplaced.Count > 0)
+            {
+                return;
+            }
+
+            foreach (var call in calls)
             {
                 var name = (model.GetSymbolInfo(call).Symbol as IMethodSymbol)?.Name;
                 var argument = call.ArgumentList.Arguments.Count == 1 ? call.ArgumentList.Arguments[0].Expression : null;
@@ -346,6 +409,17 @@ namespace Sizzle.Frontend.Binding
                         report(Diagnostic.Create(SzDiagnostics.IncompleteRule, call.GetLocation(), method.Name, parameter != null && resultName != null && resultName != parameter
                             ? "all Spec.Ensures of a method name the return value the same ('" + resultName + "')"
                             : "Spec.Ensures expects a lambda of the form (long result) => condition"));
+                        return;
+                    }
+
+                    // The clause is bound against the return type of the method; another type written in the
+                    // lambda would be replaced without a word.
+                    var written = ((IMethodSymbol)model.GetSymbolInfo(call).Symbol!).TypeArguments[0];
+                    if (!SymbolEqualityComparer.Default.Equals(written, method.ReturnType))
+                    {
+                        var at = argument is ParenthesizedLambdaExpressionSyntax typed ? typed.ParameterList.Parameters[0].GetLocation() : argument.GetLocation();
+                        report(Diagnostic.Create(SzDiagnostics.UnsupportedConversion, at, method.Name, "return value",
+                            method.ReturnType.ToDisplayString(), written.ToDisplayString()));
                         return;
                     }
 

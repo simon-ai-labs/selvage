@@ -22,7 +22,11 @@ code and rule together. With the contract in the source code, only the review of
 does that: a changed rule is visible in the diff, and the old evidence becomes
 invalid (SIZ4017, SIZ3001). `sizzle catalog` writes the derived required set as a file when
 a review wants to see it separately. `sizzle approve` records the required rules in
-`sizzle.required.json`; if one of them disappears, `SIZ4003` blocks.
+`sizzle.required.json`; if one of them disappears, `SIZ4003` blocks. Since schema 2 the file also
+records the digest and the text of every contract: a clause that is removed, narrowed or added
+blocks with `SIZ4004` until the change is approved, while a change of the implementation alone keeps
+the approval. The file lies in the project, so its own change is still a matter of review. A file
+with schema 1 is still read and protects only the presence of the rules; the run says so.
 
 **Unchanged.** The proof cannot choose what it shows: Sizzle generates the required type from
 the contract ([spec/contract-ir-v1.md](../../spec/contract-ir-v1.md)), and the proof lemma must

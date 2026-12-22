@@ -1,26 +1,46 @@
 {
-  "schema": "sizzle.required/1",
+  "schema": "sizzle.required/2",
   "profile": "net11-release",
   "rules": [
     {
       "id": "APPLYDISA0D8A23E",
       "signature": "System.Int64 Starter.Amounts::ApplyDiscount(System.Int64,System.Int64)",
-      "title": "ApplyDiscount"
+      "title": "ApplyDiscount",
+      "contractSha256": "e1474db1881244328ea8e9f3edb0067f37b245eeaa76bb6ff5dac44344199591",
+      "clauses": [
+        "Spec.Requires(0L <= discount && discount <= amount)",
+        "Spec.Ensures((long result) => result == checked(amount - discount))"
+      ]
     },
     {
       "id": "LARGER60651DB6",
       "signature": "System.Int64 Starter.Amounts::Larger(System.Int64,System.Int64)",
-      "title": "Larger"
+      "title": "Larger",
+      "contractSha256": "aac38b187e8b9c06ecb24672bd0fe631748ec66b7a23f58b03e8cdbd39329684",
+      "clauses": [
+        "Spec.Ensures((long result) => result >= a && result >= b && (result == a || result == b))"
+      ]
     },
     {
       "id": "OUTSTAND8ED82BDE",
       "signature": "System.Int64 Starter.Amounts::Outstanding(System.Int64,System.Int64)",
-      "title": "Outstanding"
+      "title": "Outstanding",
+      "contractSha256": "6bc10be475b83637aad5a26bda4be8cb84df00db84ee2721e75896a5645f46aa",
+      "clauses": [
+        "Spec.Requires(total >= 0L && paid >= 0L)",
+        "Spec.Ensures((long result) => result >= 0L && (total >= paid ? result == checked(total - paid) : result == 0L))"
+      ]
     },
     {
       "id": "SUMF68C90DB",
       "signature": "System.Int64 Starter.Amounts::Sum(System.Int64,System.Int64)",
-      "title": "Sum"
+      "title": "Sum",
+      "contractSha256": "2344f1b5ca99e5295c55bee01f80b72a23fcb15cca270096c5db379ec265c2ab",
+      "clauses": [
+        "Spec.Requires(0L <= a && a <= 1000000L)",
+        "Spec.Requires(0L <= b && b <= 1000000L)",
+        "Spec.Ensures((long result) => result == checked(a + b))"
+      ]
     }
   ]
 }

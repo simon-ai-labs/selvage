@@ -154,7 +154,10 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Call that is not allowed in a contract | `SIZ1002` at the position in the expression |
 | No tried input satisfies the precondition | `SIZ1003` |
 | Method outside the automation | `SIZ3001 Proof open: ...` with the expression at which the automation ends |
+| Clause in a branch, after other code, or in a method without `[Verify]` | `SIZ1012`, `SIZ1013` at the clause |
 | Required rule removed | `SIZ4003`, when `sizzle.required.json` names it |
+| Approved contract changed | `SIZ4004` with the clauses that are missing or new |
+| Verification switched off in a Release build with `Sizzle.Sdk` | `SIZ4020` |
 
 A counterexample is reported only with concrete inputs; for an open proof none is invented.
 
@@ -168,9 +171,9 @@ sizzle check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --de
 
 | Command | Effect |
 |---|---|
-| `approve` | Records the required rules in `sizzle.required.json`. With the file in the project, every build reports `SIZ4003` as soon as one of these rules disappears. |
-| `accept` | Verifies everything twice from scratch in separate directories and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
-| `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SIZ4002`). Nothing is verified again. |
+| `approve` | Records the required rules in `sizzle.required.json`. With the file in the project, every build reports `SIZ4003` as soon as one of these rules disappears and `SIZ4004` as soon as one of their contracts is weakened or changed. |
+| `accept` | Verifies every rule (no filter) twice from scratch in separate directories and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
+| `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SIZ4002`). Nothing is verified again, and nothing is built. |
 
 `result.json` has schema 3 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched` and `freshProof`.
 

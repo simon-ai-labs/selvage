@@ -3,6 +3,9 @@ namespace Sizzle.Evidence;
 /// <summary>A piece of evidence with its original report, as read from the artifact directory.</summary>
 public sealed record EvidenceBundle(JobEvidence Evidence, string? RawReportText, string? Location = null);
 
+/// <summary>The proof file a rule must have: its theorem and the digest of the text, derived anew from contract and delivered bytes.</summary>
+public sealed record ExpectedProof(string Theorem, string HullSha256);
+
 /// <summary>Independently gathered expected values against which every piece of evidence is checked.</summary>
 public sealed record ReleaseExpectations
 {
@@ -15,6 +18,15 @@ public sealed record ReleaseExpectations
 
     /// <summary>Digest per rule of the currently bound contract representation.</summary>
     public required IReadOnlyDictionary<string, string> ContractDigests { get; init; }
+
+    /// <summary>
+    /// Per rule the proof file that Sizzle generates for the current contract and the delivered bytes.
+    /// A rule without an entry cannot be proven.
+    /// </summary>
+    public required IReadOnlyDictionary<string, ExpectedProof> ExpectedProofs { get; init; }
+
+    /// <summary>Errors found while reading declared inputs, each starting with its code. They refuse the release.</summary>
+    public IReadOnlyList<string> InputProblems { get; init; } = [];
 
     /// <summary>Digest of the proof tree that is to be released. Null: not checked.</summary>
     public string? ProofTreeSha256 { get; init; }
@@ -35,23 +47,24 @@ public static class ReleaseEvaluator
         IReadOnlyList<EvidenceBundle> bundles,
         Func<string, VerifierFacts?> decodeRaw)
     {
-        var problems = new List<string>();
+        var problems = new List<string>(expectations.InputProblems);
+        var notes = new List<string>();
         var results = new List<RuleResult>();
         if (!catalog.Profiles.TryGetValue(profile, out var catalogProfile))
         {
-            problems.Add($"Profile '{profile}' is not defined in the catalog.");
+            problems.Add($"{Codes.CatalogInvalid}: Profile '{profile}' is not defined in the catalog.");
         }
 
         var required = CatalogLoader.RequiredSet(catalog, profile);
         if (required.Count == 0)
         {
-            problems.Add($"The required set for profile '{profile}' is empty. An empty check is not a release.");
+            problems.Add($"{Codes.CatalogInvalid}: The required set for profile '{profile}' is empty. An empty check is not a release.");
         }
 
         var requiredIds = required.Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
         foreach (var stray in bundles.Where(b => b.Evidence.Profile == profile && !requiredIds.Contains(b.Evidence.Rule)))
         {
-            problems.Add($"Evidence for {stray.Evidence.Rule} does not belong to the required set and is ignored.");
+            notes.Add($"Evidence for {stray.Evidence.Rule} does not belong to the required set and is ignored.");
         }
 
         foreach (var (rule, _) in required)
@@ -65,11 +78,7 @@ public static class ReleaseEvaluator
             });
         }
 
-        var exit = ExitCodes.From(results.Select(r => r.Status));
-        if (problems.Count > 0 && (required.Count == 0 || catalogProfile is null))
-        {
-            exit = ExitCodes.TechnicalError;
-        }
+        var exit = problems.Count > 0 ? ExitCodes.TechnicalError : ExitCodes.From(results.Select(r => r.Status));
 
         return new ResultDocument
         {
@@ -80,6 +89,7 @@ public static class ReleaseEvaluator
             Released = exit == ExitCodes.Fulfilled && results.Count > 0 && results.All(r => r.Status == ResultStatus.Proven),
             Results = results,
             Problems = problems,
+            Notes = notes,
         };
     }
 
@@ -97,6 +107,13 @@ public static class ReleaseEvaluator
         if (e.CatalogVersion != catalog.CatalogVersion || e.ContractVersion != rule.ContractVersion)
         {
             return Error(Codes.EvidenceTampered, "The evidence was produced against a different catalog state or contract version and is stale.");
+        }
+
+        // A failure names one of the three states without a verdict. Anything else, above all "proven", is no failure.
+        if (e.Failure is { } stated && (stated.Status is not (ResultStatus.Error or ResultStatus.Unknown or ResultStatus.Unsupported)
+            || string.IsNullOrWhiteSpace(stated.Code) || string.IsNullOrWhiteSpace(stated.Message)))
+        {
+            return Error(Codes.ReportInvalid, "The failure record of the evidence is incomplete or contradictory.");
         }
 
         // 1. Statement: the evidence must concern the statement approved in the catalog.
@@ -264,9 +281,31 @@ public static class ReleaseEvaluator
             };
         }
 
-        if (decoded.Theorem != e.HullTheorem || e.HullSha256 is null)
+        if (e.Failure is not null)
         {
-            return Error(Codes.StatementMismatch, "The theorem checked was not the hull theorem generated by the pipeline.");
+            return Error(Codes.EvidenceTampered, "The evidence names a failure and a successful check at the same time.");
+        }
+
+        // The expected proof file comes from the contract and the delivered bytes, never from the evidence.
+        if (!expectations.ExpectedProofs.TryGetValue(rule.Id, out var expectedProof))
+        {
+            return Error(Codes.StatementMismatch, "Sizzle generates no proof for this rule and the delivered method; the evidence cannot belong to it.");
+        }
+
+        if (decoded.Theorem != expectedProof.Theorem || e.HullTheorem != expectedProof.Theorem)
+        {
+            return Error(Codes.StatementMismatch, $"The theorem checked is {decoded.Theorem}, required is {expectedProof.Theorem}.");
+        }
+
+        if (e.HullSha256 != expectedProof.HullSha256)
+        {
+            return Error(Codes.StatementMismatch, "The proof file checked is not the one that this Sizzle version generates for the current contract and the delivered method.");
+        }
+
+        if (e.ProofSource != "SizzleGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof != true || string.IsNullOrEmpty(e.Run)
+            || e.StrategySha256 != Hashing.Sha256Hex(e.Strategy + "\n" + tool.SizzleVersion))
+        {
+            return Error(Codes.EvidenceTampered, "The evidence does not state completely how the proof was produced (source, strategy, application proof files, run).");
         }
 
         if (decoded.AssemblySha256 != subject.AssemblySha256)

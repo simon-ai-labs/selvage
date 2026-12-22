@@ -80,7 +80,12 @@ public static class Reports
 
         foreach (var problem in doc.Problems)
         {
-            sb.Append("  Note: ").Append(problem).Append('\n');
+            sb.Append("  Error: ").Append(problem).Append('\n');
+        }
+
+        foreach (var note in doc.Notes)
+        {
+            sb.Append("  Note: ").Append(note).Append('\n');
         }
 
         var proven = doc.Results.Count(r => r.Status == ResultStatus.Proven);
@@ -102,6 +107,16 @@ public static class Reports
         {
             sb.Append("| ").Append(r.Rule).Append(" | ").Append(Cell(r.Title ?? "")).Append(" | ").Append(StatusLabel(r.Status)).Append(" | ")
               .Append(LevelLabel(r.Level)).Append(" | ").Append(r.Code).Append(" | ").Append(Cell(r.Reason)).Append(" |\n");
+        }
+
+        foreach (var problem in doc.Problems)
+        {
+            sb.Append("\n**Error:** ").Append(problem.ReplaceLineEndings(" ")).Append('\n');
+        }
+
+        foreach (var note in doc.Notes)
+        {
+            sb.Append("\nNote: ").Append(note.ReplaceLineEndings(" ")).Append('\n');
         }
 
         foreach (var r in doc.Results)
@@ -149,12 +164,12 @@ public static class Reports
         return sb.ToString();
     }
 
-    /// <summary>SARIF 2.1.0 for code scanning user interfaces. Only rules that are not proven produce results.</summary>
+    /// <summary>SARIF 2.1.0 for code scanning user interfaces. Rules that are not proven and errors outside a rule produce results.</summary>
     public static string Sarif(ResultDocument doc, string toolVersion)
     {
         var results = new JsonArray();
         var rules = new JsonArray();
-        foreach (var code in doc.Results.Where(r => r.Status != ResultStatus.Proven).Select(r => r.Code).Distinct().Order(StringComparer.Ordinal))
+        foreach (var code in doc.Results.Where(r => r.Status != ResultStatus.Proven).Select(r => r.Code).Concat(doc.Problems.Select(CodeOf)).Distinct().Order(StringComparer.Ordinal))
         {
             rules.Add(new JsonObject { ["id"] = code });
         }
@@ -183,6 +198,11 @@ public static class Reports
             results.Add(result);
         }
 
+        foreach (var problem in doc.Problems)
+        {
+            results.Add(new JsonObject { ["ruleId"] = CodeOf(problem), ["level"] = "error", ["message"] = new JsonObject { ["text"] = problem } });
+        }
+
         var root = new JsonObject
         {
             ["$schema"] = "https://json.schemastore.org/sarif-2.1.0.json",
@@ -195,6 +215,9 @@ public static class Reports
         };
         return root.ToJsonString(new JsonSerializerOptions { WriteIndented = true, NewLine = "\n" }) + "\n";
     }
+
+    /// <summary>The code at the start of a problem.</summary>
+    private static string CodeOf(string problem) => problem[..Math.Max(problem.IndexOf(':'), 0)];
 
     private static string Cell(string text) => text.Replace("|", "\\|").Replace("\n", " ");
 }
