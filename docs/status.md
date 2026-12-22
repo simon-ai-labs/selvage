@@ -1,6 +1,6 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-22, branch `feat/il-conformance`. This page names what is built and verified and
+As of: 2026-12-22, branch `feat/enums`. This page names what is built and verified and
 what is missing.
 
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Sizzle
@@ -15,8 +15,8 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | What | Result |
 |---|---|
-| Unit tests | 669 of 669 passed (440 + 182 + 47) |
-| End-to-end tests with the real Lean | 87 of 87 passed |
+| Unit tests | 687 of 687 passed (444 + 196 + 47) |
+| End-to-end tests with the real Lean | 89 of 89 passed |
 | Coverage of both together | 97.4 % lines, 94.0 % branches |
 | Self-tests of the CIL model (`proofs/Sizzle/Cil/Examples.lean`) | checked by `lake build Sizzle` |
 | Conformance of the CIL model (`proofs/Sizzle/Cil/Conformance.lean`) | 1732 of 1732 cases agree between model and .NET runtime (1576 from the runtime's IL tests, 156 own); eight deliberately wrong models were all noticed (2026-12-22, not in the repository) |
