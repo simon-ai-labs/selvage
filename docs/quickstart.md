@@ -1,25 +1,20 @@
 # Quickstart
 
-## 1. Set up the verifier
+## 1. Add the package
 
-**Windows (native, no administrator rights):**
+**Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops (`SIZ4001`). The project must build `net11.0`.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1
+dotnet add package Sizzle.Build --prerelease
 ```
 
-`install.ps1` is a file of the GitHub release (in the repository: `eng\setup\install.ps1`). It
-downloads `Sizzle.Sdk` and `Sizzle.Templates` from the release into `%USERPROFILE%\.sizzle\packages`,
-compares them with the release's `SHA256SUMS` and stops on a mismatch, registers the template with
-`dotnet new`, and places Lean (elan) and the .NET SDK 11 under `%USERPROFILE%\.sizzle` and
-`%USERPROFILE%\.elan`. It changes no search path; the Sizzle CLI finds the tools itself.
-`dotnet build` must use the SDK 11: `. $env:USERPROFILE\.sizzle\env.ps1` puts it first for the
-current session.
+The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
 
-No release is published yet, so the download has not been run. Until then, `bash eng/release/pack.sh`
-builds the release files into `artifacts/release`, and `install.ps1 -PackageSource artifacts\release`
-installs from there. The checksums come from the same release as the packages: they detect a damaged
-download, not a replaced release.
+**Lean** is not in the package, because it is too large for one. The first Release build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](../eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.sizzle\lean` (`SIZZLE_HOME` moves it). The download has about 860 MB, unpacked it takes 3.3 GB. Another file than the pinned one is rejected (`SIZ4009`). Windows and Linux on x64 are supported; elsewhere Lean has to be installed with elan. A pinned Lean that elan already installed is used.
+
+**Without network access:** fetch the archive named in the lock on another machine and build with `-p:SizzleLeanArchive=<file>`. The same digest is required.
+
+No version is published on nuget.org yet. Until then, `bash eng/release/pack.sh` builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
 
 **Container (Linux x64):**
 
@@ -36,17 +31,12 @@ state.
 ## 2. New project
 
 ```powershell
+dotnet new install Sizzle.Templates::0.1.0-pilot.1
 dotnet new sizzle -n MyProject
 ```
 
-The template (registered by the setup) creates `MyProject.csproj` (`<Project Sdk="Sizzle.Sdk" />`),
-`global.json`, one proven example method and a `nuget.config` that takes `Sizzle.*` packages only
-from `%USERPROFILE%\.sizzle\packages`. The package is on no feed; with `SIZZLE_HOME` set, adapt the
-path in `nuget.config`.
-
-**Existing project:** in the project file replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"`,
-enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json` and copy the template's `nuget.config`. This is not yet tried for web
-projects (`Microsoft.NET.Sdk.Web`).
+The template creates a class library with the package `Sizzle.Build`, a `global.json` that asks for the
+SDK 11, and one proven example method.
 
 ## 3. Write the rule into the method
 
@@ -74,7 +64,8 @@ dotnet build -c Release
 
 Sizzle generates the proof, Lean checks it against the built DLL. Results are under
 `obj/sizzle/net11-release/` (`result.json` in schema 3, `report.md`, the evidence per rule).
-Debug builds do not verify. A Release build with the verification switched off fails (`SIZ4020`).
+Debug builds do not verify. A Release build with the verification switched off fails (`SIZ4020`),
+and so does one of a project that builds no `net11.0` (`SIZ4021`).
 
 ## 5. Release
 
@@ -94,7 +85,7 @@ sizzle check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --de
 
 ## First run
 
-The first build of a project creates its Lean package under `proofs/` and builds the Lean library in
+The first Release build on a machine downloads and unpacks Lean. The first build of a project creates its Lean package under `proofs/` and builds the Lean library in
 it (measured on one machine: about 15 seconds). A package from before
 [ADR-04](adr/ADR-04-own-cil-model.md) is renewed by the next build; its folder `proofs/.lake/packages`
 and the LeanCIL files under `~/.sizzle` (`LeanCIL`, `cache`) are no longer used and can be deleted.

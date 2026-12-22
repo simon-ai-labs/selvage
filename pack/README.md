@@ -1,0 +1,29 @@
+# Sizzle
+
+C# projects whose rules are proven in `dotnet build` with Lean 4, against the compiled assembly.
+
+```powershell
+dotnet add package Sizzle.Build --prerelease
+```
+
+- `Sizzle.Build`: the package for any `net11.0` project, with the contract attributes, the analyzer, the verifier CLI and the Lean library.
+- `Sizzle.Sdk`: the same as an MSBuild SDK.
+- `Sizzle.Templates`: `dotnet new sizzle -n MyProject` creates a project that uses `Sizzle.Build`.
+
+The .NET SDK 11 must be installed. The first Release build on a machine fetches the pinned version of Lean
+(about 860 MB, 3.3 GB unpacked) and checks its SHA-256.
+
+```csharp
+[Verify]
+public static long Outstanding(long total, long paid)
+{
+    Spec.Requires(total >= 0L && paid >= 0L);
+    Spec.Ensures((long result) => result >= 0L);
+    return total > paid ? checked(total - paid) : 0L;
+}
+```
+
+`dotnet build -c Release` proves the rule for all admissible inputs or fails at the source line.
+
+This is a pilot. What a proof claims and what it does not is in the
+[documentation](https://github.com/simon-ai-labs/sizzle).

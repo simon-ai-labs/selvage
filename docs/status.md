@@ -15,9 +15,9 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | What | Result |
 |---|---|
-| Unit tests | 723 of 723 passed (464 + 212 + 47) |
-| End-to-end tests with the real Lean | 103 of 103 passed |
-| Coverage of both together | 97.4 % lines, 94.0 % branches |
+| Unit tests | 737 of 737 passed (478 + 212 + 47) |
+| End-to-end tests with the real Lean | 109 of 109 passed, run in parts |
+| Coverage of both together | 97.4 % lines, 93.5 % branches |
 | Self-tests of the CIL model (`proofs/Sizzle/Cil/Examples.lean`) | checked by `lake build Sizzle` |
 | Conformance of the CIL model (`proofs/Sizzle/Cil/Conformance.lean`) | 1732 of 1732 cases agree between model and .NET runtime (1576 from the runtime's IL tests, 156 own); eight deliberately wrong models were all noticed (2026-12-22, not in the repository) |
 | `samples/Invoice/Acceptance/run.sh` | passed: `Outstanding`, `ApplyDiscount`, `Gross` proven; the broken variants I01 to I03 are refuted with named inputs |
@@ -31,6 +31,8 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Refuted/Acceptance/run.sh` | passed: the five samples above are proven, and with one defect in each method (`#if REFUTED`) 55 of 55 methods are refuted with inputs at the source line. The parts were run separately, the five proofs in parallel in copies of the samples. With one defect undone in a copy the script fails (54 of 55) |
 | `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements, with a newly approved required set of schema 2 (in a copy) |
 | Project from the template (`dotnet new sizzle`) | 1 of 1 method proven against the packed SDK with an empty package cache; the whole build including the Lean library took 20 seconds. The template files were copied; `dotnet new` itself was run with an earlier state |
+| The packages used as a user does (`eng/release/try.ps1`) | passed on Windows with the SDK 11, without Lean, package cache or template on hand: `dotnet add package Sizzle.Build` to a new class library and `dotnet new sizzle`; both projects proven, and with one defect both refuted (`SIZ2001`, inputs total = 0, paid = 1). The packages came from `eng/release/pack.sh`, Lean from the pinned archive as a file (`-LeanArchive`) |
+| Lean fetched by the build | passed on Windows: a class library and a web project built at the same time without Lean; one build downloaded, checked and unpacked it, the other waited. Download, unpacking, library and proof took 71 seconds on one machine |
 | Reference model `reference/check_workflow.py --check` | passed (10 states, 60 transitions, 6 of 6 broken variants) |
 | SAST with Semgrep 1.190.0, community rules (`.github/workflows/semgrep.yml`) | no open finding in 305 files; seven findings are excepted at the line with rule id and reason. The commands were run locally with the image of the workflow; a finding of the lowest severity, an exception without rule id and an empty scan were each rejected |
 | SCA with Trivy 0.77.0 (`.github/workflows/trivy.yml`) | no finding in the NuGet packages of the 18 projects, transitive packages included. Run locally as above; a package with a finding of severity LOW and an empty report were each rejected. Not covered: the .NET SDK, Lean and the container images |
@@ -40,7 +42,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | No. | Criterion | State |
 |---|---|---|
-| 1 | New project | partial: `dotnet new sizzle -n Name` creates the project (run). Lean and the SDK 11 still come from `eng/setup/install.ps1`. The SDK package is on no feed: the setup places it in `%USERPROFILE%\.sizzle\packages` and the template's `nuget.config` points there; no GitHub release is published yet |
+| 1 | New project | partial: `dotnet new sizzle -n Name` or `dotnet add package Sizzle.Build`, then a Release build (both run). The .NET SDK 11 is a precondition; Lean comes with the first build. Nothing is published yet, on nuget.org or on GitHub |
 | 2 | Existing project | verified: a new `[Verify]` method is found and proven without registration |
 | 3 | Wrong version | verified: `SIZ2001` at the `return` line with named inputs, actual value, expected value and the violated postcondition with its location |
 | 4 | Correction | verified: after the correction the next build proves; old evidence is removed automatically |
@@ -68,10 +70,10 @@ Further points from package 2.1:
 | Package | Content | Reason |
 |---|---|---|
 | LS-41, LS-43, LS-44 (G09) | Adapter with database and outbox, failure and concurrency tests | deliberately omitted, see [assumptions.md](assumptions.md) |
-| G10 package consumers | `samples/Consumers/`, `tests/ConsumerSmoke/`, `pack/compatibility/` | open; the package `Sizzle.Build` is built, but not installed and tried by any second project |
+| G10 package consumers | `samples/Consumers/`, `tests/ConsumerSmoke/`, `pack/compatibility/` | partial: `eng/release/try.ps1` installs `Sizzle.Build` and `Sizzle.Templates` and builds two projects with them |
 | G10 measurements | `eng/bench/`, runtime budgets | open; observed: about one minute for ten rules with the Lean library already built |
 | G11 operations | Runbook, rollback test, restoring the toolchain state from an archive | open |
-| G12 release | Signed packages, release decision, `eng/release/` | open |
+| G12 release | Signed packages, release decision, `eng/release/` | partial: `eng/release/` builds the packages and tries them; signing and the release decision are open |
 | Manifest schema | `spec/manifest-v1.schema.json` | open; the formats are defined only in code |
 | G01 leftovers | Negative variant of the Add example, `tests/fixtures/Add/` | open |
 
@@ -88,13 +90,14 @@ Further points from package 2.1:
 - The image `eng/docker/Dockerfile.verifier` and the workflow `.github/workflows/verify.yml` in the version without LeanCIL. The
   version before it runs on `main` and passed there. The step with `samples/Refuted/Acceptance/run.sh` is new and
   has not run in the image.
-- `eng/setup/install.ps1` in the version in the repository, as a whole. Run on one machine: the package part
-  with `-SkipToolchain -PackageSource artifacts\release` (packages installed, template registered) and a
-  tampered package (rejected by the checksum). Both were run
-  before LeanCIL was removed from the script. Not run: the download from a GitHub release (none is
-  published) and the toolchain part.
-- The workflow `.github/workflows/release.yml` with this state. It ran once for the tag `v0.1.0-pilot.1`; that draft release
+- `dotnet build` with the package on Linux. Only its parts were run there, in a container with the .NET SDK 10:
+  `sizzle setup` downloaded, checked and unpacked Lean, and `sizzle init` built the library with it.
+- The time limits of the download (no connection, no data) are not tested, as section 7 of `AGENTS.md` demands.
+- The workflow `.github/workflows/release.yml` with this state, including its job that installs and uses the packages
+  on a fresh Windows machine before a draft is created. An earlier version ran once for the tag `v0.1.0-pilot.1`; that draft release
   still contains the version with LeanCIL.
+- The workflow `.github/workflows/publish.yml`, which puts the packages of a published release on nuget.org, and
+  the restore of the packages from there.
 - The compilation container `eng/docker/Dockerfile.build` in this version; the earlier image was deleted. Its
   second stage now compiles without the target `Build`; only this one command was run, natively on Windows.
 - The workflows `semgrep.yml` and `trivy.yml` on GitHub, their upload to code scanning, and their use as a

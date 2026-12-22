@@ -43,6 +43,10 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   .NET runtime. Every instruction of the profile has at least one case. These are samples, not a proof; the counterexample search runs the same method on the real runtime.
 - **One kernel pass.** The kernel checks each proof when Lean checks the proof file. There is no
   second, independent replay of the finished proof.
+- **The download of Lean.** `sizzle setup` unpacks only an archive with the SHA-256 in
+  `toolchain.lock.json`. The digests are those GitHub states for the release files of Lean. What is unpacked
+  under `~/.sizzle/lean`, or installed there by elan, is not hashed again; only its version is compared.
+  Whoever can write there can replace the prover.
 - **Compiled library.** Lean loads the library from `proofs/.lake`, as Lake built it. Whoever can
   write there can change what the names mean without changing the hashed sources. For a release,
   verify from a clean checkout.
@@ -50,7 +54,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   contract and the DLL, but whoever may write to the evidence directory can invent a report of Lean
   about the right proof file. `sizzle check` therefore needs evidence from a trusted place; where that
   is missing, `sizzle accept` proves everything again.
-- **The build can be bypassed.** `Sizzle.Sdk` refuses a Release build whose verification was switched off
+- **The build can be bypassed.** `Sizzle.Build` and `Sizzle.Sdk` refuse a Release build whose verification was switched off
   (SIZ4020), but whoever controls the build can call the compiler alone or replace the tool. What is
   shipped is decided by `sizzle check --delivered`, which does not rely on the build.
 - **The probe process runs the DLL.** Business examples and the counterexample search load the DLL under

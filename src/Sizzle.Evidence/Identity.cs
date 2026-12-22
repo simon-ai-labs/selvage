@@ -36,6 +36,9 @@ public sealed record ToolchainLock
     [JsonRequired] public string Schema { get; init; } = "";
     [JsonRequired] public string LeanToolchain { get; init; } = "";
     public string? Lake { get; init; }
+
+    /// <summary>The archives of <see cref="LeanToolchain"/> that 'sizzle setup' may install, by platform (for example <c>win-x64</c>).</summary>
+    public SortedDictionary<string, LockedArchive>? LeanArchives { get; init; }
     [JsonRequired] public LockedSdk VerifierSdk { get; init; } = new();
     [JsonRequired] public LockedPlatform Platform { get; init; } = new();
     [JsonRequired] public List<string> AllowedAxioms { get; init; } = [];
@@ -43,6 +46,13 @@ public sealed record ToolchainLock
     /// <summary>Schema of the original report of a check run.</summary>
     [JsonRequired] public string VerifyReportSchema { get; init; } = "";
     public string? Notes { get; init; }
+}
+
+/// <summary>A download with the digest it must have.</summary>
+public sealed record LockedArchive
+{
+    [JsonRequired] public string Url { get; init; } = "";
+    [JsonRequired] public string Sha256 { get; init; } = "";
 }
 
 public sealed record LockedSdk

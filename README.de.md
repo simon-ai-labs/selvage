@@ -36,6 +36,20 @@ Lean wird nichts gebraucht.
 Stand: interner Pilot `0.1.0-pilot.1`. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
+## Installation
+
+Voraussetzung ist das [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0); das Projekt muss `net11.0` bauen.
+
+```powershell
+dotnet add package Sizzle.Build --prerelease
+dotnet build -c Release
+```
+
+Lean ist fuer ein Paket zu gross: Der erste Release-Build laedt die festgelegte Version einmal je Rechner
+(rund 860 MB, entpackt 3,3 GB) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`. Ohne Netz gibt
+`-p:SizzleLeanArchive=<Datei>` ein vorher geladenes Archiv an. Auf nuget.org ist noch keine Version
+veroeffentlicht; bis dahin baut `bash eng/release/pack.sh` die Pakete nach `artifacts/release`.
+
 ## Sizzle als Sprache
 
 Die Regel steht in der Methode, in gewoehnlichem C#:
@@ -63,7 +77,8 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SIZ1012`, `SIZ1013` an der Klausel |
 | Pflichtregel entfernt | `SIZ4003`, wenn `sizzle.required.json` sie nennt |
 | Freigegebener Vertrag geaendert | `SIZ4004` mit den fehlenden und neuen Klauseln |
-| Pruefung im Release-Build mit `Sizzle.Sdk` abgeschaltet | `SIZ4020` |
+| Pruefung im Release-Build abgeschaltet | `SIZ4020` |
+| Projekt baut kein `net11.0` | `SIZ4021` |
 
 **Drei allgemeine Beweisverfahren.** Sizzle waehlt nach Signatur und Rumpf, nie nach Namen:
 
@@ -119,11 +134,11 @@ Schema 3 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kern
 | `src/Sizzle.Analyzers` | Meldet ungueltige Vertraege beim Tippen, an der Stelle im Ausdruck |
 | `src/Sizzle.Backend.Lean` | Liest den Methodenrumpf aus der DLL, ruft Lean auf und dekodiert dessen Ausgabe |
 | `src/Sizzle.Evidence` | Nachweisformat, Soll-Ist-Abgleich und Freigabeentscheidung |
-| `src/Sizzle.Cli` | `sizzle verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
-| `pack/Sizzle.Sdk` | MSBuild-SDK: Compiler, Attribute, Analyzer, CLI und Lean-Bibliothek in einem Paket |
-| `pack/Sizzle.Build` | MSBuild-Ziel, das die Pruefung in `dotnet build` einhaengt |
+| `src/Sizzle.Cli` | `sizzle setup / verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
+| `pack/Sizzle.Build` | Das Paket fuer jedes Projekt: Attribute, Analyzer, CLI, Build-Ziele und Lean-Bibliothek |
+| `pack/Sizzle.Sdk` | Derselbe Inhalt als MSBuild-SDK (`<Project Sdk="Sizzle.Sdk" />`); die Beispiele nutzen es |
 | `pack/Sizzle.Templates` | Projektvorlage: `dotnet new sizzle -n MeinProjekt` |
-| `eng/setup`, `eng/docker` | Einrichtung des Pruefers unter Windows; Kompilierungscontainer |
+| `eng/release`, `eng/docker` | Bauen und Ausprobieren der Pakete; Kompilierungscontainer |
 | `proofs/` | Lean-Bibliothek `Sizzle` (allgemeine Hilfssaetze und Taktiken); keine Beweise einzelner Methoden |
 | `samples/` | Beispielprojekte: Starter, Examples, Objects, Enums, Native, Refuted (deren fehlerhafte Varianten), Invoice, Filing |
 | `tests/` | Komponententests; Abnahmeskripte liegen unter `samples/*/Acceptance` |

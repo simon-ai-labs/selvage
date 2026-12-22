@@ -34,7 +34,7 @@ Every diagnostic blocks the build. There is no switch that lets open proofs pass
 
 | Code | Meaning |
 |---|---|
-| SIZ4001 | A verifier component is missing (Lean, .NET SDK) |
+| SIZ4001 | A verifier component is missing: the build runs with a .NET SDK older than 11, or Lean is not installed and could not be fetched or unpacked |
 | SIZ4002 | Evidence or contract does not belong to this DLL: another hash (also with `--delivered`) or other types in the signature; a declared DLL is missing, belongs to no required rule, or changed while the project was read |
 | SIZ4003 | A required rule from `sizzle.required.json` is no longer marked in the project |
 | SIZ4004 | Contract differs from the bound hash, or from the contract approved in `sizzle.required.json`; the message names the clauses that are missing or new |
@@ -42,7 +42,7 @@ Every diagnostic blocks the build. There is no switch that lets open proofs pass
 | SIZ4006 | Target method ambiguous |
 | SIZ4007 | Original report or evidence has an unknown format, for example a failure record without a status or with the status "proven" |
 | SIZ4008 | Proof uses an axiom that is not allowed |
-| SIZ4009 | Toolchain state differs from `toolchain.lock.json` |
+| SIZ4009 | Toolchain state differs from `toolchain.lock.json`, the Lean archive has another SHA-256 than the pinned one, or the lock is unusable |
 | SIZ4010 | A tool or the probe process failed |
 | SIZ4011 | The proof directory contains an application-specific Lean file, or a file violates the source rule |
 | SIZ4012 | A different theorem than the required one was checked, or a proof file other than the one Sizzle generates for the current contract and the delivered method |
@@ -53,6 +53,7 @@ Every diagnostic blocks the build. There is no switch that lets open proofs pass
 | SIZ4017 | Evidence was altered, contradicts itself or does not state completely how the proof was produced |
 | SIZ4018 | The result for a required rule is missing |
 | SIZ4019 | Required set invalid or empty (no method with `[Verify]`, the file named with `--required` is missing or unreadable, an unknown rule in `--rule`, unusable compiler inputs) |
-| SIZ4020 | The verification of a Release build with `Sizzle.Sdk` was switched off by a property |
+| SIZ4020 | The verification of a Release build was switched off by a property |
+| SIZ4021 | The Release build of a project that does not build `net11.0`; nothing in it could be proven |
 
 The summary diagnostics `SIZ2000`, `SIZ3000` and `SIZ4000` of the build target summarize the result.
