@@ -27,6 +27,7 @@
     <None Include="$(ArtifactsPath)\bin\Sizzle.Cli\$(Cfg)\**" Exclude="$(ArtifactsPath)\bin\Sizzle.Cli\$(Cfg)\**\*.pdb" Pack="true" PackagePath="tools" Visible="false" />
     <None Include="..\..\eng\toolchain.lock.json" Pack="true" PackagePath="tools" Visible="false" />
     <None Include="..\..\proofs\Sizzle.lean;..\..\proofs\lean-toolchain;..\..\proofs\lake-manifest.json" Pack="true" PackagePath="lean" Visible="false" />
-    <None Include="..\..\proofs\Sizzle\**\*.lean" Pack="true" PackagePath="lean/Sizzle" Visible="false" />
+    <!-- The conformance cases are a self-test of this repository; no project needs to build them. -->
+    <None Include="..\..\proofs\Sizzle\**\*.lean" Exclude="..\..\proofs\Sizzle\Cil\Conformance*.lean" Pack="true" PackagePath="lean/Sizzle" Visible="false" />
   </ItemGroup>
 </Project>
