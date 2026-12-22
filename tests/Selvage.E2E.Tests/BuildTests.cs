@@ -443,6 +443,21 @@ public sealed class BuildTests
         StringAssert.Contains(old.StandardOutput, "error SEL4001: Selvage needs the .NET SDK 11; this build runs with 10.0.400");
     }
 
+    /// <summary>An older SDK ends the restore of a net11.0 project with its own NETSDK1045; the SDK package answers first.</summary>
+    [TestMethod]
+    public async Task SdkPackageNamesTheMissingSdk11AlreadyInTheRestore()
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+
+        var old = await BuildAsync(fixture, "-c", "Debug", "-p:NETCoreSdkVersion=10.0.400", "-p:NETCoreAppMaximumVersion=10.0");
+        Assert.AreNotEqual(0, old.ExitCode);
+        StringAssert.Contains(old.StandardOutput, "error SEL4001: Selvage needs the .NET SDK 11; this build runs with 10.0.400");
+        Assert.IsFalse(old.StandardOutput.Contains("NETSDK1045", StringComparison.Ordinal), old.StandardOutput);
+
+        var current = await BuildAsync(fixture, "-c", "Debug");
+        Assert.AreEqual(0, current.ExitCode, current.StandardOutput);
+    }
+
     [TestMethod]
     public async Task BuildWithoutLeanStopsBeforeTheVerification()
     {

@@ -828,6 +828,34 @@ public sealed class ReportFormatTests
     }
 
     [TestMethod]
+    public void ConsoleColumnsFollowTheLongestRuleIdAndStatus()
+    {
+        var refuted = Result("PICK28665E08", ResultStatus.Refuted, Codes.Refuted) with
+        {
+            Counterexample = new Counterexample { Args = ["0", "1"], Actual = "-1", Source = "boundary-search" },
+            SourceFile = "Amounts.cs",
+            SourceLine = 16,
+        };
+        Assert.AreEqual(
+            "Selvage · profile p · catalog 7\n" +
+            "  PICK28665E08  Refuted      SEL2001  Reason PICK28665E08\n" +
+            "                Counterexample: (0, 1) -> -1\n" +
+            "                Location: Amounts.cs:16\n" +
+            "                Next step: Correct the implementation or the contract; the counterexample is reproducible on the DLL.\n" +
+            "  I02           Proven       CIL  Reason I02\n" +
+            "  I03           Unsupported  SEL1101  Reason I03\n" +
+            "                Next step: Bring the core method into the approved profile or split off a pure core method.\n" +
+            "Release: NO (code 2). 1 of 3 required rules proven.\n",
+            Reports.Console(Document(refuted, Result("I02", ResultStatus.Proven, "SEL0000", EvidenceLevel.Cil), Result("I03", ResultStatus.Unsupported, Codes.UnsupportedExtraction))));
+    }
+
+    [TestMethod]
+    [DataRow("ABCD", "  ABCD  Proven      CIL  Reason ABCD\n")]
+    [DataRow("ABCDE", "  ABCDE  Proven      CIL  Reason ABCDE\n")]
+    public void ConsoleKeepsTwoSpacesAfterTheRuleId(string rule, string line)
+        => StringAssert.Contains(Reports.Console(Document(Result(rule, ResultStatus.Proven, "SEL0000", EvidenceLevel.Cil))), line);
+
+    [TestMethod]
     public void ConsoleOfAnEmptyDocumentIsNotARelease()
     {
         var doc = Document() with { ExitCode = ExitCodes.TechnicalError, Released = false, Problems = ["SEL4019: The required set is empty."] };
