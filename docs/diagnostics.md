@@ -28,7 +28,7 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 |---|---|---|
 | SEL2001 | Refuted | Counterexample. The diagnostic is placed at the reached `return` line and names the inputs by parameter name, the actual value, the expected value where it is unambiguous, the violated postcondition with its location and, for `[Transition]`, the shortest event sequence from the initial state |
 | SEL2002 | Refuted | A recorded business example returns a different value on the DLL |
-| SEL3001 | Unknown | Proof open: the automation does not cover the method, Lean does not accept the generated proof, or the time budget is used up. No counterexample is invented |
+| SEL3001 | Unknown | Proof open: the automation does not cover the method, Lean does not accept the generated proof, or the time budget is used up. With `--catalog` also a rule without source code to generate a proof from: it names a statement instead of a contract, or the contract project does not declare it with `[Verify]` at the method; the message says which. No counterexample is invented |
 | SEL3002 | Unknown | Resource limit of Lean reached |
 
 ## Technical errors (code 4)
@@ -53,7 +53,7 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 | SEL4016 | Evidence belongs to another profile |
 | SEL4017 | Evidence was altered, contradicts itself or does not state completely how the proof was produced |
 | SEL4018 | The result for a required rule is missing |
-| SEL4019 | Required set invalid or empty (no method with `[Verify]`, the file named with `--required` is missing, unreadable or names no rule or one signature twice, an unknown rule in `--rule`), an invalid or unknown profile (rejected before any file is changed), or unusable compiler inputs: sources or references that do not exist yet, or a method in the DLL that the recorded sources do not contain, for example the output of a source generator |
+| SEL4019 | Required set invalid or empty (no method with `[Verify]`, the file named with `--required` is missing, unreadable or names no rule or one signature twice, an unknown rule in `--rule`), a catalog with contract rules but without `--contracts`, with another description of the profile or without a rule for a method that carries `[Verify]` in the project of `--contracts`, an invalid or unknown profile (rejected before any file is changed), or unusable compiler inputs: sources or references that do not exist yet, or a method in the DLL that the recorded sources do not contain, for example the output of a source generator |
 | SEL4020 | The verification of a Release build was switched off by a property |
 | SEL4021 | The Release build of a project that does not build `net11.0`; nothing in it could be proven |
 | SEL4022 | Unusable argument: an unknown command or option, a missing or repeated one, an argument the command does not take, or a value outside its range, for example `--timeout` (whole seconds from 1 to 86400) or `--format` (`text` or `msbuild`). The same check applies to `SelvageTimeoutSeconds` and `SelvageProfile` in the build |

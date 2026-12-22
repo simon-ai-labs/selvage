@@ -78,6 +78,10 @@ public sealed class CatalogModeTests
         AssertRule(outDir, "N05", ResultStatus.Error, Codes.TargetNotFound);
         StringAssert.Contains(Result(outDir, "N02").Reason, "opcode 0x72");
         StringAssert.Contains(Result(outDir, "N03").Reason, "opcode 0x23");
+
+        // What is missing is the rule at the method or a contract, not a strategy of the automation.
+        StringAssert.Contains(Result(outDir, "L01").Reason, "[Verify]");
+        StringAssert.Contains(Result(outDir, "N04").Reason, "Spec.Legacy.N04");
         Assert.IsNull(Result(outDir, "N05").Subject);
         Assert.AreEqual(Hashing.Sha256File(legacy.Fixture.AssemblyPath), Result(outDir, "L01").Subject!.AssemblySha256);
         Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), "catalog.generated.json")), "A catalog file is not regenerated.");
@@ -93,6 +97,136 @@ public sealed class CatalogModeTests
         {
             Assert.IsTrue(lines.Any(l => l.StartsWith($"Selvage: error {code}:", StringComparison.Ordinal) && l.Contains(id, StringComparison.Ordinal)), build.Out);
         }
+    }
+
+    /// <summary>The catalog that <c>selvage catalog</c> writes for the project.</summary>
+    private static async Task<string> DerivedAsync(Fixture fixture)
+    {
+        var path = Path.Combine(E2E.NewDirectory("derived"), "catalog.json");
+        var run = await Cli.RunAsync("catalog", "--project", fixture.ProjectPath, "--out", path);
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        return path;
+    }
+
+    private static string[] Subject(Fixture fixture, params string[] extra)
+        => ["--contracts", fixture.ProjectPath, "--assembly", fixture.Name + "=" + fixture.AssemblyPath, .. extra];
+
+    private static async Task AssertRejectedAsync(string catalog, string message, params string[] subject)
+    {
+        foreach (var command in new[] { "verify", "check" })
+        {
+            var run = await Cli.RunAsync(Args(command, catalog, Path.Combine(E2E.NewDirectory("rejected"), "out"), subject));
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            StringAssert.Contains(run.Out, message, command);
+        }
+    }
+
+    [TestMethod]
+    public async Task DerivedCatalogWithItsProjectIsProvenByTheSameProofAsTheProject()
+    {
+        var sample = await Shared.SampleAsync();
+        var catalog = await DerivedAsync(sample.Fixture);
+        var outDir = sample.Fixture.NewOut("derived");
+
+        var run = await Cli.RunAsync(Args("verify", catalog, outDir, Subject(sample.Fixture)));
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        var result = E2E.ReadResult(outDir);
+        Assert.IsTrue(result.Released);
+        var direct = E2E.ReadResult(sample.OutDir);
+        Assert.HasCount(direct.Results.Count, result.Results);
+        foreach (var expected in direct.Results)
+        {
+            var actual = Result(outDir, expected.Rule);
+            Assert.AreEqual(ResultStatus.Proven, actual.Status, actual.Reason);
+            Assert.AreEqual(expected.Statement, actual.Statement);
+            Assert.AreEqual(expected.ContractSha256, actual.ContractSha256);
+            Assert.AreEqual(expected.StrategySha256, actual.StrategySha256);
+            Assert.AreEqual(expected.Subject!.AssemblySha256, actual.Subject!.AssemblySha256);
+            Assert.AreEqual(File.ReadAllText(Path.Combine(E2E.ProfileDirectory(sample.OutDir), expected.Rule, "hull.lean")),
+                File.ReadAllText(Path.Combine(E2E.ProfileDirectory(outDir), expected.Rule, "hull.lean")));
+        }
+
+        // check decides the same about the same evidence, and not about another contract project.
+        var check = await Cli.RunAsync(Args("check", catalog, outDir, Subject(sample.Fixture)));
+        Assert.AreEqual(0, check.ExitCode, check.ToString());
+        var changed = Fixture.Create("Sample", Sources.Sample.Replace("first ? r == a : r == b", "first ? r == a : true", StringComparison.Ordinal));
+        var stale = await Cli.RunAsync(Args("check", catalog, outDir, "--contracts", changed.ProjectPath, "--assembly", "Sample=" + sample.Fixture.AssemblyPath));
+        Assert.AreEqual(ExitCodes.TechnicalError, stale.ExitCode, stale.ToString());
+        StringAssert.Contains(stale.Out, Codes.ContractMismatch);
+    }
+
+    [TestMethod]
+    public async Task BrokenAndUncoveredMethodsOfADerivedCatalogAreNeverProven()
+    {
+        var broken = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));
+        var open = Fixture.Create("Open", Sources.Open);
+
+        var refuted = await Cli.RunAsync(Args("verify", await DerivedAsync(broken), broken.NewOut(), Subject(broken, "--format", "msbuild")));
+        var uncovered = await Cli.RunAsync(Args("verify", await DerivedAsync(open), open.NewOut(), Subject(open, "--format", "msbuild")));
+
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        StringAssert.Contains(refuted.Out, broken.SourcePath + "(14,");
+        StringAssert.Contains(refuted.Out, Codes.Refuted + ": Method Outstanding is refuted. Input (total = ");
+        Assert.AreEqual(ExitCodes.Open, uncovered.ExitCode, uncovered.ToString());
+        StringAssert.Contains(uncovered.Out, open.SourcePath + "(8,24)");
+        StringAssert.Contains(uncovered.Out, "long s = 0;");
+    }
+
+    [TestMethod]
+    public async Task CatalogThatDoesNotMatchItsContractProjectIsRejected()
+    {
+        var sample = (await Shared.SampleAsync()).Fixture;
+        var catalog = await DerivedAsync(sample);
+        var text = File.ReadAllText(catalog);
+        var rules = EvidenceJson.Read<Catalog>(text).Rules;
+        var (first, second) = (rules[0], rules[1]);
+
+        // Another digest than the contract in the source: the method stays unreleased although its proof succeeds.
+        var digest = Write(text.Replace(first.Statement.ContractSha256!, new string('0', 64), StringComparison.Ordinal));
+        var outDir = sample.NewOut("digest");
+        var run = await Cli.RunAsync(Args("verify", digest, outDir, Subject(sample)));
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        AssertRule(outDir, first.Id, ResultStatus.Error, Codes.ContractMismatch);
+        AssertRule(outDir, second.Id, ResultStatus.Proven, "SEL0000");
+
+        // Another method under the same rule.
+        var method = Write(text.Replace(first.Target.Signature, second.Target.Signature, StringComparison.Ordinal));
+        outDir = sample.NewOut("method");
+        run = await Cli.RunAsync(Args("verify", method, outDir, Subject(sample)));
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        AssertRule(outDir, first.Id, ResultStatus.Error, Codes.TargetNotFound);
+        AssertRule(outDir, second.Id, ResultStatus.Proven, "SEL0000");
+
+        // A marked method without a rule in the catalog, and a profile that is not the known one.
+        var fewer = Write(EvidenceJson.Write(EvidenceJson.Read<Catalog>(text) with { Rules = [first] }));
+        await AssertRejectedAsync(fewer, $"{Codes.CatalogInvalid}: The method '{second.Target.Signature}' carries [Verify]", Subject(sample));
+        await AssertRejectedAsync(Write(text.Replace("\"net11.0\"", "\"net10.0\"", StringComparison.Ordinal)), $"{Codes.CatalogInvalid}: The catalog describes the profile", Subject(sample));
+    }
+
+    [TestMethod]
+    public async Task InputsOfACatalogRunAreBoundLikeThoseOfAProject()
+    {
+        var sample = (await Shared.SampleAsync()).Fixture;
+        var catalog = await DerivedAsync(sample);
+
+        // Compiler inputs that cannot be used are not passed over.
+        await AssertRejectedAsync(catalog, $"{Codes.CatalogInvalid}: The compiler inputs", Subject(sample, "--compilation", Path.Combine(sample.Directory, "none.txt")));
+
+        // A DLL with a method that the sources do not declare.
+        var more = Fixture.Create("Sample", Sources.Sample.Replace("[Verify]\n    public static long Pick", "public static long Extra(long a) => a;\n\n    [Verify]\n    public static long Pick", StringComparison.Ordinal));
+        await DerivedAsync(more);
+        await AssertRejectedAsync(catalog, "Extra(System.Int64)", "--contracts", sample.ProjectPath, "--assembly", "Sample=" + more.AssemblyPath);
+
+        // An approval binds the contracts here as well; a catalog written anew does not replace it.
+        var ledger = Fixture.Create("Ledger", Sources.Ledger());
+        var required = Path.Combine(ledger.Directory, "selvage.required.json");
+        var approve = await ledger.RunAsync("approve", ledger.NewOut(), "--required", required);
+        Assert.AreEqual(0, approve.ExitCode, approve.ToString());
+        var kept = await Cli.RunAsync(Args("verify", await DerivedAsync(ledger), ledger.NewOut("kept"), Subject(ledger, "--required", required)));
+        Assert.AreEqual(0, kept.ExitCode, kept.ToString());
+        ledger.WriteSource(Sources.Ledger().Replace("total >= 0L && paid >= 0L", "total >= 0L && paid == 0L", StringComparison.Ordinal));
+        await AssertRejectedAsync(await DerivedAsync(ledger), Codes.ContractMismatch + ": The contract of Outstanding", Subject(ledger, "--required", required));
     }
 
     [TestMethod]
@@ -182,6 +316,7 @@ public sealed class CatalogModeTests
         StringAssert.Contains(notFound.Out, absent);
         StringAssert.StartsWith(wrongSchema.Out, "Selvage: error " + Codes.CatalogInvalid + ":");
         StringAssert.Contains(wrongSchema.Out, "selvage.catalog/0");
+        StringAssert.Contains(noContracts.Out, Codes.CatalogInvalid);
         StringAssert.Contains(noContracts.Out, "--contracts");
         StringAssert.Contains(brokenContracts.Out, "None.csproj");
         Assert.IsFalse(Directory.Exists(outDir));

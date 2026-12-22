@@ -52,16 +52,7 @@ public static class CodeCatalog
         var sources = new Dictionary<string, CodeRule>(StringComparer.Ordinal);
         var sdks = new Dictionary<string, string>(StringComparer.Ordinal);
         var entries = new List<CatalogRule>();
-        var captured = new Dictionary<string, CompilationInputs>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in access.Compilations)
-        {
-            var (inputs, problem) = CompilationInputs.Read(file);
-            if (inputs is null || !projects.Any(p => string.Equals(Path.GetFullPath(p), inputs.Project, StringComparison.OrdinalIgnoreCase)) || !captured.TryAdd(inputs.Project, inputs))
-            {
-                errors.Add($"{Codes.CatalogInvalid}: {problem ?? $"'{file}' describes '{inputs!.Project}', which is not named once with --project."}");
-            }
-        }
-
+        var captured = Captured(projects, "--project", access, errors);
         foreach (var project in projects)
         {
             var bound = await ContractProject.BindAsync(project, facts.Configuration, facts.TargetFramework,
@@ -80,7 +71,7 @@ public static class CodeCatalog
             if (bound is { AssemblyName: { } name, Compilation: { } compilation })
             {
                 sdks[name] = bound.SdkVersion ?? "";
-                if ((access.Supplied.GetValueOrDefault(name) ?? bound.TargetPath) is { } dll && ContractProject.UndeclaredMethod(compilation, dll, ct) is { } undeclared)
+                if (Undeclared(name, compilation, bound.TargetPath, access, ct) is { } undeclared)
                 {
                     errors.Add(undeclared);
                 }
@@ -139,6 +130,60 @@ public static class CodeCatalog
         errors.AddRange(loaded.Errors.Select(e => $"{Codes.CatalogInvalid}: {e}"));
         return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors) { Sdks = sdks };
     }
+
+    /// <summary>
+    /// The sources behind a catalog from a file: the contract project is read like a project of the derived
+    /// required set, but the catalog decides which rules are required and which contract each of them has.
+    /// </summary>
+    public static async Task<CodeCatalogResult> ForCatalogAsync(Catalog? catalog, string project, string configuration, string? targetFramework, string profile,
+        ProjectAccess access, CancellationToken ct = default)
+    {
+        var errors = new List<string>();
+        var captured = Captured([project], "--contracts", access, errors);
+        var bound = await ContractProject.BindAsync(project, configuration, targetFramework, captured.GetValueOrDefault(project), access, ct).ConfigureAwait(false);
+        errors.AddRange(bound.Errors);
+        if (bound is { Errors.Count: 0, AssemblyName: { } name, Compilation: { } compilation } && Undeclared(name, compilation, bound.TargetPath, access, ct) is { } undeclared)
+        {
+            errors.Add(undeclared);
+        }
+
+        if (catalog is not null)
+        {
+            if (catalog.Profiles.TryGetValue(profile, out var stated) && KnownProfiles.TryGetValue(profile, out var facts) && stated != facts)
+            {
+                errors.Add($"{Codes.CatalogInvalid}: The catalog describes the profile '{profile}' as {stated.TargetFramework}/{stated.Configuration}; it is {facts.TargetFramework}/{facts.Configuration}.");
+            }
+
+            // A method marked after the catalog was written would otherwise be released without a word about it.
+            var listed = catalog.Rules.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            errors.AddRange(bound.CodeRules.Where(r => !listed.Contains(r.Id))
+                .Select(r => $"{Codes.CatalogInvalid}: The method '{r.Signature}' carries [Verify], but the catalog names no rule {r.Id} for it. Write the catalog again with 'selvage catalog'."));
+        }
+
+        // The binder reports an ID that is assigned twice; then the rules are not used.
+        var sources = bound.Errors.Count > 0 ? [] : bound.CodeRules.ToDictionary(r => r.Id, StringComparer.Ordinal);
+        return new CodeCatalogResult(catalog, bound, new Dictionary<string, string>(), sources, errors);
+    }
+
+    /// <summary>The captured compiler inputs by project. Inputs of a project that <paramref name="option"/> does not name are an error.</summary>
+    private static Dictionary<string, CompilationInputs> Captured(IReadOnlyList<string> projects, string option, ProjectAccess access, List<string> errors)
+    {
+        var captured = new Dictionary<string, CompilationInputs>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in access.Compilations)
+        {
+            var (inputs, problem) = CompilationInputs.Read(file);
+            if (inputs is null || !projects.Any(p => string.Equals(Path.GetFullPath(p), inputs.Project, StringComparison.OrdinalIgnoreCase)) || !captured.TryAdd(inputs.Project, inputs))
+            {
+                errors.Add($"{Codes.CatalogInvalid}: {problem ?? $"'{file}' describes '{inputs!.Project}', which is not named once with {option}."}");
+            }
+        }
+
+        return captured;
+    }
+
+    /// <summary>Compares the bound sources with the DLL handed over for the assembly, otherwise with the one the project builds.</summary>
+    private static string? Undeclared(string assembly, Microsoft.CodeAnalysis.Compilation compilation, string? targetPath, ProjectAccess access, CancellationToken ct)
+        => (access.Supplied.GetValueOrDefault(assembly) ?? targetPath) is { } dll ? ContractProject.UndeclaredMethod(compilation, dll, ct) : null;
 
     private static CatalogRule? Entry(CodeRule code, string profile, Dictionary<string, string> digests, List<string> errors)
     {

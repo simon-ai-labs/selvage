@@ -339,6 +339,12 @@ public static class VerifyPipeline
             var loaded = CatalogLoader.Load(await File.ReadAllTextAsync(o.CatalogPath, ct).ConfigureAwait(false));
             errors.AddRange(loaded.Errors.Select(e => $"{Codes.CatalogInvalid}: {e}"));
             catalog = loaded.Catalog;
+            if (o.ContractsProject is not null)
+            {
+                // The catalog names the rules; their source code comes from the contract project.
+                code = await CodeCatalog.ForCatalogAsync(catalog, Path.GetFullPath(o.ContractsProject), o.ContractsConfiguration, o.ContractsFramework, o.Profile, access, ct).ConfigureAwait(false);
+                errors.AddRange(code.Errors);
+            }
         }
 
         foreach (var (path, digest) in before.Where(b => !File.Exists(b.Key) || Hashing.Sha256File(b.Key) != b.Value))
@@ -393,14 +399,9 @@ public static class VerifyPipeline
         {
             contracts = code.Contracts;
         }
-        else if (o.ContractsProject is not null)
-        {
-            contracts = await ContractProject.BindAsync(Path.GetFullPath(o.ContractsProject), o.ContractsConfiguration, o.ContractsFramework, null, access, ct).ConfigureAwait(false);
-            errors.AddRange(contracts.Errors);
-        }
         else if (catalog is not null && CatalogLoader.RequiredSet(catalog, o.Profile).Any(r => r.Rule.Statement.Kind == "contract"))
         {
-            errors.Add("The catalog contains contract rules; --contracts <project> is required.");
+            errors.Add($"{Codes.CatalogInvalid}: The catalog contains contract rules, and a proof is generated from their source code; --contracts <project> is required.");
         }
 
         return errors.Count == 0 && catalog is not null && toolLock is not null
@@ -642,7 +643,7 @@ public static class VerifyPipeline
             }
 
             return Fail(ResultStatus.Unknown, Codes.ProofOpen,
-                "Proof open: the automation does not cover this method yet (" + (source?.AutoProofReason ?? "no source code for the rule") + ").");
+                source?.AutoProofReason is { } uncovered ? $"Proof open: the automation does not cover this method yet ({uncovered})." : $"Proof open: {WithoutSource(rule)}.");
         }
 
         // A method outside the CIL model gets no proof file, but the search below may still refute it.
@@ -796,6 +797,12 @@ public static class VerifyPipeline
             Directory.Delete(jobDirectory);
         }
     }
+
+    /// <summary>Why there is no source code to generate a proof from; a missing contract project was reported before.</summary>
+    private static string WithoutSource(CatalogRule rule)
+        => rule.Statement.Kind == "contract"
+            ? "the contract project does not declare the rule with [Verify] at the method, so there is no source code to generate a proof from"
+            : $"the rule names the statement {rule.Statement.Definition}; a proof is generated only from a contract";
 
     /// <summary>The proof file of a rule: a pure function of the contract, the method body and the source text.</summary>
     private static string Hull(IrRule bound, CilExtraction extraction, CodeRule source)

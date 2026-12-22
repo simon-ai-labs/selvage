@@ -23,6 +23,11 @@ evidence, for example before delivery with `--delivered`.
   to a required rule; the allowed names come from the rules alone. If both lists name an assembly, both files
   must be the same bytes. Otherwise there is no release (SEL4002). This holds with a catalog and a contract
   project as well: what is not built yet is an error (SEL4019), not a reason to build.
+- With `--catalog` the file is the required set, and `--contracts` names the project with the source code. The
+  proof is generated from that source as with `--project`; the contract must have the digest and the method
+  that the catalog states (SEL4004, SEL4005). Compiler inputs, the methods of the DLL and
+  `selvage.required.json` are compared as with `--project`. A method with `[Verify]` that the catalog does not
+  name, or another description of the profile, is an error (SEL4019). Without `--contracts` no contract rule is checked.
 - The profile names a directory in which earlier results are deleted. An invalid or unknown profile is
   rejected before any file is changed (SEL4019). A run deletes only the files that Selvage writes.
 - Every piece of evidence records the .NET SDK that supplied the compiler inputs. It must be the one in the
