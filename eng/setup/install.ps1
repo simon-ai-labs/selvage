@@ -2,21 +2,23 @@
   Sets up Sizzle on Windows, without administrator rights and without changing the user's
   search path:
 
-    %USERPROFILE%\.sizzle\packages  Sizzle.Sdk and Sizzle.Templates from the GitHub release
+    %USERPROFILE%\.sizzle\packages  Sizzle.Templates from the GitHub release
     %USERPROFILE%\.sizzle\env.ps1   puts the .NET SDK 11 first for one PowerShell session
     %USERPROFILE%\.elan             elan and the pinned Lean toolchain
     %USERPROFILE%\.sizzle\dotnet    .NET SDK 11 (verifier) and 10
 
-  The Sizzle packages come from the release v<Version> of <Repository> and are compared with the
-  SHA256SUMS file of that release; a file that does not match stops the setup. Lean and the .NET
+  The files of Sizzle come from the release v<Version> of <Repository> and are compared with the
+  SHA256SUMS file of that release; a file that does not match stops the setup. Sizzle.Sdk is not
+  among them: the first build of a project gets it from nuget.org. Lean and the .NET
   SDK come from their publishers; nothing else is needed. The project template is registered with
   'dotnet new'.
 
     powershell -ExecutionPolicy Bypass -File install.ps1
 
   -PackageSource <directory>  takes the release files from a local directory (the output of
-                              eng/release/pack.sh) instead of downloading them.
-  -SkipToolchain              only fetches the Sizzle packages; Lean and the SDK are left as
+                              eng/release/pack.sh) instead of downloading them. A project then needs a
+                              nuget.config with that directory as a source for Sizzle.Sdk.
+  -SkipToolchain              only registers the project template; Lean and the SDK are left as
                               they are.
 #>
 param(
@@ -59,9 +61,7 @@ function Install-ReleaseFile([string]$Name, [string]$Target) {
   }
 }
 
-$sdkPackage = "Sizzle.Sdk.$Version.nupkg"
 $templatePackage = "Sizzle.Templates.$Version.nupkg"
-Install-ReleaseFile $sdkPackage (Join-Path $packages $sdkPackage)
 Install-ReleaseFile $templatePackage (Join-Path $packages $templatePackage)
 Install-ReleaseFile 'env.ps1' (Join-Path $root 'env.ps1')
 
@@ -106,6 +106,11 @@ if (-not $SkipToolchain) {
 if (Test-Path "$root\dotnet\dotnet.exe") {
   $env:PATH = "$root\dotnet;$env:PATH"
   $env:DOTNET_ROOT = "$root\dotnet"
+}
+# An earlier registration is removed first: installed twice, 'dotnet new sizzle' finds two packages and stops.
+if ((dotnet new uninstall) -match '^\s*Sizzle\.Templates\s*$') {
+  dotnet new uninstall Sizzle.Templates
+  if ($LASTEXITCODE -ne 0) { throw "dotnet new uninstall failed with exit code $LASTEXITCODE." }
 }
 dotnet new install (Join-Path $packages $templatePackage) --force
 if ($LASTEXITCODE -ne 0) { throw "dotnet new install failed with exit code $LASTEXITCODE." }

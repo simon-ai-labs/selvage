@@ -50,9 +50,11 @@ The verifier needs Lean (elan) and the .NET SDK 11 at the versions pinned in [`e
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-`install.ps1` is a file of the GitHub release (and `eng\setup\install.ps1` in the repository). It downloads `Sizzle.Sdk` and `Sizzle.Templates` from the release into `%USERPROFILE%\.sizzle\packages`, compares them with the release's `SHA256SUMS` and stops on a mismatch, registers the template with `dotnet new`, and sets up Lean and the SDK 11 under `%USERPROFILE%\.sizzle` and `%USERPROFILE%\.elan`. It changes no search path; the Sizzle CLI finds the tools itself. `dotnet build` must use the SDK 11: `. $env:USERPROFILE\.sizzle\env.ps1` puts it first for the current session.
+`install.ps1` is a file of the GitHub release (and `eng\setup\install.ps1` in the repository). It downloads `Sizzle.Templates` from the release, compares it with the release's `SHA256SUMS` and stops on a mismatch, registers the template with `dotnet new`, and sets up Lean and the SDK 11 under `%USERPROFILE%\.sizzle` and `%USERPROFILE%\.elan`. It changes no search path; the Sizzle CLI finds the tools itself. `dotnet build` must use the SDK 11: `. $env:USERPROFILE\.sizzle\env.ps1` puts it first for the current session.
 
-No release is published yet, so the download has not been run. Until then, `bash eng/release/pack.sh` builds the release files into `artifacts/release`, and `install.ps1 -PackageSource artifacts\release` installs from there. The checksums come from the same release as the packages: they detect a damaged download, not a replaced release.
+The first build of a project gets `Sizzle.Sdk` from nuget.org.
+
+No release is published yet, on GitHub or on nuget.org, so neither download has been run. Until then, `bash eng/release/pack.sh` builds the release files into `artifacts/release`, `install.ps1 -PackageSource artifacts\release` installs from there, and the project needs a `nuget.config` that names this directory as a source. The checksums come from the same release as the packages: they detect a damaged download, not a replaced release.
 
 **Container (Linux x64):**
 
@@ -73,11 +75,11 @@ The first build of a project builds the Lean library in its `proofs` folder (mea
 dotnet new sizzle -n MyProject
 ```
 
-The template (registered by the setup) creates `MyProject.csproj` (`<Project Sdk="Sizzle.Sdk" />`), `global.json`, one proven example method and a `nuget.config` that takes `Sizzle.*` packages only from `%USERPROFILE%\.sizzle\packages`. The package is on no feed; with `SIZZLE_HOME` set, adapt the path in `nuget.config`.
+The template (registered by the setup) creates `MyProject.csproj` (`<Project Sdk="Sizzle.Sdk" />`), `global.json` with the version of `Sizzle.Sdk`, and one proven example method.
 
 ### Existing project
 
-Replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"` in the project file, enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json` and copy the template's `nuget.config`. This is not tried for web projects (`Microsoft.NET.Sdk.Web`).
+Replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"` in the project file and enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json`. This is not tried for web projects (`Microsoft.NET.Sdk.Web`).
 
 ### Build
 
@@ -211,7 +213,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 - `SIZ1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
 - The CIL model covers `int` and `long` arithmetic, comparisons and branches. Local variables, exception handlers, calls, objects and floating point are outside it (`SIZ1101`). The model is Sizzle's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
 - The counterexample search runs the assembly under test in a child process. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
-- The build container `eng/docker/Dockerfile.build` has not been built in this version. Packages are not signed and not on a feed. The open items are listed in [docs/status.md](docs/status.md).
+- The build container `eng/docker/Dockerfile.build` has not been built in this version. Packages are not signed and not yet on nuget.org. The open items are listed in [docs/status.md](docs/status.md).
 
 ## Recommended workflow
 
