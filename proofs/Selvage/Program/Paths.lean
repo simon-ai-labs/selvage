@@ -1,0 +1,151 @@
+import Selvage.Program.Decode
+
+/-!
+# Valid code on every path of a program (ADR-08, extended by ADR-05)
+
+The runtime compiles each method as a whole and refuses it if an instruction on some path is invalid. This is the check of
+`Selvage.Cil.Paths` for the larger profile: one stack shape for every offset that a path reaches, for every
+method of the image, whether a run reaches the method or not.
+-/
+
+namespace Selvage.Program
+
+/-- What the runtime distinguishes on the stack. -/
+inductive Shape where
+  | i32 | i64 | ref | code
+  deriving DecidableEq, Repr
+
+def Kind.shape : Kind → Option Shape
+  | .bool | .int32 => some .i32
+  | .int64 => some .i64
+  | .ref _ => some .ref
+  | .other => none
+
+/-- Takes the arguments of a call from the stack; the last parameter lies on top. -/
+def takeKinds (params : List Kind) (stack : List Shape) : Option (List Shape) :=
+  go params.reverse stack
+where
+  go : List Kind → List Shape → Option (List Shape)
+    | [], s => some s
+    | k :: ks, v :: s => if k.shape = some v then go ks s else none
+    | _ :: _, [] => none
+
+def afterCall (params : List Kind) (returns : Option Kind) (next : Nat) (stack : List Shape) : Option (List (Nat × List Shape)) :=
+  match takeKinds params stack, returns with
+  | some rest, none => some [(next, rest)]
+  | some rest, some k => k.shape.map fun s => [(next, s :: rest)]
+  | none, _ => none
+
+def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr → Option (List (Nat × List Shape))
+  | .core c => match c, stack with
+    | .nop, s => some [(next, s)]
+    | .ldarg n, s => ((m.params[n]?).bind Kind.shape).map fun k => [(next, k :: s)]
+    | .ldcI4 _, s => some [(next, .i32 :: s)]
+    | .ldcI8 _, s => some [(next, .i64 :: s)]
+    | .dup, v :: s => some [(next, v :: v :: s)]
+    | .pop, _ :: s => some [(next, s)]
+    | .convI8, .i32 :: s | .convI8, .i64 :: s => some [(next, .i64 :: s)]
+    | .binop .ceq, .ref :: .ref :: s => some [(next, .i32 :: s)]
+    | .binop op, .i32 :: .i32 :: s => some [(next, if op.width .w32 = .w32 then .i32 :: s else .i64 :: s)]
+    | .binop op, .i64 :: .i64 :: s => some [(next, if op.width .w64 = .w32 then .i32 :: s else .i64 :: s)]
+    | .br t, s => some [(t, s)]
+    | .brfalse t, v :: s | .brtrue t, v :: s => if v = .code then none else some [(t, s), (next, s)]
+    | .bcmp c t, .ref :: .ref :: s => if c = .eq ∨ c = .ne then some [(t, s), (next, s)] else none
+    | .bcmp _ t, .i32 :: .i32 :: s | .bcmp _ t, .i64 :: .i64 :: s => some [(t, s), (next, s)]
+    | .ret, s => match m.returns, s with
+      | none, [] => some []
+      | some k, [v] => if k.shape = some v then some [] else none
+      | _, _ => none
+    | _, _ => none
+  | .starg n => match m.params[n]?, stack with
+    | some k, v :: s => if k.shape = some v then some [(next, s)] else none
+    | _, _ => none
+  | .ldloc n => ((m.locals[n]?).bind Kind.shape).map fun k => [(next, k :: stack)]
+  | .stloc n => match m.locals[n]?, stack with
+    | some k, v :: s => if k.shape = some v then some [(next, s)] else none
+    | _, _ => none
+  | .ldnull | .ldstr => some [(next, .ref :: stack)]
+  | .neg => match stack with
+    | .i32 :: _ | .i64 :: _ => some [(next, stack)]
+    | _ => none
+  | .convI4 | .convOvfI4 => match stack with
+    | .i32 :: s | .i64 :: s => some [(next, .i32 :: s)]
+    | _ => none
+  | .flagUn c => match stack with
+    | .i32 :: .i32 :: s | .i64 :: .i64 :: s => some [(next, .i32 :: s)]
+    | .ref :: .ref :: s => if c = .gt then some [(next, .i32 :: s)] else none
+    | _ => none
+  | .bcmpUn _ t => match stack with
+    | .i32 :: .i32 :: s | .i64 :: .i64 :: s => some [(t, s), (next, s)]
+    | _ => none
+  | .switch ts => match stack with
+    | .i32 :: s => some ((next, s) :: ts.map fun t => (t, s))
+    | _ => none
+  | .ldfld t => match i.field t, stack with
+    | some f, .ref :: s => f.kind.shape.map fun k => [(next, k :: s)]
+    | _, _ => none
+  | .stfld t => match i.field t, stack with
+    | some f, v :: .ref :: s => if f.kind.shape = some v then some [(next, s)] else none
+    | _, _ => none
+  | .ldsfld t => (assoc i.statics t).map fun _ => [(next, .ref :: stack)]
+  | .stsfld t => match assoc i.statics t, stack with
+    | some _, .ref :: s => some [(next, s)]
+    | _, _ => none
+  | .ldftn t => (i.method t).map fun _ => [(next, .code :: stack)]
+  | .throw => match stack with
+    | .ref :: _ => some []
+    | _ => none
+  | .newobj t => match i.method t with
+    | some m => if m.isStatic ∨ m.returns.isSome then none else afterCall m.params.tail (some (.ref none)) next stack
+    | none => match assoc i.externals t, stack with
+      | some .delegateNew, .code :: .ref :: s => some [(next, .ref :: s)]
+      | some (.opaque params none), s => afterCall params (some (.ref none)) next s
+      | _, _ => none
+  | .call t => match i.method t with
+    | some m => afterCall m.params m.returns next stack
+    | none => match assoc i.externals t with
+      | some .objectInit => afterCall [.ref none] none next stack
+      | some (.opaque params returns) => afterCall params returns next stack
+      | _ => none
+  | .callvirt t => match i.method t with
+    | some m => if m.isStatic then none else afterCall m.params m.returns next stack
+    | none => match assoc i.externals t with
+      | some (.delegateInvoke params returns) => afterCall (.ref none :: params) returns next stack
+      | some (.opaque params returns) => afterCall params returns next stack
+      | _ => none
+
+abbrev Shapes := List (Nat × List Shape)
+
+def followAt (i : Image) (m : Method) (c : Code) (pc : Nat) (stack : List Shape) : Option (List (Nat × List Shape)) :=
+  match fetch c.instrs pc with
+  | none => none
+  | some (instr, next) => follow i m next stack instr
+
+/-- Visits every offset once, with the shape of the first path that reaches it. -/
+def shapes (i : Image) (m : Method) (c : Code) : Nat → List (Nat × List Shape) → Shapes → Shapes
+  | 0, _, table => table
+  | _, [], table => table
+  | fuel + 1, (pc, stack) :: work, table =>
+    if (assoc table pc).isSome then shapes i m c fuel work table
+    else shapes i m c fuel ((followAt i m c pc stack).getD [] ++ work) ((pc, stack) :: table)
+
+/-- As in `Selvage.Cil.consistent`: a wrong table makes a valid method fail, never an invalid one pass. -/
+def consistent (i : Image) (m : Method) (c : Code) (table : Shapes) : Bool :=
+  assoc table 0 == some [] &&
+  table.all fun (pc, stack) => match followAt i m c pc stack with
+    | none => false
+    | some after => after.all fun (pc', stack') => decide (stack'.length ≤ c.maxStack) && assoc table pc' == some stack'
+
+/-- An upper bound for the entries of the work list. -/
+def successors : List (Nat × Instr × Nat) → Nat
+  | [] => 2
+  | (_, .switch ts, _) :: rest => ts.length + 1 + successors rest
+  | _ :: rest => 2 + successors rest
+
+/-- Every path through every method of the image is valid code. -/
+def Program.valid (p : Program) : Bool :=
+  p.image.methods.all fun m => match assoc p.codes m.token with
+    | some c => consistent p.image m c (shapes p.image m c (successors c.instrs) [(0, [])] [])
+    | none => false
+
+end Selvage.Program
