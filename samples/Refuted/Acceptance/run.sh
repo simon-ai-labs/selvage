@@ -7,7 +7,7 @@
 #   dotnet pack pack/Sizzle.Sdk -c Release -o artifacts/packages
 # Arguments: the parts to run, for example "Enums Refuted"; without arguments all.
 set -u
-samples="Starter Native Examples Objects Enums"
+samples="Starter Native Examples Objects Enums Payments"
 root=$(pwd -W 2>/dev/null || pwd)
 fail=0
 # The projects pin their SDK in global.json, which is found from the working directory.

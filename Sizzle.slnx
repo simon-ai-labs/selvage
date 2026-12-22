@@ -30,4 +30,7 @@
   <Folder Name="/tests/Filing/">
     <Project Path="tests/Filing/Sizzle.Filing.Tests/Sizzle.Filing.Tests.csproj" />
   </Folder>
+  <Folder Name="/tests/Payments/">
+    <Project Path="tests/Payments/Payments.Tests/Payments.Tests.csproj" />
+  </Folder>
 </Solution>
