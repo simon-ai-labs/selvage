@@ -12,6 +12,11 @@ public static class Filing
         if (!open || !approved || !independent)
             return false;
 
+#if REFUTED
+        // Broken variant: an approval of another version is enough.
+        return sameTenant;
+#else
         return sameTenant && sameVersion;
+#endif
     }
 }

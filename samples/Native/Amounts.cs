@@ -10,6 +10,11 @@ public static class Amounts
             (total >= paid ? result == checked(total - paid)
                            : result == 0L));
 
+#if REFUTED
+        // Broken variant: an overpayment gives a negative amount.
+        return checked(total - paid);
+#else
         return total > paid ? checked(total - paid) : 0L;
+#endif
     }
 }

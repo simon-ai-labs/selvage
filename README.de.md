@@ -70,10 +70,16 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | `bool-cases` | nur `bool`-Parameter, `bool`-Rueckgabe | fuehrt die kompilierte Methode fuer jede Belegung aus; jeder Rumpf innerhalb des CIL-Modells |
 | `transition-cases` | `[Transition]` | ein Hilfssatz je Paar aus Zustand und Aktion (hoechstens 64 x 64); jeder Rumpf innerhalb des CIL-Modells |
 
-Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples/Examples.cs)
+Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples)
 (zehn Methoden), [samples/Objects](samples/Objects) (dreissig bewiesene Entscheidungen in Klassen, Records,
 Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
 [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
+
+Zu jeder bewiesenen Methode gibt es eine Falsifizierung: unter `#if REFUTED` steht bei gleichem Vertrag ein
+Rumpf mit einem Fehler. [samples/Refuted](samples/Refuted/Refuted.csproj) kompiliert die Dateien von Starter,
+Native, Examples, Objects und Enums auf diese Weise; der Build muss fehlschlagen, mit einem Gegenbeispiel fuer
+jede Methode. Invoice und Filing haben eigene fehlerhafte Varianten. Beide Richtungen prueft
+`bash samples/Refuted/Acceptance/run.sh`.
 
 Ausserhalb der Automatik (der Build meldet `SIZ3001`): Multiplikation zweier Variablen, Division,
 Mischung von `int` und `long` in einem Ausdruck, Konversionen, Arithmetik innerhalb von Vergleichen,
@@ -116,7 +122,7 @@ Schema 3 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kern
 | `pack/Sizzle.Templates` | Projektvorlage: `dotnet new sizzle -n MeinProjekt` |
 | `eng/setup`, `eng/docker` | Einrichtung des Pruefers unter Windows; Kompilierungscontainer |
 | `proofs/` | Lean-Bibliothek `Sizzle` (allgemeine Hilfssaetze und Taktiken); keine Beweise einzelner Methoden |
-| `samples/` | Beispielprojekte: Starter, Examples, Objects, Enums, Native, Invoice, Filing |
+| `samples/` | Beispielprojekte: Starter, Examples, Objects, Enums, Native, Refuted (deren fehlerhafte Varianten), Invoice, Filing |
 | `tests/` | Komponententests; Abnahmeskripte liegen unter `samples/*/Acceptance` |
 
 Einstieg: [docs/quickstart.md](docs/quickstart.md).

@@ -57,7 +57,12 @@ public static class Workflow
 
         if (state >= 4)
             return state;
+#if REFUTED
+        // Broken variant: self-approval by A is enough.
+        if ((action == ApproveA || action == ApproveB) && state < 2)
+#else
         if (action == ApproveB && state < 2)
+#endif
             return state + 2;
         if (action == Edit && (state == 0 || state == 2))
             return 1;

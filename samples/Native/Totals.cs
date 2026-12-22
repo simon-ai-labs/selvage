@@ -8,6 +8,11 @@ public static class Totals
         Spec.Requires(net >= 0L && vat >= 0L && net <= long.MaxValue - vat);
         Spec.Ensures((long result) => result == checked(net + vat));
 
+#if REFUTED
+        // Broken variant: the tax is missing.
+        return net;
+#else
         return checked(net + vat);
+#endif
     }
 }

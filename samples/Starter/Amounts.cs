@@ -17,7 +17,12 @@ public static class Amounts
             (total >= paid ? result == checked(total - paid)
                            : result == 0L));
 
+#if REFUTED
+        // Broken variant: an overpayment gives a negative amount.
+        return checked(total - paid);
+#else
         return total > paid ? checked(total - paid) : 0L;
+#endif
     }
 
     /// <summary>Amount after deducting a discount that does not exceed the amount.</summary>
@@ -27,7 +32,12 @@ public static class Amounts
         Spec.Requires(0L <= discount && discount <= amount);
         Spec.Ensures((long result) => result == checked(amount - discount));
 
+#if REFUTED
+        // Broken variant: the discount is added.
+        return checked(amount + discount);
+#else
         return checked(amount - discount);
+#endif
     }
 
     /// <summary>The larger of two amounts.</summary>
@@ -36,12 +46,17 @@ public static class Amounts
     {
         Spec.Ensures((long result) => result >= a && result >= b && (result == a || result == b));
 
+#if REFUTED
+        // Broken variant: returns the smaller amount.
+        return a >= b ? b : a;
+#else
         if (a >= b)
         {
             return a;
         }
 
         return b;
+#endif
     }
 
     /// <summary>Sum of two bounded amounts.</summary>
@@ -52,6 +67,11 @@ public static class Amounts
         Spec.Requires(0L <= b && b <= 1000000L);
         Spec.Ensures((long result) => result == checked(a + b));
 
+#if REFUTED
+        // Broken variant: the second amount is subtracted.
+        return checked(a - b);
+#else
         return checked(a + b);
+#endif
     }
 }

@@ -24,9 +24,10 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Filing/Acceptance/run.sh` | passed: `Decide` proven; the broken variants M1 to M6 are refuted with input, actual and expected value |
 | `samples/Starter` | 4 of 4 methods proven |
 | `samples/Examples` | 10 of 10 methods proven |
-| `samples/Objects` | 30 of 30 methods proven; in a copy with one defect in each method, 30 of 30 were refuted with inputs (2026-12-21, the copy is not in the repository) |
+| `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
+| `samples/Refuted/Acceptance/run.sh` | passed: the five samples above are proven, and with one defect in each method (`#if REFUTED`) 55 of 55 methods are refuted with inputs at the source line. The parts were run separately, the five proofs in parallel in copies of the samples. With one defect undone in a copy the script fails (54 of 55) |
 | `sizzle accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements |
 | Project from the template (`dotnet new sizzle`) | 1 of 1 method proven against the packed SDK with an empty package cache; the whole build including the Lean library took 15 seconds. The template files were copied; `dotnet new` itself was run with an earlier state |
 | Reference model `reference/check_workflow.py --check` | passed (10 states, 60 transitions, 6 of 6 broken variants) |
@@ -82,7 +83,8 @@ Further points from package 2.1:
 ## Never run so far
 
 - The image `eng/docker/Dockerfile.verifier` and the workflow `.github/workflows/verify.yml` in the version without LeanCIL. The
-  version before it runs on `main` and passed there.
+  version before it runs on `main` and passed there. The step with `samples/Refuted/Acceptance/run.sh` is new and
+  has not run in the image.
 - `eng/setup/install.ps1` in the version in the repository, as a whole. Run on one machine: the package part
   with `-SkipToolchain -PackageSource artifacts\release` (packages installed, template registered) and a
   tampered package (rejected by the checksum). Both were run
