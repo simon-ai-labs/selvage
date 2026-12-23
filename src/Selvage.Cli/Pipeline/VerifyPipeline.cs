@@ -59,6 +59,9 @@ public sealed record VerifyOptions
 
     /// <summary>Have every finished proof checked by a second kernel as well (ADR-11). A release run always does.</summary>
     public bool SecondKernel { get; init; }
+
+    /// <summary>Say what a finished proof tells about the code besides the rule (SEL5001, SEL5002).</summary>
+    public bool Hints { get; init; } = true;
     public string ContractsConfiguration { get; init; } = Defaults.Configuration;
     public TextWriter Out { get; init; } = Console.Out;
 }
@@ -860,6 +863,12 @@ public static class VerifyPipeline
             evidence = evidence with { SecondKernel = new SecondKernelCheck { Name = answer.Name, Version = answer.Version, Exporter = answer.Exporter, ExitCode = answer.ExitCode, Output = answer.Output } };
         }
 
+        if (o.Hints && verified.Value.Report.Verified && plan.Program is { } proven)
+        {
+            var hints = await HintsAsync(o, runner, rule.Id, plan, proven, assemblyPath, bound!.Requires is not null, inputs.Lock.AllowedAxioms, jobDirectory, ct).ConfigureAwait(false);
+            evidence = evidence with { Hints = hints };
+        }
+
         return evidence with
         {
             Verifier = ToFacts(verified.Value.Report),
@@ -877,6 +886,31 @@ public static class VerifyPipeline
                 ["profile"] = profile,
             }),
         };
+    }
+
+    /// <summary>Asks the prover which branches of a proven method no admitted input takes. Only a finished proof of that is reported.</summary>
+    private static async Task<List<Hint>?> HintsAsync(VerifyOptions o, LeanRunner runner, string rule, ProofPlan plan, ProgramImage program, string assembly, bool restricted, IReadOnlyList<string> axioms, string jobDirectory, CancellationToken ct)
+    {
+        var method = program.Methods.First(m => m.Token == program.Entry);
+        var places = Hints.Places(assembly, program.Entry);
+        var blocks = Hints.Branches(method).Where(b => places(b) is not null).ToList();
+        IReadOnlyList<int> unreached = [];
+        if (blocks.Count > 0)
+        {
+            var path = Path.Combine(jobDirectory, "hints.lean");
+            try
+            {
+                await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, program.Entry, blocks, plan.Fuel, plan.Strategy == ProofPlan.CasesStrategy), ct).ConfigureAwait(false);
+                var shown = await runner.ProvenAsync(o.ProofRoot, path, blocks.Select(b => (Hints.Theorem(rule, b), Hints.Statement(rule, program.Entry, b))).ToList(), axioms, ct).ConfigureAwait(false);
+                unreached = blocks.Where((_, i) => shown[i]).ToList();
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        return Hints.Of(method, unreached, places, restricted) is { Count: > 0 } hints ? hints : null;
     }
 
     /// <summary>
@@ -1164,7 +1198,7 @@ public static class VerifyPipeline
 
     /// <summary>
     /// Messages in MSBuild format, so that editor and build show them at the method. Proven
-    /// rules produce no line.
+    /// rules produce no line except hints.
     /// </summary>
     private static void WriteBuildDiagnostics(VerifyOptions o, Inputs inputs, ResultDocument result)
     {
@@ -1172,6 +1206,11 @@ public static class VerifyPipeline
         {
             if (r.Status == ResultStatus.Proven)
             {
+                foreach (var hint in r.Hints ?? [])
+                {
+                    o.Out.WriteLine($"{hint.Place.File}({hint.Place.Line},{hint.Place.Column}): message {hint.Code}: {hint.Text}");
+                }
+
                 continue;
             }
 

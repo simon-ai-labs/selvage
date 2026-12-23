@@ -17,6 +17,9 @@ namespace Selvage.Cli.Pipeline;
 /// <param name="Program">For a rule about objects: the method with everything it reaches, also without a proof file.</param>
 internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsupported, string? Uncovered, ProgramImage? Program = null)
 {
+    /// <summary>The bound for the instructions that the proof of a program uses.</summary>
+    public int Fuel { get; init; }
+
     /// <summary>The files next to the DLL whose enums the proof relies on.</summary>
     public IReadOnlyList<string> References { get; init; } = [];
 
@@ -83,6 +86,7 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
         var contract = LeanEmitter.ProgramContract(bound, name => ProgramText.Token(classes[name]), field => ProgramText.Token(program.Named[named[field]]));
         return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken), small), small ? CasesStrategy : ProgramStrategy, null, null, read)
         {
+            Fuel = small ? SmallRanges.Fuel : program.Fuel,
             References = program.ForeignEnums.Select(n => enums[n].File!).Distinct(StringComparer.Ordinal).ToList(),
         };
     }

@@ -117,7 +117,7 @@ public sealed class ContractComparisonTests
     [DataRow(Said, false, DisplayName = "no axioms reported")]
     [DataRow(Axioms, false, DisplayName = "no statement")]
     [DataRow(Said + "\n" + """{"severity":"information","data":"'X.refines' depends on axioms: [propext, sorryAx]"}""", false, DisplayName = "sorry")]
-    [DataRow(Said + "\n" + Axioms + "\n" + """{"severity":"error","data":"omega failed"}""", false, DisplayName = "error")]
+    [DataRow(Said + "\n" + """{"severity":"error","data":"omega failed"}""" + "\n" + """{"severity":"information","data":"'X.other' depends on axioms: [propext]"}""", false, DisplayName = "axioms of another theorem")]
     [DataRow("no json", false, DisplayName = "unreadable")]
     [DataRow("[]", false, DisplayName = "no message")]
     public void OnlyAReportedProofWithAllowedAxiomsCounts(string output, bool expected)

@@ -163,6 +163,8 @@ Everything else is `SEL1001`, for example `/`, `%`, shifts and `&`, `\|`, `^`.
 
 A method with `[Verify]` has at most five parameters, `this` not counted. A static method on values has at least one, and it and its class are at least `internal`; a `private` one is refused (`SEL1009`).
 
+**A proven method also says something about its code.** A branch that no admitted input takes is named at its line (`SEL5001`), and so is checked arithmetic that never overflows (`SEL5002`). That is information only and never changes a result; `<SelvageHints>false</SelvageHints>` or `--no-hints` switches it off. Guards that throw are not reported.
+
 **A limit that comes from the business belongs into the clause as a literal.** In `Spec.Ensures((long r) => r == checked(now + Lifetime))` rule and code use the same constant, so a mistyped `Lifetime` stays proven. With `1800L` in the clause it is refuted. `selvage approve` protects the other way: it records the value, and a change is `SEL4004`.
 
 No registration, no separate contract project and no Lean file are needed. A new `[Verify]` method is found and proven by the next Release build.

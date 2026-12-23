@@ -27,6 +27,7 @@ public static class PipelineOptions
             Probe = !a.Flag(OptionNames.NoProbe),
             Reuse = a.Flag(OptionNames.Reuse),
             SecondKernel = a.Flag(OptionNames.SecondKernel),
+            Hints = !a.Flag(OptionNames.NoHints),
             OnlyRules = a.Many(OptionNames.Rule).Count == 0 ? null : a.Many(OptionNames.Rule).ToHashSet(StringComparer.Ordinal),
         };
         if (a.Single(OptionNames.Timeout) is { } timeout)

@@ -45,6 +45,9 @@ public sealed record JobEvidence
     /// <summary>What a second kernel said about the finished proof (ADR-11). Null: it was not asked.</summary>
     public SecondKernelCheck? SecondKernel { get; init; }
 
+    /// <summary>What the proof says about the code besides the rule. Without influence on the decision.</summary>
+    public List<Hint>? Hints { get; init; }
+
     /// <summary>Pipeline failure before or outside the verifier.</summary>
     public PipelineFailure? Failure { get; init; }
     public long DurationMs { get; init; }
@@ -233,9 +236,15 @@ public sealed record RuleResult
     /// <summary>The earlier run in which Lean accepted a proof that is not fresh.</summary>
     public string? ProvenIn { get; init; }
 
+    /// <summary>What the proof says about the code besides the rule. Without influence on the decision.</summary>
+    public List<Hint>? Hints { get; init; }
+
     /// <summary>Name and version of the second kernel that accepted the proof as well. Null: it was not asked.</summary>
     public string? SecondKernel { get; init; }
 }
+
+/// <summary>Information about a place in the source: a code, the place and one sentence.</summary>
+public sealed record Hint(string Code, SourcePlace Place, string Text);
 
 /// <summary>Selvage's own release report (result.json). Independent of Lean's output format.</summary>
 public sealed record ResultDocument

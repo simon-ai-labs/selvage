@@ -345,7 +345,8 @@ The analyzer reports what it cannot bind, at the position in the expression:
 \section{Proof strategies}\label{sec:strategies}
 
 Selvage chooses a strategy by signature and body. The names are the identifiers that appear in
-\code{result.json}.
+\code{result.json}. For a method proven with one of the last two, information follows about branches no admitted input takes
+(\code{SEL5001}) and checked arithmetic that never overflows (\code{SEL5002}); \code{--no-hints} switches it off, and no result depends on it.
 
 \begin{labstable}{P{30mm}P{46mm}L}
   \labsheadrow\thc{Strategy} & \thc{For} & \thc{How}\\

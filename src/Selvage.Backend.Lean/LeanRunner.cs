@@ -149,13 +149,14 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     }
 
     /// <summary>
-    /// Whether Lean accepts a file without an error and the file proves exactly this statement with allowed axioms only. For questions whose
-    /// answer decides no rule: every other outcome is a no.
+    /// Which of these theorems Lean accepts with exactly this statement and allowed axioms only. For questions whose answer decides no
+    /// rule: every other outcome is a no. An error in one theorem says nothing about the others; a failed one rests on <c>sorryAx</c>.
     /// </summary>
-    public async Task<bool> ProvesAsync(string proofRoot, string file, string theorem, string statement, IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default)
+    public async Task<IReadOnlyList<bool>> ProvenAsync(string proofRoot, string file, IReadOnlyList<(string Theorem, string Statement)> theorems, IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default)
     {
+        ArgumentNullException.ThrowIfNull(theorems);
         var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false);
-        return p is { Started: true, TimedOut: false, ExitCode: 0 } && Proves(p.StandardOutput, theorem, statement, allowedAxioms);
+        return theorems.Select(t => p is { Started: true, TimedOut: false } && Proves(p.StandardOutput, t.Theorem, t.Statement, allowedAxioms)).ToList();
     }
 
     /// <summary>The same question about the output of Lean.</summary>
@@ -172,8 +173,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
 
         var said = messages.Where(m => Text(m, "severity") == "information").Select(m => Text(m, "data") ?? "").ToList();
-        return !messages.Exists(m => Text(m, "severity") == "error")
-            && said.Exists(d => Whitespace().Replace(d, " ") == $"{theorem} : {statement}")
+        return said.Exists(d => Whitespace().Replace(d, " ") == $"{theorem} : {statement}")
             && said.Select(d => AxiomsMessage().Match(d)).FirstOrDefault(m => m.Success && m.Groups[1].Value == theorem) is { } axioms
             && axioms.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).All(allowedAxioms.Contains);
     }

@@ -414,6 +414,7 @@ public static class ReleaseEvaluator
             FreshProof = e.FreshProof,
             ProvenIn = e.ProvenIn,
             SecondKernel = e.SecondKernel is { } second ? $"{second.Name} {second.Version}" : null,
+            Hints = e.Hints,
         };
     }
 

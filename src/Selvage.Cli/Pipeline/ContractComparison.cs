@@ -200,7 +200,7 @@ public static class ContractComparison
             await File.WriteAllTextAsync(file, Theorem(stronger, than), ct).ConfigureAwait(false);
             try
             {
-                return await lean.ProvesAsync(proofRoot, file, Space + ".refines", Statement, allowedAxioms, ct).ConfigureAwait(false);
+                return (await lean.ProvenAsync(proofRoot, file, [(Space + ".refines", Statement)], allowedAxioms, ct).ConfigureAwait(false))[0];
             }
             finally
             {

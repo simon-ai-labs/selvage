@@ -1,6 +1,6 @@
 # Diagnostics
 
-Every diagnostic blocks the build, except the warning SEL1102. There is no switch that lets open proofs pass.
+Every diagnostic blocks the build, except the warning SEL1102 and the information SEL5001 and SEL5002. There is no switch that lets open proofs pass.
 
 ## Contract (analyzer in the editor and in the build)
 
@@ -71,6 +71,16 @@ second diagnostic is added.
 | SEL4026 | The search ran the method twice on the same input, with the default settings of the runtime and with full optimisation (`DOTNET_TieredCompilation=0`), and the results differ. Either the runtime does not execute the instructions as ECMA-335 describes them (assumption A3), or the method depends on more than its input. Reported only for a method the model covers and for which no counterexample was found |
 | SEL4027 | The DLL named with `--assembly` or `--delivered` does not come from the project as it was read. The portable PDB next to it or inside it, if it belongs to the DLL, records the checksum of every C# file with code and the options of the compiler; one of the files has another content, or the compiler version, the C# version, `checked` or the preprocessor symbols differ. A file that holds only assembly attributes is left out, because the SDK writes version and source revision into one. Also reported for such a PDB that cannot be read. Without a PDB nothing is compared (assumption A12) |
 | SEL4028 | Lean accepted the proof, but the second kernel ([ADR-11](adr/ADR-11-second-kernel.md)) did not: it ended with an error, or its answer does not name the required statement, the delivered DLL and only allowed axioms. Also reported if the decision requires the second kernel (`accept`, `--second-kernel`) and the evidence has no answer of it |
+
+## Information about a proven method
+
+They have no influence on status, exit code or release, and that nothing is said means nothing. `--no-hints` or
+`<SelvageHints>false</SelvageHints>` switches them off. They need the PDB of the DLL for the line, and are not given for the strategies `bool-cases` and `transition-cases`.
+
+| Code | Meaning |
+|---|---|
+| SEL5001 | No input that the precondition admits takes this branch; Lean proved it. Either the code is dead, or the precondition is tighter than intended. A branch that ends in a `throw` is not reported: that a guard is never reached is part of every proof. At most 32 branches of a method are asked about, none of a called method |
+| SEL5002 | The checked arithmetic of the method never overflows for an input that the precondition admits. The proof of the rule includes this, because the method returns for every such input |
 
 The summary diagnostics `SEL2000`, `SEL3000` and `SEL4000` of the build target summarize the result.
 

@@ -62,6 +62,11 @@ public static class Reports
         {
             sb.Append("  ").Append(r.Rule.PadRight(ruleWidth)).Append(StatusLabel(r.Status).PadRight(statusWidth));
             sb.Append(r.Status == ResultStatus.Proven ? LevelLabel(r.Level) : r.Code).Append("  ").Append(r.Reason).Append('\n');
+            foreach (var hint in r.Hints ?? [])
+            {
+                sb.Append(indent).Append("Hint ").Append(hint.Code).Append(": ").Append(hint.Place.File).Append(':').Append(hint.Place.Line).Append(": ").Append(hint.Text).Append('\n');
+            }
+
             if (r.Counterexample is { } c)
             {
                 sb.Append(indent).Append("Counterexample: (").Append(string.Join(", ", c.Args)).Append(") -> ").Append(c.Actual);
