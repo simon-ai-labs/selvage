@@ -1,0 +1,267 @@
+--- a/proofs/Selvage/Program/Model.lean
++++ b/proofs/Selvage/Program/Model.lean
+@@ -28,6 +28,8 @@
+   | num (value : SVal)
+   | ref (address : Option Nat)
+   | code (method : Nat)
++  /-- What `ldlen` pushes: a native unsigned integer (ECMA-335 III.4.12). -/
++  | size (length : Nat)
+   deriving DecidableEq, Repr
+ 
+ /-- The type of a slot. A reference names its class by token where the assembly defines it. Enums are the
+@@ -35,6 +37,8 @@
+ inductive Kind where
+   | bool | int32 | int64
+   | ref (cls : Option Nat)
++  /-- A one-dimensional array with lower bound zero. -/
++  | array (elem : Kind)
+   | other
+   deriving DecidableEq, Repr
+ 
+@@ -65,6 +69,10 @@
+   | callvirt (method : Nat)
+   | ldftn (method : Nat)
+   | throw
++  | ldlen
++  | ldelemI4
++  | ldelemI8
++  | ldelemRef
+   deriving DecidableEq, Repr
+ 
+ /-- An instance field: its class and its type. -/
+@@ -155,6 +163,7 @@
+ inductive Obj where
+   | inst (exact : Option Nat) (types : List Nat) (fields : Nat → Value)
+   | delegate (target : Option Nat) (method : Nat)
++  | array (elem : Kind) (items : List Value)
+ 
+ structure World where
+   heap : List Obj
+@@ -186,6 +195,7 @@
+   | .int32, .num (.i32 _) => true
+   | .int64, .num (.i64 _) => true
+   | .ref _, .ref _ => true
++  | .array _, .ref _ => true
+   | _, _ => false
+ 
+ def acceptAll : List Kind → List Value → Bool
+@@ -197,7 +207,7 @@
+ def Kind.zero : Kind → Value
+   | .bool | .int32 => .num (.i32 0)
+   | .int64 => .num (.i64 0)
+-  | .ref _ => .ref none
++  | .ref _ | .array _ => .ref none
+   | .other => .code 0
+ 
+ /-- The arguments of a call in the order of the parameters, and the rest of the stack. -/
+@@ -245,7 +255,7 @@
+ def isZero : Value → Option Bool
+   | .num v => some (Cil.isZero v)
+   | .ref a => some a.isNone
+-  | .code _ => none
++  | .code _ | .size _ => none
+ 
+ /-- The field of an object, if its class has it. -/
+ def Image.load (i : Image) (heap : List Obj) (address field : Nat) : Option Value :=
+@@ -257,6 +267,7 @@
+   match o with
+   | .inst exact types fields => .inst exact types fun t => if t = field then v else fields t
+   | .delegate t m => .delegate t m
++  | .array k vs => .array k vs
+ 
+ /-- Stores a value the type of the field can hold. -/
+ def Image.store (i : Image) (heap : List Obj) (address field : Nat) (v : Value) : Option (List Obj) :=
+@@ -264,6 +275,15 @@
+   | some f, some _ => if f.kind.accepts v then some (heap.modify address (setField · field v)) else none
+   | _, _ => none
+ 
++/-- The entry of an array: `none` for a value the instruction does not read, `some none` for an index out of range.
++    An array is shorter than 2^31, so a negative index lies beyond its end. -/
++def element (heap : List Obj) (k : Kind) (address : Nat) (index : BitVec 32) : Option (Option Value) :=
++  match heap[address]? with
++  | some (.array _ items) => match items[index.toNat]? with
++    | some v => if k.accepts v then some (some v) else none
++    | none => some none
++  | _ => none
++
+ /-- The method a virtual call runs. It is fixed if no class can override it, or by the class of the object. -/
+ def Image.dispatch (i : Image) (heap : List Obj) (m : Method) (address : Nat) : Option Nat :=
+   if m.isVirtual then
+@@ -281,6 +301,13 @@
+ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : Step :=
+   let go (pc : Nat) (stack : List Value) : Step := .next { f with pc := pc, stack := stack } w
+   let stuck : Step := .done .stuck
++  let load (k : Kind) : Step := match f.stack with
++    | .num (.i32 _) :: .ref none :: _ => .done .threw
++    | .num (.i32 n) :: .ref (some a) :: s => match element w.heap k a n with
++      | some (some v) => go next (v :: s)
++      | some none => .done .threw
++      | none => stuck
++    | _ => stuck
+   let enterWith (t : Nat) (args rest : List Value) (w : World) (made : Option Value) : Step :=
+     match enter p t args with
+     | some callee => .call callee w { f with pc := next, stack := rest } made
+@@ -334,6 +361,7 @@
+   | .convI4 => match f.stack with
+     | .num (.i32 a) :: s => go next (.num (.i32 a) :: s)
+     | .num (.i64 a) :: s => go next (.num (.i32 (a.truncate 32)) :: s)
++    | .size n :: s => go next (.num (.i32 (.ofNat 32 n)) :: s)
+     | _ => stuck
+   | .convOvfI4 => match f.stack with
+     | .num (.i32 a) :: s => go next (.num (.i32 a) :: s)
+@@ -374,6 +402,15 @@
+     | some _ => go next (.code t :: f.stack)
+     | none => stuck
+   | .throw => .done .threw
++  | .ldlen => match f.stack with
++    | .ref none :: _ => .done .threw
++    | .ref (some a) :: s => match w.heap[a]? with
++      | some (.array _ items) => go next (.size items.length :: s)
++      | _ => stuck
++    | _ => stuck
++  | .ldelemI4 => load .int32
++  | .ldelemI8 => load .int64
++  | .ldelemRef => load (.ref none)
+   | .newobj t => match p.image.method t with
+     | some m => match p.image.cls m.owner, popArgs (m.params.length - 1) f.stack with
+       | some c, some (args, rest) =>
+--- a/proofs/Selvage/Program/Decode.lean
++++ b/proofs/Selvage/Program/Decode.lean
+@@ -68,6 +68,10 @@
+   | 0x7D :: b0 :: b1 :: b2 :: b3 :: r => withToken .stfld (off + 5) b0 b1 b2 b3 r
+   | 0x7E :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldsfld (off + 5) b0 b1 b2 b3 r
+   | 0x80 :: b0 :: b1 :: b2 :: b3 :: r => withToken .stsfld (off + 5) b0 b1 b2 b3 r
++  | 0x8E :: r => some (.ldlen, off + 1, r)
++  | 0x94 :: r => some (.ldelemI4, off + 1, r)
++  | 0x96 :: r => some (.ldelemI8, off + 1, r)
++  | 0x9A :: r => some (.ldelemRef, off + 1, r)
+   | 0xB7 :: r => some (.convOvfI4, off + 1, r)
+   | 0xFE :: 0x03 :: r => some (.flagUn .gt, off + 2, r)
+   | 0xFE :: 0x05 :: r => some (.flagUn .lt, off + 2, r)
+--- a/proofs/Selvage/Program/Paths.lean
++++ b/proofs/Selvage/Program/Paths.lean
+@@ -12,13 +12,13 @@
+ 
+ /-- What the runtime distinguishes on the stack. -/
+ inductive Shape where
+-  | i32 | i64 | ref | code
++  | i32 | i64 | ref | code | size
+   deriving DecidableEq, Repr
+ 
+ def Kind.shape : Kind → Option Shape
+   | .bool | .int32 => some .i32
+   | .int64 => some .i64
+-  | .ref _ => some .ref
++  | .ref _ | .array _ => some .ref
+   | .other => none
+ 
+ /-- Takes the arguments of a call from the stack; the last parameter lies on top. -/
+@@ -49,7 +49,7 @@
+     | .binop op, .i32 :: .i32 :: s => some [(next, if op.width .w32 = .w32 then .i32 :: s else .i64 :: s)]
+     | .binop op, .i64 :: .i64 :: s => some [(next, if op.width .w64 = .w32 then .i32 :: s else .i64 :: s)]
+     | .br t, s => some [(t, s)]
+-    | .brfalse t, v :: s | .brtrue t, v :: s => if v = .code then none else some [(t, s), (next, s)]
++    | .brfalse t, v :: s | .brtrue t, v :: s => if v = .code ∨ v = .size then none else some [(t, s), (next, s)]
+     | .bcmp c t, .ref :: .ref :: s => if c = .eq ∨ c = .ne then some [(t, s), (next, s)] else none
+     | .bcmp _ t, .i32 :: .i32 :: s | .bcmp _ t, .i64 :: .i64 :: s => some [(t, s), (next, s)]
+     | .ret, s => match m.returns, s with
+@@ -68,7 +68,10 @@
+   | .neg => match stack with
+     | .i32 :: _ | .i64 :: _ => some [(next, stack)]
+     | _ => none
+-  | .convI4 | .convOvfI4 => match stack with
++  | .convI4 => match stack with
++    | .i32 :: s | .i64 :: s | .size :: s => some [(next, .i32 :: s)]
++    | _ => none
++  | .convOvfI4 => match stack with
+     | .i32 :: s | .i64 :: s => some [(next, .i32 :: s)]
+     | _ => none
+   | .flagUn c => match stack with
+@@ -95,6 +98,18 @@
+   | .throw => match stack with
+     | .ref :: _ => some []
+     | _ => none
++  | .ldlen => match stack with
++    | .ref :: s => some [(next, .size :: s)]
++    | _ => none
++  | .ldelemI4 => match stack with
++    | .i32 :: .ref :: s => some [(next, .i32 :: s)]
++    | _ => none
++  | .ldelemI8 => match stack with
++    | .i32 :: .ref :: s => some [(next, .i64 :: s)]
++    | _ => none
++  | .ldelemRef => match stack with
++    | .i32 :: .ref :: s => some [(next, .ref :: s)]
++    | _ => none
+   | .newobj t => match i.method t with
+     | some m => if m.isStatic ∨ m.returns.isSome then none else afterCall m.params.tail (some (.ref none)) next stack
+     | none => match assoc i.externals t, stack with
+--- a/proofs/Selvage/Program/Rule.lean
++++ b/proofs/Selvage/Program/Rule.lean
+@@ -103,6 +103,7 @@
+   | .int32, v => ∃ b, v = .num (.i32 b)
+   | .int64, v => ∃ b, v = .num (.i64 b)
+   | .ref cls, v => ∃ r, v = .ref r ∧ Refers i heap cls r
++  | .array elem, v => ∃ r, v = .ref r ∧ ∀ a, r = some a → ∃ items, heap[a]? = some (.array elem items)
+   | .other, _ => True
+ 
+ def Static.Ok (i : Image) (heap : List Obj) : Static → Value → Prop
+@@ -115,6 +116,9 @@
+ structure World.Ok (i : Image) (w : World) : Prop where
+   fields : ∀ (a : Nat) (exact : Option Nat) (types : List Nat) (values : Nat → Value), w.heap[a]? = some (.inst exact types values) →
+     ∀ f ∈ i.fields, HasKind i w.heap f.kind (values f.token)
++  /-- `Array.MaxLength`: the runtime makes no longer array (`CORINFO_Array_MaxLength`). -/
++  arrays : ∀ (a : Nat) (elem : Kind) (items : List Value), w.heap[a]? = some (.array elem items) →
++    items.length ≤ 0x7FFFFFC7 ∧ ∀ v ∈ items, HasKind i w.heap elem v
+   statics : ∀ (t : Nat) (s : Static), assoc i.statics t = some s → s.Ok i w.heap (w.statics t)
+ 
+ inductive ArgsOk (i : Image) (heap : List Obj) : List Kind → List Value → Prop where
+--- a/proofs/Selvage/Program/Symbolic.lean
++++ b/proofs/Selvage/Program/Symbolic.lean
+@@ -178,7 +178,7 @@
+ def szero : Kind → SVal
+   | .bool | .int32 => .i32 (.lit 0)
+   | .int64 => .i64 (.lit 0)
+-  | .ref _ => .null
++  | .ref _ | .array _ => .null
+   | .other => .code 0
+ 
+ /-! ## Objects -/
+@@ -222,7 +222,7 @@
+   | .int32 => .assume (same (.field · f.token)) (.assume (Term.fits32 (.field l f.token)) (k (.i32 (.field l f.token)) w'))
+   | .int64 => .assume (same (.field · f.token)) (.assume (Term.fits64 (.field l f.token)) (k (.i64 (.field l f.token)) w'))
+   | .ref _ => .assume (same fun l => .addr (.field l f.token)) (.assume (.le (.lit (-1)) (.addr (.field l f.token))) (k (.loc (.field l f.token)) w'))
+-  | .other => .fail
++  | .array _ | .other => .fail
+ 
+ /-- The value after these stores. -/
+ def readOld (l : Loc) (f : Field) (writes : List (Loc × Nat × SVal)) (w : SWorld) (k : SVal → SWorld → VC) : VC :=
+@@ -581,7 +581,7 @@
+       | .int32 => some (.i32 (.arg n) :: vs, (Term.fits32 (.arg n)).mkAnd known)
+       | .int64 => some (.i64 (.arg n) :: vs, (Term.fits64 (.arg n)).mkAnd known)
+       | .ref _ => some (.loc (.arg n) :: vs, (Term.le (.lit (-1)) (.addr (.arg n))).mkAnd known)
+-      | .other => none
++      | .array _ | .other => none
+ 
+ def scalarResult : Option Kind → Option SVal → Option (Option (Ty × Term))
+   | some .bool, some v => (valueTerm .bool v).map fun t => some (.bool, t)
+--- a/proofs/Selvage/Program/Sound.lean
++++ b/proofs/Selvage/Program/Sound.lean
+@@ -162,6 +162,7 @@
+       simp only [SVal.Ok, Env.Knows, locClass, hf, hloc]; exact href
+     · simp only [Env.prop, Env.int]; cases E.loc (.field l f) <;> simp [number] <;> omega
+   · exact h.elim
++  · exact h.elim
+ 
+ theorem readOld_sound (hE : E.world.Ok E.image) {l : Loc} {a f n : Nat} {fd : Field} {exact : Option Nat} {types : List Nat}
+     {values : Nat → Value} (hf : E.image.field f = some fd) (hl : E.loc l = some a)
+--- a/proofs/Selvage/Program/Correct.lean
++++ b/proofs/Selvage/Program/Correct.lean
+@@ -341,6 +341,7 @@
+   | ldnull => exact go (AllOk.cons (v := .null) trivial hs) h
+   | ldstr => exact h.elim
+   | throw => exact h.elim
++  | ldlen | ldelemI4 | ldelemI8 | ldelemRef => exact h.elim
+   | neg =>
+     simp only [execVC] at h
+     split at h
