@@ -3,6 +3,15 @@
 As of: 2026-12-23, version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**Unsigned numbers, exceptions and loops (issues 25, 44, 45 and 47, 2026-12-23), in no published version yet:** `byte`, `sbyte`, `short`, `ushort`, `uint` and
+`ulong`, division, remainder, shifts and bit operations ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)); `Spec.Throws`, `Spec.Invariant` and `Spec.Decreases`
+([ADR-12](adr/ADR-12-exceptions-and-loops.md)). **This changes the trusted part of the proof library:** the model of programs has new instructions and tells twelve exceptions
+apart, a contract can speak about unsigned numbers, and a rule with `Spec.Throws` has a statement of its own; assumption A19 is new. The axioms are unchanged. Run on Linux x64
+with the SDK 11.0.100 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance`, 1285 of 1285
+unit tests (775 + 463 + 47), and the acceptance scripts of Invoice, Filing and Refuted. Of 212 end-to-end tests 208 passed; the other four, all of
+`ProgramModelTests`, did not compile their Lean file since the model tells exceptions apart. They were repaired, compare the kind of every exception now, and passed on their
+own. Coverage is measured only in CI. Not run: Windows and the container images. The PDF of the data sheet is not rebuilt, because the font Consolas was not available.
+
 **Path of an open rule (issue 28, 2026-12-23), in no published version yet:** `SEL3001` names for each open part a path on which it is open. For
 this Lean is asked again, at most 32 times for one rule; the answers only serve the message. The proof library, the lock and the statements proven are unchanged.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1120 of 1120 unit
