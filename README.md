@@ -175,9 +175,10 @@ Selvage chooses a strategy by signature and body, never by a method, type or sam
 |---|---|---|
 | `bool-cases` | `bool` parameters only, `bool` return | Evaluates the compiled method for every assignment; any body within the CIL model |
 | `transition-cases` | `[Transition]` | One lemma per pair of state and action (at most 64 x 64); any body within the CIL model |
+| `small-range` | Static methods on numbers and `bool` whose types and precondition leave at most 256 inputs, for example `month >= 1 && month <= 12`; the method and those it calls touch no objects | Runs the compiled method in the kernel for every input. Loops, recursion and products are fine here ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 | `program` | Everything else: numbers and enums as parameters or result, instance methods, classes, branches, local variables, `switch`, calls within the assembly, `new`, lambdas made in the method | Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; what is left is linear arithmetic ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
-Outside the automation, where the build reports `SEL3001`: division, recursion, loops other than the comparison of two arrays with `Spec.SameValues`, and statements about whole event sequences (each single transition is proven). A product of two variables is proven only where the rule needs nothing about it but that it is the same product as in the code; that `a * b` is not negative for `a, b >= 0` stays open.
+Outside the automation, where the build reports `SEL3001`: division, loops and recursion over more than a small range (other than the comparison of two arrays with `Spec.SameValues`), and statements about whole event sequences (each single transition is proven). A product of two variables is proven only where the rule needs nothing about it but that it is the same product as in the code; that `a * b` is not negative for `a, b >= 0` stays open.
 
 The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`.
 

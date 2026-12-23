@@ -23,6 +23,9 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
     /// <summary>The proof about a method and everything it can reach (ADR-05).</summary>
     public const string ProgramStrategy = "program";
 
+    /// <summary>The proof that runs the program for every input the types and the precondition leave.</summary>
+    public const string CasesStrategy = "small-range";
+
     /// <summary>
     /// A static method whose inputs are few enough to go through one by one, and whose body needs no other method, is proven in the
     /// model of a single method (ADR-04). Everything else is a program.
@@ -70,14 +73,15 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
             return new ProofPlan(null, "", "the DLL declares other parameter or return types than the contract", null);
         }
 
-        if (program.Uncovered is { } uncovered)
+        var small = SmallRanges.Apply(bound, read, program.Uncovered is null);
+        if (!small && program.Uncovered is { } uncovered)
         {
             return new ProofPlan(null, "", null, uncovered, read);
         }
 
         var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Element?.Name ?? s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);
         var contract = LeanEmitter.ProgramContract(bound, name => ProgramText.Token(classes[name]), field => ProgramText.Token(program.Named[named[field]]));
-        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, program.Fuel, Witness.Program(bound, values, read, image, methodToken)), ProgramStrategy, null, null, read)
+        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken), small), small ? CasesStrategy : ProgramStrategy, null, null, read)
         {
             References = program.ForeignEnums.Select(n => enums[n].File!).Distinct(StringComparer.Ordinal).ToList(),
         };

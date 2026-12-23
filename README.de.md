@@ -129,12 +129,13 @@ Zeile zwei Arrays beliebiger Laenge; die Schleife ist bewiesen ([ADR-10](docs/ad
 Sortieren werden zur Laufzeit getestet. [Grenzen und Bauanleitung](docs/structural-comparison.md).
 Das veroeffentlichte Paket 1.0.0 enthaelt diese Erweiterung nicht.
 
-**Drei allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
+**Vier allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
 
 | Verfahren | Fuer | Wie |
 |---|---|---|
 | `bool-cases` | nur `bool`-Parameter, `bool`-Rueckgabe | fuehrt die kompilierte Methode fuer jede Belegung aus; jeder Rumpf innerhalb des CIL-Modells |
 | `transition-cases` | `[Transition]` | ein Hilfssatz je Paar aus Zustand und Aktion (hoechstens 64 x 64); jeder Rumpf innerhalb des CIL-Modells |
+| `small-range` | statische Methoden auf Zahlen und `bool`, denen Typen und Vorbedingung hoechstens 256 Eingaben lassen, zum Beispiel `month >= 1 && month <= 12`; ohne Zugriff auf Objekte | fuehrt die kompilierte Methode im Kernel fuer jede Eingabe aus; Schleifen, Rekursion und Produkte sind hier erlaubt |
 | `program` | alles andere: Zahlen und Enums als Parameter oder Ergebnis (auch fuer Enum-Werte ohne Namen), Instanzmethoden, Klassen, Verzweigungen, lokale Variablen, `switch`, Aufrufe innerhalb der Assembly, `new`, in der Methode erzeugte Lambdas | fuehrt die Methode mit allen erreichbaren Methoden symbolisch aus, ueber alle Objektzustaende und hoechstens 512 Pfade; uebrig bleibt lineare Arithmetik ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples)
@@ -151,7 +152,8 @@ Native, Examples, Objects, Enums, Payments, Programs und Reconciliation auf dies
 jede Methode. Invoice und Filing haben eigene fehlerhafte Varianten. Beide Richtungen prueft
 `bash samples/Refuted/Acceptance/run.sh`.
 
-Ausserhalb der Automatik (der Build meldet `SEL3001`): Division, Rekursion, Schleifen ausser dem Vergleich zweier Arrays mit `Spec.SameValues`
+Ausserhalb der Automatik (der Build meldet `SEL3001`): Division, Schleifen und Rekursion ueber mehr als einen kleinen Bereich (ausser dem
+Vergleich zweier Arrays mit `Spec.SameValues`)
 und Aussagen ueber ganze Ereignisfolgen (bewiesen wird jeder einzelne Uebergang). Ein Produkt zweier Variablen wird nur
 bewiesen, wenn die Regel nichts darueber braucht, ausser dass es dasselbe Produkt wie im Code ist.
 

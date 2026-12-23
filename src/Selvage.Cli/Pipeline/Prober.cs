@@ -270,11 +270,19 @@ public static class Prober
     {
         var constants = Constants(rule, code);
         var perParameter = new List<List<string>>();
+        var small = SmallRanges.Of(rule);
         foreach (var (type, index) in rule.Target.Parameters.Select((t, i) => (t, i)))
         {
             if (type == IrType.Bool)
             {
                 perParameter.Add(["false", "true"]);
+                continue;
+            }
+
+            if (small is not null)
+            {
+                // Few enough to try every one of them.
+                perParameter.Add(Enumerable.Range(0, (int)(small[index].High - small[index].Low) + 1).Select(n => (small[index].Low + n).ToString(CultureInfo.InvariantCulture)).ToList());
                 continue;
             }
 

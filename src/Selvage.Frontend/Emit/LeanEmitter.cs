@@ -143,12 +143,12 @@ namespace Selvage.Frontend.Emit
         }
 
         /// <summary>
-        /// Hull theorem about a program (ADR-05). The proof is one tactic of the library for every program; <paramref name="fuel"/>
-        /// bounds the instructions of a path. The commands at the end are those of <see cref="AutoHull"/>.
+        /// Hull theorem about a program (ADR-05). The proof is one of two tactics of the library: over all paths, or with <paramref name="cases"/>
+        /// over all inputs. <paramref name="fuel"/> bounds the instructions of a path or run. The commands at the end are those of <see cref="AutoHull"/>.
         /// </summary>
-        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null)
+        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false)
             => Hull(rule, "import Selvage.Program\n\n", extracted, contract + "\n",
-                "  sel_program " + fuel.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n", satisfiable, "contract.Satisfiable Extracted.body");
+                (cases ? "  sel_cases " : "  sel_program ") + fuel.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n", satisfiable, "contract.Satisfiable Extracted.body");
 
         private static string Ty(IrType type)
         {

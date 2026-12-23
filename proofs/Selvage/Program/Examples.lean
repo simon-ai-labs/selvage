@@ -240,4 +240,17 @@ example : comparable readsAfter old = false := by decide +kernel
 -- Contracts about the entries of arrays are not compared.
 example : comparable (numbersRule equalNumbers) (numbersRule equalNumbers) = false := by decide +kernel
 
+/-! Every case is run: the intervals a precondition leaves, and what they do not use. -/
+
+private def at0 (op : Op2) (n : Int) : Expr := .binary op false (.param 0 .int32) (.const (.int32 (BitVec.ofInt 32 n)))
+example : span 0 (.binary .and false (at0 .ge 1) (at0 .lt 13)) = (1, 12) := by decide +kernel
+example : span 0 (.binary .or false (at0 .eq 7) (at0 .eq 3)) = (3, 7) := by decide +kernel
+example : span 0 (.binary .lt false (.const (.int32 5)) (.param 0 .int32)) = (6, always.2) := by decide +kernel
+example : span 1 (at0 .eq 3) = always := by decide +kernel
+example : Kind.int32.values (-1, 1) = [.num (.i32 (-1)), .num (.i32 0), .num (.i32 1)] := by decide +kernel
+example : (Kind.int32.values (2 ^ 31 - 1, 2 ^ 40)).length = 1 := by decide +kernel
+
+-- Arrays are no small range, whatever the rule says about them.
+example : (load (numbersImage 0x16 0x17)).any (allCases (numbersRule equalNumbers) · 80) = false := by decide +kernel
+
 end Selvage.Program.Examples
