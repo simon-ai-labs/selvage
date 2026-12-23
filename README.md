@@ -9,7 +9,7 @@ German version: [README.de.md](README.de.md). The documents under [docs/](docs) 
 Selvage supports:
 
 - Contracts in ordinary C# at the method: `[Verify]`, `Spec.Requires`, `Spec.Ensures`, and `[Transition]` with `Spec.State` and `Spec.Step` for finite workflows
-- Automatic proof generation by three general strategies; the project contains no Lean file and there is no handwritten proof as a fallback
+- Automatic proof generation by four general strategies; the project contains no Lean file and there is no handwritten proof as a fallback
 - Proof checking with Lean 4 (`v4.37.1`) over the bytes of the method in the built assembly, bound to its SHA-256; what the instructions mean is defined by a CIL model in Lean that is part of Selvage. Beyond .NET and Lean nothing is needed
 - Verification inside `dotnet build -c Release`; a refuted, open or missing proof is a build error at the source line
 - A Roslyn analyzer that reports invalid contracts in the editor, at the position in the expression
@@ -34,6 +34,23 @@ $ dotnet build -c Release
 # after a defect in the code (the clamp to zero removed):
 Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1):
   the DLL returns -1. Violated: (long result) => result >= 0L in Amounts.cs(18,22).
+```
+
+A rule can also be about objects. `Spec.Old` is the value before the call:
+
+```csharp
+[Verify]
+public bool TryWithdraw(long amount)
+{
+    Spec.Requires(_balance >= 0L);
+    Spec.Ensures((bool done) => done == (amount > 0L && amount <= Spec.Old(_balance)));
+    Spec.Ensures((bool done) => _balance == (done ? checked(Spec.Old(_balance) - amount) : Spec.Old(_balance)));
+
+    if (amount <= 0L || amount > _balance)
+        return false;
+    _balance -= amount;
+    return true;
+}
 ```
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
@@ -97,13 +114,18 @@ The rule is written inside the method, at the start of its body:
 | Element | Meaning |
 |---|---|
 | `[Verify]` | This method is proven in the Release build |
-| `Spec.Requires(condition)` | Precondition over the parameters |
-| `Spec.Ensures((T r) => condition)` | Postcondition over the parameters and the return value; several are allowed |
+| `Spec.Requires(condition)` | Precondition over the parameters, and the fields of `this` and of parameters |
+| `Spec.Ensures((T r) => condition)` | Postcondition over the parameters, the return value and their fields after the call; several are allowed |
+| `Spec.Ensures(() => condition)` | The same for a method that returns nothing |
+| `Spec.Old(value)` | Only in `Spec.Ensures`: the fields named in it as they were before the call, for example `Spec.Old(_balance)` |
 | `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` is the transition of a finite workflow, 1 to 64 states and 1 to 64 actions. `[Transition]` only adds to `[Verify]`; without `[Verify]` the `Spec` calls are `SEL1013` |
 | `Spec.State((int s) => ...)` | Which states within the bounds are valid |
 | `Spec.Step(expression)` | The expected next value for valid pairs of state and action |
 
 Attributes and `Spec` calls are conditionally compiled: the compiler checks names and types but writes none of them into the DLL. The shipped assembly does not reference `Selvage.Contracts`.
+
+A clause about objects may read instance fields, properties that only return a field, compare with `null`, and compare two references with
+`ReferenceEquals`. A field that no clause mentions may change; `_count == Spec.Old(_count)` says that it does not.
 
 No registration, no separate contract project and no Lean file are needed. A new `[Verify]` method is found and proven by the next Release build.
 
@@ -116,14 +138,15 @@ Selvage chooses a strategy by signature and body, never by a method, type or sam
 | `paths` | `long`, `int`, `bool` and enum parameters; return type of the same kinds | Follows the branches of the body (`if`, `?:`, `&&`, `\|\|`, `!`, comparisons with parameters and constants); per path first the range proof for checked addition, subtraction and multiplication by a constant, then linear arithmetic |
 | `bool-cases` | `bool` parameters only, `bool` return | Evaluates the compiled method for every assignment; any body within the CIL model |
 | `transition-cases` | `[Transition]` | One lemma per pair of state and action (at most 64 x 64); any body within the CIL model |
+| `program` | Everything else: instance methods, classes as parameters or result, local variables, `switch`, calls within the assembly, `new`, lambdas made in the method | Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; what is left is linear arithmetic ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
-Outside the automation, where the build reports `SEL3001`: multiplication of two variables, division, mixing `int` and `long` in one expression, conversions, arithmetic inside comparisons, local variables, loops, calls to other methods, and statements about whole event sequences (each single transition is proven).
+Outside the automation, where the build reports `SEL3001`: multiplication of two variables, division, loops, recursion, and statements about whole event sequences (each single transition is proven).
 
 The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`.
 
-Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
+Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Programs](samples/Programs) (sixteen methods with local variables, `switch`, objects, `Spec.Old`, calls, `new` and lambdas), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
-Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects, Enums and Payments that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
+Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects, Enums, Payments and Programs that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
 
 ## Diagnostics
 
@@ -136,7 +159,7 @@ Every diagnostic blocks the build. There is no switch, property or default that 
 | `Proven` | Theorem checked, all bindings match | `0` |
 | `Refuted` | A concrete counterexample on the DLL exists (`SEL2001`, `SEL2002`) | `2` |
 | `Unknown` | Proof open, time or resource limit (`SEL3001`, `SEL3002`) | `3` |
-| `Unsupported` | The method is outside the CIL model (`SEL1101`) | `3` |
+| `Unsupported` | The method, or one it calls, is outside the CIL model (`SEL1101`) | `3` |
 | `Error` | Evidence is missing, does not match or was altered (`SEL40xx`) | `4` |
 
 When several are present, `4` takes precedence over `2`, and `2` over `3`.
@@ -160,7 +183,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Code violates the rule | `SEL2001` at the reached `return` line, with the inputs by parameter name, the actual value, and the violated postcondition with its location |
 | Disallowed second dispatch in a workflow | `SEL2001 ... Input (state = 6, action = 4): the DLL returns 22, expected 6. ... Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Send: returns 22.` |
 | Call that is not allowed in a contract | `SEL1002` at the position in the expression |
-| Field or other data in a contract that is neither a parameter nor a constant | `SEL1004` at the position in the expression |
+| Static field or other data in a contract that is neither reached from a parameter, `this` or the result nor a constant | `SEL1004` at the position in the expression |
 | No tried input satisfies the precondition | `SEL1003` |
 | Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the expression at which the automation ends |
 | Clause in a branch, after other code, or in a method without `[Verify]` | `SEL1012`, `SEL1013` at the clause |
@@ -210,7 +233,7 @@ A release (`released = true`, exit code `0`) requires this for every required ru
 
 Not claimed:
 
-- Anything about code outside the method: callers, adapters, encoding, database, network.
+- Anything about code outside the method and the methods of the same assembly it calls: callers, adapters, encoding, database, network.
 - Anything about another build. A rebuilt DLL has another hash and needs a new run.
 - Anything about the JIT, the runtime, the hardware, or the correctness of Lean and of the CIL model themselves ([docs/soundness.md](docs/soundness.md)).
 - For `[Transition]`, a theorem about whole event sequences; the theorem holds for every single transition.
@@ -220,11 +243,13 @@ Observations such as examples and the counterexample search can refute a rule bu
 
 ## Limitations
 
-- Whatever lies outside the three strategies stays open and blocks the build.
+- Whatever lies outside the four strategies stays open and blocks the build.
 - Only `net11.0` in Release is verified ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
-- `[Verify]` accepts static, non-generic methods with `bool`, `int`, `long` and enums over `int` or `long` that the same assembly declares. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. `switch` is not supported yet. Instance methods, object parameters, `new` and lambdas in the body are rejected or stay open. [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
+- `[Verify]` accepts non-generic static and instance methods with `bool`, `int`, `long`, enums over `int` or `long`, and classes and records of the same assembly. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. A proof about an object covers every value of its fields, also those its constructor would refuse, `null` for every parameter, and two parameters that are the same object.
+- Outside are structs, interfaces, strings, arrays and collections, `Func` parameters, calls into .NET, type patterns, equality of two records, static fields and exceptions as a result. The full list is in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md). [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
+- A rule at a virtual method is about its own body, not about an override in a subclass.
 - `SEL1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
-- The CIL model covers `int` and `long` arithmetic, comparisons and branches. Local variables, exception handlers, calls, objects and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
+- The CIL model covers `int` and `long` arithmetic, comparisons, branches, local variables, objects, and calls within the assembly. Exception handlers and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
 - The counterexample search runs the assembly under test in a child process: every `[Verify]` method, also one outside the automation, usually up to 4096 times with inputs its precondition admits, and with whatever that method calls. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
 - The author has not signed the packages; they carry only the repository signature of nuget.org. The open items are listed in [docs/status.md](docs/status.md).
 
@@ -253,7 +278,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 | `pack/Selvage.Templates` | Project template: `dotnet new selvage -n MyProject` |
 | `eng/release`, `eng/docker` | Building and trying the packages; build containers |
 | `proofs/` | Lean library `Selvage` (contract semantics, CIL model, tactics); no proofs of individual methods |
-| `samples/` | Sample projects: Starter, Examples, Objects, Enums, Payments, Native, Refuted (their broken variants), Invoice, Filing |
+| `samples/` | Sample projects: Starter, Examples, Objects, Enums, Programs, Payments, Native, Refuted (their broken variants), Invoice, Filing |
 | `tests/` | Unit tests; acceptance scripts are under `samples/*/Acceptance` |
 
 Getting started step by step: [docs/quickstart.md](docs/quickstart.md).
