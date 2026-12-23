@@ -3,7 +3,7 @@
   <PropertyGroup>
     <PackageId>Selvage.Sdk</PackageId>
     <PackageType>MSBuildSdk</PackageType>
-    <Description>MSBuild SDK for C# projects whose rules are proven in the build with Lean 4 against the compiled DLL.</Description>
+    <Description>MSBuild SDK for vibe coding in C# with a safety net: AI assistants write the code, and the Release build proves the rules at your [Verify] methods with Lean 4 against the compiled DLL, or fails at the source line. The same content as Selvage.Build.</Description>
   </PropertyGroup>
   <ItemGroup>
     <None Include="Sdk\**" Pack="true" PackagePath="Sdk" />

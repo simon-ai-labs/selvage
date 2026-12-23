@@ -5,7 +5,7 @@
     <IsPackable>true</IsPackable>
     <PackageId>Selvage.Templates</PackageId>
     <PackageType>Template</PackageType>
-    <Description>Project template for Selvage: C# library whose [Verify] methods are proven in the build.</Description>
+    <Description>Project template for vibe coding in C# with a safety net: a class library where your AI assistant writes the code and the Release build proves the rules at [Verify] methods. Start with dotnet new selvage.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/simon-ai-labs/selvage</PackageProjectUrl>
     <IncludeBuildOutput>false</IncludeBuildOutput>
