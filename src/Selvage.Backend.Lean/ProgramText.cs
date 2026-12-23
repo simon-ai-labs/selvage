@@ -29,6 +29,10 @@ public static class ProgramText
             ExternalKind.ObjectInit => ".objectInit",
             ExternalKind.DelegateNew => ".delegateNew",
             ExternalKind.DelegateInvoke => $".delegateInvoke {Kinds(e.Parameters)} {Returned(e.Returns)}",
+            ExternalKind.ListCount => ".listCount",
+            ExternalKind.ListItem => $".listItem ({Kind(e.Returns!.Value)})",
+            ExternalKind.ComparerNew => ".comparerNew",
+            ExternalKind.SequenceEqual => ".sequenceEqual",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
         }})");
         Table(sb, "fields", image.Fields, f => f.Name, f => $"⟨{Token(f.Token)}, {Token(f.Owner)}, {Kind(f.Kind)}⟩");
@@ -66,6 +70,7 @@ public static class ProgramText
         ProgramShape.Int64 => ".int64",
         ProgramShape.Reference => kind.Class == 0 ? ".ref none" : $".ref (some {Token(kind.Class)})",
         ProgramShape.Array => $".array ({Kind(kind.Element)})",
+        ProgramShape.List => $".list ({Kind(kind.Element)})",
         _ => ".other",
     };
 

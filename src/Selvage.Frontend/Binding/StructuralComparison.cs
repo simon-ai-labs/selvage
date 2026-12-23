@@ -21,7 +21,7 @@ namespace Selvage.Frontend.Binding
                 ? ContractBinder.MetadataName(type)
                 : "[" + type.ContainingAssembly.Name + "]" + ContractBinder.MetadataName(type);
 
-        private IrExpr? SameValues(IInvocationOperation call)
+        private IrExpr? SameValues(IInvocationOperation call, bool anyOrder)
         {
             var remaining = MaxComparisonFields;
             var path = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
@@ -30,7 +30,18 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            return call.TargetMethod.TypeArguments[0] is IArrayTypeSymbol array ? Entries(array.ElementType) : Expand(call.TargetMethod.TypeArguments[0], left, right);
+            if (ContractBinder.EntryType(call.TargetMethod.TypeArguments[0]) is { } entry)
+            {
+                return Entries(entry);
+            }
+
+            if (anyOrder)
+            {
+                Unsupported(call.Syntax, "Spec.SameValuesInAnyOrder on " + call.TargetMethod.TypeArguments[0].ToDisplayString() + "; it compares two arrays or two lists");
+                return null;
+            }
+
+            return Expand(call.TargetMethod.TypeArguments[0], left, right);
 
             // Two entries are compared like two arguments of a rule of their own.
             IrExpr? Entries(ITypeSymbol type)
@@ -47,17 +58,17 @@ namespace Selvage.Frontend.Binding
                         return null;
                     }
 
-                    var comparison = IrObservation.Items(left, right, entries, equal);
+                    var comparison = IrObservation.Items(left, right, entries, equal, anyOrder);
                     if (_observations.TrueForAll(o => o.Kind != IrObservationKind.Items || o.Equals(comparison)))
                     {
                         return Observe(comparison);
                     }
 
-                    Unsupported(call.Syntax, "a second pair of arrays; a rule compares at most one");
+                    Unsupported(call.Syntax, "a second comparison of arrays or lists; a rule has at most one");
                     return null;
                 }
 
-                Unsupported(call.Syntax, "Spec.SameValues on arrays that are not parameters of the method");
+                Unsupported(call.Syntax, "Spec." + call.TargetMethod.Name + " on arrays or lists that are not parameters of the method");
                 return null;
             }
 

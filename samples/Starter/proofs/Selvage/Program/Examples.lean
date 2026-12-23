@@ -14,7 +14,7 @@ open Selvage Selvage.Program
 
 -- Only the first read of a field at a new location needs the alias condition.
 private def aliasCondition (reads : List (Loc × Nat)) : Term :=
-  match readBase (.arg 1) ⟨10, 1, .int64⟩ ⟨[], [], [], [], reads⟩ (fun _ _ => .done .tt) with
+  match readBase (.arg 1) ⟨10, 1, .int64⟩ ⟨[], [], [], [], reads, none⟩ (fun _ _ => .done .tt) with
   | .assume p _ => p
   | _ => .ff
 
@@ -158,7 +158,7 @@ def numbersRule (same : Expr) : Contract where
   params := [.array .int32, .array .int32]
   returns := some .bool
   observe := []
-  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same⟩]
+  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same, false⟩]
   requires := .const (.bool true)
   ensures := .binary .eq false (.result .bool) (.param 0 .bool)
 
@@ -172,6 +172,105 @@ example : True := by
   fail_if_success (refine ignore (p := (numbersRule equalNumbers).Obligation (numbersImage 0x17 0x17)) ?_; sel_program 80; done)
   fail_if_success (refine ignore (p := (numbersRule equalNumbers).Obligation (numbersImage 0x16 0x18)) ?_; sel_program 80; done)
   fail_if_success (refine ignore (p := (numbersRule (.binary .le false (.param 0 .int32) (.param 1 .int32))).Obligation (numbersImage 0x16 0x17)) ?_; sel_program 80; done)
+  trivial
+
+/-! ## Lists, the comparer that is passed, and any order (ADR-12)
+
+The bodies are what the compiler of the pinned SDK makes of the methods in the comments. -/
+
+def ints : Kind := .list .int32
+
+/-- `for (var i = first; i < a.Count; i++) if (a[i] != b[i]) return false;` after the tests for null and the same length. -/
+def positionsImage (first : Nat) : Image where
+  entry := 5
+  methods := [⟨5, 4, true, false, [ints, ints], some .bool, 0x11000001, [.int32],
+    [0x13, 0x30, 0x03, 0x00, 0x40, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x11, 0x02, 0x2C, 0x03, 0x03, 0x2D, 0x05, 0x02, 0x03, 0xFE, 0x01, 0x2A,
+      0x02, 0x6F, 0x11, 0x00, 0x00, 0x0A, 0x03, 0x6F, 0x11, 0x00, 0x00, 0x0A, 0x2E, 0x02, 0x16, 0x2A, first, 0x0A, 0x2B, 0x16, 0x02, 0x06, 0x6F,
+      0x12, 0x00, 0x00, 0x0A, 0x03, 0x06, 0x6F, 0x12, 0x00, 0x00, 0x0A, 0x2E, 0x02, 0x16, 0x2A, 0x06, 0x17, 0x58, 0x0A, 0x06, 0x02, 0x6F, 0x11,
+      0x00, 0x00, 0x0A, 0x32, 0xE1, 0x17, 0x2A]⟩]
+  externals := [(0x0A000011, .listCount), (0x0A000012, .listItem .int32)]
+  fields := []
+  classes := []
+  overrides := []
+  statics := []
+
+/-- `a.SequenceEqual(b, EqualityComparer<int>.Create(Compare))` with `Compare(x, y)` as `ceq` (1) or `clt` (4). -/
+def sequenceImage (compare : Nat) : Image where
+  entry := 7
+  methods := [
+    ⟨7, 4, true, false, [ints, ints], some .bool, 0, [],
+      [0xA6, 0x02, 0x03, 0x7E, 0x05, 0x00, 0x00, 0x04, 0x25, 0x2D, 0x13, 0x26, 0x14, 0xFE, 0x06, 0x03, 0x00, 0x00, 0x06, 0x73, 0x15, 0x00, 0x00, 0x0A,
+        0x25, 0x80, 0x05, 0x00, 0x00, 0x04, 0x14, 0x28, 0x16, 0x00, 0x00, 0x0A, 0x28, 0x01, 0x00, 0x00, 0x2B, 0x2A]⟩,
+    ⟨0x06000003, 4, true, false, [.int32, .int32], some .bool, 0, [], [0x16, 0x02, 0x03, 0xFE, compare, 0x2A]⟩]
+  externals := [(0x0A000015, .delegateNew), (0x0A000016, .comparerNew), (0x2B000001, .sequenceEqual)]
+  fields := []
+  classes := []
+  overrides := []
+  statics := [(0x04000005, .cache 0x06000003 false)]
+
+/-- The same length, and `Count(a, a[i]) == Count(b, a[i])` for every `i`; `Count` begins at `first` and adds `step` for every hit. -/
+def anyOrderImage (first step : Nat) : Image where
+  entry := 15
+  methods := [
+    ⟨15, 4, true, false, [ints, ints], some .bool, 0x11000001, [.int32],
+      [0x13, 0x30, 0x04, 0x00, 0x41, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x11, 0x02, 0x6F, 0x11, 0x00, 0x00, 0x0A, 0x03, 0x6F, 0x11, 0x00, 0x00, 0x0A,
+        0x2E, 0x02, 0x16, 0x2A, 0x16, 0x0A, 0x2B, 0x22, 0x02, 0x02, 0x06, 0x6F, 0x12, 0x00, 0x00, 0x0A, 0x28, 0x0D, 0x00, 0x00, 0x06, 0x03, 0x02, 0x06,
+        0x6F, 0x12, 0x00, 0x00, 0x0A, 0x28, 0x0D, 0x00, 0x00, 0x06, 0x2E, 0x02, 0x16, 0x2A, 0x06, 0x17, 0x58, 0x0A, 0x06, 0x02, 0x6F, 0x11, 0x00, 0x00,
+        0x0A, 0x32, 0xD5, 0x17, 0x2A]⟩,
+    ⟨0x0600000D, 4, true, false, [ints, .int32], some .int32, 0x11000002, [.int32, .int32],
+      [0x13, 0x30, 0x02, 0x00, 0x23, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x11, 0x16, 0x0A, first, 0x0B, 0x2B, 0x12, 0x02, 0x07, 0x6F, 0x12, 0x00, 0x00,
+        0x0A, 0x03, 0x33, 0x04, 0x06, step, 0x58, 0x0A, 0x07, 0x17, 0x58, 0x0B, 0x07, 0x02, 0x6F, 0x11, 0x00, 0x00, 0x0A, 0x32, 0xE5, 0x06, 0x2A]⟩]
+  externals := [(0x0A000011, .listCount), (0x0A000012, .listItem .int32)]
+  fields := []
+  classes := []
+  overrides := []
+  statics := []
+
+/-- Three lists: 1 2 2, 2 1 2 and 1 1 2. -/
+def lists : List Obj := [.list .int32 [int32 1, int32 2, int32 2], .list .int32 [int32 2, int32 1, int32 2], .list .int32 [int32 1, int32 1, int32 2]]
+
+def answers (i : Image) (pairs : List (Option Nat × Option Nat)) : List (String ⊕ Int) :=
+  match load i with
+  | some p => pairs.map fun (a, b) => match enter p i.entry [.ref a, .ref b] with
+    | some f => outcome (run p 400 f ⟨lists, fun _ => .ref none⟩)
+    | none => .inl "no program"
+  | none => []
+
+example : answers (positionsImage 0x16) [(some 0, some 0), (some 0, some 1), (none, none), (some 0, none)] = [.inr 1, .inr 0, .inr 1, .inr 0] := by
+  decide +kernel
+-- `SequenceEqual` throws for null. With `clt` the first pair decides.
+example : answers (sequenceImage 1) [(some 0, some 0), (some 0, some 1), (none, some 0), (some 0, none)] =
+    [.inr 1, .inr 0, .inl "threw", .inl "threw"] := by decide +kernel
+example : answers (sequenceImage 4) [(some 0, some 0), (some 0, some 1)] = [.inr 0, .inr 0] := by decide +kernel
+-- The same entries, but not equally often, are something else.
+example : answers (anyOrderImage 0x16 0x17) [(some 0, some 1), (some 0, some 2), (some 2, some 0), (some 0, none)] =
+    [.inr 1, .inr 0, .inr 0, .inl "threw"] := by decide +kernel
+
+/-- The result is the comparison of the lists, for all lists that exist or, with `free`, also for null. -/
+def listsRule (same : Expr) (anyOrder : Bool) (free : Bool := false) : Contract where
+  params := [ints, ints]
+  returns := some .bool
+  observe := [.isNull ⟨.arg 0, [], true⟩, .isNull ⟨.arg 1, [], true⟩]
+  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same, anyOrder⟩]
+  requires := if free then .const (.bool true) else .binary .and false (.unary .not false (isTrue 0)) (.unary .not false (isTrue 1))
+  ensures := .binary .eq false (.result .bool) (.param 2 .bool)
+
+example : (listsRule equalNumbers false true).Obligation (positionsImage 0x16) := by sel_program 80
+example : (listsRule equalNumbers false).Obligation (sequenceImage 1) := by sel_program 40
+example : (listsRule (.binary .lt false (.param 0 .int32) (.param 1 .int32)) false).Obligation (sequenceImage 4) := by sel_program 40
+example : (listsRule equalNumbers true).Obligation (anyOrderImage 0x16 0x17) := by sel_program 80
+
+-- Open stay: a loop that leaves out the first position; another comparer than the rule; null for `SequenceEqual`; the order where the
+-- rule leaves it free, and the other way round; counting without the first entry; and a method that counts two for one.
+example : True := by
+  fail_if_success (refine ignore (p := (listsRule equalNumbers false true).Obligation (positionsImage 0x17)) ?_; sel_program 80; done)
+  fail_if_success (refine ignore (p := (listsRule equalNumbers false).Obligation (sequenceImage 4)) ?_; sel_program 40; done)
+  fail_if_success (refine ignore (p := (listsRule equalNumbers false true).Obligation (sequenceImage 1)) ?_; sel_program 40; done)
+  fail_if_success (refine ignore (p := (listsRule equalNumbers true).Obligation (sequenceImage 1)) ?_; sel_program 40; done)
+  fail_if_success (refine ignore (p := (listsRule equalNumbers true true).Obligation (positionsImage 0x16)) ?_; sel_program 80; done)
+  fail_if_success (refine ignore (p := (listsRule equalNumbers false).Obligation (anyOrderImage 0x16 0x17)) ?_; sel_program 80; done)
+  fail_if_success (refine ignore (p := (listsRule equalNumbers true).Obligation (anyOrderImage 0x17 0x17)) ?_; sel_program 80; done)
+  fail_if_success (refine ignore (p := (listsRule equalNumbers true).Obligation (anyOrderImage 0x16 0x18)) ?_; sel_program 80; done)
   trivial
 
 end Selvage.Program.Examples

@@ -1,6 +1,6 @@
 # Comparing objects and order lines with Selvage
 
-The published package `1.0.0` does not contain `Spec.SameValues`; build the SDK from this repository. [Comparison.cs](../samples/Reconciliation/Comparison.cs) has the contracts
+The published package `1.0.0` does not contain `Spec.SameValues` and `Spec.SameValuesInAnyOrder`; build the SDK from this repository. [Comparison.cs](../samples/Reconciliation/Comparison.cs) and [Manifests.cs](../samples/Reconciliation/Manifests.cs) have the contracts
 and [Program.cs](../samples/Reconciliation/Program.cs) exercises the list operations.
 
 ## Choose what equality means
@@ -12,9 +12,9 @@ and [Program.cs](../samples/Reconciliation/Program.cs) exercises the list operat
 | Did the method preserve all stored values? | `Spec.SameValues(a, Spec.Old(a))` | Compares two heaps even if the addresses coincide |
 | Is the result a distinct copy with the original content? | `!ReferenceEquals(copy, a) && Spec.SameValues(copy, Spec.Old(a))` | Distinct root. Children may be shared |
 | Does only the business key matter? | `a.Sku == b.Sku` | Guard both objects against null first |
-| Do two arrays agree, position by position? | `Spec.SameValues(a, b)` on two array parameters | Proven for every length, including null arrays and entries |
-| Do ordered lines of a list agree, including duplicates? | `a.SequenceEqual(b, byValue)` | Runtime traversal using the verified element method |
-| Does order not matter, but multiplicity matter? | `SameManifest(Sorted(a), Sorted(b))` | Runtime sorting by a total key consistent with equality |
+| Do two arrays or lists agree, position by position? | `Spec.SameValues(a, b)` on two array or `List<T>` parameters | Proven for every length, including null and null entries |
+| Does order not matter, but multiplicity matter? | `Spec.SameValuesInAnyOrder(a, b)` on two array or `List<T>` parameters | Proven for every length if the code compares how often each entry occurs |
+| The same for an `IEnumerable<T>`, or by sorting | `SameManifest(Sorted(a), Sorted(b))` | Runtime only, by a total key consistent with equality |
 
 For two null operands the comparison is true. For one null it is false. Otherwise it compares each
 instance field, descending into each child with the same null guards. Private storage and auto-property
@@ -83,6 +83,48 @@ sealed class that `Spec.SameValues` accepts by itself. An open class is refused,
 The proof follows one loop with a counter from 0 in steps of 1, in the method itself; the loop may call other methods of the assembly.
 Both operands are parameters, and a rule compares one pair of arrays. Another loop leaves the rule open (`SEL3001`). The reasons are in
 [ADR-10](adr/ADR-10-arrays-and-loops.md).
+
+## Compare two lists
+
+The same line of contract works for two `List<T>` parameters with the same types of entry, and the same loop with `Count` and an index is proven.
+With `SequenceEqual` there is no loop to write, and the rule is about the comparer that is passed:
+
+```csharp
+[Verify]
+public static bool SameSequence(List<Line?> expected, List<Line?> actual)
+{
+    Spec.Requires(expected is not null && actual is not null);
+    Spec.Ensures((bool same) => same == Spec.SameValues(expected, actual));
+
+    return expected.SequenceEqual(actual, EqualityComparer<Line?>.Create(Comparison.SameLine));
+}
+```
+
+`SequenceEqual` throws for null, so the precondition is needed. A comparer that looks only at the article is refuted with two lines that differ in the units.
+The comparer has to be made in the method, from a method or from a lambda that captures nothing.
+
+For arrays write `Enumerable.SequenceEqual(a, b, comparer)`. The compiler binds `a.SequenceEqual(b, comparer)` on arrays to `MemoryExtensions`, which the model does not know.
+
+## Compare in any order
+
+`Spec.SameValuesInAnyOrder(a, b)` says: both are null, or they have the same length and every entry occurs equally often in both. That is
+the same as "some order of `b` matches `a` at every position"; Lean has a proof of it (`anyOrder_iff`).
+
+```csharp
+if (ordered.Count != packed.Count) return false;
+for (var i = 0; i < ordered.Count; i++)
+{
+    if (Occurrences(ordered, ordered[i]) != Occurrences(packed, ordered[i])) return false;
+}
+
+return true;
+```
+
+`Occurrences` is an ordinary method with one loop that takes the list and the entry, in this order, and returns an `int`. It needs no contract. If the code only asks whether
+every line is there at all, it is refuted with lists that contain a line unequally often. The run time grows with the square of the length.
+
+A `foreach` over a list, LINQ with a condition, sorting, and a comparer from a field or a parameter leave the rule open or are refused. The full list is in
+[ADR-12](adr/ADR-12-lists-comparers-any-order.md).
 
 ## Run the application
 
@@ -208,15 +250,8 @@ Both proofs list only `Classical.choice`, `Quot.sound` and `propext`. The consol
 7,212 runtime checks. These results describe the two methods and this application. They give no
 speedup estimate for other methods.
 
-## What remains for a proof over arbitrary lists
+## What remains
 
-For arrays the loop is proven, see above. A caller that uses `SequenceEqual` or a `List<T>` can still compare a list to itself, drop
-the last item or select a different comparer; no proof notices that.
-A direct contract over `List<T>` remains outside the signature profile (SEL1009).
-
-An extension to `List<T>` has to relate the exact runtime
-representation to a logical sequence of the first Count elements, and to bind the instantiated generic
-method, comparer target and referenced assembly versions. Its `foreach` needs structs, `try`/`finally` and the version counter in the model.
-An arbitrary IEnumerable additionally needs a model of MoveNext, Current, exceptions and disposal.
-Unordered comparison requires a separate multiplicity argument. None of these conclusions follows
-from tests or from assuming that a method named SequenceEqual implements the desired relation.
+Arrays and `List<T>` parameters are proven, see above. An arbitrary `IEnumerable<T>` needs a model of `MoveNext`, `Current`, exceptions and disposal, and
+`foreach` over a list needs structs, `try`/`finally` and the version counter. Sorting before a comparison needs a proof that the result is a permutation.
+How the methods of .NET behave was read in their sources and is an assumption (A19 in [assumptions](assumptions.md)); it does not follow from the name of a method.

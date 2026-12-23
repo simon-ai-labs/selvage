@@ -39,6 +39,7 @@ hand that the compiled bytes can be proven for every length.
   place changed. A defect that shows only in a longer array is not found; the rule then stays open, not proven.
 - **Covered:** one loop whose counter starts at 0 and grows by 1, in the method itself, that changes no object.
 - **Still outside:** more than one pair of arrays in a rule; arrays as a result, in a field, of `bool`, strings, open classes or arrays;
-  writing to an array and creating one; loops in called methods, several loops, loops that count down or add up; `List<T>`,
-  spans, `IEnumerable<T>` and comparison in any order. A rule without a comparison of arrays has no loops, as before.
+  writing to an array and creating one; loops in called methods, several loops, loops that count down or add up; spans and
+  `IEnumerable<T>`. `List<T>`, `SequenceEqual`, comparison in any order and the methods that count for it came with
+  [ADR-12](ADR-12-lists-comparers-any-order.md). A rule without a comparison of arrays has no loops, as before.
 - **Evidence.** The digest of the library changes, so every rule is proven again.

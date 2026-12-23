@@ -313,15 +313,24 @@ namespace Selvage.Frontend.Binding
                 method.ReturnsVoid ? IrSlot.Void : Slot(method.ReturnType));
         }
 
+        /// <summary>The type of the entries of an array or of a <c>List</c>; null for any other type.</summary>
+        internal static ITypeSymbol? EntryType(ITypeSymbol? type)
+            => type is IArrayTypeSymbol { IsSZArray: true } array ? array.ElementType : IsList(type) ? ((INamedTypeSymbol)type!).TypeArguments[0] : null;
+
+        /// <summary>True for the <c>List</c> of .NET. An assembly can have a class of the same name; the extractor decides from the metadata where it comes from.</summary>
+        internal static bool IsList(ITypeSymbol? type)
+            => type is INamedTypeSymbol { MetadataName: "List`1", ContainingType: null, TypeKind: TypeKind.Class } list
+                && list.ContainingNamespace.ToDisplayString() == "System.Collections.Generic" && list.DeclaringSyntaxReferences.IsEmpty;
+
         private static IrSlot Slot(ITypeSymbol type)
-            => type is IArrayTypeSymbol array ? IrSlot.Array(Slot(array.ElementType)) : MapType(type) is { } scalar ? IrSlot.Of(scalar, type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : null) : IrSlot.Class(MetadataName((INamedTypeSymbol)type));
+            => EntryType(type) is { } entry ? IsList(type) ? IrSlot.List(Slot(entry)) : IrSlot.Array(Slot(entry)) : MapType(type) is { } scalar ? IrSlot.Of(scalar, type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : null) : IrSlot.Class(MetadataName((INamedTypeSymbol)type));
 
         /// <summary>
         /// True for a method whose rule can speak about objects: an instance method, or one that takes or returns an
-        /// object or an array or returns nothing. All others keep the rule on values alone.
+        /// object, an array or a list or returns nothing. All others keep the rule on values alone.
         /// </summary>
         internal static bool IsAboutObjects(IMethodSymbol method)
-            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => t is IArrayTypeSymbol || IsObjectClass(t, method.ContainingAssembly));
+            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => t is IArrayTypeSymbol || IsList(t) || IsObjectClass(t, method.ContainingAssembly));
 
         /// <summary>Why the objects of an instance method are outside the profile; <c>null</c> if they are inside.</summary>
         internal static string? NoClass(IMethodSymbol method) => IsObjectClass(method.ContainingType, method.ContainingAssembly) ? null
@@ -347,11 +356,11 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>
-        /// An array whose entries the model describes (ADR-10): of int, long, an enum over them or a sealed class of the assembly. With a class that
-        /// can have derived ones, the array itself could be one of a derived class.
+        /// An array or a list whose entries the model describes (ADR-10, ADR-12): of int, long, an enum over them or a sealed class of the assembly. With a class that
+        /// can have derived ones, an array itself could be one of a derived class.
         /// </summary>
         internal static bool IsComparedArray(ITypeSymbol? type, IMethodSymbol method)
-            => type is IArrayTypeSymbol { IsSZArray: true, ElementType: var element }
+            => EntryType(type) is { } element
                 && (MapType(element) is { } scalar ? scalar != IrType.Bool && Outside("", element, method) is null : element.IsSealed && IsObjectClass(element, method.ContainingAssembly));
 
         /// <summary>
@@ -412,13 +421,17 @@ namespace Selvage.Frontend.Binding
             {
                 return type is INamedTypeSymbol { EnumUnderlyingType: { } underlying }
                     ? what + type.ToDisplayString() + " is an enum over " + underlying.ToDisplayString() + "; only enums over int and long are in the profile"
-                    : what + type.ToDisplayString() + " is outside the profile (bool, int, long, enum" + (objects ? ", non-generic class of the same assembly" : "") + (objects && type is IArrayTypeSymbol ? "; as a parameter also an array of int, long, an enum or a sealed class of the same assembly)" : ")");
+                    : what + type.ToDisplayString() + " is outside the profile (bool, int, long, enum" + (objects ? ", non-generic class of the same assembly" : "") + (IsSequence(type) ? "; as a parameter also an array or a List<T> of int, long, an enum or a sealed class of the same assembly)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)
                 ? what + type.ToDisplayString() + " is an enum of .NET itself; only enums of the same assembly and of the DLLs delivered with it are in the profile"
                 : null;
         }
+
+        /// <summary>A type whose entries a rule could be meant to compare; for those the message names what is possible.</summary>
+        private static bool IsSequence(ITypeSymbol type)
+            => type.SpecialType != SpecialType.System_String && type.AllInterfaces.Add(type as INamedTypeSymbol ?? type.BaseType!).Any(t => t.SpecialType == SpecialType.System_Collections_IEnumerable || t.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
 
         /// <summary>True for the assembly that declares <c>object</c> and those signed with the same key: they come with the runtime, not with the DLL.</summary>
         private static bool IsPlatform(IAssemblySymbol assembly, IMethodSymbol method)

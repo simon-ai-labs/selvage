@@ -152,7 +152,7 @@ public sealed class ObjectContractTests
     [DataRow("public long Pay(Func<long> p)", "System.Func<long>")]
     [DataRow("public long Pay(string p)", "string")]
     [DataRow("public long Pay(IDisposable p)", "System.IDisposable")]
-    [DataRow("public long Pay(System.Collections.Generic.List<int> p)", "System.Collections.Generic.List<int>")]
+    [DataRow("public long Pay(System.Collections.Generic.List<string> p)", "System.Collections.Generic.List<string>")]
     public void ParameterOfAnotherTypeIsReportedAtTheMethod(string head, string type)
     {
         var result = ContractBinder.Bind(TestSources.Compile(Source("Spec.Ensures((long r) => r == 0L);", head, "return 0L;")));

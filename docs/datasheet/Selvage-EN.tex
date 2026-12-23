@@ -277,6 +277,8 @@ The rule is written inside the method, at the start of its body.
   \code{Spec.Ensures((T r) => condition)} & Postcondition over the parameters, the return value and their fields after the call. Several are allowed.\\
   \code{Spec.Ensures(() => condition)} & The same for a method that returns nothing.\\
   \code{Spec.Old(value)} & Only in \code{Spec.Ensures}: the fields named in it as they were before the call.\\
+  \code{Spec.SameValues(a, b)} & All stored fields of two objects of a sealed class agree, or two array or \code{List<T>} parameters agree entry by entry, for every length. Not in the published \code{1.0.0}.\\
+  \code{Spec.SameValuesInAnyOrder(a, b)} & Two array or \code{List<T>} parameters contain every entry equally often. Not in the published \code{1.0.0}.\\
   \code{[Transition(InitialState, StateCount, ActionCount)]} & The method \code{int Decide(int state, int action)} is the transition of a finite workflow with 1 to 64 states and 1 to 64 actions.\\
   \code{Spec.State((int s) => ...)} & Only with \code{[Transition]}: which states within the bounds are valid. It works like a precondition; the initial state must be valid, and no step may lead to an excluded state.\\
   \code{Spec.Step(expression)} & Only with \code{[Transition]}: the expected next value for valid pairs of state and action.\\
@@ -351,7 +353,7 @@ Selvage chooses a strategy by signature and body. The names are the identifiers 
   \labsheadrow\thc{Strategy} & \thc{For} & \thc{How}\\
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
-  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, two arrays compared with \code{Spec.SameValues} & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths. What is left is linear arithmetic.\\
+  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder} & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths. What is left is linear arithmetic.\\
 \end{labstable}
 
 \subsection{Outside the automation}
@@ -362,8 +364,8 @@ shown, or \code{SEL1101} if the method is outside the model:
 \begin{itemize}
   \item division, and anything about a product of two variables beyond its equality with the same
         product;
-  \item loops other than the comparison of two arrays with \code{Spec.SameValues}, recursion, calls into .NET and into other assemblies, exception handlers;
-  \item structs, interfaces, strings, other arrays, collections and floating point;
+  \item loops other than the comparison of two arrays or lists, recursion, calls into .NET (except \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create} and \code{Enumerable.SequenceEqual}) and into other assemblies, exception handlers;
+  \item structs, interfaces, strings, other arrays and collections, and floating point;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.
 \end{itemize}
@@ -371,7 +373,8 @@ shown, or \code{SEL1101} if the method is outside the model:
 Outside the model, reported as \code{SEL1101} or already in the contract, are structs, interfaces,
 strings, collections, \code{Func} parameters, calls into .NET, type patterns, equality of two records,
 static fields and exceptions as a result. The full list is in
-\repodoc{adr/ADR-05-objects-enums-lambdas.md}; arrays are described in \repodoc{adr/ADR-10-arrays-and-loops.md}.
+\repodoc{adr/ADR-05-objects-enums-lambdas.md}; arrays and lists are described in \repodoc{adr/ADR-10-arrays-and-loops.md}
+and \repodoc{adr/ADR-12-lists-comparers-any-order.md}.
 
 \begin{labswarn}[Open means blocked]
 Whatever the automation does not cover stays open and is reported as open. An open proof blocks
@@ -382,7 +385,7 @@ the build exactly like a refuted one.
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (sixteen), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (four),
+(six), \code{samples/Programs} (sixteen), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (seven),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -663,7 +666,7 @@ The tests and acceptance runs below were executed natively on Windows on 23 Dece
   \code{samples/Enums}    & 6 of 6 methods proven.\\
   \code{samples/Programs} & 16 of 16 methods proven.\\
   \code{samples/Payments} & 3 of 3 methods proven.\\
-  \code{samples/Reconciliation} & 4 of 4 methods proven, two of them compare arrays of any length; with one defect each, 4 of 4 refuted (on Linux, with the change that added arrays).\\
+  \code{samples/Reconciliation} & 7 of 7 methods proven, five of them compare arrays or lists of any length; with one defect each, 7 of 7 refuted (on Linux, with the change that added lists).\\
   \code{samples/Refuted}  & 74 of 74 methods with one defect refuted at the expected line with the expected inputs.\\
   Packages from nuget.org & \code{0.1.0-pilot.3} on Windows and Linux: added to a new project, and a project from the template, both proven and refuted with one defect. That version must not be used any more, see \repodoc{status.md}.\\
   .NET tool \code{Selvage} & From the packed file on Windows: installed as a local tool, \code{doctor}, \code{approve}, \code{accept} and \code{verify} on a project with \code{Selvage.Build}; a project from its template created. Not yet from nuget.org.\\
@@ -722,7 +725,7 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Practical notes}
 
 \begin{itemize}
-  \item Keep verified methods small, and free of loops other than the comparison of two arrays. Every branch, also in a called method,
+  \item Keep verified methods small, and free of loops other than the comparison of two arrays or lists. Every branch, also in a called method,
         multiplies the paths of the proof.
   \item Say with \code{Spec.Old} which fields stay as they are. A field that no clause mentions may change.
   \item Use \code{checked} arithmetic. The range proof is part of the strategy, and overflow is
@@ -742,7 +745,7 @@ public static long ApplyDiscount(long amount, long discount)
   \item Whatever lies outside the three strategies stays open and blocks the build.
   \item Only \code{net11.0} in Release is verified.
   \item \code{SEL1003} rests on a search over trial inputs, not on a proof of unsatisfiability.
-  \item Loops other than the comparison of two arrays, structs, strings, collections, calls into .NET and floating point are not covered.
+  \item Loops other than the comparison of two arrays or lists, structs, strings, collections, calls into .NET and floating point are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
   \item The author has not signed the packages; they carry the repository signature of nuget.org.
   \item A required rule is protected by a file in the project; there is no approval authority
