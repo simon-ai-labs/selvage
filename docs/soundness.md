@@ -55,11 +55,8 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **The program model has fewer checks than the CIL model.** It takes arithmetic, comparisons and constants from the CIL model.
   References, fields, arrays, calls, `new`, virtual calls and delegates are new. `ProgramModelTests` compiles generated and handwritten
   C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results;
-  `Program/Examples.lean` holds self-tests and refused programs. There are no laws for it as there are for
+  `Program/Examples.lean` holds self-tests and refused programs. There are no laws and no damaged programs for it as there are for
   the CIL model, and these runs are samples, not a proof.
-- **What is refused before a proof is compared with ILVerify.** `ILVerifyTests` runs the extractor over the 183 methods that the tests of ILVerify
-  (`dotnet/runtime`, imported by `eng/ilverify/import.py`) mark as invalid. It refuses 151 of them; the other 32 are named in the test with the reason: ILVerify asks for more than the
-  runtime needs to run a method. Access to members and classes within the assembly is checked by the extractor, not by Lean.
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
 - **Structural comparison depends on field discovery.** For [`Spec.SameValues`](structural-comparison.md),

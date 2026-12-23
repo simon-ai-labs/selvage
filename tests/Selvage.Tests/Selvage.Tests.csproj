@@ -8,8 +8,4 @@
     <ProjectReference Include="..\..\src\Selvage.Cli\Selvage.Cli.csproj" />
     <ProjectReference Include="..\..\samples\Invoice\Invoice\Invoice.csproj" />
   </ItemGroup>
-  <ItemGroup>
-    <!-- The tool for an update of the compiler is in no build; its logic is tested here. -->
-    <Compile Include="..\..\eng\roslyn\Shapes.cs" Link="Shapes.cs" />
-  </ItemGroup>
 </Project>

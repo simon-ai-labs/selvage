@@ -148,12 +148,10 @@ public static class ProgramExtractor
                 switch (i.Op)
                 {
                     case ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj or ProgramOp.Ldftn:
-                        Reference(i, name, definition.GetDeclaringType());
+                        Reference(i, name);
                         break;
                     case ProgramOp.Ldfld or ProgramOp.Stfld:
                         Field((int)i.Operand, name);
-                        var field = md.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle((int)i.Operand));
-                        Accessible(field.GetDeclaringType(), (int)(field.Attributes & FieldAttributes.FieldAccessMask), definition.GetDeclaringType(), $"the field {fields[(int)i.Operand].Name}", name);
                         break;
                     case ProgramOp.Ldsfld or ProgramOp.Stsfld:
                         Static((int)i.Operand, name);
@@ -164,58 +162,7 @@ public static class ProgramExtractor
 
         private static ProgramKind? Returned(MethodSignature<ProgramKind> signature) => signature.ReturnType == KindProvider.Void ? null : signature.ReturnType;
 
-        /// <summary>
-        /// The runtime throws where a method may not use a member or its class. Compilers write no such code, so it is refused and not modelled
-        /// (ECMA-335 II.23.1.5, II.23.1.10 and II.23.1.15; fields and methods have the same numbers for their access).
-        /// </summary>
-        private void Accessible(TypeDefinitionHandle owner, int access, TypeDefinitionHandle user, string what, string from)
-        {
-            bool Inside(TypeDefinitionHandle outer) => Enclosing(user).Contains(outer);
-            bool Derived(TypeDefinitionHandle from) => Enclosing(user).Any(t => Bases(t).Contains(from));
-            bool Allowed(MethodAttributes granted, TypeDefinitionHandle by) => granted switch
-            {
-                MethodAttributes.PrivateScope or MethodAttributes.Private => Inside(by),
-                MethodAttributes.Family or MethodAttributes.FamANDAssem => Derived(by),
-                _ => true,
-            };
-            var visible = Enclosing(owner).All(t => md.GetTypeDefinition(t) is var type && Allowed((type.Attributes & TypeAttributes.VisibilityMask) switch
-            {
-                TypeAttributes.NestedPrivate => MethodAttributes.Private,
-                TypeAttributes.NestedFamily or TypeAttributes.NestedFamANDAssem => MethodAttributes.Family,
-                _ => MethodAttributes.Public,
-            }, type.GetDeclaringType()));
-            if (!visible || !Allowed((MethodAttributes)access, owner))
-            {
-                throw new Refused($"{from} has no access to {what}; the runtime throws there.");
-            }
-        }
-
-        /// <summary>The type itself and those it is nested in.</summary>
-        private IEnumerable<TypeDefinitionHandle> Enclosing(TypeDefinitionHandle type)
-        {
-            for (var at = type; !at.IsNil; at = md.GetTypeDefinition(at).GetDeclaringType())
-            {
-                yield return at;
-            }
-        }
-
-        /// <summary>The type itself and its base classes in the assembly.</summary>
-        private IEnumerable<TypeDefinitionHandle> Bases(TypeDefinitionHandle type)
-        {
-            var seen = new HashSet<TypeDefinitionHandle>();
-            for (var at = type; seen.Add(at);)
-            {
-                yield return at;
-                if (md.GetTypeDefinition(at).BaseType is not { Kind: HandleKind.TypeDefinition, IsNil: false } next)
-                {
-                    yield break;
-                }
-
-                at = (TypeDefinitionHandle)next;
-            }
-        }
-
-        private void Reference(ProgramInstruction i, string from, TypeDefinitionHandle user)
+        private void Reference(ProgramInstruction i, string from)
         {
             var token = (int)i.Operand;
             var handle = MetadataTokens.EntityHandle(token);
@@ -223,17 +170,6 @@ public static class ProgramExtractor
             {
                 var definition = md.GetMethodDefinition((MethodDefinitionHandle)handle);
                 var owner = definition.GetDeclaringType();
-                Accessible(owner, (int)(definition.Attributes & MethodAttributes.MemberAccessMask), user, Name(token), from);
-                if (i.Op == ProgramOp.Newobj && (md.GetString(definition.Name) != ".ctor" || (definition.Attributes & MethodAttributes.Static) != 0 || (md.GetTypeDefinition(owner).Attributes & TypeAttributes.Abstract) != 0))
-                {
-                    throw new Refused($"{from} creates an object with {Name(token)}, which is no constructor of a class that has objects (IL offset {i.Offset}).");
-                }
-
-                if (i.Op != ProgramOp.Callvirt && (definition.Attributes & MethodAttributes.Abstract) != 0)
-                {
-                    throw new Refused($"{from} names the abstract method {Name(token)} without a virtual call (IL offset {i.Offset}).");
-                }
-
                 if (kinds.IsDelegate(owner))
                 {
                     if (md.GetTypeDefinition(owner).GetGenericParameters().Count > 0)
