@@ -12,7 +12,7 @@ namespace Selvage.Frontend.Binding
     /// automatic properties of <c>this</c>, of parameters and of the result, compares references and knows
     /// <c>Spec.Old</c>. Every place read becomes an observation, and the expression refers to its position.
     /// </summary>
-    internal sealed partial class ObjectTranslator : ExpressionTranslator
+    internal partial class ObjectTranslator : ExpressionTranslator
     {
         private readonly IMethodSymbol _method;
         private List<IrObservation> _observations = new List<IrObservation>();
@@ -25,6 +25,17 @@ namespace Selvage.Frontend.Binding
             : base(rule, target, report)
         {
             _method = method;
+        }
+
+        /// <summary>For code of the method in place of a clause: it reads the values before the call, and the given observations keep their positions.</summary>
+        protected ObjectTranslator(IrTarget target, IMethodSymbol method, IEnumerable<IrObservation> observations)
+            : this(method.Name, target, method, _ => { })
+        {
+            _old = true;
+            foreach (var observation in observations)
+            {
+                Observe(observation);
+            }
         }
 
         public IReadOnlyList<IrObservation> Observations => _observations;
@@ -183,7 +194,7 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>The place an expression names, or <c>null</c> after a diagnostic.</summary>
-        private IrPlace? PlaceOf(IOperation op)
+        protected virtual IrPlace? PlaceOf(IOperation op)
         {
             switch (op)
             {

@@ -34,6 +34,9 @@ public sealed record ReleaseExpectations
     /// </summary>
     public required IReadOnlyDictionary<string, ExpectedProof> ExpectedProofs { get; init; }
 
+    /// <summary>True: a proof counts only if a second kernel accepted it as well (ADR-11).</summary>
+    public bool SecondKernel { get; init; }
+
     /// <summary>Errors found while reading declared inputs, each starting with its code. They refuse the release.</summary>
     public IReadOnlyList<string> InputProblems { get; init; } = [];
 
@@ -296,8 +299,8 @@ public static class ReleaseEvaluator
 
             RuleResult Open(string code, string reason) => Fail(rule, profile, ResultStatus.Unknown, code, reason, e, bundle.Location) with
             {
-                SourceFile = e.Open?.Clauses.FirstOrDefault() is { } place ? Path.GetFileName(place.File) : null,
-                SourceLine = e.Open?.Clauses.FirstOrDefault()?.Line,
+                SourceFile = e.Open?.Clauses.FirstOrDefault() is { Place: { } place } ? Path.GetFileName(place.File) : null,
+                SourceLine = e.Open?.Clauses.FirstOrDefault()?.Place.Line,
             };
         }
 
@@ -342,6 +345,17 @@ public static class ReleaseEvaluator
         if (forbidden.Count > 0)
         {
             return Error(Codes.AxiomNotAllowed, "Axioms not allowed: " + string.Join(", ", forbidden));
+        }
+
+        // An answer of the second kernel counts whenever there is one, also where nobody demanded it.
+        if (e.SecondKernel is null && expectations.SecondKernel)
+        {
+            return Error(Codes.SecondKernel, "The proof was not checked by the second kernel, and this decision requires it.");
+        }
+
+        if (e.SecondKernel?.Problem(expectedProof.Theorem, subject.AssemblySha256, expectations.Lock.AllowedAxioms) is { } refusal)
+        {
+            return Error(Codes.SecondKernel, $"Lean accepted the proof, the second kernel ({e.SecondKernel.Name} {e.SecondKernel.Version}) did not: {refusal}");
         }
 
         // 7. Vacuous contracts: at least one admissible business case must be confirmed on the DLL.
@@ -394,18 +408,24 @@ public static class ReleaseEvaluator
             GoalMatched = true,
             FreshProof = e.FreshProof,
             ProvenIn = e.ProvenIn,
+            SecondKernel = e.SecondKernel is { } second ? $"{second.Name} {second.Version}" : null,
         };
     }
 
     /// <summary>What is not shown, in terms of the source. The output of the prover stays in the evidence.</summary>
     private static string StillOpen(JobEvidence e)
     {
-        List<string> parts = e.Open is null ? [] : [.. e.Open.Return ? ["that the method returns for every admitted input, without an overflow or another exception"] : Array.Empty<string>(),
-            .. e.Open.Clauses.Select(c => $"{c.Text} in {c.File}({c.Line},{c.Column})")];
+        List<string> parts = e.Open is null ? [] : [.. e.Open.Return ? ["that the method returns for every admitted input, without an overflow or another exception" + Along(e.Open.Path)] : Array.Empty<string>(),
+            .. e.Open.Clauses.Select(c => $"{c.Place.Text} in {c.Place.File}({c.Place.Line},{c.Place.Column}){Along(c.Path)}")];
         var tried = e.Observations is { InDomain: > 0 and var count, Counterexample: null }
             ? $" None of the {count.ToString(System.Globalization.CultureInfo.InvariantCulture)} inputs tried violates the rule, which proves nothing." : "";
         return $"Proof open: not shown is {(parts.Count == 0 ? "that all clauses hold for every admitted input" : string.Join("; ", parts))}.{tried}";
     }
+
+    /// <summary>The path of an open part. It lies in the method the diagnostic is about, so a line is enough.</summary>
+    private static string Along(OpenPath? path)
+        => path is null ? "" : " on the path where " + string.Join(" and ", path.Steps.Select(s => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{s.Place.Text} {s.Outcome} (line {s.Place.Line})")))
+            + (path.End is { } end ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $", up to line {end}") : "");
 
     private static RuleResult Fail(CatalogRule rule, string profile, ResultStatus status, string code, string reason, JobEvidence? e = null, string? location = null)
         => new()

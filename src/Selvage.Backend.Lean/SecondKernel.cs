@@ -1,0 +1,109 @@
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+
+namespace Selvage.Backend.Lean;
+
+/// <summary>What the second kernel printed about a finished proof, unchanged. Whether it accepted it is decided from this alone.</summary>
+public sealed record KernelReport(string Name, string Version, string Exporter, int ExitCode, string Output);
+
+/// <summary>
+/// Has a finished proof checked once more by a kernel that shares no code with Lean's (ADR-11): <c>leanexport</c> writes the theorem
+/// with everything it rests on, down to the first definition of Lean itself, as text, and <c>nanoda</c> checks that text from
+/// scratch. Both are part of the pinned Lean and are started from its directory, never from the search path.
+/// </summary>
+public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment = null)
+{
+    public const string Name = "nanoda";
+
+    [GeneratedRegex(@"^nanoda_bin (\d+\.\d+\.\d+\S*)\s*$", RegexOptions.Multiline)]
+    private static partial Regex VersionLine();
+
+    /// <summary>The kernel checks deep terms by recursion; the default of 32 MB is too little for the larger proofs.</summary>
+    private const long StackBytes = 1L << 30;
+
+    /// <param name="module">The compiled proof file (.olean).</param>
+    /// <param name="shown">The definitions the kernel is to print back, so that its answer names what it checked.</param>
+    public async Task<ToolCall<KernelReport>> CheckAsync(string proofRoot, string module, IReadOnlyList<string> shown, IReadOnlyList<string> axioms, CancellationToken ct = default)
+    {
+        static ToolCall<KernelReport> Failed(ProcessResult p, string what) => p.TimedOut
+            ? new(ToolOutcome.TimedOut, null, $"Timeout after {p.Elapsed.TotalSeconds:F0} s in {what}; the process tree was terminated.", p)
+            : new(p.Started ? ToolOutcome.Failed : ToolOutcome.NotFound, null, $"The second kernel could not be run: {what} "
+                + (p.Started ? $"exited with code {p.ExitCode}: {First(p.StandardError)}" : $"was not found: {p.StandardError.Trim()}"), p);
+
+        var directory = Path.GetDirectoryName(Path.GetFullPath(module))!;
+        var search = new Dictionary<string, string?>(environment ?? new Dictionary<string, string?>()) { ["LEAN_PATH"] = directory };
+        Task<ProcessResult> Run(string tool, params string[] arguments) => ProcessRunner.RunAsync(tool, arguments, proofRoot, timeout, search, ct);
+
+        var prefix = await Run(lake, "env", "lean", "--print-prefix").ConfigureAwait(false);
+        if (prefix is not { Started: true, TimedOut: false, ExitCode: 0 })
+        {
+            return Failed(prefix, "lean --print-prefix");
+        }
+
+        string Tool(string name) => Path.Combine(prefix.StandardOutput.Trim(), "bin", name + (OperatingSystem.IsWindows() ? ".exe" : ""));
+        var version = await Run(Tool("nanoda_bin"), "--help").ConfigureAwait(false);
+        if (version is not { Started: true, TimedOut: false, ExitCode: 0 })
+        {
+            return Failed(version, "nanoda_bin --help");
+        }
+
+        var export = Path.Combine(directory, "kernel.export");
+        var config = Path.Combine(directory, "kernel.json");
+        try
+        {
+            var written = await Run(lake, ["env", Tool("leanexport"), Path.GetFileNameWithoutExtension(module), "--", .. shown]).ConfigureAwait(false);
+            if (written is not { Started: true, TimedOut: false, ExitCode: 0 })
+            {
+                return Failed(written, "leanexport");
+            }
+
+            await File.WriteAllTextAsync(export, written.StandardOutput, ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(config, Configuration(export, shown, axioms), ct).ConfigureAwait(false);
+            var p = await Run(Tool("nanoda_bin"), config).ConfigureAwait(false);
+            if (p.TimedOut || !p.Started)
+            {
+                return Failed(p, "nanoda_bin");
+            }
+
+            return new ToolCall<KernelReport>(ToolOutcome.Ok, new KernelReport(Name, VersionLine().Match(version.StandardOutput) is { Success: true } v ? v.Groups[1].Value : "unknown",
+                Exporter(written.StandardOutput), p.ExitCode, p.ExitCode == 0 ? p.StandardOutput : First(p.StandardError)), "", p);
+        }
+        finally
+        {
+            // Some ten megabytes for every rule, and derived from the proof file.
+            File.Delete(export);
+            File.Delete(config);
+            File.Delete(module);
+        }
+    }
+
+    /// <summary>An axiom outside the list ends the check, whether the proof uses it or not.</summary>
+    private static string Configuration(string export, IReadOnlyList<string> shown, IReadOnlyList<string> axioms) => new JsonObject
+    {
+        ["export_file_path"] = export,
+        ["permitted_axioms"] = new JsonArray([.. axioms.Select(a => (JsonNode)a)]),
+        ["unpermitted_axiom_hard_error"] = true,
+        ["nat_extension"] = true,
+        ["string_extension"] = true,
+        ["num_threads"] = Math.Min(Environment.ProcessorCount, 4),
+        ["stack_size_bytes"] = StackBytes,
+        ["pp_declars"] = new JsonArray([.. shown.Select(s => (JsonNode)s)]),
+        ["pp_to_stdout"] = true,
+    }.ToJsonString();
+
+    /// <summary>The first line of the export names the program that wrote it.</summary>
+    public static string Exporter(string export)
+    {
+        try
+        {
+            return JsonNode.Parse(export.Split('\n', 2)[0]) is JsonObject first && first["meta"] is JsonObject meta && meta["exporter"] is JsonObject exporter
+                ? $"{exporter["name"]} {exporter["version"]}" : "unknown";
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return "unknown";
+        }
+    }
+
+    private static string First(string text) => string.Join(" | ", text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(4));
+}

@@ -635,7 +635,7 @@ public sealed class ReleaseDecisionTests
         RuleResult Open(OpenParts parts, int inDomain) => AssertRejected(Evaluate(Change(e => e with { Open = parts, Observations = e.Observations! with { InDomain = inDomain } },
             EvaluatorTests.Raw(failureKind: "elaboration-error"))), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: not shown is ");
 
-        var clause = Open(new OpenParts(false, [place]), 4);
+        var clause = Open(new OpenParts(false, [new OpenClause(place, null)]), 4);
         Assert.AreEqual($"Proof open: not shown is (long r) => r >= 0L in {place.File}(12,9). None of the 4 inputs tried violates the rule, which proves nothing.", clause.Reason);
         Assert.AreEqual("Prices.cs", clause.SourceFile);
         Assert.AreEqual(12, clause.SourceLine);
@@ -646,6 +646,13 @@ public sealed class ReleaseDecisionTests
         Assert.IsNull(returns.SourceFile);
 
         Assert.AreEqual("Proof open: not shown is that all clauses hold for every admitted input.", Open(new OpenParts(false, []), 0).Reason, "Each part holds on its own.");
+
+        // With the path, in the order of its decisions; the end only where the path was followed so far.
+        OpenStep Step(int line, string text, string outcome) => new(new SourcePlace(place.File, line, 13, text), outcome);
+        Assert.AreEqual($"Proof open: not shown is (long r) => r >= 0L in {place.File}(12,9) on the path where a > 0 is false (line 14) and case 2: is matched (line 17), up to line 18.",
+            Open(new OpenParts(false, [new OpenClause(place, new OpenPath([Step(14, "a > 0", "is false"), Step(17, "case 2:", "is matched")], 18))]), 0).Reason);
+        Assert.AreEqual("Proof open: not shown is that the method returns for every admitted input, without an overflow or another exception on the path where a > 0 is true (line 14).",
+            Open(new OpenParts(true, []) { Path = new OpenPath([Step(14, "a > 0", "is true")], null) }, 0).Reason);
     }
 
     [TestMethod]
@@ -978,7 +985,7 @@ public sealed class ReportFormatTests
         var doc = Document(Result("I01", ResultStatus.Unknown, Codes.ProofOpen) with { Rerun = "selvage verify --rule I01" }) with { Run = "r1" };
         var read = EvidenceJson.Read<ResultDocument>(EvidenceJson.Write(doc));
         Assert.AreEqual("r1", read.Run);
-        Assert.AreEqual(4, read.SchemaVersion);
+        Assert.AreEqual(5, read.SchemaVersion);
         Assert.AreEqual("selvage verify --rule I01", read.Results[0].Rerun);
         Assert.AreEqual(ResultStatus.Unknown, read.Results[0].Status);
         Assert.IsFalse(read.Released);

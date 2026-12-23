@@ -222,7 +222,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Call that is not allowed in a contract | `SEL1002` at the position in the expression |
 | Static field or other data in a contract that is neither reached from a parameter, `this` or the result nor a constant | `SEL1004` at the position in the expression |
 | No tried input satisfies the precondition | `SEL1003` |
-| Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the clauses that could not be shown, and how many inputs were tried |
+| Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the clauses that could not be shown, for each a path on which it is open (`on the path where a <= 0 is false (line 12), up to line 15`), and how many inputs were tried |
 | Clause in a branch, after other code, or in a method without `[Verify]` | `SEL1012`, `SEL1013` at the clause |
 | Required rule removed | `SEL4003`, when `selvage.required.json` names it |
 | Initial state of a workflow excluded by `Spec.State`, or a step into an excluded state | `SEL1014` at the condition, `SEL1015` at the step |
@@ -249,7 +249,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 | Command | Effect |
 |---|---|
 | `approve` | Records the required rules in `selvage.required.json`. With the file in the project, every build reports `SEL4003` as soon as one of these rules disappears and `SEL4004` as soon as one of their contracts is weakened or changed. |
-| `accept` | Verifies every rule (no filter) twice from scratch in separate directories and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
+| `accept` | Verifies every rule (no filter) twice from scratch in separate directories, has every proof checked by a second kernel as well ([ADR-11](docs/adr/ADR-11-second-kernel.md)), and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
 | `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SEL4002`); a DLL with ReadyToRun code is refused (`SEL4025`). Nothing is verified again, and nothing is built. |
 
 `result.json` has schema 4 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof` and, for a proof kept from an earlier run, `provenIn` with the name of that run.

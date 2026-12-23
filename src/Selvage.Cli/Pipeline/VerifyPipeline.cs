@@ -56,6 +56,9 @@ public sealed record VerifyOptions
 
     /// <summary>Keeps a proof of an earlier run whose evidence still satisfies the release decision for the current inputs and tools (ADR-09).</summary>
     public bool Reuse { get; init; }
+
+    /// <summary>Have every finished proof checked by a second kernel as well (ADR-11). A release run always does.</summary>
+    public bool SecondKernel { get; init; }
     public string ContractsConfiguration { get; init; } = Defaults.Configuration;
     public TextWriter Out { get; init; } = Console.Out;
 }
@@ -190,6 +193,7 @@ public static class VerifyPipeline
             OutDir = Path.Combine(o.OutDir, "run-" + i),
             RunId = o.RunId + "-" + i,
             Reuse = false,
+            SecondKernel = true,
             Assemblies = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal),
         }).ToList();
         File.Delete(Path.Combine(Directory.CreateDirectory(o.OutDir).FullName, "acceptance.json"));
@@ -311,6 +315,9 @@ public static class VerifyPipeline
         /// <summary>The DLLs the caller named with <c>--assembly</c>, without those the projects contributed.</summary>
         public IReadOnlyDictionary<string, string> DeclaredAssemblies { get; init; } = new Dictionary<string, string>();
 
+        /// <summary>What <see cref="CodeCatalogResult.ForeignAssemblies"/> says about the DLLs handed over.</summary>
+        public IReadOnlyList<string> ForeignAssemblies { get; init; } = [];
+
         /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name. From a contract project it holds for every assembly.</summary>
         public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
     }
@@ -414,7 +421,7 @@ public static class VerifyPipeline
         }
 
         return errors.Count == 0 && catalog is not null && toolLock is not null
-            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>() }, errors)
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [] }, errors)
             : (null, errors);
     }
 
@@ -710,6 +717,7 @@ public static class VerifyPipeline
             }
 
             Observations observations;
+            string? divergence = null;
             if (bound!.Target.IsScalar)
             {
                 if (Prober.UnreadableExample(bound.Target, rule.Examples) is { } unreadableExample)
@@ -729,6 +737,16 @@ public static class VerifyPipeline
                 }
 
                 observations = Prober.Judge(bound, parameters!, returns, rule.Examples, candidates, outcomes);
+                if (hull is not null && observations is { Counterexample: null, ExampleConflict: null })
+                {
+                    var (optimised, optimisedError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised).ConfigureAwait(false);
+                    if (optimised is null)
+                    {
+                        return Broken(optimisedError!);
+                    }
+
+                    divergence = Prober.Divergence(candidates.Select(c => string.Join(", ", c)), outcomes.Select(r => r.Text), optimised.Select(r => r.Text));
+                }
             }
             else if (rule.Examples.Count > 0)
             {
@@ -745,6 +763,16 @@ public static class VerifyPipeline
                 }
 
                 observations = ObjectProber.Judge(bound, names, source.Postconditions, source.Trace, candidates, outputs);
+                if (hull is not null && observations.Counterexample is null)
+                {
+                    var (optimised, optimisedError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised).ConfigureAwait(false);
+                    if (optimised is null)
+                    {
+                        return Broken(optimisedError!);
+                    }
+
+                    divergence = Prober.Divergence(candidates.Select(ObjectProber.Shown), outputs.Select(ObjectProber.Shown), optimised.Select(ObjectProber.Shown));
+                }
             }
             else
             {
@@ -753,6 +781,11 @@ public static class VerifyPipeline
             }
 
             evidence = evidence with { Observations = observations };
+            if (divergence is not null)
+            {
+                return Fail(ResultStatus.Error, Codes.RuntimeDiverges, divergence);
+            }
+
             if (observations.Counterexample is not null || observations.ExampleConflict is not null)
             {
                 // A refuted rule needs no proof attempt.
@@ -765,7 +798,8 @@ public static class VerifyPipeline
             return plan.Unsupported is null ? Fail(ResultStatus.Unknown, Codes.ProofOpen, uncovered) : Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, uncovered);
         }
 
-        var verified = await runner.CheckAsync(o.ProofRoot, hullPath, LeanEmitter.HullTheorem(rule.Id), ct).ConfigureAwait(false);
+        var module = o.SecondKernel ? Path.Combine(jobDirectory, "hull.olean") : null;
+        var verified = await runner.CheckAsync(o.ProofRoot, hullPath, LeanEmitter.HullTheorem(rule.Id), ct, module).ConfigureAwait(false);
         if (verified.Value is { } check)
         {
             await File.WriteAllTextAsync(Path.Combine(jobDirectory, "lean.raw.json"), check.Raw, ct).ConfigureAwait(false);
@@ -792,6 +826,17 @@ public static class VerifyPipeline
             evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, jobDirectory, ct).ConfigureAwait(false) };
         }
 
+        if (module is not null && verified.Value.Report.Verified)
+        {
+            var second = await new SecondKernel(o.Lake, o.Timeout).CheckAsync(o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id)), inputs.Lock.AllowedAxioms, ct).ConfigureAwait(false);
+            if (second.Value is not { } answer)
+            {
+                return second.Outcome == ToolOutcome.TimedOut ? Fail(ResultStatus.Unknown, Codes.Timeout, second.Diagnostic) : Fail(ResultStatus.Error, Codes.ToolFailure, second.Diagnostic);
+            }
+
+            evidence = evidence with { SecondKernel = new SecondKernelCheck { Name = answer.Name, Version = answer.Version, Exporter = answer.Exporter, ExitCode = answer.ExitCode, Output = answer.Output } };
+        }
+
         return evidence with
         {
             Verifier = ToFacts(verified.Value.Report),
@@ -811,16 +856,20 @@ public static class VerifyPipeline
         };
     }
 
+    /// <summary>How often the prover is asked at most to find the paths on which a rule is open.</summary>
+    private const int PathQuestions = 32;
+
     /// <summary>
-    /// Asks the prover about the parts of an open rule one by one: whether the method returns at all, and every postcondition. The
-    /// answers only name what is open; the rule stays unproven whatever they are.
+    /// Asks the prover about the parts of an open rule one by one: whether the method returns at all, and every postcondition; and for
+    /// each open part, decision after decision, on which path. The answers only name what is open; the rule stays unproven whatever they are.
     /// </summary>
     private static async Task<OpenParts?> OpenPartsAsync(VerifyOptions o, LeanRunner runner, IrRule bound, CodeRule source, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums, string jobDirectory, CancellationToken ct)
     {
         var path = Path.Combine(jobDirectory, "part.lean");
-        async Task<bool> Shown(IrExpr ensures)
+        var questions = PathQuestions;
+        async Task<bool> Shown(IrRule part)
         {
-            if (ProofPlan.For(new IrRule(bound.Id, bound.Target, bound.Requires, ensures, bound.Observations), source, image, token, enums).Hull is not { } hull)
+            if (ProofPlan.For(part, source, image, token, enums).Hull is not { } hull)
             {
                 return false;
             }
@@ -829,20 +878,49 @@ public static class VerifyPipeline
             return (await runner.CheckAsync(o.ProofRoot, path, LeanEmitter.HullTheorem(bound.Id), ct).ConfigureAwait(false)).Value is { Report.Verified: true };
         }
 
-        try
+        IrRule Only(IrExpr ensures) => new(bound.Id, bound.Target, bound.Requires, ensures, bound.Observations);
+
+        // Every path named was asked about as it is named, so the message never claims more than the prover refused.
+        async Task<OpenPath?> PathOf(IrExpr ensures)
         {
-            if (!await Shown(IrExpr.Bool(true)).ConfigureAwait(false))
+            var at = source.Trace?.Paths(bound);
+            for (var next = at; next is not null;)
             {
-                // Without a return no postcondition could be shown either.
-                return new OpenParts(true, []);
+                at = next;
+                next = null;
+                foreach (var branch in at.Branches())
+                {
+                    if (questions-- <= 0)
+                    {
+                        break;
+                    }
+
+                    if (!await Shown(branch.Restrict(bound, ensures)).ConfigureAwait(false))
+                    {
+                        next = branch;
+                        break;
+                    }
+                }
             }
 
-            var open = new List<SourcePlace>();
+            return at is not { Steps.Count: > 0 } ? null
+                : new OpenPath(at.Steps.Select(s => new OpenStep(new SourcePlace(s.Place.File, s.Place.Line, s.Place.Column, s.Place.Text), s.Outcome)).ToList(), at.End?.Line);
+        }
+
+        try
+        {
+            if (!await Shown(Only(IrExpr.Bool(true))).ConfigureAwait(false))
+            {
+                // Without a return no postcondition could be shown either.
+                return new OpenParts(true, []) { Path = await PathOf(IrExpr.Bool(true)).ConfigureAwait(false) };
+            }
+
+            var open = new List<OpenClause>();
             foreach (var (condition, place) in source.Postconditions)
             {
-                if (source.Postconditions.Count == 1 || !await Shown(condition).ConfigureAwait(false))
+                if (source.Postconditions.Count == 1 || !await Shown(Only(condition)).ConfigureAwait(false))
                 {
-                    open.Add(new SourcePlace(place.File, place.Line, place.Column, place.Text));
+                    open.Add(new OpenClause(new SourcePlace(place.File, place.Line, place.Column, place.Text), await PathOf(condition).ConfigureAwait(false)));
                 }
             }
 
@@ -890,7 +968,7 @@ public static class VerifyPipeline
     }
 
     /// <summary>Everything a run writes for one rule.</summary>
-    private static readonly string[] JobFiles = ["evidence.json", "subject.json", "hull.lean", "part.lean", "lean.raw.json", "lean.stderr.txt", "probe-input.txt"];
+    private static readonly string[] JobFiles = ["evidence.json", "subject.json", "hull.lean", "hull.olean", "kernel.export", "kernel.json", "part.lean", "lean.raw.json", "lean.stderr.txt", "probe-input.txt"];
 
     /// <summary>The directories in which a run left evidence.</summary>
     private static List<string> JobDirectories(string profileDirectory)
@@ -1017,7 +1095,7 @@ public static class VerifyPipeline
     {
         var directory = ProfileDirectory(o);
         var bundles = new List<EvidenceBundle>();
-        var problems = new List<string>();
+        var problems = new List<string>(inputs.ForeignAssemblies);
         if (Directory.Exists(directory))
         {
             foreach (var jobDirectory in Directory.EnumerateDirectories(directory).Order(StringComparer.Ordinal))
@@ -1086,6 +1164,7 @@ public static class VerifyPipeline
             NativeCode = delivered.Where(d => HasNativeCode(d.Value.Image)).Select(d => d.Key).ToHashSet(StringComparer.Ordinal),
             ExpectedProofs = ExpectedProofs(o, inputs, delivered),
             InputProblems = problems,
+            SecondKernel = o.SecondKernel,
             Lock = inputs.Lock,
             ContractDigests = inputs.Contracts.Digests,
             ProofTreeSha256 = ProofTreeDigest(o.ProofRoot),

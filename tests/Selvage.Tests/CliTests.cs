@@ -271,6 +271,7 @@ public sealed class ProberDetailTests
                 public static int UsesDependency(int a) => ProbeDep.Helper.Inc(a);
                 public static int UsesMissing(int a) => ProbeGone.Helper.Inc(a);
                 internal static int Hidden(int a) => -a;
+                public static int Setting(int a) => a > 1 && Environment.GetEnvironmentVariable("DOTNET_TieredCompilation") == "0" ? 0 : a;
                 public static class Inner { public static int One() => 1; }
             }
         }
@@ -410,11 +411,15 @@ public sealed class ProberDetailTests
     }
 
     private static async Task<(IReadOnlyList<Prober.Outcome>? Outcomes, string? Error)> Execute(string method, IReadOnlyList<IrType> parameters, TimeSpan timeout, params string[][] inputs)
+        => await Execute(method, parameters, timeout, null, inputs);
+
+    private static async Task<(IReadOnlyList<Prober.Outcome>? Outcomes, string? Error)> Execute(string method, IReadOnlyList<IrType> parameters, TimeSpan timeout,
+        IReadOnlyDictionary<string, string?>? environment, string[][] inputs)
     {
         var work = Directory.CreateTempSubdirectory("selvage-probe").FullName;
         try
         {
-            var result = await Prober.ExecuteAsync(_subject, "Probe.Subject", method, parameters.Select(p => p.ToString()).ToList(), inputs, work, timeout, CancellationToken.None);
+            var result = await Prober.ExecuteAsync(_subject, "Probe.Subject", method, parameters.Select(p => p.ToString()).ToList(), inputs, work, timeout, CancellationToken.None, environment);
             Assert.AreEqual(string.Join('\n', inputs.Select(i => string.Join(' ', i))), string.Join('\n', File.ReadAllLines(Path.Combine(work, "probe-input.txt"))));
             return result;
         }
@@ -430,6 +435,18 @@ public sealed class ProberDetailTests
         var (outcomes, error) = await Execute("Add", [IrType.Int64, IrType.Int64], TimeSpan.FromMinutes(2), ["1", "2"], ["9223372036854775807", "1"]);
         Assert.IsNull(error);
         CollectionAssert.AreEqual(new[] { new Prober.Outcome(true, "3"), new Prober.Outcome(false, "throw System.OverflowException") }, outcomes!.ToArray());
+    }
+
+    [TestMethod]
+    public async Task ResultThatChangesWithOptimisedCodeIsADivergence()
+    {
+        string[][] inputs = [["1"], ["2"], ["3"]];
+        var (first, _) = await Execute("Setting", [IrType.Int32], TimeSpan.FromMinutes(2), null, inputs);
+        var (second, _) = await Execute("Setting", [IrType.Int32], TimeSpan.FromMinutes(2), Prober.Optimised, inputs);
+
+        string? Compare(IReadOnlyList<Prober.Outcome>? a, IReadOnlyList<Prober.Outcome>? b) => Prober.Divergence(inputs.Select(i => i[0]), a!.Select(o => o.Text), b!.Select(o => o.Text));
+        StringAssert.StartsWith(Compare(first, second), "Input (2): the DLL returns 2 with the default settings of the runtime and returns 0 with optimised code.");
+        Assert.IsNull(Compare(second, second));
     }
 
     [TestMethod]

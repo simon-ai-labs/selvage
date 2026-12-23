@@ -9,7 +9,7 @@ namespace Selvage.Evidence;
 /// </summary>
 public sealed record JobEvidence
 {
-    public const string SchemaId = "selvage.evidence/4";
+    public const string SchemaId = "selvage.evidence/5";
 
     [JsonRequired] public string Schema { get; init; } = "";
     [JsonRequired] public string Rule { get; init; } = "";
@@ -41,6 +41,9 @@ public sealed record JobEvidence
 
     /// <summary>For an open proof: the parts of the rule that the prover does not accept even on their own.</summary>
     public OpenParts? Open { get; init; }
+
+    /// <summary>What a second kernel said about the finished proof (ADR-11). Null: it was not asked.</summary>
+    public SecondKernelCheck? SecondKernel { get; init; }
 
     /// <summary>Pipeline failure before or outside the verifier.</summary>
     public PipelineFailure? Failure { get; init; }
@@ -132,10 +135,64 @@ public sealed record Counterexample
         => actual.StartsWith("throw ", StringComparison.Ordinal) ? "throws " + actual["throw ".Length..] : "returns " + actual;
 }
 
+/// <summary>
+/// The answer of a second kernel, unchanged. There is no field that says "accepted": <see cref="Problem"/> derives it from the answer,
+/// which has to name the required theorem, the DLL it is about and no axiom that is not allowed.
+/// </summary>
+public sealed record SecondKernelCheck
+{
+    [JsonRequired] public string Name { get; init; } = "";
+    [JsonRequired] public string Version { get; init; } = "";
+    [JsonRequired] public string Exporter { get; init; } = "";
+    [JsonRequired] public int ExitCode { get; init; }
+
+    /// <summary>What it printed: after a success the statement and the axioms, otherwise its message.</summary>
+    [JsonRequired] public string Output { get; init; } = "";
+
+    /// <summary>The definitions the kernel has to print back for a proof.</summary>
+    public static IReadOnlyList<string> Shown(string theorem) => [theorem, Digest(theorem)];
+
+    /// <summary>Why the answer is no acceptance of this theorem about this DLL. Null: it is one.</summary>
+    public string? Problem(string theorem, string assemblySha256, IReadOnlyCollection<string> allowedAxioms)
+    {
+        if (ExitCode != 0)
+        {
+            return $"it ended with code {ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)}: {Output}";
+        }
+
+        var space = theorem[..Math.Max(theorem.LastIndexOf('.'), 0)];
+        var parts = Output.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(p => string.Join(' ', p.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(p => p.Length > 0).ToList();
+        string[] models = ["Selvage.Contract", "Selvage.Program.Contract"];
+        if (parts.Count < 2 || !models.Any(m => parts[0] == $"theorem {theorem} : {m}.Obligation {space}.contract {space}.Extracted.body := _")
+            || parts[1] != $"def {Digest(theorem)} : String := \"{assemblySha256}\"")
+        {
+            return "its answer does not name the required statement about this DLL";
+        }
+
+        return parts.Skip(2).FirstOrDefault(p => !allowedAxioms.Any(a => p.StartsWith($"axiom {a} ", StringComparison.Ordinal) || p.StartsWith($"axiom {a}.{{", StringComparison.Ordinal))) is { } other
+            ? "it names something other than the allowed axioms: " + other : null;
+    }
+
+    private static string Digest(string theorem) => theorem[..Math.Max(theorem.LastIndexOf('.'), 0)] + ".Extracted.assemblySha256";
+}
+
 /// <summary>What stayed open. It only serves the message.</summary>
 /// <param name="Return">It is not shown that the method returns for every admitted input.</param>
 /// <param name="Clauses">The postconditions that are not shown.</param>
-public sealed record OpenParts([property: JsonRequired] bool Return, [property: JsonRequired] List<SourcePlace> Clauses);
+public sealed record OpenParts([property: JsonRequired] bool Return, [property: JsonRequired] List<OpenClause> Clauses)
+{
+    /// <summary>A path on which it is not shown that the method returns.</summary>
+    public OpenPath? Path { get; init; }
+}
+
+/// <summary>A postcondition that is not shown, with a path on which it is not, if the source text names one.</summary>
+public sealed record OpenClause([property: JsonRequired] SourcePlace Place, OpenPath? Path);
+
+/// <summary>A path through the method: its decisions in order, and the line at which it leaves the method if it was followed that far.</summary>
+public sealed record OpenPath([property: JsonRequired] List<OpenStep> Steps, int? End);
+
+/// <summary>A decision and how it went, for example <c>is true</c>.</summary>
+public sealed record OpenStep([property: JsonRequired] SourcePlace Place, [property: JsonRequired] string Outcome);
 
 /// <summary>A place in the source text.</summary>
 public sealed record SourcePlace(string File, int Line, int Column, string Text);
@@ -182,15 +239,18 @@ public sealed record RuleResult
 
     /// <summary>The earlier run in which Lean accepted a proof that is not fresh.</summary>
     public string? ProvenIn { get; init; }
+
+    /// <summary>Name and version of the second kernel that accepted the proof as well. Null: it was not asked.</summary>
+    public string? SecondKernel { get; init; }
 }
 
 /// <summary>Selvage's own release report (result.json). Independent of Lean's output format.</summary>
 public sealed record ResultDocument
 {
-    public const string SchemaId = "selvage.result/4";
+    public const string SchemaId = "selvage.result/5";
 
     [JsonRequired] public string Schema { get; init; } = "";
-    public int SchemaVersion { get; init; } = 4;
+    public int SchemaVersion { get; init; } = 5;
     public string? Run { get; init; }
     [JsonRequired] public string CatalogVersion { get; init; } = "";
     [JsonRequired] public string Profile { get; init; } = "";
