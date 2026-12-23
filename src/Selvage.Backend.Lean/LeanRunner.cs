@@ -20,6 +20,9 @@ public sealed record VerifyReport
     public string? Statement { get; init; }
     public IReadOnlyList<string> Axioms { get; init; } = [];
     public string? AssemblySha256 { get; init; }
+
+    /// <summary>The file also proves that the precondition can be met.</summary>
+    public bool Satisfiable { get; init; }
     public string? FailureKind { get; init; }
     public string? FailureMessage { get; init; }
     public string? FailureFile { get; init; }
@@ -141,6 +144,81 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     }
 
     /// <summary>
+    /// Which of these theorems Lean accepts with exactly this statement and allowed axioms only. For questions whose answer decides no
+    /// rule: every other outcome is a no. An error in one theorem says nothing about the others; a failed one rests on <c>sorryAx</c>.
+    /// </summary>
+    public async Task<IReadOnlyList<bool>> ProvenAsync(string proofRoot, string file, IReadOnlyList<(string Theorem, string Statement)> theorems, IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(theorems);
+        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false);
+        return theorems.Select(t => p is { Started: true, TimedOut: false } && Proves(p.StandardOutput, t.Theorem, t.Statement, allowedAxioms)).ToList();
+    }
+
+    /// <summary>The same question about the output of Lean.</summary>
+    public static bool Proves(string output, string theorem, string statement, IReadOnlyCollection<string> allowedAxioms)
+    {
+        List<JsonObject> messages;
+        try
+        {
+            messages = Messages(output);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
+        var said = messages.Where(m => Text(m, "severity") == "information").Select(m => Text(m, "data") ?? "").ToList();
+        return said.Exists(d => Whitespace().Replace(d, " ") == $"{theorem} : {statement}")
+            && said.Select(d => AxiomsMessage().Match(d)).FirstOrDefault(m => m.Success && m.Groups[1].Value == theorem) is { } axioms
+            && axioms.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).All(allowedAxioms.Contains);
+    }
+
+    /// <summary>
+    /// The assignment that the SAT solver of Lean names for the question in the file, by position of the input. Empty for every other outcome: no answer is not
+    /// an answer.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<int, ulong>> AskAsync(string proofRoot, string file, CancellationToken ct = default)
+    {
+        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false);
+        return p is { Started: true, TimedOut: false } ? Assignment(p.StandardOutput) : new Dictionary<int, ulong>();
+    }
+
+    [GeneratedRegex(@"^input(\d{1,3}) = (\d{1,20})#64$", RegexOptions.Multiline)]
+    private static partial Regex AssignedInput();
+
+    /// <summary>The assignment in the output of Lean.</summary>
+    public static IReadOnlyDictionary<int, ulong> Assignment(string output)
+    {
+        try
+        {
+            var found = Messages(output).Select(m => Text(m, "data") ?? "").FirstOrDefault(d => d.StartsWith("The prover found a counterexample", StringComparison.Ordinal)) ?? "";
+            return AssignedInput().Matches(found).ToDictionary(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), m => ulong.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
+        }
+        catch (Exception e) when (e is FormatException or OverflowException or ArgumentException)
+        {
+            return new Dictionary<int, ulong>();
+        }
+    }
+
+    private static List<JsonObject> Messages(string output)
+    {
+        var messages = new List<JsonObject>();
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            try
+            {
+                messages.Add(JsonNode.Parse(line) as JsonObject ?? throw new FormatException("A message of Lean is not an object."));
+            }
+            catch (JsonException e)
+            {
+                throw new FormatException("A message of Lean is no JSON: " + e.Message, e);
+            }
+        }
+
+        return messages;
+    }
+
+    /// <summary>
     /// The required statement for a hull theorem, as Lean prints it with line breaks folded: the
     /// obligation of the contract about the extracted body, both from the namespace of the theorem.
     /// </summary>
@@ -176,19 +254,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         var checkLine = Number(root, "checkLine") ?? throw new FormatException("checkLine is missing.");
         var exitCode = Number(root, "exitCode") ?? throw new FormatException("exitCode is missing.");
         var output = Text(root, "output") ?? throw new FormatException("output is missing.");
-        var messages = new List<JsonObject>();
-        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            try
-            {
-                messages.Add(JsonNode.Parse(line) as JsonObject ?? throw new FormatException("A message of Lean is not an object."));
-            }
-            catch (JsonException e)
-            {
-                throw new FormatException("A message of Lean is no JSON: " + e.Message, e);
-            }
-        }
-
+        var messages = Messages(output);
         if (messages.FirstOrDefault(m => Text(m, "severity") == "error") is { } error)
         {
             var data = Text(error, "data") ?? "";
@@ -235,10 +301,27 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             throw new FormatException("The assembly digest has an unknown format or belongs to a different extraction.");
         }
 
-        var axioms = AxiomsMessage().Match(At(2, "axiom lists"));
-        if (!axioms.Success || axioms.Groups[1].Value != theorem)
+        List<string> Axioms(int offset, string about)
         {
-            throw new FormatException("The axiom list has an unknown format or names a different theorem.");
+            var list = AxiomsMessage().Match(At(offset, "axiom lists"));
+            return list.Success && list.Groups[1].Value == about
+                ? [.. list.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]
+                : throw new FormatException("The axiom list has an unknown format or names a different theorem.");
+        }
+
+        // Without these two messages the file does not claim that the precondition can be met.
+        var axioms = Axioms(2, theorem);
+        var satisfiable = messages.Exists(m => Text(m, "severity") == "information" && m["pos"] is JsonObject pos && Number(pos, "line") > checkLine + 2);
+        if (satisfiable)
+        {
+            var witness = Space(theorem) + ".satisfiable";
+            var shown = Whitespace().Replace(At(3, "statements about the precondition"), " ");
+            if (shown != $"{witness} : {Space(theorem)}.contract.Satisfiable" && shown != $"{witness} : {Space(theorem)}.contract.Satisfiable {Space(theorem)}.Extracted.body")
+            {
+                throw new FormatException("The statement about the precondition is not the required one.");
+            }
+
+            axioms.AddRange(Axioms(4, witness));
         }
 
         return new VerifyReport
@@ -248,9 +331,8 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             Theorem = theorem,
             Statement = statement,
             AssemblySha256 = digest.Groups[2].Value,
-            Axioms = axioms.Groups[2].Success
-                ? axioms.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Order(StringComparer.Ordinal).ToList()
-                : [],
+            Satisfiable = satisfiable,
+            Axioms = axioms.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(),
         };
     }
 

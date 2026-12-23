@@ -47,6 +47,7 @@ public static class Constants
         public const string Required = "required";
         public const string Reuse = "reuse";
         public const string SecondKernel = "second-kernel";
+        public const string NoHints = "no-hints";
         public const string Rule = "rule";
         public const string Run = "run";
         public const string Timeout = "timeout";

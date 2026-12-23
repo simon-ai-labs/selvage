@@ -227,6 +227,17 @@ public static class Prober
         return (lines, null);
     }
 
+    /// <summary>The names of the parameter types in a canonical signature.</summary>
+    public static IReadOnlyList<string> TypeNames(string signature)
+    {
+        var inner = signature[(signature.IndexOf('(') + 1)..^1];
+        return inner.Length == 0 ? [] : inner.Split(',');
+    }
+
+    /// <summary>For every parameter the values its enum names; none for another type.</summary>
+    public static IReadOnlyList<IReadOnlyList<long>> Members(string signature, IReadOnlyDictionary<string, EnumFact> enums)
+        => TypeNames(signature).Select(n => enums.TryGetValue(n, out var fact) ? fact.Values : []).ToList();
+
     /// <summary>
     /// Boundary values per type, constants of the contract with their neighbours, all catalog values and, for an enum parameter, its
     /// members (<paramref name="members"/>) besides the values without a name. Then, in addition and up to the same limit, inputs with the
@@ -249,11 +260,19 @@ public static class Prober
     {
         var constants = Constants(rule, code);
         var perParameter = new List<List<string>>();
+        var small = SmallRanges.Of(rule);
         foreach (var (type, index) in rule.Target.Parameters.Select((t, i) => (t, i)))
         {
             if (type == IrType.Bool)
             {
                 perParameter.Add(["false", "true"]);
+                continue;
+            }
+
+            if (small is not null)
+            {
+                // Few enough to try every one of them.
+                perParameter.Add(Enumerable.Range(0, (int)(small[index].High - small[index].Low) + 1).Select(n => (small[index].Low + n).ToString(CultureInfo.InvariantCulture)).ToList());
                 continue;
             }
 
@@ -388,6 +407,24 @@ public static class Prober
     /// <summary>Whether the precondition of the rule admits the input; only then the rule says something about it.</summary>
     public static bool InDomain(IrRule rule, IReadOnlyList<string> args)
         => rule.Requires is null || IrEvaluator.Evaluate(rule.Requires, args.Select((a, i) => ToValue(rule.Target.Parameters[i], a)).ToList(), null).IsTrue;
+
+    /// <summary>
+    /// The input that a SAT solver named (<c>Selvage.Program.Oracle</c>), in the notation of the search. Null if it named none, or one that is
+    /// no value of its type. It is a guess: only the DLL says whether it violates the rule. An input the solver leaves out does not matter to it.
+    /// </summary>
+    public static IReadOnlyList<string>? Suggested(IReadOnlyDictionary<int, ulong> answer, IReadOnlyList<IrType> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        ArgumentNullException.ThrowIfNull(parameters);
+        if (answer.Count == 0)
+        {
+            return null;
+        }
+
+        var values = parameters.Select((type, i) => (Type: type, Value: unchecked((long)answer.GetValueOrDefault(i)))).ToList();
+        return values.Exists(v => v.Type == IrType.Bool && v.Value is not (0 or 1) || v.Type == IrType.Int32 && v.Value != (int)v.Value) ? null
+            : values.Select(v => v.Type == IrType.Bool ? (v.Value == 1 ? "true" : "false") : v.Value.ToString(CultureInfo.InvariantCulture)).ToList();
+    }
 
     /// <summary>
     /// Compares the executions with the contract and the examples. <paramref name="rule"/> is null

@@ -10,7 +10,9 @@ The .NET runtime compiles a method as a whole. If an instruction on any reachabl
 example a `ret` with an empty stack, it refuses the method with `InvalidProgramException` for every input.
 The model of ADR-04 judged one run at a time. A rule whose precondition excludes the invalid path was
 therefore provable, although every call throws. Random damaged programs, run in the model and on the
-runtime, showed this. C# compilers do not write such bodies; a hand-made or damaged DLL can contain one.
+runtime, showed this. A hand-made or damaged DLL can contain such
+a body. A C# compiler rarely writes one, but it does: that of SDK 11.0.100 ends a `switch` over list patterns that covers every case without a default
+(`SwitchStatementExhaustiveness_01` in the tests of Roslyn) with a jump behind the last instruction, and every call throws `InvalidProgramException`.
 
 ## Decision
 

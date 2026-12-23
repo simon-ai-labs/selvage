@@ -19,7 +19,7 @@ public sealed class ArchitectureTests
     {
         var used = TypesUsedFrom(typeof(Reports).Assembly.Location, "Selvage.Evidence");
         Assert.Contains("ResultDocument", used, "The search finds the references.");
-        string[] allowed = ["ResultDocument", "RuleResult", "Counterexample", "SubjectIdentity", "ToolIdentity", "ResultStatus", "EvidenceLevel", "EvidenceJson", "ExitCodes"];
+        string[] allowed = ["ResultDocument", "RuleResult", "Counterexample", "SubjectIdentity", "ToolIdentity", "ResultStatus", "EvidenceLevel", "EvidenceJson", "ExitCodes", "Hint", "SourcePlace"];
         Assert.IsEmpty(used.Except(allowed), string.Join(", ", used.Except(allowed)));
     }
 }

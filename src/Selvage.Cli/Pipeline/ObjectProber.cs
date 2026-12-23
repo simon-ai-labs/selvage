@@ -129,7 +129,7 @@ public static class ObjectProber
         return true;
     }
 
-    private static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || type.StartsWith("System.Collections.Generic.List`1<", StringComparison.Ordinal);
+    internal static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || type.StartsWith("System.Collections.Generic.List`1<", StringComparison.Ordinal);
 
     private static string Index(int at) => at.ToString(System.Globalization.CultureInfo.InvariantCulture);
 

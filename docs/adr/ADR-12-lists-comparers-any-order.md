@@ -44,6 +44,8 @@ compiler emits in [dotnet/roslyn](https://github.com/dotnet/roslyn) and in compi
 - **Trust base.** `Model.lean`, `Paths.lean` and `Rule.lean` change; that the methods of .NET behave as in the table is the new assumption
   A19 ([assumptions](../assumptions.md)). `Decode.lean`, the axioms and the toolchain lock are unchanged. `Observe.lean` and `Count.lean` are new and proven.
 - **Compared with the runtime.** `ProgramModelTests` runs methods over lists, compiled in Release and Debug, in the model and on the .NET runtime.
+- **Preconditions and small ranges.** The input that shows that a precondition can be met (`Satisfiable.lean`) may hold lists; Lean checks that
+  a list stands where the method has a list. A program that calls one of these methods of .NET is never proven by `small-range`, because the call uses the heap.
 - **Counterexamples.** The search makes lists as it makes arrays: null, up to three entries, the same list twice, equal lists with one place changed.
 - **Covered:** `for` and `while` with an index over a `List<T>`; `SequenceEqual` on two arrays or two lists with a comparer that the method makes with
   `EqualityComparer<T>.Create` from a method or a lambda without captured variables; in any order, a loop that compares the numbers of a counting method.

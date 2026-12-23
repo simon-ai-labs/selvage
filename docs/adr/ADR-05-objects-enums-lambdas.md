@@ -63,7 +63,15 @@ with every method, constructor, override and lambda it can reach in the same ass
   for all stored fields of a sealed class ([structural comparison](../structural-comparison.md)). `Spec.Ensures(() => ...)` is for methods without a result.
 - **Start.** The theorem quantifies over every heap of the right types: any field values, `null` wherever a reference is,
   and any two references to the same object. Only `this` is not `null`.
-- **Strategy.** Finite cases keep the strategies `bool-cases` and `transition-cases` of ADR-04. Everything else gets the
+- **Question to a SAT solver.** If the proof of a rule about numbers stays open and the search found nothing, the conditions are given to
+  `bv_decide` as a statement about bit vectors (`Selvage.Program.Oracle`), for at most 20 seconds. The input in its answer is run on the DLL; the
+  translation is not proven, and neither a wrong nor a missing answer can change more than the time a run takes. Rules about
+  objects are not asked about. `bv_decide` never proves a rule: it rests on an axiom that `SEL4008` rejects.
+- **Strategy.** Finite cases keep the strategies `bool-cases` and `transition-cases` of ADR-04. If the types and the precondition
+  leave at most 256 inputs of a static method on numbers, `small-range` runs the program in the kernel for each of them
+  (`Selvage.Program.byCases`). Lean computes the ranges from the precondition itself (`span`), and `run_free` shows that a program without
+  access to objects runs the same on every heap. Measured with Lean 4.37.1: 11 ms and 2 MB for a case of 15 instructions, hence
+  the limit; where the paths could be followed as well, cases times instructions stay below 16384. Everything else gets the
   strategy `program`, chosen by signature and body. It follows at most 512 paths. The third strategy of ADR-04, `paths`, was
   removed after 1.0.0: it left rules with negative constants open, reached the limit of Lean depending on the order of
   conditions, and its memory grew with the value of a constant. `program` proves these rules.
@@ -119,7 +127,11 @@ reproduced with Selvage.
 - **The IL shape is no contract** of the compiler: `a && (b || c)` is compiled to one branch and an
   `or`. This is why case splits should come from the IL.
 - **ILVerify** can run in CI as a second opinion on type safety. It reports no null dereference, and
-  its silence proves nothing; it does not become part of the product.
+  its silence proves nothing; it does not become part of the product. Its test files do: they are a self-test of extractor and path check
+  (`IlVerificationTests`, `ProgramModelTests`). They showed that the model ran on where the runtime throws because a method has no access to a member;
+  the extractor refuses such code now.
+- **The shapes of the compiler.** `eng/conformance/roslyn` compiles the sources of Roslyn's IL tests with a chosen version of the compiler and lists
+  which methods Selvage accepts. Two such lists are compared before the compiler is updated; it is not part of the build.
 
 ## Traps
 
@@ -141,8 +153,8 @@ reproduced with Selvage.
   unchecked addition is now proven or refuted. Reasons in `SEL1101` name the method and the construct.
 - **Outside, and reported as such:**
   - types: structs, record structs, interfaces, generic classes, strings, collections and arrays except those of [ADR-10](ADR-10-arrays-and-loops.md) and [ADR-12](ADR-12-lists-comparers-any-order.md), floating point;
-  - control flow: recursion, and loops except the comparison of two arrays or lists in ADR-10 and ADR-12 (open, `SEL3001` or `SEL4010`), exception handlers, exceptions as a result;
-  - calls: into .NET itself (also `ArgumentNullException.ThrowIfNull`), except to make an exception that is thrown and the four methods of ADR-12;
+  - control flow: loops and recursion outside `small-range`, except the comparison of two arrays or lists in ADR-10, ADR-12 and ADR-13 (open, `SEL3001` or `SEL4010`), exception handlers, exceptions as a result;
+  - calls: into .NET itself (also `ArgumentNullException.ThrowIfNull`), except to make an exception that is thrown and the methods of ADR-12 and ADR-13;
     virtual calls on an object whose class is not fixed; explicit or covariant overrides; generic methods;
   - delegates: as parameters or in fields of a parameter, of another type than `Action`, `Func` or one of the assembly, or
     to a method of another assembly; local functions that capture variables;

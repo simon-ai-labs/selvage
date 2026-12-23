@@ -273,4 +273,93 @@ example : True := by
   fail_if_success (refine ignore (p := (listsRule equalNumbers true).Obligation (anyOrderImage 0x16 0x18)) ?_; sel_program 80; done)
   trivial
 
+/-! A start named as data, for `requires a.N > 5` on a cell. -/
+
+private def above (observed : Place) : Contract where
+  params := [cell, .bool]
+  returns := none
+  observe := [.value observed .int64]
+  requires := .binary .gt false (.param 0 .int64) (.const (.int64 5))
+  ensures := .const (.bool true)
+private def anyCell : Contract := ⟨[cell], none, [], [], .const (.bool true), .const (.bool true)⟩
+private def withStatics : Image := { image 20 with statics := [(40, .instance 1), (41, .cache 25 true)] }
+private def meets (s : Start) (c : Contract := above ⟨.arg 0, [10], true⟩) (i : Image := image 20) : Bool := s.check c i
+
+example : (above ⟨.arg 0, [10], true⟩).Satisfiable (image 20) := Start.satisfies ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6))])], [], []⟩ (by decide +kernel)
+-- The value does not satisfy the clause; null has no field; a derived class will do.
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 5))])], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref none, .num (.i32 1)], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(2, [(10, .num (.i64 6))])], [], []⟩ = true := by decide +kernel
+-- Wrong types: of an argument, of a field, a reference to nothing, too few arguments, an unknown class.
+example : meets ⟨[.ref (some 0), .num (.i32 2)], [(1, [(10, .num (.i64 6))])], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .num (.i32 0))])], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .ref (some 1))])], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0)], [(1, [(10, .num (.i64 6))])], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(3, [(10, .num (.i64 6))])], [], []⟩ = false := by decide +kernel
+-- `this` is never null, and a static field that always holds an object is not null either.
+example : meets ⟨[.ref none], [], [], []⟩ anyCell (image 22) = false := by decide +kernel
+example : meets ⟨[.ref none], [], [], []⟩ anyCell (image 20) = true := by decide +kernel
+example : meets ⟨[.ref none], [], [], []⟩ anyCell withStatics = false := by decide +kernel
+example : meets ⟨[.ref none], [(1, [])], [(40, .ref (some 0))], []⟩ anyCell withStatics = true := by decide +kernel
+
+-- Arrays lie behind the objects: a precondition about the entries, entries of the wrong type, another type of entry, a missing array.
+private def sameNumbers : Contract := { numbersRule equalNumbers with requires := .param 0 .bool }
+private def arrays (args : List Value) (made : List (Bool × Kind × List Value)) (c : Contract := sameNumbers) : Bool :=
+  Start.check ⟨args, [], [], made⟩ c (numbersImage 0x16 0x17)
+private def seven : List Value := [.num (.i32 7)]
+
+example : sameNumbers.Satisfiable (numbersImage 0x16 0x17) :=
+  Start.satisfies ⟨[.ref (some 0), .ref (some 1)], [], [], [(false, .int32, [.num (.i32 7)]), (false, .int32, [.num (.i32 7)])]⟩ (by decide +kernel)
+example : arrays [.ref none, .ref none] [] = true := by decide +kernel
+example : arrays [.ref (some 0), .ref none] [(false, .int32, seven)] = false := by decide +kernel
+example : arrays [.ref (some 0), .ref (some 1)] [(false, .int32, seven), (false, .int32, [])] = false := by decide +kernel
+example : arrays [.ref (some 0), .ref (some 0)] [(false, .int32, [.num (.i64 7)])] = false := by decide +kernel
+example : arrays [.ref (some 0), .ref (some 0)] [(false, .int64, [.num (.i64 7)])] = false := by decide +kernel
+example : arrays [.ref (some 0), .ref (some 0)] [] = false := by decide +kernel
+
+-- A list is no array, and the other way round.
+private def someLists (list : Bool) : Bool :=
+  Start.check ⟨[.ref (some 0), .ref (some 0)], [], [], [(list, .int32, seven)]⟩ (listsRule equalNumbers false) (sequenceImage 1)
+example : someLists true = true := by decide +kernel
+example : someLists false = false := by decide +kernel
+example : arrays [.ref (some 0), .ref (some 0)] [(true, .int32, seven)] = false := by decide +kernel
+
+/-! Comparing contracts: `result = a.N + 1` for `a.N > 5`, stronger and weaker. -/
+
+private def promise (pre post : Expr) : Contract := ⟨[cell], some .int64, [.value ⟨.arg 0, [10], true⟩ .int64, .value ⟨.arg 0, [10], false⟩ .int64], [], pre, post⟩
+private def least (n : Int) : Expr := .binary .gt false (.param 0 .int64) (.const (.int64 (BitVec.ofInt 64 n)))
+private def next : Expr := .binary .eq false (.result .int64) (.binary .add true (.param 0 .int64) (.const (.int64 1)))
+private def unchanged : Expr := .binary .eq false (.param 0 .int64) (.param 1 .int64)
+
+private def old : Contract := promise (least 5) next
+private def wider : Contract := promise (least 4) next
+private def stronger : Contract := promise (least 5) (.binary .and false next unchanged)
+private def readsAfter : Contract := promise (.binary .gt false (.param 1 .int64) (.const (.int64 5))) next
+example : Refines wider old := by unfold wider old promise least next; sel_refines
+example : Refines stronger old := by unfold stronger old promise least next unchanged; sel_refines
+-- The other way round something is missing.
+example : ¬ Refines old wider := fun h =>
+  absurd (h.2 [.int64 5, .int64 5] none rfl (by intro i o v ho hv; match i, ho, hv with
+    | 0, ho, hv => cases ho; cases hv; exact .inl rfl
+    | 1, ho, hv => cases ho; cases hv; exact .inl rfl) (by intro v h; cases h) (by decide +kernel)).1 (by decide +kernel)
+example : comparable readsAfter old = false := by decide +kernel
+-- Contracts about the entries of arrays are not compared.
+example : comparable (numbersRule equalNumbers) (numbersRule equalNumbers) = false := by decide +kernel
+
+/-! Every case is run: the intervals a precondition leaves, and what they do not use. -/
+
+private def at0 (op : Op2) (n : Int) : Expr := .binary op false (.param 0 .int32) (.const (.int32 (BitVec.ofInt 32 n)))
+example : span 0 (.binary .and false (at0 .ge 1) (at0 .lt 13)) = (1, 12) := by decide +kernel
+example : span 0 (.binary .or false (at0 .eq 7) (at0 .eq 3)) = (3, 7) := by decide +kernel
+example : span 0 (.binary .lt false (.const (.int32 5)) (.param 0 .int32)) = (6, always.2) := by decide +kernel
+example : span 1 (at0 .eq 3) = always := by decide +kernel
+example : Kind.int32.values (-1, 1) = [.num (.i32 (-1)), .num (.i32 0), .num (.i32 1)] := by decide +kernel
+example : (Kind.int32.values (2 ^ 31 - 1, 2 ^ 40)).length = 1 := by decide +kernel
+
+-- Arrays are no small range, whatever the rule says about them.
+example : (load (numbersImage 0x16 0x17)).any (allCases (numbersRule equalNumbers) · 80) = false := by decide +kernel
+
+-- A call that reads the heap is no small range either, although it is a plain `call`.
+example : (load (sequenceImage 1)).any (fun p => p.image.externals.all (·.2.isFree)) = false := by decide +kernel
+
 end Selvage.Program.Examples

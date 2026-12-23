@@ -347,24 +347,27 @@ The analyzer reports what it cannot bind, at the position in the expression:
 \section{Proof strategies}\label{sec:strategies}
 
 Selvage chooses a strategy by signature and body. The names are the identifiers that appear in
-\code{result.json}.
+\code{result.json}. For a method proven with one of the last two, information follows about branches no admitted input takes
+(\code{SEL5001}) and checked arithmetic that never overflows (\code{SEL5002}); \code{--no-hints} switches it off, and no result depends on it.
 
 \begin{labstable}{P{30mm}P{46mm}L}
   \labsheadrow\thc{Strategy} & \thc{For} & \thc{How}\\
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
+  \code{small-range} & Static methods on numbers and \code{bool} whose types and precondition leave at most 256 inputs, without access to objects & Runs the compiled method in the kernel for every input, also through loops and products.\\
   \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, two arrays or lists compared with \code{Spec.SameValues} or \code{Spec.SameValuesInAnyOrder} & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths. What is left is linear arithmetic.\\
 \end{labstable}
 
 \subsection{Outside the automation}
 
-The following stays open, and the build reports \code{SEL3001} with the clauses that could not be
+If a proof about numbers stays open, the SAT solver that comes with Lean is asked for an input that violates the rule. Only an
+input that the DLL confirms is reported, as \code{SEL2001}. The following stays open, and the build reports \code{SEL3001} with the clauses that could not be
 shown, or \code{SEL1101} if the method is outside the model:
 
 \begin{itemize}
   \item division, and anything about a product of two variables beyond its equality with the same
         product;
-  \item loops other than the comparison of two arrays or lists, recursion, calls into .NET (except \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, and \code{Enumerable.Reverse} on two \code{int} arrays) and into other assemblies, exception handlers;
+  \item loops and recursion over more than a small range, except the comparison of two arrays or lists, calls into .NET (except \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, and \code{Enumerable.Reverse} on two \code{int} arrays) and into other assemblies, exception handlers;
   \item structs, interfaces, strings, other arrays and collections, and floating point;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.
@@ -420,7 +423,7 @@ When several are present, exit code 4 takes precedence over 2, and 2 over 3.
   Code violates the rule & \code{SEL2001} at the reached \code{return} line, with the inputs by parameter name, the actual value or the exception, and the violated postcondition with its location, or the clause that overflows for this input.\\
   Disallowed second dispatch in a workflow & \code{SEL2001} with the inputs, the actual and the expected value, and the shortest event sequence from the initial state.\\
   Call that is not allowed in a contract & \code{SEL1002} at the position in the expression.\\
-  No tried input satisfies the precondition & \code{SEL1003}.\\
+  Not proven that any input satisfies the precondition & \code{SEL1003}.\\
   Method outside the automation & \code{SEL3001} with the clauses that could not be shown and, where the method branches, a path on which each is open. No counterexample is invented.\\
   Fixed limit of Lean reached, steps or memory (4096 MB) & \code{SEL3002}. A larger time budget does not help.\\
   Required rule removed & \code{SEL4003}, when \code{selvage.required.json} names it.\\
@@ -438,7 +441,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4001} & A verifier component is missing: an SDK older than 11, or Lean could not be fetched.\\
   \code{SEL4002} & The evidence belongs to another DLL (hash, also with \code{--delivered}), or to another DLL of an enum in the rule.\\
   \code{SEL4003} & A required rule from \code{selvage.required.json} is no longer marked in the project.\\
-  \code{SEL4004} & The contract differs from the bound hash or from the approved contract.\\
+  \code{SEL4004} & The contract differs from the bound hash or from the approved contract. In the second case the message says whether it is weaker (with an input), at least as strong or equivalent (proven), or not decided.\\
   \code{SEL4008} & The proof uses an axiom that is not allowed.\\
   \code{SEL4009} & The tool state differs from \code{toolchain.lock.json}, or the Lean archive has another SHA-256.\\
   \code{SEL4011} & The proof directory contains an application-specific Lean file, or a file violates the source rule.\\
@@ -731,7 +734,7 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Practical notes}
 
 \begin{itemize}
-  \item Keep verified methods small, and free of loops other than the comparison of two arrays or lists. Every branch, also in a called method,
+  \item Keep verified methods small, and free of loops other than the comparison of two arrays or lists unless the precondition leaves only a small range. Every branch, also in a called method,
         multiplies the paths of the proof.
   \item Say with \code{Spec.Old} which fields stay as they are. A field that no clause mentions may change.
   \item Use \code{checked} arithmetic. The range proof is part of the strategy, and overflow is
@@ -748,10 +751,10 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Known limitations}
 
 \begin{itemize}
-  \item Whatever lies outside the three strategies stays open and blocks the build.
+  \item Whatever lies outside the four strategies stays open and blocks the build.
   \item Only \code{net11.0} in Release is verified.
-  \item \code{SEL1003} rests on a search over trial inputs, not on a proof of unsatisfiability.
-  \item Loops other than the comparison of two arrays or lists, structs, strings, other collections, other calls into .NET and floating point are not covered.
+  \item A rule is released only with a proof that its precondition can be met. The input for it comes from a search; \code{SEL1003} is therefore no proof that the precondition is contradictory.
+  \item Loops over more than a small range, other than the comparison of two arrays or lists, structs, strings, other collections, other calls into .NET and floating point are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
   \item The author has not signed the packages; they carry the repository signature of nuget.org.
   \item A required rule is protected by a file in the project; there is no approval authority

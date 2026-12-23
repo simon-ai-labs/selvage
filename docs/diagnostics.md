@@ -1,6 +1,6 @@
 # Diagnostics
 
-Every diagnostic blocks the build, except the warning SEL1102. There is no switch that lets open proofs pass.
+Every diagnostic blocks the build, except the warning SEL1102 and the information SEL5001 and SEL5002. There is no switch that lets open proofs pass.
 
 ## Contract (analyzer in the editor and in the build)
 
@@ -8,7 +8,7 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 |---|---|
 | SEL1001 | Unsupported construct or unsupported type in the contract. For [Spec.SameValues](structural-comparison.md) this includes open classes, recursion, unsupported fields, expansion beyond 128 fields, arrays or lists that are not parameters, and a second pair of them. `Spec.SameValuesInAnyOrder` needs two such arrays or lists |
 | SEL1002 | Disallowed call in the contract: every method, and every property except one that only returns a field of the same type. `ReferenceEquals`, `Spec.Old` and `Spec.SameValues` are allowed |
-| SEL1003 | No tried input satisfies the precondition (contradictory `Spec.Requires`) |
+| SEL1003 | It is not proven that an input satisfies the precondition, usually because the `Spec.Requires` contradict each other. The proof file names such an input and Lean checks it; which one comes from the search, so an input that the search does not find is missing here too |
 | SEL1004 | Access to data outside the contract: static fields, also `static readonly` ones, and captured variables. Instance fields are read from a parameter, `this` or the result |
 | SEL1005 | Incomplete rule (for example `[Verify]` without `Spec.Ensures`), or `Spec.Old` where there is no value before the call: outside `Spec.Ensures`. Also reported for a direct call to `Spec.SameValues` outside a clause |
 | SEL1006 | Unsupported conversion in the contract, also a `Spec.Ensures` whose lambda parameter has another type than the return value |
@@ -21,7 +21,7 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 | SEL1013 | A `Spec` call in a member without `[Verify]`; without the attribute nothing is proven |
 | SEL1014 | The initial state of a `[Transition]` does not satisfy `Spec.State`. The proof would say nothing about the state in which every sequence starts |
 | SEL1015 | `Spec.Step` leads from a valid state, with an action that `Spec.Requires` admits, to a state below `StateCount` that `Spec.State` excludes. A value that is no state number, such as an error value or an encoded result, is not reported |
-| SEL1101 | A structural owner or its complete instance field layout differs from the DLL, a LINQ producer is outside the supported [finite traversal](adr/ADR-13-finite-traversal.md), or the method or one it calls is outside the CIL model, with its name and the reason: a call into another assembly, a struct, a static field, a virtual call or delegate whose target is not known, exception handlers, an opcode with its offset, a path that is not valid code with its offset (the runtime refuses such a method as a whole; compilers do not write one), a static constructor or module initializer that runs before the method, a method for which the runtime does more than its IL says, for example takes the lock of `MethodImplOptions.Synchronized`, or an enum of another assembly whose DLL has other members than the one the contract was compiled with |
+| SEL1101 | A structural owner or its complete instance field layout differs from the DLL, a LINQ producer is outside the supported [finite traversal](adr/ADR-13-finite-traversal.md), or the method or one it calls is outside the CIL model, with its name and the reason: a call into another assembly, a struct, a static field, a virtual call or delegate whose target is not known, exception handlers, an opcode with its offset, a path that is not valid code with its offset (the runtime refuses such a method as a whole; compilers rarely write one), the use of a member the method has no access to, or of an abstract method or class as if it were not (compilers do not write these), a static constructor or module initializer that runs before the method, a method for which the runtime does more than its IL says, for example takes the lock of `MethodImplOptions.Synchronized`, or an enum of another assembly whose DLL has other members than the one the contract was compiled with |
 | SEL1102 | Warning of the build: the project builds only a framework for which there is no evidence, so its rules are unverified |
 
 A name in a clause means what it means at that place in the source. A constant (`const`, enum member,
@@ -34,7 +34,7 @@ second diagnostic is added.
 
 | Code | Status | Meaning |
 |---|---|---|
-| SEL2001 | Refuted | Counterexample. The diagnostic is placed at the reached `return` line and names the inputs by parameter name, the actual value or the exception the DLL throws, for a rule about objects also the fields it names after the call, the expected value where it is unambiguous, the violated postcondition with its location, or the clause whose own `checked` arithmetic overflows for this input, and, for `[Transition]`, the shortest event sequence from the initial state |
+| SEL2001 | Refuted | Counterexample. The diagnostic is placed at the reached `return` line and names the inputs by parameter name, the actual value or the exception the DLL throws, for a rule about objects also the fields it names after the call, the expected value where it is unambiguous, the violated postcondition with its location, or the clause whose own `checked` arithmetic overflows for this input, and, for `[Transition]`, the shortest event sequence from the initial state. The input comes from the catalog, from the search or, where a proof about numbers stayed open, from the SAT solver of Lean; in every case the DLL was run with it |
 | SEL2002 | Refuted | A recorded business example returns a different value on the DLL |
 | SEL3001 | Unknown | Proof open: the automation does not cover the method and the search found no counterexample, Lean does not accept the generated proof, or the time budget is used up. The message names the clauses that could not be shown, or that the method may not return for every input, how many inputs were tried, and one path on which each of them is open: its decisions with their lines and how they went, up to the line at which it leaves the method. The path ends earlier where a decision cannot be expressed through the values before the call, for example after a call, and is missing in a method without a decision, or if each path is shown on its own; after 32 questions to Lean about one rule it is not followed further; what Lean printed is in the evidence only. With `--catalog` also a rule without source code to generate a proof from: it names a statement instead of a contract, or the contract project does not declare it with `[Verify]` at the method; the message says which. No counterexample is invented |
 | SEL3002 | Unknown | A fixed limit of Lean was reached: its number of steps, or the 4096 MB it may use for one rule; the message says when it was memory. A larger time budget does not help; separate `if`s, fewer clauses or a narrower `Spec.Requires` do |
@@ -46,7 +46,7 @@ second diagnostic is added.
 | SEL4001 | A verifier component is missing: the build runs with a .NET SDK older than 11 (when a `net11.0` project uses the package `Selvage.Build`, the restore of such an SDK fails first, with its own `NETSDK1045`), or Lean is not installed and could not be fetched or unpacked |
 | SEL4002 | Evidence or contract does not belong to this DLL: another hash (also with `--delivered`) or other types in the signature; an enum in the rule comes from another DLL than the one the evidence was made with; a declared DLL is missing, belongs to no required rule, differs between `--assembly` and `--delivered`, or changed while the project was read |
 | SEL4003 | A required rule from `selvage.required.json` is no longer marked in the project |
-| SEL4004 | Contract differs from the bound hash, or from the contract approved in `selvage.required.json`; the message names the clauses that are missing or new |
+| SEL4004 | Contract differs from the bound hash, or from the contract approved in `selvage.required.json`; the message names the clauses that are missing or new and says whether the new contract is weaker (with an input that shows it), at least as strong or equivalent (proven by Lean), or that this is not decided. It is an error in every case |
 | SEL4005 | Target method not found |
 | SEL4006 | Target method ambiguous |
 | SEL4007 | Original report or evidence has an unknown format, for example a failure record without a status or with the status "proven" |
@@ -71,6 +71,16 @@ second diagnostic is added.
 | SEL4026 | The search ran the method twice on the same input, with the default settings of the runtime and with full optimisation (`DOTNET_TieredCompilation=0`), and the results differ. Either the runtime does not execute the instructions as ECMA-335 describes them (assumption A3), or the method depends on more than its input. Reported only for a method the model covers and for which no counterexample was found |
 | SEL4027 | The DLL named with `--assembly` or `--delivered` does not come from the project as it was read. The portable PDB next to it or inside it, if it belongs to the DLL, records the checksum of every C# file with code and the options of the compiler; one of the files has another content, or the compiler version, the C# version, `checked` or the preprocessor symbols differ. A file that holds only assembly attributes is left out, because the SDK writes version and source revision into one. Also reported for such a PDB that cannot be read. Without a PDB nothing is compared (assumption A12) |
 | SEL4028 | Lean accepted the proof, but the second kernel ([ADR-11](adr/ADR-11-second-kernel.md)) did not: it ended with an error, or its answer does not name the required statement, the delivered DLL and only allowed axioms. Also reported if the decision requires the second kernel (`accept`, `--second-kernel`) and the evidence has no answer of it |
+
+## Information about a proven method
+
+They have no influence on status, exit code or release, and that nothing is said means nothing. `--no-hints` or
+`<SelvageHints>false</SelvageHints>` switches them off. They need the PDB of the DLL for the line, and are not given for the strategies `bool-cases` and `transition-cases`.
+
+| Code | Meaning |
+|---|---|
+| SEL5001 | No input that the precondition admits takes this branch; Lean proved it. Either the code is dead, or the precondition is tighter than intended. A branch that ends in a `throw` is not reported: that a guard is never reached is part of every proof. At most 32 branches of a method are asked about, none of a called method |
+| SEL5002 | The checked arithmetic of the method never overflows for an input that the precondition admits. The proof of the rule includes this, because the method returns for every such input |
 
 The summary diagnostics `SEL2000`, `SEL3000` and `SEL4000` of the build target summarize the result.
 

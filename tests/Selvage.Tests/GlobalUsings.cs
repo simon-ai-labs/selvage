@@ -20,6 +20,7 @@ global using Selvage.Cli;
 global using Selvage.Cli.Identity;
 global using Selvage.Cli.Pipeline;
 global using Selvage.Evidence;
+global using Selvage.Fixtures;
 global using Selvage.Frontend.Binding;
 global using Selvage.Frontend.Emit;
 global using Selvage.Frontend.Ir;

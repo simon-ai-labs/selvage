@@ -104,6 +104,15 @@ and Lean 4.37.1: 1087 of 1087 unit tests (677 + 347 + 47, and 16 for `samples/Pa
 proofs. By hand: a DLL compiled by crossgen, with two bytes of its IL changed, is refused by `verify`, also with `--reuse`, and before the merge by `accept` and
 `check --delivered`. Not run with this change: Windows, the container images outside those checks, and `eng/release/try.ps1`.
 
+**Invalid IL from ILVerify (2026-12-23), after 1.0.1 and in no published version yet:** The 513 IL tests of ILVerify are a self-test now
+([soundness](soundness.md)). They showed two defects. A method that uses a member it has no access to was accepted, and the model ran on where the runtime
+throws, so a rule about such a method could have been proven; and `newobj` on an abstract method ended in an unhandled exception. Both are `SEL1101` now.
+The C# compiler 5.12 wrote no such access in the 62,115 method bodies compiled from the tests of Roslyn (`eng/conformance/roslyn`), and none of them is
+refused for it. With the compiler 5.13 the verdict changes for 10 of these bodies: 5 are accepted that were refused, 5 the other way round. The proof library, the lock and
+the build targets are unchanged. Run on Linux with the SDK 11.0.100 and Lean 4.37.1, before pull request 60 was merged into it: 1142 of 1142 unit tests (701 + 394 + 47), 193 of 193
+end-to-end tests, coverage 97.3 % lines (6102/6273) and 93.8 % branches (6215/6625), the library with self-tests, conformance and laws, and the acceptance runs of Invoice, Filing
+and Refuted with its samples. Not run with this change: Windows, the container images and `eng/release/try.ps1`.
+
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Selvage
 generates every proof itself. Handwritten proofs, the attributes `[Rule]`/`[Requires]`/`[Ensures]`
 with strings, the switch `SelvageUnproved` and the proof skill are removed; under `proofs/` the
@@ -168,10 +177,10 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | 4 | Correction | verified: after the correction the next build proves; old evidence is removed automatically |
 | 5 | Wrong type | not verified |
 | 6 | Disallowed call | verified: `SEL1002` at line and column in the build and as a red marker in the VS Code editor |
-| 7 | Contradictory rules | partial: `SEL1003` when none of the tried inputs satisfies the precondition (search, no proof of unsatisfiability) |
+| 7 | Contradictory rules | yes: a rule is released only with a proof that its precondition can be met (`Contract.Satisfiable`); otherwise `SEL1003`, which is no proof of the contradiction |
 | 8 | Timeout | observed once: a build of `samples/Starter` hit the 900 s limit while Lean rebuilt its library and reported `SEL3001 ... is not proven. Timeout after 900 s`, without a counterexample; the next build proved all rules. Not triggered deliberately, and not tested: no test runs into a time budget (AGENTS.md, section 7), so stopping a process after its budget, `SEL3001` for a used-up budget and the time budget of the probe process are untested. A counterexample search that does not end is `SEL4010`; an endless loop was observed once by hand to give it after 60 s. How a recorded timeout is evaluated from evidence is tested |
 | 9 | Missing verifier | verified by an end-to-end test (`SEL4001`) |
-| 10 | Removed required rule | verified: `SEL4003` as soon as a rule from `selvage.required.json` is no longer marked, `SEL4004` as soon as its contract is another one than the approved (schema 2 of the file). `samples/Starter` has schema 2 with the digest of the contract for each of its four rules, so presence and contracts are protected. A file in the old schema 1 is still read; it protects only the presence, and the run says so. The file is in the project; there is no release authority independent of it |
+| 10 | Removed required rule | verified: `SEL4003` as soon as a rule from `selvage.required.json` is no longer marked, `SEL4004` as soon as its contract is another one than the approved (schema 2 and 3 of the file), and says whether it is weaker, at least as strong, equivalent or undecided. `samples/Starter` has the contract and its digest for each of its four rules, so presence and contracts are protected. A file in the old schema 1 is still read; it protects only the presence, and the run says so. The file is in the project; there is no release authority independent of it |
 | 11 | Swapped DLL | verified on `samples/Starter`: `selvage check --delivered` with a different DLL rejects every rule with `SEL4002` (run before the translation; also covered by an end-to-end test) |
 | 12 | Runtime | verified by test: the DLL contains neither Spec calls nor attributes and does not reference `Selvage.Contracts` |
 | 13 | Missing evidence | verified on `samples/Starter`: after deleting one `evidence.json` the next Release build proves again and writes it anew (run before the translation) |

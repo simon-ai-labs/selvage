@@ -12,6 +12,9 @@ public sealed record ProgramExtraction(string AssemblySha256, int MethodToken, P
     /// <summary>The enums of other assemblies whose underlying type the tables take over.</summary>
     public IReadOnlyCollection<string> ForeignEnums { get; init; } = [];
 
+    /// <summary>The program the path check refused; there is no <see cref="Image"/> then. Lean has to refuse it as well.</summary>
+    public ProgramImage? Rejected { get; init; }
+
     /// <summary>The tokens of the fields the contract names.</summary>
     public IReadOnlyDictionary<FieldName, int> Named { get; init; } = new Dictionary<FieldName, int>();
 }
@@ -45,7 +48,7 @@ public static class ProgramExtractor
                 return empty with { Unsupported = "SequenceEqual without an explicit comparer requires two finite Reverse<int> calls on int arrays." };
             }
             return analysis.Invalid is { } invalid
-                ? empty with { Unsupported = invalid }
+                ? empty with { Unsupported = invalid, Rejected = program }
                 : empty with { Image = program, Fuel = analysis.Fuel, Named = tokens, ForeignEnums = reader.ForeignEnums, Uncovered = analysis.Uncovered };
         }
         catch (Refused e)
@@ -150,6 +153,7 @@ public static class ProgramExtractor
                 Returned(signature), localsToken, locals, body, code, name));
             foreach (var i in code.Instructions)
             {
+                RequireAccess(i, definition.GetDeclaringType(), name);
                 switch (i.Op)
                 {
                     case ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj or ProgramOp.Ldftn:
@@ -186,8 +190,19 @@ public static class ProgramExtractor
                     return;
                 }
 
+                // Such a method has no body to run; only a virtual call finds an override.
+                if (i.Op != ProgramOp.Callvirt && (definition.Attributes & MethodAttributes.Abstract) != 0)
+                {
+                    throw new Refused($"{from} uses the abstract method {Name(token)} without a virtual call (IL offset {i.Offset}); that is not valid code.");
+                }
+
                 if (i.Op == ProgramOp.Newobj)
                 {
+                    if (!md.StringComparer.Equals(definition.Name, ".ctor") || (md.GetTypeDefinition(owner).Attributes & TypeAttributes.Abstract) != 0)
+                    {
+                        throw new Refused($"{from} creates an object with {Name(token)}, which is no constructor of a class that can have objects (IL offset {i.Offset}); that is not valid code.");
+                    }
+
                     created.Add(MetadataTokens.GetToken(owner));
                 }
                 else if (i.Op == ProgramOp.Callvirt)
@@ -334,6 +349,85 @@ public static class ProgramExtractor
                     => new(token, ExternalKind.SequenceEqual, [ProgramKind.Object, ProgramKind.Object, ProgramKind.Object], ProgramKind.Bool, "System.Linq.Enumerable::SequenceEqual"),
                 _ => null,
             };
+        }
+
+        /* Access */
+
+        /// <summary>
+        /// The runtime throws when a method uses a member it has no access to (ECMA-335 I.8.5.3). The model knows no access, so
+        /// such code is refused here. A C# compiler does not write it.
+        /// </summary>
+        private void RequireAccess(ProgramInstruction i, TypeDefinitionHandle from, string name)
+        {
+            if (i.Op is not (ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj or ProgramOp.Ldftn or ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldsfld or ProgramOp.Stsfld))
+            {
+                return;
+            }
+
+            // The bits for a method (II.23.1.10) and for a field (II.23.1.5) mean the same.
+            var handle = MetadataTokens.EntityHandle((int)i.Operand);
+            var (owner, access, member) = handle.Kind switch
+            {
+                HandleKind.MethodDefinition when md.GetMethodDefinition((MethodDefinitionHandle)handle) is var m => (m.GetDeclaringType(), m.Attributes & MethodAttributes.MemberAccessMask, m.Name),
+                HandleKind.FieldDefinition when md.GetFieldDefinition((FieldDefinitionHandle)handle) is var f => (f.GetDeclaringType(), (MethodAttributes)(f.Attributes & FieldAttributes.FieldAccessMask), f.Name),
+                _ => default,
+            };
+            if (!owner.IsNil && !(IsVisible(owner, from) && Reaches(access, owner, from)))
+            {
+                throw new Refused($"{name} has no access to {kinds.NameOf(owner)}::{md.GetString(member)} (IL offset {i.Offset}); the runtime throws there.");
+            }
+        }
+
+        /// <summary>Whether every type around <paramref name="type"/> lets <paramref name="from"/> see the one inside.</summary>
+        private bool IsVisible(TypeDefinitionHandle type, TypeDefinitionHandle from)
+        {
+            for (var at = type; md.GetTypeDefinition(at).GetDeclaringType() is { IsNil: false } outer; at = outer)
+            {
+                var access = (md.GetTypeDefinition(at).Attributes & TypeAttributes.VisibilityMask) switch
+                {
+                    TypeAttributes.NestedPrivate => MethodAttributes.Private,
+                    TypeAttributes.NestedFamily or TypeAttributes.NestedFamANDAssem => MethodAttributes.Family,
+                    _ => MethodAttributes.Public,
+                };
+                if (!Reaches(access, outer, from))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>Access within one assembly: a private member from its type and those nested in it, a protected one also from derived types.</summary>
+        private bool Reaches(MethodAttributes access, TypeDefinitionHandle owner, TypeDefinitionHandle from)
+        {
+            if (access is not (MethodAttributes.Private or MethodAttributes.Family or MethodAttributes.FamANDAssem))
+            {
+                return true;
+            }
+
+            for (var at = from; !at.IsNil; at = md.GetTypeDefinition(at).GetDeclaringType())
+            {
+                if (at == owner || (access != MethodAttributes.Private && Derives(at, owner)))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool Derives(TypeDefinitionHandle type, TypeDefinitionHandle from)
+        {
+            for (var at = md.GetTypeDefinition(type).BaseType; at.Kind == HandleKind.TypeDefinition && !at.IsNil; at = md.GetTypeDefinition((TypeDefinitionHandle)at).BaseType)
+            {
+                if ((TypeDefinitionHandle)at == from)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool IsActionOrFunc(string type) => type == "System.Action" || type.StartsWith("System.Action`", StringComparison.Ordinal) || type.StartsWith("System.Func`", StringComparison.Ordinal);

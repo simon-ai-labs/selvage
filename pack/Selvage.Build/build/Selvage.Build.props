@@ -12,6 +12,9 @@
     <SelvageReuseProofs Condition="'$(SelvageReuseProofs)' == ''">false</SelvageReuseProofs>
     <!-- true: a second kernel, independent of Lean, checks every finished proof as well (ADR-11). A release run always does. -->
     <SelvageSecondKernel Condition="'$(SelvageSecondKernel)' == ''">false</SelvageSecondKernel>
+    <!-- false: no information about branches that no admitted input takes and checked arithmetic that never overflows (SEL5001, SEL5002).
+         It never changes the result of a build. -->
+    <SelvageHints Condition="'$(SelvageHints)' == ''">true</SelvageHints>
     <SelvageCommand Condition="'$(SelvageCommand)' == ''">selvage</SelvageCommand>
   </PropertyGroup>
 </Project>

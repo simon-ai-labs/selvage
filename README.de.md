@@ -101,12 +101,12 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Unzulaessiger zweiter Versand | `SEL2001 ... Eingabe (state = 6, action = 4): die DLL liefert 22, erwartet ist 6. ... Ereignisfolge: Start in Zustand 0, ApproveB -> Zustand 2, Send -> Zustand 6, dann Send: liefert 22.` |
 | Unzulaessiger Aufruf im Vertrag | `SEL1002` an der Stelle im Ausdruck |
 | Statisches Feld oder andere Daten im Vertrag, die weder von einem Parameter, `this` oder dem Ergebnis aus erreichbar noch Konstante sind | `SEL1004` an der Stelle im Ausdruck |
-| Keine Eingabe erfuellt die Vorbedingung | `SEL1003` |
+| Nicht bewiesen, dass eine Eingabe die Vorbedingung erfuellt | `SEL1003` |
 | Methode ausserhalb der Automatik, kein Gegenbeispiel gefunden | `SEL3001 Beweis offen: ...` mit den Klauseln, die nicht gezeigt werden konnten, je einem Pfad, auf dem sie offen sind, und der Zahl der probierten Eingaben |
 | Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SEL1012`, `SEL1013` an der Klausel |
 | Pflichtregel entfernt | `SEL4003`, wenn `selvage.required.json` sie nennt |
 | Startzustand eines Ablaufs von `Spec.State` ausgeschlossen, oder ein Schritt in einen ausgeschlossenen Zustand | `SEL1014` an der Bedingung, `SEL1015` am Schritt |
-| Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln |
+| Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln und der Angabe, ob der Vertrag schwaecher (mit Eingabe), staerker oder gleichwertig ist |
 | Pruefung im Release-Build abgeschaltet | `SEL4020` |
 | Projekt baut kein `net11.0` | `SEL4021` |
 | Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
@@ -130,12 +130,13 @@ Zeile zwei Arrays beliebiger Laenge; die Schleife ist bewiesen ([ADR-10](docs/ad
 ([ADR-12](docs/adr/ADR-12-lists-comparers-any-order.md)). Das Sortieren wird nur zur Laufzeit getestet. [Grenzen und Bauanleitung](docs/structural-comparison.md).
 Das veroeffentlichte Paket 1.0.0 enthaelt diese Erweiterung nicht.
 
-**Drei allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
+**Vier allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
 
 | Verfahren | Fuer | Wie |
 |---|---|---|
 | `bool-cases` | nur `bool`-Parameter, `bool`-Rueckgabe | fuehrt die kompilierte Methode fuer jede Belegung aus; jeder Rumpf innerhalb des CIL-Modells |
 | `transition-cases` | `[Transition]` | ein Hilfssatz je Paar aus Zustand und Aktion (hoechstens 64 x 64); jeder Rumpf innerhalb des CIL-Modells |
+| `small-range` | statische Methoden auf Zahlen und `bool`, denen Typen und Vorbedingung hoechstens 256 Eingaben lassen, zum Beispiel `month >= 1 && month <= 12`; ohne Zugriff auf Objekte | fuehrt die kompilierte Methode im Kernel fuer jede Eingabe aus; Schleifen, Rekursion und Produkte sind hier erlaubt |
 | `program` | alles andere: Zahlen und Enums als Parameter oder Ergebnis (auch fuer Enum-Werte ohne Namen), Instanzmethoden, Klassen, Verzweigungen, lokale Variablen, `switch`, Aufrufe innerhalb der Assembly, `new`, in der Methode erzeugte Lambdas | fuehrt die Methode mit allen erreichbaren Methoden symbolisch aus, ueber alle Objektzustaende und hoechstens 512 Pfade; uebrig bleibt lineare Arithmetik ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples)
@@ -152,7 +153,8 @@ Native, Examples, Objects, Enums, Payments, Programs und Reconciliation auf dies
 jede Methode. Invoice und Filing haben eigene fehlerhafte Varianten. Beide Richtungen prueft
 `bash samples/Refuted/Acceptance/run.sh`.
 
-Ausserhalb der Automatik (der Build meldet `SEL3001`): Division, Rekursion, Schleifen ausser dem Vergleich zweier Arrays oder Listen mit `Spec.SameValues` oder `Spec.SameValuesInAnyOrder`
+Ausserhalb der Automatik (der Build meldet `SEL3001`): Division, Schleifen und Rekursion ueber mehr als einen kleinen Bereich (ausser dem
+Vergleich zweier Arrays oder Listen mit `Spec.SameValues` oder `Spec.SameValuesInAnyOrder`)
 und Aussagen ueber ganze Ereignisfolgen (bewiesen wird jeder einzelne Uebergang). Ein Produkt zweier Variablen wird nur
 bewiesen, wenn die Regel nichts darueber braucht, ausser dass es dasselbe Produkt wie im Code ist.
 
@@ -186,7 +188,7 @@ dem ein Beweis erzeugt werden kann.
 
 ## Wichtigste Einschraenkungen
 
-- Was ausserhalb der drei Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
+- Was ausserhalb der vier Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
   der offene Beweise durchlaesst, gibt es nicht.
 - Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - Das CIL-Modell umfasst Arithmetik mit `int` und `long`, Vergleiche, Spruenge, lokale Variablen, Objekte und
@@ -196,7 +198,7 @@ dem ein Beweis erzeugt werden kann.
 - Ein Beweis ueber ein Objekt gilt fuer alle Werte seiner Felder, auch fuer solche, die der Konstruktor ablehnt, fuer
   `null` und fuer zwei Parameter, die dasselbe Objekt sind. Ein Feld, das keine Klausel nennt, darf sich aendern. Eine
   Regel an einer virtuellen Methode gilt fuer ihren eigenen Rumpf, nicht fuer Ueberschreibungen.
-- `SEL1003` beruht auf einer Suche ueber Probeeingaben, nicht auf einem Beweis der Unerfuellbarkeit.
+- Eine Regel wird nur mit einem Beweis freigegeben, dass ihre Vorbedingung erfuellbar ist. Die Eingabe dafuer kommt aus einer Suche; `SEL1003` beweist daher nicht, dass sich die Vorbedingung widerspricht.
 - Die Suche nach Gegenbeispielen fuehrt die DLL in einem Kindprozess aus: jede `[Verify]`-Methode, auch ausserhalb
   der Automatik, in der Regel bis zu 4096-mal mit Eingaben, die ihre Vorbedingung zulaesst, und bis zu 4096-mal mit den Konstanten des Codes, samt allem, was sie
   aufruft. Fremde Assemblies nur in einer isolierten Umgebung pruefen (`eng/docker/`).

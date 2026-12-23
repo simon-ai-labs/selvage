@@ -1,0 +1,150 @@
+namespace Selvage.Tests;
+
+/// <summary>What is said about a changed contract without the prover: the record of the approved one, the shown weakening, and everything that stays undecided.</summary>
+[TestClass]
+public sealed class ContractComparisonTests
+{
+    private const IrType Long = IrType.Int64;
+    private static readonly string[] Names = ["n"];
+    private static readonly IrTarget Target = new("A", "N.T", "M", [Long], Long);
+
+    private static IrExpr Compare(IrOp op, IrExpr left, long right) => IrExpr.Binary(op, IrType.Bool, false, left, IrExpr.Int64(right));
+    private static IrExpr N => IrExpr.Param(0, Long);
+    private static IrExpr Result => IrExpr.Result(Long);
+    private static IrRule Rule(long above, IrExpr ensures) => new("R", Target, Compare(IrOp.Gt, N, above), ensures);
+
+    private static IrRule Counter(IrExpr ensures, params IrObservation[] observations)
+        => new("R", new IrTarget("A", "N.Counter", "Add", true, [IrSlot.Of(Long)], IrSlot.Void), null, ensures, observations);
+
+    private static IrObservation Total(bool old) => IrObservation.Value(new IrPlace(0, [new IrField("N.Counter", "_total")], old), Long);
+
+    private static Task<string> Verdict(IrRule? approved, IrRule current) => ContractComparison.VerdictAsync(approved, current, Names, null, "", "", [], CancellationToken.None);
+
+    [TestMethod]
+    public void RecordedContractIsReadBackWithEveryKindOfExpression()
+    {
+        var sum = IrExpr.Binary(IrOp.Add, Long, true, N, IrExpr.Unary(IrOp.Neg, Long, true, IrExpr.Widen(IrExpr.Int32(-3))));
+        var scalar = Rule(5, IrExpr.Cond(IrType.Bool, IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Bool(false)), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, Result, sum), IrExpr.Bool(true)));
+        var next = new IrPlace(0, [new IrField("N.Counter", "_next")], false);
+        var objects = Counter(Compare(IrOp.Ge, N, 0), Total(false), IrObservation.IsNull(next), IrObservation.Same(next, new IrPlace(IrPlace.ResultRoot, [], false)));
+        var link = new IrRule("R", new IrTarget("A", "N.T", "Link", false, [IrSlot.Class("N.Node")], IrSlot.Class("N.Node")), null, IrExpr.Bool(true), []);
+        foreach (var rule in new[] { scalar, objects, link, Arrays(IrExpr.Param(0, IrType.Bool)) })
+        {
+            var text = ApprovedContracts.Text(rule);
+            var read = ContractComparison.Recorded(JsonNode.Parse(text), ApprovedContracts.Digest(rule));
+            Assert.AreEqual(text, ApprovedContracts.Text(read!));
+        }
+    }
+
+    [TestMethod]
+    [DataRow("null", DisplayName = "absent")]
+    [DataRow("[]", DisplayName = "not an object")]
+    [DataRow("""{"target":{"signature":"System.Int64 N.T::M()","parameters":[],"assembly":"A","type":"N.T","method":"M","returns":"Int128"}}""", DisplayName = "unknown type")]
+    public void UnusableRecordSaysNothing(string json) => Assert.IsNull(ContractComparison.Recorded(JsonNode.Parse(json), "ab"));
+
+    [TestMethod]
+    public void RecordThatDoesNotFitItsDigestSaysNothing()
+        => Assert.IsNull(ContractComparison.Recorded(JsonNode.Parse(ApprovedContracts.Text(Rule(5, IrExpr.Bool(true)))), ApprovedContracts.Digest(Rule(6, IrExpr.Bool(true)))));
+
+    [TestMethod]
+    public async Task NarrowedPreconditionIsShownWithAnInputOnlyTheApprovedOneAdmits()
+    {
+        var ensures = Compare(IrOp.Ge, Result, 0);
+        Assert.AreEqual("It is weaker: the approved contract admits the input (n = 6), the new one does not.", await Verdict(Rule(5, ensures), Rule(6, ensures)));
+        StringAssert.StartsWith(await Verdict(Rule(6, ensures), Rule(5, ensures)), ContractComparison.Undecided);
+    }
+
+    [TestMethod]
+    public async Task WeakenedPostconditionIsShownWithAResult()
+    {
+        var verdict = await Verdict(Rule(5, Compare(IrOp.Gt, Result, 0)), Rule(5, Compare(IrOp.Ge, Result, 0)));
+        StringAssert.StartsWith(verdict, "It is weaker: for the input (n = ");
+        StringAssert.Contains(verdict, "it admits result = 0, which the approved contract does not.");
+        StringAssert.StartsWith(await Verdict(Rule(5, Compare(IrOp.Ge, Result, 0)), Rule(5, Compare(IrOp.Gt, Result, 0))), ContractComparison.Undecided);
+    }
+
+    [TestMethod]
+    public async Task ObservationsAreMatchedByWhatTheyRead()
+    {
+        // The new rule reads the same two places in another order and one of them no longer.
+        var grows = Counter(IrExpr.Binary(IrOp.Ge, IrType.Bool, false, IrExpr.Param(0, Long), IrExpr.Param(1, Long)), Total(false), Total(true));
+        var turned = Counter(IrExpr.Binary(IrOp.Le, IrType.Bool, false, IrExpr.Param(0, Long), IrExpr.Param(1, Long)), Total(true), Total(false));
+        var positive = Counter(Compare(IrOp.Ge, IrExpr.Param(0, Long), 0), Total(false));
+        StringAssert.StartsWith(await Verdict(grows, turned), ContractComparison.Undecided);
+        var weaker = await ContractComparison.VerdictAsync(grows, positive, ["this", "amount"], null, "", "", [], CancellationToken.None);
+        StringAssert.Contains(weaker, "this._total afterwards = ");
+        var aligned = ContractComparison.Aligned(grows, positive)!.Value;
+        CollectionAssert.AreEqual(aligned.Old.Observed.ToList(), aligned.New.Observed.ToList());
+    }
+
+    [TestMethod]
+    public async Task WithoutRecordOrWithOtherTypesNothingIsClaimed()
+    {
+        StringAssert.Contains(await Verdict(null, Rule(5, IrExpr.Bool(true))), "does not record the contract");
+        var other = new IrRule("R", new IrTarget("A", "N.T", "M", [IrType.Int32], Long), null, IrExpr.Bool(true));
+        StringAssert.Contains(await Verdict(Rule(5, IrExpr.Bool(true)), other), "types of the method changed");
+    }
+
+    [TestMethod]
+    public void RecordOfListsInAnyOrderWithStoredFieldsIsReadBack()
+    {
+        foreach (var anyOrder in new[] { false, true })
+        {
+            var rule = Lists(anyOrder, new IrStorage("N.Line", new Dictionary<string, string> { ["_a"] = "System.Int32", ["_b"] = "System.Int64" }), new IrStorage("N.Empty", new Dictionary<string, string>()));
+            var read = ContractComparison.Recorded(JsonNode.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule));
+            Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read!));
+            Assert.IsTrue(read!.Target.Declared[0].IsList);
+            Assert.AreEqual(anyOrder, read.Observed[0].AnyOrder);
+        }
+    }
+
+    [TestMethod]
+    public async Task ChangedStoredFieldsAreNotCalledEquivalent()
+    {
+        IrRule Stored(params string[] fields) => new("R", Target, null, IrExpr.Bool(true), null, [new IrStorage("N.Line", fields.ToDictionary(f => f, _ => "System.Int32"))]);
+        Assert.AreNotEqual(ApprovedContracts.Digest(Stored("_a")), ApprovedContracts.Digest(Stored("_a", "_b")));
+        Assert.AreEqual(ContractComparison.Undecided + ": the classes it compares, or their stored fields, changed.", await Verdict(Stored("_a"), Stored("_a", "_b")));
+        Assert.AreEqual(ContractComparison.Undecided + ": Lean is not available.", await Verdict(Stored("_a", "_b"), Stored("_b", "_a")));
+    }
+
+    private static IrRule Lists(bool anyOrder, params IrStorage[] storage)
+    {
+        IrPlace Argument(int index) => new(index, [], true);
+        var list = IrSlot.List(IrSlot.Class("N.Line"));
+        var entries = IrObservation.Items(Argument(0), Argument(1), [IrObservation.Same(Argument(0), Argument(1))], IrExpr.Param(0, IrType.Bool), anyOrder);
+        return new("R", new IrTarget("A", "N.T", "Same", false, [list, list], IrSlot.Of(IrType.Bool)), null, IrExpr.Param(0, IrType.Bool), [entries], storage);
+    }
+
+    [TestMethod]
+    public async Task ComparisonOfArraysIsNotDecidedWhicheverWayItChanged()
+    {
+        var same = IrExpr.Param(0, IrType.Bool);
+        foreach (var (approved, current) in new[] { (same, IrExpr.Bool(true)), (IrExpr.Bool(true), same) })
+        {
+            Assert.AreEqual(ContractComparison.Undecided + ": it compares the entries of arrays or lists.", await Verdict(Arrays(approved), Arrays(current)));
+        }
+    }
+
+    /// <summary><c>static bool Same(int[]? a, int[]? b)</c> with a rule about whether the two are the same.</summary>
+    private static IrRule Arrays(IrExpr ensures)
+    {
+        IrPlace Argument(int index) => new(index, [], true);
+        var entries = IrObservation.Items(Argument(0), Argument(1), [IrObservation.Value(Argument(0), IrType.Int32), IrObservation.Value(Argument(1), IrType.Int32)],
+            IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, IrType.Int32), IrExpr.Param(1, IrType.Int32)));
+        return new("R", new IrTarget("A", "N.T", "Same", false, [IrSlot.Array(IrSlot.Of(IrType.Int32)), IrSlot.Array(IrSlot.Of(IrType.Int32))], IrSlot.Of(IrType.Bool)), null, ensures, [entries]);
+    }
+
+    private const string Said = """{"severity":"information","data":"X.refines : A.Refines X.a\n  X.b"}""";
+    private const string Axioms = """{"severity":"information","data":"'X.refines' depends on axioms: [propext]"}""";
+
+    [TestMethod]
+    [DataRow(Said + "\n" + Axioms, true, DisplayName = "proven")]
+    [DataRow(Said, false, DisplayName = "no axioms reported")]
+    [DataRow(Axioms, false, DisplayName = "no statement")]
+    [DataRow(Said + "\n" + """{"severity":"information","data":"'X.refines' depends on axioms: [propext, sorryAx]"}""", false, DisplayName = "sorry")]
+    [DataRow(Said + "\n" + """{"severity":"error","data":"omega failed"}""" + "\n" + """{"severity":"information","data":"'X.other' depends on axioms: [propext]"}""", false, DisplayName = "axioms of another theorem")]
+    [DataRow("no json", false, DisplayName = "unreadable")]
+    [DataRow("[]", false, DisplayName = "no message")]
+    public void OnlyAReportedProofWithAllowedAxiomsCounts(string output, bool expected)
+        => Assert.AreEqual(expected, LeanRunner.Proves(output, "X.refines", "A.Refines X.a X.b", ["propext"]));
+}

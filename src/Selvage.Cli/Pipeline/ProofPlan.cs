@@ -11,27 +11,34 @@ namespace Selvage.Cli.Pipeline;
 /// <param name="Program">For a rule about objects: the method with everything it reaches, also without a proof file.</param>
 internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsupported, string? Uncovered, ProgramImage? Program = null)
 {
+    /// <summary>The bound for the instructions that the proof of a program uses.</summary>
+    public int Fuel { get; init; }
+
     /// <summary>The files next to the DLL whose enums the proof relies on.</summary>
     public IReadOnlyList<string> References { get; init; } = [];
 
     /// <summary>The proof about a method and everything it can reach (ADR-05).</summary>
     public const string ProgramStrategy = "program";
 
+    /// <summary>The proof that runs the program for every input the types and the precondition leave.</summary>
+    public const string CasesStrategy = "small-range";
+
     /// <summary>
     /// A static method whose inputs are few enough to go through one by one, and whose body needs no other method, is proven in the
     /// model of a single method (ADR-04). Everything else is a program.
     /// </summary>
-    public static ProofPlan For(IrRule bound, CodeRule? source, byte[] image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums)
+    public static ProofPlan For(IrRule bound, CodeRule? source, byte[] image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums, IReadOnlyList<CatalogExample>? examples = null)
     {
         if (source is null)
         {
             return new ProofPlan(null, "", null, "the contract project does not declare the rule with [Verify] at the method, so there is no source code to generate a proof from");
         }
 
+        var values = bound.Target.IsScalar ? Witness.Values(bound, examples ?? [], image, methodToken, enums) : null;
         if (bound.Target.IsScalar && source.AutoProof is { } proof && CilExtractor.Extract(image, methodToken).Extraction is { Decoding.Method: { } method } single
             && CilPaths.Invalid(method, bound.Target.Parameters.Select(Width).ToList(), Width(bound.Target.Returns)) is null)
         {
-            return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble), proof.Strategy, null, null);
+            return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble, Witness.Scalar(bound, values)), proof.Strategy, null, null);
         }
 
         if (AssemblyInspector.StorageMismatch(image, bound.Storage) is { } mismatch)
@@ -68,15 +75,17 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
             return new ProofPlan(null, "", "the DLL declares other parameter or return types than the contract", null);
         }
 
-        if (program.Uncovered is { } uncovered)
+        var small = SmallRanges.Apply(bound, read, program.Uncovered is null);
+        if (!small && program.Uncovered is { } uncovered)
         {
             return new ProofPlan(null, "", null, uncovered, read);
         }
 
         var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Element?.Name ?? s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);
         var contract = LeanEmitter.ProgramContract(bound, name => ProgramText.Token(classes[name]), field => ProgramText.Token(program.Named[named[field]]));
-        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, program.Fuel), ProgramStrategy, null, null, read)
+        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken), small), small ? CasesStrategy : ProgramStrategy, null, null, read)
         {
+            Fuel = small ? SmallRanges.Fuel : program.Fuel,
             References = program.ForeignEnums.Select(n => enums[n].File!).Distinct(StringComparer.Ordinal).ToList(),
         };
     }

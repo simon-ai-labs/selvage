@@ -165,6 +165,8 @@ Everything else is `SEL1001`, for example `/`, `%`, shifts and `&`, `\|`, `^`.
 
 A method with `[Verify]` has at most five parameters, `this` not counted. A static method on values has at least one, and it and its class are at least `internal`; a `private` one is refused (`SEL1009`).
 
+**A proven method also says something about its code.** A branch that no admitted input takes is named at its line (`SEL5001`), and so is checked arithmetic that never overflows (`SEL5002`). That is information only and never changes a result; `<SelvageHints>false</SelvageHints>` or `--no-hints` switches it off. Guards that throw are not reported.
+
 **A limit that comes from the business belongs into the clause as a literal.** In `Spec.Ensures((long r) => r == checked(now + Lifetime))` rule and code use the same constant, so a mistyped `Lifetime` stays proven. With `1800L` in the clause it is refuted. `selvage approve` protects the other way: it records the value, and a change is `SEL4004`.
 
 No registration, no separate contract project and no Lean file are needed. A new `[Verify]` method is found and proven by the next Release build.
@@ -177,11 +179,12 @@ Selvage chooses a strategy by signature and body, never by a method, type or sam
 |---|---|---|
 | `bool-cases` | `bool` parameters only, `bool` return | Evaluates the compiled method for every assignment; any body within the CIL model |
 | `transition-cases` | `[Transition]` | One lemma per pair of state and action (at most 64 x 64); any body within the CIL model |
+| `small-range` | Static methods on numbers and `bool` whose types and precondition leave at most 256 inputs, for example `month >= 1 && month <= 12`; the method and those it calls touch no objects | Runs the compiled method in the kernel for every input. Loops, recursion and products are fine here ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 | `program` | Everything else: numbers and enums as parameters or result, instance methods, classes, branches, local variables, `switch`, calls within the assembly, `new`, lambdas made in the method | Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; what is left is linear arithmetic ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
-Outside the automation, where the build reports `SEL3001`: division, recursion, loops other than the comparison of two arrays or lists with `Spec.SameValues` or `Spec.SameValuesInAnyOrder`, and statements about whole event sequences (each single transition is proven). A product of two variables is proven only where the rule needs nothing about it but that it is the same product as in the code; that `a * b` is not negative for `a, b >= 0` stays open.
+Outside the automation, where the build reports `SEL3001`: division, loops and recursion over more than a small range (other than the comparison of two arrays or lists with `Spec.SameValues` or `Spec.SameValuesInAnyOrder`), and statements about whole event sequences (each single transition is proven). A product of two variables is proven only where the rule needs nothing about it but that it is the same product as in the code; that `a * b` is not negative for `a, b >= 0` stays open.
 
-The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`.
+The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. Where a proof about numbers stays open, the SAT solver that comes with Lean is asked as well: an input it names is run on the DLL, and only what the DLL confirms is reported. That it names none is never used. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`.
 
 Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Programs](samples/Programs) (sixteen methods with local variables, `switch`, objects, `Spec.Old`, calls, `new` and lambdas), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
@@ -223,12 +226,12 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Disallowed second dispatch in a workflow | `SEL2001 ... Input (state = 6, action = 4): the DLL returns 22, expected 6. ... Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Send: returns 22.` |
 | Call that is not allowed in a contract | `SEL1002` at the position in the expression |
 | Static field or other data in a contract that is neither reached from a parameter, `this` or the result nor a constant | `SEL1004` at the position in the expression |
-| No tried input satisfies the precondition | `SEL1003` |
+| Not proven that any input satisfies the precondition | `SEL1003` |
 | Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the clauses that could not be shown, for each a path on which it is open (`on the path where a <= 0 is false (line 12), up to line 15`), and how many inputs were tried |
 | Clause in a branch, after other code, or in a method without `[Verify]` | `SEL1012`, `SEL1013` at the clause |
 | Required rule removed | `SEL4003`, when `selvage.required.json` names it |
 | Initial state of a workflow excluded by `Spec.State`, or a step into an excluded state | `SEL1014` at the condition, `SEL1015` at the step |
-| Approved contract changed | `SEL4004` with the clauses that are missing or new |
+| Approved contract changed | `SEL4004` with the clauses that are missing or new, and whether the contract became weaker (with an input), stronger or stayed equivalent |
 | Verification switched off in a Release build | `SEL4020` |
 | Project builds no `net11.0` | `SEL4021` |
 | Unusable argument or property, for example a timeout that is no number | `SEL4022` |
@@ -284,12 +287,12 @@ Observations such as examples and the counterexample search can refute a rule bu
 
 ## Limitations
 
-- Whatever lies outside the three strategies stays open and blocks the build.
+- Whatever lies outside the four strategies stays open and blocks the build.
 - Only `net11.0` in Release is verified ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - `[Verify]` accepts non-generic static and instance methods with `bool`, `int`, `long`, enums over `int` or `long`, and classes and records of the same assembly. An enum may also come from another assembly whose DLL lies next to the verified one, but not from .NET itself; the evidence is then bound to the bytes of that DLL too. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. A proof about an object covers every value of its fields, also those its constructor would refuse, `null` for every parameter, and two parameters that are the same object.
 - Outside are structs, interfaces, strings, collections, arrays and lists other than parameters of `int`, `long`, enums or sealed classes, `Func` parameters, calls into .NET except the methods of [ADR-12](docs/adr/ADR-12-lists-comparers-any-order.md) and [ADR-13](docs/adr/ADR-13-finite-traversal.md), type patterns, equality of two records, static fields and exceptions as a result. The full list is in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md). [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
 - A rule at a virtual method is about its own body, not about an override in a subclass.
-- `SEL1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
+- A rule is released only with a proof that its precondition can be met. The input for it comes from a search over trial inputs, so `SEL1003` does not prove that the precondition is contradictory.
 - The CIL model covers `int` and `long` arithmetic, comparisons, branches, local variables, objects, and calls within the assembly. Exception handlers and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
 - The counterexample search runs the assembly under test in a child process: every `[Verify]` method, also one outside the automation, usually up to 4096 times with inputs its precondition admits, and up to 4096 times more with the constants written in the code, and with whatever that method calls. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
 - The author has not signed the packages; they carry only the repository signature of nuget.org. The open items are listed in [docs/status.md](docs/status.md).

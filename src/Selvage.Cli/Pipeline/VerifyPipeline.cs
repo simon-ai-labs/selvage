@@ -49,6 +49,9 @@ public sealed record VerifyOptions
 
     /// <summary>Have every finished proof checked by a second kernel as well (ADR-11). A release run always does.</summary>
     public bool SecondKernel { get; init; }
+
+    /// <summary>Say what a finished proof tells about the code besides the rule (SEL5001, SEL5002).</summary>
+    public bool Hints { get; init; } = true;
     public string ContractsConfiguration { get; init; } = Defaults.Configuration;
     public TextWriter Out { get; init; } = Console.Out;
 }
@@ -139,13 +142,15 @@ public static class VerifyPipeline
                 Signature = r.Target.Signature,
                 Title = r.Title,
                 ContractSha256 = inputs.Contracts.Rules.TryGetValue(r.Id, out var rule) ? ApprovedContracts.Digest(rule) : null,
+                Contract = rule is null ? null : System.Text.Json.Nodes.JsonNode.Parse(ApprovedContracts.Text(rule)),
                 Clauses = inputs.Sources.TryGetValue(r.Id, out var source) ? source.Clauses : [],
             }).ToList();
         if (File.Exists(path))
         {
             // Approving again is a decision about the change, so the change is shown.
             var (previous, _) = ApprovedContracts.Read(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), path, o.Profile);
-            foreach (var change in previous is null ? [] : ApprovedContracts.Changes(previous, rules))
+            foreach (var change in previous is null ? [] : await ApprovedContracts.ChangesAsync(previous, rules, (before, now) => VerdictAsync(o, inputs.Lock, before,
+                inputs.Contracts.Rules[now.Id], inputs.Sources.GetValueOrDefault(now.Id), ct)).ConfigureAwait(false))
             {
                 o.Out.WriteLine("Selvage: newly approved: " + change);
             }
@@ -291,6 +296,7 @@ public static class VerifyPipeline
         Axioms = report.Axioms.ToList(),
         AssemblySha256 = report.AssemblySha256,
         FailureKind = report.FailureKind,
+        Satisfiable = report.Satisfiable,
         FailureMessage = report.FailureMessage,
         FailureFile = report.FailureFile,
         FailureLine = report.FailureLine,
@@ -363,6 +369,9 @@ public static class VerifyPipeline
             errors.Add($"{Codes.CatalogInvalid}: The required set '{o.RequiredPath}' was not found.");
         }
 
+        var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
+        var toolLock = read.Lock;
+
         // Approved required set: a required rule that disappeared is noticed, even if the code builds, and
         // so is a contract that is no longer the approved one.
         if (o.RequiredPath is not null && File.Exists(o.RequiredPath))
@@ -384,7 +393,7 @@ public static class VerifyPipeline
 
                 if (code is not null)
                 {
-                    errors.AddRange(ApprovedContracts.Compare(required, code, Path.GetFileName(o.RequiredPath)));
+                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, Path.GetFileName(o.RequiredPath), (before, now, source) => VerdictAsync(o, toolLock, before, now, source, ct)).ConfigureAwait(false));
                     if (required.Schema == RequiredSet.LegacySchemaId)
                     {
                         o.Out.WriteLine($"Selvage: {Path.GetFileName(o.RequiredPath)} has the old schema and protects only the presence of the rules, not their contracts. Record them with 'selvage approve', see the quickstart.");
@@ -393,8 +402,6 @@ public static class VerifyPipeline
             }
         }
 
-        var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
-        var toolLock = read.Lock;
         if ((toolLock is null ? read.Message : LockProblem(toolLock)) is { } lockProblem)
         {
             errors.Add($"{Codes.ToolchainMismatch}: {lockProblem}");
@@ -413,6 +420,26 @@ public static class VerifyPipeline
         return errors.Count == 0 && catalog is not null && toolLock is not null
             ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [] }, errors)
             : (null, errors);
+    }
+
+    /// <summary>How a changed contract relates to the approved one. Without the pinned Lean only a search answers.</summary>
+    private static async Task<string> VerdictAsync(VerifyOptions o, ToolchainLock? toolLock, RequiredRule approved, IrRule current, CodeRule? source, CancellationToken ct)
+    {
+        LeanRunner? lean = null;
+        if (toolLock is not null)
+        {
+            Toolchain.UseLean(toolLock.LeanToolchain);
+            var runner = new LeanRunner(o.Lake, o.Timeout);
+            if ((await runner.ToolchainAsync(o.ProofRoot, ct).ConfigureAwait(false)).Value == toolLock.LeanToolchain
+                && (await runner.BuildLibraryAsync(o.ProofRoot, ct).ConfigureAwait(false)).Value)
+            {
+                lean = runner;
+            }
+        }
+
+        var names = (current.Target.IsInstance ? new[] { "this" } : []).Concat(source?.Trace?.ParameterNames ?? current.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
+        return await ContractComparison.VerdictAsync(ContractComparison.Recorded(approved.Contract, approved.ContractSha256!), current, names, lean, o.ProofRoot,
+            Path.Combine(ProfileDirectory(o), "comparison"), toolLock?.AllowedAxioms ?? [], ct).ConfigureAwait(false);
     }
 
     /// <summary>What makes a toolchain lock unusable for this version of Selvage, the same for doctor, verify and check.</summary>
@@ -671,7 +698,7 @@ public static class VerifyPipeline
         }
 
         // A method outside the model or the automation gets no proof file, but the search below may still refute it.
-        var plan = ProofPlan.For(bound!, source, image, Token(resolution.Subject), facts.Enums);
+        var plan = ProofPlan.For(bound!, source, image, Token(resolution.Subject), facts.Enums, rule.Examples);
         var uncovered = plan.Unsupported is { } outside ? "The method lies outside the CIL model: " + outside
             : source is null ? $"Proof open: {plan.Uncovered}." : $"Proof open: the automation does not cover this method yet ({plan.Uncovered}).";
         var hull = plan.Hull;
@@ -716,10 +743,9 @@ public static class VerifyPipeline
                 }
 
                 // A rule without a contract ended above, so the types are known here.
-                var enums = TypeNames(rule.Target.Signature).Select(n => facts.Enums.TryGetValue(n, out var fact) ? (Name: n, fact.Values) : (Name: null, Values: [])).ToList();
-                var names = enums.Select((e, i) => e.Name ?? parameters![i].ToString()).ToList();
+                var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : parameters![i].ToString()).ToList();
                 // The rule says nothing about other inputs, and a loop may never end for them.
-                var candidates = Prober.Candidates(bound, rule.Examples, members: enums.Select(e => e.Values).ToList(), code: CodeConstants.Of(image, Token(resolution.Subject))).Where(c => Prober.InDomain(bound, c)).ToList();
+                var candidates = Prober.Candidates(bound, rule.Examples, members: Prober.Members(rule.Target.Signature, facts.Enums), code: CodeConstants.Of(image, Token(resolution.Subject))).Where(c => Prober.InDomain(bound, c)).ToList();
                 var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
                 if (outcomes is null)
                 {
@@ -811,6 +837,30 @@ public static class VerifyPipeline
             };
         }
 
+        if (o.Probe && !verified.Value.Report.Verified && plan.Strategy == ProofPlan.ProgramStrategy && bound!.Target.IsScalar)
+        {
+            // The search found nothing and neither did the prover. A solver may know an input that ties the parameters together; the DLL decides whether it counts.
+            var question = Path.Combine(jobDirectory, "question.lean");
+            try
+            {
+                await File.WriteAllTextAsync(question, LeanEmitter.Question(hull), ct).ConfigureAwait(false);
+                var answer = Prober.Suggested(await runner.AskAsync(o.ProofRoot, question, ct).ConfigureAwait(false), bound.Target.Parameters);
+                if (answer is not null && Prober.InDomain(bound, answer))
+                {
+                    var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : parameters![i].ToString()).ToList();
+                    var (outcomes, _) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, [answer], jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
+                    if (outcomes is not null && Prober.Judge(bound, parameters!, returns, [], [answer], outcomes).Counterexample is { } found)
+                    {
+                        return evidence with { Observations = evidence.Observations! with { CandidatesTried = evidence.Observations.CandidatesTried + 1, InDomain = evidence.Observations.InDomain + 1, Counterexample = found with { Source = "sat-solver" } } };
+                    }
+                }
+            }
+            finally
+            {
+                File.Delete(question);
+            }
+        }
+
         if (verified.Value.Report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
         {
             evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, jobDirectory, ct).ConfigureAwait(false) };
@@ -825,6 +875,12 @@ public static class VerifyPipeline
             }
 
             evidence = evidence with { SecondKernel = new SecondKernelCheck { Name = answer.Name, Version = answer.Version, Exporter = answer.Exporter, ExitCode = answer.ExitCode, Output = answer.Output } };
+        }
+
+        if (o.Hints && verified.Value.Report.Verified && plan.Program is { } proven)
+        {
+            var hints = await HintsAsync(o, runner, rule.Id, plan, proven, assemblyPath, bound!.Requires is not null, inputs.Lock.AllowedAxioms, jobDirectory, ct).ConfigureAwait(false);
+            evidence = evidence with { Hints = hints };
         }
 
         return evidence with
@@ -844,6 +900,31 @@ public static class VerifyPipeline
                 ["profile"] = profile,
             }),
         };
+    }
+
+    /// <summary>Asks the prover which branches of a proven method no admitted input takes. Only a finished proof of that is reported.</summary>
+    private static async Task<List<Hint>?> HintsAsync(VerifyOptions o, LeanRunner runner, string rule, ProofPlan plan, ProgramImage program, string assembly, bool restricted, IReadOnlyList<string> axioms, string jobDirectory, CancellationToken ct)
+    {
+        var method = program.Methods.First(m => m.Token == program.Entry);
+        var places = Hints.Places(assembly, program.Entry);
+        var blocks = Hints.Branches(method).Where(b => places(b) is not null).ToList();
+        IReadOnlyList<int> unreached = [];
+        if (blocks.Count > 0)
+        {
+            var path = Path.Combine(jobDirectory, "hints.lean");
+            try
+            {
+                await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, program.Entry, blocks, plan.Fuel, plan.Strategy == ProofPlan.CasesStrategy), ct).ConfigureAwait(false);
+                var shown = await runner.ProvenAsync(o.ProofRoot, path, blocks.Select(b => (Hints.Theorem(rule, b), Hints.Statement(rule, program.Entry, b))).ToList(), axioms, ct).ConfigureAwait(false);
+                unreached = blocks.Where((_, i) => shown[i]).ToList();
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        return Hints.Of(method, unreached, places, restricted) is { Count: > 0 } hints ? hints : null;
     }
 
     /// <summary>How often the prover is asked at most to find the paths on which a rule is open.</summary>
@@ -1015,7 +1096,7 @@ public static class VerifyPipeline
 
             if (AssemblyInspector.Resolve(facts, rule.Target.Signature, bound.Target.IsInstance).Subject is { } subject
                 && facts.Sha256 == Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(dll.Image))
-                && ProofPlan.For(bound, source, dll.Image, Token(subject), facts.Enums) is { Hull: { } hull } plan)
+                && ProofPlan.For(bound, source, dll.Image, Token(subject), facts.Enums, rule.Examples) is { Hull: { } hull } plan)
             {
                 expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(hull))
                 {
@@ -1164,7 +1245,7 @@ public static class VerifyPipeline
 
     /// <summary>
     /// Messages in MSBuild format, so that editor and build show them at the method. Proven
-    /// rules produce no line.
+    /// rules produce no line except hints.
     /// </summary>
     private static void WriteBuildDiagnostics(VerifyOptions o, Inputs inputs, ResultDocument result)
     {
@@ -1172,6 +1253,11 @@ public static class VerifyPipeline
         {
             if (r.Status == ResultStatus.Proven)
             {
+                foreach (var hint in r.Hints ?? [])
+                {
+                    o.Out.WriteLine($"{hint.Place.File}({hint.Place.Line},{hint.Place.Column}): message {hint.Code}: {hint.Text}");
+                }
+
                 continue;
             }
 
@@ -1237,13 +1323,6 @@ public static class VerifyPipeline
     private static string Violated(string clause, string place, bool overflows)
         => overflows ? $" The clause {clause} in {place} overflows for this input and therefore does not hold." : $" Violated: {clause} in {place}.";
 
-    /// <summary>The names of the parameter types in a canonical signature.</summary>
-    private static IReadOnlyList<string> TypeNames(string signature)
-    {
-        var inner = signature[(signature.IndexOf('(') + 1)..^1];
-        return inner.Length == 0 ? [] : inner.Split(',');
-    }
-
     private static string Label(ResultStatus status) => status switch
     {
         ResultStatus.Refuted => "is refuted",
@@ -1291,7 +1370,10 @@ public static class VerifyPipeline
 public sealed record RequiredSet
 {
     /// <summary>Since version 2 the approval binds the contract of every rule, not only its presence.</summary>
-    public const string SchemaId = "selvage.required/2";
+    public const string DigestSchemaId = "selvage.required/2";
+
+    /// <summary>Since version 3 it also holds the contract, so that a change can be judged as stronger or weaker.</summary>
+    public const string SchemaId = "selvage.required/3";
 
     /// <summary>Records only which rules exist. Still read, so that existing projects keep building.</summary>
     public const string LegacySchemaId = "selvage.required/1";
@@ -1309,6 +1391,9 @@ public sealed record RequiredRule
 
     /// <summary>Digest of target and contract without the rule ID. Required since version 2.</summary>
     public string? ContractSha256 { get; init; }
+
+    /// <summary>The contract behind the digest. It only serves the message about a change.</summary>
+    public System.Text.Json.Nodes.JsonNode? Contract { get; init; }
 
     /// <summary>The clauses as written, for the reader and for the message about a change. The digest decides.</summary>
     public List<string> Clauses { get; init; } = [];

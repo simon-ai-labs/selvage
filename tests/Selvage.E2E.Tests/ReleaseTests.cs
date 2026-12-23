@@ -18,7 +18,7 @@ public sealed class ReleaseTests
         Assert.AreEqual(0, approve.ExitCode, approve.ToString());
         StringAssert.Contains(approve.Out, required);
         var set = E2E.ReadJson(required);
-        Assert.AreEqual("selvage.required/2", set["schema"]!.GetValue<string>());
+        Assert.AreEqual("selvage.required/3", set["schema"]!.GetValue<string>());
         Assert.AreEqual(E2E.Profile, set["profile"]!.GetValue<string>());
         var rules = set["rules"]!.AsArray();
         CollectionAssert.AreEqual(new[] { "Outstanding", "SumTo" }, rules.Select(r => r!["title"]!.GetValue<string>()).ToList());
@@ -74,6 +74,17 @@ public sealed class ReleaseTests
         fixture.WriteSource(Sources.Ledger().Replace("total >= 0L && paid >= 0L", "total >= 0L && paid == 0L", StringComparison.Ordinal));
         var narrowed = await fixture.RunAsync("check", fixture.NewOut("narrowed"), "--required", required);
         StringAssert.Contains(narrowed.Out, Codes.ContractMismatch);
+        StringAssert.Contains(narrowed.Out, "It is weaker: the approved contract admits the input (total = 0, paid = 1), the new one does not.");
+
+        // A stronger or an equivalent contract is named as such, proven by Lean, and still has to be approved.
+        foreach (var (requires, verdict) in new[] { ("total >= 0L && paid >= -5L", "It is at least as strong: Lean proved"), ("paid >= 0L && total > -1L", "It is equivalent: Lean proved") })
+        {
+            fixture.WriteSource(Sources.Ledger().Replace("total >= 0L && paid >= 0L", requires, StringComparison.Ordinal));
+            var compared = await fixture.RunAsync("check", fixture.NewOut("compared"), "--required", required);
+            Assert.AreEqual(ExitCodes.TechnicalError, compared.ExitCode, compared.ToString());
+            StringAssert.Contains(compared.Out, Codes.ContractMismatch);
+            StringAssert.Contains(compared.Out, verdict);
+        }
 
         // Another layout of the same clauses and another correct body keep the approval.
         fixture.WriteSource(Sources.Ledger(Sources.LedgerCorrectOtherBody).Replace("total >= 0L && paid >= 0L", "total   >= 0L\n && paid >= 0L", StringComparison.Ordinal));
@@ -87,6 +98,7 @@ public sealed class ReleaseTests
         Assert.AreEqual(0, again.ExitCode, again.ToString());
         StringAssert.Contains(again.Out, "newly approved: Outstanding");
         StringAssert.Contains(again.Out, exact);
+        StringAssert.Contains(again.Out, "It is weaker: for the input (");
     }
 
     [TestMethod]

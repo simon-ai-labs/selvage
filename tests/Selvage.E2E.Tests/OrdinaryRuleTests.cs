@@ -153,7 +153,7 @@ public sealed class OrdinaryRuleTests
 
             [Verify] public static int Returns(bool scale, int a, int b)
             {
-                Spec.Requires(a >= 0 && a <= 10 && b >= 0 && b <= 10);
+                Spec.Requires(a >= 0 && a <= 40 && b >= 0 && b <= 40);
                 Spec.Ensures((int r) => true);
                 return scale ? checked(a * b) : a;
             }

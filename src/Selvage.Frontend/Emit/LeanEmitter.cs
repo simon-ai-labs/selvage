@@ -12,6 +12,9 @@ namespace Selvage.Frontend.Emit
 
         public static string HullTheorem(string ruleId) => GeneratedNamespace + "." + ruleId + ".required";
 
+        /// <summary>A value of a type as the contract data hold it.</summary>
+        public static string Value(IrType type, string text) => Value(IrExpr.Const(type, text));
+
         /// <summary>The definition <c>contract</c> without an enclosing namespace.</summary>
         public static string Contract(IrRule rule)
         {
@@ -39,15 +42,20 @@ namespace Selvage.Frontend.Emit
         /// contract data and the bytes of the method (<paramref name="extracted"/>, the section
         /// <c>Extracted</c> written by the backend); the proof is supplied by <see cref="AutoProof"/>.
         /// After the namespace come the commands whose output is the report: the type of the theorem,
-        /// the origin of the bytes and the axioms it rests on. Lean checks everything.
+        /// the origin of the bytes and the axioms it rests on. Lean checks everything. <paramref name="satisfiable"/> proves that the
+        /// precondition can be met; without it the file does not say so, and the rule is not released (SEL1003).
         /// </summary>
-        public static string AutoHull(IrRule rule, string extracted, string proof, string preamble = "")
+        public static string AutoHull(IrRule rule, string extracted, string proof, string preamble = "", string? satisfiable = null)
         {
             return Hull(rule, "import Selvage.Cil\nimport Selvage.Binding\nimport Selvage.Tactics\n\n", extracted, Contract(rule) + "\n" + preamble,
-                "  refine ⟨Extracted.method, Extracted.decoded, by decide +kernel, ?_⟩\n" + proof + "\n");
+                "  refine ⟨Extracted.method, Extracted.decoded, by decide +kernel, ?_⟩\n" + proof + "\n", satisfiable, "contract.Satisfiable");
         }
 
-        private static string Hull(IrRule rule, string imports, string extracted, string contract, string proof)
+        /// <summary>The proof file of a program as a question to a SAT solver: which input violates the rule?</summary>
+        public static string Question(string hull)
+            => hull.Replace("import Selvage.Program\n", "import Selvage.Program\nimport Selvage.Program.Oracle\n").Replace("  sel_program ", "  sel_oracle ");
+
+        private static string Hull(IrRule rule, string imports, string extracted, string contract, string proof, string? satisfiable, string statement)
         {
             if (!SelvageRuleId.IsValid(rule.Id))
             {
@@ -64,10 +72,21 @@ namespace Selvage.Frontend.Emit
             sb.Append(contract);
             sb.Append("theorem required : contract.Obligation Extracted.body := by\n");
             sb.Append(proof);
+            if (satisfiable is not null)
+            {
+                sb.Append("theorem satisfiable : ").Append(statement).Append(" :=\n  ").Append(satisfiable).Append('\n');
+            }
+
             sb.Append("end ").Append(space).Append("\n\n");
             sb.Append("#check (").Append(space).Append(".required : ").Append(space).Append(".contract.Obligation ").Append(space).Append(".Extracted.body)\n");
             sb.Append("#print ").Append(space).Append(".Extracted.assemblySha256\n");
             sb.Append("#print axioms ").Append(space).Append(".required\n");
+            if (satisfiable is not null)
+            {
+                sb.Append("#check (").Append(space).Append(".satisfiable : ").Append(space).Append('.').Append(statement.Replace(" Extracted", " " + space + ".Extracted")).Append(")\n");
+                sb.Append("#print axioms ").Append(space).Append(".satisfiable\n");
+            }
+
             return sb.ToString();
         }
 
@@ -121,12 +140,12 @@ namespace Selvage.Frontend.Emit
         }
 
         /// <summary>
-        /// Hull theorem about a program (ADR-05). The proof is one tactic of the library for every program; <paramref name="fuel"/>
-        /// bounds the instructions of a path. The commands at the end are those of <see cref="AutoHull"/>.
+        /// Hull theorem about a program (ADR-05). The proof is one of two tactics of the library: over all paths, or with <paramref name="cases"/>
+        /// over all inputs. <paramref name="fuel"/> bounds the instructions of a path or run. The commands at the end are those of <see cref="AutoHull"/>.
         /// </summary>
-        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel)
+        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false)
             => Hull(rule, "import Selvage.Program\n\n", extracted, contract + "\n",
-                "  sel_program " + fuel.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n");
+                (cases ? "  sel_cases " : "  sel_program ") + fuel.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n", satisfiable, "contract.Satisfiable Extracted.body");
 
         private static string Ty(IrType type)
         {

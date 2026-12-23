@@ -371,7 +371,7 @@ instance : FromData Contract := ⟨fun
   | .node ``Contract.mk [p, r, o, i, q, e] => return ⟨← get p, ← get r, ← get o, ← get i, ← get q, ← get e⟩
   | _ => none⟩
 
-private def readValue {α : Type} [FromData α] (e : Lean.Expr) : MetaM α := do
+def readValue {α : Type} [FromData α] (e : Lean.Expr) : MetaM α := do
   match get (← readData e) with
   | some v => return v
   | none => throwError "unexpected term: {e}"
@@ -398,7 +398,7 @@ deriving instance ToExpr for SVal
 deriving instance ToExpr for Loop
 
 /-- `rfl` for a closed equation, left to the kernel. -/
-private def byKernel (statement value : Lean.Expr) : MetaM Lean.Expr := do
+def byKernel (statement value : Lean.Expr) : MetaM Lean.Expr := do
   mkExpectedTypeHint (← mkEqRefl value) statement
 
 theorem holds_of_eq {a b : VC} (h : a = b) (hb : ∀ E, b.holds E) : ∀ E, a.holds E := h ▸ hb
@@ -505,17 +505,21 @@ macro "sel_paths" : tactic => `(tactic|
     | intro _
     | apply And.intro)
 
+/-- The conditions as statements about unknown integers, for `omega`. -/
+macro "sel_terms" : tactic => `(tactic| (
+  simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite,
+    true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
+    true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
+  try sel_unknowns
+  sel_paths
+  all_goals try omega))
+
 macro "sel_program " fuel:num : tactic => `(tactic| (
   sel_conditions $fuel
   · decide +kernel
   · decide +kernel
   all_goals (
     intro E
-    simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite,
-      true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
-      true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
-    try sel_unknowns
-    sel_paths
-    all_goals try omega)))
+    sel_terms)))
 
 end Selvage.Program
