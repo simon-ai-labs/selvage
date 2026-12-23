@@ -1,7 +1,3 @@
-using System.Text.Json.Nodes;
-using Selvage.Cli;
-using Selvage.Evidence;
-
 [assembly: DoNotParallelize]
 
 namespace Selvage.E2E.Tests;

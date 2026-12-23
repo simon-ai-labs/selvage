@@ -1,10 +1,3 @@
-using System.Collections.Generic;
-using System.Linq;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Microsoft.CodeAnalysis.Operations;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Frontend.Binding
 {
     internal partial class ObjectTranslator

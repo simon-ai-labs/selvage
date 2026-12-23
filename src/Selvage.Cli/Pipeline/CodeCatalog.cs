@@ -1,8 +1,3 @@
-using Selvage.Cli.Identity;
-using Selvage.Evidence;
-using Selvage.Frontend.Ir;
-using static Selvage.Cli.Constants;
-
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>Result of the derivation: catalog, merged contracts, assemblies and source locations.</summary>

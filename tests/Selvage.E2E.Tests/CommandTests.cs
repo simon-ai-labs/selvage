@@ -1,7 +1,3 @@
-using System.Text.Json.Nodes;
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>catalog, bind and emit-lean: what the tool derives from a project, without proving anything.</summary>

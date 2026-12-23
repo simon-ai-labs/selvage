@@ -1,6 +1,3 @@
-using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
-
 namespace Selvage.Backend.Lean;
 
 /// <summary>What the second kernel printed about a finished proof, unchanged. Whether it accepted it is decided from this alone.</summary>

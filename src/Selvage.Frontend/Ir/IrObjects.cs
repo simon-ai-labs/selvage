@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-
 namespace Selvage.Frontend.Ir
 {
     /// <summary>The type of a parameter or result of a rule about objects: an integer or truth value, a class of the assembly, an array or a list of one of them, or nothing (<c>void</c>).</summary>

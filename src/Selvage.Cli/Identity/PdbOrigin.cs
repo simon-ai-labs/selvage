@@ -1,12 +1,3 @@
-using System.Diagnostics;
-using System.Reflection.Metadata;
-using System.Reflection.PortableExecutable;
-using System.Security.Cryptography;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
-using static Selvage.Cli.Constants;
-
 namespace Selvage.Cli.Identity;
 
 /// <summary>

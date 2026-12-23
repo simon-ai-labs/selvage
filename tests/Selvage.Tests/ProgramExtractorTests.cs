@@ -1,12 +1,3 @@
-using System.Buffers.Binary;
-using System.Reflection;
-using System.Reflection.Emit;
-using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
-using Microsoft.CodeAnalysis;
-using Selvage.Backend.Lean;
-
 namespace Selvage.Tests;
 
 /// <summary>

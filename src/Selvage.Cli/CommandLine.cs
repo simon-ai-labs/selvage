@@ -1,8 +1,3 @@
-using Selvage.Cli.Commands;
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-using static Selvage.Cli.Constants;
-
 namespace Selvage.Cli;
 
 /// <summary>Chooses the command and turns an unusable argument into its diagnostic.</summary>

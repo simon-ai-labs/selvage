@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Selvage.Backend.Lean;
 
 /// <summary>Width of a value on the evaluation stack; <c>bool</c> and <c>int</c> are 32 bits wide.</summary>

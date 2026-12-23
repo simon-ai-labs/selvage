@@ -24,6 +24,8 @@ WITHOUT_CODE = {
     "src/Selvage.Cli/Constants.cs": "only constants; the compiler writes their values into the places that use them",
     "src/Selvage.Cli/HelpText.cs": "only a constant, the text of selvage --help",
 }
+# A file GlobalUsings.cs has no executable line either. It is left out only as long as every line is such a directive.
+GLOBAL_USING = re.compile(r"global using (static )?[\w.]+;")
 CONDITION = re.compile(r"\((\d+)/(\d+)\)")
 
 
@@ -61,6 +63,13 @@ def load(directory):
     return len(reports), lines, branches
 
 
+def only_global_usings(path):
+    if os.path.basename(path) != "GlobalUsings.cs":
+        return False
+    with open(path, encoding="utf-8-sig") as file:
+        return all(GLOBAL_USING.fullmatch(line.strip()) for line in file if line.strip())
+
+
 def missing_sources(lines):
     """Handwritten files under ROOTS that no report names: without this check a file could leave the measurement unnoticed."""
     found = []
@@ -71,7 +80,7 @@ def missing_sources(lines):
             names[:] = [n for n in names if n not in ("bin", "obj")]
             for name in files:
                 key = os.path.relpath(os.path.join(directory, name), REPOSITORY).replace("\\", "/")
-                if name.endswith(".cs") and key not in lines and key not in WITHOUT_CODE:
+                if name.endswith(".cs") and key not in lines and key not in WITHOUT_CODE and not only_global_usings(os.path.join(directory, name)):
                     found.append(key)
     return sorted(found)
 

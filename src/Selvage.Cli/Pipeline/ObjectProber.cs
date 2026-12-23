@@ -1,13 +1,3 @@
-using System.Collections;
-using System.Numerics;
-using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Text.Json;
-using Selvage.Backend.Lean;
-using Selvage.Evidence;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>

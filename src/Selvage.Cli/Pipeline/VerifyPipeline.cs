@@ -1,13 +1,3 @@
-using System.Diagnostics;
-using System.Reflection;
-using Selvage.Backend.Lean;
-using Selvage.Cli.Identity;
-using Selvage.Evidence;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-using Selvage.Reporting;
-using static Selvage.Cli.Constants;
-
 namespace Selvage.Cli.Pipeline;
 
 public sealed record VerifyOptions

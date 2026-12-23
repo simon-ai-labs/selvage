@@ -1,7 +1,3 @@
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-using static Selvage.Cli.Constants;
-
 namespace Selvage.Cli.Commands;
 
 /// <summary>Writes the required set derived from the source code, for example for a review.</summary>

@@ -1,12 +1,3 @@
-using System.Reflection;
-using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
-using System.Text.Json;
-using Selvage.Backend.Lean;
-using Selvage.Cli.Pipeline;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Tests;
 
 /// <summary>The search for counterexamples of rules about objects: which inputs it tries, how a method runs on them and what it reports.</summary>

@@ -1,11 +1,3 @@
-using System.Collections;
-using System.Globalization;
-using System.Reflection;
-using System.Text;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Selvage.Backend.Lean;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>

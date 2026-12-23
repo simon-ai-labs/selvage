@@ -1,6 +1,3 @@
-using Selvage.Cli.Identity;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Tests;
 
 [TestClass]

@@ -1,8 +1,3 @@
-using System.Collections.Frozen;
-using System.Reflection;
-using System.Reflection.Emit;
-using System.Reflection.Metadata;
-
 namespace Selvage.Backend.Lean;
 
 /// <summary>An instruction of any body: opcode, token or other 32-bit operand, the offsets it can jump to, and the integer it loads.</summary>

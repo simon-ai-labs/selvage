@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-
 namespace Selvage.Frontend.Ir
 {
     /// <summary>Scalar types of the first profile (spec/contract-ir-v1.md).</summary>

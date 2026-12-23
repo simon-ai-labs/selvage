@@ -1,8 +1,3 @@
-using Microsoft.CodeAnalysis;
-using Selvage.Frontend.Binding;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>Rules about objects (ADR-05): what a clause may name, how it is bound, and what is rejected where.</summary>
