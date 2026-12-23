@@ -98,8 +98,10 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **The receipt of the build is not signed.** `verified.txt` protects against a run that checked nothing
   and against old results, not against someone who writes the file.
 - **The recorded SDK is that of the compiler inputs.** In a build it is the SDK that compiled the DLL. For a
-  DLL handed over with `--assembly` or `--delivered` it is the SDK its project was read with; the DLL itself
-  does not say which SDK built it. The proof is about the bytes either way.
+  DLL handed over with `--assembly` or `--delivered` it is the SDK its project was read with. The DLL itself
+  does not say which SDK built it; its portable PDB does, and where that is present a difference in the compiler, its options or the
+  sources is refused (SEL4027). The PDB is data next to the DLL and not signed: it uncovers a mistake, not an attack. The proof is
+  about the bytes either way.
 - **Generated sources are compared by method.** That a method of the DLL is missing in the recorded sources is
   noticed (SEL4019). `[Verify]` is not compiled into the DLL, so only the capture from the compiler run
   tells which of them are marked.

@@ -311,6 +311,9 @@ public static class VerifyPipeline
         /// <summary>The DLLs the caller named with <c>--assembly</c>, without those the projects contributed.</summary>
         public IReadOnlyDictionary<string, string> DeclaredAssemblies { get; init; } = new Dictionary<string, string>();
 
+        /// <summary>What <see cref="CodeCatalogResult.ForeignAssemblies"/> says about the DLLs handed over.</summary>
+        public IReadOnlyList<string> ForeignAssemblies { get; init; } = [];
+
         /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name. From a contract project it holds for every assembly.</summary>
         public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
     }
@@ -414,7 +417,7 @@ public static class VerifyPipeline
         }
 
         return errors.Count == 0 && catalog is not null && toolLock is not null
-            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>() }, errors)
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [] }, errors)
             : (null, errors);
     }
 
@@ -1043,7 +1046,7 @@ public static class VerifyPipeline
     {
         var directory = ProfileDirectory(o);
         var bundles = new List<EvidenceBundle>();
-        var problems = new List<string>();
+        var problems = new List<string>(inputs.ForeignAssemblies);
         if (Directory.Exists(directory))
         {
             foreach (var jobDirectory in Directory.EnumerateDirectories(directory).Order(StringComparer.Ordinal))

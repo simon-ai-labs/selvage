@@ -61,6 +61,7 @@ structured result, where the build places the message at the method.
 | SEL4024 | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | run |
 | SEL4025 | `VerifyTests.DllWithNativeCodeIsNotVerified` | `VerifyTests.DllWithNativeCodeIsNotVerified` | method |
 | SEL4026 | `EvaluatorTests.DivergenceOfTheRuntimeIsAnError` | `EvaluatorTests.ValidEvidenceIsProven` | result |
+| SEL4027 | `CheckTests.SuppliedDllIsComparedWithTheSourcesThroughItsPdb` | `CheckTests.SuppliedDllIsComparedWithTheSourcesThroughItsPdb` | run |
 
 A test that stands in both columns contains both cases.
 
