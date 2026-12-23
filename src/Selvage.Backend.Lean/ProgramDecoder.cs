@@ -1,0 +1,166 @@
+using System.Buffers.Binary;
+using System.Collections.Frozen;
+using System.Globalization;
+
+namespace Selvage.Backend.Lean;
+
+/// <summary>
+/// Decodes a method body as <c>Selvage.Program.decode</c> in <c>proofs/Selvage/Program/Decode.lean</c> does.
+/// The result is not trusted: Lean decodes the same bytes itself. The decoder here finds the metadata tokens
+/// to follow and names the reason when a body lies outside the profile.
+/// </summary>
+public static class ProgramDecoder
+{
+    /// <summary>The opcodes beyond <see cref="CilDecoder.Opcodes"/>, with ECMA-335 name and size of the operand; a token is an <c>Int32</c>.</summary>
+    public static IReadOnlyList<(int Code, string Name, ProgramOp Op, long Fixed, CilOperand Operand)> Opcodes { get; } =
+    [
+        (0x06, "ldloc.0", ProgramOp.Ldloc, 0, CilOperand.None),
+        (0x07, "ldloc.1", ProgramOp.Ldloc, 1, CilOperand.None),
+        (0x08, "ldloc.2", ProgramOp.Ldloc, 2, CilOperand.None),
+        (0x09, "ldloc.3", ProgramOp.Ldloc, 3, CilOperand.None),
+        (0x0A, "stloc.0", ProgramOp.Stloc, 0, CilOperand.None),
+        (0x0B, "stloc.1", ProgramOp.Stloc, 1, CilOperand.None),
+        (0x0C, "stloc.2", ProgramOp.Stloc, 2, CilOperand.None),
+        (0x0D, "stloc.3", ProgramOp.Stloc, 3, CilOperand.None),
+        (0x10, "starg.s", ProgramOp.Starg, 0, CilOperand.UInt8),
+        (0x11, "ldloc.s", ProgramOp.Ldloc, 0, CilOperand.UInt8),
+        (0x13, "stloc.s", ProgramOp.Stloc, 0, CilOperand.UInt8),
+        (0x14, "ldnull", ProgramOp.Ldnull, 0, CilOperand.None),
+        (0x28, "call", ProgramOp.Call, 0, CilOperand.Int32),
+        (0x34, "bge.un.s", ProgramOp.BgeUn, 0, CilOperand.ShortBranch),
+        (0x35, "bgt.un.s", ProgramOp.BgtUn, 0, CilOperand.ShortBranch),
+        (0x36, "ble.un.s", ProgramOp.BleUn, 0, CilOperand.ShortBranch),
+        (0x37, "blt.un.s", ProgramOp.BltUn, 0, CilOperand.ShortBranch),
+        (0x41, "bge.un", ProgramOp.BgeUn, 0, CilOperand.LongBranch),
+        (0x42, "bgt.un", ProgramOp.BgtUn, 0, CilOperand.LongBranch),
+        (0x43, "ble.un", ProgramOp.BleUn, 0, CilOperand.LongBranch),
+        (0x44, "blt.un", ProgramOp.BltUn, 0, CilOperand.LongBranch),
+        (0x45, "switch", ProgramOp.Switch, 0, CilOperand.Int32),
+        (0x65, "neg", ProgramOp.Neg, 0, CilOperand.None),
+        (0x69, "conv.i4", ProgramOp.ConvI4, 0, CilOperand.None),
+        (0x6F, "callvirt", ProgramOp.Callvirt, 0, CilOperand.Int32),
+        (0x72, "ldstr", ProgramOp.Ldstr, 0, CilOperand.Int32),
+        (0x73, "newobj", ProgramOp.Newobj, 0, CilOperand.Int32),
+        (0x7A, "throw", ProgramOp.Throw, 0, CilOperand.None),
+        (0x7B, "ldfld", ProgramOp.Ldfld, 0, CilOperand.Int32),
+        (0x7D, "stfld", ProgramOp.Stfld, 0, CilOperand.Int32),
+        (0x7E, "ldsfld", ProgramOp.Ldsfld, 0, CilOperand.Int32),
+        (0x80, "stsfld", ProgramOp.Stsfld, 0, CilOperand.Int32),
+        (0xB7, "conv.ovf.i4", ProgramOp.ConvOvfI4, 0, CilOperand.None),
+        (0xFE03, "cgt.un", ProgramOp.CgtUn, 0, CilOperand.None),
+        (0xFE05, "clt.un", ProgramOp.CltUn, 0, CilOperand.None),
+        (0xFE06, "ldftn", ProgramOp.Ldftn, 0, CilOperand.Int32),
+    ];
+
+    private sealed record Entry(string Name, ProgramOp Op, CilOp Core, long Fixed, CilOperand Operand);
+
+    private static readonly FrozenDictionary<int, Entry> ByCode =
+        CilDecoder.Opcodes.Select(o => (o.Code, Entry: new Entry(o.Name, ProgramOp.Core, o.Op, o.Fixed, o.Operand)))
+            .Concat(Opcodes.Select(o => (o.Code, Entry: new Entry(o.Name, o.Op, default, o.Fixed, o.Operand))))
+            .ToFrozenDictionary(o => o.Code, o => o.Entry);
+
+    /// <summary>The token of the signature that describes the local variables; 0 if there are none or the header does not name one.</summary>
+    public static int LocalsToken(ReadOnlySpan<byte> body)
+        => body.Length >= 12 && (body[0] & 3) == 3 ? BinaryPrimitives.ReadInt32LittleEndian(body[8..12]) : 0;
+
+    /// <summary>Decodes header and IL, or says why the body lies outside the profile.</summary>
+    /// <param name="hasLocals">Whether the signature of the local variables names any.</param>
+    public static (ProgramCode? Code, string? Reason) Decode(ReadOnlySpan<byte> body, bool hasLocals)
+    {
+        if (body.IsEmpty)
+        {
+            return (null, "The method body is empty.");
+        }
+
+        if ((body[0] & 3) == 2)
+        {
+            return body.Length - 1 == body[0] >> 2
+                ? DecodeCode(body[1..], 8)
+                : (null, $"The tiny header names {Text(body[0] >> 2)} bytes of code, the body has {Text(body.Length - 1)}.");
+        }
+
+        if ((body[0] & 3) != 3 || body.Length < 12 || body[1] >> 4 != 3)
+        {
+            return (null, "The method header is neither tiny nor a fat one of three words.");
+        }
+
+        var flags = body[0] | ((body[1] & 0x0F) << 8);
+        if ((flags & 0x0C) != 0)
+        {
+            return (null, "The method has further sections (exception handlers); they are outside the profile.");
+        }
+
+        if (hasLocals && (flags & 0x10) == 0)
+        {
+            return (null, "The method does not initialize its local variables (SkipLocalsInit); that is outside the profile.");
+        }
+
+        var size = BinaryPrimitives.ReadUInt32LittleEndian(body[4..8]);
+        return size == (uint)(body.Length - 12)
+            ? DecodeCode(body[12..], BinaryPrimitives.ReadUInt16LittleEndian(body[2..4]))
+            : (null, $"The fat header names {size.ToString(CultureInfo.InvariantCulture)} bytes of code, the body has {Text(body.Length - 12)}.");
+    }
+
+    private static (ProgramCode?, string?) DecodeCode(ReadOnlySpan<byte> il, int maxStack)
+    {
+        var code = new List<ProgramInstruction>();
+        var offset = 0;
+        while (offset < il.Length)
+        {
+            var value = il[offset] == 0xFE && offset + 1 < il.Length ? 0xFE00 | il[offset + 1] : il[offset];
+            if (!ByCode.TryGetValue(value, out var entry))
+            {
+                return (null, $"The opcode 0x{value.ToString("X2", CultureInfo.InvariantCulture)} at IL offset {Text(offset)} is outside the profile.");
+            }
+
+            var start = offset + (value > 0xFF ? 2 : 1);
+            long width = entry.Operand switch
+            {
+                CilOperand.None => 0,
+                CilOperand.Int8 or CilOperand.UInt8 or CilOperand.ShortBranch => 1,
+                CilOperand.Int32 or CilOperand.LongBranch => 4,
+                _ => 8,
+            };
+            var isSwitch = entry.Op == ProgramOp.Switch;
+            if (isSwitch && start + 4 <= il.Length)
+            {
+                width += 4L * BinaryPrimitives.ReadUInt32LittleEndian(il[start..]);
+            }
+
+            if (start + width > il.Length)
+            {
+                return (null, $"The operand of '{entry.Name}' at IL offset {Text(offset)} is cut off.");
+            }
+
+            var next = start + (int)width;
+            var operand = il[start..next];
+            var targets = new List<int>();
+            for (var at = 4; isSwitch && at < operand.Length; at += 4)
+            {
+                targets.Add(next + BinaryPrimitives.ReadInt32LittleEndian(operand[at..]));
+            }
+
+            long argument = entry.Operand switch
+            {
+                CilOperand.None => entry.Fixed,
+                CilOperand.UInt8 => operand[0],
+                CilOperand.Int8 => (sbyte)operand[0],
+                CilOperand.Int32 => isSwitch ? 0 : BinaryPrimitives.ReadInt32LittleEndian(operand),
+                CilOperand.Int64 => BinaryPrimitives.ReadInt64LittleEndian(operand),
+                CilOperand.ShortBranch => next + (sbyte)operand[0],
+                _ => next + (long)BinaryPrimitives.ReadInt32LittleEndian(operand),
+            };
+            if ((entry.Operand is CilOperand.ShortBranch or CilOperand.LongBranch && argument < 0) || targets.Exists(t => t < 0))
+            {
+                return (null, $"The branch at IL offset {Text(offset)} jumps before the start of the method.");
+            }
+
+            code.Add(new ProgramInstruction(offset, entry.Op, entry.Core, argument, targets, next));
+            offset = next;
+        }
+
+        return (new ProgramCode(maxStack, code), null);
+    }
+
+    private static string Text(int number) => number.ToString(CultureInfo.InvariantCulture);
+}

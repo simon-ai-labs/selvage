@@ -1,6 +1,6 @@
 # Environment assumptions (LS-42)
 
-The proof covers one method. Everything around it is an assumption. This list names every assumption,
+The proof covers one method, with the methods of the same assembly it calls. Everything around it is an assumption. This list names every assumption,
 its scope and how it is safeguarded.
 
 | No. | Assumption | Safeguarded by | If it does not hold |
@@ -15,6 +15,9 @@ its scope and how it is safeguarded.
 | A8 | The state change and the output of the send intent are stored atomically; retries do not create a second entry | not implemented (see below) | duplicate output possible despite a proven core |
 | A9 | The rules at the methods say what the business means | business release by a human, open | the wrong thing is proven |
 | A10 | Nobody weakens code and rule together | review of every change to `Spec.Requires`, `Spec.Ensures`, `Spec.State`, `Spec.Step`; `selvage.required.json` blocks a contract other than the approved one (SEL4004), but lies in the same project ([ADR-01](adr/ADR-01-contract-language.md)) | a wrong rule is proven |
+| A13 | The program model in `proofs/Selvage/Program/` says what ECMA-335 says about objects, calls and delegates, and the tables in the proof file say what the metadata of the DLL says ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)) | not proven; the same methods run in the model and on the .NET runtime (`ProgramModelTests`), self-tests in Lean, unit tests of the extractor | evidence about objects is void |
+| A14 | During the call nothing else changes the objects: no other thread, no reflection, no finalizer. `readonly`, `init` and records do not prevent it | not checked | the rule says nothing for this call |
+| A15 | An instance method is called with an object, not with `null` | not checked; C# calls it with `callvirt`, which throws for `null` | the rule says nothing for this call |
 | A12 | The DLL handed over with `--assembly` or `--delivered` was built with the .NET SDK its project is read with | not checkable from the DLL; the build records its own SDK, and the proof is about the bytes | the recorded SDK version is wrong, the proof is not |
 | A11 | Callers pass `bool` arguments as 0 or 1 | not checked; C# callers do | the rule says nothing for this call |
 

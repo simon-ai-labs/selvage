@@ -55,6 +55,15 @@ class RefutedBuild(unittest.TestCase):
     def test_swapped_methods_are_rejected(self):
         self.assertTrue(self.deviations(log=LOG.replace("First", "X").replace("Second", "First").replace("X", "Second")))
 
+    def test_inputs_of_a_rule_about_objects_name_their_place(self):
+        shown = "this = new, this._total = 5, this._mode = Red (0)"
+        expected = {**EXPECTED, FIRST: ("refuted", "T.cs:8", shown)}
+        args = (["this = new", "this._total = 5", "this._mode = Red (0)"], ["false"])
+        log = LOG.replace("a = -1, b = Red (0)", shown)
+        self.assertEqual([], self.deviations(expected=expected, outcome=result(args=args), log=log))
+        other = (["this = new", "this._total = 6", "this._mode = Red (0)"], ["false"])
+        self.assertTrue(any("counterexample" in p for p in self.deviations(expected=expected, outcome=result(args=other), log=log)))
+
     def test_other_inputs_are_rejected(self):
         self.assertTrue(self.deviations(log=LOG.replace("a = -1", "a = -2")))
         self.assertTrue(any("counterexample" in p for p in self.deviations(outcome=result(args=(["-2", "0"], ["false"])))))

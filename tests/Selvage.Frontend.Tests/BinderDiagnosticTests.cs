@@ -287,6 +287,7 @@ public sealed class BinderDiagnosticTests
                 public struct Money
                 {
                     public static Money operator +(Money a, Money b) => a;
+                    public long Cents(long a) => a;
                 }
                 public static class Odd
                 {
@@ -315,7 +316,7 @@ public sealed class BinderDiagnosticTests
         Assert.AreEqual("Sample", fine.Assembly);
         Assert.AreEqual("System.Int64 Shop.Odd::Fine(System.Int32,System.Boolean)", fine.Signature);
 
-        StringAssert.Contains(Problem("Shop.Service", "Instance"), "'Instance'");
+        StringAssert.Contains(Problem("Shop.Money", "Cents"), "'Shop.Money' is not a class");
         StringAssert.Contains(Problem("Shop.Gen`1", "Id"), "generic");
         StringAssert.Contains(Problem("Shop.Odd", "Generic"), "generic");
         StringAssert.Contains(Problem("Shop.Money", "op_Addition"), "'op_Addition'");
@@ -324,9 +325,15 @@ public sealed class BinderDiagnosticTests
         StringAssert.Contains(Problem("Shop.Odd", "RefReturn"), "ref");
         StringAssert.Contains(Problem("Shop.Odd", "RefReadonly"), "ref");
         StringAssert.Contains(Problem("Shop.Odd", "Text"), "string");
-        StringAssert.Contains(Problem("Shop.Odd", "Nothing"), "void");
 
-        Assert.IsNull(ContractBinder.TargetOf(TestSources.Method(compilation, "Shop.Service", "Instance")), "Without a callback the answer is still no target.");
+        // Instance methods of classes and methods without a result are inside the profile (ADR-05).
+        var instance = ContractBinder.TargetOf(TestSources.Method(compilation, "Shop.Service", "Instance"));
+        Assert.AreEqual("System.Int64 Shop.Service::Instance(System.Int64)", instance!.Signature);
+        Assert.IsTrue(instance.IsInstance);
+        Assert.IsFalse(fine.IsInstance);
+        Assert.IsTrue(ContractBinder.TargetOf(TestSources.Method(compilation, "Shop.Odd", "Nothing"))!.Result.IsVoid);
+
+        Assert.IsNull(ContractBinder.TargetOf(TestSources.Method(compilation, "Shop.Money", "Cents")), "Without a callback the answer is still no target.");
     }
 
     [TestMethod]

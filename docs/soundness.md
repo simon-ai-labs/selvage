@@ -7,15 +7,20 @@
    (`Semantics.lean`) say what ECMA-335 says for the instructions of the profile
    ([ADR-04](adr/ADR-04-own-cil-model.md)), and the path check (`Paths.lean`) accepts only methods the
    runtime runs ([ADR-08](adr/ADR-08-valid-paths.md)). It is Selvage's own code.
-3. The rest of the reviewed Lean library `proofs/Selvage/` (expression semantics, `Obligation`).
-4. The extractor (`Selvage.Backend.Lean/CilExtractor.cs`): that the bytes in the proof file are the
-   body of the named method in the DLL with the named hash.
-5. The Selvage code that generates the proof files, computes hashes, reads Lean's output and compares.
-6. The rules at the methods.
+3. For rules about objects, calls, `new` and lambdas: the program model in `proofs/Selvage/Program/` (`Model.lean`,
+   `Decode.lean`, `Paths.lean`, `Rule.lean`; [ADR-05](adr/ADR-05-objects-enums-lambdas.md)). It is Selvage's own code as well.
+4. The rest of the reviewed Lean library `proofs/Selvage/` (expression semantics, `Obligation`).
+5. The extractor (`Selvage.Backend.Lean/CilExtractor.cs`): that the bytes in the proof file are the
+   body of the named method in the DLL with the named hash. For a program (`ProgramExtractor.cs`) also that its tables
+   say what the metadata of the DLL says: which method, field or class a token names, the types and the base classes,
+   which override a virtual call reaches, and which static fields only ever hold one cached lambda.
+6. The Selvage code that generates the proof files, computes hashes, reads Lean's output and compares.
+7. The rules at the methods.
 
 Not trusted: the C# decoder and path check. The proof file contains the method it read as a readable program, and
 Lean checks that the bytes decode to exactly this program and that every path of it is valid code. The proof tactics are not trusted
-either; whatever they produce is checked by the kernel.
+either; whatever they produce is checked by the kernel. The symbolic execution of programs is not trusted: `conditions_sound`
+in `proofs/Selvage/Program/Conditions.lean` proves that what it leaves to show implies the rule.
 
 ## Defence against false proofs
 
@@ -47,6 +52,15 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   `ConformanceLaws.lean` proves for all values what the instructions compute and refuse, in terms of integers, and that
   wrong rules about given bytes have no proof. It also proves that a method the path check accepts never gets
   stuck in the model; that the runtime accepts it too is tested, not proven. The laws were written by the authors of the model; the counterexample search runs the same method on the real runtime.
+- **The program model has fewer checks than the CIL model.** It takes arithmetic, comparisons and constants from the CIL model.
+  References, fields, calls, `new`, virtual calls and delegates are new. `ProgramModelTests` compiles generated and handwritten
+  C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results;
+  `Program/Examples.lean` holds self-tests and refused programs. There are no laws and no damaged programs for it as there are for
+  the CIL model, and these runs are samples, not a proof.
+- **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
+  extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
+- **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor
+  would refuse. What is needed is a `Spec.Requires`, and nobody checks it at the caller. A field that no clause mentions may change.
 - **One kernel pass.** The kernel checks each proof when Lean checks the proof file. There is no
   second, independent replay of the finished proof.
 - **The download of Lean.** `selvage setup` unpacks only an archive with the SHA-256 in
@@ -87,13 +101,15 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **A counterexample is an observation in the probe process.** A method that depends on more than its
   arguments (static state, time, environment) can behave differently elsewhere. A library that is missing next
   to the DLL is reported as a failed search (`SEL4010`), not as a counterexample.
-- **Coverage.** The model contains `int32` and `int64` arithmetic, comparisons and branches. Local
-  variables, exception handlers, calls, objects and floating point are outside it and are reported
-  as `SEL1101`, never proven.
+- **Coverage.** The models contain `int32` and `int64` arithmetic, comparisons, branches, local variables, classes with their
+  fields, calls within the assembly, `new` and lambdas made in the method. Exception handlers, structs, strings, collections,
+  calls into .NET and floating point are outside and are reported as `SEL1101`, never proven. The complete list is in
+  [ADR-05](adr/ADR-05-objects-enums-lambdas.md).
+- **Overrides.** A rule at a virtual method says nothing about an override in a subclass.
 - **Code before the method.** A static constructor (unless the type is `beforefieldinit`, as for plain
   static field initialisers) and a module initialiser run before the first call and can throw. The theorem
   speaks about the body only; such a method is reported as `SEL1101` and not proven.
-- **Memory and stack.** The theorem assumes that the runtime has enough of both for the call.
+- **Memory and stack.** The theorem assumes that the runtime has enough of both for the call, also for the objects it creates.
 - **Enums.** A rule about an enum is a rule about the integer behind it. The underlying type is read from
   the DLL and compared with the one the contract was bound to; a difference is `SEL4002`.
 - **`bool` arguments.** CIL allows any non-zero value as `true`. The proof covers callers that

@@ -209,7 +209,7 @@ public sealed class ClauseNameTests
     [DataRow("Spec.Ensures((int r) => r == X.Nope);", "Nope", "CS0117")]
     [DataRow("Spec.Requires(Nope); Spec.Ensures((int r) => r == a);", "Nope", "CS0103")]
     [DataRow("Spec.Requires(); Spec.Ensures((int r) => r == a);", "Requires", "CS7036")]
-    [DataRow("Spec.Ensures(r => r == a);", "Ensures", "CS0411")]
+    [DataRow("Spec.Ensures(r => r == a);", "=>", "CS1593")]
     public void ClauseThatDoesNotCompileIsBlockedByTheErrorOfTheCompilerAlone(string clauses, string at, string id)
     {
         var compilation = TestSources.Compile(Source("[Verify] public static int M(int a) { " + clauses + " return a; }"), valid: false);
@@ -218,7 +218,9 @@ public sealed class ClauseNameTests
         var diagnostic = result.Diagnostics.Single();
         Assert.AreEqual(id, diagnostic.Id);
         Assert.AreEqual(DiagnosticSeverity.Error, diagnostic.Severity);
-        TestSources.AssertAt(diagnostic, at);
+        // The common part of the source contains arrows of its own.
+        var text = compilation.SyntaxTrees.Single().ToString();
+        TestSources.AssertAt(diagnostic, at, at == "=>" ? text[..text.IndexOf(clauses, StringComparison.Ordinal)].Split("=>").Length - 1 : 0);
         Assert.IsEmpty(Analyze(compilation), "The editor and the build already show the error of the compiler.");
     }
 

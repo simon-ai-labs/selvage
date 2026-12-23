@@ -154,17 +154,16 @@ public sealed class VerifyLoweringTests
         {
             (Method("public static long None() { Spec.Ensures((long r) => r == 0L); return 0L; }"), "None", "five"),
             (Method("public static long Six(long a, long b, long c, long d, long e, long f) { Spec.Ensures((long r) => r == a); return a; }"), "Six", "five"),
-            (Method("public static void Nothing(long a) { }"), "Nothing", "return value"),
             (Method("public static long Generic<T>(long a) { Spec.Ensures((long r) => r == a); return a; }"), "Generic", "generic"),
             (Method("private static long Hidden(long a) { Spec.Ensures((long r) => r == a); return a; }"), "Hidden", "internal"),
             ("""
              using Selvage;
-             public class Service
+             public struct Service
              {
                  [Verify]
                  public long Instance(long a) { Spec.Ensures((long r) => r == a); return a; }
              }
-             """, "Instance", "static"),
+             """, "Instance", "'Service' is not a class"),
             ("""
              using Selvage;
              public static class Box<T>
@@ -181,6 +180,18 @@ public sealed class VerifyLoweringTests
             StringAssert.Contains(diagnostic.GetMessage(), token);
             StringAssert.Contains(diagnostic.GetMessage(), "Rule " + name + ":", "The method is named because it has no rule ID yet.");
         }
+    }
+
+    [TestMethod]
+    public void MethodWithoutResultNeedsAPostconditionWithoutParameter()
+    {
+        var missing = Rejected(Method("public static void Nothing(long a) { }"), "SEL1005");
+        TestSources.AssertAt(missing, "Nothing");
+        StringAssert.Contains(missing.GetMessage(), "Spec.Ensures) is missing");
+
+        var parameter = Rejected(Method("public static void Nothing(long a) { Spec.Ensures((long r) => r == a); }"), "SEL1005");
+        TestSources.AssertAt(parameter, "Spec.Ensures((long r) => r == a)");
+        StringAssert.Contains(parameter.GetMessage(), "() => condition");
     }
 
     [TestMethod]

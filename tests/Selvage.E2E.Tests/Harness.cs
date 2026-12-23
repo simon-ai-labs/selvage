@@ -397,7 +397,7 @@ internal static class Sources
 
     /// <summary>
     /// The automation covers the body (only truth values), but the compiled method calls another
-    /// method, which the CIL model does not know. <paramref name="body"/> decides whether it is right.
+    /// method, whose code the CIL model does not know. <paramref name="body"/> decides whether it is right.
     /// </summary>
     public static string OutsideTheModel(string body) => $$"""
         using Selvage;
@@ -415,7 +415,7 @@ internal static class Sources
             }
 
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-            private static bool Same(bool x) => x;
+            private static bool Same(bool x) => x.Equals(true);
         }
         """;
 

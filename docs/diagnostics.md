@@ -7,19 +7,19 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 | Code | Meaning |
 |---|---|
 | SEL1001 | Unsupported construct or unsupported type in the contract |
-| SEL1002 | Disallowed call in the contract: every method and property, whether of the own class or of another one |
+| SEL1002 | Disallowed call in the contract: every method, and every property except one that only returns a field of the same type. `ReferenceEquals` and `Spec.Old` are allowed |
 | SEL1003 | No tried input satisfies the precondition (contradictory `Spec.Requires`) |
-| SEL1004 | Access to data outside the contract (fields, also `static readonly` ones, and captured variables) |
-| SEL1005 | Incomplete rule (for example `[Verify]` without `Spec.Ensures`) |
+| SEL1004 | Access to data outside the contract: static fields, also `static readonly` ones, and captured variables. Instance fields are read from a parameter, `this` or the result |
+| SEL1005 | Incomplete rule (for example `[Verify]` without `Spec.Ensures`), or `Spec.Old` where there is no value before the call: outside `Spec.Ensures` |
 | SEL1006 | Unsupported conversion in the contract, also a `Spec.Ensures` whose lambda parameter has another type than the return value |
 | SEL1007 | Invalid rule ID |
 | SEL1008 | Duplicate rule ID |
-| SEL1009 | Target method outside the profile |
+| SEL1009 | Target method outside the profile: a generic method, an instance method of a struct, or a parameter or result of another type than `bool`, `int`, `long`, an enum over `int` or `long` and a class of the assembly |
 | SEL1010 | Overloaded operator in the contract |
 | SEL1011 | `dynamic` in the contract |
 | SEL1012 | A `Spec` call is not a statement of its own at the start of the method body (in a branch, loop, lambda or local function, or after the first other statement). Only constants and local functions may stand between the clauses |
 | SEL1013 | A `Spec` call in a member without `[Verify]`; without the attribute nothing is proven |
-| SEL1101 | The method is outside the CIL model, with the reason: local variables, exception handlers, an opcode with its offset, a path that is not valid code with its offset (the runtime refuses such a method as a whole; compilers do not write one), or a static constructor or module initializer that runs before the method |
+| SEL1101 | The method or one it calls is outside the CIL model, with its name and the reason: a call into another assembly, a struct, a static field, a virtual call or delegate whose target is not known, exception handlers, an opcode with its offset, a path that is not valid code with its offset (the runtime refuses such a method as a whole; compilers do not write one), or a static constructor or module initializer that runs before the method |
 | SEL1102 | Warning of the build: the project builds only a framework for which there is no evidence, so its rules are unverified |
 
 A name in a clause means what it means at that place in the source. A constant (`const`, enum member,
@@ -32,7 +32,7 @@ second diagnostic is added.
 
 | Code | Status | Meaning |
 |---|---|---|
-| SEL2001 | Refuted | Counterexample. The diagnostic is placed at the reached `return` line and names the inputs by parameter name, the actual value, the expected value where it is unambiguous, the violated postcondition with its location and, for `[Transition]`, the shortest event sequence from the initial state |
+| SEL2001 | Refuted | Counterexample. The diagnostic is placed at the reached `return` line and names the inputs by parameter name, the actual value, for a rule about objects also the fields it names after the call, the expected value where it is unambiguous, the violated postcondition with its location and, for `[Transition]`, the shortest event sequence from the initial state |
 | SEL2002 | Refuted | A recorded business example returns a different value on the DLL |
 | SEL3001 | Unknown | Proof open: the automation does not cover the method and the search found no counterexample, Lean does not accept the generated proof, or the time budget is used up. With `--catalog` also a rule without source code to generate a proof from: it names a statement instead of a contract, or the contract project does not declare it with `[Verify]` at the method; the message says which. No counterexample is invented |
 | SEL3002 | Unknown | Resource limit of Lean reached |

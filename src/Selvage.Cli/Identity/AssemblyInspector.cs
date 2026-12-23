@@ -152,10 +152,11 @@ public static class AssemblyInspector
     }
 
     /// <summary>
-    /// Resolves a canonical signature unambiguously. No match, several matches, an
-    /// instance method or a method without a body lead to a clear rejection.
+    /// Resolves a canonical signature unambiguously. No match, several matches or a method without a body lead to a clear rejection.
+    /// So does an instance method where a static one is expected and the other way round: the signature does not show the difference,
+    /// but the first argument means something else. With <paramref name="instance"/> null both are accepted.
     /// </summary>
-    public static Resolution Resolve(AssemblyFacts facts, string signature)
+    public static Resolution Resolve(AssemblyFacts facts, string signature, bool? instance = false)
     {
         var matches = facts.Methods.Where(m => m.Signature == signature).ToList();
         if (matches.Count == 0)
@@ -172,9 +173,9 @@ public static class AssemblyInspector
             return new Resolution(null, Codes.TargetAmbiguous, $"The signature '{signature}' matches {matches.Count} methods in {facts.Name}.");
         }
 
-        if (!matches[0].IsStatic || !matches[0].HasBody)
+        if (matches[0].IsStatic == instance || !matches[0].HasBody)
         {
-            return new Resolution(null, Codes.UnsupportedExtraction, $"'{signature}' is not a static method with a body and is outside the released profile.");
+            return new Resolution(null, Codes.UnsupportedExtraction, $"'{signature}' is not {instance switch { true => "an instance", false => "a static", _ => "a" }} method with a body and is outside the released profile.");
         }
 
         return new Resolution(new SubjectIdentity

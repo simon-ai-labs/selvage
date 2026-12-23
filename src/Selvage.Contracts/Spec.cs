@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 
 namespace Selvage
 {
@@ -41,7 +42,7 @@ namespace Selvage
     {
         /// <summary>Precondition: the guarantee holds for these inputs.</summary>
         [Conditional("SELVAGE_SPEC_CALLS")]
-        public static void Requires(bool condition)
+        public static void Requires([DoesNotReturnIf(false)] bool condition)
         {
         }
 
@@ -62,5 +63,34 @@ namespace Selvage
         public static void Ensures<T>(Func<T, bool> condition)
         {
         }
+
+        /// <summary>Postcondition of a method without a return value.</summary>
+        [Conditional("SELVAGE_SPEC_CALLS")]
+        public static void Ensures(Func<bool> condition)
+        {
+        }
+
+        /// <summary>
+        /// Only inside <c>Spec.Ensures</c>: the fields named in <paramref name="value"/> as they were before the
+        /// call. Outside a clause it would be an ordinary call; Selvage reports it as an error there.
+        /// </summary>
+        public static T Old<T>(T value) => value;
     }
 }
+
+#if NETSTANDARD
+namespace System.Diagnostics.CodeAnalysis
+{
+    /// <summary>
+    /// Tells the compiler that a condition holds after the call, so that it does not warn about a parameter the
+    /// precondition says is not null. The compiler knows the attribute by its name.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Parameter)]
+    internal sealed class DoesNotReturnIfAttribute : Attribute
+    {
+        public DoesNotReturnIfAttribute(bool parameterValue) => ParameterValue = parameterValue;
+
+        public bool ParameterValue { get; }
+    }
+}
+#endif

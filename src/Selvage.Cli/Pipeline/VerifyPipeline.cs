@@ -566,7 +566,7 @@ public static class VerifyPipeline
             return Fail(ResultStatus.Error, Codes.SubjectMismatch, $"The file '{assemblyPath}' is the assembly '{facts.Name}', required is '{rule.Target.Assembly}'.");
         }
 
-        var resolution = AssemblyInspector.Resolve(facts, rule.Target.Signature);
+        var resolution = AssemblyInspector.Resolve(facts, rule.Target.Signature, bound?.Target.IsInstance ?? false);
         if (resolution.Subject is null)
         {
             return Fail(resolution.Code == Codes.UnsupportedExtraction ? ResultStatus.Unsupported : ResultStatus.Error, resolution.Code!, resolution.Message!);
@@ -613,47 +613,44 @@ public static class VerifyPipeline
         }
 
         // The contract was read from the source; the types it speaks about must be those of the DLL.
+        // For a rule about objects the plan below compares them with the tables of the program.
+        var values = bound is { Target.IsScalar: true };
         var (parameters, returns, declaringType, method) = ParseSignature(rule.Target.Signature, facts.Enums);
-        if (bound is not null && parameters is null)
+        if (values && parameters is null)
         {
             return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, int, long, enums of the DLL over int or long).");
         }
 
-        if (bound is not null && (returns != bound.Target.Returns || !parameters!.SequenceEqual(bound.Target.Parameters)))
+        if (values && (returns != bound!.Target.Returns || !parameters!.SequenceEqual(bound.Target.Parameters)))
         {
             return Fail(ResultStatus.Error, Codes.SubjectMismatch, "The DLL declares other parameter or return types than the contract.");
-        }
-
-        if (bound is not null)
-        {
-            extraction = WithValidPaths(extraction, bound.Target);
         }
 
         // Hull theorem: the required type is derived from the bound contract, Selvage generates the proof itself.
         // There is no handwritten proof as a fallback.
         inputs.Sources.TryGetValue(rule.Id, out var source);
-        JobEvidence OutsideTheModel() => Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: " + extraction.Decoding.Reason);
-        var modelled = extraction.Decoding.Method is not null;
-        var covered = isContract && source?.AutoProof is not null;
-        var uncovered = source?.AutoProofReason is { } reason ? $"the automation does not cover this method yet ({reason})." : WithoutSource(rule) + ".";
-        // Without source code there is no expression to name; the instruction is the better reason.
-        JobEvidence NotCovered() => source is null && !modelled ? OutsideTheModel() : Fail(ResultStatus.Unknown, Codes.ProofOpen, "Proof open: " + uncovered);
         if (!isContract)
         {
-            return NotCovered();
+            if (ProgramExtractor.Extract(image, Token(resolution.Subject), []).Unsupported is { } beyond)
+            {
+                return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: " + beyond);
+            }
+
+            return Fail(ResultStatus.Unknown, Codes.ProofOpen, $"Proof open: the rule names the statement {rule.Statement.Definition}; a proof is generated only from a contract.");
         }
 
-        // A method outside the CIL model or the automation gets no proof file, but the search below may still refute it.
-        var hull = covered && modelled
-            ? Hull(bound!, extraction, source!)
-            : null;
-        if (covered)
+        // A method outside the model or the automation gets no proof file, but the search below may still refute it.
+        var plan = ProofPlan.For(bound!, source, image, Token(resolution.Subject));
+        var uncovered = plan.Unsupported is { } outside ? "The method lies outside the CIL model: " + outside
+            : source is null ? $"Proof open: {plan.Uncovered}." : $"Proof open: the automation does not cover this method yet ({plan.Uncovered}).";
+        var hull = plan.Hull;
+        if (hull is not null)
         {
             evidence = evidence with
             {
                 ProofSource = "SelvageGenerated",
-                Strategy = source!.AutoProofStrategy,
-                StrategySha256 = Hashing.Sha256Hex(source.AutoProofStrategy + "\n" + ToolVersion),
+                Strategy = plan.Strategy,
+                StrategySha256 = Hashing.Sha256Hex(plan.Strategy + "\n" + ToolVersion),
                 ApplicationProofFiles = ApplicationProofFiles(o.ProofRoot),
                 Run = o.RunId,
             };
@@ -671,25 +668,56 @@ public static class VerifyPipeline
         // Examples and boundary values on the DLL.
         if (o.Probe)
         {
-            if (Prober.UnreadableExample(bound!.Target, rule.Examples) is { } unreadableExample)
-            {
-                return evidence with { Observations = new Observations { ExampleConflict = unreadableExample } };
-            }
-
-            // A rule without a contract ended above, so the types are known here.
-            var enums = TypeNames(rule.Target.Signature).Select(n => facts.Enums.TryGetValue(n, out var fact) ? (Name: n, fact.Values) : (Name: null, Values: [])).ToList();
-            var names = enums.Select((e, i) => e.Name ?? parameters![i].ToString()).ToList();
-            // The rule says nothing about other inputs, and a loop may never end for them.
-            var candidates = Prober.Candidates(bound, rule.Examples, members: enums.Select(e => e.Values).ToList()).Where(c => Prober.InDomain(bound, c)).ToList();
-            var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
-            if (outcomes is null)
+            JobEvidence Broken(string probeError)
             {
                 // Also without a proof an error: a search that failed is not a search without a counterexample.
-                var message = covered ? probeError! : $"{probeError} No proof either: {uncovered}";
+                var message = hull is not null ? probeError : $"{probeError} No proof either: {uncovered}";
                 return evidence with { Observations = new Observations { ProbeError = probeError }, Failure = new PipelineFailure(ResultStatus.Error, Codes.ToolFailure, message) };
             }
 
-            var observations = Prober.Judge(bound, parameters!, returns, rule.Examples, candidates, outcomes);
+            Observations observations;
+            if (bound!.Target.IsScalar)
+            {
+                if (Prober.UnreadableExample(bound.Target, rule.Examples) is { } unreadableExample)
+                {
+                    return evidence with { Observations = new Observations { ExampleConflict = unreadableExample } };
+                }
+
+                // A rule without a contract ended above, so the types are known here.
+                var enums = TypeNames(rule.Target.Signature).Select(n => facts.Enums.TryGetValue(n, out var fact) ? (Name: n, fact.Values) : (Name: null, Values: [])).ToList();
+                var names = enums.Select((e, i) => e.Name ?? parameters![i].ToString()).ToList();
+                // The rule says nothing about other inputs, and a loop may never end for them.
+                var candidates = Prober.Candidates(bound, rule.Examples, members: enums.Select(e => e.Values).ToList()).Where(c => Prober.InDomain(bound, c)).ToList();
+                var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
+                if (outcomes is null)
+                {
+                    return Broken(probeError!);
+                }
+
+                observations = Prober.Judge(bound, parameters!, returns, rule.Examples, candidates, outcomes);
+            }
+            else if (rule.Examples.Count > 0)
+            {
+                return evidence with { Observations = new Observations { ExampleConflict = "An example cannot name objects; examples are possible only for methods on bool, int, long and enums." } };
+            }
+            else if (plan.Program is { } program)
+            {
+                var names = (bound.Target.IsInstance ? new[] { "this" } : []).Concat(source!.Trace?.ParameterNames ?? bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
+                var candidates = ObjectProber.Candidates(bound, program, names);
+                var (outputs, probeError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
+                if (outputs is null)
+                {
+                    return Broken(probeError!);
+                }
+
+                observations = ObjectProber.Judge(bound, names, source.Postconditions, source.Trace, candidates, outputs);
+            }
+            else
+            {
+                // Outside the model nobody knows which fields the method reads, so no input could be named.
+                return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, uncovered);
+            }
+
             evidence = evidence with { Observations = observations };
             if (observations.Counterexample is not null || observations.ExampleConflict is not null)
             {
@@ -698,14 +726,9 @@ public static class VerifyPipeline
             }
         }
 
-        if (!covered)
+        if (hull is null)
         {
-            return NotCovered();
-        }
-
-        if (!modelled)
-        {
-            return OutsideTheModel();
+            return plan.Unsupported is null ? Fail(ResultStatus.Unknown, Codes.ProofOpen, uncovered) : Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, uncovered);
         }
 
         var verified = await runner.CheckAsync(o.ProofRoot, hullPath, LeanEmitter.HullTheorem(rule.Id), ct).ConfigureAwait(false);
@@ -812,16 +835,6 @@ public static class VerifyPipeline
         }
     }
 
-    /// <summary>Why there is no source code to generate a proof from; a missing contract project was reported before.</summary>
-    private static string WithoutSource(CatalogRule rule)
-        => rule.Statement.Kind == "contract"
-            ? "the contract project does not declare the rule with [Verify] at the method, so there is no source code to generate a proof from"
-            : $"the rule names the statement {rule.Statement.Definition}; a proof is generated only from a contract";
-
-    /// <summary>The proof file of a rule: a pure function of the contract, the method body and the source text.</summary>
-    private static string Hull(IrRule bound, CilExtraction extraction, CodeRule source)
-        => LeanEmitter.AutoHull(bound, ExtractedText.Section(extraction, bound.Target.Signature), source.AutoProof!, source.AutoProofPreamble);
-
     /// <summary>
     /// The proof file each rule must have for the current contract and the delivered bytes, generated
     /// anew and independently of the evidence. Rules without one are missing from the result.
@@ -832,7 +845,7 @@ public static class VerifyPipeline
         var inspected = new Dictionary<string, AssemblyFacts>(StringComparer.Ordinal);
         foreach (var rule in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule))
         {
-            if (!inputs.Contracts.Rules.TryGetValue(rule.Id, out var bound) || !inputs.Sources.TryGetValue(rule.Id, out var source) || source.AutoProof is null
+            if (!inputs.Contracts.Rules.TryGetValue(rule.Id, out var bound) || !inputs.Sources.TryGetValue(rule.Id, out var source)
                 || !delivered.TryGetValue(rule.Target.Assembly, out var dll))
             {
                 continue;
@@ -850,29 +863,15 @@ public static class VerifyPipeline
                 }
             }
 
-            if (AssemblyInspector.Resolve(facts, rule.Target.Signature).Subject is { } subject
-                && CilExtractor.Extract(dll.Image, Token(subject)).Extraction is { Decoding.Method: not null } extraction
-                && extraction.AssemblySha256 == facts.Sha256
-                && WithValidPaths(extraction, bound.Target).Decoding.Method is not null)
+            if (AssemblyInspector.Resolve(facts, rule.Target.Signature, bound.Target.IsInstance).Subject is { } subject
+                && facts.Sha256 == Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(dll.Image))
+                && ProofPlan.For(bound, source, dll.Image, Token(subject)).Hull is { } hull)
             {
-                expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(Hull(bound, extraction, source)));
+                expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(hull));
             }
         }
 
         return expected;
-    }
-
-    /// <summary>
-    /// The extraction, without a method if one of its paths is invalid code for the types of the contract: the
-    /// runtime would refuse such a method, and Lean would not accept a proof about it (ADR-08).
-    /// </summary>
-    private static CilExtraction WithValidPaths(CilExtraction extraction, IrTarget target)
-    {
-        static CilWidth Width(IrType type) => type == IrType.Int64 ? CilWidth.W64 : CilWidth.W32;
-        return extraction.Decoding.Method is { } method
-            && CilPaths.Invalid(method, target.Parameters.Select(Width).ToList(), Width(target.Returns)) is { } reason
-                ? extraction with { Decoding = new CilDecoding(null, reason) }
-                : extraction;
     }
 
     private static int Token(SubjectIdentity subject)
@@ -996,7 +995,20 @@ public static class VerifyPipeline
                 ? $"{source.File}({source.Line},{source.Column})"
                 : "Selvage";
             var reason = r.Reason.ReplaceLineEndings(" ");
-            if (r.Status == ResultStatus.Refuted && r.Counterexample is { } counter && source?.Trace is { } trace)
+            if (r.Status == ResultStatus.Refuted && r.Counterexample is { } known && inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar)
+            {
+                reason = $"Input ({string.Join(", ", known.Args)}): the DLL returns {known.Actual}.";
+                if (known.Violated is { } clause)
+                {
+                    reason += $" Violated: {clause.Text} in {clause.File}({clause.Line},{clause.Column}).";
+                }
+
+                if (known.Leaves is { } left)
+                {
+                    origin = $"{left.File}({left.Line},{left.Column})";
+                }
+            }
+            else if (r.Status == ResultStatus.Refuted && r.Counterexample is { } counter && source?.Trace is { } trace)
             {
                 // Explain at the source code: named inputs, the return reached, the violated postcondition.
                 var names = trace.ParameterNames;

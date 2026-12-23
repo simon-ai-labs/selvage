@@ -65,6 +65,21 @@ public static long ApplyDiscount(long amount, long discount)
 No registration, no additional project, no Lean file. The analyzer reports typos and
 unsupported constructs in the contract ([diagnostics.md](diagnostics.md)).
 
+A rule about an object reads its fields; `Spec.Old` is the value before the call:
+
+```csharp
+[Verify]
+public void Deposit(long amount)
+{
+    Spec.Requires(amount > 0L && amount <= 1_000L && _balance >= 0L && _balance <= 1_000_000L);
+    Spec.Ensures(() => _balance == checked(Spec.Old(_balance) + amount));
+
+    _balance += amount;
+}
+```
+
+More of this is in [samples/Programs](../samples/Programs).
+
 The transition of a finite workflow needs `[Transition]` in addition to `[Verify]`; without `[Verify]` its `Spec` calls are
 reported as `SEL1013`. The arguments are named:
 

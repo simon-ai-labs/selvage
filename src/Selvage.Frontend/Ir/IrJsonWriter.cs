@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 
 namespace Selvage.Frontend.Ir
@@ -46,16 +47,20 @@ namespace Selvage.Frontend.Ir
             sb.Append(pad).Append("    \"assembly\": ").Append(Quote(rule.Target.Assembly)).Append(",\n");
             sb.Append(pad).Append("    \"type\": ").Append(Quote(rule.Target.DeclaringType)).Append(",\n");
             sb.Append(pad).Append("    \"method\": ").Append(Quote(rule.Target.Method)).Append(",\n");
-            sb.Append(pad).Append("    \"parameters\": [");
-            for (var i = 0; i < rule.Target.Parameters.Count; i++)
+            if (rule.Observations != null)
             {
-                sb.Append(i == 0 ? "" : ", ").Append(Quote(rule.Target.Parameters[i].ToString()));
+                sb.Append(pad).Append("    \"instance\": ").Append(rule.Target.IsInstance ? "true" : "false").Append(",\n");
             }
 
-            sb.Append("],\n");
-            sb.Append(pad).Append("    \"returns\": ").Append(Quote(rule.Target.Returns.ToString())).Append(",\n");
+            sb.Append(pad).Append("    \"parameters\": [").Append(string.Join(", ", rule.Target.Declared.Select(p => Quote(p.Kind)))).Append("],\n");
+            sb.Append(pad).Append("    \"returns\": ").Append(Quote(rule.Target.Result.Kind)).Append(",\n");
             sb.Append(pad).Append("    \"signature\": ").Append(Quote(rule.Target.Signature)).Append('\n');
             sb.Append(pad).Append("  },\n");
+            if (rule.Observations != null)
+            {
+                sb.Append(pad).Append("  \"observe\": [").Append(string.Join(", ", rule.Observations.Select(Observation))).Append("],\n");
+            }
+
             sb.Append(pad).Append("  \"requires\": ");
             if (rule.Requires is null)
             {
@@ -71,6 +76,12 @@ namespace Selvage.Frontend.Ir
             WriteExpr(sb, rule.Ensures);
             sb.Append('\n').Append(pad).Append('}');
         }
+
+        /// <summary>An observation: kind, type and one or two places.</summary>
+        private static string Observation(IrObservation o)
+            => "{\"o\": " + Quote(o.Kind.ToString().ToLowerInvariant()) + ", \"t\": " + Quote(o.Type.ToString()) + ", \"p\": ["
+                + string.Join(", ", o.Places.Select(p => "{\"root\": " + (p.Root == IrPlace.ResultRoot ? "\"result\"" : p.Root.ToString(System.Globalization.CultureInfo.InvariantCulture))
+                    + ", \"fields\": [" + string.Join(", ", p.Fields.Select(f => Quote(f.ToString()))) + "], \"old\": " + (p.Old ? "true" : "false") + "}")) + "]}";
 
         /// <summary>An expression on one line. Keys: k, t, then node-specific.</summary>
         public static void WriteExpr(StringBuilder sb, IrExpr e)
