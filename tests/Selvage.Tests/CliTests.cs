@@ -1133,29 +1133,55 @@ public sealed class DoctorTests
             var (exit, lines) = Doctor(tool, throughEnvironment: false, "--proofs", proofs);
             Assert.AreEqual(ExitCodes.TechnicalError, exit);
             CollectionAssert.Contains(lines, "  MISSING  proofs/lakefile.toml present");
-            CollectionAssert.Contains(lines, "  MISSING  Selvage library with the CIL model present (otherwise: 'selvage init')");
+            CollectionAssert.Contains(lines, "  MISSING  Selvage library of this version present (otherwise: 'selvage init')");
             CollectionAssert.Contains(lines, "  MISSING  Open.lean:2: 'sorry' is not allowed in proof modules.");
             Assert.AreEqual(Path.GetFileName(proofs), Path.GetFileName(tool.WorkingDirectory), "The version is asked for where the proofs are checked.");
 
             File.WriteAllText(Path.Combine(proofs, "Open.lean"), "theorem a : True := trivial\n");
             File.WriteAllText(Path.Combine(proofs, "lakefile.toml"), "");
             Directory.CreateDirectory(Path.Combine(proofs, "Selvage"));
-            File.WriteAllText(Path.Combine(proofs, "Selvage", "Cil.lean"), "");
+            File.WriteAllText(Path.Combine(proofs, "Selvage.lean"), "");
             CollectionAssert.Contains(Doctor(tool, throughEnvironment: false, "--proofs", proofs).Lines,
-                "  MISSING  Selvage library with the CIL model present (otherwise: 'selvage init')", "A library from before the path check is outdated.");
-            Directory.CreateDirectory(Path.Combine(proofs, "Selvage", "Cil"));
-            File.WriteAllText(Path.Combine(proofs, "Selvage", "Cil", "Paths.lean"), "");
-            CollectionAssert.Contains(Doctor(tool, throughEnvironment: false, "--proofs", proofs).Lines,
-                "  MISSING  Selvage library with the CIL model present (otherwise: 'selvage init')", "A library from before the program model, as in version 1.0.0, is outdated.");
+                "  MISSING  Selvage library of this version present (otherwise: 'selvage init')", "A library from before the program model, as in version 1.0.0, is outdated.");
             File.WriteAllText(Path.Combine(proofs, "Selvage", "Program.lean"), "");
             var complete = Doctor(tool, throughEnvironment: false, "--proofs", proofs).Lines;
             CollectionAssert.Contains(complete, "  ok       proofs/lakefile.toml present");
-            CollectionAssert.Contains(complete, "  ok       Selvage library with the CIL model present (otherwise: 'selvage init')");
+            CollectionAssert.Contains(complete, "  ok       Selvage library of this version present (otherwise: 'selvage init')");
             CollectionAssert.Contains(complete, "  ok       Source rules of the proof modules observed");
         }
         finally
         {
             Directory.Delete(proofs, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void LibraryOfAnotherVersionIsRecognizedByItsContent()
+    {
+        var root = Directory.CreateTempSubdirectory("selvage-library").FullName;
+        try
+        {
+            var library = Path.Combine(root, "lean");
+            var proofs = Path.Combine(root, "proofs");
+            foreach (var directory in new[] { library, proofs })
+            {
+                Directory.CreateDirectory(Path.Combine(directory, "Selvage"));
+                File.WriteAllText(Path.Combine(directory, "Selvage.lean"), "import Selvage.Expr\n");
+                File.WriteAllText(Path.Combine(directory, "Selvage", "Expr.lean"), "def a := 1\n");
+            }
+
+            Assert.IsTrue(ProofWorkspace.HasLibrary(proofs, library));
+            File.WriteAllText(Path.Combine(proofs, "Selvage", "Expr.lean"), "def a := 1\r\n");
+            File.WriteAllText(Path.Combine(proofs, "Selvage", "Own.lean"), "");
+            Assert.IsTrue(ProofWorkspace.HasLibrary(proofs, library), "Line endings and further files make no other library.");
+            File.WriteAllText(Path.Combine(proofs, "Selvage", "Expr.lean"), "def a := 2\n");
+            Assert.IsFalse(ProofWorkspace.HasLibrary(proofs, library), "All files are there, one has another content.");
+            File.Delete(Path.Combine(proofs, "Selvage", "Expr.lean"));
+            Assert.IsFalse(ProofWorkspace.HasLibrary(proofs, library));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
         }
     }
 

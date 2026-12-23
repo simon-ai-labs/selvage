@@ -1,4 +1,5 @@
 using Selvage.Backend.Lean;
+using Selvage.Cli.Identity;
 using Selvage.Frontend.Emit;
 using Selvage.Frontend.Ir;
 
@@ -15,14 +16,17 @@ namespace Selvage.Cli.Pipeline;
 /// <param name="Program">For a rule about objects: the method with everything it reaches, also without a proof file.</param>
 internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsupported, string? Uncovered, ProgramImage? Program = null)
 {
+    /// <summary>The files next to the DLL whose enums the proof relies on.</summary>
+    public IReadOnlyList<string> References { get; init; } = [];
+
     /// <summary>The proof about a method and everything it can reach (ADR-05).</summary>
     public const string ProgramStrategy = "program";
 
     /// <summary>
-    /// A static method on values whose C# form the automation knows and whose body needs no other method is proven in the model
-    /// of a single method (ADR-04). Everything else is a program.
+    /// A static method whose inputs are few enough to go through one by one, and whose body needs no other method, is proven in the
+    /// model of a single method (ADR-04). Everything else is a program.
     /// </summary>
-    public static ProofPlan For(IrRule bound, CodeRule? source, byte[] image, int methodToken)
+    public static ProofPlan For(IrRule bound, CodeRule? source, byte[] image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums)
     {
         if (source is null)
         {
@@ -32,14 +36,22 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
         if (bound.Target.IsScalar && source.AutoProof is { } proof && CilExtractor.Extract(image, methodToken).Extraction is { Decoding.Method: { } method } single
             && CilPaths.Invalid(method, bound.Target.Parameters.Select(Width).ToList(), Width(bound.Target.Returns)) is null)
         {
-            return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof, source.AutoProofPreamble), source.AutoProofStrategy, null, null);
+            return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble), proof.Strategy, null, null);
         }
 
         var named = bound.Observed.SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
-        var program = ProgramExtractor.Extract(image, methodToken, named.Values);
+        var program = ProgramExtractor.Extract(image, methodToken, named.Values,
+            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => e.Value.Underlying == "System.Int64" ? ProgramKind.Int64 : ProgramKind.Int32, StringComparer.Ordinal));
         if (program.Image is not { } read)
         {
             return new ProofPlan(null, "", program.Unsupported, null);
+        }
+
+        // The contract holds the numbers the compiler saw. The DLL that declares the enum must give its names the same ones.
+        if (program.ForeignEnums.FirstOrDefault(n => source.Trace?.EnumMembers(n) is not { } seen || !seen.OrderBy(m => m.Key, StringComparer.Ordinal)
+            .SequenceEqual(enums[n].Names.Zip(enums[n].Values, KeyValuePair.Create).OrderBy(m => m.Key, StringComparer.Ordinal))) is { } changed)
+        {
+            return new ProofPlan(null, "", $"the enum {changed} in {enums[changed].File} has other members or values than the one the contract was compiled with", null);
         }
 
         // The rule names classes, the program their tokens. Which is which follows from the signature of the method itself.
@@ -62,7 +74,10 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
 
         var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);
         var contract = LeanEmitter.ProgramContract(bound, name => ProgramText.Token(classes[name]), field => ProgramText.Token(program.Named[named[field]]));
-        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, program.Fuel), ProgramStrategy, null, null, read);
+        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, program.Fuel), ProgramStrategy, null, null, read)
+        {
+            References = program.ForeignEnums.Select(n => enums[n].File!).Distinct(StringComparer.Ordinal).ToList(),
+        };
     }
 
     private static CilWidth Width(IrType type) => type == IrType.Int64 ? CilWidth.W64 : CilWidth.W32;

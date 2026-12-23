@@ -107,7 +107,7 @@ public sealed class LeanRunnerTests
         var result = await tool.Runner().CheckAsync(tool.Home, Package(tool), Theorem);
         Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
         Assert.IsTrue(result.Value!.Report.Verified);
-        Assert.AreEqual("env lean --json SelvageGenerated/Proof.lean", tool.Arguments);
+        Assert.AreEqual("env lean --json --memory=4096 SelvageGenerated/Proof.lean", tool.Arguments);
         var raw = JsonNode.Parse(result.Value.Raw)!;
         Assert.AreEqual(output, raw["output"]!.GetValue<string>());
         Assert.AreEqual(LeanRunner.ReportSchema, raw["schema"]!.GetValue<string>());
@@ -311,6 +311,7 @@ public sealed class LeanReportDecoderTests
     [DataRow("[anonymous]", "maximum number of heartbeats (200000) has been reached", "resource-limit")]
     [DataRow("[anonymous]", "(kernel) deterministic timeout", "resource-limit")]
     [DataRow("[anonymous]", "`simp` failed: maximum number of steps exceeded", "resource-limit")]
+    [DataRow("[anonymous]", "(kernel) excessive memory consumption detected at 'expression equality test'", "memory-limit")]
     [DataRow("[anonymous]", "Type mismatch", "elaboration-error")]
     public void FirstErrorOfLeanDecidesTheKindOfFailure(string kind, string message, string expected)
     {
@@ -325,6 +326,17 @@ public sealed class LeanReportDecoderTests
         Assert.AreEqual(7, report.FailureLine);
         Assert.AreEqual("lean", report.Stage);
         Assert.IsNull(report.Statement);
+    }
+
+    [TestMethod]
+    [DataRow(137, "memory-limit", DisplayName = "ended by the system")]
+    [DataRow(136, "tool-error")]
+    [DataRow(1, "tool-error")]
+    public void EndWithoutAMessageIsAMemoryLimitOnlyIfTheSystemKilledLean(int exitCode, string expected)
+    {
+        var report = LeanRunner.Decode(EvaluatorTests.Report(Theorem, exitCode));
+        Assert.IsFalse(report.Verified);
+        Assert.AreEqual(expected, report.FailureKind);
     }
 
     [TestMethod]

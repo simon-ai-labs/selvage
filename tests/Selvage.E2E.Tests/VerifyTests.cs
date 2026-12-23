@@ -578,7 +578,8 @@ public sealed class VerifyTests
         var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
-        Assert.AreEqual("", run.Out.Trim(), "Proven rules produce no build diagnostic.");
+        StringAssert.StartsWith(run.Out, "Selvage: 1 rule proven.");
+        Assert.DoesNotContain("SEL", run.Out.Replace("Selvage", "", StringComparison.Ordinal), "Proven rules produce no build diagnostic.");
         var result = E2E.ReadResult(outDir);
         Assert.IsTrue(result.Released);
         Assert.AreEqual(ResultStatus.Proven, result.Results.Single().Status);
@@ -616,7 +617,8 @@ public sealed class VerifyTests
         var rule = E2E.ReadResult(outDir).Results.Single();
         Assert.AreEqual(ResultStatus.Unknown, rule.Status);
         Assert.AreEqual(Codes.ProofOpen, rule.Code);
-        Assert.AreEqual("hull.lean", rule.SourceFile);
+        Assert.AreEqual("Code.cs", rule.SourceFile);
+        Assert.AreEqual(11, rule.SourceLine, "The first postcondition is not shown.");
         var job = Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule);
         var evidence = ReadEvidence(outDir, rule.Rule);
         Assert.IsNull(evidence.Observations, "No probing happened.");

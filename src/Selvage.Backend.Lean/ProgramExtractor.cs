@@ -16,6 +16,9 @@ public readonly record struct FieldName(string Class, string Name);
 /// </summary>
 public sealed record ProgramExtraction(string AssemblySha256, int MethodToken, ProgramImage? Image, int Fuel, string? Unsupported, string? Uncovered)
 {
+    /// <summary>The enums of other assemblies whose underlying type the tables take over.</summary>
+    public IReadOnlyCollection<string> ForeignEnums { get; init; } = [];
+
     /// <summary>The tokens of the fields the contract names.</summary>
     public IReadOnlyDictionary<FieldName, int> Named { get; init; } = new Dictionary<FieldName, int>();
 }
@@ -30,7 +33,8 @@ public static class ProgramExtractor
     private sealed class Refused(string reason) : Exception(reason);
 
     /// <param name="named">The fields the contract speaks about; they join those the code uses.</param>
-    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named)
+    /// <param name="foreign">Enums of other assemblies and the integer behind them, as the DLLs that declare them say. Any other value type of another assembly stays unknown.</param>
+    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(named);
@@ -38,12 +42,12 @@ public static class ProgramExtractor
         try
         {
             using var pe = new PEReader(new MemoryStream(image, writable: false));
-            var reader = new Reader(pe, pe.GetMetadataReader());
+            var reader = new Reader(pe, pe.GetMetadataReader(), foreign ?? new Dictionary<string, ProgramKind>());
             var (program, tokens) = reader.Read(methodToken, named.Distinct().ToList());
             var analysis = ProgramPaths.Analyze(program);
             return analysis.Invalid is { } invalid
                 ? empty with { Unsupported = invalid }
-                : empty with { Image = program, Fuel = analysis.Fuel, Named = tokens, Uncovered = analysis.Uncovered };
+                : empty with { Image = program, Fuel = analysis.Fuel, Named = tokens, ForeignEnums = reader.ForeignEnums, Uncovered = analysis.Uncovered };
         }
         catch (Refused e)
         {
@@ -55,9 +59,9 @@ public static class ProgramExtractor
         }
     }
 
-    private sealed class Reader(PEReader pe, MetadataReader md)
+    private sealed class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign)
     {
-        private readonly KindProvider kinds = new(md);
+        private readonly KindProvider kinds = new(md, foreign);
         private readonly Dictionary<int, ProgramMethod> methods = [];
         private readonly Dictionary<int, ProgramExternal> externals = [];
         private readonly Dictionary<int, ProgramField> fields = [];
@@ -68,6 +72,8 @@ public static class ProgramExtractor
         private readonly HashSet<int> virtuals = [];
         private readonly Queue<int> pending = [];
         private ILookup<int, (List<IlInstruction> Code, int At)>? uses;
+
+        public IReadOnlyCollection<string> ForeignEnums => kinds.ForeignEnums;
 
         public (ProgramImage Image, Dictionary<FieldName, int> Named) Read(int entry, List<FieldName> named)
         {
@@ -110,7 +116,8 @@ public static class ProgramExtractor
             var definition = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token));
             var name = Name(token);
             var owner = MetadataTokens.GetToken(definition.GetDeclaringType());
-            var type = Class(owner);
+            var isStatic = (definition.Attributes & MethodAttributes.Static) != 0;
+            var type = isStatic && !IsClass(definition.GetDeclaringType()) ? Place(definition.GetDeclaringType()) : Class(owner);
             var isAbstract = (definition.Attributes & MethodAttributes.Abstract) != 0;
             if (definition.RelativeVirtualAddress == 0 && !isAbstract)
             {
@@ -140,8 +147,7 @@ public static class ProgramExtractor
                 throw new Refused($"{name}: {reason}");
             }
 
-            var isStatic = (definition.Attributes & MethodAttributes.Static) != 0;
-            var isVirtual = (definition.Attributes & (MethodAttributes.Virtual | MethodAttributes.Final)) == MethodAttributes.Virtual && !type.IsSealed;
+            var isVirtual = !isStatic && (definition.Attributes & (MethodAttributes.Virtual | MethodAttributes.Final)) == MethodAttributes.Virtual && !type.IsSealed;
             methods.Add(token, new ProgramMethod(token, owner, isStatic, isVirtual, isStatic ? signature.ParameterTypes : [ProgramKind.Of(owner), .. signature.ParameterTypes],
                 Returned(signature), localsToken, locals, body, code, name));
             foreach (var i in code.Instructions)
@@ -238,6 +244,34 @@ public static class ProgramExtractor
 
         /* Classes */
 
+        private bool IsClass(TypeDefinitionHandle type) => !kinds.IsValueType(type) && (md.GetTypeDefinition(type).Attributes & TypeAttributes.Interface) == 0;
+
+        /// <summary>
+        /// A struct or an interface as the place where a static method is written. It gets no line in the table of classes, because no object of it
+        /// takes part. What it runs before the method, and type parameters, count as they do for a class.
+        /// </summary>
+        private ProgramClass Place(TypeDefinitionHandle handle)
+        {
+            var type = md.GetTypeDefinition(handle);
+            var name = kinds.NameOf(handle);
+            if (type.GetGenericParameters().Count > 0)
+            {
+                throw new Refused($"{name} has type parameters; generic types are outside the profile.");
+            }
+
+            RefuseInitializer(type, name);
+            return new ProgramClass(MetadataTokens.GetToken(handle), [], true, name);
+        }
+
+        /// <summary>Without beforefieldinit the runtime runs it before a constructor or a static method, otherwise only before an access to a static field.</summary>
+        private void RefuseInitializer(TypeDefinition type, string name)
+        {
+            if ((type.Attributes & TypeAttributes.BeforeFieldInit) == 0 && Initializer(type) is not null)
+            {
+                throw new Refused($"{name} has a static constructor; it can run before the method and can throw.");
+            }
+        }
+
         private ProgramClass Class(int token)
         {
             if (classes.TryGetValue(token, out var known))
@@ -262,12 +296,7 @@ public static class ProgramExtractor
                     throw new Refused($"The fields of {name} have an explicit layout; that is outside the profile.");
                 }
 
-                // Without beforefieldinit the runtime runs it before a constructor or a static method, otherwise only before an access to a static field.
-                if ((type.Attributes & TypeAttributes.BeforeFieldInit) == 0 && Initializer(type) is not null)
-                {
-                    throw new Refused($"{name} has a static constructor; it can run before the method and can throw.");
-                }
-
+                RefuseInitializer(type, name);
                 bases.Add(MetadataTokens.GetToken(at));
                 if (type.BaseType.Kind != HandleKind.TypeDefinition)
                 {
@@ -511,8 +540,12 @@ public static class ProgramExtractor
     }
 
     /// <summary>Types as the model sees them. The context holds the type arguments of a generic delegate.</summary>
-    private sealed class KindProvider(MetadataReader md) : ISignatureTypeProvider<ProgramKind, ImmutableArray<ProgramKind>>
+    private sealed class KindProvider(MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign) : ISignatureTypeProvider<ProgramKind, ImmutableArray<ProgramKind>>
     {
+        private readonly SortedSet<string> used = new(StringComparer.Ordinal);
+
+        public IReadOnlyCollection<string> ForeignEnums => used;
+
         /// <summary>The result of a method without one; no slot has this kind.</summary>
         public static ProgramKind Void => new(ProgramShape.Other, -1);
 
@@ -543,7 +576,21 @@ public static class ProgramExtractor
         }
 
         public ProgramKind GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
-            => rawTypeKind == (byte)SignatureTypeKind.Class ? ProgramKind.Object : ProgramKind.Other;
+        {
+            if (rawTypeKind == (byte)SignatureTypeKind.Class)
+            {
+                return ProgramKind.Object;
+            }
+
+            var name = NameOf(handle);
+            if (!foreign.TryGetValue(name, out var kind))
+            {
+                return ProgramKind.Other;
+            }
+
+            used.Add(name);
+            return kind;
+        }
 
         public ProgramKind GetTypeFromSpecification(MetadataReader reader, ImmutableArray<ProgramKind> genericContext, TypeSpecificationHandle handle, byte rawTypeKind)
             => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);

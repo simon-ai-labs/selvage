@@ -11,7 +11,7 @@
       </PropertyGroup>
 
     Result in the build:
-      proven              no message
+      proven              one line with the number of rules, and a note if no approved set is recorded
       refuted             error SEL2001/SEL2002 at the method, with counterexample
       not proven          error SEL3001 at the method
       cannot be checked   error SEL40xx
@@ -103,6 +103,7 @@
       <_SelvageArgument Include="--timeout $(SelvageTimeoutSeconds)" />
       <_SelvageArgument Include="--run $(_SelvageRun)" />
       <_SelvageArgument Include="--format msbuild" />
+      <_SelvageArgument Condition="'$(SelvageReuseProofs)' == 'true'" Include="--reuse" />
       <!-- Approved required set: if selvage.required.json is in the project, none of its rules may disappear. -->
       <_SelvageArgument Condition="'$(SelvageRequired)' != ''" Include="--required &quot;$(SelvageRequired)&quot;" />
     </ItemGroup>

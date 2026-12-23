@@ -153,11 +153,11 @@ public sealed class ClauseNameTests
     [TestMethod]
     public void EveryClauseOfARuleIsReported()
     {
-        var diagnostics = Rejected(Source(Transition + "{ Spec.Requires(X.F(state) > 0); Spec.State((int s) => s != X.G); Spec.Step(state * 2); return state; }"));
+        var diagnostics = Rejected(Source(Transition + "{ Spec.Requires(X.F(state) > 0); Spec.State((int s) => s != X.G); Spec.Step(state / 2); return state; }"));
         CollectionAssert.AreEqual(new[] { "SEL1001", "SEL1002", "SEL1004" }, diagnostics.Select(d => d.Id).Order().ToArray());
         TestSources.AssertAt(TestSources.Single(diagnostics, "SEL1002"), "X.F(state)");
         TestSources.AssertAt(TestSources.Single(diagnostics, "SEL1004"), "X.G");
-        TestSources.AssertAt(TestSources.Single(diagnostics, "SEL1001"), "state * 2");
+        TestSources.AssertAt(TestSources.Single(diagnostics, "SEL1001"), "state / 2");
     }
 
     [TestMethod]

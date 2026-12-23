@@ -105,7 +105,7 @@ Each step leaves the build and the unit tests green.
    decoder's opcode table with `System.Reflection.Emit.OpCodes`.
 3. **Obligation and proof generation.** `Binding.lean` states the obligation over the bytes;
    `LeanEmitter` and `AutoProof` emit proofs for the new model, all three strategies
-   (`paths`, `bool-cases`, `transition-cases`).
+   (`paths`, `bool-cases`, `transition-cases`). `paths` was later replaced by `program` ([ADR-05](ADR-05-objects-enums-lambdas.md)).
 4. **Prover run.** A Lean runner in the backend project replaces `LeanCilClient`: check file,
    process start, decoding of Lean's output into the stored report, failure kinds as before.
 5. **Pipeline and evidence.** `VerifyPipeline` and `ProofWorkspace` without LeanCIL; the lock
@@ -127,12 +127,14 @@ Each step leaves the build and the unit tests green.
 - **Formats.** `selvage.evidence/2` and `selvage.result/3`: the binding facts of LeanCIL are gone,
   and `kernelReplayed` became `kernelChecked`. LeanCIL replayed the finished proof through the
   kernel in a second pass; now the kernel checks it once, when Lean checks the proof file.
-  Later, `selvage.evidence/3` added the .NET SDK ([ADR-03](ADR-03-release.md)).
+  Later, `selvage.evidence/3` added the .NET SDK ([ADR-03](ADR-03-release.md)), and `selvage.evidence/4` with
+  `selvage.result/4` the run a kept proof comes from ([ADR-09](ADR-09-reuse-of-proofs.md)).
 - **Place of the proof file.** Lean checks `hull.lean` in the output directory of the run. The proof package
   is shared by simultaneous builds; a file there could be overwritten between writing and checking.
 - **Statement.** The comparison requires the printed type of the theorem to be exactly the
   obligation of this rule about the body extracted for this rule, not only a matching name.
-- **No proof cache.** Every run checks every proof afresh; the option `--fresh` is gone.
+- **No proof cache.** Every run checks every proof afresh; the option `--fresh` is gone. Since
+  [ADR-09](ADR-09-reuse-of-proofs.md) a run can keep an earlier proof if it is asked to.
 - **Step tactic.** Each step looks the instruction up before it unfolds its meaning, and simplifies
   that step only. Simplifying the rest of the run along with it made the kernel check grow
   exponentially with the number of instructions; seven of the ten methods in `samples/Examples` stayed open because of it.

@@ -152,10 +152,11 @@ public sealed class VerifyLoweringTests
     {
         var cases = new (string Source, string Name, string Token)[]
         {
-            (Method("public static long None() { Spec.Ensures((long r) => r == 0L); return 0L; }"), "None", "five"),
+            (Method("public static long None() { Spec.Ensures((long r) => r == 0L); return 0L; }"), "None", "no parameters"),
             (Method("public static long Six(long a, long b, long c, long d, long e, long f) { Spec.Ensures((long r) => r == a); return a; }"), "Six", "five"),
             (Method("public static long Generic<T>(long a) { Spec.Ensures((long r) => r == a); return a; }"), "Generic", "generic"),
             (Method("private static long Hidden(long a) { Spec.Ensures((long r) => r == a); return a; }"), "Hidden", "internal"),
+            (Method("public long Sum(long a, long b, long c, long d, long e, long f) { Spec.Ensures((long r) => r == a); return a; }").Replace("static class", "struct"), "Sum", "is not a class"),
             ("""
              using Selvage;
              public struct Service
@@ -447,7 +448,7 @@ public sealed class VerifyLoweringTests
             public static long Area(long a, long b)
                 {
                     Spec.Requires(System.Math.Abs(a) > 0L);
-                    Spec.Ensures((long r) => r == a * b);
+                    Spec.Ensures((long r) => r == a / b);
                     return a;
                 }
             """));
@@ -456,9 +457,8 @@ public sealed class VerifyLoweringTests
         var call = TestSources.Single(result.Diagnostics, "SEL1002");
         TestSources.AssertAt(call, "System.Math.Abs(a)");
         var product = TestSources.Single(result.Diagnostics, "SEL1001");
-        TestSources.AssertAt(product, "a * b");
-        var id = result.Declared.Single().Id;
-        StringAssert.Contains(product.GetMessage(), "Rule " + id + ":");
+        TestSources.AssertAt(product, "a / b");
+        StringAssert.Contains(product.GetMessage(), "Rule Area: 'a / b'", "The method and the expression, no internal id.");
         Assert.AreEqual(DiagnosticSeverity.Error, product.Severity);
         Assert.AreEqual("Code.cs", product.Location.GetLineSpan().Path);
     }
@@ -466,26 +466,26 @@ public sealed class VerifyLoweringTests
     [TestMethod]
     public void DiagnosticInAClauseWithInlinedConstantsAppearsAtTheExactExpression()
     {
-        var result = Bind(Method("public static long Scaled(long a) { Spec.Ensures((long r) => r == a * Factor); return a; }", members: "private const long Factor = 3L;"));
+        var result = Bind(Method("public static long Scaled(long a) { Spec.Ensures((long r) => r == a / Factor); return a; }", members: "private const long Factor = 3L;"));
         Assert.IsEmpty(result.Rules);
-        TestSources.AssertAt(result.Diagnostics.Single(), "a * Factor");
+        TestSources.AssertAt(result.Diagnostics.Single(), "a / Factor");
     }
 
     [TestMethod]
     public void DiagnosticInStateAndStepAppearsAtTheExactExpression()
     {
         const string transition = "[Verify, Transition(InitialState = 0, StateCount = 4, ActionCount = 2)]";
-        var state = Bind(Method("public static int Decide(int state, int action) { Spec.State((int s) => s * 2 != 4); Spec.Step(state); return state; }", transition));
+        var state = Bind(Method("public static int Decide(int state, int action) { Spec.State((int s) => s / 2 != 4); Spec.Step(state); return state; }", transition));
         Assert.IsEmpty(state.Rules);
         var inState = state.Diagnostics.Single();
         Assert.AreEqual("SEL1001", inState.Id);
-        TestSources.AssertAt(inState, "s * 2");
+        TestSources.AssertAt(inState, "s / 2");
 
-        var step = Bind(Method("public static int Decide(int state, int action) { Spec.Step(state * 2); return state; }", transition));
+        var step = Bind(Method("public static int Decide(int state, int action) { Spec.Step(state / 2); return state; }", transition));
         Assert.IsEmpty(step.Rules);
         var inStep = step.Diagnostics.Single();
         Assert.AreEqual("SEL1001", inStep.Id);
-        TestSources.AssertAt(inStep, "state * 2");
+        TestSources.AssertAt(inStep, "state / 2");
     }
 
     [TestMethod]
@@ -493,11 +493,10 @@ public sealed class VerifyLoweringTests
     {
         var result = Bind(Method("public static long Twice(long a) { Spec.Ensures((long r) => r == Hidden(a)); return a; }", members: "private static long Hidden(long a) => a;"));
         Assert.IsEmpty(result.Rules);
-        var id = result.Declared.Single().Id;
         var call = result.Diagnostics.Single();
         Assert.AreEqual("SEL1002", call.Id);
         TestSources.AssertAt(call, "Hidden(a)");
-        StringAssert.Contains(call.GetMessage(), "Rule " + id + ":");
+        StringAssert.Contains(call.GetMessage(), "Rule Twice:");
         StringAssert.Contains(call.GetMessage(), "'Sample.Hidden(long)'");
     }
 

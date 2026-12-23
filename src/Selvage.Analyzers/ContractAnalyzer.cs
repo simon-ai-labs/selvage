@@ -25,7 +25,9 @@ namespace Selvage.Analyzers
             SelDiagnostics.UnsupportedTarget,
             SelDiagnostics.OverloadedOperator,
             SelDiagnostics.MisplacedClause,
-            SelDiagnostics.OrphanedClause);
+            SelDiagnostics.OrphanedClause,
+            SelDiagnostics.InvalidInitialState,
+            SelDiagnostics.StepLeavesStates);
 
         public override void Initialize(AnalysisContext context)
         {

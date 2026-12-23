@@ -94,33 +94,6 @@ public sealed class VerifySpecTests
     }
 
     [TestMethod]
-    public void AutomaticProofCoversBranchesAndCheckedArithmeticAndRejectsTheRest()
-    {
-        var compilation = Compile();
-        var type = compilation.GetTypeByMetadataName("Amounts")!;
-        Microsoft.CodeAnalysis.IMethodSymbol Method(string name) => (Microsoft.CodeAnalysis.IMethodSymbol)type.GetMembers(name).Single();
-
-        var outstanding = Selvage.Frontend.Emit.AutoProof.For(Method("Outstanding"), compilation);
-        Assert.IsNotNull(outstanding.Proof);
-        StringAssert.Contains(outstanding.Proof, "by_cases c0 : p1.toInt < p0.toInt");
-        StringAssert.Contains(outstanding.Proof, "rw [BitVec.toInt_sub]");
-        Assert.IsFalse(outstanding.Proof.Contains("sorry"));
-
-        var larger = Selvage.Frontend.Emit.AutoProof.For(Method("Larger"), compilation);
-        StringAssert.Contains(larger.Proof!, "by_cases c0 : p0.toInt < p1.toInt");
-
-        // Multiplication by a constant: range proof before the linear arithmetic.
-        var twice = Selvage.Frontend.Emit.AutoProof.For(Method("Twice"), compilation);
-        StringAssert.Contains(twice.Proof!, "rw [BitVec.toInt_mul]");
-        Assert.AreEqual("paths", twice.Strategy);
-
-        // Outside the subset: no proof, but a reason with the expression.
-        var product = Selvage.Frontend.Emit.AutoProof.For(Method("Product"), compilation);
-        Assert.IsNull(product.Proof);
-        StringAssert.Contains(product.Reason!, "a * b");
-    }
-
-    [TestMethod]
     public void SpecCallsAreNotCompiledIntoTheAssembly()
     {
         using var stream = new System.IO.MemoryStream();
@@ -215,8 +188,8 @@ public sealed class NativeExampleTests
     [TestMethod]
     public void BooleanMethodsAreProvenByEnumeratingAllAssignments()
     {
-        var auto = Selvage.Frontend.Emit.AutoProof.For(Method(Compile(), "Filing", "MaySend"), Compile());
-        Assert.IsNotNull(auto.Proof, auto.Reason);
+        var auto = Selvage.Frontend.Emit.AutoProof.For(Method(Compile(), "Filing", "MaySend"));
+        Assert.IsNotNull(auto);
         Assert.AreEqual("bool-cases", auto.Strategy);
         Assert.Contains("cases p0 <;> cases p1 <;> cases p2 <;> cases p3 <;> cases p4", auto.Proof);
         Assert.DoesNotContain("sorry", auto.Proof);
@@ -226,8 +199,8 @@ public sealed class NativeExampleTests
     public void TransitionsGetOneLemmaPerStateActionPair()
     {
         var compilation = Compile();
-        var auto = Selvage.Frontend.Emit.AutoProof.For(Method(compilation, "Workflow", "Decide"), compilation);
-        Assert.IsNotNull(auto.Proof, auto.Reason);
+        var auto = Selvage.Frontend.Emit.AutoProof.For(Method(compilation, "Workflow", "Decide"));
+        Assert.IsNotNull(auto);
         Assert.AreEqual("transition-cases", auto.Strategy);
         Assert.AreEqual(72, System.Text.RegularExpressions.Regex.Matches(auto.Preamble, "private theorem c_").Count);
         Assert.Contains("exact c_11_5 pre", auto.Proof);

@@ -9,7 +9,7 @@ German version: [README.de.md](README.de.md). The documents under [docs/](docs) 
 Selvage supports:
 
 - Contracts in ordinary C# at the method: `[Verify]`, `Spec.Requires`, `Spec.Ensures`, and `[Transition]` with `Spec.State` and `Spec.Step` for finite workflows
-- Automatic proof generation by four general strategies; the project contains no Lean file and there is no handwritten proof as a fallback
+- Automatic proof generation by three general strategies; the project contains no Lean file and there is no handwritten proof as a fallback
 - Proof checking with Lean 4 (`v4.37.1`) over the bytes of the method in the built assembly, bound to its SHA-256; what the instructions mean is defined by a CIL model in Lean that is part of Selvage. Beyond .NET and Lean nothing is needed
 - Verification inside `dotnet build -c Release`; a refuted, open or missing proof is a build error at the source line
 - A Roslyn analyzer that reports invalid contracts in the editor, at the position in the expression
@@ -117,7 +117,11 @@ The template creates a class library with the package, a `global.json` that asks
 dotnet build -c Release
 ```
 
-Selvage generates the proof and Lean checks it against the built DLL. Results are written to `obj/selvage/net11-release/`: `result.json` (schema 3), `report.md` and the evidence per rule. Debug builds do not verify.
+Selvage generates the proof and Lean checks it against the built DLL. Results are written to `obj/selvage/net11-release/`: `result.json` (schema 4), `report.md` and the evidence per rule. Debug builds do not verify.
+
+A green build shows that code and rule agree. That nobody removed a rule or changed it together with the code is noticed only against a recorded set: as long as there is none, the build says so. Record it with `selvage approve` as soon as the first rules are proven (see [Release](#release)).
+
+Every Release build proves all rules again. With `-p:SelvageReuseProofs=true` it keeps the proof of an earlier build whose evidence still fits: same DLL, contract, library and tools ([ADR-09](docs/adr/ADR-09-reuse-of-proofs.md)). `selvage accept` always proves from scratch.
 
 ## Contract language
 
@@ -131,13 +135,28 @@ The rule is written inside the method, at the start of its body:
 | `Spec.Ensures(() => condition)` | The same for a method that returns nothing |
 | `Spec.Old(value)` | Only in `Spec.Ensures`: the fields named in it as they were before the call, for example `Spec.Old(_balance)` |
 | `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` is the transition of a finite workflow, 1 to 64 states and 1 to 64 actions. `[Transition]` only adds to `[Verify]`; without `[Verify]` the `Spec` calls are `SEL1013` |
-| `Spec.State((int s) => ...)` | Which states within the bounds are valid |
+| `Spec.State((int s) => ...)` | Which states within the bounds are valid; it works like a precondition, and nothing is proven about the other states. The initial state must be valid (`SEL1014`), and `Spec.Step` must not lead from a valid state to an excluded one (`SEL1015`) |
 | `Spec.Step(expression)` | The expected next value for valid pairs of state and action |
 
 Attributes and `Spec` calls are conditionally compiled: the compiler checks names and types but writes none of them into the DLL. The shipped assembly does not reference `Selvage.Contracts`.
 
 A clause about objects may read instance fields, properties that only return a field, compare with `null`, and compare two references with
 `ReferenceEquals`. A field that no clause mentions may change; `_count == Spec.Old(_count)` says that it does not.
+
+A clause may use:
+
+| Kind | Allowed |
+|---|---|
+| Arithmetic | `+`, `-`, `*` and the unary `-`, with `checked` or without; an overflow in a `checked` clause counts as a violation |
+| Comparison | `==`, `!=`, `<`, `<=`, `>`, `>=` |
+| Logic | `&&`, `\|\|`, `!`, `?:` |
+| Values | parameters, the result, fields as described above, literals, constants, enum members, and conversions from `int` to `long` and between an enum and its number |
+
+Everything else is `SEL1001`, for example `/`, `%`, shifts and `&`, `\|`, `^`.
+
+A method with `[Verify]` has at most five parameters, `this` not counted. A static method on values has at least one, and it and its class are at least `internal`; a `private` one is refused (`SEL1009`).
+
+**A limit that comes from the business belongs into the clause as a literal.** In `Spec.Ensures((long r) => r == checked(now + Lifetime))` rule and code use the same constant, so a mistyped `Lifetime` stays proven. With `1800L` in the clause it is refuted. `selvage approve` protects the other way: it records the value, and a change is `SEL4004`.
 
 No registration, no separate contract project and no Lean file are needed. A new `[Verify]` method is found and proven by the next Release build.
 
@@ -147,12 +166,11 @@ Selvage chooses a strategy by signature and body, never by a method, type or sam
 
 | Strategy | For | How |
 |---|---|---|
-| `paths` | `long`, `int`, `bool` and enum parameters; return type of the same kinds | Follows the branches of the body (`if`, `?:`, `&&`, `\|\|`, `!`, comparisons with parameters and constants); per path first the range proof for checked addition, subtraction and multiplication by a constant, then linear arithmetic |
 | `bool-cases` | `bool` parameters only, `bool` return | Evaluates the compiled method for every assignment; any body within the CIL model |
 | `transition-cases` | `[Transition]` | One lemma per pair of state and action (at most 64 x 64); any body within the CIL model |
-| `program` | Everything else: instance methods, classes as parameters or result, local variables, `switch`, calls within the assembly, `new`, lambdas made in the method | Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; what is left is linear arithmetic ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
+| `program` | Everything else: numbers and enums as parameters or result, instance methods, classes, branches, local variables, `switch`, calls within the assembly, `new`, lambdas made in the method | Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; what is left is linear arithmetic ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
-Outside the automation, where the build reports `SEL3001`: multiplication of two variables, division, loops, recursion, and statements about whole event sequences (each single transition is proven).
+Outside the automation, where the build reports `SEL3001`: division, loops, recursion, and statements about whole event sequences (each single transition is proven). A product of two variables is proven only where the rule needs nothing about it but that it is the same product as in the code; that `a * b` is not negative for `a, b >= 0` stays open.
 
 The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`.
 
@@ -197,9 +215,10 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Call that is not allowed in a contract | `SEL1002` at the position in the expression |
 | Static field or other data in a contract that is neither reached from a parameter, `this` or the result nor a constant | `SEL1004` at the position in the expression |
 | No tried input satisfies the precondition | `SEL1003` |
-| Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the expression at which the automation ends |
+| Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the clauses that could not be shown, and how many inputs were tried |
 | Clause in a branch, after other code, or in a method without `[Verify]` | `SEL1012`, `SEL1013` at the clause |
 | Required rule removed | `SEL4003`, when `selvage.required.json` names it |
+| Initial state of a workflow excluded by `Spec.State`, or a step into an excluded state | `SEL1014` at the condition, `SEL1015` at the step |
 | Approved contract changed | `SEL4004` with the clauses that are missing or new |
 | Verification switched off in a Release build | `SEL4020` |
 | Project builds no `net11.0` | `SEL4021` |
@@ -209,7 +228,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 
 A counterexample is reported only with concrete inputs; for an open proof none is invented.
 
-A build that fails leaves its DLL in `bin` and `obj`. `dotnet publish --no-build` and `dotnet pack --no-build` deliver a Release DLL only if it is, byte for byte, the one the last verification proved; no new proof is run. Not covered: `dotnet run --no-build`, another project that references this one and is itself built or published with `--no-build`, and the other frameworks of a project that also builds `net11.0` (see [docs/soundness.md](docs/soundness.md)).
+A build that fails leaves its DLL in `bin` and `obj`. `dotnet publish --no-build` and `dotnet pack --no-build` deliver a Release DLL only if it is, byte for byte, the one the last verification proved; no new proof is run. This also holds when another project is published that references the one with the rules. Not covered: `dotnet run --no-build`, another project that is built or packed with `--no-build` and brings the DLL along, and the other frameworks of a project that also builds `net11.0` (see [docs/soundness.md](docs/soundness.md)).
 
 ## Release
 
@@ -225,7 +244,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 | `accept` | Verifies every rule (no filter) twice from scratch in separate directories and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
 | `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SEL4002`). Nothing is verified again, and nothing is built. |
 
-`result.json` has schema 3 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched` and `freshProof`.
+`result.json` has schema 4 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof` and, for a proof kept from an earlier run, `provenIn` with the name of that run.
 
 Further commands: `selvage verify`, `catalog`, `emit-lean`, `doctor`, `inspect`.
 
@@ -255,14 +274,14 @@ Observations such as examples and the counterexample search can refute a rule bu
 
 ## Limitations
 
-- Whatever lies outside the four strategies stays open and blocks the build.
+- Whatever lies outside the three strategies stays open and blocks the build.
 - Only `net11.0` in Release is verified ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
-- `[Verify]` accepts non-generic static and instance methods with `bool`, `int`, `long`, enums over `int` or `long`, and classes and records of the same assembly. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. A proof about an object covers every value of its fields, also those its constructor would refuse, `null` for every parameter, and two parameters that are the same object.
+- `[Verify]` accepts non-generic static and instance methods with `bool`, `int`, `long`, enums over `int` or `long`, and classes and records of the same assembly. An enum may also come from another assembly whose DLL lies next to the verified one, but not from .NET itself; the evidence is then bound to the bytes of that DLL too. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. A proof about an object covers every value of its fields, also those its constructor would refuse, `null` for every parameter, and two parameters that are the same object.
 - Outside are structs, interfaces, strings, arrays and collections, `Func` parameters, calls into .NET, type patterns, equality of two records, static fields and exceptions as a result. The full list is in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md). [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
 - A rule at a virtual method is about its own body, not about an override in a subclass.
 - `SEL1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
 - The CIL model covers `int` and `long` arithmetic, comparisons, branches, local variables, objects, and calls within the assembly. Exception handlers and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
-- The counterexample search runs the assembly under test in a child process: every `[Verify]` method, also one outside the automation, usually up to 4096 times with inputs its precondition admits, and with whatever that method calls. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
+- The counterexample search runs the assembly under test in a child process: every `[Verify]` method, also one outside the automation, usually up to 4096 times with inputs its precondition admits, and up to 4096 times more with the constants written in the code, and with whatever that method calls. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
 - The author has not signed the packages; they carry only the repository signature of nuget.org. The open items are listed in [docs/status.md](docs/status.md).
 
 ## Recommended workflow
@@ -271,7 +290,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 2. Create a project from the template, or switch an existing project to `Selvage.Sdk`.
 3. Mark a method with `[Verify]` and write `Spec.Requires` and `Spec.Ensures` at the start of its body.
 4. Run `dotnet build -c Release` and correct the code or the rule until every rule is proven.
-5. Record the required rules with `selvage approve`.
+5. Record the required rules with `selvage approve`, as soon as the first ones are proven.
 6. Confirm with `selvage accept`, and compare the shipped assembly with `selvage check --delivered`.
 
 ## Repository layout

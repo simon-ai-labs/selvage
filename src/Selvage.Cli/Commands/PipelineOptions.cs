@@ -25,6 +25,7 @@ public static class PipelineOptions
             Delivered = a.Pairs(OptionNames.Delivered),
             RequiredPath = a.Single(OptionNames.Required),
             Probe = !a.Flag(OptionNames.NoProbe),
+            Reuse = a.Flag(OptionNames.Reuse),
             OnlyRules = a.Many(OptionNames.Rule).Count == 0 ? null : a.Many(OptionNames.Rule).ToHashSet(StringComparer.Ordinal),
         };
         if (a.Single(OptionNames.Timeout) is { } timeout)

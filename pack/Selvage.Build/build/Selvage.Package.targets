@@ -76,6 +76,22 @@
     <Touch Files="@(_SelvagePublished)" />
   </Target>
 
+  <!-- A project that references this one asks here, while it is published, what else to copy, and takes the DLL from
+       bin. So the check runs in the project with the rules, and the publishing one needs nothing of Selvage. -->
+  <Target Name="_SelvageReferencedOnlyProven" BeforeTargets="GetCopyToPublishDirectoryItems" DependsOnTargets="_SelvageReadReceipt" Condition="'$(_SelvageDeliveryChecked)' == 'true'">
+    <ItemGroup>
+      <_SelvageReferenced Include="$(TargetPath)" Condition="Exists('$(TargetPath)')" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvageReferenced)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageReferencedHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <_SelvageReferencedUnproven Include="@(_SelvageReferencedHash->'$(SelvageProfile) $(AssemblyName) %(FileHash)')" Exclude="@(_SelvageProven)" />
+    </ItemGroup>
+    <Error Condition="'@(_SelvageReferencedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvageReferenced) is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). Run 'dotnet build -c Release' and correct what it reports." />
+    <Touch Files="@(_SelvageReferenced)" />
+  </Target>
+
   <Target Name="_SelvagePackOnlyProven" DependsOnTargets="_SelvageReadReceipt;BuiltProjectOutputGroup" Condition="'$(_SelvageDeliveryChecked)' == 'true'">
     <ItemGroup>
       <_SelvagePackCandidate Include="$(TargetPath);@(BuiltProjectOutputGroupOutput->'%(FinalOutputPath)');@(BuildOutputInPackage->'%(FinalOutputPath)')" />
@@ -104,9 +120,32 @@
   </Target>
 
   <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Selvage library), and
-       renews a package from before ADR-04, ADR-08 or ADR-05, recognisable by the missing CIL model, path check or
-       program model: the proofs of this version need all three. -->
-  <Target Name="SelvageInit" BeforeTargets="SelvageVerify" DependsOnTargets="SelvageSetup" Condition="!Exists('$(SelvageProofs)/lakefile.toml') Or !Exists('$(SelvageProofs)/Selvage/Cil.lean') Or !Exists('$(SelvageProofs)/Selvage/Cil/Paths.lean') Or !Exists('$(SelvageProofs)/Selvage/Program.lean')">
+       renews its library if a file of it differs from the one in this package: the proofs of this version need the
+       library of this version. -->
+  <Target Name="_SelvageCompareLibrary" BeforeTargets="SelvageVerify" DependsOnTargets="SelvageSetup">
+    <PropertyGroup>
+      <_SelvageLibrary>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', 'lean'))</_SelvageLibrary>
+      <_SelvageOwnLibrary>$([MSBuild]::EnsureTrailingSlash('$(SelvageProofs)'))</_SelvageOwnLibrary>
+    </PropertyGroup>
+    <ItemGroup>
+      <_SelvageLibraryFile Include="$(_SelvageLibrary)Selvage.lean" Relative="Selvage.lean" Condition="Exists('$(_SelvageLibrary)Selvage.lean')" />
+      <_SelvageLibraryModule Include="$(_SelvageLibrary)Selvage/**/*.lean" />
+      <_SelvageLibraryFile Include="@(_SelvageLibraryModule)" Relative="Selvage/%(RecursiveDir)%(Filename)%(Extension)" />
+      <_SelvageOwnFile Include="@(_SelvageLibraryFile->'$(_SelvageOwnLibrary)%(Relative)')" />
+      <_SelvageOwnFile Remove="@(_SelvageOwnFile)" Condition="!Exists('%(FullPath)')" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvageLibraryFile)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageLibraryHash" />
+    </GetFileHash>
+    <GetFileHash Files="@(_SelvageOwnFile)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageOwnHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <_SelvageLibraryOutdated Include="@(_SelvageLibraryHash->'%(Relative) %(FileHash)')" Exclude="@(_SelvageOwnHash->'%(Relative) %(FileHash)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="SelvageInit" BeforeTargets="SelvageVerify" DependsOnTargets="_SelvageCompareLibrary" Condition="!Exists('$(SelvageProofs)/lakefile.toml') Or !Exists('$(SelvageProofs)/Selvage.lean') Or '@(_SelvageLibraryOutdated)' != ''">
     <Exec Command="$(SelvageCommand) init --proofs &quot;$(SelvageProofs)&quot; --name &quot;$(AssemblyName)&quot; --lock &quot;$(SelvageLock)&quot;" />
   </Target>
 </Project>

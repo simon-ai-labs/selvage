@@ -4,7 +4,11 @@ namespace Selvage.Evidence;
 public sealed record EvidenceBundle(JobEvidence Evidence, string? RawReportText, string? Location = null);
 
 /// <summary>The proof file a rule must have: its theorem and the digest of the text, derived anew from contract and delivered bytes.</summary>
-public sealed record ExpectedProof(string Theorem, string HullSha256);
+public sealed record ExpectedProof(string Theorem, string HullSha256)
+{
+    /// <summary>The DLLs next to the delivered one whose enums the statement speaks about: file name to SHA-256.</summary>
+    public IReadOnlyDictionary<string, string> References { get; init; } = new Dictionary<string, string>();
+}
 
 /// <summary>Independently gathered expected values against which every piece of evidence is checked.</summary>
 public sealed record ReleaseExpectations
@@ -233,7 +237,7 @@ public static class ReleaseEvaluator
             var code = counterexample.Source == "catalog-example" ? Codes.ExampleViolated : Codes.Refuted;
             var expected = counterexample.Expected is null ? "the postcondition" : "value " + counterexample.Expected;
             return Fail(rule, profile, ResultStatus.Refuted, code,
-                $"Input ({string.Join(", ", counterexample.Args)}): expected {expected}, the DLL returns {counterexample.Actual}.", e, bundle.Location) with { Counterexample = counterexample };
+                $"Input ({string.Join(", ", counterexample.Args)}): expected {expected}, the DLL {Counterexample.Does(counterexample.Actual)}.", e, bundle.Location) with { Counterexample = counterexample };
         }
 
         // 6. Original report: present, unchanged, decodable and consistent with the normalized fields.
@@ -274,15 +278,16 @@ public static class ReleaseEvaluator
         {
             return decoded.FailureKind switch
             {
-                "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, "Proof open: " + FirstLine(decoded.FailureMessage)),
-                "resource-limit" => Open(Codes.ProofResourceLimit, "Time or memory budget of the proof reached."),
+                "unsolved-goal" or "elaboration-error" => Open(Codes.ProofOpen, StillOpen(e)),
+                "resource-limit" => Open(Codes.ProofResourceLimit, "The proof became too large for the prover. A larger time budget does not help; fewer branches in the method or simpler clauses do."),
+                "memory-limit" => Open(Codes.ProofResourceLimit, "The proof needs more memory than the prover may use. A larger time budget does not help; fewer branches in the method or simpler clauses do."),
                 _ => Error(Codes.ToolFailure, $"Verifier reports {decoded.FailureKind ?? "an error"} in stage {decoded.Stage}: " + FirstLine(decoded.FailureMessage)),
             };
 
             RuleResult Open(string code, string reason) => Fail(rule, profile, ResultStatus.Unknown, code, reason, e, bundle.Location) with
             {
-                SourceFile = decoded.FailureFile is null ? null : Path.GetFileName(decoded.FailureFile),
-                SourceLine = decoded.FailureLine,
+                SourceFile = e.Open?.Clauses.FirstOrDefault() is { } place ? Path.GetFileName(place.File) : null,
+                SourceLine = e.Open?.Clauses.FirstOrDefault()?.Line,
             };
         }
 
@@ -307,7 +312,12 @@ public static class ReleaseEvaluator
             return Error(Codes.StatementMismatch, "The proof file checked is not the one that this Selvage version generates for the current contract and the delivered method.");
         }
 
-        if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof != true || string.IsNullOrEmpty(e.Run)
+        if (expectedProof.References.FirstOrDefault(r => !subject.References.TryGetValue(r.Key, out var recorded) || recorded != r.Value) is { Key: { } swapped })
+        {
+            return Error(Codes.SubjectMismatch, $"The rule speaks about an enum of {swapped}; the evidence holds for other bytes of this file than the ones delivered.");
+        }
+
+        if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh || fresh != (e.ProvenIn is null) || e.ProvenIn is "" || string.IsNullOrEmpty(e.Run)
             || e.StrategySha256 != Hashing.Sha256Hex(e.Strategy + "\n" + tool.SelvageVersion))
         {
             return Error(Codes.EvidenceTampered, "The evidence does not state completely how the proof was produced (source, strategy, application proof files, run).");
@@ -373,7 +383,18 @@ public static class ReleaseEvaluator
             KernelChecked = true,
             GoalMatched = true,
             FreshProof = e.FreshProof,
+            ProvenIn = e.ProvenIn,
         };
+    }
+
+    /// <summary>What is not shown, in terms of the source. The output of the prover stays in the evidence.</summary>
+    private static string StillOpen(JobEvidence e)
+    {
+        List<string> parts = e.Open is null ? [] : [.. e.Open.Return ? ["that the method returns for every admitted input, without an overflow or another exception"] : Array.Empty<string>(),
+            .. e.Open.Clauses.Select(c => $"{c.Text} in {c.File}({c.Line},{c.Column})")];
+        var tried = e.Observations is { InDomain: > 0 and var count, Counterexample: null }
+            ? $" None of the {count.ToString(System.Globalization.CultureInfo.InvariantCulture)} inputs tried violates the rule, which proves nothing." : "";
+        return $"Proof open: not shown is {(parts.Count == 0 ? "that all clauses hold for every admitted input" : string.Join("; ", parts))}.{tried}";
     }
 
     private static RuleResult Fail(CatalogRule rule, string profile, ResultStatus status, string code, string reason, JobEvidence? e = null, string? location = null)

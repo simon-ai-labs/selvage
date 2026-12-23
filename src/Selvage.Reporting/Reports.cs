@@ -33,7 +33,7 @@ public static class Reports
     {
         ResultStatus.Proven => "",
         ResultStatus.Refuted => "Correct the implementation or the contract; the counterexample is reproducible on the DLL.",
-        ResultStatus.Unknown => "Complete the proof or check the time budget; no release without evidence.",
+        ResultStatus.Unknown => "Narrow Spec.Requires, split or simplify the clauses, or simplify the method; no release without a proof.",
         ResultStatus.Unsupported => "Bring the core method into the approved profile or split off a pure core method.",
         _ => r.Code switch
         {
@@ -144,7 +144,7 @@ public static class Reports
 
             if (r.Counterexample is { } c)
             {
-                sb.Append("- Counterexample: input `(").Append(string.Join(", ", c.Args)).Append(")`, the DLL returns `").Append(c.Actual).Append('`');
+                sb.Append("- Counterexample: input `(").Append(string.Join(", ", c.Args)).Append(")`, the DLL ").Append(Counterexample.Does(c.Actual).Replace(c.Actual.Split(' ')[^1], "`" + c.Actual.Split(' ')[^1] + "`"));
                 sb.Append(c.Expected is null ? "" : ", expected `" + c.Expected + "`").Append(" (source: ").Append(c.Source).Append(")\n");
             }
 

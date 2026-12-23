@@ -61,8 +61,16 @@ with every method, constructor, override and lambda it can reach in the same ass
   `Spec.Old(place)` reads the fields before the call. `Spec.Ensures(() => ...)` is for methods without a result.
 - **Start.** The theorem quantifies over every heap of the right types: any field values, `null` wherever a reference is,
   and any two references to the same object. Only `this` is not `null`.
-- **Strategy.** A static method over values that the three strategies of ADR-04 cover keeps them. Everything else gets the
-  strategy `program`, chosen by signature and body. It follows at most 512 paths.
+- **Strategy.** Finite cases keep the strategies `bool-cases` and `transition-cases` of ADR-04. Everything else gets the
+  strategy `program`, chosen by signature and body. It follows at most 512 paths. The third strategy of ADR-04, `paths`, was
+  removed after 1.0.0: it left rules with negative constants open, reached the limit of Lean depending on the order of
+  conditions, and its memory grew with the value of a constant. `program` proves these rules.
+- **Enums of other assemblies.** Added after 1.0.0. The metadata of the verified DLL names such an enum but not its
+  underlying type, so the extractor reads it from the DLL next to it. The values stand in the contract as the compiler saw
+  them; if the DLL has other members, the rule is refused (SEL1101). The evidence records the hash of that DLL, and
+  the decision compares it (SEL4002). Enums of .NET itself stay outside: their file is not delivered with the application.
+- **Multiplication.** `*` is allowed in a clause since then. Multiplication by a constant is linear arithmetic. A product of two
+  variables is one unknown number to the proof: it can be compared with the same product, and nothing else is known about it.
 - **Cached lambdas.** The compiler keeps a lambda that captures nothing in a static field. The model accepts such a field
   because every store in the whole assembly puts the same delegate there; the extractor checks this. No other static field is read.
 - **Counterexamples.** The search makes objects without running a constructor, sets their fields, and tries `null`,
@@ -77,7 +85,7 @@ Each step is usable by itself, keeps all tests green, and ends with the full acc
 | Step | Result for the user | Size |
 |---|---|---|
 | 0 | Methods behind a static constructor or module initialiser are no longer proven (done) | small |
-| 1 | `enum` parameters and results, over all values, also undefined ones (done, for enums over `int` and `long` of the same assembly); rule ids that include type and parameters (done); a Roslyn that reads C# 14 and 15 (done) | small |
+| 1 | `enum` parameters and results, over all values, also undefined ones (done, for enums over `int` and `long`, also of another assembly that is delivered with it); rule ids that include type and parameters (done); a Roslyn that reads C# 14 and 15 (done) | small |
 | 2 | Local variables, `switch`, patterns over values (done) | medium |
 | 3 | Instance methods and record parameters that read fields and properties (done) | medium |
 | 4 | Calls to methods of the same assembly (done) | large |
@@ -137,6 +145,6 @@ reproduced with Selvage.
   - delegates: as parameters or in fields of a parameter, of another type than `Action`, `Func` or one of the assembly, or
     to a method of another assembly; local functions that capture variables;
   - patterns: type patterns (`is Money m`), equality of two records;
-  - numbers: multiplication of two variables, division, bitwise operations on integers;
+  - numbers: anything about a product of two variables beyond its equality with the same product, division, bitwise operations on integers;
   - state: static fields, static constructors, a module initialiser, explicit field layout, `SkipLocalsInit`.
 - **Overrides.** A rule at a virtual method is about its own body, not about an override in a subclass.

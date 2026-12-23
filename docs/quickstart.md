@@ -68,7 +68,20 @@ public static long ApplyDiscount(long amount, long discount)
 ```
 
 No registration, no additional project, no Lean file. The analyzer reports typos and
-unsupported constructs in the contract ([diagnostics.md](diagnostics.md)).
+unsupported constructs in the contract ([diagnostics.md](diagnostics.md)). Which operators a clause may use
+and which methods can carry `[Verify]` is in the [README](../README.md#contract-language).
+
+Write a limit that comes from the business as a literal in the clause. If rule and code share a constant, a mistyped
+value stays proven:
+
+```csharp
+const long Lifetime = 3600L;   // should be 1800L
+
+Spec.Ensures((long r) => r == checked(now + Lifetime));   // proven, whatever the constant says
+Spec.Ensures((long r) => r == checked(now + 1_800L));     // refuted
+```
+
+`selvage approve` (section 5) protects as well: it records the values, and a change of the constant is `SEL4004`.
 
 A rule about an object reads its fields; `Spec.Old` is the value before the call:
 
@@ -101,6 +114,11 @@ public static int Decide(int state, int action)
 }
 ```
 
+`Spec.State((int s) => ...)` can restrict the valid states. It works like a precondition: nothing is proven about a state it
+leaves out. Selvage checks that the initial state is valid (`SEL1014`) and that `Spec.Step` leads from no valid state to one
+that is left out (`SEL1015`). A step counts as such only if its value is itself a number below `StateCount`: where a method
+returns the next state encoded together with something else, a larger value is not recognised as a state.
+
 ## 4. Build
 
 ```bash
@@ -108,10 +126,18 @@ dotnet build -c Release
 ```
 
 Selvage generates the proof, Lean checks it against the built DLL. Results are under
-`obj/selvage/net11-release/` (`result.json` in schema 3, `report.md`, the evidence per rule).
+`obj/selvage/net11-release/` (`result.json` in schema 4, `report.md`, the evidence per rule).
 Debug builds do not verify. A Release build with the verification switched off fails (`SEL4020`),
 and so does one of a project that builds no `net11.0` (`SEL4021`). `dotnet publish --no-build` and
-`dotnet pack --no-build` deliver only the DLL that the last verification proved (`SEL4024`).
+`dotnet pack --no-build` deliver only the DLL that the last verification proved (`SEL4024`), also when the published project only references the one with the rules.
+
+**Then record the rules.** A green build does not notice that somebody removed a `[Verify]` or changed rule and code together.
+As long as no set is recorded, the build says so. As soon as the first rules are proven, run `selvage approve` (section 5) and
+commit `selvage.required.json`.
+
+Every Release build proves all rules again. If that takes too long, `<SelvageReuseProofs>true</SelvageReuseProofs>` in the project keeps
+the proof of an earlier build whose evidence still fits the DLL, the contract, the library and the tools
+([ADR-09](adr/ADR-09-reuse-of-proofs.md)). The build says how many were kept.
 
 ## 5. Release
 
@@ -126,7 +152,7 @@ dotnet selvage check --project MyProject.csproj --proofs proofs --out obj/selvag
 - `approve` records the required rules in `selvage.required.json`. With the file in the project,
   every build reports `SEL4003` as soon as one of these rules disappears and `SEL4004` as soon as one
   of their contracts changes. Approving again prints what changed.
-- `accept` performs two separate fresh runs over all rules and writes `acceptance.json`.
+- `accept` performs two separate fresh runs over all rules, never with a kept proof, and writes `acceptance.json`.
 - `check` repeats only the decision over the evidence in `--out` and compares the shipped bytes (`SEL4002`). It builds nothing. If the
   build got properties on the command line, add `--compilation obj/selvage/<Project>.compilation.txt`:
   the file with the compiler inputs that this build left behind.
@@ -134,6 +160,6 @@ dotnet selvage check --project MyProject.csproj --proofs proofs --out obj/selvag
 ## First run
 
 The first Release build on a machine downloads and unpacks Lean. The first build of a project creates its Lean package under `proofs/` and builds the Lean library in
-it (measured on one machine: about 15 seconds). A package from before
-[ADR-04](adr/ADR-04-own-cil-model.md), [ADR-08](adr/ADR-08-valid-paths.md) or [ADR-05](adr/ADR-05-objects-enums-lambdas.md), so also one of version `1.0.0`, is renewed by the next build; after ADR-04 its folder `proofs/.lake/packages`
+it (measured on one machine: about 15 seconds). A package whose library differs from the one of the installed version, for example after an update of Selvage, is
+renewed by the next build. After a package from before [ADR-04](adr/ADR-04-own-cil-model.md), its folder `proofs/.lake/packages`
 and the LeanCIL files under `~/.sizzle` (`LeanCIL`, `cache`; the directory from before the project was called Selvage) are no longer used and can be deleted.

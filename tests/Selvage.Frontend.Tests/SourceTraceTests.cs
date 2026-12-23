@@ -481,14 +481,28 @@ public sealed class SourceTraceTests
     public void ClauseThatCannotBeEvaluatedIsNeverReportedAsViolated()
     {
         Assert.IsFalse(Violates("r % b == 5L", "2", "3", "2"), "The remainder is outside the readable subset.");
-        Assert.IsFalse(Violates("r == checked(a + b)", "9223372036854775807", "1", "0"), "The clause itself overflows for this input.");
-        Assert.IsFalse(Violates("r == checked(a - b)", "-9223372036854775808", "1", "0"));
-        Assert.IsFalse(Violates("r == checked(a * b)", "9223372036854775807", "2", "0"));
         Assert.IsFalse(Violates("r == a + b", "2000000000", "2000000000", "0", type: "int", returns: "int"), "The sum leaves the int range.");
         Assert.IsFalse(Violates("r == a - b", "-2000000000", "2000000000", "0", type: "int", returns: "int"));
         Assert.IsFalse(Violates("r == (a & b)", "true", "true", "false", type: "bool", returns: "bool"), "Logic without short-circuit is outside the subset.");
         Assert.IsFalse(Violates("r == \"x\".Length", "2", "3", "0"));
         Assert.IsFalse(Violates("r == System.Math.Abs(a)", "2", "3", "0"));
+    }
+
+    [TestMethod]
+    [DataRow("r == checked(a + b)", "9223372036854775807", "1")]
+    [DataRow("r == checked(a - b)", "-9223372036854775808", "1")]
+    [DataRow("r == checked(a * b)", "9223372036854775807", "2")]
+    public void ClauseThatOverflowsIsNamedAsOverflowing(string clause, string a, string b)
+    {
+        string Source(string text) => "using Selvage; public static class Sample { public static long M(long a, long b) { Spec.Ensures((long r) => " + text + "); return 0L; } }";
+
+        var overflowing = Trace(Source(clause), "Sample", "M").Explain([a, b], "0");
+        Assert.IsTrue(overflowing.ClauseOverflows);
+        StringAssert.Contains(overflowing.Clause!.Text, clause);
+
+        var violated = Trace(Source(clause), "Sample", "M").Explain(["3", "2"], "0");
+        Assert.IsFalse(violated.ClauseOverflows, "The same clause is only false for other inputs.");
+        Assert.IsNotNull(violated.Clause);
     }
 
     [TestMethod]

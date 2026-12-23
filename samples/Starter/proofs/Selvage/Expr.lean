@@ -48,6 +48,7 @@ inductive Op1 where
 inductive Op2 where
   | add
   | sub
+  | mul
   | eq
   | ne
   | lt
@@ -58,7 +59,7 @@ inductive Op2 where
   | or
   deriving DecidableEq, Repr
 
-/-- A contract node. `checked` only has meaning for `neg`, `add` and `sub`. -/
+/-- A contract node. `checked` only has meaning for `neg`, `add`, `sub` and `mul`. -/
 inductive Expr where
   | const (value : Val)
   | param (index : Nat) (ty : Ty)
@@ -106,6 +107,7 @@ def binop (op : Op2) (checked : Bool) : Val → Val → Except Err Val
   | .int64 a, .int64 b => match op with
     | .add => fit64 checked (a.toInt + b.toInt)
     | .sub => fit64 checked (a.toInt - b.toInt)
+    | .mul => fit64 checked (a.toInt * b.toInt)
     | .eq => .ok (.bool (decide (a.toInt = b.toInt)))
     | .ne => .ok (.bool (decide (a.toInt ≠ b.toInt)))
     | .lt => .ok (.bool (decide (a.toInt < b.toInt)))
@@ -116,6 +118,7 @@ def binop (op : Op2) (checked : Bool) : Val → Val → Except Err Val
   | .int32 a, .int32 b => match op with
     | .add => fit32 checked (a.toInt + b.toInt)
     | .sub => fit32 checked (a.toInt - b.toInt)
+    | .mul => fit32 checked (a.toInt * b.toInt)
     | .eq => .ok (.bool (decide (a.toInt = b.toInt)))
     | .ne => .ok (.bool (decide (a.toInt ≠ b.toInt)))
     | .lt => .ok (.bool (decide (a.toInt < b.toInt)))
