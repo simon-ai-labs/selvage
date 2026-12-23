@@ -23,6 +23,11 @@ evidence, for example before delivery with `--delivered`.
   to a required rule; the allowed names come from the rules alone. If both lists name an assembly, both files
   must be the same bytes. Otherwise there is no release (SEL4002). This holds with a catalog and a contract
   project as well: what is not built yet is an error (SEL4019), not a reason to build.
+- With `--catalog` the file is the required set, and `--contracts` names the project with the source code. The
+  proof is generated from that source as with `--project`; the contract must have the digest and the method
+  that the catalog states (SEL4004, SEL4005). Compiler inputs, the methods of the DLL and
+  `selvage.required.json` are compared as with `--project`. A method with `[Verify]` that the catalog does not
+  name, or another description of the profile, is an error (SEL4019). Without `--contracts` no contract rule is checked.
 - The profile names a directory in which earlier results are deleted. An invalid or unknown profile is
   rejected before any file is changed (SEL4019). A run deletes only the files that Selvage writes.
 - Every piece of evidence records the .NET SDK that supplied the compiler inputs. It must be the one in the
@@ -30,6 +35,8 @@ evidence, for example before delivery with `--delivered`.
 - A run that proved every rule itself writes `verified.txt`: its identifier, the profile, and name and digest
   of each DLL. The build gives every verification a new identifier and demands exactly this entry for its own
   DLL (SEL4023). An exit code alone, or the success of an earlier build, does not count.
+- Publishing and packing a Release output demand an entry with the digest of the DLL they take, whichever run
+  wrote it (SEL4024); this holds with `--no-build` too. Every Release build deletes the receipt before it compiles.
 - `selvage accept` takes no rule filter, removes the results of an earlier release run first and accepts
   only evidence that carries the identifiers of its own two runs.
 - The original report of the Lean run is stored with its hash and decoded again during the comparison.

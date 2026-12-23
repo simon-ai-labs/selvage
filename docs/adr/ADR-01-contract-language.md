@@ -21,7 +21,8 @@ Rattle, in which code and proof are built together.
 code and rule together. With the contract in the source code, only the review of the change
 does that: a changed rule is visible in the diff, and the old evidence becomes
 invalid (SEL4017, SEL3001). `selvage catalog` writes the derived required set as a file when
-a review wants to see it separately. `selvage approve` records the required rules in
+a review wants to see it separately; `selvage verify --catalog <file> --contracts <project>` checks the
+project against that file. `selvage approve` records the required rules in
 `selvage.required.json`; if one of them disappears, `SEL4003` blocks. Since schema 2 the file also
 records the digest and the text of every contract: a clause that is removed, narrowed or added
 blocks with `SEL4004` until the change is approved, while a change of the implementation alone keeps

@@ -28,7 +28,8 @@ public static class EmitLeanCommand
             return ExitCodes.TechnicalError;
         }
 
-        Console.Out.Write(LeanEmitter.Contract(rule));
+        // The proof file names classes and fields by their token. Without the DLL there is none, so the names stand here.
+        Console.Out.Write(rule.Target.IsScalar ? LeanEmitter.Contract(rule) : LeanEmitter.ProgramContract(rule, name => $"«{name}»", field => $"«{field}»"));
         return 0;
     }
 }

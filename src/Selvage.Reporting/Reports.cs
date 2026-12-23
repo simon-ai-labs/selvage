@@ -51,13 +51,17 @@ public static class Reports
     {
         var sb = new StringBuilder();
         sb.Append("Selvage · profile ").Append(doc.Profile).Append(" · catalog ").Append(doc.CatalogVersion).Append('\n');
+        // Ids are longer than any fixed column (PICK28665E08); the detail lines start below the status.
+        var ruleWidth = ColumnWidth(doc.Results.Select(r => r.Rule), 6);
+        var statusWidth = ColumnWidth(doc.Results.Select(r => StatusLabel(r.Status)), 12);
+        var indent = new string(' ', 2 + ruleWidth);
         foreach (var r in doc.Results)
         {
-            sb.Append("  ").Append(r.Rule.PadRight(6)).Append(StatusLabel(r.Status).PadRight(12));
+            sb.Append("  ").Append(r.Rule.PadRight(ruleWidth)).Append(StatusLabel(r.Status).PadRight(statusWidth));
             sb.Append(r.Status == ResultStatus.Proven ? LevelLabel(r.Level) : r.Code).Append("  ").Append(r.Reason).Append('\n');
             if (r.Counterexample is { } c)
             {
-                sb.Append("        Counterexample: (").Append(string.Join(", ", c.Args)).Append(") -> ").Append(c.Actual);
+                sb.Append(indent).Append("Counterexample: (").Append(string.Join(", ", c.Args)).Append(") -> ").Append(c.Actual);
                 if (c.Expected is not null)
                 {
                     sb.Append(", expected ").Append(c.Expected);
@@ -68,13 +72,13 @@ public static class Reports
 
             if (r.SourceFile is not null)
             {
-                sb.Append("        Location: ").Append(r.SourceFile).Append(r.SourceLine is { } l ? ":" + l : "").Append('\n');
+                sb.Append(indent).Append("Location: ").Append(r.SourceFile).Append(r.SourceLine is { } l ? ":" + l : "").Append('\n');
             }
 
             var next = NextStep(r);
             if (next.Length > 0)
             {
-                sb.Append("        Next step: ").Append(next).Append('\n');
+                sb.Append(indent).Append("Next step: ").Append(next).Append('\n');
             }
         }
 
@@ -218,6 +222,9 @@ public static class Reports
 
     /// <summary>The code at the start of a problem.</summary>
     private static string CodeOf(string problem) => problem[..Math.Max(problem.IndexOf(':'), 0)];
+
+    /// <summary>At least two spaces after the longest value.</summary>
+    private static int ColumnWidth(IEnumerable<string> values, int minimum) => values.Select(v => v.Length + 2).Append(minimum).Max();
 
     private static string Cell(string text) => text.Replace("|", "\\|").Replace("\n", " ");
 }

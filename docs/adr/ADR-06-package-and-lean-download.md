@@ -7,7 +7,8 @@ verified: attributes, analyzer, command-line tool, build targets, toolchain lock
 are outside it:
 
 - **The .NET SDK 11 is a precondition.** It runs the build, so no package can bring it. A build with an older
-  SDK stops with `SEL4001`.
+  SDK stops with `SEL4001`, or, when a `net11.0` project uses `Selvage.Build`, with the SDK's own `NETSDK1045`: that comes
+  from the restore, which loads no targets of a package.
 - **Lean is fetched by the first Release build on a machine.** Its archive (about 860 MB) is too large for a
   package. `selvage setup`, which the build calls before every verification, takes the address and the SHA-256
   from `toolchain.lock.json` and unpacks nothing with another digest.

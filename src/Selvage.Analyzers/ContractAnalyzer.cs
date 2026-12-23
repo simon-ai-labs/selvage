@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Linq;
 using Selvage.Frontend.Binding;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -39,7 +40,8 @@ namespace Selvage.Analyzers
                 {
                     foreach (var diagnostic in bound.Value.Diagnostics)
                     {
-                        if (diagnostic.Location.SourceTree == model.SemanticModel.SyntaxTree)
+                        // What the compiler reports itself is already in the editor and in the build.
+                        if (SupportedDiagnostics.Any(d => d.Id == diagnostic.Id) && diagnostic.Location.SourceTree == model.SemanticModel.SyntaxTree)
                         {
                             model.ReportDiagnostic(diagnostic);
                         }

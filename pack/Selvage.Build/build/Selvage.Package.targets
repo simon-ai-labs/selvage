@@ -4,8 +4,10 @@
     Lean at the pinned version, and the Lean package of the project.
   -->
 
-  <!-- The .NET SDK 11 is a precondition. It runs the build, so no package can bring it. -->
-  <Target Name="_SelvageRequiresSdk" BeforeTargets="_CheckForUnsupportedTargetFramework;BeforeBuild"
+  <!-- The .NET SDK 11 is a precondition. It runs the build, so no package can bring it. An older SDK reports net11.0
+       as NETSDK1045 in _CheckForUnsupportedNETCoreVersion, which already runs in the restore. Only Selvage.Sdk is
+       there in time: the restore does not import the targets of a package reference such as Selvage.Build. -->
+  <Target Name="_SelvageRequiresSdk" BeforeTargets="_CheckForUnsupportedNETCoreVersion;_CheckForUnsupportedTargetFramework;BeforeBuild"
           Condition="'$(DesignTimeBuild)' != 'true' and '$(NETCoreSdkVersion)' != ''">
     <Error Condition="$([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '11.0.100'))" Code="SEL4001"
            Text="Selvage needs the .NET SDK 11; this build runs with $(NETCoreSdkVersion). Install it from https://dotnet.microsoft.com/download/dotnet/11.0 and check that global.json does not select an older one." />
@@ -24,6 +26,71 @@
     <Error Code="SEL4020" Text="Selvage: the verification of this Release build was switched off (SelvageVerifyOnBuild, SelvageTargetFramework). Its rules are not proven; use -c Debug for a build without verification." />
   </Target>
 
+  <!--
+    What leaves a Release build must be what the last verification proved, also when the delivery builds nothing
+    (publish/pack with no-build): a refuted build leaves its DLL behind. The receipt decides, by the bytes.
+    Publishing takes the DLL from obj, packing the one its own list names, normally from bin. A project that
+    builds no net11.0 has no receipt. Both targets run after a build as well.
+  -->
+  <PropertyGroup>
+    <_SelvageDeliveryChecked Condition="'$(Configuration)' == 'Release' and ('$(TargetFramework)' == 'net11.0' or !$([System.String]::new(';$(TargetFrameworks);').Replace(' ', '').Contains(';net11.0;')))">true</_SelvageDeliveryChecked>
+    <!-- The extension points of NuGet, evaluated for each target framework; the second also serves a package without build output. -->
+    <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);_SelvagePackOnlyProven</TargetsForTfmSpecificBuildOutput>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_SelvagePackOnlyProven</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <!-- A build starts without the receipt of an earlier one, so none survives a build that stops before the verifier
+       runs. The verifier itself builds the project too (_SelvageCaptureProject) and handles its receipt on its own. -->
+  <Target Name="_SelvageForgetReceipt" BeforeTargets="BeforeBuild" DependsOnTargets="_SelvageReceiptPath"
+          Condition="'$(Configuration)' == 'Release' and '$(TargetFramework)' == 'net11.0' and '$(_SelvageCaptureProject)' == ''">
+    <Delete Files="$(_SelvageReceiptFile)" />
+    <PropertyGroup>
+      <!-- With GeneratePackageOnBuild NuGet packs right after Build; the verification has to come first. -->
+      <_SelvageBeforeDelivery>_SelvageVerifyAfterBuild</_SelvageBeforeDelivery>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_SelvageReadReceipt" DependsOnTargets="$(_SelvageBeforeDelivery);_SelvageReceiptPath">
+    <ReadLinesFromFile Condition="Exists('$(_SelvageReceiptFile)')" File="$(_SelvageReceiptFile)">
+      <Output TaskParameter="Lines" ItemName="_SelvageReceiptLine" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <!-- Without the run: which one proved the bytes does not matter here. -->
+      <_SelvageProven Include="$([System.Text.RegularExpressions.Regex]::Replace('%(_SelvageReceiptLine.Identity)', '^\S+ ', ''))" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_SelvagePublishOnlyProven" BeforeTargets="PrepareForPublish" DependsOnTargets="_SelvageReadReceipt" Condition="'$(_SelvageDeliveryChecked)' == 'true'">
+    <ItemGroup>
+      <_SelvagePublished Include="@(IntermediateAssembly->'%(FullPath)')" Condition="Exists('%(FullPath)')" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvagePublished)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvagePublishedHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <_SelvagePublishedUnproven Include="@(_SelvagePublishedHash->'$(SelvageProfile) $(AssemblyName) %(FileHash)')" Exclude="@(_SelvageProven)" />
+    </ItemGroup>
+    <Error Condition="'@(_SelvagePublishedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvagePublished) is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). Run 'dotnet build -c Release' and correct what it reports." />
+    <!-- A file or package in the output directory that is newer, for example from a Debug build, would be kept
+         instead of the DLL just checked. Newer than every output, the DLL is really delivered. -->
+    <Touch Files="@(_SelvagePublished)" />
+  </Target>
+
+  <Target Name="_SelvagePackOnlyProven" DependsOnTargets="_SelvageReadReceipt;BuiltProjectOutputGroup" Condition="'$(_SelvageDeliveryChecked)' == 'true'">
+    <ItemGroup>
+      <_SelvagePackCandidate Include="$(TargetPath);@(BuiltProjectOutputGroupOutput->'%(FinalOutputPath)');@(BuildOutputInPackage->'%(FinalOutputPath)')" />
+      <_SelvagePacked Include="@(_SelvagePackCandidate->'%(FullPath)'->Distinct())" Condition="'%(Filename)%(Extension)' == '$(TargetFileName)' and Exists('%(FullPath)')" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvagePacked)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvagePackedHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <_SelvagePackedUnproven Include="@(_SelvagePackedHash->'$(SelvageProfile) $(AssemblyName) %(FileHash)')" Exclude="@(_SelvageProven)" />
+    </ItemGroup>
+    <Error Condition="'@(_SelvagePackedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvagePacked) is not packed: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). Run 'dotnet build -c Release' and correct what it reports." />
+    <Touch Files="@(_SelvagePacked)" />
+  </Target>
+
   <!-- Installs Lean on the first verification on this machine; afterwards it only looks whether it is there.
        SelvageLeanArchive names an archive fetched beforehand, for machines without network access. -->
   <Target Name="SelvageSetup" BeforeTargets="SelvageVerify">
@@ -37,9 +104,9 @@
   </Target>
 
   <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Selvage library), and
-       renews a package from before ADR-04 or ADR-08, recognisable by the missing CIL model or path check: the
-       proofs of this version need both. -->
-  <Target Name="SelvageInit" BeforeTargets="SelvageVerify" DependsOnTargets="SelvageSetup" Condition="!Exists('$(SelvageProofs)/lakefile.toml') Or !Exists('$(SelvageProofs)/Selvage/Cil.lean') Or !Exists('$(SelvageProofs)/Selvage/Cil/Paths.lean')">
+       renews a package from before ADR-04, ADR-08 or ADR-05, recognisable by the missing CIL model, path check or
+       program model: the proofs of this version need all three. -->
+  <Target Name="SelvageInit" BeforeTargets="SelvageVerify" DependsOnTargets="SelvageSetup" Condition="!Exists('$(SelvageProofs)/lakefile.toml') Or !Exists('$(SelvageProofs)/Selvage/Cil.lean') Or !Exists('$(SelvageProofs)/Selvage/Cil/Paths.lean') Or !Exists('$(SelvageProofs)/Selvage/Program.lean')">
     <Exec Command="$(SelvageCommand) init --proofs &quot;$(SelvageProofs)&quot; --name &quot;$(AssemblyName)&quot; --lock &quot;$(SelvageLock)&quot;" />
   </Target>
 </Project>

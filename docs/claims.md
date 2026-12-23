@@ -7,7 +7,8 @@ When a rule appears as `Proven`, Lean on the verifier has accepted a theorem tha
 1. quantifies over **all** inputs that satisfy the precondition,
 2. refers to the instructions of the method in **exactly the DLL** whose SHA-256 is in the
    evidence (the statement contains the bytes of the method body; Lean decodes them itself
-  and checks that every path is valid code),
+  and checks that every path is valid code; if the method calls others of the same assembly, creates objects or
+  lambdas, it contains their bodies and the tables that say what the metadata tokens name),
 3. has as its statement **exactly the required type** that the rule in the method demands: the
    type `contract.Obligation` generated from `Spec.Requires` and `Spec.Ensures`,
 4. uses only the axioms `propext`, `Quot.sound` and `Classical.choice`,
@@ -27,7 +28,7 @@ in addition, at least one admissible input per rule confirmed on the DLL.
 
 ## What is not claimed
 
-- Nothing about code outside the named method: callers, adapters, encoding, database,
+- Nothing about code outside the named method and the methods of the same assembly it calls: callers, adapters, encoding, database,
   network, identity checks. See [assumptions.md](assumptions.md).
 - Nothing about other builds. A rebuilt DLL has another hash and needs a new
   run. `selvage check --delivered` compares the shipped bytes.
@@ -35,6 +36,8 @@ in addition, at least one admissible input per rule confirmed on the DLL.
   ([ADR-02](adr/ADR-02-cil-binding.md)).
 - Nothing about the JIT, the runtime, the hardware, or the correctness of Lean and of the CIL model themselves
   ([soundness.md](soundness.md)).
+- For a rule about objects: nothing about fields that no clause mentions, and nothing about whether callers pass objects
+  that satisfy the precondition. A constructor does not guarantee anything about a parameter.
 - Observations (business examples, counterexample search) can refute a rule but never prove one.
 - For `[Transition]` the theorem holds for every single transition (every pair of state and
   action), not as a theorem about whole event sequences.

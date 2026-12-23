@@ -1,0 +1,76 @@
+using System.Globalization;
+using System.Text;
+
+namespace Selvage.Backend.Lean;
+
+/// <summary>
+/// Writes an extracted program as the Lean section <c>Extracted</c>: origin, the raw bytes of every body and the tables
+/// about their metadata tokens. Lean decodes the bytes itself.
+/// </summary>
+public static class ProgramText
+{
+    public static string Section(ProgramExtraction extraction, string signature)
+    {
+        ArgumentNullException.ThrowIfNull(extraction);
+        var image = extraction.Image ?? throw new ArgumentException("Only a program inside the profile can be written.", nameof(extraction));
+        var sb = new StringBuilder();
+        sb.Append("namespace Extracted\nopen Selvage.Program\n\n");
+        sb.Append("/-- SHA-256 of the assembly the program was read from. -/\n");
+        sb.Append("def assemblySha256 : String := \"").Append(extraction.AssemblySha256).Append("\"\n");
+        sb.Append("/-- The method in the assembly, as the inspector names it. -/\n");
+        sb.Append("def signature : String := ").Append(ExtractedText.Quote(signature)).Append("\n\n");
+        sb.Append("/-- The method and everything it can reach: the bodies with their headers, unchanged, and what the tokens in them name. -/\n");
+        sb.Append("def body : Image where\n");
+        sb.Append("  entry := ").Append(Token(image.Entry)).Append('\n');
+        Table(sb, "methods", image.Methods, m => m.Name, m => $"⟨{Token(m.Token)}, {Token(m.Owner)}, {Flag(m.IsStatic)}, {Flag(m.IsVirtual)}, {Kinds(m.Parameters)}, {Returned(m.Returns)}, "
+            + $"{Token(m.LocalsToken)}, {Kinds(m.Locals)},\n      [{string.Join(", ", m.Body.Select(b => "0x" + b.ToString("X2", CultureInfo.InvariantCulture)))}]⟩");
+        Table(sb, "externals", image.Externals, e => e.Name, e => $"({Token(e.Token)}, {e.Kind switch
+        {
+            ExternalKind.ObjectInit => ".objectInit",
+            ExternalKind.DelegateNew => ".delegateNew",
+            ExternalKind.DelegateInvoke => $".delegateInvoke {Kinds(e.Parameters)} {Returned(e.Returns)}",
+            _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
+        }})");
+        Table(sb, "fields", image.Fields, f => f.Name, f => $"⟨{Token(f.Token)}, {Token(f.Owner)}, {Kind(f.Kind)}⟩");
+        Table(sb, "classes", image.Classes, c => c.Name, c => $"⟨{Token(c.Token)}, [{string.Join(", ", c.Bases.Select(Token))}], {Flag(c.IsSealed)}⟩");
+        Table(sb, "overrides", image.Overrides, _ => null, o => $"({Token(o.Class)}, {Token(o.Method)}, {Token(o.Target)})");
+        Table(sb, "statics", image.Statics, s => s.Name, s => $"({Token(s.Token)}, {(s.Class != 0 ? ".instance " + Token(s.Class) : $".cache {Token(s.Method)} {Flag(s.Bound)}")})");
+        sb.Append("\nend Extracted\n");
+        return sb.ToString();
+    }
+
+    /// <summary>One entry per line, after a comment with its name in the assembly.</summary>
+    private static void Table<T>(StringBuilder sb, string field, IReadOnlyList<T> entries, Func<T, string?> name, Func<T, string> text)
+    {
+        sb.Append("  ").Append(field).Append(" := [");
+        for (var i = 0; i < entries.Count; i++)
+        {
+            sb.Append('\n');
+            if (name(entries[i]) is { } comment)
+            {
+                sb.Append("    -- ").Append(string.Concat(comment.Select(c => char.IsControl(c) || char.GetUnicodeCategory(c) is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ? '?' : c))).Append('\n');
+            }
+
+            sb.Append("    ").Append(text(entries[i])).Append(i == entries.Count - 1 ? "" : ",");
+        }
+
+        sb.Append("]\n");
+    }
+
+    public static string Token(int token) => "0x" + token.ToString("X8", CultureInfo.InvariantCulture);
+
+    public static string Kind(ProgramKind kind) => kind.Shape switch
+    {
+        ProgramShape.Bool => ".bool",
+        ProgramShape.Int32 => ".int32",
+        ProgramShape.Int64 => ".int64",
+        ProgramShape.Reference => kind.Class == 0 ? ".ref none" : $".ref (some {Token(kind.Class)})",
+        _ => ".other",
+    };
+
+    private static string Kinds(IReadOnlyList<ProgramKind> kinds) => "[" + string.Join(", ", kinds.Select(Kind)) + "]";
+
+    private static string Returned(ProgramKind? kind) => kind is { } k ? $"(some ({Kind(k)}))" : "none";
+
+    private static string Flag(bool value) => value ? "true" : "false";
+}

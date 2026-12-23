@@ -7,35 +7,41 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 | Code | Meaning |
 |---|---|
 | SEL1001 | Unsupported construct or unsupported type in the contract |
-| SEL1002 | Unknown or disallowed call in the contract |
+| SEL1002 | Disallowed call in the contract: every method, and every property except one that only returns a field of the same type. `ReferenceEquals` and `Spec.Old` are allowed |
 | SEL1003 | No tried input satisfies the precondition (contradictory `Spec.Requires`) |
-| SEL1004 | Access to data outside the contract (fields, captured variables) |
-| SEL1005 | Incomplete rule (for example `[Verify]` without `Spec.Ensures`) |
+| SEL1004 | Access to data outside the contract: static fields, also `static readonly` ones, and captured variables. Instance fields are read from a parameter, `this` or the result |
+| SEL1005 | Incomplete rule (for example `[Verify]` without `Spec.Ensures`), or `Spec.Old` where there is no value before the call: outside `Spec.Ensures` |
 | SEL1006 | Unsupported conversion in the contract, also a `Spec.Ensures` whose lambda parameter has another type than the return value |
 | SEL1007 | Invalid rule ID |
 | SEL1008 | Duplicate rule ID |
-| SEL1009 | Target method outside the profile |
+| SEL1009 | Target method outside the profile: a generic method, an instance method of a struct, or a parameter or result of another type than `bool`, `int`, `long`, an enum over `int` or `long` and a class of the assembly |
 | SEL1010 | Overloaded operator in the contract |
 | SEL1011 | `dynamic` in the contract |
 | SEL1012 | A `Spec` call is not a statement of its own at the start of the method body (in a branch, loop, lambda or local function, or after the first other statement). Only constants and local functions may stand between the clauses |
 | SEL1013 | A `Spec` call in a member without `[Verify]`; without the attribute nothing is proven |
-| SEL1101 | The method is outside the CIL model, with the reason: local variables, exception handlers, an opcode with its offset, a path that is not valid code with its offset (the runtime refuses such a method as a whole; compilers do not write one), or a static constructor or module initializer that runs before the method |
+| SEL1101 | The method or one it calls is outside the CIL model, with its name and the reason: a call into another assembly, a struct, a static field, a virtual call or delegate whose target is not known, exception handlers, an opcode with its offset, a path that is not valid code with its offset (the runtime refuses such a method as a whole; compilers do not write one), or a static constructor or module initializer that runs before the method |
 | SEL1102 | Warning of the build: the project builds only a framework for which there is no evidence, so its rules are unverified |
+
+A name in a clause means what it means at that place in the source. A constant (`const`, enum member,
+`nameof`) of any type and visibility stands for its value, as long as the expression around it is a `bool`, `int`,
+`long` or enum value. An enum that is `private` or `file` local cannot be converted to in a clause (SEL1001). A clause that
+does not compile, for example because of an unknown name, is blocked by the error of the C# compiler (`CS...`); no
+second diagnostic is added.
 
 ## Verification result
 
 | Code | Status | Meaning |
 |---|---|---|
-| SEL2001 | Refuted | Counterexample. The diagnostic is placed at the reached `return` line and names the inputs by parameter name, the actual value, the expected value where it is unambiguous, the violated postcondition with its location and, for `[Transition]`, the shortest event sequence from the initial state |
+| SEL2001 | Refuted | Counterexample. The diagnostic is placed at the reached `return` line and names the inputs by parameter name, the actual value, for a rule about objects also the fields it names after the call, the expected value where it is unambiguous, the violated postcondition with its location and, for `[Transition]`, the shortest event sequence from the initial state |
 | SEL2002 | Refuted | A recorded business example returns a different value on the DLL |
-| SEL3001 | Unknown | Proof open: the automation does not cover the method, Lean does not accept the generated proof, or the time budget is used up. No counterexample is invented |
+| SEL3001 | Unknown | Proof open: the automation does not cover the method and the search found no counterexample, Lean does not accept the generated proof, or the time budget is used up. With `--catalog` also a rule without source code to generate a proof from: it names a statement instead of a contract, or the contract project does not declare it with `[Verify]` at the method; the message says which. No counterexample is invented |
 | SEL3002 | Unknown | Resource limit of Lean reached |
 
 ## Technical errors (code 4)
 
 | Code | Meaning |
 |---|---|
-| SEL4001 | A verifier component is missing: the build runs with a .NET SDK older than 11, or Lean is not installed and could not be fetched or unpacked |
+| SEL4001 | A verifier component is missing: the build runs with a .NET SDK older than 11 (when a `net11.0` project uses the package `Selvage.Build`, the restore of such an SDK fails first, with its own `NETSDK1045`), or Lean is not installed and could not be fetched or unpacked |
 | SEL4002 | Evidence or contract does not belong to this DLL: another hash (also with `--delivered`) or other types in the signature; a declared DLL is missing, belongs to no required rule, differs between `--assembly` and `--delivered`, or changed while the project was read |
 | SEL4003 | A required rule from `selvage.required.json` is no longer marked in the project |
 | SEL4004 | Contract differs from the bound hash, or from the contract approved in `selvage.required.json`; the message names the clauses that are missing or new |
@@ -44,20 +50,21 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 | SEL4007 | Original report or evidence has an unknown format, for example a failure record without a status or with the status "proven" |
 | SEL4008 | Proof uses an axiom that is not allowed |
 | SEL4009 | Toolchain state differs from `toolchain.lock.json`: another Lean, a Lean archive with another SHA-256 than the pinned one, or evidence whose compiler inputs came from a .NET SDK that the pinned version and its `rollForward` do not admit, or that records no SDK; also a lock that is unreadable or not set |
-| SEL4010 | A tool or the probe process failed, or the directory of the proofs is not set |
+| SEL4010 | A tool or the probe process failed (for example the method did not end within the time budget, ended the process, or needs an assembly that is not next to the DLL), or the directory of the proofs is not set |
 | SEL4011 | The proof directory contains an application-specific Lean file, or a file violates the source rule |
 | SEL4012 | A different theorem than the required one was checked, or a proof file other than the one Selvage generates for the current contract and the delivered method |
 | SEL4013 | Evidence level is not sufficient |
-| SEL4014 | Observations on the DLL contradict the contract |
+| SEL4014 | Observations on the DLL contradict the contract, or an example of the catalog has a value that is not one of its type |
 | SEL4015 | There is no contract for the rule |
 | SEL4016 | Evidence belongs to another profile |
 | SEL4017 | Evidence was altered, contradicts itself or does not state completely how the proof was produced |
 | SEL4018 | The result for a required rule is missing |
-| SEL4019 | Required set invalid or empty (no method with `[Verify]`, the file named with `--required` is missing, unreadable or names no rule or one signature twice, an unknown rule in `--rule`), an invalid or unknown profile (rejected before any file is changed), or unusable compiler inputs: sources or references that do not exist yet, or a method in the DLL that the recorded sources do not contain, for example the output of a source generator |
+| SEL4019 | Required set invalid or empty (no method with `[Verify]`, the file named with `--required` is missing, unreadable or names no rule or one signature twice, an unknown rule in `--rule`), a catalog with contract rules but without `--contracts`, with another description of the profile or without a rule for a method that carries `[Verify]` in the project of `--contracts`, an invalid or unknown profile (rejected before any file is changed), or unusable compiler inputs: sources or references that do not exist yet, or a method in the DLL that the recorded sources do not contain, for example the output of a source generator |
 | SEL4020 | The verification of a Release build was switched off by a property |
 | SEL4021 | The Release build of a project that does not build `net11.0`; nothing in it could be proven |
 | SEL4022 | Unusable argument: an unknown command or option, a missing or repeated one, an argument the command does not take, or a value outside its range, for example `--timeout` (whole seconds from 1 to 86400) or `--format` (`text` or `msbuild`). The same check applies to `SelvageTimeoutSeconds` and `SelvageProfile` in the build |
 | SEL4023 | The verifier ended without an error in the build but left no receipt that this very run proved the DLL of this build |
+| SEL4024 | Publishing or packing a Release output was refused: the last verification did not prove the bytes of the DLL to be delivered. This happens above all with `--no-build` after a build that failed, was not verified or never ran; also when the project builds no `net11.0`, or when the DLL was changed after the verification |
 
 The summary diagnostics `SEL2000`, `SEL3000` and `SEL4000` of the build target summarize the result.
 

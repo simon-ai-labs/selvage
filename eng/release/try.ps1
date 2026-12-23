@@ -38,7 +38,7 @@ function Invoke-Dotnet {
 }
 
 Set-Location $Work
-# Users get the packages from nuget.org. This version is not there yet, so here they come from the files.
+# Users get the packages from nuget.org. The files are tried before they are published there, so here they come from the files.
 Set-Content nuget.config @"
 <configuration>
   <packageSources>

@@ -33,23 +33,26 @@ Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese
 Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
 Lean wird nichts gebraucht.
 
-Stand: interner Pilot `0.1.0-pilot.3`. Was nachgewiesen ist und was nicht, steht in
+Stand: Version `1.0.1`, ohne Pruefung durch Aussenstehende. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
 ## Installation
 
 Voraussetzung ist das [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0); das Projekt muss `net11.0` bauen.
+Mit einem aelteren SDK haelt der Build an: Bei einem `net11.0`-Projekt mit dem Paket erscheint die eigene Meldung des SDK,
+`NETSDK1045`, weil schon der Restore scheitert und keine Ziele eines Pakets laedt; gelingt der Restore, und mit
+`Selvage.Sdk`, ist es `SEL4001`.
 
 ```powershell
-dotnet add package Selvage.Build --prerelease
+dotnet add package Selvage.Build
 dotnet build -c Release
 ```
 
 Lean ist fuer ein Paket zu gross: Der erste Release-Build laedt die festgelegte Version einmal je Rechner
 (rund 860 MB, entpackt 3,3 GB) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`. Ohne Netz gibt
-`-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Die Pakete stehen als
-Vorabversion auf [nuget.org](https://www.nuget.org/packages/Selvage.Build), deshalb ist `--prerelease` noetig.
-`bash eng/release/pack.sh` baut sie aus diesem Repository nach `artifacts/release`.
+`-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Die Pakete liegen auf
+[nuget.org](https://www.nuget.org/packages/Selvage.Build); der Autor hat sie nicht signiert. Aus dem Stand dieses
+Repositorys baut `bash eng/release/pack.sh` sie nach `artifacts/release`.
 
 ## Selvage als Sprache
 
@@ -58,9 +61,11 @@ Die Regel steht in der Methode, in gewoehnlichem C#:
 | Element | Bedeutung |
 |---|---|
 | `[Verify]` | Diese Methode wird beim Release-Build bewiesen |
-| `Spec.Requires(bedingung)` | Vorbedingung ueber die Parameter |
-| `Spec.Ensures((T r) => bedingung)` | Nachbedingung ueber Parameter und Rueckgabewert; mehrere sind erlaubt |
-| `[Transition(InitialState, StateCount, ActionCount)]` | `int Decide(int state, int action)` ist der Uebergang eines endlichen Ablaufs |
+| `Spec.Requires(bedingung)` | Vorbedingung ueber die Parameter sowie die Felder von `this` und von Parametern |
+| `Spec.Ensures((T r) => bedingung)` | Nachbedingung ueber Parameter, Rueckgabewert und deren Felder nach dem Aufruf; mehrere sind erlaubt |
+| `Spec.Ensures(() => bedingung)` | dasselbe fuer eine Methode ohne Rueckgabewert |
+| `Spec.Old(wert)` | nur in `Spec.Ensures`: die darin genannten Felder, wie sie vor dem Aufruf waren, zum Beispiel `Spec.Old(_balance)` |
+| `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` ist der Uebergang eines endlichen Ablaufs. `[Transition]` ergaenzt `[Verify]` nur; ohne `[Verify]` melden die Spec-Aufrufe `SEL1013` |
 | `Spec.State((int s) => ...)`, `Spec.Step(ausdruck)` | gueltige Zustaende und der gewollte Uebergang |
 
 Attribute und Spec-Aufrufe sind bedingt uebersetzt: der Compiler prueft Namen und Typen, schreibt sie
@@ -73,8 +78,9 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Code verletzt die Regel | `SEL2001` an der erreichten `return`-Zeile, mit benannten Eingaben, Istwert, verletzter Nachbedingung samt Fundstelle |
 | Unzulaessiger zweiter Versand | `SEL2001 ... Eingabe (state = 6, action = 4): die DLL liefert 22, erwartet ist 6. ... Ereignisfolge: Start in Zustand 0, ApproveB -> Zustand 2, Send -> Zustand 6, dann Send: liefert 22.` |
 | Unzulaessiger Aufruf im Vertrag | `SEL1002` an der Stelle im Ausdruck |
+| Statisches Feld oder andere Daten im Vertrag, die weder von einem Parameter, `this` oder dem Ergebnis aus erreichbar noch Konstante sind | `SEL1004` an der Stelle im Ausdruck |
 | Keine Eingabe erfuellt die Vorbedingung | `SEL1003` |
-| Methode ausserhalb der Automatik | `SEL3001 Beweis offen: ...` mit dem Ausdruck, an dem die Automatik endet |
+| Methode ausserhalb der Automatik, kein Gegenbeispiel gefunden | `SEL3001 Beweis offen: ...` mit dem Ausdruck, an dem die Automatik endet |
 | Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SEL1012`, `SEL1013` an der Klausel |
 | Pflichtregel entfernt | `SEL4003`, wenn `selvage.required.json` sie nennt |
 | Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln |
@@ -82,32 +88,43 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Projekt baut kein `net11.0` | `SEL4021` |
 | Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
 | Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SEL4023` |
+| Veroeffentlichen oder Packen eines Release-Stands, auch mit `--no-build`, dessen Bytes die letzte Pruefung nicht bewiesen hat | `SEL4024` |
 
-**Drei allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
+Ein fehlgeschlagener Build laesst seine DLL in `bin` und `obj` liegen. `dotnet publish --no-build` und
+`dotnet pack --no-build` liefern eine Release-DLL nur aus, wenn sie Byte fuer Byte die zuletzt bewiesene ist;
+ein neuer Beweislauf findet nicht statt. Nicht abgedeckt sind `dotnet run --no-build`, ein anderes Projekt, das
+dieses referenziert und selbst mit `--no-build` gebaut oder veroeffentlicht wird, und die uebrigen Frameworks
+eines Projekts, das auch `net11.0` baut (siehe [docs/soundness.md](docs/soundness.md)).
+
+**Vier allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
 
 | Verfahren | Fuer | Wie |
 |---|---|---|
 | `paths` | `long`-, `int`-, `bool`- und Enum-Parameter, Rueckgabe derselben Arten; bei Enums gilt der Beweis auch fuer Werte ohne Namen | folgt den Verzweigungen des Rumpfs (`if`, `?:`, `&&`, `||`, `!`, Vergleiche mit Parametern und Konstanten); je Pfad zuerst der Bereichsbeweis fuer gepruefte Addition, Subtraktion und Multiplikation mit einer Konstanten, dann lineare Arithmetik |
 | `bool-cases` | nur `bool`-Parameter, `bool`-Rueckgabe | fuehrt die kompilierte Methode fuer jede Belegung aus; jeder Rumpf innerhalb des CIL-Modells |
 | `transition-cases` | `[Transition]` | ein Hilfssatz je Paar aus Zustand und Aktion (hoechstens 64 x 64); jeder Rumpf innerhalb des CIL-Modells |
+| `program` | alles andere: Instanzmethoden, Klassen als Parameter oder Ergebnis, lokale Variablen, `switch`, Aufrufe innerhalb der Assembly, `new`, in der Methode erzeugte Lambdas | fuehrt die Methode mit allen erreichbaren Methoden symbolisch aus, ueber alle Objektzustaende und hoechstens 512 Pfade; uebrig bleibt lineare Arithmetik ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples)
 (zehn Methoden), [samples/Objects](samples/Objects) (dreissig bewiesene Entscheidungen in Klassen, Records,
-Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
+Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Programs](samples/Programs) (sechzehn Methoden mit lokalen Variablen, `switch`, Objekten, `Spec.Old`, Aufrufen, `new` und Lambdas),
+[samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
 [samples/Payments](samples/Payments) (ein Zahlungseingang wird auf eine Liste offener Rechnungen verteilt; bewiesen sind
 die drei Regeln ueber die Betraege, nicht der Code, der die Liste filtert, sortiert und durchlaeuft),
 [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
 Zu jeder bewiesenen Methode gibt es eine Falsifizierung: unter `#if REFUTED` steht bei gleichem Vertrag ein
 Rumpf mit einem Fehler. [samples/Refuted](samples/Refuted/Refuted.csproj) kompiliert die Dateien von Starter,
-Native, Examples, Objects, Enums und Payments auf diese Weise; der Build muss fehlschlagen, mit einem Gegenbeispiel fuer
+Native, Examples, Objects, Enums, Payments und Programs auf diese Weise; der Build muss fehlschlagen, mit einem Gegenbeispiel fuer
 jede Methode. Invoice und Filing haben eigene fehlerhafte Varianten. Beide Richtungen prueft
 `bash samples/Refuted/Acceptance/run.sh`.
 
 Ausserhalb der Automatik (der Build meldet `SEL3001`): Multiplikation zweier Variablen, Division,
-Mischung von `int` und `long` in einem Ausdruck, Konversionen, Arithmetik innerhalb von Vergleichen,
-lokale Variablen, Schleifen, Aufrufe anderer Methoden und Aussagen ueber ganze Ereignisfolgen
-(bewiesen wird jeder einzelne Uebergang).
+Schleifen, Rekursion und Aussagen ueber ganze Ereignisfolgen (bewiesen wird jeder einzelne Uebergang).
+
+Die Suche nach Gegenbeispielen laeuft auch fuer solche Methoden: ein gefundener Verstoss wird als `SEL2001`
+gemeldet, sonst bleibt die Regel bei `SEL3001`. Scheitert die Suche selbst oder endet sie nicht innerhalb von
+60 Sekunden, zum Beispiel in einer Schleife ohne obere Grenze, ist das Ergebnis `SEL4010`.
 
 ## Freigabe
 
@@ -121,15 +138,27 @@ automatisch beweisen und dieselbe Aussage ueber dieselbe DLL nachweisen. `result
 Schema 3 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kernelChecked`,
 `goalMatched`, `freshProof`).
 
+`selvage catalog` schreibt die Pflichtmenge als Datei. `selvage verify --catalog <Datei> --contracts <Projekt.csproj>
+--assembly <Name>=<gebaut.dll> ...` beweist das Projekt gegen diese Datei: Ein abweichender Vertrag, eine andere
+Methode oder eine `[Verify]`-Methode, die dort fehlt, blockiert. Ohne `--contracts` gibt es keinen Quelltext, aus
+dem ein Beweis erzeugt werden kann.
+
 ## Wichtigste Einschraenkungen
 
-- Was ausserhalb der drei Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
+- Was ausserhalb der vier Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
   der offene Beweise durchlaesst, gibt es nicht.
 - Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
-- Das CIL-Modell umfasst Arithmetik mit `int` und `long`, Vergleiche und Spruenge. Lokale Variablen,
-  Ausnahmebehandlung, Aufrufe, Objekte und Gleitkomma liegen ausserhalb (`SEL1101`),
-  ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
+- Das CIL-Modell umfasst Arithmetik mit `int` und `long`, Vergleiche, Spruenge, lokale Variablen, Objekte und
+  Aufrufe innerhalb der Assembly. Ausserhalb liegen Structs, Interfaces, Strings, Arrays und Collections,
+  `Func`-Parameter, Aufrufe in .NET, Typmuster, der Vergleich zweier Records, statische Felder,
+  Ausnahmebehandlung und Gleitkomma (vollstaendige Liste in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)), ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
+- Ein Beweis ueber ein Objekt gilt fuer alle Werte seiner Felder, auch fuer solche, die der Konstruktor ablehnt, fuer
+  `null` und fuer zwei Parameter, die dasselbe Objekt sind. Ein Feld, das keine Klausel nennt, darf sich aendern. Eine
+  Regel an einer virtuellen Methode gilt fuer ihren eigenen Rumpf, nicht fuer Ueberschreibungen.
 - `SEL1003` beruht auf einer Suche ueber Probeeingaben, nicht auf einem Beweis der Unerfuellbarkeit.
+- Die Suche nach Gegenbeispielen fuehrt die DLL in einem Kindprozess aus: jede `[Verify]`-Methode, auch ausserhalb
+  der Automatik, in der Regel bis zu 4096-mal mit Eingaben, die ihre Vorbedingung zulaesst, samt allem, was sie
+  aufruft. Fremde Assemblies nur in einer isolierten Umgebung pruefen (`eng/docker/`).
 
 ## Aufbau
 
@@ -146,7 +175,7 @@ Schema 3 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kern
 | `pack/Selvage.Templates` | Projektvorlage: `dotnet new selvage -n MeinProjekt` |
 | `eng/release`, `eng/docker` | Bauen und Ausprobieren der Pakete; Kompilierungscontainer |
 | `proofs/` | Lean-Bibliothek `Selvage` (allgemeine Hilfssaetze und Taktiken); keine Beweise einzelner Methoden |
-| `samples/` | Beispielprojekte: Starter, Examples, Objects, Enums, Payments, Native, Refuted (deren fehlerhafte Varianten), Invoice, Filing |
+| `samples/` | Beispielprojekte: Starter, Examples, Objects, Enums, Programs, Payments, Native, Refuted (deren fehlerhafte Varianten), Invoice, Filing |
 | `tests/` | Komponententests; Abnahmeskripte liegen unter `samples/*/Acceptance` |
 
 Einstieg: [docs/quickstart.md](docs/quickstart.md).

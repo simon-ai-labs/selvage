@@ -1,0 +1,102 @@
+namespace Selvage.Backend.Lean;
+
+/// <summary>What the model of programs distinguishes about the type of a slot, as <c>Selvage.Program.Kind</c> does.</summary>
+public enum ProgramShape
+{
+    Bool,
+    Int32,
+    Int64,
+
+    /// <summary>A reference; <see cref="ProgramKind.Class"/> names its class where the assembly defines it.</summary>
+    Reference,
+
+    /// <summary>A type the model does not describe. Such a value is never read or written.</summary>
+    Other,
+}
+
+/// <summary>The type of a parameter, local variable, field or result.</summary>
+public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0)
+{
+    public static ProgramKind Bool => new(ProgramShape.Bool);
+    public static ProgramKind Int32 => new(ProgramShape.Int32);
+    public static ProgramKind Int64 => new(ProgramShape.Int64);
+    public static ProgramKind Other => new(ProgramShape.Other);
+
+    /// <summary>A reference to an object of any class.</summary>
+    public static ProgramKind Object => new(ProgramShape.Reference);
+
+    /// <summary>A reference to an object of this class of the assembly.</summary>
+    public static ProgramKind Of(int token) => new(ProgramShape.Reference, token);
+}
+
+/// <summary>An instance field that the program or its contract uses.</summary>
+public sealed record ProgramField(int Token, int Owner, ProgramKind Kind, string Name);
+
+/// <summary>A class of the assembly with itself and the classes of the assembly it derives from.</summary>
+public sealed record ProgramClass(int Token, IReadOnlyList<int> Bases, bool IsSealed, string Name);
+
+/// <summary>A method of the program with its unchanged body and the decoded instructions.</summary>
+public sealed record ProgramMethod(int Token, int Owner, bool IsStatic, bool IsVirtual, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns,
+    int LocalsToken, IReadOnlyList<ProgramKind> Locals, byte[] Body, ProgramCode Code, string Name);
+
+public enum ExternalKind
+{
+    /// <summary><c>System.Object::.ctor</c>.</summary>
+    ObjectInit,
+
+    /// <summary>The constructor of a delegate type.</summary>
+    DelegateNew,
+
+    /// <summary><c>Invoke</c> of a delegate type; the parameters do not contain the delegate.</summary>
+    DelegateInvoke,
+
+    /// <summary>Any other method outside the assembly. It is known by its types only and is never run by the model.</summary>
+    Opaque,
+}
+
+public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name);
+
+/// <summary>A static field in which the C# compiler keeps a delegate (<see cref="Method"/>) or the object it is called on (<see cref="Class"/>).</summary>
+public sealed record ProgramStatic(int Token, int Method, bool Bound, int Class, string Name);
+
+/// <summary>For objects of the class, a call of the virtual method runs the target.</summary>
+public sealed record ProgramOverride(int Class, int Method, int Target);
+
+/// <summary>A method together with everything it can reach, as <c>Selvage.Program.Image</c> describes it.</summary>
+public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Methods, IReadOnlyList<ProgramExternal> Externals, IReadOnlyList<ProgramField> Fields,
+    IReadOnlyList<ProgramClass> Classes, IReadOnlyList<ProgramOverride> Overrides, IReadOnlyList<ProgramStatic> Statics);
+
+/// <summary>The instructions that only the model of programs has; <see cref="Core"/> stands for one of <see cref="CilOp"/>.</summary>
+public enum ProgramOp
+{
+    Core,
+    Starg,
+    Ldloc,
+    Stloc,
+    Ldnull,
+    Ldstr,
+    Neg,
+    ConvI4,
+    ConvOvfI4,
+    CgtUn,
+    CltUn,
+    BgeUn,
+    BgtUn,
+    BleUn,
+    BltUn,
+    Switch,
+    Ldfld,
+    Stfld,
+    Ldsfld,
+    Stsfld,
+    Newobj,
+    Call,
+    Callvirt,
+    Ldftn,
+    Throw,
+}
+
+/// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>
+public sealed record ProgramInstruction(int Offset, ProgramOp Op, CilOp Core, long Operand, IReadOnlyList<int> Targets, int Next);
+
+public sealed record ProgramCode(int MaxStack, IReadOnlyList<ProgramInstruction> Instructions);

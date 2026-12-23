@@ -372,8 +372,32 @@ internal static class Sources
         """;
 
     /// <summary>
+    /// A body outside the automation; its last statement is on line 13. <paramref name="members"/> are further
+    /// members of the class.
+    /// </summary>
+    public static string Uncovered(string body, string requires = "true", string ensures = "r > a", string members = "") => $$"""
+        using Selvage;
+
+        namespace Uncovered;
+
+        public static class Gate
+        {
+            [Verify]
+            public static int M(int a)
+            {
+                Spec.Requires({{requires}});
+                Spec.Ensures((int r) => {{ensures}});
+
+                {{body}}
+            }
+
+            {{members}}
+        }
+        """;
+
+    /// <summary>
     /// The automation covers the body (only truth values), but the compiled method calls another
-    /// method, which the CIL model does not know. <paramref name="body"/> decides whether it is right.
+    /// method, whose code the CIL model does not know. <paramref name="body"/> decides whether it is right.
     /// </summary>
     public static string OutsideTheModel(string body) => $$"""
         using Selvage;
@@ -391,7 +415,7 @@ internal static class Sources
             }
 
             [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-            private static bool Same(bool x) => x;
+            private static bool Same(bool x) => x.Equals(true);
         }
         """;
 

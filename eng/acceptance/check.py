@@ -89,7 +89,9 @@ def values(text):
 
 
 def same_value(shown, raw):
-    """A shown input against the raw argument of the result: 5 / 5, true / true, Red (0) / 0."""
+    """A shown input against the raw argument of the result: 5 / 5, true / true, Red (0) / 0. For a rule about objects
+    the raw argument names its place, as in this._balance = 5."""
+    raw = raw.split(" = ", 1)[-1]
     return shown.lower() == raw.lower() or shown.endswith(f"({raw})") or shown.startswith(f"{raw} (no name in ")
 
 

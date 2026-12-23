@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{22\,Dec\,2026}
+\docdate{23\,Dec\,2026}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -21,7 +21,7 @@
 \renewcommand\labsdisclaimer{%
   \begin{labsnote}[About this document]
   This document is provided for technical orientation and is not a legally binding document.
-  Selvage is an internal pilot and is developed continuously, so the actual state of the
+  Selvage has no review by an outside party and is developed continuously, so the actual state of the
   toolchain may differ from this description. The repository, its documentation under
   \href{https://github.com/simon-ai-labs/selvage/tree/main/docs}{\code{docs/}} and the behaviour of the toolchain at the pinned versions are authoritative.
   \end{labsnote}}
@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 0.1.0-pilot.3}{Date}{22 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.0.1}{Date}{23 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -58,7 +58,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-Selvage is an \term{internal pilot} (version \code{0.1.0-pilot.3}). This document states what is
+This document describes version \code{1.0.1}. Selvage has no \term{review by an outside party}. The document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
@@ -78,7 +78,7 @@ hash, not about the source text.
   \labsheadrow\thc{Component} & \thc{Form} & \thc{Purpose}\\
   Contract language & \code{[Verify]}, \code{Spec.Requires}, \code{Spec.Ensures} & Write the rule at the method, in ordinary C\#.\\
   Workflows         & \code{[Transition]}, \code{Spec.State}, \code{Spec.Step} & Declare a method as the transition of a finite workflow.\\
-  Proof generation  & Three general strategies & Generate the proof from signature and body; nothing is written by hand.\\
+  Proof generation  & Four general strategies & Generate the proof from signature and body; nothing is written by hand.\\
   Proof checking    & Lean\,4 with a CIL model & Check a theorem over the bytes of the method in the built DLL.\\
   Build integration & \code{dotnet build -c Release} & Report every result as a diagnostic at the source line.\\
   Analyzer          & Roslyn analyzer & Report invalid contracts in the editor while typing.\\
@@ -130,14 +130,14 @@ Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0
 \subsection{Key figures of the design}
 
 \noindent
-\begin{minipage}[t]{.235\linewidth}\statbox{3}{general proof strategies, chosen by signature and body}\end{minipage}\hfill
+\begin{minipage}[t]{.235\linewidth}\statbox{4}{general proof strategies, chosen by signature and body}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{3}{axioms a generated proof may use: \texttt{propext}, \texttt{Quot.sound}, \texttt{Classical.choice}}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{0}{proof files in the user's project, and no handwritten proof as a fallback}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{64\,\texttimes\,64}{largest state space of a workflow: states times actions}\end{minipage}
 
 \vspace{2mm}
 These figures describe how the toolchain is built. They are not measurements of a test run;
-what was executed in the pilot is listed in chapter~\ref{sec:qa}.
+what was executed is listed in chapter~\ref{sec:qa}.
 
 % =============================================================================
 \section{Background}
@@ -154,7 +154,8 @@ the boundary values where overflow happens.
 \term{Lean\,4} is a proof assistant with a small kernel that checks every proof step. Selvage
 uses Lean \code{v4.37.1}. The \term{CIL model} is a part of Selvage's Lean library: it decodes
 the bytes of a method body and defines what each instruction does. It covers integer
-arithmetic, comparisons and branches, and it accepts a method only if every path through it
+arithmetic, comparisons and branches. A second model, for programs, adds local variables, objects,
+calls within the assembly, \code{new} and lambdas. Selvage accepts a method only if every path through it
 is valid code, because the runtime refuses a method with an invalid path as a whole. The pinned versions are in \code{eng/toolchain.lock.json}.
 
 \subsection{Why the assembly and not the source}
@@ -185,7 +186,7 @@ Chapter~\ref{sec:claims} lists this trust base and the remaining risks.
 \subsection{Package}
 
 \begin{codeblockt}{shell}{In a project that builds net11.0}
-dotnet add package Selvage.Build --prerelease
+dotnet add package Selvage.Build
 \end{codeblockt}
 
 The package holds the attributes, the analyzer, the command-line tool, the build targets and the
@@ -224,7 +225,7 @@ one machine, this took about 15 seconds.
 \subsection{New project}
 
 \begin{codeblockt}{shell}{Project template}
-dotnet new install Selvage.Templates::0.1.0-pilot.3
+dotnet new install Selvage.Templates::1.0.1
 dotnet new selvage -n MyProject
 \end{codeblockt}
 
@@ -256,12 +257,35 @@ The rule is written inside the method, at the start of its body.
 \begin{labstable}{P{62mm}L}
   \labsheadrow\thc{Element} & \thc{Meaning}\\
   \code{[Verify]} & This method is proven in the Release build.\\
-  \code{Spec.Requires(condition)} & Precondition over the parameters.\\
-  \code{Spec.Ensures((T r) => condition)} & Postcondition over the parameters and the return value. Several are allowed.\\
+  \code{Spec.Requires(condition)} & Precondition over the parameters and the fields of \code{this} and of parameters.\\
+  \code{Spec.Ensures((T r) => condition)} & Postcondition over the parameters, the return value and their fields after the call. Several are allowed.\\
+  \code{Spec.Ensures(() => condition)} & The same for a method that returns nothing.\\
+  \code{Spec.Old(value)} & Only in \code{Spec.Ensures}: the fields named in it as they were before the call.\\
   \code{[Transition(InitialState, StateCount, ActionCount)]} & The method \code{int Decide(int state, int action)} is the transition of a finite workflow with 1 to 64 states and 1 to 64 actions.\\
   \code{Spec.State((int s) => ...)} & Only with \code{[Transition]}: which states within the bounds are valid.\\
   \code{Spec.Step(expression)} & Only with \code{[Transition]}: the expected next value for valid pairs of state and action.\\
 \end{labstable}
+
+\subsection{Rules about objects}
+
+\begin{codeblockt}{csharp}{The value before the call}
+[Verify]
+public bool TryWithdraw(long amount)
+{
+    Spec.Requires(_balance >= 0L);
+    Spec.Ensures((bool done) => done == (amount > 0L && amount <= Spec.Old(_balance)));
+    Spec.Ensures((bool done) => _balance == (done ? checked(Spec.Old(_balance) - amount) : Spec.Old(_balance)));
+
+    if (amount <= 0L || amount > _balance)
+        return false;
+    _balance -= amount;
+    return true;
+}
+\end{codeblockt}
+
+The proof covers every value of the fields, also those a constructor would refuse, \code{null} for
+every parameter, and two parameters that are the same object. A field that no clause mentions may
+change; \code{_count == Spec.Old(_count)} says that it does not.
 
 \subsection{Not part of the shipped assembly}
 
@@ -271,14 +295,16 @@ does not reference \code{Selvage.Contracts}.
 
 \subsection{What a contract may contain}
 
-A contract is an expression over the parameters and the return value. The analyzer reports
+A contract is an expression over the parameters, the return value and their instance fields. A property
+counts as its field if it only returns it. References are compared with \code{null} and with
+\code{ReferenceEquals}. The analyzer reports
 what it cannot bind, at the position in the expression:
 
 \begin{labstable}{P{22mm}L}
   \labsheadrow\thc{Code} & \thc{Meaning}\\
   \code{SEL1001} & Unsupported construct or type in the contract.\\
   \code{SEL1002} & Unknown call, or a call that is not allowed in a contract.\\
-  \code{SEL1004} & Access to data outside the contract, such as fields or captured variables.\\
+  \code{SEL1004} & Access to data outside the contract, such as static fields or captured variables.\\
   \code{SEL1005} & Incomplete rule, for example \code{[Verify]} without \code{Spec.Ensures}.\\
   \code{SEL1006} & Unsupported conversion in the contract.\\
   \code{SEL1010} & Overloaded operator in the contract.\\
@@ -298,6 +324,7 @@ Selvage chooses a strategy by signature and body. The names are the identifiers 
   \code{paths} & Parameters and return type \code{long}, \code{int}, \code{bool} or an enum over \code{int} or \code{long} & Follows the branches of the body: \code{if}, the conditional operator, logical and, or and not, comparisons with parameters and constants. Per path first the range proof for checked addition, subtraction and multiplication by a constant, then linear arithmetic.\\
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
+  \code{program} & Everything else: instance methods, classes and records, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method & Runs the method with every method it reaches symbolically, over all objects and at most 512 paths. What is left is linear arithmetic.\\
 \end{labstable}
 
 \subsection{Outside the automation}
@@ -307,12 +334,15 @@ the automation ends:
 
 \begin{itemize}
   \item multiplication of two variables, and division;
-  \item mixing \code{int} and \code{long} in one expression, and conversions;
-  \item arithmetic inside comparisons;
-  \item local variables, loops and calls to other methods;
+  \item loops and recursion;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.
 \end{itemize}
+
+Outside the model, reported as \code{SEL1101} or already in the contract, are structs, interfaces,
+strings, collections, \code{Func} parameters, calls into .NET, type patterns, equality of two records,
+static fields and exceptions as a result. The full list is in
+\repodoc{adr/ADR-05-objects-enums-lambdas.md}.
 
 \begin{labswarn}[Open means blocked]
 Whatever the automation does not cover stays open and is reported as open. An open proof blocks
@@ -323,7 +353,7 @@ the build exactly like a refuted one.
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Native} (five), \code{samples/Payments} (three),
+(six), \code{samples/Programs} (sixteen), \code{samples/Native} (five), \code{samples/Payments} (three),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -339,7 +369,7 @@ matching exit code. Every diagnostic blocks the build.
   \code{Proven}      & Theorem checked, all bindings match. & 0\\
   \code{Refuted}     & A concrete counterexample on the DLL exists (\code{SEL2001}, \code{SEL2002}). & 2\\
   \code{Unknown}     & Proof open, or a time or resource limit was reached (\code{SEL3001}, \code{SEL3002}). & 3\\
-  \code{Unsupported} & The method is outside the CIL model or has an invalid path (\code{SEL1101}). & 3\\
+  \code{Unsupported} & The method, or one it calls, is outside the CIL model or has an invalid path (\code{SEL1101}). & 3\\
   \code{Error}       & Evidence is missing, does not match or was altered (\code{SEL40xx}). & 4\\
 \end{labstable}
 
@@ -443,7 +473,7 @@ input per rule confirmed on the DLL.
 \subsection{What is not claimed}
 
 \begin{itemize}
-  \item Nothing about code outside the method: callers, adapters, encoding, database, network.
+  \item Nothing about code outside the method and the methods of the same assembly it calls: callers, adapters, encoding, database, network.
   \item Nothing about another build. \code{selvage check --delivered} compares the shipped
         bytes.
   \item Nothing about the JIT, the runtime, the hardware, or the correctness of Lean and
@@ -459,6 +489,8 @@ input per rule confirmed on the DLL.
 \begin{steps}
   \item Lean\,4 at \code{v4.37.1} and its kernel.
   \item The CIL model in \code{proofs/Selvage/Cil/} and the extractor that reads the body bytes.
+  \item For rules about objects, calls, \code{new} and lambdas: the program model in
+        \code{proofs/Selvage/Program/}, and the tables the extractor reads from the metadata.
   \item The rest of the reviewed Lean library under \code{proofs/Selvage/}.
   \item The Selvage code that generates statements, builds hashes and compares them.
   \item The rules at the methods.
@@ -470,6 +502,8 @@ input per rule confirmed on the DLL.
   \labsheadrow\thc{Assumption} & \thc{Secured by}\\
   The Lean kernel and the three allowed axioms are correct. & Not checked; the state is pinned.\\
   The CIL model says what ECMA-335 says, and the extractor reads the body of the named method. & Tests and self-tests; not proven.\\
+  The program model says what ECMA-335 says about objects and calls, and its tables say what the metadata of the DLL says. & The same methods run in the model and on the .NET runtime; not proven.\\
+  Nothing else changes the objects during the call: no other thread, no reflection. & Not checked.\\
   The .NET runtime executes the instructions as ECMA-335 describes them. & Runtime cross-checks as a sample.\\
   The shipped DLL is byte-identical to the verified one. & \code{selvage check --delivered} (\code{SEL4002}).\\
   Callers fulfil the preconditions. & Not checked; this is the caller's task.\\
@@ -554,7 +588,7 @@ the containers under \code{eng/docker/} are intended.
 
 \begin{labswarn}[Remaining risks]
 The source rule is a text filter: it recognises patterns, not semantics. There is no
-independent second verifier yet. The CIL model is reviewed by nobody outside the project.
+independent second verifier yet. The CIL model and the program model are reviewed by nobody outside the project.
 The risks are described in
 \repodoc{soundness.md}.
 \end{labswarn}
@@ -571,22 +605,22 @@ What the toolchain claims is shown only by running the real prover at the pinned
 prover is never mocked; a run that cannot find it fails. Unit tests run without the prover,
 without a container and without network access.
 
-\subsection{Executed in the pilot}
+\subsection{Executed}
 
-The tests, acceptance runs, package trial and \code{selvage accept} below were executed natively on
-Windows on 22 December 2026 with Lean \code{v4.37.1}. \repodoc{status.md} names the exceptions.
+The tests and acceptance runs below were executed on Linux x64 on 23 December 2026 with Lean
+\code{v4.37.1}, for the state that became version \code{1.0.1}. Rows with another state say so. \repodoc{status.md} names the exceptions.
 
 \noindent
-\begin{minipage}[t]{.235\linewidth}\statbox{837\,/\,837}{unit tests passed, without prover, container or network}\end{minipage}\hfill
-\begin{minipage}[t]{.235\linewidth}\statbox{58\,/\,58}{methods of six samples proven, and refuted with one defect each}\end{minipage}\hfill
+\begin{minipage}[t]{.235\linewidth}\statbox{1023\,/\,1023}{unit tests passed, without prover, container or network}\end{minipage}\hfill
+\begin{minipage}[t]{.235\linewidth}\statbox{74\,/\,74}{methods of seven samples proven, and refuted with one defect each}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{9\,/\,9}{broken variants of Invoice and Filing refuted with concrete inputs}\end{minipage}\hfill
-\begin{minipage}[t]{.235\linewidth}\statbox{2\,\texttimes\,4\,/\,4}{two fresh runs of \texttt{selvage accept} on the starter project, same statements}\end{minipage}
+\begin{minipage}[t]{.235\linewidth}\statbox{96.9\,/\,93.0}{per cent of lines and branches covered by unit and end-to-end tests}\end{minipage}
 
 \vspace{2mm}
 \begin{labstable}{P{50mm}L}
   \labsheadrow\thc{What} & \thc{Result}\\
-  Unit tests              & 837 of 837 passed.\\
-  End-to-end tests        & 135 of 135 passed with the real Lean.\\
+  Unit tests              & 1023 of 1023 passed.\\
+  End-to-end tests        & 170 of 170 passed with the real Lean.\\
   Acceptance run of \code{samples/Invoice} & Passed: \code{Outstanding}, \code{ApplyDiscount} and \code{Gross} proven; the three broken variants are refuted with named inputs.\\
   Acceptance run of \code{samples/Filing}  & Passed: \code{Decide} proven; the six broken variants are refuted with input, actual and expected value.\\
   \code{samples/Starter}  & 4 of 4 methods proven.\\
@@ -594,10 +628,11 @@ Windows on 22 December 2026 with Lean \code{v4.37.1}. \repodoc{status.md} names 
   \code{samples/Native}   & 5 of 5 methods proven.\\
   \code{samples/Objects}  & 30 of 30 methods proven.\\
   \code{samples/Enums}    & 6 of 6 methods proven.\\
+  \code{samples/Programs} & 16 of 16 methods proven.\\
   \code{samples/Payments} & 3 of 3 methods proven.\\
-  \code{samples/Refuted}  & 58 of 58 methods with one defect refuted at the expected line with the expected inputs.\\
-  Packages from nuget.org & \code{Selvage.Build} \code{0.1.0-pilot.3}, which pins Lean \code{v4.35.0}, added to a new project, and a project from the template: both proven, and refuted with one defect.\\
-  \code{selvage accept} on \code{samples/Starter} & Released: two fresh runs, 4 of 4 each, same statements.\\
+  \code{samples/Refuted}  & 74 of 74 methods with one defect refuted at the expected line with the expected inputs.\\
+  Packages from nuget.org & \code{0.1.0-pilot.3} on Windows and Linux: added to a new project, and a project from the template, both proven and refuted with one defect. That version must not be used any more, see \repodoc{status.md}.\\
+  \code{selvage accept} on \code{samples/Starter} & Released: two fresh runs, 4 of 4 each, same statements (22 December 2026, on Windows, before \code{1.0.1}).\\
   Existing project        & A new \code{[Verify]} method is found and proven without registration.\\
   Correction              & After the correction the next build proves; old evidence is removed.\\
   Disallowed call         & \code{SEL1002} at line and column in the build and as a marking in the editor.\\
@@ -609,15 +644,13 @@ Windows on 22 December 2026 with Lean \code{v4.37.1}. \repodoc{status.md} names 
 \subsection{Present but not executed}
 
 \begin{itemize}
-  \item The use of \code{Selvage.Sdk} from nuget.org, and a release with Lean \code{v4.37.1}.
-  \item A project build with the package on Linux; only fetching Lean and building the library
-        were run there.
+  \item \code{Selvage.Sdk} and \code{Selvage.Templates} of \code{1.0.0} from nuget.org; before the publication they were used from the release files.
   \item The time limit (\code{SEL3001}) is implemented but not covered by a test.
   \item A contract with a wrong type and the offline build are not checked.
   \item \code{selvage accept} was not run for the ten rules of Invoice and Filing as a pair.
 \end{itemize}
 
-The state against the plan of the pilot is kept in \repodoc{status.md}.
+The state against the implementation plan is kept in \repodoc{status.md}.
 
 % =============================================================================
 \section{Integration guide}
@@ -654,8 +687,9 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Practical notes}
 
 \begin{itemize}
-  \item Keep verified methods small and free of calls, loops and local variables; that is what
-        the automation covers today.
+  \item Keep verified methods small and free of loops. Every branch, also in a called method,
+        multiplies the paths of the proof.
+  \item Say with \code{Spec.Old} which fields stay as they are. A field that no clause mentions may change.
   \item Use \code{checked} arithmetic. The range proof is part of the strategy, and overflow is
         then a case the proof has to exclude instead of a silent wrap-around.
   \item Read \code{SEL3001} as a statement about the automation, not about the code: the
@@ -670,12 +704,12 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Known limitations}
 
 \begin{itemize}
-  \item Whatever lies outside the three strategies stays open and blocks the build.
+  \item Whatever lies outside the four strategies stays open and blocks the build.
   \item Only \code{net11.0} in Release is verified.
   \item \code{SEL1003} rests on a search over trial inputs, not on a proof of unsatisfiability.
-  \item Tried in the pilot are integer arithmetic, enums and branches. Loops, objects, calls and
-        floating point are not.
-  \item The packages are published on nuget.org as prereleases and are not signed by the author. The published \code{0.1.0-pilot.3} still uses Lean \code{v4.35.0}.
+  \item Loops, structs, strings, collections, calls into .NET and floating point are not covered.
+  \item A rule at a virtual method is about its own body, not about an override in a subclass.
+  \item The packages on nuget.org are not signed by the author.
   \item A required rule is protected by a file in the project; there is no approval authority
         independent of the project.
 \end{itemize}
@@ -727,7 +761,7 @@ rules by the people responsible for the subject matter.
   Postcondition     & What a method guarantees about its result\\
   Precondition      & What a method assumes about its inputs\\
   Required rule     & A rule recorded in \code{selvage.required.json} that must not disappear\\
-  Strategy          & One of the three general ways in which Selvage generates a proof\\
+  Strategy          & One of the four general ways in which Selvage generates a proof\\
   Transition        & A method that maps a state and an action of a finite workflow to the next value\\
 \end{labstable}
 
@@ -749,7 +783,7 @@ These documents are on GitHub, not in the package. Each name is a link.
   \item \repodoc{assumptions.md}: assumptions about the environment
   \item \repodoc{soundness.md}: trust base and remaining risks
   \item \repodoc{diagnostics.md}: all diagnostic codes
-  \item \repodoc{status.md}: state of the pilot
+  \item \repodoc{status.md}: what was run and what is missing
 \end{itemize}
 
 \subsection*{Standards}

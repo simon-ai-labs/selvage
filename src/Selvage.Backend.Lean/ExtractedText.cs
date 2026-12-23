@@ -83,7 +83,7 @@ public static class ExtractedText
             ? "(" + value.ToString(CultureInfo.InvariantCulture) + " : BitVec " + width.ToString(CultureInfo.InvariantCulture) + ")"
             : "(BitVec.ofInt " + width.ToString(CultureInfo.InvariantCulture) + " (" + value.ToString(CultureInfo.InvariantCulture) + "))";
 
-    private static string Quote(string text)
+    internal static string Quote(string text)
     {
         var sb = new StringBuilder("\"");
         foreach (var c in text)

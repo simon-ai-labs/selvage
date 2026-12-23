@@ -1,7 +1,7 @@
 # Evidence for a release candidate
 
 What has to be on the table for a tag before a person publishes its draft release, and what is there today.
-`0.1.0-pilot.3` was published on 2026-12-22.
+GitHub and nuget.org were only read for this page (2026-12-23).
 
 ## Required for every candidate
 
@@ -16,19 +16,19 @@ What has to be on the table for a tag before a person publishes its draft releas
 
 A different commit, a missing run or a restore that was not carried out leaves the question open.
 
-## State on 2026-12-22
+## State on 2026-12-23
 
 | Point | State |
 |---|---|
 | Required checks | Rule set on `main`: pull request required, checks `tests`, `proofs`, `sast`, `sca` required, no bypass, no deletion or force push. No approving review is required. Tags are not protected by a rule set |
-| Candidate | `v0.1.0-pilot.3` on commit `fadfb71`, `release` run 51115856869 with `tests`, `proofs`, `sast`, `sca` and the use of the packages on a fresh Windows machine. All passed |
-| Published | The draft was published on GitHub, and `publish` run 51122414399 put `Selvage.Build`, `Selvage.Sdk` and `Selvage.Templates` on nuget.org after approval in the environment `nuget` |
-| Consumer test | From nuget.org: `dotnet add package`, `dotnet new selvage`, Release build, one refuted defect, see [status.md](status.md). Not run with these packages: `doctor`, `approve`, `accept` and `check --delivered` |
-| Earlier drafts | The drafts of `v0.1.0-pilot.1` and `v0.1.0-pilot.2` are deleted, neither was published; the tags are still there. **Neither tag may be released.** Both build packages with the old name `Sizzle`. `v0.1.0-pilot.2` can report a method as proven that the runtime refuses for every input ([ADR-08](adr/ADR-08-valid-paths.md)). `v0.1.0-pilot.1` contains the version with LeanCIL. |
-| Proof run | `release.yml` runs the whole workflow `verify` for the tagged commit before it creates a draft. It did so for `v0.1.0-pilot.3` |
-| Package digests | `SHA256SUMS` is part of the GitHub release; the three packages of `v0.1.0-pilot.3` were compared with it before publication. Two packs of the same sources contain the same files, but the packages are not byte-identical |
+| Candidate | `1.0.1` is prepared and has no tag yet. `v1.0.0` on commit `20d4a82` went through `release` run 51169269713 with `tests`, `proofs`, `sast`, `sca` and the use of the packages on a fresh Windows machine, and is published. `v0.1.0-pilot.3` on commit `fadfb71` went through `release` run 51115856869 with `tests`, `proofs`, `sast` and `sca`, and is published. The tag `v0.1.0-pilot.2` on commit `7cfd1e1` went through `release` run 51060496454 with `tests`, `proofs`, `sast` and `sca`, but is no candidate, see the next row |
+| Published | `1.0.0`: on GitHub and, by `publish` run 51175095362, on nuget.org. **`0.1.0-pilot.3` must not be used:** it can report a rule as proven that does not hold, see [status.md](status.md). It was published as `v0.1.0-pilot.3`, as a prerelease on GitHub and, by `publish` run 51122414399, on nuget.org. The publication was approved in the environment `nuget`. This repository has no dated review with GO or NO-GO for either version |
+| Consumer test | `1.0.0`: the job `try` on Windows with the release files; `Selvage.Build` from nuget.org proved one class library on Linux (2026-12-23), nothing else from there is recorded. `0.1.0-pilot.3`: before the publication the job `try` on Windows with the release files (package, template, one defect each); after it the packages from nuget.org on Linux, with `doctor`, `approve`, `accept` and `check --delivered`, and on Windows without these commands, see [status.md](status.md) |
+| Draft release | None. The drafts of `v0.1.0-pilot.1` and `v0.1.0-pilot.2` are deleted, neither was published; the tags are still there. **Neither of these two tags may be released.** Both build packages with the old name `Sizzle`. `v0.1.0-pilot.2` can report a method as proven that the runtime refuses for every input ([ADR-08](adr/ADR-08-valid-paths.md)). `v0.1.0-pilot.1` contains the version with LeanCIL. A new candidate needs a new tag |
+| Proof run | `release.yml` runs the whole workflow `verify` for the tagged commit before it creates a draft. It did so for `v0.1.0-pilot.2`, `v0.1.0-pilot.3` and `v1.0.0` |
+| Package digests | `SHA256SUMS` is part of the draft. Two packs of the same sources contain the same files, but the packages are not byte-identical. `publish.yml` compares the files with `SHA256SUMS` before it pushes them. nuget.org adds its repository signature, so the files downloaded from there have other digests than the release |
 | Origin | No attestation |
-| Signature | Packages are not signed |
+| Signature | Packages are not signed by the author. Those on nuget.org carry only its repository signature |
 | Component list | No SBOM in the release. `artifacts/Selvage.Build.contents.txt` and `artifacts/Selvage.Sdk.contents.txt`, written by `eng/release/pack.sh`, list the files of the packages, not the origin of its components |
-| Restore | Not carried out: there is no earlier published release |
+| Restore | Not carried out. The release before `1.0.1` is `1.0.0` |
 | Responsible role | Not named in the repository. Open |

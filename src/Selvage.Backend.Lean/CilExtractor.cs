@@ -95,7 +95,7 @@ public static class CilExtractor
     /// fat header (its size in words is in the header) plus code. Extra sections after the code
     /// are not copied; the fat header still carries their flag, and the decoder rejects it.
     /// </summary>
-    private static byte[]? RawBody(BlobReader reader)
+    internal static byte[]? RawBody(BlobReader reader)
     {
         if (reader.Length < 1)
         {

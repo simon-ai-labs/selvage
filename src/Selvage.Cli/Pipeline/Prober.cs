@@ -16,25 +16,58 @@ namespace Selvage.Cli.Pipeline;
 /// </summary>
 public static class Prober
 {
-    /// <summary>Entry point of the child process: <c>probe dll type method types inputfile</c>.</summary>
+    /// <summary>
+    /// Entry point of the child process: <c>probe dll type method types inputfile</c>, or <c>probe dll token inputfile</c> for a method
+    /// that works on objects (<see cref="ObjectProber"/>).
+    /// </summary>
     public static int RunChild(string[] args)
     {
-        if (args.Length != 5)
+        if (args.Length is not (3 or 5))
         {
-            Console.Error.WriteLine("probe: five arguments expected.");
+            Console.Error.WriteLine("probe: three or five arguments expected.");
             return 4;
         }
 
+        // Only results go to the output: what the method itself writes must not be read as one.
+        var results = Console.Out;
+        Console.SetOut(TextWriter.Null);
         try
         {
+            var missing = new List<string>();
             var context = new AssemblyLoadContext("probe", isCollectible: false);
             var directory = Path.GetDirectoryName(Path.GetFullPath(args[0]))!;
             context.Resolving += (c, name) =>
             {
                 var candidate = Path.Combine(directory, name.Name + ".dll");
-                return File.Exists(candidate) ? c.LoadFromAssemblyPath(candidate) : null;
+                if (File.Exists(candidate))
+                {
+                    return c.LoadFromAssemblyPath(candidate);
+                }
+
+                missing.Add(name.Name!);
+                return null;
             };
             var assembly = context.LoadFromAssemblyPath(Path.GetFullPath(args[0]));
+            // A library that is missing only here says nothing about the method.
+            bool Lacks(Exception? thrown)
+            {
+                for (; missing.Count > 0 && thrown is not null; thrown = thrown.InnerException)
+                {
+                    if (thrown is FileNotFoundException)
+                    {
+                        Console.Error.WriteLine("probe: The method needs the assembly '" + missing[^1] + "', which is not next to the DLL.");
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            if (args.Length == 3)
+            {
+                return ObjectProber.RunChild(assembly, int.Parse(args[1], CultureInfo.InvariantCulture), File.ReadAllLines(args[2]), results, Lacks) ? 0 : 4;
+            }
+
             var type = assembly.GetType(args[1].Replace('/', '+'), throwOnError: true)!;
             var types = args[3].Length == 0 ? [] : args[3].Split(',').Select(n => ClrType(n, assembly)).ToArray();
             var method = type.GetMethod(args[2], BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, types, null)
@@ -51,11 +84,16 @@ public static class Prober
                 try
                 {
                     var result = method.Invoke(null, values);
-                    Console.Out.WriteLine("ok " + Format(result));
+                    results.WriteLine("ok " + Format(result));
                 }
                 catch (TargetInvocationException e)
                 {
-                    Console.Out.WriteLine("throw " + (e.InnerException?.GetType().FullName ?? "unknown"));
+                    if (Lacks(e.InnerException))
+                    {
+                        return 4;
+                    }
+
+                    results.WriteLine("throw " + (e.InnerException?.GetType().FullName ?? "unknown"));
                 }
             }
 
@@ -65,6 +103,10 @@ public static class Prober
         {
             Console.Error.WriteLine("probe: " + e.GetType().Name + ": " + e.Message);
             return 4;
+        }
+        finally
+        {
+            Console.SetOut(results);
         }
     }
 
@@ -76,7 +118,7 @@ public static class Prober
         _ => assembly.GetType(name.Replace('/', '+')) is { IsEnum: true } type ? type : throw new FormatException("Unknown type " + name),
     };
 
-    private static object Parse(Type type, string text)
+    internal static object Parse(Type type, string text)
     {
         // Each branch is boxed separately: a shared conditional expression would widen int to long.
         if (type == typeof(bool))
@@ -97,7 +139,7 @@ public static class Prober
         return long.Parse(text, CultureInfo.InvariantCulture);
     }
 
-    private static string Format(object? value) => value switch
+    internal static string Format(object? value) => value switch
     {
         bool b => b ? "true" : "false",
         Enum e => e.ToString("D"),
@@ -113,16 +155,36 @@ public static class Prober
         string assemblyPath, string declaringType, string method, IReadOnlyList<string> parameterTypes,
         IReadOnlyList<IReadOnlyList<string>> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct)
     {
+        var (lines, error) = await RunAsync([Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes)],
+            inputs.Select(i => string.Join(' ', i)).ToList(), inputs.Count, workDirectory, timeout, ct).ConfigureAwait(false);
+        if (lines is null)
+        {
+            return (null, error);
+        }
+
+        if (lines.FirstOrDefault(l => !l.StartsWith("ok ", StringComparison.Ordinal) && !l.StartsWith("throw ", StringComparison.Ordinal)) is { } unknown)
+        {
+            return (null, $"The probe process returned the unreadable result '{unknown}'.");
+        }
+
+        return (lines.Select(l => l.StartsWith("ok ", StringComparison.Ordinal) ? new Outcome(true, l[3..]) : new Outcome(false, l)).ToList(), null);
+    }
+
+    /// <summary>Starts the child process with an input file; every input gives one line.</summary>
+    internal static async Task<(string[]? Lines, string? Error)> RunAsync(IReadOnlyList<string> target, IReadOnlyList<string> input, int expected,
+        string workDirectory, TimeSpan timeout, CancellationToken ct)
+    {
         var inputFile = Path.Combine(workDirectory, "probe-input.txt");
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the work directory of the tool
-        await File.WriteAllLinesAsync(inputFile, inputs.Select(i => string.Join(' ', i)), ct).ConfigureAwait(false);
+        await File.WriteAllLinesAsync(inputFile, input, ct).ConfigureAwait(false);
         var self = typeof(Prober).Assembly.Location;
         var host = Environment.ProcessPath is { } p && Path.GetFileNameWithoutExtension(p).Equals(Tools.Dotnet, StringComparison.OrdinalIgnoreCase) ? p : Tools.Dotnet;
         var arguments = new List<string>
         {
             "exec", "--roll-forward", "LatestMajor", self, CommandNames.Probe,
-            Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes), inputFile,
         };
+        arguments.AddRange(target);
+        arguments.Add(inputFile);
         var run = await ProcessRunner.RunAsync(host, arguments, workDirectory, timeout, null, ct).ConfigureAwait(false);
         if (!run.Started)
         {
@@ -136,16 +198,17 @@ public static class Prober
 
         if (run.ExitCode != 0)
         {
-            return (null, "The probe process failed: " + run.StandardError.Trim());
+            // The first line says what happened; after a crash the stack of the runtime follows.
+            return (null, "The probe process failed: " + run.StandardError.Trim().Split('\n')[0]);
         }
 
         var lines = run.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-        if (lines.Length != inputs.Count)
+        if (lines.Length != expected)
         {
-            return (null, $"The probe process returned {lines.Length} instead of {inputs.Count} results.");
+            return (null, $"The probe process returned {lines.Length} instead of {expected} results.");
         }
 
-        return (lines.Select(l => l.StartsWith("ok ", StringComparison.Ordinal) ? new Outcome(true, l[3..]) : new Outcome(false, l)).ToList(), null);
+        return (lines, null);
     }
 
     /// <summary>
@@ -155,30 +218,7 @@ public static class Prober
     public static IReadOnlyList<IReadOnlyList<string>> Candidates(IrRule rule, IEnumerable<CatalogExample> examples, int limit = 4096,
         IReadOnlyList<IReadOnlyList<long>>? members = null)
     {
-        var constants = new SortedSet<BigInteger>();
-        void Collect(IrExpr? e)
-        {
-            if (e is null)
-            {
-                return;
-            }
-
-            if (e.Kind == IrKind.Const && e.Type != IrType.Bool)
-            {
-                var n = BigInteger.Parse(e.Value!, CultureInfo.InvariantCulture);
-                constants.Add(n - 1);
-                constants.Add(n);
-                constants.Add(n + 1);
-            }
-
-            foreach (var child in e.Children)
-            {
-                Collect(child);
-            }
-        }
-
-        Collect(rule.Requires);
-        Collect(rule.Ensures);
+        var constants = Constants(rule);
         var perParameter = new List<List<string>>();
         foreach (var (type, index) in rule.Target.Parameters.Select((t, i) => (t, i)))
         {
@@ -256,11 +296,60 @@ public static class Prober
         return result;
     }
 
+    /// <summary>The constants of the contract with their neighbours.</summary>
+    internal static SortedSet<BigInteger> Constants(IrRule rule)
+    {
+        var constants = new SortedSet<BigInteger>();
+        void Collect(IrExpr? e)
+        {
+            if (e is null)
+            {
+                return;
+            }
+
+            if (e.Kind == IrKind.Const && e.Type != IrType.Bool)
+            {
+                var n = BigInteger.Parse(e.Value!, CultureInfo.InvariantCulture);
+                constants.Add(n - 1);
+                constants.Add(n);
+                constants.Add(n + 1);
+            }
+
+            foreach (var child in e.Children)
+            {
+                Collect(child);
+            }
+        }
+
+        Collect(rule.Requires);
+        Collect(rule.Ensures);
+        return constants;
+    }
+
     public static IrValue ToValue(IrType type, string text) => type switch
     {
         IrType.Bool => IrValue.Of(text == "true"),
         _ => IrValue.Of(type, BigInteger.Parse(text, CultureInfo.InvariantCulture)),
     };
+
+    /// <summary>The message for an example with a value that its type does not write this way, otherwise null. A wrong number of values is reported by <see cref="Judge"/>.</summary>
+    public static string? UnreadableExample(IrTarget target, IEnumerable<CatalogExample> examples)
+    {
+        static bool Readable(IrType type, string text) => type switch
+        {
+            IrType.Bool => text is "true" or "false",
+            IrType.Int32 => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n.ToString(CultureInfo.InvariantCulture) == text,
+            _ => long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n.ToString(CultureInfo.InvariantCulture) == text,
+        };
+        return examples.Where(e => e.Args.Count == target.Parameters.Count)
+            .FirstOrDefault(e => !e.Args.Zip(target.Parameters).All(a => Readable(a.Second, a.First)) || (e.Expect is not null && !Readable(target.Returns, e.Expect))) is { } example
+                ? $"Example ({string.Join(", ", example.Args)}){(example.Expect is null ? "" : " with the expected value " + example.Expect)} contains a value that is not one of its type (true, false or a plain number in range)."
+                : null;
+    }
+
+    /// <summary>Whether the precondition of the rule admits the input; only then the rule says something about it.</summary>
+    public static bool InDomain(IrRule rule, IReadOnlyList<string> args)
+        => rule.Requires is null || IrEvaluator.Evaluate(rule.Requires, args.Select((a, i) => ToValue(rule.Target.Parameters[i], a)).ToList(), null).IsTrue;
 
     /// <summary>
     /// Compares the executions with the contract and the examples. <paramref name="rule"/> is null
@@ -273,17 +362,6 @@ public static class Prober
         for (var i = 0; i < inputs.Count; i++)
         {
             byInput[string.Join(' ', inputs[i])] = outcomes[i];
-        }
-
-        bool? InDomain(IReadOnlyList<string> args)
-        {
-            if (rule is null)
-            {
-                return null;
-            }
-
-            var values = args.Select((a, i) => ToValue(parameters[i], a)).ToList();
-            return rule.Requires is null || IrEvaluator.Evaluate(rule.Requires, values, null).IsTrue;
         }
 
         bool Satisfies(IReadOnlyList<string> args, string result)
@@ -303,7 +381,7 @@ public static class Prober
                 continue;
             }
 
-            var domain = InDomain(example.Args);
+            bool? domain = rule is null ? null : InDomain(rule, example.Args);
             if (example.Expect is null)
             {
                 if (domain == true)
@@ -342,7 +420,7 @@ public static class Prober
         {
             for (var i = 0; i < inputs.Count; i++)
             {
-                if (InDomain(inputs[i]) != true)
+                if (!InDomain(rule, inputs[i]))
                 {
                     continue;
                 }

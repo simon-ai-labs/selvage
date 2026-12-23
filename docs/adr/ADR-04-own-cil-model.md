@@ -1,8 +1,7 @@
 # ADR-04 - Own CIL model in Lean instead of LeanCIL
 
-**Status:** proposed, implemented on the branch `feat/own-cil-model`. The acceptance run in step 8
-passed natively on Windows with the real prover on 2026-12-21; the run in the Linux image is still
-open. It replaces [ADR-02](ADR-02-cil-binding.md).
+**Status:** accepted and implemented. The acceptance run in step 8 passed natively on Windows with the
+real prover on 2026-12-21; in the Linux image the job `proofs` runs it for every pull request. It replaces [ADR-02](ADR-02-cil-binding.md).
 
 ## Context
 

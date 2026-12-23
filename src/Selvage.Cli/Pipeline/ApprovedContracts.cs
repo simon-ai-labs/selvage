@@ -12,7 +12,7 @@ public static class ApprovedContracts
 {
     /// <summary>Digest of target and clauses. The rule ID is left out: it is a name derived from the method, not part of the meaning.</summary>
     public static string Digest(IrRule rule)
-        => Hashing.Sha256Hex(IrJsonWriter.WriteRule(new IrRule("APPROVED", rule.Target, rule.Requires, rule.Ensures)));
+        => Hashing.Sha256Hex(IrJsonWriter.WriteRule(new IrRule("APPROVED", rule.Target, rule.Requires, rule.Ensures, rule.Observations)));
 
     /// <summary>Reads an approval. An unknown schema, another profile or a rule without a digest is an error, never an approval of less.</summary>
     public static (RequiredSet? Set, string? Problem) Read(string json, string path, string profile)
