@@ -7,7 +7,7 @@ namespace Selvage.Backend.Lean;
 public sealed record KernelReport(string Name, string Version, string Exporter, int ExitCode, string Output);
 
 /// <summary>
-/// Has a finished proof checked once more by a kernel that shares no code with Lean's (ADR-10): <c>leanexport</c> writes the theorem
+/// Has a finished proof checked once more by a kernel that shares no code with Lean's (ADR-11): <c>leanexport</c> writes the theorem
 /// with everything it rests on, down to the first definition of Lean itself, as text, and <c>nanoda</c> checks that text from
 /// scratch. Both are part of the pinned Lean and are started from its directory, never from the search path.
 /// </summary>

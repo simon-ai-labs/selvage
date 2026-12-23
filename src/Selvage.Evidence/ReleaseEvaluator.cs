@@ -34,7 +34,7 @@ public sealed record ReleaseExpectations
     /// </summary>
     public required IReadOnlyDictionary<string, ExpectedProof> ExpectedProofs { get; init; }
 
-    /// <summary>True: a proof counts only if a second kernel accepted it as well (ADR-10).</summary>
+    /// <summary>True: a proof counts only if a second kernel accepted it as well (ADR-11).</summary>
     public bool SecondKernel { get; init; }
 
     /// <summary>Errors found while reading declared inputs, each starting with its code. They refuse the release.</summary>

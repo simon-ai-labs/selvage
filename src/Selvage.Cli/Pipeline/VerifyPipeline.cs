@@ -57,7 +57,7 @@ public sealed record VerifyOptions
     /// <summary>Keeps a proof of an earlier run whose evidence still satisfies the release decision for the current inputs and tools (ADR-09).</summary>
     public bool Reuse { get; init; }
 
-    /// <summary>Have every finished proof checked by a second kernel as well (ADR-10). A release run always does.</summary>
+    /// <summary>Have every finished proof checked by a second kernel as well (ADR-11). A release run always does.</summary>
     public bool SecondKernel { get; init; }
     public string ContractsConfiguration { get; init; } = Defaults.Configuration;
     public TextWriter Out { get; init; } = Console.Out;

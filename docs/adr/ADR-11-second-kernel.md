@@ -1,4 +1,4 @@
-# ADR-10 - A second kernel for a release
+# ADR-11 - A second kernel for a release
 
 **Status:** accepted and implemented (2026-12-23). `Proven` in a release run now rests on two kernels; the statement and the proofs are unchanged.
 

@@ -42,7 +42,7 @@ public sealed record JobEvidence
     /// <summary>For an open proof: the parts of the rule that the prover does not accept even on their own.</summary>
     public OpenParts? Open { get; init; }
 
-    /// <summary>What a second kernel said about the finished proof (ADR-10). Null: it was not asked.</summary>
+    /// <summary>What a second kernel said about the finished proof (ADR-11). Null: it was not asked.</summary>
     public SecondKernelCheck? SecondKernel { get; init; }
 
     /// <summary>Pipeline failure before or outside the verifier.</summary>

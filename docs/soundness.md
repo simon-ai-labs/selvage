@@ -70,7 +70,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   would refuse. What is needed is a `Spec.Requires`, and nobody checks it at the caller. A field that no clause mentions may change.
 - **One kernel in a build, two in a release.** In a build the kernel of Lean checks each proof when it checks the proof file. `selvage accept`,
   and `verify` with `--second-kernel`, has `nanoda` check the finished proof again, with everything it rests on
-  ([ADR-10](adr/ADR-10-second-kernel.md)). Both read the same statement: an error in the exporter, the extraction or the library's meaning is not found this way.
+  ([ADR-11](adr/ADR-11-second-kernel.md)). Both read the same statement: an error in the exporter, the extraction or the library's meaning is not found this way.
 - **The download of Lean.** `selvage setup` unpacks only an archive with the SHA-256 in
   `toolchain.lock.json`. The digests are those GitHub states for the release files of Lean. What is unpacked
   under `~/.selvage/lean`, or installed there by elan, is not hashed again; only its version is compared.
@@ -128,7 +128,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **Native code in the DLL.** The runtime runs the native code of a ReadyToRun image and not its IL. `verify`, `accept` and
   `check` refuse such a DLL (SEL4025), and also a mixed-mode one. They read this from the CLI header: the image has to be marked as pure IL
   and must name no native header, the only place where the runtime looks for ReadyToRun code. This says nothing
-  about code that is put in at run time, for example by a profiler, a startup hook or Hot Reload (assumption A17).
+  about code that is put in at run time, for example by a profiler, a startup hook or Hot Reload (assumption A18).
 - **Memory and stack.** The theorem assumes that the runtime has enough of both for the call, also for the objects it creates.
 - **Enums.** A rule about an enum is a rule about the integer behind it. The underlying type is read from
   the DLL and compared with the one the contract was bound to; a difference is `SEL4002`.
