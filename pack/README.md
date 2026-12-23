@@ -1,6 +1,14 @@
 # Selvage
 
-C# projects whose rules are proven in `dotnet build` with Lean 4, against the compiled assembly.
+**Vibe coding in C# with a safety net.** Your AI assistant writes the code. You decide the rules that must never break, and
+`dotnet build -c Release` proves them for every input they admit, or stops with an error at the source line.
+
+- **Tests try examples, a proof covers all admitted inputs.** A refuted rule comes with a concrete input, which the assistant can use to fix the code.
+- **The assistant learns it from the package.** The first build puts a skill into your repository that explains when and how to write rules.
+- **Nobody writes proofs.** Rules are ordinary C#. Selvage generates the proof and Lean 4 checks it against the compiled assembly.
+
+Only methods with `[Verify]` are proven, and only against the rules written there. So read the rules, even if you do not
+read all of the code: a rule that says the wrong thing is proven too.
 
 ```powershell
 dotnet add package Selvage.Build

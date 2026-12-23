@@ -10,6 +10,7 @@
     <DebugType>portable</DebugType>
     <Version>1.0.1</Version>
     <Authors>Simon AI Labs</Authors>
+    <PackageTags>ai vibe-coding ai-coding ai-generated-code coding-agents claude-code csharp formal-verification lean4 code-contracts</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
     <ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
