@@ -23,7 +23,7 @@ If the requirement does not say what should happen in a case, ask.
 
 Add a rule when a method **decides or calculates** something that must never be wrong:
 
-- amounts, balances, limits, quotas, fees by addition or subtraction, clamping
+- amounts, balances, limits, quotas, fees, percentages, clamping
 - permissions and yes/no decisions over flags, numbers and enums
 - the next state of a workflow
 - a method that changes fields of its object and must keep them consistent
@@ -33,7 +33,7 @@ Do not add one to code that only passes data on, maps, logs, formats, or talks t
 trivial getters. Test that code as usual.
 
 **Much real code mixes both. Split it:** put the decision into a small method over plain values and prove that; let the
-code around it load, loop and store. Say that the code around it is not proven.
+code around it load and store. Say that the code around it is not proven.
 
 ```csharp
 public async Task<bool> PayAsync(Guid id, long amount)
@@ -49,14 +49,15 @@ public async Task<bool> PayAsync(Guid id, long amount)
 
 | | Works | Does not work |
 |---|---|---|
-| Parameters and result | `bool`, `int`, `long`, enums over `int` or `long`, classes and records of the same assembly | `string`, `decimal`, `double`, `DateTime`, `Guid`, structs, interfaces, `Func`, enums of .NET itself |
+| Parameters and result | `bool`, `int`, `long`, `uint`, `ulong`, `byte`, `sbyte`, `short`, `ushort`, enums over these, classes and records of the same assembly | `string`, `char`, `decimal`, `double`, `DateTime`, `Guid`, structs, interfaces, `Func`, enums of .NET itself |
 | Collections | array parameters, only to compare two with `Spec.SameValues` | everything else about arrays, `List<T>`, LINQ |
-| Body | `+ - *`, comparisons, `if`, `switch`, `?:`, local variables, fields, `new`, lambdas made in the method, calls to methods of the same assembly | `/`, `%`, loops (except comparing two arrays), recursion, `try`, calls into .NET, static fields, exceptions as a result |
+| Body | `+ - * / %`, shifts, `& \| ^ ~`, comparisons, `if`, `switch`, `?:`, local variables, fields, `new`, lambdas made in the method, calls to methods of the same assembly, `throw new` of a common exception of .NET, loops over numbers with `Spec.Invariant` and `Spec.Decreases` | loops inside loops, `foreach`, loops that read an array (except comparing two), recursion, `try`, other calls into .NET (also `ArgumentNullException.ThrowIfNull`), static fields |
 | Method | static or instance, at most 5 parameters | generic, method of a struct; static on values: `private` or without parameters |
 
 Represent money as `long` in the smallest unit and time as `long`. Where a value cannot be expressed, compute it
-outside and pass the outcome in, for example `bool isExpired`. Products of two variables are proven only if the rule
-needs just the same product as the code.
+outside and pass the outcome in, for example `bool isExpired`. About a product of two
+variables, a quotient and bit operations Selvage knows some facts, for example bounds. A division whose dividend can be negative often stays open;
+exclude that in `Spec.Requires` if the callers allow it.
 
 ## How to write a rule
 
@@ -82,12 +83,38 @@ public static bool MayPay(long total, long paid, long amount)
 | `Spec.Requires(condition)` | what the caller guarantees |
 | `Spec.Ensures((T result) => condition)` | what must hold afterwards; several are allowed. `T` is exactly the return type |
 | `Spec.Ensures(() => condition)` | the same for `void` |
+| `Spec.Throws<T>(condition)` | where the condition holds, the method throws exactly `T`; otherwise it returns. The condition reads the values before the call |
+| `Spec.Invariant(() => condition)` | first in the body of a loop: what holds each time the loop decides whether to go on |
+| `Spec.Decreases(() => number)` | there too, once per loop: a number that is never negative and gets smaller each time |
 | `Spec.Old(value)` | in `Ensures`: the fields named in it as they were before the call |
 | `Spec.SameValues(a, b)` | all stored fields agree; for two array parameters every entry |
 
-A condition may use `+ - *`, comparisons, `&& || ! ?:`, literals, constants, enum members, parameters, the result,
+A condition may use `+ - * / %`, `& | ^ ~`, comparisons, `&& || ! ?:`, literals, constants, enum members, parameters, the result,
 their fields, comparison with `null` (`a == null`, `a is null`, `a is not null`) and `ReferenceEquals`. Nothing else: no
-other method calls, no other `is` patterns, no `/`, `%` or bit operators.
+other method calls, no other `is` patterns, no shifts.
+
+**Refusing an input, and loops.** `Spec.Invariant` and `Spec.Decreases` only help the proof: a wrong one leaves the rule open.
+
+```csharp
+[Verify]
+public static long Sum(int count, int price)
+{
+    Spec.Requires(price >= 0 && price <= 1_000);
+    Spec.Throws<ArgumentOutOfRangeException>(count < 0);
+    Spec.Ensures((long r) => r >= count - 1L || price == 0);
+
+    if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
+    long sum = 0;
+    for (var i = 0; i < count; i++)
+    {
+        Spec.Invariant(() => i >= 0 && sum >= 0L && sum <= 1_000L * i && (price == 0 || sum >= i));
+        Spec.Decreases(() => (long)count - i);
+        sum += price;
+    }
+
+    return sum;
+}
+```
 
 **Changing an object.** Say what changes, and also what does not: a field that no clause mentions may change.
 
@@ -153,13 +180,14 @@ Only a Release build proves; Debug and `dotnet test` in Debug prove nothing. The
 | Diagnostic | Meaning | What to do |
 |---|---|---|
 | `SEL2001` | Refuted. The message names an input, what the DLL returns and the violated clause | Follow that input through the code. Normally the **code** is wrong. If the input cannot occur, make sure the callers rule it out before adding it to `Spec.Requires` |
-| `SEL3001` | Open: not refuted, but not proven either. **Not a success** | Read the clause and path in the message. Move the hard part (loop, division) out and prove the decision that remains |
+| `SEL3001` | Open: not refuted, but not proven either. **Not a success** | Read the clause and path in the message. For a loop, say more in `Spec.Invariant`. Otherwise move the hard part out and prove the decision that remains |
 | `SEL3002` | A limit of the prover was reached | Split the method, or use fewer branches and clauses |
 | `SEL1101` | The method or one it calls is outside what can be proven | Move that call or type out of the method and pass its result in |
 | `SEL1001`, `SEL1002`, `SEL1004` | The condition uses something not allowed | Rewrite it with the elements above |
 | `SEL1003` | No tried input satisfies `Spec.Requires` | The precondition contradicts itself; correct it |
 | `SEL1005` | Incomplete rule, for example no `Spec.Ensures` | Add what must hold afterwards |
 | `SEL1009` | Signature not supported | See the table above; make a `private` static method `internal` |
+| `SEL1016` | `Spec.Throws` names an exception that cannot be told apart | Throw a specific exception of .NET such as `ArgumentException` or `InvalidOperationException`, not a base class or your own |
 | `SEL1012`, `SEL1013` | `Spec` call in the wrong place, or `[Verify]` missing | Move it to the start of the body; add `[Verify]` |
 | `SEL4003`, `SEL4004` | A rule approved by a person was removed or changed | Restore it. If the change is intended, tell the user; they approve it |
 | other `SEL40xx` | Setup or evidence, not your code | Report the message to the user. Do not switch the verification off |

@@ -6,6 +6,12 @@ public enum ProgramShape
     Bool,
     Int32,
     Int64,
+    SByte,
+    Byte,
+    Int16,
+    UInt16,
+    UInt32,
+    UInt64,
 
     /// <summary>A reference; <see cref="ProgramKind.Class"/> names its class where the assembly defines it.</summary>
     Reference,
@@ -23,6 +29,15 @@ public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, Pro
     public static ProgramKind Bool => new(ProgramShape.Bool);
     public static ProgramKind Int32 => new(ProgramShape.Int32);
     public static ProgramKind Int64 => new(ProgramShape.Int64);
+
+    /// <summary>The integer kind with this type name in a signature, or null.</summary>
+    public static ProgramKind? Integer(string? clrName)
+        => Enum.TryParse<ProgramShape>(clrName?.Replace("System.", "", StringComparison.Ordinal), out var shape) && new ProgramKind(shape).IsInteger ? new ProgramKind(shape) : null;
+
+    public bool IsInteger => Shape is ProgramShape.Int32 or ProgramShape.Int64 or (>= ProgramShape.SByte and <= ProgramShape.UInt64);
+
+    /// <summary>Whether the value takes 64 bits.</summary>
+    public bool IsWide => Shape is ProgramShape.Int64 or ProgramShape.UInt64;
     public static ProgramKind Other => new(ProgramShape.Other);
 
     /// <summary>A reference to an object of any class.</summary>
@@ -59,11 +74,21 @@ public enum ExternalKind
     /// <summary><c>Invoke</c> of a delegate type; the parameters do not contain the delegate.</summary>
     DelegateInvoke,
 
+    /// <summary>The constructor of an exception of .NET (<see cref="ProgramExternal.Exception"/>) that takes references only.</summary>
+    Exception,
+
     /// <summary>Any other method outside the assembly. It is known by its types only and is never run by the model.</summary>
     Opaque,
 }
 
-public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name);
+public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
+{
+    /// <summary>For <see cref="ExternalKind.Exception"/> the name in <c>Selvage.Program.Exn</c>.</summary>
+    public string? Exception { get; init; }
+
+    /// <summary>Whether the method is known by its types alone. It is admitted only where nothing but a throw can follow.</summary>
+    public bool OnlyBeforeThrow => Kind is ExternalKind.Opaque or ExternalKind.Exception;
+}
 
 /// <summary>A static field in which the C# compiler keeps a delegate (<see cref="Method"/>) or the object it is called on (<see cref="Class"/>).</summary>
 public sealed record ProgramStatic(int Token, int Method, bool Bound, int Class, string Name);
@@ -85,8 +110,25 @@ public enum ProgramOp
     Ldnull,
     Ldstr,
     Neg,
+    Not,
+
+    /// <summary>Division and remainder of two integers of the same width.</summary>
+    Num,
+
+    /// <summary>Unsigned arithmetic that throws on overflow.</summary>
+    NumOvf,
+
+    /// <summary>The distance of a shift is an <c>int32</c>.</summary>
+    Shift,
+
+    /// <summary>A conversion; the fixed operand says whether the result takes 64 bits.</summary>
+    Conv,
+
+    /// <summary><c>conv.i4</c>, the only conversion the model knows for the length of an array.</summary>
     ConvI4,
-    ConvOvfI4,
+
+    /// <summary>The same, throwing where the number does not fit.</summary>
+    ConvOvf,
     CgtUn,
     CltUn,
     BgeUn,

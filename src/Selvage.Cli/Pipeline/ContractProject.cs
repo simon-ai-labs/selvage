@@ -46,6 +46,14 @@ public sealed record CodeRule
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<(IrExpr Condition, Selvage.Frontend.Emit.SourceTrace.Place Place)> Postconditions { get; init; } = [];
 
+    /// <summary>Where the conditions of every <c>Spec.Throws</c> are written.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<Selvage.Frontend.Emit.SourceTrace.Place> Throws { get; init; } = [];
+
+    /// <summary>What the source text says about the loops of the method.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<IrLoop> Loops { get; init; } = [];
+
     public string File { get; init; } = "";
     public int Line { get; init; }
     public int Column { get; init; }
@@ -300,6 +308,8 @@ public static class ContractProject
                 Trace = declared.IsContract ? Selvage.Frontend.Emit.SourceTrace.For(declared.Method, compilation) : null,
                 Postconditions = bound is null ? [] : (bound.Postconditions.Count > 0 ? bound.Postconditions : Conjuncts(bound.Rule.Ensures, declared.Postconditions))
                     .Select(p => (p.Condition, Selvage.Frontend.Emit.SourceTrace.At(p.Location))).ToList(),
+                Throws = bound is null ? [] : bound.Throws.Select(Selvage.Frontend.Emit.SourceTrace.At).ToList(),
+                Loops = declared.Loops,
                 AutoProof = auto,
                 Clauses = declared.IsContract ? Clauses(declared.Method, compilation) : [],
                 Id = declared.Id,
@@ -417,7 +427,7 @@ public static class ContractProject
         }
 
         var bounds = method.GetAttributes().Where(a => a.AttributeClass?.Name == "TransitionAttribute").Select(a => a.ApplicationSyntaxReference?.GetSyntax()).OfType<SyntaxNode>();
-        return bounds.Concat(AttributeContracts.SpecCalls(compilation.GetSemanticModel(syntax.SyntaxTree), syntax))
+        return bounds.Concat(AttributeContracts.ContractCalls(compilation.GetSemanticModel(syntax.SyntaxTree), syntax))
             .Select(n => n.NormalizeWhitespace(indentation: "", eol: " ").ToString()).ToList();
     }
 

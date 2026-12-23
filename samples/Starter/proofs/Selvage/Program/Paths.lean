@@ -18,6 +18,7 @@ inductive Shape where
 def Kind.shape : Kind â†’ Option Shape
   | .bool | .int32 => some .i32
   | .int64 => some .i64
+  | .num t => some (if t.wide then .i64 else .i32)
   | .ref _ | .array _ => some .ref
   | .other => none
 
@@ -65,7 +66,7 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr â†
     | some k, v :: s => if k.shape = some v then some [(next, s)] else none
     | _, _ => none
   | .ldnull | .ldstr => some [(next, .ref :: stack)]
-  | .neg => match stack with
+  | .neg | .not => match stack with
     | .i32 :: _ | .i64 :: _ => some [(next, stack)]
     | _ => none
   | .convI4 => match stack with
@@ -73,6 +74,17 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr â†
     | _ => none
   | .convOvfI4 => match stack with
     | .i32 :: s | .i64 :: s => some [(next, .i32 :: s)]
+    | _ => none
+  | .num _ => match stack with
+    | .i32 :: .i32 :: s => some [(next, .i32 :: s)]
+    | .i64 :: .i64 :: s => some [(next, .i64 :: s)]
+    | _ => none
+  | .shift _ => match stack with
+    | .i32 :: .i32 :: s => some [(next, .i32 :: s)]
+    | .i32 :: .i64 :: s => some [(next, .i64 :: s)]
+    | _ => none
+  | .conv t | .convOvf t _ => match stack with
+    | .i32 :: s | .i64 :: s => some [(next, (if t.wide then .i64 else .i32) :: s)]
     | _ => none
   | .flagUn c => match stack with
     | .i32 :: .i32 :: s | .i64 :: .i64 :: s => some [(next, .i32 :: s)]
@@ -95,6 +107,7 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr â†
     | some _, .ref :: s => some [(next, s)]
     | _, _ => none
   | .ldftn t => (i.method t).map fun _ => [(next, .code :: stack)]
+  | .throwNew _ => some []
   | .throw => match stack with
     | .ref :: _ => some []
     | _ => none
@@ -115,6 +128,7 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr â†
     | none => match assoc i.externals t, stack with
       | some .delegateNew, .code :: .ref :: s => some [(next, .ref :: s)]
       | some (.opaque params none), s => afterCall params (some (.ref none)) next s
+      | some (.exception _ params), s => afterCall (List.replicate params (.ref none)) (some (.ref none)) next s
       | _, _ => none
   | .call t => match i.method t with
     | some m => afterCall m.params m.returns next stack
@@ -157,9 +171,10 @@ def successors : List (Nat Ã— Instr Ã— Nat) â†’ Nat
   | (_, .switch ts, _) :: rest => ts.length + 1 + successors rest
   | _ :: rest => 2 + successors rest
 
-/-- Every path through every method of the image that has a body is valid code. -/
+/-- Every path through every method of the image that has a body is valid code. Read from the bodies as they are, without `markThrows`. -/
 def Program.valid (p : Program) : Bool :=
-  p.image.methods.all fun m => m.body == [] || match assoc p.codes m.token with
+  let codes := (loadAll p.image.methods).getD []
+  p.image.methods.all fun m => m.body == [] || match assoc codes m.token with
     | some c => consistent p.image m c (shapes p.image m c (successors c.instrs) [(0, [])] [])
     | none => false
 

@@ -82,7 +82,7 @@ public static class ObjectProber
 
             string Text(object? value)
             {
-                if (value is null or bool or int or long or Enum)
+                if (value is null or ValueType)
                 {
                     return value is null ? Null : Prober.Format(value);
                 }
@@ -189,8 +189,9 @@ public static class ObjectProber
                 case ProgramShape.Bool:
                     slot.Choices.AddRange(["false", "true"]);
                     break;
-                case ProgramShape.Int32 or ProgramShape.Int64:
-                    var (min, max) = kind.Shape == ProgramShape.Int32 ? ((BigInteger)int.MinValue, (BigInteger)int.MaxValue) : (long.MinValue, long.MaxValue);
+                case var _ when kind.IsInteger:
+                    var number = Enum.Parse<IrNumber>(kind.Shape.ToString());
+                    var (min, max) = (number.Min(), number.Max());
                     slot.Choices.AddRange(constants.Concat([0, 1, 2, 3, 7, 100, -1, -2, min, min + 1, max / 2, max / 2 + 1, max - 1, max]).Where(v => v >= min && v <= max).Distinct()
                         .OrderBy(BigInteger.Abs).ThenBy(v => v.Sign < 0).Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)));
                     break;
@@ -258,7 +259,7 @@ public static class ObjectProber
             Null => null,
             "true" or "false" => IrValue.Of(text == "true"),
             _ when text[0] == '#' => objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)],
-            _ => IrValue.Of(long.Parse(text, System.Globalization.CultureInfo.InvariantCulture)),
+            _ => IrValue.Of(IrType.Int64, BigInteger.Parse(text, System.Globalization.CultureInfo.InvariantCulture)),
         };
         foreach (var (at, cell) in objects.Zip(cells))
         {
@@ -434,27 +435,29 @@ public static class ObjectProber
     /// <summary>Compares the executions with the contract. The first one that violates it is the counterexample.</summary>
     /// <param name="names">The names of the arguments, <c>this</c> first.</param>
     public static Observations Judge(IrRule rule, IReadOnlyList<string> names, IReadOnlyList<(IrExpr Condition, SourceTrace.Place Place)> postconditions,
-        SourceTrace? trace, IReadOnlyList<Candidate> inputs, IReadOnlyList<Output> outputs)
+        SourceTrace? trace, IReadOnlyList<Candidate> inputs, IReadOnlyList<Output> outputs, IReadOnlyList<SourceTrace.Place>? throws = null)
     {
         Counterexample? counterexample = null;
         foreach (var (input, output) in inputs.Zip(outputs).Where(p => p.Second.Built))
         {
             IrCall? call = null;
             IrValue? result = null;
+            var asked = IrEvaluator.Outcome(rule, IrCall.Entered(input.Arguments()).Read(rule));
             if (output.Threw is null)
             {
                 var after = Heap(output.Objects, output.Result == "void" ? input.Input.Arguments : [.. input.Input.Arguments, output.Result]);
                 var returned = output.Result == "void" ? null : after[^1];
                 call = IrCall.Returned(input.Arguments(), after, returned);
                 result = returned as IrValue?;
-                if (IrEvaluator.Evaluate(rule.Ensures, call.Read(rule), result).IsTrue)
-                {
-                    continue;
-                }
             }
 
-            var violated = call is null ? default : postconditions.Select(p => (p.Place, Value: IrEvaluator.Evaluate(p.Condition, call.Read(rule), result))).FirstOrDefault(p => !p.Value.IsTrue);
-            counterexample = new Counterexample
+            if (Prober.Ends(asked, output.Threw is null ? null : Counterexample.Throw + output.Threw, () => IrEvaluator.Evaluate(rule.Ensures, call!.Read(rule), result).IsTrue))
+            {
+                continue;
+            }
+
+            var violated = call is null || asked.Clause >= 0 ? default : postconditions.Select(p => (p.Place, Value: IrEvaluator.Evaluate(p.Condition, call.Read(rule), result))).FirstOrDefault(p => !p.Value.IsTrue);
+            counterexample = Prober.Blame(new Counterexample
             {
                 Args = input.Choices.Select(c => $"{c.Path} = {Shown(rule, trace, c.Field, c.Root, c.Value)}").ToList(),
                 Actual = call is null ? "throw " + output.Threw : Actual(rule, names, trace, call, output),
@@ -462,7 +465,7 @@ public static class ObjectProber
                 Leaves = Place(trace?.Leaves(input.Arguments(), call is not null && output.Result != "void")),
                 Violated = Place(violated.Place),
                 ClauseOverflows = violated.Value.IsOverflow ? true : null,
-            };
+            }, asked, throws);
             break;
         }
 

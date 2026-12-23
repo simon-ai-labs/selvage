@@ -123,7 +123,7 @@ namespace Selvage.Frontend.Emit
         /// <summary>The rule for the inputs that take this path, with another postcondition.</summary>
         public IrRule Restrict(IrRule rule, IrExpr ensures)
             => new IrRule(rule.Id, rule.Target, rule.Requires is null ? condition : condition is null ? rule.Requires : And(rule.Requires, condition), ensures,
-                rule.Observations is null ? null : values.Observations);
+                rule.Observations is null ? null : values.Observations, rule.Throws);
 
         /// <summary>The path continued for each way the next decision can go. Empty at the end, and where the condition cannot be expressed.</summary>
         public IReadOnlyList<SourcePath> Branches()

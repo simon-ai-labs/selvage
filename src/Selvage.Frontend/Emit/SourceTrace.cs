@@ -172,10 +172,13 @@ namespace Selvage.Frontend.Emit
         /// <summary>The members of an enum as the compiler saw them, or null if the name does not stand for exactly one enum.</summary>
         public IReadOnlyDictionary<string, long>? EnumMembers(string metadataName)
             => compilation.GetTypeByMetadataName(metadataName.Replace('/', '+')) is { TypeKind: TypeKind.Enum } type
-                ? type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).ToDictionary(f => f.Name, f => Convert.ToInt64(f.ConstantValue, CultureInfo.InvariantCulture))
+                ? type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).ToDictionary(f => f.Name, f => Member(f))
                 : null;
 
-        private static object FromHeap(object? value) => value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : (long)scalar.Number : value ?? Null;
+        /// <summary>The value of an enum member as 64 bits; one of a <c>ulong</c> enum beyond <c>long.MaxValue</c> is negative here, as in the metadata reader.</summary>
+        private static long Member(IFieldSymbol member) => member.ConstantValue is ulong large ? unchecked((long)large) : Convert.ToInt64(member.ConstantValue, CultureInfo.InvariantCulture);
+
+        private static object FromHeap(object? value) => value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : Ir.IrNumber.Int64.Contains(scalar.Number) ? (long)scalar.Number : throw new Stop() : value ?? Null;
 
         private static object? ToHeap(object value)
             => value is bool flag ? Ir.IrValue.Of(flag) : value is long number ? Ir.IrValue.Of(number) : ReferenceEquals(value, Null) ? null : value;
@@ -556,6 +559,8 @@ namespace Selvage.Frontend.Emit
                         return (long)narrow;
                     case long wide:
                         return wide;
+                    case sbyte or byte or short or ushort or uint:
+                        return Convert.ToInt64(operation.ConstantValue.Value, CultureInfo.InvariantCulture);
                     case null:
                         return Null;
                 }
@@ -597,13 +602,9 @@ namespace Selvage.Frontend.Emit
                 case IConversionOperation conversion:
                     // Only what keeps the value; a narrowed or foreign value would lead to the wrong return.
                     var converted = Evaluate(conversion.Operand, environment, depth);
-                    return Binding.ContractBinder.MapType(conversion.Type) switch
-                    {
-                        Ir.IrType.Bool when converted is bool => converted,
-                        Ir.IrType.Int32 when converted is long narrow && narrow >= int.MinValue && narrow <= int.MaxValue => converted,
-                        Ir.IrType.Int64 when converted is long => converted,
-                        _ => throw new Stop(),
-                    };
+                    return Binding.ContractBinder.MapNumber(conversion.Type) is { } into
+                        ? converted is long number && into.Contains(number) ? converted : throw new Stop()
+                        : converted is bool && Binding.ContractBinder.MapType(conversion.Type) == Ir.IrType.Bool ? converted : throw new Stop();
                 case IUnaryOperation not when not.OperatorKind == UnaryOperatorKind.Not:
                     return !(bool)Evaluate(not.Operand, environment, depth);
                 case IUnaryOperation minus when minus.OperatorKind == UnaryOperatorKind.Minus:
@@ -658,8 +659,9 @@ namespace Selvage.Frontend.Emit
                 throw new Stop();
             }
 
-            var narrowed = Binding.ContractBinder.Underlying(type) == SpecialType.System_Int32;
-            long Fit(long result) => narrowed && (result < int.MinValue || result > int.MaxValue) ? throw Outside(isChecked) : result;
+            // A result beyond long.MaxValue exists in ulong, but is not computed here.
+            var range = Binding.ContractBinder.MapNumber(type) ?? Ir.IrNumber.Int64;
+            long Fit(long result) => range.Contains(result) ? result : throw Outside(isChecked);
             try
             {
                 switch (kind)
@@ -686,7 +688,7 @@ namespace Selvage.Frontend.Emit
             }
             catch (OverflowException)
             {
-                throw Outside(isChecked);
+                throw Outside(isChecked && range != Ir.IrNumber.UInt64);
             }
 
             throw new Stop();
@@ -738,7 +740,7 @@ namespace Selvage.Frontend.Emit
                 return value;
             }
 
-            var member = type.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(f => f.HasConstantValue && Convert.ToInt64(f.ConstantValue, CultureInfo.InvariantCulture) == number);
+            var member = type.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(f => f.HasConstantValue && Member(f) == number);
             return member is null ? value + " (no name in " + type.Name + ")" : member.Name + " (" + value + ")";
         }
 

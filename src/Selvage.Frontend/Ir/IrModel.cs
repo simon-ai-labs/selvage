@@ -1,11 +1,66 @@
 namespace Selvage.Frontend.Ir
 {
-    /// <summary>Scalar types of the first profile (spec/contract-ir-v1.md).</summary>
+    /// <summary>The types a contract computes in (spec/contract-ir-v1.md).</summary>
     public enum IrType
     {
         Bool,
         Int32,
         Int64,
+        UInt32,
+        UInt64,
+    }
+
+    /// <summary>The integer type of a slot. A contract computes with one narrower than 32 bits as Int32, as C# does.</summary>
+    public enum IrNumber
+    {
+        SByte,
+        Byte,
+        Int16,
+        UInt16,
+        Int32,
+        UInt32,
+        Int64,
+        UInt64,
+    }
+
+    public static class IrNumbers
+    {
+        /// <summary>The type in which a contract reads the number.</summary>
+        public static IrType Type(this IrNumber number)
+            => number == IrNumber.UInt32 ? IrType.UInt32 : number == IrNumber.Int64 ? IrType.Int64 : number == IrNumber.UInt64 ? IrType.UInt64 : IrType.Int32;
+
+        /// <summary>The integer type that holds exactly the values of a contract type; null for a truth value.</summary>
+        public static IrNumber? Of(IrType type)
+        {
+            switch (type)
+            {
+                case IrType.Bool: return null;
+                case IrType.Int32: return IrNumber.Int32;
+                case IrType.Int64: return IrNumber.Int64;
+                case IrType.UInt32: return IrNumber.UInt32;
+                case IrType.UInt64: return IrNumber.UInt64;
+                default: throw new ArgumentOutOfRangeException(nameof(type));
+            }
+        }
+
+        public static int Bits(this IrNumber number) => 8 << ((int)number / 2);
+
+        public static bool IsSigned(this IrNumber number) => (int)number % 2 == 0;
+
+        /// <summary>The smallest value of the type.</summary>
+        public static BigInteger Min(this IrNumber number) => number.IsSigned() ? -(BigInteger.One << (number.Bits() - 1)) : BigInteger.Zero;
+
+        /// <summary>The largest value of the type.</summary>
+        public static BigInteger Max(this IrNumber number) => (BigInteger.One << (number.Bits() - (number.IsSigned() ? 1 : 0))) - 1;
+
+        public static bool Contains(this IrNumber number, BigInteger value) => value >= number.Min() && value <= number.Max();
+
+        /// <summary>The type name in a signature, for example <c>System.Byte</c>.</summary>
+        public static string ClrName(this IrNumber number) => "System." + number;
+
+        /// <summary>The integer type with this name in a signature, or null.</summary>
+        public static IrNumber? Parse(string? clrName)
+            => Enum.GetValues(typeof(IrNumber)).Cast<IrNumber>().Where(n => n.ClrName() == clrName).Select(n => (IrNumber?)n).FirstOrDefault();
     }
 
     public enum IrKind
@@ -17,6 +72,7 @@ namespace Selvage.Frontend.Ir
         Binary,
         Cond,
         Widen,
+        WidenUn,
     }
 
     public enum IrOp
@@ -35,6 +91,11 @@ namespace Selvage.Frontend.Ir
         Ge,
         And,
         Or,
+        Div,
+        Rem,
+        BitAnd,
+        BitOr,
+        BitXor,
     }
 
     /// <summary>
@@ -75,7 +136,12 @@ namespace Selvage.Frontend.Ir
         public static IrExpr Unary(IrOp op, IrType type, bool isChecked, IrExpr operand) => new IrExpr(IrKind.Unary, type, op, isChecked, null, -1, new[] { operand });
         public static IrExpr Binary(IrOp op, IrType type, bool isChecked, IrExpr left, IrExpr right) => new IrExpr(IrKind.Binary, type, op, isChecked, null, -1, new[] { left, right });
         public static IrExpr Cond(IrType type, IrExpr condition, IrExpr whenTrue, IrExpr whenFalse) => new IrExpr(IrKind.Cond, type, IrOp.None, false, null, -1, new[] { condition, whenTrue, whenFalse });
+
+        /// <summary>The same number as an Int64, from Int32 or UInt32.</summary>
         public static IrExpr Widen(IrExpr operand) => new IrExpr(IrKind.Widen, IrType.Int64, IrOp.None, false, null, -1, new[] { operand });
+
+        /// <summary>The same number as a UInt64, from UInt32.</summary>
+        public static IrExpr WidenUn(IrExpr operand) => new IrExpr(IrKind.WidenUn, IrType.UInt64, IrOp.None, false, null, -1, new[] { operand });
     }
 
     /// <summary>Canonical target method of a rule.</summary>
@@ -119,16 +185,31 @@ namespace Selvage.Frontend.Ir
         /// <summary>Canonical signature, for example <c>System.Int64 N.T::M(System.Int64)</c>.</summary>
         public string Signature => Result.Name + " " + DeclaringType + "::" + Method + "(" + string.Join(",", Declared.Select(p => p.Name)) + ")";
 
-        public static string ClrName(IrType type)
+        public static string ClrName(IrType type) => IrNumbers.Of(type)?.ClrName() ?? "System.Boolean";
+    }
+
+    /// <summary>One <c>Spec.Throws</c>: the exact type, and when it is thrown, in terms of the values before the call.</summary>
+    public sealed class IrThrow
+    {
+        public IrThrow(string exception, IrExpr condition)
         {
-            switch (type)
-            {
-                case IrType.Bool: return "System.Boolean";
-                case IrType.Int32: return "System.Int32";
-                case IrType.Int64: return "System.Int64";
-                default: throw new ArgumentOutOfRangeException(nameof(type));
-            }
+            Exception = exception; Condition = condition;
         }
+
+        /// <summary>The full name of the type, one of <see cref="IrExceptions.Known"/>.</summary>
+        public string Exception { get; }
+        public IrExpr Condition { get; }
+    }
+
+    /// <summary>The exceptions of .NET that the model tells apart (<c>Selvage.Program.Exn</c>).</summary>
+    public static class IrExceptions
+    {
+        public static readonly IReadOnlyList<string> Known = new[]
+        {
+            "System.OverflowException", "System.NullReferenceException", "System.DivideByZeroException", "System.ArgumentException", "System.ArgumentNullException",
+            "System.ArgumentOutOfRangeException", "System.InvalidOperationException", "System.NotSupportedException", "System.NotImplementedException",
+            "System.ArithmeticException", "System.FormatException", "System.IndexOutOfRangeException",
+        };
     }
 
     /// <summary>A bound rule in contract representation version 1.</summary>
@@ -136,9 +217,9 @@ namespace Selvage.Frontend.Ir
     {
         public const string Schema = "selvage.contract-ir/1";
 
-        public IrRule(string id, IrTarget target, IrExpr? requires, IrExpr ensures, IReadOnlyList<IrObservation>? observations = null)
+        public IrRule(string id, IrTarget target, IrExpr? requires, IrExpr ensures, IReadOnlyList<IrObservation>? observations = null, IReadOnlyList<IrThrow>? throws = null)
         {
-            Id = id; Target = target; Requires = requires; Ensures = ensures; Observations = observations;
+            Id = id; Target = target; Requires = requires; Ensures = ensures; Observations = observations; Throws = throws ?? new IrThrow[0];
         }
 
         public string Id { get; }
@@ -147,6 +228,9 @@ namespace Selvage.Frontend.Ir
         /// <summary>Precondition, or null for true.</summary>
         public IrExpr? Requires { get; }
         public IrExpr Ensures { get; }
+
+        /// <summary>The exceptions the rule asks for. Where none of the conditions holds, the method returns.</summary>
+        public IReadOnlyList<IrThrow> Throws { get; }
 
         /// <summary>For a rule about objects: what its parameter nodes read. Null for a rule on values alone, where they are the parameters.</summary>
         public IReadOnlyList<IrObservation>? Observations { get; }

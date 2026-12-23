@@ -92,7 +92,7 @@ namespace Selvage.Frontend.Binding
             => operation is IAssignmentOperation assignment ? assignment.Target : (operation as IIncrementOrDecrementOperation)?.Target;
 
         /// <summary>The variables an operation can assign: those in its target, and those it passes by reference.</summary>
-        private static IEnumerable<ISymbol> Assigned(IOperation operation)
+        internal static IEnumerable<ISymbol> Assigned(IOperation operation)
             => (Target(operation) ?? (operation is IArgumentOperation { Parameter: { RefKind: not RefKind.None } } argument ? argument.Value : null))
                 ?.DescendantsAndSelf().Select(Variable).OfType<ISymbol>() ?? Enumerable.Empty<ISymbol>();
 

@@ -1,5 +1,3 @@
-using System.Text.Json.Nodes;
-
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>
@@ -36,11 +34,12 @@ public static class ContractComparison
         var slots = kinds.Zip(Prober.TypeNames(signature), Slot).ToList();
         var assembled = new IrTarget(target["assembly"]!.GetValue<string>(), target["type"]!.GetValue<string>(), target["method"]!.GetValue<string>(),
             target["instance"]?.GetValue<bool>() ?? false, slots, Slot(target["returns"]!.GetValue<string>(), signature[..signature.IndexOf(' ', StringComparison.Ordinal)]));
-        return new IrRule("APPROVED", assembled, o["requires"] is { } requires ? Expr(requires) : null, Expr(o["ensures"]!), o["observe"]?.AsArray().Select(n => Observation(n!)).ToList());
+        return new IrRule("APPROVED", assembled, o["requires"] is { } requires ? Expr(requires) : null, Expr(o["ensures"]!), o["observe"]?.AsArray().Select(n => Observation(n!)).ToList(),
+            o["throws"]?.AsArray().Select(t => new IrThrow(t!["exception"]!.GetValue<string>(), Expr(t["when"]!))).ToList());
     }
 
     private static IrSlot Slot(string kind, string name)
-        => kind == "Void" ? IrSlot.Void : kind == "Ref" ? IrSlot.Class(name) : IrSlot.Of(Enum.Parse<IrType>(kind), name);
+        => kind == "Void" ? IrSlot.Void : kind == "Ref" ? IrSlot.Class(name) : kind == "Bool" ? IrSlot.Of(IrType.Bool, name) : IrSlot.Of(Enum.Parse<IrNumber>(kind), name);
 
     private static IrObservation Observation(JsonNode o)
     {
@@ -69,6 +68,7 @@ public static class ContractComparison
             IrKind.Unary => IrExpr.Unary(Op(), type, isChecked, children[0]),
             IrKind.Binary => IrExpr.Binary(Op(), type, isChecked, children[0], children[1]),
             IrKind.Cond => IrExpr.Cond(type, children[0], children[1], children[2]),
+            IrKind.WidenUn => IrExpr.WidenUn(children[0]),
             _ => IrExpr.Widen(children[0]),
         };
     }
@@ -82,6 +82,7 @@ public static class ContractComparison
             IrKind.Binary => IrExpr.Binary(e.Op, e.Type, e.Checked, c[0], c[1]),
             IrKind.Cond => IrExpr.Cond(e.Type, c[0], c[1], c[2]),
             IrKind.Widen => IrExpr.Widen(c[0]),
+            IrKind.WidenUn => IrExpr.WidenUn(c[0]),
             _ => leaf(e),
         };
     }
@@ -113,8 +114,12 @@ public static class ContractComparison
         IrExpr Closed(IrExpr e) => Map(e, n => n.Kind == IrKind.Result ? IrExpr.Param(observed.Count, n.Type) : n);
         var clauses = new[] { old.Requires ?? IrExpr.Bool(true), current.Requires ?? IrExpr.Bool(true), current.Ensures, old.Ensures }.Select(Closed).ToList();
         var types = observed.Select(o => o.Type).Concat(result is { } r ? [r] : Array.Empty<IrType>()).ToList();
+        // A parameter and the result have the range of their own type, a field that of the type it is read in.
+        IrSlot Slot(IrObservation o) => o.Kind != IrObservationKind.Value || o.Place.Fields.Count > 0 ? IrSlot.Of(o.Type)
+            : o.Place.Root == IrPlace.ResultRoot ? old.Target.Result : old.Target.Arguments[o.Place.Root];
+        var slots = observed.Select(Slot).Concat(result is null ? [] : new[] { old.Target.Result }).ToList();
         var all = clauses.Aggregate((a, b) => IrExpr.Binary(IrOp.And, IrType.Bool, false, a, b));
-        var rule = new IrRule("COMPARED", new IrTarget("", "", "", types, IrType.Bool), null, all);
+        var rule = new IrRule("COMPARED", new IrTarget("", "", "", false, slots, IrSlot.Of(IrType.Bool)), null, all);
         var objects = observed.Any(o => o.Kind != IrObservationKind.Value) ? " All objects the rule names exist and are different ones." : "";
         string? promised = null;
         foreach (var candidate in Prober.Candidates(rule, [], limit: 20_000).Where(c => observed.Select((o, i) => o.Kind == IrObservationKind.Value || c[i] == "false").All(x => x)))
@@ -177,6 +182,11 @@ public static class ContractComparison
         if (old.Observed.Any(o => o.Kind == IrObservationKind.Items))
         {
             return Undecided + ": it compares the entries of arrays.";
+        }
+
+        if (approved.Throws.Count + current.Throws.Count > 0)
+        {
+            return Undecided + ": it names exceptions.";
         }
 
         if (Weaker(old, now, names) is { } weaker)

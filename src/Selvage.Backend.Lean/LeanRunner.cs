@@ -222,8 +222,9 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// The required statement for a hull theorem, as Lean prints it with line breaks folded: the
     /// obligation of the contract about the extracted body, both from the namespace of the theorem.
     /// </summary>
-    public static string RequiredStatement(string theorem)
-        => $"{theorem} : {Space(theorem)}.contract.Obligation {Space(theorem)}.Extracted.body";
+    /// <param name="throws">Whether the rule names exceptions.</param>
+    public static string RequiredStatement(string theorem, bool throws = false)
+        => $"{theorem} : {Space(theorem)}.contract.{(throws ? $"Throwing {Space(theorem)}.asked" : "Obligation")} {Space(theorem)}.Extracted.body";
 
     private static string Space(string theorem) => theorem[..Math.Max(theorem.LastIndexOf('.'), 0)];
 
@@ -290,7 +291,8 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
 
         var statement = At(0, "statements");
-        if (Whitespace().Replace(statement, " ") != RequiredStatement(theorem))
+        // Which of the two the rule needs is decided where the rule is known.
+        if (Whitespace().Replace(statement, " ") is var stated && stated != RequiredStatement(theorem) && stated != RequiredStatement(theorem, throws: true))
         {
             throw new FormatException("The statement checked is not the required one.");
         }

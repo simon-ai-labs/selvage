@@ -63,6 +63,7 @@ def hasKind (i : Image) (heap : List Obj) : Kind → Value → Bool
   | .bool, .num (.i32 b) => b == 0 || b == 1
   | .int32, .num (.i32 _) => true
   | .int64, .num (.i64 _) => true
+  | .num t, .num b => wide b == t.wide && decide (t.slot.1 ≤ signed b ∧ signed b ≤ t.slot.2)
   | .ref cls, .ref r => refers i heap cls r
   | .array _, .ref none => true
   | .array elem, .ref (some a) => match heap[a]? with
@@ -119,6 +120,8 @@ theorem hasKind_sound {i heap k v} (h : hasKind i heap k v = true) : HasKind i h
     exact h.imp (congrArg _ <| congrArg _ ·) (congrArg _ <| congrArg _ ·)
   · exact ⟨_, rfl⟩
   · exact ⟨_, rfl⟩
+  · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
+    exact ⟨_, rfl, h⟩
   · exact ⟨_, rfl, refers_sound h⟩
   · exact ⟨_, rfl, fun _ h => by cases h⟩
   · refine ⟨_, rfl, fun a ha => ?_⟩

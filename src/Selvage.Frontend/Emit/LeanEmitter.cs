@@ -51,6 +51,9 @@ namespace Selvage.Frontend.Emit
                 "  refine ⟨Extracted.method, Extracted.decoded, by decide +kernel, ?_⟩\n" + proof + "\n", satisfiable, "contract.Satisfiable");
         }
 
+        /// <summary>Whether the statement is the one about exceptions (<c>Selvage.Program.Contract.Throwing</c>).</summary>
+        public static bool Asks(IrRule rule) => rule.Throws.Count > 0;
+
         /// <summary>The proof file of a program as a question to a SAT solver: which input violates the rule?</summary>
         public static string Question(string hull)
             => hull.Replace("import Selvage.Program\n", "import Selvage.Program\nimport Selvage.Program.Oracle\n").Replace("  sel_program ", "  sel_oracle ");
@@ -70,7 +73,8 @@ namespace Selvage.Frontend.Emit
             sb.Append("namespace ").Append(space).Append("\n\n");
             sb.Append(extracted).Append('\n');
             sb.Append(contract);
-            sb.Append("theorem required : contract.Obligation Extracted.body := by\n");
+            var (relation, asked) = Asks(rule) ? (".contract.Throwing ", space + ".asked ") : (".contract.Obligation ", "");
+            sb.Append("theorem required : ").Append(relation.Substring(1)).Append(asked.Length > 0 ? "asked " : "").Append("Extracted.body := by\n");
             sb.Append(proof);
             if (satisfiable is not null)
             {
@@ -78,7 +82,7 @@ namespace Selvage.Frontend.Emit
             }
 
             sb.Append("end ").Append(space).Append("\n\n");
-            sb.Append("#check (").Append(space).Append(".required : ").Append(space).Append(".contract.Obligation ").Append(space).Append(".Extracted.body)\n");
+            sb.Append("#check (").Append(space).Append(".required : ").Append(space).Append(relation).Append(asked).Append(space).Append(".Extracted.body)\n");
             sb.Append("#print ").Append(space).Append(".Extracted.assemblySha256\n");
             sb.Append("#print axioms ").Append(space).Append(".required\n");
             if (satisfiable is not null)
@@ -94,10 +98,17 @@ namespace Selvage.Frontend.Emit
         /// The definition <c>contract</c> for the model of programs. A place is a path of field tokens; what they are in this
         /// assembly comes from <paramref name="classToken"/> and <paramref name="fieldToken"/>.
         /// </summary>
-        public static string ProgramContract(IrRule rule, Func<string, string> classToken, Func<IrField, string> fieldToken)
+        public static string ProgramContract(IrRule rule, Func<string, string> classToken, Func<IrField, string> fieldToken, IReadOnlyList<(IrLoop Loop, int Head, IReadOnlyList<int> Slots)>? loops = null)
         {
-            string Kind(IrSlot slot) => slot.Element is { } element ? ".array (" + Kind(element) + ")" : slot.Scalar is { } scalar ? "." + scalar.ToString().ToLowerInvariant() : ".ref (some " + classToken(slot.Name) + ")";
-            string Place(IrPlace p) => "⟨" + (p.Root == IrPlace.ResultRoot ? ".result" : ".arg " + p.Root.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            string Kind(IrSlot slot) => slot.Element is { } element ? ".array (" + Kind(element) + ")" : slot.Scalar is { } scalar ? Number(slot.Number, scalar) : ".ref (some " + classToken(slot.Name) + ")";
+            string Number(IrNumber? number, IrType scalar)
+                => number is { } n && n != IrNumber.Int32 && n != IrNumber.Int64
+                    ? ".num ." + (n.IsSigned() ? "i" : "u") + n.Bits().ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : "." + scalar.ToString().ToLowerInvariant();
+            // At a loop the arguments of the call are followed by the parameters and the local variables as they are there.
+            var slots = (IReadOnlyList<int>)new int[0];
+            int Root(int root) => root >= IrLoop.Local ? 2 * rule.Target.Arguments.Count + slots[root - IrLoop.Local] : root >= IrLoop.Current ? rule.Target.Arguments.Count + root - IrLoop.Current : root;
+            string Place(IrPlace p) => "⟨" + (p.Root == IrPlace.ResultRoot ? ".result" : ".arg " + Root(p.Root).ToString(System.Globalization.CultureInfo.InvariantCulture))
                 + ", [" + string.Join(", ", p.Fields.Select(fieldToken)) + "], " + (p.Old ? "true" : "false") + "⟩";
             string Observation(IrObservation o)
             {
@@ -136,16 +147,53 @@ namespace Selvage.Frontend.Emit
             sb.Append("\n  ensures :=\n");
             Expr(sb, rule.Ensures, 2, position);
             sb.Append('\n');
+            if (Asks(rule))
+            {
+                sb.Append("\n/-- The exceptions the rule asks for, and when. -/\ndef asked : Selvage.Program.Asked := [");
+                for (var i = 0; i < rule.Throws.Count; i++)
+                {
+                    sb.Append(i == 0 ? "\n" : ",\n").Append("  (.").Append(ExceptionName(rule.Throws[i].Exception)).Append(",\n");
+                    Expr(sb, rule.Throws[i].Condition, 2, position);
+                    sb.Append(')');
+                }
+
+                sb.Append("]\n");
+            }
+
+            if (loops is { Count: > 0 })
+            {
+                sb.Append("\n/-- What the source text says about the loops. It helps the proof and changes nothing about the statement. -/\ndef loops : List Selvage.Program.Invariant := [");
+                for (var i = 0; i < loops.Count; i++)
+                {
+                    slots = loops[i].Slots;
+                    sb.Append(i == 0 ? "\n" : ",\n").Append("  ⟨").Append(loops[i].Head.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(", [")
+                        .Append(string.Join(",\n    ", loops[i].Loop.Observations.Select(Observation))).Append("],\n");
+                    Expr(sb, loops[i].Loop.Invariant, 2);
+                    sb.Append(",\n");
+                    Expr(sb, loops[i].Loop.Measure, 2);
+                    sb.Append('⟩');
+                }
+
+                sb.Append("]\n");
+            }
+
             return sb.ToString();
         }
 
         /// <summary>
         /// Hull theorem about a program (ADR-05). The proof is one of two tactics of the library: over all paths, or with <paramref name="cases"/>
-        /// over all inputs. <paramref name="fuel"/> bounds the instructions of a path or run. The commands at the end are those of <see cref="AutoHull"/>.
+        /// over all inputs. A rule that names exceptions and one with clauses at its <paramref name="loops"/> have a tactic of their own. <paramref name="fuel"/> bounds the instructions of a path or run. The commands at the end are those of <see cref="AutoHull"/>.
         /// </summary>
-        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false)
+        public static string ProgramHull(IrRule rule, string extracted, string contract, int fuel, string? satisfiable = null, bool cases = false, bool loops = false)
             => Hull(rule, "import Selvage.Program\n\n", extracted, contract + "\n",
-                (cases ? "  sel_cases " : "  sel_program ") + fuel.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\n", satisfiable, "contract.Satisfiable Extracted.body");
+                (Asks(rule) || loops ? "  sel_outcomes " : cases ? "  sel_cases " : "  sel_program ") + fuel.ToString(System.Globalization.CultureInfo.InvariantCulture) + (loops ? " loops" : Asks(rule) ? " []" : "") + "\n", satisfiable, "contract.Satisfiable Extracted.body");
+
+        /// <summary>The name in <c>Selvage.Program.Exn</c>.</summary>
+        private static string ExceptionName(string exception)
+        {
+            var name = exception.Substring("System.".Length, exception.Length - "System.".Length - "Exception".Length);
+            return char.ToLowerInvariant(name[0]) + name.Substring(1);
+        }
 
         private static string Ty(IrType type)
         {
@@ -154,6 +202,8 @@ namespace Selvage.Frontend.Emit
                 case IrType.Bool: return "Selvage.Ty.bool";
                 case IrType.Int32: return "Selvage.Ty.int32";
                 case IrType.Int64: return "Selvage.Ty.int64";
+                case IrType.UInt32: return "Selvage.Ty.uint32";
+                case IrType.UInt64: return "Selvage.Ty.uint64";
                 default: throw new ArgumentOutOfRangeException(nameof(type));
             }
         }
@@ -177,13 +227,16 @@ namespace Selvage.Frontend.Emit
                     sb.Append("(Selvage.Expr.unary Selvage.Op1.").Append(IrJsonWriter.OpName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');
                     break;
                 case IrKind.Binary:
-                    sb.Append("(Selvage.Expr.binary Selvage.Op2.").Append(IrJsonWriter.OpName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');
+                    sb.Append("(Selvage.Expr.binary Selvage.Op2.").Append(BinaryName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');
                     break;
                 case IrKind.Cond:
                     sb.Append("(Selvage.Expr.cond\n");
                     break;
                 case IrKind.Widen:
                     sb.Append("(Selvage.Expr.widen\n");
+                    break;
+                case IrKind.WidenUn:
+                    sb.Append("(Selvage.Expr.widenUn\n");
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(e));
@@ -195,6 +248,9 @@ namespace Selvage.Frontend.Emit
                 sb.Append(i == e.Children.Count - 1 ? ")" : "\n");
             }
         }
+
+        private static string BinaryName(IrOp op)
+            => op == IrOp.BitAnd ? "bitAnd" : op == IrOp.BitOr ? "bitOr" : op == IrOp.BitXor ? "bitXor" : IrJsonWriter.OpName(op);
 
         private static string Value(IrExpr e)
         {
@@ -210,7 +266,7 @@ namespace Selvage.Frontend.Emit
 
             var number = BigInteger.Parse(e.Value!, System.Globalization.CultureInfo.InvariantCulture);
             // Literals in the width of the type: non-negative ones directly, negative ones as a negation.
-            var ctor = e.Type == IrType.Int32 ? "int32" : "int64";
+            var ctor = e.Type.ToString().ToLowerInvariant();
             var literal = number.Sign < 0
                 ? "(-" + BigInteger.Negate(number).ToString(System.Globalization.CultureInfo.InvariantCulture) + ")"
                 : number.ToString(System.Globalization.CultureInfo.InvariantCulture);

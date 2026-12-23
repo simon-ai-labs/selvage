@@ -107,20 +107,23 @@ abbrev Span := Int × Int
 def _root_.Selvage.Val.lies (s : Span) : Val → Prop
   | .int32 b => s.1 ≤ b.toInt ∧ b.toInt ≤ s.2
   | .int64 b => s.1 ≤ b.toInt ∧ b.toInt ≤ s.2
+  | .uint32 b => s.1 ≤ b.toNat ∧ b.toNat ≤ s.2
+  | .uint64 b => s.1 ≤ b.toNat ∧ b.toNat ≤ s.2
   | .bool _ => True
 
-def always : Span := (-2 ^ 63, 2 ^ 63 - 1)
+def always : Span := (-2 ^ 63, 2 ^ 64 - 1)
 
 /-- The parameter `i`, also widened. -/
 def isParam (i : Nat) : Expr → Bool
   | .param j _ => i == j
-  | .widen e => isParam i e
+  | .widen e | .widenUn e => isParam i e
   | _ => false
 
 def literal : Expr → Option Int
   | .const (.int32 b) => some b.toInt
   | .const (.int64 b) => some b.toInt
-  | .widen e => literal e
+  | .const (.uint32 b) | .const (.uint64 b) => some b.toNat
+  | .widen e | .widenUn e => literal e
   | _ => none
 
 /-- The values parameter `i` can have if the expression holds: an interval that contains them all. -/
@@ -153,6 +156,7 @@ where
 
 def _root_.Selvage.Val.number : Val → Option Int
   | .int32 b | .int64 b => some b.toInt
+  | .uint32 b | .uint64 b => some b.toNat
   | .bool _ => none
 
 theorem lies_always (v : Val) : v.lies always := by
@@ -160,14 +164,21 @@ theorem lies_always (v : Val) : v.lies always := by
   | bool => trivial
   | int32 b => have := in32_toInt b; unfold In32 at this; simp only [Selvage.Val.lies, always]; omega
   | int64 b => have := in64_toInt b; unfold In64 at this; simp only [Selvage.Val.lies, always]; omega
+  | uint32 b => have := b.isLt; simp only [Selvage.Val.lies, always]; omega
+  | uint64 b => have := b.isLt; simp only [Selvage.Val.lies, always]; omega
 
 theorem lies_of {v : Val} {s : Span} (h : ∀ n, v.number = some n → s.1 ≤ n ∧ n ≤ s.2) : v.lies s := by
   cases v with
   | bool => trivial
   | int32 b => exact h _ rfl
   | int64 b => exact h _ rfl
+  | uint32 b => exact h _ rfl
+  | uint64 b => exact h _ rfl
 
 theorem widened {b : BitVec 32} : (BitVec.ofInt 64 b.toInt).toInt = b.toInt := toInt_ofInt64 (by have := in32_toInt b; unfold In32 at this; unfold In64; omega)
+
+theorem widenedUn {b : BitVec 32} : (BitVec.ofInt 64 (b.toNat : Int)).toInt = b.toNat ∧ ((BitVec.ofInt 64 (b.toNat : Int)).toNat : Int) = b.toNat := by
+  have := b.isLt; exact ⟨toInt_ofInt64 (by unfold In64; omega), toNat_ofInt_u64 (by unfold InU64; omega)⟩
 
 theorem isParam_sound {i : Nat} {ps : List Val} {v : Val} (hv : ps[i]? = some v) : ∀ (e : Expr) {x : Val}, isParam i e = true →
     eval ps none e = .ok x → x.number = v.number
@@ -182,12 +193,25 @@ theorem isParam_sound {i : Nat} {ps : List Val} {v : Val} (hv : ps[i]? = some v)
       cases he
       rw [← isParam_sound hv e h ha]
       simp only [Selvage.Val.number, widened]
+    · rename_i a ha
+      cases he
+      rw [← isParam_sound hv e h ha]
+      simp only [Selvage.Val.number, widenedUn]
+    · cases he
+    · cases he
+  | .widenUn e, x, h, he => by
+    simp only [eval] at he
+    split at he
+    · rename_i a ha
+      cases he
+      rw [← isParam_sound hv e h ha]
+      simp only [Selvage.Val.number, widenedUn]
     · cases he
     · cases he
   | .const _, _, h, _ | .result _, _, h, _ | .unary _ _ _, _, h, _ | .binary _ _ _ _, _, h, _ | .cond _ _ _, _, h, _ => by simp [isParam] at h
 
 theorem literal_sound {ps : List Val} : ∀ (e : Expr) {n : Int} {x : Val}, literal e = some n → eval ps none e = .ok x → x.number = some n
-  | .const (.int32 _), _, _, h, he | .const (.int64 _), _, _, h, he => by cases h; cases he; rfl
+  | .const (.int32 _), _, _, h, he | .const (.int64 _), _, _, h, he | .const (.uint32 _), _, _, h, he | .const (.uint64 _), _, _, h, he => by cases h; cases he; rfl
   | .const (.bool _), _, _, h, _ => by cases h
   | .widen e, n, x, h, he => by
     simp only [eval] at he
@@ -196,6 +220,19 @@ theorem literal_sound {ps : List Val} : ∀ (e : Expr) {n : Int} {x : Val}, lite
       cases he
       rw [← literal_sound e h ha]
       simp only [Selvage.Val.number, widened]
+    · rename_i a ha
+      cases he
+      rw [← literal_sound e h ha]
+      simp only [Selvage.Val.number, widenedUn]
+    · cases he
+    · cases he
+  | .widenUn e, n, x, h, he => by
+    simp only [eval] at he
+    split at he
+    · rename_i a ha
+      cases he
+      rw [← literal_sound e h ha]
+      simp only [Selvage.Val.number, widenedUn]
     · cases he
     · cases he
   | .param _ _, _, _, h, _ | .result _, _, _, h, _ | .unary _ _ _, _, _, h, _ | .binary _ _ _ _, _, _, h, _ | .cond _ _ _, _, _, h, _ => by cases h
@@ -203,12 +240,12 @@ theorem literal_sound {ps : List Val} : ∀ (e : Expr) {n : Int} {x : Val}, lite
 theorem side_sound {op : Op2} {c : Bool} {x y : Val} {m n : Int} (hx : x.number = some m) (hy : y.number = some n)
     (h : Selvage.binop op c x y = .ok (.bool true)) (hm : always.1 ≤ m ∧ m ≤ always.2) : (span.side op n).1 ≤ m ∧ m ≤ (span.side op n).2 := by
   cases x <;> cases y <;> simp only [Selvage.Val.number, reduceCtorEq, Option.some.injEq] at hx hy <;> subst hx <;> subst hy <;>
-    cases op <;> simp [Selvage.binop] at h <;> simp only [span.side] <;> simp only [always] at hm ⊢ <;> omega
+    cases op <;> simp [Selvage.binop, numeric] at h <;> simp only [span.side] <;> simp only [always] at hm ⊢ <;> omega
 
 theorem turn_sound {op : Op2} {c : Bool} {x y : Val} {m n : Int} (hx : x.number = some m) (hy : y.number = some n)
     (h : Selvage.binop op c y x = .ok (.bool true)) (hm : always.1 ≤ m ∧ m ≤ always.2) : (span.side (span.turn op) n).1 ≤ m ∧ m ≤ (span.side (span.turn op) n).2 := by
   cases x <;> cases y <;> simp only [Selvage.Val.number, reduceCtorEq, Option.some.injEq] at hx hy <;> subst hx <;> subst hy <;>
-    cases op <;> simp [Selvage.binop] at h <;> simp only [span.side, span.turn] <;> simp only [always] at hm ⊢ <;> omega
+    cases op <;> simp [Selvage.binop, numeric] at h <;> simp only [span.side, span.turn] <;> simp only [always] at hm ⊢ <;> omega
 
 theorem span_sound {i : Nat} {ps : List Val} {v : Val} (hv : ps[i]? = some v) : ∀ e : Expr, eval ps none e = .ok (.bool true) → v.lies (span i e)
   | .binary .and _ a b, h => by
@@ -244,7 +281,8 @@ theorem span_sound {i : Nat} {ps : List Val} {v : Val} (hv : ps[i]? = some v) : 
       · cases h
     · cases h
     · cases h
-  | .binary .add c a b, h | .binary .sub c a b, h | .binary .mul c a b, h | .binary .eq c a b, h | .binary .ne c a b, h | .binary .lt c a b, h
+  | .binary .add c a b, h | .binary .sub c a b, h | .binary .mul c a b, h | .binary .div c a b, h | .binary .rem c a b, h | .binary .bitAnd c a b, h | .binary .bitOr c a b, h | .binary .bitXor c a b, h
+  | .binary .eq c a b, h | .binary .ne c a b, h | .binary .lt c a b, h
   | .binary .le c a b, h | .binary .gt c a b, h | .binary .ge c a b, h => by
     simp only [eval] at h
     split at h
@@ -271,7 +309,7 @@ theorem span_sound {i : Nat} {ps : List Val} {v : Val} (hv : ps[i]? = some v) : 
           have := lies_always v; cases v <;> cases hm <;> exact this
         · exact lies_always v
       · exact lies_always v
-  | .const _, _ | .param _ _, _ | .result _, _ | .unary _ _ _, _ | .cond _ _ _, _ | .widen _, _ => lies_always v
+  | .const _, _ | .param _ _, _ | .result _, _ | .unary _ _ _, _ | .cond _ _ _, _ | .widen _, _ | .widenUn _, _ => lies_always v
 
 /-! ## All cases -/
 
@@ -285,6 +323,7 @@ def Kind.values (s : Span) : Kind → List Value
   | .bool => [.num (.i32 0), .num (.i32 1)]
   | .int32 => (ints (max s.1 (-2 ^ 31)) (min s.2 (2 ^ 31 - 1))).map fun n => .num (.i32 (BitVec.ofInt 32 n))
   | .int64 => (ints s.1 s.2).map fun n => .num (.i64 (BitVec.ofInt 64 n))
+  | .num t => (ints (max s.1 t.range.1) (min s.2 t.range.2)).map fun n => .num (bits t.wide n)
   | _ => []
 
 def every : List (List Value) → (List Value → Bool) → Bool
@@ -368,11 +407,6 @@ theorem plain_get : ∀ {ks : List Kind} {os : List Observation} {n i : Nat} {k 
         exact ⟨ty, by rw [List.getElem?_cons_succ, ho]; congr 4; omega, hs⟩
     · cases h
 
-theorem ArgsOk.length {i : Image} {heap : List Obj} {ks : List Kind} {vs : List Value} (h : ArgsOk i heap ks vs) : vs.length = ks.length := by
-  induction h with
-  | nil => rfl
-  | cons _ _ ih => simp [ih]
-
 theorem values_sound {i : Image} {heap : List Obj} {k : Kind} {v : Value} {ty : Ty} {x : Val} {s : Span} (hv : HasKind i heap k v) (hk : scalarTy (some k) = some ty)
     (hx : toVal ty v = some x) (hs : x.lies s) : v ∈ k.values s := by
   cases k <;> cases hk
@@ -384,6 +418,25 @@ theorem values_sound {i : Image} {heap : List Obj} {k : Kind} {v : Value} {ty : 
   · obtain ⟨b, rfl⟩ := hv
     cases hx
     exact List.mem_map.mpr ⟨b.toInt, mem_ints hs, by rw [BitVec.ofInt_toInt]⟩
+  · rename_i t
+    obtain ⟨b, rfl, hw, hlo, hhi⟩ := hv
+    have back32 (c : BitVec 32) : BitVec.ofInt 32 (c.toNat : Int) = c := by
+      apply BitVec.eq_of_toNat_eq; have := toNat_ofInt32 (c.toNat : Int); have := c.isLt; omega
+    have back64 (c : BitVec 64) : BitVec.ofInt 64 (c.toNat : Int) = c := by
+      apply BitVec.eq_of_toNat_eq; have := toNat_ofInt64 (c.toNat : Int); have := c.isLt; omega
+    cases b with
+    | i32 b =>
+      have := b.isLt
+      cases t <;> simp only [wide, NumTy.wide, reduceCtorEq] at hw <;> cases hx <;> simp only [Selvage.Val.lies] at hs <;> simp only [signed, NumTy.slot, NumTy.range] at hlo hhi
+      all_goals first
+        | exact List.mem_map.mpr ⟨b.toInt, mem_ints (by simp only [NumTy.range]; omega), by simp only [bits, NumTy.wide, Bool.false_eq_true, ite_false, BitVec.ofInt_toInt]⟩
+        | exact List.mem_map.mpr ⟨b.toNat, mem_ints (by simp only [NumTy.range]; omega), by simp only [bits, NumTy.wide, Bool.false_eq_true, ite_false, back32]⟩
+    | i64 b =>
+      have := b.isLt
+      cases t <;> simp only [wide, NumTy.wide, reduceCtorEq] at hw <;> cases hx <;> simp only [Selvage.Val.lies] at hs <;> simp only [signed, NumTy.slot, NumTy.range] at hlo hhi
+      all_goals first
+        | exact List.mem_map.mpr ⟨b.toInt, mem_ints (by simp only [NumTy.range]; omega), by simp only [bits, NumTy.wide, ite_true, BitVec.ofInt_toInt]⟩
+        | exact List.mem_map.mpr ⟨b.toNat, mem_ints (by simp only [NumTy.range]; omega), by simp only [bits, NumTy.wide, ite_true, back64]⟩
 
 theorem byCases {c : Contract} {p : Program} (fuel : Nat) (h : allCases c p fuel = true) : Holds c p := by
   simp only [allCases, Bool.and_eq_true, List.isEmpty_iff] at h

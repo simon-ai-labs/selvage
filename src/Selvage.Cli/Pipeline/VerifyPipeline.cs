@@ -676,7 +676,7 @@ public static class VerifyPipeline
         var (parameters, returns, declaringType, method) = ParseSignature(rule.Target.Signature, facts.Enums);
         if (values && parameters is null)
         {
-            return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, int, long, and enums over int or long that the DLL or one next to it declares).");
+            return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, the integer types, and enums that the DLL or one next to it declares).");
         }
 
         if (values && (returns != bound!.Target.Returns || !parameters!.SequenceEqual(bound.Target.Parameters)))
@@ -698,7 +698,7 @@ public static class VerifyPipeline
         }
 
         // A method outside the model or the automation gets no proof file, but the search below may still refute it.
-        var plan = ProofPlan.For(bound!, source, image, Token(resolution.Subject), facts.Enums, rule.Examples);
+        var plan = ProofPlan.For(bound!, source, image, Token(resolution.Subject), facts.Enums, rule.Examples, m => LoopPlaces.Find(assemblyPath, m, source!.Loops));
         var uncovered = plan.Unsupported is { } outside ? "The method lies outside the CIL model: " + outside
             : source is null ? $"Proof open: {plan.Uncovered}." : $"Proof open: the automation does not cover this method yet ({plan.Uncovered}).";
         var hull = plan.Hull;
@@ -711,6 +711,7 @@ public static class VerifyPipeline
                 StrategySha256 = Hashing.Sha256Hex(plan.Strategy + "\n" + ToolVersion),
                 ApplicationProofFiles = ApplicationProofFiles(o.ProofRoot),
                 Run = o.RunId,
+                Loops = plan.Loops?.ToList(),
             };
         }
 
@@ -743,7 +744,7 @@ public static class VerifyPipeline
                 }
 
                 // A rule without a contract ended above, so the types are known here.
-                var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : parameters![i].ToString()).ToList();
+                var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : n == "System.Boolean" ? "Bool" : n["System.".Length..]).ToList();
                 // The rule says nothing about other inputs, and a loop may never end for them.
                 var candidates = Prober.Candidates(bound, rule.Examples, members: Prober.Members(rule.Target.Signature, facts.Enums), code: CodeConstants.Of(image, Token(resolution.Subject))).Where(c => Prober.InDomain(bound, c)).ToList();
                 var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
@@ -752,7 +753,7 @@ public static class VerifyPipeline
                     return Broken(probeError!);
                 }
 
-                observations = Prober.Judge(bound, parameters!, returns, rule.Examples, candidates, outcomes);
+                observations = Prober.Judge(bound, parameters!, returns, rule.Examples, candidates, outcomes, source?.Throws);
                 if (hull is not null && observations is { Counterexample: null, ExampleConflict: null })
                 {
                     var (optimised, optimisedError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised).ConfigureAwait(false);
@@ -766,7 +767,7 @@ public static class VerifyPipeline
             }
             else if (rule.Examples.Count > 0)
             {
-                return evidence with { Observations = new Observations { ExampleConflict = "An example cannot name objects; examples are possible only for methods on bool, int, long and enums." } };
+                return evidence with { Observations = new Observations { ExampleConflict = "An example cannot name objects; examples are possible only for methods on bool, integers and enums." } };
             }
             else if (plan.Program is { } program)
             {
@@ -778,7 +779,7 @@ public static class VerifyPipeline
                     return Broken(probeError!);
                 }
 
-                observations = ObjectProber.Judge(bound, names, source.Postconditions, source.Trace, candidates, outputs);
+                observations = ObjectProber.Judge(bound, names, source.Postconditions, source.Trace, candidates, outputs, source.Throws);
                 if (hull is not null && observations.Counterexample is null)
                 {
                     var (optimised, optimisedError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised).ConfigureAwait(false);
@@ -837,17 +838,17 @@ public static class VerifyPipeline
             };
         }
 
-        if (o.Probe && !verified.Value.Report.Verified && plan.Strategy == ProofPlan.ProgramStrategy && bound!.Target.IsScalar)
+        if (o.Probe && !verified.Value.Report.Verified && plan.Strategy == ProofPlan.ProgramStrategy && bound!.Target.IsScalar && !LeanEmitter.Asks(bound) && plan.Loops is null)
         {
             // The search found nothing and neither did the prover. A solver may know an input that ties the parameters together; the DLL decides whether it counts.
             var question = Path.Combine(jobDirectory, "question.lean");
             try
             {
                 await File.WriteAllTextAsync(question, LeanEmitter.Question(hull), ct).ConfigureAwait(false);
-                var answer = Prober.Suggested(await runner.AskAsync(o.ProofRoot, question, ct).ConfigureAwait(false), bound.Target.Parameters);
+                var answer = Prober.Suggested(await runner.AskAsync(o.ProofRoot, question, ct).ConfigureAwait(false), bound.Target.Declared);
                 if (answer is not null && Prober.InDomain(bound, answer))
                 {
-                    var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : parameters![i].ToString()).ToList();
+                    var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : n == "System.Boolean" ? "Bool" : n["System.".Length..]).ToList();
                     var (outcomes, _) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, [answer], jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
                     if (outcomes is not null && Prober.Judge(bound, parameters!, returns, [], [answer], outcomes).Counterexample is { } found)
                     {
@@ -863,7 +864,7 @@ public static class VerifyPipeline
 
         if (verified.Value.Report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
         {
-            evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, jobDirectory, ct).ConfigureAwait(false) };
+            evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, plan.Loops, jobDirectory, ct).ConfigureAwait(false) };
         }
 
         if (module is not null && verified.Value.Report.Verified)
@@ -877,7 +878,7 @@ public static class VerifyPipeline
             evidence = evidence with { SecondKernel = new SecondKernelCheck { Name = answer.Name, Version = answer.Version, Exporter = answer.Exporter, ExitCode = answer.ExitCode, Output = answer.Output } };
         }
 
-        if (o.Hints && verified.Value.Report.Verified && plan.Program is { } proven)
+        if (o.Hints && verified.Value.Report.Verified && plan.Program is { } proven && !bound!.Throws.Any(t => t.Exception == "System.OverflowException"))
         {
             var hints = await HintsAsync(o, runner, rule.Id, plan, proven, assemblyPath, bound!.Requires is not null, inputs.Lock.AllowedAxioms, jobDirectory, ct).ConfigureAwait(false);
             evidence = evidence with { Hints = hints };
@@ -907,7 +908,8 @@ public static class VerifyPipeline
     {
         var method = program.Methods.First(m => m.Token == program.Entry);
         var places = Hints.Places(assembly, program.Entry);
-        var blocks = Hints.Branches(method).Where(b => places(b) is not null).ToList();
+        // That something is never reached would need the invariant of the loop as well.
+        var blocks = plan.Loops is not null ? [] : Hints.Branches(method).Where(b => places(b) is not null).ToList();
         IReadOnlyList<int> unreached = [];
         if (blocks.Count > 0)
         {
@@ -934,13 +936,13 @@ public static class VerifyPipeline
     /// Asks the prover about the parts of an open rule one by one: whether the method returns at all, and every postcondition; and for
     /// each open part, decision after decision, on which path. The answers only name what is open; the rule stays unproven whatever they are.
     /// </summary>
-    private static async Task<OpenParts?> OpenPartsAsync(VerifyOptions o, LeanRunner runner, IrRule bound, CodeRule source, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums, string jobDirectory, CancellationToken ct)
+    private static async Task<OpenParts?> OpenPartsAsync(VerifyOptions o, LeanRunner runner, IrRule bound, CodeRule source, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums, IReadOnlyList<LoopPlace>? loops, string jobDirectory, CancellationToken ct)
     {
         var path = Path.Combine(jobDirectory, "part.lean");
         var questions = PathQuestions;
         async Task<bool> Shown(IrRule part)
         {
-            if (ProofPlan.For(part, source, image, token, enums).Hull is not { } hull)
+            if (ProofPlan.For(part, source, image, token, enums, places: _ => (loops, null)).Hull is not { } hull)
             {
                 return false;
             }
@@ -949,7 +951,7 @@ public static class VerifyPipeline
             return (await runner.CheckAsync(o.ProofRoot, path, LeanEmitter.HullTheorem(bound.Id), ct).ConfigureAwait(false)).Value is { Report.Verified: true };
         }
 
-        IrRule Only(IrExpr ensures) => new(bound.Id, bound.Target, bound.Requires, ensures, bound.Observations);
+        IrRule Only(IrExpr ensures) => new(bound.Id, bound.Target, bound.Requires, ensures, bound.Observations, bound.Throws);
 
         // Every path named was asked about as it is named, so the message never claims more than the prover refused.
         async Task<OpenPath?> PathOf(IrExpr ensures)
@@ -983,7 +985,7 @@ public static class VerifyPipeline
             if (!await Shown(Only(IrExpr.Bool(true))).ConfigureAwait(false))
             {
                 // Without a return no postcondition could be shown either.
-                return new OpenParts(true, []) { Path = await PathOf(IrExpr.Bool(true)).ConfigureAwait(false) };
+                return new OpenParts(true, []) { Exceptions = bound.Throws.Count > 0, Loops = loops is not null, Path = await PathOf(IrExpr.Bool(true)).ConfigureAwait(false) };
             }
 
             var open = new List<OpenClause>();
@@ -1070,10 +1072,13 @@ public static class VerifyPipeline
     /// The proof file each rule must have for the current contract and the delivered bytes, generated
     /// anew and independently of the evidence. Rules without one are missing from the result.
     /// </summary>
-    private static Dictionary<string, ExpectedProof> ExpectedProofs(VerifyOptions o, Inputs inputs, Dictionary<string, (string Path, byte[] Image)> delivered)
+    private static Dictionary<string, ExpectedProof> ExpectedProofs(VerifyOptions o, Inputs inputs, Dictionary<string, (string Path, byte[] Image)> delivered, List<EvidenceBundle> bundles)
     {
         var expected = new Dictionary<string, ExpectedProof>(StringComparer.Ordinal);
         var inspected = new Dictionary<string, AssemblyFacts>(StringComparer.Ordinal);
+
+        // Where a loop is, the evidence may say: nothing rests on it, and the DLL that is delivered need not come with its PDB.
+        var recorded = bundles.Where(b => b.Evidence.Loops is not null).GroupBy(b => b.Evidence.Rule, StringComparer.Ordinal).ToDictionary(g => g.Key, g => (IReadOnlyList<LoopPlace>)g.First().Evidence.Loops!, StringComparer.Ordinal);
         foreach (var rule in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule))
         {
             if (!inputs.Contracts.Rules.TryGetValue(rule.Id, out var bound) || !inputs.Sources.TryGetValue(rule.Id, out var source)
@@ -1096,10 +1101,11 @@ public static class VerifyPipeline
 
             if (AssemblyInspector.Resolve(facts, rule.Target.Signature, bound.Target.IsInstance).Subject is { } subject
                 && facts.Sha256 == Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(dll.Image))
-                && ProofPlan.For(bound, source, dll.Image, Token(subject), facts.Enums, rule.Examples) is { Hull: { } hull } plan)
+                && ProofPlan.For(bound, source, dll.Image, Token(subject), facts.Enums, rule.Examples, _ => (recorded.GetValueOrDefault(rule.Id), null)) is { Hull: { } hull } plan)
             {
                 expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(hull))
                 {
+                    Throws = LeanEmitter.Asks(bound),
                     References = plan.References.ToDictionary(f => f, f => facts.References[f], StringComparer.Ordinal),
                 };
             }
@@ -1233,7 +1239,7 @@ public static class VerifyPipeline
         {
             DeliveredAssemblies = delivered.ToDictionary(d => d.Key, d => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(d.Value.Image)), StringComparer.Ordinal),
             NativeCode = delivered.Where(d => HasNativeCode(d.Value.Image)).Select(d => d.Key).ToHashSet(StringComparer.Ordinal),
-            ExpectedProofs = ExpectedProofs(o, inputs, delivered),
+            ExpectedProofs = ExpectedProofs(o, inputs, delivered, bundles),
             InputProblems = problems,
             SecondKernel = o.SecondKernel,
             Lock = inputs.Lock,
@@ -1268,7 +1274,7 @@ public static class VerifyPipeline
             var reason = r.Reason.ReplaceLineEndings(" ");
             if (r.Status == ResultStatus.Refuted && r.Counterexample is { } known && inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar)
             {
-                reason = $"Input ({string.Join(", ", known.Args)}): the DLL {Counterexample.Does(known.Actual)}.";
+                reason = $"Input ({string.Join(", ", known.Args)}): the DLL {Counterexample.Does(known.Actual)}" + (known.Expected is { } wanted ? $", expected {Counterexample.Wanted(wanted)}." : ".");
                 if (known.Violated is { } clause)
                 {
                     reason += Violated(clause.Text, $"{clause.File}({clause.Line},{clause.Column})", known.ClauseOverflows == true);
@@ -1285,9 +1291,13 @@ public static class VerifyPipeline
                 var names = trace.ParameterNames;
                 var inputs2 = string.Join(", ", counter.Args.Select((a, i) => i < names.Count ? names[i] + " = " + trace.DisplayArgument(i, a) : a));
                 var why = trace.Explain(counter.Args, counter.Actual);
-                var expected = why.Expected ?? counter.Expected;
+                var expected = counter.Violated is not null ? counter.Expected is { } wanted ? Counterexample.Wanted(wanted) : null : why.Expected ?? counter.Expected;
                 reason = $"Input ({inputs2}): the DLL {Counterexample.Does(trace.DisplayResult(counter.Actual))}" + (expected is null ? "." : $", expected {expected}.");
-                if (why.Clause is { } clause)
+                if (counter.Violated is { } asked)
+                {
+                    reason += Violated(asked.Text, $"{asked.File}({asked.Line},{asked.Column})", counter.ClauseOverflows == true);
+                }
+                else if (why.Clause is { } clause)
                 {
                     reason += Violated(clause.Text, $"{clause.File}({clause.Line},{clause.Column})", why.ClauseOverflows);
                 }
@@ -1350,9 +1360,7 @@ public static class VerifyPipeline
         IrType? Map(string name) => (enums is not null && enums.TryGetValue(name, out var fact) ? fact.Underlying : name) switch
         {
             "System.Boolean" => IrType.Bool,
-            "System.Int32" => IrType.Int32,
-            "System.Int64" => IrType.Int64,
-            _ => null,
+            var integer => IrNumbers.Parse(integer)?.Type(),
         };
         var returns = Map(signature[..space]);
         var inner = signature[(open + 1)..^1];

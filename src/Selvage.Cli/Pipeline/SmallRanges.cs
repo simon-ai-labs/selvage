@@ -33,9 +33,9 @@ public static class SmallRanges
 
         var result = new List<(BigInteger, BigInteger)>();
         var cases = BigInteger.One;
-        foreach (var (type, index) in rule.Target.Parameters.Select((t, i) => (t, i)))
+        foreach (var (number, index) in rule.Target.Declared.Select((s, i) => (s.Number, i)))
         {
-            var (low, high) = type == IrType.Bool ? (0, 1) : Meet(Width(type), rule.Requires is null ? Width(IrType.Int64) : Span(index, rule.Requires));
+            var (low, high) = number is not { } n ? (0, 1) : Meet((n.Min(), n.Max()), rule.Requires is null ? Always : Span(index, rule.Requires));
             cases *= BigInteger.Max(0, high - low + 1);
             result.Add((low, high));
         }
@@ -47,13 +47,13 @@ public static class SmallRanges
     public static bool IsFree(ProgramImage program) => program.Methods.SelectMany(m => m.Code.Instructions)
         .All(i => i.Op is not (ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldsfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Callvirt or ProgramOp.Ldftn));
 
-    private static (BigInteger Low, BigInteger High) Width(IrType type) => type == IrType.Int32 ? (int.MinValue, int.MaxValue) : (long.MinValue, long.MaxValue);
+    private static readonly (BigInteger Low, BigInteger High) Always = (long.MinValue, ulong.MaxValue);
 
     private static (BigInteger, BigInteger) Meet((BigInteger Low, BigInteger High) a, (BigInteger Low, BigInteger High) b) => (BigInteger.Max(a.Low, b.Low), BigInteger.Min(a.High, b.High));
 
     private static (BigInteger Low, BigInteger High) Span(int parameter, IrExpr e)
     {
-        var always = Width(IrType.Int64);
+        var always = Always;
         if (e.Kind != IrKind.Binary)
         {
             return always;
@@ -80,8 +80,8 @@ public static class SmallRanges
 
     private static IrOp Turned(IrOp op) => op switch { IrOp.Lt => IrOp.Gt, IrOp.Le => IrOp.Ge, IrOp.Gt => IrOp.Lt, IrOp.Ge => IrOp.Le, _ => op };
 
-    private static bool IsParameter(int index, IrExpr e) => e.Kind == IrKind.Widen ? IsParameter(index, e.Children[0]) : e.Kind == IrKind.Param && e.Index == index;
+    private static bool IsParameter(int index, IrExpr e) => e.Kind is IrKind.Widen or IrKind.WidenUn ? IsParameter(index, e.Children[0]) : e.Kind == IrKind.Param && e.Index == index;
 
-    private static BigInteger? Literal(IrExpr e) => e.Kind == IrKind.Widen ? Literal(e.Children[0])
+    private static BigInteger? Literal(IrExpr e) => e.Kind is IrKind.Widen or IrKind.WidenUn ? Literal(e.Children[0])
         : e.Kind == IrKind.Const && e.Type != IrType.Bool ? BigInteger.Parse(e.Value!, System.Globalization.CultureInfo.InvariantCulture) : null;
 }

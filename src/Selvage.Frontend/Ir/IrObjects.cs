@@ -5,9 +5,9 @@ namespace Selvage.Frontend.Ir
     {
         private const string VoidName = "System.Void";
 
-        private IrSlot(IrType? scalar, string name, IrSlot? element = null)
+        private IrSlot(IrType? scalar, string name, IrNumber? number = null, IrSlot? element = null)
         {
-            Scalar = scalar; Name = name; Element = element;
+            Scalar = scalar; Name = name; Number = number; Element = element;
         }
 
         /// <summary>The value type, or null for a reference and for <c>void</c>.</summary>
@@ -16,17 +16,21 @@ namespace Selvage.Frontend.Ir
         /// <summary>For an array the type of its entries.</summary>
         public IrSlot? Element { get; }
 
+        /// <summary>The integer type, or null for a truth value, a reference and <c>void</c>.</summary>
+        public IrNumber? Number { get; }
+
         /// <summary>The type name as it stands in the signature.</summary>
         public string Name { get; }
         public bool IsVoid => Scalar is null && Name == VoidName;
         public bool IsReference => Scalar is null && Name != VoidName;
 
         /// <summary>The kind of the slot in the contract representation.</summary>
-        public string Kind => Scalar?.ToString() ?? (IsVoid ? "Void" : Element is null ? "Ref" : Element.Kind + "[]");
+        public string Kind => Number?.ToString() ?? Scalar?.ToString() ?? (IsVoid ? "Void" : Element is null ? "Ref" : Element.Kind + "[]");
 
-        public static IrSlot Of(IrType type, string? name = null) => new IrSlot(type, name ?? IrTarget.ClrName(type));
+        public static IrSlot Of(IrType type, string? name = null) => new IrSlot(type, name ?? IrTarget.ClrName(type), IrNumbers.Of(type));
+        public static IrSlot Of(IrNumber number, string? name = null) => new IrSlot(number.Type(), name ?? number.ClrName(), number);
         public static IrSlot Class(string name) => new IrSlot(null, name);
-        public static IrSlot Array(IrSlot element) => new IrSlot(null, element.Name + "[]", element);
+        public static IrSlot Array(IrSlot element) => new IrSlot(null, element.Name + "[]", element: element);
         public static readonly IrSlot Void = new IrSlot(null, VoidName);
     }
 

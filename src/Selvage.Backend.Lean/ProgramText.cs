@@ -26,6 +26,7 @@ public static class ProgramText
             ExternalKind.ObjectInit => ".objectInit",
             ExternalKind.DelegateNew => ".delegateNew",
             ExternalKind.DelegateInvoke => $".delegateInvoke {Kinds(e.Parameters)} {Returned(e.Returns)}",
+            ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
         }})");
         Table(sb, "fields", image.Fields, f => f.Name, f => $"⟨{Token(f.Token)}, {Token(f.Owner)}, {Kind(f.Kind)}⟩");
@@ -61,6 +62,12 @@ public static class ProgramText
         ProgramShape.Bool => ".bool",
         ProgramShape.Int32 => ".int32",
         ProgramShape.Int64 => ".int64",
+        ProgramShape.SByte => ".num .i8",
+        ProgramShape.Byte => ".num .u8",
+        ProgramShape.Int16 => ".num .i16",
+        ProgramShape.UInt16 => ".num .u16",
+        ProgramShape.UInt32 => ".num .u32",
+        ProgramShape.UInt64 => ".num .u64",
         ProgramShape.Reference => kind.Class == 0 ? ".ref none" : $".ref (some {Token(kind.Class)})",
         ProgramShape.Array => $".array ({Kind(kind.Element)})",
         _ => ".other",

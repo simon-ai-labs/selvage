@@ -11,7 +11,7 @@ public static class ApprovedContracts
     public static string Digest(IrRule rule) => Hashing.Sha256Hex(Text(rule));
 
     /// <summary>The text behind the digest, recorded so that a later change can be compared.</summary>
-    public static string Text(IrRule rule) => IrJsonWriter.WriteRule(new IrRule("APPROVED", rule.Target, rule.Requires, rule.Ensures, rule.Observations));
+    public static string Text(IrRule rule) => IrJsonWriter.WriteRule(new IrRule("APPROVED", rule.Target, rule.Requires, rule.Ensures, rule.Observations, rule.Throws));
 
     /// <summary>Reads an approval. An unknown schema, another profile or a rule without a digest is an error, never an approval of less.</summary>
     public static (RequiredSet? Set, string? Problem) Read(string json, string path, string profile)

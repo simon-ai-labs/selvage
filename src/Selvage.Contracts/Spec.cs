@@ -67,6 +67,33 @@ namespace Selvage
         }
 
         /// <summary>
+        /// If the condition holds before the call, the method throws exactly this exception, not one derived from it. For every other
+        /// admitted input it returns and the postconditions apply. The conditions of different exceptions exclude each other.
+        /// </summary>
+        [Conditional("SELVAGE_SPEC_CALLS")]
+        public static void Throws<TException>(bool condition) where TException : Exception
+        {
+        }
+
+        /// <summary>
+        /// At the start of the body of a <c>for</c>, <c>while</c> or <c>do</c> loop: what holds every time the loop decides whether to go on, or,
+        /// where nothing is decided before the body, every time the body starts. It helps the proof and is no part of the rule.
+        /// </summary>
+        [Conditional("SELVAGE_SPEC_CALLS")]
+        public static void Invariant(Func<bool> condition)
+        {
+        }
+
+        /// <summary>
+        /// Next to <see cref="Invariant"/>: a number that every pass of the loop makes smaller and that is never negative there. It shows that the
+        /// loop ends.
+        /// </summary>
+        [Conditional("SELVAGE_SPEC_CALLS")]
+        public static void Decreases(Func<long> measure)
+        {
+        }
+
+        /// <summary>
         /// Only inside <c>Spec.Ensures</c>: the fields named in <paramref name="value"/> as they were before the
         /// call. Outside a clause it would be an ordinary call; Selvage reports it as an error there.
         /// </summary>

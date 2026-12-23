@@ -49,10 +49,9 @@ public sealed class EnumTests
             "(Selvage.Expr.const (Selvage.Val.int64 10000000000))");
 
     [TestMethod]
-    [DataRow("public static bool M(Small s) { Spec.Ensures((bool r) => r); return true; }", "parameter type N.Small is an enum over byte; only enums over int and long are in the profile")]
-    [DataRow("public static Small M(int a) { Spec.Ensures((Small r) => r == Small.A); return Small.A; }", "return type N.Small is an enum over byte; only enums over int and long are in the profile")]
+    [DataRow("public static bool M(char c) { Spec.Ensures((bool r) => r); return true; }", "parameter type char is outside the profile")]
     [DataRow("public static bool M(System.DayOfWeek d) { Spec.Ensures((bool r) => r); return true; }", "parameter type System.DayOfWeek is an enum of .NET itself; only enums of the same assembly and of the DLLs delivered with it are in the profile")]
-    [DataRow("public static bool M(decimal d) { Spec.Ensures((bool r) => r); return true; }", "parameter type decimal is outside the profile (bool, int, long, enum)")]
+    [DataRow("public static bool M(decimal d) { Spec.Ensures((bool r) => r); return true; }", "parameter type decimal is outside the profile (bool, an integer type, enum)")]
     public void OtherTypesAreRefusedWithTheirReason(string member, string reason)
     {
         var result = Bind("[Verify] " + member);
@@ -91,12 +90,13 @@ public sealed class EnumTests
     }
 
     [TestMethod]
-    public void EnumOverByteOfAReferencedProjectStaysOutside()
+    public void EnumOverByteOfAReferencedProjectIsTheByteBehindIt()
     {
-        var refused = BindWithDomain("public static class T { [Verify] public static bool M(D.Small s) { Spec.Ensures((bool r) => r); return true; } }").Diagnostics.Single();
+        var bound = BindWithDomain("public static class T { [Verify] public static bool M(D.Small s) { Spec.Ensures((bool r) => r); return true; } }");
 
-        Assert.AreEqual("SEL1009", refused.Id);
-        StringAssert.Contains(refused.GetMessage(), "parameter type D.Small is an enum over byte");
+        Assert.IsEmpty(bound.Diagnostics);
+        Assert.AreEqual(IrNumber.Byte, bound.Rules.Single().Rule.Target.Declared.Single().Number);
+        Assert.AreEqual("D.Small", bound.Rules.Single().Rule.Target.Declared.Single().Name);
     }
 
     [TestMethod]

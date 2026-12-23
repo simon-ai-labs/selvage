@@ -3,6 +3,15 @@
 As of: 2026-12-23, version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**Unsigned numbers, exceptions and loops (issues 25, 44, 45 and 47, 2026-12-23), in no published version yet:** `byte`, `sbyte`, `short`, `ushort`, `uint` and
+`ulong`, division, remainder, shifts and bit operations ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)); `Spec.Throws`, `Spec.Invariant` and `Spec.Decreases`
+([ADR-12](adr/ADR-12-exceptions-and-loops.md)). **This changes the trusted part of the proof library:** the model of programs has new instructions and tells twelve exceptions
+apart, a contract can speak about unsigned numbers, and a rule with `Spec.Throws` has a statement of its own; assumption A19 is new. The axioms are unchanged. Run on Linux x64
+with the SDK 11.0.100 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance`, 1285 of 1285
+unit tests (775 + 463 + 47), and the acceptance scripts of Invoice, Filing and Refuted. Of 212 end-to-end tests 208 passed; the other four, all of
+`ProgramModelTests`, did not compile their Lean file since the model tells exceptions apart. They were repaired, compare the kind of every exception now, and passed on their
+own. Coverage is measured only in CI. Not run: Windows and the container images. The PDF of the data sheet is not rebuilt, because the font Consolas was not available.
+
 **Path of an open rule (issue 28, 2026-12-23), in no published version yet:** `SEL3001` names for each open part a path on which it is open. For
 this Lean is asked again, at most 32 times for one rule; the answers only serve the message. The proof library, the lock and the statements proven are unchanged.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1120 of 1120 unit
@@ -97,7 +106,7 @@ proofs kept on request ([ADR-09](adr/ADR-09-reuse-of-proofs.md)), `SEL4024` for 
 are approved. The build renews the Lean library of a project whenever a file of it differs from the one in the package, not only when a file is missing.
 Run on Windows with Lean 4.37.1: all unit and end-to-end tests with coverage, the library with self-tests, conformance and laws, and the
 acceptance runs of Invoice, Filing and Refuted with its seven samples. The checks `tests` and `proofs` passed
-on Linux for the pull request before the package `Selvage` was merged into it. Not run for this state: `eng/release/try.ps1` and the container images outside those checks. Still open from issue 25: division, and rules that need more about a product of two variables than that it is the same product.
+on Linux for the pull request before the package `Selvage` was merged into it. Not run for this state: `eng/release/try.ps1` and the container images outside those checks.
 
 **Two false releases closed (2026-12-23), after 1.0.1 and in no published version yet:** Versions up to `1.0.1` can release a rule as proven although something else than the
 proven IL runs. A DLL with ReadyToRun code was verified by its IL, which the runtime does not run; and a method with
@@ -138,6 +147,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | Coverage of both together | 96.9 % lines (5728/5912), 93.2 % branches (5660/6073), measured on Windows with `eng/coverage/run.sh` |
 | Self-tests of the CIL model (`proofs/Selvage/Cil/Examples.lean`) | checked by `lake build Selvage` |
 | Conformance of the CIL model (`proofs/Selvage/Cil/Conformance.lean`) | 1732 of 1732 cases agree between model and .NET runtime (1576 from the runtime's IL tests, 156 own); eight deliberately wrong models were all noticed (2026-12-22, not in the repository) |
+| Conformance of the model of programs (`proofs/Selvage/Program/Conformance.lean`) | 1178 of 1178 cases of unsigned numbers, division, shifts and conversions agree between model and .NET runtime 11.0.0, optimised and not (975 from the runtime's IL tests, 203 own). For the smallest number modulo -1 (2 cases) the runtime throws and the model is stuck, so nothing is provable about it (2026-12-23) |
 | Whole programs in the CIL model (`ConformanceRuns.lean`) | 160 valid programs: 1280 of 1280 runs agree between model, independent interpreter and .NET runtime (10.0.16 and 11.0.0). 240 damaged programs: 960 of 960 runs agree between model and interpreter; 71 of these programs are still valid code, and their runs agree with the runtime as well. 80 of 80 bodies outside the profile are refused by both decoders |
 | Every path is valid code ([ADR-08](adr/ADR-08-valid-paths.md)) | Lean, C# and the generator script agree on all 400 programs; `valid_never_stuck` is proven; a DLL with one changed byte on a path the precondition excludes is `SEL1101` and not proven (end-to-end test). 21 changes to `Paths.lean` and the obligation, one at a time in copies, were all noticed (2026-12-22, not in the repository) |
 | Laws of the CIL model (`ConformanceLaws.lean`) | checked by `lake build Selvage.Cil.Conformance`: arithmetic, overflow, comparison, refusals and header for all values or all bytes, and rules that must not be provable. 55 changes were put into copies of `Semantics.lean` and `Decode.lean` one at a time: one changes nothing (a condition stated twice), the other 54 were all noticed; the self-tests before these files noticed 36 of them (2026-12-22, not in the repository) |

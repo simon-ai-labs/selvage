@@ -52,7 +52,7 @@ def outcome : Res → String ⊕ Int
   | .returned (some (.num (.i32 b))) _ => .inr b.toInt
   | .returned (some (.num (.i64 b))) _ => .inr b.toInt
   | .returned _ _ => .inl "returned"
-  | .threw => .inl "threw"
+  | .threw _ => .inl "threw"
   | .stuck => .inl "stuck"
   | .outOfFuel => .inl "out of fuel"
 
@@ -252,5 +252,102 @@ example : (Kind.int32.values (2 ^ 31 - 1, 2 ^ 40)).length = 1 := by decide +kern
 
 -- Arrays are no small range, whatever the rule says about them.
 example : (load (numbersImage 0x16 0x17)).any (allCases (numbersRule equalNumbers) · 80) = false := by decide +kernel
+
+/-! ## Integers of every width and sign (issue 45), division and products (issue 25) -/
+
+/-- A static method on numbers alone: parameters, result, body. -/
+def numbers (params : List Kind) (returns : Kind) (body : List Nat) : Image where
+  entry := 1
+  methods := [⟨1, 9, true, false, params, some returns, 0, [], body⟩]
+  externals := []
+  fields := []
+  classes := []
+  overrides := []
+  statics := []
+
+private def bin (op : Op2) (a b : Expr) : Expr := .binary op false a b
+
+/-- `(byte)(b & 15)`: the digits are the remainder. -/
+def nibble : Contract := ⟨[.num .u8], some (.num .u8), [.value ⟨.arg 0, [], true⟩ .int32], [], .const (.bool true),
+  bin .eq (.result .int32) (bin .rem (.param 0 .int32) (.const (.int32 16)))⟩
+example : nibble.Obligation (numbers [.num .u8] (.num .u8) [0x16, 0x02, 0x1F, 0x0F, 0x5F, 0x2A]) := by sel_program 20
+
+/-- `a / b` for positive divisors: the product with the divisor does not exceed `a`. -/
+def share : Contract := ⟨[.num .u32, .num .u32], some (.num .u32), [.value ⟨.arg 0, [], true⟩ .uint32, .value ⟨.arg 1, [], true⟩ .uint32], [],
+  bin .and (bin .gt (.param 1 .uint32) (.const (.uint32 0))) (bin .le (.param 0 .uint32) (.const (.uint32 1000))),
+  bin .le (bin .mul (.result .uint32) (.param 1 .uint32)) (.param 0 .uint32)⟩
+example : share.Obligation (numbers [.num .u32, .num .u32] (.num .u32) [0x12, 0x02, 0x03, 0x5C, 0x2A]) := by sel_program 20
+
+/-- The square of a difference is not negative, but no fact says so: the statement stays open, and that is found quickly. -/
+private def square : Contract := ⟨[.int32, .int32], some .int64, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], [],
+  bin .and (bin .ge (.param 0 .int32) (.const (.int32 0))) (bin .ge (.param 1 .int32) (.const (.int32 0))), bin .ge (.result .int64) (.const (.int64 0))⟩
+example : True := by
+  fail_if_success (refine ignore (p := square.Obligation (numbers [.int32, .int32] .int64 [0x2A, 0x02, 0x03, 0x59, 0x6A, 0x02, 0x03, 0x59, 0x6A, 0x5A, 0x2A])) ?_; sel_program 20; done)
+  trivial
+
+/-- The signed division is another instruction, and an operand of another width no operand. -/
+example : start (numbers [.num .u32, .num .u32] (.num .u32) [0x12, 0x02, 0x03, 0x5C, 0x2A]) [] [.num (.i32 (-2)), .num (.i32 2)] = .inr 2147483647 := by decide +kernel
+example : start (numbers [.int32, .int32] .int32 [0x12, 0x02, 0x03, 0x5B, 0x2A]) [] [.num (.i32 (-2)), .num (.i32 2)] = .inr (-1) := by decide +kernel
+example : start (numbers [.int32, .int32] .int32 [0x12, 0x02, 0x03, 0x5B, 0x2A]) [] [.num (.i32 (-2147483648)), .num (.i32 (-1))] = .inl "threw" := by decide +kernel
+example : start (numbers [.int32, .int32] .int32 [0x12, 0x02, 0x03, 0x5D, 0x2A]) [] [.num (.i32 1), .num (.i32 0)] = .inl "threw" := by decide +kernel
+
+/-! ## Exceptions as a result (issue 47) -/
+
+private def i32 (n : Int) : Expr := .const (.int32 (BitVec.ofInt 32 n))
+private def both : List Observation := [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32]
+private theorem refused (p : Prop) (_ : p) : True := trivial
+
+/-- `a / b` throws for a divisor of zero and for the quotient that does not fit, each with its own exception. -/
+def quotientRule : Contract := ⟨[.int32, .int32], some .int32, both, [], .const (.bool true), .const (.bool true)⟩
+def quotientBody : Image := numbers [.int32, .int32] .int32 [0x12, 0x02, 0x03, 0x5B, 0x2A]
+def byZero : Exn × Expr := (.divideByZero, bin .eq (.param 1 .int32) (i32 0))
+def tooLarge : Exn × Expr := (.overflow, bin .and (bin .eq (.param 0 .int32) (i32 (-2147483648))) (bin .eq (.param 1 .int32) (i32 (-1))))
+example : quotientRule.Throwing [byZero, tooLarge] quotientBody := by sel_outcomes 20 []
+/-- An exception that is not named, and one named with another type, leave the rule without a proof. -/
+example : True := by fail_if_success (refine refused (quotientRule.Throwing [byZero] quotientBody) ?_; sel_outcomes 20 []; done)
+                     trivial
+example : True := by fail_if_success (refine refused (quotientRule.Throwing [(.overflow, byZero.2), tooLarge] quotientBody) ?_; sel_outcomes 20 []; done)
+                     trivial
+
+/-- `if (n < 0) throw new ArgumentOutOfRangeException("n"); return n;` -/
+def guarded : Image := { numbers [.int32] .int32 [0x46, 0x02, 0x16, 0x2F, 0x0B, 0x72, 0x01, 0x00, 0x00, 0x70, 0x73, 0x01, 0x00, 0x00, 0x0A, 0x7A, 0x02, 0x2A] with
+  externals := [(0x0A000001, .exception .argumentOutOfRange 1)] }
+def guardedRule (post : Expr) : Contract := ⟨[.int32], some .int32, [.value ⟨.arg 0, [], true⟩ .int32], [], .const (.bool true), post⟩
+def negative : Expr := bin .lt (.param 0 .int32) (i32 0)
+def same : Expr := bin .eq (.result .int32) (.param 0 .int32)
+example : (guardedRule same).Throwing [(.argumentOutOfRange, negative)] guarded := by sel_outcomes 20 []
+/-- The type is exact: `ArgumentException` is a base class and still another exception. -/
+example : True := by fail_if_success (refine refused ((guardedRule same).Throwing [(.argument, negative)] guarded) ?_; sel_outcomes 20 []; done)
+                     trivial
+/-- An exception the rule asks for and the method does not throw. -/
+example : True := by fail_if_success (refine refused ((guardedRule same).Throwing [(.argumentOutOfRange, bin .le (.param 0 .int32) (i32 0))] guarded) ?_; sel_outcomes 20 []; done)
+                     trivial
+
+/-! ## Loops with an invariant (issue 44) -/
+
+/-- `int i = 0; while (i < n) i += step; return i;` -/
+def counting (step : Nat) : Image := { numbers [.int32] .int32 [] with
+  methods := [⟨1, 9, true, false, [.int32], some .int32, 0x11000001, [.int32],
+    [0x13, 0x30, 0x02, 0x00, 0x0E, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x11,
+     0x16, 0x0A, 0x2B, 0x04, 0x06, 0x16 + step, 0x58, 0x0A, 0x06, 0x02, 0x32, 0xF8, 0x06, 0x2A]⟩] }
+def countingRule : Contract := ⟨[.int32], some .int32, [.value ⟨.arg 0, [], true⟩ .int32], [], bin .ge (.param 0 .int32) (i32 0), same⟩
+/-- What the invariant sees: the argument of the call, the argument at the head, the local variable. -/
+def counted (holds measure : Expr) : List Invariant :=
+  [⟨8, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32, .value ⟨.arg 2, [], true⟩ .int32], holds, measure⟩]
+def upTo : Expr := bin .and (bin .le (i32 0) (.param 2 .int32)) (bin .le (.param 2 .int32) (.param 0 .int32))
+def missing : Expr := bin .sub (.param 0 .int32) (.param 2 .int32)
+example : countingRule.Obligation (counting 1) := by sel_outcomes 20 (counted upTo missing)
+/-- A step of zero never ends, a step of two leaves the invariant, an invariant can fail after the last round, and a measure can grow. -/
+example : True := by fail_if_success (refine refused (countingRule.Obligation (counting 0)) ?_; sel_outcomes 20 (counted upTo missing); done)
+                     trivial
+example : True := by fail_if_success (refine refused (countingRule.Obligation (counting 2)) ?_; sel_outcomes 20 (counted upTo missing); done)
+                     trivial
+example : True := by fail_if_success (refine refused (countingRule.Obligation (counting 1)) ?_; sel_outcomes 20 (counted (bin .lt (.param 2 .int32) (.param 0 .int32)) missing); done)
+                     trivial
+example : True := by fail_if_success (refine refused (countingRule.Obligation (counting 1)) ?_; sel_outcomes 20 (counted upTo (.param 2 .int32)); done)
+                     trivial
+/-- A head that names no arrival gives nothing. -/
+example : True := by fail_if_success (refine refused (countingRule.Obligation (counting 1)) ?_; sel_outcomes 20 ((counted upTo missing).map ({ · with head := 9 })); done)
+                     trivial
 
 end Selvage.Program.Examples

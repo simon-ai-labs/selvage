@@ -441,7 +441,7 @@ public sealed class VerifyLoweringTests
             public static long Area(long a, long b)
                 {
                     Spec.Requires(System.Math.Abs(a) > 0L);
-                    Spec.Ensures((long r) => r == a / b);
+                    Spec.Ensures((long r) => r == a << 2);
                     return a;
                 }
             """));
@@ -450,8 +450,8 @@ public sealed class VerifyLoweringTests
         var call = TestSources.Single(result.Diagnostics, "SEL1002");
         TestSources.AssertAt(call, "System.Math.Abs(a)");
         var product = TestSources.Single(result.Diagnostics, "SEL1001");
-        TestSources.AssertAt(product, "a / b");
-        StringAssert.Contains(product.GetMessage(), "Rule Area: 'a / b'", "The method and the expression, no internal id.");
+        TestSources.AssertAt(product, "a << 2");
+        StringAssert.Contains(product.GetMessage(), "Rule Area: 'a << 2'", "The method and the expression, no internal id.");
         Assert.AreEqual(DiagnosticSeverity.Error, product.Severity);
         Assert.AreEqual("Code.cs", product.Location.GetLineSpan().Path);
     }
@@ -459,26 +459,26 @@ public sealed class VerifyLoweringTests
     [TestMethod]
     public void DiagnosticInAClauseWithInlinedConstantsAppearsAtTheExactExpression()
     {
-        var result = Bind(Method("public static long Scaled(long a) { Spec.Ensures((long r) => r == a / Factor); return a; }", members: "private const long Factor = 3L;"));
+        var result = Bind(Method("public static long Scaled(long a) { Spec.Ensures((long r) => r == a << Factor); return a; }", members: "private const int Factor = 3;"));
         Assert.IsEmpty(result.Rules);
-        TestSources.AssertAt(result.Diagnostics.Single(), "a / Factor");
+        TestSources.AssertAt(result.Diagnostics.Single(), "a << Factor");
     }
 
     [TestMethod]
     public void DiagnosticInStateAndStepAppearsAtTheExactExpression()
     {
         const string transition = "[Verify, Transition(InitialState = 0, StateCount = 4, ActionCount = 2)]";
-        var state = Bind(Method("public static int Decide(int state, int action) { Spec.State((int s) => s / 2 != 4); Spec.Step(state); return state; }", transition));
+        var state = Bind(Method("public static int Decide(int state, int action) { Spec.State((int s) => s << 1 != 4); Spec.Step(state); return state; }", transition));
         Assert.IsEmpty(state.Rules);
         var inState = state.Diagnostics.Single();
         Assert.AreEqual("SEL1001", inState.Id);
-        TestSources.AssertAt(inState, "s / 2");
+        TestSources.AssertAt(inState, "s << 1");
 
-        var step = Bind(Method("public static int Decide(int state, int action) { Spec.Step(state / 2); return state; }", transition));
+        var step = Bind(Method("public static int Decide(int state, int action) { Spec.Step(state << 1); return state; }", transition));
         Assert.IsEmpty(step.Rules);
         var inStep = step.Diagnostics.Single();
         Assert.AreEqual("SEL1001", inStep.Id);
-        TestSources.AssertAt(inStep, "state / 2");
+        TestSources.AssertAt(inStep, "state << 1");
     }
 
     [TestMethod]
