@@ -47,6 +47,10 @@ public static class ProgramExtractor
             var reader = new Reader(pe, pe.GetMetadataReader(), foreign ?? new Dictionary<string, ProgramKind>());
             var (program, tokens) = reader.Read(methodToken, named.Distinct().ToList());
             var analysis = ProgramPaths.Analyze(program, loops, counts);
+            if (program.Externals.Any(e => e.Kind == ExternalKind.IteratorEqual) && !program.Externals.Any(e => e.Kind == ExternalKind.ReverseInts))
+            {
+                return empty with { Unsupported = "SequenceEqual without an explicit comparer requires two finite Reverse<int> calls on int arrays." };
+            }
             return analysis.Invalid is { } invalid
                 ? empty with { Unsupported = invalid }
                 : empty with { Image = program, Fuel = analysis.Fuel, Named = tokens, ForeignEnums = reader.ForeignEnums, Uncovered = analysis.Uncovered };
@@ -202,10 +206,10 @@ public static class ProgramExtractor
                 return;
             }
 
-            if (handle.Kind == HandleKind.MethodSpecification && i.Op == ProgramOp.Call && IsSequenceEqual((MethodSpecificationHandle)handle))
+            if (handle.Kind == HandleKind.MethodSpecification && i.Op == ProgramOp.Call)
             {
-                // The sources are declared as IEnumerable; only their entries are known here. Lean looks at the objects themselves.
-                externals[token] = new ProgramExternal(token, ExternalKind.SequenceEqual, [ProgramKind.Object, ProgramKind.Object, ProgramKind.Object], ProgramKind.Bool, "System.Linq.Enumerable::SequenceEqual");
+                externals[token] = Linq((MethodSpecificationHandle)handle, token)
+                    ?? throw new Refused($"{from} uses a generic method outside the profile (IL offset {i.Offset}). SequenceEqual needs an explicit supported comparer or two Reverse<int> calls on int arrays.");
                 return;
             }
 
@@ -230,7 +234,7 @@ public static class ProgramExtractor
                 return;
             }
 
-            if (Known(member.Parent, type, name, arguments, signature) is { } described)
+            if (Known(member, type, name, arguments) is { } described)
             {
                 externals[token] = described with { Token = token };
                 return;
@@ -250,37 +254,93 @@ public static class ProgramExtractor
         /// A method of .NET whose meaning the model states itself (ADR-12): what it does was read in the sources of the runtime, and the tests compare both.
         /// Name, type, number of parameters and the assembly have to be right; everything else stays unknown.
         /// </summary>
-        private ProgramExternal? Known(EntityHandle parent, string type, string name, ImmutableArray<ProgramKind> arguments, MethodSignature<ProgramKind> signature)
+        private ProgramExternal? Known(MemberReference member, string type, string name, ImmutableArray<ProgramKind> arguments)
         {
-            if (!kinds.IsCollections(parent) || arguments is not [var entry])
+            if (!kinds.IsCollections(member.Parent) || arguments is not [var entry])
             {
                 return null;
             }
 
             var list = kinds.ListOf(entry);
-            return (type, name, signature.Header.IsInstance, signature.ParameterTypes.Length) switch
+            var signature = md.GetBlobReader(member.Signature);
+            // ECMA-335 II.23.2.2. Match the open signature before substituting the arguments.
+            return (type, name) switch
             {
-                ("System.Collections.Generic.List`1", "get_Count", true, 0) when list.Shape == ProgramShape.List => new(0, ExternalKind.ListCount, [list], ProgramKind.Int32, "System.Collections.Generic.List::get_Count"),
-                ("System.Collections.Generic.List`1", "get_Item", true, 1) when list.Shape == ProgramShape.List => new(0, ExternalKind.ListItem, [list, ProgramKind.Int32], entry, "System.Collections.Generic.List::get_Item"),
-                // The other overload has a method type parameter and is named by a specification.
-                ("System.Collections.Generic.EqualityComparer`1", "Create", false, 2) when signature.GenericParameterCount == 0
+                ("System.Collections.Generic.List`1", "get_Count") when list.Shape == ProgramShape.List && Bytes(ref signature, 0x20, 0, 0x08) && signature.RemainingBytes == 0
+                    => new(0, ExternalKind.ListCount, [list], ProgramKind.Int32, "System.Collections.Generic.List::get_Count"),
+                ("System.Collections.Generic.List`1", "get_Item") when list.Shape == ProgramShape.List && Bytes(ref signature, 0x20, 1, 0x13, 0, 0x08) && signature.RemainingBytes == 0
+                    => new(0, ExternalKind.ListItem, [list, ProgramKind.Int32], entry, "System.Collections.Generic.List::get_Item"),
+                ("System.Collections.Generic.EqualityComparer`1", "Create") when Bytes(ref signature, 0, 2)
+                    && GenericClass(ref signature, type, 1, 0x13, 0)
+                    && GenericClass(ref signature, "System.Func`3", 3, 0x13, 0, 0x13, 0, 0x02)
+                    && GenericClass(ref signature, "System.Func`2", 2, 0x13, 0, 0x08) && signature.RemainingBytes == 0
                     => new(0, ExternalKind.ComparerNew, [ProgramKind.Object, ProgramKind.Object], ProgramKind.Object, "System.Collections.Generic.EqualityComparer::Create"),
                 _ => null,
             };
         }
 
-        /// <summary>Whether this is <c>Enumerable.SequenceEqual</c> with a comparer. Without one, <c>Equals</c> of the entries would decide.</summary>
-        private bool IsSequenceEqual(MethodSpecificationHandle handle)
+        private static bool Bytes(ref BlobReader blob, params ReadOnlySpan<byte> expected)
         {
-            var specification = md.GetMethodSpecification(handle);
-            if (specification.Method.Kind != HandleKind.MemberReference)
+            foreach (var b in expected)
             {
-                return false;
+                if (blob.RemainingBytes == 0 || blob.ReadByte() != b)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool GenericClass(ref BlobReader signature, string name, params ReadOnlySpan<byte> arguments)
+            => Bytes(ref signature, 0x15, 0x12) && signature.ReadTypeHandle() is { Kind: HandleKind.TypeReference } type
+                && kinds.IsCollections(type) && kinds.Parent(type).Name == name && Bytes(ref signature, arguments);
+
+        private ProgramExternal? Linq(MethodSpecificationHandle handle, int token)
+        {
+            const string enumerable = "System.Collections.Generic.IEnumerable`1";
+            var specification = md.GetMethodSpecification(handle);
+            if (specification.Method.Kind != HandleKind.MemberReference || specification.DecodeSignature(kinds, []) is not [var entry])
+            {
+                return null;
             }
 
             var member = md.GetMemberReference((MemberReferenceHandle)specification.Method);
-            return md.StringComparer.Equals(member.Name, "SequenceEqual") && kinds.IsLinq(member.Parent) && kinds.Parent(member.Parent).Name == "System.Linq.Enumerable"
-                && member.DecodeMethodSignature(kinds, []).ParameterTypes.Length == 3;
+            if (!kinds.IsLinq(member.Parent) || kinds.Parent(member.Parent).Name != "System.Linq.Enumerable")
+            {
+                return null;
+            }
+
+            var signature = md.GetBlobReader(member.Signature);
+            if (!Bytes(ref signature, 0x10, 1))
+            {
+                return null;
+            }
+
+            // Enum entries also map to Int32 in the program. Only the actual System.Int32 instantiation is in the iterator profile.
+            var arguments = md.GetBlobReader(specification.Signature);
+            var ints = Bytes(ref arguments, 0x0a, 1, 0x08) && arguments.RemainingBytes == 0;
+            var count = signature.ReadCompressedInteger();
+            if (md.StringComparer.Equals(member.Name, "Reverse") && count == 1 && ints
+                && GenericClass(ref signature, enumerable, 1, 0x1e, 0) && Bytes(ref signature, 0x1d, 0x1e, 0) && signature.RemainingBytes == 0)
+            {
+                return new(token, ExternalKind.ReverseInts, [ProgramKind.ArrayOf(entry)], ProgramKind.Object, "System.Linq.Enumerable::Reverse<int>");
+            }
+
+            if (!md.StringComparer.Equals(member.Name, "SequenceEqual") || !Bytes(ref signature, 0x02)
+                || !GenericClass(ref signature, enumerable, 1, 0x1e, 0) || !GenericClass(ref signature, enumerable, 1, 0x1e, 0))
+            {
+                return null;
+            }
+
+            return count switch
+            {
+                2 when ints && signature.RemainingBytes == 0
+                    => new(token, ExternalKind.IteratorEqual, [ProgramKind.Object, ProgramKind.Object], ProgramKind.Bool, "System.Linq.Enumerable::SequenceEqual<int>"),
+                3 when GenericClass(ref signature, "System.Collections.Generic.IEqualityComparer`1", 1, 0x1e, 0) && signature.RemainingBytes == 0
+                    => new(token, ExternalKind.SequenceEqual, [ProgramKind.Object, ProgramKind.Object, ProgramKind.Object], ProgramKind.Bool, "System.Linq.Enumerable::SequenceEqual"),
+                _ => null,
+            };
         }
 
         private static bool IsActionOrFunc(string type) => type == "System.Action" || type.StartsWith("System.Action`", StringComparison.Ordinal) || type.StartsWith("System.Func`", StringComparison.Ordinal);
@@ -726,9 +786,24 @@ public static class ProgramExtractor
         public bool IsCore(EntityHandle parent) => Scope(parent) is "System.Runtime" or "System.Private.CoreLib" or "netstandard" or "mscorlib";
 
         /// <summary>The same for the collections, to which an assembly mostly refers through another name.</summary>
-        public bool IsCollections(EntityHandle parent) => IsCore(parent) || Scope(parent) == "System.Collections";
+        public bool IsCollections(EntityHandle parent) => RuntimeScope(parent) is "System.Private.CoreLib" or "System.Runtime" or "System.Collections";
 
-        public bool IsLinq(EntityHandle parent) => Scope(parent) is "System.Linq" or "System.Core" or "netstandard";
+        public bool IsLinq(EntityHandle parent) => RuntimeScope(parent) == "System.Linq";
+
+        private string? RuntimeScope(EntityHandle parent)
+        {
+            var type = parent.Kind == HandleKind.TypeSpecification ? Generic(parent) : parent.Kind == HandleKind.TypeReference ? (TypeReferenceHandle)parent : null;
+            if (type is null || md.GetTypeReference(type.Value).ResolutionScope is not { Kind: HandleKind.AssemblyReference } scope)
+            {
+                return null;
+            }
+
+            var reference = md.GetAssemblyReference((AssemblyReferenceHandle)scope);
+            var name = md.GetString(reference.Name);
+            var token = name == "System.Private.CoreLib" ? "7CEC85D7BEA7798E" : "B03F5F7F11D50A3A";
+            return reference.Version is { Major: 10 or 11, Minor: 0, Build: 0, Revision: 0 } && reference.Culture.IsNil
+                && reference.Flags == 0 && Convert.ToHexString(md.GetBlobBytes(reference.PublicKeyOrToken)) == token ? name : null;
+        }
 
         private string? Scope(EntityHandle parent)
         {

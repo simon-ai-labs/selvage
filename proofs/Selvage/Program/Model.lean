@@ -1,4 +1,5 @@
 import Selvage.Cil
+import Selvage.Program.Finite
 
 /-!
 # Semantics of programs with objects (ADR-05)
@@ -122,6 +123,8 @@ inductive External where
   | comparerNew
   /-- `Enumerable.SequenceEqual(first, second, comparer)`, for arrays and lists and a comparer of `comparerNew`. -/
   | sequenceEqual
+  | reverseInts
+  | iteratorEqual
   /-- Any other method. Only its signature is known; for `newobj` without the new object. -/
   | opaque (params : List Kind) (returns : Option Kind)
   deriving DecidableEq, Repr
@@ -176,6 +179,8 @@ inductive Obj where
   | delegate (target : Option Nat) (method : Nat)
   /-- An array, or a `List<T>`. No instruction of the profile changes the entries. -/
   | items (list : Bool) (elem : Kind) (items : List Value)
+  /-- A finite reverse iterator over an unchanged int array. -/
+  | reverseIterator (source : List Value)
   /-- What `comparerNew` makes: `Equals` calls the delegate with this target and method. -/
   | comparer (target : Option Nat) (method : Nat)
 
@@ -287,6 +292,7 @@ def setField (o : Obj) (field : Nat) (v : Value) : Obj :=
   | .inst exact types fields => .inst exact types fun t => if t = field then v else fields t
   | .delegate t m => .delegate t m
   | .items l k vs => .items l k vs
+  | .reverseIterator xs => .reverseIterator xs
   | .comparer t m => .comparer t m
 
 /-- Stores a value the type of the field can hold. -/
@@ -467,6 +473,19 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
         | some (.delegate target m) =>
           .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [.comparer target m] }
         | _ => stuck
+      | some .reverseInts, .ref none :: _ => .done .threw
+      | some .reverseInts, .ref (some a) :: s => match w.heap[a]? with
+        | some (.array .int32 xs) =>
+          .next { f with pc := next, stack := .ref (some w.heap.length) :: s }
+            { w with heap := w.heap ++ [.reverseIterator xs] }
+        | _ => stuck
+      | some .iteratorEqual, .ref (some b) :: .ref (some a) :: s =>
+        match w.heap[a]?, w.heap[b]? with
+        | some (.reverseIterator xs), some (.reverseIterator ys) =>
+          match (Finite.recent xs ys).1 with
+          | some equal => go next (.num (.i32 (if equal then 1 else 0)) :: s)
+          | none => .done .threw
+        | _, _ => stuck
       | some .sequenceEqual, .ref _ :: .ref _ :: .ref none :: _ | some .sequenceEqual, .ref _ :: .ref none :: .ref _ :: _ => .done .threw
       | some .sequenceEqual, .ref (some c) :: .ref (some b) :: .ref (some a) :: s =>
         match w.heap[a]?, w.heap[b]?, w.heap[c]? with

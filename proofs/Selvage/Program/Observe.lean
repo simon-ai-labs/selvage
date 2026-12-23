@@ -544,6 +544,7 @@ theorem rep_at {w : SWorld} {W : World} (hs : w.steady = true) (hr : Rep E w W) 
       exact ⟨values', h4, fun f => by have := h5 f; simp only [h1, applyWrites] at this ⊢; exact this⟩
     delegates := hr.delegates
     arrays := hr.arrays
+    iterators := hr.iterators
     comparers := hr.comparers
     news := fun n o hn => by
       obtain ⟨O, hO, ho⟩ := hr.news n o hn
@@ -612,6 +613,7 @@ theorem load_later {a : Nat} (ha : a < E.world.heap.length) (f : Nat) : E.image.
     | some fd => simp only [this]
   | delegate t m => rw [hr.delegates a t m hget, hget]
   | items l k vs => rw [hr.arrays a l k vs hget, hget]
+  | reverseIterator xs => rw [hr.iterators a xs hget, hget]
   | comparer t m => rw [hr.comparers a t m hget, hget]
 
 include hE in
@@ -704,6 +706,7 @@ theorem pure_world {w : SWorld} {W : World} (hr : Rep E w W) (h : w.pure = true)
         rw [h4]; congr 2; funext f; rw [h5 f, h2]; rfl
       | delegate t m => exact hr.delegates a t m ha
       | items b k vs => exact hr.arrays a b k vs ha
+      | reverseIterator xs => exact hr.iterators a xs ha
       | comparer t m => exact hr.comparers a t m ha
   cases W; cases hw : E.world; simp_all
 

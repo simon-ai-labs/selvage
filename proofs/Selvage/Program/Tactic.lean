@@ -1,4 +1,5 @@
 import Selvage.Program.Count
+import Selvage.Program.Traversal
 
 /-!
 # The standard proof about a program (ADR-05)
@@ -310,6 +311,8 @@ instance : FromData External := ⟨fun
   | .node ``External.listCount _ => some .listCount
   | .node ``External.listItem [k] => return .listItem (← get k)
   | .node ``External.comparerNew _ => some .comparerNew
+  | .node ``External.reverseInts _ => some .reverseInts
+  | .node ``External.iteratorEqual _ => some .iteratorEqual
   | .node ``External.sequenceEqual _ => some .sequenceEqual
   | .node ``External.opaque [p, r] => return .opaque (← get p) (← get r)
   | _ => none⟩
@@ -436,7 +439,16 @@ elab "sel_conditions " fuel:num : tactic => withMainContext do
   let program := toExpr decoded
   let steps := mkRawNatLit fuel.getNat
   let hload ← byKernel (← mkEq loaded (← mkAppM ``Option.some #[program])) (← mkAppM ``Option.some #[program])
-  if rule.items.isEmpty then
+  if let some (e, _) := image.externals.find? (·.2 == .iteratorEqual) then
+    let some (r, _) := image.externals.find? (·.2 == .reverseInts)
+      | throwError "finite traversal requires two Reverse<int> calls on int arrays"
+    unless ← isDefEq contract (mkConst ``Traversal.rule) do
+      throwError "finite traversal requires two non-null int arrays and ordered SameValues"
+    let proof ← mkAppOptM ``Traversal.verified #[body, program, toExpr r, toExpr e, hload]
+    let (args, _, _) ← forallMetaTelescope (← inferType proof)
+    goal.assign (mkAppN proof args)
+    replaceMainGoal (args.toList.map (·.mvarId!))
+  else if rule.items.isEmpty then
     let conds ← mkAppM ``conditions #[contract, program, steps]
     let vc := toExpr (conditions rule decoded fuel.getNat)
     let hvc ← byKernel (← mkEq conds vc) vc

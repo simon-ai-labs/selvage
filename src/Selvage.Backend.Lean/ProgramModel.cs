@@ -76,6 +76,8 @@ public enum ExternalKind
 
     /// <summary><c>Enumerable.SequenceEqual</c> with a comparer.</summary>
     SequenceEqual,
+    ReverseInts,
+    IteratorEqual,
 
     /// <summary>Any other method outside the assembly. It is known by its types only and is never run by the model.</summary>
     Opaque,

@@ -250,13 +250,107 @@ public sealed class ProgramModelTests
         CollectionAssert.AreEqual(expected, actual, string.Join("\n", expected.Zip(actual).Where(p => p.First != p.Second).Take(20).Select(p => $"runtime {p.First}, model {p.Second}")));
     }
 
+    // Wrapping a ReverseIterator makes the calls visible and forces the enumerator path even for two empty arrays.
+    private sealed class Traced(IEnumerable<int> source, string side, List<string> log, string? fault) : IEnumerable<int>
+    {
+        private void Call(string method)
+        {
+            log.Add(method + side);
+            if (method + side == fault)
+            {
+                throw new InvalidOperationException("Injected " + fault);
+            }
+        }
+
+        public IEnumerator<int> GetEnumerator()
+        {
+            Call("open");
+            return new Cursor(source.GetEnumerator(), Call);
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        private sealed class Cursor(IEnumerator<int> inner, Action<string> call) : IEnumerator<int>
+        {
+            public int Current
+            {
+                get
+                {
+                    call("read");
+                    return inner.Current;
+                }
+            }
+
+            object IEnumerator.Current => Current;
+
+            public bool MoveNext()
+            {
+                call("move");
+                return inner.MoveNext();
+            }
+
+            public void Reset() => throw new NotSupportedException();
+
+            public void Dispose()
+            {
+                inner.Dispose();
+                call("close");
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task EnumeratorCallsAndFinallyAgreeWithLinq()
+    {
+        var lean = new StringBuilder(Prelude).Append("""
+            open Selvage.Program.Finite
+            def tracePair (xs ys : List Nat) (fault : Option Event) : IO Unit := do
+              let (b, log) := Finite.run xs.reverse ys.reverse fault
+              let answer := match b with | none => "throw" | some value => toString value
+              IO.println (answer ++ " " ++ String.intercalate " " (log.map fun e => ((reprStr e).splitOn ".").getLast!))
+
+            """);
+        List<string> expected = [];
+        (int[], int[])[] pairs = [([], []), ([1], []), ([], [1]), ([1, 2], [1, 2]), ([1, 2], [1, 3]), ([1, 2], [3, 2]),
+            ([1, 2], [2]), ([2], [1, 2])];
+        foreach (var (a, b) in pairs)
+        foreach (var fault in new string?[] { null, "openL", "openR", "moveL", "moveR", "readL", "readR", "closeL", "closeR" })
+        {
+            List<string> log = [];
+            var left = new Traced(Enumerable.Reverse(a), "L", log, fault);
+            var right = new Traced(Enumerable.Reverse(b), "R", log, fault);
+            for (var pass = 0; pass < 2; pass++)
+            {
+                log.Clear();
+                string result;
+                try
+                {
+                    result = left.SequenceEqual(right) ? "true" : "false";
+                }
+                catch (InvalidOperationException ex) when (ex.Message == "Injected " + fault)
+                {
+                    result = "throw";
+                }
+
+                expected.Add(result + " " + string.Join(" ", log));
+                var failure = fault is null ? "none" : $"(some .{fault})";
+                lean.Append(CultureInfo.InvariantCulture, $"\n#eval tracePair [{string.Join(",", a)}] [{string.Join(",", b)}] {failure}\n");
+            }
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+    }
+
     private const string ArrayMethods = """
+        using System.Linq; using System.Collections.Generic;
         public enum Tone { Low, Mid = 5, High = -3 }
         public enum Wide : long { A, B = 5000000000 }
         public sealed class Item { public int V; }
         public static class T
         {
             static bool Alike(Item a, Item b) => a == null ? b == null : b != null && a.V == b.V;
+            public static bool Recent(int[] a, int[] b, int i) => Enumerable.SequenceEqual(Enumerable.Reverse(a), Enumerable.Reverse(b));
+            public static bool Compared(Item[] a, Item[] b, int i) => Enumerable.SequenceEqual(a, b, EqualityComparer<Item>.Create(Alike));
             public static int At(int[] a, int[] b, int i) => a[i];
             public static long AtLong(long[] a, long[] b, int i) => a[i];
             public static int AtEnum(Tone[] a, Tone[] b, int i) => (int)a[i];

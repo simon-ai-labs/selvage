@@ -88,6 +88,7 @@ theorem initial_rep {path : List (Term × Bool)} {rule : Option Asked} (hp : Pat
   old := fun a exact types values h => ⟨values, h, fun _ => rfl⟩
   delegates := fun _ _ _ h => h
   arrays := fun _ _ _ _ h => h
+  iterators := fun _ _ h => h
   comparers := fun _ _ _ h => h
   rule := hu
   news := fun n o h => by simp at h

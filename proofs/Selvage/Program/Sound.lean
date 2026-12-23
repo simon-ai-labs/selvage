@@ -34,6 +34,7 @@ structure Rep (E : Env) (w : SWorld) (W : World) : Prop where
     ∃ values', W.heap[a]? = some (Obj.inst exact types values') ∧ ∀ f, values' f = applyWrites E a f (values f) w.writes
   delegates : ∀ (a : Nat) (t : Option Nat) (m : Nat), E.world.heap[a]? = some (Obj.delegate t m) → W.heap[a]? = some (Obj.delegate t m)
   arrays : ∀ (a : Nat) (b : Bool) (k : Kind) (vs : List Value), E.world.heap[a]? = some (Obj.items b k vs) → W.heap[a]? = some (Obj.items b k vs)
+  iterators : ∀ (a : Nat) (xs : List Value), E.world.heap[a]? = some (Obj.reverseIterator xs) → W.heap[a]? = some (Obj.reverseIterator xs)
   comparers : ∀ (a : Nat) (t : Option Nat) (m : Nat), E.world.heap[a]? = some (Obj.comparer t m) → W.heap[a]? = some (Obj.comparer t m)
   news : ∀ (n : Nat) (o : SObj), w.news[n]? = some o → ∃ O, W.heap[E.world.heap.length + n]? = some O ∧ o.Rep E E.image O
   statics : ∀ t, W.statics t = match assoc w.statics t with | some v => v.den E | none => E.world.statics t
@@ -70,6 +71,7 @@ theorem Rep.again {w w' : SWorld} {W : World} (h : Rep E w W) (hn : w'.news = w.
   old := by rw [hw]; exact h.old
   delegates := h.delegates
   arrays := h.arrays
+  iterators := h.iterators
   comparers := h.comparers
   news := by rw [hn]; exact h.news
   statics := by rw [ht]; exact h.statics
@@ -335,6 +337,9 @@ theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorl
           arrays := fun a b t m ha => by
             have : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
             rw [modify_get, ite_eq_right (by omega)]; exact hr.arrays a b t m ha
+          iterators := fun a xs ha => by
+            have : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
+            rw [modify_get, ite_eq_right (by omega)]; exact hr.iterators a xs ha
           comparers := fun a t m ha => by
             have : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
             rw [modify_get, ite_eq_right (by omega)]; exact hr.comparers a t m ha
@@ -415,6 +420,11 @@ theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorl
               by_cases e : a = b
               · subst e; rw [hO] at hb; cases hb
               · simp only [e, ite_false]; exact hr1.arrays b l t m hb
+            iterators := fun b xs hb => by
+              rw [modify_get]
+              by_cases e : a = b
+              · subst e; rw [hO] at hb; cases hb
+              · simp only [e, ite_false]; exact hr1.iterators b xs hb
             comparers := fun b t m hb => by
               rw [modify_get]
               by_cases e : a = b
@@ -450,6 +460,9 @@ theorem Rep.new {w : SWorld} {W : World} (hr : Rep E w W) {o : SObj} {O : Obj} (
   arrays := fun a b t m ha => by
     have hlt : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
     rw [List.getElem?_append_left (by rw [hr.size]; omega)]; exact hr.arrays a b t m ha
+  iterators := fun a xs ha => by
+    have hlt : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
+    rw [List.getElem?_append_left (by rw [hr.size]; omega)]; exact hr.iterators a xs ha
   comparers := fun a t m ha => by
     have hlt : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
     rw [List.getElem?_append_left (by rw [hr.size]; omega)]; exact hr.comparers a t m ha

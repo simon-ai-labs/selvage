@@ -121,6 +121,8 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr â†
     | none => match assoc i.externals t with
       | some .objectInit => afterCall [.ref none] none next stack
       | some .comparerNew => afterCall [.ref none, .ref none] (some (.ref none)) next stack
+      | some .reverseInts => afterCall [.array .int32] (some (.ref none)) next stack
+      | some .iteratorEqual => afterCall [.ref none, .ref none] (some .bool) next stack
       | some .sequenceEqual => afterCall [.ref none, .ref none, .ref none] (some .bool) next stack
       | some (.opaque params returns) => afterCall params returns next stack
       | _ => none

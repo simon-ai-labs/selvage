@@ -219,7 +219,7 @@ public static class ProgramPaths
                         ExternalKind.ObjectInit => Call([ProgramKind.Object], null),
                         ExternalKind.DelegateInvoke when i.Op == ProgramOp.Callvirt => Call([ProgramKind.Object, .. external.Parameters], external.Returns),
                         ExternalKind.ListCount or ExternalKind.ListItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
-                        ExternalKind.ComparerNew or ExternalKind.SequenceEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
+                        ExternalKind.ComparerNew or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
                         _ => null,
                     };
         }

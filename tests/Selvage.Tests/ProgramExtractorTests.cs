@@ -323,6 +323,34 @@ public sealed class ProgramExtractorTests
         Assert.AreNotEqual(ProgramKind.ArrayOf(kind.Element), kind, "A list is no array.");
     }
 
+    [TestMethod]
+    public void OnlyTheFiniteArrayOverloadAndIntInstantiationEnterTheTraversalProfile()
+    {
+        const string signature = "public static bool M(int[] a, int[] b) => System.Linq.Enumerable.SequenceEqual";
+        var known = Extract(signature + "(System.Linq.Enumerable.Reverse(a), System.Linq.Enumerable.Reverse(b));");
+        Assert.IsNotNull(known.Image, known.Unsupported);
+        Assert.Contains(e => e.Kind == ExternalKind.ReverseInts, known.Image.Externals);
+        Assert.Contains(e => e.Kind == ExternalKind.IteratorEqual, known.Image.Externals);
+        var text = ProgramText.Section(known, "M");
+        StringAssert.Contains(text, ".reverseInts");
+        StringAssert.Contains(text, ".iteratorEqual");
+        StringAssert.Contains(Extract(signature + "(a, b);").Unsupported, "finite Reverse");
+        StringAssert.Contains(Extract(signature + "(System.Linq.Enumerable.Reverse((System.Collections.Generic.IEnumerable<int>)a), b);").Unsupported, "generic method");
+        StringAssert.Contains(Extract("public static bool M(Tone[] a) => System.Linq.Enumerable.SequenceEqual(System.Linq.Enumerable.Reverse(a), a);").Unsupported, "generic method");
+    }
+
+    [TestMethod]
+    public void ChangedAssemblyTokenDisablesTheLinqModel()
+    {
+        var image = Compile("public static bool M(int[] a) => System.Linq.Enumerable.SequenceEqual(System.Linq.Enumerable.Reverse(a), System.Linq.Enumerable.Reverse(a));");
+        var token = Token(image, "T", "M");
+        Assert.IsNotNull(ProgramExtractor.Extract(image, token, []).Image);
+        var index = image.AsSpan().IndexOf(Convert.FromHexString("B03F5F7F11D50A3A"));
+        Assert.IsGreaterThan(0, index);
+        image[index] ^= 1;
+        Assert.IsNull(ProgramExtractor.Extract(image, token, []).Image);
+    }
+
     private const string Using = "public static int M(System.Collections.Generic.List<Loner> a, System.Collections.Generic.List<Loner> b) ";
 
     [TestMethod]
@@ -334,6 +362,7 @@ public sealed class ProgramExtractorTests
         => Assert.Contains(e => e.Kind == kind, Program("static bool Alike(Loner a, Loner b) => a == b; " + Using + body).Externals);
 
     [TestMethod]
+    [DataRow("{ var alias = a; alias.Add(null); return a.Count; }", "::Add, which is not part of the assembly")]
     [DataRow("{ a.Clear(); return 0; }", "::Clear, which is not part of the assembly")]
     [DataRow("{ a[0] = null; return 0; }", "::set_Item, which is not part of the assembly")]
     [DataRow("=> System.Linq.Enumerable.SequenceEqual(a, b) ? 1 : 0;", "uses a generic method", DisplayName = "without a comparer Equals of the entries decides")]

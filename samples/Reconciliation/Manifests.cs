@@ -76,4 +76,18 @@ public static class Manifests
 #if REFUTED
     private static bool SameArticle(Line? a, Line? b) => a is null ? b is null : b is not null && a.Sku == b.Sku;
 #endif
+
+    // Compare recent scans first. Both iterators are finite and neither escapes.
+    [Verify]
+    public static bool RecentFirst(int[] expected, int[] actual)
+    {
+        Spec.Requires(expected is not null && actual is not null);
+        Spec.Ensures((bool same) => same == Spec.SameValues(expected, actual));
+
+#if REFUTED
+        return Enumerable.SequenceEqual(Enumerable.Reverse(expected), Enumerable.Reverse(expected));
+#else
+        return Enumerable.SequenceEqual(Enumerable.Reverse(expected), Enumerable.Reverse(actual));
+#endif
+    }
 }
