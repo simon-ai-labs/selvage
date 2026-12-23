@@ -50,6 +50,20 @@ well. Coverage of these runs: 96.9 % lines (5746/5930), 93.1 % branches (5666/60
 (`UseSharedCompilation=false`): with an old server running, a first attempt hung in the C# compiler. Not run with this change: Linux, the
 acceptance runs of the samples, the container images, and the publication on nuget.org.
 
+**Two false releases closed (2026-12-23), after 1.0.1:** Versions up to `1.0.1` can release a rule as proven although something else than the
+proven IL runs. A DLL with ReadyToRun code was verified by its IL, which the runtime does not run; and a method with
+`MethodImplOptions.Synchronized` over plain values was proven, although its call can block or throw. Both were reproduced with the state of `1.0.1`; the
+sources of `1.0.0` contain neither check. Such a DLL is now `SEL4025`, such a method `SEL1101`. An ordinary build is not affected by the first case. Until a
+version with this change is used, do not release DLLs published with `PublishReadyToRun` or DLLs from others with `--assembly` or `--delivered`. The
+proof library, the lock and the build targets are unchanged.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: 1044 of 1044 unit tests (651 + 330 + 47, and 16 for `samples/Payments`); 174 of 174
+end-to-end tests, in parts at the same time (one part was run with `SELVAGE_LAKE` set, which one test does not allow; that test passed on its own without it);
+coverage at least 95.8 % lines (5697/5948) and 91.0 % branches (5550/6100): of the end-to-end tests only `VerifyTests` and `BuildTests` are in this figure, the
+report of the other 86 was incomplete because the parts ran at the same time;
+the library with self-tests, conformance and laws; the acceptance runs of Invoice, Filing and Refuted with its seven samples, with a package from this state.
+By hand: a DLL compiled by crossgen, with two bytes of its IL changed, is refused by `verify`, `accept`, `check --assembly` and `check --delivered`. Not run with
+this change: Windows, the container images, and `eng/release/try.ps1`.
+
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Selvage
 generates every proof itself. Handwritten proofs, the attributes `[Rule]`/`[Requires]`/`[Ensures]`
 with strings, the switch `SelvageUnproved` and the proof skill are removed; under `proofs/` the
