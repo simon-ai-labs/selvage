@@ -17,7 +17,7 @@ setzen genau dort an, die Punkte 8 und 10 bei den Feldern und Records, die sie n
 | Grenzen, dasselbe Array zweimal | bewiesen |
 | Leere Einträge und `null` statt eines Arrays | bewiesen |
 | Aufruf der Elementmethode in der Schleife | bewiesen |
-| `List<T>`, Bindung des Vergleichers, Reihenfolge egal | offen |
+| `List<T>`, Bindung des Vergleichers, Reihenfolge egal | bewiesen und im Produkt ([ADR-12](../adr/ADR-12-lists-comparers-any-order.md)) |
 
 Jeder Punkt nennt seinen Stand:
 
@@ -95,6 +95,9 @@ zählen. In ASP.NET Core sind es 455 von 2.835, in den sechs DLLs des Compilers 
 | `List<T>` | Enumerator als Struct, `try`/`finally`, Versionszähler | braucht Structs und Handler |
 
 Roslyn beschreibt die Array-Form im Quelltext ([LocalRewriter_ForEachStatement.cs][foreach]).
+
+**Nachtrag.** Mit einem Index statt `foreach` ruft das IL nur `get_Count` und `get_Item` auf. Diese Form von `List<T>`, `SequenceEqual` mit dem übergebenen
+Vergleicher und der Vergleich in beliebiger Reihenfolge sind im Produkt ([ADR-12](../adr/ADR-12-lists-comparers-any-order.md)). `foreach` über eine Liste braucht weiter Structs und Handler.
 
 ### 4. Binäre Suche als Vorzeigebeispiel
 

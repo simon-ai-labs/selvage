@@ -18,7 +18,7 @@ rule) is recorded as `contractSha256` in the derived required set and in every p
 | `target.assembly` | Simple assembly name |
 | `target.type`, `target.method` | Declaring type and method name |
 | `target.instance` | Only with `observe`: whether the method is an instance method |
-| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`; with `observe` also `Ref` for a class of the assembly, `Int32[]`, `Int64[]` and `Ref[]` for an array as a parameter, and `Void` as the result |
+| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`; with `observe` also `Ref` for a class of the assembly, `Int32[]`, `Int64[]` and `Ref[]` for an array and `List<Int32>`, `List<Int64>` and `List<Ref>` for a list as a parameter, and `Void` as the result |
 | `target.signature` | CLR signature, for example `System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)` |
 | `observe` | Only for a rule about objects: the places it reads, see below |
 | `requires` | Expression of type `Bool` over the parameters |
@@ -26,16 +26,17 @@ rule) is recorded as `contractSha256` in the derived required set and in every p
 
 ## Observation
 
-A rule whose method is an instance method, has a class or an array as parameter or a class as result, or returns nothing carries `observe`.
+A rule whose method is an instance method, has a class, an array or a list as parameter or a class as result, or returns nothing carries `observe`.
 A `param` node then means the observation with that index, not the parameter of the method. A rule without
 `observe` has the same text and the same digest as before.
 
 | Field | Meaning |
 |---|---|
-| `o` | `value`: the number or truth value at a place; `isnull`: whether the reference there is null; `same`: whether two places hold the same reference; `items`: whether the arrays at two places are both null, or have the same length and the same entry at every position |
+| `o` | `value`: the number or truth value at a place; `isnull`: whether the reference there is null; `same`: whether two places hold the same reference; `items`: whether the arrays or lists at two places are both null, or have the same length and the same entry at every position |
 | `t` | Type of the observation |
 | `p` | One place, two for `same` and `items` |
-| `observe`, `equal` | Only for `items`: what is read of two entries, and the expression of type `Bool` over it that says when they are the same. There root 0 is the entry of the first array and root 1 that of the second |
+| `observe`, `equal` | Only for `items`: what is read of two entries, and the expression of type `Bool` over it that says when they are the same. There root 0 is the entry of the first array or list and root 1 that of the second |
+| `anyOrder` | Only for `items`, and only if `true`: the position does not matter; every entry of the first occurs equally often in both |
 
 A rule has at most one observation `items`, about two parameters. An error in `equal` counts as not the same.
 
