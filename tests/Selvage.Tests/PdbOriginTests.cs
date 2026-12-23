@@ -1,9 +1,3 @@
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.Emit;
-using Microsoft.CodeAnalysis.Text;
-using Selvage.Cli.Identity;
-
 namespace Selvage.Tests;
 
 /// <summary>The comparison of a DLL with its project through the portable PDB: what differs, and what is left out of it.</summary>

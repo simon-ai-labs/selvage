@@ -1,5 +1,3 @@
-using Selvage.Evidence;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>Rules that say when a method throws (<c>Spec.Throws</c>), with the real prover.</summary>

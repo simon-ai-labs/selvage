@@ -1,8 +1,3 @@
-using Selvage.Frontend.Binding;
-using Selvage.Frontend.Ir;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>Contracts as attributes on the method: same representation, messages at the source text.</summary>

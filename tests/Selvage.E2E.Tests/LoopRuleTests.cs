@@ -1,5 +1,3 @@
-using Selvage.Evidence;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>Loops with <c>Spec.Invariant</c> and <c>Spec.Decreases</c>, with the real prover.</summary>

@@ -1,14 +1,5 @@
 extern alias analyzers;
 
-using System.Collections.Immutable;
-using System.Numerics;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.Diagnostics;
-using Selvage.Frontend.Binding;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary><c>Spec.Throws</c>: how it is bound, what it may name, and what it asks for.</summary>

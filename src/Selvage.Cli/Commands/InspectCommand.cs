@@ -1,7 +1,3 @@
-using Selvage.Cli.Identity;
-using Selvage.Evidence;
-using static Selvage.Cli.Constants;
-
 namespace Selvage.Cli.Commands;
 
 /// <summary>Prints the identity of an assembly and its static methods, or the identity of one method.</summary>

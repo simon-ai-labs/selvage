@@ -1,5 +1,3 @@
-using Selvage.Evidence;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>Integers of every width and sign, bits, products of two variables and division, with the real prover (issues 25 and 45).</summary>

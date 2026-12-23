@@ -1,13 +1,3 @@
-using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.Emit;
-using Selvage.Backend.Lean;
-using Selvage.Cli.Pipeline;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Tests;
 
 /// <summary>Where the loops of a method are in the IL, and which slots hold their variables.</summary>

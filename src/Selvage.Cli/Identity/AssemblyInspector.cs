@@ -1,10 +1,3 @@
-using System.Collections.Immutable;
-using System.Reflection;
-using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
-using Selvage.Evidence;
-
 namespace Selvage.Cli.Identity;
 
 public sealed record MethodFact(string Signature, string Token, bool IsStatic, bool HasBody);

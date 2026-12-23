@@ -1,10 +1,3 @@
-using System.Reflection;
-using System.Text.Json;
-using Selvage.Filing;
-using Selvage.Filing.Encoding;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-
 namespace Selvage.Filing.Tests;
 
 /// <summary>Access to the corpus and the expected values of the Python reference model.</summary>

@@ -1,8 +1,3 @@
-using Microsoft.CodeAnalysis;
-using Selvage.Frontend.Binding;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary><c>Spec.Invariant</c> and <c>Spec.Decreases</c>: where they stand, what they read, and that they are no part of the contract.</summary>

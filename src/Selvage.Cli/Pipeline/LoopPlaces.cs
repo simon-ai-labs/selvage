@@ -1,10 +1,3 @@
-using System.Globalization;
-using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
-using Selvage.Backend.Lean;
-using Selvage.Evidence;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>

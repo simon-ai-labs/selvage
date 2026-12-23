@@ -1,10 +1,3 @@
-using System.Text.RegularExpressions;
-using Selvage.Frontend.Binding;
-using Selvage.Frontend.Ir;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.Text;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>[Verify] with Spec calls: what is lowered, what is rejected and where the diagnostics appear.</summary>

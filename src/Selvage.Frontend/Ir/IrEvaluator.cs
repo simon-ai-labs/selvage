@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Numerics;
-
 namespace Selvage.Frontend.Ir
 {
     /// <summary>Result of an evaluation: a value or the error state of a checked overflow or a division by zero.</summary>

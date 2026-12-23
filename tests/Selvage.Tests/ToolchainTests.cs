@@ -1,5 +1,3 @@
-using Selvage.Cli;
-
 namespace Selvage.Tests;
 
 [TestClass]

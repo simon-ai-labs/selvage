@@ -1,5 +1,3 @@
-using Selvage.Evidence;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>SEL5001 and SEL5002: information about a proven method, at the line, and nothing else.</summary>

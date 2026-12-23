@@ -1,11 +1,3 @@
-using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using Selvage.Backend.Lean;
-using Selvage.Evidence;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>
@@ -179,10 +171,12 @@ public static class ContractComparison
             return Undecided + ": the approval does not record the contract itself; the next 'selvage approve' does.";
         }
 
-        if (Aligned(approved, current) is not var (old, now))
+        if (Aligned(approved, current) is not { } aligned)
         {
             return Undecided + ": the types of the method changed as well.";
         }
+
+        var (old, now) = aligned;
 
         // Neither the search nor the theorem looks into the entries.
         if (old.Observed.Any(o => o.Kind == IrObservationKind.Items))

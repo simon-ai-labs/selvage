@@ -1,9 +1,3 @@
-using System.IO.Compression;
-using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
-using Selvage.Backend.Lean;
-
 namespace Selvage.Tests;
 
 /// <summary>

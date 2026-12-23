@@ -1,9 +1,3 @@
-using System.Collections.Immutable;
-using System.Text;
-using Selvage.Frontend.Binding;
-using Selvage.Frontend.Ir;
-using Microsoft.CodeAnalysis;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>Every binder diagnostic at its exact source location, and the neighbouring case that binds.</summary>

@@ -1,8 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Numerics;
-
 namespace Selvage.Frontend.Ir
 {
     /// <summary>The types a contract computes in (spec/contract-ir-v1.md).</summary>

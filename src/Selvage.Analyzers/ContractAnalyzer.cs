@@ -1,9 +1,3 @@
-using System.Collections.Immutable;
-using System.Linq;
-using Selvage.Frontend.Binding;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.Diagnostics;
-
 namespace Selvage.Analyzers
 {
     /// <summary>

@@ -1,6 +1,3 @@
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>LS-17/LS-20: Lean data and hull theorems are a pure function of the rule.</summary>

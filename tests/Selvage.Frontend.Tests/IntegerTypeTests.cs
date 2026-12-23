@@ -1,7 +1,3 @@
-using Selvage.Frontend.Binding;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>Integers of every width and sign in signatures and contracts (issue 45), division, remainder and bits in contracts (issue 25).</summary>

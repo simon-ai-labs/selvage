@@ -1,5 +1,3 @@
-using System.Collections.Frozen;
-
 namespace Selvage.Backend.Lean;
 
 /// <summary>The instructions of the profile (ADR-04), as <c>Selvage.Cil.Instr</c> names them.</summary>

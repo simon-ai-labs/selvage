@@ -1,7 +1,3 @@
-using System.Numerics;
-using System.Text;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>Building blocks for rules that are created directly in the contract representation without Roslyn.</summary>

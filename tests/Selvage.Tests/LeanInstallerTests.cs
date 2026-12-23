@@ -1,11 +1,3 @@
-using System.IO.Compression;
-using System.Net;
-using System.Text;
-using System.Text.Json.Nodes;
-using Selvage.Backend.Lean;
-using Selvage.Cli;
-using Selvage.Evidence;
-
 namespace Selvage.Tests;
 
 /// <summary>

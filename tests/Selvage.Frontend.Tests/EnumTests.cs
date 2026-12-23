@@ -1,8 +1,3 @@
-using Microsoft.CodeAnalysis;
-using Selvage.Frontend.Binding;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>Enums in rules: an integer of the underlying type with its own name in the signature.</summary>

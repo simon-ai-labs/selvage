@@ -1,13 +1,3 @@
-using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
-using System.Text.Json.Nodes;
-using Selvage.Backend.Lean;
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Tests;
 
 /// <summary>Rules that name exceptions, without the prover: the search, the tables, the comparison of contracts and the demanded statement.</summary>

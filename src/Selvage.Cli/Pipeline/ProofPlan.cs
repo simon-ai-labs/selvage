@@ -1,9 +1,3 @@
-using Selvage.Backend.Lean;
-using Selvage.Cli.Identity;
-using Selvage.Evidence;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>

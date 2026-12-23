@@ -2,9 +2,6 @@
 // It applies to this test file only; other projects compile unchanged without the symbol.
 #define SELVAGE_SPEC_CALLS
 
-using System.Linq.Expressions;
-using System.Reflection;
-using Selvage.Contracts;
 
 namespace Selvage.Frontend.Tests;
 
