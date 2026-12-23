@@ -154,12 +154,12 @@ def aroundLoop (c : Contract) (p : Program) (fuel : Nat) (L : Loop) : VC :=
   | some (args, known), some m, some code, [it] => match it.params c.params args with
     | none => .fail
     | some (a, b) =>
-      let run := fun (same : Term) (w : SWorld) => runToVC c.params p L.head fuel ⟨m, code, L.args, L.locals, [], L.head⟩ w
-        (arriveVC L m code (.add .index (.lit 1)) same) (returnVC c p args)
+      let run := fun (equal : Term) (w : SWorld) => runToVC c.params p L.head fuel ⟨m, code, L.args, L.locals, [], L.head⟩ w
+        (arriveVC L m code (.add .index (.lit 1)) equal) (returnVC c p args)
       .assume known (assumeAll L.facts (.assume (.and (.le (.lit 0) .index) (.and (.lt .index (.lit 2147483648)) (.and (.le .index (.len (.arg a))) (.le .index (.len (.arg b))))))
         (.assume (lengthTerm (.arg a)) (.assume (lengthTerm (.arg b)) (.assume (sameKnown a b) (
           branch (.and (.lt .index (.len (.arg a))) (.lt .index (.len (.arg b)))) ⟨[], [], [], learnAll [] L.facts, []⟩ fun inside w =>
-            if inside then entriesVC c.params p it a b w fun same w => .assume (.or same sameFalse) (run same w)
+            if inside then entriesVC c.params p it a b w fun equal w => .assume (.or equal sameFalse) (run equal w)
             else .assume (.or (isNull2 a b) (.or (.not (.eq (.len (.arg a)) (.len (.arg b)))) sameTrue)) (run .ff w)))))))
   | _, _, _, _ => .fail
 

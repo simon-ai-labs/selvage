@@ -139,8 +139,8 @@ reproduced with Selvage.
 - **Changed diagnostics.** A static method that used to be open or outside the model because of a local variable, a call or an
   unchecked addition is now proven or refuted. Reasons in `SEL1101` name the method and the construct.
 - **Outside, and reported as such:**
-  - types: structs, record structs, interfaces, generic classes, strings, arrays and collections, floating point;
-  - control flow: loops and recursion (open, `SEL3001` or `SEL4010`), exception handlers, exceptions as a result;
+  - types: structs, record structs, interfaces, generic classes, strings, collections, arrays except those of [ADR-10](ADR-10-arrays-and-loops.md), floating point;
+  - control flow: recursion, and loops except the comparison of two arrays in ADR-10 (open, `SEL3001` or `SEL4010`), exception handlers, exceptions as a result;
   - calls: into .NET itself (also `ArgumentNullException.ThrowIfNull`), except to make an exception that is thrown;
     virtual calls on an object whose class is not fixed; explicit or covariant overrides; generic methods;
   - delegates: as parameters or in fields of a parameter, of another type than `Action`, `Func` or one of the assembly, or

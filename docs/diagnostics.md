@@ -6,7 +6,7 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 
 | Code | Meaning |
 |---|---|
-| SEL1001 | Unsupported construct or unsupported type in the contract. For [Spec.SameValues](structural-comparison.md) this includes open classes, recursion, unsupported fields and expansion beyond 128 fields |
+| SEL1001 | Unsupported construct or unsupported type in the contract. For [Spec.SameValues](structural-comparison.md) this includes open classes, recursion, unsupported fields, expansion beyond 128 fields, arrays that are not parameters, and a second pair of arrays |
 | SEL1002 | Disallowed call in the contract: every method, and every property except one that only returns a field of the same type. `ReferenceEquals`, `Spec.Old` and `Spec.SameValues` are allowed |
 | SEL1003 | No tried input satisfies the precondition (contradictory `Spec.Requires`) |
 | SEL1004 | Access to data outside the contract: static fields, also `static readonly` ones, and captured variables. Instance fields are read from a parameter, `this` or the result |
@@ -14,7 +14,7 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 | SEL1006 | Unsupported conversion in the contract, also a `Spec.Ensures` whose lambda parameter has another type than the return value |
 | SEL1007 | Invalid rule ID |
 | SEL1008 | Duplicate rule ID |
-| SEL1009 | Target method outside the profile: a generic method, a method of a struct, more than five parameters, a static method without parameters, a static method on values that is not visible within the assembly, or a parameter or result of another type than `bool`, `int`, `long`, an enum over `int` or `long` (not one of .NET itself) and a class of the assembly |
+| SEL1009 | Target method outside the profile: a generic method, a method of a struct, more than five parameters, a static method without parameters, a static method on values that is not visible within the assembly, or a parameter or result of another type than `bool`, `int`, `long`, an enum over `int` or `long` (not one of .NET itself) and a class of the assembly; a parameter may also be an array of `int`, `long`, such an enum or a sealed class of the assembly |
 | SEL1010 | Overloaded operator in the contract |
 | SEL1011 | `dynamic` in the contract |
 | SEL1012 | A `Spec` call is not a statement of its own at the start of the method body (in a branch, loop, lambda or local function, or after the first other statement). Only constants and local functions may stand between the clauses |

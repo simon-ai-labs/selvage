@@ -351,7 +351,7 @@ Selvage chooses a strategy by signature and body. The names are the identifiers 
   \labsheadrow\thc{Strategy} & \thc{For} & \thc{How}\\
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
-  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths. What is left is linear arithmetic.\\
+  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, two arrays compared with \code{Spec.SameValues} & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths. What is left is linear arithmetic.\\
 \end{labstable}
 
 \subsection{Outside the automation}
@@ -362,8 +362,8 @@ shown, or \code{SEL1101} if the method is outside the model:
 \begin{itemize}
   \item division, and anything about a product of two variables beyond its equality with the same
         product;
-  \item loops, recursion, calls into .NET and into other assemblies, exception handlers;
-  \item structs, interfaces, strings, arrays, collections and floating point;
+  \item loops other than the comparison of two arrays with \code{Spec.SameValues}, recursion, calls into .NET and into other assemblies, exception handlers;
+  \item structs, interfaces, strings, other arrays, collections and floating point;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.
 \end{itemize}
@@ -371,7 +371,7 @@ shown, or \code{SEL1101} if the method is outside the model:
 Outside the model, reported as \code{SEL1101} or already in the contract, are structs, interfaces,
 strings, collections, \code{Func} parameters, calls into .NET, type patterns, equality of two records,
 static fields and exceptions as a result. The full list is in
-\repodoc{adr/ADR-05-objects-enums-lambdas.md}.
+\repodoc{adr/ADR-05-objects-enums-lambdas.md}; arrays are described in \repodoc{adr/ADR-10-arrays-and-loops.md}.
 
 \begin{labswarn}[Open means blocked]
 Whatever the automation does not cover stays open and is reported as open. An open proof blocks
@@ -382,7 +382,7 @@ the build exactly like a refuted one.
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (sixteen), \code{samples/Native} (five), \code{samples/Payments} (three),
+(six), \code{samples/Programs} (sixteen), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (four),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -720,7 +720,7 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Practical notes}
 
 \begin{itemize}
-  \item Keep verified methods small and free of loops. Every branch, also in a called method,
+  \item Keep verified methods small, and free of loops other than the comparison of two arrays. Every branch, also in a called method,
         multiplies the paths of the proof.
   \item Say with \code{Spec.Old} which fields stay as they are. A field that no clause mentions may change.
   \item Use \code{checked} arithmetic. The range proof is part of the strategy, and overflow is
@@ -740,7 +740,7 @@ public static long ApplyDiscount(long amount, long discount)
   \item Whatever lies outside the three strategies stays open and blocks the build.
   \item Only \code{net11.0} in Release is verified.
   \item \code{SEL1003} rests on a search over trial inputs, not on a proof of unsatisfiability.
-  \item Loops, structs, strings, collections, calls into .NET and floating point are not covered.
+  \item Loops other than the comparison of two arrays, structs, strings, collections, calls into .NET and floating point are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
   \item The author has not signed the packages; they carry the repository signature of nuget.org.
   \item A required rule is protected by a file in the project; there is no approval authority
