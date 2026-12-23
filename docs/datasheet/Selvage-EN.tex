@@ -415,7 +415,7 @@ When several are present, exit code 4 takes precedence over 2, and 2 over 3.
   Disallowed second dispatch in a workflow & \code{SEL2001} with the inputs, the actual and the expected value, and the shortest event sequence from the initial state.\\
   Call that is not allowed in a contract & \code{SEL1002} at the position in the expression.\\
   Not proven that any input satisfies the precondition & \code{SEL1003}.\\
-  Method outside the automation & \code{SEL3001} with the clauses that could not be shown. No counterexample is invented.\\
+  Method outside the automation & \code{SEL3001} with the clauses that could not be shown and, where the method branches, a path on which each is open. No counterexample is invented.\\
   Fixed limit of Lean reached, steps or memory (4096 MB) & \code{SEL3002}. A larger time budget does not help.\\
   Required rule removed & \code{SEL4003}, when \code{selvage.required.json} names it.\\
 \end{labstable}

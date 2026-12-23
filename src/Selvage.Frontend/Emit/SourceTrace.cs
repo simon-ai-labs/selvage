@@ -119,6 +119,9 @@ namespace Selvage.Frontend.Emit
             return trace;
         }
 
+        /// <summary>The paths through the method, for a message about a rule that is not shown on all of them.</summary>
+        public SourcePath Paths(Ir.IrRule rule) => SourcePath.Whole(rule, method, body);
+
         private static IBlockOperation? Body(IMethodSymbol method, Compilation compilation)
             => method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is { } syntax && compilation.ContainsSyntaxTree(syntax.SyntaxTree)
                 && compilation.GetSemanticModel(syntax.SyntaxTree).GetOperation(syntax) is IMethodBodyOperation whole ? whole.BlockBody ?? whole.ExpressionBody : null;
@@ -749,7 +752,7 @@ namespace Selvage.Frontend.Emit
             return member is null ? value + " (no name in " + type.Name + ")" : member.Name + " (" + value + ")";
         }
 
-        private static Place At(SyntaxNode node)
+        internal static Place At(SyntaxNode node)
         {
             var span = node.GetLocation().GetLineSpan();
             var text = string.Join(" ", node.ToString().Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));

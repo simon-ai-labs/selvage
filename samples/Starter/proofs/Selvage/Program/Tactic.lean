@@ -407,7 +407,8 @@ macro "sel_terms" : tactic => `(tactic| (
        first
          | omega
          -- A second round: what simplified the operands of a quotient lets the quotient itself be simplified.
-         | (try sel_ranges at *
+         | (sel_quotients
+            try sel_ranges at *
             try sel_ranges at *
             sel_facts
             omega))

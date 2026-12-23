@@ -188,7 +188,20 @@ public sealed record SecondKernelCheck
 /// <summary>What stayed open. It only serves the message.</summary>
 /// <param name="Return">It is not shown that the method returns for every admitted input.</param>
 /// <param name="Clauses">The postconditions that are not shown.</param>
-public sealed record OpenParts([property: JsonRequired] bool Return, [property: JsonRequired] List<SourcePlace> Clauses);
+public sealed record OpenParts([property: JsonRequired] bool Return, [property: JsonRequired] List<OpenClause> Clauses)
+{
+    /// <summary>A path on which it is not shown that the method returns.</summary>
+    public OpenPath? Path { get; init; }
+}
+
+/// <summary>A postcondition that is not shown, with a path on which it is not, if the source text names one.</summary>
+public sealed record OpenClause([property: JsonRequired] SourcePlace Place, OpenPath? Path);
+
+/// <summary>A path through the method: its decisions in order, and the line at which it leaves the method if it was followed that far.</summary>
+public sealed record OpenPath([property: JsonRequired] List<OpenStep> Steps, int? End);
+
+/// <summary>A decision and how it went, for example <c>is true</c>.</summary>
+public sealed record OpenStep([property: JsonRequired] SourcePlace Place, [property: JsonRequired] string Outcome);
 
 /// <summary>A place in the source text.</summary>
 public sealed record SourcePlace(string File, int Line, int Column, string Text);

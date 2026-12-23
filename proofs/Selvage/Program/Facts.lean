@@ -241,6 +241,11 @@ elab "sel_facts" : tactic => withMainContext do
               ← mkDecideProof (← mkEq p (← mkAppM ``HPow.hPow #[toExpr (2 : Int), toExpr k])), hm, hy, hlt])
       | _ => pure ()
 
+/-- Fails if nothing on the path divides by an unknown number or takes the bits of one. -/
+elab "sel_quotients" : tactic => do
+  unless ((← known).foldl (fun f h => opaqueTerms h f) #[]).any fun e => e.getAppFn.isConstOf ``Int.tdiv || e.getAppFn.isConstOf ``Selvage.bitAnd do
+    throwError "no quotient"
+
 /-- The variables of which a remainder is taken. -/
 private partial def reduced (e : Lean.Expr) (found : Array (Lean.Expr × Lean.Expr)) : Array (Lean.Expr × Lean.Expr) :=
   let found := e.getAppArgs.foldl (fun f a => reduced a f) found

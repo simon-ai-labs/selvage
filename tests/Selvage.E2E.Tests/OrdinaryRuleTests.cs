@@ -108,20 +108,119 @@ public sealed class OrdinaryRuleTests
                 [Verify] public static long Area(int a, int b)
                 {
                     Spec.Requires(a >= 0 && b >= 0);
-                    Spec.Ensures((long r) => r == (long)a * b);
+                    Spec.Ensures((long r) => r == (long)(a - b) * (a - b));
                     Spec.Ensures((long r) => r >= 0L);
-                    return (long)a * b;
+                    return (long)(a - b) * (a - b);
                 }
             """);
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
         var line = run.Out.Split('\n').Single(l => l.Contains("SEL3001", StringComparison.Ordinal));
         StringAssert.Contains(line, "not shown is (long r) => r >= 0L in ");
-        Assert.DoesNotContain("(long r) => r == (long)a * b", line, "The clause that was shown is not named.");
+        Assert.DoesNotContain("(long r) => r == (long)(a - b) * (a - b)", line, "The clause that was shown is not named.");
         StringAssert.Contains(line, "inputs tried violates the rule, which proves nothing.");
         foreach (var inner in new[] { "omega", "hull", "Lean", "simp" })
         {
             Assert.DoesNotContain(inner, line);
         }
+    }
+
+    private const string OpenOnAPath = """
+            [Verify] public static long Area(int a, int b)
+            {
+                Spec.Ensures((long r) => r >= 0L);
+                Spec.Ensures((long r) => r == 0L || a > 0);
+                if (a <= 0)
+                    return 0L;
+                var least = 1;
+                if (b < least)
+                {
+                    return 0L;
+                }
+
+                return (long)(a - b) * (a - b);
+            }
+
+            [Verify] public static long Choice(int kind, int a, int b)
+            {
+                Spec.Requires(a >= 0 && b >= 0);
+                Spec.Ensures((long r) => r >= 0L);
+                switch (kind)
+                {
+                    case 1: return a;
+                    case 2: return (long)(a - b) * (a - b);
+                    default: return b;
+                }
+            }
+
+            [Verify] public static int Returns(bool scale, int a, int b)
+            {
+                Spec.Requires(a >= 0 && a <= 60000 && b >= 0 && b <= 60000 - a);
+                Spec.Ensures((int r) => true);
+                return scale ? checked(a * b) : a;
+            }
+
+            [Verify] public static long Straight(int a, int b)
+            {
+                Spec.Requires(a >= 0 && b >= 0);
+                Spec.Ensures((long r) => r >= 0L);
+                return (long)(a - b) * (a - b);
+            }
+        """;
+
+    [TestMethod]
+    public async Task OpenProofNamesThePathOnWhichItIsOpen()
+    {
+        var (run, results) = await VerifyAsync(OpenOnAPath);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        Assert.IsTrue(results.Values.All(r => r.Code == Codes.ProofOpen), run.ToString());
+        var lines = Class(OpenOnAPath).Split('\n').ToList();
+        int Line(string text) => lines.FindIndex(l => l.Contains(text, StringComparison.Ordinal)) + 1;
+
+        var area = results["Area"].Reason;
+        StringAssert.Contains(area, $"({Line("r >= 0L")},22) on the path where a <= 0 is false (line {Line("a <= 0")}) and b < least is false (line {Line("b < least")}), up to line {Line("return (long)(a - b) * (a - b);")}. None of the ");
+        Assert.DoesNotContain("r == 0L || a > 0", area, "The clause that was shown is not named.");
+        StringAssert.Contains(results["Choice"].Reason, $" on the path where case 2: is matched (line {Line("case 2:")}), up to line {Line("case 2:")}. ");
+        StringAssert.Contains(results["Returns"].Reason, $"another exception on the path where scale is true (line {Line("scale ?")}), up to line {Line("scale ?")}. ");
+        Assert.DoesNotContain("on the path", results["Straight"].Reason, "A method without a decision has one path.");
+        foreach (var inner in new[] { "omega", "hull", "Lean", "simp" })
+        {
+            Assert.DoesNotContain(inner, run.Out);
+        }
+    }
+
+    [TestMethod]
+    public async Task PathOfARuleAboutObjectsReadsFieldsTheRuleDoesNotName()
+    {
+        const string source = """
+            using Selvage;
+
+            namespace Ordinary;
+
+            public sealed class Order
+            {
+                private bool _closed;
+                private long _total;
+                public Order? Previous;
+
+                [Verify] public void Add(int count, int price)
+                {
+                    Spec.Requires(count >= 0 && price >= 0);
+                    Spec.Ensures(() => _total >= 0L || Spec.Old(_total) != 0L);
+                    if (_closed) return;
+                    if (Previous != null) { _total = 1L; return; }
+                    if (_total != 0L) return;
+                    _total = (long)(count - price) * (count - price);
+                }
+            }
+            """;
+        var fixture = Fixture.Create("Ordinary", source);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        StringAssert.Contains(E2E.ReadResult(outDir).Results.Single().Reason,
+            "on the path where _closed is false (line 15) and Previous != null is false (line 16) and _total != 0L is false (line 17). None of the ");
     }
 }
