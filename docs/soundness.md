@@ -46,7 +46,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   `System.Reflection.Emit.OpCodes` by a test; self-tests in `proofs/Selvage/Cil/Examples.lean` cover
   overflow, stuck and rejected bodies; `Conformance.lean` runs 1576 cases from the IL tests of the .NET
   runtime and 156 own cases through decoder and semantics, and a unit test runs the same bytes on the
-  .NET runtime, once compiled without optimisation and once with it. Every instruction of the profile has at least one case. `ConformanceRuns.lean` runs 160 valid whole programs
+  .NET runtime, once compiled without optimisation and once with it. Every instruction of the profile has at least one case. `Program/Conformance.lean` does the same for the instructions only the model of programs knows: 975 cases from the IL tests and 203 own ones about unsigned numbers, division, shifts and conversions. `ConformanceRuns.lean` runs 160 valid whole programs
   (1280 runs, also on the .NET runtime) and 240 damaged ones (960 runs; 71 of them are still valid code), and compares them with an independent
   interpreter (`eng/conformance/programs.py`); 80 further bodies have to be refused. All these are samples, not a proof.
   `ConformanceLaws.lean` proves for all values what the instructions compute and refuse, in terms of integers, and that

@@ -209,6 +209,8 @@ public sealed class StructuralComparisonTests
     [TestMethod]
     [DataRow("Open[]", "Open[]", DisplayName = "class that can have derived ones")]
     [DataRow("bool[]", "bool[]")]
+    [DataRow("byte[]", "byte[]")]
+    [DataRow("uint[]", "uint[]")]
     [DataRow("string[]", "string[]")]
     [DataRow("int[][]", "int[][]")]
     [DataRow("int[,]", "int[*,*]")]
