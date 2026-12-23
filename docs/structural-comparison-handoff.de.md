@@ -1,6 +1,22 @@
 # Übergabe für den nächsten Agenten – Objekt- und Listenvergleiche mit Selvage und Lean
 
-## Auftrag und Ausgangspunkt
+## Umsetzung in [PR #68](https://github.com/simon-ai-labs/selvage/pull/68)
+
+Die folgenden Punkte ersetzen den ursprünglichen Arbeitsplan weiter unten. Ausgangspunkt ist Main bei `912c992`.
+Der Merge von `claude/admiring-albattani-cfvdi4` bei `14c95ff` enthält die Listen-, LINQ- und Zählbeweise.
+
+| Issue | Einstieg für die Prüfung |
+|---|---|
+| #63 | [Speicherlayout im Vertrag](../spec/contract-ir-v1.md) und `AssemblyInspector.StorageMismatch` vor Beweis und Wiederverwendung |
+| #64 | `Manifests.SamePositions` prüft die Positionen bis Count, unabhängig von der Kapazität |
+| #65 | `Manifests.SameSequence` führt den tatsächlich gebundenen Vergleicher aus. Signatur, Assembly und Laufzeitdateien fließen in die Prüfung ein |
+| #66 | `Manifests.RecentFirst` vergleicht zwei umgekehrt durchlaufene int-Arrays. [ADR-13](adr/ADR-13-finite-traversal.md) begrenzt die Aussage auf diesen endlichen Fall |
+| #67 | `Manifests.SameContents` vergleicht Häufigkeiten. [ADR-12](adr/ADR-12-lists-comparers-any-order.md) beschreibt den Permutationsbeweis |
+
+Die Beispiele stehen in [Manifests.cs](../samples/Reconciliation/Manifests.cs). Die [Annahmen A16 und A19](assumptions.md)
+bleiben Teil der Prüfung. Allgemeine Iteratoren, Sortierung, konkurrierende Änderungen und beliebige eigene Vergleicher sind nicht abgedeckt.
+
+## Ursprünglicher Auftrag und Ausgangspunkt
 
 Ziel ist ein kurzer C#-Vertrag in einer mit `[Verify]` markierten Methode. Selvage soll die Aussage für die tatsächlich kompilierte Methode gegen deren DLL prüfen. Die Anwendung schreibt keinen eigenen Lean-Beweis.
 

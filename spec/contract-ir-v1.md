@@ -26,6 +26,14 @@ rule) is recorded as `contractSha256` in the derived required set and in every p
 
 ## Observation
 
+A structural comparison of objects also carries `storage`, an ordinally sorted array of layouts.
+Each layout contains the metadata name `owner` and a `fields` object mapping every instance field name to
+its type. Primitive names use CLR spelling such as `System.Int32`. Other types use `[Assembly]Namespace.Type`
+and nested names use `/`. Empty classes have an empty field map. Each owner is recorded once, including
+children and collection element classes. Explicit field projections add no layout. The contract digest
+includes these layouts. Before evidence is accepted the CLI independently enumerates the corresponding
+DLL types and requires the same field sets. Existing object comparisons without this information need fresh evidence.
+
 A rule whose method is an instance method, has a class, an array or a list as parameter or a class as result, or returns nothing carries `observe`.
 A `param` node then means the observation with that index, not the parameter of the method. A rule without
 `observe` has the same text and the same digest as before.

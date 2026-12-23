@@ -69,8 +69,11 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   defined in `Rule.lean`, and arrays, lists and their instructions in `Model.lean`; both are trusted ([ADR-10](adr/ADR-10-arrays-and-loops.md),
   [ADR-12](adr/ADR-12-lists-comparers-any-order.md)). The theorems in `Loop.lean` and `Count.lean` are proven, and where a loop starts and which method
   counts is only a guess that Lean checks. That equal numbers mean "the same in some order" is proven as well (`anyOrder_iff`).
-- **Four methods of .NET are described, not executed.** `List<T>.Count`, its indexer, `EqualityComparer<T>.Create` and `Enumerable.SequenceEqual` are
-  in the model as their sources say (A19). The comparer's own method is executed. Every other method of .NET stays unknown.
+- **Framework behavior is assumed.** `List<T>.Count`, its indexer, `EqualityComparer<T>.Create`, `Enumerable.SequenceEqual` and `Enumerable.Reverse<int>(int[])` are
+  in the model as their sources say (A19). Lean executes the supplied comparer. The [finite traversal](adr/ADR-13-finite-traversal.md)
+  uses an integer array on each side and a checked instruction pattern. Its loop, termination and disposal are
+  modeled in `Finite.lean`. The correspondence to framework code, including the empty-array shortcut, is trusted.
+  Changing the verifier's CoreLib or LINQ binary changes the generated proof file. Deployment still has to preserve these semantics.
 - **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor
   would refuse. What is needed is a `Spec.Requires`, and nobody checks it at the caller. A field that no clause mentions may change.
 - **One kernel in a build, two in a release.** In a build the kernel of Lean checks each proof when it checks the proof file. `selvage accept`,
@@ -120,8 +123,8 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   arguments (static state, time, environment) can behave differently elsewhere. A library that is missing next
   to the DLL is reported as a failed search (`SEL4010`), not as a counterexample.
 - **Coverage.** The models contain `int32` and `int64` arithmetic, comparisons, branches, local variables, classes with their
-  fields, calls within the assembly, `new` and lambdas made in the method. Exception handlers, structs, strings, collections,
-  calls into .NET and floating point are outside and are reported as `SEL1101`, never proven. The complete list is in
+  fields, calls within the assembly, `new` and lambdas made in the method. Exception handlers, structs, strings, other collections,
+  other calls into .NET and floating point are outside and are reported as `SEL1101`, never proven. The complete list is in
   [ADR-05](adr/ADR-05-objects-enums-lambdas.md).
 - **Overrides.** A rule at a virtual method says nothing about an override in a subclass.
 - **Code before the method.** A static constructor (unless the type is `beforefieldinit`, as for plain

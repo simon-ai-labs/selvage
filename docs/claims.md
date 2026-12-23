@@ -40,10 +40,10 @@ in addition, at least one admissible input per rule confirmed on the DLL.
 - For a rule about objects: nothing about fields that no clause mentions, and nothing about whether callers pass objects
   that satisfy the precondition. A constructor does not guarantee anything about a parameter.
 - For `Spec.SameValues`: nothing about `Equals`, `GetHashCode` or `==` of the class, and nothing about whether two objects
-  share a child. That it names every stored field is an assumption (A16 in [assumptions.md](assumptions.md)).
+  share a child. The CLI compares the declared layout to complete DLL storage. Translation into the rule remains an assumption (A16 in [assumptions.md](assumptions.md)).
 - For `Spec.SameValues` and `Spec.SameValuesInAnyOrder` on two arrays or lists: nothing about a span or an `IEnumerable<T>` with the same content, about
   sorting, about the hash function of a comparer, or about a loop in a caller ([ADR-10](adr/ADR-10-arrays-and-loops.md), [ADR-12](adr/ADR-12-lists-comparers-any-order.md)).
-  That the four methods of .NET in such a proof behave as their sources say is an assumption (A19).
+  The [finite reverse traversal](adr/ADR-13-finite-traversal.md) covers two int arrays. Framework behavior remains an assumption (A19).
 - Observations (business examples, counterexample search) can refute a rule but never prove one.
 - For `[Transition]` the theorem holds for every single transition (every pair of state and
   action), not as a theorem about whole event sequences. States that `Spec.State` excludes are not covered; that the workflow

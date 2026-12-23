@@ -47,7 +47,8 @@ compiler emits in [dotnet/roslyn](https://github.com/dotnet/roslyn) and in compi
 - **Counterexamples.** The search makes lists as it makes arrays: null, up to three entries, the same list twice, equal lists with one place changed.
 - **Covered:** `for` and `while` with an index over a `List<T>`; `SequenceEqual` on two arrays or two lists with a comparer that the method makes with
   `EqualityComparer<T>.Create` from a method or a lambda without captured variables; in any order, a loop that compares the numbers of a counting method.
-- **Still outside:** `foreach` over a list; `SequenceEqual` without a comparer, or with one from a field or a parameter; on arrays the call `a.SequenceEqual(b, …)`,
+- **Later extension.** [ADR-13](ADR-13-finite-traversal.md) covers the two-argument overload for a pair of finite reverse iterators over int arrays.
+- **Outside ADR-12:** `foreach` over a list; `SequenceEqual` without a comparer, or with one from a field or a parameter; on arrays the call `a.SequenceEqual(b, …)`,
   which the compiler binds to `MemoryExtensions` (write `Enumerable.SequenceEqual(a, b, …)`); LINQ such as `All`, `Count` and `Order`; sorting; spans and `IEnumerable<T>`;
   a list as a result, in a field, or changed by the method; a list against an array; more than one pair in a rule.
 - **Evidence.** The digest of the library changes, so every rule is proven again. The contract format gets `anyOrder` and the list types; a

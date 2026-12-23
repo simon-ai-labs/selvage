@@ -167,16 +167,18 @@ listed SDK 11.0.101 and runtime 11.0.1. The repo [lock](../eng/toolchain.lock.js
    order in the emitted list. This removes a linear scan on every insertion. Hashing still walks a path.
 3. **Assembly binding.** [ProgramExtractor](../src/Selvage.Backend.Lean/ProgramExtractor.cs)
    resolves named fields via [TypeDefinition.GetFields](https://github.com/dotnet/runtime/blob/v11.0.0/src/libraries/System.Reflection.Metadata/src/System/Reflection/Metadata/TypeSystem/TypeDefinition.cs)
-   and adds their tokens even if the method never reads them. Missing storage blocks extraction.
-   The binder's enumeration of the source fields remains part of the trust boundary. The proof covers
-   the emitted observations. It cannot certify that the frontend discovered all storage.
+   and adds their tokens even if the method never reads them. For each structural owner the CLI
+   independently checks the full set of instance field names and types against the contract, including
+   empty types and private backing fields. A mismatch blocks proof generation and reuse (SEL1101).
+   The choice of owners, metadata decoding and translation to observations remain trusted (A16).
+   An explicit projection only requires its named fields.
 4. **Lean.** The marker expands to existing null checks, conditionals, conjunctions and scalar equality.
    [Rule.lean](../proofs/Selvage/Program/Rule.lean) quantifies over admissible arguments and heaps.
    [Symbolic.lean](../proofs/Selvage/Program/Symbolic.lean) tracks whether each expression is defined.
    Conditional guards make a missing child below null harmless only on a skipped branch.
    [Conditions.lean](../proofs/Selvage/Program/Conditions.lean) connects the symbolic conditions to
    the obligation. The change to symbolic execution and its soundness proof is described below.
-   The statement of the obligation, execution model, toolchain lock and allowed axioms are unchanged.
+   The collection extensions change the execution model. The toolchain lock and allowed axioms are unchanged.
 5. **Collections.** [List](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Private.CoreLib/src/System/Collections/Generic/List.cs)
    has storage, logical size and a version. Equality of backing storage would depend on capacity and
    mutation history. [Enumerable.SequenceEqual](https://github.com/dotnet/runtime/blob/v11.0.1/src/libraries/System.Linq/src/System/Linq/SequenceEqual.cs)
@@ -249,6 +251,20 @@ only the Lean library differed (2026-12-23).
 Both proofs list only `Classical.choice`, `Quot.sound` and `propext`. The console application passed
 7,212 runtime checks. These results describe the two methods and this application. They give no
 speedup estimate for other methods.
+
+## Finite traversal
+
+For two non-null `int[]` parameters the following body also establishes ordered `Spec.SameValues`.
+
+```csharp
+return Enumerable.SequenceEqual(Enumerable.Reverse(expected), Enumerable.Reverse(actual));
+```
+
+[ADR-13](adr/ADR-13-finite-traversal.md) describes the exact Release instruction sequence, termination
+and disposal. The CLI binds the framework assembly identities and records hashes of the verification
+runtime in the generated proof file. Lists represent entries from zero up to Count, regardless of capacity.
+Use ordinary lists with valid storage. Aliases are allowed. No thread or callback may modify the
+collections or their elements during comparison. The LINQ path assumes no derived list replaces interface methods.
 
 ## What remains
 

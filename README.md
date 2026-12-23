@@ -149,7 +149,7 @@ For example, `Spec.Ensures((bool same) => same == Spec.SameValues(a, b));` speci
 comparer in [Reconciliation](samples/Reconciliation). The application passes it to `SequenceEqual`.
 `SameLines` there compares two arrays of any length with the same line of contract, and its loop is proven
 ([ADR-10](docs/adr/ADR-10-arrays-and-loops.md)). `Manifests` does the same for a `List<T>`: with an index, with `SequenceEqual` and the comparer that is
-passed, and in any order ([ADR-12](docs/adr/ADR-12-lists-comparers-any-order.md)). Sorting is covered by runtime checks only. Build the SDK from this checkout
+passed, and in any order ([ADR-12](docs/adr/ADR-12-lists-comparers-any-order.md)). `RecentFirst` compares two finite reverse iterators on `int[]` ([ADR-13](docs/adr/ADR-13-finite-traversal.md)). Sorting is covered by runtime checks only. Build the SDK from this checkout
 for this example. The published package 1.0.0 does not contain the marker.
 
 A clause may use:
@@ -287,7 +287,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 - Whatever lies outside the three strategies stays open and blocks the build.
 - Only `net11.0` in Release is verified ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - `[Verify]` accepts non-generic static and instance methods with `bool`, `int`, `long`, enums over `int` or `long`, and classes and records of the same assembly. An enum may also come from another assembly whose DLL lies next to the verified one, but not from .NET itself; the evidence is then bound to the bytes of that DLL too. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. A proof about an object covers every value of its fields, also those its constructor would refuse, `null` for every parameter, and two parameters that are the same object.
-- Outside are structs, interfaces, strings, collections, arrays and lists other than parameters of `int`, `long`, enums or sealed classes, `Func` parameters, calls into .NET except the four of [ADR-12](docs/adr/ADR-12-lists-comparers-any-order.md), type patterns, equality of two records, static fields and exceptions as a result. The full list is in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md). [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
+- Outside are structs, interfaces, strings, collections, arrays and lists other than parameters of `int`, `long`, enums or sealed classes, `Func` parameters, calls into .NET except the methods of [ADR-12](docs/adr/ADR-12-lists-comparers-any-order.md) and [ADR-13](docs/adr/ADR-13-finite-traversal.md), type patterns, equality of two records, static fields and exceptions as a result. The full list is in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md). [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
 - A rule at a virtual method is about its own body, not about an override in a subclass.
 - `SEL1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
 - The CIL model covers `int` and `long` arithmetic, comparisons, branches, local variables, objects, and calls within the assembly. Exception handlers and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
