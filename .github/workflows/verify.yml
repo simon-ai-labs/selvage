@@ -1,4 +1,5 @@
-# Two stages: fast tests without the verifier, then the full evidence in the verifier image.
+# Fast tests without the verifier, then the full evidence in the verifier image: the acceptance runs and three
+# parts of the end-to-end tests side by side. The job proofs passes only if every one of them did.
 name: verify
 
 on:
@@ -29,10 +30,10 @@ jobs:
       - name: Every test project ran and nothing was skipped
         run: python3 eng/ci/check_tests.py artifacts/tests --elsewhere Selvage.E2E.Tests
 
-  proofs:
+  acceptance:
     needs: tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the verifier image
@@ -51,15 +52,69 @@ jobs:
             # The small samples use the SDK package, as a user project does.
             dotnet pack pack/Selvage.Sdk -c Release -o artifacts/packages -v q -nologo
             bash samples/Refuted/Acceptance/run.sh'
-      - name: Coverage of unit and end-to-end tests (at least 90 % lines and branches)
+      - name: Coverage of the unit tests
         run: |
           docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work selvage-verifier \
-            bash eng/coverage/run.sh
+            bash eng/coverage/run.sh --part unit
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: selvage-evidence
+          name: acceptance-logs
+          path: artifacts/acceptance/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: coverage-unit
           path: |
-            artifacts/acceptance/
             artifacts/coverage/**/*.cobertura.xml
             artifacts/coverage/**/*.trx
+          if-no-files-found: error
+
+  e2e:
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      # Every part runs to its end, so that one run names all failures.
+      fail-fast: false
+      matrix:
+        part: [e2e-1, e2e-2, e2e-3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build the verifier image
+        run: docker build -f eng/docker/Dockerfile.verifier -t selvage-verifier .
+      - name: End-to-end tests of this part
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          docker run --rm --user "$(id -u)" -e HOME=/tmp -v "$PWD:/work" -w /work selvage-verifier \
+            bash eng/coverage/run.sh --part "$PART"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: coverage-${{ matrix.part }}
+          path: |
+            artifacts/coverage/**/*.cobertura.xml
+            artifacts/coverage/**/*.trx
+          if-no-files-found: error
+
+  proofs:
+    needs: [tests, acceptance, e2e]
+    # GitHub counts a skipped job as passed for the ruleset. This one always runs and fails unless every job before it succeeded.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Every job before this one succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "tests, acceptance, e2e: $RESULTS"
+          [ "$RESULTS" = "success success success" ]
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: coverage-*
+          path: artifacts/coverage
+      - name: Coverage of unit and end-to-end tests together (at least 90 % lines and branches)
+        run: bash eng/coverage/run.sh --evaluate

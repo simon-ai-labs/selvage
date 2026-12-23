@@ -1,16 +1,27 @@
 #!/usr/bin/env bash
 # Measures the coverage of all test projects and checks the thresholds (90 % lines, 90 % branches).
 #
-#   eng/coverage/run.sh [--unit-only]
+#   eng/coverage/run.sh                  everything on one machine: all tests, then the thresholds
+#   eng/coverage/run.sh --unit-only      only the unit tests; coverage is printed, nothing is enforced
+#   eng/coverage/run.sh --part <part>    only the tests of one part: unit, e2e-1, e2e-2 or e2e-3
+#   eng/coverage/run.sh --evaluate       no tests: checks the results of all parts in artifacts/coverage
 #
-# Without an option the end-to-end tests run as well; they need the real verifier (.NET SDK 11, Lean)
-# and fail if it is missing. With --unit-only coverage is only measured and nothing is
-# enforced, because the thresholds apply to component and end-to-end tests together.
-# Run from the repository root. Exit code 0 only if all tests pass and the
+# The end-to-end tests need the real verifier (.NET SDK 11, Lean) and fail if it is missing. CI runs the
+# parts on machines of their own and then evaluates their results together, because the thresholds apply
+# to unit and end-to-end tests together. Whoever runs the parts has to make sure that all four succeeded.
+# Run from the repository root. Exit code 0 only if all tests pass and, where they are checked, the
 # thresholds are met.
 set -u
-unit_only=0
-[ "${1:-}" = "--unit-only" ] && unit_only=1
+usage() { echo "Usage: eng/coverage/run.sh [--unit-only | --part unit|e2e-1|e2e-2|e2e-3 | --evaluate]" >&2; exit 2; }
+mode=all
+part=""
+case "${1:-}" in
+  "") [ $# -eq 0 ] || usage ;;
+  --unit-only) [ $# -eq 1 ] || usage; mode=unit-only ;;
+  --part) [ $# -eq 2 ] || usage; mode=part; part=$2 ;;
+  --evaluate) [ $# -eq 1 ] || usage; mode=evaluate ;;
+  *) usage ;;
+esac
 out=artifacts/coverage
 min_line=${COVERAGE_MIN_LINE:-90}
 min_branch=${COVERAGE_MIN_BRANCH:-90}
@@ -19,28 +30,55 @@ python=""
 for candidate in python3 python; do "$candidate" -c "" > /dev/null 2>&1 && python=$candidate && break; done
 [ -n "$python" ] || { echo "Error: Python is missing." >&2; exit 4; }
 
-projects="tests/Selvage.Tests tests/Selvage.Frontend.Tests tests/Filing/Selvage.Filing.Tests"
-[ $unit_only -eq 0 ] && projects="$projects tests/Selvage.E2E.Tests"
+unit="tests/Selvage.Tests tests/Selvage.Frontend.Tests tests/Filing/Selvage.Filing.Tests"
+e2e="tests/Selvage.E2E.Tests"
 
-rm -rf "$out"
+# The classes of the first two end-to-end parts, chosen so that the parts take about equally long. The third
+# part is every class not named here, so a new class always runs.
+e2e_1="BuildTests CatalogModeTests"
+e2e_2="InitTests OrdinaryRuleTests VerifyTests ReuseTests"
+filter=""
+only() { for class in "$@"; do filter="${filter:+$filter|}FullyQualifiedName~.$class."; done; }
+except() { for class in "$@"; do filter="${filter:+$filter&}FullyQualifiedName!~.$class."; done; }
+
+projects="$unit $e2e"
+[ $mode = unit-only ] && projects=$unit
+[ $mode = evaluate ] && projects=""
+if [ $mode = part ]; then
+  case "$part" in
+    unit) projects=$unit ;;
+    # shellcheck disable=SC2086 # one argument per class
+    e2e-1) projects=$e2e; only $e2e_1 ;;
+    # shellcheck disable=SC2086
+    e2e-2) projects=$e2e; only $e2e_2 ;;
+    # shellcheck disable=SC2086
+    e2e-3) projects=$e2e; except $e2e_1 $e2e_2 ;;
+    *) usage ;;
+  esac
+fi
+
+[ $mode = evaluate ] || rm -rf "$out"
 fail=0
 for project in $projects; do
   echo "== $project"
   # The console logger names every failed test with its message even at -v q; a TRX file per
   # project keeps the full results next to the coverage files.
-  dotnet test "$project" -c Release -nologo -v q \
+  dotnet test "$project" -c Release -nologo -v q ${filter:+--filter "$filter"} \
     --logger "console;verbosity=normal" --logger "trx;LogFilePrefix=$(basename "$project")" \
     --collect "Code Coverage;Format=cobertura" --results-directory "$out" || fail=1
 done
 [ $fail -eq 0 ] || { echo "Coverage: not evaluated because tests failed." >&2; exit 1; }
 # Payments.Tests tests sample code and is not measured; the job tests runs it.
 elsewhere="--elsewhere Payments.Tests"
-[ $unit_only -eq 1 ] && elsewhere="$elsewhere --elsewhere Selvage.E2E.Tests"
+[ $mode = unit-only ] || [ "$part" = unit ] && elsewhere="$elsewhere --elsewhere Selvage.E2E.Tests"
+case "$part" in e2e-*) for project in $unit; do elsewhere="$elsewhere --elsewhere $(basename "$project")"; done ;; esac
+# shellcheck disable=SC2086 # several options
 "$python" eng/ci/check_tests.py "$out" $elsewhere || { echo "Coverage: not evaluated because tests are missing." >&2; exit 1; }
 
-if [ $unit_only -eq 1 ]; then
-  "$python" eng/coverage/summary.py "$out" --files --min-line 0 --min-branch 0
-  echo "Note: measured without end-to-end tests; the thresholds were not checked."
-else
-  "$python" eng/coverage/summary.py "$out" --files --min-line "$min_line" --min-branch "$min_branch"
-fi
+case $mode in
+  part) echo "Coverage: recorded for the part $part; the thresholds are checked over all parts together." ;;
+  unit-only)
+    "$python" eng/coverage/summary.py "$out" --files --min-line 0 --min-branch 0
+    echo "Note: measured without end-to-end tests; the thresholds were not checked." ;;
+  *) "$python" eng/coverage/summary.py "$out" --files --min-line "$min_line" --min-branch "$min_branch" ;;
+esac
