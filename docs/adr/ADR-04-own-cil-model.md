@@ -1,12 +1,11 @@
 # ADR-04 - Own CIL model in Lean instead of LeanCIL
 
-**Status:** proposed, implemented on the branch `feat/own-cil-model`. The acceptance run in step 8
-passed natively on Windows with the real prover on 2026-12-21; the run in the Linux image is still
-open. It replaces [ADR-02](ADR-02-cil-binding.md).
+**Status:** accepted and implemented. The acceptance run in step 8 passed natively on Windows with the
+real prover on 2026-12-21; in the Linux image the job `proofs` runs it for every pull request. It replaces [ADR-02](ADR-02-cil-binding.md).
 
 ## Context
 
-Sizzle proves a rule about the compiled method. Up to now LeanCIL (NethermindEth, pinned
+Selvage proves a rule about the compiled method. Up to now LeanCIL (NethermindEth, pinned
 revision `c0e6d185…`) supplies three things for this: the extractor that reads the method out of
 the DLL, the Lean model of what the CIL instructions mean, and the symbolic execution the
 generated proofs run on. Consequences of that:
@@ -16,27 +15,27 @@ generated proofs run on. Consequences of that:
 - Only `net11.0` Release assemblies are accepted, because that is what LeanCIL accepts (ADR-02).
 - The first verification on a machine builds the LeanCIL library once: 10 to 40 minutes and
   about 1.2 GB.
-- Sizzle uses a small part of LeanCIL. A survey of every `[Verify]` method in the samples,
+- Selvage uses a small part of LeanCIL. A survey of every `[Verify]` method in the samples,
   including the deliberately broken variants, found 30 distinct opcodes, no locals, no
   exception handling and no calls (measured with `System.Reflection.Metadata` on the Release
   builds of `samples/`, December 2026).
 
 ## Decision
 
-Sizzle drops LeanCIL. The toolchain uses only .NET and Lean 4 (`v4.35.0`); everything in
-between is Sizzle's own code:
+Selvage drops LeanCIL. The toolchain uses only .NET and Lean 4 (`v4.37.1`); everything in
+between is Selvage's own code:
 
 1. **Extractor (C#).** `System.Reflection.Metadata` reads the assembly as data; it is not
    loaded or executed. The extractor locates the method by its signature and writes the raw
    method body, header and IL bytes, unchanged into `Extracted.lean` as `def body : List Nat`,
    together with the SHA-256 of the DLL.
-2. **Decoder (Lean).** `Sizzle.Cil.decode : List Nat → Option Method` reads the tiny and fat
+2. **Decoder (Lean).** `Selvage.Cil.decode : List Nat → Option Method` reads the tiny and fat
    method headers (ECMA-335 II.25.4) and the instructions of the profile. It returns `none` for
    anything outside the profile: extra sections (exception handlers), a local signature, a code
    size that does not match, an unknown opcode, a branch before the start of the method.
    The C# extractor also emits the decoded method, but it is not trusted: the generated file
    contains `theorem decoded : decode body = some method`, and the Lean kernel checks it.
-3. **Semantics (Lean).** `Sizzle.Cil.run` executes a decoded method on an evaluation stack of
+3. **Semantics (Lean).** `Selvage.Cil.run` executes a decoded method on an evaluation stack of
    32- and 64-bit values, following ECMA-335 Partition III for the instructions of the profile.
    A jump to an offset that starts no instruction ends in `stuck` as well.
    A checked overflow ends in `threw`; a stack deeper than `maxStack`, mixed operand types, a
@@ -46,12 +45,12 @@ between is Sizzle's own code:
    `contract.Obligation Extracted.body`: the body decodes, and for all arguments that have the
    parameter types and satisfy `requires`, the method returns a value of the result type that
    satisfies `ensures`. The statement names the bytes, not the C# source text.
-5. **Proof automation (Lean, in the reviewed library).** Symbolic paths run with `sz_run`, a
+5. **Proof automation (Lean, in the reviewed library).** Symbolic paths run with `sel_run`, a
    simp-based step tactic over `run`; concrete cases (bool parameters, state transitions) are
    decided by `checkAt`, an executable check whose soundness lemma `checkAt_sound` is proven in
    the library. The generated proofs stay free of `sorry`, `native_decide` and new axioms; the
    allowed axioms are unchanged (`propext`, `Quot.sound`, `Classical.choice`).
-6. **Prover run.** Sizzle runs Lean itself (`lake env lean` on a generated check file) and
+6. **Prover run.** Selvage runs Lean itself (`lake env lean` on a generated check file) and
    reads the result from Lean's own output: errors, the axioms printed by `#print axioms`, and a
    type ascription that makes Lean confirm the exact statement. The original output is stored
    with its hash, as before (ADR-03).
@@ -65,11 +64,13 @@ and the signed compare-and-branch forms (`beq`, `bne.un`, `bge`, `bgt`, `ble`, `
 long. Operands are `int32` and `int64`; `bool` is an `int32` that is 0 or 1. Everything else
 is outside the profile and ends as an open result, never as a proof.
 
+**Extended by [ADR-08](ADR-08-valid-paths.md):** the obligation also asks that every path of the method is valid code.
+
 ## Trust base after the change
 
-1. Lean 4 `v4.35.0`, its kernel and the three allowed axioms (unchanged).
-2. The CIL model in `proofs/Sizzle/Cil/`: that decoder and semantics say what ECMA-335 says for
-   the profile. This replaces "LeanCIL models CIL correctly". It is Sizzle's own code and is
+1. Lean 4 `v4.37.1`, its kernel and the three allowed axioms (unchanged).
+2. The CIL model in `proofs/Selvage/Cil/`: that decoder and semantics say what ECMA-335 says for
+   the profile. This replaces "LeanCIL models CIL correctly". It is Selvage's own code and is
    reviewed by nobody else.
 3. The extractor: that the bytes in `Extracted.lean` are the body of the method with that
    signature in the DLL with that hash.
@@ -96,7 +97,7 @@ is outside the profile and ends as an open result, never as a proof.
 
 Each step leaves the build and the unit tests green.
 
-1. **Lean model.** `proofs/Sizzle/Cil/` with `Semantics`, `Decode`, `Run` (step tactics) and
+1. **Lean model.** `proofs/Selvage/Cil/` with `Semantics`, `Decode`, `Run` (step tactics) and
    `Check` (`checkAt` with its soundness lemma), with self-tests on real method bodies. It is
    added next to the existing library and imports only Lean core.
 2. **Extractor.** Reading the method body with `System.Reflection.Metadata`, emitting
@@ -108,9 +109,9 @@ Each step leaves the build and the unit tests green.
 4. **Prover run.** A Lean runner in the backend project replaces `LeanCilClient`: check file,
    process start, decoding of Lean's output into the stored report, failure kinds as before.
 5. **Pipeline and evidence.** `VerifyPipeline` and `ProofWorkspace` without LeanCIL; the lock
-   (`sizzle.toolchain-lock/2`) without the `leanCil` entry; the tool identity names the Lean
+   (`selvage.toolchain-lock/2`) without the `leanCil` entry; the tool identity names the Lean
    toolchain only, because the hash of the proof tree already in the evidence covers the model; `doctor` checks Lean and the SDK only.
-6. **Removal.** The project `Sizzle.Backend.LeanCil` becomes `Sizzle.Backend.Lean`; LeanCIL leaves
+6. **Removal.** The project `Selvage.Backend.LeanCil` becomes `Selvage.Backend.Lean`; LeanCIL leaves
    `install.ps1`, the Dockerfiles, CI and the acceptance scripts.
 7. **Documentation.** Trust base, assumptions, claims, status, README, diagnostics; ADR-02 is
    marked as replaced.
@@ -120,12 +121,15 @@ Each step leaves the build and the unit tests green.
 
 ## Decided during the migration
 
-- **Diagnostics.** `SIZ1101` keeps its code and meaning (the method is outside the CIL model); its
-  text now names the reason, for example the opcode and its offset. `SIZ4001`, `SIZ4009` and
-  `SIZ4010` keep their meaning and no longer refer to LeanCIL.
-- **Formats.** `sizzle.evidence/2` and `sizzle.result/3`: the binding facts of LeanCIL are gone,
+- **Diagnostics.** `SEL1101` keeps its code and meaning (the method is outside the CIL model); its
+  text now names the reason, for example the opcode and its offset. `SEL4001`, `SEL4009` and
+  `SEL4010` keep their meaning and no longer refer to LeanCIL.
+- **Formats.** `selvage.evidence/2` and `selvage.result/3`: the binding facts of LeanCIL are gone,
   and `kernelReplayed` became `kernelChecked`. LeanCIL replayed the finished proof through the
   kernel in a second pass; now the kernel checks it once, when Lean checks the proof file.
+  Later, `selvage.evidence/3` added the .NET SDK ([ADR-03](ADR-03-release.md)).
+- **Place of the proof file.** Lean checks `hull.lean` in the output directory of the run. The proof package
+  is shared by simultaneous builds; a file there could be overwritten between writing and checking.
 - **Statement.** The comparison requires the printed type of the theorem to be exactly the
   obligation of this rule about the body extracted for this rule, not only a matching name.
 - **No proof cache.** Every run checks every proof afresh; the option `--fresh` is gone.

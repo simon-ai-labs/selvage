@@ -1,0 +1,70 @@
+# Tests per diagnostic
+
+For every diagnostic in [diagnostics.md](diagnostics.md): the test that produces it, the test that shows a
+neighbouring case without it, and the position that is asserted. `DiagnosticInventoryTests` compares this
+table with the codes in the source, the build targets and `diagnostics.md`, and checks that every test
+named here exists. That the tests pass is shown by a run, not by this table.
+
+*Method* means the name of the marked method, *line* the source line of the `return` or clause, *run* a
+message without a source position because it concerns the whole run, *result* an assertion on the
+structured result, where the build places the message at the method.
+
+| Code | Produced by | Neighbour without it | Position |
+|---|---|---|---|
+| SEL1001 | `BinderDiagnosticTests.UnsupportedUnaryOperatorsAreReportedAtTheOperator` | `BinderDiagnosticTests.NegationKeepsItsOverflowModeAndWidth` | operator |
+| SEL1002 | `ClauseNameTests.MemberInAClauseIsReportedOnceAtTheExpression` | `ClauseNameTests.ConstantIsItsValueWhereverItIsDeclared` | call |
+| SEL1003 | `ReleaseDecisionTests.AutomatedRuleWithoutExamplesNeedsAnInputInsideThePrecondition` | `EvaluatorTests.ValidEvidenceIsProven` | result |
+| SEL1004 | `ClauseNameTests.MemberInAClauseIsReportedOnceAtTheExpression` | `ClauseNameTests.ConstantIsItsValueWhereverItIsDeclared` | field |
+| SEL1005 | `VerifyLoweringTests.TransitionWithoutStepAndMethodWithoutPostconditionAreReportedAtTheName` | `VerifyLoweringTests.VerifyMethodIsDeclaredAndBoundAtItsName` | method |
+| SEL1006 | `ClausePlacementTests.PostconditionAboutAnotherTypeThanTheReturnTypeIsReported` | `ClausePlacementTests.PostconditionAboutTheReturnTypeIsBound` | clause |
+| SEL1007 | `BinderDiagnosticTests.RuleIdDiagnosticsPointAtTheArgument` | `BinderTests.BindsRuleWithExactOverloadAndSignature` | argument |
+| SEL1008 | `BinderDiagnosticTests.DuplicateRuleIdsAreReportedAtBothRules` | `BinderTests.BindsInvoicePilotRules` | both rules |
+| SEL1009 | `VerifyLoweringTests.MethodsOutsideTheProfileAreReportedAtTheirName` | `VerifyLoweringTests.OneAndFiveParametersAndInternalMethodsAreInsideTheProfile` | method |
+| SEL1010 | `BinderDiagnosticTests.UserDefinedOperatorsAreReportedWithTheirMetadataName` | `BinderTests.KeepsShortCircuitConversionAndConditional` | operator |
+| SEL1011 | `ClauseNameTests.DynamicArgumentIsReportedAtTheArgument` | `BinderTests.KeepsShortCircuitConversionAndConditional` | argument |
+| SEL1012 | `ClausePlacementTests.ClauseOutsideTheContractBlockIsReportedAtItsPosition` | `ClausePlacementTests.ClausesAtTheStartOfTheBodyAreBoundAlsoAroundConstants` | line and clause |
+| SEL1013 | `ClausePlacementTests.ClauseWithoutVerifyIsReportedInEveryKindOfMember` | `ClausePlacementTests.MethodsOfAnotherSpecClassAreNotClauses` | line and clause |
+| SEL1101 | `VerifyTests.CorrectMethodOutsideTheCilModelIsUnsupportedAndNeverProven` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | method |
+| SEL1102 | `BuildTests.FrameworkWithoutEvidenceIsStated` | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | run |
+| SEL2000 | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | `BuildTests.ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild` | run |
+| SEL2001 | `VerifyTests.BrokenVariantIsRefutedWithNamedInputsAtTheReturnStatement` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | line |
+| SEL2002 | `ReleaseDecisionTests.CatalogExampleCounterexampleNamesTheExpectedValue` | `EvaluatorTests.ValidEvidenceIsProven` | result |
+| SEL3000 | `BuildTests.CheckedArithmeticOfTheBuildAppliesToTheContract` | `BuildTests.CheckedArithmeticOfTheBuildAppliesToTheContract` | run |
+| SEL3001 | `VerifyTests.MethodOutsideTheAutomationWithoutACounterexampleStaysOpen` | `VerifyTests.WrongMethodOutsideTheAutomationIsRefutedAndCheckAgrees` | method |
+| SEL3002 | `EvaluatorTests.ResourceLimitIsUnknown` | `EvaluatorTests.ValidEvidenceIsProven` | result |
+| SEL4000 | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | run |
+| SEL4001 | `VerifyTests.MissingProverIsReportedAsMissingComponent` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | result |
+| SEL4002 | `CheckTests.EverySuppliedAssemblyMustExistAndBelongToTheRules` | `CheckTests.EverySuppliedAssemblyMustExistAndBelongToTheRules` | run |
+| SEL4003 | `ReleaseTests.ApprovedRequiredSetRejectsALaterRunWithoutOneOfItsRules` | `ReleaseTests.ApprovedRequiredSetRejectsALaterRunWithoutOneOfItsRules` | run |
+| SEL4004 | `ReleaseTests.ApprovalBindsTheContractButNotTheImplementation` | `ReleaseTests.ApprovalBindsTheContractButNotTheImplementation` | run |
+| SEL4005 | `CatalogModeTests.ContractForAnotherMethodThanTheCatalogNamesIsRejected` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | result |
+| SEL4006 | `CommandLineTests.InspectReportsEveryResolutionFailureWithItsCode` | `CommandLineTests.InspectListsIdentityReferencesAndStaticMethods` | run |
+| SEL4007 | `CheckTests.ReportOfAProofOfAnotherStatementIsRejected` | `CheckTests.ExistingEvidenceIsAcceptedWithoutANewProof` | result |
+| SEL4008 | `CheckTests.AxiomOutsideTheLockIsRejected` | `CheckTests.ExistingEvidenceIsAcceptedWithoutANewProof` | result |
+| SEL4009 | `CheckTests.LockWithAnotherSdkRejectsVerifyAndCheckAlike` | `CheckTests.ExistingEvidenceIsAcceptedWithoutANewProof` | result |
+| SEL4010 | `VerifyTests.ToolThatIsNotTheProverIsATechnicalError` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | result |
+| SEL4011 | `VerifyTests.ApplicationProofFileInTheProofPackageBlocksEveryResult` | `VerifyTests.SampleWithCorrectMethodsIsProvenAndReleased` | result |
+| SEL4012 | `CheckTests.ReportOfTheOtherMethodOfTheSameAssemblyIsRejected` | `CheckTests.ExistingEvidenceIsAcceptedWithoutANewProof` | result |
+| SEL4013 | `EvaluatorTests.RequiredLevelAboveProvenLevelIsRejected` | `EvaluatorTests.ValidEvidenceIsProven` | result |
+| SEL4014 | `EvaluatorTests.ExampleConflictIsAnError` | `EvaluatorTests.ValidEvidenceIsProven` | result |
+| SEL4015 | `ContractCommandTests.EmitLeanRejectsARuleTheProjectDoesNotContain` | `ContractCommandTests.BindListsEveryRuleWithDigestAndSignatureAndWritesTheContract` | run |
+| SEL4016 | `EvaluatorTests.WrongProfileIsRejected` | `EvaluatorTests.ValidEvidenceIsProven` | result |
+| SEL4017 | `CheckTests.AlteredRawReportIsRejectedAsTampered` | `CheckTests.ExistingEvidenceIsAcceptedWithoutANewProof` | result |
+| SEL4018 | `CheckTests.WithoutEvidenceEveryRequiredRuleIsMissing` | `CheckTests.ExistingEvidenceIsAcceptedWithoutANewProof` | result |
+| SEL4019 | `ApprovalAndInputsTests.ApprovalWithoutRulesIsRejected` | `ApprovalAndInputsTests.ApprovalIsReadOnlyInItsSchemaForItsProfileAndWithEveryContract` | run |
+| SEL4020 | `BuildTests.ReleaseBuildWithoutVerificationFailsAndDebugStaysFree` | `BuildTests.ReleaseBuildWithoutVerificationFailsAndDebugStaysFree` | run |
+| SEL4021 | `BuildTests.PackageRefusesAReleaseBuildInWhichNothingCanBeProven` | `BuildTests.PackageRefusesAReleaseBuildInWhichNothingCanBeProven` | run |
+| SEL4022 | `CommandLineTests.TimeoutOutsideItsBoundsIsAUsageError` | `CommandLineTests.TimeoutAtItsBoundsIsRead` | run |
+| SEL4023 | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | run |
+| SEL4024 | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | run |
+
+A test that stands in both columns contains both cases.
+
+## Not produced by a test
+
+Only what an elapsed time budget triggers, because no test runs into one (AGENTS.md, section 7): `SEL3001`
+for a used-up budget of Lean, `SEL4010` for a used-up budget of the probe process, and the stopping of the
+process itself. How a recorded timeout is evaluated is tested (`EvaluatorTests.PipelineTimeoutIsUnknown`).
+
+`SEL2002`, `SEL3002`, `SEL4013`, `SEL4014` and `SEL4016` are produced from prepared evidence in component
+tests, not by a run of the real prover.

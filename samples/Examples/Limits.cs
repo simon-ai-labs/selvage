@@ -1,9 +1,9 @@
-using Sizzle;
+using Selvage;
 
 namespace Examples;
 
 /// <summary>
-/// Ten small methods that Sizzle proves by itself during the build. Each shows a different form:
+/// Ten small methods that Selvage proves by itself during the build. Each shows a different form:
 /// branches, constants, compound conditions, int, bool and mixed parameters.
 /// </summary>
 public static class Limits

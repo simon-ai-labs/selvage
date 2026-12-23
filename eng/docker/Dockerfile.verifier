@@ -1,8 +1,8 @@
-# Verifier for Sizzle (Linux x64): .NET SDK 10 and 11 and elan with the Lean toolchain of the
+# Verifier for Selvage (Linux x64): .NET SDK 10 and 11 and elan with the Lean toolchain of the
 # proof package. Nothing else is needed to verify.
 #
-#   docker build -f eng/docker/Dockerfile.verifier -t sizzle-verifier .
-#   docker run --rm -v "$PWD:/work" -w /work sizzle-verifier bash samples/Invoice/Acceptance/run.sh
+#   docker build -f eng/docker/Dockerfile.verifier -t selvage-verifier .
+#   docker run --rm -v "$PWD:/work" -w /work selvage-verifier bash samples/Invoice/Acceptance/run.sh
 #
 # The workflow verify builds this image and runs the acceptance in it. The verifier executes the DLL under verification in the probe
 # process: verify third-party DLLs in the container only with --network none and without credentials.

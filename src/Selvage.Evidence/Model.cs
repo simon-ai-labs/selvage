@@ -1,0 +1,111 @@
+using System.Text.Json.Serialization;
+
+namespace Selvage.Evidence;
+
+/// <summary>Result status of a required rule (section 18 of the implementation plan).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ResultStatus>))]
+public enum ResultStatus
+{
+    /// <summary>Exactly the required theorem was checked for the named artifact under approved assumptions.</summary>
+    Proven,
+
+    /// <summary>A counterexample reproducible on the corresponding DLL violates the rule.</summary>
+    Refuted,
+
+    /// <summary>Proof open, time budget exhausted or analysis undecidable in the chosen strategy.</summary>
+    Unknown,
+
+    /// <summary>A required type, call or opcode lies outside the approved profile.</summary>
+    Unsupported,
+
+    /// <summary>Missing results, tool crash, ambiguous assignment, stale evidence or invalid format.</summary>
+    Error,
+}
+
+/// <summary>Proven level. Tests and bounded search are observations and never raise a level.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<EvidenceLevel>))]
+public enum EvidenceLevel
+{
+    None = 0,
+
+    /// <summary>Theorem about an abstract model.</summary>
+    Model = 1,
+
+    /// <summary>Evidence for the extracted CIL entry point.</summary>
+    Cil = 2,
+
+    /// <summary>Model statement, connected to the CIL entry point by a proven refinement theorem.</summary>
+    CilRefinement = 3,
+}
+
+/// <summary>How the evidence for a rule is produced.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ProofKind>))]
+public enum ProofKind
+{
+    /// <summary>Standard tactic from proofs/Selvage/Tactics.lean.</summary>
+    Automated,
+
+    /// <summary>Proof written by hand and checked in review.</summary>
+    Manual,
+}
+
+/// <summary>Stable diagnostic codes of the CLI. The first digit maps to the status.</summary>
+public static class Codes
+{
+    public const string UnsupportedExtraction = "SEL1101";
+    public const string Refuted = "SEL2001";
+    public const string ExampleViolated = "SEL2002";
+    public const string ProofOpen = "SEL3001";
+    public const string ProofResourceLimit = "SEL3002";
+    public const string MissingComponent = "SEL4001";
+    public const string MissingResult = "SEL4018";
+    public const string SubjectMismatch = "SEL4002";
+    public const string RequiredMissing = "SEL4003";
+    public const string CatalogInvalid = "SEL4019";
+    public const string ContractMismatch = "SEL4004";
+    public const string TargetNotFound = "SEL4005";
+    public const string TargetAmbiguous = "SEL4006";
+    public const string ReportInvalid = "SEL4007";
+    public const string AxiomNotAllowed = "SEL4008";
+    public const string ToolchainMismatch = "SEL4009";
+    public const string ToolFailure = "SEL4010";
+    public const string ProofPolicy = "SEL4011";
+    public const string StatementMismatch = "SEL4012";
+    public const string LevelInsufficient = "SEL4013";
+    public const string WitnessMissing = "SEL4014";
+    public const string ContractMissing = "SEL4015";
+    public const string ProfileMismatch = "SEL4016";
+    public const string EvidenceTampered = "SEL4017";
+    public const string InvalidArguments = "SEL4022";
+    public const string Timeout = "SEL3001";
+    public const string EmptyDomain = "SEL1003";
+}
+
+/// <summary>Exit codes of Selvage's own CLI. Precedence: 4 before 2 before 3.</summary>
+public static class ExitCodes
+{
+    public const int Fulfilled = 0;
+    public const int Refuted = 2;
+    public const int Open = 3;
+    public const int TechnicalError = 4;
+
+    public static int From(IEnumerable<ResultStatus> statuses)
+    {
+        var code = Fulfilled;
+        foreach (var status in statuses)
+        {
+            var next = status switch
+            {
+                ResultStatus.Proven => Fulfilled,
+                ResultStatus.Refuted => Refuted,
+                ResultStatus.Unknown or ResultStatus.Unsupported => Open,
+                _ => TechnicalError,
+            };
+            code = Rank(next) > Rank(code) ? next : code;
+        }
+
+        return code;
+
+        static int Rank(int c) => c switch { TechnicalError => 3, Refuted => 2, Open => 1, _ => 0 };
+    }
+}

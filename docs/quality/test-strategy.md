@@ -1,0 +1,153 @@
+# Test and QA strategy
+
+Permanent rules for testing Selvage. The state of one release candidate is in a dated review
+([production-readiness-review.md](production-readiness-review.md)), not here. The rules of
+[AGENTS.md](../../AGENTS.md) take precedence.
+
+## What is at stake
+
+Selvage is a command-line tool, an MSBuild SDK and a project template that run on developer machines and
+in CI. There is no server, no database, no user account and no tenant. "Production" is a user's Release
+build that relies on the word *proven*. In order of damage:
+
+1. **False release.** A wrong method is reported as proven, or a build passes without a proof.
+2. **Damage to the user's machine.** The tool deletes or overwrites files that are not its own.
+3. **Unusable delivery.** The published package does not install, or cannot be replaced by a good one.
+4. **False alarm.** A correct method is blocked. Costs time, but releases nothing wrong.
+
+Damage counts before likelihood, and what nobody would notice counts before what fails loudly. A false
+release is silent; a false alarm is loud.
+
+## Risk matrix
+
+*Stage*: **PR** = job `tests` (no prover), **Proof** = job `proofs` (real Lean, on every pull request),
+**RC** = release candidate. *Gap* refers to `adfbf6e`; the review says what has changed since.
+
+| ID | Process and risk | Expected behaviour, source | Level and data | Test or gap | Stage | Accepted when |
+|---|---|---|---|---|---|---|
+| R01 | Broken method passes | Refuted with inputs at the `return` line; AGENTS 8 | Acceptance, real Lean, one defect per method | `samples/*/Acceptance/run.sh` | Proof | every broken variant refuted, every sample proven |
+| R02 | Build reports success without a proof | A missing or open proof blocks; AGENTS 3 | E2E with the build targets | Gap: only the exit code was checked | Proof | an odd option value never yields "proven" |
+| R03 | Rule from a source generator is not seen | Every marked method in the DLL is a required rule; ADR-03 | E2E, generator plus handwritten method | Gap | Proof | wrong generated method is refuted |
+| R04 | Evidence altered, swapped or of another theorem | SEL4002, 4007, 4008, 4012, 4017; ADR-03 | E2E on copies of real evidence | `CheckTests`, `EvaluatorTests` | Proof | each case rejected with its code |
+| R05 | Declared DLL is missing or belongs to no rule | SEL4002; ADR-03 | E2E | Gap on the build side | Proof | both lists checked |
+| R06 | Approval protects nothing | Empty or damaged approval is SEL4019 | Unit and E2E | Gap: empty list accepted | PR, Proof | empty, `null` and missing rejected |
+| R07 | Evidence from another toolchain | SEL4009; ADR-03 | E2E with a changed lock | Gap: SDK not compared | Proof | another Lean or SDK rejected |
+| R08 | Clean-up deletes foreign files | Only own output is deleted; input is checked first; AGENTS 4 to 6 | E2E with marker files in a temporary directory | Gap | Proof | marker files untouched, exit 4 |
+| R09 | CIL model says something else than the runtime | Same result as the .NET runtime; ADR-04 | 1732 cases and 1280 program runs in Lean and on the runtime; 960 runs of damaged programs and 80 refused bodies; validity of all paths of 400 programs; laws for all values | `Conformance*.lean`, `ConformanceTests`, `ConformanceProgramTests` | PR, Proof | no deviation |
+| R18 | Program model or its tables say something else than the runtime | Same result as the .NET runtime; ADR-05 | Generated and handwritten C# methods, Release and Debug IL, on the runtime and in Lean | `ProgramModelTests`, `Program/Examples.lean`, `ProgramExtractorTests`; gap: no damaged programs and no laws as in R09 | PR, Proof | no deviation |
+| R10 | Overflow, limits, enum values without a name | Reference value computed by hand or by the runtime | Unit | `AutoProofTests`, `EnumTests` | PR | all pass |
+| R11 | Two verifications at once | Each run judges its own proof file | E2E, two projects with a method of the same signature | Gap | Proof | results as when run alone |
+| R12 | Workflow sends twice | Independent model, 10 states and 60 transitions | Python model, corpus, `Selvage.Filing.Tests` | exists | PR | 6 of 6 broken variants found |
+| R13 | Package lacks files | A project with an empty cache builds and proves | Real package from a clean checkout | `eng/release/pack.sh`, `eng/release/try.ps1` | RC | template proven, defect refuted |
+| R14 | A run without tests counts as success | No tests found is a failure; AGENTS 9 | Test of the check itself | `eng/ci/check_tests.py` | PR, Proof | every project ran, none skipped |
+| R15 | Release from an unchecked commit | The whole workflow `verify` passed for the tag | Workflow | `release.yml`, job `verify` | RC | no draft without it |
+| R16 | Bad version is published | Return to the previous version | Drill with two versions | Gap: never done | RC | previous version proves again |
+| R17 | Known vulnerability in a package | No finding of any severity | Semgrep, Trivy, scope check | exists | PR, daily | no open finding, nothing left out |
+
+## Test levels
+
+| Suite | Trigger | Budget | Data and isolation | When it fails |
+|---|---|---|---|---|
+| `Selvage.Tests`, `Selvage.Frontend.Tests` | every PR, local | 1 min | sources in the test, own temporary directory, no prover and no network | PR blocked |
+| `Selvage.Filing.Tests`, `Payments.Tests` | every PR, local | 1 min | corpus in the repository; sample code, not product | PR blocked |
+| `Selvage.E2E.Tests` | every PR, job `proofs` | 5 min | own projects under the temporary directory, one copy of the proof library per run, removed at the end | PR blocked |
+| Acceptance scripts | every PR, job `proofs` | 5 min | the unchanged samples and their broken variants; logs kept as artifact `selvage-evidence` | PR blocked |
+| `lake build Selvage Selvage.Cil.Conformance` | every PR, job `proofs` | 1 min | recorded cases, bound to the library | PR blocked |
+| Semgrep, Trivy | every PR, `main`, daily | 1 min | rules and vulnerability data are always current | PR blocked; an unchanged commit can turn red |
+| `eng/release/try.ps1` | tag | 60 min limit | fresh Windows machine, only the release files | no draft release |
+
+The budgets are targets for the wall time in CI. No test asserts a duration (AGENTS 7).
+
+**Stand-ins.** The prover is never replaced where a result is claimed. `FakeTool` stands in for Lean only
+in tests of process handling and output decoding. What such a test leaves open: whether real Lean prints
+this output. `ToolTests` and `VerifyTests` answer that. No container, emulator or external sandbox is
+needed beyond the verifier image.
+
+**Data.** All data is synthetic and in the repository. Evidence contains hashes, paths and tool versions
+and no credentials. A test that checks deletion works on marker files it created itself.
+
+**Unstable tests.** A test that fails once is a finding, also when the repetition passes. There is no
+automatic retry.
+
+## Commands
+
+```bash
+dotnet build Selvage.slnx -c Release
+dotnet test tests/Selvage.Tests -c Release --logger trx --results-directory artifacts/tests   # and the other projects
+python3 eng/ci/check_tests.py artifacts/tests --elsewhere Selvage.E2E.Tests                   # delete artifacts/tests first
+python3 reference/check_workflow.py --check
+```
+
+With the SDK 11 first on the path and Lean installed:
+
+```bash
+bash samples/Invoice/Acceptance/run.sh
+bash samples/Filing/Acceptance/run.sh
+dotnet pack pack/Selvage.Sdk -c Release -o artifacts/packages && bash samples/Refuted/Acceptance/run.sh
+bash eng/coverage/run.sh
+```
+
+Two builds of the same checkout at the same time lock each other's files. Use a copy or a worktree each.
+
+## Mandatory checks
+
+| Check | Required value | Evidence | If missed | Enforced by |
+|---|---|---|---|---|
+| Release build | 0 warnings, 0 errors | log of `tests` | no merge | job `tests` |
+| Unit tests | all pass, none skipped, every project ran | TRX, `check_tests.py` | no merge | job `tests` |
+| End-to-end tests | as above, with real Lean | TRX in `selvage-evidence` | no merge | job `proofs` |
+| Acceptance | every method proven, every variant refuted | `artifacts/acceptance` | no merge | job `proofs` |
+| Coverage | at least 90 % lines and 90 % branches | Cobertura in `selvage-evidence` | no merge | job `proofs` |
+| SAST, SCA | no finding | code scanning | no merge | jobs `sast`, `sca` |
+| Release files | installed and used on a fresh machine | log of `try` | no draft | `release.yml` |
+| Publication | approved by a person | environment `nuget` | no package | protection of the environment |
+
+The repository configures the jobs. That they block is a setting on GitHub: the ruleset of `main` has to
+require `tests`, `proofs`, `sast` and `sca`, and the environment `nuget` needs a required reviewer. Both
+are read again for every release, because a file in the repository does not show them.
+
+## Stages
+
+| When | What |
+|---|---|
+| Pull request | everything except the release files. The proof run takes minutes, so nothing is postponed to a nightly run |
+| `main` and daily | the same on `main`; Semgrep and Trivy daily |
+| Release candidate | tag, `verify` for the tag, packages, trial on a fresh machine, dated review with GO or NO-GO |
+| After publication | see below |
+
+**After publication** (release owner):
+
+1. On a machine without Selvage, run the quickstart against nuget.org: the template is proven and the defect
+   from `try.ps1` is refuted.
+2. Compare the SHA-256 of the files from GitHub with `SHA256SUMS` from the release run.
+3. For seven days, check new issues and the daily scans each working day.
+4. Stop criteria: any false *proven*, any foreign file deleted, or an installation that fails.
+   Then unlist the version on nuget.org (it cannot be deleted), publish an advisory that names the affected
+   versions, and publish a corrected version. Users return by entering the previous version in
+   `global.json` and proving again; evidence of the faulty version is void.
+
+## Performance
+
+There is no service level. Watched are the duration of the job `proofs` and the memory of Lean, which
+decides how many verifications fit on one machine. A target needs a measured profile: 10, 50 and 200
+rules, library already built, on the machine type of the CI. That measurement does not exist yet.
+
+## Responsibilities
+
+Roles, not names; one person can hold several. The business release of the rules (assumption A9) and the
+publication should not be held by the author of the change.
+
+| Role | Decides |
+|---|---|
+| Author | tests with the change, documentation in the same change |
+| Reviewer | contracts, proof library and pinned toolchain |
+| Release owner | GO or NO-GO on the dated review, publication, rollback |
+
+## Definition of Done
+
+The list in AGENTS.md, section 11, and in addition:
+
+- A corrected defect has a test that failed before for the expected reason.
+- A new rule in this matrix names its test, or is listed as a gap.
+- A new test project is run by a job; otherwise `check_tests.py` fails.
+- The effect of a central test was shown once by a counter-check, a defect put in and taken out again.

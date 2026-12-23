@@ -1,57 +1,61 @@
 # Quickstart
 
-## 1. Set up the verifier
+## 1. Add the package
 
-**Windows (native, no administrator rights):**
+**Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1
+dotnet add package Selvage.Build
 ```
 
-`install.ps1` is a file of the GitHub release (in the repository: `eng\setup\install.ps1`). It
-downloads `Sizzle.Sdk` and `Sizzle.Templates` from the release into `%USERPROFILE%\.sizzle\packages`,
-compares them with the release's `SHA256SUMS` and stops on a mismatch, registers the template with
-`dotnet new`, and places Lean (elan) and the .NET SDK 11 under `%USERPROFILE%\.sizzle` and
-`%USERPROFILE%\.elan`. It changes no search path; the Sizzle CLI finds the tools itself.
-`dotnet build` must use the SDK 11: `. $env:USERPROFILE\.sizzle\env.ps1` puts it first for the
-current session.
+The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
 
-No release is published yet, so the download has not been run. Until then, `bash eng/release/pack.sh`
-builds the release files into `artifacts/release`, and `install.ps1 -PackageSource artifacts\release`
-installs from there. The checksums come from the same release as the packages: they detect a damaged
-download, not a replaced release.
+**Lean** is not in the package, because it is too large for one. The first Release build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](../eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 860 MB, unpacked it takes 3.3 GB. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported; elsewhere Lean has to be installed with elan. A pinned Lean that elan already installed is used.
+
+**Without network access:** fetch the archive named in the lock on another machine and build with `-p:SelvageLeanArchive=<file>`. The same digest is required.
+
+The packages are on [nuget.org](https://www.nuget.org/packages/Selvage.Build); the author has not signed them. To use a state of this repository instead, `bash eng/release/pack.sh` builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
 
 **Container (Linux x64):**
 
 ```bash
-docker build -f eng/docker/Dockerfile.build -t sizzle-build .
-docker run --rm -v "$PWD:/work" sizzle-build samples/Invoice/Invoice/Invoice.csproj
+docker build -f eng/docker/Dockerfile.build -t selvage-build .
+docker run --rm -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
 ```
 
 Building the image compiles and proves the starter project; if that fails, no image is produced.
 
-`sizzle doctor --lock eng/toolchain.lock.json` checks whether SDK and Lean match the pinned
-state.
+**The command `selvage`** is the .NET tool `Selvage`, from version `1.0.1` on. The build does not need it; it brings its own CLI. For the commands of section 5
+install it in the repository:
+
+```powershell
+dotnet new tool-manifest
+dotnet tool install selvage
+dotnet selvage doctor
+```
+
+`doctor` checks whether SDK and Lean match the pinned state. The tool holds the same toolchain lock and Lean library as `Selvage.Build` of
+the same version, and uses that lock unless `--lock` names another. Tool and `Selvage.Build` must have the same version: `dotnet tool install selvage --version <version>`.
+With `--global` instead of the manifest the command is `selvage`.
+
+`dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
 ## 2. New project
 
 ```powershell
-dotnet new sizzle -n MyProject
+dotnet new install selvage
+dotnet new selvage -n MyProject
 ```
 
-The template (registered by the setup) creates `MyProject.csproj` (`<Project Sdk="Sizzle.Sdk" />`),
-`global.json`, one proven example method and a `nuget.config` that takes `Sizzle.*` packages only
-from `%USERPROFILE%\.sizzle\packages`. The package is on no feed; with `SIZZLE_HOME` set, adapt the
-path in `nuget.config`.
+`Selvage.Templates` holds the same template. Install only one of the two; with both, `dotnet new selvage` finds two templates.
 
-**Existing project:** in the project file replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"`,
-enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json` and copy the template's `nuget.config`. This is not yet tried for web
-projects (`Microsoft.NET.Sdk.Web`).
+The template creates a class library with the package `Selvage.Build`, a `global.json` that asks for the
+SDK 11, and one proven example method.
 
 ## 3. Write the rule into the method
 
 ```csharp
-using Sizzle;
+using Selvage;
 
 [Verify]
 public static long ApplyDiscount(long amount, long discount)
@@ -66,35 +70,70 @@ public static long ApplyDiscount(long amount, long discount)
 No registration, no additional project, no Lean file. The analyzer reports typos and
 unsupported constructs in the contract ([diagnostics.md](diagnostics.md)).
 
+A rule about an object reads its fields; `Spec.Old` is the value before the call:
+
+```csharp
+[Verify]
+public void Deposit(long amount)
+{
+    Spec.Requires(amount > 0L && amount <= 1_000L && _balance >= 0L && _balance <= 1_000_000L);
+    Spec.Ensures(() => _balance == checked(Spec.Old(_balance) + amount));
+
+    _balance += amount;
+}
+```
+
+More of this is in [samples/Programs](../samples/Programs).
+
+The transition of a finite workflow needs `[Transition]` in addition to `[Verify]`; without `[Verify]` its `Spec` calls are
+reported as `SEL1013`. The arguments are named:
+
+```csharp
+// States: 0 open, 1 closed, 2 locked. Actions: 0 close, 1 lock.
+[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]
+public static int Decide(int state, int action)
+{
+    Spec.Step(state == 0 && action == 0 ? 1 : state == 1 && action == 1 ? 2 : state);
+
+    if (state == 0 && action == 0) return 1;
+    if (state == 1 && action == 1) return 2;
+    return state;
+}
+```
+
 ## 4. Build
 
 ```bash
 dotnet build -c Release
 ```
 
-Sizzle generates the proof, Lean checks it against the built DLL. Results are under
-`obj/sizzle/net11-release/` (`result.json` in schema 3, `report.md`, the evidence per rule).
-Debug builds do not verify. A Release build with the verification switched off fails (`SIZ4020`).
+Selvage generates the proof, Lean checks it against the built DLL. Results are under
+`obj/selvage/net11-release/` (`result.json` in schema 3, `report.md`, the evidence per rule).
+Debug builds do not verify. A Release build with the verification switched off fails (`SEL4020`),
+and so does one of a project that builds no `net11.0` (`SEL4021`). `dotnet publish --no-build` and
+`dotnet pack --no-build` deliver only the DLL that the last verification proved (`SEL4024`).
 
 ## 5. Release
 
-```bash
-sizzle approve --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle --required sizzle.required.json
-sizzle accept  --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle-accept --required sizzle.required.json
-sizzle check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
+In the project directory, after the first Release build (it creates `proofs`), with the tool from section 1:
+
+```powershell
+dotnet selvage approve --project MyProject.csproj --proofs proofs --out obj/selvage --required selvage.required.json
+dotnet selvage accept --project MyProject.csproj --proofs proofs --out obj/selvage-accept --required selvage.required.json
+dotnet selvage check --project MyProject.csproj --proofs proofs --out obj/selvage-accept/run-1 --required selvage.required.json --delivered MyProject=<shipped.dll>
 ```
 
-- `approve` records the required rules in `sizzle.required.json`. With the file in the project,
-  every build reports `SIZ4003` as soon as one of these rules disappears and `SIZ4004` as soon as one
+- `approve` records the required rules in `selvage.required.json`. With the file in the project,
+  every build reports `SEL4003` as soon as one of these rules disappears and `SEL4004` as soon as one
   of their contracts changes. Approving again prints what changed.
 - `accept` performs two separate fresh runs over all rules and writes `acceptance.json`.
-- `check` repeats only the decision and compares the shipped bytes (`SIZ4002`). It builds nothing. If the
-  build got properties on the command line, add `--compilation obj/sizzle/<Project>.compilation.txt`:
+- `check` repeats only the decision over the evidence in `--out` and compares the shipped bytes (`SEL4002`). It builds nothing. If the
+  build got properties on the command line, add `--compilation obj/selvage/<Project>.compilation.txt`:
   the file with the compiler inputs that this build left behind.
 
 ## First run
 
-The first build of a project creates its Lean package under `proofs/` and builds the Lean library in
+The first Release build on a machine downloads and unpacks Lean. The first build of a project creates its Lean package under `proofs/` and builds the Lean library in
 it (measured on one machine: about 15 seconds). A package from before
-[ADR-04](adr/ADR-04-own-cil-model.md) is renewed by the next build; its folder `proofs/.lake/packages`
-and the LeanCIL files under `~/.sizzle` (`LeanCIL`, `cache`) are no longer used and can be deleted.
+[ADR-04](adr/ADR-04-own-cil-model.md), [ADR-08](adr/ADR-08-valid-paths.md) or [ADR-05](adr/ADR-05-objects-enums-lambdas.md), so also one of version `1.0.0`, is renewed by the next build; after ADR-04 its folder `proofs/.lake/packages`
+and the LeanCIL files under `~/.sizzle` (`LeanCIL`, `cache`; the directory from before the project was called Selvage) are no longer used and can be deleted.

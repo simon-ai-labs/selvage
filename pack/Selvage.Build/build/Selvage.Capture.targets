@@ -1,0 +1,54 @@
+<Project>
+  <!--
+    Records what source generators added to the compilation. Their output is in no Compile item, only the
+    compiler knows it, so the compiler of this very build writes it to a directory of its own.
+    Imported by Selvage.Build.targets, and by the CLI (CustomAfterMicrosoftCSharpTargets) into the project
+    it builds or reads itself; the first import wins.
+  -->
+  <PropertyGroup>
+    <_SelvageCaptureImported>true</_SelvageCaptureImported>
+  </PropertyGroup>
+
+  <!-- Computed when it is needed: a project may import this file before the SDK has set IntermediateOutputPath. -->
+  <Target Name="_SelvageCapturePaths">
+    <Error Condition="'$(IntermediateOutputPath)' == ''" Code="SEL4001" Text="Selvage: IntermediateOutputPath is empty; the compiler inputs cannot be recorded." />
+    <PropertyGroup>
+      <!-- Without a trailing separator: before the closing quote of a compiler argument it would escape the quote. -->
+      <_SelvageGeneratedDirectory>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'selvage-generated'))</_SelvageGeneratedDirectory>
+      <_SelvageCompileMarker>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'selvage-generated.marker'))</_SelvageCompileMarker>
+    </PropertyGroup>
+  </Target>
+
+  <!-- The marker is newer than every output, so the compiler really runs and the directory holds the
+       files of this compilation and no older ones. The compiler is deterministic: the DLL stays the same. -->
+  <Target Name="_SelvagePrepareGenerated" BeforeTargets="CreateCompilerGeneratedFilesOutputPath;CoreCompile" DependsOnTargets="_SelvageCapturePaths"
+          Condition="'$(SkipCompilerExecution)' != 'true' and ('$(_SelvageCaptureProject)' == '$(MSBuildProjectFullPath)'
+                     or ('$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)' and '$(Configuration)' == 'Release'))">
+    <PropertyGroup>
+      <_SelvageProjectGenerated Condition="'$(EmitCompilerGeneratedFiles)' == 'true'">$(CompilerGeneratedFilesOutputPath)</_SelvageProjectGenerated>
+      <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+      <CompilerGeneratedFilesOutputPath>$(_SelvageGeneratedDirectory)</CompilerGeneratedFilesOutputPath>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_SelvageGeneratedDirectory)" />
+    <MakeDir Directories="$(_SelvageGeneratedDirectory)" />
+    <WriteLinesToFile File="$(_SelvageCompileMarker)" Lines="$([System.Guid]::NewGuid())" Overwrite="true" />
+    <ItemGroup>
+      <CustomAdditionalCompileInputs Include="$(_SelvageCompileMarker)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- A project that asked for the generated files itself still finds them where it wants them. -->
+  <Target Name="_SelvageCopyGenerated" AfterTargets="CoreCompile" Condition="'$(_SelvageProjectGenerated)' != ''">
+    <ItemGroup>
+      <_SelvageToCopy Include="$(_SelvageGeneratedDirectory)/**/*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_SelvageToCopy)" DestinationFiles="@(_SelvageToCopy->'$(_SelvageProjectGenerated)/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="_SelvageCollectGenerated" DependsOnTargets="_SelvageCapturePaths">
+    <ItemGroup>
+      <_SelvageGenerated Remove="@(_SelvageGenerated)" />
+      <_SelvageGenerated Include="$(_SelvageGeneratedDirectory)/**/*.cs" />
+    </ItemGroup>
+  </Target>
+</Project>

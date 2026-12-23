@@ -1,5 +1,5 @@
 {
-  "schema": "sizzle.filing-reference/1",
+  "schema": "selvage.filing-reference/1",
   "states": 10,
   "edges": 60,
   "sendEdges": 2,

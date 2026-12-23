@@ -1,5 +1,5 @@
 {
-  "schema": "sizzle.catalog/1",
+  "schema": "selvage.catalog/1",
   "catalogVersion": "2026.12.2",
   "profiles": {"net11-release": {"targetFramework": "net11.0", "configuration": "Release"}},
   "rules": [

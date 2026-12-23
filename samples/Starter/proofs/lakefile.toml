@@ -1,11 +1,11 @@
-# Lean package of the evidence for Starter. Created by 'sizzle init'.
+# Lean package of the evidence for Starter. Created by 'selvage init'.
 name = "starter_proofs"
 version = "0.1.0"
-defaultTargets = ["Sizzle"]
+defaultTargets = ["Selvage"]
 
-# Contract semantics, CIL model and tactics. Do not change; comes from the Sizzle SDK.
+# Contract semantics, CIL model and tactics. Do not change; comes from the Selvage SDK.
 [[lean_lib]]
-name = "Sizzle"
+name = "Selvage"
 
 # Proofs about the methods of Starter: Starter/<Method>.lean, theorem Starter.<Method>.obligation.
 # They are built only by the verification.

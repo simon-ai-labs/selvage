@@ -1,0 +1,53 @@
+# Puts the packages of a GitHub release on nuget.org, when a person publishes the draft that
+# release.yml created. Nothing is built here: the files are the ones release.yml has installed and used.
+# A version on nuget.org cannot be deleted, only hidden from the search.
+# There is no stored API key: nuget.org trusts this workflow file in the environment "nuget"
+# (Trusted Publishing) and hands out a key for one hour. The repository variable NUGET_USER is the
+# name of the nuget.org profile that created the policy.
+name: publish
+
+on:
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  nuget:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: nuget
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 10.0.x
+      - name: Fetch the release files and compare them with their checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download "$TAG" --dir release-files
+          cd release-files
+          sha256sum --check --strict SHA256SUMS
+          for id in Selvage.Build Selvage.Sdk Selvage.Templates Selvage; do
+            grep -q " [ *]$id.${TAG#v}.nupkg\$" SHA256SUMS || { echo "$id ${TAG#v} is not in SHA256SUMS" >&2; exit 1; }
+          done
+      - name: Get a key for one hour
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ vars.NUGET_USER }}
+      # The template names Selvage.Build, so that one goes first. A repeated run skips what is there.
+      - name: Push the packages
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          for id in Selvage.Build Selvage.Sdk Selvage.Templates Selvage; do
+            dotnet nuget push "release-files/$id.${TAG#v}.nupkg" --api-key "$NUGET_API_KEY" \
+              --source https://api.nuget.org/v3/index.json --skip-duplicate
+          done

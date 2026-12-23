@@ -2,26 +2,32 @@
 
 ## What a `Proven` rests on
 
-1. Lean 4 (`v4.35.0`) and its kernel.
-2. The CIL model in `proofs/Sizzle/Cil/`: that decoder (`Decode.lean`) and semantics
+1. Lean 4 (`v4.37.1`) and its kernel.
+2. The CIL model in `proofs/Selvage/Cil/`: that decoder (`Decode.lean`) and semantics
    (`Semantics.lean`) say what ECMA-335 says for the instructions of the profile
-   ([ADR-04](adr/ADR-04-own-cil-model.md)). It is Sizzle's own code.
-3. The rest of the reviewed Lean library `proofs/Sizzle/` (expression semantics, `Obligation`).
-4. The extractor (`Sizzle.Backend.Lean/CilExtractor.cs`): that the bytes in the proof file are the
-   body of the named method in the DLL with the named hash.
-5. The Sizzle code that generates the proof files, computes hashes, reads Lean's output and compares.
-6. The rules at the methods.
+   ([ADR-04](adr/ADR-04-own-cil-model.md)), and the path check (`Paths.lean`) accepts only methods the
+   runtime runs ([ADR-08](adr/ADR-08-valid-paths.md)). It is Selvage's own code.
+3. For rules about objects, calls, `new` and lambdas: the program model in `proofs/Selvage/Program/` (`Model.lean`,
+   `Decode.lean`, `Paths.lean`, `Rule.lean`; [ADR-05](adr/ADR-05-objects-enums-lambdas.md)). It is Selvage's own code as well.
+4. The rest of the reviewed Lean library `proofs/Selvage/` (expression semantics, `Obligation`).
+5. The extractor (`Selvage.Backend.Lean/CilExtractor.cs`): that the bytes in the proof file are the
+   body of the named method in the DLL with the named hash. For a program (`ProgramExtractor.cs`) also that its tables
+   say what the metadata of the DLL says: which method, field or class a token names, the types and the base classes,
+   which override a virtual call reaches, and which static fields only ever hold one cached lambda.
+6. The Selvage code that generates the proof files, computes hashes, reads Lean's output and compares.
+7. The rules at the methods.
 
-Not trusted: the C# decoder. The proof file contains the method it read as a readable program, and
-Lean checks that the bytes decode to exactly this program. The proof tactics are not trusted
-either; whatever they produce is checked by the kernel.
+Not trusted: the C# decoder and path check. The proof file contains the method it read as a readable program, and
+Lean checks that the bytes decode to exactly this program and that every path of it is valid code. The proof tactics are not trusted
+either; whatever they produce is checked by the kernel. The symbolic execution of programs is not trusted: `conditions_sound`
+in `proofs/Selvage/Program/Conditions.lean` proves that what it leaves to show implies the rule.
 
 ## Defence against false proofs
 
-Proof files outside `proofs/Sizzle/` are subject to a source rule (SIZ4011): no
+Proof files outside `proofs/Selvage/` are subject to a source rule (SEL4011): no
 `axiom`, `sorry`, `native_decide`, `macro`, `syntax`, `notation`, `elab`, `unsafe`,
 `implemented_by`, `extern`, `#eval`, no new `OfNat` or coercion instances. `set_option`
-is allowed (the Filing proof raises `maxHeartbeats`). In addition, the comparison checks the axioms reported by Lean (SIZ4008).
+is allowed (the Filing proof raises `maxHeartbeats`). In addition, the comparison checks the axioms reported by Lean (SEL4008).
 
 ## Known residual risks
 
@@ -31,38 +37,80 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   the theorem type printed by Lean with the required statement, character by character except for
   line breaks.
 - **Name binding of the required type.** The proof file names definitions fully qualified. Whoever
-  changes `proofs/Sizzle/` changes the meaning of all rules. The hash of the
+  changes `proofs/Selvage/` changes the meaning of all rules. The hash of the
   proof tree is in the evidence; a business release of these directories is mandatory.
 - **No independent second verifier.** The plan requires a repeated check by a second
   person (LS-52). This is open.
 - **The CIL model is reviewed by nobody outside this project.** A mistake in it makes proofs wrong
   without Lean noticing. Countermeasures: the model is small; its opcode table is compared with
-  `System.Reflection.Emit.OpCodes` by a test; self-tests in `proofs/Sizzle/Cil/Examples.lean` cover
+  `System.Reflection.Emit.OpCodes` by a test; self-tests in `proofs/Selvage/Cil/Examples.lean` cover
   overflow, stuck and rejected bodies; `Conformance.lean` runs 1576 cases from the IL tests of the .NET
   runtime and 156 own cases through decoder and semantics, and a unit test runs the same bytes on the
-  .NET runtime. Every instruction of the profile has at least one case. These are samples, not a proof; the counterexample search runs the same method on the real runtime.
+  .NET runtime. Every instruction of the profile has at least one case. `ConformanceRuns.lean` runs 160 valid whole programs
+  (1280 runs, also on the .NET runtime) and 240 damaged ones (960 runs; 71 of them are still valid code), and compares them with an independent
+  interpreter (`eng/conformance/programs.py`); 80 further bodies have to be refused. All these are samples, not a proof.
+  `ConformanceLaws.lean` proves for all values what the instructions compute and refuse, in terms of integers, and that
+  wrong rules about given bytes have no proof. It also proves that a method the path check accepts never gets
+  stuck in the model; that the runtime accepts it too is tested, not proven. The laws were written by the authors of the model; the counterexample search runs the same method on the real runtime.
+- **The program model has fewer checks than the CIL model.** It takes arithmetic, comparisons and constants from the CIL model.
+  References, fields, calls, `new`, virtual calls and delegates are new. `ProgramModelTests` compiles generated and handwritten
+  C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results;
+  `Program/Examples.lean` holds self-tests and refused programs. There are no laws and no damaged programs for it as there are for
+  the CIL model, and these runs are samples, not a proof.
+- **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
+  extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
+- **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor
+  would refuse. What is needed is a `Spec.Requires`, and nobody checks it at the caller. A field that no clause mentions may change.
 - **One kernel pass.** The kernel checks each proof when Lean checks the proof file. There is no
   second, independent replay of the finished proof.
+- **The download of Lean.** `selvage setup` unpacks only an archive with the SHA-256 in
+  `toolchain.lock.json`. The digests are those GitHub states for the release files of Lean. What is unpacked
+  under `~/.selvage/lean`, or installed there by elan, is not hashed again; only its version is compared.
+  Whoever can write there can replace the prover.
 - **Compiled library.** Lean loads the library from `proofs/.lake`, as Lake built it. Whoever can
   write there can change what the names mean without changing the hashed sources. For a release,
   verify from a clean checkout.
 - **The evidence is not signed.** The decision recomputes everything that can be derived from the
   contract and the DLL, but whoever may write to the evidence directory can invent a report of Lean
-  about the right proof file. `sizzle check` therefore needs evidence from a trusted place; where that
-  is missing, `sizzle accept` proves everything again.
-- **The build can be bypassed.** `Sizzle.Sdk` refuses a Release build whose verification was switched off
-  (SIZ4020), but whoever controls the build can call the compiler alone or replace the tool. What is
-  shipped is decided by `sizzle check --delivered`, which does not rely on the build.
+  about the right proof file. `selvage check` therefore needs evidence from a trusted place; where that
+  is missing, `selvage accept` proves everything again.
+- **The build can be bypassed.** `Selvage.Build` and `Selvage.Sdk` refuse a Release build whose verification was switched off
+  (SEL4020), but whoever controls the build can call the compiler alone or replace the tool. What is
+  shipped is decided by `selvage check --delivered`, which does not rely on the build.
+- **A failed build leaves its DLL behind.** `dotnet publish` and `dotnet pack` compare the DLL they take, also with
+  `--no-build`, with the receipt of the last verification (SEL4024). Not covered: `dotnet run --no-build`; copying
+  the file from `bin` or `obj`; another project that references this one and is itself built or published with
+  `--no-build`; a package made from a `.nuspec` file or from a copy of the DLL under another path; and the other
+  frameworks of a project that also builds `net11.0`, which are never verified. ReadyToRun, trimming, single-file
+  and native publishing change or wrap the DLL after the check: what was compared is their input. There is one
+  receipt per project and profile, so after builds for several runtime identifiers only the last one can be
+  delivered without a build.
+- **The receipt of the build is not signed.** `verified.txt` protects against a run that checked nothing
+  and against old results, not against someone who writes the file.
+- **The recorded SDK is that of the compiler inputs.** In a build it is the SDK that compiled the DLL. For a
+  DLL handed over with `--assembly` or `--delivered` it is the SDK its project was read with; the DLL itself
+  does not say which SDK built it. The proof is about the bytes either way.
+- **Generated sources are compared by method.** That a method of the DLL is missing in the recorded sources is
+  noticed (SEL4019). `[Verify]` is not compiled into the DLL, so only the capture from the compiler run
+  tells which of them are marked.
 - **The probe process runs the DLL.** Business examples and the counterexample search load the DLL under
-  test in a child process. Verify foreign DLLs only in an isolated environment (`eng/docker/`).
-- **Coverage.** The model contains `int32` and `int64` arithmetic, comparisons and branches. Local
-  variables, exception handlers, calls, objects and floating point are outside it and are reported
-  as `SIZ1101`, never proven.
+  test in a child process. This holds for every rule with a contract, also when no proof can be generated for
+  its method: the search calls the method with inputs its precondition admits, and with it everything the method
+  calls and the static constructors and module initialiser before it, including their effects on files or the
+  network. Verify foreign DLLs only in an isolated environment (`eng/docker/`).
+- **A counterexample is an observation in the probe process.** A method that depends on more than its
+  arguments (static state, time, environment) can behave differently elsewhere. A library that is missing next
+  to the DLL is reported as a failed search (`SEL4010`), not as a counterexample.
+- **Coverage.** The models contain `int32` and `int64` arithmetic, comparisons, branches, local variables, classes with their
+  fields, calls within the assembly, `new` and lambdas made in the method. Exception handlers, structs, strings, collections,
+  calls into .NET and floating point are outside and are reported as `SEL1101`, never proven. The complete list is in
+  [ADR-05](adr/ADR-05-objects-enums-lambdas.md).
+- **Overrides.** A rule at a virtual method says nothing about an override in a subclass.
 - **Code before the method.** A static constructor (unless the type is `beforefieldinit`, as for plain
   static field initialisers) and a module initialiser run before the first call and can throw. The theorem
-  speaks about the body only; such a method is reported as `SIZ1101` and not proven.
-- **Memory and stack.** The theorem assumes that the runtime has enough of both for the call.
+  speaks about the body only; such a method is reported as `SEL1101` and not proven.
+- **Memory and stack.** The theorem assumes that the runtime has enough of both for the call, also for the objects it creates.
 - **Enums.** A rule about an enum is a rule about the integer behind it. The underlying type is read from
-  the DLL and compared with the one the contract was bound to; a difference is `SIZ4002`.
+  the DLL and compared with the one the contract was bound to; a difference is `SEL4002`.
 - **`bool` arguments.** CIL allows any non-zero value as `true`. The proof covers callers that
   pass 0 or 1, as C# does.

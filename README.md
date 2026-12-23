@@ -1,4 +1,4 @@
-# Sizzle: Formal Verification in the .NET Build
+# Selvage: Formal Verification in the .NET Build
 
 Technical developer documentation for writing contracts in C#, proving them with Lean 4 against the compiled assembly, and releasing on the result.
 
@@ -6,14 +6,14 @@ German version: [README.de.md](README.de.md). The documents under [docs/](docs) 
 
 ## Toolchain
 
-Sizzle supports:
+Selvage supports:
 
 - Contracts in ordinary C# at the method: `[Verify]`, `Spec.Requires`, `Spec.Ensures`, and `[Transition]` with `Spec.State` and `Spec.Step` for finite workflows
-- Automatic proof generation by three general strategies; the project contains no Lean file and there is no handwritten proof as a fallback
-- Proof checking with Lean 4 (`v4.35.0`) over the bytes of the method in the built assembly, bound to its SHA-256; what the instructions mean is defined by a CIL model in Lean that is part of Sizzle. Beyond .NET and Lean nothing is needed
+- Automatic proof generation by four general strategies; the project contains no Lean file and there is no handwritten proof as a fallback
+- Proof checking with Lean 4 (`v4.37.1`) over the bytes of the method in the built assembly, bound to its SHA-256; what the instructions mean is defined by a CIL model in Lean that is part of Selvage. Beyond .NET and Lean nothing is needed
 - Verification inside `dotnet build -c Release`; a refuted, open or missing proof is a build error at the source line
 - A Roslyn analyzer that reports invalid contracts in the editor, at the position in the expression
-- A release decision over the evidence: `sizzle approve`, `sizzle accept`, `sizzle check`
+- A release decision over the evidence: `selvage approve`, `selvage accept`, `selvage check`
 
 ```csharp
 [Verify]
@@ -29,55 +29,87 @@ public static long Outstanding(long total, long paid)
 
 ```text
 $ dotnet build -c Release
-  Sizzle: all rules of Invoice are proven for .../Invoice.dll.
+  Selvage: all rules of Invoice are proven for .../Invoice.dll.
 
 # after a defect in the code (the clamp to zero removed):
-Amounts.cs(25,9): error SIZ2001: Method Outstanding is refuted. Input (total = 0, paid = 1):
+Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1):
   the DLL returns -1. Violated: (long result) => result >= 0L in Amounts.cs(18,22).
+```
+
+A rule can also be about objects. `Spec.Old` is the value before the call:
+
+```csharp
+[Verify]
+public bool TryWithdraw(long amount)
+{
+    Spec.Requires(_balance >= 0L);
+    Spec.Ensures((bool done) => done == (amount > 0L && amount <= Spec.Old(_balance)));
+    Spec.Ensures((bool done) => _balance == (done ? checked(Spec.Old(_balance) - amount) : Spec.Old(_balance)));
+
+    if (amount <= 0L || amount > _balance)
+        return false;
+    _balance -= amount;
+    return true;
+}
 ```
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
 
-State: internal pilot `0.1.0-pilot.1`. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+State: version `1.0.1`, without a review by an outside party. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
 ## Setup
 
-The verifier needs Lean (elan) and the .NET SDK 11 at the versions pinned in [`eng/toolchain.lock.json`](eng/toolchain.lock.json).
-
-**Windows (native, no administrator rights):**
+**Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1
+dotnet add package Selvage.Build
 ```
 
-`install.ps1` is a file of the GitHub release (and `eng\setup\install.ps1` in the repository). It downloads `Sizzle.Sdk` and `Sizzle.Templates` from the release into `%USERPROFILE%\.sizzle\packages`, compares them with the release's `SHA256SUMS` and stops on a mismatch, registers the template with `dotnet new`, and sets up Lean and the SDK 11 under `%USERPROFILE%\.sizzle` and `%USERPROFILE%\.elan`. It changes no search path; the Sizzle CLI finds the tools itself. `dotnet build` must use the SDK 11: `. $env:USERPROFILE\.sizzle\env.ps1` puts it first for the current session.
+The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
 
-No release is published yet, so the download has not been run. Until then, `bash eng/release/pack.sh` builds the release files into `artifacts/release`, and `install.ps1 -PackageSource artifacts\release` installs from there. The checksums come from the same release as the packages: they detect a damaged download, not a replaced release.
+**Lean** is not in the package, because it is too large for one. The first Release build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 860 MB, unpacked it takes 3.3 GB. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported; elsewhere Lean has to be installed with elan. A pinned Lean that elan already installed is used.
+
+**Without network access:** fetch the archive named in the lock on another machine and build with `-p:SelvageLeanArchive=<file>`. The same digest is required.
+
+The packages are on [nuget.org](https://www.nuget.org/packages/Selvage.Build); the author has not signed them. To use a state of this repository instead, `bash eng/release/pack.sh` builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
 
 **Container (Linux x64):**
 
 ```bash
-docker build -f eng/docker/Dockerfile.build -t sizzle-build .
-docker run --rm -v "$PWD:/work" sizzle-build samples/Invoice/Invoice/Invoice.csproj
+docker build -f eng/docker/Dockerfile.build -t selvage-build .
+docker run --rm -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
 ```
 
-`sizzle doctor --lock eng/toolchain.lock.json` checks that SDK and Lean match the pinned state.
+**The command `selvage`** is a .NET tool, from version `1.0.1` on. The build does not need it; it is for `doctor` and for the [release](#release):
+
+```powershell
+dotnet new tool-manifest
+dotnet tool install selvage
+dotnet selvage doctor
+```
+
+`doctor` checks that SDK and Lean match the pinned state. This installs the tool for one repository, in the version its manifest names; that has to be the version of `Selvage.Build`. With `--global` the command is `selvage`. Without `--lock` the toolchain lock that came with the tool applies.
+
+`dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
 The first build of a project builds the Lean library in its `proofs` folder (measured on one machine: about 15 seconds).
 
 ## Projects
 
+### Existing project
+
+`dotnet add package Selvage.Build`, then write a rule at a method.
+
 ### New project
 
 ```powershell
-dotnet new sizzle -n MyProject
+dotnet new install selvage
+dotnet new selvage -n MyProject
 ```
 
-The template (registered by the setup) creates `MyProject.csproj` (`<Project Sdk="Sizzle.Sdk" />`), `global.json`, one proven example method and a `nuget.config` that takes `Sizzle.*` packages only from `%USERPROFILE%\.sizzle\packages`. The package is on no feed; with `SIZZLE_HOME` set, adapt the path in `nuget.config`.
+`Selvage.Templates` holds the same template; install only one of the two.
 
-### Existing project
-
-Replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"` in the project file, enter `Sizzle.Sdk` under `msbuild-sdks` in `global.json` and copy the template's `nuget.config`. This is not tried for web projects (`Microsoft.NET.Sdk.Web`).
+The template creates a class library with the package, a `global.json` that asks for the SDK 11, and one proven example method.
 
 ### Build
 
@@ -85,7 +117,7 @@ Replace `Sdk="Microsoft.NET.Sdk"` with `Sdk="Sizzle.Sdk"` in the project file, e
 dotnet build -c Release
 ```
 
-Sizzle generates the proof and Lean checks it against the built DLL. Results are written to `obj/sizzle/net11-release/`: `result.json` (schema 3), `report.md` and the evidence per rule. Debug builds do not verify.
+Selvage generates the proof and Lean checks it against the built DLL. Results are written to `obj/selvage/net11-release/`: `result.json` (schema 3), `report.md` and the evidence per rule. Debug builds do not verify.
 
 ## Contract language
 
@@ -94,31 +126,39 @@ The rule is written inside the method, at the start of its body:
 | Element | Meaning |
 |---|---|
 | `[Verify]` | This method is proven in the Release build |
-| `Spec.Requires(condition)` | Precondition over the parameters |
-| `Spec.Ensures((T r) => condition)` | Postcondition over the parameters and the return value; several are allowed |
-| `[Transition(InitialState, StateCount, ActionCount)]` | `int Decide(int state, int action)` is the transition of a finite workflow, 1 to 64 states and 1 to 64 actions |
+| `Spec.Requires(condition)` | Precondition over the parameters, and the fields of `this` and of parameters |
+| `Spec.Ensures((T r) => condition)` | Postcondition over the parameters, the return value and their fields after the call; several are allowed |
+| `Spec.Ensures(() => condition)` | The same for a method that returns nothing |
+| `Spec.Old(value)` | Only in `Spec.Ensures`: the fields named in it as they were before the call, for example `Spec.Old(_balance)` |
+| `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` is the transition of a finite workflow, 1 to 64 states and 1 to 64 actions. `[Transition]` only adds to `[Verify]`; without `[Verify]` the `Spec` calls are `SEL1013` |
 | `Spec.State((int s) => ...)` | Which states within the bounds are valid |
 | `Spec.Step(expression)` | The expected next value for valid pairs of state and action |
 
-Attributes and `Spec` calls are conditionally compiled: the compiler checks names and types but writes none of them into the DLL. The shipped assembly does not reference `Sizzle.Contracts`.
+Attributes and `Spec` calls are conditionally compiled: the compiler checks names and types but writes none of them into the DLL. The shipped assembly does not reference `Selvage.Contracts`.
+
+A clause about objects may read instance fields, properties that only return a field, compare with `null`, and compare two references with
+`ReferenceEquals`. A field that no clause mentions may change; `_count == Spec.Old(_count)` says that it does not.
 
 No registration, no separate contract project and no Lean file are needed. A new `[Verify]` method is found and proven by the next Release build.
 
 ## Proof strategies
 
-Sizzle chooses a strategy by signature and body, never by a method, type or sample name:
+Selvage chooses a strategy by signature and body, never by a method, type or sample name:
 
 | Strategy | For | How |
 |---|---|---|
 | `paths` | `long`, `int`, `bool` and enum parameters; return type of the same kinds | Follows the branches of the body (`if`, `?:`, `&&`, `\|\|`, `!`, comparisons with parameters and constants); per path first the range proof for checked addition, subtraction and multiplication by a constant, then linear arithmetic |
 | `bool-cases` | `bool` parameters only, `bool` return | Evaluates the compiled method for every assignment; any body within the CIL model |
 | `transition-cases` | `[Transition]` | One lemma per pair of state and action (at most 64 x 64); any body within the CIL model |
+| `program` | Everything else: instance methods, classes as parameters or result, local variables, `switch`, calls within the assembly, `new`, lambdas made in the method | Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; what is left is linear arithmetic ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
-Outside the automation, where the build reports `SIZ3001`: multiplication of two variables, division, mixing `int` and `long` in one expression, conversions, arithmetic inside comparisons, local variables, loops, calls to other methods, and statements about whole event sequences (each single transition is proven).
+Outside the automation, where the build reports `SEL3001`: multiplication of two variables, division, loops, recursion, and statements about whole event sequences (each single transition is proven).
 
-Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
+The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`.
 
-Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects and Enums that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
+Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Programs](samples/Programs) (sixteen methods with local variables, `switch`, objects, `Spec.Old`, calls, `new` and lambdas), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
+
+Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects, Enums, Payments and Programs that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
 
 ## Diagnostics
 
@@ -129,10 +169,10 @@ Every diagnostic blocks the build. There is no switch, property or default that 
 | Status | Meaning | Exit code |
 |---|---|---|
 | `Proven` | Theorem checked, all bindings match | `0` |
-| `Refuted` | A concrete counterexample on the DLL exists (`SIZ2001`, `SIZ2002`) | `2` |
-| `Unknown` | Proof open, time or resource limit (`SIZ3001`, `SIZ3002`) | `3` |
-| `Unsupported` | The method is outside the CIL model (`SIZ1101`) | `3` |
-| `Error` | Evidence is missing, does not match or was altered (`SIZ40xx`) | `4` |
+| `Refuted` | A concrete counterexample on the DLL exists (`SEL2001`, `SEL2002`) | `2` |
+| `Unknown` | Proof open, time or resource limit (`SEL3001`, `SEL3002`) | `3` |
+| `Unsupported` | The method, or one it calls, is outside the CIL model (`SEL1101`) | `3` |
+| `Error` | Evidence is missing, does not match or was altered (`SEL40xx`) | `4` |
 
 When several are present, `4` takes precedence over `2`, and `2` over `3`.
 
@@ -140,10 +180,11 @@ When several are present, `4` takes precedence over `2`, and `2` over `3`.
 
 | Range | Raised by | Examples |
 |---|---|---|
-| `SIZ10xx`, `SIZ1101` | Contract binding; analyzer in the editor and in the build | `SIZ1001` unsupported construct or type, `SIZ1002` call that is not allowed, `SIZ1005` incomplete rule |
-| `SIZ20xx` | Verification result, refuted | `SIZ2001` counterexample with concrete inputs |
-| `SIZ30xx` | Verification result, open | `SIZ3001` proof open, `SIZ3002` resource limit of Lean reached |
-| `SIZ40xx` | Technical and evidence errors | `SIZ4001` verifier component missing, `SIZ4002` evidence belongs to another DLL, `SIZ4003` required rule removed, `SIZ4008` axiom not allowed, `SIZ4012` a different theorem was checked, `SIZ4017` evidence altered |
+| `SEL10xx`, `SEL1101` | Contract binding; analyzer in the editor and in the build | `SEL1001` unsupported construct or type, `SEL1002` call that is not allowed, `SEL1005` incomplete rule |
+| `SEL20xx` | Verification result, refuted | `SEL2001` counterexample with concrete inputs |
+| `SEL30xx` | Verification result, open | `SEL3001` proof open, `SEL3002` resource limit of Lean reached |
+| `SEL1102` | Build, warning | the project builds only a framework without evidence |
+| `SEL40xx` | Technical and evidence errors | `SEL4001` verifier component missing, `SEL4002` evidence belongs to another DLL, `SEL4003` required rule removed, `SEL4008` axiom not allowed, `SEL4012` a different theorem was checked, `SEL4017` evidence altered |
 
 The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 
@@ -151,35 +192,44 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 
 | Case | Diagnostic |
 |---|---|
-| Code violates the rule | `SIZ2001` at the reached `return` line, with the inputs by parameter name, the actual value, and the violated postcondition with its location |
-| Disallowed second dispatch in a workflow | `SIZ2001 ... Input (state = 6, action = 4): the DLL returns 22, expected 6. ... Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Send: returns 22.` |
-| Call that is not allowed in a contract | `SIZ1002` at the position in the expression |
-| No tried input satisfies the precondition | `SIZ1003` |
-| Method outside the automation | `SIZ3001 Proof open: ...` with the expression at which the automation ends |
-| Clause in a branch, after other code, or in a method without `[Verify]` | `SIZ1012`, `SIZ1013` at the clause |
-| Required rule removed | `SIZ4003`, when `sizzle.required.json` names it |
-| Approved contract changed | `SIZ4004` with the clauses that are missing or new |
-| Verification switched off in a Release build with `Sizzle.Sdk` | `SIZ4020` |
+| Code violates the rule | `SEL2001` at the reached `return` line, with the inputs by parameter name, the actual value, and the violated postcondition with its location |
+| Disallowed second dispatch in a workflow | `SEL2001 ... Input (state = 6, action = 4): the DLL returns 22, expected 6. ... Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Send: returns 22.` |
+| Call that is not allowed in a contract | `SEL1002` at the position in the expression |
+| Static field or other data in a contract that is neither reached from a parameter, `this` or the result nor a constant | `SEL1004` at the position in the expression |
+| No tried input satisfies the precondition | `SEL1003` |
+| Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the expression at which the automation ends |
+| Clause in a branch, after other code, or in a method without `[Verify]` | `SEL1012`, `SEL1013` at the clause |
+| Required rule removed | `SEL4003`, when `selvage.required.json` names it |
+| Approved contract changed | `SEL4004` with the clauses that are missing or new |
+| Verification switched off in a Release build | `SEL4020` |
+| Project builds no `net11.0` | `SEL4021` |
+| Unusable argument or property, for example a timeout that is no number | `SEL4022` |
+| Verifier ended without an error but proved nothing in this run | `SEL4023` |
+| Publishing or packing a Release output, also with `--no-build`, whose bytes the last verification did not prove | `SEL4024` |
 
 A counterexample is reported only with concrete inputs; for an open proof none is invented.
+
+A build that fails leaves its DLL in `bin` and `obj`. `dotnet publish --no-build` and `dotnet pack --no-build` deliver a Release DLL only if it is, byte for byte, the one the last verification proved; no new proof is run. Not covered: `dotnet run --no-build`, another project that references this one and is itself built or published with `--no-build`, and the other frameworks of a project that also builds `net11.0` (see [docs/soundness.md](docs/soundness.md)).
 
 ## Release
 
 ```bash
-sizzle approve --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle --required sizzle.required.json
-sizzle accept  --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/sizzle-accept --required sizzle.required.json
-sizzle check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
+selvage approve --project <Project.csproj> --proofs proofs --out obj/selvage --required selvage.required.json
+selvage accept  --project <Project.csproj> --proofs proofs --out obj/selvage-accept --required selvage.required.json
+selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
 ```
 
 | Command | Effect |
 |---|---|
-| `approve` | Records the required rules in `sizzle.required.json`. With the file in the project, every build reports `SIZ4003` as soon as one of these rules disappears and `SIZ4004` as soon as one of their contracts is weakened or changed. |
+| `approve` | Records the required rules in `selvage.required.json`. With the file in the project, every build reports `SEL4003` as soon as one of these rules disappears and `SEL4004` as soon as one of their contracts is weakened or changed. |
 | `accept` | Verifies every rule (no filter) twice from scratch in separate directories and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
-| `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SIZ4002`). Nothing is verified again, and nothing is built. |
+| `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SEL4002`). Nothing is verified again, and nothing is built. |
 
 `result.json` has schema 3 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched` and `freshProof`.
 
-Further commands: `sizzle verify`, `catalog`, `emit-lean`, `doctor`, `inspect`.
+Further commands: `selvage verify`, `catalog`, `emit-lean`, `doctor`, `inspect`.
+
+`selvage catalog` writes the required set as a file. `selvage verify --catalog <file> --contracts <Project.csproj> --assembly <Name>=<built.dll> ...` proves the project against that file: a contract or method that differs from it, or a `[Verify]` method it does not name, blocks. Without `--contracts` there is no source code to generate a proof from.
 
 ## What a proof claims
 
@@ -189,13 +239,13 @@ When a rule is reported as `Proven`, Lean has accepted a theorem that
 2. refers to the instructions of the method in **exactly the DLL** whose SHA-256 is in the evidence,
 3. has as its statement exactly the type generated from the `Spec.Requires` and `Spec.Ensures` of the method,
 4. uses only the axioms `propext`, `Quot.sound` and `Classical.choice`,
-5. was generated by Sizzle itself (`proofSource = SizzleGenerated`).
+5. was generated by Selvage itself (`proofSource = SelvageGenerated`).
 
 A release (`released = true`, exit code `0`) requires this for every required rule and, in addition, at least one admissible input per rule confirmed on the DLL.
 
 Not claimed:
 
-- Anything about code outside the method: callers, adapters, encoding, database, network.
+- Anything about code outside the method and the methods of the same assembly it calls: callers, adapters, encoding, database, network.
 - Anything about another build. A rebuilt DLL has another hash and needs a new run.
 - Anything about the JIT, the runtime, the hardware, or the correctness of Lean and of the CIL model themselves ([docs/soundness.md](docs/soundness.md)).
 - For `[Transition]`, a theorem about whole event sequences; the theorem holds for every single transition.
@@ -205,40 +255,43 @@ Observations such as examples and the counterexample search can refute a rule bu
 
 ## Limitations
 
-- Whatever lies outside the three strategies stays open and blocks the build.
+- Whatever lies outside the four strategies stays open and blocks the build.
 - Only `net11.0` in Release is verified ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
-- `[Verify]` accepts static, non-generic methods with `bool`, `int`, `long` and enums over `int` or `long` that the same assembly declares. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. `switch` is not supported yet. Instance methods, object parameters, `new` and lambdas in the body are rejected or stay open. [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
-- `SIZ1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
-- The CIL model covers `int` and `long` arithmetic, comparisons and branches. Local variables, exception handlers, calls, objects and floating point are outside it (`SIZ1101`). The model is Sizzle's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
-- The counterexample search runs the assembly under test in a child process. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
-- The build container `eng/docker/Dockerfile.build` has not been built in this version. Packages are not signed and not on a feed. The open items are listed in [docs/status.md](docs/status.md).
+- `[Verify]` accepts non-generic static and instance methods with `bool`, `int`, `long`, enums over `int` or `long`, and classes and records of the same assembly. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. A proof about an object covers every value of its fields, also those its constructor would refuse, `null` for every parameter, and two parameters that are the same object.
+- Outside are structs, interfaces, strings, arrays and collections, `Func` parameters, calls into .NET, type patterns, equality of two records, static fields and exceptions as a result. The full list is in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md). [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
+- A rule at a virtual method is about its own body, not about an override in a subclass.
+- `SEL1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
+- The CIL model covers `int` and `long` arithmetic, comparisons, branches, local variables, objects, and calls within the assembly. Exception handlers and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
+- The counterexample search runs the assembly under test in a child process: every `[Verify]` method, also one outside the automation, usually up to 4096 times with inputs its precondition admits, and with whatever that method calls. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
+- The author has not signed the packages; they carry only the repository signature of nuget.org. The open items are listed in [docs/status.md](docs/status.md).
 
 ## Recommended workflow
 
-1. Set up the verifier and confirm it with `sizzle doctor`.
-2. Create a project from the template, or switch an existing project to `Sizzle.Sdk`.
+1. Set up the verifier and confirm it with `selvage doctor`.
+2. Create a project from the template, or switch an existing project to `Selvage.Sdk`.
 3. Mark a method with `[Verify]` and write `Spec.Requires` and `Spec.Ensures` at the start of its body.
 4. Run `dotnet build -c Release` and correct the code or the rule until every rule is proven.
-5. Record the required rules with `sizzle approve`.
-6. Confirm with `sizzle accept`, and compare the shipped assembly with `sizzle check --delivered`.
+5. Record the required rules with `selvage approve`.
+6. Confirm with `selvage accept`, and compare the shipped assembly with `selvage check --delivered`.
 
 ## Repository layout
 
 | Path | Content |
 |---|---|
-| `src/Sizzle.Contracts` | `[Verify]`, `[Transition]` and the `Spec` calls |
-| `src/Sizzle.Frontend` | Binds contracts (IR v1), generates the Lean statement types and the proofs |
-| `src/Sizzle.Analyzers` | Reports invalid contracts while typing, at the position in the expression |
-| `src/Sizzle.Backend.Lean` | Extracts the method body from the DLL, runs Lean and decodes its output |
-| `src/Sizzle.Evidence` | Evidence format, comparison of required and actual, release decision |
-| `src/Sizzle.Reporting` | Reports from the results |
-| `src/Sizzle.Cli` | `sizzle verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
-| `pack/Sizzle.Sdk` | MSBuild SDK: compiler, attributes, analyzer, CLI and Lean library in one package |
-| `pack/Sizzle.Build` | MSBuild target that hooks the verification into `dotnet build` |
-| `pack/Sizzle.Templates` | Project template: `dotnet new sizzle -n MyProject` |
-| `eng/setup`, `eng/docker` | Verifier setup on Windows; build containers |
-| `proofs/` | Lean library `Sizzle` (contract semantics, CIL model, tactics); no proofs of individual methods |
-| `samples/` | Sample projects: Starter, Examples, Objects, Enums, Native, Refuted (their broken variants), Invoice, Filing |
+| `src/Selvage.Contracts` | `[Verify]`, `[Transition]` and the `Spec` calls |
+| `src/Selvage.Frontend` | Binds contracts (IR v1), generates the Lean statement types and the proofs |
+| `src/Selvage.Analyzers` | Reports invalid contracts while typing, at the position in the expression |
+| `src/Selvage.Backend.Lean` | Extracts the method body from the DLL, runs Lean and decodes its output |
+| `src/Selvage.Evidence` | Evidence format, comparison of required and actual, release decision |
+| `src/Selvage.Reporting` | Reports from the results |
+| `src/Selvage.Cli` | `selvage setup / verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
+| `pack/Selvage.Build` | The package for any project: attributes, analyzer, CLI, build targets and Lean library |
+| `pack/Selvage.Sdk` | The same content as an MSBuild SDK (`<Project Sdk="Selvage.Sdk" />`); the samples use it |
+| `src/Selvage.Cli` as a package | `Selvage`: the .NET tool and the project template, `dotnet tool install selvage` and `dotnet new install selvage` |
+| `pack/Selvage.Templates` | Project template: `dotnet new selvage -n MyProject` |
+| `eng/release`, `eng/docker` | Building and trying the packages; build containers |
+| `proofs/` | Lean library `Selvage` (contract semantics, CIL model, tactics); no proofs of individual methods |
+| `samples/` | Sample projects: Starter, Examples, Objects, Enums, Programs, Payments, Native, Refuted (their broken variants), Invoice, Filing |
 | `tests/` | Unit tests; acceptance scripts are under `samples/*/Acceptance` |
 
 Getting started step by step: [docs/quickstart.md](docs/quickstart.md).

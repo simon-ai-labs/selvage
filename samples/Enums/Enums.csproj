@@ -1,7 +1,7 @@
-<Project Sdk="Sizzle.Sdk">
+<Project Sdk="Selvage.Sdk">
   <PropertyGroup>
     <Nullable>enable</Nullable>
     <!-- Shares the Lean package with samples/Starter. -->
-    <SizzleProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SizzleProofs>
+    <SelvageProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SelvageProofs>
   </PropertyGroup>
 </Project>

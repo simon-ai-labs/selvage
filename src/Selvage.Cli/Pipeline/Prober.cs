@@ -1,0 +1,445 @@
+using System.Globalization;
+using System.Numerics;
+using System.Reflection;
+using System.Runtime.Loader;
+using Selvage.Backend.Lean;
+using Selvage.Evidence;
+using Selvage.Frontend.Ir;
+using static Selvage.Cli.Constants;
+
+namespace Selvage.Cli.Pipeline;
+
+/// <summary>
+/// Concrete executions of the identified DLL (LS-24, LS-25). The method runs in a
+/// separate process with a time limit, never in the process of the pipeline. Observations can
+/// refute a rule or confirm an admissible example; they prove nothing.
+/// </summary>
+public static class Prober
+{
+    /// <summary>
+    /// Entry point of the child process: <c>probe dll type method types inputfile</c>, or <c>probe dll token inputfile</c> for a method
+    /// that works on objects (<see cref="ObjectProber"/>).
+    /// </summary>
+    public static int RunChild(string[] args)
+    {
+        if (args.Length is not (3 or 5))
+        {
+            Console.Error.WriteLine("probe: three or five arguments expected.");
+            return 4;
+        }
+
+        // Only results go to the output: what the method itself writes must not be read as one.
+        var results = Console.Out;
+        Console.SetOut(TextWriter.Null);
+        try
+        {
+            var missing = new List<string>();
+            var context = new AssemblyLoadContext("probe", isCollectible: false);
+            var directory = Path.GetDirectoryName(Path.GetFullPath(args[0]))!;
+            context.Resolving += (c, name) =>
+            {
+                var candidate = Path.Combine(directory, name.Name + ".dll");
+                if (File.Exists(candidate))
+                {
+                    return c.LoadFromAssemblyPath(candidate);
+                }
+
+                missing.Add(name.Name!);
+                return null;
+            };
+            var assembly = context.LoadFromAssemblyPath(Path.GetFullPath(args[0]));
+            // A library that is missing only here says nothing about the method.
+            bool Lacks(Exception? thrown)
+            {
+                for (; missing.Count > 0 && thrown is not null; thrown = thrown.InnerException)
+                {
+                    if (thrown is FileNotFoundException)
+                    {
+                        Console.Error.WriteLine("probe: The method needs the assembly '" + missing[^1] + "', which is not next to the DLL.");
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            if (args.Length == 3)
+            {
+                return ObjectProber.RunChild(assembly, int.Parse(args[1], CultureInfo.InvariantCulture), File.ReadAllLines(args[2]), results, Lacks) ? 0 : 4;
+            }
+
+            var type = assembly.GetType(args[1].Replace('/', '+'), throwOnError: true)!;
+            var types = args[3].Length == 0 ? [] : args[3].Split(',').Select(n => ClrType(n, assembly)).ToArray();
+            var method = type.GetMethod(args[2], BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, types, null)
+                ?? throw new MissingMethodException(args[1], args[2]);
+            foreach (var line in File.ReadAllLines(args[4]))
+            {
+                var parts = line.Length == 0 ? [] : line.Split(' ');
+                var values = new object[types.Length];
+                for (var i = 0; i < types.Length; i++)
+                {
+                    values[i] = Parse(types[i], parts[i]);
+                }
+
+                try
+                {
+                    var result = method.Invoke(null, values);
+                    results.WriteLine("ok " + Format(result));
+                }
+                catch (TargetInvocationException e)
+                {
+                    if (Lacks(e.InnerException))
+                    {
+                        return 4;
+                    }
+
+                    results.WriteLine("throw " + (e.InnerException?.GetType().FullName ?? "unknown"));
+                }
+            }
+
+            return 0;
+        }
+        catch (Exception e) when (e is IOException or BadImageFormatException or TypeLoadException or MissingMethodException or FormatException or ArgumentException or FileLoadException)
+        {
+            Console.Error.WriteLine("probe: " + e.GetType().Name + ": " + e.Message);
+            return 4;
+        }
+        finally
+        {
+            Console.SetOut(results);
+        }
+    }
+
+    private static Type ClrType(string name, Assembly assembly) => name switch
+    {
+        "Bool" => typeof(bool),
+        "Int32" => typeof(int),
+        "Int64" => typeof(long),
+        _ => assembly.GetType(name.Replace('/', '+')) is { IsEnum: true } type ? type : throw new FormatException("Unknown type " + name),
+    };
+
+    internal static object Parse(Type type, string text)
+    {
+        // Each branch is boxed separately: a shared conditional expression would widen int to long.
+        if (type == typeof(bool))
+        {
+            return text == "true";
+        }
+
+        if (type.IsEnum)
+        {
+            return Enum.ToObject(type, Parse(Enum.GetUnderlyingType(type), text));
+        }
+
+        if (type == typeof(int))
+        {
+            return int.Parse(text, CultureInfo.InvariantCulture);
+        }
+
+        return long.Parse(text, CultureInfo.InvariantCulture);
+    }
+
+    internal static string Format(object? value) => value switch
+    {
+        bool b => b ? "true" : "false",
+        Enum e => e.ToString("D"),
+        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+        null => "void",
+        _ => value.ToString() ?? "",
+    };
+
+    public sealed record Outcome(bool Returned, string Text);
+
+    /// <summary>Executes the target method for all inputs in a child process.</summary>
+    public static async Task<(IReadOnlyList<Outcome>? Outcomes, string? Error)> ExecuteAsync(
+        string assemblyPath, string declaringType, string method, IReadOnlyList<string> parameterTypes,
+        IReadOnlyList<IReadOnlyList<string>> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct)
+    {
+        var (lines, error) = await RunAsync([Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes)],
+            inputs.Select(i => string.Join(' ', i)).ToList(), inputs.Count, workDirectory, timeout, ct).ConfigureAwait(false);
+        if (lines is null)
+        {
+            return (null, error);
+        }
+
+        if (lines.FirstOrDefault(l => !l.StartsWith("ok ", StringComparison.Ordinal) && !l.StartsWith("throw ", StringComparison.Ordinal)) is { } unknown)
+        {
+            return (null, $"The probe process returned the unreadable result '{unknown}'.");
+        }
+
+        return (lines.Select(l => l.StartsWith("ok ", StringComparison.Ordinal) ? new Outcome(true, l[3..]) : new Outcome(false, l)).ToList(), null);
+    }
+
+    /// <summary>Starts the child process with an input file; every input gives one line.</summary>
+    internal static async Task<(string[]? Lines, string? Error)> RunAsync(IReadOnlyList<string> target, IReadOnlyList<string> input, int expected,
+        string workDirectory, TimeSpan timeout, CancellationToken ct)
+    {
+        var inputFile = Path.Combine(workDirectory, "probe-input.txt");
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the work directory of the tool
+        await File.WriteAllLinesAsync(inputFile, input, ct).ConfigureAwait(false);
+        var self = typeof(Prober).Assembly.Location;
+        var host = Environment.ProcessPath is { } p && Path.GetFileNameWithoutExtension(p).Equals(Tools.Dotnet, StringComparison.OrdinalIgnoreCase) ? p : Tools.Dotnet;
+        var arguments = new List<string>
+        {
+            "exec", "--roll-forward", "LatestMajor", self, CommandNames.Probe,
+        };
+        arguments.AddRange(target);
+        arguments.Add(inputFile);
+        var run = await ProcessRunner.RunAsync(host, arguments, workDirectory, timeout, null, ct).ConfigureAwait(false);
+        if (!run.Started)
+        {
+            return (null, "The probe process could not be started: " + run.StandardError.Trim());
+        }
+
+        if (run.TimedOut)
+        {
+            return (null, $"The probe process exceeded the time budget of {timeout.TotalSeconds:F0} s and was terminated.");
+        }
+
+        if (run.ExitCode != 0)
+        {
+            // The first line says what happened; after a crash the stack of the runtime follows.
+            return (null, "The probe process failed: " + run.StandardError.Trim().Split('\n')[0]);
+        }
+
+        var lines = run.StandardOutput.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length != expected)
+        {
+            return (null, $"The probe process returned {lines.Length} instead of {expected} results.");
+        }
+
+        return (lines, null);
+    }
+
+    /// <summary>
+    /// Boundary values per type, constants of the contract with their neighbours, all catalog values and,
+    /// for an enum parameter, its members (<paramref name="members"/>) besides the values without a name.
+    /// </summary>
+    public static IReadOnlyList<IReadOnlyList<string>> Candidates(IrRule rule, IEnumerable<CatalogExample> examples, int limit = 4096,
+        IReadOnlyList<IReadOnlyList<long>>? members = null)
+    {
+        var constants = Constants(rule);
+        var perParameter = new List<List<string>>();
+        foreach (var (type, index) in rule.Target.Parameters.Select((t, i) => (t, i)))
+        {
+            if (type == IrType.Bool)
+            {
+                perParameter.Add(["false", "true"]);
+                continue;
+            }
+
+            var (min, max) = type == IrType.Int32 ? ((BigInteger)int.MinValue, (BigInteger)int.MaxValue) : (long.MinValue, long.MaxValue);
+            var values = new SortedSet<BigInteger> { min, min + 1, -2, -1, 0, 1, 2, 3, 7, 100, max / 2, max / 2 + 1, max - 1, max };
+            values.UnionWith((members?[index] ?? []).Select(m => (BigInteger)m));
+            foreach (var constant in constants.Where(c => c >= min && c <= max))
+            {
+                values.Add(constant);
+            }
+
+            perParameter.Add(values.Select(v => v.ToString(CultureInfo.InvariantCulture)).ToList());
+        }
+
+        var result = new List<IReadOnlyList<string>>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var example in examples.Where(e => e.Args.Count == rule.Target.Parameters.Count))
+        {
+            if (seen.Add(string.Join(' ', example.Args)))
+            {
+                result.Add(example.Args);
+            }
+        }
+
+        // Every combination, or, when there are more than the limit, a selection spread over all of
+        // them: a fixed step without a common divisor visits each combination at most once, so that
+        // no parameter is stuck at its smallest values. The choice is the same in every run.
+        var total = perParameter.Aggregate(BigInteger.One, (product, values) => product * values.Count);
+        var step = BigInteger.One;
+        if (total > limit)
+        {
+            step = total * 618 / 1000;
+            while (BigInteger.GreatestCommonDivisor(step, total) != 1)
+            {
+                step++;
+            }
+
+            // First the inputs with the same value everywhere (as far as a type admits it): conditions that
+            // tie all parameters to one value would otherwise be met only by chance.
+            foreach (var value in perParameter.SelectMany(v => v).Distinct(StringComparer.Ordinal))
+            {
+                var equal = perParameter.Select(v => v.Contains(value) ? value : v.Contains("0") ? "0" : "false").ToArray();
+                if (result.Count < limit && seen.Add(string.Join(' ', equal)))
+                {
+                    result.Add(equal);
+                }
+            }
+        }
+
+        var position = BigInteger.Zero;
+        for (var visited = BigInteger.Zero; visited < total && result.Count < limit; visited++)
+        {
+            var arguments = new string[perParameter.Count];
+            var rest = position;
+            for (var parameter = perParameter.Count - 1; parameter >= 0; parameter--)
+            {
+                rest = BigInteger.DivRem(rest, perParameter[parameter].Count, out var choice);
+                arguments[parameter] = perParameter[parameter][(int)choice];
+            }
+
+            if (seen.Add(string.Join(' ', arguments)))
+            {
+                result.Add(arguments);
+            }
+
+            position = (position + step) % total;
+        }
+
+        return result;
+    }
+
+    /// <summary>The constants of the contract with their neighbours.</summary>
+    internal static SortedSet<BigInteger> Constants(IrRule rule)
+    {
+        var constants = new SortedSet<BigInteger>();
+        void Collect(IrExpr? e)
+        {
+            if (e is null)
+            {
+                return;
+            }
+
+            if (e.Kind == IrKind.Const && e.Type != IrType.Bool)
+            {
+                var n = BigInteger.Parse(e.Value!, CultureInfo.InvariantCulture);
+                constants.Add(n - 1);
+                constants.Add(n);
+                constants.Add(n + 1);
+            }
+
+            foreach (var child in e.Children)
+            {
+                Collect(child);
+            }
+        }
+
+        Collect(rule.Requires);
+        Collect(rule.Ensures);
+        return constants;
+    }
+
+    public static IrValue ToValue(IrType type, string text) => type switch
+    {
+        IrType.Bool => IrValue.Of(text == "true"),
+        _ => IrValue.Of(type, BigInteger.Parse(text, CultureInfo.InvariantCulture)),
+    };
+
+    /// <summary>The message for an example with a value that its type does not write this way, otherwise null. A wrong number of values is reported by <see cref="Judge"/>.</summary>
+    public static string? UnreadableExample(IrTarget target, IEnumerable<CatalogExample> examples)
+    {
+        static bool Readable(IrType type, string text) => type switch
+        {
+            IrType.Bool => text is "true" or "false",
+            IrType.Int32 => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n.ToString(CultureInfo.InvariantCulture) == text,
+            _ => long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n.ToString(CultureInfo.InvariantCulture) == text,
+        };
+        return examples.Where(e => e.Args.Count == target.Parameters.Count)
+            .FirstOrDefault(e => !e.Args.Zip(target.Parameters).All(a => Readable(a.Second, a.First)) || (e.Expect is not null && !Readable(target.Returns, e.Expect))) is { } example
+                ? $"Example ({string.Join(", ", example.Args)}){(example.Expect is null ? "" : " with the expected value " + example.Expect)} contains a value that is not one of its type (true, false or a plain number in range)."
+                : null;
+    }
+
+    /// <summary>Whether the precondition of the rule admits the input; only then the rule says something about it.</summary>
+    public static bool InDomain(IrRule rule, IReadOnlyList<string> args)
+        => rule.Requires is null || IrEvaluator.Evaluate(rule.Requires, args.Select((a, i) => ToValue(rule.Target.Parameters[i], a)).ToList(), null).IsTrue;
+
+    /// <summary>
+    /// Compares the executions with the contract and the examples. <paramref name="rule"/> is null
+    /// for named statements; then only the examples of the catalog count.
+    /// </summary>
+    public static Observations Judge(IrRule? rule, IReadOnlyList<IrType> parameters, IrType returns,
+        IReadOnlyList<CatalogExample> examples, IReadOnlyList<IReadOnlyList<string>> inputs, IReadOnlyList<Outcome> outcomes)
+    {
+        var byInput = new Dictionary<string, Outcome>(StringComparer.Ordinal);
+        for (var i = 0; i < inputs.Count; i++)
+        {
+            byInput[string.Join(' ', inputs[i])] = outcomes[i];
+        }
+
+        bool Satisfies(IReadOnlyList<string> args, string result)
+        {
+            var values = args.Select((a, i) => ToValue(parameters[i], a)).ToList();
+            return IrEvaluator.Evaluate(rule!.Ensures, values, ToValue(returns, result)).IsTrue;
+        }
+
+        var confirmed = 0;
+        string? conflict = null;
+        Counterexample? counterexample = null;
+        foreach (var example in examples)
+        {
+            if (example.Args.Count != parameters.Count)
+            {
+                conflict ??= $"Example ({string.Join(", ", example.Args)}) has the wrong arity.";
+                continue;
+            }
+
+            bool? domain = rule is null ? null : InDomain(rule, example.Args);
+            if (example.Expect is null)
+            {
+                if (domain == true)
+                {
+                    conflict ??= $"Example ({string.Join(", ", example.Args)}) is meant to be outside the contract, but the precondition admits it.";
+                }
+
+                continue;
+            }
+
+            if (domain == false)
+            {
+                conflict ??= $"Example ({string.Join(", ", example.Args)}) is meant to be admissible, but the precondition excludes it.";
+                continue;
+            }
+
+            if (rule is not null && !Satisfies(example.Args, example.Expect))
+            {
+                conflict ??= $"The expected value {example.Expect} of the example ({string.Join(", ", example.Args)}) does not satisfy the postcondition.";
+                continue;
+            }
+
+            var outcome = byInput[string.Join(' ', example.Args)];
+            if (outcome.Returned && outcome.Text == example.Expect)
+            {
+                confirmed++;
+            }
+            else
+            {
+                counterexample ??= new Counterexample { Args = example.Args.ToList(), Expected = example.Expect, Actual = outcome.Text, Source = "catalog-example" };
+            }
+        }
+
+        var inDomain = 0;
+        if (rule is not null)
+        {
+            for (var i = 0; i < inputs.Count; i++)
+            {
+                if (!InDomain(rule, inputs[i]))
+                {
+                    continue;
+                }
+
+                inDomain++;
+                if (counterexample is null && !(outcomes[i].Returned && Satisfies(inputs[i], outcomes[i].Text)))
+                {
+                    counterexample = new Counterexample { Args = inputs[i].ToList(), Actual = outcomes[i].Text, Source = "boundary-search" };
+                }
+            }
+        }
+
+        return new Observations
+        {
+            CandidatesTried = inputs.Count,
+            InDomain = inDomain,
+            ExamplesConfirmed = confirmed,
+            Counterexample = counterexample,
+            ExampleConflict = conflict,
+        };
+    }
+}

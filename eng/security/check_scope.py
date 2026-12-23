@@ -41,7 +41,7 @@ def semgrep(report):
 
 def trivy(report):
     targets = {result["Target"].replace("\\", "/") for result in report.get("Results", [])}
-    projects = re.findall(r'<Project Path="([^"]+)"', read("Sizzle.slnx"))
+    projects = re.findall(r'<Project Path="([^"]+)"', read("Selvage.slnx"))
     problems = []
     for project in projects:
         lock = os.path.dirname(project) + "/packages.lock.json"

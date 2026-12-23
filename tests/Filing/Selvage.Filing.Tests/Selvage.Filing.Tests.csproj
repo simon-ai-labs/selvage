@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <ProjectReference Include="..\..\..\samples\Filing\Selvage.Filing\Selvage.Filing.csproj" />
+    <Content Include="..\Corpus\edges.json" Link="Data\edges.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\reference\expected.json" Link="Data\expected.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\samples\Filing\Filing\Decide.cs" Link="Data\Decide.cs" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

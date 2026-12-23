@@ -19,8 +19,8 @@ python=""
 for candidate in python3 python; do "$candidate" -c "" > /dev/null 2>&1 && python=$candidate && break; done
 [ -n "$python" ] || { echo "Error: Python is missing." >&2; exit 4; }
 
-projects="tests/Sizzle.Tests tests/Sizzle.Frontend.Tests tests/Filing/Sizzle.Filing.Tests"
-[ $unit_only -eq 0 ] && projects="$projects tests/Sizzle.E2E.Tests"
+projects="tests/Selvage.Tests tests/Selvage.Frontend.Tests tests/Filing/Selvage.Filing.Tests"
+[ $unit_only -eq 0 ] && projects="$projects tests/Selvage.E2E.Tests"
 
 rm -rf "$out"
 fail=0
@@ -33,6 +33,10 @@ for project in $projects; do
     --collect "Code Coverage;Format=cobertura" --results-directory "$out" || fail=1
 done
 [ $fail -eq 0 ] || { echo "Coverage: not evaluated because tests failed." >&2; exit 1; }
+# Payments.Tests tests sample code and is not measured; the job tests runs it.
+elsewhere="--elsewhere Payments.Tests"
+[ $unit_only -eq 1 ] && elsewhere="$elsewhere --elsewhere Selvage.E2E.Tests"
+"$python" eng/ci/check_tests.py "$out" $elsewhere || { echo "Coverage: not evaluated because tests are missing." >&2; exit 1; }
 
 if [ $unit_only -eq 1 ]; then
   "$python" eng/coverage/summary.py "$out" --files --min-line 0 --min-branch 0

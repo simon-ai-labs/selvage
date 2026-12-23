@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Tests of the list code in samples/Payments, which Selvage does not prove. The sample's files are compiled
+    in: the sample itself needs the SDK package and Lean, unit tests must run without both.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+    <ProjectReference Include="..\..\..\src\Selvage.Contracts\Selvage.Contracts.csproj" />
+    <Compile Include="..\..\..\samples\Payments\*.cs" LinkBase="Sample" />
+  </ItemGroup>
+</Project>

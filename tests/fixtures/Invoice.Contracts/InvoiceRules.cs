@@ -1,4 +1,4 @@
-using Sizzle.Contracts;
+using Selvage.Contracts;
 
 namespace Invoice.Contracts;
 

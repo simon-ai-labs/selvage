@@ -6,22 +6,22 @@
     depend on the target framework; opening a second profile is a decision of its own (ADR-04). With an SDK 10 (development host) only net10.0 is produced.
   -->
   <PropertyGroup>
-    <SizzleSdkMajor>$([System.Version]::Parse($(NETCoreSdkVersion.Split('-')[0])).Major)</SizzleSdkMajor>
-    <TargetFrameworks Condition="$(SizzleSdkMajor) &gt;= 11">net10.0;net11.0</TargetFrameworks>
-    <TargetFramework Condition="$(SizzleSdkMajor) &lt; 11">net10.0</TargetFramework>
+    <SelvageSdkMajor>$([System.Version]::Parse($(NETCoreSdkVersion.Split('-')[0])).Major)</SelvageSdkMajor>
+    <TargetFrameworks Condition="$(SelvageSdkMajor) &gt;= 11">net10.0;net11.0</TargetFrameworks>
+    <TargetFramework Condition="$(SelvageSdkMajor) &lt; 11">net10.0</TargetFramework>
     <Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>
   </PropertyGroup>
   <!--
     Verification in the build for the sample projects. In the repository the CLI is invoked from the
-    build output directory; a package consumer gets the same files from Sizzle.Build.
-      dotnet build samples/Invoice/Invoice -c Release -p:SizzleVerifyOnBuild=true
+    build output directory; a package consumer gets the same files from Selvage.Build.
+      dotnet build samples/Invoice/Invoice -c Release -p:SelvageVerifyOnBuild=true
   -->
   <PropertyGroup>
-    <SizzleCommand>dotnet "$(RepoRoot)artifacts/bin/Sizzle.Cli/release/sizzle.dll"</SizzleCommand>
-    <SizzleLock>$(RepoRoot)eng/toolchain.lock.json</SizzleLock>
-    <SizzleProofs>$(RepoRoot)proofs</SizzleProofs>
-    <SizzleOutput>$(RepoRoot)artifacts/sizzle/$(MSBuildProjectName)</SizzleOutput>
+    <SelvageCommand>dotnet "$(RepoRoot)artifacts/bin/Selvage.Cli/release/selvage.dll"</SelvageCommand>
+    <SelvageLock>$(RepoRoot)eng/toolchain.lock.json</SelvageLock>
+    <SelvageProofs>$(RepoRoot)proofs</SelvageProofs>
+    <SelvageOutput>$(RepoRoot)artifacts/selvage/$(MSBuildProjectName)</SelvageOutput>
   </PropertyGroup>
-  <Import Project="$(RepoRoot)pack/Sizzle.Build/build/Sizzle.Build.props" />
-  <Import Project="$(RepoRoot)pack/Sizzle.Build/build/Sizzle.Build.targets" />
+  <Import Project="$(RepoRoot)pack/Selvage.Build/build/Selvage.Build.props" />
+  <Import Project="$(RepoRoot)pack/Selvage.Build/build/Selvage.Build.targets" />
 </Project>

@@ -1,7 +1,7 @@
 {
   "terminal.integrated.env.windows": {
-    "PATH": "${env:USERPROFILE}\\.sizzle\\dotnet;${env:PATH}",
-    "DOTNET_ROOT": "${env:USERPROFILE}\\.sizzle\\dotnet"
+    "PATH": "${env:USERPROFILE}\\.selvage\\dotnet;${env:PATH}",
+    "DOTNET_ROOT": "${env:USERPROFILE}\\.selvage\\dotnet"
   },
   "files.exclude": {
     "proofs": true,

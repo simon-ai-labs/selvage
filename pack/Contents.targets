@@ -1,0 +1,40 @@
+<Project>
+  <!--
+    What Selvage.Build and Selvage.Sdk have in common: the CLI, the analyzer, the contract attributes, the build
+    targets, the toolchain lock and the Lean library. Not in the packages: Lean itself, which 'selvage setup'
+    fetches at the pinned version, and the .NET SDK 11, which the user must have.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <IsPackable>true</IsPackable>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/simon-ai-labs/selvage</PackageProjectUrl>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5128;NU5100;CS2008</NoWarn>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <Cfg>$(Configuration.ToLowerInvariant())</Cfg>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(RepoRoot)pack\README.md" Pack="true" PackagePath="" Visible="false" />
+    <ProjectReference Include="$(RepoRoot)src\Selvage.Analyzers\Selvage.Analyzers.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(RepoRoot)src\Selvage.Contracts\Selvage.Contracts.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(RepoRoot)src\Selvage.Cli\Selvage.Cli.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" UndefineProperties="TargetFramework" />
+    <None Include="$(RepoRoot)pack\Selvage.Build\build\**" Pack="true" PackagePath="targets" Visible="false" />
+    <None Include="$(RepoRoot)eng\toolchain.lock.json" Pack="true" PackagePath="tools" Visible="false" />
+    <None Include="$(RepoRoot)proofs\Selvage.lean;$(RepoRoot)proofs\lean-toolchain;$(RepoRoot)proofs\lake-manifest.json" Pack="true" PackagePath="lean" Visible="false" />
+    <!-- The conformance cases are a self-test of this repository; no project needs to build them. -->
+    <None Include="$(RepoRoot)proofs\Selvage\**\*.lean" Exclude="$(RepoRoot)proofs\Selvage\Cil\Conformance*.lean" Pack="true" PackagePath="lean/Selvage" Visible="false" />
+  </ItemGroup>
+  <!-- The build outputs are collected when packing, after the referenced projects are built. Collected
+       during evaluation, a clean checkout would yield a package without the CLI. -->
+  <Target Name="_SelvageCollectBuildOutput" BeforeTargets="_GetPackageFiles">
+    <ItemGroup>
+      <None Include="$(ArtifactsPath)\bin\Selvage.Analyzers\$(Cfg)\Selvage.Analyzers.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+      <!-- Not under lib/: the targets reference it, so that no project gets it twice or passes it on. -->
+      <None Include="$(ArtifactsPath)\bin\Selvage.Contracts\$(Cfg)\Selvage.Contracts.dll" Pack="true" PackagePath="contracts" Visible="false" />
+      <None Include="$(ArtifactsPath)\bin\Selvage.Cli\$(Cfg)\**" Exclude="$(ArtifactsPath)\bin\Selvage.Cli\$(Cfg)\**\*.pdb" Pack="true" PackagePath="tools" Visible="false" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(ArtifactsPath)\bin\Selvage.Cli\$(Cfg)\selvage.dll')" Text="The Selvage CLI was not built; the package would not be usable." />
+  </Target>
+</Project>

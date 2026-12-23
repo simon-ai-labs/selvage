@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Order and parallelism of the verification jobs; calls Frontend, Backend, Evidence and Reporting.
+    Packed as Selvage, the .NET tool ('dotnet tool install selvage') and the project template ('dotnet new install
+    selvage') in one. NuGet refuses a tool package as a package reference (NU1212), so what a project references is
+    Selvage.Build. The build does not need the tool, it uses the CLI in Selvage.Build.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>selvage</AssemblyName>
+    <RootNamespace>Selvage.Cli</RootNamespace>
+    <RollForward>LatestMajor</RollForward>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <IsPackable>true</IsPackable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>selvage</ToolCommandName>
+    <PackageId>Selvage</PackageId>
+    <!-- In addition to DotnetTool, which PackAsTool sets. -->
+    <PackageType>Template</PackageType>
+    <!-- The template has files whose names begin with a dot. -->
+    <NoDefaultExcludes>true</NoDefaultExcludes>
+    <Description>Command-line tool and project template of Selvage: checks the setup, records the required rules and decides the release of C# projects proven with Lean 4. The proofs in dotnet build come with the package Selvage.Build.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/simon-ai-labs/selvage</PackageProjectUrl>
+    <ToolContent>tools/$(TargetFramework)</ToolContent>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Selvage.Frontend\Selvage.Frontend.csproj" />
+    <ProjectReference Include="..\Selvage.Evidence\Selvage.Evidence.csproj" />
+    <ProjectReference Include="..\Selvage.Backend.Lean\Selvage.Backend.Lean.csproj" />
+    <ProjectReference Include="..\Selvage.Reporting\Selvage.Reporting.csproj" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <!-- The CLI records generated sources with the same targets as the build. -->
+    <Content Include="..\..\pack\Selvage.Build\build\Selvage.Capture.targets" Link="Selvage.Capture.targets" CopyToOutputDirectory="PreserveNewest" Pack="false" />
+  </ItemGroup>
+  <!-- What Selvage.Build puts next to its CLI, at the same relative places: the lock beside selvage.dll, the library in ../lean. -->
+  <ItemGroup>
+    <None Include="$(RepoRoot)pack\README.md" Pack="true" PackagePath="" Visible="false" />
+    <None Include="$(RepoRoot)eng\toolchain.lock.json" Pack="true" PackagePath="$(ToolContent)/any" Visible="false" />
+    <None Include="$(RepoRoot)proofs\Selvage.lean;$(RepoRoot)proofs\lean-toolchain;$(RepoRoot)proofs\lake-manifest.json" Pack="true" PackagePath="$(ToolContent)/lean" Visible="false" />
+    <None Include="$(RepoRoot)proofs\Selvage\**\*.lean" Exclude="$(RepoRoot)proofs\Selvage\Cil\Conformance*.lean" Pack="true" PackagePath="$(ToolContent)/lean/Selvage" Visible="false" />
+    <None Include="$(RepoRoot)pack\Selvage.Templates\content\**\*" Exclude="$(RepoRoot)pack\Selvage.Templates\content\**\bin\**;$(RepoRoot)pack\Selvage.Templates\content\**\obj\**" Pack="true" PackagePath="content" Visible="false" />
+  </ItemGroup>
+</Project>

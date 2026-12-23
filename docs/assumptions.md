@@ -1,26 +1,30 @@
 # Environment assumptions (LS-42)
 
-The proof covers one method. Everything around it is an assumption. This list names every assumption,
+The proof covers one method, with the methods of the same assembly it calls. Everything around it is an assumption. This list names every assumption,
 its scope and how it is safeguarded.
 
 | No. | Assumption | Safeguarded by | If it does not hold |
 |---|---|---|---|
 | A1 | The Lean kernel and the three permitted axioms are correct | not checked; state pinned | all evidence is void |
-| A2 | The CIL model in `proofs/Sizzle/Cil/` says what ECMA-335 says for its instructions, and the extractor reads the body of the named method | not proven; opcode table and 1732 executed cases compared with the .NET runtime, self-tests in Lean, tests of the extractor | CIL evidence is void |
+| A2 | The CIL model in `proofs/Selvage/Cil/` says what ECMA-335 says for its instructions, and the extractor reads the body of the named method | not proven; opcode table, 1732 executed cases and 1280 runs of whole programs compared with the .NET runtime, laws and self-tests in Lean, tests of the extractor | CIL evidence is void |
 | A3 | The .NET runtime executes the instructions as ECMA-335 describes them | runtime cross-checks (business examples, `tests/Filing`) as a sample | behaviour can differ |
-| A4 | The shipped DLL is byte-identical to the verified one | `sizzle check --delivered` (SIZ4002) | release is refused |
+| A4 | The shipped DLL is byte-identical to the verified one | `selvage check --delivered` (SEL4002) | release is refused |
 | A5 | Callers of `Invoice.Amounts` satisfy the preconditions (no negative amounts, no overflow for I03) | not checked; task of the adapter | the rule says nothing for this call |
-| A6 | Callers of `Filing.Core.Decide` encode state and event correctly and check the error value -1 | `Sizzle.Filing` (tested, not proven), round-trip theorems in `proofs/Filing/Encoding.lean` for the Lean side | a wrong state is decided |
+| A6 | Callers of `Filing.Core.Decide` encode state and event correctly and check the error value -1 | `samples/Filing/Selvage.Filing` (tested, not proven), round-trip theorems in `proofs/Filing/Encoding.lean` for the Lean side | a wrong state is decided |
 | A7 | "Who is B", "which tenant" and "which revision is current" are determined correctly outside the core | not implemented | F02 and F03 hold only for the values passed in |
 | A8 | The state change and the output of the send intent are stored atomically; retries do not create a second entry | not implemented (see below) | duplicate output possible despite a proven core |
 | A9 | The rules at the methods say what the business means | business release by a human, open | the wrong thing is proven |
-| A10 | Nobody weakens code and rule together | review of every change to `Spec.Requires`, `Spec.Ensures`, `Spec.State`, `Spec.Step`; `sizzle.required.json` blocks a contract other than the approved one (SIZ4004), but lies in the same project ([ADR-01](adr/ADR-01-contract-language.md)) | a wrong rule is proven |
+| A10 | Nobody weakens code and rule together | review of every change to `Spec.Requires`, `Spec.Ensures`, `Spec.State`, `Spec.Step`; `selvage.required.json` blocks a contract other than the approved one (SEL4004), but lies in the same project ([ADR-01](adr/ADR-01-contract-language.md)) | a wrong rule is proven |
+| A13 | The program model in `proofs/Selvage/Program/` says what ECMA-335 says about objects, calls and delegates, and the tables in the proof file say what the metadata of the DLL says ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)) | not proven; the same methods run in the model and on the .NET runtime (`ProgramModelTests`), self-tests in Lean, unit tests of the extractor | evidence about objects is void |
+| A14 | During the call nothing else changes the objects: no other thread, no reflection, no finalizer. `readonly`, `init` and records do not prevent it | not checked | the rule says nothing for this call |
+| A15 | An instance method is called with an object, not with `null` | not checked; C# calls it with `callvirt`, which throws for `null` | the rule says nothing for this call |
+| A12 | The DLL handed over with `--assembly` or `--delivered` was built with the .NET SDK its project is read with | not checkable from the DLL; the build records its own SDK, and the proof is about the bytes | the recorded SDK version is wrong, the proof is not |
 | A11 | Callers pass `bool` arguments as 0 or 1 | not checked; C# callers do | the rule says nothing for this call |
 
 ## Not implemented: adapter with database (LS-41, LS-43, LS-44)
 
 For stage G09 the implementation plan provides for a transactional sample adapter with an outbox and
-failure tests. At the client's request this was not built: Sizzle is a
+failure tests. At the client's request this was not built: Selvage is a
 verification tool and needs no database itself. Assumptions A7 and A8 are therefore only
 described, not tested. The core proof implies no delivery guarantee and no statement about
 concurrency.

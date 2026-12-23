@@ -1,4 +1,4 @@
-# Contract representation v1 (`sizzle.contract-ir/1`)
+# Contract representation v1 (`selvage.contract-ir/1`)
 
 The contract representation is the only bridge between the C# contract and the Lean required type. It is
 created from `Spec.Requires` and `Spec.Ensures` in the method. Its SHA-256 (over the canonical JSON output of one
@@ -7,7 +7,7 @@ rule) is recorded as `contractSha256` in the derived required set and in every p
 ## Document
 
 ```json
-{ "schema": "sizzle.contract-ir/1", "rules": [ <Rule>, ... ] }
+{ "schema": "selvage.contract-ir/1", "rules": [ <Rule>, ... ] }
 ```
 
 ## Rule
@@ -17,10 +17,28 @@ rule) is recorded as `contractSha256` in the derived required set and in every p
 | `rule` | Rule ID, for example `I01` |
 | `target.assembly` | Simple assembly name |
 | `target.type`, `target.method` | Declaring type and method name |
-| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64` |
+| `target.instance` | Only with `observe`: whether the method is an instance method |
+| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`; with `observe` also `Ref` for a class of the assembly, and `Void` as the result |
 | `target.signature` | CLR signature, for example `System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)` |
+| `observe` | Only for a rule about objects: the places it reads, see below |
 | `requires` | Expression of type `Bool` over the parameters |
 | `ensures` | Expression of type `Bool` over the parameters and the result |
+
+## Observation
+
+A rule whose method is an instance method, has a class as parameter or result, or returns nothing carries `observe`.
+A `param` node then means the observation with that index, not the parameter of the method. A rule without
+`observe` has the same text and the same digest as before.
+
+| Field | Meaning |
+|---|---|
+| `o` | `value`: the number or truth value at a place; `isnull`: whether the reference there is null; `same`: whether two places hold the same reference |
+| `t` | Type of the observation |
+| `p` | One place, two for `same` |
+
+A place has a `root` (index of the argument as passed, `this` is 0 in an instance method; or `"result"`), `fields` (the way from there,
+each as `Type::field`) and `old` (the fields as they were before the call). A place behind a null reference
+has no value; reading it is an error like an overflow. `requires` reads only the state before the call.
 
 ## Expression
 
@@ -38,7 +56,7 @@ Every node carries `k` (kind) and `t` (type).
 
 ## Meaning
 
-The semantics is defined in `proofs/Sizzle/Expr.lean` and reproduced in `IrEvaluator.cs` for the
+The semantics is defined in `proofs/Selvage/Expr.lean`, that of observations in `proofs/Selvage/Program/Rule.lean`, and both are reproduced in `IrEvaluator.cs` and `IrHeap.cs` for the
 counterexample search.
 
 - Evaluation yields a value or an error. `checked` arithmetic that leaves the value range
@@ -50,5 +68,5 @@ counterexample search.
 
 ## Not included
 
-Loops, calls, objects, strings, floating point, multiplication and division. Rules
+Loops, calls, equality of the contents of two objects, strings, floating point, multiplication and division. Rules
 about these use `statement.kind = named` with a protected Lean definition.

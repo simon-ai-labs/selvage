@@ -1,0 +1,815 @@
+using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.Linq;
+using System.Threading;
+using Selvage.Frontend.Ir;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+
+namespace Selvage.Frontend.Binding
+{
+    /// <summary>A bound rule together with its source location. The source location is purely diagnostic information.</summary>
+    public sealed class BoundRule
+    {
+        public BoundRule(IrRule rule, Location location, IMethodSymbol targetSymbol, IReadOnlyList<(IrExpr Condition, Location Location)>? postconditions = null)
+        {
+            Rule = rule; Location = location; TargetSymbol = targetSymbol; Postconditions = postconditions ?? new (IrExpr, Location)[0];
+        }
+
+        /// <summary>For a rule about objects: every postcondition with the place where it is written.</summary>
+        public IReadOnlyList<(IrExpr Condition, Location Location)> Postconditions { get; }
+
+        public IrRule Rule { get; }
+        public Location Location { get; }
+        public IMethodSymbol TargetSymbol { get; }
+    }
+
+    public sealed class BindingResult
+    {
+        public BindingResult(ImmutableArray<BoundRule> rules, ImmutableArray<Diagnostic> diagnostics)
+            : this(rules, diagnostics, ImmutableArray<DeclaredRule>.Empty)
+        {
+        }
+
+        public BindingResult(ImmutableArray<BoundRule> rules, ImmutableArray<Diagnostic> diagnostics, ImmutableArray<DeclaredRule> declared)
+        {
+            Rules = rules; Diagnostics = diagnostics; Declared = declared;
+        }
+
+        /// <summary>All rules declared on methods via attribute, including named statements without a contract.</summary>
+        public ImmutableArray<DeclaredRule> Declared { get; }
+
+        public ImmutableArray<BoundRule> Rules { get; }
+        public ImmutableArray<Diagnostic> Diagnostics { get; }
+    }
+
+    /// <summary>
+    /// Reads rules from the resolved operations of a contract project (LS-14).
+    /// Rule calls are recognized exclusively by the API symbols of Selvage.Contracts,
+    /// never by name alone. The contract program is not executed.
+    /// </summary>
+    public static class ContractBinder
+    {
+        private const string ContractsNamespace = "Selvage.Contracts";
+
+        public static BindingResult Bind(Compilation compilation, CancellationToken cancellationToken = default)
+        {
+            var rules = ImmutableArray.CreateBuilder<BoundRule>();
+            var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
+
+            // Contracts on methods ([Verify] with Spec calls) are lowered into the same call chain.
+            var lowering = AttributeContracts.Lower(compilation, diagnostics.Add, cancellationToken);
+            compilation = lowering.Compilation;
+            rules.AddRange(lowering.Direct);
+            var broken = new HashSet<string?>();
+            if (lowering.Tree != null)
+            {
+                foreach (var error in compilation.GetSemanticModel(lowering.Tree).GetDiagnostics(null, cancellationToken)
+                             .Where(d => d.Severity == DiagnosticSeverity.Error))
+                {
+                    broken.Add(lowering.RuleAt(error.Location));
+                    diagnostics.Add(Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, lowering.Map(error.Location),
+                        lowering.RuleAt(error.Location) ?? "?", error.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
+                }
+            }
+
+            foreach (var tree in compilation.SyntaxTrees.OrderBy(t => t.FilePath, System.StringComparer.Ordinal))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var model = compilation.GetSemanticModel(tree);
+                foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes().OfType<InvocationExpressionSyntax>())
+                {
+                    if (model.GetOperation(node, cancellationToken) is IInvocationOperation invocation && IsRuleCall(invocation)
+                        && !(tree == lowering.Tree && broken.Contains(lowering.RuleAt(node.GetLocation()))))
+                    {
+                        var bound = BindRule(invocation, d => diagnostics.Add(lowering.Map(d)));
+                        if (bound != null)
+                        {
+                            rules.Add(new BoundRule(bound.Rule, lowering.Map(bound.Location), bound.TargetSymbol));
+                        }
+                    }
+                }
+            }
+
+            foreach (var group in rules.GroupBy(r => r.Rule.Id, System.StringComparer.Ordinal).Where(g => g.Count() > 1))
+            {
+                foreach (var duplicate in group)
+                {
+                    diagnostics.Add(Diagnostic.Create(SelDiagnostics.DuplicateRuleId, duplicate.Location, group.Key));
+                }
+            }
+
+            var unique = rules.GroupBy(r => r.Rule.Id, System.StringComparer.Ordinal).Where(g => g.Count() == 1).Select(g => g.First())
+                .OrderBy(r => r.Rule.Id, System.StringComparer.Ordinal).ToImmutableArray();
+            foreach (var group in lowering.Declared.GroupBy(r => r.Id, System.StringComparer.Ordinal).Where(g => g.Count() > 1))
+            {
+                foreach (var duplicate in group)
+                {
+                    if (!diagnostics.Any(d => d.Id == SelDiagnostics.DuplicateRuleId.Id && d.Location == duplicate.Location))
+                    {
+                        diagnostics.Add(Diagnostic.Create(SelDiagnostics.DuplicateRuleId, duplicate.Location, group.Key));
+                    }
+                }
+            }
+
+            return new BindingResult(unique, diagnostics.Distinct().ToImmutableArray(), lowering.Declared);
+        }
+
+        /// <summary>True for <c>MethodTarget&lt;...&gt;.Rule(string)</c> from Selvage.Contracts.</summary>
+        public static bool IsRuleCall(IInvocationOperation invocation)
+            => invocation.TargetMethod.Name == "Rule" && IsContractsType(invocation.TargetMethod.ContainingType, "MethodTarget");
+
+        private static bool IsContractsType(INamedTypeSymbol? type, string name)
+            => type != null && type.Name == name && type.ContainingNamespace?.ToDisplayString() == ContractsNamespace
+               && type.ContainingAssembly?.Name == ContractsNamespace;
+
+        /// <summary>Binds the rule whose chain starts at the given <c>Rule</c> call.</summary>
+        public static BoundRule? BindRule(IInvocationOperation ruleCall, System.Action<Diagnostic> report)
+        {
+            var location = ruleCall.Syntax.GetLocation();
+            var errors = false;
+            void Report(Diagnostic d)
+            {
+                errors = true;
+                report(d);
+            }
+
+            // 1. Rule ID: must be a literal so that it is fixed without execution.
+            var idArgument = ruleCall.Arguments[0].Value;
+            var id = idArgument is ILiteralOperation && idArgument.ConstantValue.HasValue ? idArgument.ConstantValue.Value as string : null;
+            if (id is null)
+            {
+                Report(Diagnostic.Create(SelDiagnostics.InvalidRuleId, idArgument.Syntax.GetLocation(), ""));
+                id = "?";
+            }
+            else if (!SelvageRuleId.IsValid(id))
+            {
+                Report(Diagnostic.Create(SelDiagnostics.InvalidRuleId, idArgument.Syntax.GetLocation(), ": '" + id + "'"));
+            }
+
+            // 2. Target method: Verify.For(<static method group>).
+            IMethodSymbol? target = null;
+            if (ruleCall.Instance is IInvocationOperation forCall && forCall.TargetMethod.Name == "For"
+                && IsContractsType(forCall.TargetMethod.ContainingType, "Verify"))
+            {
+                var argument = Unwrap(forCall.Arguments[0].Value);
+                if (argument is IDelegateCreationOperation creation && creation.Target is IMethodReferenceOperation reference)
+                {
+                    target = reference.Method;
+                }
+                else
+                {
+                    Report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, forCall.Arguments[0].Syntax.GetLocation(), id,
+                        "Verify.For expects a static method group directly, not a lambda expression and not a variable"));
+                }
+            }
+            else
+            {
+                Report(Diagnostic.Create(SelDiagnostics.IncompleteRule, location, id, "Rule must directly follow Verify.For(...)"));
+            }
+
+            IrTarget? irTarget = null;
+            if (target != null)
+            {
+                irTarget = BindTarget(target, id, ruleCall.Instance!.Syntax.GetLocation(), false, Report);
+            }
+
+            // 3. Clauses: the call chain above Rule.
+            IOperation current = ruleCall;
+            IAnonymousFunctionOperation? requires = null, ensures = null;
+            while (current.Parent is IInvocationOperation next && ReferenceEquals(next.Instance, current)
+                   && IsContractsType(next.TargetMethod.ContainingType, "RuleBuilder"))
+            {
+                var lambda = Unwrap(next.Arguments[0].Value) as IAnonymousFunctionOperation;
+                if (lambda is null)
+                {
+                    Report(Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, next.Arguments[0].Syntax.GetLocation(), id, "predicate is not a lambda expression"));
+                }
+                else if (next.TargetMethod.Name == "Requires")
+                {
+                    if (requires != null)
+                    {
+                        Report(Diagnostic.Create(SelDiagnostics.IncompleteRule, next.Syntax.GetLocation(), id, "Requires is specified more than once"));
+                    }
+
+                    requires = lambda;
+                }
+                else if (next.TargetMethod.Name == "Ensures")
+                {
+                    if (ensures != null)
+                    {
+                        Report(Diagnostic.Create(SelDiagnostics.IncompleteRule, next.Syntax.GetLocation(), id, "Ensures is specified more than once"));
+                    }
+
+                    ensures = lambda;
+                }
+
+                current = next;
+            }
+
+            if (ensures is null && !errors)
+            {
+                Report(Diagnostic.Create(SelDiagnostics.IncompleteRule, location, id, "the postcondition (Ensures) is missing"));
+            }
+
+            if (irTarget is null)
+            {
+                return null;
+            }
+
+            var translator = new ExpressionTranslator(id, irTarget, Report);
+            var pre = requires is null ? null : translator.TranslateLambda(requires, false);
+            var post = ensures is null ? null : translator.TranslateLambda(ensures, true);
+            if (errors || post is null || (requires != null && pre is null))
+            {
+                return null;
+            }
+
+            var rule = new IrRule(id, irTarget, pre, post);
+            var typeErrors = IrTypeChecker.Check(rule);
+            if (typeErrors.Count > 0)
+            {
+                // Should not happen after a successful translation; but if it does, never silently.
+                Report(Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, location, id, string.Join("; ", typeErrors)));
+                return null;
+            }
+
+            return new BoundRule(rule, location, target!);
+        }
+
+        /// <summary>
+        /// True if target and clauses of a method with <c>[Verify]</c> lie in the approved language. The
+        /// clauses are the Spec calls as bound in the user's own source; whatever is not allowed is reported there.
+        /// </summary>
+        internal static bool Accepts(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report)
+        {
+            if (BindTarget(method, id, location, false, report) is not { } target)
+            {
+                return false;
+            }
+
+            var translator = new ExpressionTranslator(id, target, report);
+            return clauses.Select(c => translator.Accepts(c, method)).ToList().TrueForAll(ok => ok);
+        }
+
+        /// <summary>Target of a rule declared via attribute; <c>null</c> if the method lies outside the profile.</summary>
+        public static IrTarget? TargetOf(IMethodSymbol method, System.Action<string>? problem = null)
+            => BindTarget(method, "?", Location.None, true, d => problem?.Invoke(d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
+
+        private static IrTarget? BindTarget(IMethodSymbol method, string id, Location location, bool objects, System.Action<Diagnostic> report)
+        {
+            string? problem = null;
+            if (!objects && !method.IsStatic)
+            {
+                problem = "'" + method.Name + "' is not a static method";
+            }
+            else if (method.IsGenericMethod || method.ContainingType.IsGenericType)
+            {
+                problem = "generic methods and types are not allowed in the first profile";
+            }
+            else if (method.MethodKind != MethodKind.Ordinary)
+            {
+                problem = "'" + method.Name + "' is not an ordinary method";
+            }
+            else if (method.IsExtern || method.IsAsync)
+            {
+                problem = "extern and async are not allowed";
+            }
+            else if (method.Parameters.Any(p => p.RefKind != RefKind.None) || method.ReturnsByRef || method.ReturnsByRefReadonly)
+            {
+                problem = "ref, out and in parameters are not allowed";
+            }
+            else if (!method.IsStatic)
+            {
+                problem = NoClass(method);
+            }
+
+            var parameters = new List<IrSlot>();
+            foreach (var p in problem is null ? method.Parameters : ImmutableArray<IParameterSymbol>.Empty)
+            {
+                problem = Outside("parameter type ", p.Type, method.ContainingAssembly, objects);
+                if (problem != null)
+                {
+                    break;
+                }
+
+                parameters.Add(Slot(p.Type));
+            }
+
+            problem ??= objects && method.ReturnsVoid ? null : Outside("return type ", method.ReturnType, method.ContainingAssembly, objects);
+            if (problem != null)
+            {
+                report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, location, id, problem));
+                return null;
+            }
+
+            return new IrTarget(method.ContainingAssembly.Name, MetadataName(method.ContainingType), method.MetadataName, !method.IsStatic, parameters,
+                method.ReturnsVoid ? IrSlot.Void : Slot(method.ReturnType));
+        }
+
+        private static IrSlot Slot(ITypeSymbol type)
+            => MapType(type) is { } scalar ? IrSlot.Of(scalar, type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : null) : IrSlot.Class(MetadataName((INamedTypeSymbol)type));
+
+        /// <summary>
+        /// True for a method whose rule can speak about objects: an instance method, or one that takes or returns an
+        /// object or returns nothing. All others keep the rule on values alone.
+        /// </summary>
+        internal static bool IsAboutObjects(IMethodSymbol method)
+            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => IsObjectClass(t, method.ContainingAssembly));
+
+        /// <summary>Why the objects of an instance method are outside the profile; <c>null</c> if they are inside.</summary>
+        internal static string? NoClass(IMethodSymbol method) => IsObjectClass(method.ContainingType, method.ContainingAssembly) ? null
+            : "'" + method.ContainingType.ToDisplayString() + "' is not a class; instance methods of structs and interfaces are outside the profile";
+
+        /// <summary>A class whose objects the model describes: declared in this assembly, without type parameters, and no delegate.</summary>
+        internal static bool IsObjectClass(ITypeSymbol? type, IAssemblySymbol assembly)
+        {
+            if (!(type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsStatic: false }) || !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, assembly))
+            {
+                return false;
+            }
+
+            for (var outer = (INamedTypeSymbol)type; outer != null; outer = outer.ContainingType)
+            {
+                if (outer.IsGenericType)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Binds a rule about objects. Its clauses are read where they stand in the method, because only there the private fields
+        /// they may name are accessible.
+        /// </summary>
+        internal static BoundRule? BindObjects(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report)
+        {
+            if (BindTarget(method, id, location, true, report) is not { } target)
+            {
+                return null;
+            }
+
+            var translator = new ObjectTranslator(id, target, method, report);
+            IrExpr? requires = null, ensures = null;
+            var postconditions = new List<(IrExpr, Location)>();
+            var complete = true;
+            foreach (var clause in clauses)
+            {
+                if (translator.TranslateClause(clause) is not { } condition)
+                {
+                    complete = false;
+                }
+                else if (((IInvocationOperation)clause!).TargetMethod.Name == "Requires")
+                {
+                    requires = requires is null ? condition : IrExpr.Binary(IrOp.And, IrType.Bool, false, requires, condition);
+                }
+                else
+                {
+                    postconditions.Add((condition, ((IInvocationOperation)clause).Arguments[0].Syntax.GetLocation()));
+                    ensures = ensures is null ? condition : IrExpr.Binary(IrOp.And, IrType.Bool, false, ensures, condition);
+                }
+            }
+
+            if (!complete)
+            {
+                return null;
+            }
+
+            var rule = new IrRule(id, target, requires, ensures!, translator.Observations);
+            return IrTypeChecker.Check(rule) is { Count: 0 } ? new BoundRule(rule, location, method, postconditions) : throw new System.InvalidOperationException("The bound rule " + id + " is not well typed.");
+        }
+
+        /// <summary>
+        /// Why a type cannot stand in the signature of a rule; <c>null</c> if it can. An enum is an
+        /// integer of its underlying type and may hold any value of it, not only the named ones. It
+        /// has to be declared in the same assembly, because only there the DLL itself states the underlying type.
+        /// </summary>
+        private static string? Outside(string what, ITypeSymbol type, IAssemblySymbol assembly, bool objects = false)
+        {
+            if (objects && IsObjectClass(type, assembly))
+            {
+                return null;
+            }
+
+            if (MapType(type) is null)
+            {
+                return type is INamedTypeSymbol { EnumUnderlyingType: { } underlying }
+                    ? what + type.ToDisplayString() + " is an enum over " + underlying.ToDisplayString() + "; only enums over int and long are in the profile"
+                    : what + type.ToDisplayString() + " is outside the profile (bool, int, long, enum" + (objects ? ", non-generic class of the same assembly)" : ")");
+            }
+
+            return type.TypeKind == TypeKind.Enum && !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, assembly)
+                ? what + type.ToDisplayString() + " is an enum of another assembly; only enums of the same assembly are in the profile"
+                : null;
+        }
+
+        /// <summary>The type itself, or the underlying type of an enum: in the DLL an enum value is just this integer.</summary>
+        public static SpecialType Underlying(ITypeSymbol? type)
+            => type is INamedTypeSymbol { EnumUnderlyingType: { } underlying } ? underlying.SpecialType : type?.SpecialType ?? SpecialType.None;
+
+        /// <summary>A built-in conversion from or to an enum; it converts the underlying integers.</summary>
+        public static bool IsEnumConversion(ITypeSymbol? from, ITypeSymbol? to) => from?.TypeKind == TypeKind.Enum || to?.TypeKind == TypeKind.Enum;
+
+        internal static IrType? MapType(ITypeSymbol? type)
+        {
+            switch (Underlying(type))
+            {
+                case SpecialType.System_Boolean: return IrType.Bool;
+                case SpecialType.System_Int32: return IrType.Int32;
+                case SpecialType.System_Int64: return IrType.Int64;
+                default: return null;
+            }
+        }
+
+        /// <summary>Metadata name with namespace, nested types with '/', the separator of ECMA-335 metadata.</summary>
+        public static string MetadataName(INamedTypeSymbol type)
+        {
+            if (type.ContainingType != null)
+            {
+                return MetadataName(type.ContainingType) + "/" + type.MetadataName;
+            }
+
+            var ns = type.ContainingNamespace;
+            return ns is null || ns.IsGlobalNamespace ? type.MetadataName : ns.ToDisplayString() + "." + type.MetadataName;
+        }
+
+        internal static IOperation Unwrap(IOperation operation)
+        {
+            while (true)
+            {
+                if (operation is IConversionOperation conversion && !conversion.Conversion.IsUserDefined
+                    && (conversion.Operand is IAnonymousFunctionOperation || conversion.Operand is IDelegateCreationOperation || conversion.Operand is IMethodReferenceOperation))
+                {
+                    operation = conversion.Operand;
+                }
+                else if (operation is IDelegateCreationOperation creation && creation.Target is IAnonymousFunctionOperation lambda)
+                {
+                    operation = lambda;
+                }
+                else if (operation is IParenthesizedOperation parenthesized)
+                {
+                    operation = parenthesized.Operand;
+                }
+                else
+                {
+                    return operation;
+                }
+            }
+        }
+    }
+
+    /// <summary>Translates a bound lambda body node by node into the contract representation.</summary>
+    internal class ExpressionTranslator
+    {
+        protected readonly string _rule;
+        protected readonly IrTarget _target;
+        protected readonly System.Action<Diagnostic> _report;
+        private readonly Dictionary<ISymbol, IrExpr> _parameters = new Dictionary<ISymbol, IrExpr>(SymbolEqualityComparer.Default);
+
+        public ExpressionTranslator(string rule, IrTarget target, System.Action<Diagnostic> report)
+        {
+            _rule = rule; _target = target; _report = report;
+        }
+
+        public IrExpr? TranslateLambda(IAnonymousFunctionOperation lambda, bool hasResult)
+        {
+            var expected = _target.Parameters.Count + (hasResult ? 1 : 0);
+            if (lambda.Symbol.Parameters.Length != expected)
+            {
+                Unsupported(lambda.Syntax, "predicate with unexpected number of parameters");
+                return null;
+            }
+
+            Name(lambda.Symbol, hasResult);
+
+            var statements = lambda.Body.Operations;
+            if (statements.Length != 1 || !(statements[0] is IReturnOperation ret) || ret.ReturnedValue is null)
+            {
+                Unsupported(lambda.Syntax, "predicate with statement block");
+                return null;
+            }
+
+            var body = Translate(ret.ReturnedValue);
+            if (body != null && body.Type != IrType.Bool)
+            {
+                Unsupported(ret.ReturnedValue.Syntax, "predicate without Bool result");
+                return null;
+            }
+
+            return body;
+        }
+
+        /// <summary>
+        /// Whether the argument of a Spec call lies in the approved language. A lambda parameter stands for the
+        /// return value in Spec.Ensures and for the state, the first parameter, in Spec.State.
+        /// </summary>
+        public bool Accepts(IOperation? operation, IMethodSymbol method)
+        {
+            if (!(operation is IInvocationOperation clause))
+            {
+                // With a dynamic argument the call itself is bound only at run time.
+                _report(Diagnostic.Create(SelDiagnostics.Dynamic, ((InvocationExpressionSyntax)operation!.Syntax).ArgumentList.Arguments[0].GetLocation(), _rule));
+                return false;
+            }
+
+            Name(method, false);
+            var argument = ContractBinder.Unwrap(clause.Arguments[0].Value);
+            if (argument is IAnonymousFunctionOperation lambda)
+            {
+                _parameters[lambda.Symbol.Parameters[0]] = clause.TargetMethod.Name == "Ensures" ? IrExpr.Result(_target.Returns) : IrExpr.Param(0, _target.Parameters[0]);
+                argument = ((IReturnOperation)lambda.Body.Operations[0]).ReturnedValue!;
+            }
+
+            return Translate(argument) != null;
+        }
+
+        /// <summary>The parameters a predicate may use: those of the target, and the return value as the last one if there is one.</summary>
+        private void Name(IMethodSymbol owner, bool hasResult)
+        {
+            _parameters.Clear();
+            foreach (var p in owner.Parameters)
+            {
+                _parameters[p] = hasResult && p.Ordinal == _target.Parameters.Count ? IrExpr.Result(_target.Returns) : IrExpr.Param(p.Ordinal, _target.Parameters[p.Ordinal]);
+            }
+        }
+
+        protected virtual IrExpr? Translate(IOperation op)
+        {
+            if (op.Type?.TypeKind == TypeKind.Dynamic || op is IDynamicInvocationOperation || op is IDynamicMemberReferenceOperation)
+            {
+                _report(Diagnostic.Create(SelDiagnostics.Dynamic, op.Syntax.GetLocation(), _rule));
+                return null;
+            }
+
+            switch (op)
+            {
+                case IParenthesizedOperation parenthesized:
+                    return Translate(parenthesized.Operand);
+
+                case IParameterReferenceOperation parameter:
+                    return TranslateParameter(parameter);
+
+                case IConversionOperation conversion:
+                    return TranslateConversion(conversion);
+
+                case IConditionalOperation conditional when conditional.WhenFalse != null:
+                {
+                    var c = Translate(conditional.Condition);
+                    var a = Translate(conditional.WhenTrue);
+                    var b = Translate(conditional.WhenFalse);
+                    if (c is null || a is null || b is null)
+                    {
+                        return null;
+                    }
+
+                    if (a.Type != b.Type)
+                    {
+                        Unsupported(op.Syntax, "conditional with different branch types");
+                        return null;
+                    }
+
+                    return IrExpr.Cond(a.Type, c, a, b);
+                }
+
+                case IUnaryOperation unary:
+                    return TranslateUnary(unary);
+
+                case IBinaryOperation binary:
+                    return TranslateBinary(binary);
+
+                case IInvocationOperation invocation:
+                    _report(Diagnostic.Create(SelDiagnostics.UnknownCall, op.Syntax.GetLocation(), _rule, invocation.TargetMethod.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat)));
+                    return null;
+
+                case IObjectCreationOperation _:
+                case IPropertyReferenceOperation _:
+                    if (!op.ConstantValue.HasValue)
+                    {
+                        _report(Diagnostic.Create(SelDiagnostics.UnknownCall, op.Syntax.GetLocation(), _rule, op.Syntax.ToString()));
+                        return null;
+                    }
+
+                    break;
+            }
+
+            // Literals and compiler constants such as long.MaxValue or named const fields.
+            if (op.ConstantValue.HasValue && (op is ILiteralOperation || op is IFieldReferenceOperation || op is ILocalReferenceOperation
+                || op is IUnaryOperation || op is IBinaryOperation || op is IDefaultValueOperation))
+            {
+                var constant = TranslateConstant(op);
+                if (constant != null)
+                {
+                    return constant;
+                }
+            }
+
+            if (op is ILocalReferenceOperation || op is IFieldReferenceOperation || op is IInstanceReferenceOperation)
+            {
+                _report(Diagnostic.Create(SelDiagnostics.Capture, op.Syntax.GetLocation(), _rule, op.Syntax.ToString()));
+                return null;
+            }
+
+            Unsupported(op.Syntax, Describe(op));
+            return null;
+        }
+
+        private IrExpr? TranslateConstant(IOperation op)
+        {
+            var type = ContractBinder.MapType(op.Type);
+            var value = op.ConstantValue.Value;
+            switch (type)
+            {
+                case IrType.Bool when value is bool b: return IrExpr.Bool(b);
+                case IrType.Int32 when value is int i: return IrExpr.Int32(i);
+                case IrType.Int64 when value is long l: return IrExpr.Int64(l);
+                default: return null;
+            }
+        }
+
+        private IrExpr? TranslateParameter(IParameterReferenceOperation parameter)
+        {
+            if (_parameters.TryGetValue(parameter.Parameter, out var known))
+            {
+                return known;
+            }
+
+            _report(Diagnostic.Create(SelDiagnostics.Capture, parameter.Syntax.GetLocation(), _rule, parameter.Parameter.Name));
+            return null;
+        }
+
+        private IrExpr? TranslateConversion(IConversionOperation conversion)
+        {
+            var from = conversion.Operand.Type;
+            var to = conversion.Type;
+            var common = conversion.Conversion;
+            if (common.IsUserDefined || conversion.OperatorMethod != null)
+            {
+                _report(Diagnostic.Create(SelDiagnostics.UnsupportedConversion, conversion.Syntax.GetLocation(), _rule, "user-defined", Show(from), Show(to)));
+                return null;
+            }
+
+            // A constant operand is taken with its target type, for example 0 as long.
+            if (conversion.ConstantValue.HasValue)
+            {
+                var constant = TranslateConstant(conversion);
+                if (constant != null)
+                {
+                    return constant;
+                }
+            }
+
+            var source = ContractBinder.MapType(from);
+            var target = ContractBinder.MapType(to);
+            // Between an enum and its underlying type no instruction runs; the value stays the same.
+            if (source != null && (common.IsIdentity || (source == target && ContractBinder.IsEnumConversion(from, to))))
+            {
+                return Translate(conversion.Operand);
+            }
+
+            if (source == IrType.Int32 && target == IrType.Int64 && (common.IsNumeric || ContractBinder.IsEnumConversion(from, to)))
+            {
+                var operand = Translate(conversion.Operand);
+                return operand is null ? null : IrExpr.Widen(operand);
+            }
+
+            var kind = source == IrType.Int64 && target == IrType.Int32 ? "narrowing" : common.IsImplicit ? "implicit" : "explicit";
+            _report(Diagnostic.Create(SelDiagnostics.UnsupportedConversion, conversion.Syntax.GetLocation(), _rule, kind, Show(from), Show(to)));
+            return null;
+        }
+
+        private IrExpr? TranslateUnary(IUnaryOperation unary)
+        {
+            if (unary.OperatorMethod != null)
+            {
+                _report(Diagnostic.Create(SelDiagnostics.OverloadedOperator, unary.Syntax.GetLocation(), _rule, unary.OperatorMethod.Name));
+                return null;
+            }
+
+            if (unary.ConstantValue.HasValue)
+            {
+                var constant = TranslateConstant(unary);
+                if (constant != null)
+                {
+                    return constant;
+                }
+            }
+
+            var operand = Translate(unary.Operand);
+            if (operand is null)
+            {
+                return null;
+            }
+
+            if (unary.OperatorKind == UnaryOperatorKind.Not && operand.Type == IrType.Bool)
+            {
+                return IrExpr.Unary(IrOp.Not, IrType.Bool, false, operand);
+            }
+
+            if (unary.OperatorKind == UnaryOperatorKind.Minus && operand.Type != IrType.Bool && ContractBinder.MapType(unary.Type) == operand.Type)
+            {
+                return IrExpr.Unary(IrOp.Neg, operand.Type, unary.IsChecked, operand);
+            }
+
+            Unsupported(unary.Syntax, "Operator " + unary.OperatorKind);
+            return null;
+        }
+
+        private IrExpr? TranslateBinary(IBinaryOperation binary)
+        {
+            if (binary.OperatorMethod != null)
+            {
+                _report(Diagnostic.Create(SelDiagnostics.OverloadedOperator, binary.Syntax.GetLocation(), _rule, binary.OperatorMethod.Name));
+                return null;
+            }
+
+            if (binary.ConstantValue.HasValue)
+            {
+                var constant = TranslateConstant(binary);
+                if (constant != null)
+                {
+                    return constant;
+                }
+            }
+
+            IrOp op;
+            switch (binary.OperatorKind)
+            {
+                case BinaryOperatorKind.Add: op = IrOp.Add; break;
+                case BinaryOperatorKind.Subtract: op = IrOp.Sub; break;
+                case BinaryOperatorKind.Equals: op = IrOp.Eq; break;
+                case BinaryOperatorKind.NotEquals: op = IrOp.Ne; break;
+                case BinaryOperatorKind.LessThan: op = IrOp.Lt; break;
+                case BinaryOperatorKind.LessThanOrEqual: op = IrOp.Le; break;
+                case BinaryOperatorKind.GreaterThan: op = IrOp.Gt; break;
+                case BinaryOperatorKind.GreaterThanOrEqual: op = IrOp.Ge; break;
+                case BinaryOperatorKind.ConditionalAnd: op = IrOp.And; break;
+                case BinaryOperatorKind.ConditionalOr: op = IrOp.Or; break;
+                default:
+                    // Also & and | without short-circuit: deliberately not allowed, so that the evaluation order stays unambiguous.
+                    Unsupported(binary.Syntax, "Operator " + binary.OperatorKind);
+                    return null;
+            }
+
+            var left = Translate(binary.LeftOperand);
+            var right = Translate(binary.RightOperand);
+            if (left is null || right is null)
+            {
+                return null;
+            }
+
+            if (left.Type != right.Type)
+            {
+                Unsupported(binary.Syntax, "operands of different types without explicit widening");
+                return null;
+            }
+
+            switch (op)
+            {
+                case IrOp.Add:
+                case IrOp.Sub:
+                    if (left.Type == IrType.Bool || ContractBinder.MapType(binary.Type) != left.Type)
+                    {
+                        Unsupported(binary.Syntax, "arithmetic outside int and long");
+                        return null;
+                    }
+
+                    return IrExpr.Binary(op, left.Type, binary.IsChecked, left, right);
+                case IrOp.And:
+                case IrOp.Or:
+                    if (left.Type != IrType.Bool)
+                    {
+                        Unsupported(binary.Syntax, "logic outside bool");
+                        return null;
+                    }
+
+                    return IrExpr.Binary(op, IrType.Bool, false, left, right);
+                case IrOp.Eq:
+                case IrOp.Ne:
+                    return IrExpr.Binary(op, IrType.Bool, false, left, right);
+                default:
+                    if (left.Type == IrType.Bool)
+                    {
+                        Unsupported(binary.Syntax, "ordering comparison on bool");
+                        return null;
+                    }
+
+                    return IrExpr.Binary(op, IrType.Bool, false, left, right);
+            }
+        }
+
+        protected void Unsupported(SyntaxNode syntax, string what)
+            => _report(Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, syntax.GetLocation(), _rule, what));
+
+        private static string Show(ITypeSymbol? type) => type?.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat) ?? "?";
+
+        protected static string Describe(IOperation op)
+        {
+            var text = op.Syntax.ToString();
+            return text.Length > 60 ? text.Substring(0, 57) + "..." : text;
+        }
+    }
+}

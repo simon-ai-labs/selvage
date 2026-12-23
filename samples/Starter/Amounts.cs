@@ -1,10 +1,10 @@
-using Sizzle;
+using Selvage;
 
 namespace Starter;
 
 /// <summary>
-/// Example for Sizzle: the rule is written in the method, the build proves it.
-/// This project contains no proof file; Sizzle generates and checks the proofs itself.
+/// Example for Selvage: the rule is written in the method, the build proves it.
+/// This project contains no proof file; Selvage generates and checks the proofs itself.
 /// </summary>
 public static class Amounts
 {

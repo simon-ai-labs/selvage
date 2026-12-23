@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Early hints in the editor and build (LS-15, LS-21). The analyzer includes the same sources
+    as the CLI; editor and checker therefore report the same code at the same source location.
+    It decides nothing: the check of the built DLL remains authoritative.
+  -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <NoWarn>$(NoWarn);RS2008;RS1035;RS1038</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Selvage.Frontend\Binding\*.cs" Link="Frontend\Binding\%(Filename)%(Extension)" />
+    <Compile Include="..\Selvage.Frontend\Ir\*.cs" Link="Frontend\Ir\%(Filename)%(Extension)" />
+    <!-- The oldest compiler and editor the analyzer loads in; it uses the Roslyn of its host. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="4.14.0" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
+  </ItemGroup>
+</Project>
