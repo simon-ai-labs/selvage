@@ -3,6 +3,14 @@
 As of: 2026-12-23, version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**Path of an open rule (issue 28, 2026-12-23), in no published version yet:** `SEL3001` names for each open part a path on which it is open. For
+this Lean is asked again, at most 32 times for one rule; the answers only serve the message. The proof library, the lock and the statements proven are unchanged.
+Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1120 of 1120 unit
+tests (677 + 380 + 47, and 16 for `samples/Payments`), 189 of 189 end-to-end tests, coverage of these runs 97.1 % lines (5949/6129) and 93.6 % branches
+(5977/6389), and the acceptance scripts of Invoice, Filing and Refuted. One further end-to-end test, about the path of a rule about objects, was added after
+that run and passed on its own. Not run: Windows and the container images. The source of the data sheet is updated and compiles; its PDF is not rebuilt,
+because the font Consolas was not available.
+
 **Structural comparison (2026-12-23, not in the published `1.0.0`):** [`Spec.SameValues`](structural-comparison.md) and the
 sample Reconciliation. **The proof library changes:** a repeated read of a field before the call no longer repeats its alias
 conditions. The toolchain lock, the axioms, the program semantics and the obligation are unchanged. Sorting and walking through
