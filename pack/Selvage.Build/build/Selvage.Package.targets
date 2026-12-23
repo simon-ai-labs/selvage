@@ -1,7 +1,7 @@
 <Project>
   <!--
     For the packages that bring their own CLI (Selvage.Build, Selvage.Sdk): the conditions of a verified build,
-    Lean at the pinned version, and the Lean package of the project.
+    Lean at the pinned version, the Lean package of the project, and the skill for AI assistants.
   -->
 
   <!-- The .NET SDK 11 is a precondition. It runs the build, so no package can bring it. An older SDK reports net11.0
@@ -11,6 +11,29 @@
           Condition="'$(DesignTimeBuild)' != 'true' and '$(NETCoreSdkVersion)' != ''">
     <Error Condition="$([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '11.0.100'))" Code="SEL4001"
            Text="Selvage needs the .NET SDK 11; this build runs with $(NETCoreSdkVersion). Install it from https://dotnet.microsoft.com/download/dotnet/11.0 and check that global.json does not select an older one." />
+  </Target>
+
+  <!-- The skill tells an AI assistant when and how to write rules. It goes to the two places assistants read, at the root of
+       the Git repository, or next to the project where there is none. A file that is there is never touched, so it may be
+       edited; SelvageSkill=false leaves it out. It has no part in the verification: if it cannot be written, that is a warning. -->
+  <Target Name="_SelvageSkill" BeforeTargets="BeforeBuild"
+          Condition="'$(SelvageSkill)' != 'false' and '$(DesignTimeBuild)' != 'true' and '$(_SelvageCaptureProject)' == ''">
+    <PropertyGroup>
+      <_SelvageSkillSource>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'skills', 'selvage', 'SKILL.md'))</_SelvageSkillSource>
+      <!-- .git is a directory, or a file in a worktree or submodule. -->
+      <_SelvageSkillRoot>$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git'))</_SelvageSkillRoot>
+      <_SelvageSkillRoot Condition="'$(_SelvageSkillRoot)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git/HEAD'))</_SelvageSkillRoot>
+      <_SelvageSkillRoot Condition="'$(_SelvageSkillRoot)' == ''">$(MSBuildProjectDirectory)</_SelvageSkillRoot>
+    </PropertyGroup>
+    <ItemGroup>
+      <_SelvageSkillFile Remove="@(_SelvageSkillFile)" />
+      <_SelvageSkillFile Include="$(_SelvageSkillRoot)/.claude/skills/selvage/SKILL.md;$(_SelvageSkillRoot)/.agents/skills/selvage/SKILL.md" />
+      <_SelvageSkillFile Remove="@(_SelvageSkillFile)" Condition="Exists('%(FullPath)')" />
+    </ItemGroup>
+    <Copy Condition="'@(_SelvageSkillFile)' != ''" SourceFiles="$(_SelvageSkillSource)" DestinationFiles="%(_SelvageSkillFile.FullPath)" ContinueOnError="WarnAndContinue">
+      <Output TaskParameter="CopiedFiles" ItemName="_SelvageSkillWritten" />
+    </Copy>
+    <Message Condition="'@(_SelvageSkillWritten)' != ''" Importance="high" Text="Selvage: wrote the skill for AI assistants to @(_SelvageSkillWritten, ' and '). Commit it with the project." />
   </Target>
 
   <!-- Rules in a project that builds no net11.0 would never be proven; the Release build says so and stops. -->

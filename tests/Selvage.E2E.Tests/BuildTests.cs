@@ -31,6 +31,7 @@ public sealed class BuildTests
         var sdk = E2E.NewDirectory("sdk");
         E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "Selvage.Sdk", "Sdk"), Path.Combine(sdk, "Sdk"), _ => true);
         E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "Selvage.Build", "build"), Path.Combine(sdk, "targets"), _ => true);
+        E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "skills"), Path.Combine(sdk, "skills"), _ => true);
         Directory.CreateDirectory(Path.Combine(sdk, "contracts"));
         File.Copy(E2E.ContractsDll, Path.Combine(sdk, "contracts", "Selvage.Contracts.dll"));
         var fixture = Fixture.Create("Delivery", source);
@@ -380,6 +381,81 @@ public sealed class BuildTests
 
         var debug = await BuildAsync(fixture, "-c", "Debug");
         Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+    }
+
+    private static string Skill(string root, string assistant) => Path.Combine(root, assistant, "skills", "selvage", "SKILL.md");
+
+    [TestMethod]
+    [DataRow("directory", DisplayName = "a clone, where .git is a directory")]
+    [DataRow("file", DisplayName = "a worktree, where .git is a file")]
+    [DataRow("none", DisplayName = "no Git repository")]
+    public async Task BuildPutsTheSkillAtTheRootOfTheRepository(string git)
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        // The project moves one level down, so that the root of the repository is another directory.
+        var root = E2E.NewDirectory("repository");
+        var directory = Path.Combine(root, "src");
+        E2E.CopyTree(fixture.Directory, directory, _ => true);
+        if (git == "directory")
+        {
+            Directory.CreateDirectory(Path.Combine(root, ".git"));
+            File.WriteAllText(Path.Combine(root, ".git", "HEAD"), "ref: refs/heads/main\n");
+        }
+        else if (git == "file")
+        {
+            File.WriteAllText(Path.Combine(root, ".git"), "gitdir: elsewhere\n");
+        }
+
+        var expected = git == "none" ? directory : root;
+        var build = await ProcessRunner.RunAsync("dotnet", ["build", Path.Combine(directory, Path.GetFileName(fixture.ProjectPath)), "-nologo", "-v:m"],
+            directory, TimeSpan.FromMinutes(10), new Dictionary<string, string?> { ["MSBUILDDISABLENODEREUSE"] = "1" });
+
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, "wrote the skill for AI assistants");
+        var source = File.ReadAllText(Path.Combine(E2E.RepoRoot, "pack", "skills", "selvage", "SKILL.md"));
+        foreach (var assistant in new[] { ".claude", ".agents" })
+        {
+            Assert.AreEqual(source, File.ReadAllText(Skill(expected, assistant)));
+        }
+
+        Assert.HasCount(2, Directory.GetFiles(root, "SKILL.md", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }));
+    }
+
+    [TestMethod]
+    public async Task SkillThatExistsIsNotTouchedAndThePropertyLeavesItOut()
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+
+        var without = await BuildAsync(fixture, "-p:SelvageSkill=false");
+        Assert.AreEqual(0, without.ExitCode, without.StandardOutput);
+        Assert.IsFalse(File.Exists(Skill(fixture.Directory, ".claude")) || File.Exists(Skill(fixture.Directory, ".agents")));
+
+        Directory.CreateDirectory(Path.GetDirectoryName(Skill(fixture.Directory, ".claude"))!);
+        File.WriteAllText(Skill(fixture.Directory, ".claude"), "edited");
+        var build = await BuildAsync(fixture);
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.AreEqual("edited", File.ReadAllText(Skill(fixture.Directory, ".claude")));
+        Assert.IsTrue(File.Exists(Skill(fixture.Directory, ".agents")));
+
+        var again = await BuildAsync(fixture);
+        Assert.AreEqual(0, again.ExitCode, again.StandardOutput);
+        Assert.DoesNotContain("wrote the skill", again.StandardOutput);
+    }
+
+    [TestMethod]
+    public async Task SkillThatCannotBeWrittenIsAWarningAndChangesNoResult()
+    {
+        foreach (var (value, proven) in new[] { ("0L", true), ("5L", false) })
+        {
+            var fixture = Create(Conditional.Replace("RESULT", value, StringComparison.Ordinal));
+            File.WriteAllText(Path.Combine(fixture.Directory, ".claude"), "a file where the directory should be");
+
+            var build = await BuildAsync(fixture, "-c", "Release");
+
+            StringAssert.Contains(build.StandardOutput, "warning MSB");
+            Assert.AreEqual(proven, build.ExitCode == 0, build.StandardOutput);
+            StringAssert.Contains(build.StandardOutput, proven ? "are proven" : "error SEL2001");
+        }
     }
 
     [TestMethod]

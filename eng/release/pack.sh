@@ -38,7 +38,7 @@ required() { # <directory of the CLI> <directory of the library>
 }
 required_for_builds() {
   required tools lean
-  printf '%s\n' analyzers/dotnet/cs/Selvage.Analyzers.dll contracts/Selvage.Contracts.dll
+  printf '%s\n' analyzers/dotnet/cs/Selvage.Analyzers.dll contracts/Selvage.Contracts.dll skills/selvage/SKILL.md
   (cd pack/Selvage.Build/build && ls -- * | sed 's:^:targets/:')
 }
 missing=0
