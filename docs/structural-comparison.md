@@ -144,6 +144,9 @@ The token numbers below identify rows in this particular module and may change o
 
 ## Why the symbolic execution changed
 
+With the library before the change both methods of the example exhaust the default heartbeat budget and stay
+open. The change keeps the ordinary C# code and the default limits.
+
 The symbolic run reads fields while preparing the precondition, evaluating instructions and checking
 the postcondition. When `a.Sku` and `b.Sku` are read, the two locations could alias. The solver gets
 the fact that their addresses differ or their original Sku values agree. Previously every subsequent
@@ -171,8 +174,8 @@ only the Lean library differed (2026-12-23).
 
 | Method | Library before the change | Library after the change |
 |---|---|---|
-| SameLine | Not measured yet | Proven, SEL0000 |
-| Snapshot | Not measured yet | Proven, SEL0000 |
+| SameLine | Unknown, SEL3002 | Proven, SEL0000 |
+| Snapshot | Unknown, SEL3002 | Proven, SEL0000 |
 
 Both proofs list only `Classical.choice`, `Quot.sound` and `propext`. The console application passed
 7,212 runtime checks. These results describe the two methods and this application. They give no
