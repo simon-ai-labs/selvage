@@ -194,3 +194,6 @@ decreasing measure. Require equal lengths and prove both early failure and succe
 An arbitrary IEnumerable additionally needs a model of MoveNext, Current, exceptions and disposal.
 Unordered comparison requires a separate multiplicity argument. None of these conclusions follows
 from tests or from assuming that a method named SequenceEqual implements the desired relation.
+
+For arrays, these steps have been tried out by hand on an extended copy of the model, including null entries and a call of the element
+method in the loop. See the [research notes](research/roslyn-runtime.de.md) (German). The product does not contain them.

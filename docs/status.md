@@ -9,8 +9,14 @@ conditions. The toolchain lock, the axioms, the program semantics and the obliga
 lists in the sample is tested at run time, not proven. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, together with the
 changes of pull request 37: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1083 of 1083 unit tests
 (657 + 363 + 47, and 16 for `samples/Payments`), and the acceptance scripts of Refuted, Invoice and Filing, which proved 80 of 80
-methods of the unchanged samples and refuted 85 of 85 broken ones. Run before those changes were merged in: 171 of 171 end-to-end tests,
-coverage 96.9 % lines (5787/5972) and 93.1 % branches (5713/6134); the test projects ran in parts. Not run: Windows and the container images.
+methods of the unchanged samples and refuted 85 of 85 broken ones. All 185 end-to-end tests passed. Five of them
+failed at first, because a commit during the run changed the bytes of the sample DLLs, and passed when repeated. Coverage, measured in the first run:
+96.1 % lines (5722/5953) and 91.8 % branches (5620/6121). The test projects ran in parts. Not run: Windows and the container images.
+
+**Research on lists (2026-12-23, not part of Selvage):** [Roslyn and the .NET runtime](research/roslyn-runtime.de.md) (German) names 20
+approaches. For the compiled bytes of two methods that compare arrays of any length, one of them with null entries and a call in the loop,
+there is a proof written by hand on an extended copy of the model. The product has neither arrays nor loops: such a rule stays open or
+is refused as before. `docs/research/roslyn-runtime/run.sh` checks the proofs; no workflow runs it.
 
 **Name:** Until 2026-12-22 the project was called Sizzle, with the packages `Sizzle.*`, the command `sizzle` and the codes `SIZ…`.
 Nothing was published under that name. Records from before keep it: the [production readiness review](quality/production-readiness-review.md)
