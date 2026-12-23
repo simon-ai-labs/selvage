@@ -1,8 +1,3 @@
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-using Selvage.Frontend.Emit;
-using static Selvage.Cli.Constants;
-
 namespace Selvage.Cli.Commands;
 
 /// <summary>Prints the Lean text of the contract of one rule.</summary>

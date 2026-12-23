@@ -1,7 +1,3 @@
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-using Selvage.Reporting;
-
 namespace Selvage.Tests;
 
 /// <summary>Every rejection of the catalog with its message (LS-13) and the respective valid neighbouring case.</summary>

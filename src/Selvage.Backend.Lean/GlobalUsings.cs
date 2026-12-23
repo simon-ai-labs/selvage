@@ -1,0 +1,17 @@
+global using System.Buffers.Binary;
+global using System.Collections.Frozen;
+global using System.Collections.Immutable;
+global using System.Diagnostics;
+global using System.Globalization;
+global using System.IO.Compression;
+global using System.Net;
+global using System.Reflection;
+global using System.Reflection.Emit;
+global using System.Reflection.Metadata;
+global using System.Reflection.Metadata.Ecma335;
+global using System.Reflection.PortableExecutable;
+global using System.Security.Cryptography;
+global using System.Text;
+global using System.Text.Json;
+global using System.Text.Json.Nodes;
+global using System.Text.RegularExpressions;

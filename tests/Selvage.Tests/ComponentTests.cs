@@ -1,11 +1,3 @@
-using Selvage.Backend.Lean;
-using Selvage.Cli.Identity;
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-using Selvage.Reporting;
-
 namespace Selvage.Tests;
 
 [TestClass]

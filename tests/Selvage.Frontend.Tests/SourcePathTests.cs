@@ -1,8 +1,3 @@
-using Selvage.Frontend.Binding;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-using Microsoft.CodeAnalysis;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>

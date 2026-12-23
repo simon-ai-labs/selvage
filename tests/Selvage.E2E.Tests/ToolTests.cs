@@ -1,7 +1,3 @@
-using Selvage.Backend.Lean;
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>The calls into the real tools below the pipeline: the Lean runner and the project build.</summary>

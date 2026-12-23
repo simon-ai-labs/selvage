@@ -1,5 +1,3 @@
-using static Selvage.Cli.Constants;
-
 namespace Selvage.Cli;
 
 /// <summary>Simple, strict argument parsing: what no command asked for is an error.</summary>

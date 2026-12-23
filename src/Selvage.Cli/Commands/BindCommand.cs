@@ -1,7 +1,3 @@
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-using static Selvage.Cli.Constants;
-
 namespace Selvage.Cli.Commands;
 
 /// <summary>Binds the rules of a contract project and lists them with their digests.</summary>

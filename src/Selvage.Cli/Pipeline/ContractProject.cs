@@ -1,14 +1,3 @@
-using System.Text.Json;
-using Microsoft.CodeAnalysis.Emit;
-using Selvage.Cli.Identity;
-using Selvage.Backend.Lean;
-using Selvage.Evidence;
-using Selvage.Frontend.Binding;
-using Selvage.Frontend.Ir;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using static Selvage.Cli.Constants;
-
 namespace Selvage.Cli.Pipeline;
 
 public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, IReadOnlyDictionary<string, string> Digests, IReadOnlyList<string> Errors, string IrJson)

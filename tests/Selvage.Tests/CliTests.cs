@@ -1,11 +1,3 @@
-using System.Reflection.PortableExecutable;
-using Microsoft.CodeAnalysis;
-using Selvage.Cli;
-using Selvage.Cli.Identity;
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Tests;
 
 /// <summary>Signatures, attributes and rejections of the assembly inspection (LS-08) on compiled test subjects.</summary>
