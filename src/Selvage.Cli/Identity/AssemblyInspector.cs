@@ -31,6 +31,9 @@ public sealed record AssemblyFacts(
 {
     /// <summary>The enums the assembly declares or takes from a DLL next to it, by the name they have in signatures.</summary>
     public IReadOnlyDictionary<string, EnumFact> Enums { get; init; } = new Dictionary<string, EnumFact>();
+
+    /// <summary>The file carries native code besides its IL (<see cref="AssemblyInspector.HasNativeCode(byte[])"/>).</summary>
+    public bool HasNativeCode { get; init; }
 }
 
 public sealed record Resolution(SubjectIdentity? Subject, string? Code, string? Message);
@@ -80,8 +83,22 @@ public static class AssemblyInspector
             enums.Add(type, fact);
         }
 
-        return new AssemblyFacts(path, name, sha, mvid, framework, configuration, references, ReadMethods(md, provider)) { Enums = enums };
+        return new AssemblyFacts(path, name, sha, mvid, framework, configuration, references, ReadMethods(md, provider)) { Enums = enums, HasNativeCode = HasNativeCode(pe) };
     }
+
+    /// <summary>
+    /// True if the image does not claim to be pure IL or names a native header: a ReadyToRun or a mixed-mode image. The
+    /// runtime runs the native code of such a file; its IL is at best a fallback. That both agree is a statement about the
+    /// compiler that wrote the native code, so an unchanged ReadyToRun image counts as well.
+    /// </summary>
+    public static bool HasNativeCode(byte[] image)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        return HasNativeCode(pe);
+    }
+
+    private static bool HasNativeCode(PEReader pe)
+        => pe.PEHeaders.CorHeader is { } header && ((header.Flags & CorFlags.ILOnly) == 0 || header.ManagedNativeHeaderDirectory.Size != 0);
 
     /// <summary>The methods of an assembly image, without anything that needs its file.</summary>
     public static IReadOnlyList<MethodFact> Methods(Stream image)

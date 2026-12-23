@@ -16,6 +16,11 @@ public sealed record ReleaseExpectations
     /// <summary>Digests of the DLLs actually to be delivered: assembly name without extension to SHA-256.</summary>
     public required IReadOnlyDictionary<string, string> DeliveredAssemblies { get; init; }
 
+    /// <summary>
+    /// The delivered assemblies that carry native code besides their IL. The runtime runs that code, and no proof speaks about it.
+    /// </summary>
+    public required IReadOnlySet<string> NativeCode { get; init; }
+
     /// <summary>Digests of the bound references (file name to SHA-256). Empty: references are not checked.</summary>
     public IReadOnlyDictionary<string, string> References { get; init; } = new Dictionary<string, string>();
     public required ToolchainLock Lock { get; init; }
@@ -173,6 +178,11 @@ public static class ReleaseEvaluator
         if (!expectations.DeliveredAssemblies.TryGetValue(subject.AssemblyName, out var delivered))
         {
             return Error(Codes.SubjectMismatch, $"There is no delivery digest for the assembly {subject.AssemblyName}.");
+        }
+
+        if (expectations.NativeCode.Contains(subject.AssemblyName))
+        {
+            return Error(Codes.NativeCode, "The delivered DLL contains native code (ReadyToRun or mixed mode). The runtime runs that code; the proof is about the IL.");
         }
 
         if (!string.Equals(delivered, subject.AssemblySha256, StringComparison.Ordinal))

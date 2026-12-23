@@ -77,6 +77,7 @@ public static class Codes
     public const string ProfileMismatch = "SEL4016";
     public const string EvidenceTampered = "SEL4017";
     public const string InvalidArguments = "SEL4022";
+    public const string NativeCode = "SEL4025";
     public const string Timeout = "SEL3001";
     public const string EmptyDomain = "SEL1003";
 }

@@ -59,6 +59,7 @@ structured result, where the build places the message at the method.
 | SEL4022 | `CommandLineTests.TimeoutOutsideItsBoundsIsAUsageError` | `CommandLineTests.TimeoutAtItsBoundsIsRead` | run |
 | SEL4023 | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | run |
 | SEL4024 | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | run |
+| SEL4025 | `VerifyTests.DllWithNativeCodeIsNotVerified` | `VerifyTests.DllWithNativeCodeIsNotVerified` | method |
 
 A test that stands in both columns contains both cases.
 

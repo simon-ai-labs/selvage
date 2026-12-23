@@ -792,6 +792,7 @@ public sealed class ReportFormatTests
     [DataRow(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "Bring the core method into the approved profile or split off a pure core method.")]
     [DataRow(ResultStatus.Error, Codes.MissingResult, "Run the check for this rule; a missing result is an error.")]
     [DataRow(ResultStatus.Error, Codes.SubjectMismatch, "Check the same DLL that is delivered and regenerate the evidence.")]
+    [DataRow(ResultStatus.Error, Codes.NativeCode, "Check and deliver the DLL as the compiler wrote it, without ReadyToRun; the runtime then compiles the IL that was proven.")]
     [DataRow(ResultStatus.Error, Codes.ContractMismatch, "Get business approval for the change to the statement and update the catalog, or revert the contract.")]
     [DataRow(ResultStatus.Error, Codes.StatementMismatch, "Get business approval for the change to the statement and update the catalog, or revert the contract.")]
     [DataRow(ResultStatus.Error, Codes.ToolchainMismatch, "Run 'selvage doctor' and restore the pinned toolchain state.")]

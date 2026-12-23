@@ -170,6 +170,23 @@ public sealed class CheckTests
     }
 
     [TestMethod]
+    public async Task DeliveredAssemblyWithNativeCodeIsRejected()
+    {
+        var (sample, outDir, _, rule) = await EvidenceCopyAsync("native");
+        var native = "Sample=" + sample.Fixture.PrecompiledCopy();
+
+        AssertRejected(await sample.Fixture.RunAsync("check", outDir, "--delivered", native), outDir, rule, Codes.NativeCode);
+        AssertRejected(await sample.Fixture.RunAsync("check", outDir, "--assembly", native), outDir, rule, Codes.NativeCode);
+        var own = await sample.Fixture.RunAsync("check", outDir, "--delivered", "Sample=" + sample.Fixture.AssemblyPath);
+        Assert.AreEqual(0, own.ExitCode, own.ToString());
+
+        // A file that is no assembly has no header to ask; it is another DLL than the proven one.
+        var text = Path.Combine(E2E.NewDirectory("delivered"), "Sample.dll");
+        File.WriteAllText(text, "not an assembly");
+        AssertRejected(await sample.Fixture.RunAsync("check", outDir, "--delivered", "Sample=" + text), outDir, rule, Codes.SubjectMismatch);
+    }
+
+    [TestMethod]
     public async Task MissingDeliveredAssemblyIsRejected()
     {
         var (sample, outDir, _, rule) = await EvidenceCopyAsync("undelivered");

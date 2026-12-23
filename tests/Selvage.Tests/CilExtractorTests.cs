@@ -77,6 +77,34 @@ public sealed partial class CilExtractorTests
     }
 
     [TestMethod]
+    [DataRow(MethodImplAttributes.IL, (MethodAttributes)0, true)]
+    [DataRow(MethodImplAttributes.NoInlining | MethodImplAttributes.NoOptimization, (MethodAttributes)0, true)]
+    [DataRow(MethodImplAttributes.AggressiveInlining | MethodImplAttributes.AggressiveOptimization, (MethodAttributes)0, true)]
+    [DataRow(MethodImplAttributes.Synchronized, (MethodAttributes)0, false, DisplayName = "a lock around the body")]
+    [DataRow(MethodImplAttributes.Synchronized | MethodImplAttributes.NoInlining, (MethodAttributes)0, false)]
+    [DataRow((MethodImplAttributes)0x2000, (MethodAttributes)0, false, DisplayName = "runtime async")]
+    [DataRow(MethodImplAttributes.PreserveSig, (MethodAttributes)0, false)]
+    [DataRow(MethodImplAttributes.InternalCall, (MethodAttributes)0, false)]
+    [DataRow(MethodImplAttributes.Runtime, (MethodAttributes)0, false)]
+    [DataRow(MethodImplAttributes.Native | MethodImplAttributes.Unmanaged, (MethodAttributes)0, false)]
+    [DataRow((MethodImplAttributes)0x8000, (MethodAttributes)0, false, DisplayName = "flag without a meaning")]
+    [DataRow(MethodImplAttributes.IL, MethodAttributes.PinvokeImpl, false, DisplayName = "native import that also has IL")]
+    public void OnlyAMethodThatRunsNothingButItsIlIsInsideTheProfile(MethodImplAttributes implementation, MethodAttributes added, bool inside)
+    {
+        var token = Token("T", "Sub");
+        var image = TestAssemblies.WithMethodFlags(Image, token, implementation, added);
+
+        var (extraction, unreadable) = CilExtractor.Extract(image, token);
+        var program = ProgramExtractor.Extract(image, token, []);
+
+        Assert.IsNull(unreadable);
+        Assert.AreEqual(inside, extraction!.Decoding.Method is not null);
+        Assert.AreEqual(inside ? null : "The method is synchronized or has another special form; the runtime does more than its IL says.", extraction.Decoding.Reason);
+        Assert.AreEqual(inside, program.Image is not null, "Both extractors draw the same line.");
+        Assert.AreEqual(inside ? null : "N.T::Sub is generic, synchronized or has another special form; that is outside the profile.", program.Unsupported);
+    }
+
+    [TestMethod]
     public void MethodAddressOutsideTheFileIsAReasonNotACrash()
     {
         int address;
