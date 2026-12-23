@@ -38,8 +38,15 @@ e2e="tests/Selvage.E2E.Tests"
 e2e_1="BuildTests CatalogModeTests"
 e2e_2="InitTests OrdinaryRuleTests VerifyTests ReuseTests"
 filter=""
-only() { for class in "$@"; do filter="${filter:+$filter|}FullyQualifiedName~.$class."; done; }
-except() { for class in "$@"; do filter="${filter:+$filter&}FullyQualifiedName!~.$class."; done; }
+# The filter of dotnet test for the given classes: joined with | for "one of them", with & for "none of them".
+select_classes() {
+  local operator=$1 separator=$2 class
+  shift 2
+  for class in "$@"; do
+    [ -z "$filter" ] || filter="$filter$separator"
+    filter="${filter}FullyQualifiedName${operator}.${class}."
+  done
+}
 
 projects="$unit $e2e"
 [ $mode = unit-only ] && projects=$unit
@@ -48,11 +55,11 @@ if [ $mode = part ]; then
   case "$part" in
     unit) projects=$unit ;;
     # shellcheck disable=SC2086 # one argument per class
-    e2e-1) projects=$e2e; only $e2e_1 ;;
+    e2e-1) projects=$e2e; select_classes '~' '|' $e2e_1 ;;
     # shellcheck disable=SC2086
-    e2e-2) projects=$e2e; only $e2e_2 ;;
+    e2e-2) projects=$e2e; select_classes '~' '|' $e2e_2 ;;
     # shellcheck disable=SC2086
-    e2e-3) projects=$e2e; except $e2e_1 $e2e_2 ;;
+    e2e-3) projects=$e2e; select_classes '!~' '&' $e2e_1 $e2e_2 ;;
     *) usage ;;
   esac
 fi
