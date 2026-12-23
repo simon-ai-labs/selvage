@@ -476,18 +476,19 @@ macro "sel_terms" : tactic => `(tactic| (
   all_goals first
     | (sel_kept
        try sel_ranges at *
-       try omega
-       apply Classical.byContradiction
-       intro _
-       sel_facts
        first
          | omega
-         -- A second round: what simplified the operands of a quotient lets the quotient itself be simplified.
-         | (sel_quotients
-            try sel_ranges at *
-            try sel_ranges at *
+         | (apply Classical.byContradiction
+            intro _
             sel_facts
-            omega))
+            first
+              | omega
+              -- A second round: what simplified the operands of a quotient lets the quotient itself be simplified.
+              | (sel_quotients
+                 try sel_ranges at *
+                 try sel_ranges at *
+                 sel_facts
+                 omega)))
     | skip))
 
 macro "sel_program " fuel:num : tactic => `(tactic| (

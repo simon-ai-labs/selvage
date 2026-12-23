@@ -40,6 +40,27 @@ namespace Selvage.Frontend.Binding
 
         public IReadOnlyList<IrObservation> Observations => _observations;
 
+        public void ObserveParameters()
+        {
+            for (var i = 0; i < _target.Parameters.Count; i++)
+            {
+                Observe(IrObservation.Value(new IrPlace(i, new IrField[0], true), _target.Parameters[i]));
+            }
+        }
+
+        /// <summary>Whether what is being read lies in <c>Spec.Old</c>.</summary>
+        protected bool ReadsOld => _old;
+
+        protected int Argument(IParameterSymbol parameter) => parameter.Ordinal + (_target.IsInstance ? 1 : 0);
+
+        /// <summary>The value of a clause at a loop, or <c>null</c> after a diagnostic. It may name the values before the call.</summary>
+        protected IrExpr? TranslateLoopClause(IInvocationOperation clause)
+        {
+            _ensures = true;
+            _old = false;
+            return Translate(((IReturnOperation)((IAnonymousFunctionOperation)ContractBinder.Unwrap(clause.Arguments[0].Value)).Body.Operations[0]).ReturnedValue!);
+        }
+
         /// <summary>The condition of a Spec call, or <c>null</c> after a diagnostic.</summary>
         public IrExpr? TranslateClause(IOperation? operation)
         {
@@ -179,7 +200,7 @@ namespace Selvage.Frontend.Binding
             return equal is null ? null : negate ? IrExpr.Unary(IrOp.Not, IrType.Bool, false, equal) : equal;
         }
 
-        private IrExpr Observe(IrObservation observation)
+        protected IrExpr Observe(IrObservation observation)
         {
             if (!_indices.TryGetValue(observation, out var index))
             {
@@ -227,7 +248,7 @@ namespace Selvage.Frontend.Binding
                         return null;
                     }
 
-                    return Root(op, parameter.Ordinal + (_target.IsInstance ? 1 : 0));
+                    return Root(op, Argument(parameter));
 
                 case IFieldReferenceOperation { Instance: { } owner, Field: var field }:
                     return Along(op, owner, field);

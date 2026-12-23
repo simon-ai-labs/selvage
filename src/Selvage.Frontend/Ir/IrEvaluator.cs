@@ -34,6 +34,27 @@ namespace Selvage.Frontend.Ir
             => IsOverflow ? "overflow" : Type == IrType.Bool ? (Number.IsOne ? "true" : "false") : Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    /// <summary>How the method has to end for an input.</summary>
+    public readonly struct IrOutcome
+    {
+        public IrOutcome(bool isDefined, string? exception, int clause, bool overflows)
+        {
+            IsDefined = isDefined; Exception = exception; Clause = clause; Overflows = overflows;
+        }
+
+        /// <summary>False if a condition has no value or two ask for different exceptions. Then the rule does not hold, whatever the method does.</summary>
+        public bool IsDefined { get; }
+
+        /// <summary>The exception asked for, or null if the method has to return. Two exceptions are joined by "and".</summary>
+        public string? Exception { get; }
+
+        /// <summary>The position in <see cref="IrRule.Throws"/> that decided this, or -1.</summary>
+        public int Clause { get; }
+
+        /// <summary>That condition has no value.</summary>
+        public bool Overflows { get; }
+    }
+
     /// <summary>
     /// Independent evaluator of the contract representation (LS-15). Computes on mathematical
     /// integers and models width, sign and overflow mode explicitly, instead of using the
@@ -139,6 +160,32 @@ namespace Selvage.Frontend.Ir
             }
 
             throw new InvalidOperationException("Node not type-checked: " + e.Kind + "/" + e.Op + ".");
+        }
+
+        /// <summary>
+        /// What the rule asks for an admitted input, as <c>outcome</c> in proofs/Selvage/Program/Invariants.lean gives it.
+        /// <paramref name="inputs"/> are the values before the call.
+        /// </summary>
+        public static IrOutcome Outcome(IrRule rule, IReadOnlyList<IrValue> inputs)
+        {
+            string? expected = null;
+            var decided = -1;
+            for (var i = 0; i < rule.Throws.Count; i++)
+            {
+                var holds = Evaluate(rule.Throws[i].Condition, inputs, null);
+                if (holds.IsOverflow || (holds.IsTrue && expected != null && expected != rule.Throws[i].Exception))
+                {
+                    return new IrOutcome(false, holds.IsOverflow ? null : expected + " and " + rule.Throws[i].Exception, i, holds.IsOverflow);
+                }
+
+                if (holds.IsTrue && expected is null)
+                {
+                    expected = rule.Throws[i].Exception;
+                    decided = i;
+                }
+            }
+
+            return new IrOutcome(true, expected, decided, false);
         }
 
         /// <summary>Checked: error state outside the range. Unchecked: modulo 2^width, brought into the range of the type.</summary>

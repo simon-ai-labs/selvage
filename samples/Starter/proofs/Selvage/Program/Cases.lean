@@ -407,11 +407,6 @@ theorem plain_get : ∀ {ks : List Kind} {os : List Observation} {n i : Nat} {k 
         exact ⟨ty, by rw [List.getElem?_cons_succ, ho]; congr 4; omega, hs⟩
     · cases h
 
-theorem ArgsOk.length {i : Image} {heap : List Obj} {ks : List Kind} {vs : List Value} (h : ArgsOk i heap ks vs) : vs.length = ks.length := by
-  induction h with
-  | nil => rfl
-  | cons _ _ ih => simp [ih]
-
 theorem values_sound {i : Image} {heap : List Obj} {k : Kind} {v : Value} {ty : Ty} {x : Val} {s : Span} (hv : HasKind i heap k v) (hk : scalarTy (some k) = some ty)
     (hx : toVal ty v = some x) (hs : x.lies s) : v ∈ k.values s := by
   cases k <;> cases hk

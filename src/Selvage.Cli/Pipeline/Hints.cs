@@ -62,7 +62,7 @@ public static class Hints
         return seen;
     }
 
-    private static List<int> Successors(ProgramInstruction i) => i switch
+    internal static List<int> Successors(ProgramInstruction i) => i switch
     {
         { Op: ProgramOp.Throw } or { Op: ProgramOp.Core, Core: CilOp.Ret } => [],
         { Op: ProgramOp.Core, Core: CilOp.Br } => [(int)i.Operand],
@@ -84,30 +84,44 @@ public static class Hints
     {
         var points = new List<SequencePoint>();
         var files = new Dictionary<DocumentHandle, string>();
-        try
-        {
-            using var pe = new PEReader(new MemoryStream(File.ReadAllBytes(dll), writable: false));
-            if (pe.TryOpenAssociatedPortablePdb(dll, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p), writable: false) : null, out var provider, out _))
+        // Whether the PDB belongs to the sources is judged elsewhere (SEL4027). Without places there is nothing to say here.
+        if (!Symbols(dll, pdb =>
             {
-                using (provider)
+                points.AddRange(pdb.GetMethodDebugInformation((MethodDefinitionHandle)MetadataTokens.EntityHandle(token)).GetSequencePoints());
+                foreach (var document in points.Select(p => p.Document).Distinct())
                 {
-                    var pdb = provider!.GetMetadataReader();
-                    points.AddRange(pdb.GetMethodDebugInformation((MethodDefinitionHandle)MetadataTokens.EntityHandle(token)).GetSequencePoints());
-                    foreach (var document in points.Select(p => p.Document).Distinct())
-                    {
-                        files[document] = pdb.GetString(pdb.GetDocument(document).Name);
-                    }
+                    files[document] = pdb.GetString(pdb.GetDocument(document).Name);
                 }
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
+            }))
         {
-            // Whether the PDB belongs to the sources is judged elsewhere (SEL4027). Without places there is nothing to say here.
             points.Clear();
         }
 
         return offset => points.LastOrDefault(p => p.Offset <= offset) is { IsHidden: false, Document.IsNil: false } at
             ? new Block(offset, new SourcePlace(files[at.Document], at.StartLine, at.StartColumn, ""), at.Offset == offset) : null;
+    }
+
+    /// <summary>Reads the PDB of the DLL. False if there is none that belongs to it or it cannot be read.</summary>
+    internal static bool Symbols(string dll, Action<MetadataReader> read)
+    {
+        try
+        {
+            using var pe = new PEReader(new MemoryStream(File.ReadAllBytes(dll), writable: false));
+            if (!pe.TryOpenAssociatedPortablePdb(dll, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p), writable: false) : null, out var provider, out _))
+            {
+                return false;
+            }
+
+            using (provider)
+            {
+                read(provider!.GetMetadataReader());
+                return true;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or BadImageFormatException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The proof file of the rule with one question per block in place of the required theorem.</summary>

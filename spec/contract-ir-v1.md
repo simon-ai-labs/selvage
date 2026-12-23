@@ -22,7 +22,8 @@ rule) is recorded as `contractSha256` in the derived required set and in every p
 | `target.signature` | CLR signature, for example `System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)` |
 | `observe` | Only for a rule about objects: the places it reads, see below |
 | `requires` | Expression of type `Bool` over the parameters |
-| `ensures` | Expression of type `Bool` over the parameters and the result |
+| `ensures` | Expression of type `Bool` over the parameters and the result; `true` for a rule that has only `Spec.Throws` |
+| `throws` | Only for a rule with `Spec.Throws`: a list of `exception`, the full name of the type, and `when`, an expression of type `Bool` over the parameters (with `observe` over the values before the call). Where one holds the method has to throw exactly this exception, where none holds it has to return. Two that hold with different exceptions, or one without a value, violate the rule |
 
 ## Observation
 

@@ -1,4 +1,5 @@
 import Selvage.Program.Loop
+import Selvage.Program.Invariants
 import Selvage.Program.Facts
 
 /-!
@@ -7,7 +8,8 @@ import Selvage.Program.Facts
 `sel_program n` proves `Contract.Obligation` for an image. It runs `conditions` and lets the
 kernel check that the result is what that function yields. What is left is linear
 integer arithmetic for `omega`. For a rule that compares two arrays it guesses a `Loop` from the body and does the same with
-`enterLoop` and `aroundLoop`. `n` bounds the number of instructions on one path. Where `omega` alone does not decide, `sel_ranges` removes the wraps and `sel_facts` adds proven facts about products, quotients and
+`enterLoop` and `aroundLoop`. `sel_outcomes n loops` proves a rule that names exceptions, or whose method has loops with the given
+invariants, from `allVC`. `n` bounds the number of instructions on one path. Where `omega` alone does not decide, `sel_ranges` removes the wraps and `sel_facts` adds proven facts about products, quotients and
 bits; there is no other strategy, and a statement that is still undecided stays as an open goal.
 -/
 
@@ -225,10 +227,17 @@ instance : FromData Method := ⟨fun
   | .node ``Method.mk [t, o, s, v, p, r, lt, l, b] =>
     return ⟨← get t, ← get o, ← get s, ← get v, ← get p, ← get r, ← get lt, ← get l, ← get b⟩
   | _ => none⟩
+instance : FromData Exn := ⟨fun
+  | .node n _ => [(``Exn.overflow, Exn.overflow), (``Exn.nullReference, .nullReference), (``Exn.divideByZero, .divideByZero),
+      (``Exn.argument, .argument), (``Exn.argumentNull, .argumentNull), (``Exn.argumentOutOfRange, .argumentOutOfRange),
+      (``Exn.invalidOperation, .invalidOperation), (``Exn.notSupported, .notSupported), (``Exn.notImplemented, .notImplemented),
+      (``Exn.arithmetic, .arithmetic), (``Exn.format, .format), (``Exn.indexOutOfRange, .indexOutOfRange), (``Exn.other, .other)].lookup n
+  | _ => none⟩
 instance : FromData External := ⟨fun
   | .node ``External.objectInit _ => some .objectInit
   | .node ``External.delegateNew _ => some .delegateNew
   | .node ``External.delegateInvoke [p, r] => return .delegateInvoke (← get p) (← get r)
+  | .node ``External.exception [e, n] => return .exception (← get e) (← get n)
   | .node ``External.opaque [p, r] => return .opaque (← get p) (← get r)
   | _ => none⟩
 instance : FromData Static := ⟨fun
@@ -309,6 +318,7 @@ deriving instance ToExpr for NumOp
 deriving instance ToExpr for Shift
 deriving instance ToExpr for Kind
 deriving instance ToExpr for UCond
+deriving instance ToExpr for Exn
 deriving instance ToExpr for Instr
 deriving instance ToExpr for Field
 deriving instance ToExpr for Class
@@ -389,6 +399,72 @@ theorem other {c : Prop} [Decidable c] {a b : Int} (h : ¬ c) : (if c then a els
 /-- Removes what does not wrap around on this path, and choices that are decided. -/
 macro "sel_ranges" place:(Parser.Tactic.location)? : tactic => `(tactic| simp (disch := omega) only [↓fits32, ↓fits64, below, chosen, other] $[$place]?)
 
+/-! ## Exceptions as a result, and loops with an invariant -/
+
+instance : FromData Invariant := ⟨fun
+  | .node ``Invariant.mk [h, o, i, m] => return ⟨← get h, ← get o, ← get i, ← get m⟩
+  | _ => none⟩
+
+def AllHold : List VC → Prop
+  | [] => True
+  | vc :: rest => (∀ E, vc.holds E) ∧ AllHold rest
+
+theorem all_of_eq {a b : List VC} (h : a = b) (hb : AllHold b) : ∀ vc ∈ a, ∀ E, vc.holds E := by
+  subst h
+  induction a with
+  | nil => intro _ h; cases h
+  | cons v rest ih =>
+    intro vc hvc
+    cases hvc with
+    | head => exact hb.1
+    | tail _ h => exact ih hb.2 vc h
+
+/-- `sel_outcome_conditions fuel loops` for a rule that names exceptions, or whose method has loops with an invariant. One goal is left for
+    the way to the first loop and one for each loop. -/
+elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withMainContext do
+  let goal ← getMainGoal
+  let target ← whnfR (← instantiateMVars (← goal.getType))
+  let listed ← elabTermEnsuringType loops (some (← mkAppM ``List #[mkConst ``Invariant]))
+  let (contract, asked, body, name) ← match target.getAppFnArgs with
+    | (``Contract.Throwing, #[c, a, b]) => pure (c, some a, b, ``throwing)
+    | (``Contract.Obligation, #[c, b]) => pure (c, none, b, ``looping)
+    | _ => throwError "not a rule about a program"
+  let rule : Contract ← readValue contract
+  let exceptions : Asked ← match asked with
+    | some a => readValue a
+    | none => pure []
+  let cuts : List Invariant ← readValue listed
+  let image : Image ← readValue body
+  let some decoded := load image | throwError "the body does not decode"
+  let loaded ← mkAppM ``load #[body]
+  let program := toExpr decoded
+  let steps := mkRawNatLit fuel.getNat
+  let hload ← byKernel (← mkEq loaded (← mkAppM ``Option.some #[program])) (← mkAppM ``Option.some #[program])
+  let askedTerm ← match asked with
+    | some a => pure a
+    | none => mkAppOptM ``List.nil #[← mkAppM ``Prod #[mkConst ``Exn, mkConst ``Selvage.Expr]]
+  let conds ← mkAppM ``allVC #[contract, askedTerm, listed, program, steps]
+  let found := allVC rule exceptions cuts decoded fuel.getNat
+  let vcs := toExpr found
+  let hvc ← byKernel (← mkEq conds vcs) vcs
+  let mut goals := []
+  let mut proof := mkConst ``True.intro
+  for vc in found.reverse do
+    let holds ← withLocalDeclD `E (mkConst ``Env) fun E => do mkForallFVars #[E] (← mkAppM ``VC.holds #[E, toExpr vc])
+    let left ← mkFreshExprSyntheticOpaqueMVar holds
+    goals := left.mvarId! :: goals
+    proof ← mkAppM ``And.intro #[left, proof]
+  let held ← mkExpectedTypeHint proof (← mkAppM ``AllHold #[vcs])
+  let all ← mkAppM ``all_of_eq #[hvc, held]
+  let given := if asked.isSome then #[contract, askedTerm, listed, body, program, steps, hload] else #[contract, listed, body, program, steps, hload]
+  let whole ← mkAppOptM name (given.map some)
+  let (args, _, _) ← forallMetaTelescope (← inferType whole)
+  let [valid, types, rest] := args.toList | throwError "unexpected statement"
+  rest.mvarId!.assign all
+  goal.assign (mkAppN whole args)
+  replaceMainGoal (valid.mvarId! :: types.mvarId! :: goals)
+
+
 /-- The conditions as statements about unknown integers, for `omega`. -/
 macro "sel_terms" : tactic => `(tactic| (
   simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite,
@@ -400,22 +476,32 @@ macro "sel_terms" : tactic => `(tactic| (
   all_goals first
     | (sel_kept
        try sel_ranges at *
-       try omega
-       apply Classical.byContradiction
-       intro _
-       sel_facts
        first
          | omega
-         -- A second round: what simplified the operands of a quotient lets the quotient itself be simplified.
-         | (sel_quotients
-            try sel_ranges at *
-            try sel_ranges at *
+         | (apply Classical.byContradiction
+            intro _
             sel_facts
-            omega))
+            first
+              | omega
+              -- A second round: what simplified the operands of a quotient lets the quotient itself be simplified.
+              | (sel_quotients
+                 try sel_ranges at *
+                 try sel_ranges at *
+                 sel_facts
+                 omega)))
     | skip))
 
 macro "sel_program " fuel:num : tactic => `(tactic| (
   sel_conditions $fuel
+  · decide +kernel
+  · decide +kernel
+  all_goals (
+    intro E
+    sel_terms)))
+
+/-- The same for a rule that names exceptions, or whose method has loops with the given invariants. -/
+macro "sel_outcomes " fuel:num ppSpace loops:term:max : tactic => `(tactic| (
+  sel_outcome_conditions $fuel $loops
   · decide +kernel
   · decide +kernel
   all_goals (

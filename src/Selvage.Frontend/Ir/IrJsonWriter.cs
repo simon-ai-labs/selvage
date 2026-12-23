@@ -74,6 +74,19 @@ namespace Selvage.Frontend.Ir
             sb.Append(",\n");
             sb.Append(pad).Append("  \"ensures\": ");
             WriteExpr(sb, rule.Ensures);
+            if (rule.Throws.Count > 0)
+            {
+                sb.Append(",\n").Append(pad).Append("  \"throws\": [");
+                for (var i = 0; i < rule.Throws.Count; i++)
+                {
+                    sb.Append(i == 0 ? "" : ", ").Append("{\"exception\": ").Append(Quote(rule.Throws[i].Exception)).Append(", \"when\": ");
+                    WriteExpr(sb, rule.Throws[i].Condition);
+                    sb.Append('}');
+                }
+
+                sb.Append(']');
+            }
+
             sb.Append('\n').Append(pad).Append('}');
         }
 

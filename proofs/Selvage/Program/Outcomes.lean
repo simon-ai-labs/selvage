@@ -1,7 +1,7 @@
 import Selvage.Program.Conditions
 
 /-!
-# Exceptions as a result, and loops with an invariant (ADR-05)
+# Exceptions as a result, and loops with an invariant (ADR-12)
 
 `runVC` knows one good end of a run: the method returns. This layer adds two things on top of it and leaves it as it is.
 
@@ -9,7 +9,7 @@ A run may end in an exception that the rule asks for. Before each instruction, `
 exception; that `exec` then ends so is `raise_sound`, and everything else is `exec_sound`.
 
 A run may be cut at the head of a loop of the method itself. The invariant is shown there, and a second run starts at the
-head from any state with the invariant, see `Loops.lean`.
+head from any state with the invariant, see `Invariants.lean`.
 -/
 
 namespace Selvage.Program

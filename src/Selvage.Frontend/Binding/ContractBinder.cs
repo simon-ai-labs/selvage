@@ -13,10 +13,13 @@ namespace Selvage.Frontend.Binding
     /// <summary>A bound rule together with its source location. The source location is purely diagnostic information.</summary>
     public sealed class BoundRule
     {
-        public BoundRule(IrRule rule, Location location, IMethodSymbol targetSymbol, IReadOnlyList<(IrExpr Condition, Location Location)>? postconditions = null)
+        public BoundRule(IrRule rule, Location location, IMethodSymbol targetSymbol, IReadOnlyList<(IrExpr Condition, Location Location)>? postconditions = null, IReadOnlyList<Location>? throws = null)
         {
-            Rule = rule; Location = location; TargetSymbol = targetSymbol; Postconditions = postconditions ?? new (IrExpr, Location)[0];
+            Rule = rule; Location = location; TargetSymbol = targetSymbol; Postconditions = postconditions ?? new (IrExpr, Location)[0]; Throws = throws ?? new Location[0];
         }
+
+        /// <summary>Where the conditions of <see cref="IrRule.Throws"/> are written.</summary>
+        public IReadOnlyList<Location> Throws { get; }
 
         /// <summary>For a rule about objects: every postcondition with the place where it is written.</summary>
         public IReadOnlyList<(IrExpr Condition, Location Location)> Postconditions { get; }
@@ -369,6 +372,13 @@ namespace Selvage.Frontend.Binding
             }
 
             var translator = new ObjectTranslator(method.Name, target, method, report);
+            if (target.IsScalar)
+            {
+                // The rule stays one on values alone: its inputs are the parameters in their order.
+                translator.ObserveParameters();
+            }
+
+            var throws = new List<(IrThrow Clause, Location Location)>();
             IrExpr? requires = null, ensures = null;
             var postconditions = new List<(IrExpr, Location)>();
             var complete = true;
@@ -382,6 +392,10 @@ namespace Selvage.Frontend.Binding
                 {
                     requires = requires is null ? condition : IrExpr.Binary(IrOp.And, IrType.Bool, false, requires, condition);
                 }
+                else if (((IInvocationOperation)clause).TargetMethod is { Name: "Throws" } named)
+                {
+                    throws.Add((new IrThrow(named.TypeArguments[0].ToDisplayString(), condition), ((IInvocationOperation)clause).Arguments[0].Syntax.GetLocation()));
+                }
                 else
                 {
                     postconditions.Add((condition, ((IInvocationOperation)clause).Arguments[0].Syntax.GetLocation()));
@@ -394,8 +408,8 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            var rule = new IrRule(id, target, requires, ensures!, translator.Observations);
-            return IrTypeChecker.Check(rule) is { Count: 0 } ? new BoundRule(rule, location, method, postconditions) : throw new System.InvalidOperationException("The bound rule " + id + " is not well typed.");
+            var rule = new IrRule(id, target, requires, ensures ?? IrExpr.Bool(true), target.IsScalar ? null : translator.Observations, throws.Select(t => t.Clause).ToList());
+            return IrTypeChecker.Check(rule) is { Count: 0 } ? new BoundRule(rule, location, method, postconditions, throws.Select(t => t.Location).ToList()) : throw new System.InvalidOperationException("The bound rule " + id + " is not well typed.");
         }
 
         /// <summary>
@@ -422,7 +436,7 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>True for the assembly that declares <c>object</c> and those signed with the same key: they come with the runtime, not with the DLL.</summary>
-        private static bool IsPlatform(IAssemblySymbol assembly, IMethodSymbol method)
+        internal static bool IsPlatform(IAssemblySymbol assembly, IMethodSymbol method)
         {
             var root = (ITypeSymbol)method.ContainingType;
             while (root.BaseType is { } next)

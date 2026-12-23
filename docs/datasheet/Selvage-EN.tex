@@ -303,6 +303,31 @@ The proof covers every value of the fields, also those a constructor would refus
 every parameter, and two parameters that are the same object. A field that no clause mentions may
 change; \code{_count == Spec.Old(_count)} says that it does not.
 
+\subsection{Exceptions and loops}
+
+\begin{codeblockt}{csharp}{An input that is refused, and a loop}
+[Verify]
+public static int Count(int n)
+{
+    Spec.Throws<ArgumentOutOfRangeException>(n < 0);
+    Spec.Ensures((int r) => r == n);
+
+    if (n < 0) throw new ArgumentOutOfRangeException(nameof(n));
+    int i = 0;
+    while (i < n)
+    {
+        Spec.Invariant(() => 0 <= i && i <= n);
+        Spec.Decreases(() => (long)n - i);
+        i++;
+    }
+    return i;
+}
+\end{codeblockt}
+
+Where a condition of \code{Spec.Throws} holds before the call, the method has to throw exactly this exception; where none holds
+it has to return. The clauses in the loop only help the proof and are no part of the contract: a wrong one leaves the rule open.
+Limits are in \repodoc{adr/ADR-12-exceptions-and-loops.md}.
+
 \subsection{Not part of the shipped assembly}
 
 Attributes and \code{Spec} calls are conditionally compiled. The compiler checks names and
@@ -339,6 +364,7 @@ The analyzer reports what it cannot bind, at the position in the expression:
   \code{SEL1013} & A \code{Spec} call in a member without \code{[Verify]}.\\
   \code{SEL1014} & The initial state of a workflow does not satisfy \code{Spec.State}.\\
   \code{SEL1015} & \code{Spec.Step} leads into a state that \code{Spec.State} excludes.\\
+  \code{SEL1016} & \code{Spec.Throws} names an exception that the model does not tell apart.\\
 \end{labstable}
 
 % =============================================================================
@@ -353,7 +379,7 @@ Selvage chooses a strategy by signature and body. The names are the identifiers 
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
   \code{small-range} & Static methods on numbers and \code{bool} whose types and precondition leave at most 256 inputs, without access to objects & Runs the compiled method in the kernel for every input, also through loops and products.\\
-  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, two arrays compared with \code{Spec.SameValues} & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths. What is left is linear arithmetic.\\
+  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method, two arrays compared with \code{Spec.SameValues}, exceptions named with \code{Spec.Throws}, loops with \code{Spec.Invariant} & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths. What is left is linear arithmetic.\\
 \end{labstable}
 
 \subsection{Outside the automation}
@@ -365,7 +391,7 @@ shown, or \code{SEL1101} if the method is outside the model:
 \begin{itemize}
   \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands
         and a few further proven facts;
-  \item loops and recursion over more than a small range, except the comparison of two arrays with \code{Spec.SameValues}, calls into .NET and into other assemblies, exception handlers;
+  \item loops and recursion over more than a small range, except the comparison of two arrays with \code{Spec.SameValues} and loops of the marked method with \code{Spec.Decreases}, calls into .NET and into other assemblies, exception handlers;
   \item structs, interfaces, strings, other arrays, collections and floating point;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.
@@ -373,7 +399,7 @@ shown, or \code{SEL1101} if the method is outside the model:
 
 Outside the model, reported as \code{SEL1101} or already in the contract, are structs, interfaces,
 strings, collections, \code{Func} parameters, calls into .NET, type patterns, equality of two records,
-static fields and exceptions as a result. The full list is in
+static fields and exceptions other than twelve of the namespace \code{System}. The full list is in
 \repodoc{adr/ADR-05-objects-enums-lambdas.md}; arrays are described in \repodoc{adr/ADR-10-arrays-and-loops.md}.
 
 \begin{labswarn}[Open means blocked]
@@ -725,7 +751,7 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Practical notes}
 
 \begin{itemize}
-  \item Keep verified methods small, and free of loops other than the comparison of two arrays unless the precondition leaves only a small range. Every branch, also in a called method,
+  \item Keep verified methods small, and give every loop \code{Spec.Invariant} and \code{Spec.Decreases} unless it compares two arrays or the precondition leaves only a small range. Every branch, also in a called method,
         multiplies the paths of the proof.
   \item Say with \code{Spec.Old} which fields stay as they are. A field that no clause mentions may change.
   \item Use \code{checked} arithmetic. The range proof is part of the strategy, and overflow is

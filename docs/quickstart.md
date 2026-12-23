@@ -98,6 +98,32 @@ public void Deposit(long amount)
 
 More of this is in [samples/Programs](../samples/Programs).
 
+A method that refuses an input says so with `Spec.Throws`, and a loop says what it keeps and why it ends:
+
+```csharp
+[Verify]
+public static long Sum(int count, int price)
+{
+    Spec.Requires(price >= 0 && price <= 1_000);
+    Spec.Throws<ArgumentOutOfRangeException>(count < 0);
+    Spec.Ensures((long r) => r >= count - 1L || price == 0);
+
+    if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
+    long sum = 0;
+    for (var i = 0; i < count; i++)
+    {
+        Spec.Invariant(() => i >= 0 && sum >= 0L && sum <= 1_000L * i && (price == 0 || sum >= i));
+        Spec.Decreases(() => (long)count - i);
+        sum += price;
+    }
+
+    return sum;
+}
+```
+
+`Spec.Invariant` and `Spec.Decreases` only help the proof: a wrong one leaves the rule open and never makes it proven. What is covered is in
+[ADR-12](adr/ADR-12-exceptions-and-loops.md).
+
 The transition of a finite workflow needs `[Transition]` in addition to `[Verify]`; without `[Verify]` its `Spec` calls are
 reported as `SEL1013`. The arguments are named:
 

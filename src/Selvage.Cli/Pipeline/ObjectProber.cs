@@ -444,27 +444,29 @@ public static class ObjectProber
     /// <summary>Compares the executions with the contract. The first one that violates it is the counterexample.</summary>
     /// <param name="names">The names of the arguments, <c>this</c> first.</param>
     public static Observations Judge(IrRule rule, IReadOnlyList<string> names, IReadOnlyList<(IrExpr Condition, SourceTrace.Place Place)> postconditions,
-        SourceTrace? trace, IReadOnlyList<Candidate> inputs, IReadOnlyList<Output> outputs)
+        SourceTrace? trace, IReadOnlyList<Candidate> inputs, IReadOnlyList<Output> outputs, IReadOnlyList<SourceTrace.Place>? throws = null)
     {
         Counterexample? counterexample = null;
         foreach (var (input, output) in inputs.Zip(outputs).Where(p => p.Second.Built))
         {
             IrCall? call = null;
             IrValue? result = null;
+            var asked = IrEvaluator.Outcome(rule, IrCall.Entered(input.Arguments()).Read(rule));
             if (output.Threw is null)
             {
                 var after = Heap(output.Objects, output.Result == "void" ? input.Input.Arguments : [.. input.Input.Arguments, output.Result]);
                 var returned = output.Result == "void" ? null : after[^1];
                 call = IrCall.Returned(input.Arguments(), after, returned);
                 result = returned as IrValue?;
-                if (IrEvaluator.Evaluate(rule.Ensures, call.Read(rule), result).IsTrue)
-                {
-                    continue;
-                }
             }
 
-            var violated = call is null ? default : postconditions.Select(p => (p.Place, Value: IrEvaluator.Evaluate(p.Condition, call.Read(rule), result))).FirstOrDefault(p => !p.Value.IsTrue);
-            counterexample = new Counterexample
+            if (Prober.Ends(asked, output.Threw is null ? null : Counterexample.Throw + output.Threw, () => IrEvaluator.Evaluate(rule.Ensures, call!.Read(rule), result).IsTrue))
+            {
+                continue;
+            }
+
+            var violated = call is null || asked.Clause >= 0 ? default : postconditions.Select(p => (p.Place, Value: IrEvaluator.Evaluate(p.Condition, call.Read(rule), result))).FirstOrDefault(p => !p.Value.IsTrue);
+            counterexample = Prober.Blame(new Counterexample
             {
                 Args = input.Choices.Select(c => $"{c.Path} = {Shown(rule, trace, c.Field, c.Root, c.Value)}").ToList(),
                 Actual = call is null ? "throw " + output.Threw : Actual(rule, names, trace, call, output),
@@ -472,7 +474,7 @@ public static class ObjectProber
                 Leaves = Place(trace?.Leaves(input.Arguments(), call is not null && output.Result != "void")),
                 Violated = Place(violated.Place),
                 ClauseOverflows = violated.Value.IsOverflow ? true : null,
-            };
+            }, asked, throws);
             break;
         }
 

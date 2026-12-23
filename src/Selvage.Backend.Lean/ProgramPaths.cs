@@ -13,8 +13,8 @@ public sealed record ProgramAnalysis(string? Invalid, string? Uncovered, int Fue
 /// Follows every path through every method of a program. The check of the stack is that of
 /// <c>Selvage.Program.Program.valid</c> in <c>proofs/Selvage/Program/Paths.lean</c>. It is not trusted: Lean checks
 /// the same as part of the obligation, and here the reason gets a name. The rest decides whether the symbolic
-/// execution ends: a loop or a recursion would have no bound. Only a rule that compares two arrays says what every pass of a loop
-/// keeps (ADR-10), and then the method itself may have one.
+/// execution ends: a loop or a recursion would have no bound. Only a rule that compares two arrays (ADR-10) or has Spec.Invariant
+/// says what every pass of a loop keeps, and then the method itself may have one.
 /// </summary>
 public static class ProgramPaths
 {
@@ -146,7 +146,7 @@ public static class ProgramPaths
 
         var called = image.Methods.FirstOrDefault(m => m.Token == i.Operand);
         var external = image.Externals.FirstOrDefault(e => e.Token == i.Operand);
-        var opaque = external is { Kind: ExternalKind.Opaque };
+        var opaque = external is { OnlyBeforeThrow: true };
         switch (i.Op)
         {
             case ProgramOp.Core:
@@ -250,7 +250,7 @@ public static class ProgramPaths
         {
             var i = flow.Code[offset];
             var external = i.Op is ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj
-                ? image.Externals.FirstOrDefault(e => e.Token == i.Operand && e.Kind == ExternalKind.Opaque)
+                ? image.Externals.FirstOrDefault(e => e.Token == i.Operand && e.OnlyBeforeThrow)
                 : null;
             if (external is not null || i.Op == ProgramOp.Ldstr)
             {
@@ -340,7 +340,7 @@ public static class ProgramPaths
             {
                 if (!finished && !loops)
                 {
-                    throw new Stop(null, $"{flow.Method.Name} contains a loop; loops are not covered");
+                    throw new Stop(null, $"{flow.Method.Name} contains a loop; loops are not covered without Spec.Decreases and Spec.Invariant in them");
                 }
 
                 continue;

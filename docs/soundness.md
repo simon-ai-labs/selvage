@@ -66,6 +66,10 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **A comparison of arrays defines its own meaning.** What `Spec.SameValues` says about two arrays is defined in `Rule.lean`, and arrays and
   their instructions in `Model.lean`; both are trusted ([ADR-10](adr/ADR-10-arrays-and-loops.md)). The loop theorem in `Loop.lean` is
   proven, and where a loop starts is only a guess that Lean checks.
+- **Exceptions as a result have a meaning of their own.** What `Spec.Throws` asks for is defined by `outcome`, `EndsAs`, `HoldsT` and `Contract.Throwing` in `Invariants.lean`, and
+  which exception an instruction raises in `Model.lean`; both are trusted ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). The constructors of .NET are not looked at (A19).
+- **Clauses at loops are not trusted.** `Spec.Invariant`, `Spec.Decreases`, the offset of the loop and the slots of its variables only choose how the proof is led. The statement does not
+  contain them, and the theorem that a loop with them ends and keeps the rule is proven in `Invariants.lean`.
 - **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor
   would refuse. What is needed is a `Spec.Requires`, and nobody checks it at the caller. A field that no clause mentions may change.
 - **One kernel in a build, two in a release.** In a build the kernel of Lean checks each proof when it checks the proof file. `selvage accept`,
@@ -115,7 +119,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   arguments (static state, time, environment) can behave differently elsewhere. A library that is missing next
   to the DLL is reported as a failed search (`SEL4010`), not as a counterexample.
 - **Coverage.** The models contain `int32` and `int64` arithmetic, comparisons, branches, local variables, classes with their
-  fields, calls within the assembly, `new` and lambdas made in the method. Exception handlers, structs, strings, collections,
+  fields, calls within the assembly, `new` and lambdas made in the method. Exceptions are covered as the end of the marked method. Exception handlers, structs, strings, collections,
   calls into .NET and floating point are outside and are reported as `SEL1101`, never proven. The complete list is in
   [ADR-05](adr/ADR-05-objects-enums-lambdas.md).
 - **Overrides.** A rule at a virtual method says nothing about an override in a subclass.

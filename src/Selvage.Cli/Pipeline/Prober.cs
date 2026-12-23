@@ -5,6 +5,7 @@ using System.Runtime.Loader;
 using Selvage.Backend.Lean;
 using Selvage.Cli.Identity;
 using Selvage.Evidence;
+using Selvage.Frontend.Emit;
 using Selvage.Frontend.Ir;
 using static Selvage.Cli.Constants;
 
@@ -384,6 +385,11 @@ public static class Prober
 
         Collect(rule.Requires);
         Collect(rule.Ensures);
+        foreach (var asked in rule.Throws)
+        {
+            Collect(asked.Condition);
+        }
+
         return constants;
     }
 
@@ -429,12 +435,27 @@ public static class Prober
             : values.Select(v => v.Number is null ? (v.Value.IsOne ? "true" : "false") : v.Value.ToString(CultureInfo.InvariantCulture)).ToList();
     }
 
+    /// <summary>Whether an execution ends as the rule asks: in the named exception, or with a return that satisfies the postcondition.</summary>
+    /// <param name="threw">The exception as <c>throw System.X</c>, or null after a return.</param>
+    internal static bool Ends(IrOutcome asked, string? threw, Func<bool> satisfies)
+        => asked.IsDefined && (asked.Exception is { } exception ? threw == Counterexample.Throw + exception : threw is null && satisfies());
+
+    /// <summary>The counterexample with the <c>Spec.Throws</c> that is violated, if it is one.</summary>
+    internal static Counterexample Blame(Counterexample found, IrOutcome asked, IReadOnlyList<SourceTrace.Place>? throws)
+        => asked.Clause < 0 || throws is null ? found : found with
+        {
+            Expected = asked.Exception is { } exception ? Counterexample.Throw + exception : null,
+            Violated = new SourcePlace(throws[asked.Clause].File, throws[asked.Clause].Line, throws[asked.Clause].Column, throws[asked.Clause].Text),
+            ClauseOverflows = asked.Overflows ? true : null,
+        };
+
     /// <summary>
     /// Compares the executions with the contract and the examples. <paramref name="rule"/> is null
     /// for named statements; then only the examples of the catalog count.
     /// </summary>
+    /// <param name="throws">Where the conditions of <see cref="IrRule.Throws"/> are written.</param>
     public static Observations Judge(IrRule? rule, IReadOnlyList<IrType> parameters, IrType returns,
-        IReadOnlyList<CatalogExample> examples, IReadOnlyList<IReadOnlyList<string>> inputs, IReadOnlyList<Outcome> outcomes)
+        IReadOnlyList<CatalogExample> examples, IReadOnlyList<IReadOnlyList<string>> inputs, IReadOnlyList<Outcome> outcomes, IReadOnlyList<SourceTrace.Place>? throws = null)
     {
         var byInput = new Dictionary<string, Outcome>(StringComparer.Ordinal);
         for (var i = 0; i < inputs.Count; i++)
@@ -504,9 +525,10 @@ public static class Prober
                 }
 
                 inDomain++;
-                if (counterexample is null && !(outcomes[i].Returned && Satisfies(inputs[i], outcomes[i].Text)))
+                var asked = IrEvaluator.Outcome(rule, inputs[i].Select((a, n) => ToValue(parameters[n], a)).ToList());
+                if (counterexample is null && !Ends(asked, outcomes[i].Returned ? null : outcomes[i].Text, () => Satisfies(inputs[i], outcomes[i].Text)))
                 {
-                    counterexample = new Counterexample { Args = inputs[i].ToList(), Actual = outcomes[i].Text, Source = "boundary-search" };
+                    counterexample = Blame(new Counterexample { Args = inputs[i].ToList(), Actual = outcomes[i].Text, Source = "boundary-search" }, asked, throws);
                 }
             }
         }

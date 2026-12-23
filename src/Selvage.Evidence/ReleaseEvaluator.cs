@@ -8,6 +8,19 @@ public sealed record ExpectedProof(string Theorem, string HullSha256)
 {
     /// <summary>The DLLs next to the delivered one whose enums the statement speaks about: file name to SHA-256.</summary>
     public IReadOnlyDictionary<string, string> References { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Whether the statement is the one about exceptions.</summary>
+    public bool Throws { get; init; }
+
+    /// <summary>The statement Lean has to print.</summary>
+    public string Statement
+    {
+        get
+        {
+            var space = Theorem[..Theorem.LastIndexOf('.')];
+            return $"{Theorem} : {space}.contract.{(Throws ? $"Throwing {space}.asked" : "Obligation")} {space}.Extracted.body";
+        }
+    }
 }
 
 /// <summary>Independently gathered expected values against which every piece of evidence is checked.</summary>
@@ -248,7 +261,8 @@ public static class ReleaseEvaluator
         if (e.Observations?.Counterexample is { } counterexample)
         {
             var code = counterexample.Source == "catalog-example" ? Codes.ExampleViolated : Codes.Refuted;
-            var expected = counterexample.Expected is null ? "the postcondition" : "value " + counterexample.Expected;
+            var expected = counterexample.Expected is not { } wanted ? counterexample.Violated is null ? "the postcondition" : "what " + counterexample.Violated.Text + " says"
+                : wanted.StartsWith(Counterexample.Throw, StringComparison.Ordinal) ? Counterexample.Wanted(wanted) : "value " + wanted;
             return Fail(rule, profile, ResultStatus.Refuted, code,
                 $"Input ({string.Join(", ", counterexample.Args)}): expected {expected}, the DLL {Counterexample.Does(counterexample.Actual)}.", e, bundle.Location) with { Counterexample = counterexample };
         }
@@ -320,6 +334,11 @@ public static class ReleaseEvaluator
             return Error(Codes.StatementMismatch, $"The theorem checked is {decoded.Theorem}, required is {expectedProof.Theorem}.");
         }
 
+        if (string.Join(' ', (decoded.Statement ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)) != expectedProof.Statement)
+        {
+            return Error(Codes.StatementMismatch, $"The statement checked is not the required one: {expectedProof.Statement}.");
+        }
+
         if (e.HullSha256 != expectedProof.HullSha256)
         {
             return Error(Codes.StatementMismatch, "The proof file checked is not the one that this Selvage version generates for the current contract and the delivered method.");
@@ -353,7 +372,7 @@ public static class ReleaseEvaluator
             return Error(Codes.SecondKernel, "The proof was not checked by the second kernel, and this decision requires it.");
         }
 
-        if (e.SecondKernel?.Problem(expectedProof.Theorem, subject.AssemblySha256, expectations.Lock.AllowedAxioms) is { } refusal)
+        if (e.SecondKernel?.Problem(expectedProof.Theorem, subject.AssemblySha256, expectations.Lock.AllowedAxioms, expectedProof.Throws) is { } refusal)
         {
             return Error(Codes.SecondKernel, $"Lean accepted the proof, the second kernel ({e.SecondKernel.Name} {e.SecondKernel.Version}) did not: {refusal}");
         }
@@ -421,7 +440,7 @@ public static class ReleaseEvaluator
     /// <summary>What is not shown, in terms of the source. The output of the prover stays in the evidence.</summary>
     private static string StillOpen(JobEvidence e)
     {
-        List<string> parts = e.Open is null ? [] : [.. e.Open.Return ? ["that the method returns for every admitted input, without an overflow or another exception" + Along(e.Open.Path)] : Array.Empty<string>(),
+        List<string> parts = e.Open is null ? [] : [.. e.Open.Return ? [(e.Open.Exceptions ? "that the method throws exactly the exceptions that Spec.Throws names and returns for every other admitted input" : "that the method returns for every admitted input, without an overflow or another exception") + (e.Open.Loops ? ", and that every loop keeps its Spec.Invariant and lowers its Spec.Decreases" : "") + Along(e.Open.Path)] : Array.Empty<string>(),
             .. e.Open.Clauses.Select(c => $"{c.Place.Text} in {c.Place.File}({c.Place.Line},{c.Place.Column}){Along(c.Path)}")];
         var tried = e.Observations is { InDomain: > 0 and var count, Counterexample: null }
             ? $" None of the {count.ToString(System.Globalization.CultureInfo.InvariantCulture)} inputs tried violates the rule, which proves nothing." : "";

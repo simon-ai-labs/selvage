@@ -29,6 +29,7 @@ public static class ProgramText
             ExternalKind.ObjectInit => ".objectInit",
             ExternalKind.DelegateNew => ".delegateNew",
             ExternalKind.DelegateInvoke => $".delegateInvoke {Kinds(e.Parameters)} {Returned(e.Returns)}",
+            ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
         }})");
         Table(sb, "fields", image.Fields, f => f.Name, f => $"⟨{Token(f.Token)}, {Token(f.Owner)}, {Kind(f.Kind)}⟩");

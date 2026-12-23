@@ -229,8 +229,26 @@ public static class ProgramExtractor
                 throw new Refused($"{from} uses {external.Name} both as a call and to create an object; that is outside the profile.");
             }
 
-            externals[token] = external;
+            externals[token] = i.Op == ProgramOp.Newobj && Exceptions.TryGetValue(type, out var exception) && kinds.IsCore(member.Parent) && external.Parameters.All(p => p.Shape == ProgramShape.Reference)
+                ? external with { Kind = ExternalKind.Exception, Exception = exception } : external;
         }
+
+        /// <summary>The exceptions the model tells apart, with their names there.</summary>
+        private static readonly Dictionary<string, string> Exceptions = new(StringComparer.Ordinal)
+        {
+            ["System.OverflowException"] = "overflow",
+            ["System.NullReferenceException"] = "nullReference",
+            ["System.DivideByZeroException"] = "divideByZero",
+            ["System.ArgumentException"] = "argument",
+            ["System.ArgumentNullException"] = "argumentNull",
+            ["System.ArgumentOutOfRangeException"] = "argumentOutOfRange",
+            ["System.InvalidOperationException"] = "invalidOperation",
+            ["System.NotSupportedException"] = "notSupported",
+            ["System.NotImplementedException"] = "notImplemented",
+            ["System.ArithmeticException"] = "arithmetic",
+            ["System.FormatException"] = "format",
+            ["System.IndexOutOfRangeException"] = "indexOutOfRange",
+        };
 
         private static bool IsActionOrFunc(string type) => type == "System.Action" || type.StartsWith("System.Action`", StringComparison.Ordinal) || type.StartsWith("System.Func`", StringComparison.Ordinal);
 

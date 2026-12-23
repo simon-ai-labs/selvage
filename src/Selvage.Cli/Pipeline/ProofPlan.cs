@@ -20,6 +20,9 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
     /// <summary>The bound for the instructions that the proof of a program uses.</summary>
     public int Fuel { get; init; }
 
+    /// <summary>Where the loops with clauses are.</summary>
+    public IReadOnlyList<LoopPlace>? Loops { get; init; }
+
     /// <summary>The files next to the DLL whose enums the proof relies on.</summary>
     public IReadOnlyList<string> References { get; init; } = [];
 
@@ -33,7 +36,8 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
     /// A static method whose inputs are few enough to go through one by one, and whose body needs no other method, is proven in the
     /// model of a single method (ADR-04). Everything else is a program.
     /// </summary>
-    public static ProofPlan For(IrRule bound, CodeRule? source, byte[] image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums, IReadOnlyList<CatalogExample>? examples = null)
+    public static ProofPlan For(IrRule bound, CodeRule? source, byte[] image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums, IReadOnlyList<CatalogExample>? examples = null,
+        Func<ProgramMethod, (IReadOnlyList<LoopPlace>? Places, string? Problem)>? places = null)
     {
         if (source is null)
         {
@@ -41,16 +45,16 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
         }
 
         var values = bound.Target.IsScalar ? Witness.Values(bound, examples ?? [], image, methodToken, enums) : null;
-        if (bound.Target.IsScalar && source.AutoProof is { } proof && Cil(bound.Target) && CilExtractor.Extract(image, methodToken).Extraction is { Decoding.Method: { } method } single
+        if (bound.Throws.Count == 0 && source.Loops.Count == 0 && bound.Target.IsScalar && source.AutoProof is { } proof && Cil(bound.Target) && CilExtractor.Extract(image, methodToken).Extraction is { Decoding.Method: { } method } single
             && CilPaths.Invalid(method, bound.Target.Parameters.Select(Width).ToList(), Width(bound.Target.Returns)) is null)
         {
             return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble, Witness.Scalar(bound, values)), proof.Strategy, null, null);
         }
 
         var compares = bound.Observed.Any(o => o.Kind == IrObservationKind.Items);
-        var named = bound.Observed.Concat(bound.Observed.SelectMany(o => o.Entries)).SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
+        var named = bound.Observed.Concat(bound.Observed.SelectMany(o => o.Entries)).Concat(source.Loops.SelectMany(l => l.Observations)).SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
         var program = ProgramExtractor.Extract(image, methodToken, named.Values,
-            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares);
+            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares || source.Loops.Count > 0);
         if (program.Image is not { } read)
         {
             return new ProofPlan(null, "", program.Unsupported, null);
@@ -76,17 +80,36 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
             return new ProofPlan(null, "", "the DLL declares other parameter or return types than the contract", null);
         }
 
-        var small = SmallRanges.Apply(bound, read, program.Uncovered is null);
+        if (compares && (bound.Throws.Count > 0 || source.Loops.Count > 0))
+        {
+            return new ProofPlan(null, "", null, "Spec.Throws and Spec.Invariant together with a comparison of two arrays are not covered", read);
+        }
+
+        var loops = new List<(IrLoop, int, IReadOnlyList<int>)>();
+        IReadOnlyList<LoopPlace>? found = null;
+        if (source.Loops.Count > 0 && program.Uncovered is null)
+        {
+            (found, var problem) = places?.Invoke(entry) ?? (null, "it is not known where the loops of the method are in the DLL");
+            if (found is null || found.Count != source.Loops.Count || found.Zip(source.Loops).Any(l => l.First.Slots.Count != l.Second.Locals.Count))
+            {
+                return new ProofPlan(null, "", null, problem ?? "the loops recorded are not those of the source text", read);
+            }
+
+            loops.AddRange(found.Zip(source.Loops, (at, loop) => (loop, at.Head, (IReadOnlyList<int>)at.Slots)));
+        }
+
+        var small = bound.Throws.Count == 0 && source.Loops.Count == 0 && SmallRanges.Apply(bound, read, program.Uncovered is null);
         if (!small && program.Uncovered is { } uncovered)
         {
             return new ProofPlan(null, "", null, uncovered, read);
         }
 
         var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Element?.Name ?? s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);
-        var contract = LeanEmitter.ProgramContract(bound, name => ProgramText.Token(classes[name]), field => ProgramText.Token(program.Named[named[field]]));
-        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken), small), small ? CasesStrategy : ProgramStrategy, null, null, read)
+        var contract = LeanEmitter.ProgramContract(bound, name => ProgramText.Token(classes[name]), field => ProgramText.Token(program.Named[named[field]]), loops);
+        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, small ? SmallRanges.Fuel : program.Fuel, Witness.Program(bound, values, read, image, methodToken), small, loops.Count > 0), small ? CasesStrategy : ProgramStrategy, null, null, read)
         {
             Fuel = small ? SmallRanges.Fuel : program.Fuel,
+            Loops = found,
             References = program.ForeignEnums.Select(n => enums[n].File!).Distinct(StringComparer.Ordinal).ToList(),
         };
     }

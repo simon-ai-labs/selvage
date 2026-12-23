@@ -74,11 +74,21 @@ public enum ExternalKind
     /// <summary><c>Invoke</c> of a delegate type; the parameters do not contain the delegate.</summary>
     DelegateInvoke,
 
+    /// <summary>The constructor of an exception of .NET (<see cref="ProgramExternal.Exception"/>) that takes references only.</summary>
+    Exception,
+
     /// <summary>Any other method outside the assembly. It is known by its types only and is never run by the model.</summary>
     Opaque,
 }
 
-public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name);
+public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
+{
+    /// <summary>For <see cref="ExternalKind.Exception"/> the name in <c>Selvage.Program.Exn</c>.</summary>
+    public string? Exception { get; init; }
+
+    /// <summary>Whether the method is known by its types alone. It is admitted only where nothing but a throw can follow.</summary>
+    public bool OnlyBeforeThrow => Kind is ExternalKind.Opaque or ExternalKind.Exception;
+}
 
 /// <summary>A static field in which the C# compiler keeps a delegate (<see cref="Method"/>) or the object it is called on (<see cref="Class"/>).</summary>
 public sealed record ProgramStatic(int Token, int Method, bool Bound, int Class, string Name);

@@ -42,7 +42,8 @@ public static class ContractComparison
         var slots = kinds.Zip(Prober.TypeNames(signature), Slot).ToList();
         var assembled = new IrTarget(target["assembly"]!.GetValue<string>(), target["type"]!.GetValue<string>(), target["method"]!.GetValue<string>(),
             target["instance"]?.GetValue<bool>() ?? false, slots, Slot(target["returns"]!.GetValue<string>(), signature[..signature.IndexOf(' ', StringComparison.Ordinal)]));
-        return new IrRule("APPROVED", assembled, o["requires"] is { } requires ? Expr(requires) : null, Expr(o["ensures"]!), o["observe"]?.AsArray().Select(n => Observation(n!)).ToList());
+        return new IrRule("APPROVED", assembled, o["requires"] is { } requires ? Expr(requires) : null, Expr(o["ensures"]!), o["observe"]?.AsArray().Select(n => Observation(n!)).ToList(),
+            o["throws"]?.AsArray().Select(t => new IrThrow(t!["exception"]!.GetValue<string>(), Expr(t["when"]!))).ToList());
     }
 
     private static IrSlot Slot(string kind, string name)
@@ -187,6 +188,11 @@ public static class ContractComparison
         if (old.Observed.Any(o => o.Kind == IrObservationKind.Items))
         {
             return Undecided + ": it compares the entries of arrays.";
+        }
+
+        if (approved.Throws.Count + current.Throws.Count > 0)
+        {
+            return Undecided + ": it names exceptions.";
         }
 
         if (Weaker(old, now, names) is { } weaker)

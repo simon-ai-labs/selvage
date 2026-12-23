@@ -193,14 +193,38 @@ namespace Selvage.Frontend.Ir
         public static string ClrName(IrType type) => IrNumbers.Of(type)?.ClrName() ?? "System.Boolean";
     }
 
+    /// <summary>One <c>Spec.Throws</c>: the exact type, and when it is thrown, in terms of the values before the call.</summary>
+    public sealed class IrThrow
+    {
+        public IrThrow(string exception, IrExpr condition)
+        {
+            Exception = exception; Condition = condition;
+        }
+
+        /// <summary>The full name of the type, one of <see cref="IrExceptions.Known"/>.</summary>
+        public string Exception { get; }
+        public IrExpr Condition { get; }
+    }
+
+    /// <summary>The exceptions of .NET that the model tells apart (<c>Selvage.Program.Exn</c>).</summary>
+    public static class IrExceptions
+    {
+        public static readonly IReadOnlyList<string> Known = new[]
+        {
+            "System.OverflowException", "System.NullReferenceException", "System.DivideByZeroException", "System.ArgumentException", "System.ArgumentNullException",
+            "System.ArgumentOutOfRangeException", "System.InvalidOperationException", "System.NotSupportedException", "System.NotImplementedException",
+            "System.ArithmeticException", "System.FormatException", "System.IndexOutOfRangeException",
+        };
+    }
+
     /// <summary>A bound rule in contract representation version 1.</summary>
     public sealed class IrRule
     {
         public const string Schema = "selvage.contract-ir/1";
 
-        public IrRule(string id, IrTarget target, IrExpr? requires, IrExpr ensures, IReadOnlyList<IrObservation>? observations = null)
+        public IrRule(string id, IrTarget target, IrExpr? requires, IrExpr ensures, IReadOnlyList<IrObservation>? observations = null, IReadOnlyList<IrThrow>? throws = null)
         {
-            Id = id; Target = target; Requires = requires; Ensures = ensures; Observations = observations;
+            Id = id; Target = target; Requires = requires; Ensures = ensures; Observations = observations; Throws = throws ?? new IrThrow[0];
         }
 
         public string Id { get; }
@@ -209,6 +233,9 @@ namespace Selvage.Frontend.Ir
         /// <summary>Precondition, or null for true.</summary>
         public IrExpr? Requires { get; }
         public IrExpr Ensures { get; }
+
+        /// <summary>The exceptions the rule asks for. Where none of the conditions holds, the method returns.</summary>
+        public IReadOnlyList<IrThrow> Throws { get; }
 
         /// <summary>For a rule about objects: what its parameter nodes read. Null for a rule on values alone, where they are the parameters.</summary>
         public IReadOnlyList<IrObservation>? Observations { get; }

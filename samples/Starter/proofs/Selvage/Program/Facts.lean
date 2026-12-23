@@ -43,6 +43,25 @@ theorem quotient (h : 0 ≤ a) (h' : 1 ≤ b) : 0 ≤ a.tdiv b ∧ a.tdiv b ≤ 
   have h3 := Int.emod_lt_of_pos a (show 0 < b by omega)
   exact ⟨Int.ediv_nonneg h (by omega), Int.ediv_le_self _ h, by omega, by omega⟩
 
+/-- Whatever the signs: a divisor of 1 or -1 keeps the size of the number, any other at least halves it. -/
+theorem quotient_signed (h : b ≠ 0) : b = 1 ∧ a.tdiv b = a ∨ b = -1 ∧ a.tdiv b = -a ∨
+    (b < -1 ∨ 1 < b) ∧ (0 ≤ a ∧ -a ≤ 2 * a.tdiv b ∧ 2 * a.tdiv b ≤ a ∨ a ≤ 0 ∧ a ≤ 2 * a.tdiv b ∧ 2 * a.tdiv b ≤ -a) := by
+  have pos (x y : Int) (hx : 0 ≤ x) (hy : 2 ≤ y) : 0 ≤ x.tdiv y ∧ 2 * x.tdiv y ≤ x := by
+    obtain ⟨h1, _, h3, _⟩ := quotient hx (show 1 ≤ y by omega)
+    have := Int.mul_le_mul_of_nonneg_right hy h1
+    omega
+  by_cases h1 : b = 1
+  · subst h1; simp
+  by_cases h2 : b = -1
+  · subst h2; right; left; exact ⟨rfl, by rw [Int.tdiv_neg, Int.tdiv_one]⟩
+  right; right
+  refine ⟨by omega, ?_⟩
+  rcases Int.le_total 0 a with ha | ha <;> rcases Int.le_total 0 b with hb | hb
+  · have := pos a b ha (by omega); left; omega
+  · have := pos a (-b) ha (by omega); rw [Int.tdiv_neg] at this; left; omega
+  · have := pos (-a) b (by omega) (by omega); rw [Int.neg_tdiv] at this; right; omega
+  · have := pos (-a) (-b) (by omega) (by omega); rw [Int.neg_tdiv, Int.tdiv_neg] at this; right; omega
+
 /-- What two numbers have in common in binary is in each of them. -/
 theorem common (h : 0 ≤ a) (h' : 0 ≤ b) (ha : a < 18446744073709551616) (hb : b < 18446744073709551616) :
     0 ≤ bitAnd a b ∧ bitAnd a b ≤ a ∧ bitAnd a b ≤ b := by
@@ -215,8 +234,9 @@ elab "sel_facts" : tactic => withMainContext do
         for (law, h, h') in [(``product_ll, l, l'), (``product_uu, u, u'), (``product_lu, l, u'), (``product_ul, u, l')] do
           if let (some h, some h') := (h, h') then withMainContext do fact (← mkAppM law #[h, h'])
       | (``Int.tdiv, #[a, b]) =>
-        if let some h ← byOmega (← mkAppM ``LE.le #[toExpr (0 : Int), a]) then
-          if let some h' ← byOmega (← mkAppM ``LE.le #[toExpr (1 : Int), b]) then fact (← mkAppM ``quotient #[h, h'])
+        if let (some h, some h') := (← byOmega (← mkAppM ``LE.le #[toExpr (0 : Int), a]), ← byOmega (← mkAppM ``LE.le #[toExpr (1 : Int), b])) then
+          fact (← mkAppM ``quotient #[h, h'])
+        else if let some h ← byOmega (← mkAppM ``Ne #[b, toExpr (0 : Int)]) then fact (← mkAppOptM ``quotient_signed #[some a, some b, some h])
       | (``Selvage.bitAnd, #[a, b]) =>
         let zero := toExpr (0 : Int)
         let (some h, some h') := (← byOmega (← mkAppM ``LE.le #[zero, a]), ← byOmega (← mkAppM ``LE.le #[zero, b])) |

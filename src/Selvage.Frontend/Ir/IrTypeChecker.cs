@@ -39,6 +39,14 @@ namespace Selvage.Frontend.Ir
                 errors.Add("ensures: postcondition must be Bool.");
             }
 
+            for (var i = 0; i < rule.Throws.Count; i++)
+            {
+                var path = "throws/" + i;
+                Check(rule.Throws[i].Condition, rule, false, path, errors);
+                Require(rule.Throws[i].Condition.Type == IrType.Bool, path, "the condition must be Bool.", errors);
+                Require(IrExceptions.Known.Contains(rule.Throws[i].Exception), path, "the exception '" + rule.Throws[i].Exception + "' is not known.", errors);
+            }
+
             return errors;
         }
 
@@ -46,7 +54,7 @@ namespace Selvage.Frontend.Ir
         private static bool Observations(IrRule rule, List<string> errors)
         {
             var before = errors.Count;
-            var used = rule.Requires is null ? new HashSet<int>() : Indices(rule.Requires);
+            var used = new HashSet<int>(rule.Throws.Select(t => t.Condition).Concat(rule.Requires is null ? new IrExpr[0] : new[] { rule.Requires }).SelectMany(Indices));
             for (var i = 0; i < rule.Observations!.Count; i++)
             {
                 var observation = rule.Observations[i];
