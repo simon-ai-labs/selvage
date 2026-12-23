@@ -171,6 +171,30 @@ public sealed class ProgramExtractorTests
     }
 
     [TestMethod]
+    [DataRow("public struct S { public int V; public static int M(int a) => a > 0 ? a : 0; }", null, DisplayName = "struct")]
+    [DataRow("public interface S { static int M(int a) => a > 0 ? a : 0; }", null, DisplayName = "interface")]
+    [DataRow("public struct S { public int V; public static int M(int a) => new S().V; }", "", DisplayName = "an object of the struct takes part")]
+    [DataRow("public struct S { public static int V; static S() { V = 1; } public static int M(int a) => a; }", "S has a static constructor", DisplayName = "struct with a static constructor")]
+    [DataRow("public interface S { static int V; static S() { V = 1; } static int M(int a) => a; }", "S has a static constructor", DisplayName = "interface with a static constructor")]
+    [DataRow("public struct S { public int V; public int M(int a) => a; }", "S is not an ordinary class", DisplayName = "instance method of a struct")]
+    public void StaticMethodOnValuesMayStandInAStructOrAnInterface(string type, string? reason)
+    {
+        var image = Compile("public static int Unused() => 1;", type);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "S", "M"), []);
+        if (reason is null)
+        {
+            Assert.IsNull(extraction.Unsupported);
+            Assert.IsEmpty(extraction.Image!.Classes, "No object of it takes part.");
+            Assert.IsFalse(extraction.Image.Methods.Single().IsVirtual);
+        }
+        else
+        {
+            Assert.IsNotNull(extraction.Unsupported);
+            StringAssert.Contains(extraction.Unsupported, reason);
+        }
+    }
+
+    [TestMethod]
     [DataRow("public static int M(int n) { var s = 0; for (var i = 0; i < n; i++) s += i; return s; }", "T::M contains a loop; loops are not covered")]
     [DataRow("public static int M(int n) => n <= 0 ? 0 : M(n - 1);", "T::M calls T::M again before that ends; recursion is not covered")]
     [DataRow("static int A(int n) => M(n); public static int M(int n) => n <= 0 ? 0 : A(n - 1);", "T::A calls T::M again before that ends; recursion is not covered")]

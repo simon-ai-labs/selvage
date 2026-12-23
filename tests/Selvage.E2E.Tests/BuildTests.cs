@@ -1,6 +1,7 @@
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Selvage.Backend.Lean;
+using Selvage.Cli.Pipeline;
 using Selvage.Evidence;
 
 namespace Selvage.E2E.Tests;
@@ -105,9 +106,14 @@ public sealed class BuildTests
         Assert.HasCount(2, digests);
     }
 
-    /// <summary>A project that was proven with version 1.0.0 has a library without the program model; the next build brings it up to date.</summary>
+    /// <summary>
+    /// A project proven with an earlier version has the library of that version: without the program model as in 1.0.0,
+    /// or with all files but another content. The next build brings it up to date, and the one after it has nothing to do.
+    /// </summary>
     [TestMethod]
-    public async Task LibraryOfAnEarlierVersionIsRenewedByTheBuild()
+    [DataRow(false, DisplayName = "a module is missing")]
+    [DataRow(true, DisplayName = "a module has another content")]
+    public async Task LibraryOfAnEarlierVersionIsRenewedByTheBuild(bool complete)
     {
         var fixture = Create("""
             using Selvage;
@@ -125,19 +131,27 @@ public sealed class BuildTests
             }
             """);
         var earlier = E2E.NewLibrary();
-        Directory.Delete(Path.Combine(earlier, "Selvage", "Program"), recursive: true);
-        File.Delete(Path.Combine(earlier, "Selvage", "Program.lean"));
-        var root = Path.Combine(earlier, "Selvage.lean");
-        File.WriteAllLines(root, File.ReadAllLines(root).Where(l => !l.StartsWith("import Selvage.Program", StringComparison.Ordinal)));
+        if (complete)
+        {
+            File.AppendAllText(Path.Combine(earlier, "Selvage", "Expr.lean"), "\n-- Of an earlier version.\n");
+        }
+        else
+        {
+            Directory.Delete(Path.Combine(earlier, "Selvage", "Program"), recursive: true);
+            File.Delete(Path.Combine(earlier, "Selvage", "Program.lean"));
+            var root = Path.Combine(earlier, "Selvage.lean");
+            File.WriteAllLines(root, File.ReadAllLines(root).Where(l => !l.StartsWith("import Selvage.Program", StringComparison.Ordinal)));
+        }
+
         var proofs = Path.Combine(fixture.Directory, "proofs");
         var init = await Cli.RunAsync("init", "--proofs", proofs, "--name", "Delivery", "--lock", E2E.LockPath, "--library", earlier);
         Assert.AreEqual(0, init.ExitCode, init.ToString());
 
-        // The tool finds the library of its own version next to itself, as in the package.
-        var package = E2E.NewDirectory("package");
+        // The targets and the tool find the library of their own version next to themselves, as in the package.
+        var project = File.ReadAllText(fixture.ProjectPath);
+        var package = project.Split("<Import Project=\"")[1].Split("/Sdk/Sdk.props")[0];
         E2E.CopyTree(AppContext.BaseDirectory, Path.Combine(package, "tools"), _ => true);
         E2E.CopyTree(E2E.NewLibrary(), Path.Combine(package, "lean"), _ => true);
-        var project = File.ReadAllText(fixture.ProjectPath);
         File.WriteAllText(fixture.ProjectPath, project
             .Replace(Path.Combine(AppContext.BaseDirectory, "selvage.dll"), Path.Combine(package, "tools", "selvage.dll"), StringComparison.Ordinal)
             .Replace($"<SelvageProofs>{E2E.ProofRoot}</SelvageProofs>", $"<SelvageProofs>{proofs}</SelvageProofs>", StringComparison.Ordinal));
@@ -146,7 +160,12 @@ public sealed class BuildTests
 
         Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
         Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(OutDir(fixture)).Results.Single().Status);
-        Assert.IsTrue(File.Exists(Path.Combine(proofs, "Selvage", "Program.lean")));
+        Assert.IsTrue(ProofWorkspace.HasLibrary(proofs, Path.Combine(package, "lean")));
+        StringAssert.Contains(build.StandardOutput, "Building the Lean library");
+
+        var again = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, again.ExitCode, again.StandardOutput);
+        Assert.DoesNotContain("Building the Lean library", again.StandardOutput);
     }
 
     /// <summary>A handwritten rule next to the one a source generator adds.</summary>
@@ -554,6 +573,54 @@ public sealed class BuildTests
 
         File.Delete(Receipt(fixture));
         await DeliveryRefusedAsync(fixture);
+    }
+
+    [TestMethod]
+    public async Task ApplicationThatReferencesTheProjectDeliversOnlyItsProvenDll()
+    {
+        var library = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        var application = Fixture.Create("Application", "System.Console.WriteLine(Delivery.Value(1L));");
+        File.WriteAllText(application.ProjectPath, $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
+              <ItemGroup><ProjectReference Include="{library.ProjectPath}" /></ItemGroup>
+            </Project>
+            """);
+        var build = await BuildAsync(application, "-c", "Release");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        var published = E2E.NewDirectory("published");
+        var delivery = await DotnetAsync("publish", application, "-c", "Release", "--no-build", "-o", published);
+        Assert.AreEqual(0, delivery.ExitCode, delivery.StandardOutput);
+        StringAssert.EndsWith(File.ReadAllText(Receipt(library)).TrimEnd(), Hashing.Sha256File(Path.Combine(published, "Delivery.dll")));
+
+        File.WriteAllText(library.SourcePath, Conditional.Replace("RESULT", "1L", StringComparison.Ordinal));
+        StringAssert.Contains((await BuildAsync(application, "-c", "Release")).StandardOutput, "error SEL2001");
+
+        var refused = E2E.NewDirectory("refused");
+        var publish = await DotnetAsync("publish", application, "-c", "Release", "--no-build", "-o", refused);
+        Assert.AreNotEqual(0, publish.ExitCode, publish.StandardOutput);
+        StringAssert.Contains(publish.StandardOutput, "error SEL4024");
+        Assert.IsFalse(File.Exists(Path.Combine(refused, "Delivery.dll")), "The refuted DLL is not delivered.");
+    }
+
+    [TestMethod]
+    public async Task BuildKeepsAProofOnlyIfItIsAskedTo()
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        var first = await BuildAsync(fixture, "-c", "Release", "-p:SelvageReuseProofs=true");
+        Assert.AreEqual(0, first.ExitCode, first.StandardOutput);
+        StringAssert.Contains(first.StandardOutput, "No approved rules are recorded (selvage.required.json)");
+        Assert.AreEqual(true, E2E.ReadResult(OutDir(fixture)).Results.Single().FreshProof, "There was nothing to keep.");
+
+        var kept = await BuildAsync(fixture, "-c", "Release", "-p:SelvageReuseProofs=true");
+        Assert.AreEqual(0, kept.ExitCode, kept.StandardOutput);
+        StringAssert.Contains(kept.StandardOutput, "1 of 1 proofs were not run again");
+        Assert.AreEqual(false, E2E.ReadResult(OutDir(fixture)).Results.Single().FreshProof);
+        StringAssert.EndsWith(File.ReadAllText(Receipt(fixture)).TrimEnd(), Hashing.Sha256File(fixture.AssemblyPath));
+
+        var again = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, again.ExitCode, again.StandardOutput);
+        Assert.AreEqual(true, E2E.ReadResult(OutDir(fixture)).Results.Single().FreshProof);
     }
 
     [TestMethod]

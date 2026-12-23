@@ -34,5 +34,5 @@ runtime, showed this. C# compilers do not write such bodies; a hand-made or dama
   than declared: the runtime tolerates some of them and cuts the value off.
 - Every generated proof has one more part. Evidence from before this change does not match the new proof file
   and has to be produced again.
-- The Lean package of a project holds a copy of the library. The build renews a copy without `Paths.lean`;
-  with such a copy no proof of this version would hold (`SEL3001`).
+- The Lean package of a project holds a copy of the library. The build renews a copy that differs from the
+  library in the package of Selvage; with a copy without `Paths.lean` no proof of this version would hold (`SEL3001`).

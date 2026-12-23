@@ -50,5 +50,11 @@ namespace Selvage.Frontend.Binding
 
         public static readonly DiagnosticDescriptor OrphanedClause = D("SEL1013", "Clause without [Verify]",
             "Spec.{0} has no effect in '{1}': only a method marked with [Verify] is proven");
+
+        public static readonly DiagnosticDescriptor InvalidInitialState = D("SEL1014", "Initial state outside Spec.State",
+            "Rule {0}: the initial state {1} does not satisfy Spec.State; the proof would say nothing about the state every sequence starts in");
+
+        public static readonly DiagnosticDescriptor StepLeavesStates = D("SEL1015", "Step into a state outside Spec.State",
+            "Rule {0}: Spec.Step leads from state {1} with action {2} to state {3}, which Spec.State excludes; the proof would say nothing about what happens there");
     }
 }

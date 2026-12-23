@@ -8,7 +8,7 @@ reference between two projects under `src/` that does not start at the command-l
 
 **Decision.** The reference stays, limited to the result types: `ResultDocument`, `RuleResult`,
 `Counterexample`, `SubjectIdentity`, `ToolIdentity`, `ResultStatus`, `EvidenceLevel`, and the JSON options and exit codes
-that belong to them. They are the versioned format `selvage.result/3`, which other readers use as a file.
+that belong to them. They are the versioned format `selvage.result/4`, which other readers use as a file.
 `Selvage.Reporting` does not call the release decision (`ReleaseEvaluator`) and takes no evidence apart. It
 turns a finished decision into text. `ArchitectureTests.ReportingReadsOnlyTheResult` checks this
 against the compiled assembly.

@@ -277,10 +277,8 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            var assembly = _method.ContainingAssembly;
-            if (!ContractBinder.IsObjectClass(field.ContainingType, assembly) || field.RefKind != RefKind.None
-                || !(ContractBinder.IsObjectClass(field.Type, assembly)
-                    || (ContractBinder.MapType(field.Type) != null && (field.Type.TypeKind != TypeKind.Enum || SymbolEqualityComparer.Default.Equals(field.Type.ContainingAssembly, assembly)))))
+            if (!ContractBinder.IsObjectClass(field.ContainingType, _method.ContainingAssembly) || field.RefKind != RefKind.None
+                || ContractBinder.Outside("", field.Type, _method, true) != null)
             {
                 Unsupported(op.Syntax, Describe(op) + " of type " + field.Type.ToDisplayString());
                 return null;

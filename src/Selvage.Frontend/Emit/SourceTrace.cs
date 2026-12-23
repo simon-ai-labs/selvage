@@ -32,6 +32,9 @@ namespace Selvage.Frontend.Emit
             /// <summary>The first postcondition that the returned value violates.</summary>
             public Place? Clause;
 
+            /// <summary>The clause does not hold because its own arithmetic leaves the range for this input.</summary>
+            public bool ClauseOverflows;
+
             /// <summary>The expected value, if it can be determined unambiguously.</summary>
             public string? Expected;
 
@@ -39,7 +42,12 @@ namespace Selvage.Frontend.Emit
             public string? Sequence;
         }
 
-        private sealed class Stop : Exception
+        private class Stop : Exception
+        {
+        }
+
+        /// <summary>Checked arithmetic that leaves the range of its type.</summary>
+        private sealed class Overflow : Stop
         {
         }
 
@@ -165,6 +173,12 @@ namespace Selvage.Frontend.Emit
             return type is null ? value : Display(type, value);
         }
 
+        /// <summary>The members of an enum as the compiler saw them, or null if the name does not stand for exactly one enum.</summary>
+        public IReadOnlyDictionary<string, long>? EnumMembers(string metadataName)
+            => compilation.GetTypeByMetadataName(metadataName.Replace('/', '+')) is { TypeKind: TypeKind.Enum } type
+                ? type.GetMembers().OfType<IFieldSymbol>().Where(f => f.HasConstantValue).ToDictionary(f => f.Name, f => Convert.ToInt64(f.ConstantValue, CultureInfo.InvariantCulture))
+                : null;
+
         private static object FromHeap(object? value) => value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : (long)scalar.Number : value ?? Null;
 
         private static object? ToHeap(object value)
@@ -223,6 +237,11 @@ namespace Selvage.Frontend.Emit
                         explanation.Expected = Display(method.ReturnType, Show(expected));
                     }
                 }
+                catch (Overflow)
+                {
+                    explanation.Clause = At(step.Syntax);
+                    explanation.ClauseOverflows = true;
+                }
                 catch (Stop)
                 {
                 }
@@ -247,6 +266,11 @@ namespace Selvage.Frontend.Emit
                     {
                         explanation.Expected = Show(!flag);
                     }
+                }
+                catch (Overflow) when (explanation.Clause is null)
+                {
+                    explanation.Clause = At(clause.Syntax);
+                    explanation.ClauseOverflows = true;
                 }
                 catch (Stop)
                 {
@@ -463,7 +487,7 @@ namespace Selvage.Frontend.Emit
                         ? Matches(value, both.LeftPattern, environment, depth) && Matches(value, both.RightPattern, environment, depth)
                         : Matches(value, both.LeftPattern, environment, depth) || Matches(value, both.RightPattern, environment, depth);
                 case IRelationalPatternOperation relation:
-                    return Operate(relation.OperatorKind, value, Evaluate(relation.Value, environment, depth), relation.Value.Type) is bool holds && holds;
+                    return Operate(relation.OperatorKind, value, Evaluate(relation.Value, environment, depth), relation.Value.Type, false) is bool holds && holds;
                 case IDeclarationPatternOperation { MatchesNull: true, DeclaredSymbol: { } variable }:
                     environment[variable] = value;
                     return true;
@@ -559,10 +583,10 @@ namespace Selvage.Frontend.Emit
                 case ISimpleAssignmentOperation assignment:
                     return Assign(assignment.Target, Evaluate(assignment.Value, environment, depth), environment, depth);
                 case ICompoundAssignmentOperation { OperatorMethod: null } compound:
-                    return Assign(compound.Target, Operate(compound.OperatorKind, Evaluate(compound.Target, environment, depth), Evaluate(compound.Value, environment, depth), compound.Type), environment, depth);
+                    return Assign(compound.Target, Operate(compound.OperatorKind, Evaluate(compound.Target, environment, depth), Evaluate(compound.Value, environment, depth), compound.Type, compound.IsChecked), environment, depth);
                 case IIncrementOrDecrementOperation { OperatorMethod: null } step:
                     var before = Evaluate(step.Target, environment, depth);
-                    var after = Assign(step.Target, Operate(step.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract, before, 1L, step.Type), environment, depth);
+                    var after = Assign(step.Target, Operate(step.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract, before, 1L, step.Type, step.IsChecked), environment, depth);
                     return step.IsPostfix ? before : after;
                 case IInvocationOperation call:
                     return Call(call, environment, depth);
@@ -590,7 +614,7 @@ namespace Selvage.Frontend.Emit
                     // Outside the range the DLL throws or wraps.
                     var operand = (long)Evaluate(minus.Operand, environment, depth);
                     var least = Binding.ContractBinder.Underlying(minus.Type) == SpecialType.System_Int32 ? int.MinValue : long.MinValue;
-                    return operand == least ? throw new Stop() : -operand;
+                    return operand == least ? throw Outside(minus.IsChecked) : -operand;
                 case IConditionalOperation choice when choice.WhenFalse != null:
                     return Evaluate((bool)Evaluate(choice.Condition, environment) ? choice.WhenTrue : choice.WhenFalse, environment, depth);
                 case IBinaryOperation binary:
@@ -604,13 +628,16 @@ namespace Selvage.Frontend.Emit
                         return (bool)Evaluate(binary.LeftOperand, environment, depth) || (bool)Evaluate(binary.RightOperand, environment, depth);
                     }
 
-                    return Operate(binary.OperatorKind, Evaluate(binary.LeftOperand, environment, depth), Evaluate(binary.RightOperand, environment, depth), binary.Type);
+                    return Operate(binary.OperatorKind, Evaluate(binary.LeftOperand, environment, depth), Evaluate(binary.RightOperand, environment, depth), binary.Type, binary.IsChecked);
                 default:
                     throw new Stop();
             }
         }
 
-        private static object Operate(BinaryOperatorKind kind, object left, object right, ITypeSymbol? type)
+        /// <summary>A checked operation overflows; an unchecked one wraps around, which is not computed here.</summary>
+        private static Stop Outside(bool isChecked) => isChecked ? new Overflow() : new Stop();
+
+        private static object Operate(BinaryOperatorKind kind, object left, object right, ITypeSymbol? type, bool isChecked)
         {
             if (left is Ir.IrObject || right is Ir.IrObject || ReferenceEquals(left, Null) || ReferenceEquals(right, Null))
             {
@@ -636,7 +663,7 @@ namespace Selvage.Frontend.Emit
             }
 
             var narrowed = Binding.ContractBinder.Underlying(type) == SpecialType.System_Int32;
-            long Fit(long result) => narrowed && (result < int.MinValue || result > int.MaxValue) ? throw new Stop() : result;
+            long Fit(long result) => narrowed && (result < int.MinValue || result > int.MaxValue) ? throw Outside(isChecked) : result;
             try
             {
                 switch (kind)
@@ -663,7 +690,7 @@ namespace Selvage.Frontend.Emit
             }
             catch (OverflowException)
             {
-                throw new Stop();
+                throw Outside(isChecked);
             }
 
             throw new Stop();

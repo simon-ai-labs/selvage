@@ -49,8 +49,77 @@ namespace Selvage.Frontend.Binding
         public int Version { get; }
         public IReadOnlyList<DeclaredExample> Examples { get; }
 
+        /// <summary>Set for a rule with <c>[Transition]</c> and <c>Spec.State</c>.</summary>
+        internal Workflow? Workflow { get; set; }
+
+        /// <summary>Where the postconditions are written, in the order in which the rule joins them: <c>Spec.Step</c>, then every <c>Spec.Ensures</c>.</summary>
+        public IReadOnlyList<Location> Postconditions { get; set; } = new Location[0];
+
         /// <summary>True for contract rules from <c>[Requires]</c> and <c>[Ensures]</c>.</summary>
         public bool IsContract => Statement is null;
+    }
+
+    /// <summary>
+    /// The finite workflow of a rule with <c>[Transition]</c> and <c>Spec.State</c>, together with where its conditions stand in the bound
+    /// rule: the precondition is <c>bounds &amp;&amp; state &amp;&amp; requires...</c>, the postcondition <c>result == step &amp;&amp; ensures...</c>.
+    /// </summary>
+    internal sealed class Workflow
+    {
+        public int Initial;
+        public int States;
+        public int Actions;
+        public int Requires;
+        public int Ensures;
+        public Location State = Location.None;
+        public Location Step = Location.None;
+
+        /// <summary>
+        /// Reports an initial state and a step that <c>Spec.State</c> leaves out. The rule covers every state that satisfies the condition,
+        /// so it stays true without them, but it is silent about a state the workflow is in. A successor counts as a state if the
+        /// value itself lies below the number of states; what a larger value encodes is not known here.
+        /// </summary>
+        public void Check(IrRule rule, string method, Action<Diagnostic> report)
+        {
+            var valid = rule.Requires!;
+            for (var i = 0; i < Requires; i++)
+            {
+                valid = valid.Children[0];
+            }
+
+            valid = valid.Children[1];
+            var step = rule.Ensures;
+            for (var i = 0; i < Ensures; i++)
+            {
+                step = step.Children[0];
+            }
+
+            step = step.Children[1];
+            IrValue[] At(int state, int action) => new[] { IrValue.Of(state), IrValue.Of(action) };
+            bool IsValid(int state) => IrEvaluator.Evaluate(valid, At(state, 0), null).IsTrue;
+
+            if (!IsValid(Initial))
+            {
+                report(Diagnostic.Create(SelDiagnostics.InvalidInitialState, State, method, Initial));
+            }
+
+            for (var state = 0; state < States; state++)
+            {
+                for (var action = 0; action < Actions; action++)
+                {
+                    if (!IrEvaluator.Evaluate(rule.Requires!, At(state, action), null).IsTrue)
+                    {
+                        continue;
+                    }
+
+                    var next = IrEvaluator.Evaluate(step, At(state, action), null);
+                    if (!next.IsOverflow && next.Number >= 0 && next.Number < States && !IsValid((int)next.Number))
+                    {
+                        report(Diagnostic.Create(SelDiagnostics.StepLeavesStates, Step, method, state, action, (int)next.Number));
+                        return;
+                    }
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -319,11 +388,7 @@ namespace Selvage.Frontend.Binding
             var id = VerifyId(method);
             string? problem = null;
             var objects = ContractBinder.IsAboutObjects(method);
-            if ((method.Parameters.Length < 1 && method.IsStatic) || method.Parameters.Length > 5)
-            {
-                problem = "contracts on the method support one to five parameters";
-            }
-            else if (method.IsGenericMethod || method.ContainingType.IsGenericType)
+            if (method.IsGenericMethod || method.ContainingType.IsGenericType)
             {
                 problem = "only non-generic methods of non-generic types";
             }
@@ -331,9 +396,17 @@ namespace Selvage.Frontend.Binding
             {
                 problem = noClass;
             }
+            else if (method.Parameters.Length > 5)
+            {
+                problem = "it has " + method.Parameters.Length.ToString(CultureInfo.InvariantCulture) + " parameters; a rule supports at most five";
+            }
+            else if (method.Parameters.Length == 0 && method.IsStatic)
+            {
+                problem = "it is static and has no parameters; there is no input a rule could speak about";
+            }
             else if (!objects && (!compilation.IsSymbolAccessibleWithin(method, compilation.Assembly) || !Visible(compilation, method.ContainingType)))
             {
-                problem = "the method must be visible within the assembly (at least internal)";
+                problem = "a static method on values must be visible within the assembly (at least internal), and so must its class";
             }
 
             var syntax = method.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax();
@@ -350,10 +423,11 @@ namespace Selvage.Frontend.Binding
             Location? stateLocation = null;
             ExpressionSyntax? stepClause = null;
             string? bounds = null;
+            int states = 0, actions = 0, initial = 0;
             if (transition != null)
             {
                 int Number(string key) => transition.NamedArguments.Where(a => a.Key == key).Select(a => a.Value.Value as int? ?? 0).FirstOrDefault();
-                int states = Number("StateCount"), actions = Number("ActionCount"), initial = Number("InitialState");
+                (states, actions, initial) = (Number("StateCount"), Number("ActionCount"), Number("InitialState"));
                 if (!method.IsStatic || method.Parameters.Length != 2 || method.Parameters.Any(p => p.Type.SpecialType != SpecialType.System_Int32)
                     || method.ReturnType.SpecialType != SpecialType.System_Int32 || states < 1 || states > 64 || actions < 1 || actions > 64
                     || initial < 0 || initial >= states)
@@ -494,7 +568,10 @@ namespace Selvage.Frontend.Binding
                 return;
             }
 
-            declared.Add(new DeclaredRule(id, method, location, method.Name, null, null, null, null, 1, new List<DeclaredExample>()));
+            declared.Add(new DeclaredRule(id, method, location, method.Name, null, null, null, null, 1, new List<DeclaredExample>())
+            {
+                Postconditions = new[] { stepClause }.OfType<ExpressionSyntax>().Concat(ensures).Select(e => (e.Parent is LambdaExpressionSyntax whole ? whole : e).GetLocation()).ToList(),
+            });
 
             if (objects)
             {
@@ -508,12 +585,12 @@ namespace Selvage.Frontend.Binding
 
             // The clauses are judged where the user wrote them: only there do the names mean what the user
             // meant. What is lowered afterwards consists of parameters, constants and operators.
-            var accepted = ContractBinder.Accepts(method, id, location, calls.Select(c => model.GetOperation(c)), report);
+            var accepted = ContractBinder.Accepts(method, location, calls.Select(c => model.GetOperation(c)), report);
             var sources = new Dictionary<ExpressionSyntax, (string Text, bool Changed)>();
             foreach (var clause in requires.Concat(ensures).Concat(new[] { stateClause?.Body, stepClause }).OfType<ExpressionSyntax>())
             {
                 if (accepted && Inline(compilation, model, clause, clause == stateClause?.Body ? stateClause?.Parameter : null, method.Parameters[0].Name,
-                    node => report(Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, node.GetLocation(), id, node.ToString()))) is { } source)
+                    node => report(Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, node.GetLocation(), method.Name, node.ToString()))) is { } source)
                 {
                     sources.Add(clause, source);
                 }
@@ -576,6 +653,15 @@ namespace Selvage.Frontend.Binding
             text.Append(");\n    }\n");
             segments.Add(new Lowering.Segment { Start = start, Length = text.Length - start, Rule = id, Origin = location });
             segments.AddRange(inner);
+            if (stateClause != null)
+            {
+                declared[declared.Count - 1].Workflow = new Workflow
+                {
+                    Initial = initial, States = states, Actions = actions, Requires = requires.Count, Ensures = ensures.Count,
+                    State = stateLocation!, Step = stepClause!.GetLocation(),
+                };
+            }
+
             count++;
         }
 

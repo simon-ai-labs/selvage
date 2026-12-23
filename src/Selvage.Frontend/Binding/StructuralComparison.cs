@@ -26,8 +26,7 @@ namespace Selvage.Frontend.Binding
 
             IrExpr? Expand(ITypeSymbol type, IrPlace a, IrPlace b)
             {
-                if (ContractBinder.MapType(type) is { } scalar &&
-                    (type.TypeKind != TypeKind.Enum || SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _method.ContainingAssembly)))
+                if (ContractBinder.MapType(type) is { } scalar && ContractBinder.Outside("", type, _method) is null)
                 {
                     return IrExpr.Binary(IrOp.Eq, IrType.Bool, false,
                         Observe(IrObservation.Value(a, scalar)), Observe(IrObservation.Value(b, scalar)));

@@ -58,7 +58,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-This document describes version \code{1.0.1}. Selvage has no \term{review by an outside party}. The document states what is
+This document describes the state after version \code{1.0.1}, with changes no published version has yet. Selvage has no \term{review by an outside party}. The document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
@@ -78,7 +78,7 @@ hash, not about the source text.
   \labsheadrow\thc{Component} & \thc{Form} & \thc{Purpose}\\
   Contract language & \code{[Verify]}, \code{Spec.Requires}, \code{Spec.Ensures} & Write the rule at the method, in ordinary C\#.\\
   Workflows         & \code{[Transition]}, \code{Spec.State}, \code{Spec.Step} & Declare a method as the transition of a finite workflow.\\
-  Proof generation  & Four general strategies & Generate the proof from signature and body; nothing is written by hand.\\
+  Proof generation  & Three general strategies & Generate the proof from signature and body; nothing is written by hand.\\
   Proof checking    & Lean\,4 with a CIL model & Check a theorem over the bytes of the method in the built DLL.\\
   Build integration & \code{dotnet build -c Release} & Report every result as a diagnostic at the source line.\\
   Analyzer          & Roslyn analyzer & Report invalid contracts in the editor while typing.\\
@@ -130,7 +130,7 @@ Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0
 \subsection{Key figures of the design}
 
 \noindent
-\begin{minipage}[t]{.235\linewidth}\statbox{4}{general proof strategies, chosen by signature and body}\end{minipage}\hfill
+\begin{minipage}[t]{.235\linewidth}\statbox{3}{general proof strategies, chosen by signature and body}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{3}{axioms a generated proof may use: \texttt{propext}, \texttt{Quot.sound}, \texttt{Classical.choice}}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{0}{proof files in the user's project, and no handwritten proof as a fallback}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{64\,\texttimes\,64}{largest state space of a workflow: states times actions}\end{minipage}
@@ -254,9 +254,16 @@ dotnet build -c Release
 \end{codeblock}
 
 Selvage generates the proof, and Lean checks it against the built DLL. Results are written to
-\code{obj/selvage/net11-release/}: \code{result.json} in schema 3, \code{report.md} and the
-evidence per rule. Debug builds do not verify. A Release build with the verification switched off
+\code{obj/selvage/net11-release/}: \code{result.json} in schema 4, \code{report.md} and the
+evidence per rule. Debug builds do not verify. As long as no required rules are recorded with
+\code{selvage approve}, the build says that a removed or changed rule is not noticed. A Release build with the verification switched off
 fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}).
+\code{dotnet publish} and \code{dotnet pack} with \code{--no-build} deliver only a DLL that the last verification
+proved (\code{SEL4024}), also when the published project only references the one with the rules.
+
+Every Release build proves every rule again. With the property \code{SelvageReuseProofs} set to
+\code{true} it keeps the proof of an earlier build whose evidence still fits the DLL, the contract, the
+library and the tools. \code{selvage accept} always proves from scratch.
 
 % =============================================================================
 \section{Contract language}\label{sec:language}
@@ -271,7 +278,7 @@ The rule is written inside the method, at the start of its body.
   \code{Spec.Ensures(() => condition)} & The same for a method that returns nothing.\\
   \code{Spec.Old(value)} & Only in \code{Spec.Ensures}: the fields named in it as they were before the call.\\
   \code{[Transition(InitialState, StateCount, ActionCount)]} & The method \code{int Decide(int state, int action)} is the transition of a finite workflow with 1 to 64 states and 1 to 64 actions.\\
-  \code{Spec.State((int s) => ...)} & Only with \code{[Transition]}: which states within the bounds are valid.\\
+  \code{Spec.State((int s) => ...)} & Only with \code{[Transition]}: which states within the bounds are valid. It works like a precondition; the initial state must be valid, and no step may lead to an excluded state.\\
   \code{Spec.Step(expression)} & Only with \code{[Transition]}: the expected next value for valid pairs of state and action.\\
 \end{labstable}
 
@@ -306,8 +313,17 @@ does not reference \code{Selvage.Contracts}.
 
 A contract is an expression over the parameters, the return value and their instance fields. A property
 counts as its field if it only returns it. References are compared with \code{null} and with
-\code{ReferenceEquals}. The analyzer reports
-what it cannot bind, at the position in the expression:
+\code{ReferenceEquals}. A contract may use
+addition, subtraction and multiplication, with \code{checked} or without, comparisons, logical and, or and
+not, the conditional operator, literals, constants and enum members. Division, remainder, shifts and
+bitwise operators are not allowed. A limit that comes from the business belongs into the clause as a literal: a
+constant that rule and code share changes in both at once.
+
+A method has at most five parameters. A static method on values has at least one and is at least
+\code{internal}. Types are \code{bool}, \code{int}, \code{long}, enums over \code{int} or \code{long}, also of
+another assembly that is delivered with it, and classes of the assembly.
+
+The analyzer reports what it cannot bind, at the position in the expression:
 
 \begin{labstable}{P{22mm}L}
   \labsheadrow\thc{Code} & \thc{Meaning}\\
@@ -316,10 +332,13 @@ what it cannot bind, at the position in the expression:
   \code{SEL1004} & Access to data outside the contract, such as static fields or captured variables.\\
   \code{SEL1005} & Incomplete rule, for example \code{[Verify]} without \code{Spec.Ensures}.\\
   \code{SEL1006} & Unsupported conversion in the contract.\\
+  \code{SEL1009} & Target method outside the profile, with the reason.\\
   \code{SEL1010} & Overloaded operator in the contract.\\
   \code{SEL1011} & \code{dynamic} in the contract.\\
   \code{SEL1012} & A \code{Spec} call that is not a statement of its own at the start of the body.\\
   \code{SEL1013} & A \code{Spec} call in a member without \code{[Verify]}.\\
+  \code{SEL1014} & The initial state of a workflow does not satisfy \code{Spec.State}.\\
+  \code{SEL1015} & \code{Spec.Step} leads into a state that \code{Spec.State} excludes.\\
 \end{labstable}
 
 % =============================================================================
@@ -330,20 +349,21 @@ Selvage chooses a strategy by signature and body. The names are the identifiers 
 
 \begin{labstable}{P{30mm}P{46mm}L}
   \labsheadrow\thc{Strategy} & \thc{For} & \thc{How}\\
-  \code{paths} & Parameters and return type \code{long}, \code{int}, \code{bool} or an enum over \code{int} or \code{long} & Follows the branches of the body: \code{if}, the conditional operator, logical and, or and not, comparisons with parameters and constants. Per path first the range proof for checked addition, subtraction and multiplication by a constant, then linear arithmetic.\\
   \code{bool-cases} & \code{bool} parameters only, \code{bool} return & Evaluates the compiled method for every assignment. Any body within the CIL model.\\
   \code{transition-cases} & \code{[Transition]} & One lemma per pair of state and action, at most 64 times 64. Any body within the CIL model.\\
-  \code{program} & Everything else: instance methods, classes and records, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method & Runs the method with every method it reaches symbolically, over all objects and at most 512 paths. What is left is linear arithmetic.\\
+  \code{program} & Everything else: numbers, enums and classes as parameters or result, instance methods, branches, local variables, \code{switch}, calls within the assembly, \code{new}, lambdas made in the method & Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths. What is left is linear arithmetic.\\
 \end{labstable}
 
 \subsection{Outside the automation}
 
-The following stays open, and the build reports \code{SEL3001} with the expression at which
-the automation ends:
+The following stays open, and the build reports \code{SEL3001} with the clauses that could not be
+shown, or \code{SEL1101} if the method is outside the model:
 
 \begin{itemize}
-  \item multiplication of two variables, and division;
-  \item loops and recursion;
+  \item division, and anything about a product of two variables beyond its equality with the same
+        product;
+  \item loops, recursion, calls into .NET and into other assemblies, exception handlers;
+  \item structs, interfaces, strings, arrays, collections and floating point;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.
 \end{itemize}
@@ -388,11 +408,12 @@ When several are present, exit code 4 takes precedence over 2, and 2 over 3.
 
 \begin{labstable}{P{50mm}L}
   \labsheadrow\thc{Case} & \thc{Diagnostic}\\
-  Code violates the rule & \code{SEL2001} at the reached \code{return} line, with the inputs by parameter name, the actual value, and the violated postcondition with its location.\\
+  Code violates the rule & \code{SEL2001} at the reached \code{return} line, with the inputs by parameter name, the actual value or the exception, and the violated postcondition with its location, or the clause that overflows for this input.\\
   Disallowed second dispatch in a workflow & \code{SEL2001} with the inputs, the actual and the expected value, and the shortest event sequence from the initial state.\\
   Call that is not allowed in a contract & \code{SEL1002} at the position in the expression.\\
   No tried input satisfies the precondition & \code{SEL1003}.\\
-  Method outside the automation & \code{SEL3001} with the expression at which the automation ends. No counterexample is invented.\\
+  Method outside the automation & \code{SEL3001} with the clauses that could not be shown. No counterexample is invented.\\
+  Fixed limit of Lean reached, steps or memory (4096 MB) & \code{SEL3002}. A larger time budget does not help.\\
   Required rule removed & \code{SEL4003}, when \code{selvage.required.json} names it.\\
 \end{labstable}
 
@@ -406,7 +427,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
 \begin{labstable}{P{22mm}L}
   \labsheadrow\thc{Code} & \thc{Meaning}\\
   \code{SEL4001} & A verifier component is missing: an SDK older than 11, or Lean could not be fetched.\\
-  \code{SEL4002} & The evidence belongs to another DLL (hash, also with \code{--delivered}).\\
+  \code{SEL4002} & The evidence belongs to another DLL (hash, also with \code{--delivered}), or to another DLL of an enum in the rule.\\
   \code{SEL4003} & A required rule from \code{selvage.required.json} is no longer marked in the project.\\
   \code{SEL4004} & The contract differs from the bound hash or from the approved contract.\\
   \code{SEL4008} & The proof uses an axiom that is not allowed.\\
@@ -420,6 +441,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4021} & The Release build builds no \code{net11.0}, so nothing could be proven.\\
   \code{SEL4022} & Unusable argument or property, for example a timeout that is no number.\\
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build.\\
+  \code{SEL4024} & Publishing or packing was refused: the last verification did not prove the DLL.\\
 \end{labstable}
 
 The complete list of codes is in \repodoc{diagnostics.md}. A code is never reused for a
@@ -443,7 +465,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 
 \subsection{Result file}
 
-\code{result.json} has schema 3. Per rule it carries, among others:
+\code{result.json} has schema 4. Per rule it carries, among others:
 
 \begin{labstable}{P{44mm}L}
   \labsheadrow\thc{Member} & \thc{Content}\\
@@ -454,6 +476,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
   \code{kernelChecked}         & Whether the Lean kernel accepted the proof.\\
   \code{goalMatched}           & Whether the checked statement is the required one.\\
   \code{freshProof}            & Whether the proof was produced in this run.\\
+  \code{provenIn}              & For a proof kept from an earlier run: the name of that run.\\
 \end{labstable}
 
 Further commands: \code{setup}, \code{init}, \code{verify}, \code{catalog}, \code{emit-lean},
@@ -616,20 +639,20 @@ without a container and without network access.
 
 \subsection{Executed}
 
-The tests and acceptance runs below were executed on Linux x64 on 23 December 2026 with Lean
-\code{v4.37.1}, for the state that became version \code{1.0.1}. Rows with another state say so. \repodoc{status.md} names the exceptions.
+The tests and acceptance runs below were executed natively on Windows on 23 December 2026 with Lean
+\code{v4.37.1}, for the state after version \code{1.0.1}. Rows with another state say so. \repodoc{status.md} names the exceptions.
 
 \noindent
-\begin{minipage}[t]{.235\linewidth}\statbox{1023\,/\,1023}{unit tests passed, without prover, container or network}\end{minipage}\hfill
+\begin{minipage}[t]{.235\linewidth}\statbox{1067}{unit tests passed, all of them, without prover, container or network}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{74\,/\,74}{methods of seven samples proven, and refuted with one defect each}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{9\,/\,9}{broken variants of Invoice and Filing refuted with concrete inputs}\end{minipage}\hfill
-\begin{minipage}[t]{.235\linewidth}\statbox{96.9\,/\,93.0}{per cent of lines and branches covered by unit and end-to-end tests}\end{minipage}
+\begin{minipage}[t]{.235\linewidth}\statbox{96.9\,/\,93.2}{per cent of lines and branches covered by unit and end-to-end tests}\end{minipage}
 
 \vspace{2mm}
 \begin{labstable}{P{50mm}L}
   \labsheadrow\thc{What} & \thc{Result}\\
-  Unit tests              & 1023 of 1023 passed.\\
-  End-to-end tests        & 170 of 170 passed with the real Lean.\\
+  Unit tests              & 1067 of 1067 passed.\\
+  End-to-end tests        & 185 of 185 passed with the real Lean.\\
   Acceptance run of \code{samples/Invoice} & Passed: \code{Outstanding}, \code{ApplyDiscount} and \code{Gross} proven; the three broken variants are refuted with named inputs.\\
   Acceptance run of \code{samples/Filing}  & Passed: \code{Decide} proven; the six broken variants are refuted with input, actual and expected value.\\
   \code{samples/Starter}  & 4 of 4 methods proven.\\
@@ -714,12 +737,12 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Known limitations}
 
 \begin{itemize}
-  \item Whatever lies outside the four strategies stays open and blocks the build.
+  \item Whatever lies outside the three strategies stays open and blocks the build.
   \item Only \code{net11.0} in Release is verified.
   \item \code{SEL1003} rests on a search over trial inputs, not on a proof of unsatisfiability.
   \item Loops, structs, strings, collections, calls into .NET and floating point are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
-  \item The packages on nuget.org are not signed by the author.
+  \item The author has not signed the packages; they carry the repository signature of nuget.org.
   \item A required rule is protected by a file in the project; there is no approval authority
         independent of the project.
 \end{itemize}
@@ -771,7 +794,7 @@ rules by the people responsible for the subject matter.
   Postcondition     & What a method guarantees about its result\\
   Precondition      & What a method assumes about its inputs\\
   Required rule     & A rule recorded in \code{selvage.required.json} that must not disappear\\
-  Strategy          & One of the four general ways in which Selvage generates a proof\\
+  Strategy          & One of the three general ways in which Selvage generates a proof\\
   Transition        & A method that maps a state and an action of a finite workflow to the next value\\
 \end{labstable}
 

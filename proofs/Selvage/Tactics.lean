@@ -128,7 +128,7 @@ theorem fails_cond : Fails ps r (.cond cnd a b) ↔
 /-- The node can only evaluate to a truth value. -/
 def Expr.truth : Expr → Bool
   | .const (.bool _) | .param _ .bool | .result .bool | .unary .not _ _ => true
-  | .binary .add _ _ _ | .binary .sub _ _ _ => false
+  | .binary .add _ _ _ | .binary .sub _ _ _ | .binary .mul _ _ _ => false
   | .binary _ _ _ _ => true
   | .cond _ a b => a.truth && b.truth
   | _ => false

@@ -50,7 +50,7 @@ Every node carries `k` (kind) and `t` (type).
 | `param` | `i` | Parameter with index from 0 |
 | `result` | | Return value, only in `ensures` |
 | `unary` | `op` = `not`, `neg`; `checked`; `a` (1) | Negation |
-| `binary` | `op` = `add`, `sub`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`; `checked`; `a` (2) | |
+| `binary` | `op` = `add`, `sub`, `mul`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`; `checked`; `a` (2) | |
 | `cond` | `a` (3) | Condition, then branch, else branch |
 | `widen` | `a` (1) | Widening from Int32 to Int64 |
 
@@ -68,5 +68,5 @@ counterexample search.
 
 ## Not included
 
-Loops, calls, equality of the contents of two objects, strings, floating point, multiplication and division. Rules
+Loops, calls, equality of the contents of two objects, strings, floating point and division. Rules
 about these use `statement.kind = named` with a protected Lean definition.

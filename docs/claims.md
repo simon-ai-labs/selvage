@@ -8,7 +8,8 @@ When a rule appears as `Proven`, Lean on the verifier has accepted a theorem tha
 2. refers to the instructions of the method in **exactly the DLL** whose SHA-256 is in the
    evidence (the statement contains the bytes of the method body; Lean decodes them itself
   and checks that every path is valid code; if the method calls others of the same assembly, creates objects or
-  lambdas, it contains their bodies and the tables that say what the metadata tokens name),
+  lambdas, it contains their bodies and the tables that say what the metadata tokens name; if the rule speaks about an
+  enum of another DLL, the evidence is bound to the bytes of that DLL as well),
 3. has as its statement **exactly the required type** that the rule in the method demands: the
    type `contract.Obligation` generated from `Spec.Requires` and `Spec.Ensures`,
 4. uses only the axioms `propext`, `Quot.sound` and `Classical.choice`,
@@ -42,7 +43,8 @@ in addition, at least one admissible input per rule confirmed on the DLL.
   share a child. That it names every stored field is an assumption (A16 in [assumptions.md](assumptions.md)).
 - Observations (business examples, counterexample search) can refute a rule but never prove one.
 - For `[Transition]` the theorem holds for every single transition (every pair of state and
-  action), not as a theorem about whole event sequences.
+  action), not as a theorem about whole event sequences. States that `Spec.State` excludes are not covered; that the workflow
+  does not get there is checked for the initial state and for every value of `Spec.Step` that is a state number (SEL1014, SEL1015).
 - The business rules themselves are only as good as their wording. Whether `r = max(0, t - p)` is the
   right rule is decided by the business, not by Lean.
 

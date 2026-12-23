@@ -74,6 +74,9 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **Compiled library.** Lean loads the library from `proofs/.lake`, as Lake built it. Whoever can
   write there can change what the names mean without changing the hashed sources. For a release,
   verify from a clean checkout.
+- **A kept proof rests on stored evidence.** With `--reuse` or `SelvageReuseProofs` a run repeats the whole decision of
+  `selvage check` over the evidence of an earlier run instead of calling Lean ([ADR-09](adr/ADR-09-reuse-of-proofs.md)). It is off by
+  default, and `selvage accept` never does it. The next point applies to it.
 - **The evidence is not signed.** The decision recomputes everything that can be derived from the
   contract and the DLL, but whoever may write to the evidence directory can invent a report of Lean
   about the right proof file. `selvage check` therefore needs evidence from a trusted place; where that
@@ -82,9 +85,9 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   (SEL4020), but whoever controls the build can call the compiler alone or replace the tool. What is
   shipped is decided by `selvage check --delivered`, which does not rely on the build.
 - **A failed build leaves its DLL behind.** `dotnet publish` and `dotnet pack` compare the DLL they take, also with
-  `--no-build`, with the receipt of the last verification (SEL4024). Not covered: `dotnet run --no-build`; copying
-  the file from `bin` or `obj`; another project that references this one and is itself built or published with
-  `--no-build`; a package made from a `.nuspec` file or from a copy of the DLL under another path; and the other
+  `--no-build`, with the receipt of the last verification (SEL4024). The same happens in the project with the rules when
+  another one that references it is published. Not covered: `dotnet run --no-build`; copying the file from `bin` or `obj`;
+  another project that is built or packed with `--no-build` and brings the DLL along; a package made from a `.nuspec` file or from a copy of the DLL under another path; and the other
   frameworks of a project that also builds `net11.0`, which are never verified. ReadyToRun, trimming, single-file
   and native publishing change or wrap the DLL after the check: what was compared is their input. There is one
   receipt per project and profile, so after builds for several runtime identifiers only the last one can be

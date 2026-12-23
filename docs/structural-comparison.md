@@ -49,7 +49,7 @@ answer from the original values. To also forbid a change in content, add an Ensu
 object with an equal one.
 
 The expansion accepts sealed, non-generic classes and sealed record classes from the current assembly
-with `object` as base, and leaves of type `bool`, `int`, `long` or local enums over int or long.
+with `object` as base, and leaves of type `bool`, `int`, `long` or enums over int or long of the same assembly or of a DLL delivered with it.
 It rejects recursive type graphs, instance events, ordinary classes with primary constructors,
 unsupported fields (including strings, arrays and collections), and more than 128 expanded fields
 per comparison. Every occurrence counts. This bounds frontend work on branching type graphs.
@@ -164,8 +164,7 @@ assumption would leave a stronger proof obligation. No new equality is assumed.
 
 [Kernel self-tests](../proofs/Selvage/Program/Examples.lean) distinguish a repeated read from a
 different field on the same object. The digest of the library changes, so evidence has to be generated
-again. The Release build renews a project library from `1.0.0`. It does not notice the difference to one
-from an earlier local build of `1.0.1`; `selvage init` renews that one.
+again. The Release build renews the library of a project when it differs from the one in the package.
 
 ## Measured effect on the example
 

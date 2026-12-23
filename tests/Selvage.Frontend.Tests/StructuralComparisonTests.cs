@@ -128,6 +128,16 @@ public sealed class StructuralComparisonTests
         => Reject(Source(declaration), "SEL1001", "Spec.SameValues(a, b)");
 
     [TestMethod]
+    public void ComparesAnEnumOfAnAssemblyDeliveredWithTheProject()
+    {
+        var library = TestSources.Compile("public enum Status : long { Open }", contracts: false);
+        var compilation = TestSources.Compile(Source("public sealed class Item { public Status State; }"), references: library.ToMetadataReference());
+        var result = ContractBinder.Bind(compilation);
+        Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
+        Assert.AreEqual(2, result.Rules.Single().Rule.Observed.Count(o => o.Kind == IrObservationKind.Value && o.Type == IrType.Int64));
+    }
+
+    [TestMethod]
     public void BoundsTheExpandedSizeEvenWithoutCycles()
     {
         string Fields(int count) => "public sealed class Item { public int " +

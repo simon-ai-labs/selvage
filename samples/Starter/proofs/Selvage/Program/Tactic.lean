@@ -147,7 +147,7 @@ instance : FromData Op1 := ⟨fun
   | .node ``Op1.neg _ => some .neg
   | _ => none⟩
 instance : FromData Op2 := ⟨fun
-  | .node n _ => [(``Op2.add, Op2.add), (``Op2.sub, .sub), (``Op2.eq, .eq), (``Op2.ne, .ne), (``Op2.lt, .lt), (``Op2.le, .le),
+  | .node n _ => [(``Op2.add, Op2.add), (``Op2.sub, .sub), (``Op2.mul, .mul), (``Op2.eq, .eq), (``Op2.ne, .ne), (``Op2.lt, .lt), (``Op2.le, .le),
       (``Op2.gt, .gt), (``Op2.ge, .ge), (``Op2.and, .and), (``Op2.or, .or)].lookup n
   | _ => none⟩
 partial def getExpr : Data → Option Selvage.Expr
