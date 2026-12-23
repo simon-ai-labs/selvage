@@ -17,6 +17,8 @@ def ofSVal : Ty → SVal → Option Val
   | .bool, .i32 v => if v = 0 then some (.bool false) else if v = 1 then some (.bool true) else none
   | .int32, .i32 v => some (.int32 v)
   | .int64, .i64 v => some (.int64 v)
+  | .uint32, .i32 v => some (.uint32 v)
+  | .uint64, .i64 v => some (.uint64 v)
   | _, _ => none
 
 theorem ofSVal_sound {t : Ty} {v : SVal} {r : Val} (h : ofSVal t v = some r) : r.toSVal = v ∧ r.ty = t := by
@@ -26,6 +28,8 @@ theorem ofSVal_sound {t : Ty} {v : SVal} {r : Val} (h : ofSVal t v = some r) : r
     · split at h
       · rename_i _ h1; simp only [Option.some.injEq] at h; subst h; subst h1; exact ⟨rfl, rfl⟩
       · exact absurd h (by simp)
+  · subst h; exact ⟨rfl, rfl⟩
+  · subst h; exact ⟨rfl, rfl⟩
   · subst h; exact ⟨rfl, rfl⟩
   · subst h; exact ⟨rfl, rfl⟩
 

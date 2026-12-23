@@ -233,6 +233,8 @@ theorem ofSVal_complete (r : Val) : ofSVal r.ty r.toSVal = some r := by
   | bool b => cases b <;> rfl
   | int32 _ => rfl
   | int64 _ => rfl
+  | uint32 _ => rfl
+  | uint64 _ => rfl
 
 theorem checkAt_refutes {c : Contract} {body : List Nat} {m : Method} {fuel : Nat} {args : List Val} (decoded : decode body = some m)
     (typed : args.map Val.ty = c.params) (ends : run m (args.map Val.toSVal) fuel 0 [] ≠ .outOfFuel)
