@@ -158,8 +158,28 @@ public sealed class BinderTests
         => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R12").Ensures((a, b, r) => r == a & b == 0L)"""), "SEL1001");
 
     [TestMethod]
-    public void RejectsMultiplication()
-        => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R13").Ensures((a, b, r) => r == a * b)"""), "SEL1001");
+    [DataRow("a / b")]
+    [DataRow("a % b")]
+    [DataRow("a << 2")]
+
+    public void RejectsOperatorsWithoutAMeaningInTheModel(string value)
+    {
+        var refused = Bind("Verify.For<long, long, long>(Calc.Diff).Rule(\"R13\").Ensures((a, b, r) => r == " + value + ")");
+        Rejected(refused, "SEL1001");
+        StringAssert.Contains(refused.Diagnostics.Single().GetMessage(), "'" + value + "'", "The expression is named, not the compiler's name for the operator.");
+    }
+
+    [TestMethod]
+    [DataRow("a * b", false)]
+    [DataRow("checked(a * 19L)", true)]
+    public void MultiplicationKeepsItsOverflowMode(string value, bool isChecked)
+    {
+        var bound = Bind("Verify.For<long, long, long>(Calc.Diff).Rule(\"R13\").Ensures((a, b, r) => r == " + value + ")");
+        Assert.IsEmpty(bound.Diagnostics);
+        var product = bound.Rules.Single().Rule.Ensures.Children[1];
+        Assert.AreEqual(IrOp.Mul, product.Op);
+        Assert.AreEqual(isChecked, product.Checked);
+    }
 
     [TestMethod]
     public void RejectsInstanceGenericAndByRefTargets()

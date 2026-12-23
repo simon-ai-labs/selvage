@@ -63,6 +63,7 @@ public sealed class EvaluatorTests
                 Message("information", 42, $"'{space}.required' depends on axioms: [{axioms}]")),
             "unsolved-goal" => Report(space + ".required", 1, Message("error", 7, "unsolved goals")),
             "resource-limit" => Report(space + ".required", 1, Message("error", 7, "(kernel) deterministic timeout")),
+            "memory-limit" => Report(space + ".required", 1, Message("error", 7, "(kernel) excessive memory consumption detected")),
             "elaboration-error" => Report(space + ".required", 1, Message("error", 7, "Type mismatch")),
             "tool-error" => Report(space + ".required", 1),
             _ => throw new ArgumentOutOfRangeException(nameof(failureKind)),
@@ -118,8 +119,8 @@ public sealed class EvaluatorTests
             RawReportSha256 = Hashing.Sha256Hex(raw),
             Observations = new Observations { CandidatesTried = 10, InDomain = 4, ExamplesConfirmed = 1 },
             ProofSource = "SelvageGenerated",
-            Strategy = "paths",
-            StrategySha256 = Hashing.Sha256Hex("paths\n0.1.0"),
+            Strategy = "program",
+            StrategySha256 = Hashing.Sha256Hex("program\n0.1.0"),
             ApplicationProofFiles = 0,
             FreshProof = true,
             Run = "r0",
@@ -331,13 +332,21 @@ public sealed class EvaluatorTests
     {
         var doc = Evaluate(Bundle(raw: Raw(failureKind: "unsolved-goal")));
         AssertRejected(doc, ResultStatus.Unknown, Codes.ProofOpen, 3);
-        Assert.AreEqual("Proof.lean", doc.Results[0].SourceFile);
-        Assert.AreEqual(7, doc.Results[0].SourceLine);
+        Assert.IsNull(doc.Results[0].SourceFile, "The generated proof file is no place in the source.");
+        Assert.IsNull(doc.Results[0].SourceLine);
     }
 
     [TestMethod]
     public void ResourceLimitIsUnknown()
-        => AssertRejected(Evaluate(Bundle(raw: Raw(failureKind: "resource-limit"))), ResultStatus.Unknown, Codes.ProofResourceLimit, 3);
+    {
+        foreach (var kind in new[] { "resource-limit", "memory-limit" })
+        {
+            var doc = Evaluate(Bundle(raw: Raw(failureKind: kind)));
+            AssertRejected(doc, ResultStatus.Unknown, Codes.ProofResourceLimit, 3);
+            StringAssert.Contains(doc.Results[0].Reason, "A larger time budget does not help");
+            Assert.AreEqual(kind == "memory-limit", doc.Results[0].Reason.Contains("memory", StringComparison.Ordinal));
+        }
+    }
 
     [TestMethod]
     public void UnsupportedExtractionIsUnsupported()
@@ -409,7 +418,7 @@ public sealed class EvaluatorTests
         var rule = doc.Results.Single(r => r.Status == ResultStatus.Proven);
         Assert.AreEqual(ResultDocument.SchemaId, doc.Schema);
         Assert.AreEqual("SelvageGenerated", rule.ProofSource);
-        Assert.AreEqual("paths", rule.Strategy);
+        Assert.AreEqual("program", rule.Strategy);
         Assert.AreEqual(0, rule.OpenGoals);
         Assert.IsTrue(rule.KernelChecked == true && rule.GoalMatched == true && rule.FreshProof == true);
     }
@@ -473,12 +482,44 @@ public sealed class EvaluatorTests
         [
             e => e with { ProofSource = null }, e => e with { ProofSource = "Handwritten" }, e => e with { Strategy = null }, e => e with { Strategy = "other" },
             e => e with { StrategySha256 = null }, e => e with { ApplicationProofFiles = null }, e => e with { FreshProof = null }, e => e with { FreshProof = false },
-            e => e with { Run = null },
+            e => e with { Run = null }, e => e with { ProvenIn = "r-1" }, e => e with { FreshProof = false, ProvenIn = "" }, e => e with { FreshProof = null, ProvenIn = "r-1" },
         ];
         foreach (var gap in gaps)
         {
             AssertRejected(Evaluate(Bundle(change: gap)), ResultStatus.Error, Codes.EvidenceTampered, 4);
         }
+    }
+
+    [TestMethod]
+    public void ProofOfAnEarlierRunIsProvenAndNamedAsSuch()
+    {
+        var doc = Evaluate(Bundle(change: e => e with { FreshProof = false, ProvenIn = "r-1" }));
+
+        Assert.IsTrue(doc.Released);
+        Assert.IsFalse(doc.Results[0].FreshProof);
+        Assert.AreEqual("r-1", doc.Results[0].ProvenIn);
+        Assert.IsNull(Evaluate(Bundle()).Results[0].ProvenIn);
+    }
+
+    [TestMethod]
+    public void EnumOfAnotherDllBindsTheProofToTheBytesOfThatDll()
+    {
+        EvidenceBundle With(string? digest) => Bundle(change: e => e with
+        {
+            Subject = e.Subject! with { References = digest is null ? [] : new(StringComparer.Ordinal) { ["Domain.dll"] = digest } },
+        });
+        var proof = Expectations().ExpectedProofs["I01"] with { References = new Dictionary<string, string> { ["Domain.dll"] = "aa" } };
+        var expectations = Expectations() with { ExpectedProofs = new Dictionary<string, ExpectedProof> { ["I01"] = proof } };
+
+        Assert.IsTrue(Evaluate(With("aa"), expectations).Released);
+        foreach (var other in new[] { "bb", null })
+        {
+            var doc = Evaluate(With(other), expectations);
+            AssertRejected(doc, ResultStatus.Error, Codes.SubjectMismatch, 4);
+            StringAssert.Contains(doc.Results[0].Reason, "an enum of Domain.dll");
+        }
+
+        Assert.IsTrue(Evaluate(With("bb")).Released, "A DLL the statement does not speak about may change.");
     }
 
     [TestMethod]

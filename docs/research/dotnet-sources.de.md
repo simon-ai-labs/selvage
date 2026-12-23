@@ -28,7 +28,7 @@ Bibliothek dieses Stands.
 | 3 | offen | [41](https://github.com/simon-ai-labs/selvage/issues/41) |
 | 4 | offen | [42](https://github.com/simon-ai-labs/selvage/issues/42) |
 | 5 | Generatoren erledigt; Abgleich ueber das PDB offen | [43](https://github.com/simon-ai-labs/selvage/issues/43) |
-| 6 | erledigt durch die Strategie `program` (ADR-05); `paths` entfaellt mit Pull Request 37 | keines |
+| 6 | erledigt durch die Strategie `program` (ADR-05); `paths` ist entfallen (Pull Request 37) | keines |
 | 7 | schon erfasst | [29](https://github.com/simon-ai-labs/selvage/issues/29) |
 | 8 | Pfade aus dem IL erledigt (ADR-05); Schleifen offen | [44](https://github.com/simon-ai-labs/selvage/issues/44) |
 | 9 | Aufrufe und lokale Variablen erledigt (ADR-05); der Rest steht bei Punkt 10 | [45](https://github.com/simon-ai-labs/selvage/issues/45) |

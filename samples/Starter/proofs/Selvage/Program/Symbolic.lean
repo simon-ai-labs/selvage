@@ -549,6 +549,7 @@ def translate (env : List (Ty × Option Term)) (result : Option (Ty × Term)) : 
         | _, .bool => none
         | .add, ty => arith c ty (da.mkAnd db) (va.mkAdd vb)
         | .sub, ty => arith c ty (da.mkAnd db) (va.mkSub vb)
+        | .mul, ty => arith c ty (da.mkAnd db) (va.mkMul vb)
         | .eq, _ => some (.bool, da.mkAnd db, va.mkEq vb)
         | .ne, _ => some (.bool, da.mkAnd db, (va.mkEq vb).mkNot)
         | .lt, _ => some (.bool, da.mkAnd db, va.mkLt vb)

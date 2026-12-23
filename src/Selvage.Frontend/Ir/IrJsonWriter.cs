@@ -100,7 +100,7 @@ namespace Selvage.Frontend.Ir
                 case IrKind.Unary:
                 case IrKind.Binary:
                     sb.Append(", \"op\": ").Append(Quote(OpName(e.Op)));
-                    if (e.Op == IrOp.Add || e.Op == IrOp.Sub || e.Op == IrOp.Neg)
+                    if (e.Op == IrOp.Add || e.Op == IrOp.Sub || e.Op == IrOp.Mul || e.Op == IrOp.Neg)
                     {
                         sb.Append(", \"checked\": ").Append(e.Checked ? "true" : "false");
                     }

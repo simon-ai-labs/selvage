@@ -9,8 +9,15 @@ namespace Selvage.Cli.Identity;
 
 public sealed record MethodFact(string Signature, string Token, bool IsStatic, bool HasBody);
 
-/// <summary>An enum declared in the assembly: its underlying type and the values of its members.</summary>
-public sealed record EnumFact(string Underlying, IReadOnlyList<long> Values);
+/// <summary>An enum as a DLL declares it: its underlying type and the values of its members.</summary>
+public sealed record EnumFact(string Underlying, IReadOnlyList<long> Values)
+{
+    /// <summary>The names of the members, in the order of <see cref="Values"/>.</summary>
+    public IReadOnlyList<string> Names { get; init; } = [];
+
+    /// <summary>The file next to the assembly that declares the enum. Null if the assembly itself does.</summary>
+    public string? File { get; init; }
+}
 
 public sealed record AssemblyFacts(
     string Path,
@@ -22,7 +29,7 @@ public sealed record AssemblyFacts(
     SortedDictionary<string, string> References,
     IReadOnlyList<MethodFact> Methods)
 {
-    /// <summary>The enums the assembly declares, by the name they have in signatures.</summary>
+    /// <summary>The enums the assembly declares or takes from a DLL next to it, by the name they have in signatures.</summary>
     public IReadOnlyDictionary<string, EnumFact> Enums { get; init; } = new Dictionary<string, EnumFact>();
 
     /// <summary>The file carries native code besides its IL (<see cref="AssemblyInspector.HasNativeCode(byte[])"/>).</summary>
@@ -70,7 +77,13 @@ public static class AssemblyInspector
         }
 
         var provider = new NameProvider(md);
-        return new AssemblyFacts(path, name, sha, mvid, framework, configuration, references, ReadMethods(md, provider)) { Enums = ReadEnums(md, provider), HasNativeCode = HasNativeCode(pe) };
+        var enums = ReadEnums(md, provider);
+        foreach (var (type, fact) in ForeignEnums(md, provider, directory))
+        {
+            enums.Add(type, fact);
+        }
+
+        return new AssemblyFacts(path, name, sha, mvid, framework, configuration, references, ReadMethods(md, provider)) { Enums = enums, HasNativeCode = HasNativeCode(pe) };
     }
 
     /// <summary>
@@ -128,6 +141,61 @@ public static class AssemblyInspector
     }
 
     /// <summary>
+    /// The enums the assembly refers to and a DLL in <paramref name="directory"/> declares. A name that stands for types of two
+    /// assemblies, or also for one of the assembly itself, is left out: in a signature they look the same.
+    /// </summary>
+    private static Dictionary<string, EnumFact> ForeignEnums(MetadataReader md, NameProvider provider, string directory)
+    {
+        var own = md.TypeDefinitions.Select(t => provider.GetTypeFromDefinition(md, t, 0)).ToHashSet(StringComparer.Ordinal);
+        var declared = new Dictionary<string, Dictionary<string, EnumFact>>(StringComparer.OrdinalIgnoreCase);
+        var enums = new Dictionary<string, EnumFact>(StringComparer.Ordinal);
+        foreach (var references in md.TypeReferences.GroupBy(r => provider.GetTypeFromReference(md, r, 0), StringComparer.Ordinal).Where(g => !own.Contains(g.Key)))
+        {
+            var scopes = references.Select(r => Scope(md, r)).Distinct().ToList();
+            if (scopes is not [{ } name])
+            {
+                continue;
+            }
+
+            var file = name + ".dll";
+            if (!declared.TryGetValue(file, out var found))
+            {
+                var path = System.IO.Path.Combine(directory, file);
+                declared[file] = found = [];
+                if (File.Exists(path))
+                {
+                    // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - a simple name from the reference table, read as data
+                    using var pe = new PEReader(new MemoryStream(File.ReadAllBytes(path), writable: false));
+                    if (pe.HasMetadata)
+                    {
+                        var other = pe.GetMetadataReader();
+                        declared[file] = found = ReadEnums(other, new NameProvider(other));
+                    }
+                }
+            }
+
+            if (found.TryGetValue(references.Key, out var fact))
+            {
+                enums[references.Key] = fact with { File = file };
+            }
+        }
+
+        return enums;
+    }
+
+    /// <summary>The simple name of the assembly a type reference points to; for a nested type that of the outermost one.</summary>
+    private static string? Scope(MetadataReader md, TypeReferenceHandle handle)
+    {
+        var scope = md.GetTypeReference(handle).ResolutionScope;
+        return scope.Kind switch
+        {
+            HandleKind.TypeReference => Scope(md, (TypeReferenceHandle)scope),
+            HandleKind.AssemblyReference => md.GetString(md.GetAssemblyReference((AssemblyReferenceHandle)scope).Name),
+            _ => null,
+        };
+    }
+
+    /// <summary>
     /// The enums over int and long. The underlying type is the type of the one instance field
     /// (ECMA-335 II.14.3); the members are constants of the enum type.
     /// </summary>
@@ -150,13 +218,15 @@ public static class AssemblyInspector
             }
 
             var values = new List<long>();
+            var names = new List<string>();
             foreach (var field in fields.Where(f => (f.Attributes & FieldAttributes.Literal) != 0 && !f.GetDefaultValue().IsNil))
             {
                 var value = md.GetBlobReader(md.GetConstant(field.GetDefaultValue()).Value);
                 values.Add(underlying[0] == "System.Int32" ? value.ReadInt32() : value.ReadInt64());
+                names.Add(md.GetString(field.Name));
             }
 
-            enums[provider.GetTypeFromDefinition(md, handle, 0)] = new EnumFact(underlying[0], values);
+            enums[provider.GetTypeFromDefinition(md, handle, 0)] = new EnumFact(underlying[0], values) { Names = names };
         }
 
         // In a signature a type of another assembly looks the same; a name that means both is not used.

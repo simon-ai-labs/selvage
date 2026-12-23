@@ -231,10 +231,23 @@ public static class ObjectProber
 
     /// <summary>
     /// Inputs that the precondition admits: small numbers first, all combinations or a selection spread over them, the same in every run.
+    /// Then, in addition and up to the same limit, inputs with the constants of the code (<paramref name="code"/>).
     /// </summary>
-    public static IReadOnlyList<Candidate> Candidates(IrRule rule, ProgramImage image, IReadOnlyList<string> names, int limit = 4096)
+    public static IReadOnlyList<Candidate> Candidates(IrRule rule, ProgramImage image, IReadOnlyList<string> names, int limit = 4096, IEnumerable<long>? code = null)
     {
-        var constants = Prober.Constants(rule);
+        var result = Selection(rule, image, names, limit, []);
+        if (code is not null)
+        {
+            var seen = result.Select(c => JsonSerializer.Serialize(c.Input)).ToHashSet(StringComparer.Ordinal);
+            result.AddRange(Selection(rule, image, names, limit, code).Where(c => seen.Add(JsonSerializer.Serialize(c.Input))));
+        }
+
+        return result;
+    }
+
+    private static List<Candidate> Selection(IrRule rule, ProgramImage image, IReadOnlyList<string> names, int limit, IEnumerable<long> code)
+    {
+        var constants = Prober.Constants(rule, code);
         var (roots, all) = Slots(rule, image, names, constants);
         var classes = image.Classes.ToDictionary(c => c.Token, c => c.Name);
         var found = new List<Candidate>();
@@ -370,14 +383,15 @@ public static class ObjectProber
                 }
             }
 
-            var violated = call is null ? null : postconditions.Where(p => !IrEvaluator.Evaluate(p.Condition, call.Read(rule), result).IsTrue).Select(p => p.Place).FirstOrDefault();
+            var violated = call is null ? default : postconditions.Select(p => (p.Place, Value: IrEvaluator.Evaluate(p.Condition, call.Read(rule), result))).FirstOrDefault(p => !p.Value.IsTrue);
             counterexample = new Counterexample
             {
                 Args = input.Choices.Select(c => $"{c.Path} = {Shown(rule, trace, c.Field, c.Root, c.Value)}").ToList(),
                 Actual = call is null ? "throw " + output.Threw : Actual(rule, names, trace, call, output),
                 Source = "boundary-search",
                 Leaves = Place(trace?.Leaves(input.Arguments(), call is not null && output.Result != "void")),
-                Violated = Place(violated),
+                Violated = Place(violated.Place),
+                ClauseOverflows = violated.Value.IsOverflow ? true : null,
             };
             break;
         }

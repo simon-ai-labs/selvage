@@ -30,6 +30,7 @@ namespace Selvage.Frontend.Ir
         Neg,
         Add,
         Sub,
+        Mul,
         Eq,
         Ne,
         Lt,

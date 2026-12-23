@@ -150,6 +150,7 @@ namespace Selvage.Frontend.Ir
                     {
                         case IrOp.Add:
                         case IrOp.Sub:
+                        case IrOp.Mul:
                             Require(IsInt(e.Type) && l == e.Type && r == e.Type, path, e.Op + " expects two integers of the result type.", errors);
                             break;
                         case IrOp.Lt:

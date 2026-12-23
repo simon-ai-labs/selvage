@@ -338,7 +338,7 @@ internal static class Sources
         }
         """;
 
-    /// <summary>Two proven methods of different shape: long arithmetic over paths and a bool parameter.</summary>
+    /// <summary>Two proven methods of different shape: long arithmetic with a branch and a bool parameter.</summary>
     public const string Sample = """
         using Selvage;
 

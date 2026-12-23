@@ -14,12 +14,14 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 | SEL1006 | Unsupported conversion in the contract, also a `Spec.Ensures` whose lambda parameter has another type than the return value |
 | SEL1007 | Invalid rule ID |
 | SEL1008 | Duplicate rule ID |
-| SEL1009 | Target method outside the profile: a generic method, an instance method of a struct, or a parameter or result of another type than `bool`, `int`, `long`, an enum over `int` or `long` and a class of the assembly |
+| SEL1009 | Target method outside the profile: a generic method, a method of a struct, more than five parameters, a static method without parameters, a static method on values that is not visible within the assembly, or a parameter or result of another type than `bool`, `int`, `long`, an enum over `int` or `long` (not one of .NET itself) and a class of the assembly |
 | SEL1010 | Overloaded operator in the contract |
 | SEL1011 | `dynamic` in the contract |
 | SEL1012 | A `Spec` call is not a statement of its own at the start of the method body (in a branch, loop, lambda or local function, or after the first other statement). Only constants and local functions may stand between the clauses |
 | SEL1013 | A `Spec` call in a member without `[Verify]`; without the attribute nothing is proven |
-| SEL1101 | The method or one it calls is outside the CIL model, with its name and the reason: a call into another assembly, a struct, a static field, a virtual call or delegate whose target is not known, exception handlers, an opcode with its offset, a path that is not valid code with its offset (the runtime refuses such a method as a whole; compilers do not write one), a static constructor or module initializer that runs before the method, or a method for which the runtime does more than its IL says, for example takes the lock of `MethodImplOptions.Synchronized` |
+| SEL1014 | The initial state of a `[Transition]` does not satisfy `Spec.State`. The proof would say nothing about the state in which every sequence starts |
+| SEL1015 | `Spec.Step` leads from a valid state, with an action that `Spec.Requires` admits, to a state below `StateCount` that `Spec.State` excludes. A value that is no state number, such as an error value or an encoded result, is not reported |
+| SEL1101 | The method or one it calls is outside the CIL model, with its name and the reason: a call into another assembly, a struct, a static field, a virtual call or delegate whose target is not known, exception handlers, an opcode with its offset, a path that is not valid code with its offset (the runtime refuses such a method as a whole; compilers do not write one), a static constructor or module initializer that runs before the method, a method for which the runtime does more than its IL says, for example takes the lock of `MethodImplOptions.Synchronized`, or an enum of another assembly whose DLL has other members than the one the contract was compiled with |
 | SEL1102 | Warning of the build: the project builds only a framework for which there is no evidence, so its rules are unverified |
 
 A name in a clause means what it means at that place in the source. A constant (`const`, enum member,
@@ -32,17 +34,17 @@ second diagnostic is added.
 
 | Code | Status | Meaning |
 |---|---|---|
-| SEL2001 | Refuted | Counterexample. The diagnostic is placed at the reached `return` line and names the inputs by parameter name, the actual value, for a rule about objects also the fields it names after the call, the expected value where it is unambiguous, the violated postcondition with its location and, for `[Transition]`, the shortest event sequence from the initial state |
+| SEL2001 | Refuted | Counterexample. The diagnostic is placed at the reached `return` line and names the inputs by parameter name, the actual value or the exception the DLL throws, for a rule about objects also the fields it names after the call, the expected value where it is unambiguous, the violated postcondition with its location, or the clause whose own `checked` arithmetic overflows for this input, and, for `[Transition]`, the shortest event sequence from the initial state |
 | SEL2002 | Refuted | A recorded business example returns a different value on the DLL |
-| SEL3001 | Unknown | Proof open: the automation does not cover the method and the search found no counterexample, Lean does not accept the generated proof, or the time budget is used up. With `--catalog` also a rule without source code to generate a proof from: it names a statement instead of a contract, or the contract project does not declare it with `[Verify]` at the method; the message says which. No counterexample is invented |
-| SEL3002 | Unknown | Resource limit of Lean reached |
+| SEL3001 | Unknown | Proof open: the automation does not cover the method and the search found no counterexample, Lean does not accept the generated proof, or the time budget is used up. The message names the clauses that could not be shown, or that the method may not return for every input, and how many inputs were tried; what Lean printed is in the evidence only. With `--catalog` also a rule without source code to generate a proof from: it names a statement instead of a contract, or the contract project does not declare it with `[Verify]` at the method; the message says which. No counterexample is invented |
+| SEL3002 | Unknown | A fixed limit of Lean was reached: its number of steps, or the 4096 MB it may use for one rule; the message says when it was memory. A larger time budget does not help; separate `if`s, fewer clauses or a narrower `Spec.Requires` do |
 
 ## Technical errors (code 4)
 
 | Code | Meaning |
 |---|---|
 | SEL4001 | A verifier component is missing: the build runs with a .NET SDK older than 11 (when a `net11.0` project uses the package `Selvage.Build`, the restore of such an SDK fails first, with its own `NETSDK1045`), or Lean is not installed and could not be fetched or unpacked |
-| SEL4002 | Evidence or contract does not belong to this DLL: another hash (also with `--delivered`) or other types in the signature; a declared DLL is missing, belongs to no required rule, differs between `--assembly` and `--delivered`, or changed while the project was read |
+| SEL4002 | Evidence or contract does not belong to this DLL: another hash (also with `--delivered`) or other types in the signature; an enum in the rule comes from another DLL than the one the evidence was made with; a declared DLL is missing, belongs to no required rule, differs between `--assembly` and `--delivered`, or changed while the project was read |
 | SEL4003 | A required rule from `selvage.required.json` is no longer marked in the project |
 | SEL4004 | Contract differs from the bound hash, or from the contract approved in `selvage.required.json`; the message names the clauses that are missing or new |
 | SEL4005 | Target method not found |
@@ -64,7 +66,7 @@ second diagnostic is added.
 | SEL4021 | The Release build of a project that does not build `net11.0`; nothing in it could be proven |
 | SEL4022 | Unusable argument: an unknown command or option, a missing or repeated one, an argument the command does not take, or a value outside its range, for example `--timeout` (whole seconds from 1 to 86400) or `--format` (`text` or `msbuild`). The same check applies to `SelvageTimeoutSeconds` and `SelvageProfile` in the build |
 | SEL4023 | The verifier ended without an error in the build but left no receipt that this very run proved the DLL of this build |
-| SEL4024 | Publishing or packing a Release output was refused: the last verification did not prove the bytes of the DLL to be delivered. This happens above all with `--no-build` after a build that failed, was not verified or never ran; also when the project builds no `net11.0`, or when the DLL was changed after the verification |
+| SEL4024 | Publishing or packing a Release output was refused: the last verification did not prove the bytes of the DLL to be delivered. This happens above all with `--no-build` after a build that failed, was not verified or never ran; also when the project builds no `net11.0`, or when the DLL was changed after the verification. It is also raised when another project is published that references the one with the rules |
 | SEL4025 | The DLL to be verified or delivered contains native code besides its IL (ReadyToRun or mixed mode). The runtime runs that code, and the proof is about the IL. An unchanged ReadyToRun DLL is refused as well: that its native code does what its IL says is a statement about the compiler that wrote it. Verify and deliver the DLL as the C# compiler wrote it |
 
 The summary diagnostics `SEL2000`, `SEL3000` and `SEL4000` of the build target summarize the result.

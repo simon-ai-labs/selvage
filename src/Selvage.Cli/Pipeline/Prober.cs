@@ -115,8 +115,14 @@ public static class Prober
         "Bool" => typeof(bool),
         "Int32" => typeof(int),
         "Int64" => typeof(long),
-        _ => assembly.GetType(name.Replace('/', '+')) is { IsEnum: true } type ? type : throw new FormatException("Unknown type " + name),
+        _ => Enumerable.Repeat(assembly, 1).Concat(Neighbours(assembly)).Select(a => a.GetType(name.Replace('/', '+'))).FirstOrDefault(t => t is { IsEnum: true })
+            ?? throw new FormatException("Unknown type " + name),
     };
+
+    /// <summary>The referenced assemblies that lie next to the DLL; one of them can declare an enum of the signature.</summary>
+    private static IEnumerable<Assembly> Neighbours(Assembly assembly)
+        => assembly.GetReferencedAssemblies().Where(r => File.Exists(Path.Combine(Path.GetDirectoryName(assembly.Location)!, r.Name + ".dll")))
+            .Select(r => AssemblyLoadContext.GetLoadContext(assembly)!.LoadFromAssemblyName(r));
 
     internal static object Parse(Type type, string text)
     {
@@ -212,13 +218,26 @@ public static class Prober
     }
 
     /// <summary>
-    /// Boundary values per type, constants of the contract with their neighbours, all catalog values and,
-    /// for an enum parameter, its members (<paramref name="members"/>) besides the values without a name.
+    /// Boundary values per type, constants of the contract with their neighbours, all catalog values and, for an enum parameter, its
+    /// members (<paramref name="members"/>) besides the values without a name. Then, in addition and up to the same limit, inputs with the
+    /// constants of the code (<paramref name="code"/>): they come last so that they take no place from the others.
     /// </summary>
     public static IReadOnlyList<IReadOnlyList<string>> Candidates(IrRule rule, IEnumerable<CatalogExample> examples, int limit = 4096,
-        IReadOnlyList<IReadOnlyList<long>>? members = null)
+        IReadOnlyList<IReadOnlyList<long>>? members = null, IEnumerable<long>? code = null)
     {
-        var constants = Constants(rule);
+        var result = Selection(rule, examples, limit, members, []);
+        if (code is not null)
+        {
+            var seen = result.Select(c => string.Join(' ', c)).ToHashSet(StringComparer.Ordinal);
+            result.AddRange(Selection(rule, [], limit, members, code).Where(c => seen.Add(string.Join(' ', c))));
+        }
+
+        return result;
+    }
+
+    private static List<IReadOnlyList<string>> Selection(IrRule rule, IEnumerable<CatalogExample> examples, int limit, IReadOnlyList<IReadOnlyList<long>>? members, IEnumerable<long> code)
+    {
+        var constants = Constants(rule, code);
         var perParameter = new List<List<string>>();
         foreach (var (type, index) in rule.Target.Parameters.Select((t, i) => (t, i)))
         {
@@ -296,10 +315,22 @@ public static class Prober
         return result;
     }
 
-    /// <summary>The constants of the contract with their neighbours.</summary>
-    internal static SortedSet<BigInteger> Constants(IrRule rule)
+    /// <summary>The constants of the contract and those of the code, each with its neighbours.</summary>
+    internal static SortedSet<BigInteger> Constants(IrRule rule, IEnumerable<long> code)
     {
         var constants = new SortedSet<BigInteger>();
+        void Add(BigInteger n)
+        {
+            constants.Add(n - 1);
+            constants.Add(n);
+            constants.Add(n + 1);
+        }
+
+        foreach (var constant in code)
+        {
+            Add(constant);
+        }
+
         void Collect(IrExpr? e)
         {
             if (e is null)
@@ -309,10 +340,7 @@ public static class Prober
 
             if (e.Kind == IrKind.Const && e.Type != IrType.Bool)
             {
-                var n = BigInteger.Parse(e.Value!, CultureInfo.InvariantCulture);
-                constants.Add(n - 1);
-                constants.Add(n);
-                constants.Add(n + 1);
+                Add(BigInteger.Parse(e.Value!, CultureInfo.InvariantCulture));
             }
 
             foreach (var child in e.Children)

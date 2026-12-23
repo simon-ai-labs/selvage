@@ -24,7 +24,7 @@ public static class HelpText
                               Records the required rules and their contracts as the required set.
           selvage verify    --catalog <file> [--lock <file>] --profile <name> --proofs <directory> --out <directory>
                               --assembly <Name>=<path.dll> [--contracts <project.csproj>] [--delivered <Name>=<path.dll>]
-                              [--rule <ID>]... [--timeout <seconds>] [--run <name>] [--no-probe] [--lake <path>]
+                              [--rule <ID>]... [--timeout <seconds>] [--run <name>] [--no-probe] [--reuse] [--lake <path>]
                               The catalog names the required rules. --contracts names the project with their [Verify] methods;
                               without it there is no source code to generate a proof from, and no contract rule is checked.
           selvage catalog   --project <project.csproj>... [--profile <name>] [--out <file>]

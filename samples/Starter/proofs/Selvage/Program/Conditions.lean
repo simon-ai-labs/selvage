@@ -233,6 +233,10 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
                 have h2 := h2 hdd
                 simp only [int_mkSub, hp, hq] at h2
                 simpa only [eval, hx, hy, Selvage.binop] using h2
+              · obtain ⟨rfl, _, h2⟩ := fit_sound (E := E) h
+                have h2 := h2 hdd
+                simp only [int_mkMul, hp, hq] at h2
+                simpa only [eval, hx, hy, Selvage.binop] using h2
               all_goals
                 obtain ⟨rfl, rfl, rfl⟩ := h
                 refine cmp _ _ ?_ (by simp only [eval, hx, hy, Selvage.binop]; rfl)
@@ -259,6 +263,8 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
                   exact ⟨fun _ => ⟨.bool true, by simp only [eval, hx], _, rfl, by simp [hv]⟩, fun h => (h (by simp [hda, hv])).elim⟩
             all_goals
               cases op <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
+              · obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
+                exact strict (fun h => ((prop_mkAnd E _ _).mp (h1 h)).2) (by simp) (by simp)
               · obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
                 exact strict (fun h => ((prop_mkAnd E _ _).mp (h1 h)).2) (by simp) (by simp)
               · obtain ⟨_, h1, _⟩ := fit_sound (E := E) h

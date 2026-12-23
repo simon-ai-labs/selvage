@@ -44,10 +44,26 @@ public sealed class ToolTests
     [TestMethod]
     public async Task LeanRejectsAMethodThatDoesNotDecodeFromTheBytes()
     {
-        // The readable method loses its overflow check, the bytes keep it: the decoding theorem fails.
-        var check = await CheckAsync("DECODE01", await HullAsync("DECODE01", ".binop .subOvf", ".binop .sub"));
+        // The proof over finite cases also carries the method in readable form. It reads another argument there, the bytes do not: the decoding theorem fails.
+        var fixture = Fixture.Create("Door", Sources.Door());
+        var outDir = fixture.NewOut();
+        Assert.AreEqual(0, (await fixture.RunAsync("verify", outDir)).ExitCode);
+        var rule = E2E.ReadResult(outDir).Results.Single().Rule;
+        var hull = File.ReadAllText(Path.Combine(E2E.ProfileDirectory(outDir), rule, "hull.lean")).Replace(rule, "DECODE01", StringComparison.Ordinal);
+        Assert.IsTrue((await CheckAsync("DECODE01", hull)).Report.Verified);
+        var altered = hull.Replace(".ldarg 0,", ".ldarg 1,", StringComparison.Ordinal);
+        Assert.AreNotEqual(hull, altered);
+        var check = await CheckAsync("DECODE01", altered);
         Assert.IsFalse(check.Report.Verified);
         Assert.AreEqual("elaboration-error", check.Report.FailureKind);
+    }
+
+    [TestMethod]
+    public async Task LeanRejectsAProgramWithOtherBytes()
+    {
+        // The checked subtraction becomes an addition: the rule does not hold for the changed method.
+        var check = await CheckAsync("BYTES01", await HullAsync("BYTES01", "0xDA", "0x58"));
+        Assert.IsFalse(check.Report.Verified);
     }
 
     [TestMethod]

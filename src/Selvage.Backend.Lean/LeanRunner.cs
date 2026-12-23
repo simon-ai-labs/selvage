@@ -99,6 +99,9 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         return !p.Started || p.TimedOut || p.ExitCode != 0 ? Classify<bool>(p, "lake build Selvage") : new ToolCall<bool>(ToolOutcome.Ok, true, "", p);
     }
 
+    /// <summary>Megabytes Lean may use for one proof file. One method must not take down the machine that builds it.</summary>
+    public const int MemoryLimit = 4096;
+
     /// <summary>
     /// Checks the proof file <paramref name="hullPath"/> in the proof package. The original report
     /// (<see cref="LeanCheck.Raw"/>) carries Lean's output unchanged together with the exit code.
@@ -113,7 +116,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
 
         var file = Path.GetRelativePath(proofRoot, hullPath).Replace('\\', '/');
-        var p = await Run(["env", "lean", "--json", file], proofRoot, ct).ConfigureAwait(false);
+        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), file], proofRoot, ct).ConfigureAwait(false);
         if (!p.Started || p.TimedOut)
         {
             return Classify<LeanCheck>(p, "lean");
@@ -210,7 +213,8 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
                 Verified = false,
                 Stage = "lean",
                 Theorem = theorem,
-                FailureKind = "tool-error",
+                // 128 + SIGKILL: nobody but the system ends Lean this way, and it does so when memory runs out.
+                FailureKind = exitCode == 137 ? "memory-limit" : "tool-error",
                 FailureMessage = $"Lean exited with code {exitCode.ToString(CultureInfo.InvariantCulture)} without an error message.",
             };
         }
@@ -252,12 +256,17 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         };
     }
 
-    /// <summary>Failure kinds after the message: an open goal, a used-up budget, any other error.</summary>
+    /// <summary>Failure kinds after the message: an open goal, used-up memory, another used-up limit, any other error.</summary>
     private static string Kind(string? kind, string data)
     {
         if (kind == "Tactic.unsolvedGoals" || data.StartsWith("unsolved goals", StringComparison.Ordinal))
         {
             return "unsolved-goal";
+        }
+
+        if (data.Contains("excessive memory consumption", StringComparison.Ordinal))
+        {
+            return "memory-limit";
         }
 
         string[] budget = ["maximum recursion depth", "heartbeats", "deterministic timeout", "maximum number of steps"];

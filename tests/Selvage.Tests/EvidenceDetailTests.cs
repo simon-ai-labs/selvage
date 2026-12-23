@@ -596,7 +596,7 @@ public sealed class ReleaseDecisionTests
         => AssertRejected(Evaluate(Change(e => e with
         {
             Observations = new Observations { Counterexample = new Counterexample { Args = ["100", "30"], Expected = "70", Actual = "throw System.OverflowException", Source = "catalog-example" } },
-        })), ResultStatus.Refuted, Codes.ExampleViolated, "Input (100, 30): expected value 70, the DLL returns throw System.OverflowException.");
+        })), ResultStatus.Refuted, Codes.ExampleViolated, "Input (100, 30): expected value 70, the DLL throws System.OverflowException.");
 
     [TestMethod]
     public void MissingReportDigestIsRejected()
@@ -629,33 +629,48 @@ public sealed class ReleaseDecisionTests
     }
 
     [TestMethod]
-    public void ElaborationErrorIsAnOpenProofAtItsLine()
+    public void OpenProofNamesTheClausesThatAreNotShown()
     {
-        var result = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(failureKind: "elaboration-error"))),
-            ResultStatus.Unknown, Codes.ProofOpen, "Proof open: Type mismatch");
-        Assert.AreEqual("Proof.lean", result.SourceFile);
-        Assert.AreEqual(7, result.SourceLine);
-        Assert.AreEqual(1, result.OpenGoals);
+        var place = new SourcePlace(Path.Combine("src", "Prices.cs"), 12, 9, "(long r) => r >= 0L");
+        RuleResult Open(OpenParts parts, int inDomain) => AssertRejected(Evaluate(Change(e => e with { Open = parts, Observations = e.Observations! with { InDomain = inDomain } },
+            EvaluatorTests.Raw(failureKind: "elaboration-error"))), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: not shown is ");
+
+        var clause = Open(new OpenParts(false, [place]), 4);
+        Assert.AreEqual($"Proof open: not shown is (long r) => r >= 0L in {place.File}(12,9). None of the 4 inputs tried violates the rule, which proves nothing.", clause.Reason);
+        Assert.AreEqual("Prices.cs", clause.SourceFile);
+        Assert.AreEqual(12, clause.SourceLine);
+        Assert.AreEqual(1, clause.OpenGoals);
+
+        var returns = Open(new OpenParts(true, []), 0);
+        Assert.AreEqual("Proof open: not shown is that the method returns for every admitted input, without an overflow or another exception.", returns.Reason);
+        Assert.IsNull(returns.SourceFile);
+
+        Assert.AreEqual("Proof open: not shown is that all clauses hold for every admitted input.", Open(new OpenParts(false, []), 0).Reason, "Each part holds on its own.");
     }
 
     [TestMethod]
-    public void OpenProofWithoutLocationOrMessageSaysSo()
+    public void OutputOfTheProverIsNotPartOfTheMessageAboutAnOpenProof()
     {
-        var raw = EvaluatorTests.Report("SelvageGenerated.I01.required", 1, "{\"severity\": \"error\", \"data\": \"  \\n \"}");
-        var result = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: raw)), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: no message");
-        Assert.IsNull(result.SourceFile);
-        Assert.IsNull(result.SourceLine);
+        var result = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: FailedRaw("omega could not prove the goal"))), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: ");
+        Assert.DoesNotContain("omega", result.Reason);
     }
 
     [TestMethod]
-    public void OnlyTheFirstLineOfALongMessageIsQuoted()
-    {
-        var result = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: FailedRaw("\n  " + new string('x', 300) + "\nsecond line"))),
-            ResultStatus.Unknown, Codes.ProofOpen, "Proof open: ");
-        Assert.AreEqual("Proof open: " + new string('x', 240) + "...", result.Reason);
+    [DataRow("throw System.OverflowException", "throws System.OverflowException")]
+    [DataRow("12", "returns 12")]
+    public void CounterexampleSaysWhatTheDllDoes(string actual, string expected) => Assert.AreEqual(expected, Counterexample.Does(actual));
 
-        var exact = AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: FailedRaw(new string('y', 240)))), ResultStatus.Unknown, Codes.ProofOpen, "Proof open: ");
-        Assert.AreEqual("Proof open: " + new string('y', 240), exact.Reason);
+    [TestMethod]
+    public void OnlyTheFirstLineOfALongToolMessageIsQuoted()
+    {
+        RuleResult Failed(string message)
+        {
+            var facts = new VerifierFacts { Verified = false, Stage = "lean", Theorem = "SelvageGenerated.I01.required", FailureKind = "tool-error", FailureMessage = message };
+            return AssertRejected(Evaluate(Change(e => e with { Verifier = facts }), decode: _ => facts), ResultStatus.Error, Codes.ToolFailure, "Verifier reports tool-error");
+        }
+
+        StringAssert.EndsWith(Failed("\n  " + new string('x', 300) + "\nsecond line").Reason, ": " + new string('x', 240) + "...");
+        StringAssert.EndsWith(Failed(new string('y', 240)).Reason, ": " + new string('y', 240));
     }
 
     [TestMethod]
@@ -715,7 +730,7 @@ public sealed class ReleaseDecisionTests
     [TestMethod]
     public void RejectedResultKeepsIdentityOfTheEvidence()
     {
-        var result = AssertRejected(Evaluate(Change(e => e with { ApplicationProofFiles = 1, Run = "r7", DurationMs = 42, Strategy = "paths", StrategySha256 = "s", ProofSource = "SelvageGenerated", FreshProof = true })),
+        var result = AssertRejected(Evaluate(Change(e => e with { ApplicationProofFiles = 1, Run = "r7", DurationMs = 42, Strategy = "program", StrategySha256 = "s", ProofSource = "SelvageGenerated", FreshProof = true })),
             ResultStatus.Error, Codes.ProofPolicy, "handwritten proofs are not allowed");
         Assert.AreEqual("Rule I01", result.Title);
         Assert.AreEqual("Manual", result.ProofKind);
@@ -724,7 +739,7 @@ public sealed class ReleaseDecisionTests
         Assert.AreEqual("0.1.0", result.Tool!.SelvageVersion);
         Assert.AreEqual("r7", result.Run);
         Assert.AreEqual(42, result.DurationMs);
-        Assert.AreEqual("paths", result.Strategy);
+        Assert.AreEqual("program", result.Strategy);
         Assert.AreEqual("s", result.StrategySha256);
         Assert.AreEqual(1, result.ApplicationProofFiles);
         Assert.IsTrue(result.FreshProof);
@@ -773,7 +788,7 @@ public sealed class ReportFormatTests
     [TestMethod]
     [DataRow(ResultStatus.Proven, "SEL0000", "")]
     [DataRow(ResultStatus.Refuted, Codes.Refuted, "Correct the implementation or the contract; the counterexample is reproducible on the DLL.")]
-    [DataRow(ResultStatus.Unknown, Codes.ProofOpen, "Complete the proof or check the time budget; no release without evidence.")]
+    [DataRow(ResultStatus.Unknown, Codes.ProofOpen, "Narrow Spec.Requires, split or simplify the clauses, or simplify the method; no release without a proof.")]
     [DataRow(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "Bring the core method into the approved profile or split off a pure core method.")]
     [DataRow(ResultStatus.Error, Codes.MissingResult, "Run the check for this rule; a missing result is an error.")]
     [DataRow(ResultStatus.Error, Codes.SubjectMismatch, "Check the same DLL that is delivered and regenerate the evidence.")]
@@ -963,7 +978,7 @@ public sealed class ReportFormatTests
         var doc = Document(Result("I01", ResultStatus.Unknown, Codes.ProofOpen) with { Rerun = "selvage verify --rule I01" }) with { Run = "r1" };
         var read = EvidenceJson.Read<ResultDocument>(EvidenceJson.Write(doc));
         Assert.AreEqual("r1", read.Run);
-        Assert.AreEqual(3, read.SchemaVersion);
+        Assert.AreEqual(4, read.SchemaVersion);
         Assert.AreEqual("selvage verify --rule I01", read.Results[0].Rerun);
         Assert.AreEqual(ResultStatus.Unknown, read.Results[0].Status);
         Assert.IsFalse(read.Released);

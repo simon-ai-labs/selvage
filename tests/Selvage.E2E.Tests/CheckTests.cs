@@ -51,12 +51,13 @@ public sealed class CheckTests
 
         Assert.AreEqual(0, text.ExitCode, text.ToString());
         Assert.AreEqual(0, build.ExitCode, build.ToString());
-        Assert.AreEqual("", build.Out.Trim(), "Proven rules produce no build diagnostic.");
+        StringAssert.StartsWith(build.Out, "Selvage: 2 rules proven.");
+        Assert.DoesNotContain("SEL", build.Out.Replace("Selvage", "", StringComparison.Ordinal), "Proven rules produce no build diagnostic.");
         var result = E2E.ReadResult(outDir);
         Assert.IsTrue(result.Released);
         Assert.IsTrue(result.Results.All(r => r.Status == ResultStatus.Proven));
         Assert.AreEqual(written, File.GetLastWriteTimeUtc(raw), "check does not run the prover.");
-        Assert.IsFalse(text.Out.Contains('['), "check does not start a job per rule.");
+        Assert.IsFalse(text.Out.Split('\n').Any(l => l.StartsWith('[')), "check does not start a job per rule.");
     }
 
     [TestMethod]

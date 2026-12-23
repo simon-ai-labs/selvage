@@ -93,6 +93,19 @@ public sealed class IrEvaluatorTests
     }
 
     [TestMethod]
+    public void MultiplicationWrapsOrReportsTheOverflowInTheWidthOfTheType()
+    {
+        static IrExpr Mul(IrExpr left, IrExpr right, bool isChecked) => IrExpr.Binary(IrOp.Mul, left.Type, isChecked, left, right);
+
+        Assert.AreEqual(IrValue.Of(-21L), Eval(Mul(Ir.A, Ir.B, true)));
+        Assert.AreEqual(IrValue.Of(long.MaxValue), Eval(Mul(IrExpr.Int64(long.MaxValue), IrExpr.Int64(1), true)));
+        Assert.IsTrue(Eval(Mul(IrExpr.Int64(long.MinValue), IrExpr.Int64(-1), true)).IsOverflow);
+        Assert.AreEqual(IrValue.Of(long.MinValue), Eval(Mul(IrExpr.Int64(long.MinValue), IrExpr.Int64(-1), false)));
+        Assert.IsTrue(Eval(Mul(IrExpr.Int32(65536), IrExpr.Int32(65536), true)).IsOverflow);
+        Assert.AreEqual(IrValue.Of(0), Eval(Mul(IrExpr.Int32(65536), IrExpr.Int32(65536), false)));
+    }
+
+    [TestMethod]
     public void NotAndNegationRespectCheckedMode()
     {
         Assert.AreEqual(IrValue.Of(false), Eval(IrExpr.Unary(IrOp.Not, IrType.Bool, false, Ir.F)));

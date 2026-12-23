@@ -9,7 +9,7 @@ namespace Selvage.Evidence;
 /// </summary>
 public sealed record JobEvidence
 {
-    public const string SchemaId = "selvage.evidence/3";
+    public const string SchemaId = "selvage.evidence/4";
 
     [JsonRequired] public string Schema { get; init; } = "";
     [JsonRequired] public string Rule { get; init; } = "";
@@ -39,6 +39,9 @@ public sealed record JobEvidence
     public string? RawReport { get; init; }
     public Observations? Observations { get; init; }
 
+    /// <summary>For an open proof: the parts of the rule that the prover does not accept even on their own.</summary>
+    public OpenParts? Open { get; init; }
+
     /// <summary>Pipeline failure before or outside the verifier.</summary>
     public PipelineFailure? Failure { get; init; }
     public long DurationMs { get; init; }
@@ -54,8 +57,14 @@ public sealed record JobEvidence
     /// <summary>Number of application-specific Lean files in the proof directory. Must be zero.</summary>
     public int? ApplicationProofFiles { get; init; }
 
-    /// <summary>Lean accepted the proof in this run. Set only after the successful check, never before it.</summary>
+    /// <summary>
+    /// True: Lean accepted the proof in this run. False: in an earlier one, <see cref="ProvenIn"/>, whose evidence this run checked again
+    /// because the caller asked for it. Set only after the successful check, never before it.
+    /// </summary>
     public bool? FreshProof { get; init; }
+
+    /// <summary>The earlier run in which Lean accepted a proof that is not fresh.</summary>
+    public string? ProvenIn { get; init; }
 
     /// <summary>Identifier of the run.</summary>
     public string? Run { get; init; }
@@ -114,7 +123,19 @@ public sealed record Counterexample
 
     /// <summary>For a rule about objects: the postcondition that is violated.</summary>
     public SourcePlace? Violated { get; init; }
+
+    /// <summary>For a rule about objects: that postcondition is violated because its own arithmetic overflows.</summary>
+    public bool? ClauseOverflows { get; init; }
+
+    /// <summary>What the DLL does, as a verb with its object: it returns a value or throws an exception.</summary>
+    public static string Does(string actual)
+        => actual.StartsWith("throw ", StringComparison.Ordinal) ? "throws " + actual["throw ".Length..] : "returns " + actual;
 }
+
+/// <summary>What stayed open. It only serves the message.</summary>
+/// <param name="Return">It is not shown that the method returns for every admitted input.</param>
+/// <param name="Clauses">The postconditions that are not shown.</param>
+public sealed record OpenParts([property: JsonRequired] bool Return, [property: JsonRequired] List<SourcePlace> Clauses);
 
 /// <summary>A place in the source text.</summary>
 public sealed record SourcePlace(string File, int Line, int Column, string Text);
@@ -158,15 +179,18 @@ public sealed record RuleResult
     public bool? KernelChecked { get; init; }
     public bool? GoalMatched { get; init; }
     public bool? FreshProof { get; init; }
+
+    /// <summary>The earlier run in which Lean accepted a proof that is not fresh.</summary>
+    public string? ProvenIn { get; init; }
 }
 
 /// <summary>Selvage's own release report (result.json). Independent of Lean's output format.</summary>
 public sealed record ResultDocument
 {
-    public const string SchemaId = "selvage.result/3";
+    public const string SchemaId = "selvage.result/4";
 
     [JsonRequired] public string Schema { get; init; } = "";
-    public int SchemaVersion { get; init; } = 3;
+    public int SchemaVersion { get; init; } = 4;
     public string? Run { get; init; }
     [JsonRequired] public string CatalogVersion { get; init; } = "";
     [JsonRequired] public string Profile { get; init; } = "";

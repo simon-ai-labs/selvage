@@ -15,10 +15,10 @@ internal static class TestSources
             .ToArray());
 
     /// <summary>With <paramref name="valid"/> the source must compile without errors; otherwise it stands for code that is still being typed.</summary>
-    public static CSharpCompilation Compile(string source, string path = "Code.cs", bool valid = true, bool contracts = true)
+    public static CSharpCompilation Compile(string source, string path = "Code.cs", bool valid = true, bool contracts = true, params MetadataReference[] references)
     {
-        var references = contracts ? Platform.Value : Platform.Value.Take(Platform.Value.Length - 1);
-        var compilation = CSharpCompilation.Create("Sample", [CSharpSyntaxTree.ParseText(source, path: path)], references,
+        var platform = contracts ? Platform.Value : Platform.Value.Take(Platform.Value.Length - 1);
+        var compilation = CSharpCompilation.Create("Sample", [CSharpSyntaxTree.ParseText(source, path: path)], platform.Concat(references),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         if (valid)
         {
