@@ -153,7 +153,7 @@ def Numbers.run (n : Numbers) (a b : Nat) : Option Res :=
 def Numbers.agrees (n : Numbers) : Bool :=
   n.cases.all fun (a, b, expected) => match n.run a b, expected with
     | some (.returned (some v) _), .value e => decide (v = value n.result e)
-    | some .threw, .overflow | some .threw, .divideByZero => true
+    | some (.threw .overflow), .overflow | some (.threw .divideByZero), .divideByZero => true
     | some .stuck, .overflow => n.instruction == "rem"
     | _, _ => false
 

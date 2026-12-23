@@ -87,6 +87,24 @@ inductive UCond where
   | ge | gt | le | lt
   deriving DecidableEq, Repr
 
+/-- The exception that ends a run. The first three are raised by an instruction (ECMA-335 III, the exceptions of each
+    instruction); all but `other` can be made by `new` and thrown. `other` is any exception the model does not follow. -/
+inductive Exn where
+  | overflow
+  | nullReference
+  | divideByZero
+  | argument
+  | argumentNull
+  | argumentOutOfRange
+  | invalidOperation
+  | notSupported
+  | notImplemented
+  | arithmetic
+  | format
+  | indexOutOfRange
+  | other
+  deriving DecidableEq, Repr
+
 inductive Instr where
   | core (instr : Cil.Instr)
   | starg (index : Nat)
@@ -114,6 +132,8 @@ inductive Instr where
   | callvirt (method : Nat)
   | ldftn (method : Nat)
   | throw
+  /-- `throw new E(…)` with literals as arguments, at the offset where the first of them is pushed; see `markThrows`. -/
+  | throwNew (exn : Exn)
   | ldlen
   | ldelemI4
   | ldelemI8
@@ -156,6 +176,8 @@ inductive External where
   | delegateNew
   /-- `Invoke` of a delegate type; `params` without the delegate itself. -/
   | delegateInvoke (params : List Kind) (returns : Option Kind)
+  /-- The constructor of an exception of .NET that takes this many references. -/
+  | exception (exn : Exn) (params : Nat)
   /-- Any other method. Only its signature is known; for `newobj` without the new object. -/
   | opaque (params : List Kind) (returns : Option Kind)
   deriving DecidableEq, Repr
@@ -224,7 +246,7 @@ structure Frame where
 
 inductive Res where
   | returned (value : Option Value) (world : World)
-  | threw
+  | threw (exn : Exn)
   | stuck
   | outOfFuel
 
@@ -407,14 +429,21 @@ def Image.canBind (i : Image) (target : Option Nat) (method : Nat) : Bool :=
   | some m => !m.isVirtual && m.isStatic == target.isNone
   | none => false
 
+/-- What a division raises: a divisor of zero, or a quotient that does not fit. Every other arithmetic raises an overflow. -/
+def NumOp.fault (op : NumOp) (b : Cil.SVal) : Exn :=
+  match op with
+  | .div | .rem => if signed b = 0 then .divideByZero else .overflow
+  | .divUn | .remUn => if unsigned b = 0 then .divideByZero else .overflow
+  | _ => .overflow
+
 def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : Step :=
   let go (pc : Nat) (stack : List Value) : Step := .next { f with pc := pc, stack := stack } w
   let stuck : Step := .done .stuck
   let load (k : Kind) : Step := match f.stack with
-    | .num (.i32 _) :: .ref none :: _ => .done .threw
+    | .num (.i32 _) :: .ref none :: _ => .done (.threw .nullReference)
     | .num (.i32 n) :: .ref (some a) :: s => match element w.heap k a n with
       | some (some v) => go next (v :: s)
-      | some none => .done .threw
+      | some none => .done (.threw .indexOutOfRange)
       | none => stuck
     | _ => stuck
   let enterWith (t : Nat) (args rest : List Value) (w : World) (made : Option Value) : Step :=
@@ -435,7 +464,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
     | .convI8, .num (.i64 a) :: s => go next (.num (.i64 a) :: s)
     | .binop op, b :: a :: s => match binop op a b with
       | .ok v => go next (v :: s)
-      | .error .overflow => .done .threw
+      | .error .overflow => .done (.threw .overflow)
       | .error .invalid => stuck
     | .br t, s => go t s
     | .brfalse t, v :: s => match isZero v with
@@ -474,7 +503,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
     | _ => stuck
   | .convOvfI4 => match f.stack with
     | .num (.i32 a) :: s => go next (.num (.i32 a) :: s)
-    | .num (.i64 a) :: s => if Cil.Fits32 a.toInt then go next (.num (.i32 (a.truncate 32)) :: s) else .done .threw
+    | .num (.i64 a) :: s => if Cil.Fits32 a.toInt then go next (.num (.i32 (a.truncate 32)) :: s) else .done (.threw .overflow)
     | _ => stuck
   | .not => match f.stack with
     | .num a :: s => go next (.num (complement a) :: s)
@@ -482,7 +511,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .num op => match f.stack with
     | .num b :: .num a :: s => match numOp op a b with
       | .ok v => go next (.num v :: s)
-      | .error .overflow => .done .threw
+      | .error .overflow => .done (.threw (op.fault b))
       | .error .invalid => stuck
     | _ => stuck
   | .shift op => match f.stack with
@@ -496,7 +525,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .convOvf t un => match f.stack with
     | .num a :: s => match convertChecked t un a with
       | .ok v => go next (.num v :: s)
-      | .error _ => .done .threw
+      | .error _ => .done (.threw .overflow)
     | _ => stuck
   | .flagUn c => match f.stack with
     | b :: a :: s => match compareUn c a b with
@@ -512,13 +541,13 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
     | .num (.i32 v) :: s => go (ts[v.toNat]?.getD next) s
     | _ => stuck
   | .ldfld t => match f.stack with
-    | .ref none :: _ => .done .threw
+    | .ref none :: _ => .done (.threw .nullReference)
     | .ref (some a) :: s => match p.image.load w.heap a t with
       | some v => go next (v :: s)
       | none => stuck
     | _ => stuck
   | .stfld t => match f.stack with
-    | _ :: .ref none :: _ => .done .threw
+    | _ :: .ref none :: _ => .done (.threw .nullReference)
     | v :: .ref (some a) :: s => match p.image.store w.heap a t v with
       | some heap => .next { f with pc := next, stack := s } { w with heap := heap }
       | none => stuck
@@ -532,9 +561,10 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .ldftn t => match p.image.method t with
     | some _ => go next (.code t :: f.stack)
     | none => stuck
-  | .throw => .done .threw
+  | .throw => .done (.threw .other)
+  | .throwNew e => .done (.threw e)
   | .ldlen => match f.stack with
-    | .ref none :: _ => .done .threw
+    | .ref none :: _ => .done (.threw .nullReference)
     | .ref (some a) :: s => match w.heap[a]? with
       | some (.array _ items) => go next (.size items.length :: s)
       | _ => stuck
@@ -563,14 +593,14 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
       | _, _ => stuck
   | .callvirt t => match p.image.method t with
     | some m => match popArgs m.params.length f.stack with
-      | some (.ref none :: _, _) => .done .threw
+      | some (.ref none :: _, _) => .done (.threw .nullReference)
       | some (.ref (some a) :: args, rest) => match p.image.dispatch w.heap m a with
         | some target => enterWith target (.ref (some a) :: args) rest w none
         | none => stuck
       | _ => stuck
     | none => match assoc p.image.externals t with
       | some (.delegateInvoke params returns) => match popArgs (params.length + 1) f.stack with
-        | some (.ref none :: _, _) => .done .threw
+        | some (.ref none :: _, _) => .done (.threw .nullReference)
         | some (.ref (some a) :: args, rest) => match w.heap[a]? with
           | some (.delegate target m) =>
             if (p.image.method m).any (·.returns == returns) then

@@ -417,6 +417,7 @@ theorem exec_sound (instr : Instr) (hr : Rep E w W) (ha : AllOk E w.news.length 
   | ldnull => exact go (AllOk.cons (v := .null) trivial hs) h
   | ldstr => exact h.elim
   | throw => exact h.elim
+  | throwNew e => exact h.elim
   | ldlen =>
     simp only [execVC] at h
     split at h
