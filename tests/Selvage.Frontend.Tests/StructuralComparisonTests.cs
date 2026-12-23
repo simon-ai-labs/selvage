@@ -316,8 +316,8 @@ public sealed class StructuralComparisonTests
         Assert.AreNotEqual(IrJsonWriter.WriteRule(ordered), IrJsonWriter.WriteRule(free));
         StringAssert.Contains(IrJsonWriter.WriteRule(free), "\"anyOrder\": true");
         Assert.DoesNotContain("anyOrder", IrJsonWriter.WriteRule(ordered), "Contracts from before keep their hash.");
-        StringAssert.Contains(LeanEmitter.ProgramContract(free, _ => "0", _ => "0"), "anyOrder := true");
-        Assert.DoesNotContain("anyOrder", LeanEmitter.ProgramContract(ordered, _ => "0", _ => "0"));
+        StringAssert.Contains(LeanEmitter.ProgramContract(free, _ => "0", _ => "0"), ",\n    true⟩]");
+        StringAssert.Contains(LeanEmitter.ProgramContract(ordered, _ => "0", _ => "0"), ",\n    false⟩]");
     }
 
     [TestMethod]

@@ -21,10 +21,11 @@ def SObj.Rep (E : Env) (i : Image) : SObj → Obj → Prop
   | .inst c fields, o => ∃ values, o = .inst (some c.token) c.bases values ∧
       ∀ f fd, i.field f = some fd → values f = ((assoc fields f).getD (szero fd.kind)).den E
   | .delegate t m, o => o = .delegate (t.den E).address m
+  | .comparer t m, o => o = .comparer (t.den E).address m
 
 def SObj.Ok (E : Env) (n : Nat) : SObj → Prop
   | .inst _ fields => ∀ e ∈ fields, e.2.Ok E n
-  | .delegate t _ => t.Ok E n ∧ ∀ l, t = .loc l → E.loc l ≠ none
+  | .delegate t _ | .comparer t _ => t.Ok E n ∧ ∀ l, t = .loc l → E.loc l ≠ none
 
 structure Rep (E : Env) (w : SWorld) (W : World) : Prop where
   size : W.heap.length = E.world.heap.length + w.news.length
@@ -32,13 +33,15 @@ structure Rep (E : Env) (w : SWorld) (W : World) : Prop where
     E.world.heap[a]? = some (Obj.inst exact types values) →
     ∃ values', W.heap[a]? = some (Obj.inst exact types values') ∧ ∀ f, values' f = applyWrites E a f (values f) w.writes
   delegates : ∀ (a : Nat) (t : Option Nat) (m : Nat), E.world.heap[a]? = some (Obj.delegate t m) → W.heap[a]? = some (Obj.delegate t m)
-  arrays : ∀ (a : Nat) (k : Kind) (vs : List Value), E.world.heap[a]? = some (Obj.array k vs) → W.heap[a]? = some (Obj.array k vs)
+  arrays : ∀ (a : Nat) (b : Bool) (k : Kind) (vs : List Value), E.world.heap[a]? = some (Obj.items b k vs) → W.heap[a]? = some (Obj.items b k vs)
+  comparers : ∀ (a : Nat) (t : Option Nat) (m : Nat), E.world.heap[a]? = some (Obj.comparer t m) → W.heap[a]? = some (Obj.comparer t m)
   news : ∀ (n : Nat) (o : SObj), w.news[n]? = some o → ∃ O, W.heap[E.world.heap.length + n]? = some O ∧ o.Rep E E.image O
   statics : ∀ t, W.statics t = match assoc w.statics t with | some v => v.den E | none => E.world.statics t
   newsOk : ∀ o ∈ w.news, o.Ok E w.news.length
   writesOk : ∀ e ∈ w.writes, e.2.2.Ok E w.news.length
   staticsOk : ∀ e ∈ w.statics, e.2.Ok E w.news.length
   path : PathOk E w.path
+  rule : ∀ r, w.rule = some r → E.rule = some r
 
 theorem assoc_mem {α : Type} {l : List (Nat × α)} {k : Nat} {v : α} (h : assoc l k = some v) : (k, v) ∈ l := by
   induction l with
@@ -55,22 +58,29 @@ structure SWorld.Same (w w' : SWorld) : Prop where
   news : w'.news = w.news
   writes : w'.writes = w.writes
   statics : w'.statics = w.statics
+  rule : w'.rule = w.rule
 
-theorem SWorld.Same.refl (w : SWorld) : w.Same w := ⟨rfl, rfl, rfl⟩
+theorem SWorld.Same.refl (w : SWorld) : w.Same w := ⟨rfl, rfl, rfl, rfl⟩
 theorem SWorld.Same.trans {a b c : SWorld} (h : a.Same b) (h' : b.Same c) : a.Same c :=
-  ⟨h'.news.trans h.news, h'.writes.trans h.writes, h'.statics.trans h.statics⟩
+  ⟨h'.news.trans h.news, h'.writes.trans h.writes, h'.statics.trans h.statics, h'.rule.trans h.rule⟩
 
-theorem Rep.same {w w' : SWorld} {W : World} (h : Rep E w W) (hs : w.Same w') (hp : PathOk E w'.path) : Rep E w' W where
-  size := by rw [hs.news]; exact h.size
-  old := by rw [hs.writes]; exact h.old
+theorem Rep.again {w w' : SWorld} {W : World} (h : Rep E w W) (hn : w'.news = w.news) (hw : w'.writes = w.writes) (ht : w'.statics = w.statics)
+    (hp : PathOk E w'.path) (hu : ∀ r, w'.rule = some r → E.rule = some r) : Rep E w' W where
+  size := by rw [hn]; exact h.size
+  old := by rw [hw]; exact h.old
   delegates := h.delegates
   arrays := h.arrays
-  news := by rw [hs.news]; exact h.news
-  statics := by rw [hs.statics]; exact h.statics
-  newsOk := by rw [hs.news]; exact h.newsOk
-  writesOk := by rw [hs.news, hs.writes]; exact h.writesOk
-  staticsOk := by rw [hs.news, hs.statics]; exact h.staticsOk
+  comparers := h.comparers
+  news := by rw [hn]; exact h.news
+  statics := by rw [ht]; exact h.statics
+  newsOk := by rw [hn]; exact h.newsOk
+  writesOk := by rw [hn, hw]; exact h.writesOk
+  staticsOk := by rw [hn, ht]; exact h.staticsOk
   path := hp
+  rule := hu
+
+theorem Rep.same {w w' : SWorld} {W : World} (h : Rep E w W) (hs : w.Same w') (hp : PathOk E w'.path) : Rep E w' W :=
+  h.again hs.news hs.writes hs.statics hp (by rw [hs.rule]; exact h.rule)
 
 theorem branch_sound {p : Term} {w : SWorld} {k : Bool → SWorld → VC} (hw : PathOk E w.path) (h : (branch p w k).holds E) :
     ∃ b w', w.Same w' ∧ PathOk E w'.path ∧ (b = true ↔ E.prop p) ∧ (k b w').holds E := by
@@ -84,14 +94,14 @@ theorem branch_sound {p : Term} {w : SWorld} {k : Bool → SWorld → VC} (hw : 
       have := lookup_sound hw hb
       exact ⟨!b, w, .refl w, hw, by simp only [Env.prop, ← this]; cases b <;> simp, h⟩
     · by_cases hq : E.prop q
-      · exact ⟨false, { w with path := learn w.path q true }, ⟨rfl, rfl, rfl⟩, learn_sound hw (by simp [hq]), by simp [Env.prop, hq], h.1 hq⟩
-      · exact ⟨true, { w with path := learn w.path q false }, ⟨rfl, rfl, rfl⟩, learn_sound hw (by simp [hq]), by simp [Env.prop, hq], h.2 hq⟩
+      · exact ⟨false, { w with path := learn w.path q true }, ⟨rfl, rfl, rfl, rfl⟩, learn_sound hw (by simp [hq]), by simp [Env.prop, hq], h.1 hq⟩
+      · exact ⟨true, { w with path := learn w.path q false }, ⟨rfl, rfl, rfl, rfl⟩, learn_sound hw (by simp [hq]), by simp [Env.prop, hq], h.2 hq⟩
   · split at h
     · rename_i b hb
       exact ⟨b, w, .refl w, hw, lookup_sound hw hb, h⟩
     · by_cases hq : E.prop p
-      · exact ⟨true, { w with path := learn w.path p true }, ⟨rfl, rfl, rfl⟩, learn_sound hw (by simp [hq]), by simp [hq], h.1 hq⟩
-      · exact ⟨false, { w with path := learn w.path p false }, ⟨rfl, rfl, rfl⟩, learn_sound hw (by simp [hq]), by simp [hq], h.2 hq⟩
+      · exact ⟨true, { w with path := learn w.path p true }, ⟨rfl, rfl, rfl, rfl⟩, learn_sound hw (by simp [hq]), by simp [hq], h.1 hq⟩
+      · exact ⟨false, { w with path := learn w.path p false }, ⟨rfl, rfl, rfl, rfl⟩, learn_sound hw (by simp [hq]), by simp [hq], h.2 hq⟩
 
 /-! ## Reading -/
 
@@ -132,7 +142,7 @@ theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Fie
   have same : w.Same w' ∧ w'.path = w.path := by
     subst hw'; split
     · exact ⟨.refl w, rfl⟩
-    · exact ⟨⟨rfl, rfl, rfl⟩, rfl⟩
+    · exact ⟨⟨rfl, rfl, rfl, rfl⟩, rfl⟩
   have cong1 : E.prop (congruence (priorReads w l f) l f (.field · f)) :=
     congruence_holds fun l' e => by simp only [Env.int, e]
   have cong2 : E.prop (congruence (priorReads w l f) l f (fun l => .addr (.field l f))) :=
@@ -162,16 +172,16 @@ theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Fie
     · obtain ⟨t', o', k'⟩ := fd
       cases hkind
       refine ⟨by simp only [locClass, hf, hloc]; exact href, ?_⟩
-      simp only [locElem, hf]; intro k h; cases h
+      simp only [locItems, hf]; intro b k h; cases h
     · simp only [Env.prop, Env.int]; cases E.loc (.field l f) <;> simp [number] <;> omega
-  · rename_i e hkind; rw [hkind] at hk; obtain ⟨r, hr, harr⟩ := hk
+  · rename_i b e hkind; rw [hkind] at hk; obtain ⟨r, hr, harr⟩ := hk
     have hloc : E.loc (.field l f) = r := by simp only [Env.loc, hs, hr, Value.address]
     refine ⟨.loc (.field l f), w', same.1, same.2, by simp [SVal.den, hloc, hr], fun _ => ?_, h cong2 ?_⟩
     · obtain ⟨t', o', k'⟩ := fd
       cases hkind
       refine ⟨?_, ?_⟩
       · simp only [locClass, hf, hloc]; intro a ha; obtain ⟨items, hi⟩ := harr a ha; exact ⟨_, hi, trivial⟩
-      · simp only [locElem, hf, hloc, Option.some.injEq]; rintro k rfl; exact harr
+      · simp only [locItems, hf, hloc, Option.some.injEq, Prod.mk.injEq]; rintro b k ⟨rfl, rfl⟩; exact harr
     · simp only [Env.prop, Env.int]; cases E.loc (.field l f) <;> simp [number] <;> omega
   · exact h.elim
 
@@ -286,7 +296,7 @@ theorem modify_get (heap : List Obj) (a b : Nat) (g : Obj → Obj) :
 theorem SObj.Ok.mono {n m : Nat} {o : SObj} (h : o.Ok E n) (hm : n ≤ m) : o.Ok E m := by
   cases o with
   | inst c fs => exact fun e he => (h e he).mono hm
-  | delegate t m' => exact ⟨SVal.Ok.mono h.1 hm, h.2⟩
+  | delegate t m' | comparer t m' => exact ⟨SVal.Ok.mono h.1 hm, h.2⟩
 
 theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorld → VC} (hr : Rep E w W)
     (ho : o.Ok E w.news.length) (hv : v.Ok E w.news.length) (h : (storeVC E.image E.params o f v w k).holds E) :
@@ -322,9 +332,12 @@ theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorl
           delegates := fun a t m ha => by
             have : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
             rw [modify_get, ite_eq_right (by omega)]; exact hr.delegates a t m ha
-          arrays := fun a t m ha => by
+          arrays := fun a b t m ha => by
             have : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
-            rw [modify_get, ite_eq_right (by omega)]; exact hr.arrays a t m ha
+            rw [modify_get, ite_eq_right (by omega)]; exact hr.arrays a b t m ha
+          comparers := fun a t m ha => by
+            have : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
+            rw [modify_get, ite_eq_right (by omega)]; exact hr.comparers a t m ha
           news := fun n' o' hn' => by
             simp only [modify_get, Nat.add_left_cancel_iff]
             simp only [List.getElem?_set] at hn'
@@ -350,7 +363,8 @@ theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorl
               · exact hr.newsOk _ (List.mem_of_getElem? hn) e he
           writesOk := by simp only [List.length_set]; exact hr.writesOk
           staticsOk := by simp only [List.length_set]; exact hr.staticsOk
-          path := hr.path }
+          path := hr.path
+          rule := hr.rule }
       · exact h.elim
     · exact h.elim
   · rename_i l
@@ -396,11 +410,16 @@ theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorl
               by_cases e : a = b
               · subst e; rw [hO] at hb; cases hb
               · simp only [e, ite_false]; exact hr1.delegates b t m hb
-            arrays := fun b t m hb => by
+            arrays := fun b l t m hb => by
               rw [modify_get]
               by_cases e : a = b
               · subst e; rw [hO] at hb; cases hb
-              · simp only [e, ite_false]; exact hr1.arrays b t m hb
+              · simp only [e, ite_false]; exact hr1.arrays b l t m hb
+            comparers := fun b t m hb => by
+              rw [modify_get]
+              by_cases e : a = b
+              · subst e; rw [hO] at hb; cases hb
+              · simp only [e, ite_false]; exact hr1.comparers b t m hb
             news := fun n o hn => by
               rw [modify_get, ite_eq_right (by omega)]; exact hr1.news n o hn
             statics := hr1.statics
@@ -410,7 +429,8 @@ theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorl
               · exact hs.news ▸ hv
               · exact hr1.writesOk e he
             staticsOk := hr1.staticsOk
-            path := hr1.path }
+            path := hr1.path
+            rule := hr1.rule }
         · exact h.elim
       · exact h.elim
     · exact h.elim
@@ -427,9 +447,12 @@ theorem Rep.new {w : SWorld} {W : World} (hr : Rep E w W) {o : SObj} {O : Obj} (
   delegates := fun a t m ha => by
     have hlt : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
     rw [List.getElem?_append_left (by rw [hr.size]; omega)]; exact hr.delegates a t m ha
-  arrays := fun a t m ha => by
+  arrays := fun a b t m ha => by
     have hlt : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
-    rw [List.getElem?_append_left (by rw [hr.size]; omega)]; exact hr.arrays a t m ha
+    rw [List.getElem?_append_left (by rw [hr.size]; omega)]; exact hr.arrays a b t m ha
+  comparers := fun a t m ha => by
+    have hlt : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
+    rw [List.getElem?_append_left (by rw [hr.size]; omega)]; exact hr.comparers a t m ha
   news := fun n o' hn => by
     by_cases e : n < w.news.length
     · rw [List.getElem?_append_left e] at hn
@@ -449,5 +472,6 @@ theorem Rep.new {w : SWorld} {W : World} (hr : Rep E w W) {o : SObj} {O : Obj} (
   writesOk := fun e he => (hr.writesOk e he).mono (by simp)
   staticsOk := fun e he => (hr.staticsOk e he).mono (by simp)
   path := hr.path
+  rule := hr.rule
 
 end Selvage.Program

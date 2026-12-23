@@ -29,8 +29,12 @@ inductive Term where
   | arg (index : Nat)
   | field (of : Loc) (field : Nat)
   | addr (of : Loc)
-  /-- The length of an array. -/
+  /-- The length of an array or a list. -/
   | len (of : Loc)
+  /-- How many entries of `of` are the same as the entry of `at` at the current position. -/
+  | count (of at_ : Loc)
+  /-- For a method that counts: how many entries of argument 0 before the current position are the same as argument 1. -/
+  | tally
   /-- The current position of a loop, and the number in an array there. -/
   | index
   | item (of : Loc)
@@ -62,7 +66,17 @@ inductive VC where
   | need (p : Term) (rest : VC)
   | assume (p : Term) (rest : VC)
   | fork (p : Term) (whenTrue whenFalse : VC)
+  /-- `body` for every position, and `rest`. -/
+  | all (body rest : VC)
   deriving Repr, Lean.ToExpr
+
+/-- What a run is about besides its start: a comparison of the parameters `left` and `right`, and the methods proven to count. -/
+structure Asked where
+  items : Items
+  left : Nat
+  right : Nat
+  counters : List Nat
+  deriving Repr
 
 /-- The unknown start of a run. -/
 structure Env where
@@ -74,6 +88,9 @@ structure Env where
   index : Nat := 0
   junk : Nat → Value := fun _ => .code 0
   same : Bool := false
+  /-- Only for a rule that compares entries: when two are the same, and what is asked. -/
+  equal : Value → Value → Bool := fun _ _ => false
+  rule : Option Asked := none
 
 def Value.int : Value → Int
   | .num (.i32 b) => b.toInt
@@ -91,11 +108,11 @@ def Env.slot (E : Env) (r : Option Nat) (f : Nat) : Value :=
     | _ => .code 0
   | none => .code 0
 
-/-- The entries of an array. -/
+/-- The entries of an array or a list. -/
 def Env.items (E : Env) (r : Option Nat) : List Value :=
   match r with
   | some a => match E.world.heap[a]? with
-    | some (.array _ items) => items
+    | some (.items _ _ items) => items
     | _ => []
   | none => []
 
@@ -123,6 +140,8 @@ noncomputable def Env.int (E : Env) : Term → Int
   | .field l f => (E.slot (E.loc l) f).int
   | .addr l => number (E.loc l)
   | .len l => (E.items (E.loc l)).length
+  | .count l l' => (E.items (E.loc l)).countP (E.equal · (((E.items (E.loc l'))[E.index]?).getD (.code 0)))
+  | .tally => ((E.items (E.loc (.arg 0))).take E.index).countP (E.equal · (E.args[1]?.getD (.code 0)))
   | .index => E.index
   | .same => if E.same then 1 else 0
   | .item l => ((E.items (E.loc l))[E.index]?.map Value.int).getD 0
@@ -149,12 +168,16 @@ noncomputable def Env.prop (E : Env) : Term → Prop
   | _ => False
 end
 
-noncomputable def VC.holds (E : Env) : VC → Prop
-  | .done p => E.prop p
-  | .fail => False
-  | .need p rest => E.prop p ∧ (E.prop p → rest.holds E)
-  | .assume p rest => E.prop p → rest.holds E
-  | .fork p a b => (E.prop p → a.holds E) ∧ (¬ E.prop p → b.holds E)
+/-- The same start at another position of a loop. -/
+def Env.at (E : Env) (i : Nat) (junk : Nat → Value) : Env := { E with index := i, junk := junk }
+
+noncomputable def VC.holds : VC → Env → Prop
+  | .done p, E => E.prop p
+  | .fail, _ => False
+  | .need p rest, E => E.prop p ∧ (E.prop p → rest.holds E)
+  | .assume p rest, E => E.prop p → rest.holds E
+  | .fork p a b, E => (E.prop p → a.holds E) ∧ (¬ E.prop p → b.holds E)
+  | .all body rest, E => (∀ i junk, body.holds (E.at i junk)) ∧ rest.holds E
 
 /-! ## Constructors that fold constants -/
 

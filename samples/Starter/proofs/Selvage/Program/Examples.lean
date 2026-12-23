@@ -14,7 +14,7 @@ open Selvage Selvage.Program
 
 -- Only the first read of a field at a new location needs the alias condition.
 private def aliasCondition (reads : List (Loc × Nat)) : Term :=
-  match readBase (.arg 1) ⟨10, 1, .int64⟩ ⟨[], [], [], [], reads⟩ (fun _ _ => .done .tt) with
+  match readBase (.arg 1) ⟨10, 1, .int64⟩ ⟨[], [], [], [], reads, none⟩ (fun _ _ => .done .tt) with
   | .assume p _ => p
   | _ => .ff
 
@@ -158,7 +158,7 @@ def numbersRule (same : Expr) : Contract where
   params := [.array .int32, .array .int32]
   returns := some .bool
   observe := []
-  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same⟩]
+  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same, false⟩]
   requires := .const (.bool true)
   ensures := .binary .eq false (.result .bool) (.param 0 .bool)
 

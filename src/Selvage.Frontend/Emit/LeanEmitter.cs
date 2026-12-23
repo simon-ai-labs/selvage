@@ -104,9 +104,9 @@ namespace Selvage.Frontend.Emit
             var arrays = order.Where(o => o.Kind == IrObservationKind.Items).ToList();
             string Items(IrObservation o)
             {
-                var text = new StringBuilder("{ left := " + Place(o.Place) + ", right := " + Place(o.Other!) + ",\n    observe := [" + string.Join(",\n      ", o.Entries.Select(Observation)) + "],\n    same :=\n");
+                var text = new StringBuilder("⟨" + Place(o.Place) + ", " + Place(o.Other!) + ",\n    [" + string.Join(",\n      ", o.Entries.Select(Observation)) + "],\n");
                 Expr(text, o.Equal!, 2);
-                return text.Append(o.AnyOrder ? ",\n    anyOrder := true }" : " }").ToString();
+                return text.Append(o.AnyOrder ? ",\n    true⟩" : ",\n    false⟩").ToString();
             }
 
             var sb = new StringBuilder();
