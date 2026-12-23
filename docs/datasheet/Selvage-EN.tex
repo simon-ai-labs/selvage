@@ -453,7 +453,7 @@ different meaning.
 \begin{labstable}{P{24mm}L}
   \labsheadrow\thc{Command} & \thc{Effect}\\
   \code{selvage approve} & Records the required rules and their contracts in \code{selvage.required.json}. With the file in the project, every build reports \code{SEL4003} as soon as one of these rules disappears and \code{SEL4004} as soon as its contract changes.\\
-  \code{selvage accept}  & Verifies everything twice from scratch in separate directories and writes \code{acceptance.json}. Both runs must prove every rule automatically and show the same statement about the same DLL.\\
+  \code{selvage accept}  & Verifies everything twice from scratch in separate directories, has every proof checked by a second kernel (\code{nanoda}) as well, and writes \code{acceptance.json}. Both runs must prove every rule automatically and show the same statement about the same DLL.\\
   \code{selvage check}   & Repeats only the decision over existing evidence and compares the shipped bytes (\code{SEL4002}). Evidence from an SDK the lock does not admit is rejected (\code{SEL4009}). Nothing is verified again.\\
 \end{labstable}
 
@@ -538,6 +538,7 @@ input per rule confirmed on the DLL.
   Nothing else changes the objects during the call: no other thread, no reflection. & Not checked.\\
   The .NET runtime executes the instructions as ECMA-335 describes them. & Runtime cross-checks as a sample.\\
   The shipped DLL is byte-identical to the verified one. & \code{selvage check --delivered} (\code{SEL4002}).\\
+  Nobody replaces method bodies in the running process: no startup hook, no profiler, no Hot Reload. & Not checked.\\
   Callers fulfil the preconditions. & Not checked; this is the caller's task.\\
   The rules at the methods say what the business means. & Approval by a person; open.\\
   Nobody weakens code and rule together. & Review of every change to a \code{Spec} call.\\

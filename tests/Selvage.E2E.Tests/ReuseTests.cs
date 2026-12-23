@@ -102,4 +102,27 @@ public sealed class ReuseTests
         Assert.DoesNotContain(Hint, approved.All);
         StringAssert.Contains(approved.Out, "2 rules proven, all approved in selvage.required.json.");
     }
+
+    [TestMethod]
+    public async Task SecondKernelIsAskedOnlyOnRequestAndDemandedByTheDecision()
+    {
+        var sample = await Shared.SampleAsync();
+        var outDir = sample.CopyEvidence("kernel");
+        var missing = await sample.Fixture.RunAsync("check", outDir, "--second-kernel");
+        Assert.AreEqual(4, missing.ExitCode, missing.ToString());
+        Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.Code == Codes.SecondKernel && r.SecondKernel is null), missing.ToString());
+
+        // A proof that only Lean has seen is not kept where both kernels are demanded.
+        Assert.IsTrue((await VerifyAsync(sample.Fixture, outDir, kept: 0, "--second-kernel")).All(r => r.SecondKernel!.StartsWith("nanoda ", StringComparison.Ordinal)));
+        var directory = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule);
+        Assert.IsFalse(Directory.EnumerateFiles(directory).Any(f => Path.GetFileName(f) is "hull.olean" or "kernel.export" or "kernel.json"));
+        var check = await sample.Fixture.RunAsync("check", outDir, "--second-kernel");
+        Assert.AreEqual(0, check.ExitCode, check.ToString());
+
+        var evidence = E2E.ReadJson(Path.Combine(directory, "evidence.json"));
+        evidence["secondKernel"]!["exitCode"] = 1;
+        File.WriteAllText(Path.Combine(directory, "evidence.json"), evidence.ToJsonString());
+        Assert.AreEqual(4, (await sample.Fixture.RunAsync("check", outDir)).ExitCode);
+        Assert.AreEqual(Codes.SecondKernel, E2E.ReadResult(outDir).Results[0].Code);
+    }
 }
