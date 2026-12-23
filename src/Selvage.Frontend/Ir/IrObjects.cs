@@ -34,6 +34,18 @@ namespace Selvage.Frontend.Ir
         public static readonly IrSlot Void = new IrSlot(null, VoidName);
     }
 
+    /// <summary>One structural type, even if it has no fields. Named field types include the assembly.</summary>
+    public sealed class IrStorage
+    {
+        public IrStorage(string owner, IReadOnlyDictionary<string, string> fields)
+        {
+            Owner = owner; Fields = fields;
+        }
+
+        public string Owner { get; }
+        public IReadOnlyDictionary<string, string> Fields { get; }
+    }
+
     /// <summary>An instance field, named as in the metadata.</summary>
     public sealed class IrField : IEquatable<IrField>
     {

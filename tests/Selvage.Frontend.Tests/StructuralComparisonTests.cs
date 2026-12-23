@@ -43,6 +43,20 @@ public sealed class StructuralComparisonTests
     }
 
     [TestMethod]
+    public void IncludesEmptyAndRepeatedChildrenInTheContractDigest()
+    {
+        const string types = "public sealed class Child {} public sealed record Item(Child Left, Child Right);";
+        var rule = Bind(Source(types));
+        Assert.HasCount(2, rule.Storage);
+        Assert.IsEmpty(rule.Storage.Single(t => t.Owner == "Child").Fields);
+        Assert.HasCount(2, rule.Storage.Single(t => t.Owner == "Item").Fields);
+        Assert.IsEmpty(Bind(Source(types, "a.Left is null")).Storage);
+        var old = new IrRule(rule.Id, rule.Target, rule.Requires, rule.Ensures, rule.Observations);
+        Assert.AreNotEqual(IrJsonWriter.WriteRule(old), IrJsonWriter.WriteRule(rule));
+        Assert.AreEqual(IrJsonWriter.WriteRule(rule), IrJsonWriter.WriteRule(Bind(Source(types))));
+    }
+
+    [TestMethod]
     public void ComparesAllStoredFieldsAndNeverCallsGettersOrEquals()
     {
         var rule = Bind(Source("""

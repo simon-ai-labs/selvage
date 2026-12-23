@@ -13,6 +13,14 @@ namespace Selvage.Frontend.Binding
         // otherwise double the contract at every level, even without a cycle.
         private const int MaxComparisonFields = 128;
 
+        private readonly SortedDictionary<string, IrStorage> _storage = new SortedDictionary<string, IrStorage>(System.StringComparer.Ordinal);
+        public IReadOnlyList<IrStorage> Storage => _storage.Values.ToList();
+
+        private static string StorageType(INamedTypeSymbol type)
+            => type.SpecialType is SpecialType.System_Int32 or SpecialType.System_Int64 or SpecialType.System_Boolean
+                ? ContractBinder.MetadataName(type)
+                : "[" + type.ContainingAssembly.Name + "]" + ContractBinder.MetadataName(type);
+
         private IrExpr? SameValues(IInvocationOperation call)
         {
             var remaining = MaxComparisonFields;
@@ -79,6 +87,8 @@ namespace Selvage.Frontend.Binding
                     return null;
                 }
 
+                var owner = ContractBinder.MetadataName((INamedTypeSymbol)type);
+                var fields = new SortedDictionary<string, string>(System.StringComparer.Ordinal);
                 var firstNull = Observe(IrObservation.IsNull(a));
                 var secondNull = Observe(IrObservation.IsNull(b));
                 var both = IrExpr.Unary(IrOp.Not, IrType.Bool, false, secondNull);
@@ -96,9 +106,11 @@ namespace Selvage.Frontend.Binding
                         return null;
                     }
 
+                    fields.Add(field.MetadataName, StorageType((INamedTypeSymbol)field.Type));
                     both = IrExpr.Binary(IrOp.And, IrType.Bool, false, both, equal);
                 }
 
+                _storage[owner] = new IrStorage(owner, fields);
                 path.Remove(type);
                 return IrExpr.Cond(IrType.Bool, firstNull, secondNull, both);
             }

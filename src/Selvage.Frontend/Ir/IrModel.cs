@@ -140,13 +140,18 @@ namespace Selvage.Frontend.Ir
     {
         public const string Schema = "selvage.contract-ir/1";
 
-        public IrRule(string id, IrTarget target, IrExpr? requires, IrExpr ensures, IReadOnlyList<IrObservation>? observations = null)
+        public IrRule(string id, IrTarget target, IrExpr? requires, IrExpr ensures, IReadOnlyList<IrObservation>? observations = null,
+            IReadOnlyList<IrStorage>? storage = null)
         {
             Id = id; Target = target; Requires = requires; Ensures = ensures; Observations = observations;
+            Storage = storage ?? new IrStorage[0];
         }
 
         public string Id { get; }
         public IrTarget Target { get; }
+
+        /// <summary>Complete instance layouts required by structural comparisons only.</summary>
+        public IReadOnlyList<IrStorage> Storage { get; }
 
         /// <summary>Precondition, or null for true.</summary>
         public IrExpr? Requires { get; }

@@ -391,7 +391,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            var rule = new IrRule(id, target, requires, ensures!, translator.Observations);
+            var rule = new IrRule(id, target, requires, ensures!, translator.Observations, translator.Storage);
             return IrTypeChecker.Check(rule) is { Count: 0 } ? new BoundRule(rule, location, method, postconditions) : throw new System.InvalidOperationException("The bound rule " + id + " is not well typed.");
         }
 

@@ -4,6 +4,7 @@ using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using Selvage.Evidence;
+using Selvage.Frontend.Ir;
 
 namespace Selvage.Cli.Identity;
 
@@ -357,7 +358,57 @@ public static class AssemblyInspector
         return "";
     }
 
-    private sealed class NameProvider(MetadataReader metadata) : ISignatureTypeProvider<string, object?>
+    /// <summary>Resolve the complete layout independently of the fields mentioned by the IL.
+    /// A named-field lookup alone cannot detect an extra field, even on an empty type.</summary>
+    public static string? StorageMismatch(byte[] image, IReadOnlyList<IrStorage> storage)
+    {
+        if (storage.Count == 0) return null;
+        try
+        {
+            using var pe = new PEReader(new MemoryStream(image, writable: false));
+            var md = pe.GetMetadataReader();
+            var names = new NameProvider(md);
+            var qualified = new NameProvider(md, true);
+            var owners = md.TypeDefinitions.ToLookup(h => names.GetTypeFromDefinition(md, h, 0), StringComparer.Ordinal);
+            foreach (var layout in storage)
+            {
+                var definitions = owners[layout.Owner].ToList();
+                if (definitions.Count != 1) return $"Spec.SameValues needs one definition of {layout.Owner} in the DLL.";
+                var owner = md.GetTypeDefinition(definitions[0]);
+                if ((owner.Attributes & TypeAttributes.Sealed) == 0 || owner.BaseType.Kind != HandleKind.TypeReference ||
+                    names.GetTypeFromReference(md, (TypeReferenceHandle)owner.BaseType, 0) != "System.Object")
+                {
+                    return $"Spec.SameValues needs a sealed {layout.Owner} derived directly from object in the DLL.";
+                }
+
+                var seen = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var handle in owner.GetFields())
+                {
+                    var field = md.GetFieldDefinition(handle);
+                    if ((field.Attributes & FieldAttributes.Static) != 0) continue;
+                    var name = md.GetString(field.Name);
+                    if (!seen.Add(name) || !layout.Fields.TryGetValue(name, out var expected) ||
+                        field.DecodeSignature(qualified, null) != expected)
+                    {
+                        return $"Spec.SameValues found an extra, ambiguous or differently typed field {layout.Owner}::{name} in the DLL.";
+                    }
+                }
+
+                if (layout.Fields.Keys.FirstOrDefault(n => !seen.Contains(n)) is { } missing)
+                {
+                    return $"Spec.SameValues cannot find {layout.Owner}::{missing} in the DLL.";
+                }
+            }
+
+            return null;
+        }
+        catch (BadImageFormatException e)
+        {
+            return "Cannot read storage for Spec.SameValues: " + e.Message;
+        }
+    }
+
+    private sealed class NameProvider(MetadataReader metadata, bool qualified = false) : ISignatureTypeProvider<string, object?>
     {
         public string GetPrimitiveType(PrimitiveTypeCode typeCode) => typeCode switch
         {
@@ -393,7 +444,8 @@ public static class AssemblyInspector
             }
 
             var ns = reader.GetString(definition.Namespace);
-            return ns.Length == 0 ? name : ns + "." + name;
+            var prefix = qualified ? "[" + reader.GetString(reader.GetAssemblyDefinition().Name) + "]" : "";
+            return prefix + (ns.Length == 0 ? name : ns + "." + name);
         }
 
         public string GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
@@ -406,7 +458,8 @@ public static class AssemblyInspector
             }
 
             var ns = reader.GetString(reference.Namespace);
-            return ns.Length == 0 ? name : ns + "." + name;
+            var prefix = qualified ? "[" + Scope(reader, handle) + "]" : "";
+            return prefix + (ns.Length == 0 ? name : ns + "." + name);
         }
 
         public string GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind)

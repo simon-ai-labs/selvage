@@ -39,6 +39,11 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
             return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble), proof.Strategy, null, null);
         }
 
+        if (AssemblyInspector.StorageMismatch(image, bound.Storage) is { } mismatch)
+        {
+            return new ProofPlan(null, "", mismatch, null);
+        }
+
         var compares = bound.Observed.Any(o => o.Kind == IrObservationKind.Items);
         var named = bound.Observed.Concat(bound.Observed.SelectMany(o => o.Entries)).SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
         var program = ProgramExtractor.Extract(image, methodToken, named.Values,

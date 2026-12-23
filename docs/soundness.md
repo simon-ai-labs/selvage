@@ -60,9 +60,11 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
 - **Structural comparison depends on field discovery.** For [`Spec.SameValues`](structural-comparison.md),
-  the binder enumerates stored fields using Roslyn. Extraction resolves each selected field against
-  the assembly. The kernel checks the resulting condition, but cannot detect a field omitted by the
-  binder. Equal field values permit different sharing and say nothing about user-defined equality.
+  the binder enumerates stored fields using Roslyn. The contract digest includes each structural type
+  and its complete projected layout. Before generating or reusing a proof, the CLI independently
+  checks names and field types against all instance fields in the DLL, including empty classes.
+  A mismatch blocks the proof (SEL1101). The kernel still trusts metadata resolution and the
+  translation of those fields into the condition. Equal field values permit different sharing and say nothing about user-defined equality.
 - **A comparison of arrays defines its own meaning.** What `Spec.SameValues` says about two arrays is defined in `Rule.lean`, and arrays and
   their instructions in `Model.lean`; both are trusted ([ADR-10](adr/ADR-10-arrays-and-loops.md)). The loop theorem in `Loop.lean` is
   proven, and where a loop starts is only a guess that Lean checks.
