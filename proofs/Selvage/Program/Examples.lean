@@ -12,6 +12,16 @@ the model refuses.
 namespace Selvage.Program.Examples
 open Selvage Selvage.Program
 
+-- Only the first read of a field at a new location needs the alias condition.
+private def aliasCondition (reads : List (Loc × Nat)) : Term :=
+  match readBase (.arg 1) ⟨10, 1, .int64⟩ ⟨[], [], [], [], reads⟩ (fun _ _ => .done .tt) with
+  | .assume p _ => p
+  | _ => .ff
+
+example : aliasCondition [(.arg 0, 10), (.arg 1, 11)] =
+    .or (.not (.eq (.addr (.arg 1)) (.addr (.arg 0)))) (.eq (.field (.arg 1) 10) (.field (.arg 0) 10)) := by decide +kernel
+example : aliasCondition [(.arg 0, 10), (.arg 1, 10)] = .tt := by decide +kernel
+
 def cell : Kind := .ref (some 1)
 
 /-- 20 `Pair(a, b) { a.N = 1; b.N = 2; return a.N; }`, 21 `Sub()`, 22 `virtual Id()`, 23 its override in Sub, 24 `new Sub().Id()`,

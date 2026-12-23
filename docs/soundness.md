@@ -59,6 +59,10 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   the CIL model, and these runs are samples, not a proof.
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
+- **Structural comparison depends on field discovery.** For [`Spec.SameValues`](structural-comparison.md),
+  the binder enumerates stored fields using Roslyn. Extraction resolves each selected field against
+  the assembly. The kernel checks the resulting condition, but cannot detect a field omitted by the
+  binder. Equal field values permit different sharing and say nothing about user-defined equality.
 - **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor
   would refuse. What is needed is a `Spec.Requires`, and nobody checks it at the caller. A field that no clause mentions may change.
 - **One kernel pass.** The kernel checks each proof when Lean checks the proof file. There is no

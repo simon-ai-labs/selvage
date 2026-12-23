@@ -3,6 +3,11 @@
 As of: 2026-12-23, version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**Structural comparison (2026-12-23, not in the published `1.0.0`):** [`Spec.SameValues`](structural-comparison.md) and the
+sample Reconciliation. **The proof library changes:** a repeated read of a field before the call no longer repeats its alias
+conditions. The toolchain lock, the axioms, the program semantics and the obligation are unchanged. Sorting and walking through
+lists in the sample is tested at run time, not proven. The full acceptance run for this change is not recorded yet.
+
 **Name:** Until 2026-12-22 the project was called Sizzle, with the packages `Sizzle.*`, the command `sizzle` and the codes `SIZ…`.
 Nothing was published under that name. Records from before keep it: the [production readiness review](quality/production-readiness-review.md)
 and the tags `v0.1.0-pilot.1` and `v0.1.0-pilot.2`.

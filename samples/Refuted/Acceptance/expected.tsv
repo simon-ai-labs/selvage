@@ -78,6 +78,8 @@ Programs	System.Int64 Programs.Locals::Total(System.Int64,System.Int64,System.Bo
 Programs	System.Boolean Programs.Account::TryWithdraw(System.Int64)	proven	-	-
 Programs	System.Int32 Programs.Prices::Twice(System.Int32)	proven	-	-
 Programs	System.Int64 Programs.Prices::WithTax(System.Int64,System.Boolean)	proven	-	-
+Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
+Reconciliation	Reconciliation.Shipment Reconciliation.Comparison::Snapshot(Reconciliation.Shipment)	proven	-	-
 Refuted	System.Int64 Objects.Types.Money::Add(System.Int64,System.Int64)	refuted	Money.cs:18	a = 0, b = 1
 Refuted	System.Int64 Examples.Fees::AddFee(System.Int64)	refuted	Fees.cs:19	amount = 0
 Refuted	System.Int32 Objects.Collections.Ring::Advance(System.Int32,System.Int32)	refuted	Ring.cs:16	index = 0, last = 0
@@ -152,3 +154,5 @@ Refuted	System.Int64 Programs.Locals::Total(System.Int64,System.Int64,System.Boo
 Refuted	System.Boolean Programs.Account::TryWithdraw(System.Int64)	refuted	Account.cs:47	this = new, this._balance = 1, amount = 1
 Refuted	System.Int32 Programs.Prices::Twice(System.Int32)	refuted	Prices.cs:82	value = -1000
 Refuted	System.Int64 Programs.Prices::WithTax(System.Int64,System.Boolean)	refuted	Prices.cs:69	net = 0, reduced = true
+Refuted	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	refuted	Comparison.cs:19	a = new, a.Sku = -2, a.Units = 2, a.UnitCents = 4611686018427387903, b = new, b.Sku = -2, b.Units = 2, b.UnitCents = 7
+Refuted	Reconciliation.Shipment Reconciliation.Comparison::Snapshot(Reconciliation.Shipment)	refuted	Comparison.cs:34	order = new, order.OrderId = 0, order.First = new, order.First.Sku = 0, order.First.Units = 0, order.First.UnitCents = 0, order.Second = new, order.Second.Sku = 0, order.Second.Units = 0, order.Second.UnitCents = 0

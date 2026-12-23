@@ -75,6 +75,14 @@ namespace Selvage
         /// call. Outside a clause it would be an ordinary call; Selvage reports it as an error there.
         /// </summary>
         public static T Old<T>(T value) => value;
+
+        /// <summary>
+        /// Only in Requires or Ensures. Compare the stored instance fields of two sealed objects
+        /// recursively, including private fields. Two null references match. Use Old on either
+        /// operand for its entry state. This marker has no runtime implementation.
+        /// </summary>
+        public static bool SameValues<T>(T? left, T? right) where T : class
+            => throw new InvalidOperationException("Spec.SameValues belongs in a Selvage contract.");
     }
 }
 

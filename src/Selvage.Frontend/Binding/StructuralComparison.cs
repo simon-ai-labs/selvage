@@ -1,0 +1,89 @@
+using System.Collections.Generic;
+using System.Linq;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.Operations;
+using Selvage.Frontend.Ir;
+
+namespace Selvage.Frontend.Binding
+{
+    internal sealed partial class ObjectTranslator
+    {
+        // Bound the expanded tree, not just its depth. Repeated fields of the same type can
+        // otherwise double the contract at every level, even without a cycle.
+        private const int MaxComparisonFields = 128;
+
+        private IrExpr? SameValues(IInvocationOperation call)
+        {
+            var remaining = MaxComparisonFields;
+            var path = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+            if (Operand(call.Arguments[0].Value) is not { } left || Operand(call.Arguments[1].Value) is not { } right)
+            {
+                return null;
+            }
+
+            return Expand(call.TargetMethod.TypeArguments[0], left, right);
+
+            IrExpr? Expand(ITypeSymbol type, IrPlace a, IrPlace b)
+            {
+                if (ContractBinder.MapType(type) is { } scalar &&
+                    (type.TypeKind != TypeKind.Enum || SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, _method.ContainingAssembly)))
+                {
+                    return IrExpr.Binary(IrOp.Eq, IrType.Bool, false,
+                        Observe(IrObservation.Value(a, scalar)), Observe(IrObservation.Value(b, scalar)));
+                }
+
+                if (!ContractBinder.IsObjectClass(type, _method.ContainingAssembly) || !type.IsSealed ||
+                    type.BaseType?.SpecialType != SpecialType.System_Object || !path.Add(type))
+                {
+                    Unsupported(call.Syntax, "Spec.SameValues needs a finite tree of sealed classes without a custom base, found " + type.ToDisplayString());
+                    return null;
+                }
+
+                // Field-like events and captured primary parameters can have hidden storage.
+                var members = type.GetMembers();
+                if (members.Any(m => m is IEventSymbol && !m.IsStatic) ||
+                    type.DeclaringSyntaxReferences.Any(r => r.GetSyntax() is ClassDeclarationSyntax { ParameterList: { } }))
+                {
+                    Unsupported(call.Syntax, "Spec.SameValues on a class with events or a primary constructor: " + type.Name);
+                    return null;
+                }
+
+                var firstNull = Observe(IrObservation.IsNull(a));
+                var secondNull = Observe(IrObservation.IsNull(b));
+                var both = IrExpr.Unary(IrOp.Not, IrType.Bool, false, secondNull);
+                foreach (var field in members.OfType<IFieldSymbol>().Where(f => !f.IsStatic).OrderBy(f => f.MetadataName, System.StringComparer.Ordinal))
+                {
+                    if (--remaining < 0)
+                    {
+                        Unsupported(call.Syntax, "Spec.SameValues expands to more than 128 instance fields");
+                        return null;
+                    }
+
+                    var name = new IrField(ContractBinder.MetadataName(field.ContainingType), field.MetadataName);
+                    if (Expand(field.Type, a.Then(name), b.Then(name)) is not { } equal)
+                    {
+                        return null;
+                    }
+
+                    both = IrExpr.Binary(IrOp.And, IrType.Bool, false, both, equal);
+                }
+
+                path.Remove(type);
+                return IrExpr.Cond(IrType.Bool, firstNull, secondNull, both);
+            }
+        }
+
+        // A bare parameter always has its entry identity. Its fields, however, must use
+        // the heap selected by this operand, independently of the other side.
+        private IrPlace? Operand(IOperation op)
+        {
+            if (ContractBinder.Unwrap(op) is IInvocationOperation call && IsOld(call))
+            {
+                return Old(call, () => Operand(call.Arguments[0].Value));
+            }
+
+            return PlaceOf(op) is { } place ? new IrPlace(place.Root, place.Fields, _old) : null;
+        }
+    }
+}
