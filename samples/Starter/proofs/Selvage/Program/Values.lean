@@ -18,9 +18,12 @@ noncomputable def SVal.den (E : Env) : SVal → Value
   | .loc l => .ref (E.loc l)
   | .new n => .ref (some (E.world.heap.length + n))
   | .code m => .code m
+  | .size t => .size (E.int t).toNat
+  | .junk n => E.junk n
 
-/-- The reference names nothing, or an object from before the call that fits its class. -/
-def Env.Knows (E : Env) (l : Loc) : Prop := Refers E.image E.world.heap (locClass E.image E.params l) (E.loc l)
+/-- The reference names nothing, or an object from before the call that fits its class, or an array of its type. -/
+def Env.Knows (E : Env) (l : Loc) : Prop := Refers E.image E.world.heap (locClass E.image E.params l) (E.loc l) ∧
+  ∀ k, locElem E.image E.params l = some k → ∀ a, E.loc l = some a → ∃ items, E.world.heap[a]? = some (.array k items)
 
 /-- The term stays in the range of its type, and the object exists; `n` is the number of new objects. -/
 def SVal.Ok (E : Env) (n : Nat) : SVal → Prop
@@ -28,6 +31,7 @@ def SVal.Ok (E : Env) (n : Nat) : SVal → Prop
   | .i64 t => In64 (E.int t)
   | .loc l => E.Knows l
   | .new m => m < n
+  | .size t => 0 ≤ E.int t ∧ E.int t ≤ 0x7FFFFFC7
   | _ => True
 
 def AllOk (E : Env) (n : Nat) (vs : List SVal) : Prop := ∀ v ∈ vs, v.Ok E n
@@ -38,7 +42,7 @@ theorem AllOk.mono {n m : Nat} {vs : List SVal} (h : AllOk E n vs) (hm : n ≤ m
   fun v hv => (h v hv).mono hm
 
 theorem Env.Knows.lt {l : Loc} (h : E.Knows l) {a : Nat} (ha : E.loc l = some a) : a < E.world.heap.length := by
-  obtain ⟨o, ho, _⟩ := h a ha
+  obtain ⟨o, ho, _⟩ := h.1 a ha
   exact (List.getElem?_eq_some_iff.mp ho).1
 
 theorem isNull_iff (l : Loc) : E.prop (isNull l) ↔ E.loc l = none := by

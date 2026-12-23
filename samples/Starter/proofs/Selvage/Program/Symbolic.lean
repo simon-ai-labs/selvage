@@ -22,6 +22,10 @@ inductive SVal where
   | loc (l : Loc)
   | new (index : Nat)
   | code (method : Nat)
+  /-- The length of an array before `conv.i4`. -/
+  | size (t : Term)
+  /-- A slot whose value does not matter. No instruction uses it; a store replaces it. -/
+  | junk (slot : Nat)
   deriving DecidableEq, Repr
 
 inductive SObj where
@@ -82,7 +86,7 @@ def zeroTerm : SVal → Option Term
   | .null => some .tt
   | .new _ => some .ff
   | .loc l => some (isNull l)
-  | .code _ => none
+  | .code _ | .size _ | .junk _ => none
 
 /-- Identity of references. -/
 def sameTerm : SVal → SVal → Option Term
@@ -166,6 +170,7 @@ def acceptTerm : Kind → SVal → Option Term
   | .int32, .i32 _ => some .tt
   | .int64, .i64 _ => some .tt
   | .ref _, .null | .ref _, .loc _ | .ref _, .new _ => some .tt
+  | .array _, .null | .array _, .loc _ => some .tt
   | _, _ => none
 
 def acceptAllTerm : List Kind → List SVal → Option Term
@@ -178,13 +183,23 @@ def acceptAllTerm : List Kind → List SVal → Option Term
 def szero : Kind → SVal
   | .bool | .int32 => .i32 (.lit 0)
   | .int64 => .i64 (.lit 0)
-  | .ref _ => .null
+  | .ref _ | .array _ => .null
   | .other => .code 0
 
 /-! ## Objects -/
 
 section
 variable (i : Image) (params : List Kind)
+
+/-- The type of the entries of an array from before the call. -/
+def locElem : Loc → Option Kind
+  | .arg n => match params[n]? with
+    | some (.array k) => some k
+    | _ => none
+  | .field _ f => match i.field f with
+    | some ⟨_, _, .array k⟩ => some k
+    | _ => none
+  | _ => none
 
 /-- The declared class of a reference from before the call. -/
 def locClass : Loc → Option Nat
@@ -198,6 +213,9 @@ def locClass : Loc → Option Nat
     | some (.instance c) => some c
     | _ => none
   | .target _ => none
+  | .item l => match locElem i params l with
+    | some (.ref c) => c
+    | _ => none
 
 /-- The same field of the same object has one value. -/
 def congruence (reads : List (Loc × Nat)) (l : Loc) (f : Nat) (x : Loc → Term) : Term :=
@@ -222,7 +240,7 @@ def readBase (l : Loc) (f : Field) (w : SWorld) (k : SVal → SWorld → VC) : V
   | .int32 => .assume (same (.field · f.token)) (.assume (Term.fits32 (.field l f.token)) (k (.i32 (.field l f.token)) w'))
   | .int64 => .assume (same (.field · f.token)) (.assume (Term.fits64 (.field l f.token)) (k (.i64 (.field l f.token)) w'))
   | .ref _ => .assume (same fun l => .addr (.field l f.token)) (.assume (.le (.lit (-1)) (.addr (.field l f.token))) (k (.loc (.field l f.token)) w'))
-  | .other => .fail
+  | .array _ | .other => .fail
 
 /-- The value after these stores. -/
 def readOld (l : Loc) (f : Field) (writes : List (Loc × Nat × SVal)) (w : SWorld) (k : SVal → SWorld → VC) : VC :=
@@ -318,6 +336,28 @@ def switchVC (t : Term) (n : Nat) (targets : List Nat) (next : Nat) (w : SWorld)
   | [] => k next w
   | target :: rest => branch (t.mkEq (.lit n)) w fun b w => if b then k target w else switchVC t (n + 1) rest next w k
 
+/-- `Array.MaxLength`. -/
+def lengthTerm (l : Loc) : Term := .and (.le (.lit 0) (.len l)) (.le (.len l) (.lit 0x7FFFFFC7))
+
+/-- The entry at the current position, with what its type says about it. -/
+def itemValue (l : Loc) : Kind → Option (SVal × Term)
+  | .int32 => some (.i32 (.item l), Term.fits32 (.item l))
+  | .int64 => some (.i64 (.item l), Term.fits64 (.item l))
+  | .ref _ => some (.loc (.item l), .le (.lit (-1)) (.addr (.item l)))
+  | _ => none
+
+/-- Reads an entry. The index has to be the current position of a loop. -/
+def elementVC (k : Kind) (stack : List SVal) (w : SWorld) (goOn : SVal → List SVal → SWorld → VC) : VC :=
+  match stack with
+  | .i32 .index :: .loc l :: s => match locElem p.image params l with
+    | some e => match itemValue l e with
+      | some (v, known) => match acceptTerm k v with
+        | some .tt => nonNull (.loc l) w fun w => .need (.lt .index (.len l)) (.assume known (goOn v s w))
+        | _ => .fail
+      | none => .fail
+    | none => .fail
+  | _ => .fail
+
 def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame → SWorld → VC)
     (call : SFrame → SWorld → SFrame → Option SVal → VC) (ret : Option SVal → SWorld → VC) : VC :=
   let go (pc : Nat) (stack : List SVal) (w : SWorld) : VC := goOn { f with pc := pc, stack := stack } w
@@ -372,7 +412,16 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
   | .convI4 => match f.stack with
     | .i32 a :: s => go next (.i32 a :: s) w
     | .i64 a :: s => go next (.i32 a.mkWrap32 :: s) w
+    | .size t :: s => go next (.i32 t :: s) w
     | _ => .fail
+  | .ldlen => match f.stack with
+    | .loc l :: s => match locElem p.image params l with
+      | some _ => nonNull (.loc l) w fun w => .assume (lengthTerm l) (go next (.size (.len l) :: s) w)
+      | none => .fail
+    | _ => .fail
+  | .ldelemI4 => elementVC params p .int32 f.stack w fun v s w => go next (v :: s) w
+  | .ldelemI8 => elementVC params p .int64 f.stack w fun v s w => go next (v :: s) w
+  | .ldelemRef => elementVC params p (.ref none) f.stack w fun v s w => go next (v :: s) w
   | .convOvfI4 => match f.stack with
     | .i32 a :: s => go next (.i32 a :: s) w
     | .i64 a :: s => need a.fits32 (go next (.i32 a :: s) w)
@@ -580,7 +629,7 @@ def start : List Kind → Nat → Option (List SVal × Term)
       | .bool => some (.i32 (.flag (.eq (.arg n) (.lit 1))) :: vs, (Term.and (.le (.lit 0) (.arg n)) (.le (.arg n) (.lit 1))).mkAnd known)
       | .int32 => some (.i32 (.arg n) :: vs, (Term.fits32 (.arg n)).mkAnd known)
       | .int64 => some (.i64 (.arg n) :: vs, (Term.fits64 (.arg n)).mkAnd known)
-      | .ref _ => some (.loc (.arg n) :: vs, (Term.le (.lit (-1)) (.addr (.arg n))).mkAnd known)
+      | .ref _ | .array _ => some (.loc (.arg n) :: vs, (Term.le (.lit (-1)) (.addr (.arg n))).mkAnd known)
       | .other => none
 
 def scalarResult : Option Kind → Option SVal → Option (Option (Ty × Term))
@@ -597,7 +646,7 @@ def thisTerm (isStatic : Bool) : List SVal → Term
 /-- Everything that is left to show for the rule. -/
 def conditions (c : Contract) (p : Program) (fuel : Nat) : VC :=
   match start c.params 0, p.image.method p.image.entry with
-  | some (args, known), some m =>
+  | some (args, known), some m => if c.items.isEmpty = false then .fail else
     .assume known (.assume (thisTerm m.isStatic args) (
       observeAll c.params p args none c.observe ⟨[], [], [], learn [] (thisTerm m.isStatic args) true, []⟩ fun env w =>
         match translate env none c.requires with

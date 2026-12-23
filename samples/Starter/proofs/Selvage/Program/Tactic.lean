@@ -1,11 +1,12 @@
-import Selvage.Program.Conditions
+import Selvage.Program.Loop
 
 /-!
 # The standard proof about a program (ADR-05)
 
 `sel_program n` proves `Contract.Obligation` for an image. It runs `conditions` and lets the
 kernel check that the result is what that function yields. What is left is linear
-integer arithmetic for `omega`. `n` bounds the number of instructions on one path. There is no search and no other strategy: a statement
+integer arithmetic for `omega`. For a rule that compares two arrays it guesses a `Loop` from the body and does the same with
+`enterLoop` and `aroundLoop`. `n` bounds the number of instructions on one path. There is no search and no other strategy: a statement
 `omega` does not decide stays as an open goal.
 -/
 
@@ -55,6 +56,100 @@ elab "sel_unknowns" : tactic => withMainContext do
   let (_, goal) ← goal.generalize (atoms.map fun e => { expr := e, xName? := some `x })
   replaceMainGoal [goal]
 
+/-! ## The loop of a body
+
+What stands here is a guess and proves nothing: `loop_sound` asks for the conditions of whatever `Loop` comes out. The slots at an
+arrival are not visible from outside a `VC`, so the runs below write them into the goal of the arrival. -/
+
+private def packSlot : SVal → Term
+  | .i32 t => .eq t .tt
+  | .i64 t => .lt t .tt
+  | .null => .tt
+  | .loc l => .not (.addr l)
+  | _ => .ff
+
+private def pack (g : SFrame) (w : SWorld) : VC :=
+  let list (ts : List Term) := ts.foldr Term.and .tt
+  .done (.and (list (g.args.map packSlot)) (.and (list (g.locals.map packSlot)) (list (w.path.map fun e => if e.2 then e.1 else .not e.1))))
+
+private def unpackList : Term → List Term
+  | .and a b => a :: unpackList b
+  | _ => []
+
+/-- The number of a slot whose value is not known. -/
+private def unpackSlot (n : Nat) : Term → SVal
+  | .eq t .tt => .i32 t
+  | .lt t .tt => .i64 t
+  | .tt => .null
+  | .not (.addr l) => .loc l
+  | _ => .junk n
+
+private def unpack : Term → Option (List SVal × List SVal × List Term)
+  | .and a (.and l f) =>
+    let args := (unpackList a).mapIdx unpackSlot
+    some (args, (unpackList l).mapIdx fun i t => unpackSlot (args.length + i) t, unpackList f)
+  | _ => none
+
+private partial def arrivals : VC → List (List SVal × List SVal × List Term)
+  | .done t => (unpack t).toList
+  | .fail => []
+  | .need _ r | .assume _ r => arrivals r
+  | .fork _ a b => arrivals a ++ arrivals b
+
+private def targets : Instr → List Nat
+  | .core (.br t) | .core (.brfalse t) | .core (.brtrue t) | .core (.bcmp _ t) | .bcmpUn _ t => [t]
+  | .switch ts => ts
+  | _ => []
+
+/-- Where a loop may begin: the targets of jumps into the range of a backward jump, first those from outside. -/
+private def heads (code : List (Nat × Instr × Nat)) : List Nat :=
+  let jumps := code.flatMap fun (pc, i, _) => (targets i).map (pc, ·)
+  let back := jumps.filter fun (pc, t) => t ≤ pc
+  (back.flatMap fun (last, first) => (jumps.filter fun (pc, t) => (pc < first || last < pc) && first ≤ t && t ≤ last).map (·.2) ++ [first]).eraseDups
+
+/-- What an arrival at the position `next` leaves of a slot. -/
+private def settle (n : Nat) (want got : SVal) : SVal :=
+  match want with
+  | .i32 .index => match got with
+    | .i32 .index => .i32 (.lit 0)
+    | .i32 (.wrap32 (.add .index (.lit 1))) | .i32 (.add .index (.lit 1)) => want
+    | _ => .junk n
+  | .junk _ => want
+  | _ => if want = got ∧ want.fixed then want else .junk n
+
+private def settleAll (offset : Nat) (wants gots : List SVal) : List SVal :=
+  (wants.zip gots).mapIdx fun i (w, g) => settle (offset + i) w g
+
+/-- Runs one pass until the slots no longer change. Every round changes a slot, and no slot changes more than twice. -/
+private def settled (run : Loop → List (List SVal × List SVal × List Term)) : Nat → Loop → Loop
+  | 0, L => L
+  | n + 1, L =>
+    let next := (run L).foldl (fun L (a, l, _) => { L with args := settleAll 0 L.args a, locals := settleAll L.args.length L.locals l }) L
+    if next.args = L.args ∧ next.locals = L.locals then L else settled run n next
+
+private def guessAt (c : Contract) (p : Program) (fuel head : Nat) : Option Loop := do
+  let (args, _) ← start c.params 0
+  let m ← p.image.method p.image.entry
+  let code ← assoc p.codes p.image.entry
+  let first := arrivals (enterVC p p.image.entry args fun f => runToVC c.params p head fuel f ⟨[], [], [], [], []⟩ pack fun _ _ => .fail)
+  let (a, l, facts) :: more := first | none
+  -- A slot that holds zero may count. Whatever depends on the way to the loop is not known.
+  let count := fun v => if v = .i32 (.lit 0) then .i32 .index else v
+  let agree := fun (offset : Nat) (vs : List SVal) (others : List (List SVal)) => vs.mapIdx fun i v =>
+    if v.fixed ∧ others.all (·[i]? = some v) then count v else .junk (offset + i)
+  let L : Loop := {
+    head := head
+    args := agree 0 a (more.map (·.1))
+    locals := agree a.length l (more.map (·.2.1))
+    facts := facts.filter fun t => t.fixed && more.all (·.2.2.contains t) }
+  let pass := fun (L : Loop) => arrivals (runToVC c.params p head fuel ⟨m, code, L.args, L.locals, [], head⟩
+    ⟨[], [], [], learnAll [] L.facts, []⟩ pack fun _ _ => .fail)
+  return settled pass (2 * (a.length + l.length)) L
+
+def guessLoop (c : Contract) (p : Program) (fuel : Nat) : Option Loop := do
+  let code ← assoc p.codes p.image.entry
+  (heads code.instrs).findSome? (guessAt c p fuel)
+
 /-! ## Reading a rule
 
 `conditions` runs in the tactic, so the contract and the image have to be there as values. They are read out of
@@ -101,13 +196,15 @@ partial def getList {α : Type} [FromData α] : Data → Option (List α)
   | _ => none
 instance {α : Type} [FromData α] : FromData (List α) := ⟨getList⟩
 
-instance : FromData Kind := ⟨fun
+partial def getKind : Data → Option Kind
   | .node ``Kind.bool _ => some .bool
   | .node ``Kind.int32 _ => some .int32
   | .node ``Kind.int64 _ => some .int64
   | .node ``Kind.ref [c] => (get c).map .ref
+  | .node ``Kind.array [k] => (getKind k).map .array
   | .node ``Kind.other _ => some .other
-  | _ => none⟩
+  | _ => none
+instance : FromData Kind := ⟨getKind⟩
 instance : FromData Field := ⟨fun
   | .node ``Field.mk [t, o, k] => return ⟨← get t, ← get o, ← get k⟩
   | _ => none⟩
@@ -172,8 +269,11 @@ instance : FromData Observation := ⟨fun
   | .node ``Observation.isNull [p] => return .isNull (← get p)
   | .node ``Observation.same [p, q] => return .same (← get p) (← get q)
   | _ => none⟩
+instance : FromData Items := ⟨fun
+  | .node ``Items.mk [l, r, o, s] => return ⟨← get l, ← get r, ← get o, ← get s⟩
+  | _ => none⟩
 instance : FromData Contract := ⟨fun
-  | .node ``Contract.mk [p, r, o, q, e] => return ⟨← get p, ← get r, ← get o, ← get q, ← get e⟩
+  | .node ``Contract.mk [p, r, o, i, q, e] => return ⟨← get p, ← get r, ← get o, ← get i, ← get q, ← get e⟩
   | _ => none⟩
 
 private def readValue {α : Type} [FromData α] (e : Lean.Expr) : MetaM α := do
@@ -199,10 +299,22 @@ deriving instance ToExpr for Static
 deriving instance ToExpr for Image
 deriving instance ToExpr for Code
 deriving instance ToExpr for Program
+deriving instance ToExpr for SVal
+deriving instance ToExpr for Loop
 
 /-- `rfl` for a closed equation, left to the kernel. -/
 private def byKernel (statement value : Lean.Expr) : MetaM Lean.Expr := do
   mkExpectedTypeHint (← mkEqRefl value) statement
+
+/-- `∀ E, (conds E).holds E` for the value of `conds`, which does not depend on `E`. -/
+private def withConditions (conds : Lean.Expr) (value : VC) (proof : Lean.Expr → Lean.Expr → MetaM Lean.Expr) : MetaM (Lean.Expr × MVarId) := do
+  let vc := toExpr value
+  let hvc ← byKernel (← mkEq conds vc) vc
+  let holds ← withLocalDeclD `E (mkConst ``Env) fun E => do mkForallFVars #[E] (← mkAppM ``VC.holds #[E, vc])
+  let goal ← mkFreshExprMVar holds
+  return (← proof hvc goal, goal.mvarId!)
+
+theorem holds_of_eq {a b : VC} (h : a = b) (hb : ∀ E, b.holds E) : ∀ E, a.holds E := h ▸ hb
 
 elab "sel_conditions " fuel:num : tactic => withMainContext do
   let goal ← getMainGoal
@@ -213,16 +325,32 @@ elab "sel_conditions " fuel:num : tactic => withMainContext do
   let some decoded := load image | throwError "the body does not decode"
   let loaded ← mkAppM ``load #[body]
   let program := toExpr decoded
-  let conds ← mkAppM ``conditions #[contract, program, mkRawNatLit fuel.getNat]
-  let vc := toExpr (conditions rule decoded fuel.getNat)
+  let steps := mkRawNatLit fuel.getNat
   let hload ← byKernel (← mkEq loaded (← mkAppM ``Option.some #[program])) (← mkAppM ``Option.some #[program])
-  let hvc ← byKernel (← mkEq conds vc) vc
-  let proof ← mkAppOptM ``obligation' #[contract, body, program, mkRawNatLit fuel.getNat, vc, hload]
-  let (args, _, _) ← forallMetaTelescope (← inferType proof)
-  let [valid, types, conditions, rest] := args.toList | throwError "unexpected statement"
-  conditions.mvarId!.assign hvc
-  goal.assign (mkAppN proof args)
-  replaceMainGoal [valid.mvarId!, types.mvarId!, rest.mvarId!]
+  if rule.items.isEmpty then
+    let conds ← mkAppM ``conditions #[contract, program, steps]
+    let vc := toExpr (conditions rule decoded fuel.getNat)
+    let hvc ← byKernel (← mkEq conds vc) vc
+    let proof ← mkAppOptM ``obligation' #[contract, body, program, steps, vc, hload]
+    let (args, _, _) ← forallMetaTelescope (← inferType proof)
+    let [valid, types, conditions, rest] := args.toList | throwError "unexpected statement"
+    conditions.mvarId!.assign hvc
+    goal.assign (mkAppN proof args)
+    replaceMainGoal [valid.mvarId!, types.mvarId!, rest.mvarId!]
+  else
+    let some guess := guessLoop rule decoded fuel.getNat | throwError "the body has no loop the proof can follow"
+    let loop := toExpr guess
+    let part := fun (name : Name) (value : VC) => do
+      withConditions (← mkAppM name #[contract, program, steps, loop]) value fun h g => mkAppM ``holds_of_eq #[h, g]
+    let (enter, first) ← part ``enterLoop (enterLoop rule decoded fuel.getNat guess)
+    let (around, second) ← part ``aroundLoop (aroundLoop rule decoded fuel.getNat guess)
+    let proof ← mkAppOptM ``loop_obligation #[contract, body, program, steps, loop, hload]
+    let (args, _, _) ← forallMetaTelescope (← inferType proof)
+    let [valid, types, enters, passes] := args.toList | throwError "unexpected statement"
+    enters.mvarId!.assign enter
+    passes.mvarId!.assign around
+    goal.assign (mkAppN proof args)
+    replaceMainGoal [valid.mvarId!, types.mvarId!, first, second]
 
 /-- One path after the other. -/
 macro "sel_paths" : tactic => `(tactic|
@@ -234,12 +362,13 @@ macro "sel_program " fuel:num : tactic => `(tactic| (
   sel_conditions $fuel
   · decide +kernel
   · decide +kernel
-  · intro E
+  all_goals (
+    intro E
     simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite,
       true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
       true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
     try sel_unknowns
     sel_paths
-    all_goals try omega))
+    all_goals try omega)))
 
 end Selvage.Program

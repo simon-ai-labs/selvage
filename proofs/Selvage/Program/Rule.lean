@@ -35,10 +35,21 @@ inductive Observation where
   | same (left right : Place)
   deriving DecidableEq, Repr
 
+/-- The comparison of two arrays entry by entry. `observe` and `same` say when two entries are the same: there, argument 0 is
+    the entry of `left` and argument 1 the entry of `right` at the same position. -/
+structure Items where
+  left : Place
+  right : Place
+  observe : List Observation
+  same : Expr
+  deriving Repr
+
+/-- The expressions see the values of `observe`, followed by those of `items`. -/
 structure Contract where
   params : List Kind
   returns : Option Kind
   observe : List Observation
+  items : List Items := []
   requires : Expr
   ensures : Expr
 
@@ -81,6 +92,27 @@ def Observation.read (i : Image) (v : View) : Observation → Val
     | some (.ref a), some (.ref b) => .bool (decide (a = b))
     | _, _ => missing .bool
 
+/-- Two entries are the same if the expression has a value, and that value is `true`. -/
+def Items.entries (i : Image) (v : View) (c : Items) (x y : Value) : Bool :=
+  match eval (c.observe.map (·.read i { v with args := [x, y], result := none })) none c.same with
+  | .ok (.bool b) => b
+  | _ => false
+
+/-- True for two null references, and for two arrays of the same length whose entries are the same at every position. -/
+def Items.read (i : Image) (v : View) (c : Items) : Val :=
+  match c.left.at i v, c.right.at i v with
+  | some (.ref none), some (.ref none) => .bool true
+  | some (.ref none), some (.ref (some _)) | some (.ref (some _)), some (.ref none) => .bool false
+  | some (.ref (some a)), some (.ref (some b)) =>
+    match (if c.left.old then v.before else v.after)[a]?, (if c.right.old then v.before else v.after)[b]? with
+    | some (.array _ xs), some (.array _ ys) => .bool (xs.length == ys.length && (xs.zip ys).all fun e => c.entries i v e.1 e.2)
+    | _, _ => missing .bool
+  | _, _ => missing .bool
+
+/-- The values the expressions of a contract see. -/
+def Contract.read (c : Contract) (i : Image) (v : View) : List Val :=
+  c.observe.map (·.read i v) ++ c.items.map (·.read i v)
+
 def resultVal : Option Kind → Option Value → Option Val
   | some .bool, some v => toVal .bool v
   | some .int32, some v => toVal .int32 v
@@ -103,6 +135,7 @@ def HasKind (i : Image) (heap : List Obj) : Kind → Value → Prop
   | .int32, v => ∃ b, v = .num (.i32 b)
   | .int64, v => ∃ b, v = .num (.i64 b)
   | .ref cls, v => ∃ r, v = .ref r ∧ Refers i heap cls r
+  | .array elem, v => ∃ r, v = .ref r ∧ ∀ a, r = some a → ∃ items, heap[a]? = some (.array elem items)
   | .other, _ => True
 
 def Static.Ok (i : Image) (heap : List Obj) : Static → Value → Prop
@@ -115,6 +148,9 @@ def Static.Ok (i : Image) (heap : List Obj) : Static → Value → Prop
 structure World.Ok (i : Image) (w : World) : Prop where
   fields : ∀ (a : Nat) (exact : Option Nat) (types : List Nat) (values : Nat → Value), w.heap[a]? = some (.inst exact types values) →
     ∀ f ∈ i.fields, HasKind i w.heap f.kind (values f.token)
+  /-- `Array.MaxLength`: the runtime makes no longer array (`CORINFO_Array_MaxLength`). -/
+  arrays : ∀ (a : Nat) (elem : Kind) (items : List Value), w.heap[a]? = some (.array elem items) →
+    items.length ≤ 0x7FFFFFC7 ∧ ∀ v ∈ items, HasKind i w.heap elem v
   statics : ∀ (t : Nat) (s : Static), assoc i.statics t = some s → s.Ok i w.heap (w.statics t)
 
 inductive ArgsOk (i : Image) (heap : List Obj) : List Kind → List Value → Prop where
@@ -125,9 +161,9 @@ inductive ArgsOk (i : Image) (heap : List Obj) : List Kind → List Value → Pr
 def Holds (c : Contract) (p : Program) : Prop :=
   ∀ (args : List Value) (w : World), w.Ok p.image → ArgsOk p.image w.heap c.params args →
     ((p.image.method p.image.entry).any (!·.isStatic) = true → args.head? ≠ some (.ref none)) →
-    Selvage.Holds (c.observe.map (·.read p.image ⟨args, w.heap, w.heap, none⟩)) none c.requires →
+    Selvage.Holds (c.read p.image ⟨args, w.heap, w.heap, none⟩) none c.requires →
     ∃ frame fuel v w', enter p p.image.entry args = some frame ∧ run p fuel frame w = .returned v w' ∧
-      Selvage.Holds (c.observe.map (·.read p.image ⟨args, w.heap, w'.heap, v⟩)) (resultVal c.returns v) c.ensures
+      Selvage.Holds (c.read p.image ⟨args, w.heap, w'.heap, v⟩) (resultVal c.returns v) c.ensures
 
 /-- The required type of a rule about a program: the bodies decode within the profile, every path of every method is valid
     code, the method has the types of the contract, and it satisfies the contract. -/
