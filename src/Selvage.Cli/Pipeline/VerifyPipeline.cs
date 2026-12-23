@@ -847,6 +847,30 @@ public static class VerifyPipeline
             };
         }
 
+        if (o.Probe && !verified.Value.Report.Verified && plan.Strategy == ProofPlan.ProgramStrategy && bound!.Target.IsScalar)
+        {
+            // The search found nothing and neither did the prover. A solver may know an input that ties the parameters together; the DLL decides whether it counts.
+            var question = Path.Combine(jobDirectory, "question.lean");
+            try
+            {
+                await File.WriteAllTextAsync(question, LeanEmitter.Question(hull), ct).ConfigureAwait(false);
+                var answer = Prober.Suggested(await runner.AskAsync(o.ProofRoot, question, ct).ConfigureAwait(false), bound.Target.Parameters);
+                if (answer is not null && Prober.InDomain(bound, answer))
+                {
+                    var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : parameters![i].ToString()).ToList();
+                    var (outcomes, _) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, [answer], jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
+                    if (outcomes is not null && Prober.Judge(bound, parameters!, returns, [], [answer], outcomes).Counterexample is { } found)
+                    {
+                        return evidence with { Observations = evidence.Observations! with { CandidatesTried = evidence.Observations.CandidatesTried + 1, InDomain = evidence.Observations.InDomain + 1, Counterexample = found with { Source = "sat-solver" } } };
+                    }
+                }
+            }
+            finally
+            {
+                File.Delete(question);
+            }
+        }
+
         if (verified.Value.Report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
         {
             evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, jobDirectory, ct).ConfigureAwait(false) };

@@ -1,3 +1,4 @@
+using Selvage.Backend.Lean;
 using Selvage.Cli.Pipeline;
 using Selvage.Frontend.Ir;
 
@@ -48,5 +49,20 @@ public sealed class SmallRangesTests
     {
         var rule = Rule(And(Is(IrOp.Ge, P(0), N(10)), Is(IrOp.Lt, P(0), N(60))), IrType.Int32);
         CollectionAssert.AreEqual(Enumerable.Range(10, 50).Select(n => n.ToString()).ToList(), Prober.Candidates(rule, []).Select(c => c[0]).ToList());
+    }
+
+    [TestMethod]
+    public void AnswerOfTheSolverIsReadAsAnInput()
+    {
+        const string said = """{"severity":"error","data":"The prover found a counterexample, consider the following assignment:\ninput0 = 18446744073709551615#64\ninput2 = 1#64\n"}""";
+        var answer = LeanRunner.Assignment(said);
+        IrType[] types = [IrType.Int64, IrType.Int32, IrType.Bool];
+        CollectionAssert.AreEqual(new[] { "-1", "0", "true" }, Prober.Suggested(answer, types)!.ToList());
+        Assert.IsNull(Prober.Suggested(LeanRunner.Assignment(said.Replace("18446744073709551615", "4294967296", StringComparison.Ordinal)), [IrType.Int32]), "No value of the type.");
+        Assert.IsNull(Prober.Suggested(new Dictionary<int, ulong> { [0] = 2 }, [IrType.Bool]));
+        foreach (var other in new[] { "", "no json", """{"severity":"error","data":"The SAT solver timed out"}""", said.Replace("18446744073709551615", "99999999999999999999", StringComparison.Ordinal) })
+        {
+            Assert.IsNull(Prober.Suggested(LeanRunner.Assignment(other), types), other);
+        }
     }
 }

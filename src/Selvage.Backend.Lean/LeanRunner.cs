@@ -178,6 +178,33 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             && axioms.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).All(allowedAxioms.Contains);
     }
 
+    /// <summary>
+    /// The assignment that the SAT solver of Lean names for the question in the file, by position of the input. Empty for every other outcome: no answer is not
+    /// an answer.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<int, ulong>> AskAsync(string proofRoot, string file, CancellationToken ct = default)
+    {
+        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false);
+        return p is { Started: true, TimedOut: false } ? Assignment(p.StandardOutput) : new Dictionary<int, ulong>();
+    }
+
+    [GeneratedRegex(@"^input(\d{1,3}) = (\d{1,20})#64$", RegexOptions.Multiline)]
+    private static partial Regex AssignedInput();
+
+    /// <summary>The assignment in the output of Lean.</summary>
+    public static IReadOnlyDictionary<int, ulong> Assignment(string output)
+    {
+        try
+        {
+            var found = Messages(output).Select(m => Text(m, "data") ?? "").FirstOrDefault(d => d.StartsWith("The prover found a counterexample", StringComparison.Ordinal)) ?? "";
+            return AssignedInput().Matches(found).ToDictionary(m => int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), m => ulong.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
+        }
+        catch (Exception e) when (e is FormatException or OverflowException or ArgumentException)
+        {
+            return new Dictionary<int, ulong>();
+        }
+    }
+
     private static List<JsonObject> Messages(string output)
     {
         var messages = new List<JsonObject>();

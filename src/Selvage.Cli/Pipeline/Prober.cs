@@ -419,6 +419,24 @@ public static class Prober
         => rule.Requires is null || IrEvaluator.Evaluate(rule.Requires, args.Select((a, i) => ToValue(rule.Target.Parameters[i], a)).ToList(), null).IsTrue;
 
     /// <summary>
+    /// The input that a SAT solver named (<c>Selvage.Program.Oracle</c>), in the notation of the search. Null if it named none, or one that is
+    /// no value of its type. It is a guess: only the DLL says whether it violates the rule. An input the solver leaves out does not matter to it.
+    /// </summary>
+    public static IReadOnlyList<string>? Suggested(IReadOnlyDictionary<int, ulong> answer, IReadOnlyList<IrType> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        ArgumentNullException.ThrowIfNull(parameters);
+        if (answer.Count == 0)
+        {
+            return null;
+        }
+
+        var values = parameters.Select((type, i) => (Type: type, Value: unchecked((long)answer.GetValueOrDefault(i)))).ToList();
+        return values.Exists(v => v.Type == IrType.Bool && v.Value is not (0 or 1) || v.Type == IrType.Int32 && v.Value != (int)v.Value) ? null
+            : values.Select(v => v.Type == IrType.Bool ? (v.Value == 1 ? "true" : "false") : v.Value.ToString(CultureInfo.InvariantCulture)).ToList();
+    }
+
+    /// <summary>
     /// Compares the executions with the contract and the examples. <paramref name="rule"/> is null
     /// for named statements; then only the examples of the catalog count.
     /// </summary>

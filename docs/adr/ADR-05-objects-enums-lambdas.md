@@ -62,6 +62,10 @@ with every method, constructor, override and lambda it can reach in the same ass
   for all stored fields of a sealed class ([structural comparison](../structural-comparison.md)). `Spec.Ensures(() => ...)` is for methods without a result.
 - **Start.** The theorem quantifies over every heap of the right types: any field values, `null` wherever a reference is,
   and any two references to the same object. Only `this` is not `null`.
+- **Question to a SAT solver.** If the proof of a rule about numbers stays open and the search found nothing, the conditions are given to
+  `bv_decide` as a statement about bit vectors (`Selvage.Program.Oracle`), for at most 20 seconds. The input in its answer is run on the DLL; the
+  translation is not proven, and neither a wrong nor a missing answer can change more than the time a run takes. Rules about
+  objects are not asked about. `bv_decide` never proves a rule: it rests on an axiom that `SEL4008` rejects.
 - **Strategy.** Finite cases keep the strategies `bool-cases` and `transition-cases` of ADR-04. If the types and the precondition
   leave at most 256 inputs of a static method on numbers, `small-range` runs the program in the kernel for each of them
   (`Selvage.Program.byCases`). Lean computes the ranges from the precondition itself (`span`), and `run_free` shows that a program without

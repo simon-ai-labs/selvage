@@ -58,6 +58,10 @@ namespace Selvage.Frontend.Emit
                 "  refine ⟨Extracted.method, Extracted.decoded, by decide +kernel, ?_⟩\n" + proof + "\n", satisfiable, "contract.Satisfiable");
         }
 
+        /// <summary>The proof file of a program as a question to a SAT solver: which input violates the rule?</summary>
+        public static string Question(string hull)
+            => hull.Replace("import Selvage.Program\n", "import Selvage.Program\nimport Selvage.Program.Oracle\n").Replace("  sel_program ", "  sel_oracle ");
+
         private static string Hull(IrRule rule, string imports, string extracted, string contract, string proof, string? satisfiable, string statement)
         {
             if (!SelvageRuleId.IsValid(rule.Id))

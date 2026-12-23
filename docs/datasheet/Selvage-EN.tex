@@ -358,7 +358,8 @@ Selvage chooses a strategy by signature and body. The names are the identifiers 
 
 \subsection{Outside the automation}
 
-The following stays open, and the build reports \code{SEL3001} with the clauses that could not be
+If a proof about numbers stays open, the SAT solver that comes with Lean is asked for an input that violates the rule. Only an
+input that the DLL confirms is reported, as \code{SEL2001}. The following stays open, and the build reports \code{SEL3001} with the clauses that could not be
 shown, or \code{SEL1101} if the method is outside the model:
 
 \begin{itemize}
