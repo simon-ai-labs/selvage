@@ -7,7 +7,7 @@ using Selvage.Frontend.Ir;
 
 namespace Selvage.Frontend.Binding
 {
-    internal sealed partial class ObjectTranslator
+    internal partial class ObjectTranslator
     {
         // Bound the expanded tree, not just its depth. Repeated fields of the same type can
         // otherwise double the contract at every level, even without a cycle.
