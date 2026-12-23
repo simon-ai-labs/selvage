@@ -174,7 +174,7 @@ example : True := by
   fail_if_success (refine ignore (p := (numbersRule (.binary .le false (.param 0 .int32) (.param 1 .int32))).Obligation (numbersImage 0x16 0x17)) ?_; sel_program 80; done)
   trivial
 
-/-! ## Lists, the comparer that is passed, and any order (ADR-11)
+/-! ## Lists, the comparer that is passed, and any order (ADR-12)
 
 The bodies are what the compiler of the pinned SDK makes of the methods in the comments. -/
 

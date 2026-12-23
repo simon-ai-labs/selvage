@@ -1,7 +1,7 @@
 import Selvage.Program.Conditions
 
 /-!
-# Loops over two arrays or lists (ADR-10, ADR-11)
+# Loops over two arrays or lists (ADR-10, ADR-12)
 
 A rule that compares two arrays or lists entry by entry holds for every length. `enterLoop` and `aroundLoop` yield what is left to
 show: that every run reaches the head of the loop or returns, and that one pass from the head does the same. The invariant is not

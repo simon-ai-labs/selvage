@@ -1,7 +1,7 @@
 import Selvage.Program.Sound
 
 /-!
-# Soundness: expressions, observations and entries (ADR-05, ADR-11)
+# Soundness: expressions, observations and entries (ADR-05, ADR-12)
 
 What the expressions of a rule see on the symbolic side, and what the comparison of two arrays or lists yields. Proven, not trusted.
 -/

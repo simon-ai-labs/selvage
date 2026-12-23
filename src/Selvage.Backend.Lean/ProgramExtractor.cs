@@ -35,7 +35,7 @@ public static class ProgramExtractor
     /// <param name="named">The fields the contract speaks about; they join those the code uses.</param>
     /// <param name="foreign">Enums of other assemblies and the integer behind them, as the DLLs that declare them say. Any other value type of another assembly stays unknown.</param>
     /// <param name="loops">Whether the contract says what a loop of the method keeps (ADR-10).</param>
-    /// <param name="counts">Whether it compares in any order, so that a loop in a called method may count (ADR-11).</param>
+    /// <param name="counts">Whether it compares in any order, so that a loop in a called method may count (ADR-12).</param>
     public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false)
     {
         ArgumentNullException.ThrowIfNull(image);
@@ -247,7 +247,7 @@ public static class ProgramExtractor
         }
 
         /// <summary>
-        /// A method of .NET whose meaning the model states itself (ADR-11): what it does was read in the sources of the runtime, and the tests compare both.
+        /// A method of .NET whose meaning the model states itself (ADR-12): what it does was read in the sources of the runtime, and the tests compare both.
         /// Name, type, number of parameters and the assembly have to be right; everything else stays unknown.
         /// </summary>
         private ProgramExternal? Known(EntityHandle parent, string type, string name, ImmutableArray<ProgramKind> arguments, MethodSignature<ProgramKind> signature)

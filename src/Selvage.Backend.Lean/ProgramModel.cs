@@ -65,7 +65,7 @@ public enum ExternalKind
     /// <summary><c>Invoke</c> of a delegate type; the parameters do not contain the delegate.</summary>
     DelegateInvoke,
 
-    /// <summary><c>List.Count</c> (ADR-11).</summary>
+    /// <summary><c>List.Count</c> (ADR-12).</summary>
     ListCount,
 
     /// <summary>Reading an entry of a <c>List</c>.</summary>

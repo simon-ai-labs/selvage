@@ -315,7 +315,7 @@ public sealed class ProgramModelTests
         """;
 
     /// <summary>
-    /// Lists and the methods of .NET the model states itself (ADR-11): Count, the indexer, SequenceEqual with the comparer that is passed. The runtime decides
+    /// Lists and the methods of .NET the model states itself (ADR-12): Count, the indexer, SequenceEqual with the comparer that is passed. The runtime decides
     /// whether they are stated right: null instead of a list, different lengths, a comparer that throws, is not symmetric or refuses everything.
     /// </summary>
     [TestMethod]

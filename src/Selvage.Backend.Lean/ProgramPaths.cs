@@ -15,7 +15,7 @@ public sealed record ProgramAnalysis(string? Invalid, string? Uncovered, int Fue
 /// the same as part of the obligation, and here the reason gets a name. The rest decides whether the symbolic
 /// execution ends: a loop or a recursion would have no bound. Only a rule that compares two arrays or lists says what every pass of a loop
 /// keeps (ADR-10), and then the method itself may have one. For a comparison in any order the methods it
-/// calls may have one as well, which counts equal entries (ADR-11).
+/// calls may have one as well, which counts equal entries (ADR-12).
 /// </summary>
 public static class ProgramPaths
 {

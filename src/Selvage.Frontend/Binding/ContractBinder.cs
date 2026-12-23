@@ -356,7 +356,7 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>
-        /// An array or a list whose entries the model describes (ADR-10, ADR-11): of int, long, an enum over them or a sealed class of the assembly. With a class that
+        /// An array or a list whose entries the model describes (ADR-10, ADR-12): of int, long, an enum over them or a sealed class of the assembly. With a class that
         /// can have derived ones, an array itself could be one of a derived class.
         /// </summary>
         internal static bool IsComparedArray(ITypeSymbol? type, IMethodSymbol method)
