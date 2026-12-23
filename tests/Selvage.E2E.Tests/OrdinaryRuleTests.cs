@@ -1,5 +1,3 @@
-using Selvage.Evidence;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>Everyday rules that version 1.0.0 left open or explained badly, with the real prover.</summary>

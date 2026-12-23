@@ -1,7 +1,3 @@
-using System.Globalization;
-using Selvage.Cli.Pipeline;
-using static Selvage.Cli.Constants;
-
 namespace Selvage.Cli.Commands;
 
 /// <summary>The options that verify, check, accept and approve share.</summary>

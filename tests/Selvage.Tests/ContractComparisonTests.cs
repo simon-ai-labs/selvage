@@ -1,8 +1,3 @@
-using System.Text.Json.Nodes;
-using Selvage.Backend.Lean;
-using Selvage.Cli.Pipeline;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Tests;
 
 /// <summary>What is said about a changed contract without the prover: the record of the approved one, the shown weakening, and everything that stays undecided.</summary>

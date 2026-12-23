@@ -11,6 +11,7 @@
     <NoWarn>$(NoWarn);RS2008;RS1035;RS1038</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\Selvage.Frontend\GlobalUsings.cs" Link="Frontend\GlobalUsings.cs" />
     <Compile Include="..\Selvage.Frontend\Binding\*.cs" Link="Frontend\Binding\%(Filename)%(Extension)" />
     <Compile Include="..\Selvage.Frontend\Ir\*.cs" Link="Frontend\Ir\%(Filename)%(Extension)" />
     <!-- The oldest compiler and editor the analyzer loads in; it uses the Roslyn of its host. -->

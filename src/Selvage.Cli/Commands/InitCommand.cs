@@ -1,7 +1,3 @@
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-using static Selvage.Cli.Constants;
-
 namespace Selvage.Cli.Commands;
 
 /// <summary>Creates the Lean package of a project and builds the Selvage library.</summary>

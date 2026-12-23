@@ -1,5 +1,3 @@
-using Selvage.Evidence;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>Rules whose precondition leaves few inputs: every case is run by the kernel, also through a loop and a product.</summary>

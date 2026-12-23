@@ -1,5 +1,3 @@
-using Selvage.Evidence;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>A violation that needs a relation between two inputs: the search does not find it, the solver names it and the DLL confirms it.</summary>

@@ -1,8 +1,3 @@
-using Selvage.Backend.Lean;
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-using Selvage.Reporting;
-
 namespace Selvage.Tests;
 
 /// <summary>What is said about branches and checks of a proven method: which places are asked about and which of the answers are reported.</summary>

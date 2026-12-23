@@ -1,7 +1,3 @@
-using System.Reflection.Metadata;
-using System.Reflection.PortableExecutable;
-using Selvage.Reporting;
-
 namespace Selvage.Tests;
 
 /// <summary>References between the projects under src/ that a decision limits (docs/adr/ADR-07-shared-result-types.md).</summary>

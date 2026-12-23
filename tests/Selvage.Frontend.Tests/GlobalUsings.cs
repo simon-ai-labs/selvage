@@ -1,0 +1,14 @@
+global using System.Collections.Immutable;
+global using System.Linq.Expressions;
+global using System.Numerics;
+global using System.Reflection;
+global using System.Text;
+global using System.Text.RegularExpressions;
+global using Microsoft.CodeAnalysis;
+global using Microsoft.CodeAnalysis.CSharp;
+global using Microsoft.CodeAnalysis.Diagnostics;
+global using Microsoft.CodeAnalysis.Text;
+global using Selvage.Contracts;
+global using Selvage.Frontend.Binding;
+global using Selvage.Frontend.Emit;
+global using Selvage.Frontend.Ir;

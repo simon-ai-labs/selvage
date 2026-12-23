@@ -1,8 +1,3 @@
-using Selvage.Backend.Lean;
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-using static Selvage.Cli.Constants;
-
 namespace Selvage.Cli.Commands;
 
 /// <summary>Compares the tools of this machine and the proof package with the toolchain lock.</summary>

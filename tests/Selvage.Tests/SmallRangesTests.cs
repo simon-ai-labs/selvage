@@ -1,7 +1,3 @@
-using Selvage.Backend.Lean;
-using Selvage.Cli.Pipeline;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Tests;
 
 /// <summary>Which inputs a precondition leaves: the choice of the strategy that runs every case, and the inputs the search tries.</summary>

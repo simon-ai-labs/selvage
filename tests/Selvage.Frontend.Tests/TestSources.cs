@@ -1,6 +1,3 @@
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>Compiles a single file like a user project with [Verify] methods and locates diagnostics by the text they point at.</summary>

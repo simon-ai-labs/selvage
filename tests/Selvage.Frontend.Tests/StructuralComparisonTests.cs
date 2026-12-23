@@ -1,9 +1,5 @@
 extern alias analyzers;
 
-using Microsoft.CodeAnalysis.Diagnostics;
-using Selvage.Frontend.Binding;
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
 
 namespace Selvage.Frontend.Tests;
 

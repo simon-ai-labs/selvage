@@ -1,7 +1,3 @@
-using System.Linq;
-using System.Text;
-using Microsoft.CodeAnalysis;
-
 namespace Selvage.Frontend.Emit
 {
     /// <summary>

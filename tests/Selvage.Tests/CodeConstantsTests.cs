@@ -1,8 +1,3 @@
-using System.Reflection;
-using Selvage.Backend.Lean;
-using Selvage.Cli.Pipeline;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Tests;
 
 /// <summary>The search for counterexamples tries the numbers a method is written with, because a special case in the code hangs on one of them.</summary>
