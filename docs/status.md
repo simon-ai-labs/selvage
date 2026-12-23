@@ -1,6 +1,6 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-22, version `1.0.0`. The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
+As of: 2026-12-23, version `1.0.0` and the change for [ADR-05](adr/ADR-05-objects-enums-lambdas.md) after it. The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
 **Name:** Until 2026-12-22 the project was called Sizzle, with the packages `Sizzle.*`, the command `sizzle` and the codes `SIZ…`.
@@ -29,6 +29,12 @@ project proven, then published and packed with `--no-build`; a defect refuted, a
 refused with `SEL1004` and refuted with `SEL2001`. Not run on Windows for this version before its tag; `release.yml` does that. The version
 number does not mean an outside review; there was none.
 
+**Rules about objects (2026-12-23):** Steps 2 to 6 of [ADR-05](adr/ADR-05-objects-enums-lambdas.md) are implemented: local variables, `switch`,
+instance methods, classes and records, calls within the assembly, `new`, changed fields with `Spec.Old`, and lambdas. This changes the proof library:
+a second model is added in `proofs/Selvage/Program/`; the CIL model of ADR-04 is unchanged. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: all unit and
+end-to-end tests with coverage, the library with self-tests, conformance and laws, and the acceptance runs of Invoice, Filing and Refuted with its seven
+samples. Not run for this state: Windows, the packages used as a user does, and the container images.
+
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Selvage
 generates every proof itself. Handwritten proofs, the attributes `[Rule]`/`[Requires]`/`[Ensures]`
 with strings, the switch `SelvageUnproved` and the proof skill are removed; under `proofs/` the
@@ -41,14 +47,16 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | What | Result |
 |---|---|
-| Unit tests | 910 of 910 passed (575 + 272 + 47, and 16 for `samples/Payments`) |
-| End-to-end tests with the real Lean | 160 of 160 passed (2026-12-22, on Linux with Lean 4.37.1; the test classes ran in parts at the same time, and the list of tests was compared with the results). Three tests call `lake` directly and need it on the search path |
-| Coverage of both together | 97.5 % lines (4494/4610), 93.6 % branches (3993/4268), measured on Linux with Lean 4.37.1; the test projects ran in parts, `eng/coverage/summary.py` merged them |
+| Unit tests | 1023 of 1023 passed (630 + 330 + 47, and 16 for `samples/Payments`), 2026-12-23 on Linux |
+| End-to-end tests with the real Lean | 170 of 170 passed (2026-12-23, on Linux with Lean 4.37.1; the test classes ran in parts at the same time, and the list of tests was compared with the results). Three tests call `lake` directly and need it on the search path |
+| Coverage of both together | 96.9 % lines (5742/5927), 93.0 % branches (5652/6078), measured on Linux with Lean 4.37.1; the test projects ran in parts, `eng/coverage/summary.py` merged them |
 | Self-tests of the CIL model (`proofs/Selvage/Cil/Examples.lean`) | checked by `lake build Selvage` |
 | Conformance of the CIL model (`proofs/Selvage/Cil/Conformance.lean`) | 1732 of 1732 cases agree between model and .NET runtime (1576 from the runtime's IL tests, 156 own); eight deliberately wrong models were all noticed (2026-12-22, not in the repository) |
 | Whole programs in the CIL model (`ConformanceRuns.lean`) | 160 valid programs: 1280 of 1280 runs agree between model, independent interpreter and .NET runtime (10.0.16 and 11.0.0). 240 damaged programs: 960 of 960 runs agree between model and interpreter; 71 of these programs are still valid code, and their runs agree with the runtime as well. 80 of 80 bodies outside the profile are refused by both decoders |
 | Every path is valid code ([ADR-08](adr/ADR-08-valid-paths.md)) | Lean, C# and the generator script agree on all 400 programs; `valid_never_stuck` is proven; a DLL with one changed byte on a path the precondition excludes is `SEL1101` and not proven (end-to-end test). 21 changes to `Paths.lean` and the obligation, one at a time in copies, were all noticed (2026-12-22, not in the repository) |
 | Laws of the CIL model (`ConformanceLaws.lean`) | checked by `lake build Selvage.Cil.Conformance`: arithmetic, overflow, comparison, refusals and header for all values or all bytes, and rules that must not be provable. 55 changes were put into copies of `Semantics.lean` and `Decode.lean` one at a time: one changes nothing (a condition stated twice), the other 54 were all noticed; the self-tests before these files noticed 36 of them (2026-12-22, not in the repository) |
+| Program model against the runtime (`ProgramModelTests`) | generated and handwritten C# methods with objects, calls, `new`, `switch` and lambdas, compiled in Release and Debug, give the same result in the model and on the .NET runtime for every tried input (2026-12-23) |
+| Self-tests of the program model (`proofs/Selvage/Program/Examples.lean`) | checked by `lake build Selvage` |
 | `samples/Invoice/Acceptance/run.sh` | passed: `Outstanding`, `ApplyDiscount`, `Gross` proven; the broken variants I01 to I03 are refuted with named inputs |
 | `samples/Filing/Acceptance/run.sh` | passed: `Decide` proven; the broken variants M1 to M6 are refuted with input, actual and expected value |
 | `dotnet build` with properties on the command line | end-to-end tests with the files of `Selvage.Sdk`: a symbol, a conditional source file and checked arithmetic apply to the contract as to the DLL; both return values with and without the symbol |
@@ -56,9 +64,10 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
+| `samples/Programs` | 16 of 16 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
-| `samples/Refuted/Acceptance/run.sh` | passed: the six samples (Starter, Examples, Objects, Enums, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 58 of 58 methods are refuted. Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
+| `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
 | `selvage accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements, with a newly approved required set of schema 2 (in a copy) |
 | Old Lean package of a project (library from before ADR-08) | renewed by the Release build with the new SDK package, without a command by the user; afterwards the rules of Starter, Native and Examples are proven |
 | `eng/release/pack.sh` | the first pack of a copy without `artifacts` contains all 32 required files of `Selvage.Build` and of `Selvage.Sdk` |
@@ -73,7 +82,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | The compilation container `eng/docker/Dockerfile.build` | built from `adfbf6e`, before Lean was fetched in the build, with Docker on Windows (2026-12-22): Starter 4 of 4 proven while building, and Invoice 3 of 3 with the finished image, run as root. Not run as the unprivileged user of the image with a mounted project |
 | Rules from source generators | end-to-end tests: such a rule is proven or refuted at its line in the generated file; compiler inputs without the generated file are rejected (`SEL4019`) |
 | Reference model `reference/check_workflow.py --check` | passed (10 states, 60 transitions, 6 of 6 broken variants) |
-| SAST with Semgrep 1.190.0, community rules (`.github/workflows/semgrep.yml`) | no open finding in 323 files; seven findings are excepted at the line with rule id and reason. The commands were run locally with the image of the workflow; a finding of the lowest severity, an exception without rule id and an empty scan were each rejected |
+| SAST with Semgrep 1.190.0, community rules (`.github/workflows/semgrep.yml`) | no open finding in 398 files (2026-12-23, the same version installed with pip); seven findings are excepted at the line with rule id and reason. The commands were run locally with the image of the workflow; a finding of the lowest severity, an exception without rule id and an empty scan were each rejected |
 | SCA with Trivy 0.77.0 (`.github/workflows/trivy.yml`) | no finding in the NuGet packages of the 18 projects, transitive packages included, before `samples/Payments` was added. Run locally as above; a package with a finding of severity LOW and an empty report were each rejected. Not covered: the .NET SDK, Lean and the container images |
 | VS Code | a disallowed call in the contract is marked red in the editor; the build task was not triggered |
 
