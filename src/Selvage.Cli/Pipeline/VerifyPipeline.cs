@@ -301,6 +301,7 @@ public static class VerifyPipeline
         Axioms = report.Axioms.ToList(),
         AssemblySha256 = report.AssemblySha256,
         FailureKind = report.FailureKind,
+        Satisfiable = report.Satisfiable,
         FailureMessage = report.FailureMessage,
         FailureFile = report.FailureFile,
         FailureLine = report.FailureLine,
@@ -681,7 +682,7 @@ public static class VerifyPipeline
         }
 
         // A method outside the model or the automation gets no proof file, but the search below may still refute it.
-        var plan = ProofPlan.For(bound!, source, image, Token(resolution.Subject), facts.Enums);
+        var plan = ProofPlan.For(bound!, source, image, Token(resolution.Subject), facts.Enums, rule.Examples);
         var uncovered = plan.Unsupported is { } outside ? "The method lies outside the CIL model: " + outside
             : source is null ? $"Proof open: {plan.Uncovered}." : $"Proof open: the automation does not cover this method yet ({plan.Uncovered}).";
         var hull = plan.Hull;
@@ -726,10 +727,9 @@ public static class VerifyPipeline
                 }
 
                 // A rule without a contract ended above, so the types are known here.
-                var enums = TypeNames(rule.Target.Signature).Select(n => facts.Enums.TryGetValue(n, out var fact) ? (Name: n, fact.Values) : (Name: null, Values: [])).ToList();
-                var names = enums.Select((e, i) => e.Name ?? parameters![i].ToString()).ToList();
+                var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : parameters![i].ToString()).ToList();
                 // The rule says nothing about other inputs, and a loop may never end for them.
-                var candidates = Prober.Candidates(bound, rule.Examples, members: enums.Select(e => e.Values).ToList(), code: CodeConstants.Of(image, Token(resolution.Subject))).Where(c => Prober.InDomain(bound, c)).ToList();
+                var candidates = Prober.Candidates(bound, rule.Examples, members: Prober.Members(rule.Target.Signature, facts.Enums), code: CodeConstants.Of(image, Token(resolution.Subject))).Where(c => Prober.InDomain(bound, c)).ToList();
                 var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
                 if (outcomes is null)
                 {
@@ -992,7 +992,7 @@ public static class VerifyPipeline
 
             if (AssemblyInspector.Resolve(facts, rule.Target.Signature, bound.Target.IsInstance).Subject is { } subject
                 && facts.Sha256 == Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(dll.Image))
-                && ProofPlan.For(bound, source, dll.Image, Token(subject), facts.Enums) is { Hull: { } hull } plan)
+                && ProofPlan.For(bound, source, dll.Image, Token(subject), facts.Enums, rule.Examples) is { Hull: { } hull } plan)
             {
                 expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(hull))
                 {
@@ -1213,13 +1213,6 @@ public static class VerifyPipeline
 
     private static string Violated(string clause, string place, bool overflows)
         => overflows ? $" The clause {clause} in {place} overflows for this input and therefore does not hold." : $" Violated: {clause} in {place}.";
-
-    /// <summary>The names of the parameter types in a canonical signature.</summary>
-    private static IReadOnlyList<string> TypeNames(string signature)
-    {
-        var inner = signature[(signature.IndexOf('(') + 1)..^1];
-        return inner.Length == 0 ? [] : inner.Split(',');
-    }
 
     private static string Label(ResultStatus status) => status switch
     {

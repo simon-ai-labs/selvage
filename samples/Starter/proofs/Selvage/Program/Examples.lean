@@ -174,4 +174,48 @@ example : True := by
   fail_if_success (refine ignore (p := (numbersRule (.binary .le false (.param 0 .int32) (.param 1 .int32))).Obligation (numbersImage 0x16 0x17)) ?_; sel_program 80; done)
   trivial
 
+/-! A start named as data, for `requires a.N > 5` on a cell. -/
+
+private def above (observed : Place) : Contract where
+  params := [cell, .bool]
+  returns := none
+  observe := [.value observed .int64]
+  requires := .binary .gt false (.param 0 .int64) (.const (.int64 5))
+  ensures := .const (.bool true)
+private def anyCell : Contract := ⟨[cell], none, [], [], .const (.bool true), .const (.bool true)⟩
+private def withStatics : Image := { image 20 with statics := [(40, .instance 1), (41, .cache 25 true)] }
+private def meets (s : Start) (c : Contract := above ⟨.arg 0, [10], true⟩) (i : Image := image 20) : Bool := s.check c i
+
+example : (above ⟨.arg 0, [10], true⟩).Satisfiable (image 20) := Start.satisfies ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6))])], [], []⟩ (by decide +kernel)
+-- The value does not satisfy the clause; null has no field; a derived class will do.
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 5))])], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref none, .num (.i32 1)], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(2, [(10, .num (.i64 6))])], [], []⟩ = true := by decide +kernel
+-- Wrong types: of an argument, of a field, a reference to nothing, too few arguments, an unknown class.
+example : meets ⟨[.ref (some 0), .num (.i32 2)], [(1, [(10, .num (.i64 6))])], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .num (.i32 0))])], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .ref (some 1))])], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0)], [(1, [(10, .num (.i64 6))])], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(3, [(10, .num (.i64 6))])], [], []⟩ = false := by decide +kernel
+-- `this` is never null, and a static field that always holds an object is not null either.
+example : meets ⟨[.ref none], [], [], []⟩ anyCell (image 22) = false := by decide +kernel
+example : meets ⟨[.ref none], [], [], []⟩ anyCell (image 20) = true := by decide +kernel
+example : meets ⟨[.ref none], [], [], []⟩ anyCell withStatics = false := by decide +kernel
+example : meets ⟨[.ref none], [(1, [])], [(40, .ref (some 0))], []⟩ anyCell withStatics = true := by decide +kernel
+
+-- Arrays lie behind the objects: a precondition about the entries, entries of the wrong type, another type of entry, a missing array.
+private def sameNumbers : Contract := { numbersRule equalNumbers with requires := .param 0 .bool }
+private def arrays (args : List Value) (made : List (Kind × List Value)) (c : Contract := sameNumbers) : Bool :=
+  Start.check ⟨args, [], [], made⟩ c (numbersImage 0x16 0x17)
+private def seven : List Value := [.num (.i32 7)]
+
+example : sameNumbers.Satisfiable (numbersImage 0x16 0x17) :=
+  Start.satisfies ⟨[.ref (some 0), .ref (some 1)], [], [], [(.int32, [.num (.i32 7)]), (.int32, [.num (.i32 7)])]⟩ (by decide +kernel)
+example : arrays [.ref none, .ref none] [] = true := by decide +kernel
+example : arrays [.ref (some 0), .ref none] [(.int32, seven)] = false := by decide +kernel
+example : arrays [.ref (some 0), .ref (some 1)] [(.int32, seven), (.int32, [])] = false := by decide +kernel
+example : arrays [.ref (some 0), .ref (some 0)] [(.int32, [.num (.i64 7)])] = false := by decide +kernel
+example : arrays [.ref (some 0), .ref (some 0)] [(.int64, [.num (.i64 7)])] = false := by decide +kernel
+example : arrays [.ref (some 0), .ref (some 0)] [] = false := by decide +kernel
+
 end Selvage.Program.Examples

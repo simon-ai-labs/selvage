@@ -25,6 +25,9 @@ public sealed record VerifyReport
     public string? Statement { get; init; }
     public IReadOnlyList<string> Axioms { get; init; } = [];
     public string? AssemblySha256 { get; init; }
+
+    /// <summary>The file also proves that the precondition can be met.</summary>
+    public bool Satisfiable { get; init; }
     public string? FailureKind { get; init; }
     public string? FailureMessage { get; init; }
     public string? FailureFile { get; init; }
@@ -240,10 +243,27 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             throw new FormatException("The assembly digest has an unknown format or belongs to a different extraction.");
         }
 
-        var axioms = AxiomsMessage().Match(At(2, "axiom lists"));
-        if (!axioms.Success || axioms.Groups[1].Value != theorem)
+        List<string> Axioms(int offset, string about)
         {
-            throw new FormatException("The axiom list has an unknown format or names a different theorem.");
+            var list = AxiomsMessage().Match(At(offset, "axiom lists"));
+            return list.Success && list.Groups[1].Value == about
+                ? [.. list.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]
+                : throw new FormatException("The axiom list has an unknown format or names a different theorem.");
+        }
+
+        // Without these two messages the file does not claim that the precondition can be met.
+        var axioms = Axioms(2, theorem);
+        var satisfiable = messages.Exists(m => Text(m, "severity") == "information" && m["pos"] is JsonObject pos && Number(pos, "line") > checkLine + 2);
+        if (satisfiable)
+        {
+            var witness = Space(theorem) + ".satisfiable";
+            var shown = Whitespace().Replace(At(3, "statements about the precondition"), " ");
+            if (shown != $"{witness} : {Space(theorem)}.contract.Satisfiable" && shown != $"{witness} : {Space(theorem)}.contract.Satisfiable {Space(theorem)}.Extracted.body")
+            {
+                throw new FormatException("The statement about the precondition is not the required one.");
+            }
+
+            axioms.AddRange(Axioms(4, witness));
         }
 
         return new VerifyReport
@@ -253,9 +273,8 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             Theorem = theorem,
             Statement = statement,
             AssemblySha256 = digest.Groups[2].Value,
-            Axioms = axioms.Groups[2].Success
-                ? axioms.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Order(StringComparer.Ordinal).ToList()
-                : [],
+            Satisfiable = satisfiable,
+            Axioms = axioms.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(),
         };
     }
 

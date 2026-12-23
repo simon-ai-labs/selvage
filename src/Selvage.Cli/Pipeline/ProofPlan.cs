@@ -1,5 +1,6 @@
 using Selvage.Backend.Lean;
 using Selvage.Cli.Identity;
+using Selvage.Evidence;
 using Selvage.Frontend.Emit;
 using Selvage.Frontend.Ir;
 
@@ -26,17 +27,18 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
     /// A static method whose inputs are few enough to go through one by one, and whose body needs no other method, is proven in the
     /// model of a single method (ADR-04). Everything else is a program.
     /// </summary>
-    public static ProofPlan For(IrRule bound, CodeRule? source, byte[] image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums)
+    public static ProofPlan For(IrRule bound, CodeRule? source, byte[] image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums, IReadOnlyList<CatalogExample>? examples = null)
     {
         if (source is null)
         {
             return new ProofPlan(null, "", null, "the contract project does not declare the rule with [Verify] at the method, so there is no source code to generate a proof from");
         }
 
+        var values = bound.Target.IsScalar ? Witness.Values(bound, examples ?? [], image, methodToken, enums) : null;
         if (bound.Target.IsScalar && source.AutoProof is { } proof && CilExtractor.Extract(image, methodToken).Extraction is { Decoding.Method: { } method } single
             && CilPaths.Invalid(method, bound.Target.Parameters.Select(Width).ToList(), Width(bound.Target.Returns)) is null)
         {
-            return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble), proof.Strategy, null, null);
+            return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble, Witness.Scalar(bound, values)), proof.Strategy, null, null);
         }
 
         var compares = bound.Observed.Any(o => o.Kind == IrObservationKind.Items);
@@ -75,7 +77,7 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
 
         var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Element?.Name ?? s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);
         var contract = LeanEmitter.ProgramContract(bound, name => ProgramText.Token(classes[name]), field => ProgramText.Token(program.Named[named[field]]));
-        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, program.Fuel), ProgramStrategy, null, null, read)
+        return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, program.Fuel, Witness.Program(bound, values, read, image, methodToken)), ProgramStrategy, null, null, read)
         {
             References = program.ForeignEnums.Select(n => enums[n].File!).Distinct(StringComparer.Ordinal).ToList(),
         };

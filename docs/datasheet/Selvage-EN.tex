@@ -411,7 +411,7 @@ When several are present, exit code 4 takes precedence over 2, and 2 over 3.
   Code violates the rule & \code{SEL2001} at the reached \code{return} line, with the inputs by parameter name, the actual value or the exception, and the violated postcondition with its location, or the clause that overflows for this input.\\
   Disallowed second dispatch in a workflow & \code{SEL2001} with the inputs, the actual and the expected value, and the shortest event sequence from the initial state.\\
   Call that is not allowed in a contract & \code{SEL1002} at the position in the expression.\\
-  No tried input satisfies the precondition & \code{SEL1003}.\\
+  Not proven that any input satisfies the precondition & \code{SEL1003}.\\
   Method outside the automation & \code{SEL3001} with the clauses that could not be shown. No counterexample is invented.\\
   Fixed limit of Lean reached, steps or memory (4096 MB) & \code{SEL3002}. A larger time budget does not help.\\
   Required rule removed & \code{SEL4003}, when \code{selvage.required.json} names it.\\
@@ -741,7 +741,7 @@ public static long ApplyDiscount(long amount, long discount)
 \begin{itemize}
   \item Whatever lies outside the three strategies stays open and blocks the build.
   \item Only \code{net11.0} in Release is verified.
-  \item \code{SEL1003} rests on a search over trial inputs, not on a proof of unsatisfiability.
+  \item A rule is released only with a proof that its precondition can be met. The input for it comes from a search; \code{SEL1003} is therefore no proof that the precondition is contradictory.
   \item Loops other than the comparison of two arrays, structs, strings, collections, calls into .NET and floating point are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
   \item The author has not signed the packages; they carry the repository signature of nuget.org.

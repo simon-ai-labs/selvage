@@ -1,0 +1,68 @@
+using System.Globalization;
+using Selvage.Backend.Lean;
+using Selvage.Cli.Identity;
+using Selvage.Evidence;
+using Selvage.Frontend.Emit;
+using Selvage.Frontend.Ir;
+
+namespace Selvage.Cli.Pipeline;
+
+/// <summary>
+/// The proof that the precondition of a rule can be met: the first of the inputs the search would try, written as data. Lean computes
+/// that it is one. Which input it is follows from the contract and the DLL alone, so that the proof file stays the same in every run.
+/// </summary>
+internal static class Witness
+{
+    /// <summary>The first admitted input of a rule about values, or null.</summary>
+    public static IReadOnlyList<string>? Values(IrRule bound, IReadOnlyList<CatalogExample> examples, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums)
+        => Prober.UnreadableExample(bound.Target, examples) is null
+            ? Prober.Candidates(bound, examples, members: Prober.Members(bound.Target.Signature, enums), code: CodeConstants.Of(image, token)).FirstOrDefault(c => Prober.InDomain(bound, c)) : null;
+
+    /// <summary>For the model of a single method: <c>Selvage.Contract.Satisfiable</c>.</summary>
+    public static string? Scalar(IrRule bound, IReadOnlyList<string>? input) => input is null ? null
+        : $"⟨[{string.Join(", ", input.Select((v, i) => LeanEmitter.Value(bound.Target.Parameters[i], v)))}], by decide +kernel, by decide +kernel⟩";
+
+    /// <summary>For the model of programs: <c>Selvage.Program.Contract.Satisfiable</c>.</summary>
+    public static string? Program(IrRule bound, IReadOnlyList<string>? values, ProgramImage program, byte[] image, int token)
+    {
+        var input = !bound.Target.IsScalar
+            ? ObjectProber.Candidates(bound, program, bound.Target.Arguments.Select((_, i) => "a" + i.ToString(CultureInfo.InvariantCulture)).ToList(), limit: 1, code: CodeConstants.Of(image, token)).FirstOrDefault()?.Input
+            : values is null ? null : new ObjectProber.Input([], [.. values]);
+        if (input is null)
+        {
+            return null;
+        }
+
+        var fields = program.Fields.GroupBy(f => f.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        var classes = program.Classes.GroupBy(c => c.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Token, StringComparer.Ordinal);
+        // Lean keeps the arrays behind the objects.
+        var held = program.Statics.Where(s => s.Class != 0).ToList();
+        var arrays = input.Objects.Where(o => ObjectProber.IsArray(o.Type)).ToList();
+        var others = input.Objects.Except(arrays).ToList();
+        string Place(string text) => text[0] != '#' ? text : "#" + At(input.Objects[int.Parse(text.AsSpan(1), CultureInfo.InvariantCulture)]).ToString(CultureInfo.InvariantCulture);
+        int At(ObjectProber.Cell cell) => ObjectProber.IsArray(cell.Type) ? others.Count + held.Count + arrays.IndexOf(cell) : others.IndexOf(cell);
+        var objects = others.Select(o => $"({ProgramText.Token(classes[o.Type])}, [{string.Join(", ", o.Fields.Select(f => $"({ProgramText.Token(fields[f.Key].Token)}, {Value(fields[f.Key].Kind, Place(f.Value))})"))}])").ToList();
+
+        // The object on which the compiler calls the methods of lambdas exists; a delegate it keeps may not be there yet.
+        var statics = new List<string>();
+        foreach (var kept in held)
+        {
+            statics.Add($"({ProgramText.Token(kept.Token)}, .ref (some {objects.Count.ToString(CultureInfo.InvariantCulture)}))");
+            objects.Add($"({ProgramText.Token(kept.Class)}, [])");
+        }
+
+        var parameters = program.Methods.First(m => m.Token == program.Entry).Parameters;
+        ProgramKind Entry(ObjectProber.Cell array) => parameters[bound.Target.Arguments.ToList().FindIndex(a => a.Name == array.Type)].Element;
+        var entries = arrays.Select(a => $"({ProgramText.Kind(Entry(a))}, [{string.Join(", ", a.Fields.Values.Select(v => Value(Entry(a), Place(v))))}])");
+        var arguments = input.Arguments.Zip(parameters, (a, k) => Value(k, Place(a)));
+        return $"Selvage.Program.Start.satisfies ⟨[{string.Join(", ", arguments)}],\n    [{string.Join(",\n      ", objects)}], [{string.Join(", ", statics)}], [{string.Join(", ", entries)}]⟩ (by decide +kernel)";
+    }
+
+    private static string Value(ProgramKind kind, string text) => kind.Shape switch
+    {
+        ProgramShape.Bool => text == "true" ? ".num (.i32 1)" : ".num (.i32 0)",
+        ProgramShape.Int32 => $".num (.i32 ({text}))",
+        ProgramShape.Int64 => $".num (.i64 ({text}))",
+        _ => text[0] == '#' ? $".ref (some {text[1..]})" : ".ref none",
+    };
+}

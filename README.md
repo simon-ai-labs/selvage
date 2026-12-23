@@ -221,7 +221,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Disallowed second dispatch in a workflow | `SEL2001 ... Input (state = 6, action = 4): the DLL returns 22, expected 6. ... Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Send: returns 22.` |
 | Call that is not allowed in a contract | `SEL1002` at the position in the expression |
 | Static field or other data in a contract that is neither reached from a parameter, `this` or the result nor a constant | `SEL1004` at the position in the expression |
-| No tried input satisfies the precondition | `SEL1003` |
+| Not proven that any input satisfies the precondition | `SEL1003` |
 | Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the clauses that could not be shown, and how many inputs were tried |
 | Clause in a branch, after other code, or in a method without `[Verify]` | `SEL1012`, `SEL1013` at the clause |
 | Required rule removed | `SEL4003`, when `selvage.required.json` names it |
@@ -287,7 +287,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 - `[Verify]` accepts non-generic static and instance methods with `bool`, `int`, `long`, enums over `int` or `long`, and classes and records of the same assembly. An enum may also come from another assembly whose DLL lies next to the verified one, but not from .NET itself; the evidence is then bound to the bytes of that DLL too. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. A proof about an object covers every value of its fields, also those its constructor would refuse, `null` for every parameter, and two parameters that are the same object.
 - Outside are structs, interfaces, strings, collections, arrays other than parameters of `int`, `long`, enums or sealed classes, `Func` parameters, calls into .NET, type patterns, equality of two records, static fields and exceptions as a result. The full list is in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md). [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
 - A rule at a virtual method is about its own body, not about an override in a subclass.
-- `SEL1003` rests on a search over trial inputs, not on a proof of unsatisfiability.
+- A rule is released only with a proof that its precondition can be met. The input for it comes from a search over trial inputs, so `SEL1003` does not prove that the precondition is contradictory.
 - The CIL model covers `int` and `long` arithmetic, comparisons, branches, local variables, objects, and calls within the assembly. Exception handlers and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
 - The counterexample search runs the assembly under test in a child process: every `[Verify]` method, also one outside the automation, usually up to 4096 times with inputs its precondition admits, and up to 4096 times more with the constants written in the code, and with whatever that method calls. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
 - The author has not signed the packages; they carry only the repository signature of nuget.org. The open items are listed in [docs/status.md](docs/status.md).

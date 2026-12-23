@@ -127,7 +127,7 @@ public static class ObjectProber
         return true;
     }
 
-    private static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal);
+    internal static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal);
 
     private static string Index(int at) => at.ToString(System.Globalization.CultureInfo.InvariantCulture);
 

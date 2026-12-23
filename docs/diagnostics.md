@@ -8,7 +8,7 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 |---|---|
 | SEL1001 | Unsupported construct or unsupported type in the contract. For [Spec.SameValues](structural-comparison.md) this includes open classes, recursion, unsupported fields, expansion beyond 128 fields, arrays that are not parameters, and a second pair of arrays |
 | SEL1002 | Disallowed call in the contract: every method, and every property except one that only returns a field of the same type. `ReferenceEquals`, `Spec.Old` and `Spec.SameValues` are allowed |
-| SEL1003 | No tried input satisfies the precondition (contradictory `Spec.Requires`) |
+| SEL1003 | It is not proven that an input satisfies the precondition, usually because the `Spec.Requires` contradict each other. The proof file names such an input and Lean checks it; which one comes from the search, so an input that the search does not find is missing here too |
 | SEL1004 | Access to data outside the contract: static fields, also `static readonly` ones, and captured variables. Instance fields are read from a parameter, `this` or the result |
 | SEL1005 | Incomplete rule (for example `[Verify]` without `Spec.Ensures`), or `Spec.Old` where there is no value before the call: outside `Spec.Ensures`. Also reported for a direct call to `Spec.SameValues` outside a clause |
 | SEL1006 | Unsupported conversion in the contract, also a `Spec.Ensures` whose lambda parameter has another type than the return value |

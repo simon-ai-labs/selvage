@@ -101,7 +101,7 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Unzulaessiger zweiter Versand | `SEL2001 ... Eingabe (state = 6, action = 4): die DLL liefert 22, erwartet ist 6. ... Ereignisfolge: Start in Zustand 0, ApproveB -> Zustand 2, Send -> Zustand 6, dann Send: liefert 22.` |
 | Unzulaessiger Aufruf im Vertrag | `SEL1002` an der Stelle im Ausdruck |
 | Statisches Feld oder andere Daten im Vertrag, die weder von einem Parameter, `this` oder dem Ergebnis aus erreichbar noch Konstante sind | `SEL1004` an der Stelle im Ausdruck |
-| Keine Eingabe erfuellt die Vorbedingung | `SEL1003` |
+| Nicht bewiesen, dass eine Eingabe die Vorbedingung erfuellt | `SEL1003` |
 | Methode ausserhalb der Automatik, kein Gegenbeispiel gefunden | `SEL3001 Beweis offen: ...` mit den Klauseln, die nicht gezeigt werden konnten, und der Zahl der probierten Eingaben |
 | Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SEL1012`, `SEL1013` an der Klausel |
 | Pflichtregel entfernt | `SEL4003`, wenn `selvage.required.json` sie nennt |
@@ -195,7 +195,7 @@ dem ein Beweis erzeugt werden kann.
 - Ein Beweis ueber ein Objekt gilt fuer alle Werte seiner Felder, auch fuer solche, die der Konstruktor ablehnt, fuer
   `null` und fuer zwei Parameter, die dasselbe Objekt sind. Ein Feld, das keine Klausel nennt, darf sich aendern. Eine
   Regel an einer virtuellen Methode gilt fuer ihren eigenen Rumpf, nicht fuer Ueberschreibungen.
-- `SEL1003` beruht auf einer Suche ueber Probeeingaben, nicht auf einem Beweis der Unerfuellbarkeit.
+- Eine Regel wird nur mit einem Beweis freigegeben, dass ihre Vorbedingung erfuellbar ist. Die Eingabe dafuer kommt aus einer Suche; `SEL1003` beweist daher nicht, dass sich die Vorbedingung widerspricht.
 - Die Suche nach Gegenbeispielen fuehrt die DLL in einem Kindprozess aus: jede `[Verify]`-Methode, auch ausserhalb
   der Automatik, in der Regel bis zu 4096-mal mit Eingaben, die ihre Vorbedingung zulaesst, und bis zu 4096-mal mit den Konstanten des Codes, samt allem, was sie
   aufruft. Fremde Assemblies nur in einer isolierten Umgebung pruefen (`eng/docker/`).

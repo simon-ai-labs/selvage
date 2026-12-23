@@ -82,6 +82,9 @@ public sealed record VerifierFacts
     public string? Statement { get; init; }
     public List<string> Axioms { get; init; } = [];
     public string? AssemblySha256 { get; init; }
+
+    /// <summary>The proof file also proves that the precondition can be met.</summary>
+    public bool Satisfiable { get; init; }
     public string? FailureKind { get; init; }
     public string? FailureMessage { get; init; }
     public string? FailureFile { get; init; }
@@ -150,7 +153,7 @@ public sealed record SecondKernelCheck
     [JsonRequired] public string Output { get; init; } = "";
 
     /// <summary>The definitions the kernel has to print back for a proof.</summary>
-    public static IReadOnlyList<string> Shown(string theorem) => [theorem, Digest(theorem)];
+    public static IReadOnlyList<string> Shown(string theorem) => [theorem, Space(theorem) + ".satisfiable", Digest(theorem)];
 
     /// <summary>Why the answer is no acceptance of this theorem about this DLL. Null: it is one.</summary>
     public string? Problem(string theorem, string assemblySha256, IReadOnlyCollection<string> allowedAxioms)
@@ -160,20 +163,23 @@ public sealed record SecondKernelCheck
             return $"it ended with code {ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)}: {Output}";
         }
 
-        var space = theorem[..Math.Max(theorem.LastIndexOf('.'), 0)];
+        var space = Space(theorem);
         var parts = Output.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(p => string.Join(' ', p.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(p => p.Length > 0).ToList();
-        string[] models = ["Selvage.Contract", "Selvage.Program.Contract"];
-        if (parts.Count < 2 || !models.Any(m => parts[0] == $"theorem {theorem} : {m}.Obligation {space}.contract {space}.Extracted.body := _")
-            || parts[1] != $"def {Digest(theorem)} : String := \"{assemblySha256}\"")
+        (string Model, string About)[] models = [("Selvage.Contract", ""), ("Selvage.Program.Contract", $" {space}.Extracted.body")];
+        if (parts.Count < 3 || !models.Any(m => parts[0] == $"theorem {theorem} : {m.Model}.Obligation {space}.contract {space}.Extracted.body := _"
+                && parts[1] == $"theorem {space}.satisfiable : {m.Model}.Satisfiable {space}.contract{m.About} := _")
+            || parts[2] != $"def {Digest(theorem)} : String := \"{assemblySha256}\"")
         {
             return "its answer does not name the required statement about this DLL";
         }
 
-        return parts.Skip(2).FirstOrDefault(p => !allowedAxioms.Any(a => p.StartsWith($"axiom {a} ", StringComparison.Ordinal) || p.StartsWith($"axiom {a}.{{", StringComparison.Ordinal))) is { } other
+        return parts.Skip(3).FirstOrDefault(p => !allowedAxioms.Any(a => p.StartsWith($"axiom {a} ", StringComparison.Ordinal) || p.StartsWith($"axiom {a}.{{", StringComparison.Ordinal))) is { } other
             ? "it names something other than the allowed axioms: " + other : null;
     }
 
-    private static string Digest(string theorem) => theorem[..Math.Max(theorem.LastIndexOf('.'), 0)] + ".Extracted.assemblySha256";
+    private static string Digest(string theorem) => Space(theorem) + ".Extracted.assemblySha256";
+
+    private static string Space(string theorem) => theorem[..Math.Max(theorem.LastIndexOf('.'), 0)];
 }
 
 /// <summary>What stayed open. It only serves the message.</summary>

@@ -3,6 +3,7 @@ using System.Numerics;
 using System.Reflection;
 using System.Runtime.Loader;
 using Selvage.Backend.Lean;
+using Selvage.Cli.Identity;
 using Selvage.Evidence;
 using Selvage.Frontend.Ir;
 using static Selvage.Cli.Constants;
@@ -235,6 +236,17 @@ public static class Prober
 
         return (lines, null);
     }
+
+    /// <summary>The names of the parameter types in a canonical signature.</summary>
+    public static IReadOnlyList<string> TypeNames(string signature)
+    {
+        var inner = signature[(signature.IndexOf('(') + 1)..^1];
+        return inner.Length == 0 ? [] : inner.Split(',');
+    }
+
+    /// <summary>For every parameter the values its enum names; none for another type.</summary>
+    public static IReadOnlyList<IReadOnlyList<long>> Members(string signature, IReadOnlyDictionary<string, EnumFact> enums)
+        => TypeNames(signature).Select(n => enums.TryGetValue(n, out var fact) ? fact.Values : []).ToList();
 
     /// <summary>
     /// Boundary values per type, constants of the contract with their neighbours, all catalog values and, for an enum parameter, its

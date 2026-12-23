@@ -116,6 +116,19 @@ public sealed class LeanEmitterTests
     }
 
     [TestMethod]
+    public void SatisfiablePreconditionIsStatedNextToTheRuleAndReported()
+    {
+        var text = LeanEmitter.AutoHull(Sample, Section, "  omega", satisfiable: "⟨[], w⟩");
+        StringAssert.Contains(text, "  omega\ntheorem satisfiable : contract.Satisfiable :=\n  ⟨[], w⟩\nend SelvageGenerated.R01\n");
+        StringAssert.EndsWith(text, "#check (SelvageGenerated.R01.satisfiable : SelvageGenerated.R01.contract.Satisfiable)\n#print axioms SelvageGenerated.R01.satisfiable\n");
+
+        var program = LeanEmitter.ProgramHull(Sample, Section, "def contract := 0\n", 7, "w");
+        StringAssert.Contains(program, "  sel_program 7\ntheorem satisfiable : contract.Satisfiable Extracted.body :=\n  w\n");
+        StringAssert.Contains(program, "#check (SelvageGenerated.R01.satisfiable : SelvageGenerated.R01.contract.Satisfiable SelvageGenerated.R01.Extracted.body)\n");
+        Assert.AreEqual("(Selvage.Val.int64 (-3))", LeanEmitter.Value(IrType.Int64, "-3"));
+    }
+
+    [TestMethod]
     public void AutoHullWithoutPreambleStartsTheTheoremDirectlyAndRejectsInvalidRuleIds()
     {
         var text = LeanEmitter.AutoHull(Sample, Section, "  omega");
