@@ -13,7 +13,7 @@ public static class SetupCommand
 {
     public static async Task<int> RunAsync(Arguments a)
     {
-        var lockPath = a.Required(OptionNames.Lock);
+        var lockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory);
         var archive = a.Single(OptionNames.Archive);
         a.RejectUnused();
 

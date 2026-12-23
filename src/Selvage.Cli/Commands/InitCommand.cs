@@ -9,7 +9,7 @@ public static class InitCommand
 {
     public static async Task<int> RunAsync(Arguments a)
     {
-        var lockPath = a.Required(OptionNames.Lock);
+        var lockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory);
         var proofs = Path.GetFullPath(a.Required(OptionNames.Proofs));
         var name = a.Required(OptionNames.Name);
         var library = a.Single(OptionNames.Library) ?? ProofWorkspace.DefaultLibrary;

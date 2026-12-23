@@ -8,7 +8,9 @@ dotnet add package Selvage.Build
 
 - `Selvage.Build`: the package for any `net11.0` project, with the contract attributes, the analyzer, the verifier CLI and the Lean library.
 - `Selvage.Sdk`: the same as an MSBuild SDK.
-- `Selvage.Templates`: `dotnet new selvage -n MyProject` creates a project that uses `Selvage.Build`.
+- `Selvage`: the command `selvage` for the setup check and the release (`dotnet tool install selvage`), and the project template
+  (`dotnet new install selvage`, then `dotnet new selvage -n MyProject`). A project cannot reference it; that is `Selvage.Build`.
+- `Selvage.Templates`: the same template on its own. Install only one of the two.
 
 The .NET SDK 11 must be installed. The first Release build on a machine fetches the pinned version of Lean
 (about 860 MB, 3.3 GB unpacked) and checks its SHA-256.

@@ -80,7 +80,17 @@ docker build -f eng/docker/Dockerfile.build -t selvage-build .
 docker run --rm -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.csproj
 ```
 
-`selvage doctor --lock <file>` checks that SDK and Lean match the pinned state. The command `selvage` is the CLI in the package, `dotnet <Selvage.Build>/tools/selvage.dll`, and the toolchain lock lies next to it (`tools/toolchain.lock.json`); [docs/quickstart.md](docs/quickstart.md) shows how to call it.
+**The command `selvage`** is a .NET tool, from version `1.0.1` on. The build does not need it; it is for `doctor` and for the [release](#release):
+
+```powershell
+dotnet new tool-manifest
+dotnet tool install selvage
+dotnet selvage doctor
+```
+
+`doctor` checks that SDK and Lean match the pinned state. This installs the tool for one repository, in the version its manifest names; that has to be the version of `Selvage.Build`. With `--global` the command is `selvage`. Without `--lock` the toolchain lock that came with the tool applies.
+
+`dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
 The first build of a project builds the Lean library in its `proofs` folder (measured on one machine: about 15 seconds).
 
@@ -93,9 +103,11 @@ The first build of a project builds the Lean library in its `proofs` folder (mea
 ### New project
 
 ```powershell
-dotnet new install Selvage.Templates::1.0.1
+dotnet new install selvage
 dotnet new selvage -n MyProject
 ```
+
+`Selvage.Templates` holds the same template; install only one of the two.
 
 The template creates a class library with the package, a `global.json` that asks for the SDK 11, and one proven example method.
 
@@ -202,8 +214,8 @@ A build that fails leaves its DLL in `bin` and `obj`. `dotnet publish --no-build
 ## Release
 
 ```bash
-selvage approve --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/selvage --required selvage.required.json
-selvage accept  --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/selvage-accept --required selvage.required.json
+selvage approve --project <Project.csproj> --proofs proofs --out obj/selvage --required selvage.required.json
+selvage accept  --project <Project.csproj> --proofs proofs --out obj/selvage-accept --required selvage.required.json
 selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
 ```
 
@@ -275,6 +287,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 | `src/Selvage.Cli` | `selvage setup / verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
 | `pack/Selvage.Build` | The package for any project: attributes, analyzer, CLI, build targets and Lean library |
 | `pack/Selvage.Sdk` | The same content as an MSBuild SDK (`<Project Sdk="Selvage.Sdk" />`); the samples use it |
+| `src/Selvage.Cli` as a package | `Selvage`: the .NET tool and the project template, `dotnet tool install selvage` and `dotnet new install selvage` |
 | `pack/Selvage.Templates` | Project template: `dotnet new selvage -n MyProject` |
 | `eng/release`, `eng/docker` | Building and trying the packages; build containers |
 | `proofs/` | Lean library `Selvage` (contract semantics, CIL model, tactics); no proofs of individual methods |
