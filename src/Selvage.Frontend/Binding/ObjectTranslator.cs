@@ -12,10 +12,11 @@ namespace Selvage.Frontend.Binding
     /// automatic properties of <c>this</c>, of parameters and of the result, compares references and knows
     /// <c>Spec.Old</c>. Every place read becomes an observation, and the expression refers to its position.
     /// </summary>
-    internal sealed class ObjectTranslator : ExpressionTranslator
+    internal sealed partial class ObjectTranslator : ExpressionTranslator
     {
         private readonly IMethodSymbol _method;
         private readonly List<IrObservation> _observations = new List<IrObservation>();
+        private readonly Dictionary<IrObservation, int> _indices = new Dictionary<IrObservation, int>();
         private IParameterSymbol? _result;
         private bool _ensures;
         private bool _old;
@@ -54,6 +55,9 @@ namespace Selvage.Frontend.Binding
         {
             switch (op)
             {
+                case IInvocationOperation call when IsMarker(call, "SameValues"):
+                    return SameValues(call);
+
                 case IInvocationOperation call when IsOld(call):
                     return Old(call, () => Translate(call.Arguments[0].Value));
 
@@ -108,8 +112,10 @@ namespace Selvage.Frontend.Binding
             }
         }
 
-        private static bool IsOld(IInvocationOperation call)
-            => call.TargetMethod.Name == "Old" && call.TargetMethod.ContainingType is { Name: "Spec" } type
+        private static bool IsOld(IInvocationOperation call) => IsMarker(call, "Old");
+
+        private static bool IsMarker(IInvocationOperation call, string name)
+            => call.TargetMethod.Name == name && call.TargetMethod.ContainingType is { Name: "Spec" } type
                 && type.ContainingNamespace?.ToDisplayString() == "Selvage" && type.ContainingAssembly?.Name == "Selvage.Contracts";
 
         private T? Old<T>(IInvocationOperation call, System.Func<T?> read)
@@ -164,10 +170,10 @@ namespace Selvage.Frontend.Binding
 
         private IrExpr Observe(IrObservation observation)
         {
-            var index = _observations.IndexOf(observation);
-            if (index < 0)
+            if (!_indices.TryGetValue(observation, out var index))
             {
                 index = _observations.Count;
+                _indices.Add(observation, index);
                 _observations.Add(observation);
             }
 

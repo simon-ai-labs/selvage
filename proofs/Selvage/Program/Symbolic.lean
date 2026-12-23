@@ -207,10 +207,15 @@ def congruence (reads : List (Loc × Nat)) (l : Loc) (f : Nat) (x : Loc → Term
     if f' = f ∧ l' ≠ l then ((Term.eq (.addr l) (.addr l')).mkNot.mkOr (.eq (x l) (x l'))).mkAnd (congruence rest l f x)
     else congruence rest l f x
 
+/-- Emit each pair of alias conditions once, when the second location is first read.
+Only entry-heap reads are recorded here. Writes are still resolved by readOld. -/
+def priorReads (w : SWorld) (l : Loc) (f : Nat) : List (Loc × Nat) :=
+  if w.reads.contains (l, f) then [] else w.reads
+
 /-- The value a field had before the call. -/
 def readBase (l : Loc) (f : Field) (w : SWorld) (k : SVal → SWorld → VC) : VC :=
   let w' := if w.reads.contains (l, f.token) then w else { w with reads := (l, f.token) :: w.reads }
-  let same := congruence w.reads l f.token
+  let same := congruence (priorReads w l f.token) l f.token
   match f.kind with
   | .bool => .assume (same (.field · f.token)) (.assume (.and (.le (.lit 0) (.field l f.token)) (.le (.field l f.token) (.lit 1)))
       (k (.i32 (.flag (.eq (.field l f.token) (.lit 1)))) w'))

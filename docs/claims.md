@@ -39,6 +39,8 @@ in addition, at least one admissible input per rule confirmed on the DLL.
   ([soundness.md](soundness.md)).
 - For a rule about objects: nothing about fields that no clause mentions, and nothing about whether callers pass objects
   that satisfy the precondition. A constructor does not guarantee anything about a parameter.
+- For `Spec.SameValues`: nothing about `Equals`, `GetHashCode` or `==` of the class, and nothing about whether two objects
+  share a child. That it names every stored field is an assumption (A16 in [assumptions.md](assumptions.md)).
 - Observations (business examples, counterexample search) can refute a rule but never prove one.
 - For `[Transition]` the theorem holds for every single transition (every pair of state and
   action), not as a theorem about whole event sequences. States that `Spec.State` excludes are not covered; that the workflow

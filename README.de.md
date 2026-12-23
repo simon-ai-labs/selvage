@@ -120,6 +120,13 @@ referenziert. Nicht abgedeckt sind `dotnet run --no-build`, ein anderes Projekt,
 wird und die DLL mitbringt, und die uebrigen Frameworks
 eines Projekts, das auch `net11.0` baut (siehe [docs/soundness.md](docs/soundness.md)).
 
+**Strukturvergleich im lokalen SDK.** In [Reconciliation](samples/Reconciliation) beschreibt
+`Spec.Ensures((bool same) => same == Spec.SameValues(a, b));` den Vergleich zweier Bestellpositionen
+einschliesslich ihrer gespeicherten Felder und `null`. Mit `Spec.SameValues(copy, Spec.Old(order))`
+laesst sich eine Kopie mit dem Zustand vor dem Aufruf vergleichen. Der Lauf durch die Liste und das
+Sortieren werden zur Laufzeit getestet. [Grenzen und Bauanleitung](docs/structural-comparison.md).
+Das veroeffentlichte Paket 1.0.0 enthaelt diese Erweiterung nicht.
+
 **Drei allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
 
 | Verfahren | Fuer | Wie |
@@ -138,7 +145,7 @@ die drei Regeln ueber die Betraege, nicht der Code, der die Liste filtert, sorti
 
 Zu jeder bewiesenen Methode gibt es eine Falsifizierung: unter `#if REFUTED` steht bei gleichem Vertrag ein
 Rumpf mit einem Fehler. [samples/Refuted](samples/Refuted/Refuted.csproj) kompiliert die Dateien von Starter,
-Native, Examples, Objects, Enums, Payments und Programs auf diese Weise; der Build muss fehlschlagen, mit einem Gegenbeispiel fuer
+Native, Examples, Objects, Enums, Payments, Programs und Reconciliation auf diese Weise; der Build muss fehlschlagen, mit einem Gegenbeispiel fuer
 jede Methode. Invoice und Filing haben eigene fehlerhafte Varianten. Beide Richtungen prueft
 `bash samples/Refuted/Acceptance/run.sh`.
 
@@ -207,7 +214,7 @@ dem ein Beweis erzeugt werden kann.
 | `pack/Selvage.Templates` | Projektvorlage: `dotnet new selvage -n MeinProjekt` |
 | `eng/release`, `eng/docker` | Bauen und Ausprobieren der Pakete; Kompilierungscontainer |
 | `proofs/` | Lean-Bibliothek `Selvage` (allgemeine Hilfssaetze und Taktiken); keine Beweise einzelner Methoden |
-| `samples/` | Beispielprojekte: Starter, Examples, Objects, Enums, Programs, Payments, Native, Refuted (deren fehlerhafte Varianten), Invoice, Filing |
+| `samples/` | Beispielprojekte: Starter, Examples, Objects, Enums, Programs, Payments, Reconciliation, Native, Refuted (deren fehlerhafte Varianten), Invoice, Filing |
 | `tests/` | Komponententests; Abnahmeskripte liegen unter `samples/*/Acceptance` |
 
 Einstieg: [docs/quickstart.md](docs/quickstart.md).

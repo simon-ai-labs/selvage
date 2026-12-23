@@ -9,7 +9,7 @@
 #   dotnet pack pack/Selvage.Sdk -c Release -o artifacts/packages
 # Arguments: the parts to run, for example "Enums Refuted"; without arguments all.
 set -u
-samples="Starter Native Examples Objects Enums Payments Programs"
+samples="Starter Native Examples Objects Enums Payments Programs Reconciliation"
 expected=samples/Refuted/Acceptance/expected.tsv
 root=$(pwd -W 2>/dev/null || pwd)
 fail=0
@@ -26,6 +26,10 @@ for part in ${*:-$samples Refuted}; do
   rm -rf "$dir"; mkdir -p "$dir"
   # The projects pin their SDK in global.json, which is found from the working directory.
   (cd "samples/$part" && dotnet build "$part.csproj" -c Release -v m -nologo "-p:SelvageOutput=$root/$dir") > "$dir/build.log" 2>&1
-  evaluate "$expected" "$part" "$dir" $? "$part"
+  status=$?
+  evaluate "$expected" "$part" "$dir" "$status" "$part"
+  if [ "$part" = Reconciliation ] && [ "$status" -eq 0 ]; then
+    (cd samples/Reconciliation && dotnet run -c Release --no-build) || fail=1
+  fi
 done
 exit $fail

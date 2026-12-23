@@ -1,6 +1,6 @@
 <Project Sdk="Selvage.Sdk">
   <!--
-    The counterpart of the samples Starter, Native, Examples, Objects, Enums, Payments and Programs: the same files, compiled
+    The counterpart of the samples Starter, Native, Examples, Objects, Enums, Payments, Programs and Reconciliation: the same files, compiled
     with REFUTED. Every [Verify] method then has a body with one defect under an unchanged contract, so
     this build MUST FAIL: each method is refuted with a concrete input at its return statement.
     Acceptance/run.sh checks that none is missing.
@@ -12,7 +12,7 @@
     <SelvageProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SelvageProofs>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Starter/**/*.cs;../Native/**/*.cs;../Examples/**/*.cs;../Objects/**/*.cs;../Enums/**/*.cs;../Payments/**/*.cs;../Programs/**/*.cs"
+    <Compile Include="../Starter/**/*.cs;../Native/**/*.cs;../Examples/**/*.cs;../Objects/**/*.cs;../Enums/**/*.cs;../Payments/**/*.cs;../Programs/**/*.cs;../Reconciliation/Comparison.cs"
              Exclude="../*/bin/**;../*/obj/**;../*/proofs/**" />
   </ItemGroup>
 </Project>

@@ -131,9 +131,9 @@ theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Fie
     subst hw'; split
     · exact ⟨.refl w, rfl⟩
     · exact ⟨⟨rfl, rfl, rfl⟩, rfl⟩
-  have cong1 : E.prop (congruence w.reads l f (.field · f)) :=
+  have cong1 : E.prop (congruence (priorReads w l f) l f (.field · f)) :=
     congruence_holds fun l' e => by simp only [Env.int, e]
-  have cong2 : E.prop (congruence w.reads l f (fun l => .addr (.field l f))) :=
+  have cong2 : E.prop (congruence (priorReads w l f) l f (fun l => .addr (.field l f))) :=
     congruence_holds fun l' e => by simp only [Env.int, Env.loc, e]
   split at h
   · rename_i hkind; rw [hkind] at hk; simp only [HasKind] at hk

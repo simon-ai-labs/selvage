@@ -58,7 +58,8 @@ with every method, constructor, override and lambda it can reach in the same ass
 - **Contract.** A clause reads *places*: a parameter, `this` or the result, and from there fields. It can compare a
   reference with `null` and two references with each other (`ReferenceEquals`, or `==` where the class has no operator of
   its own). A property counts as its field if it is an auto-property or only returns a field of the same type.
-  `Spec.Old(place)` reads the fields before the call. `Spec.Ensures(() => ...)` is for methods without a result.
+  `Spec.Old(place)` reads the fields before the call. `Spec.SameValues(a, b)` is expanded by the frontend into these reads,
+  for all stored fields of a sealed class ([structural comparison](../structural-comparison.md)). `Spec.Ensures(() => ...)` is for methods without a result.
 - **Start.** The theorem quantifies over every heap of the right types: any field values, `null` wherever a reference is,
   and any two references to the same object. Only `this` is not `null`.
 - **Strategy.** Finite cases keep the strategies `bool-cases` and `transition-cases` of ADR-04. Everything else gets the

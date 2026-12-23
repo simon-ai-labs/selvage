@@ -296,13 +296,15 @@ namespace Selvage.Frontend.Binding
                 }
             }
 
-            // Spec.Old is compiled. Outside a postcondition it would quietly be the present value.
+            // Calls to contract markers outside a clause would survive compilation.
             var root = tree.GetRoot(cancellationToken);
             var clauses = new Lazy<List<TextSpan>>(() => SpecCalls(model, root).Select(c => c.Span).ToList());
-            foreach (var call in Calls(model, root, name => name == "Old").Where(c => !clauses.Value.Any(s => s.Contains(c.Span))))
+            foreach (var call in Calls(model, root, name => name == "Old" || name == "SameValues").Where(c => !clauses.Value.Any(s => s.Contains(c.Span))))
             {
                 report(Diagnostic.Create(SelDiagnostics.IncompleteRule, call.GetLocation(), model.GetEnclosingSymbol(call.SpanStart, cancellationToken)?.Name ?? "?",
-                    "Spec.Old belongs in Spec.Ensures; here it is an ordinary call that returns the present value"));
+                    CalledName(call) == "SameValues"
+                        ? "Spec.SameValues belongs in Spec.Requires or Spec.Ensures"
+                        : "Spec.Old belongs in Spec.Ensures; here it is an ordinary call that returns the present value"));
             }
         }
 

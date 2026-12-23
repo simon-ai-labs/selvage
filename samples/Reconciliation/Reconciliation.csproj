@@ -1,0 +1,8 @@
+<Project Sdk="Selvage.Sdk">
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+    <!-- Shares the Lean package with samples/Starter. -->
+    <SelvageProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SelvageProofs>
+  </PropertyGroup>
+</Project>

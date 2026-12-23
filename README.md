@@ -133,6 +133,7 @@ The rule is written inside the method, at the start of its body:
 | `Spec.Requires(condition)` | Precondition over the parameters, and the fields of `this` and of parameters |
 | `Spec.Ensures((T r) => condition)` | Postcondition over the parameters, the return value and their fields after the call; several are allowed |
 | `Spec.Ensures(() => condition)` | The same for a method that returns nothing |
+| `Spec.SameValues(left, right)` (not in the published `1.0.0`) | [Compare stored fields recursively](docs/structural-comparison.md) for sealed classes and records, including nulls. Use `Spec.Old` on either side in a postcondition |
 | `Spec.Old(value)` | Only in `Spec.Ensures`: the fields named in it as they were before the call, for example `Spec.Old(_balance)` |
 | `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` is the transition of a finite workflow, 1 to 64 states and 1 to 64 actions. `[Transition]` only adds to `[Verify]`; without `[Verify]` the `Spec` calls are `SEL1013` |
 | `Spec.State((int s) => ...)` | Which states within the bounds are valid; it works like a precondition, and nothing is proven about the other states. The initial state must be valid (`SEL1014`), and `Spec.Step` must not lead from a valid state to an excluded one (`SEL1015`) |
@@ -142,6 +143,11 @@ Attributes and `Spec` calls are conditionally compiled: the compiler checks name
 
 A clause about objects may read instance fields, properties that only return a field, compare with `null`, and compare two references with
 `ReferenceEquals`. A field that no clause mentions may change; `_count == Spec.Old(_count)` says that it does not.
+
+For example, `Spec.Ensures((bool same) => same == Spec.SameValues(a, b));` specifies the element
+comparer in [Reconciliation](samples/Reconciliation). The application passes it to `SequenceEqual`.
+The list traversal and sorting are covered by runtime checks only. Build the SDK from this checkout
+for this example. The published package 1.0.0 does not contain the marker.
 
 A clause may use:
 
@@ -176,7 +182,7 @@ The counterexample search runs for such a method too: a violation it finds is re
 
 Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Programs](samples/Programs) (sixteen methods with local variables, `switch`, objects, `Spec.Old`, calls, `new` and lambdas), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
-Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects, Enums, Payments and Programs that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
+Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects, Enums, Payments, Programs and Reconciliation that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
 
 ## Diagnostics
 
@@ -310,7 +316,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 | `pack/Selvage.Templates` | Project template: `dotnet new selvage -n MyProject` |
 | `eng/release`, `eng/docker` | Building and trying the packages; build containers |
 | `proofs/` | Lean library `Selvage` (contract semantics, CIL model, tactics); no proofs of individual methods |
-| `samples/` | Sample projects: Starter, Examples, Objects, Enums, Programs, Payments, Native, Refuted (their broken variants), Invoice, Filing |
+| `samples/` | Sample projects: Starter, Examples, Objects, Enums, Programs, Payments, Reconciliation, Native, Refuted (their broken variants), Invoice, Filing |
 | `tests/` | Unit tests; acceptance scripts are under `samples/*/Acceptance` |
 
 Getting started step by step: [docs/quickstart.md](docs/quickstart.md).
