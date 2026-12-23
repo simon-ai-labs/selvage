@@ -296,6 +296,65 @@ public sealed class ProgramExtractorTests
     }
 
     [TestMethod]
+    [DataRow("System.Collections.Generic.List<int>", ProgramShape.Int32)]
+    [DataRow("System.Collections.Generic.List<long>", ProgramShape.Int64)]
+    [DataRow("System.Collections.Generic.List<Tone>", ProgramShape.Int32)]
+    [DataRow("System.Collections.Generic.List<Wide>", ProgramShape.Int64)]
+    [DataRow("System.Collections.Generic.List<Loner>", ProgramShape.Reference)]
+    [DataRow("System.Collections.Generic.List<Cell>", null, DisplayName = "class that can have derived ones")]
+    [DataRow("System.Collections.Generic.List<string>", null)]
+    [DataRow("System.Collections.Generic.List<int[]>", null)]
+    [DataRow("System.Collections.Generic.List<System.Collections.Generic.List<int>>", null)]
+    [DataRow("System.Collections.Generic.IList<int>", null)]
+    [DataRow("System.Collections.Generic.Stack<int>", null)]
+    [DataRow("List<int>", null, DisplayName = "class of the assembly with the same name")]
+    public void ListIsDescribedIfItIsTheOneOfDotNetAndItsEntriesHaveOneKnownType(string type, ProgramShape? element)
+    {
+        var program = Program($"public class List<T> {{ public int Count => 7; }} public static int M({type} a) => a == null ? 0 : 1;");
+        var kind = program.Methods[0].Parameters[0];
+        if (element is not { } shape)
+        {
+            Assert.AreEqual(ProgramKind.Object, kind);
+            return;
+        }
+
+        Assert.AreEqual((ProgramShape.List, shape), (kind.Shape, kind.Element.Shape));
+        StringAssert.Contains(ProgramText.Kind(kind), ".list (");
+        Assert.AreNotEqual(ProgramKind.ArrayOf(kind.Element), kind, "A list is no array.");
+    }
+
+    private const string Using = "public static int M(System.Collections.Generic.List<Loner> a, System.Collections.Generic.List<Loner> b) ";
+
+    [TestMethod]
+    [DataRow("=> a.Count;", ExternalKind.ListCount)]
+    [DataRow("=> a[0] == null ? 0 : 1;", ExternalKind.ListItem)]
+    [DataRow("=> System.Linq.Enumerable.SequenceEqual(a, b, System.Collections.Generic.EqualityComparer<Loner>.Create(Alike)) ? 1 : 0;", ExternalKind.SequenceEqual)]
+    [DataRow("=> System.Linq.Enumerable.SequenceEqual(a, b, System.Collections.Generic.EqualityComparer<Loner>.Create(Alike)) ? 1 : 0;", ExternalKind.ComparerNew)]
+    public void MethodsOfDotNetWhoseMeaningTheModelStatesAreNamed(string body, ExternalKind kind)
+        => Assert.Contains(e => e.Kind == kind, Program("static bool Alike(Loner a, Loner b) => a == b; " + Using + body).Externals);
+
+    [TestMethod]
+    [DataRow("{ a.Clear(); return 0; }", "Clear")]
+    [DataRow("{ a[0] = null; return 0; }", "set_Item")]
+    [DataRow("=> System.Linq.Enumerable.SequenceEqual(a, b) ? 1 : 0;", "SequenceEqual", DisplayName = "without a comparer Equals of the entries decides")]
+    [DataRow("=> System.Linq.Enumerable.Count(a);", "Count")]
+    [DataRow("=> a.Capacity;", "get_Capacity")]
+    public void OtherMethodsOfListsStayUnknown(string body, string name)
+    {
+        var image = Compile(Using + body);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        if (extraction.Image is { } program)
+        {
+            Assert.AreEqual(ExternalKind.Opaque, program.Externals.Single(e => e.Name.EndsWith("::" + name, StringComparison.Ordinal)).Kind);
+            Assert.IsNotNull(extraction.Uncovered);
+        }
+        else
+        {
+            StringAssert.Contains(extraction.Unsupported, "outside the profile");
+        }
+    }
+
+    [TestMethod]
     [DataRow("public static int M(int[] a) { var s = 0; for (var i = 0; i < a.Length; i++) s = unchecked(s + a[i]); return s; }", null)]
     [DataRow("static int S(int[] a) { var s = 0; for (var i = 0; i < a.Length; i++) s = unchecked(s + a[i]); return s; } public static int M(int[] a) => S(a);", "T::S contains a loop; loops are not covered")]
     [DataRow("public static int M(int[] a) => a.Length > 3 ? 1 : M(a);", "T::M calls T::M again before that ends; recursion is not covered")]

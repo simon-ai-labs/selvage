@@ -148,10 +148,10 @@ public sealed class StructuralComparisonTests
     }
 
     private static string Arrays(string type, string clauses = "Spec.Ensures((bool r) => r == Spec.SameValues(a, b));", string more = "") => $$"""
-        using Selvage;
+        using Selvage; using System.Collections.Generic;
         public enum Tone { Low } public enum Wide : long { A }
         public sealed record Line(int Units); public class Open { public int Units; }
-        public sealed class Box { public Line[] Lines; }
+        public sealed class Box { public Line[] Lines; public List<Line> More; }
         public static class Rules
         {
             [Verify] public static bool Match({{type}} a, {{type}} b{{more}})
@@ -213,12 +213,20 @@ public sealed class StructuralComparisonTests
     [DataRow("int[][]", "int[][]")]
     [DataRow("int[,]", "int[*,*]")]
     [DataRow("System.DayOfWeek[]", "System.DayOfWeek[]")]
+    [DataRow("List<Open>", "System.Collections.Generic.List<Open>", DisplayName = "list of a class that can have derived ones")]
+    [DataRow("List<bool>", "System.Collections.Generic.List<bool>")]
+    [DataRow("List<string>", "System.Collections.Generic.List<string>")]
+    [DataRow("List<int[]>", "System.Collections.Generic.List<int[]>")]
+    [DataRow("List<List<int>>", "System.Collections.Generic.List<System.Collections.Generic.List<int>>")]
+    [DataRow("List<int>[]", "System.Collections.Generic.List<int>[]")]
+    [DataRow("IList<int>", "System.Collections.Generic.IList<int>", DisplayName = "interface; what stands behind it is unknown")]
+    [DataRow("HashSet<int>", "System.Collections.Generic.HashSet<int>")]
     public void ArrayOfOtherEntriesIsRefused(string type, string shown)
     {
         var diagnostic = ContractBinder.Bind(TestSources.Compile(Arrays(type, "Spec.Ensures((bool r) => r);"))).Diagnostics.Single();
         Assert.AreEqual("SEL1009", diagnostic.Id);
         StringAssert.Contains(diagnostic.GetMessage(), "parameter type " + shown);
-        StringAssert.Contains(diagnostic.GetMessage(), "as a parameter also an array of int, long, an enum or a sealed class of the same assembly");
+        StringAssert.Contains(diagnostic.GetMessage(), "as a parameter also an array or a List<T> of int, long, an enum or a sealed class of the same assembly");
     }
 
     [TestMethod]
@@ -228,6 +236,98 @@ public sealed class StructuralComparisonTests
         Assert.HasCount(1, Bind(Arrays("int[]", both)).Observed, "The same comparison twice is one.");
         Reject(Arrays("int[]", "Spec.Ensures((bool r) => Spec.SameValues(a, b) && Spec.SameValues(b, a));"), "SEL1001", "Spec.SameValues(b, a)");
         Reject(Arrays("Box", "Spec.Ensures((bool r) => Spec.SameValues(a.Lines, b.Lines));"), "SEL1001", "a.Lines");
+    }
+
+    private static bool Holds(IrRule rule, IrObject? a, IrObject? b) => IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned([a, b], [a, b], IrValue.Of(true)).Read(rule), IrValue.Of(true)).IsTrue;
+
+    [TestMethod]
+    [DataRow("List<int>", "Int32", "System.Int32")]
+    [DataRow("List<long>", "Int64", "System.Int64")]
+    [DataRow("List<Tone>", "Int32", "Tone")]
+    [DataRow("List<Wide>", "Int64", "Wide")]
+    [DataRow("List<Line>", "Ref", "Line")]
+    public void ListIsAParameterOfItsOwnKindAndNoArray(string type, string element, string name)
+    {
+        var rule = Bind(Arrays(type));
+        var slot = rule.Target.Declared[0];
+        Assert.IsTrue(slot.IsList);
+        Assert.AreEqual(element, slot.Element!.Kind);
+        Assert.AreEqual($"List<{element}>", slot.Kind);
+        Assert.AreEqual($"System.Collections.Generic.List`1<{name}>", slot.Name);
+        Assert.IsFalse(Bind(Arrays("int[]")).Target.Declared[0].IsList);
+        var lean = LeanEmitter.ProgramContract(rule, _ => "0x02000004", _ => "0x04000001");
+        StringAssert.Contains(lean, ".list (");
+        Assert.DoesNotContain(".array (", lean);
+    }
+
+    [TestMethod]
+    public void ListsAreComparedByLengthAndEntry()
+    {
+        var rule = Bind(Arrays("List<int>"));
+        IrObject List(int id, params long[] entries) => Array(id, [.. entries.Select(e => (object?)IrValue.Of(e))]);
+        Assert.IsTrue(Holds(rule, null, null));
+        Assert.IsFalse(Holds(rule, List(0), null));
+        Assert.IsTrue(Holds(rule, List(0), List(1)));
+        Assert.IsTrue(Holds(rule, List(0, 1, 2), List(1, 1, 2)));
+        Assert.IsFalse(Holds(rule, List(0, 1, 2), List(1, 2, 1)), "The order counts.");
+        Assert.IsFalse(Holds(rule, List(0, 1, 2), List(1, 1)));
+    }
+
+    private const string InAnyOrder = "Spec.Ensures((bool r) => r == Spec.SameValuesInAnyOrder(a, b));";
+
+    [TestMethod]
+    [DataRow("int[]")]
+    [DataRow("List<int>")]
+    public void ComparisonInAnyOrderCountsRepeatedEntries(string type)
+    {
+        var rule = Bind(Arrays(type, InAnyOrder));
+        Assert.IsTrue(rule.Observed.Single().AnyOrder);
+        IrObject Of(int id, params long[] entries) => Array(id, [.. entries.Select(e => (object?)IrValue.Of(e))]);
+        Assert.IsTrue(Holds(rule, null, null));
+        Assert.IsFalse(Holds(rule, null, Of(1)));
+        Assert.IsFalse(Holds(rule, Of(0), null));
+        Assert.IsTrue(Holds(rule, Of(0), Of(1)));
+        Assert.IsTrue(Holds(rule, Of(0, 1, 2, 1), Of(1, 2, 1, 1)));
+        Assert.IsFalse(Holds(rule, Of(0, 1, 2, 1), Of(1, 2, 1, 2)), "The same set, but not as often.");
+        Assert.IsFalse(Holds(rule, Of(0, 1, 2), Of(1, 1, 2, 2)));
+        Assert.IsFalse(Holds(rule, Of(0, 1, 2, 2), Of(1, 1, 2)));
+        Assert.IsFalse(Holds(rule, Of(0, 1), Of(1, 3)));
+    }
+
+    [TestMethod]
+    public void MissingAndEqualObjectsCountInAnyOrder()
+    {
+        var rule = Bind(Arrays("List<Line>", InAnyOrder));
+        IrObject Line(int id, long units) => new(id, "Line") { Fields = { [new("Line", "<Units>k__BackingField")] = IrValue.Of(units) } };
+        var a = Array(0, null, Line(2, 7), Line(3, 7));
+        Assert.IsTrue(Holds(rule, a, Array(1, Line(4, 7), Line(5, 7), null)));
+        Assert.IsTrue(Holds(rule, a, Array(1, Line(2, 7), Line(2, 7), null)), "Twice the same object counts twice.");
+        Assert.IsFalse(Holds(rule, a, Array(1, Line(4, 7), null, null)));
+        Assert.IsFalse(Holds(rule, a, Array(1, Line(4, 7), Line(5, 8), null)));
+    }
+
+    [TestMethod]
+    public void OrderIsPartOfTheContract()
+    {
+        var ordered = Bind(Arrays("List<int>"));
+        var free = Bind(Arrays("List<int>", InAnyOrder));
+        Assert.IsFalse(ordered.Observed.Single().AnyOrder);
+        Assert.AreNotEqual(ordered.Observed.Single(), free.Observed.Single());
+        Assert.AreNotEqual(IrJsonWriter.WriteRule(ordered), IrJsonWriter.WriteRule(free));
+        StringAssert.Contains(IrJsonWriter.WriteRule(free), "\"anyOrder\": true");
+        Assert.DoesNotContain("anyOrder", IrJsonWriter.WriteRule(ordered), "Contracts from before keep their hash.");
+        StringAssert.Contains(LeanEmitter.ProgramContract(free, _ => "0", _ => "0"), "anyOrder := true");
+        Assert.DoesNotContain("anyOrder", LeanEmitter.ProgramContract(ordered, _ => "0", _ => "0"));
+    }
+
+    [TestMethod]
+    public void ComparisonInAnyOrderNeedsTwoCollectionsThatAreParameters()
+    {
+        Reject(Arrays("Line", InAnyOrder), "SEL1001", "Spec.SameValuesInAnyOrder(a, b)");
+        Reject(Arrays("Box", "Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a.More, b.More));"), "SEL1001", "a.More");
+        Reject(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValues(a, b) || Spec.SameValuesInAnyOrder(a, b));"), "SEL1001", "Spec.SameValuesInAnyOrder(a, b)");
+        Reject(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a, b) && Spec.SameValuesInAnyOrder(b, a));"), "SEL1001", "Spec.SameValuesInAnyOrder(b, a)");
+        Assert.HasCount(1, Bind(Arrays("List<int>", "Spec.Ensures((bool r) => Spec.SameValuesInAnyOrder(a, b) && Spec.SameValuesInAnyOrder(a, b));")).Observed);
     }
 
     [TestMethod]
