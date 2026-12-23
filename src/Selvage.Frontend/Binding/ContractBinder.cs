@@ -71,7 +71,7 @@ namespace Selvage.Frontend.Binding
                 {
                     broken.Add(lowering.RuleAt(error.Location));
                     diagnostics.Add(Diagnostic.Create(SelDiagnostics.UnsupportedConstruct, lowering.Map(error.Location),
-                        lowering.RuleAt(error.Location) ?? "?", error.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
+                        lowering.Declared.FirstOrDefault(r => r.Id == lowering.RuleAt(error.Location))?.Method.Name ?? "?", error.GetMessage(System.Globalization.CultureInfo.InvariantCulture)));
                 }
             }
 
@@ -88,6 +88,10 @@ namespace Selvage.Frontend.Binding
                         if (bound != null)
                         {
                             rules.Add(new BoundRule(bound.Rule, lowering.Map(bound.Location), bound.TargetSymbol));
+                            if (tree == lowering.Tree && lowering.Declared.First(r => r.Id == bound.Rule.Id) is { Workflow: { } workflow } declared)
+                            {
+                                workflow.Check(bound.Rule, declared.Method.Name, diagnostics.Add);
+                            }
                         }
                     }
                 }
@@ -243,14 +247,14 @@ namespace Selvage.Frontend.Binding
         /// True if target and clauses of a method with <c>[Verify]</c> lie in the approved language. The
         /// clauses are the Spec calls as bound in the user's own source; whatever is not allowed is reported there.
         /// </summary>
-        internal static bool Accepts(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report)
+        internal static bool Accepts(IMethodSymbol method, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report)
         {
-            if (BindTarget(method, id, location, false, report) is not { } target)
+            if (BindTarget(method, method.Name, location, false, report) is not { } target)
             {
                 return false;
             }
 
-            var translator = new ExpressionTranslator(id, target, report);
+            var translator = new ExpressionTranslator(method.Name, target, report);
             return clauses.Select(c => translator.Accepts(c, method)).ToList().TrueForAll(ok => ok);
         }
 
@@ -289,7 +293,7 @@ namespace Selvage.Frontend.Binding
             var parameters = new List<IrSlot>();
             foreach (var p in problem is null ? method.Parameters : ImmutableArray<IParameterSymbol>.Empty)
             {
-                problem = Outside("parameter type ", p.Type, method.ContainingAssembly, objects);
+                problem = Outside("parameter type ", p.Type, method, objects);
                 if (problem != null)
                 {
                     break;
@@ -298,7 +302,7 @@ namespace Selvage.Frontend.Binding
                 parameters.Add(Slot(p.Type));
             }
 
-            problem ??= objects && method.ReturnsVoid ? null : Outside("return type ", method.ReturnType, method.ContainingAssembly, objects);
+            problem ??= objects && method.ReturnsVoid ? null : Outside("return type ", method.ReturnType, method, objects);
             if (problem != null)
             {
                 report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, location, id, problem));
@@ -348,12 +352,12 @@ namespace Selvage.Frontend.Binding
         /// </summary>
         internal static BoundRule? BindObjects(IMethodSymbol method, string id, Location location, IEnumerable<IOperation?> clauses, System.Action<Diagnostic> report)
         {
-            if (BindTarget(method, id, location, true, report) is not { } target)
+            if (BindTarget(method, method.Name, location, true, report) is not { } target)
             {
                 return null;
             }
 
-            var translator = new ObjectTranslator(id, target, method, report);
+            var translator = new ObjectTranslator(method.Name, target, method, report);
             IrExpr? requires = null, ensures = null;
             var postconditions = new List<(IrExpr, Location)>();
             var complete = true;
@@ -386,11 +390,12 @@ namespace Selvage.Frontend.Binding
         /// <summary>
         /// Why a type cannot stand in the signature of a rule; <c>null</c> if it can. An enum is an
         /// integer of its underlying type and may hold any value of it, not only the named ones. It
-        /// has to be declared in the same assembly, because only there the DLL itself states the underlying type.
+        /// has to be declared in the same assembly or in one that is delivered next to it, because only the DLL
+        /// that declares it states the underlying type.
         /// </summary>
-        private static string? Outside(string what, ITypeSymbol type, IAssemblySymbol assembly, bool objects = false)
+        internal static string? Outside(string what, ITypeSymbol type, IMethodSymbol method, bool objects = false)
         {
-            if (objects && IsObjectClass(type, assembly))
+            if (objects && IsObjectClass(type, method.ContainingAssembly))
             {
                 return null;
             }
@@ -402,9 +407,23 @@ namespace Selvage.Frontend.Binding
                     : what + type.ToDisplayString() + " is outside the profile (bool, int, long, enum" + (objects ? ", non-generic class of the same assembly)" : ")");
             }
 
-            return type.TypeKind == TypeKind.Enum && !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, assembly)
-                ? what + type.ToDisplayString() + " is an enum of another assembly; only enums of the same assembly are in the profile"
+            return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)
+                ? what + type.ToDisplayString() + " is an enum of .NET itself; only enums of the same assembly and of the DLLs delivered with it are in the profile"
                 : null;
+        }
+
+        /// <summary>True for the assembly that declares <c>object</c> and those signed with the same key: they come with the runtime, not with the DLL.</summary>
+        private static bool IsPlatform(IAssemblySymbol assembly, IMethodSymbol method)
+        {
+            var root = (ITypeSymbol)method.ContainingType;
+            while (root.BaseType is { } next)
+            {
+                root = next;
+            }
+
+            var core = root.ContainingAssembly;
+            return SymbolEqualityComparer.Default.Equals(assembly, core)
+                || (!core.Identity.PublicKeyToken.IsDefaultOrEmpty && assembly.Identity.PublicKeyToken.SequenceEqual(core.Identity.PublicKeyToken));
         }
 
         /// <summary>The type itself, or the underlying type of an enum: in the DLL an enum value is just this integer.</summary>
@@ -714,7 +733,7 @@ namespace Selvage.Frontend.Binding
                 return IrExpr.Unary(IrOp.Neg, operand.Type, unary.IsChecked, operand);
             }
 
-            Unsupported(unary.Syntax, "Operator " + unary.OperatorKind);
+            Unsupported(unary.Syntax, Describe(unary));
             return null;
         }
 
@@ -740,6 +759,7 @@ namespace Selvage.Frontend.Binding
             {
                 case BinaryOperatorKind.Add: op = IrOp.Add; break;
                 case BinaryOperatorKind.Subtract: op = IrOp.Sub; break;
+                case BinaryOperatorKind.Multiply: op = IrOp.Mul; break;
                 case BinaryOperatorKind.Equals: op = IrOp.Eq; break;
                 case BinaryOperatorKind.NotEquals: op = IrOp.Ne; break;
                 case BinaryOperatorKind.LessThan: op = IrOp.Lt; break;
@@ -750,7 +770,7 @@ namespace Selvage.Frontend.Binding
                 case BinaryOperatorKind.ConditionalOr: op = IrOp.Or; break;
                 default:
                     // Also & and | without short-circuit: deliberately not allowed, so that the evaluation order stays unambiguous.
-                    Unsupported(binary.Syntax, "Operator " + binary.OperatorKind);
+                    Unsupported(binary.Syntax, Describe(binary));
                     return null;
             }
 
@@ -771,6 +791,7 @@ namespace Selvage.Frontend.Binding
             {
                 case IrOp.Add:
                 case IrOp.Sub:
+                case IrOp.Mul:
                     if (left.Type == IrType.Bool || ContractBinder.MapType(binary.Type) != left.Type)
                     {
                         Unsupported(binary.Syntax, "arithmetic outside int and long");

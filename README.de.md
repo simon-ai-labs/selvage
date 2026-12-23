@@ -66,7 +66,17 @@ Die Regel steht in der Methode, in gewoehnlichem C#:
 | `Spec.Ensures(() => bedingung)` | dasselbe fuer eine Methode ohne Rueckgabewert |
 | `Spec.Old(wert)` | nur in `Spec.Ensures`: die darin genannten Felder, wie sie vor dem Aufruf waren, zum Beispiel `Spec.Old(_balance)` |
 | `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` ist der Uebergang eines endlichen Ablaufs. `[Transition]` ergaenzt `[Verify]` nur; ohne `[Verify]` melden die Spec-Aufrufe `SEL1013` |
-| `Spec.State((int s) => ...)`, `Spec.Step(ausdruck)` | gueltige Zustaende und der gewollte Uebergang |
+| `Spec.State((int s) => ...)`, `Spec.Step(ausdruck)` | gueltige Zustaende und der gewollte Uebergang. `Spec.State` wirkt wie eine Vorbedingung: ueber die uebrigen Zustaende ist nichts bewiesen. Der Startzustand muss gueltig sein (`SEL1014`), und `Spec.Step` darf aus einem gueltigen Zustand nicht in einen ausgeschlossenen fuehren (`SEL1015`) |
+
+In einer Klausel erlaubt sind `+`, `-`, `*` und das Vorzeichen (mit und ohne `checked`), Vergleiche, `&&`, `||`, `!`, `?:`,
+Parameter, Ergebnis, Felder, Literale, Konstanten, Enum-Werte und die Umwandlung von `int` nach `long` sowie zwischen
+Enum und Zahl. Alles andere ist `SEL1001`, zum Beispiel `/`, `%`, Schiebeoperationen und `&`, `|`, `^`.
+
+Eine Methode mit `[Verify]` hat hoechstens fuenf Parameter (`this` zaehlt nicht mit). Eine statische Methode ueber Werte hat
+mindestens einen und ist samt ihrer Klasse mindestens `internal`; eine private wird abgelehnt (`SEL1009`).
+
+**Fachliche Grenzwerte gehoeren als Literal in die Klausel.** Stehen Regel und Code auf derselben Konstanten, bleibt ein
+Tippfehler in ihr bewiesen. Umgekehrt schuetzt `selvage approve`: es haelt den Wert fest, eine Aenderung ist `SEL4004`.
 
 Attribute und Spec-Aufrufe sind bedingt uebersetzt: der Compiler prueft Namen und Typen, schreibt sie
 aber nicht in die DLL. Die ausgelieferte Assembly verweist nicht auf `Selvage.Contracts`.
@@ -80,9 +90,10 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Unzulaessiger Aufruf im Vertrag | `SEL1002` an der Stelle im Ausdruck |
 | Statisches Feld oder andere Daten im Vertrag, die weder von einem Parameter, `this` oder dem Ergebnis aus erreichbar noch Konstante sind | `SEL1004` an der Stelle im Ausdruck |
 | Keine Eingabe erfuellt die Vorbedingung | `SEL1003` |
-| Methode ausserhalb der Automatik, kein Gegenbeispiel gefunden | `SEL3001 Beweis offen: ...` mit dem Ausdruck, an dem die Automatik endet |
+| Methode ausserhalb der Automatik, kein Gegenbeispiel gefunden | `SEL3001 Beweis offen: ...` mit den Klauseln, die nicht gezeigt werden konnten, und der Zahl der probierten Eingaben |
 | Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SEL1012`, `SEL1013` an der Klausel |
 | Pflichtregel entfernt | `SEL4003`, wenn `selvage.required.json` sie nennt |
+| Startzustand eines Ablaufs von `Spec.State` ausgeschlossen, oder ein Schritt in einen ausgeschlossenen Zustand | `SEL1014` an der Bedingung, `SEL1015` am Schritt |
 | Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln |
 | Pruefung im Release-Build abgeschaltet | `SEL4020` |
 | Projekt baut kein `net11.0` | `SEL4021` |
@@ -92,18 +103,18 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 
 Ein fehlgeschlagener Build laesst seine DLL in `bin` und `obj` liegen. `dotnet publish --no-build` und
 `dotnet pack --no-build` liefern eine Release-DLL nur aus, wenn sie Byte fuer Byte die zuletzt bewiesene ist;
-ein neuer Beweislauf findet nicht statt. Nicht abgedeckt sind `dotnet run --no-build`, ein anderes Projekt, das
-dieses referenziert und selbst mit `--no-build` gebaut oder veroeffentlicht wird, und die uebrigen Frameworks
+ein neuer Beweislauf findet nicht statt. Das gilt auch, wenn ein anderes Projekt veroeffentlicht wird, das dieses
+referenziert. Nicht abgedeckt sind `dotnet run --no-build`, ein anderes Projekt, das mit `--no-build` gebaut oder gepackt
+wird und die DLL mitbringt, und die uebrigen Frameworks
 eines Projekts, das auch `net11.0` baut (siehe [docs/soundness.md](docs/soundness.md)).
 
-**Vier allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
+**Drei allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
 
 | Verfahren | Fuer | Wie |
 |---|---|---|
-| `paths` | `long`-, `int`-, `bool`- und Enum-Parameter, Rueckgabe derselben Arten; bei Enums gilt der Beweis auch fuer Werte ohne Namen | folgt den Verzweigungen des Rumpfs (`if`, `?:`, `&&`, `||`, `!`, Vergleiche mit Parametern und Konstanten); je Pfad zuerst der Bereichsbeweis fuer gepruefte Addition, Subtraktion und Multiplikation mit einer Konstanten, dann lineare Arithmetik |
 | `bool-cases` | nur `bool`-Parameter, `bool`-Rueckgabe | fuehrt die kompilierte Methode fuer jede Belegung aus; jeder Rumpf innerhalb des CIL-Modells |
 | `transition-cases` | `[Transition]` | ein Hilfssatz je Paar aus Zustand und Aktion (hoechstens 64 x 64); jeder Rumpf innerhalb des CIL-Modells |
-| `program` | alles andere: Instanzmethoden, Klassen als Parameter oder Ergebnis, lokale Variablen, `switch`, Aufrufe innerhalb der Assembly, `new`, in der Methode erzeugte Lambdas | fuehrt die Methode mit allen erreichbaren Methoden symbolisch aus, ueber alle Objektzustaende und hoechstens 512 Pfade; uebrig bleibt lineare Arithmetik ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
+| `program` | alles andere: Zahlen und Enums als Parameter oder Ergebnis (auch fuer Enum-Werte ohne Namen), Instanzmethoden, Klassen, Verzweigungen, lokale Variablen, `switch`, Aufrufe innerhalb der Assembly, `new`, in der Methode erzeugte Lambdas | fuehrt die Methode mit allen erreichbaren Methoden symbolisch aus, ueber alle Objektzustaende und hoechstens 512 Pfade; uebrig bleibt lineare Arithmetik ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples)
 (zehn Methoden), [samples/Objects](samples/Objects) (dreissig bewiesene Entscheidungen in Klassen, Records,
@@ -119,8 +130,9 @@ Native, Examples, Objects, Enums, Payments und Programs auf diese Weise; der Bui
 jede Methode. Invoice und Filing haben eigene fehlerhafte Varianten. Beide Richtungen prueft
 `bash samples/Refuted/Acceptance/run.sh`.
 
-Ausserhalb der Automatik (der Build meldet `SEL3001`): Multiplikation zweier Variablen, Division,
-Schleifen, Rekursion und Aussagen ueber ganze Ereignisfolgen (bewiesen wird jeder einzelne Uebergang).
+Ausserhalb der Automatik (der Build meldet `SEL3001`): Division, Schleifen, Rekursion
+und Aussagen ueber ganze Ereignisfolgen (bewiesen wird jeder einzelne Uebergang). Ein Produkt zweier Variablen wird nur
+bewiesen, wenn die Regel nichts darueber braucht, ausser dass es dasselbe Produkt wie im Code ist.
 
 Die Suche nach Gegenbeispielen laeuft auch fuer solche Methoden: ein gefundener Verstoss wird als `SEL2001`
 gemeldet, sonst bleibt die Regel bei `SEL3001`. Scheitert die Suche selbst oder endet sie nicht innerhalb von
@@ -135,8 +147,15 @@ selvage accept  --project <Projekt.csproj> --required selvage.required.json ... 
 
 `accept` prueft alles zweimal neu in getrennten Verzeichnissen; beide Laeufe muessen jede Regel
 automatisch beweisen und dieselbe Aussage ueber dieselbe DLL nachweisen. `result.json` hat das
-Schema 3 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kernelChecked`,
-`goalMatched`, `freshProof`).
+Schema 4 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kernelChecked`,
+`goalMatched`, `freshProof`, `provenIn`).
+
+Solange keine Pflichtmenge festgehalten ist, sagt der Release-Build das: Ein entferntes `[Verify]` oder eine zusammen mit dem
+Code geaenderte Regel faellt sonst nicht auf.
+
+Jeder Release-Build beweist alles neu. Mit `-p:SelvageReuseProofs=true` behaelt er den Beweis eines frueheren Builds, dessen
+Nachweis noch passt: gleiche DLL, gleicher Vertrag, gleiche Bibliothek und Werkzeuge
+([ADR-09](docs/adr/ADR-09-reuse-of-proofs.md)). `accept` beweist immer neu.
 
 `selvage catalog` schreibt die Pflichtmenge als Datei. `selvage verify --catalog <Datei> --contracts <Projekt.csproj>
 --assembly <Name>=<gebaut.dll> ...` beweist das Projekt gegen diese Datei: Ein abweichender Vertrag, eine andere
@@ -145,7 +164,7 @@ dem ein Beweis erzeugt werden kann.
 
 ## Wichtigste Einschraenkungen
 
-- Was ausserhalb der vier Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
+- Was ausserhalb der drei Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
   der offene Beweise durchlaesst, gibt es nicht.
 - Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - Das CIL-Modell umfasst Arithmetik mit `int` und `long`, Vergleiche, Spruenge, lokale Variablen, Objekte und
@@ -157,7 +176,7 @@ dem ein Beweis erzeugt werden kann.
   Regel an einer virtuellen Methode gilt fuer ihren eigenen Rumpf, nicht fuer Ueberschreibungen.
 - `SEL1003` beruht auf einer Suche ueber Probeeingaben, nicht auf einem Beweis der Unerfuellbarkeit.
 - Die Suche nach Gegenbeispielen fuehrt die DLL in einem Kindprozess aus: jede `[Verify]`-Methode, auch ausserhalb
-  der Automatik, in der Regel bis zu 4096-mal mit Eingaben, die ihre Vorbedingung zulaesst, samt allem, was sie
+  der Automatik, in der Regel bis zu 4096-mal mit Eingaben, die ihre Vorbedingung zulaesst, und bis zu 4096-mal mit den Konstanten des Codes, samt allem, was sie
   aufruft. Fremde Assemblies nur in einer isolierten Umgebung pruefen (`eng/docker/`).
 
 ## Aufbau

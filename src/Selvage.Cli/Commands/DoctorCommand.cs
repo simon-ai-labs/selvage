@@ -71,8 +71,7 @@ public static class DoctorCommand
         if (proofRoot is { } proofs)
         {
             Line(File.Exists(Path.Combine(proofs, "lakefile.toml")), "proofs/lakefile.toml present");
-            Line(File.Exists(Path.Combine(proofs, "Selvage", "Cil.lean")) && File.Exists(Path.Combine(proofs, "Selvage", "Cil", "Paths.lean"))
-                && File.Exists(Path.Combine(proofs, "Selvage", "Program.lean")), "Selvage library with the CIL model present (otherwise: 'selvage init')");
+            Line(ProofWorkspace.HasLibrary(proofs, ProofWorkspace.DefaultLibrary), "Selvage library of this version present (otherwise: 'selvage init')");
             var violations = ProofPolicy.Check(proofs);
             Line(violations.Count == 0, violations.Count == 0 ? "Source rules of the proof modules observed" : $"{violations[0].File}:{violations[0].Line}: {violations[0].Message}");
         }

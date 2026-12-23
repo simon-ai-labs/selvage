@@ -116,6 +116,7 @@ namespace Selvage.Frontend.Ir
                             return r;
                         case IrOp.Add: return Fit(e.Type, l.Number + r.Number, e.Checked);
                         case IrOp.Sub: return Fit(e.Type, l.Number - r.Number, e.Checked);
+                        case IrOp.Mul: return Fit(e.Type, l.Number * r.Number, e.Checked);
                         case IrOp.Eq: return IrValue.Of(l.Number == r.Number);
                         case IrOp.Ne: return IrValue.Of(l.Number != r.Number);
                         case IrOp.Lt: return IrValue.Of(l.Number < r.Number);

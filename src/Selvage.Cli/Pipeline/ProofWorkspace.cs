@@ -16,6 +16,33 @@ public static class ProofWorkspace
     /// <summary>Directory of the bundled Lean library: in the SDK package <c>lean/</c> next to <c>tools/</c>.</summary>
     public static string DefaultLibrary => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "lean"));
 
+    /// <summary>
+    /// Whether the package holds the library in the given directory unchanged. Without a bundled library, as in a
+    /// checkout of Selvage, only the presence can be judged.
+    /// </summary>
+    public static bool HasLibrary(string proofs, string library)
+    {
+        if (!File.Exists(Path.Combine(library, "Selvage.lean")))
+        {
+            return File.Exists(Path.Combine(proofs, "Selvage.lean")) && File.Exists(Path.Combine(proofs, "Selvage", "Program.lean"));
+        }
+
+        return LibraryFiles(library).All(file =>
+        {
+            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - file enumerated in the library
+            var own = Path.Combine(proofs, Path.GetRelativePath(library, file));
+            return File.Exists(own) && File.ReadAllText(own).ReplaceLineEndings("\n") == File.ReadAllText(file).ReplaceLineEndings("\n");
+        });
+    }
+
+    /// <summary>Only the library itself: a library directory used for development also holds build output.</summary>
+    private static IEnumerable<string> LibraryFiles(string library)
+    {
+        var modules = Path.Combine(library, "Selvage");
+        var files = Directory.Exists(modules) ? Directory.EnumerateFiles(modules, "*.lean", SearchOption.AllDirectories) : [];
+        return files.Prepend(Path.Combine(library, "Selvage.lean"));
+    }
+
     public static async Task<int> InitAsync(string proofs, string name, ToolchainLock toolLock, string library, TextWriter output)
     {
         if (name.Length == 0 || !char.IsLetter(name[0]) || !name.All(c => char.IsLetterOrDigit(c) || c is '_' or '.'))
@@ -84,10 +111,7 @@ public static class ProofWorkspace
         await Write("lean-toolchain", toolLock.LeanToolchain + "\n").ConfigureAwait(false);
         await Write(".gitignore", ".lake/\nSelvageGenerated/\n").ConfigureAwait(false);
 
-        // Only the library itself: a library directory used for development also holds build output.
-        var modules = Path.Combine(library, "Selvage");
-        var files = Directory.Exists(modules) ? Directory.EnumerateFiles(modules, "*.lean", SearchOption.AllDirectories) : [];
-        foreach (var file in files.Prepend(Path.Combine(library, "Selvage.lean")))
+        foreach (var file in LibraryFiles(library))
         {
             // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - file enumerated in the library
             await Write(Path.GetRelativePath(library, file), await File.ReadAllTextAsync(file).ConfigureAwait(false), replace: true).ConfigureAwait(false);

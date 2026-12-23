@@ -7,6 +7,9 @@
     <!-- Only this target framework has CIL evidence at the pinned toolchain revision. -->
     <SelvageTargetFramework Condition="'$(SelvageTargetFramework)' == ''">net11.0</SelvageTargetFramework>
     <SelvageTimeoutSeconds Condition="'$(SelvageTimeoutSeconds)' == ''">900</SelvageTimeoutSeconds>
+    <!-- true: a proof of an earlier build is kept if DLL, contract, proof library and tools are the same (ADR-09).
+         By default every Release build has Lean check every rule. -->
+    <SelvageReuseProofs Condition="'$(SelvageReuseProofs)' == ''">false</SelvageReuseProofs>
     <SelvageCommand Condition="'$(SelvageCommand)' == ''">selvage</SelvageCommand>
   </PropertyGroup>
 </Project>

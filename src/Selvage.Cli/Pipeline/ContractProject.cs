@@ -45,23 +45,15 @@ public sealed record CodeRule
     /// <summary>The clauses as written, with uniform white space, for an approval and its diff.</summary>
     public List<string> Clauses { get; init; } = [];
 
-    /// <summary>The automatically generated proof, if the automation covers the method.</summary>
-    public string? AutoProof { get; init; }
-
-    /// <summary>Why the automation does not cover the method.</summary>
-    public string? AutoProofReason { get; init; }
-
-    /// <summary>Lemmas of the automatic proof.</summary>
-    public string AutoProofPreamble { get; init; } = "";
-
-    /// <summary>Name of the chosen proof strategy.</summary>
-    public string AutoProofStrategy { get; init; } = "";
+    /// <summary>The proof that goes through all inputs, if they are few enough. Every other method is proven as a program.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Selvage.Frontend.Emit.AutoProof.Result? AutoProof { get; init; }
 
     /// <summary>Explains counterexamples at the source code (return, violated postcondition, event sequence).</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public Selvage.Frontend.Emit.SourceTrace? Trace { get; init; }
 
-    /// <summary>For a rule about objects: every postcondition with its place in the source text.</summary>
+    /// <summary>Every postcondition with its place in the source text.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public IReadOnlyList<(IrExpr Condition, Selvage.Frontend.Emit.SourceTrace.Place Place)> Postconditions { get; init; } = [];
 
@@ -313,15 +305,13 @@ public static class ContractProject
 
             var position = declared.Location.GetLineSpan();
             var bound = result.Rules.FirstOrDefault(r => r.Rule.Id == declared.Id);
-            var auto = bound is { Rule.Target.IsScalar: true } ? Selvage.Frontend.Emit.AutoProof.For(declared.Method, compilation) : null;
+            var auto = bound is { Rule.Target.IsScalar: true } ? Selvage.Frontend.Emit.AutoProof.For(declared.Method) : null;
             code.Add(new CodeRule
             {
                 Trace = declared.IsContract ? Selvage.Frontend.Emit.SourceTrace.For(declared.Method, compilation) : null,
-                Postconditions = bound?.Postconditions.Select(p => (p.Condition, Selvage.Frontend.Emit.SourceTrace.At(p.Location))).ToList() ?? [],
-                AutoProof = auto?.Proof,
-                AutoProofReason = auto?.Reason,
-                AutoProofPreamble = auto?.Preamble ?? "",
-                AutoProofStrategy = auto?.Strategy ?? "",
+                Postconditions = bound is null ? [] : (bound.Postconditions.Count > 0 ? bound.Postconditions : Conjuncts(bound.Rule.Ensures, declared.Postconditions))
+                    .Select(p => (p.Condition, Selvage.Frontend.Emit.SourceTrace.At(p.Location))).ToList(),
+                AutoProof = auto,
                 Clauses = declared.IsContract ? Clauses(declared.Method, compilation) : [],
                 Id = declared.Id,
                 IsContract = declared.IsContract,
@@ -412,6 +402,21 @@ public static class ContractProject
         {
             return (null, "The MSBuild output of the contract project is not readable: " + e.Message);
         }
+    }
+
+    /// <summary>The postconditions of a rule on values. They were joined with &amp;&amp; in the order of their places.</summary>
+    private static List<(IrExpr Condition, Location Location)> Conjuncts(IrExpr whole, IReadOnlyList<Location> places)
+    {
+        var parts = new List<(IrExpr, Location)>();
+        foreach (var place in places.Skip(1).Reverse())
+        {
+            parts.Add((whole.Children[1], place));
+            whole = whole.Children[0];
+        }
+
+        parts.AddRange(places.Take(1).Select(p => (whole, p)));
+        parts.Reverse();
+        return parts;
     }
 
     /// <summary>The clauses of a method as text, for [Transition] with the bounds that belong to the contract.</summary>

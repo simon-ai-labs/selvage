@@ -176,20 +176,14 @@ public sealed class ObjectProberTests
     [TestMethod]
     public void ChildModeOfTheCommandLineRunsAMethodByItsToken()
     {
-        var directory = Directory.CreateTempSubdirectory("selvage-objects").FullName;
-        try
-        {
-            var dll = Path.Combine(directory, "ProbeObjects.dll");
-            File.WriteAllBytes(dll, Image);
-            var input = Path.Combine(directory, "input.txt");
-            File.WriteAllLines(input, ["[\"N.Shape::Area\"]", JsonSerializer.Serialize(new ObjectProber.Input([new("N.Square", new() { ["N.Shape::Area"] = "3" })], ["#0"]))]);
-            using var state = new ProcessState();
-            Assert.AreEqual(0, Prober.RunChild([dll, Method("Shape", "Get").MetadataToken.ToString(System.Globalization.CultureInfo.InvariantCulture), input]), state.Error);
-            Assert.AreEqual("3", JsonSerializer.Deserialize<ObjectProber.Output>(state.Out)!.Result);
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
+        // The DLL stays loaded in this process, and Windows deletes no loaded file: a fixed place that the next run overwrites.
+        var directory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "probe-objects")).FullName;
+        var dll = Path.Combine(directory, "ProbeObjects.dll");
+        File.WriteAllBytes(dll, Image);
+        var input = Path.Combine(directory, "input.txt");
+        File.WriteAllLines(input, ["[\"N.Shape::Area\"]", JsonSerializer.Serialize(new ObjectProber.Input([new("N.Square", new() { ["N.Shape::Area"] = "3" })], ["#0"]))]);
+        using var state = new ProcessState();
+        Assert.AreEqual(0, Prober.RunChild([dll, Method("Shape", "Get").MetadataToken.ToString(System.Globalization.CultureInfo.InvariantCulture), input]), state.Error);
+        Assert.AreEqual("3", JsonSerializer.Deserialize<ObjectProber.Output>(state.Out)!.Result);
     }
 }

@@ -41,6 +41,16 @@ packages from `eng/release/pack.sh` and an empty package cache: a new class libr
 with `--no-build`; a project from the template, proven; and a project proven with `1.0.0` from nuget.org, then moved to `1.0.1` and proven with a rule about an
 object. Lean was already installed. Not run for this version before its tag: Windows, which `release.yml` does, and the container images.
 
+**Issues 21 to 35 (2026-12-23):** Changes after a trial of `1.0.0`, on top of `1.0.1` and in no published version yet. This changes the proof library: contracts can multiply (`mul` in `Expr.lean`, the tactics and
+the program model). The strategy `paths` is removed; `program` proves what it proved, and the rules with negative constants, mixed conditions and large constants
+that it left open. Also new: enums of other assemblies, `SEL1014` and `SEL1015`, a memory limit for Lean, constants of the code in the counterexample search,
+proofs kept on request ([ADR-09](adr/ADR-09-reuse-of-proofs.md)), `SEL4024` for a project that references the one with the rules, and a hint when no rules
+are approved. The build renews the Lean library of a project whenever a file of it differs from the one in the package, not only when a file is missing.
+Run on Windows with Lean 4.37.1: all unit and end-to-end tests with coverage, the library with self-tests, conformance and laws, and the
+acceptance runs of Invoice, Filing and Refuted with its seven samples. Not run for this state: Linux, `eng/release/try.ps1`, the container images and the workflows on
+GitHub. Still open from issue 25: division, and rules that need more about a product of two variables than that it is the same product. An open
+proof (issue 28) names the clause, not the path on which it could not be shown.
+
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Selvage
 generates every proof itself. Handwritten proofs, the attributes `[Rule]`/`[Requires]`/`[Ensures]`
 with strings, the switch `SelvageUnproved` and the proof skill are removed; under `proofs/` the
@@ -53,9 +63,9 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 
 | What | Result |
 |---|---|
-| Unit tests | 1023 of 1023 passed (630 + 330 + 47, and 16 for `samples/Payments`), 2026-12-23 on Linux |
-| End-to-end tests with the real Lean | 170 of 170 passed (2026-12-23, before the version was raised to `1.0.1`; the test for the renewal of an earlier library came after it and passed on its own, on Linux with Lean 4.37.1; the test classes ran in parts at the same time, and the list of tests was compared with the results). Three tests call `lake` directly and need it on the search path |
-| Coverage of both together | 96.9 % lines (5742/5927), 93.0 % branches (5652/6078), measured on Linux with Lean 4.37.1; the test projects ran in parts, `eng/coverage/summary.py` merged them |
+| Unit tests | 1066 of 1066 passed (656 + 347 + 47, and 16 for `samples/Payments`), 2026-12-23 on Windows |
+| End-to-end tests with the real Lean | 185 of 185 passed (2026-12-23, on Windows with Lean 4.37.1) |
+| Coverage of both together | 96.9 % lines (5726/5910), 93.2 % branches (5656/6069), measured on Windows with `eng/coverage/run.sh` |
 | Self-tests of the CIL model (`proofs/Selvage/Cil/Examples.lean`) | checked by `lake build Selvage` |
 | Conformance of the CIL model (`proofs/Selvage/Cil/Conformance.lean`) | 1732 of 1732 cases agree between model and .NET runtime (1576 from the runtime's IL tests, 156 own); eight deliberately wrong models were all noticed (2026-12-22, not in the repository) |
 | Whole programs in the CIL model (`ConformanceRuns.lean`) | 160 valid programs: 1280 of 1280 runs agree between model, independent interpreter and .NET runtime (10.0.16 and 11.0.0). 240 damaged programs: 960 of 960 runs agree between model and interpreter; 71 of these programs are still valid code, and their runs agree with the runtime as well. 80 of 80 bodies outside the profile are refused by both decoders |
@@ -117,7 +127,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 Further points from package 2.1:
 
 - **Two separate fresh runs:** `selvage accept`; run on `samples/Starter` (twice 4 of 4, same statements). Not run as a pair for the ten pilot rules I01 to I03 and F01 to F07.
-- **Result schema 3:** `result.json` carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof`. Not validated by machine against `spec/result.schema.json` from the package; in Selvage the rule identifiers are derived from the method (for example `OUTSTAND` and eight hexadecimal digits of the hash over type, name and parameters), not `I01`.
+- **Result schema 4:** `result.json` carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof`, `provenIn`. Not validated by machine against `spec/result.schema.json` from the package; in Selvage the rule identifiers are derived from the method (for example `OUTSTAND` and eight hexadecimal digits of the hash over type, name and parameters), not `I01`.
 - **Filing:** Selvage proves the seven postconditions for each of the 72 pairs of state and action. The Lean domain model with trace theorems and the refinement theorem of the earlier version were dropped together with the handwritten proofs; the induction lemma over event lists required in the package does not exist.
 - **Three unknown variants by a second person:** not carried out.
 
