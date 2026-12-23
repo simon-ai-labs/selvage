@@ -25,6 +25,7 @@ public static class HelpText
           selvage verify    --catalog <file> [--lock <file>] --profile <name> --proofs <directory> --out <directory>
                               --assembly <Name>=<path.dll> [--contracts <project.csproj>] [--delivered <Name>=<path.dll>]
                               [--rule <ID>]... [--timeout <seconds>] [--run <name>] [--no-probe] [--reuse] [--lake <path>]
+                              [--second-kernel]   every finished proof is also checked by nanoda, a kernel independent of Lean; accept always does
                               The catalog names the required rules. --contracts names the project with their [Verify] methods;
                               without it there is no source code to generate a proof from, and no contract rule is checked.
           selvage catalog   --project <project.csproj>... [--profile <name>] [--out <file>]

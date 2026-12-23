@@ -34,6 +34,9 @@ public sealed record ReleaseExpectations
     /// </summary>
     public required IReadOnlyDictionary<string, ExpectedProof> ExpectedProofs { get; init; }
 
+    /// <summary>True: a proof counts only if a second kernel accepted it as well (ADR-10).</summary>
+    public bool SecondKernel { get; init; }
+
     /// <summary>Errors found while reading declared inputs, each starting with its code. They refuse the release.</summary>
     public IReadOnlyList<string> InputProblems { get; init; } = [];
 
@@ -344,6 +347,17 @@ public static class ReleaseEvaluator
             return Error(Codes.AxiomNotAllowed, "Axioms not allowed: " + string.Join(", ", forbidden));
         }
 
+        // An answer of the second kernel counts whenever there is one, also where nobody demanded it.
+        if (e.SecondKernel is null && expectations.SecondKernel)
+        {
+            return Error(Codes.SecondKernel, "The proof was not checked by the second kernel, and this decision requires it.");
+        }
+
+        if (e.SecondKernel?.Problem(expectedProof.Theorem, subject.AssemblySha256, expectations.Lock.AllowedAxioms) is { } refusal)
+        {
+            return Error(Codes.SecondKernel, $"Lean accepted the proof, the second kernel ({e.SecondKernel.Name} {e.SecondKernel.Version}) did not: {refusal}");
+        }
+
         // 7. Vacuous contracts: at least one admissible business case must be confirmed on the DLL.
         if (rule.Proof.Kind == ProofKind.Automated && rule.Examples.Count == 0)
         {
@@ -394,6 +408,7 @@ public static class ReleaseEvaluator
             GoalMatched = true,
             FreshProof = e.FreshProof,
             ProvenIn = e.ProvenIn,
+            SecondKernel = e.SecondKernel is { } second ? $"{second.Name} {second.Version}" : null,
         };
     }
 

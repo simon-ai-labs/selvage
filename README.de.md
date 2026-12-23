@@ -166,7 +166,7 @@ selvage approve --project <Projekt.csproj> --required selvage.required.json ... 
 selvage accept  --project <Projekt.csproj> --required selvage.required.json ...   # zwei getrennte Frischlaeufe
 ```
 
-`accept` prueft alles zweimal neu in getrennten Verzeichnissen; beide Laeufe muessen jede Regel
+`accept` prueft alles zweimal neu in getrennten Verzeichnissen, jeden Beweis auch mit einem zweiten Kernel ([ADR-10](docs/adr/ADR-10-second-kernel.md)); beide Laeufe muessen jede Regel
 automatisch beweisen und dieselbe Aussage ueber dieselbe DLL nachweisen. `result.json` hat das
 Schema 4 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kernelChecked`,
 `goalMatched`, `freshProof`, `provenIn`).

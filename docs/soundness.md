@@ -68,8 +68,9 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   proven, and where a loop starts is only a guess that Lean checks.
 - **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor
   would refuse. What is needed is a `Spec.Requires`, and nobody checks it at the caller. A field that no clause mentions may change.
-- **One kernel pass.** The kernel checks each proof when Lean checks the proof file. There is no
-  second, independent replay of the finished proof.
+- **One kernel in a build, two in a release.** In a build the kernel of Lean checks each proof when it checks the proof file. `selvage accept`,
+  and `verify` with `--second-kernel`, has `nanoda` check the finished proof again, with everything it rests on
+  ([ADR-10](adr/ADR-10-second-kernel.md)). Both read the same statement: an error in the exporter, the extraction or the library's meaning is not found this way.
 - **The download of Lean.** `selvage setup` unpacks only an archive with the SHA-256 in
   `toolchain.lock.json`. The digests are those GitHub states for the release files of Lean. What is unpacked
   under `~/.selvage/lean`, or installed there by elan, is not hashed again; only its version is compared.

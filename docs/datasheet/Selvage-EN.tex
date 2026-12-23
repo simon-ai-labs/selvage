@@ -453,7 +453,7 @@ different meaning.
 \begin{labstable}{P{24mm}L}
   \labsheadrow\thc{Command} & \thc{Effect}\\
   \code{selvage approve} & Records the required rules and their contracts in \code{selvage.required.json}. With the file in the project, every build reports \code{SEL4003} as soon as one of these rules disappears and \code{SEL4004} as soon as its contract changes.\\
-  \code{selvage accept}  & Verifies everything twice from scratch in separate directories and writes \code{acceptance.json}. Both runs must prove every rule automatically and show the same statement about the same DLL.\\
+  \code{selvage accept}  & Verifies everything twice from scratch in separate directories, has every proof checked by a second kernel (\code{nanoda}) as well, and writes \code{acceptance.json}. Both runs must prove every rule automatically and show the same statement about the same DLL.\\
   \code{selvage check}   & Repeats only the decision over existing evidence and compares the shipped bytes (\code{SEL4002}). Evidence from an SDK the lock does not admit is rejected (\code{SEL4009}). Nothing is verified again.\\
 \end{labstable}
 

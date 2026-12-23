@@ -80,6 +80,7 @@ public static class Codes
     public const string NativeCode = "SEL4025";
     public const string RuntimeDiverges = "SEL4026";
     public const string SourceMismatch = "SEL4027";
+    public const string SecondKernel = "SEL4028";
     public const string Timeout = "SEL3001";
     public const string EmptyDomain = "SEL1003";
 }

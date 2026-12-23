@@ -56,6 +56,9 @@ public sealed record VerifyOptions
 
     /// <summary>Keeps a proof of an earlier run whose evidence still satisfies the release decision for the current inputs and tools (ADR-09).</summary>
     public bool Reuse { get; init; }
+
+    /// <summary>Have every finished proof checked by a second kernel as well (ADR-10). A release run always does.</summary>
+    public bool SecondKernel { get; init; }
     public string ContractsConfiguration { get; init; } = Defaults.Configuration;
     public TextWriter Out { get; init; } = Console.Out;
 }
@@ -190,6 +193,7 @@ public static class VerifyPipeline
             OutDir = Path.Combine(o.OutDir, "run-" + i),
             RunId = o.RunId + "-" + i,
             Reuse = false,
+            SecondKernel = true,
             Assemblies = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal),
         }).ToList();
         File.Delete(Path.Combine(Directory.CreateDirectory(o.OutDir).FullName, "acceptance.json"));
@@ -794,7 +798,8 @@ public static class VerifyPipeline
             return plan.Unsupported is null ? Fail(ResultStatus.Unknown, Codes.ProofOpen, uncovered) : Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, uncovered);
         }
 
-        var verified = await runner.CheckAsync(o.ProofRoot, hullPath, LeanEmitter.HullTheorem(rule.Id), ct).ConfigureAwait(false);
+        var module = o.SecondKernel ? Path.Combine(jobDirectory, "hull.olean") : null;
+        var verified = await runner.CheckAsync(o.ProofRoot, hullPath, LeanEmitter.HullTheorem(rule.Id), ct, module).ConfigureAwait(false);
         if (verified.Value is { } check)
         {
             await File.WriteAllTextAsync(Path.Combine(jobDirectory, "lean.raw.json"), check.Raw, ct).ConfigureAwait(false);
@@ -819,6 +824,17 @@ public static class VerifyPipeline
         if (verified.Value.Report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
         {
             evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, jobDirectory, ct).ConfigureAwait(false) };
+        }
+
+        if (module is not null && verified.Value.Report.Verified)
+        {
+            var second = await new SecondKernel(o.Lake, o.Timeout).CheckAsync(o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id)), inputs.Lock.AllowedAxioms, ct).ConfigureAwait(false);
+            if (second.Value is not { } answer)
+            {
+                return second.Outcome == ToolOutcome.TimedOut ? Fail(ResultStatus.Unknown, Codes.Timeout, second.Diagnostic) : Fail(ResultStatus.Error, Codes.ToolFailure, second.Diagnostic);
+            }
+
+            evidence = evidence with { SecondKernel = new SecondKernelCheck { Name = answer.Name, Version = answer.Version, Exporter = answer.Exporter, ExitCode = answer.ExitCode, Output = answer.Output } };
         }
 
         return evidence with
@@ -919,7 +935,7 @@ public static class VerifyPipeline
     }
 
     /// <summary>Everything a run writes for one rule.</summary>
-    private static readonly string[] JobFiles = ["evidence.json", "subject.json", "hull.lean", "part.lean", "lean.raw.json", "lean.stderr.txt", "probe-input.txt"];
+    private static readonly string[] JobFiles = ["evidence.json", "subject.json", "hull.lean", "hull.olean", "kernel.export", "kernel.json", "part.lean", "lean.raw.json", "lean.stderr.txt", "probe-input.txt"];
 
     /// <summary>The directories in which a run left evidence.</summary>
     private static List<string> JobDirectories(string profileDirectory)
@@ -1115,6 +1131,7 @@ public static class VerifyPipeline
             NativeCode = delivered.Where(d => HasNativeCode(d.Value.Image)).Select(d => d.Key).ToHashSet(StringComparer.Ordinal),
             ExpectedProofs = ExpectedProofs(o, inputs, delivered),
             InputProblems = problems,
+            SecondKernel = o.SecondKernel,
             Lock = inputs.Lock,
             ContractDigests = inputs.Contracts.Digests,
             ProofTreeSha256 = ProofTreeDigest(o.ProofRoot),

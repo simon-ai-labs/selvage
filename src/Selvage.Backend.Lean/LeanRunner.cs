@@ -106,7 +106,8 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// Checks the proof file <paramref name="hullPath"/> in the proof package. The original report
     /// (<see cref="LeanCheck.Raw"/>) carries Lean's output unchanged together with the exit code.
     /// </summary>
-    public async Task<ToolCall<LeanCheck>> CheckAsync(string proofRoot, string hullPath, string theorem, CancellationToken ct = default)
+    /// <param name="module">Where Lean stores the compiled proof file, for the second kernel. Null: nowhere.</param>
+    public async Task<ToolCall<LeanCheck>> CheckAsync(string proofRoot, string hullPath, string theorem, CancellationToken ct = default, string? module = null)
     {
         var lines = await File.ReadAllLinesAsync(hullPath, ct).ConfigureAwait(false);
         var checkLine = Array.FindIndex(lines, l => l.StartsWith("#check (", StringComparison.Ordinal)) + 1;
@@ -116,7 +117,9 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
 
         var file = Path.GetRelativePath(proofRoot, hullPath).Replace('\\', '/');
-        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), file], proofRoot, ct).ConfigureAwait(false);
+        // A compiled file needs a module name: its path below the root.
+        string[] compiled = module is null ? [] : ["--root=" + Path.GetDirectoryName(Path.GetFullPath(hullPath)), "-o", Path.GetFullPath(module)];
+        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. compiled, module is null ? file : Path.GetFullPath(hullPath)], proofRoot, ct).ConfigureAwait(false);
         if (!p.Started || p.TimedOut)
         {
             return Classify<LeanCheck>(p, "lean");

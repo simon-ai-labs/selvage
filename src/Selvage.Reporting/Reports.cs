@@ -43,6 +43,7 @@ public static class Reports
             Codes.RuntimeDiverges => "Remove what the method reads besides its input. If there is nothing of that kind, run the method on another version of the runtime and report the difference to its authors.",
             Codes.ContractMismatch or Codes.StatementMismatch => "Get business approval for the change to the statement and update the catalog, or revert the contract.",
             Codes.ToolchainMismatch => "Run 'selvage doctor' and restore the pinned toolchain state.",
+            Codes.SecondKernel => "Repeat the check with --second-kernel. If the kernels still disagree, do not release and report the proof file to the authors of Selvage.",
             Codes.AxiomNotAllowed => "Produce the proof without additional axioms.",
             Codes.WitnessMissing => "Add an admissible business case to the catalog or correct the precondition.",
             _ => "Fix the cause and repeat the check.",
