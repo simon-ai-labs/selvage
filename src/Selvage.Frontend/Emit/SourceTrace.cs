@@ -545,9 +545,10 @@ namespace Selvage.Frontend.Emit
             {
                 case IParameterReferenceOperation parameter when environment.TryGetValue(parameter.Parameter, out var value):
                     return value;
-                // A new object or delegate is not null; more is not known about it. Made from values alone it cannot have changed another one.
+                // A new object or delegate (unwrapped to its target) is not null; more is not known about it. Made from values alone it cannot have changed another one.
                 case IObjectCreationOperation creation when creation.Arguments.All(a => Binding.ContractBinder.MapType(a.Value.Type) != null) && creation.Initializer is null:
-                case IDelegateCreationOperation _:
+                case IAnonymousFunctionOperation _:
+                case IMethodReferenceOperation _:
                     return new object();
                 case ILocalReferenceOperation local when environment.TryGetValue(local.Local, out var held):
                     return held;

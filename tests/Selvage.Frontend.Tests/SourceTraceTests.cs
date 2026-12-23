@@ -1,4 +1,5 @@
 using Selvage.Frontend.Emit;
+using Selvage.Frontend.Ir;
 using Microsoft.CodeAnalysis;
 
 namespace Selvage.Frontend.Tests;
@@ -89,6 +90,158 @@ public sealed class SourceTraceTests
             public static extern long Native(long a);
         }
         """;
+
+    private const string Objects = """
+        using System;
+        using Selvage;
+        public enum Mode { Open, Closed }
+        public sealed class Box
+        {
+            private long _count;
+            public Mode Mode;
+            public Box? Next { get; private set; }
+
+            public int Statement(int code)
+            {
+                switch (code)
+                {
+                    case 1: return 10;
+                    case > 5 and < 9 when _count > 0L: return 11;
+                    case 2: break;
+                    default: return 12;
+                }
+                return 13;
+            }
+
+            public int Expression(int code)
+            {
+                var found = code switch { 1 or 2 => 20, not (> 0) => 21, var other when other == 3 => 22, _ => 23 };
+                if (found == 20) { return 20; }
+                if (found == 21) { return 21; }
+                if (found == 22) { return 22; }
+                return 23;
+            }
+
+            public int Shared(Box? other)
+            {
+                if (other is null) { return 30; }
+                if (other == this) { return 31; }
+                if (other.Mode == Mode.Closed && other.Next != null) { return 32; }
+                return 33;
+            }
+
+            public int Changing(Box other)
+            {
+                _count += 2L;
+                other._count++;
+                Mode = Mode.Closed;
+                other.Next = this;
+                if (other.Next._count == 3L) { return 40; }
+                if (_count == 4L) { return 41; }
+                return 42;
+            }
+
+            public int Calls(long amount)
+            {
+                Add(amount);
+                var twice = Doubled(_count);
+                if (twice > 10L) { return 50; }
+                return 51;
+            }
+
+            public int Locals(bool flag)
+            {
+                Func<long, long> add = value => checked(value + _count);
+                int step;
+                step = flag ? 1 : 2;
+                if (step == 1) { return 60; }
+                throw new InvalidOperationException();
+            }
+
+            public int Unknown(long amount)
+            {
+                if (Math.Abs(amount) > 3L) { return 70; }
+                return 71;
+            }
+
+            public long Single(long amount) { var size = Math.Abs(amount); return size; }
+
+            private void Add(long amount) { _count = checked(_count + amount); }
+            private static long Doubled(long value) => checked(value * 2L);
+        }
+        """;
+
+    private static readonly IrField Count = new("Box", "_count"), Mode = new("Box", "Mode"), Next = new("Box", "<Next>k__BackingField");
+
+    private static IrObject Box(int id, long count = 0, long mode = 0, IrObject? next = null)
+        => new(id, "Box") { Fields = { [Count] = IrValue.Of(count), [Mode] = IrValue.Of(mode), [Next] = next } };
+
+    private static void LeavesAt(string expected, string method, params object?[] arguments) => At(Trace(Objects, "Box", method).Leaves(arguments, true), Objects, expected);
+
+    [TestMethod]
+    public void SwitchAndPatternsLeadToTheReturnTheyChoose()
+    {
+        LeavesAt("return 10;", "Statement", Box(1), IrValue.Of(1L));
+        LeavesAt("return 11;", "Statement", Box(1, count: 1), IrValue.Of(6L));
+        LeavesAt("return 12;", "Statement", Box(1), IrValue.Of(6L));
+        LeavesAt("return 12;", "Statement", Box(1, count: 1), IrValue.Of(9L));
+        LeavesAt("return 13;", "Statement", Box(1), IrValue.Of(2L));
+        LeavesAt("return 20;", "Expression", Box(1), IrValue.Of(2L));
+        LeavesAt("return 21;", "Expression", Box(1), IrValue.Of(0L));
+        LeavesAt("return 22;", "Expression", Box(1), IrValue.Of(3L));
+        LeavesAt("return 23;", "Expression", Box(1), IrValue.Of(4L));
+    }
+
+    [TestMethod]
+    public void ReferencesAreComparedByTheObjectTheyMean()
+    {
+        var self = Box(1);
+        LeavesAt("return 30;", "Shared", self, null);
+        LeavesAt("return 31;", "Shared", self, self);
+        LeavesAt("return 32;", "Shared", self, Box(2, mode: 1, next: self));
+        LeavesAt("return 33;", "Shared", self, Box(2, mode: 1));
+        LeavesAt("return 33;", "Shared", self, Box(2, next: self));
+    }
+
+    [TestMethod]
+    public void ChangedFieldsCountForWhatFollows()
+    {
+        LeavesAt("return 40;", "Changing", Box(1, count: 1), Box(2));
+        LeavesAt("return 41;", "Changing", Box(1, count: 2), Box(2));
+        LeavesAt("return 42;", "Changing", Box(1), Box(2));
+
+        // One object as both: it is counted up by two and by one.
+        var self = Box(1);
+        LeavesAt("return 40;", "Changing", self, self);
+    }
+
+    [TestMethod]
+    public void CalledMethodsRunWithTheirChanges()
+    {
+        LeavesAt("return 50;", "Calls", Box(1, count: 3), IrValue.Of(3L));
+        LeavesAt("return 51;", "Calls", Box(1, count: 3), IrValue.Of(2L));
+        LeavesAt("return 60;", "Locals", Box(1), IrValue.Of(true));
+        LeavesAt("throw new InvalidOperationException();", "Locals", Box(1), IrValue.Of(false));
+    }
+
+    [TestMethod]
+    public void WhatTheSourceDoesNotSayIsNotGuessed()
+    {
+        Assert.IsNull(Trace(Objects, "Box", "Unknown").Leaves([Box(1), IrValue.Of(5L)], true), "Two return statements, and the call is not known.");
+        Assert.IsNotNull(Trace(Objects, "Box", "Single").Leaves([Box(1), IrValue.Of(5L)], true), "Only one place to return from.");
+        Assert.IsNull(Trace(Objects, "Box", "Single").Leaves([Box(1), IrValue.Of(5L)], false), "It did not return.");
+        Assert.IsNull(Trace(Objects, "Box", "Calls").Leaves([Box(1, count: long.MaxValue), IrValue.Of(1L)], false), "The overflow is inside the called method.");
+    }
+
+    [TestMethod]
+    public void FieldsAreShownWithTheNameOfTheEnumValue()
+    {
+        var trace = Trace(Objects, "Box", "Shared");
+        Assert.AreEqual("Closed (1)", trace.DisplayField(Mode, "1"));
+        Assert.AreEqual("7 (no name in Mode)", trace.DisplayField(Mode, "7"));
+        Assert.AreEqual("7", trace.DisplayField(Count, "7"));
+        Assert.AreEqual("7", trace.DisplayField(new IrField("Missing", "x"), "7"));
+    }
 
     private static SourceTrace Trace(string source, string type, string method)
     {

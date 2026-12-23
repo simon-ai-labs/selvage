@@ -316,4 +316,25 @@ public sealed class ProgramExtractorTests
         var method = new ProgramMethod(0x06000001, 0x02000002, true, false, [ProgramKind.Int32], ProgramKind.Int32, 0, [], body, code, "T::M");
         StringAssert.Contains(ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [], [], [], [], [])).Invalid, reason);
     }
+
+    /// <summary>Every instruction that takes values is refused on an empty stack, and every operation on two values for two different ones.</summary>
+    [TestMethod]
+    public void InstructionWithoutItsOperandsIsRefused()
+    {
+        byte[] token = [1, 0, 0, 0x0A];
+        byte[][] alone =
+        [
+            [0x25], [0x26], [0x65], [0x69], [0x6A], [0xB7], [0x7A], [0x10, 0], [0x13, 0], [0x2C, 0], [0x2D, 0], [0x2E, 0], [0x2F, 0], [0x34, 0], [0x45, 0, 0, 0, 0],
+            [0xFE, 0x01], [0xFE, 0x02], [0xFE, 0x03], [0xFE, 0x05], [0x58], [0x7B, .. token], [0x7D, .. token], [0x80, .. token], [0x28, .. token], [0x6F, .. token], [0x73, .. token],
+        ];
+        byte[] mixed = [0x16, 0x16, 0x6A];
+        byte[] nulls = [0x14, 0x14];
+        var cases = alone
+            .Concat(new byte[][] { [0x58], [0xFE, 0x01], [0xFE, 0x02], [0xFE, 0x03], [0x2E, 0], [0x2F, 0], [0x34, 0] }.Select(i => (byte[])[.. mixed, .. i]))
+            .Concat(new byte[][] { [0x58], [0xFE, 0x02], [0xFE, 0x05], [0x2F, 0], [0x34, 0] }.Select(i => (byte[])[.. nulls, .. i]));
+        foreach (var il in cases)
+        {
+            StackThatDoesNotFitIsRefused("finds other values than it needs", [.. il, 0x2A]);
+        }
+    }
 }
