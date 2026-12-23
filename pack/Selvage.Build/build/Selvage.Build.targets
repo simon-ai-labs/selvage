@@ -104,6 +104,7 @@
       <_SelvageArgument Include="--run $(_SelvageRun)" />
       <_SelvageArgument Include="--format msbuild" />
       <_SelvageArgument Condition="'$(SelvageReuseProofs)' == 'true'" Include="--reuse" />
+      <_SelvageArgument Condition="'$(SelvageSecondKernel)' == 'true'" Include="--second-kernel" />
       <!-- Approved required set: if selvage.required.json is in the project, none of its rules may disappear. -->
       <_SelvageArgument Condition="'$(SelvageRequired)' != ''" Include="--required &quot;$(SelvageRequired)&quot;" />
     </ItemGroup>

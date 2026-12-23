@@ -9,7 +9,7 @@ public sealed class Arguments
     private readonly List<string> _positional = [];
     private readonly HashSet<string> _used = new(StringComparer.Ordinal);
     private int _usedPositional;
-    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { OptionNames.NoProbe, OptionNames.Reuse };
+    private static readonly HashSet<string> Flags = new(StringComparer.Ordinal) { OptionNames.NoProbe, OptionNames.Reuse, OptionNames.SecondKernel };
 
     public static Arguments Parse(string[] args)
     {

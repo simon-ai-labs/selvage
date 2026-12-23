@@ -1,5 +1,5 @@
 using System.Globalization;
-using System.Reflection.Emit;
+using System.Reflection;
 using System.Text.RegularExpressions;
 using Selvage.Backend.Lean;
 
@@ -32,34 +32,31 @@ public sealed partial class ConformanceTests
     private static object Argument(int width, ulong bits) => width == 64 ? (object)unchecked((long)bits) : unchecked((int)(uint)bits);
 
     /// <summary>Runs exactly the IL of the body (after its tiny header) on the runtime; null is an overflow exception.</summary>
-    private static ulong? Execute(DynamicMethod method, Vectors table, ulong first, ulong second)
+    private static ulong? Execute(MethodInfo method, Vectors table, ulong first, ulong second)
     {
         try
         {
             var result = method.Invoke(null, [Argument(table.Operands, first), Argument(table.Operands, second)]);
             return table.Result == 64 ? unchecked((ulong)(long)result!) : unchecked((uint)(int)result!);
         }
-        catch (System.Reflection.TargetInvocationException e) when (e.InnerException is OverflowException)
+        catch (TargetInvocationException e) when (e.InnerException is OverflowException)
         {
             return null;
         }
     }
 
-    private static DynamicMethod Load(Vectors table)
+    private static MethodInfo Load(Vectors table, bool optimised)
     {
-        static Type Of(int width) => width == 64 ? typeof(long) : typeof(int);
         Assert.AreEqual(2, table.Body[0] & 3, "tiny header");
-        var method = new DynamicMethod(table.Name, Of(table.Result), [Of(table.Operands), Of(table.Operands)]);
-        var info = method.GetDynamicILInfo();
-        info.SetCode(table.Body[1..], 8);
-        info.SetLocalSignature(SignatureHelper.GetLocalVarSigHelper().GetSignature());
-        return method;
+        return RuntimeCode.Load(table.Result, [table.Operands, table.Operands], table.Body[1..], 8, optimised);
     }
 
     [TestMethod]
-    [DataRow("ConformanceData.lean", 36, 1576, DisplayName = "tables of the runtime's own IL tests")]
-    [DataRow("Conformance.lean", 24, 156, DisplayName = "our own cases")]
-    public void RuntimeGivesTheRecordedResults(string file, int tables, int cases)
+    [DataRow("ConformanceData.lean", 36, 1576, false, DisplayName = "tables of the runtime's own IL tests, unoptimised code")]
+    [DataRow("ConformanceData.lean", 36, 1576, true, DisplayName = "tables of the runtime's own IL tests, optimised code")]
+    [DataRow("Conformance.lean", 24, 156, false, DisplayName = "our own cases, unoptimised code")]
+    [DataRow("Conformance.lean", 24, 156, true, DisplayName = "our own cases, optimised code")]
+    public void RuntimeGivesTheRecordedResults(string file, int tables, int cases, bool optimised)
     {
         var all = Read(file);
         Assert.AreEqual(tables, all.Count);
@@ -67,7 +64,7 @@ public sealed partial class ConformanceTests
         var wrong = new List<string>();
         foreach (var table in all)
         {
-            var method = Load(table);
+            var method = Load(table, optimised);
             foreach (var (first, second, expected) in table.Cases)
             {
                 var actual = Execute(method, table, first, second);

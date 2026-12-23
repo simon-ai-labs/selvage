@@ -152,7 +152,7 @@ dotnet selvage check --project MyProject.csproj --proofs proofs --out obj/selvag
 - `approve` records the required rules in `selvage.required.json`. With the file in the project,
   every build reports `SEL4003` as soon as one of these rules disappears and `SEL4004` as soon as one
   of their contracts changes. Approving again prints what changed.
-- `accept` performs two separate fresh runs over all rules, never with a kept proof, and writes `acceptance.json`.
+- `accept` performs two separate fresh runs over all rules, never with a kept proof, has every proof checked by a second kernel as well ([ADR-11](adr/ADR-11-second-kernel.md)), and writes `acceptance.json`.
 - `check` repeats only the decision over the evidence in `--out` and compares the shipped bytes (`SEL4002`). It builds nothing. If the
   build got properties on the command line, add `--compilation obj/selvage/<Project>.compilation.txt`:
   the file with the compiler inputs that this build left behind.
