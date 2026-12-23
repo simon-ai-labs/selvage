@@ -148,16 +148,20 @@ private def heads (code : List (Nat × Instr × Nat)) : List Nat :=
   let back := jumps.filter fun (pc, t) => t ≤ pc
   (back.flatMap fun (last, first) => (jumps.filter fun (pc, t) => (pc < first || last < pc) && first ≤ t && t ≤ last).map (·.2) ++ [first]).eraseDups
 
+/-- Whether something is added to the value. How much is for `omega`. -/
+private def grows (v : Term) : SVal → Bool
+  | .i32 (.wrap32 (.add a b)) | .i32 (.add a b) => a = v ∨ b = v
+  | _ => false
+
+private def isNext : SVal → Bool
+  | .i32 (.wrap32 (.add .index (.lit 1))) | .i32 (.add .index (.lit 1)) => true
+  | _ => false
+
 /-- What an arrival at the position `next` leaves of a slot. -/
 private def settle (n : Nat) (want got : SVal) : SVal :=
   match want with
-  | .i32 .index => match got with
-    | .i32 .index => .i32 (.lit 0)
-    | .i32 (.wrap32 (.add .index (.lit 1))) | .i32 (.add .index (.lit 1)) => want
-    | _ => .junk n
-  | .i32 .tally => match got with
-    | .i32 .tally | .i32 (.wrap32 (.add .tally (.lit 1))) | .i32 (.add .tally (.lit 1)) => want
-    | _ => .junk n
+  | .i32 .index => if got = want then .i32 (.lit 0) else if isNext got then want else .junk n
+  | .i32 .tally => if got = want ∨ grows .tally got then want else .junk n
   | .junk _ => want
   | _ => if want = got ∧ want.fixed then want else .junk n
 
@@ -206,12 +210,13 @@ def guessLoop (c : Contract) (p : Program) (fuel : Nat) (counters : List Nat) : 
     pass := fun L => arrivals (runToVC c.params p head fuel ⟨m, code, L.args, L.locals, [], head⟩
       ⟨[], [], [], learnAll [] L.facts, [], rule⟩ pack fun _ _ => .fail) } id
 
-/-- Of the slots that hold zero at first, the one that grows in every pass is the position, and one that grows in some is the number
-    found so far. -/
+/-- Of the slots that hold zero at first, one that grows by 1 in every pass is the position, and any other one that grows is the
+    number found so far. -/
 private def tallies (pass : Loop → List (List SVal × List SVal × List Term)) (L : Loop) : Loop :=
   let ends := pass L
   let slot := fun (gots : List (List SVal)) (i : Nat) (v : SVal) =>
-    if v = .i32 .index ∧ gots.any (·[i]? = some v) ∧ !gots.all (·[i]? = some v) then .i32 .tally else v
+    let gots := gots.filterMap (·[i]?)
+    if v = .i32 .index ∧ gots.any (grows .index) ∧ gots.all (fun g => g = v ∨ grows .index g) ∧ !gots.all isNext then .i32 .tally else v
   { L with args := L.args.mapIdx (slot (ends.map (·.1))), locals := L.locals.mapIdx (slot (ends.map (·.2.1))) }
 
 /-- The loop of a method that takes an array or a list and a value and returns a number. -/

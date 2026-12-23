@@ -346,6 +346,9 @@ public sealed class StructuralComparisonTests
         Reject(Source(item, "r", "Spec.Requires(Spec.SameValues(Spec.Old(a), b));"), "SEL1005", "Spec.Old(a)");
         Reject("using Selvage; public sealed class Item { bool M(Item a, Item b) => Spec.SameValues(a, b); }",
             "SEL1005", "Spec.SameValues(a, b)");
+        Reject("using Selvage; public sealed class Item { bool M(Item[] a, Item[] b) => Spec.SameValuesInAnyOrder(a, b); }",
+            "SEL1005", "Spec.SameValuesInAnyOrder(a, b)");
         Assert.ThrowsExactly<InvalidOperationException>(() => Spec.SameValues(new object(), new object()));
+        Assert.ThrowsExactly<InvalidOperationException>(() => Spec.SameValuesInAnyOrder(new[] { 1 }, new[] { 1 }));
     }
 }

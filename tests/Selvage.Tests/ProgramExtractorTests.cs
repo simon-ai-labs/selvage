@@ -359,6 +359,21 @@ public sealed class ProgramExtractorTests
         Assert.IsNotNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Uncovered);
     }
 
+    private const string Counting = "static int S(int[] a, int x) { var n = 0; for (var i = 0; i < a.Length; i++) if (a[i] == x) n++; return n; } ";
+
+    [TestMethod]
+    [DataRow(Counting + "public static int M(int[] a) => S(a, 1);", false, "T::S contains a loop; loops are not covered")]
+    [DataRow(Counting + "public static int M(int[] a) => S(a, 1);", true, null)]
+    [DataRow(Counting + "public static int M(int[] a) { for (var i = 0; i < a.Length; i++) if (S(a, a[i]) > 1) return i; return 0; }", true, null)]
+    [DataRow("static int S(int[] a) => a.Length > 3 ? 1 : S(a); public static int M(int[] a) => S(a);", true, "T::S calls T::S again before that ends; recursion is not covered")]
+    public void CalledMethodsMayLoopOnlyIfTheOrderDoesNotMatter(string members, bool counts, string? reason)
+    {
+        var image = Compile(members);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], loops: true, counts: counts);
+        Assert.IsNull(extraction.Unsupported);
+        Assert.AreEqual(reason, extraction.Uncovered);
+    }
+
     private static byte[] Tiny(params byte[] il) => [(byte)((il.Length << 2) | 2), .. il];
 
     private static byte[] Fat(byte flags, int size, params byte[] il)
