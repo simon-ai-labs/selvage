@@ -36,6 +36,9 @@ public sealed record JobEvidence
     public string? RawReport { get; init; }
     public Observations? Observations { get; init; }
 
+    /// <summary>Where the loops with <c>Spec.Invariant</c> are in the IL. The proof file is generated anew from it, and nothing rests on it.</summary>
+    public List<LoopPlace>? Loops { get; init; }
+
     /// <summary>For an open proof: the parts of the rule that the prover does not accept even on their own.</summary>
     public OpenParts? Open { get; init; }
 
@@ -72,6 +75,9 @@ public sealed record JobEvidence
     /// <summary>Identifier of the run.</summary>
     public string? Run { get; init; }
 }
+
+/// <summary>A loop of the method: the offset of its condition and the numbers of the local variables that its clauses name, in their order.</summary>
+public sealed record LoopPlace([property: JsonRequired] int Head, [property: JsonRequired] List<int> Slots);
 
 /// <summary>Facts decoded from the original report. Never set by hand.</summary>
 public sealed record VerifierFacts
@@ -127,15 +133,21 @@ public sealed record Counterexample
     /// <summary>For a rule about objects: the statement at which the method leaves for this input. It only serves the message.</summary>
     public SourcePlace? Leaves { get; init; }
 
-    /// <summary>For a rule about objects: the postcondition that is violated.</summary>
+    /// <summary>For a rule about objects the postcondition that is violated, for every rule the <c>Spec.Throws</c>.</summary>
     public SourcePlace? Violated { get; init; }
 
-    /// <summary>For a rule about objects: that postcondition is violated because its own arithmetic overflows.</summary>
+    /// <summary>That clause is violated because its own arithmetic overflows.</summary>
     public bool? ClauseOverflows { get; init; }
+
+    /// <summary>How an outcome that is an exception starts; its full name follows.</summary>
+    public const string Throw = "throw ";
+
+    /// <summary>The expected outcome for the reader.</summary>
+    public static string Wanted(string expected) => expected.StartsWith(Throw, StringComparison.Ordinal) ? "the exception " + expected[Throw.Length..] : expected;
 
     /// <summary>What the DLL does, as a verb with its object: it returns a value or throws an exception.</summary>
     public static string Does(string actual)
-        => actual.StartsWith("throw ", StringComparison.Ordinal) ? "throws " + actual["throw ".Length..] : "returns " + actual;
+        => actual.StartsWith(Throw, StringComparison.Ordinal) ? "throws " + actual[Throw.Length..] : "returns " + actual;
 }
 
 /// <summary>
@@ -156,7 +168,8 @@ public sealed record SecondKernelCheck
     public static IReadOnlyList<string> Shown(string theorem) => [theorem, Space(theorem) + ".satisfiable", Digest(theorem)];
 
     /// <summary>Why the answer is no acceptance of this theorem about this DLL. Null: it is one.</summary>
-    public string? Problem(string theorem, string assemblySha256, IReadOnlyCollection<string> allowedAxioms)
+    /// <param name="throws">Whether the rule names exceptions; then the statement is another one.</param>
+    public string? Problem(string theorem, string assemblySha256, IReadOnlyCollection<string> allowedAxioms, bool throws = false)
     {
         if (ExitCode != 0)
         {
@@ -166,7 +179,7 @@ public sealed record SecondKernelCheck
         var space = Space(theorem);
         var parts = Output.ReplaceLineEndings("\n").Split("\n\n", StringSplitOptions.RemoveEmptyEntries).Select(p => string.Join(' ', p.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))).Where(p => p.Length > 0).ToList();
         (string Model, string About)[] models = [("Selvage.Contract", ""), ("Selvage.Program.Contract", $" {space}.Extracted.body")];
-        if (parts.Count < 3 || !models.Any(m => parts[0] == $"theorem {theorem} : {m.Model}.Obligation {space}.contract {space}.Extracted.body := _"
+        if (parts.Count < 3 || !models.Any(m => parts[0] == $"theorem {theorem} : {m.Model}.{(throws ? $"Throwing {space}.contract {space}.asked" : $"Obligation {space}.contract")} {space}.Extracted.body := _"
                 && parts[1] == $"theorem {space}.satisfiable : {m.Model}.Satisfiable {space}.contract{m.About} := _")
             || parts[2] != $"def {Digest(theorem)} : String := \"{assemblySha256}\"")
         {
@@ -189,6 +202,12 @@ public sealed record OpenParts([property: JsonRequired] bool Return, [property: 
 {
     /// <summary>A path on which it is not shown that the method returns.</summary>
     public OpenPath? Path { get; init; }
+
+    /// <summary>The rule names exceptions, so that <c>Return</c> is about them as well.</summary>
+    public bool Exceptions { get; init; }
+
+    /// <summary>The method has loops with clauses, so that <c>Return</c> is about them as well.</summary>
+    public bool Loops { get; init; }
 }
 
 /// <summary>A postcondition that is not shown, with a path on which it is not, if the source text names one.</summary>

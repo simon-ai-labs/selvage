@@ -46,7 +46,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   `System.Reflection.Emit.OpCodes` by a test; self-tests in `proofs/Selvage/Cil/Examples.lean` cover
   overflow, stuck and rejected bodies; `Conformance.lean` runs 1576 cases from the IL tests of the .NET
   runtime and 156 own cases through decoder and semantics, and a unit test runs the same bytes on the
-  .NET runtime, once compiled without optimisation and once with it. Every instruction of the profile has at least one case. `ConformanceRuns.lean` runs 160 valid whole programs
+  .NET runtime, once compiled without optimisation and once with it. Every instruction of the profile has at least one case. `Program/Conformance.lean` does the same for the instructions only the model of programs knows: 975 cases from the IL tests and 203 own ones about unsigned numbers, division, shifts and conversions. `ConformanceRuns.lean` runs 160 valid whole programs
   (1280 runs, also on the .NET runtime) and 240 damaged ones (960 runs; 71 of them are still valid code), and compares them with an independent
   interpreter (`eng/conformance/programs.py`); 80 further bodies have to be refused. All these are samples, not a proof.
   `ConformanceLaws.lean` proves for all values what the instructions compute and refuse, in terms of integers, and that
@@ -54,10 +54,10 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   stuck in the model; that the runtime accepts it too is tested, not proven. The laws were written by the authors of the model; the counterexample search runs the same method on the real runtime.
 - **The program model has fewer checks than the CIL model.** It takes arithmetic, comparisons and constants from the CIL model.
   References, fields, arrays, lists, calls, `new`, virtual calls and delegates are new. `ProgramModelTests` compiles generated and handwritten
-  C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results;
+  C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results and the kind of every exception;
   `Program/Examples.lean` holds self-tests and refused programs. The IL tests of ILVerify (513 methods in 40 files of
-  `dotnet/runtime`, imported by `eng/conformance/ilverify.py`) go through the extractor: of the 310 called invalid, 281 are refused, and
-  `IlVerificationTests` gives a reason for each of the other 29. ILVerify asks for type safety, which is more than the runtime asks. Lean refuses what the C# path check refuses,
+  `dotnet/runtime`, imported by `eng/conformance/ilverify.py`) go through the extractor: of the 310 called invalid, 280 are refused, and
+  `IlVerificationTests` gives a reason for each of the other 30. ILVerify asks for type safety, which is more than the runtime asks. Lean refuses what the C# path check refuses,
   and an accepted method without a loop that the runtime can load ends in the model as on the runtime, or gets stuck. There are no laws for this model as there are for
   the CIL model, and these runs are samples, not a proof.
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
@@ -72,13 +72,17 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   translation of those fields into the condition. Equal field values permit different sharing and say nothing about user-defined equality.
 - **A comparison of arrays or lists defines its own meaning.** What `Spec.SameValues` and `Spec.SameValuesInAnyOrder` say about two arrays or lists is
   defined in `Rule.lean`, and arrays, lists and their instructions in `Model.lean`; both are trusted ([ADR-10](adr/ADR-10-arrays-and-loops.md),
-  [ADR-12](adr/ADR-12-lists-comparers-any-order.md)). The theorems in `Loop.lean` and `Count.lean` are proven, and where a loop starts and which method
+  [ADR-14](adr/ADR-14-lists-comparers-any-order.md)). The theorems in `Loop.lean` and `Count.lean` are proven, and where a loop starts and which method
   counts is only a guess that Lean checks. That equal numbers mean "the same in some order" is proven as well (`anyOrder_iff`).
 - **Framework behavior is assumed.** `List<T>.Count`, its indexer, `EqualityComparer<T>.Create`, `Enumerable.SequenceEqual` and `Enumerable.Reverse<int>(int[])` are
-  in the model as their sources say (A19). Lean executes the supplied comparer. The [finite traversal](adr/ADR-13-finite-traversal.md)
+  in the model as their sources say (A20). Lean executes the supplied comparer. The [finite traversal](adr/ADR-13-finite-traversal.md)
   uses an integer array on each side and a checked instruction pattern. Its loop, termination and disposal are
   modeled in `Finite.lean`. The correspondence to framework code, including the empty-array shortcut, is trusted.
   Changing the verifier's CoreLib or LINQ binary changes the generated proof file. Deployment still has to preserve these semantics.
+- **Exceptions as a result have a meaning of their own.** What `Spec.Throws` asks for is defined by `outcome`, `EndsAs`, `HoldsT` and `Contract.Throwing` in `Invariants.lean`, and
+  which exception an instruction raises in `Model.lean`; both are trusted ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). The constructors of .NET are not looked at (A19).
+- **Clauses at loops are not trusted.** `Spec.Invariant`, `Spec.Decreases`, the offset of the loop and the slots of its variables only choose how the proof is led. The statement does not
+  contain them, and the theorem that a loop with them ends and keeps the rule is proven in `Invariants.lean`.
 - **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor
   would refuse. What is needed is a `Spec.Requires`, and nobody checks it at the caller. A field that no clause mentions may change.
 - **One kernel in a build, two in a release.** In a build the kernel of Lean checks each proof when it checks the proof file. `selvage accept`,
@@ -128,7 +132,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   arguments (static state, time, environment) can behave differently elsewhere. A library that is missing next
   to the DLL is reported as a failed search (`SEL4010`), not as a counterexample.
 - **Coverage.** The models contain `int32` and `int64` arithmetic, comparisons, branches, local variables, classes with their
-  fields, calls within the assembly, `new` and lambdas made in the method. Exception handlers, structs, strings, other collections,
+  fields, calls within the assembly, `new` and lambdas made in the method. Exceptions are covered as the end of the marked method. Exception handlers, structs, strings, other collections,
   other calls into .NET and floating point are outside and are reported as `SEL1101`, never proven. The complete list is in
   [ADR-05](adr/ADR-05-objects-enums-lambdas.md).
 - **Overrides.** A rule at a virtual method says nothing about an override in a subclass.

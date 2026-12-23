@@ -224,6 +224,20 @@ theorem switchVC_sound {t : Term} {v : Nat} (ht : E.int t = v) {n next : Nat} {t
       subst he
       exact ⟨w1, hs, hr.same hs hp, by simpa using h⟩
 
+theorem amountVC_sound {t : Term} {n left : Nat} {w : SWorld} {W : World} {k : Nat → SWorld → VC} (hr : Rep E w W)
+    (h : (amountVC t n left w k).holds E) : ∃ (c : Nat) (w' : SWorld), E.int t = (c : Int) ∧ c < n + left ∧ w.Same w' ∧ Rep E w' W ∧ (k c w').holds E := by
+  induction left generalizing n w with
+  | zero => exact h.elim
+  | succ left ih =>
+    simp only [amountVC] at h
+    obtain ⟨b, w1, hs, hp, hb, h⟩ := branch_sound hr.path h
+    cases b
+    · obtain ⟨c, w2, h1, h2, h3, h4, h5⟩ := ih (hr.same hs hp) h
+      exact ⟨c, w2, h1, by omega, hs.trans h3, h4, h5⟩
+    · have := hb.mp rfl
+      rw [prop_mkEq] at this
+      exact ⟨n, w1, by simpa [Env.int] using this, by omega, hs, hr.same hs hp, h⟩
+
 /-! ## More fuel -/
 
 theorem runAll_more {go go' : Frame → World → Res} (h : ∀ f w v w', go f w = .returned v w' → go' f w = .returned v w') :
@@ -679,6 +693,7 @@ theorem exec_sound (instr : Instr)
   | ldnull => exact go (AllOk.cons (v := .null) trivial hs) h
   | ldstr => exact h.elim
   | throw => exact h.elim
+  | throwNew e => exact h.elim
   | ldlen =>
     simp only [execVC] at h
     split at h
@@ -740,6 +755,98 @@ theorem exec_sound (instr : Instr)
         rw [toInt_ofInt64 hs.head]; unfold In32 at hf; unfold Cil.Fits32; omega
       have := go (AllOk.cons (v := .i32 a) hf hs.tail) h'.2
       simpa only [exec, SFrame.den, SVal.den, List.map_cons, hf', ite_true, truncate_ofInt] using this
+    · exact h.elim
+  | not =>
+    simp only [execVC] at h
+    split at h
+    · rename_i a s
+      have hok : In32 (E.int a) := hs.head
+      have he : ~~~BitVec.ofInt 32 (E.int a) = BitVec.ofInt 32 (E.int (Term.mkSub (.lit (-1)) a)) := by
+        apply BitVec.eq_of_toInt_eq
+        have := toInt_ofInt32 hok
+        rw [BitVec.toInt_not, toInt_ofInt32 (n := E.int (Term.mkSub (.lit (-1)) a)) (by unfold In32 at *; simp only [int_mkSub, Env.int]; omega)]
+        have h2 := toNat_ofInt32 (E.int a)
+        unfold In32 at hok
+        simp only [int_mkSub, Env.int, Int.bmod_def]; omega
+      have := go (AllOk.cons (v := .i32 (Term.mkSub (.lit (-1)) a)) (by unfold In32 at hok; simp only [SVal.Ok, In32, int_mkSub, Env.int]; omega) hs.tail) h
+      simpa [exec, SFrame.den, SVal.den, complement, he] using this
+    · rename_i a s
+      have hok : In64 (E.int a) := hs.head
+      have he : ~~~BitVec.ofInt 64 (E.int a) = BitVec.ofInt 64 (E.int (Term.mkSub (.lit (-1)) a)) := by
+        apply BitVec.eq_of_toInt_eq
+        have := toInt_ofInt64 hok
+        rw [BitVec.toInt_not, toInt_ofInt64 (n := E.int (Term.mkSub (.lit (-1)) a)) (by unfold In64 at *; simp only [int_mkSub, Env.int]; omega)]
+        have h2 := toNat_ofInt64 (E.int a)
+        unfold In64 at hok
+        simp only [int_mkSub, Env.int, Int.bmod_def]; omega
+      have := go (AllOk.cons (v := .i64 (Term.mkSub (.lit (-1)) a)) (by unfold In64 at hok; simp only [SVal.Ok, In64, int_mkSub, Env.int]; omega) hs.tail) h
+      simpa [exec, SFrame.den, SVal.den, complement, he] using this
+    · exact h.elim
+  | num op =>
+    simp only [execVC] at h
+    split at h
+    · rename_i b a s
+      split at h
+      · rename_i wa ta wb tb ha' hb'
+        split at h
+        · rename_i hww; subst hww
+          obtain ⟨x, hx, hxw, hxs, hxu⟩ := num_sound hs.tail.head ha'
+          obtain ⟨y, hy, hyw, hys, hyu⟩ := num_sound hs.head hb'
+          obtain ⟨hp, h⟩ := need_sound h
+          have hden := (low_sound (E := E) w.news.length wa (numTerm op wa ta tb).2)
+          have := go (AllOk.cons hden.2 hs.tail.tail) h
+          simp only [exec, SFrame.den, List.map_cons, hx, hy, numTerm_sound hxw hyw hxs hys hxu hyu hp]
+          simpa only [SFrame.den, List.map_cons, hden.1] using this
+        · exact h.elim
+      · exact h.elim
+    · exact h.elim
+  | shift op =>
+    simp only [execVC] at h
+    split at h
+    · rename_i n a s
+      split at h
+      · rename_i wd ta ha'
+        obtain ⟨x, hx, hxw, hxs, hxu⟩ := num_sound hs.tail.head ha'
+        have hn : In32 (E.int n) := hs.head
+        obtain ⟨c, w', hc, hlt, hsame, hr', h⟩ := amountVC_sound hr h
+        have hden := (low_sound (E := E) w.news.length wd (shiftTerm op wd ta c))
+        have := same hsame hr' (AllOk.cons hden.2 hs.tail.tail) h
+        have hcn : (BitVec.ofInt 32 (E.int n)).toNat = c := by
+          have := toNat_ofInt32 (E.int n); rw [hc] at this ⊢; have : c < 64 := by split at hlt <;> omega
+          omega
+        have hsem : SVal.den E (.i32 n) = .num (.i32 (BitVec.ofInt 32 (E.int n))) := rfl
+        simp only [exec, SFrame.den, List.map_cons, hx, hsem, hcn, shiftTerm_sound (op := op) hxw hxs hxu (by simpa using hlt)]
+        simpa only [SFrame.den, List.map_cons, hden.1] using this
+      · exact h.elim
+    · exact h.elim
+  | conv t =>
+    simp only [execVC] at h
+    split at h
+    · rename_i a s
+      split at h
+      · rename_i wd ta ha'
+        obtain ⟨x, hx, hxw, hxs, hxu⟩ := num_sound hs.head ha'
+        have hden := (low_sound (E := E) w.news.length t.wide (convertTerm t wd ta))
+        have := go (AllOk.cons hden.2 hs.tail) h
+        simp only [exec, SFrame.den, List.map_cons, hx, convertTerm_sound t hxs hxu]
+        simpa only [SFrame.den, List.map_cons, hden.1] using this
+      · exact h.elim
+    · exact h.elim
+  | convOvf t un =>
+    simp only [execVC] at h
+    split at h
+    · rename_i a s
+      split at h
+      · rename_i wd ta ha'
+        obtain ⟨x, hx, hxw, hxs, hxu⟩ := num_sound hs.head ha'
+        obtain ⟨hp, h⟩ := need_sound h
+        rw [prop_between] at hp
+        have he : (if un = true then unsigned x else signed x) = E.int (if un then ta.unsigned wd else ta) := by cases un <;> simp [hxs, hxu]
+        have hden := (low_sound (E := E) w.news.length t.wide (if un then ta.unsigned wd else ta))
+        have := go (AllOk.cons hden.2 hs.tail) h
+        simp only [exec, SFrame.den, List.map_cons, hx, convertChecked, he, hp, and_self, ite_true]
+        simpa only [SFrame.den, List.map_cons, hden.1] using this
+      · exact h.elim
     · exact h.elim
   | flagUn c =>
     simp only [execVC] at h

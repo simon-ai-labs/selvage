@@ -58,8 +58,20 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
       let next := off + 5 + 4 * n
       (switchTargets n next r).map fun (ts, rest) => (.switch ts, next, rest)
     else none
+  | 0x5B :: r => some (.num .div, off + 1, r)
+  | 0x5C :: r => some (.num .divUn, off + 1, r)
+  | 0x5D :: r => some (.num .rem, off + 1, r)
+  | 0x5E :: r => some (.num .remUn, off + 1, r)
+  | 0x62 :: r => some (.shift .shl, off + 1, r)
+  | 0x63 :: r => some (.shift .shr, off + 1, r)
+  | 0x64 :: r => some (.shift .shrUn, off + 1, r)
   | 0x65 :: r => some (.neg, off + 1, r)
+  | 0x66 :: r => some (.not, off + 1, r)
+  | 0x67 :: r => some (.conv .i8, off + 1, r)
+  | 0x68 :: r => some (.conv .i16, off + 1, r)
   | 0x69 :: r => some (.convI4, off + 1, r)
+  | 0x6D :: r => some (.conv .u32, off + 1, r)
+  | 0x6E :: r => some (.conv .u64, off + 1, r)
   | 0x6F :: b0 :: b1 :: b2 :: b3 :: r => withToken .callvirt (off + 5) b0 b1 b2 b3 r
   | 0x72 :: _ :: _ :: _ :: _ :: r => some (.ldstr, off + 5, r)
   | 0x73 :: b0 :: b1 :: b2 :: b3 :: r => withToken .newobj (off + 5) b0 b1 b2 b3 r
@@ -68,11 +80,31 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0x7D :: b0 :: b1 :: b2 :: b3 :: r => withToken .stfld (off + 5) b0 b1 b2 b3 r
   | 0x7E :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldsfld (off + 5) b0 b1 b2 b3 r
   | 0x80 :: b0 :: b1 :: b2 :: b3 :: r => withToken .stsfld (off + 5) b0 b1 b2 b3 r
+  | 0x82 :: r => some (.convOvf .i8 true, off + 1, r)
+  | 0x83 :: r => some (.convOvf .i16 true, off + 1, r)
+  | 0x84 :: r => some (.convOvf .i32 true, off + 1, r)
+  | 0x85 :: r => some (.convOvf .i64 true, off + 1, r)
+  | 0x86 :: r => some (.convOvf .u8 true, off + 1, r)
+  | 0x87 :: r => some (.convOvf .u16 true, off + 1, r)
+  | 0x88 :: r => some (.convOvf .u32 true, off + 1, r)
+  | 0x89 :: r => some (.convOvf .u64 true, off + 1, r)
   | 0x8E :: r => some (.ldlen, off + 1, r)
   | 0x94 :: r => some (.ldelemI4, off + 1, r)
   | 0x96 :: r => some (.ldelemI8, off + 1, r)
   | 0x9A :: r => some (.ldelemRef, off + 1, r)
+  | 0xB3 :: r => some (.convOvf .i8 false, off + 1, r)
+  | 0xB4 :: r => some (.convOvf .u8 false, off + 1, r)
+  | 0xB5 :: r => some (.convOvf .i16 false, off + 1, r)
+  | 0xB6 :: r => some (.convOvf .u16 false, off + 1, r)
   | 0xB7 :: r => some (.convOvfI4, off + 1, r)
+  | 0xB8 :: r => some (.convOvf .u32 false, off + 1, r)
+  | 0xB9 :: r => some (.convOvf .i64 false, off + 1, r)
+  | 0xBA :: r => some (.convOvf .u64 false, off + 1, r)
+  | 0xD1 :: r => some (.conv .u16, off + 1, r)
+  | 0xD2 :: r => some (.conv .u8, off + 1, r)
+  | 0xD7 :: r => some (.num .addOvfUn, off + 1, r)
+  | 0xD9 :: r => some (.num .mulOvfUn, off + 1, r)
+  | 0xDB :: r => some (.num .subOvfUn, off + 1, r)
   | 0xFE :: 0x03 :: r => some (.flagUn .gt, off + 2, r)
   | 0xFE :: 0x05 :: r => some (.flagUn .lt, off + 2, r)
   | 0xFE :: 0x06 :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldftn (off + 6) b0 b1 b2 b3 r
@@ -114,7 +146,24 @@ def loadAll : List Method → Option (List (Nat × Code))
     let cs ← loadAll rest
     pure ((m.token, c) :: cs)
 
+/-- The exception of `throw new E(…)` if the code starts with it: `n` literals have been pushed. -/
+def thrownBy (externals : List (Nat × External)) : Nat → List (Nat × Instr × Nat) → Option Exn
+  | n, (_, .ldstr, _) :: rest | n, (_, .ldnull, _) :: rest => thrownBy externals (n + 1) rest
+  | n, (_, .newobj t, _) :: (_, .throw, _) :: _ => match assoc externals t with
+    | some (.exception e params) => if params = n then some e else none
+    | _ => none
+  | _, _ => none
+
+/-- Puts `throwNew` where a `throw new E(…)` starts. Strings and the objects of .NET are otherwise outside the model; here
+    nothing can happen between the first literal and the `throw`. -/
+def markThrows (externals : List (Nat × External)) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+  | [] => []
+  | (o, i, n) :: rest => (match thrownBy externals 0 ((o, i, n) :: rest) with
+      | some e => (o, .throwNew e, n)
+      | none => (o, i, n)) :: markThrows externals rest
+
 /-- The program of an image, if every body lies within the profile. -/
-def load (image : Image) : Option Program := (loadAll image.methods).map fun codes => ⟨image, codes⟩
+def load (image : Image) : Option Program := (loadAll image.methods).map fun codes =>
+  ⟨image, codes.map fun (t, c) => (t, { c with instrs := markThrows image.externals c.instrs })⟩
 
 end Selvage.Program

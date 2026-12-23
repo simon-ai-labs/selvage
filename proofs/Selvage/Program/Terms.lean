@@ -1,5 +1,6 @@
 import Lean
 import Selvage.Program.Rule
+import Selvage.Program.Bits
 
 /-!
 # Terms and verification conditions (ADR-05)
@@ -43,6 +44,12 @@ inductive Term where
   | add (a b : Term)
   | sub (a b : Term)
   | mul (a b : Term)
+  /-- Division and remainder by a constant, rounded down. -/
+  | div (a : Term) (by_ : Int)
+  | mod (a : Term) (by_ : Int)
+  /-- Division truncated toward zero, and bitwise `and`, where the operand is not a constant. -/
+  | quot (a b : Term)
+  | band (a b : Term)
   | wrap32 (a : Term)
   | wrap64 (a : Term)
   | uns32 (a : Term)
@@ -71,7 +78,7 @@ inductive VC where
   deriving Repr, Lean.ToExpr
 
 /-- What a run is about besides its start: a comparison of the parameters `left` and `right`, and the methods proven to count. -/
-structure Asked where
+structure Compared where
   items : Items
   left : Nat
   right : Nat
@@ -90,7 +97,7 @@ structure Env where
   same : Bool := false
   /-- Only for a rule that compares entries: when two are the same, and what is asked. -/
   equal : Value → Value → Bool := fun _ _ => false
-  rule : Option Asked := none
+  rule : Option Compared := none
 
 def Value.int : Value → Int
   | .num (.i32 b) => b.toInt
@@ -148,6 +155,10 @@ noncomputable def Env.int (E : Env) : Term → Int
   | .add a b => E.int a + E.int b
   | .sub a b => E.int a - E.int b
   | .mul a b => E.int a * E.int b
+  | .div a k => E.int a / k
+  | .mod a k => E.int a % k
+  | .quot a b => (E.int a).tdiv (E.int b)
+  | .band a b => bitAnd (E.int a) (E.int b)
   | .wrap32 a => (E.int a + 2147483648) % 4294967296 - 2147483648
   | .wrap64 a => (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808
   | .uns32 a => E.int a % 4294967296
@@ -224,34 +235,138 @@ def Term.mkLe : Term → Term → Term
 
 def Term.mkAdd : Term → Term → Term
   | .lit m, .lit n => .lit (m + n)
+  | .lit 0, b => b
+  | a, .lit 0 => a
   | a, b => .add a b
 
 def Term.mkSub : Term → Term → Term
   | .lit m, .lit n => .lit (m - n)
+  | a, .lit 0 => a
   | a, b => .sub a b
 
 def Term.mkMul : Term → Term → Term
   | .lit m, .lit n => .lit (m * n)
+  | .lit 0, _ | _, .lit 0 => .lit 0
   | a, b => .mul a b
+
+/-- An interval that contains the number whatever the unknowns are, if the term shows one. -/
+def Term.bounds : Term → Option (Int × Int)
+  | .lit n => some (n, n)
+  | .flag _ => some (0, 1)
+  | .mod _ k => if 0 < k then some (0, k - 1) else none
+  | .uns32 _ => some (0, 4294967295)
+  | .uns64 _ => some (0, 18446744073709551615)
+  | .wrap32 _ => some (-2147483648, 2147483647)
+  | .wrap64 _ => some (-9223372036854775808, 9223372036854775807)
+  | .div a k => match a.bounds with
+    | some (lo, hi) => if 0 < k then some (lo / k, hi / k) else none
+    | none => none
+  | .add a b => match a.bounds, b.bounds with
+    | some (lo, hi), some (lo', hi') => some (lo + lo', hi + hi')
+    | _, _ => none
+  | .sub a b => match a.bounds, b.bounds with
+    | some (lo, hi), some (lo', hi') => some (lo - hi', hi - lo')
+    | _, _ => none
+  | .mul a (.lit k) => match a.bounds with
+    | some (lo, hi) => if 0 ≤ k then some (lo * k, hi * k) else none
+    | none => none
+  | .ite _ a b => match a.bounds, b.bounds with
+    | some (lo, hi), some (lo', hi') => some (min lo lo', max hi hi')
+    | _, _ => none
+  | _ => none
+
+/-- The number lies between these, as the term shows. -/
+def Term.within (t : Term) (lo hi : Int) : Bool := match t.bounds with
+  | some (l, h) => decide (lo ≤ l ∧ h ≤ hi)
+  | none => false
 
 def Term.mkWrap32 : Term → Term
   | .lit n => .lit ((n + 2147483648) % 4294967296 - 2147483648)
-  | a => .wrap32 a
+  | a => if a.within (-2147483648) 2147483647 then a else .wrap32 a
 
 def Term.mkWrap64 : Term → Term
   | .lit n => .lit ((n + 9223372036854775808) % 18446744073709551616 - 9223372036854775808)
-  | a => .wrap64 a
+  | a => if a.within (-9223372036854775808) 9223372036854775807 then a else .wrap64 a
 
 def Term.mkUns32 : Term → Term
   | .lit n => .lit (n % 4294967296)
-  | a => .uns32 a
+  | a => if a.within 0 4294967295 then a else .uns32 a
 
 def Term.mkUns64 : Term → Term
   | .lit n => .lit (n % 18446744073709551616)
-  | a => .uns64 a
+  | a => if a.within 0 18446744073709551615 then a else .uns64 a
 
-def Term.fits32 (t : Term) : Term := (Term.mkLe (.lit (-2147483648)) t).mkAnd (Term.mkLt t (.lit 2147483648))
-def Term.fits64 (t : Term) : Term := (Term.mkLe (.lit (-9223372036854775808)) t).mkAnd (Term.mkLt t (.lit 9223372036854775808))
+def Term.mkDiv (a : Term) (k : Int) : Term := match a with
+  | .lit n => .lit (n / k)
+  | a => if k = 1 then a else .div a k
+
+def Term.mkMod (a : Term) (k : Int) : Term := match a with
+  | .lit n => .lit (n % k)
+  | a => if a.within 0 (k - 1) then a else .mod a k
+
+/-- Division truncated toward zero. By a positive constant it is a division rounded down of the absolute value. -/
+def Term.mkQuot (a b : Term) : Term := match b with
+  | .lit k => match a with
+    | .lit n => .lit (n.tdiv k)
+    | a => if 0 < k then
+        if a.within 0 18446744073709551615 then a.mkDiv k else .ite (.le (.lit 0) a) (a.mkDiv k) (.sub (.lit 0) (.div (.sub (.lit 0) a) k))
+      else .quot a (.lit k)
+  | b => .quot a b
+
+/-- The remainder with the sign of the dividend. -/
+def Term.mkRem (a b : Term) : Term := match b with
+  | .lit k => match a with
+    | .lit n => .lit (n.tmod k)
+    | a => if 0 < k then
+        if a.within 0 18446744073709551615 then a.mkMod k else .ite (.le (.lit 0) a) (a.mkMod k) (.sub (.lit 0) (.mod (.sub (.lit 0) a) k))
+      else a.mkSub (.mul (.lit k) (.quot a (.lit k)))
+  | b => a.mkSub (.mul b (.quot a b))
+
+/-- The digits of `a` that the mask selects: runs of ones and of zeros, from the lowest. -/
+def Term.mask : Nat → Term → Nat → Term
+  | 0, a, m => .band a (.lit m)
+  | fuel + 1, a, m =>
+    if m = 0 then .lit 0 else
+      let zeros := (List.range 64).takeWhile (fun k => m % 2 ^ (k + 1) = 0) |>.length
+      let ones := (List.range 64).takeWhile (fun k => m % 2 ^ (k + 1) = 2 ^ (k + 1) - 1) |>.length
+      if 0 < zeros ∧ m % 2 ^ zeros = 0 then ((a.mkDiv (2 ^ zeros)).mask fuel (m / 2 ^ zeros)).mkMul (.lit (2 ^ zeros))
+      else if 0 < ones ∧ m % 2 ^ ones = 2 ^ ones - 1 then
+        (a.mkMod (2 ^ ones)).mkAdd (((a.mkDiv (2 ^ ones)).mask fuel (m / 2 ^ ones)).mkMul (.lit (2 ^ ones)))
+      else .band a (.lit m)
+
+/-- A number the term is a multiple of, as the term shows. -/
+def Term.step : Term → Int
+  | .lit n => n
+  | .mul a b => a.step * b.step
+  | .add a b | .sub a b | .ite _ a b => Int.gcd a.step b.step
+  | .uns32 a | .wrap32 a => Int.gcd a.step 4294967296
+  | .uns64 a | .wrap64 a => Int.gcd a.step 18446744073709551616
+  | _ => 1
+
+/-- No binary digit is one in both, as the terms show. -/
+def Term.disjoint (a b : Term) : Bool := (List.range 65).any fun k => decide (a.step % 2 ^ k = 0) && b.within 0 (2 ^ k - 1)
+
+def Term.mkBand (a b : Term) : Term := match a, b with
+  | .lit m, .lit n => .lit (bitAnd m n)
+  | a, .lit m | .lit m, a => if 0 ≤ m then a.mask 64 m.toNat else a.mkSub (a.mask 64 (-1 - m).toNat)
+  | a, b => if a.disjoint b || b.disjoint a then .lit 0 else .band a b
+
+def Term.mkBor (a b : Term) : Term := (a.mkAdd b).mkSub (a.mkBand b)
+def Term.mkBxor (a b : Term) : Term := (a.mkAdd b).mkSub (Term.mkMul (.lit 2) (a.mkBand b))
+
+/-- The number of the type with the same low bits. -/
+def Term.mkWrapTo (t : NumTy) (a : Term) : Term :=
+  if a.within t.range.1 t.range.2 then a
+  else ((a.mkSub (.lit t.range.1)).mkMod (t.range.2 - t.range.1 + 1)).mkAdd (.lit t.range.1)
+
+def Term.between (t : Term) (r : Int × Int) : Term := (Term.mkLe (.lit r.1) t).mkAnd (Term.mkLe t (.lit r.2))
+
+def Term.fits32 (t : Term) : Term := if t.within (-2147483648) 2147483647 then .tt else (Term.mkLe (.lit (-2147483648)) t).mkAnd (Term.mkLt t (.lit 2147483648))
+def Term.fits64 (t : Term) : Term :=
+  if t.within (-9223372036854775808) 9223372036854775807 then .tt else (Term.mkLe (.lit (-9223372036854775808)) t).mkAnd (Term.mkLt t (.lit 9223372036854775808))
+
+def Term.fitsU32 (t : Term) : Term := if t.within 0 4294967295 then .tt else (Term.mkLe (.lit 0) t).mkAnd (Term.mkLt t (.lit 4294967296))
+def Term.fitsU64 (t : Term) : Term := if t.within 0 18446744073709551615 then .tt else (Term.mkLe (.lit 0) t).mkAnd (Term.mkLt t (.lit 18446744073709551616))
 
 /-- The proposition behind an integer that is 0 or 1. -/
 def Term.asFlag : Term → Option Term
@@ -313,20 +428,287 @@ open Classical in
   unfold Term.mkSub; split <;> simp [Env.int]
 @[simp] theorem int_mkMul (a b : Term) : E.int (a.mkMul b) = E.int a * E.int b := by
   unfold Term.mkMul; split <;> simp [Env.int]
+theorem bounds_sound {t : Term} {lo hi : Int} (h : t.bounds = some (lo, hi)) : lo ≤ E.int t ∧ E.int t ≤ hi := by
+  induction t generalizing lo hi with
+  | lit n => cases h; simp [Env.int]
+  | flag p => cases h; simp only [Env.int]; split <;> simp
+  | mod a k => simp only [Term.bounds] at h; split at h <;> cases h; simp only [Env.int]
+               have h1 := Int.emod_nonneg (E.int a) (b := k) (by omega); have h2 := Int.emod_lt_of_pos (E.int a) (b := k) (by omega); omega
+  | uns32 a => cases h; simp only [Env.int]; omega
+  | uns64 a => cases h; simp only [Env.int]; omega
+  | wrap32 a => cases h; simp only [Env.int]; omega
+  | wrap64 a => cases h; simp only [Env.int]; omega
+  | div a k ih =>
+    simp only [Term.bounds] at h; split at h
+    · rename_i ha; split at h <;> cases h
+      have := ih ha
+      simp only [Env.int]; exact ⟨Int.ediv_le_ediv (by omega) this.1, Int.ediv_le_ediv (by omega) this.2⟩
+    · cases h
+  | add a b iha ihb =>
+    simp only [Term.bounds] at h; split at h <;> cases h
+    rename_i ha hb; have := iha ha; have := ihb hb; simp only [Env.int]; omega
+  | sub a b iha ihb =>
+    simp only [Term.bounds] at h; split at h <;> cases h
+    rename_i ha hb; have := iha ha; have := ihb hb; simp only [Env.int]; omega
+  | mul a b iha ihb =>
+    cases b <;> simp only [Term.bounds, reduceCtorEq] at h
+    split at h
+    · rename_i ha; split at h <;> cases h
+      have := iha ha; simp only [Env.int]
+      exact ⟨Int.mul_le_mul_of_nonneg_right this.1 (by omega), Int.mul_le_mul_of_nonneg_right this.2 (by omega)⟩
+    · cases h
+  | ite p a b _ iha ihb =>
+    simp only [Term.bounds] at h; split at h <;> cases h
+    rename_i ha hb; have := iha ha; have := ihb hb; simp only [Env.int]; split <;> omega
+  | _ => cases h
+
+theorem within_sound {t : Term} {lo hi : Int} (h : t.within lo hi = true) : lo ≤ E.int t ∧ E.int t ≤ hi := by
+  unfold Term.within at h; split at h
+  · rename_i hb; have := bounds_sound E hb; simp only [decide_eq_true_eq] at h; omega
+  · cases h
+
 theorem int_mkWrap32 (a : Term) : E.int a.mkWrap32 = (E.int a + 2147483648) % 4294967296 - 2147483648 := by
-  unfold Term.mkWrap32; split <;> simp [Env.int]
+  unfold Term.mkWrap32; split
+  · simp [Env.int]
+  · split
+    · rename_i h; have := within_sound E h; omega
+    · simp [Env.int]
 theorem int_mkWrap64 (a : Term) : E.int a.mkWrap64 = (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808 := by
-  unfold Term.mkWrap64; split <;> simp [Env.int]
+  unfold Term.mkWrap64; split
+  · simp [Env.int]
+  · split
+    · rename_i h; have := within_sound E h; omega
+    · simp [Env.int]
 theorem int_mkUns32 (a : Term) : E.int a.mkUns32 = E.int a % 4294967296 := by
-  unfold Term.mkUns32; split <;> simp [Env.int]
+  unfold Term.mkUns32; split
+  · simp [Env.int]
+  · split
+    · rename_i h; have := within_sound E h; omega
+    · simp [Env.int]
 theorem int_mkUns64 (a : Term) : E.int a.mkUns64 = E.int a % 18446744073709551616 := by
-  unfold Term.mkUns64; split <;> simp [Env.int]
+  unfold Term.mkUns64; split
+  · simp [Env.int]
+  · split
+    · rename_i h; have := within_sound E h; omega
+    · simp [Env.int]
+
+@[simp] theorem int_mkDiv (a : Term) (k : Int) : E.int (a.mkDiv k) = E.int a / k := by
+  unfold Term.mkDiv; split
+  · simp [Env.int]
+  · split
+    · subst_vars; simp
+    · simp [Env.int]
+@[simp] theorem int_mkMod (a : Term) (k : Int) : E.int (a.mkMod k) = E.int a % k := by
+  unfold Term.mkMod; split
+  · simp [Env.int]
+  · split
+    · rename_i h; have := within_sound E h; rw [Int.emod_eq_of_lt this.1 (by omega)]
+    · simp [Env.int]
+
+theorem tdiv_neg_side {a k : Int} (h : ¬ 0 ≤ a) : a.tdiv k = 0 - (0 - a) / k := by
+  have := Int.tdiv_eq_ediv_of_nonneg (a := 0 - a) (b := k) (by omega)
+  rw [← this, Int.zero_sub, Int.zero_sub, Int.neg_tdiv, Int.neg_neg]
+theorem tmod_neg_side {a k : Int} (h : ¬ 0 ≤ a) : a.tmod k = 0 - (0 - a) % k := by
+  have := Int.tmod_eq_emod_of_nonneg (a := 0 - a) (b := k) (by omega)
+  rw [← this, Int.zero_sub, Int.zero_sub, Int.neg_tmod, Int.neg_neg]
+
+@[simp] theorem int_mkQuot (a b : Term) : E.int (a.mkQuot b) = (E.int a).tdiv (E.int b) := by
+  unfold Term.mkQuot; split
+  · split
+    · simp [Env.int]
+    · split
+      · split
+        · rename_i h; have := within_sound E h
+          rw [int_mkDiv, Int.tdiv_eq_ediv_of_nonneg this.1]; simp [Env.int]
+        · simp only [Env.int, Env.prop, int_mkDiv]
+          split
+          · rename_i h; rw [Int.tdiv_eq_ediv_of_nonneg h]
+          · rename_i h; rw [tdiv_neg_side h]
+      · simp [Env.int]
+  · simp [Env.int]
+
+@[simp] theorem int_mkRem (a b : Term) : E.int (a.mkRem b) = (E.int a).tmod (E.int b) := by
+  unfold Term.mkRem; split
+  · split
+    · simp [Env.int]
+    · split
+      · split
+        · rename_i h; have := within_sound E h
+          rw [int_mkMod, Int.tmod_eq_emod_of_nonneg this.1]; simp [Env.int]
+        · simp only [Env.int, Env.prop, int_mkMod]
+          split
+          · rename_i h; rw [Int.tmod_eq_emod_of_nonneg h]
+          · rename_i h; rw [tmod_neg_side h]
+      · rw [int_mkSub, Int.tmod_def]; simp [Env.int]
+  · rw [int_mkSub, Int.tmod_def]; simp [Env.int]
+
+theorem mask_sound {n : Nat} (fuel : Nat) {a : Term} {m : Nat} (hm : m < 2 ^ n) (hn : n ≤ 64) :
+    E.int (a.mask fuel m) = ((E.int a % 2 ^ (n + 1)).toNat &&& m : Nat) := by
+  have base (a : Term) (m : Nat) (hm : m < 2 ^ n) : E.int (.band a (.lit m)) = ((E.int a % 2 ^ (n + 1)).toNat &&& m : Nat) := by
+    have h64 : (2 : Nat) ^ n ≤ 2 ^ 64 := Nat.pow_le_pow_right (by decide) hn
+    simp only [Env.int]
+    rw [bitAnd_mask (by omega)]
+    have e (k : Nat) (hk : n ≤ k) : ((E.int a % 2 ^ k).toNat &&& m) = ((E.int a % 2 ^ n).toNat &&& m) := by
+      have h1 : m = m % 2 ^ n := (Nat.mod_eq_of_lt hm).symm
+      have h2 := Nat.and_mod_two_pow (a := (E.int a % 2 ^ k).toNat) (b := m) (n := n)
+      have h3 : (E.int a % 2 ^ k).toNat % 2 ^ n = (E.int a % 2 ^ n).toNat := by
+        have := mod_down (a := E.int a) hk; omega
+      have h4 : (E.int a % 2 ^ k).toNat &&& m < 2 ^ n := Nat.lt_of_le_of_lt (and_bound _ _) hm
+      rw [Nat.mod_eq_of_lt h4, h3, ← h1] at h2; exact h2
+    rw [e 65 (by omega), e (n + 1) (by omega)]
+  induction fuel generalizing a m n with
+  | zero => exact base a m hm
+  | succ fuel ih =>
+    simp only [Term.mask]
+    split
+    · subst_vars; simp [Env.int]
+    · generalize ((List.range 64).takeWhile _).length = z
+      generalize ((List.range 64).takeWhile _).length = o
+      have pow (k : Nat) : (((2 ^ k : Nat)) : Int) = 2 ^ k := by simp
+      have rest (k : Nat) (h0 : 0 < k) (hk : k ≤ n) : E.int ((a.mkDiv (2 ^ k)).mask fuel (m / 2 ^ k)) =
+          ((E.int a % 2 ^ (n + 1)).toNat / 2 ^ k &&& m / 2 ^ k : Nat) := by
+        have hlt : m / 2 ^ k < 2 ^ (n - k) := by
+          rw [Nat.div_lt_iff_lt_mul (Nat.two_pow_pos k), ← Nat.pow_add]; rwa [Nat.sub_add_cancel hk]
+        rw [ih (n := n - k) hlt (by omega) (fun a m hm => ?_), int_mkDiv, div_down (by omega), show n + 1 - k = n - k + 1 by omega]
+        · have h64 : (2 : Nat) ^ (n - k) ≤ 2 ^ n := Nat.pow_le_pow_right (by decide) (by omega)
+          rw [base a m (by omega)]
+          have h1 : m = m % 2 ^ (n - k) := (Nat.mod_eq_of_lt hm).symm
+          have hb (j : Nat) (hj : n - k ≤ j) : ((E.int a % 2 ^ j).toNat &&& m) = ((E.int a % 2 ^ (n - k)).toNat &&& m) := by
+            have h2 := Nat.and_mod_two_pow (a := (E.int a % 2 ^ j).toNat) (b := m) (n := n - k)
+            have h3 : (E.int a % 2 ^ j).toNat % 2 ^ (n - k) = (E.int a % 2 ^ (n - k)).toNat := by
+              have := mod_down (a := E.int a) hj; omega
+            have h4 : (E.int a % 2 ^ j).toNat &&& m < 2 ^ (n - k) := Nat.lt_of_le_of_lt (and_bound _ _) hm
+            rw [Nat.mod_eq_of_lt h4, h3, ← h1] at h2; exact h2
+          rw [hb (n + 1) (by omega), hb (n - k + 1) (by omega)]
+      have small (k : Nat) (h : m % 2 ^ k ≠ m) : k ≤ n := by
+        apply Classical.byContradiction; intro hk
+        have : (2 : Nat) ^ n ≤ 2 ^ k := Nat.pow_le_pow_right (by decide) (by omega)
+        exact h (Nat.mod_eq_of_lt (by omega))
+      split
+      · rename_i h
+        have hz : z ≤ n := small z (by omega)
+        rw [int_mkMul, rest z h.1 hz, and_zeros h.2]
+        simp only [Env.int, Int.natCast_mul, pow]; exact Int.mul_comm _ _
+      · split
+        · rename_i h
+          have ho : o ≤ n := by
+            apply Classical.byContradiction; intro hk
+            have h1 : (2 : Nat) ^ n * 2 ≤ 2 ^ o := by rw [← Nat.pow_succ]; exact Nat.pow_le_pow_right (by decide) (by omega)
+            have h2 := Nat.mod_eq_of_lt (a := m) (b := 2 ^ o) (by omega)
+            have := Nat.two_pow_pos n
+            omega
+          rw [int_mkAdd, int_mkMul, rest o h.1 ho, and_ones h.2, int_mkMod]
+          simp only [Env.int, Int.natCast_mul, Int.natCast_add, pow]
+          rw [mod_down (by omega)]; congr 1; exact Int.mul_comm _ _
+        · exact base a m hm
+
+theorem bitAnd_comm (a b : Int) : bitAnd a b = bitAnd b a := by unfold bitAnd; rw [BitVec.and_comm]
+
+theorem step_sound (t : Term) : t.step ∣ E.int t := by
+  have cut {n m k : Int} (h : n ∣ m) (hk : (Int.gcd n k : Int) ∣ k := Int.gcd_dvd_right ..) : (Int.gcd n k : Int) ∣ m % k := by
+    have := Int.dvd_trans (Int.gcd_dvd_left (a := n) (b := k)) h
+    have e := Int.mul_ediv_add_emod m k
+    have : m % k = m - k * (m / k) := by omega
+    rw [this]; exact Int.dvd_sub ‹_› (Int.dvd_mul_of_dvd_left hk)
+  induction t with
+  | lit n => exact Int.dvd_refl _
+  | mul a b iha ihb => simp only [Term.step, Env.int]; exact Int.mul_dvd_mul iha ihb
+  | add a b iha ihb =>
+    simp only [Term.step, Env.int]
+    exact Int.dvd_add (Int.dvd_trans (Int.gcd_dvd_left ..) iha) (Int.dvd_trans (Int.gcd_dvd_right ..) ihb)
+  | sub a b iha ihb =>
+    simp only [Term.step, Env.int]
+    exact Int.dvd_sub (Int.dvd_trans (Int.gcd_dvd_left ..) iha) (Int.dvd_trans (Int.gcd_dvd_right ..) ihb)
+  | ite c a b _ iha ihb =>
+    simp only [Term.step, Env.int]
+    split
+    · exact Int.dvd_trans (Int.gcd_dvd_left ..) iha
+    · exact Int.dvd_trans (Int.gcd_dvd_right ..) ihb
+  | uns32 a ih => simp only [Term.step, Env.int]; exact cut ih
+  | uns64 a ih => simp only [Term.step, Env.int]; exact cut ih
+  | wrap32 a ih =>
+    have h := cut (k := 4294967296) ih
+    have k := Int.gcd_dvd_right (a := a.step) (b := 4294967296)
+    simp only [Term.step, Env.int]
+    have e : (E.int a + 2147483648) % 4294967296 - 2147483648 = E.int a % 4294967296 ∨
+        (E.int a + 2147483648) % 4294967296 - 2147483648 = E.int a % 4294967296 - 4294967296 := by omega
+    rcases e with e | e <;> rw [e]
+    · exact h
+    · exact Int.dvd_sub h k
+  | wrap64 a ih =>
+    have h := cut (k := 18446744073709551616) ih
+    have k := Int.gcd_dvd_right (a := a.step) (b := 18446744073709551616)
+    simp only [Term.step, Env.int]
+    have e : (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808 = E.int a % 18446744073709551616 ∨
+        (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808 = E.int a % 18446744073709551616 - 18446744073709551616 := by omega
+    rcases e with e | e <;> rw [e]
+    · exact h
+    · exact Int.dvd_sub h k
+  | _ => exact Int.one_dvd _
+
+theorem disjoint_sound {a b : Term} (h : a.disjoint b = true) : bitAnd (E.int a) (E.int b) = 0 := by
+  obtain ⟨k, hk, h⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  have hb := within_sound E h.2
+  have hk := List.mem_range.mp hk
+  exact bitAnd_disjoint (k := k) (by omega) (Int.emod_eq_zero_of_dvd (Int.dvd_trans (Int.dvd_of_emod_eq_zero h.1) (step_sound E a))) hb.1 (by omega)
+
+theorem int_mkBand {a b : Term} (ha : In65 (E.int a)) (hb : In65 (E.int b)) : E.int (a.mkBand b) = bitAnd (E.int a) (E.int b) := by
+  have main (a : Term) (m : Int) (ha : In65 (E.int a)) (hm : In65 m) :
+      E.int (if 0 ≤ m then a.mask 64 m.toNat else a.mkSub (a.mask 64 (-1 - m).toNat)) = bitAnd (E.int a) m := by
+    have pos (k : Int) (h0 : 0 ≤ k) (h1 : k < 2 ^ 64) : E.int (a.mask 64 k.toNat) = bitAnd (E.int a) k := by
+      rw [mask_sound E 64 (n := 64) (by omega) (Nat.le_refl _), ← bitAnd_mask (by omega), Int.toNat_of_nonneg h0]
+    unfold In65 at hm
+    split
+    · exact pos m (by assumption) hm.2
+    · rw [int_mkSub, pos _ (by omega) (by omega), bitAnd_not ha hm]
+  unfold Term.mkBand; split
+  · simp [Env.int]
+  · exact main _ _ ha hb
+  · rw [bitAnd_comm]; exact main _ _ hb ha
+  · split
+    · rename_i h
+      rcases Bool.or_eq_true_iff.mp h with h | h
+      · simp [Env.int, disjoint_sound E h]
+      · rw [bitAnd_comm]; simp [Env.int, disjoint_sound E h]
+    · simp [Env.int]
+
+theorem int_mkBor {a b : Term} (ha : In65 (E.int a)) (hb : In65 (E.int b)) : E.int (a.mkBor b) = bitOr (E.int a) (E.int b) := by
+  rw [Term.mkBor, int_mkSub, int_mkAdd, int_mkBand E ha hb, bitOr_eq ha hb]
+theorem int_mkBxor {a b : Term} (ha : In65 (E.int a)) (hb : In65 (E.int b)) : E.int (a.mkBxor b) = bitXor (E.int a) (E.int b) := by
+  rw [Term.mkBxor, int_mkSub, int_mkAdd, int_mkMul, int_mkBand E ha hb, bitXor_eq ha hb]; simp [Env.int]
+
+theorem int_mkWrapTo (t : NumTy) (a : Term) : E.int (a.mkWrapTo t) = t.wrap (E.int a) := by
+  unfold Term.mkWrapTo NumTy.wrap; split
+  · rename_i h; have := within_sound E h
+    rw [Int.emod_eq_of_lt (by omega) (by omega)]; omega
+  · simp [Env.int]
+
+@[simp] theorem prop_between (t : Term) (r : Int × Int) : E.prop (t.between r) ↔ r.1 ≤ E.int t ∧ E.int t ≤ r.2 := by
+  simp [Term.between, Env.int]
 
 def In32 (n : Int) : Prop := -2147483648 ≤ n ∧ n < 2147483648
 def In64 (n : Int) : Prop := -9223372036854775808 ≤ n ∧ n < 9223372036854775808
 
-@[simp] theorem prop_fits32 (t : Term) : E.prop t.fits32 ↔ In32 (E.int t) := by simp [Term.fits32, Env.int, In32]
-@[simp] theorem prop_fits64 (t : Term) : E.prop t.fits64 ↔ In64 (E.int t) := by simp [Term.fits64, Env.int, In64]
+def InU32 (n : Int) : Prop := 0 ≤ n ∧ n < 4294967296
+def InU64 (n : Int) : Prop := 0 ≤ n ∧ n < 18446744073709551616
+
+@[simp] theorem prop_fits32 (t : Term) : E.prop t.fits32 ↔ In32 (E.int t) := by
+  unfold Term.fits32 In32; split
+  · rename_i h; have := within_sound E h; simp only [Env.prop, true_iff]; omega
+  · simp [Env.int]
+@[simp] theorem prop_fits64 (t : Term) : E.prop t.fits64 ↔ In64 (E.int t) := by
+  unfold Term.fits64 In64; split
+  · rename_i h; have := within_sound E h; simp only [Env.prop, true_iff]; omega
+  · simp [Env.int]
+@[simp] theorem prop_fitsU32 (t : Term) : E.prop t.fitsU32 ↔ InU32 (E.int t) := by
+  unfold Term.fitsU32 InU32; split
+  · rename_i h; have := within_sound E h; simp only [Env.prop, true_iff]; omega
+  · simp [Env.int]
+@[simp] theorem prop_fitsU64 (t : Term) : E.prop t.fitsU64 ↔ InU64 (E.int t) := by
+  unfold Term.fitsU64 InU64; split
+  · rename_i h; have := within_sound E h; simp only [Env.prop, true_iff]; omega
+  · simp [Env.int]
 theorem in32_wrap (a : Term) : In32 (E.int a.mkWrap32) := by rw [int_mkWrap32]; unfold In32; omega
 theorem in64_wrap (a : Term) : In64 (E.int a.mkWrap64) := by rw [int_mkWrap64]; unfold In64; omega
 

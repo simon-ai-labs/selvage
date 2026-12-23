@@ -34,11 +34,12 @@ public sealed class EnumFactTests
     public static void Cleanup() => Directory.Delete(_directory, recursive: true);
 
     [TestMethod]
-    public void EnumsOverIntAndLongAreReadFromTheDll()
+    public void EnumsAreReadFromTheDll()
     {
         var facts = AssemblyInspector.Inspect(_dll);
 
-        CollectionAssert.AreEquivalent(new[] { "N.Color", "N.Wide", "N.Outer/Inner" }, facts.Enums.Keys.ToArray(), "An enum over byte is not in the profile.");
+        CollectionAssert.AreEquivalent(new[] { "N.Color", "N.Wide", "N.Outer/Inner", "N.Small" }, facts.Enums.Keys.ToArray());
+        Assert.AreEqual("System.Byte", facts.Enums["N.Small"].Underlying);
         Assert.AreEqual("System.Int32", facts.Enums["N.Color"].Underlying);
         CollectionAssert.AreEqual(new[] { 0L, 5L, -2L }, facts.Enums["N.Color"].Values.ToArray());
         Assert.AreEqual("System.Int64", facts.Enums["N.Wide"].Underlying);
@@ -55,7 +56,7 @@ public sealed class EnumFactTests
         CollectionAssert.AreEqual(new[] { IrType.Int64, IrType.Int32 }, parsed.Parameters!.ToArray());
         Assert.AreEqual(IrType.Int64, parsed.Returns);
         Assert.IsNull(VerifyPipeline.ParseSignature(signature).Parameters, "Without the DLL an enum name is no known type.");
-        Assert.IsNull(VerifyPipeline.ParseSignature("System.Boolean N.T::M(N.Small)", AssemblyInspector.Inspect(_dll).Enums).Parameters);
+        Assert.AreEqual(IrType.Int32, VerifyPipeline.ParseSignature("System.Boolean N.T::M(N.Small)", AssemblyInspector.Inspect(_dll).Enums).Parameters!.Single(), "A contract computes with a byte as int.");
     }
 
     private static async Task<string> ProbeAsync(string method, string[] types, params string[][] inputs)
@@ -117,7 +118,7 @@ public sealed class EnumFactTests
     {
         var facts = AssemblyInspector.Inspect(WithDomain(TestAssemblies.Compile("Domain", Domain)));
 
-        CollectionAssert.AreEquivalent(new[] { "D.Outcome", "D.Order/Kind" }, facts.Enums.Keys.ToArray(), "Not the enum over byte, and none of .NET itself.");
+        CollectionAssert.AreEquivalent(new[] { "D.Outcome", "D.Order/Kind", "D.Small" }, facts.Enums.Keys.ToArray(), "None of .NET itself.");
         Assert.AreEqual("Domain.dll", facts.Enums["D.Outcome"].File);
         Assert.AreEqual("System.Int64", facts.Enums["D.Order/Kind"].Underlying);
         CollectionAssert.AreEqual(new[] { "Ok", "Missing" }, facts.Enums["D.Outcome"].Names.ToArray());

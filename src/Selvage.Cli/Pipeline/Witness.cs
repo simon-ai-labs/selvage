@@ -54,8 +54,7 @@ internal static class Witness
     private static string Value(ProgramKind kind, string text) => kind.Shape switch
     {
         ProgramShape.Bool => text == "true" ? ".num (.i32 1)" : ".num (.i32 0)",
-        ProgramShape.Int32 => $".num (.i32 ({text}))",
-        ProgramShape.Int64 => $".num (.i64 ({text}))",
+        _ when kind.IsInteger => $".num (.{(kind.IsWide ? "i64" : "i32")} ({text}))",
         _ => text[0] == '#' ? $".ref (some {text[1..]})" : ".ref none",
     };
 }

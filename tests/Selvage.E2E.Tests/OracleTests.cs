@@ -37,8 +37,8 @@ public sealed class OracleTests
     [TestMethod]
     public async Task NoAnswerOfTheSolverLeavesTheRuleOpen()
     {
-        // True, but beyond linear arithmetic; that the solver finds nothing is not said and proves nothing.
-        var fixture = Fixture.Create("Rare", Source("a >= 0L && a <= 1000L && b >= 0L && b <= 1000L", "checked(a * b) >= 0L"));
+        // True, but a square is not known to be positive; that the solver finds nothing is not said and proves nothing.
+        var fixture = Fixture.Create("Rare", Source("a >= 0L && a <= 1000L && b >= 0L && b <= 1000L", "checked((a - b) * (a - b)) >= 0L"));
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir);
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());

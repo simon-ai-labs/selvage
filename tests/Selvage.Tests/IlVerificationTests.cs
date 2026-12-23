@@ -44,6 +44,7 @@ public sealed class IlVerificationTests
         "FtnTests/LdFtn.VirtualMethodNonThisPtr_Invalid_LdftnNonFinalVirtual",
         "FtnTests/StringFuncFromObjectMethod_Invalid_DelegateCtor",
         "FtnTests/ByteFuncFromIntMethod_Invalid_DelegateCtor",
+        "FtnTests/IntFuncFromByteMethod_Invalid_DelegateCtor",
         "FtnTests/IntActionFromByteMethod_Invalid_DelegateCtor",
         "FtnTests/ByteActionFromByteEnum_Invalid_DelegateCtor",
         // A modifier of the result that names no class. The runtime ignores an optional one.

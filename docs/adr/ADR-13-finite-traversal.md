@@ -1,6 +1,6 @@
 # ADR-13 – Finite traversal of recent entries first
 
-**Accepted, 2026-12-23.** This extends the trusted program model and the external method table of [ADR-12](ADR-12-lists-comparers-any-order.md).
+**Accepted, 2026-12-23.** This extends the trusted program model and the external method table of [ADR-14](ADR-14-lists-comparers-any-order.md).
 
 ## Scope
 
@@ -45,7 +45,7 @@ A test of injected faults does not admit a throwing producer to verification.
 
 ## Boundary
 
-The mapping to framework behavior is assumption A19. The kernel checks the application IL in that model.
+The mapping to framework behavior is assumption A20. The kernel checks the application IL in that model.
 Framework assembly identities and the hashes of the verifier's CoreLib and LINQ binaries enter the regenerated proof file.
 The deployment must use compatible runtime semantics. Changing a deployed runtime after verification is outside the check.
 Arbitrary enumerables, user-defined iterators, stateful sources, versioned list enumerators and exception handlers

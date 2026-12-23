@@ -1,7 +1,7 @@
 import Selvage.Program.Loop
 
 /-!
-# Methods that count (ADR-12)
+# Methods that count (ADR-14)
 
 A rule about the same entries in any order needs to know how often an entry occurs. `countEnter` and `countAround` yield what is
 left to show for a method that takes an array or a list and a value and counts in one loop: before position `i` it has counted the

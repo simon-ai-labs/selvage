@@ -18,11 +18,12 @@ rule) is recorded as `contractSha256` in the derived required set and in every p
 | `target.assembly` | Simple assembly name |
 | `target.type`, `target.method` | Declaring type and method name |
 | `target.instance` | Only with `observe`: whether the method is an instance method |
-| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`; with `observe` also `Ref` for a class of the assembly, `Int32[]`, `Int64[]` and `Ref[]` for an array and `List<Int32>`, `List<Int64>` and `List<Ref>` for a list as a parameter, and `Void` as the result |
+| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`, `UInt32`, `UInt64`, and for a parameter or result also `SByte`, `Byte`, `Int16`, `UInt16`, which expressions read as `Int32`; with `observe` also `Ref` for a class of the assembly, `Int32[]`, `Int64[]` and `Ref[]` for an array and `List<Int32>`, `List<Int64>` and `List<Ref>` for a list as a parameter, and `Void` as the result |
 | `target.signature` | CLR signature, for example `System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)` |
 | `observe` | Only for a rule about objects: the places it reads, see below |
 | `requires` | Expression of type `Bool` over the parameters |
-| `ensures` | Expression of type `Bool` over the parameters and the result |
+| `ensures` | Expression of type `Bool` over the parameters and the result; `true` for a rule that has only `Spec.Throws` |
+| `throws` | Only for a rule with `Spec.Throws`: a list of `exception`, the full name of the type, and `when`, an expression of type `Bool` over the parameters (with `observe` over the values before the call). Where one holds the method has to throw exactly this exception, where none holds it has to return. Two that hold with different exceptions, or one without a value, violate the rule |
 
 ## Observation
 
@@ -61,10 +62,11 @@ Every node carries `k` (kind) and `t` (type).
 | `const` | `v` (text) | Literal; `true`/`false` or a decimal number |
 | `param` | `i` | Parameter with index from 0 |
 | `result` | | Return value, only in `ensures` |
-| `unary` | `op` = `not`, `neg`; `checked`; `a` (1) | Negation |
-| `binary` | `op` = `add`, `sub`, `mul`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`; `checked`; `a` (2) | |
+| `unary` | `op` = `not`, `neg`; `checked`; `a` (1) | Negation; `neg` only of `Int32` and `Int64` |
+| `binary` | `op` = `add`, `sub`, `mul`, `div`, `rem`, `bitand`, `bitor`, `bitxor`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`; `checked`; `a` (2) | |
 | `cond` | `a` (3) | Condition, then branch, else branch |
-| `widen` | `a` (1) | Widening from Int32 to Int64 |
+| `widen` | `a` (1) | Widening from Int32 or UInt32 to Int64 |
+| `widenun` | `a` (1) | Widening from UInt32 to UInt64 |
 
 ## Meaning
 
@@ -72,7 +74,9 @@ The semantics is defined in `proofs/Selvage/Expr.lean`, that of observations in 
 counterexample search.
 
 - Evaluation yields a value or an error. `checked` arithmetic that leaves the value range
-  is an error; without `checked` the arithmetic is two's complement.
+  is an error; without `checked` it wraps around in the type.
+- `div` rounds towards zero and `rem` has the sign of the dividend, as in C#. The divisor 0 is an error, and so is the smallest
+  number of a signed type by -1; neither depends on `checked`.
 - `and`, `or` and `cond` evaluate with short-circuiting as in C#.
 - `Obligation`: for all arguments for which `requires` evaluates to `true`, the method returns
   successfully, and `ensures` evaluates to `true` for the result. If `ensures` evaluates to
@@ -80,5 +84,5 @@ counterexample search.
 
 ## Not included
 
-Loops, calls, strings, floating point and division. Rules
+Loops, calls, strings, floating point, shifts and conversions that can change the number. Rules
 about these use `statement.kind = named` with a protected Lean definition.

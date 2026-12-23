@@ -26,7 +26,7 @@
     <None Include="$(RepoRoot)pack\skills\**" Pack="true" PackagePath="skills" Visible="false" />
     <None Include="$(RepoRoot)proofs\Selvage.lean;$(RepoRoot)proofs\lean-toolchain;$(RepoRoot)proofs\lake-manifest.json" Pack="true" PackagePath="lean" Visible="false" />
     <!-- The conformance cases are a self-test of this repository; no project needs to build them. -->
-    <None Include="$(RepoRoot)proofs\Selvage\**\*.lean" Exclude="$(RepoRoot)proofs\Selvage\Cil\Conformance*.lean" Pack="true" PackagePath="lean/Selvage" Visible="false" />
+    <None Include="$(RepoRoot)proofs\Selvage\**\*.lean" Exclude="$(RepoRoot)proofs\Selvage\**\Conformance*.lean" Pack="true" PackagePath="lean/Selvage" Visible="false" />
   </ItemGroup>
   <!-- The build outputs are collected when packing, after the referenced projects are built. Collected
        during evaluation, a clean checkout would yield a package without the CLI. -->

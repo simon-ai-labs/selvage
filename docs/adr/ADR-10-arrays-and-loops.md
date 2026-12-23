@@ -41,5 +41,5 @@ hand that the compiled bytes can be proven for every length.
 - **Still outside:** more than one pair of arrays in a rule; arrays as a result, in a field, of `bool`, strings, open classes or arrays;
   writing to an array and creating one; loops in called methods, several loops, loops that count down or add up; spans and
   `IEnumerable<T>`. `List<T>`, `SequenceEqual`, comparison in any order and the methods that count for it came with
-  [ADR-12](ADR-12-lists-comparers-any-order.md). A rule without a comparison of arrays has no loops, as before.
+  [ADR-14](ADR-14-lists-comparers-any-order.md). A rule without a comparison of arrays has no loops, as before.
 - **Evidence.** The digest of the library changes, so every rule is proven again.

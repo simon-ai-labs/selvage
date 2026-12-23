@@ -1,6 +1,6 @@
 namespace Selvage.Frontend.Ir
 {
-    /// <summary>Result of an evaluation: a value or the error state of a checked overflow.</summary>
+    /// <summary>Result of an evaluation: a value or the error state of a checked overflow or a division by zero.</summary>
     public readonly struct IrValue : IEquatable<IrValue>
     {
         private IrValue(bool overflow, IrType type, BigInteger number)
@@ -30,6 +30,27 @@ namespace Selvage.Frontend.Ir
             => IsOverflow ? "overflow" : Type == IrType.Bool ? (Number.IsOne ? "true" : "false") : Number.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    /// <summary>How the method has to end for an input.</summary>
+    public readonly struct IrOutcome
+    {
+        public IrOutcome(bool isDefined, string? exception, int clause, bool overflows)
+        {
+            IsDefined = isDefined; Exception = exception; Clause = clause; Overflows = overflows;
+        }
+
+        /// <summary>False if a condition has no value or two ask for different exceptions. Then the rule does not hold, whatever the method does.</summary>
+        public bool IsDefined { get; }
+
+        /// <summary>The exception asked for, or null if the method has to return. Two exceptions are joined by "and".</summary>
+        public string? Exception { get; }
+
+        /// <summary>The position in <see cref="IrRule.Throws"/> that decided this, or -1.</summary>
+        public int Clause { get; }
+
+        /// <summary>That condition has no value.</summary>
+        public bool Overflows { get; }
+    }
+
     /// <summary>
     /// Independent evaluator of the contract representation (LS-15). Computes on mathematical
     /// integers and models width, sign and overflow mode explicitly, instead of using the
@@ -52,9 +73,10 @@ namespace Selvage.Frontend.Ir
                 case IrKind.Result:
                     return result ?? throw new InvalidOperationException("No result bound.");
                 case IrKind.Widen:
+                case IrKind.WidenUn:
                 {
                     var v = Evaluate(e.Children[0], parameters, result);
-                    return v.IsOverflow ? v : IrValue.Of(IrType.Int64, v.Number);
+                    return v.IsOverflow ? v : IrValue.Of(e.Type, v.Number);
                 }
 
                 case IrKind.Unary:
@@ -113,6 +135,14 @@ namespace Selvage.Frontend.Ir
                         case IrOp.Add: return Fit(e.Type, l.Number + r.Number, e.Checked);
                         case IrOp.Sub: return Fit(e.Type, l.Number - r.Number, e.Checked);
                         case IrOp.Mul: return Fit(e.Type, l.Number * r.Number, e.Checked);
+                        case IrOp.Div:
+                        case IrOp.Rem:
+                            // The smallest signed value by -1 throws in both operations.
+                            var quotient = r.Number.IsZero ? IrValue.Overflow : Fit(e.Type, BigInteger.Divide(l.Number, r.Number), true);
+                            return quotient.IsOverflow || e.Op == IrOp.Div ? quotient : IrValue.Of(e.Type, BigInteger.Remainder(l.Number, r.Number));
+                        case IrOp.BitAnd: return IrValue.Of(e.Type, l.Number & r.Number);
+                        case IrOp.BitOr: return IrValue.Of(e.Type, l.Number | r.Number);
+                        case IrOp.BitXor: return IrValue.Of(e.Type, l.Number ^ r.Number);
                         case IrOp.Eq: return IrValue.Of(l.Number == r.Number);
                         case IrOp.Ne: return IrValue.Of(l.Number != r.Number);
                         case IrOp.Lt: return IrValue.Of(l.Number < r.Number);
@@ -128,13 +158,37 @@ namespace Selvage.Frontend.Ir
             throw new InvalidOperationException("Node not type-checked: " + e.Kind + "/" + e.Op + ".");
         }
 
-        /// <summary>Checked: error state outside the range. Unchecked: modulo 2^width, interpreted as signed.</summary>
+        /// <summary>
+        /// What the rule asks for an admitted input, as <c>outcome</c> in proofs/Selvage/Program/Invariants.lean gives it.
+        /// <paramref name="inputs"/> are the values before the call.
+        /// </summary>
+        public static IrOutcome Outcome(IrRule rule, IReadOnlyList<IrValue> inputs)
+        {
+            string? expected = null;
+            var decided = -1;
+            for (var i = 0; i < rule.Throws.Count; i++)
+            {
+                var holds = Evaluate(rule.Throws[i].Condition, inputs, null);
+                if (holds.IsOverflow || (holds.IsTrue && expected != null && expected != rule.Throws[i].Exception))
+                {
+                    return new IrOutcome(false, holds.IsOverflow ? null : expected + " and " + rule.Throws[i].Exception, i, holds.IsOverflow);
+                }
+
+                if (holds.IsTrue && expected is null)
+                {
+                    expected = rule.Throws[i].Exception;
+                    decided = i;
+                }
+            }
+
+            return new IrOutcome(true, expected, decided, false);
+        }
+
+        /// <summary>Checked: error state outside the range. Unchecked: modulo 2^width, brought into the range of the type.</summary>
         private static IrValue Fit(IrType type, BigInteger exact, bool isChecked)
         {
-            var bits = type == IrType.Int32 ? 32 : 64;
-            var min = -(BigInteger.One << (bits - 1));
-            var max = (BigInteger.One << (bits - 1)) - 1;
-            if (exact >= min && exact <= max)
+            var number = IrNumbers.Of(type)!.Value;
+            if (number.Contains(exact))
             {
                 return IrValue.Of(type, exact);
             }
@@ -144,9 +198,9 @@ namespace Selvage.Frontend.Ir
                 return IrValue.Overflow;
             }
 
-            var modulus = BigInteger.One << bits;
+            var modulus = BigInteger.One << number.Bits();
             var wrapped = ((exact % modulus) + modulus) % modulus;
-            return IrValue.Of(type, wrapped > max ? wrapped - modulus : wrapped);
+            return IrValue.Of(type, wrapped > number.Max() ? wrapped - modulus : wrapped);
         }
     }
 }

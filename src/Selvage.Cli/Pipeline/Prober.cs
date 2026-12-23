@@ -104,8 +104,7 @@ public static class Prober
     private static Type ClrType(string name, Assembly assembly) => name switch
     {
         "Bool" => typeof(bool),
-        "Int32" => typeof(int),
-        "Int64" => typeof(long),
+        _ when IrNumbers.Parse("System." + name) is { } number => typeof(int).Assembly.GetType(number.ClrName())!,
         _ => Enumerable.Repeat(assembly, 1).Concat(Neighbours(assembly)).Select(a => a.GetType(name.Replace('/', '+'))).FirstOrDefault(t => t is { IsEnum: true })
             ?? throw new FormatException("Unknown type " + name),
     };
@@ -117,7 +116,6 @@ public static class Prober
 
     internal static object Parse(Type type, string text)
     {
-        // Each branch is boxed separately: a shared conditional expression would widen int to long.
         if (type == typeof(bool))
         {
             return text == "true";
@@ -128,12 +126,8 @@ public static class Prober
             return Enum.ToObject(type, Parse(Enum.GetUnderlyingType(type), text));
         }
 
-        if (type == typeof(int))
-        {
-            return int.Parse(text, CultureInfo.InvariantCulture);
-        }
-
-        return long.Parse(text, CultureInfo.InvariantCulture);
+        // For an integer type this reads the text and refuses a number out of range.
+        return Convert.ChangeType(text, type, CultureInfo.InvariantCulture);
     }
 
     internal static string Format(object? value) => value switch
@@ -261,9 +255,9 @@ public static class Prober
         var constants = Constants(rule, code);
         var perParameter = new List<List<string>>();
         var small = SmallRanges.Of(rule);
-        foreach (var (type, index) in rule.Target.Parameters.Select((t, i) => (t, i)))
+        foreach (var (slot, index) in rule.Target.Declared.Select((s, i) => (s.Number, i)))
         {
-            if (type == IrType.Bool)
+            if (slot is not { } number)
             {
                 perParameter.Add(["false", "true"]);
                 continue;
@@ -276,9 +270,9 @@ public static class Prober
                 continue;
             }
 
-            var (min, max) = type == IrType.Int32 ? ((BigInteger)int.MinValue, (BigInteger)int.MaxValue) : (long.MinValue, long.MaxValue);
-            var values = new SortedSet<BigInteger> { min, min + 1, -2, -1, 0, 1, 2, 3, 7, 100, max / 2, max / 2 + 1, max - 1, max };
-            values.UnionWith((members?[index] ?? []).Select(m => (BigInteger)m));
+            var (min, max) = (number.Min(), number.Max());
+            var values = new SortedSet<BigInteger> { min, min + 1, 0, 1, 2, 3, 7, 100, max / 2, max / 2 + 1, max - 1, max };
+            values.UnionWith(new BigInteger[] { -2, -1 }.Concat((members?[index] ?? []).Select(m => (BigInteger)m)).Where(v => number.Contains(v)));
             foreach (var constant in constants.Where(c => c >= min && c <= max))
             {
                 values.Add(constant);
@@ -380,6 +374,11 @@ public static class Prober
 
         Collect(rule.Requires);
         Collect(rule.Ensures);
+        foreach (var asked in rule.Throws)
+        {
+            Collect(asked.Condition);
+        }
+
         return constants;
     }
 
@@ -392,14 +391,10 @@ public static class Prober
     /// <summary>The message for an example with a value that its type does not write this way, otherwise null. A wrong number of values is reported by <see cref="Judge"/>.</summary>
     public static string? UnreadableExample(IrTarget target, IEnumerable<CatalogExample> examples)
     {
-        static bool Readable(IrType type, string text) => type switch
-        {
-            IrType.Bool => text is "true" or "false",
-            IrType.Int32 => int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n.ToString(CultureInfo.InvariantCulture) == text,
-            _ => long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n.ToString(CultureInfo.InvariantCulture) == text,
-        };
+        static bool Readable(IrSlot slot, string text) => slot.Number is not { } number ? text is "true" or "false"
+            : BigInteger.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) && n.ToString(CultureInfo.InvariantCulture) == text && number.Contains(n);
         return examples.Where(e => e.Args.Count == target.Parameters.Count)
-            .FirstOrDefault(e => !e.Args.Zip(target.Parameters).All(a => Readable(a.Second, a.First)) || (e.Expect is not null && !Readable(target.Returns, e.Expect))) is { } example
+            .FirstOrDefault(e => !e.Args.Zip(target.Declared).All(a => Readable(a.Second, a.First)) || (e.Expect is not null && !Readable(target.Result, e.Expect))) is { } example
                 ? $"Example ({string.Join(", ", example.Args)}){(example.Expect is null ? "" : " with the expected value " + example.Expect)} contains a value that is not one of its type (true, false or a plain number in range)."
                 : null;
     }
@@ -412,7 +407,7 @@ public static class Prober
     /// The input that a SAT solver named (<c>Selvage.Program.Oracle</c>), in the notation of the search. Null if it named none, or one that is
     /// no value of its type. It is a guess: only the DLL says whether it violates the rule. An input the solver leaves out does not matter to it.
     /// </summary>
-    public static IReadOnlyList<string>? Suggested(IReadOnlyDictionary<int, ulong> answer, IReadOnlyList<IrType> parameters)
+    public static IReadOnlyList<string>? Suggested(IReadOnlyDictionary<int, ulong> answer, IReadOnlyList<IrSlot> parameters)
     {
         ArgumentNullException.ThrowIfNull(answer);
         ArgumentNullException.ThrowIfNull(parameters);
@@ -421,17 +416,35 @@ public static class Prober
             return null;
         }
 
-        var values = parameters.Select((type, i) => (Type: type, Value: unchecked((long)answer.GetValueOrDefault(i)))).ToList();
-        return values.Exists(v => v.Type == IrType.Bool && v.Value is not (0 or 1) || v.Type == IrType.Int32 && v.Value != (int)v.Value) ? null
-            : values.Select(v => v.Type == IrType.Bool ? (v.Value == 1 ? "true" : "false") : v.Value.ToString(CultureInfo.InvariantCulture)).ToList();
+        // The model holds a number of 32 or 64 bits with a sign; the unsigned types read the same bits without one.
+        static BigInteger Read(IrNumber? number, long held)
+            => held < 0 && number is (IrNumber.UInt32 or IrNumber.UInt64) ? held + (BigInteger.One << number!.Value.Bits()) : held;
+        var values = parameters.Select((slot, i) => (slot.Number, Value: Read(slot.Number, unchecked((long)answer.GetValueOrDefault(i))))).ToList();
+        return values.Exists(v => v.Number is { } number ? !number.Contains(v.Value) : v.Value != 0 && v.Value != 1) ? null
+            : values.Select(v => v.Number is null ? (v.Value.IsOne ? "true" : "false") : v.Value.ToString(CultureInfo.InvariantCulture)).ToList();
     }
+
+    /// <summary>Whether an execution ends as the rule asks: in the named exception, or with a return that satisfies the postcondition.</summary>
+    /// <param name="threw">The exception as <c>throw System.X</c>, or null after a return.</param>
+    internal static bool Ends(IrOutcome asked, string? threw, Func<bool> satisfies)
+        => asked.IsDefined && (asked.Exception is { } exception ? threw == Counterexample.Throw + exception : threw is null && satisfies());
+
+    /// <summary>The counterexample with the <c>Spec.Throws</c> that is violated, if it is one.</summary>
+    internal static Counterexample Blame(Counterexample found, IrOutcome asked, IReadOnlyList<SourceTrace.Place>? throws)
+        => asked.Clause < 0 || throws is null ? found : found with
+        {
+            Expected = asked.Exception is { } exception ? Counterexample.Throw + exception : null,
+            Violated = new SourcePlace(throws[asked.Clause].File, throws[asked.Clause].Line, throws[asked.Clause].Column, throws[asked.Clause].Text),
+            ClauseOverflows = asked.Overflows ? true : null,
+        };
 
     /// <summary>
     /// Compares the executions with the contract and the examples. <paramref name="rule"/> is null
     /// for named statements; then only the examples of the catalog count.
     /// </summary>
+    /// <param name="throws">Where the conditions of <see cref="IrRule.Throws"/> are written.</param>
     public static Observations Judge(IrRule? rule, IReadOnlyList<IrType> parameters, IrType returns,
-        IReadOnlyList<CatalogExample> examples, IReadOnlyList<IReadOnlyList<string>> inputs, IReadOnlyList<Outcome> outcomes)
+        IReadOnlyList<CatalogExample> examples, IReadOnlyList<IReadOnlyList<string>> inputs, IReadOnlyList<Outcome> outcomes, IReadOnlyList<SourceTrace.Place>? throws = null)
     {
         var byInput = new Dictionary<string, Outcome>(StringComparer.Ordinal);
         for (var i = 0; i < inputs.Count; i++)
@@ -501,9 +514,10 @@ public static class Prober
                 }
 
                 inDomain++;
-                if (counterexample is null && !(outcomes[i].Returned && Satisfies(inputs[i], outcomes[i].Text)))
+                var asked = IrEvaluator.Outcome(rule, inputs[i].Select((a, n) => ToValue(parameters[n], a)).ToList());
+                if (counterexample is null && !Ends(asked, outcomes[i].Returned ? null : outcomes[i].Text, () => Satisfies(inputs[i], outcomes[i].Text)))
                 {
-                    counterexample = new Counterexample { Args = inputs[i].ToList(), Actual = outcomes[i].Text, Source = "boundary-search" };
+                    counterexample = Blame(new Counterexample { Args = inputs[i].ToList(), Actual = outcomes[i].Text, Source = "boundary-search" }, asked, throws);
                 }
             }
         }

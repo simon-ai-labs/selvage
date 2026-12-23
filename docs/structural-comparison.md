@@ -124,7 +124,7 @@ return true;
 every line is there at all, it is refuted with lists that contain a line unequally often. The run time grows with the square of the length.
 
 A `foreach` over a list, LINQ with a condition, sorting, and a comparer from a field or a parameter leave the rule open or are refused. The full list is in
-[ADR-12](adr/ADR-12-lists-comparers-any-order.md).
+[ADR-14](adr/ADR-14-lists-comparers-any-order.md).
 
 ## Run the application
 
@@ -270,4 +270,4 @@ collections or their elements during comparison. The LINQ path assumes no derive
 
 Arrays and `List<T>` parameters are proven, see above. An arbitrary `IEnumerable<T>` needs a model of `MoveNext`, `Current`, exceptions and disposal, and
 `foreach` over a list needs structs, `try`/`finally` and the version counter. Sorting before a comparison needs a proof that the result is a permutation.
-How the methods of .NET behave was read in their sources and is an assumption (A19 in [assumptions](assumptions.md)); it does not follow from the name of a method.
+How the methods of .NET behave was read in their sources and is an assumption (A20 in [assumptions](assumptions.md)); it does not follow from the name of a method.

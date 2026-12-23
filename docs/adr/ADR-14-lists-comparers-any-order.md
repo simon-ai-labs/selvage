@@ -1,4 +1,4 @@
-# ADR-12 - Lists, the comparer that is passed, and comparison in any order
+# ADR-14 - Lists, the comparer that is passed, and comparison in any order
 
 **Status:** accepted and implemented (2026-12-23). It extends the program model of [ADR-05](ADR-05-objects-enums-lambdas.md) and
 [ADR-10](ADR-10-arrays-and-loops.md) with `List<T>`, three methods of .NET and a second way to compare, so it needs a full acceptance
@@ -42,15 +42,18 @@ compiler emits in [dotnet/roslyn](https://github.com/dotnet/roslyn) and in compi
 ## Consequences
 
 - **Trust base.** `Model.lean`, `Paths.lean` and `Rule.lean` change; that the methods of .NET behave as in the table is the new assumption
-  A19 ([assumptions](../assumptions.md)). `Decode.lean`, the axioms and the toolchain lock are unchanged. `Observe.lean` and `Count.lean` are new and proven.
+  A20 ([assumptions](../assumptions.md)). `Decode.lean`, the axioms and the toolchain lock are unchanged. `Observe.lean` and `Count.lean` are new and proven.
 - **Compared with the runtime.** `ProgramModelTests` runs methods over lists, compiled in Release and Debug, in the model and on the .NET runtime.
 - **Preconditions and small ranges.** The input that shows that a precondition can be met (`Satisfiable.lean`) may hold lists; Lean checks that
   a list stands where the method has a list. A program that calls one of these methods of .NET is never proven by `small-range`, because the call uses the heap.
+- **Exceptions.** The model names the exception these methods raise as [ADR-12](ADR-12-exceptions-and-loops.md) does: `ArgumentNullException` for a null
+  argument, `ArgumentOutOfRangeException` for an index outside a list. `ProgramModelTests` compares it with the runtime. A rule cannot prove such an exception with
+  `Spec.Throws` yet; there it stays open.
 - **Counterexamples.** The search makes lists as it makes arrays: null, up to three entries, the same list twice, equal lists with one place changed.
 - **Covered:** `for` and `while` with an index over a `List<T>`; `SequenceEqual` on two arrays or two lists with a comparer that the method makes with
   `EqualityComparer<T>.Create` from a method or a lambda without captured variables; in any order, a loop that compares the numbers of a counting method.
 - **Later extension.** [ADR-13](ADR-13-finite-traversal.md) covers the two-argument overload for a pair of finite reverse iterators over int arrays.
-- **Outside ADR-12:** `foreach` over a list; `SequenceEqual` without a comparer, or with one from a field or a parameter; on arrays the call `a.SequenceEqual(b, …)`,
+- **Outside ADR-14:** `foreach` over a list; `SequenceEqual` without a comparer, or with one from a field or a parameter; on arrays the call `a.SequenceEqual(b, …)`,
   which the compiler binds to `MemoryExtensions` (write `Enumerable.SequenceEqual(a, b, …)`); LINQ such as `All`, `Count` and `Order`; sorting; spans and `IEnumerable<T>`;
   a list as a result, in a field, or changed by the method; a list against an array; more than one pair in a rule.
 - **Evidence.** The digest of the library changes, so every rule is proven again. The contract format gets `anyOrder` and the list types; a

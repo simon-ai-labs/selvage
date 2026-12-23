@@ -1,7 +1,7 @@
 import Selvage.Program.Conditions
 
 /-!
-# Loops over two arrays or lists (ADR-10, ADR-12)
+# Loops over two arrays or lists (ADR-10, ADR-14)
 
 A rule that compares two arrays or lists entry by entry holds for every length. `enterLoop` and `aroundLoop` yield what is left to
 show: that every run reaches the head of the loop or returns, and that one pass from the head does the same. The invariant is not
@@ -586,7 +586,7 @@ theorem loop_sound {c : Contract} {p : Program} (fuel : Nat) (counters : List Na
   -- The start, at any position.
   let E0 : Env := { image := p.image, params := c.params, args := args, world := W }
   let S : Bool := E0.compares it a b
-  let R : Option Asked := some ⟨it, a, b, counters⟩
+  let R : Option Compared := some ⟨it, a, b, counters⟩
   let E : Nat → (Nat → Value) → Env := fun i J => { image := p.image, params := c.params, args := args, world := W, index := i, junk := J, same := S, equal := E0.entries it, rule := R }
   have hs (i J) : (E i J).same = (E i J).compares it a b := rfl
   have facts0 (i J) := start_sound (E := E i J) hA hstart

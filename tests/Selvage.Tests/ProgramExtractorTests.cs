@@ -186,7 +186,7 @@ public sealed class ProgramExtractorTests
     }
 
     [TestMethod]
-    [DataRow("public static int M(int n) { var s = 0; for (var i = 0; i < n; i++) s += i; return s; }", "T::M contains a loop; loops are not covered")]
+    [DataRow("public static int M(int n) { var s = 0; for (var i = 0; i < n; i++) s += i; return s; }", "T::M contains a loop; loops are not covered without Spec.Decreases and Spec.Invariant in them")]
     [DataRow("public static int M(int n) => n <= 0 ? 0 : M(n - 1);", "T::M calls T::M again before that ends; recursion is not covered")]
     [DataRow("static int A(int n) => M(n); public static int M(int n) => n <= 0 ? 0 : A(n - 1);", "T::A calls T::M again before that ends; recursion is not covered")]
     [DataRow("public static int M(int n) { var s = 0; if (n > 1) s++; if (n > 2) s++; if (n > 3) s++; if (n > 4) s++; if (n > 5) s++; if (n > 6) s++; if (n > 7) s++; if (n > 8) s++; if (n > 9) s++; return s; }", null, DisplayName = "512 paths")]
@@ -393,7 +393,7 @@ public sealed class ProgramExtractorTests
 
     [TestMethod]
     [DataRow("public static int M(int[] a) { var s = 0; for (var i = 0; i < a.Length; i++) s = unchecked(s + a[i]); return s; }", null)]
-    [DataRow("static int S(int[] a) { var s = 0; for (var i = 0; i < a.Length; i++) s = unchecked(s + a[i]); return s; } public static int M(int[] a) => S(a);", "T::S contains a loop; loops are not covered")]
+    [DataRow("static int S(int[] a) { var s = 0; for (var i = 0; i < a.Length; i++) s = unchecked(s + a[i]); return s; } public static int M(int[] a) => S(a);", "T::S contains a loop; loops are not covered without Spec.Decreases and Spec.Invariant in them")]
     [DataRow("public static int M(int[] a) => a.Length > 3 ? 1 : M(a);", "T::M calls T::M again before that ends; recursion is not covered")]
     public void OnlyTheMethodItselfMayLoopAndOnlyIfTheContractSaysWhatTheLoopKeeps(string members, string? reason)
     {
@@ -407,7 +407,7 @@ public sealed class ProgramExtractorTests
     private const string Counting = "static int S(int[] a, int x) { var n = 0; for (var i = 0; i < a.Length; i++) if (a[i] == x) n++; return n; } ";
 
     [TestMethod]
-    [DataRow(Counting + "public static int M(int[] a) => S(a, 1);", false, "T::S contains a loop; loops are not covered")]
+    [DataRow(Counting + "public static int M(int[] a) => S(a, 1);", false, "T::S contains a loop; loops are not covered without Spec.Decreases and Spec.Invariant in them")]
     [DataRow(Counting + "public static int M(int[] a) => S(a, 1);", true, null)]
     [DataRow(Counting + "public static int M(int[] a) { for (var i = 0; i < a.Length; i++) if (S(a, a[i]) > 1) return i; return 0; }", true, null)]
     [DataRow("static int S(int[] a) => a.Length > 3 ? 1 : S(a); public static int M(int[] a) => S(a);", true, "T::S calls T::S again before that ends; recursion is not covered")]

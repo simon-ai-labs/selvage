@@ -154,8 +154,7 @@ public sealed class BinderTests
         => Rejected(Bind("""Verify.For<long, long, long>(Calc.Diff).Rule("R12").Ensures((a, b, r) => r == a & b == 0L)"""), "SEL1001");
 
     [TestMethod]
-    [DataRow("a / b")]
-    [DataRow("a % b")]
+    [DataRow("a >> 3")]
     [DataRow("a << 2")]
 
     public void RejectsOperatorsWithoutAMeaningInTheModel(string value)

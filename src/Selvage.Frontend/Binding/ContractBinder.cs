@@ -3,10 +3,13 @@ namespace Selvage.Frontend.Binding
     /// <summary>A bound rule together with its source location. The source location is purely diagnostic information.</summary>
     public sealed class BoundRule
     {
-        public BoundRule(IrRule rule, Location location, IMethodSymbol targetSymbol, IReadOnlyList<(IrExpr Condition, Location Location)>? postconditions = null)
+        public BoundRule(IrRule rule, Location location, IMethodSymbol targetSymbol, IReadOnlyList<(IrExpr Condition, Location Location)>? postconditions = null, IReadOnlyList<Location>? throws = null)
         {
-            Rule = rule; Location = location; TargetSymbol = targetSymbol; Postconditions = postconditions ?? new (IrExpr, Location)[0];
+            Rule = rule; Location = location; TargetSymbol = targetSymbol; Postconditions = postconditions ?? new (IrExpr, Location)[0]; Throws = throws ?? new Location[0];
         }
+
+        /// <summary>Where the conditions of <see cref="IrRule.Throws"/> are written.</summary>
+        public IReadOnlyList<Location> Throws { get; }
 
         /// <summary>For a rule about objects: every postcondition with the place where it is written.</summary>
         public IReadOnlyList<(IrExpr Condition, Location Location)> Postconditions { get; }
@@ -313,7 +316,10 @@ namespace Selvage.Frontend.Binding
                 && list.ContainingNamespace.ToDisplayString() == "System.Collections.Generic" && list.DeclaringSyntaxReferences.IsEmpty;
 
         private static IrSlot Slot(ITypeSymbol type)
-            => EntryType(type) is { } entry ? IsList(type) ? IrSlot.List(Slot(entry)) : IrSlot.Array(Slot(entry)) : MapType(type) is { } scalar ? IrSlot.Of(scalar, type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : null) : IrSlot.Class(MetadataName((INamedTypeSymbol)type));
+        {
+            var name = type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : null;
+            return EntryType(type) is { } entry ? IsList(type) ? IrSlot.List(Slot(entry)) : IrSlot.Array(Slot(entry)) : MapNumber(type) is { } number ? IrSlot.Of(number, name) : MapType(type) is { } scalar ? IrSlot.Of(scalar) : IrSlot.Class(MetadataName((INamedTypeSymbol)type));
+        }
 
         /// <summary>
         /// True for a method whose rule can speak about objects: an instance method, or one that takes or returns an
@@ -346,12 +352,12 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>
-        /// An array or a list whose entries the model describes (ADR-10, ADR-12): of int, long, an enum over them or a sealed class of the assembly. With a class that
+        /// An array or a list whose entries the model describes (ADR-10, ADR-14): of int, long, an enum over them or a sealed class of the assembly. With a class that
         /// can have derived ones, an array itself could be one of a derived class.
         /// </summary>
         internal static bool IsComparedArray(ITypeSymbol? type, IMethodSymbol method)
             => EntryType(type) is { } element
-                && (MapType(element) is { } scalar ? scalar != IrType.Bool && Outside("", element, method) is null : element.IsSealed && IsObjectClass(element, method.ContainingAssembly));
+                && (MapType(element) is not null ? MapNumber(element) is IrNumber.Int32 or IrNumber.Int64 && Outside("", element, method) is null : element.IsSealed && IsObjectClass(element, method.ContainingAssembly));
 
         /// <summary>
         /// Binds a rule about objects. Its clauses are read where they stand in the method, because only there the private fields
@@ -365,6 +371,13 @@ namespace Selvage.Frontend.Binding
             }
 
             var translator = new ObjectTranslator(method.Name, target, method, report);
+            if (target.IsScalar)
+            {
+                // The rule stays one on values alone: its inputs are the parameters in their order.
+                translator.ObserveParameters();
+            }
+
+            var throws = new List<(IrThrow Clause, Location Location)>();
             IrExpr? requires = null, ensures = null;
             var postconditions = new List<(IrExpr, Location)>();
             var complete = true;
@@ -378,6 +391,10 @@ namespace Selvage.Frontend.Binding
                 {
                     requires = requires is null ? condition : IrExpr.Binary(IrOp.And, IrType.Bool, false, requires, condition);
                 }
+                else if (((IInvocationOperation)clause).TargetMethod is { Name: "Throws" } named)
+                {
+                    throws.Add((new IrThrow(named.TypeArguments[0].ToDisplayString(), condition), ((IInvocationOperation)clause).Arguments[0].Syntax.GetLocation()));
+                }
                 else
                 {
                     postconditions.Add((condition, ((IInvocationOperation)clause).Arguments[0].Syntax.GetLocation()));
@@ -390,8 +407,8 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            var rule = new IrRule(id, target, requires, ensures!, translator.Observations, translator.Storage);
-            return IrTypeChecker.Check(rule) is { Count: 0 } ? new BoundRule(rule, location, method, postconditions) : throw new System.InvalidOperationException("The bound rule " + id + " is not well typed.");
+            var rule = new IrRule(id, target, requires, ensures ?? IrExpr.Bool(true), target.IsScalar ? null : translator.Observations, throws.Select(t => t.Clause).ToList(), translator.Storage);
+            return IrTypeChecker.Check(rule) is { Count: 0 } ? new BoundRule(rule, location, method, postconditions, throws.Select(t => t.Location).ToList()) : throw new System.InvalidOperationException("The bound rule " + id + " is not well typed.");
         }
 
         /// <summary>
@@ -409,9 +426,7 @@ namespace Selvage.Frontend.Binding
 
             if (MapType(type) is null)
             {
-                return type is INamedTypeSymbol { EnumUnderlyingType: { } underlying }
-                    ? what + type.ToDisplayString() + " is an enum over " + underlying.ToDisplayString() + "; only enums over int and long are in the profile"
-                    : what + type.ToDisplayString() + " is outside the profile (bool, int, long, enum" + (objects ? ", non-generic class of the same assembly" : "") + (IsSequence(type) ? "; as a parameter also an array or a List<T> of int, long, an enum or a sealed class of the same assembly)" : ")");
+                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, enum" + (objects ? ", non-generic class of the same assembly" : "") + (IsSequence(type) ? "; as a parameter also an array or a List<T> of int, long, an enum over them or a sealed class of the same assembly)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)
@@ -424,7 +439,7 @@ namespace Selvage.Frontend.Binding
             => type.SpecialType != SpecialType.System_String && type.AllInterfaces.Add(type as INamedTypeSymbol ?? type.BaseType!).Any(t => t.SpecialType == SpecialType.System_Collections_IEnumerable || t.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
 
         /// <summary>True for the assembly that declares <c>object</c> and those signed with the same key: they come with the runtime, not with the DLL.</summary>
-        private static bool IsPlatform(IAssemblySymbol assembly, IMethodSymbol method)
+        internal static bool IsPlatform(IAssemblySymbol assembly, IMethodSymbol method)
         {
             var root = (ITypeSymbol)method.ContainingType;
             while (root.BaseType is { } next)
@@ -449,8 +464,23 @@ namespace Selvage.Frontend.Binding
             switch (Underlying(type))
             {
                 case SpecialType.System_Boolean: return IrType.Bool;
-                case SpecialType.System_Int32: return IrType.Int32;
-                case SpecialType.System_Int64: return IrType.Int64;
+                default: return MapNumber(type)?.Type();
+            }
+        }
+
+        /// <summary>The integer type, for an enum the one behind it; null for any other type.</summary>
+        internal static IrNumber? MapNumber(ITypeSymbol? type)
+        {
+            switch (Underlying(type))
+            {
+                case SpecialType.System_SByte: return IrNumber.SByte;
+                case SpecialType.System_Byte: return IrNumber.Byte;
+                case SpecialType.System_Int16: return IrNumber.Int16;
+                case SpecialType.System_UInt16: return IrNumber.UInt16;
+                case SpecialType.System_Int32: return IrNumber.Int32;
+                case SpecialType.System_UInt32: return IrNumber.UInt32;
+                case SpecialType.System_Int64: return IrNumber.Int64;
+                case SpecialType.System_UInt64: return IrNumber.UInt64;
                 default: return null;
             }
         }
@@ -651,13 +681,9 @@ namespace Selvage.Frontend.Binding
         {
             var type = ContractBinder.MapType(op.Type);
             var value = op.ConstantValue.Value;
-            switch (type)
-            {
-                case IrType.Bool when value is bool b: return IrExpr.Bool(b);
-                case IrType.Int32 when value is int i: return IrExpr.Int32(i);
-                case IrType.Int64 when value is long l: return IrExpr.Int64(l);
-                default: return null;
-            }
+            return type is null || value is null ? null
+                : value is bool b ? IrExpr.Bool(b)
+                : IrExpr.Const(type.Value, System.Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture)!);
         }
 
         private IrExpr? TranslateParameter(IParameterReferenceOperation parameter)
@@ -694,19 +720,22 @@ namespace Selvage.Frontend.Binding
 
             var source = ContractBinder.MapType(from);
             var target = ContractBinder.MapType(to);
-            // Between an enum and its underlying type no instruction runs; the value stays the same.
-            if (source != null && (common.IsIdentity || (source == target && ContractBinder.IsEnumConversion(from, to))))
+            // Between an enum and its underlying type, and from a narrow integer to int, the value stays the same.
+            var keeps = ContractBinder.MapNumber(from) is { } narrow && ContractBinder.MapNumber(to) is { } wide
+                ? wide.Contains(narrow.Min()) && wide.Contains(narrow.Max()) && (common.IsNumeric || ContractBinder.IsEnumConversion(from, to))
+                : (bool?)null;
+            if (source != null && (common.IsIdentity || (source == target && keeps == true)))
             {
                 return Translate(conversion.Operand);
             }
 
-            if (source == IrType.Int32 && target == IrType.Int64 && (common.IsNumeric || ContractBinder.IsEnumConversion(from, to)))
+            if (keeps == true && (target == IrType.Int64 || (source == IrType.UInt32 && target == IrType.UInt64)))
             {
                 var operand = Translate(conversion.Operand);
-                return operand is null ? null : IrExpr.Widen(operand);
+                return operand is null ? null : target == IrType.Int64 ? IrExpr.Widen(operand) : IrExpr.WidenUn(operand);
             }
 
-            var kind = source == IrType.Int64 && target == IrType.Int32 ? "narrowing" : common.IsImplicit ? "implicit" : "explicit";
+            var kind = keeps == false ? "narrowing" : common.IsImplicit ? "implicit" : "explicit";
             _report(Diagnostic.Create(SelDiagnostics.UnsupportedConversion, conversion.Syntax.GetLocation(), _rule, kind, Show(from), Show(to)));
             return null;
         }
@@ -737,6 +766,12 @@ namespace Selvage.Frontend.Binding
             if (unary.OperatorKind == UnaryOperatorKind.Not && operand.Type == IrType.Bool)
             {
                 return IrExpr.Unary(IrOp.Not, IrType.Bool, false, operand);
+            }
+
+            // ~a is a with every bit turned over.
+            if (unary.OperatorKind == UnaryOperatorKind.BitwiseNegation && ContractBinder.MapNumber(unary.Type) is { } number)
+            {
+                return IrExpr.Binary(IrOp.BitXor, operand.Type, false, operand, IrExpr.Const(operand.Type, number.IsSigned() ? "-1" : number.Max().ToString(System.Globalization.CultureInfo.InvariantCulture)));
             }
 
             if (unary.OperatorKind == UnaryOperatorKind.Minus && operand.Type != IrType.Bool && ContractBinder.MapType(unary.Type) == operand.Type)
@@ -779,8 +814,13 @@ namespace Selvage.Frontend.Binding
                 case BinaryOperatorKind.GreaterThanOrEqual: op = IrOp.Ge; break;
                 case BinaryOperatorKind.ConditionalAnd: op = IrOp.And; break;
                 case BinaryOperatorKind.ConditionalOr: op = IrOp.Or; break;
+                case BinaryOperatorKind.Divide: op = IrOp.Div; break;
+                case BinaryOperatorKind.Remainder: op = IrOp.Rem; break;
+                case BinaryOperatorKind.And when ContractBinder.MapNumber(binary.Type) != null: op = IrOp.BitAnd; break;
+                case BinaryOperatorKind.Or when ContractBinder.MapNumber(binary.Type) != null: op = IrOp.BitOr; break;
+                case BinaryOperatorKind.ExclusiveOr when ContractBinder.MapNumber(binary.Type) != null: op = IrOp.BitXor; break;
                 default:
-                    // Also & and | without short-circuit: deliberately not allowed, so that the evaluation order stays unambiguous.
+                    // Also & and | of truth values without short-circuit: deliberately not allowed, so that the evaluation order stays unambiguous.
                     Unsupported(binary.Syntax, Describe(binary));
                     return null;
             }
@@ -803,13 +843,20 @@ namespace Selvage.Frontend.Binding
                 case IrOp.Add:
                 case IrOp.Sub:
                 case IrOp.Mul:
-                    if (left.Type == IrType.Bool || ContractBinder.MapType(binary.Type) != left.Type)
+                    // The result of an enum over a narrow type is cut to that type, which a contract cannot say.
+                    if (left.Type == IrType.Bool || ContractBinder.MapNumber(binary.Type) is not { } sum || sum.Type() != left.Type || sum.Bits() < 32)
                     {
-                        Unsupported(binary.Syntax, "arithmetic outside int and long");
+                        Unsupported(binary.Syntax, "arithmetic outside int, uint, long and ulong");
                         return null;
                     }
 
                     return IrExpr.Binary(op, left.Type, binary.IsChecked, left, right);
+                case IrOp.Div:
+                case IrOp.Rem:
+                case IrOp.BitAnd:
+                case IrOp.BitOr:
+                case IrOp.BitXor:
+                    return IrExpr.Binary(op, left.Type, false, left, right);
                 case IrOp.And:
                 case IrOp.Or:
                     if (left.Type != IrType.Bool)

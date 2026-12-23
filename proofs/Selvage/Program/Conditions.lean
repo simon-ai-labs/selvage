@@ -16,7 +16,7 @@ theorem scalar_sound {n : Nat} {k : Option Kind} {r : Option SVal} {t : Option (
     ∃ v, resultVal k (r.map (SVal.den E)) = some v ∧ ValRep E ty u v := by
   unfold scalarResult at h
   split at h
-  case h_4 => cases h; cases ht
+  case h_5 => cases h; cases ht
   all_goals
     rename_i v
     subst ht
@@ -64,6 +64,19 @@ theorem start_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {vs : Lis
         have hr : In64 (E.int (.arg n)) := by rw [hint]; exact in64_toInt b
         exact ⟨by rw [prop_mkAnd, prop_fits64]; exact ⟨hr, h1⟩, by simp only [List.map_cons, h2, den_i64 hint],
           fun m => AllOk.cons hr (h3 m)⟩
+      · obtain ⟨b, rfl, hw, hlo, hhi⟩ := hk
+        rename_i t
+        have hr : E.int (.arg n) = signed b := by rw [hint]; cases b <;> rfl
+        refine ⟨by rw [prop_mkAnd, prop_between, hr]; exact ⟨⟨hlo, hhi⟩, h1⟩, ?_⟩
+        cases b with
+        | i32 b =>
+          have hw : t.wide = false := hw.symm
+          simp only [hw, Bool.false_eq_true, ite_false]
+          exact ⟨by simp only [List.map_cons, h2, den_i32 hr], fun m => AllOk.cons (by simp only [SVal.Ok, hr]; exact in32_toInt b) (h3 m)⟩
+        | i64 b =>
+          have hw : t.wide = true := hw.symm
+          simp only [hw, ite_true]
+          exact ⟨by simp only [List.map_cons, h2, den_i64 hr], fun m => AllOk.cons (by simp only [SVal.Ok, hr]; exact in64_toInt b) (h3 m)⟩
       · obtain ⟨r, rfl, href⟩ := hk
         have hl : E.loc (.arg n) = r := by simp [Env.loc, hv, Value.address]
         refine ⟨?_, by simp only [List.map_cons, h2, SVal.den, hl], fun m => AllOk.cons ?_ (h3 m)⟩
@@ -82,7 +95,7 @@ theorem start_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {vs : Lis
           · intro b k h; simp only [locItems, hkind, Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h; exact harr
   exact main _ _ 0 vs known hA (by simp) (by simp) h
 
-theorem initial_rep {path : List (Term × Bool)} {rule : Option Asked} (hp : PathOk E path) (hu : ∀ r, rule = some r → E.rule = some r) :
+theorem initial_rep {path : List (Term × Bool)} {rule : Option Compared} (hp : PathOk E path) (hu : ∀ r, rule = some r → E.rule = some r) :
     Rep E ⟨[], [], [], path, [], rule⟩ E.world where
   size := rfl
   old := fun a exact types values h => ⟨values, h, fun _ => rfl⟩

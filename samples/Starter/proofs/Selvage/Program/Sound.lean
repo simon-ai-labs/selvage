@@ -168,6 +168,18 @@ theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Fie
     have hr : E.int (.field l f) = b.toInt := by simp only [Env.int, hs, hb, Value.int]
     have hr' : In64 (E.int (.field l f)) := by rw [hr]; exact in64_toInt b
     exact ⟨.i64 (.field l f), w', same.1, same.2, by rw [den_i64 hr, hb], fun _ => hr', h cong1 (by simpa using hr')⟩
+  · rename_i t hkind; rw [hkind] at hk; obtain ⟨b, hb, hw, hlo, hhi⟩ := hk
+    have hr : E.int (.field l f) = signed b := by simp only [Env.int, hs, hb]; cases b <;> rfl
+    have h := h cong1 (by rw [prop_between, hr]; exact ⟨hlo, hhi⟩)
+    cases b with
+    | i32 b =>
+      have hw : t.wide = false := hw.symm
+      simp only [hw, Bool.false_eq_true, ite_false] at h
+      exact ⟨.i32 (.field l f), w', same.1, same.2, by rw [den_i32 hr, hb], fun _ => by simp only [SVal.Ok, hr]; exact in32_toInt b, h⟩
+    | i64 b =>
+      have hw : t.wide = true := hw.symm
+      simp only [hw, ite_true] at h
+      exact ⟨.i64 (.field l f), w', same.1, same.2, by rw [den_i64 hr, hb], fun _ => by simp only [SVal.Ok, hr]; exact in64_toInt b, h⟩
   · rename_i c hkind; rw [hkind] at hk; obtain ⟨r, hr, href⟩ := hk
     have hloc : E.loc (.field l f) = r := by simp only [Env.loc, hs, hr, Value.address]
     refine ⟨.loc (.field l f), w', same.1, same.2, by simp [SVal.den, hloc, hr], fun _ => ?_, h cong2 ?_⟩

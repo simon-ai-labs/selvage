@@ -38,8 +38,8 @@ def Term.fixed : Term → Bool
   | .lit _ | .arg _ | .tt | .ff | .same => true
   | .index | .item _ | .tally | .count _ _ => false
   | .field l _ | .addr l | .len l => l.fixed
-  | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .flag a | .not a => a.fixed
-  | .add a b | .sub a b | .mul a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => a.fixed && b.fixed
+  | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
+  | .quot a b | .band a b | .add a b | .sub a b | .mul a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => a.fixed && b.fixed
   | .ite a b c => a.fixed && b.fixed && c.fixed
 
 def SVal.fixed : SVal → Bool
@@ -68,7 +68,7 @@ structure SWorld where
   statics : List (Nat × SVal)
   path : List (Term × Bool)
   reads : List (Loc × Nat)
-  rule : Option Asked
+  rule : Option Compared
   deriving Repr
 
 /-- Nothing was made or changed on the way. -/
@@ -173,7 +173,19 @@ def logic (op : Cil.BinOp) (p q : Term) : Option Term :=
   | .xor => some (Term.not (.iff p q))
   | _ => none
 
-/-- Bitwise operations are covered on truth values only; there they are what `&`, `|` and `^` mean for `bool`. -/
+def bitTerm (op : Cil.BinOp) (a b : Term) : Option Term :=
+  match op with
+  | .and => some (a.mkBand b)
+  | .or => some (a.mkBor b)
+  | .xor => some (a.mkBxor b)
+  | _ => none
+
+/-- Two truth values stay truth values under `&`, `|` and `^`; every other operand is a number. -/
+def flagTerm (op : Cil.BinOp) (a b : Term) : Option Term :=
+  match a.asFlag, b.asFlag with
+  | some p, some q => logic op p q
+  | _, _ => none
+
 def binopVC (op : Cil.BinOp) (a b : SVal) (k : SVal → VC) : VC :=
   match op, a, b with
   | .add, .i32 a, .i32 b => k (.i32 (a.mkAdd b).mkWrap32)
@@ -193,12 +205,55 @@ def binopVC (op : Cil.BinOp) (a b : SVal) (k : SVal → VC) : VC :=
     | none => .fail
   | .cgt, .i32 a, .i32 b | .cgt, .i64 a, .i64 b => k (.i32 (b.mkLt a).mkFlag)
   | .clt, .i32 a, .i32 b | .clt, .i64 a, .i64 b => k (.i32 (a.mkLt b).mkFlag)
-  | op, .i32 a, .i32 b => match a.asFlag, b.asFlag with
-    | some p, some q => match logic op p q with
-      | some r => k (.i32 r.mkFlag)
+  | op, .i32 a, .i32 b => match flagTerm op a b with
+    | some r => k (.i32 r.mkFlag)
+    | none => match bitTerm op a b with
+      | some r => k (.i32 r)
       | none => .fail
-    | _, _ => .fail
+  | op, .i64 a, .i64 b => match bitTerm op a b with
+    | some r => k (.i64 r)
+    | none => .fail
   | _, _, _ => .fail
+
+/-! ### Integers of every width and sign -/
+
+/-- A number on the stack: its width, and its signed reading. -/
+def SVal.num : SVal → Option (Bool × Term)
+  | .i32 t => some (false, t)
+  | .i64 t => some (true, t)
+  | _ => none
+
+def Term.unsigned (wide : Bool) (t : Term) : Term := if wide then t.mkUns64 else t.mkUns32
+def Term.low (wide : Bool) (t : Term) : SVal := if wide then .i64 t.mkWrap64 else .i32 t.mkWrap32
+def Term.fits (wide : Bool) (t : Term) : Term := if wide then t.fits64 else t.fits32
+
+/-- The condition under which the operation yields a value, and the exact value. -/
+def numTerm (op : NumOp) (wide : Bool) (a b : Term) : Term × Term :=
+  let ua := a.unsigned wide
+  let ub := b.unsigned wide
+  let within (t : Term) : Term × Term := ((Term.mkLe (.lit 0) t).mkAnd (Term.mkLt t (.lit (if wide then 18446744073709551616 else 4294967296))), t)
+  match op with
+  | .addOvfUn => within (ua.mkAdd ub)
+  | .subOvfUn => within (ua.mkSub ub)
+  | .mulOvfUn => within (ua.mkMul ub)
+  | .div => ((b.mkEq (.lit 0)).mkNot.mkAnd ((a.mkQuot b).fits wide), a.mkQuot b)
+  | .divUn => ((ub.mkEq (.lit 0)).mkNot, ua.mkQuot ub)
+  | .rem => ((b.mkEq (.lit 0)).mkNot.mkAnd ((a.mkQuot b).fits wide), a.mkRem b)
+  | .remUn => ((ub.mkEq (.lit 0)).mkNot, ua.mkRem ub)
+
+def shiftTerm (op : Shift) (wide : Bool) (a : Term) (n : Nat) : Term :=
+  match op with
+  | .shl => a.mkMul (.lit (2 ^ n))
+  | .shr => a.mkDiv (2 ^ n)
+  | .shrUn => (a.unsigned wide).mkDiv (2 ^ n)
+
+/-- Goes on for each amount from `n` on, `left` of them; every other amount fails. -/
+def amountVC (t : Term) (n left : Nat) (w : SWorld) (k : Nat → SWorld → VC) : VC :=
+  match left with
+  | 0 => .fail
+  | left + 1 => branch (t.mkEq (.lit n)) w fun b w => if b then k n w else amountVC t (n + 1) left w k
+
+def convertTerm (to : NumTy) (wide : Bool) (a : Term) : Term := (if to = .u64 then a.unsigned wide else a).mkWrapTo to
 
 /-- When a slot of this type can hold the value; `none` if it never can. -/
 def acceptTerm : Kind → SVal → Option Term
@@ -207,6 +262,8 @@ def acceptTerm : Kind → SVal → Option Term
     | none => .or (.eq t (.lit 0)) (.eq t (.lit 1)))
   | .int32, .i32 _ => some .tt
   | .int64, .i64 _ => some .tt
+  | .num t, .i32 u => if t.wide then none else some (if t.slot = NumTy.slot .i32 ∨ u.within t.slot.1 t.slot.2 then .tt else u.between t.slot)
+  | .num t, .i64 _ => if t.wide then some .tt else none
   | .ref _, .null | .ref _, .loc _ | .ref _, .new _ => some .tt
   | .items _ _, .null | .items _ _, .loc _ => some .tt
   | _, _ => none
@@ -221,6 +278,7 @@ def acceptAllTerm : List Kind → List SVal → Option Term
 def szero : Kind → SVal
   | .bool | .int32 => .i32 (.lit 0)
   | .int64 => .i64 (.lit 0)
+  | .num t => if t.wide then .i64 (.lit 0) else .i32 (.lit 0)
   | .ref _ | .items _ _ => .null
   | .other => .code 0
 
@@ -277,6 +335,8 @@ def readBase (l : Loc) (f : Field) (w : SWorld) (k : SVal → SWorld → VC) : V
       (k (.i32 (.flag (.eq (.field l f.token) (.lit 1)))) w'))
   | .int32 => .assume (same (.field · f.token)) (.assume (Term.fits32 (.field l f.token)) (k (.i32 (.field l f.token)) w'))
   | .int64 => .assume (same (.field · f.token)) (.assume (Term.fits64 (.field l f.token)) (k (.i64 (.field l f.token)) w'))
+  | .num t => .assume (same (.field · f.token)) (.assume (Term.between (.field l f.token) t.slot)
+      (k (if t.wide then .i64 (.field l f.token) else .i32 (.field l f.token)) w'))
   | .ref _ | .items _ _ => .assume (same fun l => .addr (.field l f.token)) (.assume (.le (.lit (-1)) (.addr (.field l f.token))) (k (.loc (.field l f.token)) w'))
   | .other => .fail
 
@@ -414,6 +474,8 @@ def valueTerm : Ty → SVal → Option Term
   | .bool, .i32 t => t.asFlag
   | .int32, .i32 t => some t
   | .int64, .i64 t => some t
+  | .uint32, .i32 t => some t.mkUns32
+  | .uint64, .i64 t => some t.mkUns64
   | _, _ => none
 
 def observeVC (args : List SVal) (result : Option SVal) (w : SWorld) (k : Ty × Option Term → SWorld → VC) : Observation → VC
@@ -445,6 +507,8 @@ def translate (env : List (Ty × Option Term)) (result : Option (Ty × Term)) : 
   | .const (.bool b) => some (.bool, .tt, if b then .tt else .ff)
   | .const (.int32 b) => some (.int32, .tt, .lit b.toInt)
   | .const (.int64 b) => some (.int64, .tt, .lit b.toInt)
+  | .const (.uint32 b) => some (.uint32, .tt, .lit b.toNat)
+  | .const (.uint64 b) => some (.uint64, .tt, .lit b.toNat)
   | .param n ty => match env[n]? with
     | some (ty', some t) => if ty' = ty then some (ty, .tt, t) else none
     | some (ty', none) => if ty' = ty then some (ty, .ff, .ff) else none
@@ -453,14 +517,17 @@ def translate (env : List (Ty × Option Term)) (result : Option (Ty × Term)) : 
     | some (ty', t) => if ty' = ty then some (ty, .tt, t) else none
     | none => none
   | .widen e => match translate env result e with
-    | some (.int32, d, v) => some (.int64, d, v)
+    | some (.int32, d, v) | some (.uint32, d, v) => some (.int64, d, v)
+    | _ => none
+  | .widenUn e => match translate env result e with
+    | some (.uint32, d, v) => some (.uint64, d, v)
     | _ => none
   | .unary .not _ e => match translate env result e with
     | some (.bool, d, v) => some (.bool, d, v.mkNot)
     | _ => none
   | .unary .neg c e => match translate env result e with
+    | some (.uint32, _, _) | some (.uint64, _, _) | none => none
     | some (ty, d, v) => arith c ty d (Term.mkSub (.lit 0) v)
-    | none => none
   | .cond c a b => match translate env result c, translate env result a, translate env result b with
     | some (.bool, dc, vc), some (ta, da, va), some (tb, db, vb) =>
       if ta = tb then
@@ -480,6 +547,13 @@ def translate (env : List (Ty × Option Term)) (result : Option (Ty × Term)) : 
         | .add, ty => arith c ty (da.mkAnd db) (va.mkAdd vb)
         | .sub, ty => arith c ty (da.mkAnd db) (va.mkSub vb)
         | .mul, ty => arith c ty (da.mkAnd db) (va.mkMul vb)
+        | .div, ty => arith true ty ((da.mkAnd db).mkAnd (vb.mkEq (.lit 0)).mkNot) (va.mkQuot vb)
+        | .rem, ty => match arith true ty ((da.mkAnd db).mkAnd (vb.mkEq (.lit 0)).mkNot) (va.mkQuot vb) with
+          | some (_, d, _) => arith true ty d (va.mkRem vb)
+          | none => none
+        | .bitAnd, ty => arith true ty (da.mkAnd db) (va.mkBand vb)
+        | .bitOr, ty => arith true ty (da.mkAnd db) (va.mkBor vb)
+        | .bitXor, ty => arith true ty (da.mkAnd db) (va.mkBxor vb)
         | .eq, _ => some (.bool, da.mkAnd db, va.mkEq vb)
         | .ne, _ => some (.bool, da.mkAnd db, (va.mkEq vb).mkNot)
         | .lt, _ => some (.bool, da.mkAnd db, va.mkLt vb)
@@ -495,6 +569,8 @@ where
     | .bool => none
     | .int32 => some (if c then (.int32, d.mkAnd t.fits32, t) else (.int32, d, t.mkWrap32))
     | .int64 => some (if c then (.int64, d.mkAnd t.fits64, t) else (.int64, d, t.mkWrap64))
+    | .uint32 => some (if c then (.uint32, d.mkAnd t.fitsU32, t) else (.uint32, d, t.mkUns32))
+    | .uint64 => some (if c then (.uint64, d.mkAnd t.fitsU64, t) else (.uint64, d, t.mkUns64))
 
 /-! ## Entries of arrays and lists -/
 
@@ -641,6 +717,33 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
     | .i32 a :: s => go next (.i32 a :: s) w
     | .i64 a :: s => need a.fits32 (go next (.i32 a :: s) w)
     | _ => .fail
+  | .not => match f.stack with
+    | .i32 a :: s => go next (.i32 (Term.mkSub (.lit (-1)) a) :: s) w
+    | .i64 a :: s => go next (.i64 (Term.mkSub (.lit (-1)) a) :: s) w
+    | _ => .fail
+  | .num op => match f.stack with
+    | b :: a :: s => match a.num, b.num with
+      | some (wa, a), some (wb, b) =>
+        if wa = wb then need (numTerm op wa a b).1 (go next ((numTerm op wa a b).2.low wa :: s) w) else .fail
+      | _, _ => .fail
+    | _ => .fail
+  | .shift op => match f.stack with
+    | .i32 n :: a :: s => match a.num with
+      | some (wide, a) => amountVC n 0 (if wide then 64 else 32) w fun n w => go next ((shiftTerm op wide a n).low wide :: s) w
+      | none => .fail
+    | _ => .fail
+  | .conv t => match f.stack with
+    | a :: s => match a.num with
+      | some (wide, a) => go next ((convertTerm t wide a).low t.wide :: s) w
+      | none => .fail
+    | _ => .fail
+  | .convOvf t un => match f.stack with
+    | a :: s => match a.num with
+      | some (wide, a) =>
+        let n := if un then a.unsigned wide else a
+        need (n.between t.range) (go next (n.low t.wide :: s) w)
+      | none => .fail
+    | _ => .fail
   | .flagUn c => match f.stack with
     | b :: a :: s => match compareUnTerm c a b with
       | some r => go next (.i32 r.mkFlag :: s) w
@@ -756,6 +859,7 @@ def start : List Kind → Nat → Option (List SVal × Term)
       | .bool => some (.i32 (.flag (.eq (.arg n) (.lit 1))) :: vs, (Term.and (.le (.lit 0) (.arg n)) (.le (.arg n) (.lit 1))).mkAnd known)
       | .int32 => some (.i32 (.arg n) :: vs, (Term.fits32 (.arg n)).mkAnd known)
       | .int64 => some (.i64 (.arg n) :: vs, (Term.fits64 (.arg n)).mkAnd known)
+      | .num t => some ((if t.wide then .i64 (.arg n) else .i32 (.arg n)) :: vs, (Term.between (.arg n) t.slot).mkAnd known)
       | .ref _ | .items _ _ => some (.loc (.arg n) :: vs, (Term.le (.lit (-1)) (.addr (.arg n))).mkAnd known)
       | .other => none
 
@@ -763,6 +867,7 @@ def scalarResult : Option Kind → Option SVal → Option (Option (Ty × Term))
   | some .bool, some v => (valueTerm .bool v).map fun t => some (.bool, t)
   | some .int32, some v => (valueTerm .int32 v).map fun t => some (.int32, t)
   | some .int64, some v => (valueTerm .int64 v).map fun t => some (.int64, t)
+  | some (.num n), some v => (valueTerm n.ty v).map fun t => some (n.ty, t)
   | _, _ => some none
 
 /-- `this` is not null. -/

@@ -219,6 +219,8 @@ public sealed class StructuralComparisonTests
     [TestMethod]
     [DataRow("Open[]", "Open[]", DisplayName = "class that can have derived ones")]
     [DataRow("bool[]", "bool[]")]
+    [DataRow("byte[]", "byte[]")]
+    [DataRow("uint[]", "uint[]")]
     [DataRow("string[]", "string[]")]
     [DataRow("int[][]", "int[][]")]
     [DataRow("int[,]", "int[*,*]")]
@@ -236,7 +238,7 @@ public sealed class StructuralComparisonTests
         var diagnostic = ContractBinder.Bind(TestSources.Compile(Arrays(type, "Spec.Ensures((bool r) => r);"))).Diagnostics.Single();
         Assert.AreEqual("SEL1009", diagnostic.Id);
         StringAssert.Contains(diagnostic.GetMessage(), "parameter type " + shown);
-        StringAssert.Contains(diagnostic.GetMessage(), "as a parameter also an array or a List<T> of int, long, an enum or a sealed class of the same assembly");
+        StringAssert.Contains(diagnostic.GetMessage(), "as a parameter also an array or a List<T> of int, long, an enum over them or a sealed class of the same assembly");
     }
 
     [TestMethod]

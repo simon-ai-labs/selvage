@@ -44,7 +44,7 @@ namespace Selvage.Frontend.Binding
             "Rule {0}: the user-defined operator '{1}' is not allowed");
 
         public static readonly DiagnosticDescriptor MisplacedClause = D("SEL1012", "Clause outside the contract block",
-            "Rule {0}: Spec.{1} must be a statement of its own at the start of the method body; here it would silently hold for every call");
+            "Rule {0}: Spec.{1} must be a statement of its own at the start of {2}");
 
         public static readonly DiagnosticDescriptor OrphanedClause = D("SEL1013", "Clause without [Verify]",
             "Spec.{0} has no effect in '{1}': only a method marked with [Verify] is proven");
@@ -54,5 +54,10 @@ namespace Selvage.Frontend.Binding
 
         public static readonly DiagnosticDescriptor StepLeavesStates = D("SEL1015", "Step into a state outside Spec.State",
             "Rule {0}: Spec.Step leads from state {1} with action {2} to state {3}, which Spec.State excludes; the proof would say nothing about what happens there");
+
+        public static readonly DiagnosticDescriptor UnknownException = D("SEL1016", "Exception outside the profile",
+            "Rule {0}: Spec.Throws cannot name '{1}'; it can name " + Names);
+
+        private static string Names => string.Join(", ", Ir.IrExceptions.Known.Select(n => n.Substring("System.".Length)));
     }
 }

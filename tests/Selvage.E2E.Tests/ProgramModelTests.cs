@@ -165,16 +165,37 @@ public sealed class ProgramModelTests
                 var number => Convert.ToString(number, CultureInfo.InvariantCulture)!,
             };
         }
-        catch (TargetInvocationException)
+        catch (TargetInvocationException e)
         {
-            return "threw";
+            return Threw(e.InnerException!);
         }
     }
+
+    /// <summary>The name the model has for the exception. One of the runtime that speaks against the code itself keeps its own name, which the model never says.</summary>
+    private static string Threw(Exception exception) => "threw " + exception switch
+    {
+        OverflowException => "overflow",
+        NullReferenceException => "nullReference",
+        DivideByZeroException => "divideByZero",
+        ArgumentNullException => "argumentNull",
+        ArgumentOutOfRangeException => "argumentOutOfRange",
+        ArgumentException => "argument",
+        InvalidOperationException => "invalidOperation",
+        NotSupportedException => "notSupported",
+        NotImplementedException => "notImplemented",
+        ArithmeticException => "arithmetic",
+        FormatException => "format",
+        IndexOutOfRangeException => "indexOutOfRange",
+        InvalidProgramException or MemberAccessException or TypeLoadException or BadImageFormatException or System.Security.VerificationException => exception.GetType().Name,
+        _ => "other",
+    };
 
     /// <summary>Runs the program of the image and writes the outcome as <see cref="Run"/> does.</summary>
     private const string Prelude = """
         import Selvage.Program
         open Selvage Selvage.Program
+
+        def Selvage.Program.Exn.label (e : Exn) : String := ((toString (repr e)).splitOn ".").getLast!
 
         /-- The static fields before the first use of a lambda: no delegate yet, and the one object of its class. -/
         def startWorld (i : Image) : World := i.statics.foldl (fun w s => match s.2 with
@@ -190,7 +211,7 @@ public sealed class ProgramModelTests
             | .returned (some (.num (.i32 b))) _ => toString b.toInt
             | .returned (some (.num (.i64 b))) _ => toString b.toInt
             | .returned _ _ => "reference"
-            | .threw => "threw"
+            | .threw e => s!"threw {e.label}"
             | .stuck => "stuck"
             | .outOfFuel => "out of fuel"
 
@@ -217,13 +238,12 @@ public sealed class ProgramModelTests
             Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
             var inputs = Inputs(method).ToList();
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval report \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(Lean)) + "]"))}]\nend {method.Name}\n\n");
-            // The model knows no exception of another assembly: a path to one gets stuck, so that nothing is proven about it.
-            expected.AddRange(inputs.Select(i => $"{method.Name}: {(method.Name == "Throws" && Run(method, i) == "threw" ? "stuck" : Run(method, i))}"));
+            expected.AddRange(inputs.Select(i => $"{method.Name}: {Run(method, i)}"));
         }
 
         await AgreeAsync(lean.ToString(), expected);
-        Assert.Contains(l => l.EndsWith(": threw", StringComparison.Ordinal), expected);
-        Assert.Contains(l => l.StartsWith('G') && !l.EndsWith(": threw", StringComparison.Ordinal), expected);
+        Assert.Contains(l => l.Contains(": threw ", StringComparison.Ordinal), expected);
+        Assert.Contains(l => l.StartsWith('G') && !l.Contains(": threw ", StringComparison.Ordinal), expected);
     }
 
     /// <summary>
@@ -253,7 +273,7 @@ public sealed class ProgramModelTests
                       | .returned (some (.num (.i64 b))) _ => toString b.toInt
                       | .returned (some (.ref none)) _ => "null"
                       | .returned _ _ => "reference"
-                      | .threw => "threw"
+                      | .threw e => s!"threw {e.label}"
                       | .stuck => "stuck"
                       | .outOfFuel => "stuck"
                   -- Nothing is proven about a run that gets stuck, so it contradicts no runtime.
@@ -309,9 +329,9 @@ public sealed class ProgramModelTests
                 _ => "reference",
             };
         }
-        catch (TargetInvocationException)
+        catch (TargetInvocationException e)
         {
-            return "threw";
+            return Threw(e.InnerException!);
         }
         catch (TypeLoadException)
         {
@@ -463,7 +483,7 @@ public sealed class ProgramModelTests
     public async Task ArraysBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization)
     {
         var expected = await ItemsAgreeAsync(ArrayMethods, optimization, ProgramShape.Array);
-        foreach (var ends in new[] { ": threw", ": 1", ": 0", ": -7", ": 2147483647" })
+        foreach (var ends in new[] { ": threw nullReference", ": threw indexOutOfRange", ": 1", ": 0", ": -7", ": 2147483647" })
         {
             Assert.Contains(l => l.EndsWith(ends, StringComparison.Ordinal), expected);
         }
@@ -498,7 +518,7 @@ public sealed class ProgramModelTests
         """;
 
     /// <summary>
-    /// Lists and the methods of .NET the model states itself (ADR-12): Count, the indexer, SequenceEqual with the comparer that is passed. The runtime decides
+    /// Lists and the methods of .NET the model states itself (ADR-14): Count, the indexer, SequenceEqual with the comparer that is passed. The runtime decides
     /// whether they are stated right: null instead of a list, different lengths, a comparer that throws, is not symmetric or refuses everything.
     /// </summary>
     [TestMethod]
@@ -513,10 +533,11 @@ public sealed class ProgramModelTests
             Assert.Contains(name + ": 0", expected);
         }
 
-        Assert.Contains("Sequence: threw", expected);
+        Assert.Contains("Sequence: threw argumentNull", expected);
         Assert.Contains("SequenceNever: 1", expected, "Two empty lists; the comparer is not asked.");
-        Assert.Contains("SequenceThrows: threw", expected);
-        Assert.Contains("At: threw", expected);
+        Assert.Contains("SequenceThrows: threw nullReference", expected);
+        Assert.Contains("At: threw nullReference", expected);
+        Assert.Contains("At: threw argumentOutOfRange", expected);
     }
 
     private static async Task<List<string>> ItemsAgreeAsync(string source, OptimizationLevel optimization, ProgramShape shape)
@@ -540,7 +561,7 @@ public sealed class ProgramModelTests
                   | .returned (some (.num (.i32 b))) _ => toString b.toInt
                   | .returned (some (.num (.i64 b))) _ => toString b.toInt
                   | .returned _ _ => "reference"
-                  | .threw => "threw"
+                  | .threw e => s!"threw {e.label}"
                   | .stuck => "stuck"
                   | .outOfFuel => "out of fuel"
 

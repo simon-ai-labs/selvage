@@ -106,16 +106,16 @@ public sealed class OrdinaryRuleTests
                 [Verify] public static long Area(int a, int b)
                 {
                     Spec.Requires(a >= 0 && b >= 0);
-                    Spec.Ensures((long r) => r == (long)a * b);
+                    Spec.Ensures((long r) => r == (long)(a - b) * (a - b));
                     Spec.Ensures((long r) => r >= 0L);
-                    return (long)a * b;
+                    return (long)(a - b) * (a - b);
                 }
             """);
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
         var line = run.Out.Split('\n').Single(l => l.Contains("SEL3001", StringComparison.Ordinal));
         StringAssert.Contains(line, "not shown is (long r) => r >= 0L in ");
-        Assert.DoesNotContain("(long r) => r == (long)a * b", line, "The clause that was shown is not named.");
+        Assert.DoesNotContain("(long r) => r == (long)(a - b) * (a - b)", line, "The clause that was shown is not named.");
         StringAssert.Contains(line, "inputs tried violates the rule, which proves nothing.");
         foreach (var inner in new[] { "omega", "hull", "Lean", "simp" })
         {
@@ -136,7 +136,7 @@ public sealed class OrdinaryRuleTests
                     return 0L;
                 }
 
-                return (long)a * b;
+                return (long)(a - b) * (a - b);
             }
 
             [Verify] public static long Choice(int kind, int a, int b)
@@ -146,14 +146,14 @@ public sealed class OrdinaryRuleTests
                 switch (kind)
                 {
                     case 1: return a;
-                    case 2: return (long)a * b;
+                    case 2: return (long)(a - b) * (a - b);
                     default: return b;
                 }
             }
 
             [Verify] public static int Returns(bool scale, int a, int b)
             {
-                Spec.Requires(a >= 0 && a <= 40 && b >= 0 && b <= 40);
+                Spec.Requires(a >= 0 && a <= 60000 && b >= 0 && b <= 60000 - a);
                 Spec.Ensures((int r) => true);
                 return scale ? checked(a * b) : a;
             }
@@ -162,7 +162,7 @@ public sealed class OrdinaryRuleTests
             {
                 Spec.Requires(a >= 0 && b >= 0);
                 Spec.Ensures((long r) => r >= 0L);
-                return (long)a * b;
+                return (long)(a - b) * (a - b);
             }
         """;
 
@@ -177,7 +177,7 @@ public sealed class OrdinaryRuleTests
         int Line(string text) => lines.FindIndex(l => l.Contains(text, StringComparison.Ordinal)) + 1;
 
         var area = results["Area"].Reason;
-        StringAssert.Contains(area, $"({Line("r >= 0L")},22) on the path where a <= 0 is false (line {Line("a <= 0")}) and b < least is false (line {Line("b < least")}), up to line {Line("return (long)a * b;")}. None of the ");
+        StringAssert.Contains(area, $"({Line("r >= 0L")},22) on the path where a <= 0 is false (line {Line("a <= 0")}) and b < least is false (line {Line("b < least")}), up to line {Line("return (long)(a - b) * (a - b);")}. None of the ");
         Assert.DoesNotContain("r == 0L || a > 0", area, "The clause that was shown is not named.");
         StringAssert.Contains(results["Choice"].Reason, $" on the path where case 2: is matched (line {Line("case 2:")}), up to line {Line("case 2:")}. ");
         StringAssert.Contains(results["Returns"].Reason, $"another exception on the path where scale is true (line {Line("scale ?")}), up to line {Line("scale ?")}. ");
@@ -209,7 +209,7 @@ public sealed class OrdinaryRuleTests
                     if (_closed) return;
                     if (Previous != null) { _total = 1L; return; }
                     if (_total != 0L) return;
-                    _total = (long)count * price;
+                    _total = (long)(count - price) * (count - price);
                 }
             }
             """;

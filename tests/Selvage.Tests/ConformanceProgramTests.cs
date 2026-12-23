@@ -199,6 +199,18 @@ public sealed partial class ConformanceProgramTests
         Assert.AreEqual(outcome, EndForZero(program, optimised: true));
     }
 
+    /// <summary>The cases of the self-tests are no part of the library: a user project would build them with every proof.</summary>
+    [TestMethod]
+    [DataRow("pack/Contents.targets", DisplayName = "the SDK package")]
+    [DataRow("src/Selvage.Cli/Selvage.Cli.csproj", DisplayName = "the tool")]
+    public void NoPackageShipsTheSelfTestsOfAnyModel(string project)
+    {
+        var library = System.Xml.Linq.XDocument.Load(Repo.Root + "/" + project).Descendants("None")
+            .Single(e => e.Attribute("Include")!.Value.EndsWith(@"proofs\Selvage\**\*.lean", StringComparison.Ordinal));
+
+        Assert.AreEqual(@"$(RepoRoot)proofs\Selvage\**\Conformance*.lean", library.Attribute("Exclude")?.Value);
+    }
+
     /// <summary>The samples prove against the copy that 'selvage init' wrote; an old copy would leave every rule open.</summary>
     [TestMethod]
     public void SamplesHoldTheLibraryThatIsShipped()

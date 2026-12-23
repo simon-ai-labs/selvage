@@ -195,6 +195,8 @@ def _root_.Selvage.Val.toSVal : Selvage.Val → SVal
   | .bool b => .i32 (if b then 1 else 0)
   | .int32 bits => .i32 bits
   | .int64 bits => .i64 bits
+  | .uint32 bits => .i32 bits
+  | .uint64 bits => .i64 bits
 
 /-- The rule holds for the method: for all arguments of the parameter types that satisfy
     `requires`, a run from offset 0 with an empty stack returns a value of the result type that

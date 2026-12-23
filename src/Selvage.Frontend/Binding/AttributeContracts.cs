@@ -42,6 +42,9 @@ namespace Selvage.Frontend.Binding
         /// <summary>Where the postconditions are written, in the order in which the rule joins them: <c>Spec.Step</c>, then every <c>Spec.Ensures</c>.</summary>
         public IReadOnlyList<Location> Postconditions { get; set; } = new Location[0];
 
+        /// <summary>What the source text says about the loops of the method, in their order.</summary>
+        public IReadOnlyList<IrLoop> Loops { get; set; } = new IrLoop[0];
+
         /// <summary>True for contract rules from <c>[Requires]</c> and <c>[Ensures]</c>.</summary>
         public bool IsContract => Statement is null;
     }
@@ -306,7 +309,7 @@ namespace Selvage.Frontend.Binding
             return (info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) as IMethodSymbol;
         }
 
-        private static bool IsClauseName(string name) => name == "Requires" || name == "Ensures" || name == "State" || name == "Step";
+        private static bool IsClauseName(string name) => name == "Requires" || name == "Ensures" || name == "Throws" || name == "State" || name == "Step" || LoopTranslator.IsLoopClause(name);
 
         /// <summary>
         /// The statements of the contract block: the Spec calls at the start of the body. Constants and
@@ -332,6 +335,9 @@ namespace Selvage.Frontend.Binding
 
         /// <summary>The calls to <c>Selvage.Spec</c> in the body of a method, in source order.</summary>
         public static IEnumerable<InvocationExpressionSyntax> SpecCalls(SemanticModel model, SyntaxNode method) => Calls(model, method, IsClauseName);
+
+        /// <summary>Those of them that are the contract. The clauses at loops only help the proof.</summary>
+        public static IEnumerable<InvocationExpressionSyntax> ContractCalls(SemanticModel model, SyntaxNode method) => SpecCalls(model, method).Where(c => !LoopTranslator.IsLoopClause(CalledName(c)));
 
         private static IEnumerable<InvocationExpressionSyntax> Calls(SemanticModel model, SyntaxNode method, Func<string, bool> named)
         {
@@ -434,12 +440,15 @@ namespace Selvage.Frontend.Binding
             var ensures = new List<ExpressionSyntax>();
             Location? ensuresLocation = null;
             string? resultName = null;
-            var calls = SpecCalls(model, syntax).ToList();
+            var throws = false;
+            var written = SpecCalls(model, syntax).ToList();
+            var calls = written.Where(c => !LoopTranslator.IsLoopClause(CalledName(c))).ToList();
+            objects |= calls.Exists(c => CalledName(c) == "Throws");
             var contractBlock = ContractBlock(model, syntax);
             var misplaced = calls.Where(c => !contractBlock.Contains(c)).ToList();
             foreach (var call in misplaced)
             {
-                report(Diagnostic.Create(SelDiagnostics.MisplacedClause, call.GetLocation(), method.Name, CalledName(call)));
+                report(Diagnostic.Create(SelDiagnostics.MisplacedClause, call.GetLocation(), method.Name, CalledName(call), "the method body; here it would silently hold for every call"));
             }
 
             if (misplaced.Count > 0)
@@ -448,7 +457,7 @@ namespace Selvage.Frontend.Binding
             }
 
             // A clause that does not compile has no meaning. The compiler's own error blocks the rule, at its own position.
-            var invalid = calls.SelectMany(c => model.GetDiagnostics(c.Span)).Where(d => d.DefaultSeverity == DiagnosticSeverity.Error).ToList();
+            var invalid = written.SelectMany(c => model.GetDiagnostics(c.Span)).Where(d => d.DefaultSeverity == DiagnosticSeverity.Error).ToList();
             if (invalid.Count > 0)
             {
                 invalid.ForEach(report);
@@ -493,6 +502,24 @@ namespace Selvage.Frontend.Binding
                 {
                     requires.Add(argument);
                 }
+                else if (name == "Throws")
+                {
+                    if (transition != null)
+                    {
+                        report(Diagnostic.Create(SelDiagnostics.IncompleteRule, call.GetLocation(), method.Name, "a method with [Transition] returns for every valid pair of state and action; Spec.Throws does not belong to it"));
+                        return;
+                    }
+
+                    var exception = ((IMethodSymbol)model.GetSymbolInfo(call).Symbol!).TypeArguments[0];
+                    if (!IrExceptions.Known.Contains(exception.ToDisplayString()) || !ContractBinder.IsPlatform(exception.ContainingAssembly, method))
+                    {
+                        var at = call.DescendantNodes().OfType<GenericNameSyntax>().First().TypeArgumentList.Arguments[0];
+                        report(Diagnostic.Create(SelDiagnostics.UnknownException, at.GetLocation(), method.Name, exception.ToDisplayString()));
+                        return;
+                    }
+
+                    throws = true;
+                }
                 else if (name == "Ensures" && method.ReturnsVoid)
                 {
                     if (!(argument is ParenthesizedLambdaExpressionSyntax { ParameterList: { Parameters: { Count: 0 } }, Body: ExpressionSyntax condition }))
@@ -520,12 +547,12 @@ namespace Selvage.Frontend.Binding
 
                     // The clause is bound against the return type of the method; another type written in the
                     // lambda would be replaced without a word.
-                    var written = ((IMethodSymbol)model.GetSymbolInfo(call).Symbol!).TypeArguments[0];
-                    if (!SymbolEqualityComparer.Default.Equals(written, method.ReturnType))
+                    var stated = ((IMethodSymbol)model.GetSymbolInfo(call).Symbol!).TypeArguments[0];
+                    if (!SymbolEqualityComparer.Default.Equals(stated, method.ReturnType))
                     {
                         var at = argument is ParenthesizedLambdaExpressionSyntax typed ? typed.ParameterList.Parameters[0].GetLocation() : argument.GetLocation();
                         report(Diagnostic.Create(SelDiagnostics.UnsupportedConversion, at, method.Name, "return value",
-                            method.ReturnType.ToDisplayString(), written.ToDisplayString()));
+                            method.ReturnType.ToDisplayString(), stated.ToDisplayString()));
                         return;
                     }
 
@@ -542,7 +569,7 @@ namespace Selvage.Frontend.Binding
             }
 
             resultName ??= stepClause != null ? "result" : null;
-            if (ensures.Count == 0 && stepClause is null)
+            if (ensures.Count == 0 && stepClause is null && !throws)
             {
                 report(Diagnostic.Create(SelDiagnostics.IncompleteRule, location, method.Name, "the postcondition (Spec.Ensures) is missing"));
                 return;
@@ -555,8 +582,14 @@ namespace Selvage.Frontend.Binding
                 return;
             }
 
+            if (LoopTranslator.Read(model, syntax, method, written.Except(calls).ToList(), report) is not { } loops)
+            {
+                return;
+            }
+
             declared.Add(new DeclaredRule(id, method, location, method.Name, null, null, null, null, 1, new List<DeclaredExample>())
             {
+                Loops = loops,
                 Postconditions = new[] { stepClause }.OfType<ExpressionSyntax>().Concat(ensures).Select(e => (e.Parent is LambdaExpressionSyntax whole ? whole : e).GetLocation()).ToList(),
             });
 
@@ -739,15 +772,15 @@ namespace Selvage.Frontend.Binding
                 return (bool)value ? "true" : "false";
             }
 
-            var number = System.Convert.ToInt64(value, CultureInfo.InvariantCulture);
-            var digits = number.ToString(CultureInfo.InvariantCulture);
+            // A character is the number behind it wherever a number is expected.
+            var digits = System.Convert.ToString(value is char letter ? (int)letter : value, CultureInfo.InvariantCulture)!;
             if (type.TypeKind == TypeKind.Enum)
             {
                 return Visible(compilation, type) ? "((" + type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")(" + digits + "))" : null;
             }
 
-            digits += kind == IrType.Int64 ? "L" : "";
-            return number < 0 ? "(" + digits + ")" : digits;
+            digits += kind == IrType.Int64 ? "L" : kind == IrType.UInt32 ? "U" : kind == IrType.UInt64 ? "UL" : "";
+            return digits[0] == '-' ? "(" + digits + ")" : digits;
         }
 
         /// <summary>True if the contract, which stands outside the class and in another file, can name the type.</summary>

@@ -101,7 +101,7 @@ public sealed class ContractComparisonTests
     [TestMethod]
     public async Task ChangedStoredFieldsAreNotCalledEquivalent()
     {
-        IrRule Stored(params string[] fields) => new("R", Target, null, IrExpr.Bool(true), null, [new IrStorage("N.Line", fields.ToDictionary(f => f, _ => "System.Int32"))]);
+        IrRule Stored(params string[] fields) => new("R", Target, null, IrExpr.Bool(true), null, storage: [new IrStorage("N.Line", fields.ToDictionary(f => f, _ => "System.Int32"))]);
         Assert.AreNotEqual(ApprovedContracts.Digest(Stored("_a")), ApprovedContracts.Digest(Stored("_a", "_b")));
         Assert.AreEqual(ContractComparison.Undecided + ": the classes it compares, or their stored fields, changed.", await Verdict(Stored("_a"), Stored("_a", "_b")));
         Assert.AreEqual(ContractComparison.Undecided + ": Lean is not available.", await Verdict(Stored("_a", "_b"), Stored("_b", "_a")));
@@ -112,7 +112,7 @@ public sealed class ContractComparisonTests
         IrPlace Argument(int index) => new(index, [], true);
         var list = IrSlot.List(IrSlot.Class("N.Line"));
         var entries = IrObservation.Items(Argument(0), Argument(1), [IrObservation.Same(Argument(0), Argument(1))], IrExpr.Param(0, IrType.Bool), anyOrder);
-        return new("R", new IrTarget("A", "N.T", "Same", false, [list, list], IrSlot.Of(IrType.Bool)), null, IrExpr.Param(0, IrType.Bool), [entries], storage);
+        return new("R", new IrTarget("A", "N.T", "Same", false, [list, list], IrSlot.Of(IrType.Bool)), null, IrExpr.Param(0, IrType.Bool), [entries], storage: storage);
     }
 
     [TestMethod]

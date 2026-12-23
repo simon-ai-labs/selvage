@@ -36,6 +36,14 @@ namespace Selvage.Frontend.Ir
                 errors.Add("ensures: postcondition must be Bool.");
             }
 
+            for (var i = 0; i < rule.Throws.Count; i++)
+            {
+                var path = "throws/" + i;
+                Check(rule.Throws[i].Condition, rule, false, path, errors);
+                Require(rule.Throws[i].Condition.Type == IrType.Bool, path, "the condition must be Bool.", errors);
+                Require(IrExceptions.Known.Contains(rule.Throws[i].Exception), path, "the exception '" + rule.Throws[i].Exception + "' is not known.", errors);
+            }
+
             return errors;
         }
 
@@ -43,7 +51,7 @@ namespace Selvage.Frontend.Ir
         private static bool Observations(IrRule rule, List<string> errors)
         {
             var before = errors.Count;
-            var used = rule.Requires is null ? new HashSet<int>() : Indices(rule.Requires);
+            var used = new HashSet<int>(rule.Throws.Select(t => t.Condition).Concat(rule.Requires is null ? new IrExpr[0] : new[] { rule.Requires }).SelectMany(Indices));
             for (var i = 0; i < rule.Observations!.Count; i++)
             {
                 var observation = rule.Observations[i];
@@ -149,7 +157,7 @@ namespace Selvage.Frontend.Ir
                     }
                     else if (e.Op == IrOp.Neg)
                     {
-                        Require(IsInt(e.Type) && e.Children[0].Type == e.Type, path, "neg expects an integer operand of the same type.", errors);
+                        Require((e.Type == IrType.Int32 || e.Type == IrType.Int64) && e.Children[0].Type == e.Type, path, "neg expects a signed integer operand of the same type.", errors);
                     }
                     else
                     {
@@ -173,11 +181,18 @@ namespace Selvage.Frontend.Ir
                         case IrOp.Mul:
                             Require(IsInt(e.Type) && l == e.Type && r == e.Type, path, e.Op + " expects two integers of the result type.", errors);
                             break;
+                        case IrOp.Div:
+                        case IrOp.Rem:
+                        case IrOp.BitAnd:
+                        case IrOp.BitOr:
+                        case IrOp.BitXor:
+                            Require(IsInt(e.Type) && l == e.Type && r == e.Type && !e.Checked, path, e.Op + " expects two integers of the result type without overflow mode.", errors);
+                            break;
                         case IrOp.Lt:
                         case IrOp.Le:
                         case IrOp.Gt:
                         case IrOp.Ge:
-                            Require(e.Type == IrType.Bool && IsInt(l) && l == r && !e.Checked, path, e.Op + " expects two integers of the same width.", errors);
+                            Require(e.Type == IrType.Bool && IsInt(l) && l == r && !e.Checked, path, e.Op + " expects two integers of the same type.", errors);
                             break;
                         case IrOp.Eq:
                         case IrOp.Ne:
@@ -205,7 +220,10 @@ namespace Selvage.Frontend.Ir
 
                     break;
                 case IrKind.Widen:
-                    Require(e.Children.Count == 1 && e.Type == IrType.Int64 && e.Children[0].Type == IrType.Int32, path, "widen widens exactly Int32 to Int64.", errors);
+                    Require(e.Children.Count == 1 && e.Type == IrType.Int64 && (e.Children[0].Type == IrType.Int32 || e.Children[0].Type == IrType.UInt32), path, "widen widens exactly Int32 or UInt32 to Int64.", errors);
+                    break;
+                case IrKind.WidenUn:
+                    Require(e.Children.Count == 1 && e.Type == IrType.UInt64 && e.Children[0].Type == IrType.UInt32, path, "widenun widens exactly UInt32 to UInt64.", errors);
                     break;
                 default:
                     errors.Add(path + ": unknown node.");
@@ -213,7 +231,7 @@ namespace Selvage.Frontend.Ir
             }
         }
 
-        private static bool IsInt(IrType t) => t == IrType.Int32 || t == IrType.Int64;
+        private static bool IsInt(IrType t) => t != IrType.Bool;
 
         private static void Require(bool ok, string path, string message, List<string> errors)
         {
@@ -271,9 +289,7 @@ namespace Selvage.Frontend.Ir
                 return false;
             }
 
-            return type == IrType.Int32
-                ? n >= int.MinValue && n <= int.MaxValue
-                : n >= long.MinValue && n <= long.MaxValue;
+            return IrNumbers.Of(type)!.Value.Contains(n);
         }
     }
 }

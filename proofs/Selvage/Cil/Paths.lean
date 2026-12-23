@@ -28,6 +28,8 @@ def SVal.width : SVal → Width
 def _root_.Selvage.Ty.width : Selvage.Ty → Width
   | .bool | .int32 => .w32
   | .int64 => .w64
+  | .uint32 => .w32
+  | .uint64 => .w64
 
 /-- The result of a comparison is an `int32`; every other operation keeps the width of its operands. -/
 def BinOp.width : BinOp → Width → Width

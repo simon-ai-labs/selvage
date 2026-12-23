@@ -31,7 +31,7 @@ public static class ProgramExtractor
     /// <param name="named">The fields the contract speaks about; they join those the code uses.</param>
     /// <param name="foreign">Enums of other assemblies and the integer behind them, as the DLLs that declare them say. Any other value type of another assembly stays unknown.</param>
     /// <param name="loops">Whether the contract says what a loop of the method keeps (ADR-10).</param>
-    /// <param name="counts">Whether it compares in any order, so that a loop in a called method may count (ADR-12).</param>
+    /// <param name="counts">Whether it compares in any order, so that a loop in a called method may count (ADR-14).</param>
     public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false)
     {
         ArgumentNullException.ThrowIfNull(image);
@@ -255,11 +255,29 @@ public static class ProgramExtractor
                 throw new Refused($"{from} uses {external.Name} both as a call and to create an object; that is outside the profile.");
             }
 
-            externals[token] = external;
+            externals[token] = i.Op == ProgramOp.Newobj && Exceptions.TryGetValue(type, out var exception) && kinds.IsCore(member.Parent) && external.Parameters.All(p => p.Shape == ProgramShape.Reference)
+                ? external with { Kind = ExternalKind.Exception, Exception = exception } : external;
         }
 
+        /// <summary>The exceptions the model tells apart, with their names there.</summary>
+        private static readonly Dictionary<string, string> Exceptions = new(StringComparer.Ordinal)
+        {
+            ["System.OverflowException"] = "overflow",
+            ["System.NullReferenceException"] = "nullReference",
+            ["System.DivideByZeroException"] = "divideByZero",
+            ["System.ArgumentException"] = "argument",
+            ["System.ArgumentNullException"] = "argumentNull",
+            ["System.ArgumentOutOfRangeException"] = "argumentOutOfRange",
+            ["System.InvalidOperationException"] = "invalidOperation",
+            ["System.NotSupportedException"] = "notSupported",
+            ["System.NotImplementedException"] = "notImplemented",
+            ["System.ArithmeticException"] = "arithmetic",
+            ["System.FormatException"] = "format",
+            ["System.IndexOutOfRangeException"] = "indexOutOfRange",
+        };
+
         /// <summary>
-        /// A method of .NET whose meaning the model states itself (ADR-12): what it does was read in the sources of the runtime, and the tests compare both.
+        /// A method of .NET whose meaning the model states itself (ADR-14): what it does was read in the sources of the runtime, and the tests compare both.
         /// Name, type, number of parameters and the assembly have to be right; everything else stays unknown.
         /// </summary>
         private ProgramExternal? Known(MemberReference member, string type, string name, ImmutableArray<ProgramKind> arguments)
@@ -757,7 +775,7 @@ public static class ProgramExtractor
             PrimitiveTypeCode.Int32 => ProgramKind.Int32,
             PrimitiveTypeCode.Int64 => ProgramKind.Int64,
             PrimitiveTypeCode.String or PrimitiveTypeCode.Object => ProgramKind.Object,
-            _ => ProgramKind.Other,
+            _ => ProgramKind.Integer(typeCode.ToString()) ?? ProgramKind.Other,
         };
 
         public ProgramKind GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind)

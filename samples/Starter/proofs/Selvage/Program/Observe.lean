@@ -1,7 +1,7 @@
 import Selvage.Program.Sound
 
 /-!
-# Soundness: expressions, observations and entries (ADR-05, ADR-12)
+# Soundness: expressions, observations and entries (ADR-05, ADR-14)
 
 What the expressions of a rule see on the symbolic side, and what the comparison of two arrays or lists yields. Proven, not trusted.
 -/
@@ -35,6 +35,8 @@ def ValRep (E : Env) : Ty → Term → Val → Prop
   | .bool, t, v => ∃ b, v = .bool b ∧ (b = true ↔ E.prop t)
   | .int32, t, v => ∃ b, v = .int32 b ∧ E.int t = b.toInt
   | .int64, t, v => ∃ b, v = .int64 b ∧ E.int t = b.toInt
+  | .uint32, t, v => ∃ b, v = .uint32 b ∧ E.int t = b.toNat
+  | .uint64, t, v => ∃ b, v = .uint64 b ∧ E.int t = b.toNat
 
 def ObsRep (E : Env) : Ty × Option Term → Val → Prop
   | (ty, none), v => v.ty ≠ ty
@@ -59,33 +61,72 @@ theorem EnvRep.get {env : List (Ty × Option Term)} {vs : List Val} (h : EnvRep 
 def Means (E : Env) (r : Except Err Val) (ty : Ty) (d v : Term) : Prop :=
   (E.prop d → ∃ x, r = .ok x ∧ ValRep E ty v x) ∧ (¬ E.prop d → ∃ e, r = .error e)
 
+/-- The number of a contract value, and the function that brings a number into its type. -/
+def numberOf : Ty → Val → Option Int
+  | .int32, .int32 b => some b.toInt
+  | .int64, .int64 b => some b.toInt
+  | .uint32, .uint32 b => some b.toNat
+  | .uint64, .uint64 b => some b.toNat
+  | _, _ => none
+
+def fitTo : Ty → Bool → Int → Except Err Val
+  | .bool, _, _ => .error .illTyped
+  | .int32, c, n => fit32 c n
+  | .int64, c, n => fit64 c n
+  | .uint32, c, n => fitU32 c n
+  | .uint64, c, n => fitU64 c n
+
+theorem toNat_ofInt_u32 {n : Int} (h : InU32 n) : ((BitVec.ofInt 32 n).toNat : Int) = n := by
+  unfold InU32 at h; rw [toNat_ofInt32]; omega
+theorem toNat_ofInt_u64 {n : Int} (h : InU64 n) : ((BitVec.ofInt 64 n).toNat : Int) = n := by
+  unfold InU64 at h; rw [toNat_ofInt64]; omega
+
 theorem fit_sound {c : Bool} {ty ty' : Ty} {d t d' v : Term} (h : translate.arith c ty d t = some (ty', d', v)) :
-    ty' = ty ∧ (E.prop d' → E.prop d) ∧
-    (E.prop d → match ty with
-      | .bool => False
-      | .int32 => Means E (fit32 c (E.int t)) ty d' v
-      | .int64 => Means E (fit64 c (E.int t)) ty d' v) := by
-  cases ty <;> simp only [translate.arith, Option.some.injEq, reduceCtorEq] at h
-  · split at h <;> cases h
-    · refine ⟨rfl, fun h => ((prop_mkAnd E _ _).mp h).1, fun hd => ⟨fun h => ?_, fun h => ?_⟩⟩
-      · have hf := ((prop_mkAnd E _ _).mp h).2; rw [prop_fits32] at hf
-        exact ⟨_, by rw [fit32, ite_eq_left (by unfold In32 at hf; omega)], _, rfl, (toInt_ofInt32 hf).symm⟩
-      · have hf : ¬ In32 (E.int t) := fun hf => h ((prop_mkAnd E _ _).mpr ⟨hd, (prop_fits32 E t).mpr hf⟩)
-        exact ⟨.overflow, by rw [fit32, ite_eq_right (by unfold In32 at hf; omega)]; simp [*]⟩
-    · refine ⟨rfl, id, fun hd => ⟨fun _ => ?_, fun h => (h hd).elim⟩⟩
-      refine ⟨.int32 (BitVec.ofInt 32 (E.int t)), by simp only [fit32]; split <;> simp [*], _, rfl, ?_⟩
-      have := toInt_ofInt32 (in32_wrap E t); rw [int_mkWrap32, ofInt32_wrap] at this
-      rw [int_mkWrap32]; exact this.symm
-  · split at h <;> cases h
-    · refine ⟨rfl, fun h => ((prop_mkAnd E _ _).mp h).1, fun hd => ⟨fun h => ?_, fun h => ?_⟩⟩
-      · have hf := ((prop_mkAnd E _ _).mp h).2; rw [prop_fits64] at hf
-        exact ⟨_, by rw [fit64, ite_eq_left (by unfold In64 at hf; omega)], _, rfl, (toInt_ofInt64 hf).symm⟩
-      · have hf : ¬ In64 (E.int t) := fun hf => h ((prop_mkAnd E _ _).mpr ⟨hd, (prop_fits64 E t).mpr hf⟩)
-        exact ⟨.overflow, by rw [fit64, ite_eq_right (by unfold In64 at hf; omega)]; simp [*]⟩
-    · refine ⟨rfl, id, fun hd => ⟨fun _ => ?_, fun h => (h hd).elim⟩⟩
-      refine ⟨.int64 (BitVec.ofInt 64 (E.int t)), by simp only [fit64]; split <;> simp [*], _, rfl, ?_⟩
-      have := toInt_ofInt64 (in64_wrap E t); rw [int_mkWrap64, ofInt64_wrap] at this
-      rw [int_mkWrap64]; exact this.symm
+    ty' = ty ∧ (E.prop d' → E.prop d) ∧ (E.prop d → Means E (fitTo ty c (E.int t)) ty d' v) := by
+  have fits {p : Prop} {ty : Ty} {t f : Term} {x : Val} {r : Except Err Val} (hf : E.prop f ↔ p) (hx : p → r = .ok x ∧ ValRep E ty t x)
+      (he : ¬ p → r = .error .overflow) : ((E.prop (d.mkAnd f) → E.prop d) ∧ (E.prop d → Means E r ty (d.mkAnd f) t)) := by
+    refine ⟨fun h => ((prop_mkAnd E _ _).mp h).1, fun hd => ⟨fun h => ?_, fun h => ?_⟩⟩
+    · exact ⟨x, hx (hf.mp ((prop_mkAnd E _ _).mp h).2)⟩
+    · exact ⟨_, he fun hp => h ((prop_mkAnd E _ _).mpr ⟨hd, hf.mpr hp⟩)⟩
+  have wraps {ty : Ty} {t : Term} {x : Val} {r : Except Err Val} (hx : r = .ok x ∧ ValRep E ty t x) :
+      ((E.prop d → E.prop d) ∧ (E.prop d → Means E r ty d t)) :=
+    ⟨id, fun hd => ⟨fun _ => ⟨x, hx⟩, fun h => (h hd).elim⟩⟩
+  cases ty <;> simp only [translate.arith, Option.some.injEq, reduceCtorEq] at h <;> split at h <;> cases h <;>
+    refine ⟨rfl, ?_⟩ <;> subst_vars
+  · refine fits (prop_fits32 E t) (fun hf => ⟨?_, _, rfl, (toInt_ofInt32 hf).symm⟩) (fun hf => ?_)
+    · simp only [fitTo, fit32]; rw [ite_eq_left (by unfold In32 at hf; omega)]
+    · simp only [fitTo, fit32]; rw [ite_eq_right (by unfold In32 at hf; omega)]; rfl
+  · refine wraps ⟨(by simp only [fitTo, fit32]; split <;> first | rfl | (rw [ite_eq_right (by assumption)])), _, rfl, ?_⟩
+    have := toInt_ofInt32 (in32_wrap E t); rw [int_mkWrap32, ofInt32_wrap] at this
+    rw [int_mkWrap32]; exact this.symm
+  · refine fits (prop_fits64 E t) (fun hf => ⟨?_, _, rfl, (toInt_ofInt64 hf).symm⟩) (fun hf => ?_)
+    · simp only [fitTo, fit64]; rw [ite_eq_left (by unfold In64 at hf; omega)]
+    · simp only [fitTo, fit64]; rw [ite_eq_right (by unfold In64 at hf; omega)]; rfl
+  · refine wraps ⟨(by simp only [fitTo, fit64]; split <;> first | rfl | (rw [ite_eq_right (by assumption)])), _, rfl, ?_⟩
+    have := toInt_ofInt64 (in64_wrap E t); rw [int_mkWrap64, ofInt64_wrap] at this
+    rw [int_mkWrap64]; exact this.symm
+  · refine fits (prop_fitsU32 E t) (fun hf => ⟨?_, _, rfl, (toNat_ofInt_u32 hf).symm⟩) (fun hf => ?_)
+    · simp only [fitTo, fitU32]; rw [ite_eq_left (by unfold InU32 at hf; omega)]
+    · simp only [fitTo, fitU32]; rw [ite_eq_right (by unfold InU32 at hf; omega)]; rfl
+  · exact wraps ⟨(by simp only [fitTo, fitU32]; split <;> first | rfl | (rw [ite_eq_right (by assumption)])), _, rfl, by rw [int_mkUns32, toNat_ofInt32]⟩
+  · refine fits (prop_fitsU64 E t) (fun hf => ⟨?_, _, rfl, (toNat_ofInt_u64 hf).symm⟩) (fun hf => ?_)
+    · simp only [fitTo, fitU64]; rw [ite_eq_left (by unfold InU64 at hf; omega)]
+    · simp only [fitTo, fitU64]; rw [ite_eq_right (by unfold InU64 at hf; omega)]; rfl
+  · exact wraps ⟨(by simp only [fitTo, fitU64]; split <;> first | rfl | (rw [ite_eq_right (by assumption)])), _, rfl, by rw [int_mkUns64, toNat_ofInt64]⟩
+
+/-- A value that is not a truth value is a number, and it stays within 65 bits. -/
+theorem ValRep.number {ty : Ty} {t : Term} {v : Val} (h : ValRep E ty t v) (hb : ty ≠ .bool) : numberOf ty v = some (E.int t) ∧ In65 (E.int t) := by
+  cases ty <;> obtain ⟨b, rfl, hv⟩ := h
+  · exact (hb rfl).elim
+  · exact ⟨by simp [numberOf, hv], by rw [hv]; exact in65_of32 (in32_toInt b)⟩
+  · exact ⟨by simp [numberOf, hv], by rw [hv]; exact in65_of64 (in64_toInt b)⟩
+  · have := b.isLt; exact ⟨by simp [numberOf, hv], by rw [hv]; unfold In65; omega⟩
+  · have := b.isLt; exact ⟨by simp [numberOf, hv], by rw [hv]; unfold In65; omega⟩
+
+theorem binop_numbers {ty : Ty} {op : Op2} {c : Bool} {x y : Val} {m n : Int} (hx : numberOf ty x = some m) (hy : numberOf ty y = some n) :
+    Selvage.binop op c x y = numeric op c (fitTo ty) m n := by
+  cases ty <;> cases x <;> simp only [numberOf, Option.some.injEq, reduceCtorEq] at hx <;>
+    cases y <;> simp only [numberOf, Option.some.injEq, reduceCtorEq] at hy <;> subst hx <;> subst hy <;> rfl
 
 theorem Means.err {r : Except Err Val} {ty : Ty} {d v : Term} {e : Err} (h : Means E r ty d v) (hr : r = .error e) : ¬ E.prop d := by
   intro hd; obtain ⟨x, hx, _⟩ := h.1 hd; rw [hr] at hx; cases hx
@@ -98,6 +139,8 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
     cases c <;> simp only [translate, Option.some.injEq, Prod.mk.injEq] at h <;> obtain ⟨rfl, rfl, rfl⟩ := h <;>
       refine ⟨fun _ => ⟨_, rfl, _, rfl, ?_⟩, fun h => (h (by simp [Env.prop])).elim⟩
     · rename_i b _; cases b <;> simp [Env.prop]
+    · simp [Env.int]
+    · simp [Env.int]
     · simp [Env.int]
     · simp [Env.int]
   | param n t =>
@@ -139,6 +182,28 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
         refine ⟨_, by simp only [eval, hx]; rfl, _, rfl, ?_⟩
         rw [toInt_ofInt64 (In32.wide (in32_toInt b)), hb]
       · obtain ⟨e, hx⟩ := this.2 hd; exact ⟨e, by simp only [eval, hx]⟩
+    · rename_i d' v' ha
+      cases h
+      have := ih ha
+      refine ⟨fun hd => ?_, fun hd => ?_⟩
+      · obtain ⟨x, hx, b, rfl, hb⟩ := this.1 hd
+        refine ⟨_, by simp only [eval, hx]; rfl, _, rfl, ?_⟩
+        have := b.isLt
+        rw [toInt_ofInt64 (by unfold In64; omega), hb]
+      · obtain ⟨e, hx⟩ := this.2 hd; exact ⟨e, by simp only [eval, hx]⟩
+    · cases h
+  | widenUn a ih =>
+    simp only [translate] at h
+    split at h
+    · rename_i d' v' ha
+      cases h
+      have := ih ha
+      refine ⟨fun hd => ?_, fun hd => ?_⟩
+      · obtain ⟨x, hx, b, rfl, hb⟩ := this.1 hd
+        refine ⟨_, by simp only [eval, hx]; rfl, _, rfl, ?_⟩
+        have := b.isLt
+        rw [toNat_ofInt_u64 (by unfold InU64; omega), hb]
+      · obtain ⟨e, hx⟩ := this.2 hd; exact ⟨e, by simp only [eval, hx]⟩
     · cases h
   | unary op c a ih =>
     cases op with
@@ -156,23 +221,27 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
     | neg =>
       simp only [translate] at h
       split at h
-      · rename_i ty' d' v' ha
+      · cases h
+      · cases h
+      · cases h
+      · rename_i ty' d' v' hu1 hu2 ha
         have := ih ha
         obtain ⟨rfl, h1, h2⟩ := fit_sound (E := E) h
         by_cases hd : E.prop d'
         · obtain ⟨x, hx, hr⟩ := this.1 hd
           have h2 := h2 hd
           cases ty
-          · exact h2.elim
+          · simp [translate.arith] at h
           · obtain ⟨b, rfl, hb⟩ := hr
-            simp only [int_mkSub, hb] at h2
+            simp only [int_mkSub, hb, fitTo] at h2
             simpa [eval, hx, unop, Env.int] using h2
           · obtain ⟨b, rfl, hb⟩ := hr
-            simp only [int_mkSub, hb] at h2
+            simp only [int_mkSub, hb, fitTo] at h2
             simpa [eval, hx, unop, Env.int] using h2
+          · exact (hu1 rfl).elim
+          · exact (hu2 rfl).elim
         · obtain ⟨e, hx⟩ := this.2 hd
           exact ⟨fun h => (hd (h1 h)).elim, fun _ => ⟨e, by simp only [eval, hx]⟩⟩
-      · cases h
   | cond c a b ihc iha ihb =>
     simp only [translate] at h
     split at h
@@ -189,10 +258,8 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
             · by_cases h : E.prop vc
               · rw [hz, hs h]; simp [h]
               · rw [hz, hs' h]; simp [h]
-            · by_cases h : E.prop vc
-              · rw [← hz, hs h]; simp [Env.int, h]
-              · rw [← hz, hs' h]; simp [Env.int, h]
-            · by_cases h : E.prop vc
+            all_goals
+              by_cases h : E.prop vc
               · rw [← hz, hs h]; simp [Env.int, h]
               · rw [← hz, hs' h]; simp [Env.int, h]
           cases t
@@ -240,25 +307,53 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
                 · cases p <;> cases q <;> simp [eval, hx, hy]
                 · simp [← hp, ← hq]
             all_goals
-              obtain ⟨p, rfl, hp⟩ := hxr
-              obtain ⟨q, rfl, hq⟩ := hyr
+              obtain ⟨hp, hpr⟩ := hxr.number (by simp)
+              obtain ⟨hq, hqr⟩ := hyr.number (by simp)
+              have hbin := binop_numbers (op := op) (c := c) hp hq
+              have zero : E.prop (vb.mkEq (.lit 0)).mkNot ↔ E.int vb ≠ 0 := by rw [prop_mkNot, prop_mkEq]; simp [Env.int]
+              have hev (h1 : op ≠ .and) (h2 : op ≠ .or) : eval vs r (.binary op c a b) = Selvage.binop op c x y := by
+                cases op <;> first | exact (h1 rfl).elim | exact (h2 rfl).elim | simp only [eval, hx, hy]
               cases op <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
               · obtain ⟨rfl, _, h2⟩ := fit_sound (E := E) h
-                have h2 := h2 hdd
-                simp only [int_mkAdd, hp, hq] at h2
-                simpa only [eval, hx, hy, Selvage.binop] using h2
+                rw [hev (by simp) (by simp), hbin]; simpa only [numeric, int_mkAdd] using h2 hdd
               · obtain ⟨rfl, _, h2⟩ := fit_sound (E := E) h
-                have h2 := h2 hdd
-                simp only [int_mkSub, hp, hq] at h2
-                simpa only [eval, hx, hy, Selvage.binop] using h2
+                rw [hev (by simp) (by simp), hbin]; simpa only [numeric, int_mkSub] using h2 hdd
               · obtain ⟨rfl, _, h2⟩ := fit_sound (E := E) h
-                have h2 := h2 hdd
-                simp only [int_mkMul, hp, hq] at h2
-                simpa only [eval, hx, hy, Selvage.binop] using h2
+                rw [hev (by simp) (by simp), hbin]; simpa only [numeric, int_mkMul] using h2 hdd
+              · obtain ⟨rfl, h1, h2⟩ := fit_sound (E := E) h
+                rw [hev (by simp) (by simp), hbin]
+                by_cases hz : E.int vb = 0
+                · exact ⟨fun h => (zero.mp ((prop_mkAnd E _ _).mp (h1 h)).2 hz).elim, fun _ => ⟨.divideByZero, by simp only [numeric, hz, ite_true]⟩⟩
+                · have := h2 ((prop_mkAnd E _ _).mpr ⟨hdd, zero.mpr hz⟩)
+                  simpa only [numeric, hz, ite_false, int_mkQuot] using this
+              · split at h
+                case h_2 => cases h
+                rename_i d1 v1 hq1
+                obtain ⟨rfl, h1, h2⟩ := fit_sound (E := E) h
+                obtain ⟨_, h3, h4⟩ := fit_sound (E := E) hq1
+                rw [hev (by simp) (by simp), hbin]
+                by_cases hz : E.int vb = 0
+                · exact ⟨fun h => (zero.mp ((prop_mkAnd E _ _).mp (h3 (h1 h))).2 hz).elim, fun _ => ⟨.divideByZero, by simp only [numeric, hz, ite_true]⟩⟩
+                · have hm := h4 ((prop_mkAnd E _ _).mpr ⟨hdd, zero.mpr hz⟩)
+                  rw [int_mkQuot] at hm
+                  simp only [numeric, hz, ite_false]
+                  by_cases hd1 : E.prop d1
+                  · obtain ⟨z, hz', _⟩ := hm.1 hd1
+                    have := h2 hd1
+                    rw [int_mkRem] at this
+                    simpa only [hz'] using this
+                  · obtain ⟨z, hz'⟩ := hm.2 hd1
+                    exact ⟨fun h => (hd1 (h1 h)).elim, fun _ => ⟨z, by simp only [hz']⟩⟩
+              · obtain ⟨rfl, _, h2⟩ := fit_sound (E := E) h
+                rw [hev (by simp) (by simp), hbin]; simpa only [numeric, int_mkBand E hpr hqr] using h2 hdd
+              · obtain ⟨rfl, _, h2⟩ := fit_sound (E := E) h
+                rw [hev (by simp) (by simp), hbin]; simpa only [numeric, int_mkBor E hpr hqr] using h2 hdd
+              · obtain ⟨rfl, _, h2⟩ := fit_sound (E := E) h
+                rw [hev (by simp) (by simp), hbin]; simpa only [numeric, int_mkBxor E hpr hqr] using h2 hdd
               all_goals
                 obtain ⟨rfl, rfl, rfl⟩ := h
-                refine cmp _ _ ?_ (by simp only [eval, hx, hy, Selvage.binop]; rfl)
-                simp [hp, hq]
+                refine cmp _ _ ?_ (by rw [hev (by simp) (by simp), hbin]; rfl)
+                simp
           · obtain ⟨e, hy⟩ := hb.2 hdb
             have strict (hd : E.prop d → E.prop db) (h1 : op ≠ .and) (h2 : op ≠ .or) :
                 Means E (eval vs r (.binary op c a b)) ty d v :=
@@ -281,11 +376,18 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
                   exact ⟨fun _ => ⟨.bool true, by simp only [eval, hx], _, rfl, by simp [hv]⟩, fun h => (h (by simp [hda, hv])).elim⟩
             all_goals
               cases op <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
-              · obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
-                exact strict (fun h => ((prop_mkAnd E _ _).mp (h1 h)).2) (by simp) (by simp)
-              · obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
-                exact strict (fun h => ((prop_mkAnd E _ _).mp (h1 h)).2) (by simp) (by simp)
-              · obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
+              case rem =>
+                split at h
+                case h_2 => cases h
+                rename_i hq1
+                obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
+                obtain ⟨_, h3, _⟩ := fit_sound (E := E) hq1
+                exact strict (fun h => ((prop_mkAnd E _ _).mp ((prop_mkAnd E _ _).mp (h3 (h1 h))).1).2) (by simp) (by simp)
+              case div =>
+                obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
+                exact strict (fun h => ((prop_mkAnd E _ _).mp ((prop_mkAnd E _ _).mp (h1 h)).1).2) (by simp) (by simp)
+              case add | sub | mul | bitAnd | bitOr | bitXor =>
+                obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
                 exact strict (fun h => ((prop_mkAnd E _ _).mp (h1 h)).2) (by simp) (by simp)
               all_goals
                 obtain ⟨rfl, rfl, rfl⟩ := h
@@ -295,6 +397,14 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
             ⟨fun h => (hda (hd h)).elim, fun _ => ⟨e, by cases op <;> simp only [eval, hx]⟩⟩
           cases tb <;> cases op <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
           all_goals first
+            | (split at h
+               · rename_i hq1
+                 obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
+                 obtain ⟨_, h3, _⟩ := fit_sound (E := E) hq1
+                 exact strict fun h => ((prop_mkAnd E _ _).mp ((prop_mkAnd E _ _).mp (h3 (h1 h))).1).1
+               · cases h)
+            | (obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
+               exact strict fun h => ((prop_mkAnd E _ _).mp ((prop_mkAnd E _ _).mp (h1 h)).1).1)
             | (obtain ⟨_, h1, _⟩ := fit_sound (E := E) h
                exact strict fun h => ((prop_mkAnd E _ _).mp (h1 h)).1)
             | (obtain ⟨rfl, rfl, rfl⟩ := h
@@ -368,6 +478,8 @@ theorem valueTerm_sound {n : Nat} {ty : Ty} {v : SVal} {t : Term} (hv : v.Ok E n
     · exact ⟨.bool false, by simp [SVal.den, toVal, h2], _, rfl, by simp [h1]⟩
   · cases h; exact ⟨_, rfl, _, rfl, (toInt_ofInt32 hv).symm⟩
   · cases h; exact ⟨_, rfl, _, rfl, (toInt_ofInt64 hv).symm⟩
+  · cases h; exact ⟨_, rfl, _, rfl, by rw [int_mkUns32, toNat_ofInt32]⟩
+  · cases h; exact ⟨_, rfl, _, rfl, by rw [int_mkUns64, toNat_ofInt64]⟩
   · cases h
 
 theorem missing_ty (ty : Ty) : (missing ty).ty ≠ ty := by cases ty <;> simp [missing]
@@ -500,10 +612,10 @@ theorem term_fixed (t : Term) (h : t.fixed = true) : (E.at i junk).int t = E.int
     by_cases hp : E.prop a
     · simp [Env.int, hp, this.mpr hp]
     · simp [Env.int, hp, mt this.mp hp]
-  | wrap32 a ih | wrap64 a ih | uns32 a ih | uns64 a ih | not a ih =>
+  | wrap32 a ih | wrap64 a ih | uns32 a ih | uns64 a ih | not a ih | div a _ ih | mod a _ ih =>
     have := ih h; constructor <;> simp [Env.int, Env.prop, this]
   | add a b iha ihb | sub a b iha ihb | mul a b iha ihb | eq a b iha ihb | lt a b iha ihb | le a b iha ihb | iff a b iha ihb
-  | and a b iha ihb | or a b iha ihb =>
+  | and a b iha ihb | or a b iha ihb | quot a b iha ihb | band a b iha ihb =>
     simp only [Term.fixed, Bool.and_eq_true] at h
     have h1 := iha h.1; have h2 := ihb h.2; constructor <;> simp [Env.int, Env.prop, h1, h2]
   | ite a b c iha ihb ihc =>
@@ -591,6 +703,7 @@ theorem known_of_kind {k : Kind} {v : Value} (h : HasKind E.image E.world.heap k
   cases k with
   | bool => rcases h with h | h <;> cases h
   | int32 | int64 => obtain ⟨b, h⟩ := h; cases h
+  | num t => obtain ⟨b, h, _⟩ := h; cases h
   | ref c => obtain ⟨r, h, hr⟩ := h; cases h; obtain ⟨o, ho, _⟩ := hr a rfl; exact (List.getElem?_eq_some_iff.mp ho).1
   | items l e => obtain ⟨r, h, hr⟩ := h; cases h; obtain ⟨o, ho⟩ := hr a rfl; exact (List.getElem?_eq_some_iff.mp ho).1
   | other => exact (hk rfl).elim
