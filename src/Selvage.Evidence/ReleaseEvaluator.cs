@@ -299,8 +299,8 @@ public static class ReleaseEvaluator
 
             RuleResult Open(string code, string reason) => Fail(rule, profile, ResultStatus.Unknown, code, reason, e, bundle.Location) with
             {
-                SourceFile = e.Open?.Clauses.FirstOrDefault() is { } place ? Path.GetFileName(place.File) : null,
-                SourceLine = e.Open?.Clauses.FirstOrDefault()?.Line,
+                SourceFile = e.Open?.Clauses.FirstOrDefault() is { Place: { } place } ? Path.GetFileName(place.File) : null,
+                SourceLine = e.Open?.Clauses.FirstOrDefault()?.Place.Line,
             };
         }
 
@@ -421,12 +421,17 @@ public static class ReleaseEvaluator
     /// <summary>What is not shown, in terms of the source. The output of the prover stays in the evidence.</summary>
     private static string StillOpen(JobEvidence e)
     {
-        List<string> parts = e.Open is null ? [] : [.. e.Open.Return ? ["that the method returns for every admitted input, without an overflow or another exception"] : Array.Empty<string>(),
-            .. e.Open.Clauses.Select(c => $"{c.Text} in {c.File}({c.Line},{c.Column})")];
+        List<string> parts = e.Open is null ? [] : [.. e.Open.Return ? ["that the method returns for every admitted input, without an overflow or another exception" + Along(e.Open.Path)] : Array.Empty<string>(),
+            .. e.Open.Clauses.Select(c => $"{c.Place.Text} in {c.Place.File}({c.Place.Line},{c.Place.Column}){Along(c.Path)}")];
         var tried = e.Observations is { InDomain: > 0 and var count, Counterexample: null }
             ? $" None of the {count.ToString(System.Globalization.CultureInfo.InvariantCulture)} inputs tried violates the rule, which proves nothing." : "";
         return $"Proof open: not shown is {(parts.Count == 0 ? "that all clauses hold for every admitted input" : string.Join("; ", parts))}.{tried}";
     }
+
+    /// <summary>The path of an open part. It lies in the method the diagnostic is about, so a line is enough.</summary>
+    private static string Along(OpenPath? path)
+        => path is null ? "" : " on the path where " + string.Join(" and ", path.Steps.Select(s => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{s.Place.Text} {s.Outcome} (line {s.Place.Line})")))
+            + (path.End is { } end ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $", up to line {end}") : "");
 
     private static RuleResult Fail(CatalogRule rule, string profile, ResultStatus status, string code, string reason, JobEvidence? e = null, string? location = null)
         => new()
