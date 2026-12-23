@@ -208,7 +208,7 @@ When several are present, `4` takes precedence over `2`, and `2` over `3`.
 | `SEL20xx` | Verification result, refuted | `SEL2001` counterexample with concrete inputs |
 | `SEL30xx` | Verification result, open | `SEL3001` proof open, `SEL3002` resource limit of Lean reached |
 | `SEL1102` | Build, warning | the project builds only a framework without evidence |
-| `SEL40xx` | Technical and evidence errors | `SEL4001` verifier component missing, `SEL4002` evidence belongs to another DLL, `SEL4003` required rule removed, `SEL4008` axiom not allowed, `SEL4012` a different theorem was checked, `SEL4017` evidence altered |
+| `SEL40xx` | Technical and evidence errors | `SEL4001` verifier component missing, `SEL4002` evidence belongs to another DLL, `SEL4003` required rule removed, `SEL4008` axiom not allowed, `SEL4012` a different theorem was checked, `SEL4017` evidence altered, `SEL4025` DLL with native code (ReadyToRun) |
 
 The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 
@@ -231,6 +231,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Unusable argument or property, for example a timeout that is no number | `SEL4022` |
 | Verifier ended without an error but proved nothing in this run | `SEL4023` |
 | Publishing or packing a Release output, also with `--no-build`, whose bytes the last verification did not prove | `SEL4024` |
+| A DLL with native code besides its IL (ReadyToRun), at the verification or with `check --delivered` | `SEL4025` |
 
 A counterexample is reported only with concrete inputs; for an open proof none is invented.
 
@@ -248,7 +249,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 |---|---|
 | `approve` | Records the required rules in `selvage.required.json`. With the file in the project, every build reports `SEL4003` as soon as one of these rules disappears and `SEL4004` as soon as one of their contracts is weakened or changed. |
 | `accept` | Verifies every rule (no filter) twice from scratch in separate directories and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
-| `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SEL4002`). Nothing is verified again, and nothing is built. |
+| `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SEL4002`); a DLL with ReadyToRun code is refused (`SEL4025`). Nothing is verified again, and nothing is built. |
 
 `result.json` has schema 4 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof` and, for a proof kept from an earlier run, `provenIn` with the name of that run.
 

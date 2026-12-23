@@ -91,7 +91,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   frameworks of a project that also builds `net11.0`, which are never verified. ReadyToRun, trimming, single-file
   and native publishing change or wrap the DLL after the check: what was compared is their input. There is one
   receipt per project and profile, so after builds for several runtime identifiers only the last one can be
-  delivered without a build.
+  delivered without a build. `selvage check --delivered` with the published file refuses a ReadyToRun DLL (SEL4025).
 - **The receipt of the build is not signed.** `verified.txt` protects against a run that checked nothing
   and against old results, not against someone who writes the file.
 - **The recorded SDK is that of the compiler inputs.** In a build it is the SDK that compiled the DLL. For a
@@ -116,6 +116,13 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **Code before the method.** A static constructor (unless the type is `beforefieldinit`, as for plain
   static field initialisers) and a module initialiser run before the first call and can throw. The theorem
   speaks about the body only; such a method is reported as `SEL1101` and not proven.
+- **Code around the method.** The runtime takes a lock around a method with `MethodImplOptions.Synchronized`, and the call can
+  block or throw. The IL does not show it. Only the options that tell the JIT how to compile are accepted (`NoInlining`,
+  `NoOptimization`, `AggressiveInlining`, `AggressiveOptimization`); a method with any other flag is `SEL1101`.
+- **Native code in the DLL.** The runtime runs the native code of a ReadyToRun image and not its IL. `verify`, `accept` and
+  `check` refuse such a DLL (SEL4025), and also a mixed-mode one. They read this from the CLI header: the image has to be marked as pure IL
+  and must name no native header, the only place where the runtime looks for ReadyToRun code. This says nothing
+  about code that is put in at run time, for example by a profiler or a startup hook.
 - **Memory and stack.** The theorem assumes that the runtime has enough of both for the call, also for the objects it creates.
 - **Enums.** A rule about an enum is a rule about the integer behind it. The underlying type is read from
   the DLL and compared with the one the contract was bound to; a difference is `SEL4002`.

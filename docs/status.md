@@ -75,6 +75,19 @@ acceptance runs of Invoice, Filing and Refuted with its seven samples. The check
 on Linux for the pull request before the package `Selvage` was merged into it. Not run for this state: `eng/release/try.ps1` and the container images outside those checks. Still open from issue 25: division, and rules that need more about a product of two variables than that it is the same product. An open
 proof (issue 28) names the clause, not the path on which it could not be shown.
 
+**Two false releases closed (2026-12-23), after 1.0.1 and in no published version yet:** Versions up to `1.0.1` can release a rule as proven although something else than the
+proven IL runs. A DLL with ReadyToRun code was verified by its IL, which the runtime does not run; and a method with
+`MethodImplOptions.Synchronized` over plain values was proven, although its call can block or throw. Both were reproduced with the state of `1.0.1`; the
+sources of `1.0.0` contain neither check. Such a DLL is now `SEL4025`, such a method `SEL1101`. An ordinary build is not affected by the first case. Until a
+version with this change is used, do not release DLLs published with `PublishReadyToRun` or DLLs from others with `--assembly` or `--delivered`. The
+proof library, the lock and the build targets are unchanged.
+The checks `tests` and `proofs` passed on Linux for [pull request 55](https://github.com/simon-ai-labs/selvage/pull/55) before the changes for the issues 21 to 35 were
+merged into it: 1044 of 1044 unit tests, 174 of 174 end-to-end tests, coverage 96.9 % lines (5765/5948) and 93.2 % branches (5685/6100), the library with self-tests,
+conformance and laws, and the acceptance runs of Invoice, Filing and Refuted with its seven samples. After that merge, on Linux with the SDK 11.0.100
+and Lean 4.37.1: 1087 of 1087 unit tests (677 + 347 + 47, and 16 for `samples/Payments`), and of the end-to-end tests the 34 about this change, about `check` and about kept
+proofs. By hand: a DLL compiled by crossgen, with two bytes of its IL changed, is refused by `verify`, also with `--reuse`, and before the merge by `accept` and
+`check --delivered`. Not run with this change: Windows, the container images outside those checks, and `eng/release/try.ps1`.
+
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Selvage
 generates every proof itself. Handwritten proofs, the attributes `[Rule]`/`[Requires]`/`[Ensures]`
 with strings, the switch `SelvageUnproved` and the proof skill are removed; under `proofs/` the

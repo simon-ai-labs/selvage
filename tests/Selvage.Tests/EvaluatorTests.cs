@@ -131,6 +131,7 @@ public sealed class EvaluatorTests
     internal static ReleaseExpectations Expectations(string delivered = Sha, string contract = ContractSha, params string[] ids) => new()
     {
         DeliveredAssemblies = new Dictionary<string, string> { ["Invoice"] = delivered },
+        NativeCode = new HashSet<string>(),
         Lock = Lock(),
         ContractDigests = (ids.Length == 0 ? ["I01"] : ids).ToDictionary(i => i, _ => contract),
         ExpectedProofs = (ids.Length == 0 ? ["I01"] : ids).ToDictionary(i => i, i => new ExpectedProof($"SelvageGenerated.{i}.required", new string('a', 64))),
@@ -159,6 +160,20 @@ public sealed class EvaluatorTests
         Assert.AreEqual(0, doc.ExitCode);
         Assert.IsTrue(doc.Released);
         CollectionAssert.AreEqual(new[] { "Quot.sound", "propext" }, doc.Results[0].Axioms);
+    }
+
+    [TestMethod]
+    public void EvidenceAboutADllWithNativeCodeIsNoProof()
+    {
+        // The bytes are the proven ones; what runs is the native code in them.
+        var doc = Evaluate(Bundle(), Expectations() with { NativeCode = new HashSet<string> { "Invoice" } });
+        AssertRejected(doc, ResultStatus.Error, Codes.NativeCode, ExitCodes.TechnicalError);
+
+        // A published DLL has other bytes as well. The native code is the cause to name.
+        var published = Evaluate(Bundle(), Expectations(delivered: new string('9', 64)) with { NativeCode = new HashSet<string> { "Invoice" } });
+        AssertRejected(published, ResultStatus.Error, Codes.NativeCode, ExitCodes.TechnicalError);
+
+        Assert.IsTrue(Evaluate(Bundle(), Expectations() with { NativeCode = new HashSet<string> { "Other" } }).Released, "Another assembly does not concern the rule.");
     }
 
     [TestMethod]

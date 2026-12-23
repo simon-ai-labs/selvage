@@ -357,6 +357,51 @@ public sealed class VerifyTests
         Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "hull.lean")), "There is nothing to prove.");
     }
 
+    [TestMethod]
+    public async Task MethodTheRuntimeLocksIsUnsupportedWhateverProvesIt()
+    {
+        var locked = Fixture.Create("Options", Sources.WithOption("Synchronized"));
+        var outDir = locked.NewOut();
+        var run = await locked.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var lines = run.Out.Split('\n').Where(l => l.Contains("SEL1101", StringComparison.Ordinal)).ToList();
+        CollectionAssert.AreEquivalent(new[] { "(9,23)", "(17,24)", "(25,23)" }, lines.Select(l => l[locked.SourcePath.Length..(l.IndexOf(')') + 1)]).ToArray(), run.ToString());
+        var results = E2E.ReadResult(outDir).Results;
+        Assert.HasCount(3, results);
+        foreach (var rule in results)
+        {
+            Assert.AreEqual(ResultStatus.Unsupported, rule.Status, rule.Reason);
+            StringAssert.Contains(rule.Reason, "is generic, synchronized or has another special form");
+        }
+
+        // An option for the JIT compiler alone changes nothing about what the method does.
+        var inlined = Fixture.Create("Options", Sources.WithOption("AggressiveInlining"));
+        var proven = inlined.NewOut();
+        Assert.AreEqual(0, (await inlined.RunAsync("verify", proven)).ExitCode);
+        Assert.HasCount(3, E2E.ReadResult(proven).Results);
+        CollectionAssert.AreEquivalent(new[] { "bool-cases", "program", "transition-cases" }, E2E.ReadResult(proven).Results.Select(r => ReadEvidence(proven, r.Rule).Strategy).ToArray());
+    }
+
+    [TestMethod]
+    public async Task DllWithNativeCodeIsNotVerified()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, the DLL of the compiler: " + proven);
+
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Ledger=" + fixture.PrecompiledCopy());
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        StringAssert.StartsWith(DiagnosticLine(run, "SEL4025"), fixture.SourcePath + "(8,24)", "The diagnostic points at the method.");
+        var result = E2E.ReadResult(outDir);
+        Assert.IsFalse(result.Released);
+        var rule = result.Results.Single();
+        Assert.AreEqual(ResultStatus.Error, rule.Status);
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "hull.lean")), "Nothing is proven about IL that does not run.");
+    }
+
     /// <summary>
     /// One byte of the DLL is changed so that the path the precondition excludes returns without a value. Every
     /// admissible run still gives the right result in the CIL model, but the runtime refuses the method as a whole.

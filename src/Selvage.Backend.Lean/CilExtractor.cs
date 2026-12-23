@@ -60,13 +60,25 @@ public static class CilExtractor
                 return (null, "The method body does not fit into its section.");
             }
 
-            var decoding = CodeBefore(md, method) is { } reason ? new CilDecoding(null, reason) : CilDecoder.Decode(body);
+            var reason = RunsOnlyItsIl(method) ? CodeBefore(md, method) : "The method is synchronized or has another special form; the runtime does more than its IL says.";
+            var decoding = reason is null ? CilDecoder.Decode(body) : new CilDecoding(null, reason);
             return (new CilExtraction(sha, methodToken, body, decoding), null);
         }
         catch (BadImageFormatException e)
         {
             return (null, "The file is not a readable .NET assembly: " + e.Message);
         }
+    }
+
+    /// <summary>
+    /// True if a call of the method runs its IL and nothing else. The flags let through only tell the JIT how to compile
+    /// it. With any other one the runtime adds code of its own, such as the lock around a synchronized method, which can
+    /// block and throw, or does not run the IL at all (ECMA-335 II.23.1.10 and II.23.1.11). Unknown flags count as such.
+    /// </summary>
+    internal static bool RunsOnlyItsIl(MethodDefinition method)
+    {
+        const MethodImplAttributes harmless = MethodImplAttributes.NoInlining | MethodImplAttributes.NoOptimization | MethodImplAttributes.AggressiveInlining | MethodImplAttributes.AggressiveOptimization;
+        return (method.ImplAttributes & ~harmless) == 0 && (method.Attributes & MethodAttributes.PinvokeImpl) == 0;
     }
 
     /// <summary>

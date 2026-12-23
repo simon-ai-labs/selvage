@@ -278,6 +278,26 @@ internal sealed class Fixture
 
     public void WriteSource(string source) => File.WriteAllText(SourcePath, source);
 
+    /// <summary>
+    /// A copy of the built assembly whose CLI header (ECMA-335 II.25.3.3) says what the one of a ReadyToRun image says:
+    /// not pure IL, and a managed native header. The IL stays as it was proven.
+    /// </summary>
+    public string PrecompiledCopy()
+    {
+        var image = File.ReadAllBytes(AssemblyPath);
+        using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image, writable: false)))
+        {
+            var header = pe.PEHeaders.CorHeaderStartOffset;
+            BitConverter.GetBytes((int)System.Reflection.PortableExecutable.CorFlags.ILLibrary).CopyTo(image, header + 16);
+            BitConverter.GetBytes(pe.PEHeaders.CorHeader!.MetadataDirectory.RelativeVirtualAddress).CopyTo(image, header + 64);
+            BitConverter.GetBytes(148).CopyTo(image, header + 68);
+        }
+
+        var copy = Path.Combine(E2E.NewDirectory("precompiled"), Name + ".dll");
+        File.WriteAllBytes(copy, image);
+        return copy;
+    }
+
     public string NewOut(string name = "out") => E2E.NewDirectory(Name + "-" + name);
 
     /// <summary>Arguments of verify, check, accept and approve for this project.</summary>
@@ -606,6 +626,47 @@ internal static class Sources
                 }
 
                 {{body}}
+            }
+        }
+        """;
+
+    /// <summary>One method per way to prove a static method on values, all correct and all with the same option.</summary>
+    public static string WithOption(string option) => $$"""
+        using System.Runtime.CompilerServices;
+        using Selvage;
+
+        namespace Options;
+
+        public static class Amounts
+        {
+            [Verify, MethodImpl(MethodImplOptions.{{option}})]
+            public static int Larger(int a, int b)
+            {
+                Spec.Ensures((int r) => r >= a && r >= b);
+
+                return a > b ? a : b;
+            }
+
+            [Verify, MethodImpl(MethodImplOptions.{{option}})]
+            public static bool Not(bool a)
+            {
+                Spec.Ensures((bool r) => r == !a);
+
+                return !a;
+            }
+
+            [Verify, Transition(InitialState = 0, StateCount = 2, ActionCount = 1), MethodImpl(MethodImplOptions.{{option}})]
+            public static int Toggle(int state, int action)
+            {
+                Spec.Step(1 - state);
+                Spec.Ensures((int r) => r == 0 || r == 1);
+
+                if (state < 0 || state > 1 || action != 0)
+                {
+                    return -1;
+                }
+
+                return 1 - state;
             }
         }
         """;

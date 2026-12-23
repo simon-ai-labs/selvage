@@ -7,7 +7,7 @@ its scope and how it is safeguarded.
 |---|---|---|---|
 | A1 | The Lean kernel and the three permitted axioms are correct | not checked; state pinned | all evidence is void |
 | A2 | The CIL model in `proofs/Selvage/Cil/` says what ECMA-335 says for its instructions, and the extractor reads the body of the named method | not proven; opcode table, 1732 executed cases and 1280 runs of whole programs compared with the .NET runtime, laws and self-tests in Lean, tests of the extractor | CIL evidence is void |
-| A3 | The .NET runtime executes the instructions as ECMA-335 describes them | runtime cross-checks (business examples, `tests/Filing`) as a sample | behaviour can differ |
+| A3 | The .NET runtime executes the instructions as ECMA-335 describes them | runtime cross-checks (business examples, `tests/Filing`) as a sample; a DLL with native code, which the runtime runs instead of the instructions, is refused (SEL4025) | behaviour can differ |
 | A4 | The shipped DLL is byte-identical to the verified one | `selvage check --delivered` (SEL4002) | release is refused |
 | A5 | Callers of `Invoice.Amounts` satisfy the preconditions (no negative amounts, no overflow for I03) | not checked; task of the adapter | the rule says nothing for this call |
 | A6 | Callers of `Filing.Core.Decide` encode state and event correctly and check the error value -1 | `samples/Filing/Selvage.Filing` (tested, not proven), round-trip theorems in `proofs/Filing/Encoding.lean` for the Lean side | a wrong state is decided |
