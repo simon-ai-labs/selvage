@@ -1,8 +1,3 @@
-using Selvage.Backend.Lean;
-using Selvage.Cli.Identity;
-using Selvage.Cli.Pipeline;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Tests;
 
 /// <summary>What the DLL itself says about enums, and how the search for counterexamples uses it.</summary>

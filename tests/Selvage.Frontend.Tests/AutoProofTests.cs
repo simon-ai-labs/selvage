@@ -1,6 +1,3 @@
-using System.Text.RegularExpressions;
-using Selvage.Frontend.Emit;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>The proofs by cases: which signatures have few enough inputs, and what the proof says. Every other method is proven as a program.</summary>

@@ -1,6 +1,3 @@
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>Builds a compilation from source text, as the CLI forms it from a contract project.</summary>

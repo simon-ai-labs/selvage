@@ -1,7 +1,3 @@
-using System.IO.Compression;
-using System.Net;
-using System.Security.Cryptography;
-
 namespace Selvage.Backend.Lean;
 
 public enum LeanInstallOutcome

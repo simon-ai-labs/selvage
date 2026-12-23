@@ -1,7 +1,3 @@
-using System.Text.Json.Nodes;
-using Selvage.Backend.Lean;
-using Selvage.Evidence;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>

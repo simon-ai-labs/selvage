@@ -1,5 +1,3 @@
-using System.Globalization;
-
 namespace Selvage.Backend.Lean;
 
 /// <summary>

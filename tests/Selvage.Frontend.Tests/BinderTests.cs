@@ -1,7 +1,3 @@
-using Selvage.Frontend.Binding;
-using Selvage.Frontend.Ir;
-using Microsoft.CodeAnalysis;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>A01: rule binding, unknown API, overloading and aliases.</summary>

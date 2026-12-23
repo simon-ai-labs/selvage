@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>A project whose rules were proven once by the real prover, with its evidence directory.</summary>

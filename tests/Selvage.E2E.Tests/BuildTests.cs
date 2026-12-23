@@ -1,9 +1,3 @@
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Selvage.Backend.Lean;
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>

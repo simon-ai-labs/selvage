@@ -1,9 +1,3 @@
-using System.Collections.Generic;
-using System.Linq;
-using Selvage.Frontend.Ir;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.Operations;
-
 namespace Selvage.Frontend.Binding
 {
     /// <summary>

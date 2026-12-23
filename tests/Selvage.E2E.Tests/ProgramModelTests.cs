@@ -1,13 +1,3 @@
-using System.Globalization;
-using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Runtime.Loader;
-using System.Text;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Selvage.Backend.Lean;
-using Selvage.Fixtures;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>

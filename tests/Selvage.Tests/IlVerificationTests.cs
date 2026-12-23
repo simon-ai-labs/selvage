@@ -1,6 +1,3 @@
-using Selvage.Backend.Lean;
-using Selvage.Fixtures;
-
 namespace Selvage.Tests;
 
 /// <summary>

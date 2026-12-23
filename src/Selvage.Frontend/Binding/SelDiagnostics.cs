@@ -1,5 +1,3 @@
-using Microsoft.CodeAnalysis;
-
 namespace Selvage.Frontend.Binding
 {
     /// <summary>

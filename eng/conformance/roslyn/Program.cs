@@ -1,11 +1,3 @@
-using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
-using Selvage.Backend.Lean;
-
 // Which methods does Selvage accept, as another version of the compiler writes them?
 //
 //   dotnet run -c Release --project eng/conformance/roslyn -- <checkout of dotnet/roslyn> before.tsv
