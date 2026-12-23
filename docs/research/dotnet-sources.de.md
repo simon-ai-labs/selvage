@@ -14,6 +14,37 @@ Jeder Punkt nennt seinen Stand:
 Die Lean-Dateien zu den Experimenten liegen in [dotnet-sources/](dotnet-sources/); `run.sh` prueft sie. Sie gehoeren
 nicht zum Produkt und sind kein Ersatz fuer einen erzeugten Beweis.
 
+## Stand gegenueber `main`
+
+Die Untersuchung lief gegen einen aelteren Stand (`60d77ac`, Version 0.1.0-pilot.1, damals noch unter dem Namen Sizzle).
+Am 23.12.2026 wurde jeder Punkt gegen `main` (`43dd60a`, Version 1.0.1, Lean 4.37.1) geprueft. "Heute" im Text unten meint den
+aelteren Stand; massgeblich ist diese Tabelle.
+
+| Nr. | Stand auf `main` | Issue |
+|---|---|---|
+| 1 | offen | [40](https://github.com/simon-ai-labs/selvage/issues/40) |
+| 2 | offen | [39](https://github.com/simon-ai-labs/selvage/issues/39) |
+| 3 | offen | [41](https://github.com/simon-ai-labs/selvage/issues/41) |
+| 4 | offen | [42](https://github.com/simon-ai-labs/selvage/issues/42) |
+| 5 | Generatoren erledigt; Abgleich ueber das PDB offen | [43](https://github.com/simon-ai-labs/selvage/issues/43) |
+| 6 | erledigt durch die Strategie `program` (ADR-05); `paths` entfaellt mit Pull Request 37 | keines |
+| 7 | schon erfasst | [29](https://github.com/simon-ai-labs/selvage/issues/29) |
+| 8 | Pfade aus dem IL erledigt (ADR-05); Schleifen offen | [44](https://github.com/simon-ai-labs/selvage/issues/44) |
+| 9 | Aufrufe und lokale Variablen erledigt (ADR-05); der Rest steht bei Punkt 10 | [45](https://github.com/simon-ai-labs/selvage/issues/45) |
+| 10 | offen | [45](https://github.com/simon-ai-labs/selvage/issues/45) |
+| 11 | offen | [46](https://github.com/simon-ai-labs/selvage/issues/46) |
+| 12 | offen | [47](https://github.com/simon-ai-labs/selvage/issues/47) |
+| 13 | schon erfasst | [26](https://github.com/simon-ai-labs/selvage/issues/26) |
+| 14 | offen | [48](https://github.com/simon-ai-labs/selvage/issues/48) |
+| 15 | offen | [49](https://github.com/simon-ai-labs/selvage/issues/49) |
+| 16 | offen | [50](https://github.com/simon-ai-labs/selvage/issues/50) |
+| 17 | offen | [51](https://github.com/simon-ai-labs/selvage/issues/51) |
+| 18 | offen | [52](https://github.com/simon-ai-labs/selvage/issues/52) |
+| 19 | offen | [53](https://github.com/simon-ai-labs/selvage/issues/53) |
+| 20 | erledigt, aus einem frischen Checkout nachgeprueft | keines |
+
+Fuer die neuen Dinge N1 bis N8 gibt es keine Issues.
+
 ## Das Wichtigste zuerst
 
 1. **Zwei Luecken lassen heute eine falsche Freigabe zu** (Punkte 1 und 2, beide ausgefuehrt). Eine DLL mit
