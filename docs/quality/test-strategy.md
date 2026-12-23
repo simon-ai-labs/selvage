@@ -54,7 +54,7 @@ release is silent; a false alarm is loud.
 | `Selvage.Filing.Tests`, `Payments.Tests` | every PR, local | 1 min | corpus in the repository; sample code, not product | PR blocked |
 | `Selvage.E2E.Tests` | every PR, job `proofs` | 5 min | own projects under the temporary directory, one copy of the proof library per run, removed at the end | PR blocked |
 | Acceptance scripts | every PR, job `proofs` | 5 min | the unchanged samples and their broken variants; logs kept as artifact `selvage-evidence` | PR blocked |
-| `lake build Selvage Selvage.Cil.Conformance` | every PR, job `proofs` | 1 min | recorded cases, bound to the library | PR blocked |
+| `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance` | every PR, job `proofs` | 1 min | recorded cases, bound to the library | PR blocked |
 | Semgrep, Trivy | every PR, `main`, daily | 1 min | rules and vulnerability data are always current | PR blocked; an unchanged commit can turn red |
 | `eng/release/try.ps1` | tag | 60 min limit | fresh Windows machine, only the release files | no draft release |
 

@@ -34,7 +34,7 @@ required() { # <directory of the CLI> <directory of the library>
     Microsoft.CodeAnalysis.dll Microsoft.CodeAnalysis.CSharp.dll; do echo "$1/$file"; done
   printf '%s\n' "$2/Selvage.lean" "$2/lean-toolchain" "$2/lake-manifest.json"
   # The conformance cases are a self-test of this repository and stay out of the package.
-  (cd proofs && find Selvage -name '*.lean' ! -path 'Selvage/Cil/Conformance*' | sed "s:^:$2/:")
+  (cd proofs && find Selvage -name '*.lean' ! -path 'Selvage/*/Conformance*' | sed "s:^:$2/:")
 }
 required_for_builds() {
   required tools lean
