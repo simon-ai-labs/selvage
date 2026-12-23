@@ -538,6 +538,7 @@ input per rule confirmed on the DLL.
   Nothing else changes the objects during the call: no other thread, no reflection. & Not checked.\\
   The .NET runtime executes the instructions as ECMA-335 describes them. & Runtime cross-checks as a sample.\\
   The shipped DLL is byte-identical to the verified one. & \code{selvage check --delivered} (\code{SEL4002}).\\
+  Nobody replaces method bodies in the running process: no startup hook, no profiler, no Hot Reload. & Not checked.\\
   Callers fulfil the preconditions. & Not checked; this is the caller's task.\\
   The rules at the methods say what the business means. & Approval by a person; open.\\
   Nobody weakens code and rule together. & Review of every change to a \code{Spec} call.\\

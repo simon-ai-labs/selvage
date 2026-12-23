@@ -46,7 +46,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   `System.Reflection.Emit.OpCodes` by a test; self-tests in `proofs/Selvage/Cil/Examples.lean` cover
   overflow, stuck and rejected bodies; `Conformance.lean` runs 1576 cases from the IL tests of the .NET
   runtime and 156 own cases through decoder and semantics, and a unit test runs the same bytes on the
-  .NET runtime. Every instruction of the profile has at least one case. `ConformanceRuns.lean` runs 160 valid whole programs
+  .NET runtime, once compiled without optimisation and once with it. Every instruction of the profile has at least one case. `ConformanceRuns.lean` runs 160 valid whole programs
   (1280 runs, also on the .NET runtime) and 240 damaged ones (960 runs; 71 of them are still valid code), and compares them with an independent
   interpreter (`eng/conformance/programs.py`); 80 further bodies have to be refused. All these are samples, not a proof.
   `ConformanceLaws.lean` proves for all values what the instructions compute and refuse, in terms of integers, and that
@@ -125,7 +125,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **Native code in the DLL.** The runtime runs the native code of a ReadyToRun image and not its IL. `verify`, `accept` and
   `check` refuse such a DLL (SEL4025), and also a mixed-mode one. They read this from the CLI header: the image has to be marked as pure IL
   and must name no native header, the only place where the runtime looks for ReadyToRun code. This says nothing
-  about code that is put in at run time, for example by a profiler or a startup hook.
+  about code that is put in at run time, for example by a profiler, a startup hook or Hot Reload (assumption A17).
 - **Memory and stack.** The theorem assumes that the runtime has enough of both for the call, also for the objects it creates.
 - **Enums.** A rule about an enum is a rule about the integer behind it. The underlying type is read from
   the DLL and compared with the one the contract was bound to; a difference is `SEL4002`.

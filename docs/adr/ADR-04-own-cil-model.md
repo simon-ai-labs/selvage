@@ -66,6 +66,14 @@ is outside the profile and ends as an open result, never as a proof.
 
 **Extended by [ADR-08](ADR-08-valid-paths.md):** the obligation also asks that every path of the method is valid code.
 
+**Sources of the model.** ECMA-335, Partition II and III, together with the
+[addendum](https://github.com/dotnet/runtime/blob/9ab2f025191d4acbd4be4b390ee2054933a535a0/docs/design/specs/Ecma-335-Augments.md)
+in which the .NET runtime maintains corrections to it. For the model three of its sections matter: backward branch constraints
+(what the stack may hold after an unconditional branch), module initializers (code that runs before the method) and
+unsigned conversion with overflow detection. Where the two differ, the addendum describes what the runtime does. That a `bool` is 0
+or 1 is a convention of the C# compiler, not of ECMA-335
+([Boolean Representation](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/docs/compilers/Boolean%20Representation.md)).
+
 ## Trust base after the change
 
 1. Lean 4 `v4.37.1`, its kernel and the three allowed axioms (unchanged).
