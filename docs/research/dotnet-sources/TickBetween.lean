@@ -1,7 +1,7 @@
--- Research note, not part of the product: Sizzle neither ships nor reads this file. See ../dotnet-sources.de.md.
-import Sizzle.Cil
-import Sizzle.Tactics
-open Sizzle Sizzle.Cil
+-- Research note, not part of the product: Selvage neither ships nor reads this file. See ../dotnet-sources.de.md.
+import Selvage.Cil
+import Selvage.Tactics
+open Selvage Selvage.Cil
 namespace TickR
 def body : List Nat := [0x76,0x02,0x04,0xFE,0x02,0x16,0xFE,0x01,0x03,0x04,0xFE,0x02,0x16,0xFE,0x01,0xFE,0x01,0x02,0x03,0xFE,0x02,0x16,0xFE,0x01,0xFE,0x01,0x16,0xFE,0x01,0x2A]
 def method : Method where

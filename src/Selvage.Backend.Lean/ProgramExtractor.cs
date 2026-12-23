@@ -117,9 +117,8 @@ public static class ProgramExtractor
                 throw new Refused($"{name} has no body.");
             }
 
-            const MethodImplAttributes harmless = MethodImplAttributes.NoInlining | MethodImplAttributes.NoOptimization | MethodImplAttributes.AggressiveInlining | MethodImplAttributes.AggressiveOptimization;
             var signature = definition.DecodeSignature(kinds, []);
-            if (definition.GetGenericParameters().Count > 0 || signature.Header.CallingConvention != SignatureCallingConvention.Default || (definition.ImplAttributes & ~harmless) != 0)
+            if (definition.GetGenericParameters().Count > 0 || signature.Header.CallingConvention != SignatureCallingConvention.Default || !CilExtractor.RunsOnlyItsIl(definition))
             {
                 throw new Refused($"{name} is generic, synchronized or has another special form; that is outside the profile.");
             }

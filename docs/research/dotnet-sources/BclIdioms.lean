@@ -1,7 +1,7 @@
--- Research note, not part of the product: Sizzle neither ships nor reads this file. See ../dotnet-sources.de.md.
+-- Research note, not part of the product: Selvage neither ships nor reads this file. See ../dotnet-sources.de.md.
 /-!
 Bit tricks of the .NET base library (dotnet/runtime 9ab2f025), stated over all inputs and proven with the three
-axioms Sizzle allows. These are theorems about the formulas, not about the bytes of the shipped DLL; the one over
+axioms Selvage allows. These are theorems about the formulas, not about the bytes of the shipped DLL; the one over
 shipped bytes is TickBetween.lean.
 -/
 

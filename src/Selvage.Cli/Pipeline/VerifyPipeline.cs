@@ -566,6 +566,11 @@ public static class VerifyPipeline
             return Fail(ResultStatus.Error, Codes.SubjectMismatch, $"The file '{assemblyPath}' is the assembly '{facts.Name}', required is '{rule.Target.Assembly}'.");
         }
 
+        if (facts.HasNativeCode)
+        {
+            return Fail(ResultStatus.Error, Codes.NativeCode, $"The DLL '{assemblyPath}' contains native code (ReadyToRun or mixed mode). The runtime runs that code; a proof would only be about the IL.");
+        }
+
         var resolution = AssemblyInspector.Resolve(facts, rule.Target.Signature, bound?.Target.IsInstance ?? false);
         if (resolution.Subject is null)
         {
@@ -874,6 +879,18 @@ public static class VerifyPipeline
         return expected;
     }
 
+    private static bool HasNativeCode(byte[] delivered)
+    {
+        try
+        {
+            return AssemblyInspector.HasNativeCode(delivered);
+        }
+        catch (BadImageFormatException)
+        {
+            return false; // No assembly at all: no proof is expected for it, so the evaluator refuses its rules.
+        }
+    }
+
     private static int Token(SubjectIdentity subject)
         => int.Parse(subject.MethodToken.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
 
@@ -948,6 +965,7 @@ public static class VerifyPipeline
         var expectations = new ReleaseExpectations
         {
             DeliveredAssemblies = delivered.ToDictionary(d => d.Key, d => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(d.Value.Image)), StringComparer.Ordinal),
+            NativeCode = delivered.Where(d => HasNativeCode(d.Value.Image)).Select(d => d.Key).ToHashSet(StringComparer.Ordinal),
             ExpectedProofs = ExpectedProofs(o, inputs, delivered),
             InputProblems = problems,
             Lock = inputs.Lock,

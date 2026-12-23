@@ -1,4 +1,4 @@
--- Research note, not part of the product: Sizzle neither ships nor reads this file. See ../dotnet-sources.de.md.
+-- Research note, not part of the product: Selvage neither ships nor reads this file. See ../dotnet-sources.de.md.
 import Std.Tactic.BVDecide
 /-!
 A SAT solver as a source of counterexamples (never as a proof). Both `example`s fail on purpose and print the

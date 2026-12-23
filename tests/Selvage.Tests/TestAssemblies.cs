@@ -1,4 +1,6 @@
+using System.Reflection;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -35,6 +37,32 @@ internal static class TestAssemblies
         }
 
         return stream.ToArray();
+    }
+
+    /// <summary>
+    /// The image with another CLI header (ECMA-335 II.25.3.3): its flags, and the size of the managed native header,
+    /// the directory in which a ReadyToRun image names its native code.
+    /// </summary>
+    public static byte[] WithCliHeader(byte[] image, CorFlags flags, int nativeHeaderSize)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var header = pe.PEHeaders.CorHeaderStartOffset;
+        var changed = (byte[])image.Clone();
+        BitConverter.GetBytes((int)flags).CopyTo(changed, header + 16);
+        BitConverter.GetBytes(nativeHeaderSize).CopyTo(changed, header + 68);
+        return changed;
+    }
+
+    /// <summary>The image with other flags at one method (ECMA-335 II.22.26), also such as no compiler writes.</summary>
+    public static byte[] WithMethodFlags(byte[] image, int methodToken, MethodImplAttributes implementation, MethodAttributes added = 0)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MethodDef) + ((methodToken & 0xFFFFFF) - 1) * md.GetTableRowSize(TableIndex.MethodDef);
+        var changed = (byte[])image.Clone();
+        BitConverter.GetBytes((ushort)implementation).CopyTo(changed, row + 4);
+        BitConverter.GetBytes((ushort)(BitConverter.ToUInt16(image, row + 6) | (ushort)added)).CopyTo(changed, row + 6);
+        return changed;
     }
 
     /// <summary>A valid PE file without .NET metadata.</summary>

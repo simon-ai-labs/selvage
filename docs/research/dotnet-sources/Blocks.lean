@@ -1,7 +1,7 @@
--- Research note, not part of the product: Sizzle neither ships nor reads this file. See ../dotnet-sources.de.md.
-import Sizzle.Cil
-import Sizzle.Tactics
-open Sizzle Sizzle.Cil
+-- Research note, not part of the product: Selvage neither ships nor reads this file. See ../dotnet-sources.de.md.
+import Selvage.Cil
+import Selvage.Tactics
+open Selvage Selvage.Cil
 namespace Branch
 def method : Method where
   maxStack := 8

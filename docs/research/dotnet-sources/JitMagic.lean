@@ -1,4 +1,4 @@
--- Research note, not part of the product: Sizzle neither ships nor reads this file. See ../dotnet-sources.de.md.
+-- Research note, not part of the product: Selvage neither ships nor reads this file. See ../dotnet-sources.de.md.
 /-!
 The hand-picked entries of RyuJIT's table for unsigned division by a constant,
 `MagicDivide::TryGetUnsignedMagic` in src/coreclr/jit/utils.cpp:3480-3514 (dotnet/runtime 9ab2f025),

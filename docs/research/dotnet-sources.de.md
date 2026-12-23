@@ -2,7 +2,7 @@
 
 Gelesen und vermessen am 22. und 23.12.2026: `dotnet/runtime` auf `main` (`9ab2f025`), `dotnet/roslyn` auf `main`
 (`41e83418`), dazu die ausgelieferten DLLs von .NET 11.0.0 und SDK 11.0.100. Alle Links zeigen auf diese Staende.
-Das Dokument ist eine Untersuchung, kein Beschluss: Am Produkt wurde dafuer nichts geaendert. Was
+Das Dokument ist eine Untersuchung, kein Beschluss. Was
 [ADR-05](../adr/ADR-05-objects-enums-lambdas.md) schon aus den .NET-Quellen ableitet, steht hier nicht noch einmal.
 
 Jeder Punkt nennt seinen Stand:
@@ -18,12 +18,13 @@ nicht zum Produkt und sind kein Ersatz fuer einen erzeugten Beweis.
 
 Die Untersuchung lief gegen einen aelteren Stand (`60d77ac`, Version 0.1.0-pilot.1, damals noch unter dem Namen Sizzle).
 Am 23.12.2026 wurde jeder Punkt gegen `main` (`43dd60a`, Version 1.0.1, Lean 4.37.1) geprueft. "Heute" im Text unten meint den
-aelteren Stand; massgeblich ist diese Tabelle.
+aelteren Stand; massgeblich ist diese Tabelle. Die Punkte 1 und 2 sind danach behoben worden. Die Lean-Dateien laufen gegen die
+Bibliothek dieses Stands.
 
 | Nr. | Stand auf `main` | Issue |
 |---|---|---|
-| 1 | offen | [40](https://github.com/simon-ai-labs/selvage/issues/40) |
-| 2 | offen | [39](https://github.com/simon-ai-labs/selvage/issues/39) |
+| 1 | behoben: beide Extraktoren teilen eine Liste erlaubter Flags, sonst `SEL1101` | [40](https://github.com/simon-ai-labs/selvage/issues/40) |
+| 2 | behoben: `SEL4025` in `verify`, `accept` und `check` | [39](https://github.com/simon-ai-labs/selvage/issues/39) |
 | 3 | offen | [41](https://github.com/simon-ai-labs/selvage/issues/41) |
 | 4 | offen | [42](https://github.com/simon-ai-labs/selvage/issues/42) |
 | 5 | Generatoren erledigt; Abgleich ueber das PDB offen | [43](https://github.com/simon-ai-labs/selvage/issues/43) |
@@ -47,7 +48,7 @@ Fuer die neuen Dinge N1 bis N8 gibt es keine Issues.
 
 ## Das Wichtigste zuerst
 
-1. **Zwei Luecken lassen heute eine falsche Freigabe zu** (Punkte 1 und 2, beide ausgefuehrt). Eine DLL mit
+1. **Zwei Luecken liessen eine falsche Freigabe zu** (Punkte 1 und 2, beide ausgefuehrt, inzwischen behoben). Eine DLL mit
    vorkompiliertem Maschinencode wird als bewiesen gemeldet und rechnet nachweislich etwas anderes.
 2. **Das SDK-Paket entsteht aus einem frischen Checkout ohne das Werkzeug** (Punkt 20, ausgefuehrt).
 3. **Die symbolische Ausfuehrung geht viel schneller**: 0,6 s statt 11,3 s fuer dieselbe Methode, mit denselben

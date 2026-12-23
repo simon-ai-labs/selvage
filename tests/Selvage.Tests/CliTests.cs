@@ -1,3 +1,4 @@
+using System.Reflection.PortableExecutable;
 using Microsoft.CodeAnalysis;
 using Selvage.Cli;
 using Selvage.Cli.Identity;
@@ -74,6 +75,27 @@ public sealed class AssemblyInspectorShapeTests
         var file = Path.Combine(_directory, Guid.NewGuid().ToString("N") + ".bin");
         File.WriteAllBytes(file, image);
         return AssemblyInspector.Inspect(file);
+    }
+
+    [TestMethod]
+    [DataRow(CorFlags.ILOnly, 0, false)]
+    [DataRow(CorFlags.ILOnly | CorFlags.Requires32Bit | CorFlags.StrongNameSigned, 0, false, DisplayName = "other flags of a pure IL image")]
+    [DataRow(CorFlags.ILLibrary, 148, true, DisplayName = "as ReadyToRun images are written")]
+    [DataRow(CorFlags.ILOnly, 148, true, DisplayName = "native header behind the flag of a pure IL image")]
+    [DataRow((CorFlags)0, 0, true, DisplayName = "mixed mode")]
+    public void NativeCodeBesidesTheIlIsReadFromTheHeader(CorFlags flags, int nativeHeaderSize, bool native)
+    {
+        var image = TestAssemblies.WithCliHeader(File.ReadAllBytes(ShapesPath), flags, nativeHeaderSize);
+
+        Assert.AreEqual(native, AssemblyInspector.HasNativeCode(image));
+        Assert.AreEqual(native, InspectBytes(image).HasNativeCode);
+    }
+
+    [TestMethod]
+    public void NativeCodeIsAskedOnlyOfAnAssembly()
+    {
+        Assert.IsFalse(AssemblyInspector.HasNativeCode(TestAssemblies.NativeImage()), "Without a CLI header there is no IL either; such a file is no assembly.");
+        Assert.ThrowsExactly<BadImageFormatException>(() => AssemblyInspector.HasNativeCode([1, 2, 3]));
     }
 
     [TestMethod]

@@ -39,6 +39,7 @@ public static class Reports
         {
             Codes.MissingResult => "Run the check for this rule; a missing result is an error.",
             Codes.SubjectMismatch => "Check the same DLL that is delivered and regenerate the evidence.",
+            Codes.NativeCode => "Check and deliver the DLL as the compiler wrote it, without ReadyToRun; the runtime then compiles the IL that was proven.",
             Codes.ContractMismatch or Codes.StatementMismatch => "Get business approval for the change to the statement and update the catalog, or revert the contract.",
             Codes.ToolchainMismatch => "Run 'selvage doctor' and restore the pinned toolchain state.",
             Codes.AxiomNotAllowed => "Produce the proof without additional axioms.",

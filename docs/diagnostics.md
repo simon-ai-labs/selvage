@@ -19,7 +19,7 @@ Every diagnostic blocks the build, except the warning SEL1102. There is no switc
 | SEL1011 | `dynamic` in the contract |
 | SEL1012 | A `Spec` call is not a statement of its own at the start of the method body (in a branch, loop, lambda or local function, or after the first other statement). Only constants and local functions may stand between the clauses |
 | SEL1013 | A `Spec` call in a member without `[Verify]`; without the attribute nothing is proven |
-| SEL1101 | The method or one it calls is outside the CIL model, with its name and the reason: a call into another assembly, a struct, a static field, a virtual call or delegate whose target is not known, exception handlers, an opcode with its offset, a path that is not valid code with its offset (the runtime refuses such a method as a whole; compilers do not write one), or a static constructor or module initializer that runs before the method |
+| SEL1101 | The method or one it calls is outside the CIL model, with its name and the reason: a call into another assembly, a struct, a static field, a virtual call or delegate whose target is not known, exception handlers, an opcode with its offset, a path that is not valid code with its offset (the runtime refuses such a method as a whole; compilers do not write one), a static constructor or module initializer that runs before the method, or a method for which the runtime does more than its IL says, for example takes the lock of `MethodImplOptions.Synchronized` |
 | SEL1102 | Warning of the build: the project builds only a framework for which there is no evidence, so its rules are unverified |
 
 A name in a clause means what it means at that place in the source. A constant (`const`, enum member,
@@ -65,6 +65,7 @@ second diagnostic is added.
 | SEL4022 | Unusable argument: an unknown command or option, a missing or repeated one, an argument the command does not take, or a value outside its range, for example `--timeout` (whole seconds from 1 to 86400) or `--format` (`text` or `msbuild`). The same check applies to `SelvageTimeoutSeconds` and `SelvageProfile` in the build |
 | SEL4023 | The verifier ended without an error in the build but left no receipt that this very run proved the DLL of this build |
 | SEL4024 | Publishing or packing a Release output was refused: the last verification did not prove the bytes of the DLL to be delivered. This happens above all with `--no-build` after a build that failed, was not verified or never ran; also when the project builds no `net11.0`, or when the DLL was changed after the verification |
+| SEL4025 | The DLL to be verified or delivered contains native code besides its IL (ReadyToRun or mixed mode). The runtime runs that code, and the proof is about the IL. An unchanged ReadyToRun DLL is refused as well: that its native code does what its IL says is a statement about the compiler that wrote it. Verify and deliver the DLL as the C# compiler wrote it |
 
 The summary diagnostics `SEL2000`, `SEL3000` and `SEL4000` of the build target summarize the result.
 
