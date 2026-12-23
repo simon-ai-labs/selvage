@@ -104,6 +104,15 @@ and Lean 4.37.1: 1087 of 1087 unit tests (677 + 347 + 47, and 16 for `samples/Pa
 proofs. By hand: a DLL compiled by crossgen, with two bytes of its IL changed, is refused by `verify`, also with `--reuse`, and before the merge by `accept` and
 `check --delivered`. Not run with this change: Windows, the container images outside those checks, and `eng/release/try.ps1`.
 
+**Invalid IL from ILVerify (2026-12-23), after 1.0.1 and in no published version yet:** The 513 IL tests of ILVerify are a self-test now
+([soundness](soundness.md)). They showed two defects. A method that uses a member it has no access to was accepted, and the model ran on where the runtime
+throws, so a rule about such a method could have been proven; and `newobj` on an abstract method ended in an unhandled exception. Both are `SEL1101` now.
+The C# compiler 5.12 wrote no such access in the 62,115 method bodies compiled from the tests of Roslyn (`eng/conformance/roslyn`), and none of them is
+refused for it. With the compiler 5.13 the verdict changes for 10 of these bodies: 5 are accepted that were refused, 5 the other way round. The proof library, the lock and
+the build targets are unchanged. Run on Linux with the SDK 11.0.100 and Lean 4.37.1, before pull request 60 was merged into it: 1142 of 1142 unit tests (701 + 394 + 47), 193 of 193
+end-to-end tests, coverage 97.3 % lines (6102/6273) and 93.8 % branches (6215/6625), the library with self-tests, conformance and laws, and the acceptance runs of Invoice, Filing
+and Refuted with its samples. Not run with this change: Windows, the container images and `eng/release/try.ps1`.
+
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Selvage
 generates every proof itself. Handwritten proofs, the attributes `[Rule]`/`[Requires]`/`[Ensures]`
 with strings, the switch `SelvageUnproved` and the proof skill are removed; under `proofs/` the
