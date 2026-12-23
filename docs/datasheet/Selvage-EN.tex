@@ -196,6 +196,12 @@ unpacks it to \texttt{.selvage\textbackslash lean} in the user profile (3.3 GB).
 the pinned one is rejected (\code{SEL4009}). Without network access,
 \code{-p:SelvageLeanArchive=<file>} names an archive fetched elsewhere; the same digest is required.
 
+The package also brings a skill for AI assistants: when a rule is worth writing, what can be proven, how to write it, and
+what to do about a diagnostic. The first build writes it to \code{.claude/skills/selvage/SKILL.md} and
+\code{.agents/skills/selvage/SKILL.md} at the root of the Git repository, or next to the project where there is none. An
+existing file is never touched, and \code{SelvageSkill=false} leaves it out. It has no part in the verification: if it
+cannot be written, that is a warning. No published version contains it yet.
+
 \subsection{Container}
 
 The container is built from a checkout of the \href{https://github.com/simon-ai-labs/selvage}{repository}, not from the package.

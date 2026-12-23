@@ -11,6 +11,14 @@ tests (677 + 380 + 47, and 16 for `samples/Payments`), 189 of 189 end-to-end tes
 that run and passed on its own. Not run: Windows and the container images. The source of the data sheet is updated and compiles; its PDF is not rebuilt,
 because the font Consolas was not available.
 
+**Skill for AI assistants (2026-12-23), in no published version yet:** `Selvage.Build` and `Selvage.Sdk` hold a `SKILL.md` that tells an assistant when and how to
+write rules, and the build puts it into the user's repository ([ADR-06](adr/ADR-06-package-and-lean-download.md)). The proof library, the lock, the tool and the verification
+are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, 1170 of 1170 unit tests (713 + 394 + 47, and 16 for
+`samples/Payments`), 201 of 201 end-to-end tests, and the acceptance scripts of Invoice, Filing and Refuted. By hand, with the packages from `eng/release/pack.sh` in a new
+Git repository: the skill is written, and the complete example methods in it are proven. Not run: Windows, `eng/release/try.ps1`, the container images, and the coverage,
+because no production C# changed. Whether assistants write better rules with it was not measured. The source of the data sheet is updated; its PDF is not
+rebuilt, because LuaLaTeX was not available, and the source was not compiled.
+
 **Structural comparison (2026-12-23, not in the published `1.0.0`):** [`Spec.SameValues`](structural-comparison.md) and the
 sample Reconciliation. **The proof library changes:** a repeated read of a field before the call no longer repeats its alias
 conditions. The toolchain lock, the axioms, the program semantics and the obligation are unchanged. Sorting and walking through
