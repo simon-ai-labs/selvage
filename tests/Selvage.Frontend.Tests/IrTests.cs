@@ -106,6 +106,51 @@ public sealed class IrEvaluatorTests
     }
 
     [TestMethod]
+    public void UnsignedArithmeticHasTheRangeOfItsType()
+    {
+        static IrExpr U(uint n) => IrExpr.Const(IrType.UInt32, n.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        static IrExpr Op(IrOp op, IrExpr left, IrExpr right, bool isChecked = false) => IrExpr.Binary(op, left.Type, isChecked, left, right);
+
+        Assert.AreEqual(IrValue.Of(IrType.UInt32, uint.MaxValue), Eval(Op(IrOp.Sub, U(0), U(1))));
+        Assert.IsTrue(Eval(Op(IrOp.Sub, U(0), U(1), isChecked: true)).IsOverflow);
+        Assert.AreEqual(IrValue.Of(IrType.UInt32, uint.MaxValue), Eval(Op(IrOp.Sub, U(uint.MaxValue), U(0), isChecked: true)));
+        Assert.AreEqual(IrValue.Of(IrType.UInt32, 0), Eval(Op(IrOp.Add, U(uint.MaxValue), U(1))));
+        Assert.AreEqual(IrValue.Of(IrType.UInt64, uint.MaxValue), Eval(IrExpr.WidenUn(U(uint.MaxValue))));
+        Assert.AreEqual(IrValue.Of((long)uint.MaxValue), Eval(IrExpr.Widen(U(uint.MaxValue))));
+        var top = IrExpr.Const(IrType.UInt64, "18446744073709551615");
+        Assert.IsTrue(Eval(Op(IrOp.Mul, top, IrExpr.Const(IrType.UInt64, "2"), isChecked: true)).IsOverflow);
+        Assert.AreEqual(IrValue.Of(IrType.UInt64, ulong.MaxValue - 1), Eval(Op(IrOp.Mul, top, IrExpr.Const(IrType.UInt64, "2"))));
+    }
+
+    [TestMethod]
+    [DataRow(7, 2)]
+    [DataRow(-7, 2)]
+    [DataRow(7, -2)]
+    [DataRow(-7, -2)]
+    [DataRow(int.MinValue, 1)]
+    [DataRow(int.MaxValue, int.MinValue)]
+    public void DivisionRemainderAndBitsAreThoseOfTheRuntime(int left, int right)
+    {
+        IrValue Of(IrOp op) => Eval(IrExpr.Binary(op, IrType.Int32, false, IrExpr.Int32(left), IrExpr.Int32(right)));
+
+        Assert.AreEqual(IrValue.Of(left / right), Of(IrOp.Div));
+        Assert.AreEqual(IrValue.Of(left % right), Of(IrOp.Rem));
+        Assert.AreEqual(IrValue.Of(left & right), Of(IrOp.BitAnd));
+        Assert.AreEqual(IrValue.Of(left | right), Of(IrOp.BitOr));
+        Assert.AreEqual(IrValue.Of(left ^ right), Of(IrOp.BitXor));
+    }
+
+    [TestMethod]
+    [DataRow(IrOp.Div)]
+    [DataRow(IrOp.Rem)]
+    public void DivisionByZeroAndOfTheSmallestNumberIsAnError(IrOp op)
+    {
+        Assert.IsTrue(Eval(IrExpr.Binary(op, IrType.Int64, false, Ir.A, IrExpr.Int64(0))).IsOverflow);
+        Assert.IsTrue(Eval(IrExpr.Binary(op, IrType.Int64, false, IrExpr.Int64(long.MinValue), IrExpr.Int64(-1))).IsOverflow);
+        Assert.IsFalse(Eval(IrExpr.Binary(op, IrType.Int64, false, IrExpr.Int64(long.MinValue + 1), IrExpr.Int64(-1))).IsOverflow);
+    }
+
+    [TestMethod]
     public void NotAndNegationRespectCheckedMode()
     {
         Assert.AreEqual(IrValue.Of(false), Eval(IrExpr.Unary(IrOp.Not, IrType.Bool, false, Ir.F)));
@@ -328,9 +373,32 @@ public sealed class IrTypeCheckerTests
         Rejected(Ir.Bin(IrOp.Eq, IrExpr.Unary(IrOp.Not, IrType.Int64, false, Ir.F), Ir.A), "ensures/0: not expects Bool without overflow mode.");
 
         Accepted(Ir.Bin(IrOp.Eq, IrExpr.Unary(IrOp.Neg, IrType.Int32, false, Ir.N), Ir.N));
-        Rejected(IrExpr.Unary(IrOp.Neg, IrType.Bool, false, Ir.F), "ensures: neg expects an integer operand of the same type.");
-        Rejected(Ir.Bin(IrOp.Eq, IrExpr.Unary(IrOp.Neg, IrType.Int64, false, Ir.N), Ir.A), "ensures/0: neg expects an integer operand of the same type.");
+        Rejected(IrExpr.Unary(IrOp.Neg, IrType.Bool, false, Ir.F), "ensures: neg expects a signed integer operand of the same type.");
+        Rejected(Ir.Bin(IrOp.Eq, IrExpr.Unary(IrOp.Neg, IrType.Int64, false, Ir.N), Ir.A), "ensures/0: neg expects a signed integer operand of the same type.");
         Rejected(IrExpr.Unary(IrOp.Add, IrType.Bool, false, Ir.F), "ensures: operator Add is not unary.");
+    }
+
+    [TestMethod]
+    public void DivisionAndBitsRequireTwoIntegersWithoutOverflowMode()
+    {
+        foreach (var op in new[] { IrOp.Div, IrOp.Rem, IrOp.BitAnd, IrOp.BitOr, IrOp.BitXor })
+        {
+            Accepted(Ir.Bin(IrOp.Eq, IrExpr.Binary(op, IrType.Int32, false, Ir.N, Ir.N), Ir.N));
+            Rejected(Ir.Bin(IrOp.Eq, IrExpr.Binary(op, IrType.Int32, true, Ir.N, Ir.N), Ir.N), "ensures/0: " + op + " expects two integers of the result type without overflow mode.");
+            Rejected(Ir.Bin(IrOp.Eq, IrExpr.Binary(op, IrType.Int32, false, Ir.N, Ir.A), Ir.N), "ensures/0: " + op + " expects two integers of the result type without overflow mode.");
+        }
+    }
+
+    [TestMethod]
+    public void UnsignedNumbersWidenButHaveNoNegation()
+    {
+        var one = IrExpr.Const(IrType.UInt32, "1");
+        Accepted(Ir.Bin(IrOp.Eq, IrExpr.WidenUn(one), IrExpr.Const(IrType.UInt64, "18446744073709551615")));
+        Accepted(Ir.Bin(IrOp.Eq, IrExpr.Widen(one), Ir.A));
+        Rejected(Ir.Bin(IrOp.Eq, IrExpr.WidenUn(Ir.N), IrExpr.WidenUn(one)), "ensures/0: widenun widens exactly UInt32 to UInt64.");
+        Rejected(Ir.Bin(IrOp.Eq, IrExpr.Unary(IrOp.Neg, IrType.UInt32, false, one), one), "ensures/0: neg expects a signed integer operand of the same type.");
+        Rejected(Ir.Bin(IrOp.Eq, IrExpr.Const(IrType.UInt32, "-1"), one), "ensures/0: constant '-1' does not fit UInt32.");
+        Rejected(Ir.Bin(IrOp.Eq, IrExpr.Const(IrType.UInt64, "18446744073709551616"), IrExpr.WidenUn(one)), "ensures/0: constant '18446744073709551616' does not fit UInt64.");
     }
 
     [TestMethod]
@@ -348,10 +416,10 @@ public sealed class IrTypeCheckerTests
         foreach (var op in new[] { IrOp.Lt, IrOp.Le, IrOp.Gt, IrOp.Ge })
         {
             Accepted(Ir.Bin(op, Ir.A, Ir.B));
-            Rejected(Ir.Bin(op, Ir.F, Ir.F), "ensures: " + op + " expects two integers of the same width.");
-            Rejected(Ir.Bin(op, Ir.A, Ir.N), "ensures: " + op + " expects two integers of the same width.");
-            Rejected(Ir.Bin(op, Ir.A, Ir.B, isChecked: true), "ensures: " + op + " expects two integers of the same width.");
-            Rejected(Ir.Bin(IrOp.Eq, Ir.Bin(op, Ir.A, Ir.B, type: IrType.Int64), Ir.A), "ensures/0: " + op + " expects two integers of the same width.");
+            Rejected(Ir.Bin(op, Ir.F, Ir.F), "ensures: " + op + " expects two integers of the same type.");
+            Rejected(Ir.Bin(op, Ir.A, Ir.N), "ensures: " + op + " expects two integers of the same type.");
+            Rejected(Ir.Bin(op, Ir.A, Ir.B, isChecked: true), "ensures: " + op + " expects two integers of the same type.");
+            Rejected(Ir.Bin(IrOp.Eq, Ir.Bin(op, Ir.A, Ir.B, type: IrType.Int64), Ir.A), "ensures/0: " + op + " expects two integers of the same type.");
         }
     }
 
@@ -397,7 +465,7 @@ public sealed class IrTypeCheckerTests
     public void WidenAcceptsExactlyInt32()
     {
         Accepted(Ir.Bin(IrOp.Eq, IrExpr.Widen(Ir.N), Ir.A));
-        Rejected(Ir.Bin(IrOp.Eq, IrExpr.Widen(Ir.A), Ir.A), "ensures/0: widen widens exactly Int32 to Int64.");
+        Rejected(Ir.Bin(IrOp.Eq, IrExpr.Widen(Ir.A), Ir.A), "ensures/0: widen widens exactly Int32 or UInt32 to Int64.");
     }
 
     [TestMethod]

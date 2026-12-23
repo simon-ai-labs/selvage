@@ -81,7 +81,7 @@ proofs kept on request ([ADR-09](adr/ADR-09-reuse-of-proofs.md)), `SEL4024` for 
 are approved. The build renews the Lean library of a project whenever a file of it differs from the one in the package, not only when a file is missing.
 Run on Windows with Lean 4.37.1: all unit and end-to-end tests with coverage, the library with self-tests, conformance and laws, and the
 acceptance runs of Invoice, Filing and Refuted with its seven samples. The checks `tests` and `proofs` passed
-on Linux for the pull request before the package `Selvage` was merged into it. Not run for this state: `eng/release/try.ps1` and the container images outside those checks. Still open from issue 25: division, and rules that need more about a product of two variables than that it is the same product. An open
+on Linux for the pull request before the package `Selvage` was merged into it. Not run for this state: `eng/release/try.ps1` and the container images outside those checks. An open
 proof (issue 28) names the clause, not the path on which it could not be shown.
 
 **Two false releases closed (2026-12-23), after 1.0.1 and in no published version yet:** Versions up to `1.0.1` can release a rule as proven although something else than the

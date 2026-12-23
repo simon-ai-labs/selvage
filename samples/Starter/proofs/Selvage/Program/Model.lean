@@ -32,14 +32,54 @@ inductive Value where
   | size (length : Nat)
   deriving DecidableEq, Repr
 
+/-- The integer types of C#. On the evaluation stack there are only 32 and 64 bits; the type says which numbers a slot holds and how an
+    operation reads them. -/
+inductive NumTy where
+  | i8 | u8 | i16 | u16 | i32 | u32 | i64 | u64
+  deriving DecidableEq, Repr
+
+def NumTy.wide : NumTy → Bool
+  | .i64 | .u64 => true
+  | _ => false
+
+/-- The smallest and the largest number of the type. -/
+def NumTy.range : NumTy → Int × Int
+  | .i8 => (-128, 127)
+  | .u8 => (0, 255)
+  | .i16 => (-32768, 32767)
+  | .u16 => (0, 65535)
+  | .i32 => (-2147483648, 2147483647)
+  | .u32 => (0, 4294967295)
+  | .i64 => (-9223372036854775808, 9223372036854775807)
+  | .u64 => (0, 18446744073709551615)
+
+/-- What a slot of the type holds, read as a signed number: a narrow type is extended to 32 bits, a wider one takes all its bits. -/
+def NumTy.slot : NumTy → Int × Int
+  | .u32 => NumTy.range .i32
+  | .u64 => NumTy.range .i64
+  | t => t.range
+
+/-- The number of the type with the same low bits. -/
+def NumTy.wrap (t : NumTy) (n : Int) : Int := (n - t.range.1) % (t.range.2 - t.range.1 + 1) + t.range.1
+
 /-- The type of a slot. A reference names its class by token where the assembly defines it. Enums are the
     integer behind them. `other` is every type the model does not describe. -/
 inductive Kind where
   | bool | int32 | int64
+  | num (type : NumTy)
   | ref (cls : Option Nat)
   /-- A one-dimensional array with lower bound zero. -/
   | array (elem : Kind)
   | other
+  deriving DecidableEq, Repr
+
+/-- Operations on two integers beyond those of ADR-04. -/
+inductive NumOp where
+  | addOvfUn | subOvfUn | mulOvfUn | div | divUn | rem | remUn
+  deriving DecidableEq, Repr
+
+inductive Shift where
+  | shl | shr | shrUn
   deriving DecidableEq, Repr
 
 /-- Unsigned comparisons. -/
@@ -57,6 +97,11 @@ inductive Instr where
   | neg
   | convI4
   | convOvfI4
+  | not
+  | num (op : NumOp)
+  | shift (op : Shift)
+  | conv (to : NumTy)
+  | convOvf (to : NumTy) (un : Bool)
   | flagUn (cond : UCond)
   | bcmpUn (cond : UCond) (target : Nat)
   | switch (targets : List Nat)
@@ -194,6 +239,8 @@ def Kind.accepts : Kind → Value → Bool
   | .bool, .num (.i32 b) => b == 0 || b == 1
   | .int32, .num (.i32 _) => true
   | .int64, .num (.i64 _) => true
+  | .num t, .num (.i32 b) => !t.wide && decide (t.slot.1 ≤ b.toInt ∧ b.toInt ≤ t.slot.2)
+  | .num t, .num (.i64 b) => t.wide && decide (t.slot.1 ≤ b.toInt ∧ b.toInt ≤ t.slot.2)
   | .ref _, .ref _ => true
   | .array _, .ref _ => true
   | _, _ => false
@@ -207,6 +254,7 @@ def acceptAll : List Kind → List Value → Bool
 def Kind.zero : Kind → Value
   | .bool | .int32 => .num (.i32 0)
   | .int64 => .num (.i64 0)
+  | .num t => if t.wide then .num (.i64 0) else .num (.i32 0)
   | .ref _ | .array _ => .ref none
   | .other => .code 0
 
@@ -250,6 +298,67 @@ def binop : BinOp → Value → Value → Except Cil.Fault Value
   | op, .num a, .num b => (Cil.binop op a b).map .num
   | .ceq, .ref a, .ref b => .ok (.num (Cil.flag (decide (a = b))))
   | _, _, _ => .error .invalid
+
+/-! ### Integers of every width and sign
+
+The operands are read as numbers, signed or unsigned as the instruction says; the result is the exact one, brought to the width of
+the stack (ECMA-335 III.3). -/
+
+def wide : SVal → Bool
+  | .i32 _ => false
+  | .i64 _ => true
+
+def signed : SVal → Int
+  | .i32 b => b.toInt
+  | .i64 b => b.toInt
+
+def unsigned : SVal → Int
+  | .i32 b => b.toNat
+  | .i64 b => b.toNat
+
+/-- The low 64 or 32 bits of a number. -/
+def bits (wide : Bool) (n : Int) : SVal := if wide then .i64 (BitVec.ofInt 64 n) else .i32 (BitVec.ofInt 32 n)
+
+def unsignedRange (wide : Bool) (n : Int) : Bool := decide (0 ≤ n ∧ n < if wide then 18446744073709551616 else 4294967296)
+def signedRange (wide : Bool) (n : Int) : Bool :=
+  if wide then decide (-9223372036854775808 ≤ n ∧ n < 9223372036854775808) else decide (-2147483648 ≤ n ∧ n < 2147483648)
+
+/-- A checked operation throws if the exact result does not fit, a division for the divisor zero and for the one quotient that does not fit.
+    For that quotient ECMA-335 leaves the remainder open, so it is `stuck`. -/
+def numOp (op : NumOp) (a b : SVal) : Except Cil.Fault SVal :=
+  if wide a = wide b then
+    let within (n : Int) := if unsignedRange (wide a) n then .ok (bits (wide a) n) else .error .overflow
+    match op with
+    | .addOvfUn => within (unsigned a + unsigned b)
+    | .subOvfUn => within (unsigned a - unsigned b)
+    | .mulOvfUn => within (unsigned a * unsigned b)
+    | .div => if signed b = 0 then .error .overflow else
+        let q := (signed a).tdiv (signed b)
+        if signedRange (wide a) q then .ok (bits (wide a) q) else .error .overflow
+    | .divUn => if unsigned b = 0 then .error .overflow else .ok (bits (wide a) ((unsigned a).tdiv (unsigned b)))
+    | .rem => if signed b = 0 then .error .overflow else
+        if signedRange (wide a) ((signed a).tdiv (signed b)) then .ok (bits (wide a) ((signed a).tmod (signed b))) else .error .invalid
+    | .remUn => if unsigned b = 0 then .error .overflow else .ok (bits (wide a) ((unsigned a).tmod (unsigned b)))
+  else .error .invalid
+
+/-- A shift by the width of the value or more is not specified. -/
+def shiftOp (op : Shift) (a : SVal) (count : Nat) : Option SVal :=
+  if count < (if wide a then 64 else 32) then some (bits (wide a) (match op with
+    | .shl => signed a * 2 ^ count
+    | .shr => signed a / 2 ^ count
+    | .shrUn => unsigned a / 2 ^ count))
+  else none
+
+/-- `conv.u8` extends 32 bits with zeros, every other conversion reads the sign. -/
+def convert (to : NumTy) (a : SVal) : SVal := bits to.wide (to.wrap (if to = .u64 then unsigned a else signed a))
+
+def convertChecked (to : NumTy) (un : Bool) (a : SVal) : Except Cil.Fault SVal :=
+  let n := if un then unsigned a else signed a
+  if to.range.1 ≤ n ∧ n ≤ to.range.2 then .ok (bits to.wide n) else .error .overflow
+
+def complement : SVal → SVal
+  | .i32 b => .i32 (~~~b)
+  | .i64 b => .i64 (~~~b)
 
 /-- What `brfalse` jumps for: zero and null. -/
 def isZero : Value → Option Bool
@@ -366,6 +475,28 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .convOvfI4 => match f.stack with
     | .num (.i32 a) :: s => go next (.num (.i32 a) :: s)
     | .num (.i64 a) :: s => if Cil.Fits32 a.toInt then go next (.num (.i32 (a.truncate 32)) :: s) else .done .threw
+    | _ => stuck
+  | .not => match f.stack with
+    | .num a :: s => go next (.num (complement a) :: s)
+    | _ => stuck
+  | .num op => match f.stack with
+    | .num b :: .num a :: s => match numOp op a b with
+      | .ok v => go next (.num v :: s)
+      | .error .overflow => .done .threw
+      | .error .invalid => stuck
+    | _ => stuck
+  | .shift op => match f.stack with
+    | .num (.i32 b) :: .num a :: s => match shiftOp op a b.toNat with
+      | some v => go next (.num v :: s)
+      | none => stuck
+    | _ => stuck
+  | .conv t => match f.stack with
+    | .num a :: s => go next (.num (convert t a) :: s)
+    | _ => stuck
+  | .convOvf t un => match f.stack with
+    | .num a :: s => match convertChecked t un a with
+      | .ok v => go next (.num v :: s)
+      | .error _ => .done .threw
     | _ => stuck
   | .flagUn c => match f.stack with
     | b :: a :: s => match compareUn c a b with

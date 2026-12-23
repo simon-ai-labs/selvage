@@ -34,8 +34,8 @@ def Term.fixed : Term → Bool
   | .lit _ | .arg _ | .tt | .ff | .same => true
   | .index | .item _ => false
   | .field l _ | .addr l | .len l => l.fixed
-  | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .flag a | .not a => a.fixed
-  | .add a b | .sub a b | .mul a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => a.fixed && b.fixed
+  | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
+  | .quot a b | .band a b | .add a b | .sub a b | .mul a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => a.fixed && b.fixed
   | .ite a b c => a.fixed && b.fixed && c.fixed
 
 def SVal.fixed : SVal → Bool
@@ -251,10 +251,10 @@ theorem term_fixed (t : Term) (h : t.fixed = true) : (E.at i junk).int t = E.int
     by_cases hp : E.prop a
     · simp [Env.int, hp, this.mpr hp]
     · simp [Env.int, hp, mt this.mp hp]
-  | wrap32 a ih | wrap64 a ih | uns32 a ih | uns64 a ih | not a ih =>
+  | wrap32 a ih | wrap64 a ih | uns32 a ih | uns64 a ih | not a ih | div a _ ih | mod a _ ih =>
     have := ih h; constructor <;> simp [Env.int, Env.prop, this]
   | add a b iha ihb | sub a b iha ihb | mul a b iha ihb | eq a b iha ihb | lt a b iha ihb | le a b iha ihb | iff a b iha ihb
-  | and a b iha ihb | or a b iha ihb =>
+  | and a b iha ihb | or a b iha ihb | quot a b iha ihb | band a b iha ihb =>
     simp only [Term.fixed, Bool.and_eq_true] at h
     have h1 := iha h.1; have h2 := ihb h.2; constructor <;> simp [Env.int, Env.prop, h1, h2]
   | ite a b c iha ihb ihc =>

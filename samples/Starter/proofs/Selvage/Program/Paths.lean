@@ -18,6 +18,7 @@ inductive Shape where
 def Kind.shape : Kind â†’ Option Shape
   | .bool | .int32 => some .i32
   | .int64 => some .i64
+  | .num t => some (if t.wide then .i64 else .i32)
   | .ref _ | .array _ => some .ref
   | .other => none
 
@@ -65,7 +66,7 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr â†
     | some k, v :: s => if k.shape = some v then some [(next, s)] else none
     | _, _ => none
   | .ldnull | .ldstr => some [(next, .ref :: stack)]
-  | .neg => match stack with
+  | .neg | .not => match stack with
     | .i32 :: _ | .i64 :: _ => some [(next, stack)]
     | _ => none
   | .convI4 => match stack with
@@ -73,6 +74,17 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr â†
     | _ => none
   | .convOvfI4 => match stack with
     | .i32 :: s | .i64 :: s => some [(next, .i32 :: s)]
+    | _ => none
+  | .num _ => match stack with
+    | .i32 :: .i32 :: s => some [(next, .i32 :: s)]
+    | .i64 :: .i64 :: s => some [(next, .i64 :: s)]
+    | _ => none
+  | .shift _ => match stack with
+    | .i32 :: .i32 :: s => some [(next, .i32 :: s)]
+    | .i32 :: .i64 :: s => some [(next, .i64 :: s)]
+    | _ => none
+  | .conv t | .convOvf t _ => match stack with
+    | .i32 :: s | .i64 :: s => some [(next, (if t.wide then .i64 else .i32) :: s)]
     | _ => none
   | .flagUn c => match stack with
     | .i32 :: .i32 :: s | .i64 :: .i64 :: s => some [(next, .i32 :: s)]

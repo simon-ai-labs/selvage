@@ -196,7 +196,7 @@ public static class AssemblyInspector
     }
 
     /// <summary>
-    /// The enums over int and long. The underlying type is the type of the one instance field
+    /// The enums. The underlying type is the type of the one instance field
     /// (ECMA-335 II.14.3); the members are constants of the enum type.
     /// </summary>
     private static Dictionary<string, EnumFact> ReadEnums(MetadataReader md, NameProvider provider)
@@ -212,7 +212,7 @@ public static class AssemblyInspector
 
             var fields = type.GetFields().Select(md.GetFieldDefinition).ToList();
             var underlying = fields.Where(f => (f.Attributes & FieldAttributes.Static) == 0).Select(f => f.DecodeSignature(provider, null)).ToList();
-            if (underlying is not ["System.Int32" or "System.Int64"])
+            if (underlying is not [("System.SByte" or "System.Byte" or "System.Int16" or "System.UInt16" or "System.Int32" or "System.UInt32" or "System.Int64" or "System.UInt64") and var integer])
             {
                 continue;
             }
@@ -222,11 +222,20 @@ public static class AssemblyInspector
             foreach (var field in fields.Where(f => (f.Attributes & FieldAttributes.Literal) != 0 && !f.GetDefaultValue().IsNil))
             {
                 var value = md.GetBlobReader(md.GetConstant(field.GetDefaultValue()).Value);
-                values.Add(underlying[0] == "System.Int32" ? value.ReadInt32() : value.ReadInt64());
+                values.Add(integer switch
+                {
+                    "System.SByte" => value.ReadSByte(),
+                    "System.Byte" => value.ReadByte(),
+                    "System.Int16" => value.ReadInt16(),
+                    "System.UInt16" => value.ReadUInt16(),
+                    "System.Int32" => value.ReadInt32(),
+                    "System.UInt32" => value.ReadUInt32(),
+                    _ => value.ReadInt64(),
+                });
                 names.Add(md.GetString(field.Name));
             }
 
-            enums[provider.GetTypeFromDefinition(md, handle, 0)] = new EnumFact(underlying[0], values) { Names = names };
+            enums[provider.GetTypeFromDefinition(md, handle, 0)] = new EnumFact(integer, values) { Names = names };
         }
 
         // In a signature a type of another assembly looks the same; a name that means both is not used.

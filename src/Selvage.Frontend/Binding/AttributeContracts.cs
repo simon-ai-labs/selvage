@@ -752,15 +752,15 @@ namespace Selvage.Frontend.Binding
                 return (bool)value ? "true" : "false";
             }
 
-            var number = System.Convert.ToInt64(value, CultureInfo.InvariantCulture);
-            var digits = number.ToString(CultureInfo.InvariantCulture);
+            // A character is the number behind it wherever a number is expected.
+            var digits = System.Convert.ToString(value is char letter ? (int)letter : value, CultureInfo.InvariantCulture)!;
             if (type.TypeKind == TypeKind.Enum)
             {
                 return Visible(compilation, type) ? "((" + type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")(" + digits + "))" : null;
             }
 
-            digits += kind == IrType.Int64 ? "L" : "";
-            return number < 0 ? "(" + digits + ")" : digits;
+            digits += kind == IrType.Int64 ? "L" : kind == IrType.UInt32 ? "U" : kind == IrType.UInt64 ? "UL" : "";
+            return digits[0] == '-' ? "(" + digits + ")" : digits;
         }
 
         /// <summary>True if the contract, which stands outside the class and in another file, can name the type.</summary>

@@ -394,10 +394,10 @@ public sealed class BinderDiagnosticTests
     [TestMethod]
     public void UnsupportedUnaryOperatorsAreReportedAtTheOperator()
     {
-        var complement = Rejected("(a, b, r) => r == ~a").Single();
+        var complement = Rejected("(a, b, r) => r == +a").Single();
         Assert.AreEqual("SEL1001", complement.Id);
-        TestSources.AssertAt(complement, "~a");
-        StringAssert.Contains(complement.GetMessage(), "'~a'");
+        TestSources.AssertAt(complement, "+a");
+        StringAssert.Contains(complement.GetMessage(), "'+a'");
 
         var plus = Rejected("(a, b, r) => r == +a").Single();
         Assert.AreEqual("SEL1001", plus.Id);
@@ -462,9 +462,9 @@ public sealed class BinderDiagnosticTests
     [TestMethod]
     public void FailedOperandOfAWideningIsReportedOnce()
     {
-        var diagnostic = Rejected("(a, b, r) => r == (long)(b / 2)", Scale).Single();
+        var diagnostic = Rejected("(a, b, r) => r == (long)(b << 2)", Scale).Single();
         Assert.AreEqual("SEL1001", diagnostic.Id);
-        TestSources.AssertAt(diagnostic, "b / 2");
+        TestSources.AssertAt(diagnostic, "b << 2");
     }
 
     [TestMethod]

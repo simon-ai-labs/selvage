@@ -91,7 +91,7 @@ public static class ObjectProber
 
             string Text(object? value)
             {
-                if (value is null or bool or int or long or Enum)
+                if (value is null or ValueType)
                 {
                     return value is null ? Null : Prober.Format(value);
                 }
@@ -198,8 +198,9 @@ public static class ObjectProber
                 case ProgramShape.Bool:
                     slot.Choices.AddRange(["false", "true"]);
                     break;
-                case ProgramShape.Int32 or ProgramShape.Int64:
-                    var (min, max) = kind.Shape == ProgramShape.Int32 ? ((BigInteger)int.MinValue, (BigInteger)int.MaxValue) : (long.MinValue, long.MaxValue);
+                case var _ when kind.IsInteger:
+                    var number = Enum.Parse<IrNumber>(kind.Shape.ToString());
+                    var (min, max) = (number.Min(), number.Max());
                     slot.Choices.AddRange(constants.Concat([0, 1, 2, 3, 7, 100, -1, -2, min, min + 1, max / 2, max / 2 + 1, max - 1, max]).Where(v => v >= min && v <= max).Distinct()
                         .OrderBy(BigInteger.Abs).ThenBy(v => v.Sign < 0).Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)));
                     break;
@@ -267,7 +268,7 @@ public static class ObjectProber
             Null => null,
             "true" or "false" => IrValue.Of(text == "true"),
             _ when text[0] == '#' => objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)],
-            _ => IrValue.Of(long.Parse(text, System.Globalization.CultureInfo.InvariantCulture)),
+            _ => IrValue.Of(IrType.Int64, BigInteger.Parse(text, System.Globalization.CultureInfo.InvariantCulture)),
         };
         foreach (var (at, cell) in objects.Zip(cells))
         {

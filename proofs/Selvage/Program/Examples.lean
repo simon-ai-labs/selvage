@@ -253,4 +253,35 @@ example : (Kind.int32.values (2 ^ 31 - 1, 2 ^ 40)).length = 1 := by decide +kern
 -- Arrays are no small range, whatever the rule says about them.
 example : (load (numbersImage 0x16 0x17)).any (allCases (numbersRule equalNumbers) · 80) = false := by decide +kernel
 
+/-! ## Integers of every width and sign (issue 45), division and products (issue 25) -/
+
+/-- A static method on numbers alone: parameters, result, body. -/
+def numbers (params : List Kind) (returns : Kind) (body : List Nat) : Image where
+  entry := 1
+  methods := [⟨1, 9, true, false, params, some returns, 0, [], body⟩]
+  externals := []
+  fields := []
+  classes := []
+  overrides := []
+  statics := []
+
+private def bin (op : Op2) (a b : Expr) : Expr := .binary op false a b
+
+/-- `(byte)(b & 15)`: the digits are the remainder. -/
+def nibble : Contract := ⟨[.num .u8], some (.num .u8), [.value ⟨.arg 0, [], true⟩ .int32], [], .const (.bool true),
+  bin .eq (.result .int32) (bin .rem (.param 0 .int32) (.const (.int32 16)))⟩
+example : nibble.Obligation (numbers [.num .u8] (.num .u8) [0x16, 0x02, 0x1F, 0x0F, 0x5F, 0x2A]) := by sel_program 20
+
+/-- `a / b` for positive divisors: the product with the divisor does not exceed `a`. -/
+def share : Contract := ⟨[.num .u32, .num .u32], some (.num .u32), [.value ⟨.arg 0, [], true⟩ .uint32, .value ⟨.arg 1, [], true⟩ .uint32], [],
+  bin .and (bin .gt (.param 1 .uint32) (.const (.uint32 0))) (bin .le (.param 0 .uint32) (.const (.uint32 1000))),
+  bin .le (bin .mul (.result .uint32) (.param 1 .uint32)) (.param 0 .uint32)⟩
+example : share.Obligation (numbers [.num .u32, .num .u32] (.num .u32) [0x12, 0x02, 0x03, 0x5C, 0x2A]) := by sel_program 20
+
+/-- The signed division is another instruction, and an operand of another width no operand. -/
+example : start (numbers [.num .u32, .num .u32] (.num .u32) [0x12, 0x02, 0x03, 0x5C, 0x2A]) [] [.num (.i32 (-2)), .num (.i32 2)] = .inr 2147483647 := by decide +kernel
+example : start (numbers [.int32, .int32] .int32 [0x12, 0x02, 0x03, 0x5B, 0x2A]) [] [.num (.i32 (-2)), .num (.i32 2)] = .inr (-1) := by decide +kernel
+example : start (numbers [.int32, .int32] .int32 [0x12, 0x02, 0x03, 0x5B, 0x2A]) [] [.num (.i32 (-2147483648)), .num (.i32 (-1))] = .inl "threw" := by decide +kernel
+example : start (numbers [.int32, .int32] .int32 [0x12, 0x02, 0x03, 0x5D, 0x2A]) [] [.num (.i32 1), .num (.i32 0)] = .inl "threw" := by decide +kernel
+
 end Selvage.Program.Examples

@@ -4,7 +4,7 @@ using System.Numerics;
 
 namespace Selvage.Frontend.Ir
 {
-    /// <summary>Result of an evaluation: a value or the error state of a checked overflow.</summary>
+    /// <summary>Result of an evaluation: a value or the error state of a checked overflow or a division by zero.</summary>
     public readonly struct IrValue : IEquatable<IrValue>
     {
         private IrValue(bool overflow, IrType type, BigInteger number)
@@ -56,9 +56,10 @@ namespace Selvage.Frontend.Ir
                 case IrKind.Result:
                     return result ?? throw new InvalidOperationException("No result bound.");
                 case IrKind.Widen:
+                case IrKind.WidenUn:
                 {
                     var v = Evaluate(e.Children[0], parameters, result);
-                    return v.IsOverflow ? v : IrValue.Of(IrType.Int64, v.Number);
+                    return v.IsOverflow ? v : IrValue.Of(e.Type, v.Number);
                 }
 
                 case IrKind.Unary:
@@ -117,6 +118,14 @@ namespace Selvage.Frontend.Ir
                         case IrOp.Add: return Fit(e.Type, l.Number + r.Number, e.Checked);
                         case IrOp.Sub: return Fit(e.Type, l.Number - r.Number, e.Checked);
                         case IrOp.Mul: return Fit(e.Type, l.Number * r.Number, e.Checked);
+                        case IrOp.Div:
+                        case IrOp.Rem:
+                            // The smallest signed value by -1 throws in both operations.
+                            var quotient = r.Number.IsZero ? IrValue.Overflow : Fit(e.Type, BigInteger.Divide(l.Number, r.Number), true);
+                            return quotient.IsOverflow || e.Op == IrOp.Div ? quotient : IrValue.Of(e.Type, BigInteger.Remainder(l.Number, r.Number));
+                        case IrOp.BitAnd: return IrValue.Of(e.Type, l.Number & r.Number);
+                        case IrOp.BitOr: return IrValue.Of(e.Type, l.Number | r.Number);
+                        case IrOp.BitXor: return IrValue.Of(e.Type, l.Number ^ r.Number);
                         case IrOp.Eq: return IrValue.Of(l.Number == r.Number);
                         case IrOp.Ne: return IrValue.Of(l.Number != r.Number);
                         case IrOp.Lt: return IrValue.Of(l.Number < r.Number);
@@ -132,13 +141,11 @@ namespace Selvage.Frontend.Ir
             throw new InvalidOperationException("Node not type-checked: " + e.Kind + "/" + e.Op + ".");
         }
 
-        /// <summary>Checked: error state outside the range. Unchecked: modulo 2^width, interpreted as signed.</summary>
+        /// <summary>Checked: error state outside the range. Unchecked: modulo 2^width, brought into the range of the type.</summary>
         private static IrValue Fit(IrType type, BigInteger exact, bool isChecked)
         {
-            var bits = type == IrType.Int32 ? 32 : 64;
-            var min = -(BigInteger.One << (bits - 1));
-            var max = (BigInteger.One << (bits - 1)) - 1;
-            if (exact >= min && exact <= max)
+            var number = IrNumbers.Of(type)!.Value;
+            if (number.Contains(exact))
             {
                 return IrValue.Of(type, exact);
             }
@@ -148,9 +155,9 @@ namespace Selvage.Frontend.Ir
                 return IrValue.Overflow;
             }
 
-            var modulus = BigInteger.One << bits;
+            var modulus = BigInteger.One << number.Bits();
             var wrapped = ((exact % modulus) + modulus) % modulus;
-            return IrValue.Of(type, wrapped > max ? wrapped - modulus : wrapped);
+            return IrValue.Of(type, wrapped > number.Max() ? wrapped - modulus : wrapped);
         }
     }
 }

@@ -686,7 +686,7 @@ public static class VerifyPipeline
         var (parameters, returns, declaringType, method) = ParseSignature(rule.Target.Signature, facts.Enums);
         if (values && parameters is null)
         {
-            return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, int, long, and enums over int or long that the DLL or one next to it declares).");
+            return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The signature contains types outside the released profile (bool, the integer types, and enums that the DLL or one next to it declares).");
         }
 
         if (values && (returns != bound!.Target.Returns || !parameters!.SequenceEqual(bound.Target.Parameters)))
@@ -753,7 +753,7 @@ public static class VerifyPipeline
                 }
 
                 // A rule without a contract ended above, so the types are known here.
-                var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : parameters![i].ToString()).ToList();
+                var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : n == "System.Boolean" ? "Bool" : n["System.".Length..]).ToList();
                 // The rule says nothing about other inputs, and a loop may never end for them.
                 var candidates = Prober.Candidates(bound, rule.Examples, members: Prober.Members(rule.Target.Signature, facts.Enums), code: CodeConstants.Of(image, Token(resolution.Subject))).Where(c => Prober.InDomain(bound, c)).ToList();
                 var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
@@ -776,7 +776,7 @@ public static class VerifyPipeline
             }
             else if (rule.Examples.Count > 0)
             {
-                return evidence with { Observations = new Observations { ExampleConflict = "An example cannot name objects; examples are possible only for methods on bool, int, long and enums." } };
+                return evidence with { Observations = new Observations { ExampleConflict = "An example cannot name objects; examples are possible only for methods on bool, integers and enums." } };
             }
             else if (plan.Program is { } program)
             {
@@ -854,10 +854,10 @@ public static class VerifyPipeline
             try
             {
                 await File.WriteAllTextAsync(question, LeanEmitter.Question(hull), ct).ConfigureAwait(false);
-                var answer = Prober.Suggested(await runner.AskAsync(o.ProofRoot, question, ct).ConfigureAwait(false), bound.Target.Parameters);
+                var answer = Prober.Suggested(await runner.AskAsync(o.ProofRoot, question, ct).ConfigureAwait(false), bound.Target.Declared);
                 if (answer is not null && Prober.InDomain(bound, answer))
                 {
-                    var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : parameters![i].ToString()).ToList();
+                    var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : n == "System.Boolean" ? "Bool" : n["System.".Length..]).ToList();
                     var (outcomes, _) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, [answer], jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
                     if (outcomes is not null && Prober.Judge(bound, parameters!, returns, [], [answer], outcomes).Counterexample is { } found)
                     {
@@ -1327,9 +1327,7 @@ public static class VerifyPipeline
         IrType? Map(string name) => (enums is not null && enums.TryGetValue(name, out var fact) ? fact.Underlying : name) switch
         {
             "System.Boolean" => IrType.Bool,
-            "System.Int32" => IrType.Int32,
-            "System.Int64" => IrType.Int64,
-            _ => null,
+            var integer => IrNumbers.Parse(integer)?.Type(),
         };
         var returns = Map(signature[..space]);
         var inner = signature[(open + 1)..^1];

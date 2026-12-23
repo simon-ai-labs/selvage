@@ -14,9 +14,9 @@ open Lean Meta Elab Tactic
 
 private def hasProduct : Term → Bool
   | .mul (.lit _) b | .mul b (.lit _) => hasProduct b
-  | .mul _ _ => true
-  | .add a b | .sub a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => hasProduct a || hasProduct b
-  | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .flag a | .not a => hasProduct a
+  | .mul _ _ | .quot _ _ => true
+  | .add a b | .sub a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b | .band a b => hasProduct a || hasProduct b
+  | .div a _ | .mod a _ | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .flag a | .not a => hasProduct a
   | .ite p a b => hasProduct p || hasProduct a || hasProduct b
   | _ => false
 
@@ -38,6 +38,11 @@ private partial def integer (w : Nat) (vars : Array Lean.Term) (t : Term) : Macr
   | .add a b => `($(← int a) + $(← int b))
   | .sub a b => `($(← int a) - $(← int b))
   | .mul a b => `($(← int a) * $(← int b))
+  -- Rounded down: without the remainder the division is exact. A constant divisor is positive.
+  | .div a k => `(BitVec.sdiv ($(← int a) - $(← int (.mod a k))) (BitVec.ofNat $width $(quote k.toNat)))
+  | .mod a k => `(BitVec.smod $(← int a) (BitVec.ofNat $width $(quote k.toNat)))
+  | .quot a b => `(BitVec.sdiv $(← int a) $(← int b))
+  | .band a b => `($(← int a) &&& $(← int b))
   | .wrap32 a => `(BitVec.signExtend $width (BitVec.setWidth 32 $(← int a)))
   | .wrap64 a => `(BitVec.signExtend $width (BitVec.setWidth 64 $(← int a)))
   | .uns32 a => `(BitVec.setWidth $width (BitVec.setWidth 32 $(← int a)))

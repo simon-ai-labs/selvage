@@ -1,4 +1,5 @@
 import Selvage.Program.Loop
+import Selvage.Program.Facts
 
 /-!
 # The standard proof about a program (ADR-05)
@@ -6,8 +7,8 @@ import Selvage.Program.Loop
 `sel_program n` proves `Contract.Obligation` for an image. It runs `conditions` and lets the
 kernel check that the result is what that function yields. What is left is linear
 integer arithmetic for `omega`. For a rule that compares two arrays it guesses a `Loop` from the body and does the same with
-`enterLoop` and `aroundLoop`. `n` bounds the number of instructions on one path. There is no search and no other strategy: a statement
-`omega` does not decide stays as an open goal.
+`enterLoop` and `aroundLoop`. `n` bounds the number of instructions on one path. Where `omega` alone does not decide, `sel_ranges` removes the wraps and `sel_facts` adds proven facts about products, quotients and
+bits; there is no other strategy, and a statement that is still undecided stays as an open goal.
 -/
 
 namespace Selvage.Program
@@ -25,6 +26,10 @@ theorem int_lit (n : Int) : E.int (.lit n) = n := by simp only [Env.int]
 theorem int_add (a b : Term) : E.int (.add a b) = E.int a + E.int b := by simp only [Env.int]
 theorem int_sub (a b : Term) : E.int (.sub a b) = E.int a - E.int b := by simp only [Env.int]
 theorem int_mul (a b : Term) : E.int (.mul a b) = E.int a * E.int b := by simp only [Env.int]
+theorem int_div (a : Term) (k : Int) : E.int (.div a k) = E.int a / k := by simp only [Env.int]
+theorem int_mod (a : Term) (k : Int) : E.int (.mod a k) = E.int a % k := by simp only [Env.int]
+theorem int_quot (a b : Term) : E.int (.quot a b) = (E.int a).tdiv (E.int b) := by simp only [Env.int]
+theorem int_band (a b : Term) : E.int (.band a b) = bitAnd (E.int a) (E.int b) := by simp only [Env.int]
 theorem int_wrap32 (a : Term) : E.int (.wrap32 a) = (E.int a + 2147483648) % 4294967296 - 2147483648 := by simp only [Env.int]
 theorem int_wrap64 (a : Term) : E.int (.wrap64 a) = (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808 := by
   simp only [Env.int]
@@ -196,7 +201,12 @@ partial def getList {α : Type} [FromData α] : Data → Option (List α)
   | _ => none
 instance {α : Type} [FromData α] : FromData (List α) := ⟨getList⟩
 
+instance : FromData NumTy := ⟨fun
+  | .node n _ => [(``NumTy.i8, NumTy.i8), (``NumTy.u8, .u8), (``NumTy.i16, .i16), (``NumTy.u16, .u16), (``NumTy.i32, .i32), (``NumTy.u32, .u32),
+      (``NumTy.i64, .i64), (``NumTy.u64, .u64)].lookup n
+  | _ => none⟩
 partial def getKind : Data → Option Kind
+  | .node ``Kind.num [t] => (get t).map .num
   | .node ``Kind.bool _ => some .bool
   | .node ``Kind.int32 _ => some .int32
   | .node ``Kind.int64 _ => some .int64
@@ -233,18 +243,23 @@ instance : FromData Ty := ⟨fun
   | .node ``Ty.bool _ => some .bool
   | .node ``Ty.int32 _ => some .int32
   | .node ``Ty.int64 _ => some .int64
+  | .node ``Ty.uint32 _ => some .uint32
+  | .node ``Ty.uint64 _ => some .uint64
   | _ => none⟩
 instance : FromData Val := ⟨fun
   | .node ``Val.bool [b] => (get b).map .bool
   | .node ``Val.int32 [b] => (get b).map .int32
   | .node ``Val.int64 [b] => (get b).map .int64
+  | .node ``Val.uint32 [b] => (get b).map .uint32
+  | .node ``Val.uint64 [b] => (get b).map .uint64
   | _ => none⟩
 instance : FromData Op1 := ⟨fun
   | .node ``Op1.not _ => some .not
   | .node ``Op1.neg _ => some .neg
   | _ => none⟩
 instance : FromData Op2 := ⟨fun
-  | .node n _ => [(``Op2.add, Op2.add), (``Op2.sub, .sub), (``Op2.mul, .mul), (``Op2.eq, .eq), (``Op2.ne, .ne), (``Op2.lt, .lt), (``Op2.le, .le),
+  | .node n _ => [(``Op2.add, Op2.add), (``Op2.sub, .sub), (``Op2.mul, .mul), (``Op2.div, .div), (``Op2.rem, .rem), (``Op2.bitAnd, .bitAnd),
+      (``Op2.bitOr, .bitOr), (``Op2.bitXor, .bitXor), (``Op2.eq, .eq), (``Op2.ne, .ne), (``Op2.lt, .lt), (``Op2.le, .le),
       (``Op2.gt, .gt), (``Op2.ge, .ge), (``Op2.and, .and), (``Op2.or, .or)].lookup n
   | _ => none⟩
 partial def getExpr : Data → Option Selvage.Expr
@@ -255,6 +270,7 @@ partial def getExpr : Data → Option Selvage.Expr
   | .node ``Selvage.Expr.binary [o, c, a, b] => return .binary (← get o) (← get c) (← getExpr a) (← getExpr b)
   | .node ``Selvage.Expr.cond [c, a, b] => return .cond (← getExpr c) (← getExpr a) (← getExpr b)
   | .node ``Selvage.Expr.widen [a] => return .widen (← getExpr a)
+  | .node ``Selvage.Expr.widenUn [a] => return .widenUn (← getExpr a)
   | _ => none
 instance : FromData Selvage.Expr := ⟨getExpr⟩
 instance : FromData Root := ⟨fun
@@ -288,6 +304,9 @@ instance {n : Nat} : ToExpr (BitVec n) where
 deriving instance ToExpr for Cil.BinOp
 deriving instance ToExpr for Cil.Cond
 deriving instance ToExpr for Cil.Instr
+deriving instance ToExpr for NumTy
+deriving instance ToExpr for NumOp
+deriving instance ToExpr for Shift
 deriving instance ToExpr for Kind
 deriving instance ToExpr for UCond
 deriving instance ToExpr for Instr
@@ -358,14 +377,41 @@ macro "sel_paths" : tactic => `(tactic|
     | intro _
     | apply And.intro)
 
+/-! An arithmetic result that the path keeps in range does not wrap around. `omega` splits every remainder into cases, so a chain of them
+takes it long; these facts remove them one by one. -/
+theorem fits32 {a : Int} (h : -2147483648 ≤ a) (h' : a < 2147483648) : (a + 2147483648) % 4294967296 - 2147483648 = a := by omega
+theorem fits64 {a : Int} (h : -9223372036854775808 ≤ a) (h' : a < 9223372036854775808) :
+    (a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808 = a := by omega
+theorem below {a k : Int} (h : 0 ≤ a) (h' : a < k) : a % k = a := Int.emod_eq_of_lt h h'
+theorem chosen {c : Prop} [Decidable c] {a b : Int} (h : c) : (if c then a else b) = a := ite_eq_left h
+theorem other {c : Prop} [Decidable c] {a b : Int} (h : ¬ c) : (if c then a else b) = b := ite_eq_right h
+
+/-- Removes what does not wrap around on this path, and choices that are decided. -/
+macro "sel_ranges" place:(Parser.Tactic.location)? : tactic => `(tactic| simp (disch := omega) only [↓fits32, ↓fits64, below, chosen, other] $[$place]?)
+
 /-- The conditions as statements about unknown integers, for `omega`. -/
 macro "sel_terms" : tactic => `(tactic| (
-  simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite,
+  simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite,
     true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
     true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
   try sel_unknowns
   sel_paths
-  all_goals try omega))
+  all_goals try omega
+  all_goals first
+    | (sel_kept
+       try sel_ranges at *
+       try omega
+       apply Classical.byContradiction
+       intro _
+       sel_facts
+       first
+         | omega
+         -- A second round: what simplified the operands of a quotient lets the quotient itself be simplified.
+         | (try sel_ranges at *
+            try sel_ranges at *
+            sel_facts
+            omega))
+    | skip))
 
 macro "sel_program " fuel:num : tactic => `(tactic| (
   sel_conditions $fuel

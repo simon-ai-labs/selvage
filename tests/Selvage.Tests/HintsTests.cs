@@ -49,7 +49,7 @@ public sealed class HintsTests
     [TestMethod]
     public void CheckedOperationsAreNamedOnceForTheMethod()
     {
-        var method = Method(Core(0, CilOp.Ldarg), Core(1, CilOp.AddOvf), Core(2, CilOp.Add), Core(3, CilOp.MulOvf), Other(4, ProgramOp.ConvOvfI4), Core(5, CilOp.Ret));
+        var method = Method(Core(0, CilOp.Ldarg), Core(1, CilOp.AddOvf), Core(2, CilOp.Add), Core(3, CilOp.MulOvf), Other(4, ProgramOp.ConvOvf), Core(5, CilOp.Ret));
         CollectionAssert.AreEqual(new[] { 1, 3, 4 }, Hints.Checked(method).ToList());
         var hint = Hints.Of(method, [], o => Place(o, line: o == 4 ? 9 : 7), restricted: true).Single();
         Assert.AreEqual("SEL5002", hint.Code);

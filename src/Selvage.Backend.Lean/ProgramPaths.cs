@@ -113,10 +113,9 @@ public static class ProgramPaths
 
     private static Slot? Shape(ProgramKind kind) => kind.Shape switch
     {
-        ProgramShape.Bool or ProgramShape.Int32 => Slot.I32,
-        ProgramShape.Int64 => Slot.I64,
+        ProgramShape.Bool => Slot.I32,
         ProgramShape.Reference or ProgramShape.Array => Slot.Ref,
-        _ => null,
+        _ => kind.IsInteger ? kind.IsWide ? Slot.I64 : Slot.I32 : null,
     };
 
     private static Slot? Shape(IReadOnlyList<ProgramKind> kinds, long index) => index < kinds.Count ? Shape(kinds[(int)index]) : null;
@@ -177,12 +176,16 @@ public static class ProgramPaths
                 return Store(Shape(method.Locals, i.Operand)) ? Next(1) : null;
             case ProgramOp.Ldnull or ProgramOp.Ldstr:
                 return Next(0, Slot.Ref);
-            case ProgramOp.Neg:
+            case ProgramOp.Neg or ProgramOp.Not:
                 return Top(Slot.I32) || Top(Slot.I64) ? Next(0) : null;
+            case ProgramOp.Num or ProgramOp.NumOvf:
+                return numbers ? Next(2, pair!.Value) : null;
+            case ProgramOp.Shift:
+                return Top(Slot.I32, Slot.I32) || Top(Slot.I64, Slot.I32) ? Next(1) : null;
             case ProgramOp.ConvI4 when Top(Slot.Size):
                 return Next(1, Slot.I32);
-            case ProgramOp.ConvI4 or ProgramOp.ConvOvfI4:
-                return Top(Slot.I32) || Top(Slot.I64) ? Next(1, Slot.I32) : null;
+            case ProgramOp.Conv or ProgramOp.ConvI4 or ProgramOp.ConvOvf:
+                return Top(Slot.I32) || Top(Slot.I64) ? Next(1, i.Operand == 1 ? Slot.I64 : Slot.I32) : null;
             case ProgramOp.CgtUn or ProgramOp.CltUn:
                 return numbers || (pair == Slot.Ref && i.Op == ProgramOp.CgtUn) ? Next(2, Slot.I32) : null;
             case ProgramOp.BgeUn or ProgramOp.BgtUn or ProgramOp.BleUn or ProgramOp.BltUn:

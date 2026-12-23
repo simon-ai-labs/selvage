@@ -51,8 +51,8 @@ public sealed class CheckTests
 
         Assert.AreEqual(0, text.ExitCode, text.ToString());
         Assert.AreEqual(0, build.ExitCode, build.ToString());
-        StringAssert.StartsWith(build.Out, "Selvage: 2 rules proven.");
-        Assert.DoesNotContain("SEL", build.Out.Replace("Selvage", "", StringComparison.Ordinal), "Proven rules produce no build diagnostic.");
+        StringAssert.Contains(build.Out, "Selvage: 2 rules proven.");
+        Assert.DoesNotContain("SEL", build.Out.Replace("Selvage", "", StringComparison.Ordinal).Replace("message SEL5002", "", StringComparison.Ordinal), "Proven rules produce no warning and no error; information is allowed.");
         var result = E2E.ReadResult(outDir);
         Assert.IsTrue(result.Released);
         Assert.IsTrue(result.Results.All(r => r.Status == ResultStatus.Proven));
@@ -213,7 +213,7 @@ public sealed class CheckTests
         Assert.AreEqual(ExitCodes.TechnicalError, missing.ExitCode, missing.ToString());
         StringAssert.Contains(missing.Out, "Release: NO (code 4)");
         Assert.AreEqual(ExitCodes.TechnicalError, foreign.ExitCode, foreign.ToString());
-        StringAssert.StartsWith(foreign.Out, "Selvage: error " + Codes.SubjectMismatch + ": --delivered names the assembly 'Unused'");
+        StringAssert.Contains(foreign.Out, "Selvage: error " + Codes.SubjectMismatch + ": --delivered names the assembly 'Unused'");
         var result = E2E.ReadResult(outDir);
         Assert.IsFalse(result.Released);
         Assert.IsTrue(result.Results.All(r => r.Status == ResultStatus.Proven), "The rules themselves are proven; the unchecked input refuses the release.");

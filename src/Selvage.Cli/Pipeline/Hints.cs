@@ -76,7 +76,7 @@ public static class Hints
     public static IReadOnlyList<int> Checked(ProgramMethod method)
     {
         ArgumentNullException.ThrowIfNull(method);
-        return method.Code.Instructions.Where(i => i is { Op: ProgramOp.ConvOvfI4 } or { Op: ProgramOp.Core, Core: CilOp.AddOvf or CilOp.SubOvf or CilOp.MulOvf }).Select(i => i.Offset).ToList();
+        return method.Code.Instructions.Where(i => i is { Op: ProgramOp.ConvOvf or ProgramOp.NumOvf } or { Op: ProgramOp.Core, Core: CilOp.AddOvf or CilOp.SubOvf or CilOp.MulOvf }).Select(i => i.Offset).ToList();
     }
 
     /// <summary>The statements of the method as the PDB of the DLL records them, or none without a PDB that belongs to it.</summary>

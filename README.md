@@ -154,12 +154,13 @@ A clause may use:
 
 | Kind | Allowed |
 |---|---|
-| Arithmetic | `+`, `-`, `*` and the unary `-`, with `checked` or without; an overflow in a `checked` clause counts as a violation |
+| Arithmetic | `+`, `-`, `*` and the unary `-`, with `checked` or without; an overflow in a `checked` clause counts as a violation. `/` and `%`; a clause that divides by zero counts as a violation |
+| Bits | `&`, `\|`, `^` and `~` on integers and enums |
 | Comparison | `==`, `!=`, `<`, `<=`, `>`, `>=` |
 | Logic | `&&`, `\|\|`, `!`, `?:` |
-| Values | parameters, the result, fields as described above, literals, constants, enum members, and conversions from `int` to `long` and between an enum and its number |
+| Values | parameters, the result, fields as described above, literals, constants, enum members, conversions that keep the number (`int` or `uint` to `long`, `uint` to `ulong`, a smaller type to `int`) and those between an enum and its number |
 
-Everything else is `SEL1001`, for example `/`, `%`, shifts and `&`, `\|`, `^`.
+Everything else is `SEL1001`, for example shifts, `char`, a conversion to a smaller type and the one from `byte` or `ushort` to `uint` or `ulong` (`SEL1006`).
 
 A method with `[Verify]` has at most five parameters, `this` not counted. A static method on values has at least one, and it and its class are at least `internal`; a `private` one is refused (`SEL1009`).
 
@@ -180,7 +181,7 @@ Selvage chooses a strategy by signature and body, never by a method, type or sam
 | `small-range` | Static methods on numbers and `bool` whose types and precondition leave at most 256 inputs, for example `month >= 1 && month <= 12`; the method and those it calls touch no objects | Runs the compiled method in the kernel for every input. Loops, recursion and products are fine here ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 | `program` | Everything else: numbers and enums as parameters or result, instance methods, classes, branches, local variables, `switch`, calls within the assembly, `new`, lambdas made in the method | Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; what is left is linear arithmetic ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
-Outside the automation, where the build reports `SEL3001`: division, loops and recursion over more than a small range (other than the comparison of two arrays with `Spec.SameValues`), and statements about whole event sequences (each single transition is proven). A product of two variables is proven only where the rule needs nothing about it but that it is the same product as in the code; that `a * b` is not negative for `a, b >= 0` stays open.
+Outside the automation, where the build reports `SEL3001`: loops and recursion over more than a small range (other than the comparison of two arrays with `Spec.SameValues`), and statements about whole event sequences (each single transition is proven). About a product of two variables, a quotient and `&` the proof uses a fixed set of proven facts: bounds that follow from the bounds of the operands, `x * (y + z)` as two products, `q * b <= a < q * b + b` for `q = a / b` with `a >= 0` and `b >= 1`. What needs more stays open, for example that swapping the two bytes of a `ushort` swaps them.
 
 The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. Where a proof about numbers stays open, the SAT solver that comes with Lean is asked as well: an input it names is run on the DLL, and only what the DLL confirms is reported. That it names none is never used. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`.
 
@@ -287,11 +288,11 @@ Observations such as examples and the counterexample search can refute a rule bu
 
 - Whatever lies outside the three strategies stays open and blocks the build.
 - Only `net11.0` in Release is verified ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
-- `[Verify]` accepts non-generic static and instance methods with `bool`, `int`, `long`, enums over `int` or `long`, and classes and records of the same assembly. An enum may also come from another assembly whose DLL lies next to the verified one, but not from .NET itself; the evidence is then bound to the bytes of that DLL too. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. A proof about an object covers every value of its fields, also those its constructor would refuse, `null` for every parameter, and two parameters that are the same object.
-- Outside are structs, interfaces, strings, collections, arrays other than parameters of `int`, `long`, enums or sealed classes, `Func` parameters, calls into .NET, type patterns, equality of two records, static fields and exceptions as a result. The full list is in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md). [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
+- `[Verify]` accepts non-generic static and instance methods with `bool`, the integer types from `sbyte` to `ulong`, enums over them, and classes and records of the same assembly. An enum may also come from another assembly whose DLL lies next to the verified one, but not from .NET itself; the evidence is then bound to the bytes of that DLL too. A proof about an enum covers all values of the underlying type, also those without a name, because `(Light)7` is legal C#. A proof about an object covers every value of its fields, also those its constructor would refuse, `null` for every parameter, and two parameters that are the same object.
+- Outside are structs, interfaces, strings, collections, arrays other than parameters of `int`, `long`, enums over them or sealed classes, `Func` parameters, calls into .NET, type patterns, equality of two records, static fields and exceptions as a result. The full list is in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md). [samples/Objects](samples/Objects) shows how such code calls a proven method; the code around it is not proven.
 - A rule at a virtual method is about its own body, not about an override in a subclass.
 - A rule is released only with a proof that its precondition can be met. The input for it comes from a search over trial inputs, so `SEL1003` does not prove that the precondition is contradictory.
-- The CIL model covers `int` and `long` arithmetic, comparisons, branches, local variables, objects, and calls within the assembly. Exception handlers and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
+- The CIL model covers integer arithmetic, bits, shifts and conversions of every width and sign, comparisons, branches, local variables, objects, and calls within the assembly. Exception handlers and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
 - The counterexample search runs the assembly under test in a child process: every `[Verify]` method, also one outside the automation, usually up to 4096 times with inputs its precondition admits, and up to 4096 times more with the constants written in the code, and with whatever that method calls. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
 - The author has not signed the packages; they carry only the repository signature of nuget.org. The open items are listed in [docs/status.md](docs/status.md).
 

@@ -314,13 +314,13 @@ does not reference \code{Selvage.Contracts}.
 A contract is an expression over the parameters, the return value and their instance fields. A property
 counts as its field if it only returns it. References are compared with \code{null} and with
 \code{ReferenceEquals}. A contract may use
-addition, subtraction and multiplication, with \code{checked} or without, comparisons, logical and, or and
-not, the conditional operator, literals, constants and enum members. Division, remainder, shifts and
-bitwise operators are not allowed. A limit that comes from the business belongs into the clause as a literal: a
+addition, subtraction and multiplication, with \code{checked} or without, division, remainder, the bitwise
+operators, comparisons, logical and, or and not, the conditional operator, literals, constants and enum members. Shifts and conversions
+that can change the number are not allowed; a clause that divides by zero counts as violated. A limit that comes from the business belongs into the clause as a literal: a
 constant that rule and code share changes in both at once.
 
 A method has at most five parameters. A static method on values has at least one and is at least
-\code{internal}. Types are \code{bool}, \code{int}, \code{long}, enums over \code{int} or \code{long}, also of
+\code{internal}. Types are \code{bool}, the integer types from \code{sbyte} to \code{ulong}, enums over them, also of
 another assembly that is delivered with it, and classes of the assembly.
 
 The analyzer reports what it cannot bind, at the position in the expression:
@@ -363,8 +363,8 @@ input that the DLL confirms is reported, as \code{SEL2001}. The following stays 
 shown, or \code{SEL1101} if the method is outside the model:
 
 \begin{itemize}
-  \item division, and anything about a product of two variables beyond its equality with the same
-        product;
+  \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands
+        and a few further proven facts;
   \item loops and recursion over more than a small range, except the comparison of two arrays with \code{Spec.SameValues}, calls into .NET and into other assemblies, exception handlers;
   \item structs, interfaces, strings, other arrays, collections and floating point;
   \item statements about whole event sequences. For a workflow, each single transition is

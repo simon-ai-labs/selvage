@@ -76,6 +76,8 @@ def toVal : Ty → Value → Option Val
   | .bool, .num (.i32 b) => if b = 0 then some (.bool false) else if b = 1 then some (.bool true) else none
   | .int32, .num (.i32 b) => some (.int32 b)
   | .int64, .num (.i64 b) => some (.int64 b)
+  | .uint32, .num (.i32 b) => some (.uint32 b)
+  | .uint64, .num (.i64 b) => some (.uint64 b)
   | _, _ => none
 
 /-- A value of another type than `ty`. The expression semantics turns its use into an error. -/
@@ -113,10 +115,18 @@ def Items.read (i : Image) (v : View) (c : Items) : Val :=
 def Contract.read (c : Contract) (i : Image) (v : View) : List Val :=
   c.observe.map (·.read i v) ++ c.items.map (·.read i v)
 
+/-- The type in which a contract reads a slot. C# computes with a narrow integer as `int`. -/
+def NumTy.ty : NumTy → Ty
+  | .u32 => .uint32
+  | .i64 => .int64
+  | .u64 => .uint64
+  | _ => .int32
+
 def resultVal : Option Kind → Option Value → Option Val
   | some .bool, some v => toVal .bool v
   | some .int32, some v => toVal .int32 v
   | some .int64, some v => toVal .int64 v
+  | some (.num t), some v => toVal t.ty v
   | _, _ => none
 
 /-- The object can be what a reference of this class refers to. Its class can be a derived one that the assembly does not
@@ -134,6 +144,7 @@ def HasKind (i : Image) (heap : List Obj) : Kind → Value → Prop
   | .bool, v => v = .num (.i32 0) ∨ v = .num (.i32 1)
   | .int32, v => ∃ b, v = .num (.i32 b)
   | .int64, v => ∃ b, v = .num (.i64 b)
+  | .num t, v => ∃ b, v = .num b ∧ wide b = t.wide ∧ t.slot.1 ≤ signed b ∧ signed b ≤ t.slot.2
   | .ref cls, v => ∃ r, v = .ref r ∧ Refers i heap cls r
   | .array elem, v => ∃ r, v = .ref r ∧ ∀ a, r = some a → ∃ items, heap[a]? = some (.array elem items)
   | .other, _ => True

@@ -80,9 +80,11 @@ Die Regel steht in der Methode, in gewoehnlichem C#:
 | `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` ist der Uebergang eines endlichen Ablaufs. `[Transition]` ergaenzt `[Verify]` nur; ohne `[Verify]` melden die Spec-Aufrufe `SEL1013` |
 | `Spec.State((int s) => ...)`, `Spec.Step(ausdruck)` | gueltige Zustaende und der gewollte Uebergang. `Spec.State` wirkt wie eine Vorbedingung: ueber die uebrigen Zustaende ist nichts bewiesen. Der Startzustand muss gueltig sein (`SEL1014`), und `Spec.Step` darf aus einem gueltigen Zustand nicht in einen ausgeschlossenen fuehren (`SEL1015`) |
 
-In einer Klausel erlaubt sind `+`, `-`, `*` und das Vorzeichen (mit und ohne `checked`), Vergleiche, `&&`, `||`, `!`, `?:`,
-Parameter, Ergebnis, Felder, Literale, Konstanten, Enum-Werte und die Umwandlung von `int` nach `long` sowie zwischen
-Enum und Zahl. Alles andere ist `SEL1001`, zum Beispiel `/`, `%`, Schiebeoperationen und `&`, `|`, `^`.
+In einer Klausel erlaubt sind `+`, `-`, `*` und das Vorzeichen (mit und ohne `checked`), `/`, `%`, `&`, `|`, `^`, `~`, Vergleiche, `&&`, `||`, `!`, `?:`,
+Parameter, Ergebnis, Felder, Literale, Konstanten, Enum-Werte und Umwandlungen, die die Zahl erhalten (`int` oder `uint`
+nach `long`, `uint` nach `ulong`, kleinere Typen nach `int`), sowie zwischen Enum und Zahl. Alles andere ist `SEL1001`, zum
+Beispiel Schiebeoperationen und `char`; eine Umwandlung in einen kleineren Typ ist `SEL1006`. Teilen durch null in einer
+Klausel gilt als Verletzung.
 
 Eine Methode mit `[Verify]` hat hoechstens fuenf Parameter (`this` zaehlt nicht mit). Eine statische Methode ueber Werte hat
 mindestens einen und ist samt ihrer Klasse mindestens `internal`; eine private wird abgelehnt (`SEL1009`).
@@ -190,8 +192,8 @@ dem ein Beweis erzeugt werden kann.
 - Was ausserhalb der drei Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
   der offene Beweise durchlaesst, gibt es nicht.
 - Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
-- Das CIL-Modell umfasst Arithmetik mit `int` und `long`, Vergleiche, Spruenge, lokale Variablen, Objekte und
-  Aufrufe innerhalb der Assembly. Ausserhalb liegen Structs, Interfaces, Strings, Collections, Arrays ausser Parametern aus `int`, `long`, Enums oder versiegelten Klassen,
+- Das CIL-Modell umfasst Arithmetik, Bits, Schiebeoperationen und Umwandlungen aller Ganzzahltypen, Vergleiche, Spruenge, lokale Variablen, Objekte und
+  Aufrufe innerhalb der Assembly. Ausserhalb liegen Structs, Interfaces, Strings, Collections, Arrays ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen,
   `Func`-Parameter, Aufrufe in .NET, Typmuster, der Vergleich zweier Records, statische Felder,
   Ausnahmebehandlung und Gleitkomma (vollstaendige Liste in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)), ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
 - Ein Beweis ueber ein Objekt gilt fuer alle Werte seiner Felder, auch fuer solche, die der Konstruktor ablehnt, fuer

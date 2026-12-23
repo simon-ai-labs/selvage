@@ -66,6 +66,15 @@ with every method, constructor, override and lambda it can reach in the same ass
   `bv_decide` as a statement about bit vectors (`Selvage.Program.Oracle`), for at most 20 seconds. The input in its answer is run on the DLL; the
   translation is not proven, and neither a wrong nor a missing answer can change more than the time a run takes. Rules about
   objects are not asked about. `bv_decide` never proves a rule: it rests on an axiom that `SEL4008` rejects.
+- **Integers.** A number on the evaluation stack is a 32-bit or 64-bit word without a sign; the instruction decides how it is read
+  (ECMA-335 III.1.1). `Kind.num` names the width and sign of a parameter or field, and a smaller one is cut and extended when it is
+  stored (I.12.1). In a contract a `sbyte`, `byte`, `short` or `ushort` is its `int`, as in C#. `/` and `%` are errors for the divisor 0 and for
+  the smallest number by -1; the runtime throws in both cases, for `%` too.
+- **Facts beyond linear arithmetic.** `omega` knows no product of two variables. `sel_facts` (`Program/Facts.lean`) adds facts about each such
+  term, each of them a theorem: bounds of a product from the bounds of its factors, two products with a common factor in order,
+  sums as factors, `q * b <= a < q * b + b` for a quotient with `a >= 0` and `b >= 1`, and for `&` that the result does not exceed an operand and
+  that disjoint bits add up. `sel_ranges` removes a wrap whose operand provably stays in range. Both only add proven
+  hypotheses or rewrite by theorems, so they can leave a goal open and never close a wrong one.
 - **Strategy.** Finite cases keep the strategies `bool-cases` and `transition-cases` of ADR-04. If the types and the precondition
   leave at most 256 inputs of a static method on numbers, `small-range` runs the program in the kernel for each of them
   (`Selvage.Program.byCases`). Lean computes the ranges from the precondition itself (`span`), and `run_free` shows that a program without
@@ -94,7 +103,7 @@ Each step is usable by itself, keeps all tests green, and ends with the full acc
 | Step | Result for the user | Size |
 |---|---|---|
 | 0 | Methods behind a static constructor or module initialiser are no longer proven (done) | small |
-| 1 | `enum` parameters and results, over all values, also undefined ones (done, for enums over `int` and `long`, also of another assembly that is delivered with it); rule ids that include type and parameters (done); a Roslyn that reads C# 14 and 15 (done) | small |
+| 1 | `enum` parameters and results, over all values, also undefined ones (done, for enums over every integer type, also of another assembly that is delivered with it); rule ids that include type and parameters (done); a Roslyn that reads C# 14 and 15 (done) | small |
 | 2 | Local variables, `switch`, patterns over values (done) | medium |
 | 3 | Instance methods and record parameters that read fields and properties (done) | medium |
 | 4 | Calls to methods of the same assembly (done) | large |
@@ -154,6 +163,7 @@ reproduced with Selvage.
   - delegates: as parameters or in fields of a parameter, of another type than `Action`, `Func` or one of the assembly, or
     to a method of another assembly; local functions that capture variables;
   - patterns: type patterns (`is Money m`), equality of two records;
-  - numbers: anything about a product of two variables beyond its equality with the same product, division, bitwise operations on integers;
+  - numbers: about a product of two variables, a quotient by a variable and `&`, `|`, `^` only what follows from the facts below; a quotient whose
+    dividend can be negative or whose divisor can be below 1; floating point, `char`, `decimal`;
   - state: static fields, static constructors, a module initialiser, explicit field layout, `SkipLocalsInit`.
 - **Overrides.** A rule at a virtual method is about its own body, not about an override in a subclass.

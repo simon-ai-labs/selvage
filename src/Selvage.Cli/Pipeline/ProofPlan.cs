@@ -41,7 +41,7 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
         }
 
         var values = bound.Target.IsScalar ? Witness.Values(bound, examples ?? [], image, methodToken, enums) : null;
-        if (bound.Target.IsScalar && source.AutoProof is { } proof && CilExtractor.Extract(image, methodToken).Extraction is { Decoding.Method: { } method } single
+        if (bound.Target.IsScalar && source.AutoProof is { } proof && Cil(bound.Target) && CilExtractor.Extract(image, methodToken).Extraction is { Decoding.Method: { } method } single
             && CilPaths.Invalid(method, bound.Target.Parameters.Select(Width).ToList(), Width(bound.Target.Returns)) is null)
         {
             return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble, Witness.Scalar(bound, values)), proof.Strategy, null, null);
@@ -50,7 +50,7 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
         var compares = bound.Observed.Any(o => o.Kind == IrObservationKind.Items);
         var named = bound.Observed.Concat(bound.Observed.SelectMany(o => o.Entries)).SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
         var program = ProgramExtractor.Extract(image, methodToken, named.Values,
-            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => e.Value.Underlying == "System.Int64" ? ProgramKind.Int64 : ProgramKind.Int32, StringComparer.Ordinal), compares);
+            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares);
         if (program.Image is not { } read)
         {
             return new ProofPlan(null, "", program.Unsupported, null);
@@ -91,13 +91,15 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
         };
     }
 
+    /// <summary>The model of a single method knows <c>bool</c>, <c>int</c> and <c>long</c>.</summary>
+    private static bool Cil(IrTarget target) => target.Declared.Append(target.Result).All(s => s.Number is null or IrNumber.Int32 or IrNumber.Int64);
+
     private static CilWidth Width(IrType type) => type == IrType.Int64 ? CilWidth.W64 : CilWidth.W32;
 
     private static bool Fits(IrSlot slot, ProgramKind kind) => slot.Scalar switch
     {
         IrType.Bool => kind.Shape == ProgramShape.Bool,
-        IrType.Int32 => kind.Shape == ProgramShape.Int32,
-        IrType.Int64 => kind.Shape == ProgramShape.Int64,
-        _ => slot.Element is { } element ? kind.Shape == ProgramShape.Array && Fits(element, kind.Element) : kind.Shape == ProgramShape.Reference && kind.Class != 0,
+        null => slot.Element is { } element ? kind.Shape == ProgramShape.Array && Fits(element, kind.Element) : kind.Shape == ProgramShape.Reference && kind.Class != 0,
+        _ => kind.Shape.ToString() == slot.Number.ToString(),
     };
 }

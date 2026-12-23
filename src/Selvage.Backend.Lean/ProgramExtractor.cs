@@ -556,7 +556,7 @@ public static class ProgramExtractor
             PrimitiveTypeCode.Int32 => ProgramKind.Int32,
             PrimitiveTypeCode.Int64 => ProgramKind.Int64,
             PrimitiveTypeCode.String or PrimitiveTypeCode.Object => ProgramKind.Object,
-            _ => ProgramKind.Other,
+            _ => ProgramKind.Integer(typeCode.ToString()) ?? ProgramKind.Other,
         };
 
         public ProgramKind GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind)

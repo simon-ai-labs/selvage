@@ -103,7 +103,11 @@ namespace Selvage.Frontend.Emit
         /// </summary>
         public static string ProgramContract(IrRule rule, Func<string, string> classToken, Func<IrField, string> fieldToken)
         {
-            string Kind(IrSlot slot) => slot.Element is { } element ? ".array (" + Kind(element) + ")" : slot.Scalar is { } scalar ? "." + scalar.ToString().ToLowerInvariant() : ".ref (some " + classToken(slot.Name) + ")";
+            string Kind(IrSlot slot) => slot.Element is { } element ? ".array (" + Kind(element) + ")" : slot.Scalar is { } scalar ? Number(slot.Number, scalar) : ".ref (some " + classToken(slot.Name) + ")";
+            string Number(IrNumber? number, IrType scalar)
+                => number is { } n && n != IrNumber.Int32 && n != IrNumber.Int64
+                    ? ".num ." + (n.IsSigned() ? "i" : "u") + n.Bits().ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : "." + scalar.ToString().ToLowerInvariant();
             string Place(IrPlace p) => "⟨" + (p.Root == IrPlace.ResultRoot ? ".result" : ".arg " + p.Root.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 + ", [" + string.Join(", ", p.Fields.Select(fieldToken)) + "], " + (p.Old ? "true" : "false") + "⟩";
             string Observation(IrObservation o)
@@ -161,6 +165,8 @@ namespace Selvage.Frontend.Emit
                 case IrType.Bool: return "Selvage.Ty.bool";
                 case IrType.Int32: return "Selvage.Ty.int32";
                 case IrType.Int64: return "Selvage.Ty.int64";
+                case IrType.UInt32: return "Selvage.Ty.uint32";
+                case IrType.UInt64: return "Selvage.Ty.uint64";
                 default: throw new ArgumentOutOfRangeException(nameof(type));
             }
         }
@@ -184,13 +190,16 @@ namespace Selvage.Frontend.Emit
                     sb.Append("(Selvage.Expr.unary Selvage.Op1.").Append(IrJsonWriter.OpName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');
                     break;
                 case IrKind.Binary:
-                    sb.Append("(Selvage.Expr.binary Selvage.Op2.").Append(IrJsonWriter.OpName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');
+                    sb.Append("(Selvage.Expr.binary Selvage.Op2.").Append(BinaryName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');
                     break;
                 case IrKind.Cond:
                     sb.Append("(Selvage.Expr.cond\n");
                     break;
                 case IrKind.Widen:
                     sb.Append("(Selvage.Expr.widen\n");
+                    break;
+                case IrKind.WidenUn:
+                    sb.Append("(Selvage.Expr.widenUn\n");
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(e));
@@ -202,6 +211,9 @@ namespace Selvage.Frontend.Emit
                 sb.Append(i == e.Children.Count - 1 ? ")" : "\n");
             }
         }
+
+        private static string BinaryName(IrOp op)
+            => op == IrOp.BitAnd ? "bitAnd" : op == IrOp.BitOr ? "bitOr" : op == IrOp.BitXor ? "bitXor" : IrJsonWriter.OpName(op);
 
         private static string Value(IrExpr e)
         {
@@ -217,7 +229,7 @@ namespace Selvage.Frontend.Emit
 
             var number = BigInteger.Parse(e.Value!, System.Globalization.CultureInfo.InvariantCulture);
             // Literals in the width of the type: non-negative ones directly, negative ones as a negation.
-            var ctor = e.Type == IrType.Int32 ? "int32" : "int64";
+            var ctor = e.Type.ToString().ToLowerInvariant();
             var literal = number.Sign < 0
                 ? "(-" + BigInteger.Negate(number).ToString(System.Globalization.CultureInfo.InvariantCulture) + ")"
                 : number.ToString(System.Globalization.CultureInfo.InvariantCulture);

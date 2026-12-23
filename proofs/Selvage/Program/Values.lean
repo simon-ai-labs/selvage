@@ -179,6 +179,47 @@ theorem logic_sound {op : Cil.BinOp} {a b p q r : Term} (ha : a.asFlag = some p)
     cases op <;> simp only [logic, Option.some.injEq, reduceCtorEq] at h <;> subst h <;>
     simp [Cil.binop, int_mkFlag, Env.prop, ha, hb, hp, hq]
 
+/-! ### Bits -/
+
+theorem in65_of32 {n : Int} (h : In32 n) : In65 n := by unfold In32 at h; unfold In65; omega
+theorem in65_of64 {n : Int} (h : In64 n) : In65 n := by unfold In64 at h; unfold In65; omega
+
+theorem extend_eq {v : Nat} (x : BitVec v) : BitVec.ofInt 65 x.toInt = x.signExtend 65 := rfl
+theorem bitAnd_toInt {v : Nat} (hv : v ≤ 65) (x y : BitVec v) : (x &&& y).toInt = bitAnd x.toInt y.toInt := by
+  unfold bitAnd; rw [extend_eq, extend_eq, ← BitVec.signExtend_and, BitVec.toInt_signExtend_of_le hv]
+theorem bitOr_toInt {v : Nat} (hv : v ≤ 65) (x y : BitVec v) : (x ||| y).toInt = bitOr x.toInt y.toInt := by
+  unfold bitOr; rw [extend_eq, extend_eq, ← BitVec.signExtend_or, BitVec.toInt_signExtend_of_le hv]
+theorem bitXor_toInt {v : Nat} (hv : v ≤ 65) (x y : BitVec v) : (x ^^^ y).toInt = bitXor x.toInt y.toInt := by
+  unfold bitXor; rw [extend_eq, extend_eq, ← BitVec.signExtend_xor, BitVec.toInt_signExtend_of_le hv]
+
+theorem bit_sound32 {op : Cil.BinOp} {a b r : Term} (ha : In32 (E.int a)) (hb : In32 (E.int b)) (h : bitTerm op a b = some r) :
+    Cil.binop op (.i32 (BitVec.ofInt 32 (E.int a))) (.i32 (BitVec.ofInt 32 (E.int b))) = .ok (.i32 (BitVec.ofInt 32 (E.int r))) ∧ In32 (E.int r) := by
+  have ea := toInt_ofInt32 ha; have eb := toInt_ofInt32 hb
+  cases op <;> simp only [bitTerm, Option.some.injEq, reduceCtorEq] at h <;> subst h
+  · have e : E.int (a.mkBand b) = (BitVec.ofInt 32 (E.int a) &&& BitVec.ofInt 32 (E.int b)).toInt := by
+      rw [bitAnd_toInt (by omega), ea, eb, int_mkBand E (in65_of32 ha) (in65_of32 hb)]
+    rw [e, BitVec.ofInt_toInt]; exact ⟨rfl, in32_toInt _⟩
+  · have e : E.int (a.mkBor b) = (BitVec.ofInt 32 (E.int a) ||| BitVec.ofInt 32 (E.int b)).toInt := by
+      rw [bitOr_toInt (by omega), ea, eb, int_mkBor E (in65_of32 ha) (in65_of32 hb)]
+    rw [e, BitVec.ofInt_toInt]; exact ⟨rfl, in32_toInt _⟩
+  · have e : E.int (a.mkBxor b) = (BitVec.ofInt 32 (E.int a) ^^^ BitVec.ofInt 32 (E.int b)).toInt := by
+      rw [bitXor_toInt (by omega), ea, eb, int_mkBxor E (in65_of32 ha) (in65_of32 hb)]
+    rw [e, BitVec.ofInt_toInt]; exact ⟨rfl, in32_toInt _⟩
+
+theorem bit_sound64 {op : Cil.BinOp} {a b r : Term} (ha : In64 (E.int a)) (hb : In64 (E.int b)) (h : bitTerm op a b = some r) :
+    Cil.binop op (.i64 (BitVec.ofInt 64 (E.int a))) (.i64 (BitVec.ofInt 64 (E.int b))) = .ok (.i64 (BitVec.ofInt 64 (E.int r))) ∧ In64 (E.int r) := by
+  have ea := toInt_ofInt64 ha; have eb := toInt_ofInt64 hb
+  cases op <;> simp only [bitTerm, Option.some.injEq, reduceCtorEq] at h <;> subst h
+  · have e : E.int (a.mkBand b) = (BitVec.ofInt 64 (E.int a) &&& BitVec.ofInt 64 (E.int b)).toInt := by
+      rw [bitAnd_toInt (by omega), ea, eb, int_mkBand E (in65_of64 ha) (in65_of64 hb)]
+    rw [e, BitVec.ofInt_toInt]; exact ⟨rfl, in64_toInt _⟩
+  · have e : E.int (a.mkBor b) = (BitVec.ofInt 64 (E.int a) ||| BitVec.ofInt 64 (E.int b)).toInt := by
+      rw [bitOr_toInt (by omega), ea, eb, int_mkBor E (in65_of64 ha) (in65_of64 hb)]
+    rw [e, BitVec.ofInt_toInt]; exact ⟨rfl, in64_toInt _⟩
+  · have e : E.int (a.mkBxor b) = (BitVec.ofInt 64 (E.int a) ^^^ BitVec.ofInt 64 (E.int b)).toInt := by
+      rw [bitXor_toInt (by omega), ea, eb, int_mkBxor E (in65_of64 ha) (in65_of64 hb)]
+    rw [e, BitVec.ofInt_toInt]; exact ⟨rfl, in64_toInt _⟩
+
 theorem binop_sound {n : Nat} {op : Cil.BinOp} {a b : SVal} {k : SVal → VC} (hv : a.Ok E n) (hu : b.Ok E n)
     (h : (binopVC op a b k).holds E) :
     ∃ v, binop op (a.den E) (b.den E) = .ok (v.den E) ∧ v.Ok E n ∧ (k v).holds E := by
@@ -265,29 +306,114 @@ theorem binop_sound {n : Nat} {op : Cil.BinOp} {a b : SVal} {k : SVal → VC} (h
     rw [den_flag _ (Cil.test (E.int a < E.int b)) (by simp [Cil.test])]
     simp only [SVal.den, binop, Cil.binop, toInt_ofInt64 hv, toInt_ofInt64 hu]; rfl
   · split at h
-    · rename_i p q hp hq
-      split at h
-      · rename_i r hr
+    · rename_i r hf
+      unfold flagTerm at hf
+      split at hf
+      · rename_i p q hp hq
         refine ⟨_, ?_, ?_, h⟩
         rotate_left
         · exact in32_flag r
-        simp only [SVal.den, binop, logic_sound hp hq hr]; rfl
+        simp only [SVal.den, binop, logic_sound hp hq hf]; rfl
+      · cases hf
+    · split at h
+      · rename_i r hr
+        obtain ⟨e, ok⟩ := bit_sound32 hv hu hr
+        exact ⟨_, by simp only [SVal.den, binop, e]; rfl, (show SVal.Ok E n (.i32 r) from ok), h⟩
       · exact h.elim
+  · split at h
+    · rename_i r hr
+      obtain ⟨e, ok⟩ := bit_sound64 hv hu hr
+      exact ⟨_, by simp only [SVal.den, binop, e]; rfl, (show SVal.Ok E n (.i64 r) from ok), h⟩
     · exact h.elim
   · exact h.elim
+
+/-! ### Every width and sign -/
+
+/-- `a` is the number on the stack with this signed reading. -/
+theorem num_sound {n : Nat} {v : SVal} {w : Bool} {t : Term} (hv : v.Ok E n) (h : v.num = some (w, t)) :
+    ∃ a, v.den E = .num a ∧ wide a = w ∧ signed a = E.int t ∧ unsigned a = E.int (t.unsigned w) := by
+  cases v <;> simp only [SVal.num, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl⟩ := h
+  · exact ⟨_, rfl, rfl, toInt_ofInt32 hv, by simp only [unsigned, Term.unsigned, Bool.false_eq_true, ite_false, int_mkUns32, toNat_ofInt32]⟩
+  · exact ⟨_, rfl, rfl, toInt_ofInt64 hv, by simp only [unsigned, Term.unsigned, ite_true, int_mkUns64, toNat_ofInt64]⟩
+
+theorem low_sound (n : Nat) (w : Bool) (t : Term) : (t.low w).den E = .num (bits w (E.int t)) ∧ (t.low w).Ok E n := by
+  cases w
+  · simp only [Term.low, bits, Bool.false_eq_true, ite_false, SVal.den, SVal.Ok, int_mkWrap32, ofInt32_wrap, true_and]
+    unfold In32; omega
+  · simp only [Term.low, bits, ite_true, SVal.den, SVal.Ok, int_mkWrap64, ofInt64_wrap, true_and]
+    unfold In64; omega
+
+theorem fits_sound (w : Bool) (t : Term) : E.prop (t.fits w) ↔ signedRange w (E.int t) = true := by
+  cases w <;> simp [Term.fits, signedRange, In32, In64]
+
+theorem numTerm_sound {op : NumOp} {w : Bool} {a b : Term} {x y : Cil.SVal} (hx : wide x = w) (hy : wide y = w) (ha : signed x = E.int a)
+    (hb : signed y = E.int b) (hua : unsigned x = E.int (a.unsigned w)) (hub : unsigned y = E.int (b.unsigned w))
+    (h : E.prop (numTerm op w a b).1) : numOp op x y = .ok (bits w (E.int (numTerm op w a b).2)) := by
+  have zero (t : Term) : E.prop (t.mkEq (.lit 0)).mkNot ↔ E.int t ≠ 0 := by rw [prop_mkNot, prop_mkEq]; simp [Env.int]
+  have range (t : Term) (h : E.prop ((Term.mkLe (.lit 0) t).mkAnd (Term.mkLt t (.lit (if w then 18446744073709551616 else 4294967296))))) :
+      unsignedRange w (E.int t) = true := by
+    rw [prop_mkAnd, prop_mkLe, prop_mkLt] at h
+    simpa [unsignedRange, Env.int] using h
+  unfold numOp
+  rw [hx, hy, ha, hb, hua, hub]
+  cases op <;> simp only [numTerm] at h ⊢
+  · have := range _ h; rw [int_mkAdd] at this ⊢; simp only [this, ite_true]
+  · have := range _ h; rw [int_mkSub] at this ⊢; simp only [this, ite_true]
+  · have := range _ h; rw [int_mkMul] at this ⊢; simp only [this, ite_true]
+  · rw [prop_mkAnd, zero, fits_sound, int_mkQuot] at h
+    simp only [h.1, h.2, ite_true, ite_false, int_mkQuot]
+  · rw [zero] at h; simp only [h, ite_true, ite_false, int_mkQuot]
+  · rw [prop_mkAnd, zero, fits_sound, int_mkQuot] at h
+    simp only [h.1, h.2, ite_true, ite_false, int_mkRem]
+  · rw [zero] at h; simp only [h, ite_true, ite_false, int_mkRem]
+
+theorem shiftTerm_sound {op : Shift} {w : Bool} {a : Term} {x : Cil.SVal} {n : Nat} (hx : wide x = w) (ha : signed x = E.int a)
+    (hua : unsigned x = E.int (a.unsigned w)) (hn : n < if w then 64 else 32) :
+    shiftOp op x n = some (bits w (E.int (shiftTerm op w a n))) := by
+  unfold shiftOp
+  rw [hx, ha, hua, ite_eq_left hn]
+  cases op <;> simp [shiftTerm, Env.int]
+
+theorem convertTerm_sound (to : NumTy) {w : Bool} {a : Term} {x : Cil.SVal} (ha : signed x = E.int a)
+    (hua : unsigned x = E.int (a.unsigned w)) : convert to x = bits to.wide (E.int (convertTerm to w a)) := by
+  unfold convert convertTerm
+  rw [int_mkWrapTo]; split <;> simp [ha, hua]
 
 /-! ## Slots -/
 
 theorem accept_sound {k : Kind} {v : SVal} {ok : Term} (h : acceptTerm k v = some ok) (hp : E.prop ok) :
     k.accepts (v.den E) = true := by
   unfold acceptTerm at h
-  split at h <;> simp only [Option.some.injEq, reduceCtorEq] at h
+  split at h <;> try simp only [Option.some.injEq, reduceCtorEq] at h
   · rename_i t
     have : E.int t = 0 ∨ E.int t = 1 := by
       subst h; split at hp
       · rename_i p hf; rcases asFlag_int E hf with ⟨_, h⟩ | ⟨_, h⟩ <;> simp [h]
       · simpa [Env.prop, Env.int] using hp
     rcases this with h | h <;> simp [SVal.den, Kind.accepts, h]
+  · rfl
+  · rfl
+  · rename_i t u
+    split at h <;> cases h
+    rename_i hw
+    have hw : t.wide = false := by simpa using hw
+    have full (hs : t.slot = NumTy.slot .i32) (b : BitVec 32) : t.slot.1 ≤ b.toInt ∧ b.toInt ≤ t.slot.2 := by
+      rw [hs]; have := in32_toInt b; unfold In32 at this; simp only [NumTy.slot, NumTy.range]; omega
+    have small (h : t.slot.1 ≤ E.int u ∧ E.int u ≤ t.slot.2) : t.slot.1 ≤ (BitVec.ofInt 32 (E.int u)).toInt ∧ (BitVec.ofInt 32 (E.int u)).toInt ≤ t.slot.2 := by
+      rw [toInt_ofInt32]; exact h
+      cases t <;> simp only [NumTy.wide, reduceCtorEq] at hw <;> simp only [NumTy.slot, NumTy.range] at h <;> unfold In32 <;> omega
+    simp only [SVal.den, Kind.accepts, hw, Bool.not_false, Bool.true_and, decide_eq_true_eq]
+    split at hp
+    · rename_i h; rcases h with h | h
+      · exact full h _
+      · exact small (within_sound E h)
+    · exact small ((prop_between E _ _).mp hp)
+  · rename_i t u
+    split at h <;> cases h
+    rename_i hw
+    have := in64_toInt (BitVec.ofInt 64 (E.int u)); unfold In64 at this
+    simp only [SVal.den, Kind.accepts, hw, Bool.true_and, decide_eq_true_eq]
+    cases t <;> simp only [NumTy.wide, reduceCtorEq] at hw <;> simp only [NumTy.slot, NumTy.range] <;> omega
   all_goals rfl
 
 theorem acceptAll_sound {ks : List Kind} {vs : List SVal} {ok : Term} (h : acceptAllTerm ks vs = some ok) (hp : E.prop ok) :
@@ -305,9 +431,11 @@ theorem acceptAll_sound {ks : List Kind} {vs : List SVal} {ok : Term} (h : accep
       simp [acceptAll, accept_sound h1 hp.1, ih h2 hp.2]
 
 theorem den_szero (k : Kind) : (szero k).den E = k.zero := by
-  cases k <;> simp [szero, SVal.den, Kind.zero, Env.int]
+  cases k <;> simp only [szero, Kind.zero] <;> try split
+  all_goals simp [SVal.den, Env.int]
 theorem ok_szero (k : Kind) (n : Nat) : (szero k).Ok E n := by
-  cases k <;> simp [szero, SVal.Ok, Env.int, In32, In64]
+  cases k <;> simp only [szero] <;> try split
+  all_goals simp [SVal.Ok, Env.int, In32, In64]
 
 /-! ## The path -/
 
