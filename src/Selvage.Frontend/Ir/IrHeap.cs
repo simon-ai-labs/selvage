@@ -17,6 +17,9 @@ namespace Selvage.Frontend.Ir
         public int Id { get; }
         public string Type { get; }
         public Dictionary<IrField, object?> Fields { get; } = new Dictionary<IrField, object?>();
+
+        /// <summary>The entries, if the object is an array.</summary>
+        public List<object?>? Items { get; set; }
     }
 
     /// <summary>What a rule about objects can see of one call.</summary>
@@ -58,9 +61,30 @@ namespace Selvage.Frontend.Ir
                     return first is IrValue value ? value : IrValue.Overflow;
                 case IrObservationKind.IsNull:
                     return IrValue.Of(first is null);
+                case IrObservationKind.Items:
+                    return TryFind(observation.Other!, out var right) ? Compare(observation, first as IrObject, right as IrObject) : IrValue.Overflow;
                 default:
                     return TryFind(observation.Other!, out var second) ? IrValue.Of((first as IrObject)?.Id == (second as IrObject)?.Id) : IrValue.Overflow;
             }
+        }
+
+        private static IrValue Compare(IrObservation observation, IrObject? left, IrObject? right)
+        {
+            if (left is null || right is null)
+            {
+                return IrValue.Of(left is null && right is null);
+            }
+
+            if (left.Items is null || right.Items is null)
+            {
+                return IrValue.Overflow;
+            }
+
+            return IrValue.Of(left.Items.Count == right.Items.Count && left.Items.Zip(right.Items, (x, y) =>
+            {
+                var entries = Entered(new[] { x, y });
+                return IrEvaluator.Evaluate(observation.Equal!, observation.Entries.Select(entries.Read).ToList(), null).IsTrue;
+            }).All(same => same));
         }
 
         private bool TryFind(IrPlace place, out object? value)

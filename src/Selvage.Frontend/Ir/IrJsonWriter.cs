@@ -77,11 +77,23 @@ namespace Selvage.Frontend.Ir
             sb.Append('\n').Append(pad).Append('}');
         }
 
-        /// <summary>An observation: kind, type and one or two places.</summary>
+        /// <summary>An observation: kind, type and one or two places; for two arrays also what makes two entries the same.</summary>
         private static string Observation(IrObservation o)
             => "{\"o\": " + Quote(o.Kind.ToString().ToLowerInvariant()) + ", \"t\": " + Quote(o.Type.ToString()) + ", \"p\": ["
                 + string.Join(", ", o.Places.Select(p => "{\"root\": " + (p.Root == IrPlace.ResultRoot ? "\"result\"" : p.Root.ToString(System.Globalization.CultureInfo.InvariantCulture))
-                    + ", \"fields\": [" + string.Join(", ", p.Fields.Select(f => Quote(f.ToString()))) + "], \"old\": " + (p.Old ? "true" : "false") + "}")) + "]}";
+                    + ", \"fields\": [" + string.Join(", ", p.Fields.Select(f => Quote(f.ToString()))) + "], \"old\": " + (p.Old ? "true" : "false") + "}")) + "]" + Entries(o) + "}";
+
+        private static string Entries(IrObservation o)
+        {
+            if (o.Equal is null)
+            {
+                return "";
+            }
+
+            var sb = new StringBuilder(", \"observe\": [" + string.Join(", ", o.Entries.Select(Observation)) + "], \"equal\": ");
+            WriteExpr(sb, o.Equal);
+            return sb.ToString();
+        }
 
         /// <summary>An expression on one line. Keys: k, t, then node-specific.</summary>
         public static void WriteExpr(StringBuilder sb, IrExpr e)

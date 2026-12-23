@@ -21,7 +21,7 @@ public static class ObjectProber
     /// <summary>More inputs than this are not looked at to find those the precondition admits.</summary>
     private const int MaxLooked = 100_000;
 
-    /// <summary>An object with the fields that matter. A reference is written <c>#n</c>, the position of its object, or <c>null</c>.</summary>
+    /// <summary>An object with the fields that matter, or an array with its entries, each under its index. A reference is written <c>#n</c>, the position of its object, or <c>null</c>.</summary>
     public sealed record Cell(string Type, Dictionary<string, string> Fields);
 
     /// <summary>One input: all objects, and the arguments with <c>this</c> first.</summary>
@@ -41,17 +41,30 @@ public static class ObjectProber
         foreach (var line in lines.Skip(1))
         {
             var input = JsonSerializer.Deserialize<Input>(line)!;
-            var made = input.Objects.Select(o => Concrete(assembly, o.Type)).ToList();
-            if (made.Contains(null))
+            var made = input.Objects.Select(o => IsArray(o.Type) ? null : Concrete(assembly, o.Type)).ToList();
+            if (made.Zip(input.Objects).Any(m => m.First is null && !IsArray(m.Second.Type)))
             {
                 results.WriteLine(JsonSerializer.Serialize(new Output(false, null, "", [])));
                 continue;
             }
 
-            var objects = made.Select(t => RuntimeHelpers.GetUninitializedObject(t!)).ToList();
+            // An array is only ever an argument, and the parameter says of what type.
+            object Create(int index) => made[index] is { } type ? RuntimeHelpers.GetUninitializedObject(type)
+                : Array.CreateInstance(types[input.Arguments.IndexOf(Reference(index)) - (method.IsStatic ? 0 : 1)].GetElementType()!, input.Objects[index].Fields.Count);
+            var objects = made.Select((_, i) => Create(i)).ToList();
             object? Value(Type type, string text) => text == Null ? null : text[0] == '#' ? objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] : Prober.Parse(type, text);
             foreach (var (at, cell) in objects.Zip(input.Objects).ToList())
             {
+                if (at is Array array)
+                {
+                    foreach (var (index, text) in cell.Fields)
+                    {
+                        array.SetValue(Value(array.GetType().GetElementType()!, text), int.Parse(index, System.Globalization.CultureInfo.InvariantCulture));
+                    }
+
+                    continue;
+                }
+
                 foreach (var (name, text) in cell.Fields)
                 {
                     fields[name].SetValue(at, Value(fields[name].FieldType, text));
@@ -90,13 +103,20 @@ public static class ObjectProber
                     objects.Add(value);
                 }
 
-                return "#" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return Reference(index);
             }
 
             var returned = method.ReturnType == typeof(void) ? "void" : Text(result);
             var after = new List<Cell>();
             for (var i = 0; i < objects.Count; i++)
             {
+                // Entries only of the arrays that were passed: the contract reads no others.
+                if (i < made.Count && objects[i] is Array array)
+                {
+                    after.Add(new Cell(input.Objects[i].Type, Enumerable.Range(0, array.Length).ToDictionary(Index, at => Text(array.GetValue(at)))));
+                    continue;
+                }
+
                 after.Add(new Cell(objects[i].GetType().FullName!.Replace('+', '/'),
                     fields.Where(f => f.Value.DeclaringType!.IsInstanceOfType(objects[i])).ToDictionary(f => f.Key, f => Text(f.Value.GetValue(objects[i])))));
             }
@@ -106,6 +126,12 @@ public static class ObjectProber
 
         return true;
     }
+
+    private static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal);
+
+    private static string Index(int at) => at.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string Reference(int index) => "#" + Index(index);
 
     private static FieldInfo FieldOf(Assembly assembly, string name)
     {
@@ -131,10 +157,18 @@ public static class ObjectProber
         public required ProgramKind Kind { get; init; }
         public IrField? Field { get; init; }
         public List<Slot> Fields { get; } = [];
+
+        /// <summary>For an array its type as the signature names it; <see cref="Fields"/> are then the entries of the longest one.</summary>
+        public string? Array { get; init; }
         public List<string> Choices { get; } = [];
     }
 
     private const string New = "new";
+
+    /// <summary>The longest array tried: long enough to leave out the first, the last or every second entry.</summary>
+    private const int MaxLength = 3;
+
+    private static string NewArray(int length) => $"new[{Index(length)}]";
 
     private static IrField FieldName(ProgramField field)
     {
@@ -192,8 +226,26 @@ public static class ObjectProber
             return slot;
         }
 
+        // The entries of both arrays are filled as deep as their comparison reads.
+        Slot Entries(string path, ProgramKind kind, string type, int root)
+        {
+            var slot = new Slot { Path = path, Kind = kind, Array = type };
+            slot.Choices.AddRange(Enumerable.Range(0, MaxLength + 1).Select(NewArray).Reverse());
+            slot.Choices.Add(Null);
+            slot.Choices.AddRange(all.Where(s => s.Array == type).Select(s => s.Path));
+            all.Add(slot);
+            var below = rule.Observed.Where(o => o.Kind == IrObservationKind.Items)
+                .SelectMany(o => o.Entries.SelectMany(e => e.Places).Where(p => o.Places.ElementAt(p.Root).Root == root)).ToList();
+            for (var i = 0; i < MaxLength; i++)
+            {
+                slot.Fields.Add(Add($"{path}[{Index(i)}]", kind.Element, null, 0, below));
+            }
+
+            return slot;
+        }
+
         var parameters = image.Methods.First(m => m.Token == image.Entry).Parameters;
-        return (parameters.Select((k, i) => Add(names[i], k, null, 0, read.Where(p => p.Root == i).ToList())).ToList(), all);
+        return (parameters.Select((k, i) => k.Shape == ProgramShape.Array ? Entries(names[i], k, rule.Target.Arguments[i].Name, i) : Add(names[i], k, null, 0, read.Where(p => p.Root == i).ToList())).ToList(), all);
     }
 
     /// <summary>An input as objects of the contract and as the text for the child process, with the choices that made it.</summary>
@@ -219,6 +271,12 @@ public static class ObjectProber
         };
         foreach (var (at, cell) in objects.Zip(cells))
         {
+            if (IsArray(cell.Type))
+            {
+                at.Items = Enumerable.Range(0, cell.Fields.Count).Select(i => Value(cell.Fields[Index(i)])).ToList();
+                continue;
+            }
+
             foreach (var (name, text) in cell.Fields)
             {
                 var separator = name.IndexOf("::", StringComparison.Ordinal);
@@ -262,24 +320,25 @@ public static class ObjectProber
             {
                 var value = values[slot];
                 candidate.Choices.Add((slot.Path, value, slot.Field, root));
-                if (value != New)
+                var length = slot.Array is null ? -1 : Enumerable.Range(0, MaxLength + 1).FirstOrDefault(n => value == NewArray(n), -1);
+                if (value != New && length < 0)
                 {
                     // Another place: only if there is an object of its own.
-                    return slot.Kind.Shape != ProgramShape.Reference || value == Null ? value : indices.GetValueOrDefault(value);
+                    return slot.Kind.Shape is not (ProgramShape.Reference or ProgramShape.Array) || value == Null ? value : indices.GetValueOrDefault(value);
                 }
 
-                var index = "#" + cells.Count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var index = Reference(cells.Count);
                 indices[slot.Path] = index;
-                var cell = new Cell(classes[slot.Kind.Class], []);
+                var cell = new Cell(slot.Array ?? classes[slot.Kind.Class], []);
                 cells.Add(cell);
-                foreach (var field in slot.Fields)
+                foreach (var (field, at) in slot.Fields.Take(length < 0 ? slot.Fields.Count : length).Select((f, i) => (f, i)))
                 {
                     if (Place(field, root) is not { } content)
                     {
                         return null;
                     }
 
-                    cell.Fields[field.Field!.ToString()] = content;
+                    cell.Fields[field.Field?.ToString() ?? Index(at)] = content;
                 }
 
                 return index;
@@ -316,6 +375,19 @@ public static class ObjectProber
             foreach (var value in all.SelectMany(s => s.Choices).Distinct(StringComparer.Ordinal).ToList())
             {
                 Try(i => all[i].Choices.Contains(value) ? value : all[i].Choices[0]);
+            }
+
+            // Two long arrays hardly ever agree by chance: start with equal ones and change one place at a time.
+            if (all.Exists(s => s.Array is not null))
+            {
+                for (var changed = 0; changed < all.Count; changed++)
+                {
+                    foreach (var value in all[changed].Choices.Skip(1))
+                    {
+                        var at = changed;
+                        Try(i => i == at ? value : all[i].Choices[0]);
+                    }
+                }
             }
         }
 

@@ -164,7 +164,15 @@ theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Fie
       refine ⟨by simp only [locClass, hf, hloc]; exact href, ?_⟩
       simp only [locElem, hf]; intro k h; cases h
     · simp only [Env.prop, Env.int]; cases E.loc (.field l f) <;> simp [number] <;> omega
-  · exact h.elim
+  · rename_i e hkind; rw [hkind] at hk; obtain ⟨r, hr, harr⟩ := hk
+    have hloc : E.loc (.field l f) = r := by simp only [Env.loc, hs, hr, Value.address]
+    refine ⟨.loc (.field l f), w', same.1, same.2, by simp [SVal.den, hloc, hr], fun _ => ?_, h cong2 ?_⟩
+    · obtain ⟨t', o', k'⟩ := fd
+      cases hkind
+      refine ⟨?_, ?_⟩
+      · simp only [locClass, hf, hloc]; intro a ha; obtain ⟨items, hi⟩ := harr a ha; exact ⟨_, hi, trivial⟩
+      · simp only [locElem, hf, hloc, Option.some.injEq]; rintro k rfl; exact harr
+    · simp only [Env.prop, Env.int]; cases E.loc (.field l f) <;> simp [number] <;> omega
   · exact h.elim
 
 theorem readOld_sound (hE : E.world.Ok E.image) {l : Loc} {a f n : Nat} {fd : Field} {exact : Option Nat} {types : List Nat}

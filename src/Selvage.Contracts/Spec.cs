@@ -79,7 +79,8 @@ namespace Selvage
         /// <summary>
         /// Only in Requires or Ensures. Compare the stored instance fields of two sealed objects
         /// recursively, including private fields. Two null references match. Use Old on either
-        /// operand for its entry state. This marker has no runtime implementation.
+        /// operand for its entry state. Two array parameters match if both are null, or if they have the
+        /// same length and matching entries at every position. This marker has no runtime implementation.
         /// </summary>
         public static bool SameValues<T>(T? left, T? right) where T : class
             => throw new InvalidOperationException("Spec.SameValues belongs in a Selvage contract.");

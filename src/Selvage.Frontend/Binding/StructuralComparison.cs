@@ -22,7 +22,38 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            return Expand(call.TargetMethod.TypeArguments[0], left, right);
+            return call.TargetMethod.TypeArguments[0] is IArrayTypeSymbol array ? Entries(array.ElementType) : Expand(call.TargetMethod.TypeArguments[0], left, right);
+
+            // Two entries are compared like two arguments of a rule of their own.
+            IrExpr? Entries(ITypeSymbol type)
+            {
+                if (IsArray(left) && IsArray(right))
+                {
+                    var (observations, indices) = (_observations, _indices);
+                    (_observations, _indices) = (new List<IrObservation>(), new Dictionary<IrObservation, int>());
+                    var equal = Expand(type, new IrPlace(0, new IrField[0], left.Old), new IrPlace(1, new IrField[0], right.Old));
+                    var entries = _observations;
+                    (_observations, _indices) = (observations, indices);
+                    if (equal is null)
+                    {
+                        return null;
+                    }
+
+                    var comparison = IrObservation.Items(left, right, entries, equal);
+                    if (_observations.TrueForAll(o => o.Kind != IrObservationKind.Items || o.Equals(comparison)))
+                    {
+                        return Observe(comparison);
+                    }
+
+                    Unsupported(call.Syntax, "a second pair of arrays; a rule compares at most one");
+                    return null;
+                }
+
+                Unsupported(call.Syntax, "Spec.SameValues on arrays that are not parameters of the method");
+                return null;
+            }
+
+            bool IsArray(IrPlace place) => place.Fields.Count == 0 && place.Root != IrPlace.ResultRoot && _target.Arguments[place.Root].Element != null;
 
             IrExpr? Expand(ITypeSymbol type, IrPlace a, IrPlace b)
             {

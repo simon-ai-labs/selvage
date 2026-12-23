@@ -39,9 +39,10 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
             return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble), proof.Strategy, null, null);
         }
 
-        var named = bound.Observed.SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
+        var compares = bound.Observed.Any(o => o.Kind == IrObservationKind.Items);
+        var named = bound.Observed.Concat(bound.Observed.SelectMany(o => o.Entries)).SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
         var program = ProgramExtractor.Extract(image, methodToken, named.Values,
-            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => e.Value.Underlying == "System.Int64" ? ProgramKind.Int64 : ProgramKind.Int32, StringComparer.Ordinal));
+            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => e.Value.Underlying == "System.Int64" ? ProgramKind.Int64 : ProgramKind.Int32, StringComparer.Ordinal), compares);
         if (program.Image is not { } read)
         {
             return new ProofPlan(null, "", program.Unsupported, null);
@@ -72,7 +73,7 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
             return new ProofPlan(null, "", null, uncovered, read);
         }
 
-        var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);
+        var classes = slots.Where(s => s.First.IsReference).GroupBy(s => s.First.Element?.Name ?? s.First.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Second.Class, StringComparer.Ordinal);
         var contract = LeanEmitter.ProgramContract(bound, name => ProgramText.Token(classes[name]), field => ProgramText.Token(program.Named[named[field]]));
         return new ProofPlan(LeanEmitter.ProgramHull(bound, ProgramText.Section(program, bound.Target.Signature), contract, program.Fuel), ProgramStrategy, null, null, read)
         {
@@ -87,6 +88,6 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
         IrType.Bool => kind.Shape == ProgramShape.Bool,
         IrType.Int32 => kind.Shape == ProgramShape.Int32,
         IrType.Int64 => kind.Shape == ProgramShape.Int64,
-        _ => kind.Shape == ProgramShape.Reference && kind.Class != 0,
+        _ => slot.Element is { } element ? kind.Shape == ProgramShape.Array && Fits(element, kind.Element) : kind.Shape == ProgramShape.Reference && kind.Class != 0,
     };
 }

@@ -156,7 +156,7 @@ def aroundLoop (c : Contract) (p : Program) (fuel : Nat) (L : Loop) : VC :=
     | some (a, b) =>
       let run := fun (same : Term) (w : SWorld) => runToVC c.params p L.head fuel ⟨m, code, L.args, L.locals, [], L.head⟩ w
         (arriveVC L m code (.add .index (.lit 1)) same) (returnVC c p args)
-      .assume known (assumeAll L.facts (.assume (.and (.le (.lit 0) .index) (.lt .index (.lit 2147483648)))
+      .assume known (assumeAll L.facts (.assume (.and (.le (.lit 0) .index) (.and (.lt .index (.lit 2147483648)) (.and (.le .index (.len (.arg a))) (.le .index (.len (.arg b))))))
         (.assume (lengthTerm (.arg a)) (.assume (lengthTerm (.arg b)) (.assume (sameKnown a b) (
           branch (.and (.lt .index (.len (.arg a))) (.lt .index (.len (.arg b)))) ⟨[], [], [], learnAll [] L.facts, []⟩ fun inside w =>
             if inside then entriesVC c.params p it a b w fun same w => .assume (.or same sameFalse) (run same w)
@@ -699,10 +699,10 @@ theorem loop_sound {c : Contract} {p : Program} (fuel : Nat) (L : Loop)
   -- The loop.
   have hloop : ∀ code, assoc p.codes p.image.entry = some code → ∀ n (g : Frame) (u : World),
       (∃ i J, u = W ∧ g = (SFrame.mk m code L.args L.locals [] L.head).den (E i J) ∧ (SFrame.mk m code L.args L.locals [] L.head).Ok (E i J) 0 ∧
-        i < 2147483648 ∧ (∀ t ∈ L.facts, (E i J).prop t) ∧ F.Before it a b i ∧ n = (F.items (F.loc (.arg a))).length - i) → Returns p Q g u := by
+        i < 2147483648 ∧ (i ≤ (F.items (F.loc (.arg a))).length ∧ i ≤ (F.items (F.loc (.arg b))).length) ∧ (∀ t ∈ L.facts, (E i J).prop t) ∧ F.Before it a b i ∧ n = (F.items (F.loc (.arg a))).length - i) → Returns p Q g u := by
     intro code hcode
     refine loop_rule _ ?_
-    rintro n g u ⟨i, J, rfl, rfl, hfr, hlt, hfacts, hbef, rfl⟩
+    rintro n g u ⟨i, J, rfl, rfl, hfr, hlt, ⟨hia, hib⟩, hfacts, hbef, rfl⟩
     have h := around (E i J)
     unfold aroundLoop at h
     rw [hstart, hm, hcode, hitems] at h
@@ -717,7 +717,7 @@ theorem loop_sound {c : Contract} {p : Program} (fuel : Nat) (L : Loop)
           obtain ⟨xs, hxs⟩ := hk k (by simp only [locElem]; rw [show (E i J).params = c.params from rfl, hp]) r hq
           rw [items_eq rfl hxs]; have := (hW.arrays r k xs hxs).1; omega
       simp only [lengthTerm, Env.prop]; simp only [Env.int]; omega
-    replace h := h (by simp only [Env.prop]; simp only [Env.int]; have : (E i J).index = i := rfl; omega) (lens a ka (arrA i J) hpa) (lens b kb (arrB i J) hpb) (sameKnown_holds (hs i J))
+    replace h := h (by simp only [Env.prop]; simp only [Env.int]; have e1 : (E i J).index = i := rfl; have e2 : (E i J).items ((E i J).loc (.arg a)) = F.items (F.loc (.arg a)) := rfl; have e3 : (E i J).items ((E i J).loc (.arg b)) = F.items (F.loc (.arg b)) := rfl; rw [e1, e2, e3]; omega) (lens a ka (arrA i J) hpa) (lens b kb (arrB i J) hpb) (sameKnown_holds (hs i J))
     have hp1 : PathOk (E i J) (learnAll [] L.facts) := learnAll_sound (by intro e he; cases he) hfacts
     obtain ⟨inside, w2, hsame, hpath, hb, h⟩ := branch_sound hp1 h
     have hr3 : Rep (E i J) w2 u := (initial_rep hp1).same hsame hpath
@@ -725,19 +725,19 @@ theorem loop_sound {c : Contract} {p : Program} (fuel : Nat) (L : Loop)
     simp only [Env.prop] at hb
     simp only [Env.int] at hb
     have finish {goal : Term} {w3 : SWorld} (hr : Rep (E i J) w3 u) (hf : (SFrame.mk m code L.args L.locals [] L.head).Ok (E i J) w3.news.length)
-        (hstep : (E i J).prop goal → i < (F.items (F.loc (.arg a))).length ∧ i < 2147483647 ∧ F.Before it a b (i + 1))
+        (hstep : (E i J).prop goal → i < (F.items (F.loc (.arg a))).length ∧ i < (F.items (F.loc (.arg b))).length ∧ i < 2147483647 ∧ F.Before it a b (i + 1))
         (h : (runToVC c.params p L.head fuel ⟨m, code, L.args, L.locals, [], L.head⟩ w3
           (arriveVC L m code (.add .index (.lit 1)) goal) (returnVC c p vs)).holds (E i J)) :
         Returns p Q ((SFrame.mk m code L.args L.locals [] L.head).den (E i J)) u ∨ ∃ m' g' u', m' < (F.items (F.loc (.arg a))).length - i ∧
           (∃ i' J', u' = u ∧ g' = (SFrame.mk m code L.args L.locals [] L.head).den (E i' J') ∧ (SFrame.mk m code L.args L.locals [] L.head).Ok (E i' J') 0 ∧
-            i' < 2147483648 ∧ (∀ t ∈ L.facts, (E i' J').prop t) ∧ F.Before it a b i' ∧ m' = (F.items (F.loc (.arg a))).length - i') ∧
+            i' < 2147483648 ∧ (i' ≤ (F.items (F.loc (.arg a))).length ∧ i' ≤ (F.items (F.loc (.arg b))).length) ∧ (∀ t ∈ L.facts, (E i' J').prop t) ∧ F.Before it a b i' ∧ m' = (F.items (F.loc (.arg a))).length - i') ∧
           Reaches p ((SFrame.mk m code L.args L.locals [] L.head).den (E i J)) u g' u' := by
       rcases runTo_sound (E := E i J) rfl hW L.head fuel hr hf h with ⟨n, r, W', hrun, r', w', rfl, hr', hro, hk⟩ | ⟨g, w', W', hreach, hr', hg, hk⟩
       · exact .inl ⟨n, _, W', hrun, post i J hr' hro hk⟩
       · right
         obtain ⟨rfl, hgoal, hfacts', J', hden', hok'⟩ := arrival i J (j := i + 1) (by simp only [Env.int]; simp [E]) hr' hg hk
-        obtain ⟨s1, s2, s3⟩ := hstep hgoal
-        refine ⟨_, _, _, ?_, ⟨i + 1, J', rfl, hden', hok', by omega, fun t ht => ?_, s3, rfl⟩, hreach⟩
+        obtain ⟨s1, s1', s2, s3⟩ := hstep hgoal
+        refine ⟨_, _, _, ?_, ⟨i + 1, J', rfl, hden', hok', by omega, ⟨by omega, by omega⟩, fun t ht => ?_, s3, rfl⟩, hreach⟩
         · omega
         · exact (term_fixed (E i J) (i + 1) J' t (hfacts' t ht).1).2.mpr (hfacts' t ht).2
     cases inside
@@ -760,7 +760,7 @@ theorem loop_sound {c : Contract} {p : Program} (fuel : Nat) (L : Loop)
       have h2 : i < (F.items (F.loc (.arg b))).length := by exact_mod_cast h2
       simp only [ite_true] at h
       obtain ⟨t, w3, x, y, gx, gy, ht, hsame', hr4, h⟩ := entriesVC_sound (E := E i J) rfl hW hr3 (arrA i J) (arrB i J) h1 h2 h
-      refine finish hr4 (by rw [hsame'.news]; exact hfr') (fun hg => ⟨h1, ?_, ?_⟩) (h ?_)
+      refine finish hr4 (by rw [hsame'.news]; exact hfr') (fun hg => ⟨h1, h2, ?_, ?_⟩) (h ?_)
       · have := lens a ka (arrA i J) hpa
         simp only [lengthTerm, Env.prop] at this
         simp only [Env.int] at this
@@ -791,7 +791,7 @@ theorem loop_sound {c : Contract} {p : Program} (fuel : Nat) (L : Loop)
         · cases hf
       · cases hf
     rw [hfm.1] at hden' hok'
-    refine .of_reaches hreach (hloop _ hfm.2 _ _ _ ⟨0, J', rfl, hden', hok', by omega, fun t ht => ?_, fun k _ _ hk => absurd hk (by omega), rfl⟩)
+    refine .of_reaches hreach (hloop _ hfm.2 _ _ _ ⟨0, J', rfl, hden', hok', by omega, ⟨Nat.zero_le _, Nat.zero_le _⟩, fun t ht => ?_, fun k _ _ hk => absurd hk (by omega), rfl⟩)
     exact (term_fixed F 0 J' t (hfacts' t ht).1).2.mpr (hfacts' t ht).2
 
 theorem loop_obligation {c : Contract} {body : Image} (p : Program) (fuel : Nat) (L : Loop) (hload : load body = some p)

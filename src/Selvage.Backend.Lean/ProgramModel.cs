@@ -10,12 +10,15 @@ public enum ProgramShape
     /// <summary>A reference; <see cref="ProgramKind.Class"/> names its class where the assembly defines it.</summary>
     Reference,
 
+    /// <summary>A one-dimensional array; <see cref="ProgramKind.Element"/> is the type of its entries.</summary>
+    Array,
+
     /// <summary>A type the model does not describe. Such a value is never read or written.</summary>
     Other,
 }
 
 /// <summary>The type of a parameter, local variable, field or result.</summary>
-public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0)
+public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, ProgramShape Entries = default)
 {
     public static ProgramKind Bool => new(ProgramShape.Bool);
     public static ProgramKind Int32 => new(ProgramShape.Int32);
@@ -27,6 +30,12 @@ public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0)
 
     /// <summary>A reference to an object of this class of the assembly.</summary>
     public static ProgramKind Of(int token) => new(ProgramShape.Reference, token);
+
+    /// <summary>An array of <paramref name="element"/>, which is no array itself.</summary>
+    public static ProgramKind ArrayOf(ProgramKind element) => new(ProgramShape.Array, element.Class, element.Shape);
+
+    /// <summary>The type of the entries of an array.</summary>
+    public ProgramKind Element => new(Entries, Class);
 }
 
 /// <summary>An instance field that the program or its contract uses.</summary>
@@ -94,6 +103,10 @@ public enum ProgramOp
     Callvirt,
     Ldftn,
     Throw,
+    Ldlen,
+    LdelemI4,
+    LdelemI8,
+    LdelemRef,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>

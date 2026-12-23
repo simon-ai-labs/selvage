@@ -13,7 +13,8 @@ public sealed record ProgramAnalysis(string? Invalid, string? Uncovered, int Fue
 /// Follows every path through every method of a program. The check of the stack is that of
 /// <c>Selvage.Program.Program.valid</c> in <c>proofs/Selvage/Program/Paths.lean</c>. It is not trusted: Lean checks
 /// the same as part of the obligation, and here the reason gets a name. The rest decides whether the symbolic
-/// execution ends: a loop or a recursion would have no bound.
+/// execution ends: a loop or a recursion would have no bound. Only a rule that compares two arrays says what every pass of a loop
+/// keeps (ADR-10), and then the method itself may have one.
 /// </summary>
 public static class ProgramPaths
 {
@@ -26,6 +27,7 @@ public static class ProgramPaths
         I64,
         Ref,
         Code,
+        Size,
     }
 
     private sealed record Flow(ProgramMethod Method, IReadOnlyDictionary<int, ProgramInstruction> Code, IReadOnlyDictionary<int, IReadOnlyList<int>> Successors);
@@ -35,7 +37,8 @@ public static class ProgramPaths
         public ProgramAnalysis Analysis { get; } = new(invalid, uncovered, 0);
     }
 
-    public static ProgramAnalysis Analyze(ProgramImage image)
+    /// <param name="loops">Whether the method itself may jump back.</param>
+    public static ProgramAnalysis Analyze(ProgramImage image, bool loops = false)
     {
         ArgumentNullException.ThrowIfNull(image);
         try
@@ -52,7 +55,7 @@ public static class ProgramPaths
             }
 
             var paths = new Dictionary<int, long>();
-            return Count(image, flows, image.Entry, paths, []) > MaxPaths
+            return Count(image, flows, image.Entry, paths, [], loops) > MaxPaths
                 ? new ProgramAnalysis(null, $"the method has more than {Text(MaxPaths)} paths", 0)
                 : new ProgramAnalysis(null, null, image.Methods.Sum(m => m.Code.Instructions.Count));
         }
@@ -112,7 +115,7 @@ public static class ProgramPaths
     {
         ProgramShape.Bool or ProgramShape.Int32 => Slot.I32,
         ProgramShape.Int64 => Slot.I64,
-        ProgramShape.Reference => Slot.Ref,
+        ProgramShape.Reference or ProgramShape.Array => Slot.Ref,
         _ => null,
     };
 
@@ -158,7 +161,7 @@ public static class ProgramPaths
                     CilOp.Pop => stack.Length > 0 ? Next(1) : null,
                     CilOp.ConvI8 => Top(Slot.I32) || Top(Slot.I64) ? Next(1, Slot.I64) : null,
                     CilOp.Br => [((int)i.Operand, stack)],
-                    CilOp.Brfalse or CilOp.Brtrue => stack.Length > 0 && !Top(Slot.Code) ? Branch(1) : null,
+                    CilOp.Brfalse or CilOp.Brtrue => stack.Length > 0 && !Top(Slot.Code) && !Top(Slot.Size) ? Branch(1) : null,
                     CilOp.Beq or CilOp.Bne => numbers || pair == Slot.Ref ? Branch(2) : null,
                     CilOp.Bge or CilOp.Bgt or CilOp.Ble or CilOp.Blt => numbers ? Branch(2) : null,
                     CilOp.Ret => method.Returns is null ? (stack.Length == 0 ? [] : null) : stack.Length == 1 && Store(Shape(method.Returns.Value)) ? [] : null,
@@ -176,6 +179,8 @@ public static class ProgramPaths
                 return Next(0, Slot.Ref);
             case ProgramOp.Neg:
                 return Top(Slot.I32) || Top(Slot.I64) ? Next(0) : null;
+            case ProgramOp.ConvI4 when Top(Slot.Size):
+                return Next(1, Slot.I32);
             case ProgramOp.ConvI4 or ProgramOp.ConvOvfI4:
                 return Top(Slot.I32) || Top(Slot.I64) ? Next(1, Slot.I32) : null;
             case ProgramOp.CgtUn or ProgramOp.CltUn:
@@ -192,6 +197,10 @@ public static class ProgramPaths
                 return Next(0, Slot.Ref);
             case ProgramOp.Stsfld:
                 return Top(Slot.Ref) ? Next(1) : null;
+            case ProgramOp.Ldlen:
+                return Top(Slot.Ref) ? Next(1, Slot.Size) : null;
+            case ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef:
+                return Top(Slot.Ref, Slot.I32) ? Next(2, i.Op switch { ProgramOp.LdelemI4 => Slot.I32, ProgramOp.LdelemI8 => Slot.I64, _ => Slot.Ref }) : null;
             case ProgramOp.Ldftn:
                 return Next(0, Slot.Code);
             case ProgramOp.Throw:
@@ -261,7 +270,7 @@ public static class ProgramPaths
     }
 
     /// <summary>The number of paths through a method and everything it calls, at most one more than the limit.</summary>
-    private static long Count(ProgramImage image, Dictionary<int, Flow> flows, int method, Dictionary<int, long> known, HashSet<int> running)
+    private static long Count(ProgramImage image, Dictionary<int, Flow> flows, int method, Dictionary<int, long> known, HashSet<int> running, bool loops)
     {
         if (known.TryGetValue(method, out var count))
         {
@@ -271,12 +280,13 @@ public static class ProgramPaths
         var flow = flows[method];
         running.Add(method);
         var paths = new Dictionary<int, long>();
-        foreach (var offset in InOrder(flow))
+        foreach (var offset in InOrder(flow, loops))
         {
             var i = flow.Code[offset];
-            var after = flow.Successors[offset].Sum(o => paths[o]);
+            // After a jump back the next pass starts; the proof looks at one.
+            var after = flow.Successors[offset].Sum(o => paths.GetValueOrDefault(o, 1));
             paths[offset] = Math.Min(MaxPaths + 1, Math.Max(after, 1) * Called(image, i).Select(c =>
-                !running.Contains(c.Method) ? Count(image, flows, c.Method, known, running)
+                !running.Contains(c.Method) ? Count(image, flows, c.Method, known, running, false)
                     : c.Open ? 1
                     : throw new Stop(null, $"{flow.Method.Name} calls {flows[c.Method].Method.Name} again before that ends; recursion is not covered")).DefaultIfEmpty(1).Sum());
         }
@@ -309,7 +319,7 @@ public static class ProgramPaths
     }
 
     /// <summary>The reachable offsets, every one after all that can follow it. A branch back to an offset on the way is a loop.</summary>
-    private static List<int> InOrder(Flow flow)
+    private static List<int> InOrder(Flow flow, bool loops)
     {
         var order = new List<int>();
         var done = new Dictionary<int, bool>();
@@ -325,7 +335,7 @@ public static class ProgramPaths
 
             if (done.TryGetValue(at.Offset, out var finished))
             {
-                if (!finished)
+                if (!finished && !loops)
                 {
                     throw new Stop(null, $"{flow.Method.Name} contains a loop; loops are not covered");
                 }
