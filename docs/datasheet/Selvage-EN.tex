@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{23\,Dec\,2026}
+\docdate{23\,Dec\,2026, revision 2}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -364,17 +364,23 @@ shown, or \code{SEL1101} if the method is outside the model:
 \begin{itemize}
   \item division, and anything about a product of two variables beyond its equality with the same
         product;
-  \item loops other than the comparison of two arrays or lists, recursion, calls into .NET (except \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create} and \code{Enumerable.SequenceEqual}) and into other assemblies, exception handlers;
+  \item loops other than the comparison of two arrays or lists, recursion, calls into .NET (except \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, and \code{Enumerable.Reverse} on two \code{int} arrays) and into other assemblies, exception handlers;
   \item structs, interfaces, strings, other arrays and collections, and floating point;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.
 \end{itemize}
 
 Outside the model, reported as \code{SEL1101} or already in the contract, are structs, interfaces,
-strings, collections, \code{Func} parameters, calls into .NET, type patterns, equality of two records,
+strings, other collections, \code{Func} parameters, other calls into .NET, type patterns, equality of two records,
 static fields and exceptions as a result. The full list is in
 \repodoc{adr/ADR-05-objects-enums-lambdas.md}; arrays and lists are described in \repodoc{adr/ADR-10-arrays-and-loops.md}
-and \repodoc{adr/ADR-12-lists-comparers-any-order.md}.
+and \repodoc{adr/ADR-12-lists-comparers-any-order.md}, the comparison of two reversed arrays in
+\repodoc{adr/ADR-13-finite-traversal.md}.
+
+For \code{Spec.SameValues} on objects the tool compares the names and types of all stored fields in
+the contract with those in the DLL, private ones included. A difference is \code{SEL1101}. That the
+methods of .NET behave as their sources say is an assumption. The proof file records the hashes of
+the CoreLib and LINQ files of the runtime that ran the verification.
 
 \begin{labswarn}[Open means blocked]
 Whatever the automation does not cover stays open and is reported as open. An open proof blocks
@@ -385,7 +391,7 @@ the build exactly like a refuted one.
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (sixteen), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (seven),
+(six), \code{samples/Programs} (sixteen), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -745,7 +751,7 @@ public static long ApplyDiscount(long amount, long discount)
   \item Whatever lies outside the three strategies stays open and blocks the build.
   \item Only \code{net11.0} in Release is verified.
   \item \code{SEL1003} rests on a search over trial inputs, not on a proof of unsatisfiability.
-  \item Loops other than the comparison of two arrays or lists, structs, strings, collections, calls into .NET and floating point are not covered.
+  \item Loops other than the comparison of two arrays or lists, structs, strings, other collections, other calls into .NET and floating point are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
   \item The author has not signed the packages; they carry the repository signature of nuget.org.
   \item A required rule is protected by a file in the project; there is no approval authority
