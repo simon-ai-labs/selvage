@@ -15,11 +15,11 @@ public static class Manifests
         if (expected is null) return actual is null;
         if (actual is null || expected.Count != actual.Count) return false;
 #if REFUTED
-        // The first position is never looked at.
-        for (var i = 1; i < expected.Count; i++)
+        const int first = 1; // The first position is never looked at.
 #else
-        for (var i = 0; i < expected.Count; i++)
+        const int first = 0;
 #endif
+        for (var i = first; i < expected.Count; i++)
         {
             if (!Comparison.SameLine(expected[i], actual[i])) return false;
         }
