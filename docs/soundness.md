@@ -53,7 +53,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   wrong rules about given bytes have no proof. It also proves that a method the path check accepts never gets
   stuck in the model; that the runtime accepts it too is tested, not proven. The laws were written by the authors of the model; the counterexample search runs the same method on the real runtime.
 - **The program model has fewer checks than the CIL model.** It takes arithmetic, comparisons and constants from the CIL model.
-  References, fields, calls, `new`, virtual calls and delegates are new. `ProgramModelTests` compiles generated and handwritten
+  References, fields, arrays, calls, `new`, virtual calls and delegates are new. `ProgramModelTests` compiles generated and handwritten
   C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results;
   `Program/Examples.lean` holds self-tests and refused programs. There are no laws and no damaged programs for it as there are for
   the CIL model, and these runs are samples, not a proof.
@@ -63,6 +63,9 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   the binder enumerates stored fields using Roslyn. Extraction resolves each selected field against
   the assembly. The kernel checks the resulting condition, but cannot detect a field omitted by the
   binder. Equal field values permit different sharing and say nothing about user-defined equality.
+- **A comparison of arrays defines its own meaning.** What `Spec.SameValues` says about two arrays is defined in `Rule.lean`, and arrays and
+  their instructions in `Model.lean`; both are trusted ([ADR-10](adr/ADR-10-arrays-and-loops.md)). The loop theorem in `Loop.lean` is
+  proven, and where a loop starts is only a guess that Lean checks.
 - **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor
   would refuse. What is needed is a `Spec.Requires`, and nobody checks it at the caller. A field that no clause mentions may change.
 - **One kernel pass.** The kernel checks each proof when Lean checks the proof file. There is no

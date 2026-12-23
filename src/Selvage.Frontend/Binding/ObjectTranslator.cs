@@ -15,8 +15,8 @@ namespace Selvage.Frontend.Binding
     internal sealed partial class ObjectTranslator : ExpressionTranslator
     {
         private readonly IMethodSymbol _method;
-        private readonly List<IrObservation> _observations = new List<IrObservation>();
-        private readonly Dictionary<IrObservation, int> _indices = new Dictionary<IrObservation, int>();
+        private List<IrObservation> _observations = new List<IrObservation>();
+        private Dictionary<IrObservation, int> _indices = new Dictionary<IrObservation, int>();
         private IParameterSymbol? _result;
         private bool _ensures;
         private bool _old;
@@ -250,7 +250,7 @@ namespace Selvage.Frontend.Binding
         private IrPlace? Root(IOperation op, int root)
         {
             var slot = root == IrPlace.ResultRoot ? _target.Result : _target.Arguments[root];
-            if (slot.Scalar is null && !ContractBinder.IsObjectClass(op.Type, _method.ContainingAssembly))
+            if (slot.Scalar is null && slot.Element is null && !ContractBinder.IsObjectClass(op.Type, _method.ContainingAssembly))
             {
                 Unsupported(op.Syntax, Describe(op));
                 return null;

@@ -482,13 +482,24 @@ theorem start_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {vs : Lis
         refine ⟨?_, by simp only [List.map_cons, h2, SVal.den, hl], fun m => AllOk.cons ?_ (h3 m)⟩
         · rw [prop_mkAnd]; refine ⟨?_, h1⟩
           simp only [Env.prop, Env.int, hl]; cases r <;> simp [number] <;> omega
-        · simp only [SVal.Ok, Env.Knows, locClass, hkind, hl]; exact href
+        · simp only [SVal.Ok, Env.Knows, locClass, hkind, hl]
+          exact ⟨href, by intro k h; simp only [locElem, hkind] at h; cases h⟩
+      · obtain ⟨r, rfl, harr⟩ := hk
+        have hl : E.loc (.arg n) = r := by simp [Env.loc, hv, Value.address]
+        refine ⟨?_, by simp only [List.map_cons, h2, SVal.den, hl], fun m => AllOk.cons ?_ (h3 m)⟩
+        · rw [prop_mkAnd]; refine ⟨?_, h1⟩
+          simp only [Env.prop, Env.int, hl]; cases r <;> simp [number] <;> omega
+        · simp only [SVal.Ok, Env.Knows, locClass, hkind, hl]
+          refine ⟨fun a ha => ?_, ?_⟩
+          · obtain ⟨items, hi⟩ := harr a ha; exact ⟨_, hi, trivial⟩
+          · intro k h; simp only [locElem, hkind, Option.some.injEq] at h; subst h; exact harr
   exact main _ _ 0 vs known hA (by simp) (by simp) h
 
 theorem initial_rep {path : List (Term × Bool)} (hp : PathOk E path) : Rep E ⟨[], [], [], path, []⟩ E.world where
   size := rfl
   old := fun a exact types values h => ⟨values, h, fun _ => rfl⟩
   delegates := fun _ _ _ h => h
+  arrays := fun _ _ _ h => h
   news := fun n o h => by simp at h
   statics := fun _ => rfl
   newsOk := fun o h => by cases h
@@ -498,10 +509,10 @@ theorem initial_rep {path : List (Term × Bool)} (hp : PathOk E path) : Rep E �
 
 /-- The conditions of a rule give the rule. -/
 theorem conditions_sound {c : Contract} {p : Program} (fuel : Nat)
-    (h : ∀ args w, w.Ok p.image → (conditions c p fuel).holds ⟨p.image, c.params, args, w⟩) : Holds c p := by
+    (h : ∀ args w, w.Ok p.image → (conditions c p fuel).holds { image := p.image, params := c.params, args := args, world := w }) : Holds c p := by
   intro args W hW hA hthis hreq
   have h := h args W hW
-  generalize hEdef : (⟨p.image, c.params, args, W⟩ : Env) = E at h
+  generalize hEdef : ({ image := p.image, params := c.params, args := args, world := W } : Env) = E at h
   have hi : p.image = E.image := by rw [← hEdef]
   have hparams : c.params = E.params := by rw [← hEdef]
   have hargs : args = E.args := by rw [← hEdef]
@@ -510,6 +521,12 @@ theorem conditions_sound {c : Contract} {p : Program} (fuel : Nat)
   split at h
   case h_2 => exact h.elim
   rename_i vs known m hstart hm
+  split at h
+  · exact h.elim
+  rename_i hitems
+  have hread (v : View) : c.read p.image v = c.observe.map (·.read p.image v) := by
+    simp only [Contract.read]; cases hc : c.items <;> simp_all
+  rw [hread] at hreq
   rw [hparams] at hstart
   obtain ⟨hknown, hden, hok⟩ := start_sound (by rw [← hEdef]; exact hA) hstart
   replace h := h hknown
@@ -557,6 +574,7 @@ theorem conditions_sound {c : Contract} {p : Program} (fuel : Nat)
   obtain ⟨env', w4, _, _, h, henv'⟩ := observeAll_sound hi hE hr3 (hok _) hrok h
   rw [hview, ← hi] at henv'
   refine ⟨f.den E, fuel, r.map (SVal.den E), W3, by rw [hargs, ← hden]; exact hf, by rw [hworld]; exact hrun, ?_⟩
+  rw [hread]
   split at h
   case h_2 => exact h.elim
   rename_i t ht
@@ -572,7 +590,7 @@ theorem conditions_sound {c : Contract} {p : Program} (fuel : Nat)
 theorem obligation {c : Contract} {body : Image} (p : Program) (fuel : Nat) (hload : load body = some p)
     (hvalid : p.valid = true)
     (htypes : (body.method body.entry).any (fun m => m.params == c.params && m.returns == c.returns) = true)
-    (h : ∀ args w, w.Ok p.image → (conditions c p fuel).holds ⟨p.image, c.params, args, w⟩) : c.Obligation body :=
+    (h : ∀ args w, w.Ok p.image → (conditions c p fuel).holds { image := p.image, params := c.params, args := args, world := w }) : c.Obligation body :=
   ⟨p, hload, hvalid, htypes, conditions_sound fuel h⟩
 
 end Selvage.Program

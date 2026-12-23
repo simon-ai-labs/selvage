@@ -68,6 +68,10 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0x7D :: b0 :: b1 :: b2 :: b3 :: r => withToken .stfld (off + 5) b0 b1 b2 b3 r
   | 0x7E :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldsfld (off + 5) b0 b1 b2 b3 r
   | 0x80 :: b0 :: b1 :: b2 :: b3 :: r => withToken .stsfld (off + 5) b0 b1 b2 b3 r
+  | 0x8E :: r => some (.ldlen, off + 1, r)
+  | 0x94 :: r => some (.ldelemI4, off + 1, r)
+  | 0x96 :: r => some (.ldelemI8, off + 1, r)
+  | 0x9A :: r => some (.ldelemRef, off + 1, r)
   | 0xB7 :: r => some (.convOvfI4, off + 1, r)
   | 0xFE :: 0x03 :: r => some (.flagUn .gt, off + 2, r)
   | 0xFE :: 0x05 :: r => some (.flagUn .lt, off + 2, r)

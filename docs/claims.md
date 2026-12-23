@@ -41,6 +41,8 @@ in addition, at least one admissible input per rule confirmed on the DLL.
   that satisfy the precondition. A constructor does not guarantee anything about a parameter.
 - For `Spec.SameValues`: nothing about `Equals`, `GetHashCode` or `==` of the class, and nothing about whether two objects
   share a child. That it names every stored field is an assumption (A16 in [assumptions.md](assumptions.md)).
+- For `Spec.SameValues` on two arrays: nothing about a `List<T>`, a span or an `IEnumerable<T>` with the same content, about sorting, or
+  about a loop in a caller ([ADR-10](adr/ADR-10-arrays-and-loops.md)).
 - Observations (business examples, counterexample search) can refute a rule but never prove one.
 - For `[Transition]` the theorem holds for every single transition (every pair of state and
   action), not as a theorem about whole event sequences. States that `Spec.State` excludes are not covered; that the workflow

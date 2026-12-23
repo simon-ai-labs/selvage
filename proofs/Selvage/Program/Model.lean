@@ -28,6 +28,8 @@ inductive Value where
   | num (value : SVal)
   | ref (address : Option Nat)
   | code (method : Nat)
+  /-- What `ldlen` pushes: a native unsigned integer (ECMA-335 III.4.12). -/
+  | size (length : Nat)
   deriving DecidableEq, Repr
 
 /-- The type of a slot. A reference names its class by token where the assembly defines it. Enums are the
@@ -35,6 +37,8 @@ inductive Value where
 inductive Kind where
   | bool | int32 | int64
   | ref (cls : Option Nat)
+  /-- A one-dimensional array with lower bound zero. -/
+  | array (elem : Kind)
   | other
   deriving DecidableEq, Repr
 
@@ -65,6 +69,10 @@ inductive Instr where
   | callvirt (method : Nat)
   | ldftn (method : Nat)
   | throw
+  | ldlen
+  | ldelemI4
+  | ldelemI8
+  | ldelemRef
   deriving DecidableEq, Repr
 
 /-- An instance field: its class and its type. -/
@@ -155,6 +163,7 @@ def Image.target (i : Image) (cls method : Nat) : Option Nat :=
 inductive Obj where
   | inst (exact : Option Nat) (types : List Nat) (fields : Nat → Value)
   | delegate (target : Option Nat) (method : Nat)
+  | array (elem : Kind) (items : List Value)
 
 structure World where
   heap : List Obj
@@ -186,6 +195,7 @@ def Kind.accepts : Kind → Value → Bool
   | .int32, .num (.i32 _) => true
   | .int64, .num (.i64 _) => true
   | .ref _, .ref _ => true
+  | .array _, .ref _ => true
   | _, _ => false
 
 def acceptAll : List Kind → List Value → Bool
@@ -197,7 +207,7 @@ def acceptAll : List Kind → List Value → Bool
 def Kind.zero : Kind → Value
   | .bool | .int32 => .num (.i32 0)
   | .int64 => .num (.i64 0)
-  | .ref _ => .ref none
+  | .ref _ | .array _ => .ref none
   | .other => .code 0
 
 /-- The arguments of a call in the order of the parameters, and the rest of the stack. -/
@@ -245,7 +255,7 @@ def binop : BinOp → Value → Value → Except Cil.Fault Value
 def isZero : Value → Option Bool
   | .num v => some (Cil.isZero v)
   | .ref a => some a.isNone
-  | .code _ => none
+  | .code _ | .size _ => none
 
 /-- The field of an object, if its class has it. -/
 def Image.load (i : Image) (heap : List Obj) (address field : Nat) : Option Value :=
@@ -257,12 +267,22 @@ def setField (o : Obj) (field : Nat) (v : Value) : Obj :=
   match o with
   | .inst exact types fields => .inst exact types fun t => if t = field then v else fields t
   | .delegate t m => .delegate t m
+  | .array k vs => .array k vs
 
 /-- Stores a value the type of the field can hold. -/
 def Image.store (i : Image) (heap : List Obj) (address field : Nat) (v : Value) : Option (List Obj) :=
   match i.field field, i.load heap address field with
   | some f, some _ => if f.kind.accepts v then some (heap.modify address (setField · field v)) else none
   | _, _ => none
+
+/-- The entry of an array: `none` for a value the instruction does not read, `some none` for an index out of range.
+    An array is shorter than 2^31, so a negative index lies beyond its end. -/
+def element (heap : List Obj) (k : Kind) (address : Nat) (index : BitVec 32) : Option (Option Value) :=
+  match heap[address]? with
+  | some (.array _ items) => match items[index.toNat]? with
+    | some v => if k.accepts v then some (some v) else none
+    | none => some none
+  | _ => none
 
 /-- The method a virtual call runs. It is fixed if no class can override it, or by the class of the object. -/
 def Image.dispatch (i : Image) (heap : List Obj) (m : Method) (address : Nat) : Option Nat :=
@@ -281,6 +301,13 @@ def Image.canBind (i : Image) (target : Option Nat) (method : Nat) : Bool :=
 def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : Step :=
   let go (pc : Nat) (stack : List Value) : Step := .next { f with pc := pc, stack := stack } w
   let stuck : Step := .done .stuck
+  let load (k : Kind) : Step := match f.stack with
+    | .num (.i32 _) :: .ref none :: _ => .done .threw
+    | .num (.i32 n) :: .ref (some a) :: s => match element w.heap k a n with
+      | some (some v) => go next (v :: s)
+      | some none => .done .threw
+      | none => stuck
+    | _ => stuck
   let enterWith (t : Nat) (args rest : List Value) (w : World) (made : Option Value) : Step :=
     match enter p t args with
     | some callee => .call callee w { f with pc := next, stack := rest } made
@@ -334,6 +361,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .convI4 => match f.stack with
     | .num (.i32 a) :: s => go next (.num (.i32 a) :: s)
     | .num (.i64 a) :: s => go next (.num (.i32 (a.truncate 32)) :: s)
+    | .size n :: s => go next (.num (.i32 (.ofNat 32 n)) :: s)
     | _ => stuck
   | .convOvfI4 => match f.stack with
     | .num (.i32 a) :: s => go next (.num (.i32 a) :: s)
@@ -374,6 +402,15 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
     | some _ => go next (.code t :: f.stack)
     | none => stuck
   | .throw => .done .threw
+  | .ldlen => match f.stack with
+    | .ref none :: _ => .done .threw
+    | .ref (some a) :: s => match w.heap[a]? with
+      | some (.array _ items) => go next (.size items.length :: s)
+      | _ => stuck
+    | _ => stuck
+  | .ldelemI4 => load .int32
+  | .ldelemI8 => load .int64
+  | .ldelemRef => load (.ref none)
   | .newobj t => match p.image.method t with
     | some m => match p.image.cls m.owner, popArgs (m.params.length - 1) f.stack with
       | some c, some (args, rest) =>

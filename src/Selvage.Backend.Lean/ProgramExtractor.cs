@@ -34,7 +34,8 @@ public static class ProgramExtractor
 
     /// <param name="named">The fields the contract speaks about; they join those the code uses.</param>
     /// <param name="foreign">Enums of other assemblies and the integer behind them, as the DLLs that declare them say. Any other value type of another assembly stays unknown.</param>
-    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null)
+    /// <param name="loops">Whether the contract says what a loop of the method keeps (ADR-10).</param>
+    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(named);
@@ -44,7 +45,7 @@ public static class ProgramExtractor
             using var pe = new PEReader(new MemoryStream(image, writable: false));
             var reader = new Reader(pe, pe.GetMetadataReader(), foreign ?? new Dictionary<string, ProgramKind>());
             var (program, tokens) = reader.Read(methodToken, named.Distinct().ToList());
-            var analysis = ProgramPaths.Analyze(program);
+            var analysis = ProgramPaths.Analyze(program, loops);
             return analysis.Invalid is { } invalid
                 ? empty with { Unsupported = invalid }
                 : empty with { Image = program, Fuel = analysis.Fuel, Named = tokens, ForeignEnums = reader.ForeignEnums, Uncovered = analysis.Uncovered };
@@ -96,7 +97,7 @@ public static class ProgramExtractor
                 }
 
                 foreach (var kind in methods.Values.SelectMany(m => m.Parameters.Concat(m.Locals).Append(m.Returns ?? ProgramKind.Other)).Concat(fields.Values.Select(f => f.Kind))
-                    .Where(k => k.Shape == ProgramShape.Reference && k.Class != 0).ToList())
+                    .Where(k => k.Shape is ProgramShape.Reference or ProgramShape.Array && k.Class != 0).ToList())
                 {
                     Class(kind.Class);
                 }
@@ -594,7 +595,14 @@ public static class ProgramExtractor
         public ProgramKind GetTypeFromSpecification(MetadataReader reader, ImmutableArray<ProgramKind> genericContext, TypeSpecificationHandle handle, byte rawTypeKind)
             => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
 
-        public ProgramKind GetSZArrayType(ProgramKind elementType) => ProgramKind.Object;
+        /// <summary>
+        /// An array the model describes. Its entries have one type, from whatever place it is seen: an array of a class that can have
+        /// derived ones may be an array of such a class (ECMA-335 I.8.7.1), so only a sealed class counts. Any other array is an object nothing is known about.
+        /// </summary>
+        public ProgramKind GetSZArrayType(ProgramKind elementType) => elementType.Shape is ProgramShape.Int32 or ProgramShape.Int64
+            || (elementType is { Shape: ProgramShape.Reference, Class: not 0 }
+                && (md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(elementType.Class)).Attributes & TypeAttributes.Sealed) != 0)
+                ? ProgramKind.ArrayOf(elementType) : ProgramKind.Object;
         public ProgramKind GetArrayType(ProgramKind elementType, ArrayShape shape) => ProgramKind.Object;
         public ProgramKind GetByReferenceType(ProgramKind elementType) => ProgramKind.Other;
         public ProgramKind GetPointerType(ProgramKind elementType) => ProgramKind.Other;

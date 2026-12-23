@@ -12,13 +12,13 @@ namespace Selvage.Program
 
 /-- What the runtime distinguishes on the stack. -/
 inductive Shape where
-  | i32 | i64 | ref | code
+  | i32 | i64 | ref | code | size
   deriving DecidableEq, Repr
 
 def Kind.shape : Kind â†’ Option Shape
   | .bool | .int32 => some .i32
   | .int64 => some .i64
-  | .ref _ => some .ref
+  | .ref _ | .array _ => some .ref
   | .other => none
 
 /-- Takes the arguments of a call from the stack; the last parameter lies on top. -/
@@ -49,7 +49,7 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr â†
     | .binop op, .i32 :: .i32 :: s => some [(next, if op.width .w32 = .w32 then .i32 :: s else .i64 :: s)]
     | .binop op, .i64 :: .i64 :: s => some [(next, if op.width .w64 = .w32 then .i32 :: s else .i64 :: s)]
     | .br t, s => some [(t, s)]
-    | .brfalse t, v :: s | .brtrue t, v :: s => if v = .code then none else some [(t, s), (next, s)]
+    | .brfalse t, v :: s | .brtrue t, v :: s => if v = .code âˆ¨ v = .size then none else some [(t, s), (next, s)]
     | .bcmp c t, .ref :: .ref :: s => if c = .eq âˆ¨ c = .ne then some [(t, s), (next, s)] else none
     | .bcmp _ t, .i32 :: .i32 :: s | .bcmp _ t, .i64 :: .i64 :: s => some [(t, s), (next, s)]
     | .ret, s => match m.returns, s with
@@ -68,7 +68,10 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr â†
   | .neg => match stack with
     | .i32 :: _ | .i64 :: _ => some [(next, stack)]
     | _ => none
-  | .convI4 | .convOvfI4 => match stack with
+  | .convI4 => match stack with
+    | .i32 :: s | .i64 :: s | .size :: s => some [(next, .i32 :: s)]
+    | _ => none
+  | .convOvfI4 => match stack with
     | .i32 :: s | .i64 :: s => some [(next, .i32 :: s)]
     | _ => none
   | .flagUn c => match stack with
@@ -94,6 +97,18 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr â†
   | .ldftn t => (i.method t).map fun _ => [(next, .code :: stack)]
   | .throw => match stack with
     | .ref :: _ => some []
+    | _ => none
+  | .ldlen => match stack with
+    | .ref :: s => some [(next, .size :: s)]
+    | _ => none
+  | .ldelemI4 => match stack with
+    | .i32 :: .ref :: s => some [(next, .i32 :: s)]
+    | _ => none
+  | .ldelemI8 => match stack with
+    | .i32 :: .ref :: s => some [(next, .i64 :: s)]
+    | _ => none
+  | .ldelemRef => match stack with
+    | .i32 :: .ref :: s => some [(next, .ref :: s)]
     | _ => none
   | .newobj t => match i.method t with
     | some m => if m.isStatic âˆ¨ m.returns.isSome then none else afterCall m.params.tail (some (.ref none)) next stack

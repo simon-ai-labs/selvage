@@ -65,6 +65,7 @@ public static class ProgramText
         ProgramShape.Int32 => ".int32",
         ProgramShape.Int64 => ".int64",
         ProgramShape.Reference => kind.Class == 0 ? ".ref none" : $".ref (some {Token(kind.Class)})",
+        ProgramShape.Array => $".array ({Kind(kind.Element)})",
         _ => ".other",
     };
 

@@ -1,20 +1,22 @@
 # Roslyn und die .NET-Runtime: 20 weitere Ansätze für Selvage und Lean
 
 Untersucht am 23.12.2026 an `dotnet/runtime` `v11.0.0` (`deae2e32`), `dotnet/roslyn` `release/11.0.1xx` (`b7037d7c`) und den
-ausgelieferten DLLs von .NET 11.0.0. Das ist eine Untersuchung, kein Beschluss: Nichts davon ist im Produkt. Was
-[ADR-05](../adr/ADR-05-objects-enums-lambdas.md) und die Issues 39 bis 53 schon enthalten, steht hier nicht noch einmal.
+ausgelieferten DLLs von .NET 11.0.0. Das ist eine Untersuchung, kein Beschluss. Im Produkt ist seither nur
+Punkt 1 und N3, für Arrays ([ADR-10](../adr/ADR-10-arrays-and-loops.md)). Was
+[ADR-05](../adr/ADR-05-objects-enums-lambdas.md) und die Issues 39 bis 53 schon enthalten, steht hier nicht noch einmal. Die Issues
+stammen aus einer [zweiten Untersuchung derselben Quellen](dotnet-sources.de.md); ihr Vorschlag für Schleifen (Issue 44) ergänzt Punkt 1.
 
 Ausgangspunkt ist die Quellenanalyse in [Strukturvergleich](../structural-comparison.md). Sie las in Roslyn und der Runtime, wie
 Records und Listen verglichen werden. Daraus entstand `Spec.SameValues`, und sie endet mit dem offenen Beweis über Listen. Punkte 1 bis 5
 setzen genau dort an, die Punkte 8 und 10 bei den Feldern und Records, die sie noch ausschließt.
 
-| Forderung am Ende jener Analyse | Prototyp aus Punkt 1 |
+| Forderung am Ende jener Analyse | Stand |
 |---|---|
 | Invariante: alle Paare vor `i` stimmen überein; Restlänge nimmt ab | bewiesen |
 | Gleiche Länge, frühes Ende und Erfolg am Schluss | bewiesen |
 | Grenzen, dasselbe Array zweimal | bewiesen |
-| Leere Einträge und `null` statt eines Arrays | bewiesen (`same_lines`) |
-| Aufruf der bewiesenen Elementmethode in der Schleife | bewiesen (`same_lines`) |
+| Leere Einträge und `null` statt eines Arrays | bewiesen |
+| Aufruf der Elementmethode in der Schleife | bewiesen |
 | `List<T>`, Bindung des Vergleichers, Reihenfolge egal | offen |
 
 Jeder Punkt nennt seinen Stand:
@@ -35,7 +37,7 @@ Jeder Punkt nennt seinen Stand:
 
 | Nr. | Ansatz | Wirkung | Stand | Aufwand |
 |---|---|---|---|---|
-| 1 | Schleifenregel mit abgeleiteter Invariante | Listen | bewiesen (zwei Methoden) | groß |
+| 1 | Schleifenregel mit abgeleiteter Invariante | Listen | im Produkt | groß |
 | 2 | Obergrenze der Array-Länge als Tatsache | Listen | bewiesen | klein |
 | 3 | Erst Arrays, dann Spans, `List<T>` zuletzt | Listen | gemessen | Planung |
 | 4 | Binäre Suche als Vorzeigebeispiel | Listen | bewiesen (Formel) | klein nach 1 |
@@ -60,51 +62,18 @@ Jeder Punkt nennt seinen Stand:
 
 ### 1. Schleifenregel mit abgeleiteter Invariante
 
-**Bewiesen** ([ListProof.lean](roslyn-runtime/ListProof.lean)). Ausgangspunkt ist diese Methode, von Roslyn 11.0.100 im Release übersetzt:
+**Im Produkt** ([ADR-10](../adr/ADR-10-arrays-and-loops.md), [Loop.lean](../../proofs/Selvage/Program/Loop.lean)). `Spec.SameValues(a, b)` auf zwei
+Arrays ist für jede Länge bewiesen, ohne Invariante im C#; das Beispiel ist
+[SameLines](../../samples/Reconciliation/Comparison.cs), mit `null`, leeren Einträgen und einem Aufruf je Position.
 
-```csharp
-static bool Same(Item[] a, Item[] b)
-{
-    if (a.Length != b.Length) return false;
-    for (int i = 0; i < a.Length; i++)
-        if (a[i].Id != b[i].Id || a[i].Amount != b[i].Amount) return false;
-    return true;
-}
-```
-
-Satz `same_items`: Für zwei Arrays jeder Länge ohne leere Einträge endet die Methode, wirft nichts, ändert nichts und liefert
-genau dann `true`, wenn die Längen gleich sind und an jeder Position beide Felder übereinstimmen. `a` und `b` dürfen dasselbe
-Array sein, und Einträge dürfen sich wiederholen.
-
-- `loop_rule` gilt für jede Schleife im Modell und wird nur einmal bewiesen.
-- Die Schrittfunktion konnte Rücksprünge schon. Neu im [Modell](roslyn-runtime/arrays.patch) sind Arrays und `ldlen`,
+- Der Satz über Schleifen wird nur einmal bewiesen. Die Schrittfunktion konnte Rücksprünge schon; neu im Modell sind Arrays und `ldlen`,
   `ldelem.i4`, `ldelem.i8`, `ldelem.ref`. Das vergrößert die Vertrauensbasis.
-- Hier ist die Invariante von Hand geschrieben: „Alle Positionen vor `i` stimmen überein.“ Für diese Form kann Selvage sie selbst
-  bilden. Der JIT leitet Schleifenzähler und Grenzen genauso ab: [scev.cpp][scev] bestimmt Startwert und Schritt,
-  [rangecheck.h][rangecheck] die Grenze. Selvage darf dabei raten, denn Lean prüft das Ergebnis.
+- Die Invariante „Alle Positionen vor `i` stimmen überein“ bildet Selvage selbst. Der JIT leitet Schleifenzähler und Grenzen genauso ab:
+  [scev.cpp][scev] bestimmt Startwert und Schritt, [rangecheck.h][rangecheck] die Grenze. Selvage darf dabei raten, denn Lean prüft das Ergebnis.
+- Die aufgerufene Elementmethode wird in jedem Durchlauf mitverfolgt, nicht als bewiesener Satz eingesetzt.
 
 [Issue 44](https://github.com/simon-ai-labs/selvage/issues/44) schlägt eine Invariante im C# vor. Für diese Form braucht der
 Nutzer keine; `Spec.Invariant` bleibt der Weg für alle anderen Schleifen.
-
-**Auch mit `null` und mit Aufruf bewiesen** ([ListOfLines.lean](roslyn-runtime/ListOfLines.lean)). Die Methode ruft für jede Position
-`SameLine` auf; Arrays und Einträge dürfen `null` sein:
-
-```csharp
-public static bool SameLines(Line?[]? a, Line?[]? b)
-{
-    if (a is null) return b is null;
-    if (b is null || a.Length != b.Length) return false;
-    for (int i = 0; i < a.Length; i++)
-        if (!SameLine(a[i], b[i])) return false;
-    return true;
-}
-```
-
-Satz `same_lines`: Für jeden Speicher, der zu den Typen passt, und für alle Argumente endet die Methode, wirft nichts, ändert nichts und
-liefert genau dann `true`, wenn beide Arrays `null` sind oder gleich lang sind und an jeder Position übereinstimmen. Es gibt keine
-Vorbedingung. `SameLine` ist nur einmal bewiesen; die Schleife benutzt diesen Satz und sieht nicht noch einmal in die Methode. Dafür
-reicht die heutige Nachbedingung einer Regel nicht: Die Schleife braucht zusätzlich, dass `SameLine` nichts verändert. Selvage muss diese
-Tatsache beim Aufruf also mitliefern. Der Beweis ist von Hand geführt.
 
 ### 2. Obergrenze der Array-Länge als Tatsache
 
@@ -311,9 +280,6 @@ schlägt Selvage dazu `Spec.Requires(order is not null)` vor.
 ## Was nicht geprüft ist
 
 - Beide Repositories wurden gezielt durchsucht, nicht Zeile für Zeile gelesen. Gelesen wurden die genannten Stellen und ihre Umgebung.
-- Die Array-Befehle im Prototyp sind noch nicht mit der echten Runtime verglichen. Der Beweis ist von Hand geführt, die Automatik dafür fehlt.
-- Mit dem Patch baut die ganze Beweisbibliothek, auch der Korrektheitsbeweis der Automatik. Die Automatik selbst lässt Methoden mit
-  Array-Befehlen und Schleifen aber noch offen. Selvage wurde mit dem Patch nicht gebaut oder abgenommen.
 - Die Zählung nach Namen und Codeform ergibt Größenordnungen. „Schleife“ heißt hier: Die Methode enthält einen Rücksprung.
 
 [scev]: https://github.com/dotnet/runtime/blob/v11.0.0/src/coreclr/jit/scev.cpp

@@ -12,7 +12,8 @@ and [Program.cs](../samples/Reconciliation/Program.cs) exercises the list operat
 | Did the method preserve all stored values? | `Spec.SameValues(a, Spec.Old(a))` | Compares two heaps even if the addresses coincide |
 | Is the result a distinct copy with the original content? | `!ReferenceEquals(copy, a) && Spec.SameValues(copy, Spec.Old(a))` | Distinct root. Children may be shared |
 | Does only the business key matter? | `a.Sku == b.Sku` | Guard both objects against null first |
-| Do ordered lines agree, including duplicates? | `a.SequenceEqual(b, byValue)` | Runtime traversal using the verified element method |
+| Do two arrays agree, position by position? | `Spec.SameValues(a, b)` on two array parameters | Proven for every length, including null arrays and entries |
+| Do ordered lines of a list agree, including duplicates? | `a.SequenceEqual(b, byValue)` | Runtime traversal using the verified element method |
 | Does order not matter, but multiplicity matter? | `SameManifest(Sorted(a), Sorted(b))` | Runtime sorting by a total key consistent with equality |
 
 For two null operands the comparison is true. For one null it is false. Otherwise it compares each
@@ -51,10 +52,37 @@ object with an equal one.
 The expansion accepts sealed, non-generic classes and sealed record classes from the current assembly
 with `object` as base, and leaves of type `bool`, `int`, `long` or enums over int or long of the same assembly or of a DLL delivered with it.
 It rejects recursive type graphs, instance events, ordinary classes with primary constructors,
-unsupported fields (including strings, arrays and collections), and more than 128 expanded fields
+unsupported fields (including strings, arrays in a field, and collections), and more than 128 expanded fields
 per comparison. Every occurrence counts. This bounds frontend work on branching type graphs.
 The Lean heartbeat limit and wall-clock budget are unchanged. Reaching a limit leaves the rule open.
 See [diagnostics](diagnostics.md) and [the object model](adr/ADR-05-objects-enums-lambdas.md).
+
+## Compare two arrays of any length
+
+```csharp
+[Verify]
+public static bool SameLines(Line?[]? expected, Line?[]? actual)
+{
+    Spec.Ensures((bool same) => same == Spec.SameValues(expected, actual));
+
+    if (expected is null) return actual is null;
+    if (actual is null || expected.Length != actual.Length) return false;
+    for (var i = 0; i < expected.Length; i++)
+    {
+        if (!SameLine(expected[i], actual[i])) return false;
+    }
+
+    return true;
+}
+```
+
+The rule says: both arrays are null, or they have the same length and matching entries at every position. It is proven for
+every length, without a precondition and without an invariant written by the user. The entries may be `int`, `long`, an enum over them, or a
+sealed class that `Spec.SameValues` accepts by itself. An open class is refused, because its array may really be one of a derived class.
+
+The proof follows one loop with a counter from 0 in steps of 1, in the method itself; the loop may call other methods of the assembly.
+Both operands are parameters, and a rule compares one pair of arrays. Another loop leaves the rule open (`SEL3001`). The reasons are in
+[ADR-10](adr/ADR-10-arrays-and-loops.md).
 
 ## Run the application
 
@@ -182,18 +210,13 @@ speedup estimate for other methods.
 
 ## What remains for a proof over arbitrary lists
 
-The element method can be universally correct while a caller still compares a list to itself, drops
-the last item or selects a different comparer. The current program model does not verify that caller.
+For arrays the loop is proven, see above. A caller that uses `SequenceEqual` or a `List<T>` can still compare a list to itself, drop
+the last item or select a different comparer; no proof notices that.
 A direct contract over `List<T>` remains outside the signature profile (SEL1009).
 
-A sound extension should start with a single ordered, read-only shape. Relate the exact runtime
-representation to a logical sequence of the first Count elements. Bind the instantiated generic
-method, comparer target and referenced assembly versions. Model null inputs, bounds, aliasing and
-mutation. Prove the loop invariant that all pairs before index i match, with Count minus i as a
-decreasing measure. Require equal lengths and prove both early failure and success at the end.
+An extension to `List<T>` has to relate the exact runtime
+representation to a logical sequence of the first Count elements, and to bind the instantiated generic
+method, comparer target and referenced assembly versions. Its `foreach` needs structs, `try`/`finally` and the version counter in the model.
 An arbitrary IEnumerable additionally needs a model of MoveNext, Current, exceptions and disposal.
 Unordered comparison requires a separate multiplicity argument. None of these conclusions follows
 from tests or from assuming that a method named SequenceEqual implements the desired relation.
-
-For arrays, these steps have been tried out by hand on an extended copy of the model, including null entries and a call of the element
-method in the loop. See the [research notes](research/roslyn-runtime.de.md) (German). The product does not contain them.

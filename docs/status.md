@@ -10,13 +10,22 @@ lists in the sample is tested at run time, not proven. Run on Linux x64 with the
 changes of pull request 37: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1083 of 1083 unit tests
 (657 + 363 + 47, and 16 for `samples/Payments`), and the acceptance scripts of Refuted, Invoice and Filing, which proved 80 of 80
 methods of the unchanged samples and refuted 85 of 85 broken ones. All 185 end-to-end tests passed. Five of them
-failed at first, because a commit during the run changed the bytes of the sample DLLs, and passed when repeated. Coverage, measured in the first run:
+failed at first and passed when repeated; the likely cause is the one named under the arrays below. Coverage, measured in the first run:
 96.1 % lines (5722/5953) and 91.8 % branches (5620/6121). The test projects ran in parts. Not run: Windows and the container images.
 
-**Research on lists (2026-12-23, not part of Selvage):** [Roslyn and the .NET runtime](research/roslyn-runtime.de.md) (German) names 20
-approaches. For the compiled bytes of two methods that compare arrays of any length, one of them with null entries and a call in the loop,
-there is a proof written by hand on an extended copy of the model. The product has neither arrays nor loops: such a rule stays open or
-is refused as before. `docs/research/roslyn-runtime/run.sh` checks the proofs; no workflow runs it.
+**Arrays of any length (2026-12-23, not in the published `1.0.0`):** `Spec.SameValues` on two array parameters, with the loop that compares them
+([ADR-10](adr/ADR-10-arrays-and-loops.md)). **This changes the trusted part of the proof library:** `Model.lean`, `Decode.lean`, `Paths.lean` and `Rule.lean`
+have arrays, four instructions and the meaning of such a comparison. The toolchain lock and the axioms are unchanged. Run on Linux x64 with the
+SDK 11.0.100 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1133 of 1133 unit tests
+(693 + 377 + 47, and 16 for `samples/Payments`), and the acceptance scripts of Refuted, Invoice and Filing, which proved 82 of 82 methods of the
+unchanged samples and refuted 87 of 87 broken ones. All 190 end-to-end tests passed; five of them failed at first and passed when repeated alone. The
+cause was how they were run: two test processes that measure coverage shared one output directory, and the end of the first replaced
+the DLLs the second was using. Coverage, measured in the first run and before the last unit test was added: 95.2 % lines (5785/6077) and 90.8 % branches
+(5742/6322). The checks `tests`, `proofs`, `sast` and `sca` passed on GitHub for this state without that unit test. Not run: Windows and the
+container images outside those checks. The PDF of the data sheet is not rebuilt, because the font Consolas was missing; its source is up to date.
+
+**Research (2026-12-23):** [Roslyn and the .NET runtime](research/roslyn-runtime.de.md) (German) names 20 approaches. Of these only the comparison of arrays
+is in the product. `docs/research/roslyn-runtime/run.sh` checks the remaining experiments; no workflow runs it.
 
 **Name:** Until 2026-12-22 the project was called Sizzle, with the packages `Sizzle.*`, the command `sizzle` and the codes `SIZ…`.
 Nothing was published under that name. Records from before keep it: the [production readiness review](quality/production-readiness-review.md)

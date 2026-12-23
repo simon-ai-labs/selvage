@@ -228,8 +228,15 @@ public sealed class ProgramModelTests
             expected.AddRange(inputs.Select(i => $"{method.Name}: {(method.Name == "Throws" && Run(method, i) == "threw" ? "stuck" : Run(method, i))}"));
         }
 
+        await AgreeAsync(lean.ToString(), expected);
+        Assert.Contains(l => l.EndsWith(": threw", StringComparison.Ordinal), expected);
+        Assert.Contains(l => l.StartsWith('G') && !l.EndsWith(": threw", StringComparison.Ordinal), expected);
+    }
+
+    private static async Task AgreeAsync(string lean, List<string> expected)
+    {
         var file = Path.Combine(E2E.NewDirectory("model"), "Programs.lean");
-        await File.WriteAllTextAsync(file, lean.ToString());
+        await File.WriteAllTextAsync(file, lean);
         var run = await Cli.InToolEnvironmentAsync(async () =>
         {
             var library = await new LeanRunner("lake", TimeSpan.FromMinutes(10)).BuildLibraryAsync(E2E.ProofRoot);
@@ -240,7 +247,146 @@ public sealed class ProgramModelTests
 
         Assert.AreEqual(0, run.ExitCode, run.StandardOutput + run.StandardError);
         CollectionAssert.AreEqual(expected, actual, string.Join("\n", expected.Zip(actual).Where(p => p.First != p.Second).Take(20).Select(p => $"runtime {p.First}, model {p.Second}")));
-        Assert.Contains(l => l.EndsWith(": threw", StringComparison.Ordinal), expected);
-        Assert.Contains(l => l.StartsWith('G') && !l.EndsWith(": threw", StringComparison.Ordinal), expected);
+    }
+
+    private const string ArrayMethods = """
+        public enum Tone { Low, Mid = 5, High = -3 }
+        public enum Wide : long { A, B = 5000000000 }
+        public sealed class Item { public int V; }
+        public static class T
+        {
+            static bool Alike(Item a, Item b) => a == null ? b == null : b != null && a.V == b.V;
+            public static int At(int[] a, int[] b, int i) => a[i];
+            public static long AtLong(long[] a, long[] b, int i) => a[i];
+            public static int AtEnum(Tone[] a, Tone[] b, int i) => (int)a[i];
+            public static long AtWide(Wide[] a, Wide[] b, int i) => (long)a[i];
+            public static int AtItem(Item[] a, Item[] b, int i) => a[i] == null ? -7 : a[i].V;
+            public static int Dereference(Item[] a, Item[] b, int i) => a[i].V;
+            public static int Length(Item[] a, Item[] b, int i) => checked(a.Length + i);
+            public static bool Missing(int[] a, int[] b, int i) => a == null || b != null;
+            public static bool Identical(long[] a, long[] b, int i) => a == b;
+            public static long Sum(long[] a, long[] b, int i) { var s = 0L; for (var n = i; n < a.Length; n++) s = checked(s + a[n]); return s; }
+            public static int Last(int[] a, int[] b, int i) { if (i < 0) return a[i]; while (i < a.Length) i++; return a[i - 1]; }
+            public static bool Numbers(int[] a, int[] b, int i) { if (a.Length != b.Length) return false; for (var n = 0; n < a.Length; n++) if (a[n] != b[n]) return false; return true; }
+            public static bool Items(Item[] a, Item[] b, int i) { if (a == null) return b == null; if (b == null || a.Length != b.Length) return false; for (var n = 0; n < a.Length; n++) if (!Alike(a[n], b[n])) return false; return true; }
+        }
+        """;
+
+    /// <summary>Arrays of every kind of entry (ADR-10): null, empty, with missing entries, the same one twice, and an index before, in and beyond them.</summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task ArraysBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+    {
+        var image = Compile(ArrayMethods, optimization);
+        var types = Assembly.Load(image);
+        var item = types.GetType("Item")!;
+        var lean = new StringBuilder(Prelude).Append("""
+            /-- An object of a class with one value in one of its fields. -/
+            def thing (i : Image) (c field : Nat) (v : Value) : Obj := match i.cls c with
+              | some k => match i.blank k with
+                | .inst e t f => .inst e t fun x => if x = field then v else f x
+                | o => o
+              | none => .array .other []
+
+            def reportOn (name : String) (i : Image) (inputs : List (List Obj × List Value)) : IO Unit := match load i with
+              | none => IO.println s!"{name}: does not decode"
+              | some p => for (heap, args) in inputs do match enter p p.image.entry args with
+                | none => IO.println s!"{name}: no entry"
+                | some f => IO.println <| s!"{name}: " ++ match run p 2000 f ⟨heap, fun _ => .ref none⟩ with
+                  | .returned (some (.num (.i32 b))) _ => toString b.toInt
+                  | .returned (some (.num (.i64 b))) _ => toString b.toInt
+                  | .returned _ _ => "reference"
+                  | .threw => "threw"
+                  | .stuck => "stuck"
+                  | .outOfFuel => "out of fuel"
+
+
+            """);
+        var expected = new List<string>();
+        foreach (var method in types.GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [new FieldName("Item", "V")], loops: true);
+            Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
+            var program = extraction.Image;
+            var kind = program.Methods[0].Parameters[0];
+            Assert.AreEqual(ProgramShape.Array, kind.Shape, method.Name);
+            var element = method.GetParameters()[0].ParameterType.GetElementType()!;
+            object? Entry(long? value)
+            {
+                if (element != item)
+                {
+                    return element.IsEnum ? Enum.ToObject(element, value ?? 0) : Convert.ChangeType(value ?? 0, element, CultureInfo.InvariantCulture);
+                }
+
+                var made = value is null ? null : Activator.CreateInstance(item);
+                item.GetField("V")!.SetValue(made ?? Activator.CreateInstance(item), (int)(value ?? 0));
+                return made;
+            }
+
+            Array? Make(long?[]? values)
+            {
+                if (values is null)
+                {
+                    return null;
+                }
+
+                var array = Array.CreateInstance(element, values.Length);
+                for (var n = 0; n < values.Length; n++)
+                {
+                    array.SetValue(Entry(values[n]), n);
+                }
+
+                return array;
+            }
+
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n");
+            List<string> inputs = [];
+            long?[]?[] contents = [null, [], [0], [5, -3], [5, null], [-3, 5, 2147483647]];
+            foreach (var (left, right) in contents.SelectMany(l => contents.Append(l).Select((r, n) => (l, n == contents.Length ? "same" : (object?)r))))
+            {
+                var a = Make(left);
+                var b = right is "same" ? a : Make((long?[]?)right);
+                List<string> heap = [];
+                string Place(Array? array)
+                {
+                    if (array is null)
+                    {
+                        return ".ref none";
+                    }
+
+                    List<string> entries = [];
+                    foreach (var value in array)
+                    {
+                        if (element == item && value is not null)
+                        {
+                            heap.Add($"thing Extracted.body {kind.Class} {program.Fields.Single(f => f.Name == "Item::V").Token} ({Lean(item.GetField("V")!.GetValue(value)!)})");
+                        }
+
+                        entries.Add(element == item ? value is null ? ".ref none" : $".ref (some {heap.Count - 1})" : kind.Element.Shape == ProgramShape.Int64
+                            ? Lean(Convert.ToInt64(value, CultureInfo.InvariantCulture)) : Lean(value!));
+                    }
+
+                    heap.Add($".array ({ProgramText.Kind(kind.Element)}) [{string.Join(", ", entries)}]");
+                    return $".ref (some {heap.Count - 1})";
+                }
+
+                var first = Place(a);
+                var second = right is "same" ? first : Place(b);
+                foreach (var index in new[] { 0, 1, 3, -1, int.MinValue })
+                {
+                    inputs.Add($"([{string.Join(", ", heap)}], [{first}, {second}, {Lean(index)}])");
+                    expected.Add($"{method.Name}: {Run(method, [a!, b!, index])}");
+                }
+            }
+
+            lean.Append(CultureInfo.InvariantCulture, $"#eval reportOn \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs)}]\nend {method.Name}\n");
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+        foreach (var ends in new[] { ": threw", ": 1", ": 0", ": -7", ": 2147483647" })
+        {
+            Assert.Contains(l => l.EndsWith(ends, StringComparison.Ordinal), expected);
+        }
     }
 }

@@ -19,6 +19,8 @@ inductive Loc where
   | field (of : Loc) (field : Nat)
   | static (field : Nat)
   | target (static : Nat)
+  /-- The entry of an array at the current position of a loop. -/
+  | item (of : Loc)
   deriving DecidableEq, Repr, Lean.ToExpr
 
 /-- Integers and propositions in one type; `Env.int` and `Env.prop` read them. -/
@@ -27,6 +29,13 @@ inductive Term where
   | arg (index : Nat)
   | field (of : Loc) (field : Nat)
   | addr (of : Loc)
+  /-- The length of an array. -/
+  | len (of : Loc)
+  /-- The current position of a loop, and the number in an array there. -/
+  | index
+  | item (of : Loc)
+  /-- 1 if the comparison of the arrays yields `true` on the start, otherwise 0. -/
+  | same
   | add (a b : Term)
   | sub (a b : Term)
   | mul (a b : Term)
@@ -61,6 +70,10 @@ structure Env where
   params : List Kind
   args : List Value
   world : World
+  /-- Only for loops: the current position, what the slots hold whose value does not matter, and `Term.same`. -/
+  index : Nat := 0
+  junk : Nat → Value := fun _ => .code 0
+  same : Bool := false
 
 def Value.int : Value → Int
   | .num (.i32 b) => b.toInt
@@ -78,6 +91,14 @@ def Env.slot (E : Env) (r : Option Nat) (f : Nat) : Value :=
     | _ => .code 0
   | none => .code 0
 
+/-- The entries of an array. -/
+def Env.items (E : Env) (r : Option Nat) : List Value :=
+  match r with
+  | some a => match E.world.heap[a]? with
+    | some (.array _ items) => items
+    | _ => []
+  | none => []
+
 def Env.loc (E : Env) : Loc → Option Nat
   | .arg i => (E.args[i]?.map Value.address).join
   | .field l f => (E.slot (E.loc l) f).address
@@ -87,6 +108,7 @@ def Env.loc (E : Env) : Loc → Option Nat
       | some (.delegate t _) => t
       | _ => none
     | none => none
+  | .item l => ((E.items (E.loc l))[E.index]?.map Value.address).join
 
 /-- An address as an integer; null is -1. -/
 def number : Option Nat → Int
@@ -100,6 +122,10 @@ noncomputable def Env.int (E : Env) : Term → Int
   | .arg i => (E.args[i]?.map Value.int).getD 0
   | .field l f => (E.slot (E.loc l) f).int
   | .addr l => number (E.loc l)
+  | .len l => (E.items (E.loc l)).length
+  | .index => E.index
+  | .same => if E.same then 1 else 0
+  | .item l => ((E.items (E.loc l))[E.index]?.map Value.int).getD 0
   | .add a b => E.int a + E.int b
   | .sub a b => E.int a - E.int b
   | .mul a b => E.int a * E.int b

@@ -84,7 +84,7 @@ namespace Selvage.Frontend.Emit
         /// </summary>
         public static string ProgramContract(IrRule rule, Func<string, string> classToken, Func<IrField, string> fieldToken)
         {
-            string Kind(IrSlot slot) => slot.Scalar is { } scalar ? "." + scalar.ToString().ToLowerInvariant() : ".ref (some " + classToken(slot.Name) + ")";
+            string Kind(IrSlot slot) => slot.Element is { } element ? ".array (" + Kind(element) + ")" : slot.Scalar is { } scalar ? "." + scalar.ToString().ToLowerInvariant() : ".ref (some " + classToken(slot.Name) + ")";
             string Place(IrPlace p) => "⟨" + (p.Root == IrPlace.ResultRoot ? ".result" : ".arg " + p.Root.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 + ", [" + string.Join(", ", p.Fields.Select(fieldToken)) + "], " + (p.Old ? "true" : "false") + "⟩";
             string Observation(IrObservation o)
@@ -97,15 +97,32 @@ namespace Selvage.Frontend.Emit
                 }
             }
 
+            // In Lean the comparisons of arrays follow the other observations.
+            var observed = rule.Observed;
+            var order = observed.OrderBy(o => o.Kind == IrObservationKind.Items).ToList();
+            var position = observed.Select(o => order.IndexOf(o)).ToList();
+            var arrays = order.Where(o => o.Kind == IrObservationKind.Items).ToList();
+            string Items(IrObservation o)
+            {
+                var text = new StringBuilder("⟨" + Place(o.Place) + ", " + Place(o.Other!) + ",\n    [" + string.Join(",\n      ", o.Entries.Select(Observation)) + "],\n");
+                Expr(text, o.Equal!, 2);
+                return text.Append('⟩').ToString();
+            }
+
             var sb = new StringBuilder();
             sb.Append("def contract : Selvage.Program.Contract where\n");
             sb.Append("  params := [").Append(string.Join(", ", rule.Target.Arguments.Select(Kind))).Append("]\n");
             sb.Append("  returns := ").Append(rule.Target.Result.IsVoid ? "none" : "some (" + Kind(rule.Target.Result) + ")").Append('\n');
-            sb.Append("  observe := [").Append(string.Join(",\n    ", rule.Observed.Select(Observation))).Append("]\n");
+            sb.Append("  observe := [").Append(string.Join(",\n    ", order.Take(order.Count - arrays.Count).Select(Observation))).Append("]\n");
+            if (arrays.Count > 0)
+            {
+                sb.Append("  items := [").Append(string.Join(",\n    ", arrays.Select(Items))).Append("]\n");
+            }
+
             sb.Append("  requires :=\n");
-            Expr(sb, rule.Requires ?? IrExpr.Bool(true), 2);
+            Expr(sb, rule.Requires ?? IrExpr.Bool(true), 2, position);
             sb.Append("\n  ensures :=\n");
-            Expr(sb, rule.Ensures, 2);
+            Expr(sb, rule.Ensures, 2, position);
             sb.Append('\n');
             return sb.ToString();
         }
@@ -129,7 +146,8 @@ namespace Selvage.Frontend.Emit
             }
         }
 
-        private static void Expr(StringBuilder sb, IrExpr e, int depth)
+        /// <param name="position">Where an input stands in Lean, if not at its own index.</param>
+        private static void Expr(StringBuilder sb, IrExpr e, int depth, IReadOnlyList<int>? position = null)
         {
             sb.Append(' ', depth * 2);
             switch (e.Kind)
@@ -138,7 +156,7 @@ namespace Selvage.Frontend.Emit
                     sb.Append("(Selvage.Expr.const ").Append(Value(e)).Append(')');
                     return;
                 case IrKind.Param:
-                    sb.Append("(Selvage.Expr.param ").Append(e.Index.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ').Append(Ty(e.Type)).Append(')');
+                    sb.Append("(Selvage.Expr.param ").Append((position?[e.Index] ?? e.Index).ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ').Append(Ty(e.Type)).Append(')');
                     return;
                 case IrKind.Result:
                     sb.Append("(Selvage.Expr.result ").Append(Ty(e.Type)).Append(')');
@@ -161,7 +179,7 @@ namespace Selvage.Frontend.Emit
 
             for (var i = 0; i < e.Children.Count; i++)
             {
-                Expr(sb, e.Children[i], depth + 1);
+                Expr(sb, e.Children[i], depth + 1, position);
                 sb.Append(i == e.Children.Count - 1 ? ")" : "\n");
             }
         }

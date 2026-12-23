@@ -104,7 +104,7 @@ def pairRule : Contract where
 
 example : pairRule.Obligation (image 20) := by sel_program 40
 
-example : Contract.Obligation ⟨[], some .int32, [], .const (.bool true), .binary .eq false (.result .int32) (number 7)⟩ (image 24) := by
+example : Contract.Obligation ⟨[], some .int32, [], [], .const (.bool true), .binary .eq false (.result .int32) (number 7)⟩ (image 24) := by
   sel_program 40
 
 def twiceRule : Contract where
@@ -138,5 +138,40 @@ example : accepted (with28 [] 0 [0x06, 0x16]) = false := by decide +kernel
 example : accepted (with28 [] 0 [0x1E, 0x16, 0x45, 0xFF, 0xFF, 0xFF, 0x7F, 0x2A]) = false := by decide +kernel
 -- An opcode outside the profile (0x75, isinst).
 example : accepted (with28 [] 0 [0x22, 0x02, 0x75, 0x01, 0x00, 0x00, 0x02, 0x26, 0x2A]) = false := by decide +kernel
+
+/-! ## Two arrays, entry by entry (ADR-10) -/
+
+/-- `static bool Same(int[]? a, int[]? b)`: both null, or the same length and the same numbers. The loop starts at `start` and adds `step`. -/
+def numbersImage (start step : Nat) : Image where
+  entry := 40
+  methods := [⟨40, 1, true, false, [.array .int32, .array .int32], some .bool, 0x11000001, [.int32],
+    [0x13, 0x30, 0x03, 0x00, 0x2F, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x11, 0x02, 0x2D, 0x05, 0x03, 0x14, 0xFE, 0x01, 0x2A, 0x03, 0x2C, 0x08,
+      0x02, 0x8E, 0x69, 0x03, 0x8E, 0x69, 0x2E, 0x02, 0x16, 0x2A, start, 0x0A, 0x2B, 0x0E, 0x02, 0x06, 0x94, 0x03, 0x06, 0x94, 0x2E, 0x02, 0x16, 0x2A,
+      0x06, step, 0x58, 0x0A, 0x06, 0x02, 0x8E, 0x69, 0x32, 0xEC, 0x17, 0x2A]⟩]
+  externals := []
+  fields := []
+  classes := []
+  overrides := []
+  statics := []
+
+def numbersRule (same : Expr) : Contract where
+  params := [.array .int32, .array .int32]
+  returns := some .bool
+  observe := []
+  items := [⟨⟨.arg 0, [], true⟩, ⟨.arg 1, [], true⟩, [.value ⟨.arg 0, [], true⟩ .int32, .value ⟨.arg 1, [], true⟩ .int32], same⟩]
+  requires := .const (.bool true)
+  ensures := .binary .eq false (.result .bool) (.param 0 .bool)
+
+def equalNumbers : Expr := .binary .eq false (.param 0 .int32) (.param 1 .int32)
+
+example : (numbersRule equalNumbers).Obligation (numbersImage 0x16 0x17) := by sel_program 80
+
+-- A loop that leaves out the first entry, one that leaves out every second, and a rule with another meaning stay open.
+private theorem ignore {p : Prop} (_ : p) : True := trivial
+example : True := by
+  fail_if_success (refine ignore (p := (numbersRule equalNumbers).Obligation (numbersImage 0x17 0x17)) ?_; sel_program 80; done)
+  fail_if_success (refine ignore (p := (numbersRule equalNumbers).Obligation (numbersImage 0x16 0x18)) ?_; sel_program 80; done)
+  fail_if_success (refine ignore (p := (numbersRule (.binary .le false (.param 0 .int32) (.param 1 .int32))).Obligation (numbersImage 0x16 0x17)) ?_; sel_program 80; done)
+  trivial
 
 end Selvage.Program.Examples

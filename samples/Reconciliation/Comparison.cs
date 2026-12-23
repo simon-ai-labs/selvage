@@ -22,6 +22,46 @@ public static class Comparison
 #endif
     }
 
+    // The same for whole manifests of any length, in order. Nobody writes an invariant for the loop.
+    [Verify]
+    public static bool SameLines(Line?[]? expected, Line?[]? actual)
+    {
+        Spec.Ensures((bool same) => same == Spec.SameValues(expected, actual));
+
+        if (expected is null) return actual is null;
+#if REFUTED
+        // Lines beyond the expected ones go unnoticed.
+        if (actual is null || expected.Length > actual.Length) return false;
+#else
+        if (actual is null || expected.Length != actual.Length) return false;
+#endif
+        for (var i = 0; i < expected.Length; i++)
+        {
+            if (!SameLine(expected[i], actual[i])) return false;
+        }
+
+        return true;
+    }
+
+    // Amounts in cents, position by position.
+    [Verify]
+    public static bool SameAmounts(long[] booked, long[] paid)
+    {
+        Spec.Requires(booked is not null && paid is not null);
+        Spec.Ensures((bool same) => same == Spec.SameValues(booked, paid));
+
+        if (booked.Length != paid.Length) return false;
+        var i = 0;
+#if REFUTED
+        // The last amount is never looked at.
+        while (i < booked.Length - 1 && booked[i] == paid[i]) i++;
+        return i >= booked.Length - 1;
+#else
+        while (i < booked.Length && booked[i] == paid[i]) i++;
+        return i == booked.Length;
+#endif
+    }
+
     // A dispatch document has two ordered, optional positions. Its lines may be shared.
     [Verify]
     public static Shipment Snapshot(Shipment order)

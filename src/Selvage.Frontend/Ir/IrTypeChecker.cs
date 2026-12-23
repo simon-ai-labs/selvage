@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Selvage.Frontend.Ir
 {
@@ -49,19 +50,41 @@ namespace Selvage.Frontend.Ir
             for (var i = 0; i < rule.Observations!.Count; i++)
             {
                 var observation = rule.Observations[i];
+                if (observation.Kind == IrObservationKind.Items)
+                {
+                    Entries(rule, observation, "observe/" + i, errors);
+                }
+
                 foreach (var place in observation.Places)
                 {
                     var root = place.Root == IrPlace.ResultRoot ? rule.Target.Result
                         : place.Root >= 0 && place.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[place.Root] : null;
                     var path = "observe/" + i;
-                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : root.IsReference),
+                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : root.IsReference && (root.Element is null || place.Fields.Count == 0)),
                         path, "the place does not fit the signature.", errors);
                     Require(place.Root != IrPlace.ResultRoot || (!place.Old && !used.Contains(i)), path, "the result does not exist before the call.", errors);
-                    Require(place.Old || place.Fields.Count == 0 || !used.Contains(i), path, "the precondition reads fields as they are before the call.", errors);
+                    Require(place.Old || (place.Fields.Count == 0 && observation.Kind != IrObservationKind.Items) || !used.Contains(i), path, "the precondition reads fields as they are before the call.", errors);
                 }
             }
 
+            // The proof follows one loop, and that compares one pair of arrays (ADR-10).
+            Require(rule.Observations.Count(o => o.Kind == IrObservationKind.Items) <= 1, "observe", "a rule compares at most one pair of arrays.", errors);
             return errors.Count == before;
+        }
+
+        /// <summary>The comparison of two entries is a rule of its own about two arguments, which are the entries.</summary>
+        private static void Entries(IrRule rule, IrObservation observation, string path, List<string> errors)
+        {
+            var arrays = observation.Places.Select(p => p.Root >= 0 && p.Root < rule.Target.Arguments.Count && p.Fields.Count == 0 ? rule.Target.Arguments[p.Root].Element : null).ToList();
+            if (arrays[0] is null || arrays[1] is null)
+            {
+                errors.Add(path + ": only two parameters that are arrays are compared entry by entry.");
+                return;
+            }
+
+            var entry = new IrRule("ENTRY", new IrTarget("", "", "", false, arrays!, IrSlot.Void), null, observation.Equal!, observation.Entries);
+            Require(observation.Entries.All(e => e.Kind != IrObservationKind.Items), path, "entries are not compared as arrays.", errors);
+            errors.AddRange(Check(entry).Select(e => path + "/" + e));
         }
 
         private static HashSet<int> Indices(IrExpr e)
