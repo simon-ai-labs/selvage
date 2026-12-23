@@ -316,7 +316,11 @@ public sealed class SourcePathTests
     [TestMethod]
     public void PathNamesItsDecisionsAndItsEnd()
     {
-        string[] Paths(string name) => Ends(Method("Values", name) is var (trace, rule) ? trace.Paths(rule) : null!).Select(Text).ToArray();
+        static string[] Paths(string name)
+        {
+            var (trace, rule) = Method("Values", name);
+            return Ends(trace.Paths(rule)).Select(Text).ToArray();
+        }
 
         CollectionAssert.AreEqual(new[] { "a > 0L is true -> return;", "a > 0L is false" }, Paths("Nothing"));
         CollectionAssert.AreEqual(new[] { "a > 0L is true -> throw new ArgumentException();", "a > 0L is false; a > -5L is true -> a", "a > 0L is false; a > -5L is false -> throw new ArgumentException()" }, Paths("Throws"));
