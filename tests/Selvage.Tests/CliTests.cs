@@ -739,7 +739,7 @@ public sealed class CommandLineTests
         var run = ProcessState.Run(command, "--lock", "x");
         Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
         StringAssert.StartsWith(run.Error, $"Error: {Codes.InvalidArguments}: Unknown command '{command}'.");
-        StringAssert.Contains(run.Error, "selvage doctor    --lock <file>");
+        StringAssert.Contains(run.Error, "selvage doctor    [--lock <file>]");
         Assert.AreEqual("", run.Out);
     }
 
@@ -978,6 +978,29 @@ public sealed class CommandLineTests
         Assert.AreEqual("Unknown option: --no-probe", Assert.ThrowsExactly<ArgumentException>(arguments.RejectUnused).Message);
         Assert.IsTrue(arguments.Flag("no-probe"));
         arguments.RejectUnused();
+    }
+
+    [TestMethod]
+    public void WithoutTheOptionTheLockBesideTheToolApplies()
+    {
+        var directory = Directory.CreateTempSubdirectory("selvage-lock").FullName;
+        try
+        {
+            var missing = Assert.ThrowsExactly<ArgumentException>(() => ToolchainLockFile.Choose(Arguments.Parse([]), directory));
+            StringAssert.Contains(missing.Message, "--lock");
+
+            var bundled = Path.Combine(directory, "toolchain.lock.json");
+            File.WriteAllText(bundled, "{}");
+
+            Assert.AreEqual(bundled, ToolchainLockFile.Choose(Arguments.Parse([]), directory));
+            // A named lock is never replaced, also when it does not exist: the reader reports it.
+            Assert.AreEqual("none.json", ToolchainLockFile.Choose(Arguments.Parse(["--lock", "none.json"]), directory));
+            Assert.ThrowsExactly<ArgumentException>(() => ToolchainLockFile.Choose(Arguments.Parse(["--lock", "a.json", "--lock", "b.json"]), directory));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 }
 

@@ -210,8 +210,16 @@ produced. It was last built and run before Lean was fetched by the build.
 
 \subsection{Checking the setup}
 
-\code{selvage doctor --lock <toolchain.lock.json>} checks that SDK and Lean match
-the pinned state; the lock lies next to the tool in the package. A deviation is reported as \code{SEL4009}, a missing component as
+\begin{codeblockt}{shell}{The .NET tool Selvage, from version 1.0.1 on}
+dotnet new tool-manifest
+dotnet tool install selvage
+dotnet selvage doctor
+\end{codeblockt}
+
+\code{selvage doctor} checks that SDK and Lean match the pinned state. The build does not need the
+tool. It must have the version of \code{Selvage.Build}; without \code{--lock} the toolchain lock that
+came with it applies. A project cannot reference the tool package (\code{NU1212}), it references
+\code{Selvage.Build}. A deviation is reported as \code{SEL4009}, a missing component as
 \code{SEL4001}.
 
 \begin{labsnote}[First run]
@@ -225,10 +233,11 @@ one machine, this took about 15 seconds.
 \subsection{New project}
 
 \begin{codeblockt}{shell}{Project template}
-dotnet new install Selvage.Templates::1.0.1
+dotnet new install selvage
 dotnet new selvage -n MyProject
 \end{codeblockt}
 
+The package \code{Selvage.Templates} holds the same template; install only one of the two.
 The template creates a class library with the package \code{Selvage.Build}, a \code{global.json}
 that asks for the SDK 11, and one proven example method.
 
@@ -427,8 +436,8 @@ different meaning.
 \end{labstable}
 
 \begin{codeblockt}{shell}{Commands}
-selvage approve --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/selvage --required selvage.required.json
-selvage accept  --project <Project.csproj> --lock <toolchain.lock.json> --proofs proofs --out obj/selvage-accept --required selvage.required.json
+selvage approve --project <Project.csproj> --proofs proofs --out obj/selvage --required selvage.required.json
+selvage accept  --project <Project.csproj> --proofs proofs --out obj/selvage-accept --required selvage.required.json
 selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --delivered <Name>=<shipped.dll>
 \end{codeblockt}
 
@@ -551,7 +560,7 @@ Each project has exactly one job. The command-line tool is the only composition 
   \code{src/Selvage.Backend.Lean}   & Extracts the method body, runs Lean and decodes its output.\\
   \code{src/Selvage.Evidence}       & Evidence format, comparison of required and actual, release decision.\\
   \code{src/Selvage.Reporting}      & Reports from the results.\\
-  \code{src/Selvage.Cli}            & The command-line tool \code{selvage}.\\
+  \code{src/Selvage.Cli}            & The command-line tool \code{selvage}; packed as \code{Selvage}, the .NET tool and project template.\\
   \code{pack/Selvage.Build}         & The package: attributes, analyzer, CLI, build targets and Lean library.\\
   \code{pack/Selvage.Sdk}           & The same content as an MSBuild project SDK.\\
   \code{pack/Selvage.Templates}     & Project template for \code{dotnet new selvage}.\\
@@ -632,6 +641,7 @@ The tests and acceptance runs below were executed on Linux x64 on 23 December 20
   \code{samples/Payments} & 3 of 3 methods proven.\\
   \code{samples/Refuted}  & 74 of 74 methods with one defect refuted at the expected line with the expected inputs.\\
   Packages from nuget.org & \code{0.1.0-pilot.3} on Windows and Linux: added to a new project, and a project from the template, both proven and refuted with one defect. That version must not be used any more, see \repodoc{status.md}.\\
+  .NET tool \code{Selvage} & From the packed file on Windows: installed as a local tool, \code{doctor}, \code{approve}, \code{accept} and \code{verify} on a project with \code{Selvage.Build}; a project from its template created. Not yet from nuget.org.\\
   \code{selvage accept} on \code{samples/Starter} & Released: two fresh runs, 4 of 4 each, same statements (22 December 2026, on Windows, before \code{1.0.1}).\\
   Existing project        & A new \code{[Verify]} method is found and proven without registration.\\
   Correction              & After the correction the next build proves; old evidence is removed.\\

@@ -41,6 +41,15 @@ packages from `eng/release/pack.sh` and an empty package cache: a new class libr
 with `--no-build`; a project from the template, proven; and a project proven with `1.0.0` from nuget.org, then moved to `1.0.1` and proven with a rule about an
 object. Lean was already installed. Not run for this version before its tag: Windows, which `release.yml` does, and the container images.
 
+**The package `Selvage` (2026-12-23):** The command-line tool is also packed as a .NET tool, together with the project template
+([ADR-06](adr/ADR-06-package-and-lean-download.md)); `--lock` may be left out. The proof library, the lock and the build targets are unchanged.
+Run on Windows with the SDK 11.0.100 and Lean 4.37.1: 1007 of 1008 unit tests (631 + 330 + 47) and 171 of 171 end-to-end tests. The one that failed,
+`ChildModeOfTheCommandLineRunsAMethodByItsToken`, cannot delete a loaded DLL on Windows when it cleans up, and fails there without this change as
+well. Coverage of these runs: 96.9 % lines (5746/5930), 93.1 % branches (5666/6084); because of that test, `eng/coverage/summary.py` was called by hand.
+`eng/release/try.ps1` passed with a copy that uses the Lean installed by elan, and without the shared compiler server
+(`UseSharedCompilation=false`): with an old server running, a first attempt hung in the C# compiler. Not run with this change: Linux, the
+acceptance runs of the samples, the container images, and the publication on nuget.org.
+
 **Principle (package 2.1):** The rule is written in the method as `[Verify]` with `Spec` calls. Selvage
 generates every proof itself. Handwritten proofs, the attributes `[Rule]`/`[Requires]`/`[Ensures]`
 with strings, the switch `SelvageUnproved` and the proof skill are removed; under `proofs/` the
@@ -76,7 +85,8 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
 | `selvage accept` on `samples/Starter` | release yes: two fresh runs, 4 of 4 each, same statements, with a newly approved required set of schema 2 (in a copy) |
 | Old Lean package of a project (library from before ADR-08) | renewed by the Release build with the new SDK package, without a command by the user; afterwards the rules of Starter, Native and Examples are proven |
-| `eng/release/pack.sh` | the first pack of a copy without `artifacts` contains all 32 required files of `Selvage.Build` and of `Selvage.Sdk` |
+| `eng/release/pack.sh` | the first pack of a copy without `artifacts` contains all 32 required files of `Selvage.Build` and of `Selvage.Sdk`. With the package `Selvage` (2026-12-23, on Windows, not a fresh copy): 45 files each, and 43 in `Selvage` |
+| The package `Selvage` | in `eng/release/try.ps1` as described above: `dotnet new install` and `dotnet new selvage` give the project of `Selvage.Templates`; `dotnet tool install selvage` as a local tool, then without `--lock`: `doctor` finds everything, `approve` and `accept` release a proven project, `verify` ends with 2 for the same project with one defect. By hand: installed with `--tool-path`; `dotnet add package selvage` is refused with `NU1212` |
 | Project from the template (`dotnet new selvage`) | 1 of 1 method proven against the packed SDK with an empty package cache; the whole build including the Lean library took 20 seconds. The template files were copied; `dotnet new` itself was run with an earlier state |
 | The packages used as a user does (`eng/release/try.ps1`), before this state | passed on Windows with the SDK 11, without Lean, package cache or template on hand: `dotnet add package Selvage.Build` to a new class library and `dotnet new selvage`; both projects proven, and with one defect both refuted (`SEL2001`, inputs total = 0, paid = 1). The packages came from `eng/release/pack.sh`, Lean from the pinned archive as a file (`-LeanArchive`) |
 | The packages of `0.1.0-pilot.3` from nuget.org, which pin Lean `v4.35.0` | passed on Windows (2026-12-22) with the SDK 11 and nuget.org as the only package source: `dotnet add package Selvage.Build --prerelease` to a new class library, and `dotnet new install` and `dotnet new selvage`. Both projects proven, and with one defect both refuted (`SEL2001`, inputs total = 0, paid = 1). Lean was downloaded, checked and unpacked by the build in a first attempt; that attempt then stopped with `SEL4001`, because the test had set `SELVAGE_LAKE` to an empty value. An attempt before it hung in the C# compiler, waiting for a compiler server that had been running since the morning; with a new server, and without one, the compilation passed. The cause is not known. `Selvage.Sdk` was not installed from there |
@@ -126,7 +136,7 @@ Further points from package 2.1:
 | Package | Content | Reason |
 |---|---|---|
 | LS-41, LS-43, LS-44 (G09) | Adapter with database and outbox, failure and concurrency tests | deliberately omitted, see [assumptions.md](assumptions.md) |
-| G10 package consumers | `samples/Consumers/`, `tests/ConsumerSmoke/`, `pack/compatibility/` | partial: `eng/release/try.ps1` installs `Selvage.Build` and `Selvage.Templates` and builds two projects with them |
+| G10 package consumers | `samples/Consumers/`, `tests/ConsumerSmoke/`, `pack/compatibility/` | partial: `eng/release/try.ps1` installs `Selvage.Build`, `Selvage.Templates` and `Selvage`, builds two projects and decides one with the tool |
 | G10 measurements | `eng/bench/`, runtime budgets | open; observed: about one minute for ten rules with the Lean library already built |
 | G11 operations | Runbook, rollback test, restoring the toolchain state from an archive | open |
 | G12 release | Signed packages, release decision, `eng/release/` | partial: `eng/release/` builds the packages, checks their content and tries them, and `0.1.0-pilot.3` and `1.0.0` are published; signing by the author and a dated release decision are open. What is missing is in [release-evidence.md](release-evidence.md) |
