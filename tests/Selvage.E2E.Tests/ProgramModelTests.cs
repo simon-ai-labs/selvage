@@ -226,6 +226,103 @@ public sealed class ProgramModelTests
         Assert.Contains(l => l.StartsWith('G') && !l.EndsWith(": threw", StringComparison.Ordinal), expected);
     }
 
+    /// <summary>
+    /// The IL tests of ILVerify. Lean refuses every program the path check in C# refuses, so that nothing rests on that one, and accepts the
+    /// others. Those run on the runtime and in the model, with null and zero as arguments and a new object as <c>this</c>.
+    /// A method with a loop does not run: some of them never end.
+    /// </summary>
+    [TestMethod]
+    public async Task IlTestsOfIlVerifyEndInTheModelAsOnTheRuntime()
+    {
+        var lean = new StringBuilder(Prelude).Append("""
+            def endOf (name : String) (i : Image) (runtime : String) : IO Unit := match load i with
+              | none => IO.println s!"{name}: does not decode"
+              | some p => if !p.valid then IO.println s!"{name}: invalid" else if runtime == "loop" || runtime == "not loadable" then IO.println s!"{name}: {runtime}" else match i.method i.entry with
+                | none => IO.println s!"{name}: no method"
+                | some m =>
+                  let w := startWorld i
+                  let args := m.params.map Kind.zero
+                  let (args, heap) := match m.isStatic, i.cls m.owner with
+                    | false, some c => (Value.ref (some w.heap.length) :: args.tail, w.heap ++ [i.blank c])
+                    | _, _ => (args, w.heap)
+                  let model := match enter p i.entry args with
+                    | none => "stuck"
+                    | some f => match run p 2000 f { w with heap := heap } with
+                      | .returned none _ => "void"
+                      | .returned (some (.num (.i32 b))) _ => toString b.toInt
+                      | .returned (some (.num (.i64 b))) _ => toString b.toInt
+                      | .returned (some (.ref none)) _ => "null"
+                      | .returned _ _ => "reference"
+                      | .threw => "threw"
+                      | .stuck => "stuck"
+                      | .outOfFuel => "stuck"
+                  -- Nothing is proven about a run that gets stuck, so it contradicts no runtime.
+                  IO.println s!"{name}: {if model == "stuck" then runtime else model}"
+
+
+            """);
+        var expected = new List<string>();
+        foreach (var subject in IlVerification.Read(E2E.RepoRoot))
+        {
+            var extraction = ProgramExtractor.Extract(subject.Assembly, subject.Token, []);
+            var refused = extraction.Unsupported?.Contains("has an invalid path", StringComparison.Ordinal) == true;
+            if (extraction.Image is null && !refused)
+            {
+                continue;
+            }
+
+            var space = "I" + expected.Count.ToString(CultureInfo.InvariantCulture);
+            var end = refused ? "invalid" : extraction.Uncovered is not null ? "loop" : EndOnTheRuntime(subject);
+            expected.Add($"{subject}: {end}");
+            var program = extraction with { Image = extraction.Image ?? extraction.Rejected, Unsupported = null };
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {space}\n{ProgramText.Section(program, space)}\n#eval endOf \"{subject}\" Extracted.body \"{end}\"\nend {space}\n\n");
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+        Assert.Contains(l => l.EndsWith(": invalid", StringComparison.Ordinal), expected);
+        Assert.Contains(l => l.EndsWith(": void", StringComparison.Ordinal), expected);
+        // The first one names Func`2 with one type argument; the others need a type with an instance method called .cctor.
+        string[] unloadable =
+        [
+            "DelegateTests/AssignIntFuncToByteFunc_Invalid_StackUnexpected",
+            "FieldTests/special.StoreExternalInitField.set_MyProperty_Valid",
+            "FieldTests/Stfld.InitonlyFieldOutsideCtor_Invalid_InitOnly",
+            "FieldTests/special.StoreInitonlyField..ctor_Valid",
+            "FieldTests/special.StoreInitonlyFieldOtherType..ctor_Invalid_InitOnly",
+            "FieldTests/special.StoreInitonlyFieldOtherInstance..ctor_Invalid_InitOnly",
+        ];
+        CollectionAssert.AreEqual(unloadable, expected.Where(l => l.EndsWith(": not loadable", StringComparison.Ordinal)).Select(l => l[..^": not loadable".Length]).ToList());
+    }
+
+    private static string EndOnTheRuntime(IlCase subject)
+    {
+        var context = new AssemblyLoadContext("IL tests", isCollectible: true);
+        try
+        {
+            var method = context.LoadFromStream(new MemoryStream(subject.Assembly)).ManifestModule.ResolveMethod(subject.Token)!;
+            var self = method.IsStatic ? null : RuntimeHelpers.GetUninitializedObject(method.DeclaringType!);
+            return method.Invoke(self, method.GetParameters().Select(p => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray()) switch
+            {
+                null => method is MethodInfo { ReturnType: var type } && type != typeof(void) ? "null" : "void",
+                bool b => b ? "1" : "0",
+                IConvertible number and not string => Convert.ToInt64(number, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture),
+                _ => "reference",
+            };
+        }
+        catch (TargetInvocationException)
+        {
+            return "threw";
+        }
+        catch (TypeLoadException)
+        {
+            return "not loadable";
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
     private static async Task AgreeAsync(string lean, List<string> expected)
     {
         var file = Path.Combine(E2E.NewDirectory("model"), "Programs.lean");

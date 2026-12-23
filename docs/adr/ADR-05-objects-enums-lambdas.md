@@ -118,7 +118,11 @@ reproduced with Selvage.
 - **The IL shape is no contract** of the compiler: `a && (b || c)` is compiled to one branch and an
   `or`. This is why case splits should come from the IL.
 - **ILVerify** can run in CI as a second opinion on type safety. It reports no null dereference, and
-  its silence proves nothing; it does not become part of the product.
+  its silence proves nothing; it does not become part of the product. Its test files do: they are a self-test of extractor and path check
+  (`IlVerificationTests`, `ProgramModelTests`). They showed that the model ran on where the runtime throws because a method has no access to a member;
+  the extractor refuses such code now.
+- **The shapes of the compiler.** `eng/conformance/roslyn` compiles the sources of Roslyn's IL tests with a chosen version of the compiler and lists
+  which methods Selvage accepts. Two such lists are compared before the compiler is updated; it is not part of the build.
 
 ## Traps
 
