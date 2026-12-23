@@ -34,7 +34,7 @@ jobs:
           gh release download "$TAG" --dir release-files
           cd release-files
           sha256sum --check --strict SHA256SUMS
-          for id in Selvage.Build Selvage.Sdk Selvage.Templates; do
+          for id in Selvage.Build Selvage.Sdk Selvage.Templates Selvage; do
             grep -q " [ *]$id.${TAG#v}.nupkg\$" SHA256SUMS || { echo "$id ${TAG#v} is not in SHA256SUMS" >&2; exit 1; }
           done
       - name: Get a key for one hour
@@ -47,7 +47,7 @@ jobs:
         env:
           NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
-          for id in Selvage.Build Selvage.Sdk Selvage.Templates; do
+          for id in Selvage.Build Selvage.Sdk Selvage.Templates Selvage; do
             dotnet nuget push "release-files/$id.${TAG#v}.nupkg" --api-key "$NUGET_API_KEY" \
               --source https://api.nuget.org/v3/index.json --skip-duplicate
           done

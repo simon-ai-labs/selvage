@@ -29,8 +29,8 @@ public static class ProofWorkspace
 
         return LibraryFiles(library).All(file =>
         {
-            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - file enumerated in the library
             var own = Path.Combine(proofs, Path.GetRelativePath(library, file));
+            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - file enumerated in the library
             return File.Exists(own) && File.ReadAllText(own).ReplaceLineEndings("\n") == File.ReadAllText(file).ReplaceLineEndings("\n");
         });
     }

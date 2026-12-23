@@ -25,24 +25,29 @@ docker run --rm -v "$PWD:/work" selvage-build samples/Invoice/Invoice/Invoice.cs
 
 Building the image compiles and proves the starter project; if that fails, no image is produced.
 
-**The command `selvage`** is the CLI in the package. The build calls it itself; for the commands of section 5 define
-it for the session, with the version that the project uses:
+**The command `selvage`** is the .NET tool `Selvage`, from version `1.0.1` on. The build does not need it; it brings its own CLI. For the commands of section 5
+install it in the repository:
 
 ```powershell
-$tools = "$env:USERPROFILE\.nuget\packages\selvage.build\1.0.1\tools"
-function selvage { dotnet "$tools\selvage.dll" @args }
-selvage doctor --lock "$tools\toolchain.lock.json"
+dotnet new tool-manifest
+dotnet tool install selvage
+dotnet selvage doctor
 ```
 
-`doctor` checks whether SDK and Lean match the pinned state. The lock in the package is the one that the build uses.
-In this repository it is `eng/toolchain.lock.json`.
+`doctor` checks whether SDK and Lean match the pinned state. The tool holds the same toolchain lock and Lean library as `Selvage.Build` of
+the same version, and uses that lock unless `--lock` names another. Tool and `Selvage.Build` must have the same version: `dotnet tool install selvage --version <version>`.
+With `--global` instead of the manifest the command is `selvage`.
+
+`dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
 ## 2. New project
 
 ```powershell
-dotnet new install Selvage.Templates@1.0.1
+dotnet new install selvage
 dotnet new selvage -n MyProject
 ```
+
+`Selvage.Templates` holds the same template. Install only one of the two; with both, `dotnet new selvage` finds two templates.
 
 The template creates a class library with the package `Selvage.Build`, a `global.json` that asks for the
 SDK 11, and one proven example method.
@@ -136,12 +141,12 @@ the proof of an earlier build whose evidence still fits the DLL, the contract, t
 
 ## 5. Release
 
-In the project directory, after the first Release build (it creates `proofs`), with `selvage` and `$tools` from section 1:
+In the project directory, after the first Release build (it creates `proofs`), with the tool from section 1:
 
 ```powershell
-selvage approve --project MyProject.csproj --lock "$tools\toolchain.lock.json" --proofs proofs --out obj/selvage --required selvage.required.json
-selvage accept --project MyProject.csproj --lock "$tools\toolchain.lock.json" --proofs proofs --out obj/selvage-accept --required selvage.required.json
-selvage check --project MyProject.csproj --lock "$tools\toolchain.lock.json" --proofs proofs --out obj/selvage-accept/run-1 --required selvage.required.json --delivered MyProject=<shipped.dll>
+dotnet selvage approve --project MyProject.csproj --proofs proofs --out obj/selvage --required selvage.required.json
+dotnet selvage accept --project MyProject.csproj --proofs proofs --out obj/selvage-accept --required selvage.required.json
+dotnet selvage check --project MyProject.csproj --proofs proofs --out obj/selvage-accept/run-1 --required selvage.required.json --delivered MyProject=<shipped.dll>
 ```
 
 - `approve` records the required rules in `selvage.required.json`. With the file in the project,

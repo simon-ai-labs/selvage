@@ -10,7 +10,7 @@ public static class DoctorCommand
 {
     public static async Task<int> RunAsync(Arguments a)
     {
-        var lockPath = a.Required(OptionNames.Lock);
+        var lockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory);
         var proofRoot = a.Single(OptionNames.Proofs);
         var lake = a.Single(OptionNames.Lake) ?? Environment.GetEnvironmentVariable(EnvironmentVariables.SelvageLake) ?? Tools.Lake;
         a.RejectUnused();

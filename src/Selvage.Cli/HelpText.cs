@@ -6,23 +6,23 @@ public static class HelpText
     public const string Usage = """
         selvage - formal evidence for existing C# projects
 
-          selvage setup     --lock <file> [--archive <lean.zip>]
+          selvage setup     [--lock <file>] [--archive <lean.zip>]
                               Installs the pinned Lean for this user if it is missing; --archive takes a file fetched beforehand.
-          selvage init      --proofs <directory> --name <Assembly> --lock <file> [--library <directory>]
+          selvage init      --proofs <directory> --name <Assembly> [--lock <file>] [--library <directory>]
                               Creates the Lean package of a project and builds the Selvage library.
-          selvage doctor    --lock <file> [--lake <path>] [--proofs <directory>]
+          selvage doctor    [--lock <file>] [--lake <path>] [--proofs <directory>]
           selvage inspect   <assembly.dll> [--method <signature>]
           selvage bind      --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] [--out <contract.ir.json>]
           selvage emit-lean --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] --rule <ID>
-          selvage verify    --project <project.csproj>... --lock <file> --proofs <directory> --out <directory>
+          selvage verify    --project <project.csproj>... [--lock <file>] --proofs <directory> --out <directory>
                               [--profile <name>] [--format text|msbuild]
                               [--required <selvage.required.json>] [--assembly <Name>=<path.dll>]
                               [--compilation <file>]   compiler inputs that the build target captured; the project is not built again
                               Rules are written as [Verify] with Spec.Requires/Spec.Ensures in the methods; Selvage generates the proof.
           selvage accept    (like verify) release run: two separate fresh runs over all rules (no --rule), both must prove everything
-          selvage approve   --project <project.csproj> --lock <file> --proofs <directory> --out <directory> --required <file>
+          selvage approve   --project <project.csproj> [--lock <file>] --proofs <directory> --out <directory> --required <file>
                               Records the required rules and their contracts as the required set.
-          selvage verify    --catalog <file> --lock <file> --profile <name> --proofs <directory> --out <directory>
+          selvage verify    --catalog <file> [--lock <file>] --profile <name> --proofs <directory> --out <directory>
                               --assembly <Name>=<path.dll> [--contracts <project.csproj>] [--delivered <Name>=<path.dll>]
                               [--rule <ID>]... [--timeout <seconds>] [--run <name>] [--no-probe] [--reuse] [--lake <path>]
                               The catalog names the required rules. --contracts names the project with their [Verify] methods;
@@ -30,6 +30,8 @@ public static class HelpText
           selvage catalog   --project <project.csproj>... [--profile <name>] [--out <file>]
                               Writes the required set derived from the source code.
           selvage check     (like verify) only decides on existing evidence; re-verifies nothing and builds nothing
+
+        --lock names the toolchain lock; without it the one that came with this tool applies.
 
         Exit codes: 0 satisfied, 2 refuted, 3 open or unsupported, 4 technical error.
         If several states are present, 4 takes precedence over 2, and 2 over 3.

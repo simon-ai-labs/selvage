@@ -48,6 +48,18 @@ dotnet add package Selvage.Build
 dotnet build -c Release
 ```
 
+Der Befehl `selvage` fuer `doctor` und die Freigabe ist ab Version `1.0.1` ein .NET-Tool, die Projektvorlage steckt im
+selben Paket:
+
+```powershell
+dotnet new tool-manifest
+dotnet tool install selvage
+dotnet new install selvage
+```
+
+`dotnet add package selvage` geht nicht: NuGet lehnt ein Tool als Paketverweis ab (`NU1212`). Ein Projekt verweist auf
+`Selvage.Build`. Tool und `Selvage.Build` muessen dieselbe Version haben.
+
 Lean ist fuer ein Paket zu gross: Der erste Release-Build laedt die festgelegte Version einmal je Rechner
 (rund 860 MB, entpackt 3,3 GB) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`. Ohne Netz gibt
 `-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Die Pakete liegen auf
@@ -191,6 +203,7 @@ dem ein Beweis erzeugt werden kann.
 | `src/Selvage.Cli` | `selvage setup / verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
 | `pack/Selvage.Build` | Das Paket fuer jedes Projekt: Attribute, Analyzer, CLI, Build-Ziele und Lean-Bibliothek |
 | `pack/Selvage.Sdk` | Derselbe Inhalt als MSBuild-SDK (`<Project Sdk="Selvage.Sdk" />`); die Beispiele nutzen es |
+| `src/Selvage.Cli` als Paket | `Selvage`: .NET-Tool und Projektvorlage |
 | `pack/Selvage.Templates` | Projektvorlage: `dotnet new selvage -n MeinProjekt` |
 | `eng/release`, `eng/docker` | Bauen und Ausprobieren der Pakete; Kompilierungscontainer |
 | `proofs/` | Lean-Bibliothek `Selvage` (allgemeine Hilfssaetze und Taktiken); keine Beweise einzelner Methoden |

@@ -15,7 +15,7 @@ public static class PipelineOptions
             Projects = a.Many(OptionNames.Project).Select(Path.GetFullPath).ToList(),
             Compilations = a.Many(OptionNames.Compilation).Select(Path.GetFullPath).ToList(),
             Format = Format(a.Single(OptionNames.Format) ?? Formats.Text),
-            LockPath = a.Required(OptionNames.Lock),
+            LockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory),
             Profile = a.Single(OptionNames.Profile) ?? Defaults.Profile,
             ProofRoot = Path.GetFullPath(a.Required(OptionNames.Proofs)),
             OutDir = Path.GetFullPath(a.Required(OptionNames.Out)),

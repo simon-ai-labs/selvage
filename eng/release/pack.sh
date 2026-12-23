@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the files of a GitHub release into artifacts/release:
-#   Selvage.Build.<version>.nupkg, Selvage.Sdk.<version>.nupkg, Selvage.Templates.<version>.nupkg
+#   Selvage.Build.<version>.nupkg, Selvage.Sdk.<version>.nupkg, Selvage.Templates.<version>.nupkg,
+#   Selvage.<version>.nupkg (the .NET tool, with the project template)
 #   and SHA256SUMS over all of them.
 # The finished packages must contain everything a consumer needs; a missing file stops the script.
 # The version comes from Directory.Build.props; the project template and, when given, the tag
@@ -20,29 +21,35 @@ grep -q "Include=\"Selvage.Build\" Version=\"$version\"" pack/Selvage.Templates/
 out=artifacts/release
 rm -rf "$out"
 mkdir -p "$out"
-for id in Selvage.Build Selvage.Sdk Selvage.Templates; do
-  dotnet pack "pack/$id" -c Release -o "$out"
+for id in Selvage.Build Selvage.Sdk Selvage.Templates Selvage; do
+  project="pack/$id"
+  [ "$id" != Selvage ] || project=src/Selvage.Cli
+  dotnet pack "$project" -c Release -o "$out"
   [ -f "$out/$id.$version.nupkg" ] || { echo "pack.sh: $id.$version.nupkg was not produced" >&2; exit 1; }
 done
-# What is in the archive counts, not what the project file says it packs. Both packages carry the same content.
-required() {
-  printf '%s\n' tools/selvage.dll tools/selvage.runtimeconfig.json tools/selvage.deps.json tools/Selvage.Capture.targets tools/toolchain.lock.json \
-    tools/Selvage.Frontend.dll tools/Selvage.Evidence.dll tools/Selvage.Backend.Lean.dll tools/Selvage.Reporting.dll \
-    tools/Microsoft.CodeAnalysis.dll tools/Microsoft.CodeAnalysis.CSharp.dll \
-    analyzers/dotnet/cs/Selvage.Analyzers.dll contracts/Selvage.Contracts.dll \
-    lean/Selvage.lean lean/lean-toolchain lean/lake-manifest.json
-  (cd pack/Selvage.Build/build && ls -- * | sed 's:^:targets/:')
+# What is in the archive counts, not what the project file says it packs. All packages but the template carry the CLI and the library.
+required() { # <directory of the CLI> <directory of the library>
+  for file in selvage.dll selvage.runtimeconfig.json selvage.deps.json Selvage.Capture.targets toolchain.lock.json \
+    Selvage.Frontend.dll Selvage.Evidence.dll Selvage.Backend.Lean.dll Selvage.Reporting.dll \
+    Microsoft.CodeAnalysis.dll Microsoft.CodeAnalysis.CSharp.dll; do echo "$1/$file"; done
+  printf '%s\n' "$2/Selvage.lean" "$2/lean-toolchain" "$2/lake-manifest.json"
   # The conformance cases are a self-test of this repository and stay out of the package.
-  (cd proofs && find Selvage -name '*.lean' ! -path 'Selvage/Cil/Conformance*' | sed 's:^:lean/:')
+  (cd proofs && find Selvage -name '*.lean' ! -path 'Selvage/Cil/Conformance*' | sed "s:^:$2/:")
+}
+required_for_builds() {
+  required tools lean
+  printf '%s\n' analyzers/dotnet/cs/Selvage.Analyzers.dll contracts/Selvage.Contracts.dll
+  (cd pack/Selvage.Build/build && ls -- * | sed 's:^:targets/:')
 }
 missing=0
-for id in Selvage.Build Selvage.Sdk; do
+for id in Selvage.Build Selvage.Sdk Selvage; do
   case $id in
+    Selvage) entry=tools/net10.0/any/DotnetToolSettings.xml ;;
     Selvage.Build) entry="build/Selvage.Build.props build/Selvage.Build.targets" ;;
     Selvage.Sdk) entry="Sdk/Sdk.props Sdk/Sdk.targets" ;;
   esac
   unzip -Z1 "$out/$id.$version.nupkg" | sort > "artifacts/$id.contents.txt"
-  { printf '%s\n' $entry; required; } > "artifacts/$id.required.txt"
+  { printf '%s\n' $entry; if [ "$id" = Selvage ]; then required tools/net10.0/any tools/net10.0/lean; git ls-files pack/Selvage.Templates/content | sed 's:^pack/Selvage.Templates/::'; else required_for_builds; fi; } > "artifacts/$id.required.txt"
   while read -r file; do
     grep -qxF -- "$file" "artifacts/$id.contents.txt" || { echo "pack.sh: the package $id does not contain $file" >&2; missing=1; }
   done < "artifacts/$id.required.txt"

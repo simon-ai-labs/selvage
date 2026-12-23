@@ -50,12 +50,12 @@ public sealed class CodeConstantsTests
         static string[] Lines(IEnumerable<IReadOnlyList<string>> inputs) => inputs.Select(i => string.Join(' ', i)).ToArray();
 
         var before = Lines(Prober.Candidates(rule, []));
-        var with = Lines(Prober.Candidates(rule, [], code: [429L, 500L, 1000L]));
+        var extended = Lines(Prober.Candidates(rule, [], code: [429L, 500L, 1000L]));
 
-        CollectionAssert.AreEqual(before, with.Take(before.Length).ToArray(), "They come first and in the same order.");
-        Assert.IsGreaterThan(before.Length, with.Length);
-        Assert.IsLessThanOrEqualTo(2 * 4096, with.Length);
-        CollectionAssert.AllItemsAreUnique(with);
+        CollectionAssert.AreEqual(before, extended.Take(before.Length).ToArray(), "They come first and in the same order.");
+        Assert.IsGreaterThan(before.Length, extended.Length);
+        Assert.IsLessThanOrEqualTo(2 * 4096, extended.Length);
+        CollectionAssert.AllItemsAreUnique(extended);
     }
 
     [TestMethod]
