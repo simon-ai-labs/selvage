@@ -28,7 +28,7 @@ internal static class Witness
 
         var fields = program.Fields.GroupBy(f => f.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var classes = program.Classes.GroupBy(c => c.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Token, StringComparer.Ordinal);
-        // Lean keeps the arrays behind the objects.
+        // Lean keeps the arrays and lists behind the objects.
         var held = program.Statics.Where(s => s.Class != 0).ToList();
         var arrays = input.Objects.Where(o => ObjectProber.IsArray(o.Type)).ToList();
         var others = input.Objects.Except(arrays).ToList();
@@ -45,8 +45,8 @@ internal static class Witness
         }
 
         var parameters = program.Methods.First(m => m.Token == program.Entry).Parameters;
-        ProgramKind Entry(ObjectProber.Cell array) => parameters[bound.Target.Arguments.ToList().FindIndex(a => a.Name == array.Type)].Element;
-        var entries = arrays.Select(a => $"({ProgramText.Kind(Entry(a))}, [{string.Join(", ", a.Fields.Values.Select(v => Value(Entry(a), Place(v))))}])");
+        ProgramKind Declared(ObjectProber.Cell array) => parameters[bound.Target.Arguments.ToList().FindIndex(a => a.Name == array.Type)];
+        var entries = arrays.Select(a => $"({(Declared(a).Shape == ProgramShape.List ? "true" : "false")}, {ProgramText.Kind(Declared(a).Element)}, [{string.Join(", ", a.Fields.Values.Select(v => Value(Declared(a).Element, Place(v))))}])");
         var arguments = input.Arguments.Zip(parameters, (a, k) => Value(k, Place(a)));
         return $"Selvage.Program.Start.satisfies ⟨[{string.Join(", ", arguments)}],\n    [{string.Join(",\n      ", objects)}], [{string.Join(", ", statics)}], [{string.Join(", ", entries)}]⟩ (by decide +kernel)";
     }

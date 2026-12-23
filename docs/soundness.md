@@ -53,7 +53,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   wrong rules about given bytes have no proof. It also proves that a method the path check accepts never gets
   stuck in the model; that the runtime accepts it too is tested, not proven. The laws were written by the authors of the model; the counterexample search runs the same method on the real runtime.
 - **The program model has fewer checks than the CIL model.** It takes arithmetic, comparisons and constants from the CIL model.
-  References, fields, arrays, calls, `new`, virtual calls and delegates are new. `ProgramModelTests` compiles generated and handwritten
+  References, fields, arrays, lists, calls, `new`, virtual calls and delegates are new. `ProgramModelTests` compiles generated and handwritten
   C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results and the kind of every exception;
   `Program/Examples.lean` holds self-tests and refused programs. The IL tests of ILVerify (513 methods in 40 files of
   `dotnet/runtime`, imported by `eng/conformance/ilverify.py`) go through the extractor: of the 310 called invalid, 280 are refused, and
@@ -65,12 +65,20 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   Two things only the extractor checks, because the tables do not say them: that a method has access to the members it uses, and that `newobj` names
   a constructor of a class that is not abstract.
 - **Structural comparison depends on field discovery.** For [`Spec.SameValues`](structural-comparison.md),
-  the binder enumerates stored fields using Roslyn. Extraction resolves each selected field against
-  the assembly. The kernel checks the resulting condition, but cannot detect a field omitted by the
-  binder. Equal field values permit different sharing and say nothing about user-defined equality.
-- **A comparison of arrays defines its own meaning.** What `Spec.SameValues` says about two arrays is defined in `Rule.lean`, and arrays and
-  their instructions in `Model.lean`; both are trusted ([ADR-10](adr/ADR-10-arrays-and-loops.md)). The loop theorem in `Loop.lean` is
-  proven, and where a loop starts is only a guess that Lean checks.
+  the binder enumerates stored fields using Roslyn. The contract digest includes each structural type
+  and its complete projected layout. Before generating or reusing a proof, the CLI independently
+  checks names and field types against all instance fields in the DLL, including empty classes.
+  A mismatch blocks the proof (SEL1101). The kernel still trusts metadata resolution and the
+  translation of those fields into the condition. Equal field values permit different sharing and say nothing about user-defined equality.
+- **A comparison of arrays or lists defines its own meaning.** What `Spec.SameValues` and `Spec.SameValuesInAnyOrder` say about two arrays or lists is
+  defined in `Rule.lean`, and arrays, lists and their instructions in `Model.lean`; both are trusted ([ADR-10](adr/ADR-10-arrays-and-loops.md),
+  [ADR-14](adr/ADR-14-lists-comparers-any-order.md)). The theorems in `Loop.lean` and `Count.lean` are proven, and where a loop starts and which method
+  counts is only a guess that Lean checks. That equal numbers mean "the same in some order" is proven as well (`anyOrder_iff`).
+- **Framework behavior is assumed.** `List<T>.Count`, its indexer, `EqualityComparer<T>.Create`, `Enumerable.SequenceEqual` and `Enumerable.Reverse<int>(int[])` are
+  in the model as their sources say (A20). Lean executes the supplied comparer. The [finite traversal](adr/ADR-13-finite-traversal.md)
+  uses an integer array on each side and a checked instruction pattern. Its loop, termination and disposal are
+  modeled in `Finite.lean`. The correspondence to framework code, including the empty-array shortcut, is trusted.
+  Changing the verifier's CoreLib or LINQ binary changes the generated proof file. Deployment still has to preserve these semantics.
 - **Exceptions as a result have a meaning of their own.** What `Spec.Throws` asks for is defined by `outcome`, `EndsAs`, `HoldsT` and `Contract.Throwing` in `Invariants.lean`, and
   which exception an instruction raises in `Model.lean`; both are trusted ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). The constructors of .NET are not looked at (A19).
 - **Clauses at loops are not trusted.** `Spec.Invariant`, `Spec.Decreases`, the offset of the loop and the slots of its variables only choose how the proof is led. The statement does not
@@ -124,8 +132,8 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   arguments (static state, time, environment) can behave differently elsewhere. A library that is missing next
   to the DLL is reported as a failed search (`SEL4010`), not as a counterexample.
 - **Coverage.** The models contain `int32` and `int64` arithmetic, comparisons, branches, local variables, classes with their
-  fields, calls within the assembly, `new` and lambdas made in the method. Exceptions are covered as the end of the marked method. Exception handlers, structs, strings, collections,
-  calls into .NET and floating point are outside and are reported as `SEL1101`, never proven. The complete list is in
+  fields, calls within the assembly, `new` and lambdas made in the method. Exceptions are covered as the end of the marked method. Exception handlers, structs, strings, other collections,
+  other calls into .NET and floating point are outside and are reported as `SEL1101`, never proven. The complete list is in
   [ADR-05](adr/ADR-05-objects-enums-lambdas.md).
 - **Overrides.** A rule at a virtual method says nothing about an override in a subclass.
 - **Code before the method.** A static constructor (unless the type is `beforefieldinit`, as for plain

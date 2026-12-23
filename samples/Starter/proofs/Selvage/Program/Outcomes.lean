@@ -256,6 +256,27 @@ end
 /-- The run ends with this result, with enough fuel. -/
 def Ends (p : Program) (f : Frame) (w : World) (r : Res) : Prop := r ≠ .outOfFuel ∧ ∃ fuel, run p fuel f w = r
 
+/-- More fuel changes no result of the calls of `SequenceEqual`. -/
+theorem runAll_ends {go go' : Frame → World → Res} (hgo : ∀ f w r, r ≠ .outOfFuel → go f w = r → go' f w = r) :
+    ∀ (cs : List Frame) (w : World) (r : Res), r ≠ .outOfFuel → runAll go cs w = r → runAll go' cs w = r
+  | [], _, _, _, h => h
+  | c :: cs, w, r, hne, h => by
+    simp only [runAll] at h ⊢
+    cases hc : go c w with
+    | returned v w' =>
+      rw [hc] at h; rw [hgo _ _ _ (by simp) hc]
+      revert h
+      split
+      · rename_i e; cases e
+        split
+        · exact id
+        · exact runAll_ends hgo cs _ r hne
+      · exact id
+      · rename_i e; exact id
+    | outOfFuel => rw [hc] at h; exact absurd h.symm hne
+    | threw e => rw [hc] at h; rw [hgo _ _ _ (by simp) hc]; exact h
+    | stuck => rw [hc] at h; rw [hgo _ _ _ (by simp) hc]; exact h
+
 theorem ends_more {p : Program} (extra : Nat) : ∀ (fuel : Nat) {f : Frame} {w : World} {r : Res}, r ≠ .outOfFuel → run p fuel f w = r →
     run p (fuel + extra) f w = r
   | 0, _, _, _, hne, h => absurd h.symm hne
@@ -276,6 +297,18 @@ theorem ends_more {p : Program} (extra : Nat) : ∀ (fuel : Nat) {f : Frame} {w 
       | outOfFuel => rw [hc] at h; exact absurd h.symm hne
       | threw e => rw [hc] at h; rw [ends_more extra fuel (by simp) hc]; exact h
       | stuck => rw [hc] at h; rw [ends_more extra fuel (by simp) hc]; exact h
+    | all calls w' resume =>
+      rw [hs] at h
+      simp only at h ⊢
+      have more := runAll_ends (go := run p fuel) (go' := run p (fuel + extra)) (fun f w r hne h => ends_more extra fuel hne h) calls w'
+      cases hc : runAll (run p fuel) calls w' with
+      | returned v w'' =>
+        rw [hc] at h
+        rw [more _ (by simp) hc]
+        exact ends_more extra fuel hne h
+      | outOfFuel => rw [hc] at h; exact absurd h.symm hne
+      | threw e => rw [hc] at h; rw [more _ (by simp) hc]; exact h
+      | stuck => rw [hc] at h; rw [more _ (by simp) hc]; exact h
 
 theorem Ends.done {p : Program} {f : Frame} {w : World} {r : Res} (hne : r ≠ .outOfFuel) (h : step p f w = .done r) : Ends p f w r :=
   ⟨hne, 1, by simp only [run, h]⟩
@@ -297,6 +330,13 @@ theorem Ends.call {p : Program} {f c g : Frame} {w w' w'' : World} {made v : Opt
   simp only [run, h, ends_more m n (by simp) he]
   rw [Nat.add_comm]; exact ends_more n m hne hr
 
+theorem Ends.all {p : Program} {f g : Frame} {cs : List Frame} {w w' w'' : World} {v : Option Value} {r : Res} {n : Nat}
+    (h : step p f w = .all cs w' g) (he : runAll (run p n) cs w' = .returned v w'') (hr : Ends p (g.push v) w'' r) : Ends p f w r := by
+  obtain ⟨hne, m, hr⟩ := hr
+  refine ⟨hne, n + m + 1, ?_⟩
+  simp only [run, h, runAll_ends (go' := run p (n + m)) (fun f w r hne h => ends_more m n hne h) cs w' _ (by simp) he]
+  rw [Nat.add_comm]; exact ends_more n m hne hr
+
 /-- `expect`: the exception the rule asks for, if any. `head`: where the run is cut, except at its first instruction if `first`. -/
 def runX (params : List Kind) (p : Program) (expect : Option Exn) :
     (head : Nat → Bool) → (cut : SFrame → SWorld → VC) → (first : Bool) → Nat → SFrame → SWorld → (Option SVal → SWorld → VC) → VC
@@ -310,7 +350,7 @@ def runX (params : List Kind) (p : Program) (expect : Option Exn) :
         (fun f w => runX params p expect head cut false fuel f w k)
         (fun callee w resume made => runX params p expect (fun _ => false) (fun _ _ => .fail) false fuel callee w fun v w =>
           runX params p expect head cut false fuel (resume.push (made.or v)) w k)
-        k
+        k (fun _ _ _ => .fail)
       let rs := raises p f.stack instr
       if rs.any (some ·.exn == expect) then raisesVC (fun e => if some e = expect then .done .tt else .fail) rs w go else go w
 
@@ -333,7 +373,7 @@ theorem Ran.before {expect : Option Exn} {cut : SFrame → SWorld → VC} {k : O
   | threw e h1 h2 => exact .threw e h1 (h _ h2)
   | cut f' w' W' h1 h2 h3 h4 h5 => exact .cut f' w' W' (fun r hr => h r (h1 r hr)) h2 h3 (by omega) h5
 
-theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {expect : Option Exn} (fuel : Nat) {head : Nat → Bool}
+theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.RuleOk p) {expect : Option Exn} (fuel : Nat) {head : Nat → Bool}
     {cut : SFrame → SWorld → VC} {first : Bool} {f : SFrame} {w : SWorld} {W : World} {k : Option SVal → SWorld → VC} (hr : Rep E w W)
     (hf : f.Ok E w.news.length) (h : (runX E.params p expect head cut first fuel f w k).holds E) :
     Ran E p expect cut k w.news.length (f.den E) W := by
@@ -350,17 +390,25 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {expect : 
     have main : ∀ w1, w.Same w1 → Rep E w1 W → (execVC E.params p f w1 next instr
         (fun f w => runX E.params p expect head cut false fuel f w k)
         (fun callee w resume made => runX E.params p expect (fun _ => false) (fun _ _ => .fail) false fuel callee w fun v w =>
-          runX E.params p expect head cut false fuel (resume.push (made.or v)) w k) k).holds E →
+          runX E.params p expect head cut false fuel (resume.push (made.or v)) w k) k (fun _ _ _ => .fail)).holds E →
         Ran E p expect cut k w.news.length (f.den E) W := by
       intro w1 hs1 hr1 h
       rw [← hs1.news] at hf
-      have := exec_sound (m := f.method) (code := f.code) (pc := f.pc) hi hE instr hr1 hf.args hf.locals hf.stack h
-      change Outcome E _ _ _ _ (exec p (f.den E) W next instr) at this
+      have := exec_sound (m := f.method) (code := f.code) (pc := f.pc) (each := fun _ _ _ => .fail) hi hE hR instr (fun _ _ _ _ _ _ _ _ h => h.elim) hr1 hf.args hf.locals hf.stack h
+      change Outcome p E _ _ _ _ (exec p (f.den E) W next instr) at this
       rw [← hstep] at this
       rw [← hs1.news]
       generalize hst : step p (f.den E) W = s at this
       cases this with
       | next f' w' W' hr' hf' hn hk => exact (ih hr' hf' hk).before hn fun r he => he.next hst
+      | counted c r v w' _ hr' hok hn hc hk =>
+        obtain ⟨m, hc⟩ := hc
+        refine (ih hr' hok hk).before hn fun q he => Ends.call hst ⟨by simp, m, hc⟩ (r := q) ?_
+        rw [push_den] at he; exact he
+      | all cs r v w' _ W' hr' hok hn hc hk =>
+        obtain ⟨m, hc⟩ := hc
+        refine (ih hr' hok hk).before hn fun q he => Ends.all hst hc (r := q) ?_
+        rw [push_den] at he; exact he
       | done v w' W' hr' hv hn hk => exact .returned v w' W' (.done (by simp) hst) hr' hv hn hk
       | call c w' r made W' hr' hc hres hmade hn hk =>
         cases ih hr' hc hk with

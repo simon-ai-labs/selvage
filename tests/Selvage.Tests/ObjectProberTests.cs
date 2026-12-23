@@ -37,6 +37,29 @@ public sealed class ObjectProberTests
                     return true;
                 }
                 public static bool Clear(Line[] a, Line[] b) { a[0].Units = 0; return true; }
+                static bool Alike(Line a, Line b) => a == null ? b == null : b != null && a.Units == b.Units;
+                static int Number(System.Collections.Generic.List<Line> list, Line line) { var n = 0; for (var i = 0; i < list.Count; i++) if (Alike(list[i], line)) n++; return n; }
+                public static bool Listed(System.Collections.Generic.List<Line> a, System.Collections.Generic.List<Line> b)
+                {
+                    if (a == null || b == null) return a == b;
+                    if (a.Count != b.Count) return false;
+                    for (var i = 0; i < a.Count; i++) if (!Alike(a[i], b[i])) return false;
+                    return true;
+                }
+                public static bool Mixed(System.Collections.Generic.List<Line> a, System.Collections.Generic.List<Line> b)
+                {
+                    if (a == null || b == null) return a == b;
+                    if (a.Count != b.Count) return false;
+                    for (var i = 0; i < a.Count; i++) if (Number(a, a[i]) != Number(b, a[i])) return false;
+                    return true;
+                }
+                public static bool AsSet(System.Collections.Generic.List<Line> a, System.Collections.Generic.List<Line> b)
+                {
+                    if (a == null || b == null) return a == b;
+                    if (a.Count != b.Count) return false;
+                    for (var i = 0; i < a.Count; i++) if (Number(b, a[i]) == 0) return false;
+                    return true;
+                }
             }
             public abstract class Shape { public int Area; public int Get() => Area; }
             public sealed class Square : Shape { }
@@ -53,7 +76,7 @@ public sealed class ObjectProberTests
     private static MethodInfo Method(string type, string name) => Loaded.GetType("N." + type)!.GetMethod(name)!;
 
     private static IrSlot Slot(Type type) => type == typeof(void) ? IrSlot.Void : type == typeof(long) ? IrSlot.Of(IrType.Int64) : type == typeof(int) ? IrSlot.Of(IrType.Int32)
-        : type == typeof(bool) ? IrSlot.Of(IrType.Bool) : type.IsArray ? IrSlot.Array(Slot(type.GetElementType()!)) : IrSlot.Class(type.FullName!);
+        : type == typeof(bool) ? IrSlot.Of(IrType.Bool) : type.IsArray ? IrSlot.Array(Slot(type.GetElementType()!)) : type.IsGenericType ? IrSlot.List(Slot(type.GetGenericArguments()[0])) : IrSlot.Class(type.FullName!);
 
     private static (IrRule Rule, ProgramImage Image) Rule(string type, string name, IrExpr? requires, IrExpr ensures, params IrObservation[] observed)
     {
@@ -184,14 +207,14 @@ public sealed class ObjectProberTests
     }
 
     /// <summary>Two lines are the same: both null, or neither and with the same units.</summary>
-    private static (IrRule Rule, ProgramImage Image) Lines(string method)
+    private static (IrRule Rule, ProgramImage Image) Lines(string method, bool anyOrder = false)
     {
         IrField units = new("N.Line", "Units");
         IrExpr Entry(int i, IrType type) => IrExpr.Param(i, type);
         var equal = IrExpr.Cond(IrType.Bool, Entry(0, IrType.Bool), Entry(1, IrType.Bool), IrExpr.Binary(IrOp.And, IrType.Bool, false,
             IrExpr.Unary(IrOp.Not, IrType.Bool, false, Entry(1, IrType.Bool)), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, Entry(2, IrType.Int32), Entry(3, IrType.Int32))));
         var items = IrObservation.Items(At(0, true), At(1, true),
-            [IrObservation.IsNull(At(0, true)), IrObservation.IsNull(At(1, true)), IrObservation.Value(At(0, true, units), IrType.Int32), IrObservation.Value(At(1, true, units), IrType.Int32)], equal);
+            [IrObservation.IsNull(At(0, true)), IrObservation.IsNull(At(1, true)), IrObservation.Value(At(0, true, units), IrType.Int32), IrObservation.Value(At(1, true, units), IrType.Int32)], equal, anyOrder);
         return Rule("Lines", method, null, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Bool), IrExpr.Param(0, IrType.Bool)), items);
     }
 
@@ -219,6 +242,28 @@ public sealed class ObjectProberTests
         Assert.AreEqual("true", found.Actual);
         Assert.IsTrue(found.Args.Any(a => a.StartsWith("a = new[", StringComparison.Ordinal)), string.Join(", ", found.Args));
         Assert.IsTrue(found.Args.Any(a => a.StartsWith("b[0]", StringComparison.Ordinal)), string.Join(", ", found.Args));
+    }
+
+    [TestMethod]
+    public void ListsAreTriedLikeArraysAndPassedAsLists()
+    {
+        var (rule, image) = Lines("Listed");
+        var inputs = ObjectProber.Candidates(rule, image, ["a", "b"]).Select(c => c.Input).ToList();
+        Assert.IsTrue(inputs.Exists(i => i.Objects.Exists(o => o.Type == "System.Collections.Generic.List`1<N.Line>" && o.Fields.Count == 3)));
+        Assert.IsTrue(inputs.Exists(i => i.Arguments[0] != "null" && i.Arguments[0] == i.Arguments[1]), "Both arguments can be the same list.");
+        var held = Judge("Lines", "Listed", (rule, image), "a", "b");
+        Assert.IsNull(held.Counterexample);
+        Assert.IsGreaterThan(0, held.InDomain);
+    }
+
+    [TestMethod]
+    public void ComparisonThatIgnoresHowOftenAnEntryOccursIsRefuted()
+    {
+        Assert.IsNull(Judge("Lines", "Mixed", Lines("Mixed", anyOrder: true), "a", "b").Counterexample);
+        var found = Judge("Lines", "AsSet", Lines("AsSet", anyOrder: true), "a", "b").Counterexample!;
+        Assert.AreEqual("true", found.Actual);
+        Assert.IsNotNull(Judge("Lines", "Mixed", Lines("Mixed"), "a", "b").Counterexample, "Another order is a difference where the order counts.");
+        Assert.IsNotNull(Judge("Lines", "Listed", Lines("Listed", anyOrder: true), "a", "b").Counterexample, "Another order is no difference where it does not count.");
     }
 
     [TestMethod]

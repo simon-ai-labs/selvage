@@ -72,8 +72,8 @@ namespace Selvage.Frontend.Ir
                 }
             }
 
-            // The proof follows one loop, and that compares one pair of arrays (ADR-10).
-            Require(rule.Observations.Count(o => o.Kind == IrObservationKind.Items) <= 1, "observe", "a rule compares at most one pair of arrays.", errors);
+            // The proof follows one loop, and that compares one pair of arrays or lists (ADR-10).
+            Require(rule.Observations.Count(o => o.Kind == IrObservationKind.Items) <= 1, "observe", "a rule compares at most one pair of arrays or lists.", errors);
             return errors.Count == before;
         }
 
@@ -81,9 +81,9 @@ namespace Selvage.Frontend.Ir
         private static void Entries(IrRule rule, IrObservation observation, string path, List<string> errors)
         {
             var arrays = observation.Places.Select(p => p.Root >= 0 && p.Root < rule.Target.Arguments.Count && p.Fields.Count == 0 ? rule.Target.Arguments[p.Root].Element : null).ToList();
-            if (arrays[0] is null || arrays[1] is null)
+            if (arrays[0] is null || arrays[1] is null || rule.Target.Arguments[observation.Place.Root].IsList != rule.Target.Arguments[observation.Other!.Root].IsList)
             {
-                errors.Add(path + ": only two parameters that are arrays are compared entry by entry.");
+                errors.Add(path + ": only two parameters that are arrays or lists are compared entry by entry.");
                 return;
             }
 

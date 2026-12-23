@@ -90,7 +90,7 @@ def opening (c : Contract) (asked : Asked) (p : Program) (m : Method) (kinds : L
     (k : Option Exn → SWorld → VC) : VC :=
   if !c.items.isEmpty then .fail else
   .assume known (.assume (thisTerm m.isStatic args) (
-    observeAll kinds p args none c.observe ⟨[], [], [], learn [] (thisTerm m.isStatic args) true, []⟩ fun env w =>
+    observeAll kinds p args none c.observe ⟨[], [], [], learn [] (thisTerm m.isStatic args) true, [], none⟩ fun env w =>
       match translate env none c.requires with
       | some (.bool, d, v) => .assume (d.mkAnd v) (outcomeVC env k asked none { w with path := learn w.path (d.mkAnd v) true })
       | _ => .fail))
@@ -244,14 +244,14 @@ theorem opening_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {c : Co
   rw [hread] at hreq ⊢
   replace h := h hknown htrue
   have hp0 : PathOk E (learn [] (thisTerm m.isStatic args) true) := learn_sound (by intro e he; cases he) (by simpa using htrue)
-  obtain ⟨env, w1, hs1, hr1, h, henv⟩ := observeAll_sound hi hE (result := none) (initial_rep hp0) (hok _) (by intro u hu; cases hu) h
+  obtain ⟨env, w1, hs1, hr1, h, henv⟩ := observeAll_sound hi hE (result := none) (initial_rep hp0 (by intro r h; cases h)) (hok _) (by intro u hu; cases hu) h
   simp only [viewOf, Option.map_none] at henv
   split at h
   case h_2 => exact h.elim
   rename_i d v htr
   have hdv := (truth_sound (r := none) henv (by intro ty t h; cases h) htr).mp hreq
   replace h := h hdv
-  have hs2 : w1.Same { w1 with path := learn w1.path (d.mkAnd v) true } := ⟨rfl, rfl, rfl⟩
+  have hs2 : w1.Same { w1 with path := learn w1.path (d.mkAnd v) true } := ⟨rfl, rfl, rfl, rfl⟩
   obtain ⟨e, w2, h1, h2, h3, h4⟩ := outcomeVC_sound henv asked (hr1.same hs2 (learn_sound hr1.path (by simpa using hdv))) h
   exact ⟨e, w2, h1, h3, by rw [h2.news, hs2.news, hs1.news], h4⟩
 
@@ -422,7 +422,9 @@ theorem unchanged {w : SWorld} {W : World} (hr : Rep E w W) (hn : w.news.length 
       have := hr.size; omega
     | some o => cases o with
       | delegate t m => exact hr.delegates a t m ho
-      | array k vs => exact hr.arrays a k vs ho
+      | items l k vs => exact hr.arrays a l k vs ho
+      | reverseIterator xs => exact hr.iterators a xs ho
+      | comparer t m => exact hr.comparers a t m ho
       | inst exact types values =>
         obtain ⟨values', h1, h2⟩ := hr.old a exact types values ho
         rw [h1]; congr 2; funext f; rw [h2 f, hw]; rfl
@@ -534,7 +536,7 @@ theorem firstVC_sound {c : Contract} {asked : Asked} {loops : List Invariant} {p
   obtain ⟨e, w, he, hr, hnews, h⟩ := opening_sound hi hE hknown hok (fun hs => hthis (by simp [hm, hs])) hreq h
   obtain ⟨f, hf, hfok, h⟩ := enterVC_sound (hok w.news.length) h
   refine ⟨m, code, f.den E, hm, hcode, by rw [hargs, ← hden]; exact hf, ?_⟩
-  have := ran_goes hi hE hok he (runX_sound hi hE fuel hr hfok h)
+  have := ran_goes hi hE hok he (runX_sound hi hE (fun r hr => by subst hEdef; cases hr) fuel hr hfok h)
   rw [hargs, ← hden, hworld]
   rcases this with h | ⟨j, l, n, g, h1, h2, _, h3⟩
   · exact .inl h
@@ -599,8 +601,8 @@ theorem roundVC_sound {c : Contract} {asked : Asked} {loops : List Invariant} {p
     have parts : g = ⟨g.method, g.code, g.args, g.locals, g.stack, g.pc⟩ := rfl
     refine Eq.trans ?_ parts.symm
     simp only [SFrame.den, hk, h3, List.map_nil, hg.method, hg.sameCode, hg.stack, hg.pc]
-  have hs2 : w1.Same { w1 with path := learn w1.path (d.mkAnd (v.mkAnd (Term.mkLe (.lit 0) t))) true } := ⟨rfl, rfl, rfl⟩
-  have hran := runX_sound hi hE fuel (hr1.same hs2 (learn_sound hr1.path (by simpa using hholds)))
+  have hs2 : w1.Same { w1 with path := learn w1.path (d.mkAnd (v.mkAnd (Term.mkLe (.lit 0) t))) true } := ⟨rfl, rfl, rfl, rfl⟩
+  have hran := runX_sound hi hE (fun r hr => by subst hEdef; cases hr) fuel (hr1.same hs2 (learn_sound hr1.path (by simpa using hholds)))
     ⟨current_ok (take_ok _ _ _ (hok _)) (take_ok _ _ _ (drop_ok _ _ _ (hok _))), drop_ok _ _ _ (drop_ok _ _ _ (hok _)), by intro v hv; cases hv⟩ h
   rw [hframe] at hran
   have := ran_goes hi hE (fun n => take_ok _ n _ (hok n)) he hran

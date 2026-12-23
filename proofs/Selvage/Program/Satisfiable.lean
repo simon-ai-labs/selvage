@@ -26,14 +26,14 @@ theorem holds_iff (c : Contract) (p : Program) : Holds c p ↔ ∀ args w, Admit
 /-- The precondition is satisfiable: arguments of the declared types, on a heap as a running program can have it, lie within the contract. -/
 def Contract.Satisfiable (c : Contract) (body : Image) : Prop := ∃ args w, Admits c body args w
 
-/-- A start as data. An object is its class and the values of its fields; every other field holds zero. The arrays, each with the
-    type of its entries, lie on the heap after the objects. -/
+/-- A start as data. An object is its class and the values of its fields; every other field holds zero. The arrays and lists
+    (`true`), each with the type of its entries, lie on the heap after the objects. -/
 structure Start where
   args : List Value
   objects : List (Nat × List (Nat × Value))
   /-- The static fields that are not null. -/
   statics : List (Nat × Value)
-  arrays : List (Kind × List Value)
+  arrays : List (Bool × Kind × List Value)
 
 def Start.object (i : Image) (o : Nat × List (Nat × Value)) : Obj :=
   let values := fun t => match assoc o.2 t with
@@ -44,7 +44,7 @@ def Start.object (i : Image) (o : Nat × List (Nat × Value)) : Obj :=
   | none => .inst none [] values
 
 def Start.world (i : Image) (s : Start) : World :=
-  ⟨s.objects.map (Start.object i) ++ s.arrays.map (fun a => .array a.1 a.2), fun t => (assoc s.statics t).getD (.ref none)⟩
+  ⟨s.objects.map (Start.object i) ++ s.arrays.map (fun a => .items a.1 a.2.1 a.2.2), fun t => (assoc s.statics t).getD (.ref none)⟩
 
 def conforms (i : Image) (cls : Option Nat) (o : Obj) : Bool :=
   match cls.bind i.cls with
@@ -65,9 +65,9 @@ def hasKind (i : Image) (heap : List Obj) : Kind → Value → Bool
   | .int64, .num (.i64 _) => true
   | .num t, .num b => wide b == t.wide && decide (t.slot.1 ≤ signed b ∧ signed b ≤ t.slot.2)
   | .ref cls, .ref r => refers i heap cls r
-  | .array _, .ref none => true
-  | .array elem, .ref (some a) => match heap[a]? with
-    | some (.array k _) => k == elem
+  | .items _ _, .ref none => true
+  | .items list elem, .ref (some a) => match heap[a]? with
+    | some (.items l k _) => l == list && k == elem
     | _ => false
   | .other, _ => true
   | _, _ => false
@@ -86,8 +86,8 @@ def Start.check (s : Start) (c : Contract) (i : Image) : Bool :=
   let w := s.world i
   w.heap.all (fun
     | .inst _ _ values => i.fields.all fun f => hasKind i w.heap f.kind (values f.token)
-    | .array elem items => decide (items.length ≤ 0x7FFFFFC7) && items.all (hasKind i w.heap elem)
-    | .delegate _ _ => false) &&
+    | .items _ elem items => decide (items.length ≤ 0x7FFFFFC7) && items.all (hasKind i w.heap elem)
+    | _ => false) &&
   i.statics.all (fun e => staticOk i w.heap e.2 (w.statics e.1)) &&
   argsOk i w.heap c.params s.args &&
   (!(i.method i.entry).any (!·.isStatic) || s.args.head? != some (.ref none)) &&
@@ -127,8 +127,8 @@ theorem hasKind_sound {i heap k v} (h : hasKind i heap k v = true) : HasKind i h
   · refine ⟨_, rfl, fun a ha => ?_⟩
     cases ha
     split at h
-    · rename_i k items at'
-      rw [beq_iff_eq] at h; subst h
+    · rename_i l k items at'
+      simp only [Bool.and_eq_true, beq_iff_eq] at h; obtain ⟨rfl, rfl⟩ := h
       exact ⟨items, at'⟩
     · cases h
   · trivial
@@ -165,7 +165,7 @@ theorem Start.satisfies {c : Contract} {body : Image} (s : Start) (h : s.check c
     have := heap _ (List.mem_of_getElem? at')
     simp only [List.all_eq_true] at this
     exact hasKind_sound (this f hf)
-  · intro a elem items at'
+  · intro a list elem items at'
     have := heap _ (List.mem_of_getElem? at')
     simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at this
     exact ⟨this.1, fun v hv => hasKind_sound (this.2 v hv)⟩

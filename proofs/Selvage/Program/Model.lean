@@ -1,4 +1,5 @@
 import Selvage.Cil
+import Selvage.Program.Finite
 
 /-!
 # Semantics of programs with objects (ADR-05)
@@ -68,8 +69,8 @@ inductive Kind where
   | bool | int32 | int64
   | num (type : NumTy)
   | ref (cls : Option Nat)
-  /-- A one-dimensional array with lower bound zero. -/
-  | array (elem : Kind)
+  /-- A one-dimensional array with lower bound zero, or with `list` a `System.Collections.Generic.List<T>`. -/
+  | items (list : Bool) (elem : Kind)
   | other
   deriving DecidableEq, Repr
 
@@ -81,6 +82,9 @@ inductive NumOp where
 inductive Shift where
   | shl | shr | shrUn
   deriving DecidableEq, Repr
+
+@[match_pattern] abbrev Kind.array (elem : Kind) : Kind := .items false elem
+@[match_pattern] abbrev Kind.list (elem : Kind) : Kind := .items true elem
 
 /-- Unsigned comparisons. -/
 inductive UCond where
@@ -178,6 +182,16 @@ inductive External where
   | delegateInvoke (params : List Kind) (returns : Option Kind)
   /-- The constructor of an exception of .NET that takes this many references. -/
   | exception (exn : Exn) (params : Nat)
+  /-- `Count` of `List<T>`. -/
+  | listCount
+  /-- The indexer of `List<T>`, reading. -/
+  | listItem (elem : Kind)
+  /-- `EqualityComparer<T>.Create(equals, getHashCode)`. -/
+  | comparerNew
+  /-- `Enumerable.SequenceEqual(first, second, comparer)`, for arrays and lists and a comparer of `comparerNew`. -/
+  | sequenceEqual
+  | reverseInts
+  | iteratorEqual
   /-- Any other method. Only its signature is known; for `newobj` without the new object. -/
   | opaque (params : List Kind) (returns : Option Kind)
   deriving DecidableEq, Repr
@@ -230,7 +244,15 @@ def Image.target (i : Image) (cls method : Nat) : Option Nat :=
 inductive Obj where
   | inst (exact : Option Nat) (types : List Nat) (fields : Nat → Value)
   | delegate (target : Option Nat) (method : Nat)
-  | array (elem : Kind) (items : List Value)
+  /-- An array, or a `List<T>`. No instruction of the profile changes the entries. -/
+  | items (list : Bool) (elem : Kind) (items : List Value)
+  /-- A finite reverse iterator over an unchanged int array. -/
+  | reverseIterator (source : List Value)
+  /-- What `comparerNew` makes: `Equals` calls the delegate with this target and method. -/
+  | comparer (target : Option Nat) (method : Nat)
+
+@[match_pattern] abbrev Obj.array (elem : Kind) (items : List Value) : Obj := .items false elem items
+@[match_pattern] abbrev Obj.list (elem : Kind) (items : List Value) : Obj := .items true elem items
 
 structure World where
   heap : List Obj
@@ -254,6 +276,8 @@ inductive Step where
   | next (frame : Frame) (world : World)
   /-- Runs `callee`; then `resume` goes on with `made` on the stack, or with the returned value. -/
   | call (callee : Frame) (world : World) (resume : Frame) (made : Option Value)
+  /-- Runs these calls until the first one that returns `false`; then `resume` goes on with `true` if there is none. -/
+  | all (calls : List Frame) (world : World) (resume : Frame)
   | done (result : Res)
 
 /-- A slot of this type can hold the value. A `bool` is 0 or 1: a store would cut off any other value. -/
@@ -264,7 +288,7 @@ def Kind.accepts : Kind → Value → Bool
   | .num t, .num (.i32 b) => !t.wide && decide (t.slot.1 ≤ b.toInt ∧ b.toInt ≤ t.slot.2)
   | .num t, .num (.i64 b) => t.wide && decide (t.slot.1 ≤ b.toInt ∧ b.toInt ≤ t.slot.2)
   | .ref _, .ref _ => true
-  | .array _, .ref _ => true
+  | .items _ _, .ref _ => true
   | _, _ => false
 
 def acceptAll : List Kind → List Value → Bool
@@ -277,7 +301,7 @@ def Kind.zero : Kind → Value
   | .bool | .int32 => .num (.i32 0)
   | .int64 => .num (.i64 0)
   | .num t => if t.wide then .num (.i64 0) else .num (.i32 0)
-  | .ref _ | .array _ => .ref none
+  | .ref _ | .items _ _ => .ref none
   | .other => .code 0
 
 /-- The arguments of a call in the order of the parameters, and the rest of the stack. -/
@@ -398,7 +422,9 @@ def setField (o : Obj) (field : Nat) (v : Value) : Obj :=
   match o with
   | .inst exact types fields => .inst exact types fun t => if t = field then v else fields t
   | .delegate t m => .delegate t m
-  | .array k vs => .array k vs
+  | .items l k vs => .items l k vs
+  | .reverseIterator xs => .reverseIterator xs
+  | .comparer t m => .comparer t m
 
 /-- Stores a value the type of the field can hold. -/
 def Image.store (i : Image) (heap : List Obj) (address field : Nat) (v : Value) : Option (List Obj) :=
@@ -406,13 +432,14 @@ def Image.store (i : Image) (heap : List Obj) (address field : Nat) (v : Value) 
   | some f, some _ => if f.kind.accepts v then some (heap.modify address (setField · field v)) else none
   | _, _ => none
 
-/-- The entry of an array: `none` for a value the instruction does not read, `some none` for an index out of range.
-    An array is shorter than 2^31, so a negative index lies beyond its end. -/
-def element (heap : List Obj) (k : Kind) (address : Nat) (index : BitVec 32) : Option (Option Value) :=
+/-- The entry of an array or a list: `none` for a value the instruction does not read, `some none` for an index out of range.
+    Both are shorter than 2^31, so a negative index lies beyond its end. -/
+def element (heap : List Obj) (list : Bool) (k : Kind) (address : Nat) (index : BitVec 32) : Option (Option Value) :=
   match heap[address]? with
-  | some (.array _ items) => match items[index.toNat]? with
-    | some v => if k.accepts v then some (some v) else none
-    | none => some none
+  | some (.items l _ items) => if l = list then match items[index.toNat]? with
+      | some v => if k.accepts v then some (some v) else none
+      | none => some none
+    else none
   | _ => none
 
 /-- The method a virtual call runs. It is fixed if no class can override it, or by the class of the object. -/
@@ -436,14 +463,26 @@ def NumOp.fault (op : NumOp) (b : Cil.SVal) : Exn :=
   | .divUn | .remUn => if unsigned b = 0 then .divideByZero else .overflow
   | _ => .overflow
 
+/-- The object a delegate is called on, as the first argument, if it has one. -/
+def bound : Option Nat → List Value
+  | some o => [.ref (some o)]
+  | none => []
+
+/-- The calls of a delegate for these arguments. -/
+def enterAll (p : Program) (method : Nat) (target : Option Nat) : List (Value × Value) → Option (List Frame)
+  | [] => some []
+  | (x, y) :: rest => match enter p method (bound target ++ [x, y]), enterAll p method target rest with
+    | some c, some cs => some (c :: cs)
+    | _, _ => none
+
 def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : Step :=
   let go (pc : Nat) (stack : List Value) : Step := .next { f with pc := pc, stack := stack } w
   let stuck : Step := .done .stuck
-  let load (k : Kind) : Step := match f.stack with
+  let load (list : Bool) (k : Kind) : Step := match f.stack with
     | .num (.i32 _) :: .ref none :: _ => .done (.threw .nullReference)
-    | .num (.i32 n) :: .ref (some a) :: s => match element w.heap k a n with
+    | .num (.i32 n) :: .ref (some a) :: s => match element w.heap list k a n with
       | some (some v) => go next (v :: s)
-      | some none => .done (.threw .indexOutOfRange)
+      | some none => .done (.threw (if list then .argumentOutOfRange else .indexOutOfRange))
       | none => stuck
     | _ => stuck
   let enterWith (t : Nat) (args rest : List Value) (w : World) (made : Option Value) : Step :=
@@ -569,9 +608,9 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
       | some (.array _ items) => go next (.size items.length :: s)
       | _ => stuck
     | _ => stuck
-  | .ldelemI4 => load .int32
-  | .ldelemI8 => load .int64
-  | .ldelemRef => load (.ref none)
+  | .ldelemI4 => load false .int32
+  | .ldelemI8 => load false .int64
+  | .ldelemRef => load false (.ref none)
   | .newobj t => match p.image.method t with
     | some m => match p.image.cls m.owner, popArgs (m.params.length - 1) f.stack with
       | some c, some (args, rest) =>
@@ -590,6 +629,35 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
       | none => stuck
     | none => match assoc p.image.externals t, f.stack with
       | some .objectInit, .ref _ :: s => go next s
+      | some .comparerNew, .ref _ :: .ref none :: _ => .done (.threw .argumentNull)
+      | some .comparerNew, .ref _ :: .ref (some d) :: s => match w.heap[d]? with
+        | some (.delegate target m) =>
+          .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [.comparer target m] }
+        | _ => stuck
+      | some .reverseInts, .ref none :: _ => .done (.threw .argumentNull)
+      | some .reverseInts, .ref (some a) :: s => match w.heap[a]? with
+        | some (.array .int32 xs) =>
+          .next { f with pc := next, stack := .ref (some w.heap.length) :: s }
+            { w with heap := w.heap ++ [.reverseIterator xs] }
+        | _ => stuck
+      | some .iteratorEqual, .ref (some b) :: .ref (some a) :: s =>
+        match w.heap[a]?, w.heap[b]? with
+        | some (.reverseIterator xs), some (.reverseIterator ys) =>
+          match (Finite.recent xs ys).1 with
+          | some equal => go next (.num (.i32 (if equal then 1 else 0)) :: s)
+          | none => .done (.threw .other)
+        | _, _ => stuck
+      | some .sequenceEqual, .ref _ :: .ref _ :: .ref none :: _ | some .sequenceEqual, .ref _ :: .ref none :: .ref _ :: _ => .done (.threw .argumentNull)
+      | some .sequenceEqual, .ref (some c) :: .ref (some b) :: .ref (some a) :: s =>
+        match w.heap[a]?, w.heap[b]?, w.heap[c]? with
+        | some (.items _ _ xs), some (.items _ _ ys), some (.comparer target m) =>
+          if (p.image.method m).any (·.returns == some .bool) then
+            if xs.length = ys.length then match enterAll p m target (xs.zip ys) with
+              | some calls => .all calls w { f with pc := next, stack := s }
+              | none => stuck
+            else go next (.num (.i32 0) :: s)
+          else stuck
+        | _, _, _ => stuck
       | _, _ => stuck
   | .callvirt t => match p.image.method t with
     | some m => match popArgs m.params.length f.stack with
@@ -608,6 +676,13 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
             else stuck
           | _ => stuck
         | _ => stuck
+      | some .listCount => match f.stack with
+        | .ref none :: _ => .done (.threw .nullReference)
+        | .ref (some a) :: s => match w.heap[a]? with
+          | some (.list _ items) => go next (.num (.i32 (.ofNat 32 items.length)) :: s)
+          | _ => stuck
+        | _ => stuck
+      | some (.listItem k) => load true k
       | _ => stuck
 
 def fetch : List (Nat × Instr × Nat) → Nat → Option (Instr × Nat)
@@ -623,6 +698,14 @@ def Frame.push (f : Frame) : Option Value → Frame
   | some v => { f with stack := v :: f.stack }
   | none => f
 
+/-- Runs these frames until the first one that returns `false`, and returns whether there is none. -/
+def runAll (go : Frame → World → Res) : List Frame → World → Res
+  | [], w => .returned (some (.num (.i32 1))) w
+  | c :: cs, w => match go c w with
+    | .returned (some (.num (.i32 b))) w' => if b = 0 then .returned (some (.num (.i32 0))) w' else runAll go cs w'
+    | .returned _ _ => .stuck
+    | r => r
+
 /-- Runs a frame to its return. A call runs the called method with the same fuel limit. -/
 def run (p : Program) : Nat → Frame → World → Res
   | 0, _, _ => .outOfFuel
@@ -630,6 +713,9 @@ def run (p : Program) : Nat → Frame → World → Res
     | .next f' w' => run p fuel f' w'
     | .call callee w' resume made => match run p fuel callee w' with
       | .returned v w'' => run p fuel (resume.push (made.or v)) w''
+      | r => r
+    | .all calls w' resume => match runAll (run p fuel) calls w' with
+      | .returned v w'' => run p fuel (resume.push v) w''
       | r => r
     | .done r => r
 

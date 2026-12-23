@@ -20,6 +20,11 @@ def Instr.isFree : Instr → Bool
   | .ldlen | .ldelemI4 | .ldelemI8 | .ldelemRef => false
   | _ => true
 
+/-- What a method outside the assembly does without the heap. The described methods of .NET read or make objects. -/
+def External.isFree : External → Bool
+  | .objectInit | .delegateNew | .delegateInvoke _ _ | .opaque _ _ => true
+  | _ => false
+
 def Code.isFree (c : Code) : Bool := c.instrs.all fun i => i.2.1.isFree
 
 def Res.within (u : World) : Res → Res
@@ -29,12 +34,14 @@ def Res.within (u : World) : Res → Res
 def Step.within (u : World) : Step → Step
   | .next f _ => .next f u
   | .call c _ r m => .call c u r m
+  | .all cs _ r => .all cs u r
   | .done r => .done (r.within u)
 
 /-- The frame runs code without heap access; what it calls or continues with does so too. -/
 def Step.isFree : Step → Prop
   | .next f _ => f.code.isFree = true
   | .call c _ r _ => c.code.isFree = true ∧ r.code.isFree = true
+  | .all _ _ _ => False
   | .done _ => True
 
 theorem fetch_free {l : List (Nat × Instr × Nat)} {pc : Nat} {i : Instr} {n : Nat} (h : l.all (fun i => i.2.1.isFree) = true)
@@ -58,7 +65,7 @@ theorem enter_free {p : Program} {t : Nat} {args : List Value} {f : Frame} (hp :
     · cases h
   · cases h
 
-theorem exec_free {p : Program} (hp : p.codes.all (·.2.isFree) = true) {f : Frame} (hf : f.code.isFree = true) {i : Instr}
+theorem exec_free {p : Program} (hp : p.codes.all (·.2.isFree) = true) (hx : p.image.externals.all (·.2.isFree) = true) {f : Frame} (hf : f.code.isFree = true) {i : Instr}
     (hi : i.isFree = true) (n : Nat) (w u : World) : exec p f u n i = (exec p f w n i).within u ∧ (exec p f w n i).isFree := by
   cases i <;> simp only [Instr.isFree, Bool.false_eq_true] at hi
   case call t =>
@@ -69,13 +76,18 @@ theorem exec_free {p : Program} (hp : p.codes.all (·.2.isFree) = true) {f : Fra
         · rename_i he; exact ⟨rfl, enter_free hp he, hf⟩
         · exact ⟨rfl, trivial⟩
       · exact ⟨rfl, trivial⟩
-    · split <;> first | exact ⟨rfl, hf⟩ | exact ⟨rfl, trivial⟩
+    · cases he : assoc p.image.externals t with
+      | none => exact ⟨rfl, trivial⟩
+      | some e =>
+        have := List.all_eq_true.mp hx _ (assoc_mem he)
+        cases e <;> simp only [External.isFree, Bool.false_eq_true] at this <;>
+          (repeat' split) <;> first | exact ⟨rfl, hf⟩ | exact ⟨rfl, trivial⟩ | simp_all
   all_goals
     simp only [exec]
     repeat' split
     all_goals first | exact ⟨rfl, hf⟩ | exact ⟨rfl, trivial⟩
 
-theorem run_free {p : Program} (hp : p.codes.all (·.2.isFree) = true) (u : World) : ∀ (fuel : Nat) {f : Frame}, f.code.isFree = true →
+theorem run_free {p : Program} (hp : p.codes.all (·.2.isFree) = true) (hx : p.image.externals.all (·.2.isFree) = true) (u : World) : ∀ (fuel : Nat) {f : Frame}, f.code.isFree = true →
     ∀ w, run p fuel f u = (run p fuel f w).within u
   | 0, _, _, _ => rfl
   | fuel + 1, f, hf, w => by
@@ -83,21 +95,22 @@ theorem run_free {p : Program} (hp : p.codes.all (·.2.isFree) = true) (u : Worl
       unfold step
       split
       · exact ⟨rfl, trivial⟩
-      · rename_i i n h; exact exec_free hp hf (fetch_free hf h) n w u
+      · rename_i i n h; exact exec_free hp hx hf (fetch_free hf h) n w u
     simp only [run, hstep.1]
     have hfree := hstep.2
     cases h : step p f w with
-    | next f' w' => rw [h] at hfree; simp only [Step.within]; exact run_free hp u fuel hfree w'
+    | next f' w' => rw [h] at hfree; simp only [Step.within]; exact run_free hp hx u fuel hfree w'
+    | all cs w' r => rw [h] at hfree; exact hfree.elim
     | done r => rfl
     | call c w' r m =>
       rw [h] at hfree
       simp only [Step.within]
-      rw [run_free hp u fuel hfree.1 w']
+      rw [run_free hp hx u fuel hfree.1 w']
       cases run p fuel c w' with
       | returned v w'' =>
         simp only [Res.within]
         have : (r.push (m.or v)).code.isFree = true := by cases m.or v <;> exact hfree.2
-        exact run_free hp u fuel this w''
+        exact run_free hp hx u fuel this w''
       | _ => rfl
 
 /-! ## What a precondition says about a parameter -/
@@ -354,7 +367,7 @@ def spans (e : Expr) : List Kind → Nat → List (List Value)
 
 /-- Runs the program for every argument the precondition can admit. -/
 def allCases (c : Contract) (p : Program) (fuel : Nat) : Bool :=
-  c.items.isEmpty && p.codes.all (·.2.isFree) && plainAt 0 c.params c.observe && every (spans c.requires c.params 0) (caseHolds c p fuel)
+  c.items.isEmpty && p.codes.all (·.2.isFree) && p.image.externals.all (·.2.isFree) && plainAt 0 c.params c.observe && every (spans c.requires c.params 0) (caseHolds c p fuel)
 
 theorem plain_read {i : Image} {a : List Value} {b x b' x' : List Obj} {r r' : Option Value} : ∀ {ks : List Kind} {os : List Observation} {n : Nat},
     plainAt n ks os = true → os.map (·.read i ⟨a, b, x, r⟩) = os.map (·.read i ⟨a, b', x', r'⟩)
@@ -440,7 +453,7 @@ theorem values_sound {i : Image} {heap : List Obj} {k : Kind} {v : Value} {ty : 
 
 theorem byCases {c : Contract} {p : Program} (fuel : Nat) (h : allCases c p fuel = true) : Holds c p := by
   simp only [allCases, Bool.and_eq_true, List.isEmpty_iff] at h
-  obtain ⟨⟨⟨hitems, hfree⟩, hplain⟩, hall⟩ := h
+  obtain ⟨⟨⟨⟨hitems, hfree⟩, hext⟩, hplain⟩, hall⟩ := h
   have read (v : View) : c.read p.image v = c.observe.map (·.read p.image v) := by simp [Contract.read, hitems]
   intro args w _ hargs _ hreq
   rw [read] at hreq
@@ -467,7 +480,7 @@ theorem byCases {c : Contract} {p : Program} (fuel : Nat) (h : allCases c p fuel
     split at hcase
     · rename_i v w' hrun
       refine ⟨f, fuel, v, w, hf, ?_, ?_⟩
-      · rw [run_free hfree w fuel (enter_free hfree hf) noWorld, hrun]; rfl
+      · rw [run_free hfree hext w fuel (enter_free hfree hf) noWorld, hrun]; rfl
       · rw [read, same]; exact of_decide_eq_true hcase
     · cases hcase
 

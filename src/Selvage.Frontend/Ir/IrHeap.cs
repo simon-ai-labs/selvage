@@ -15,7 +15,7 @@ namespace Selvage.Frontend.Ir
         public string Type { get; }
         public Dictionary<IrField, object?> Fields { get; } = new Dictionary<IrField, object?>();
 
-        /// <summary>The entries, if the object is an array.</summary>
+        /// <summary>The entries, if the object is an array or a list.</summary>
         public List<object?>? Items { get; set; }
     }
 
@@ -77,11 +77,15 @@ namespace Selvage.Frontend.Ir
                 return IrValue.Overflow;
             }
 
-            return IrValue.Of(left.Items.Count == right.Items.Count && left.Items.Zip(right.Items, (x, y) =>
+            bool Same(object? x, object? y)
             {
                 var entries = Entered(new[] { x, y });
                 return IrEvaluator.Evaluate(observation.Equal!, observation.Entries.Select(entries.Read).ToList(), null).IsTrue;
-            }).All(same => same));
+            }
+
+            return IrValue.Of(left.Items.Count == right.Items.Count && (observation.AnyOrder
+                ? left.Items.All(x => left.Items.Count(y => Same(y, x)) == right.Items.Count(y => Same(y, x)))
+                : left.Items.Zip(right.Items, Same).All(same => same)));
         }
 
         private bool TryFind(IrPlace place, out object? value)

@@ -128,7 +128,7 @@ public sealed class ProgramModelTests
     private static byte[] Compile(string source, OptimizationLevel optimization)
     {
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll").Select(p => MetadataReference.CreateFromFile(p));
+            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "System.Linq.dll").Select(p => MetadataReference.CreateFromFile(p));
         using var image = new MemoryStream();
         var result = CSharpCompilation.Create("Model" + optimization, [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization)).Emit(image);
@@ -359,13 +359,107 @@ public sealed class ProgramModelTests
         CollectionAssert.AreEqual(expected, actual, string.Join("\n", expected.Zip(actual).Where(p => p.First != p.Second).Take(20).Select(p => $"runtime {p.First}, model {p.Second}")));
     }
 
+    // Wrapping a ReverseIterator makes the calls visible and forces the enumerator path even for two empty arrays.
+    private sealed class Traced(IEnumerable<int> source, string side, List<string> log, string? fault) : IEnumerable<int>
+    {
+        private void Call(string method)
+        {
+            log.Add(method + side);
+            if (method + side == fault)
+            {
+                throw new InvalidOperationException("Injected " + fault);
+            }
+        }
+
+        public IEnumerator<int> GetEnumerator()
+        {
+            Call("open");
+            return new Cursor(source.GetEnumerator(), Call);
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+
+        private sealed class Cursor(IEnumerator<int> inner, Action<string> call) : IEnumerator<int>
+        {
+            public int Current
+            {
+                get
+                {
+                    call("read");
+                    return inner.Current;
+                }
+            }
+
+            object IEnumerator.Current => Current;
+
+            public bool MoveNext()
+            {
+                call("move");
+                return inner.MoveNext();
+            }
+
+            public void Reset() => throw new NotSupportedException();
+
+            public void Dispose()
+            {
+                inner.Dispose();
+                call("close");
+            }
+        }
+    }
+
+    [TestMethod]
+    public async Task EnumeratorCallsAndFinallyAgreeWithLinq()
+    {
+        var lean = new StringBuilder(Prelude).Append("""
+            open Selvage.Program.Finite
+            def tracePair (xs ys : List Nat) (fault : Option Event) : IO Unit := do
+              let (b, log) := Finite.run xs.reverse ys.reverse fault
+              let answer := match b with | none => "throw" | some value => toString value
+              IO.println (answer ++ " " ++ String.intercalate " " (log.map fun e => ((reprStr e).splitOn ".").getLast!))
+
+            """);
+        List<string> expected = [];
+        (int[], int[])[] pairs = [([], []), ([1], []), ([], [1]), ([1, 2], [1, 2]), ([1, 2], [1, 3]), ([1, 2], [3, 2]),
+            ([1, 2], [2]), ([2], [1, 2])];
+        foreach (var (a, b) in pairs)
+        foreach (var fault in new string?[] { null, "openL", "openR", "moveL", "moveR", "readL", "readR", "closeL", "closeR" })
+        {
+            List<string> log = [];
+            var left = new Traced(Enumerable.Reverse(a), "L", log, fault);
+            var right = new Traced(Enumerable.Reverse(b), "R", log, fault);
+            for (var pass = 0; pass < 2; pass++)
+            {
+                log.Clear();
+                string result;
+                try
+                {
+                    result = left.SequenceEqual(right) ? "true" : "false";
+                }
+                catch (InvalidOperationException ex) when (ex.Message == "Injected " + fault)
+                {
+                    result = "throw";
+                }
+
+                expected.Add(result + " " + string.Join(" ", log));
+                var failure = fault is null ? "none" : $"(some .{fault})";
+                lean.Append(CultureInfo.InvariantCulture, $"\n#eval tracePair [{string.Join(",", a)}] [{string.Join(",", b)}] {failure}\n");
+            }
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+    }
+
     private const string ArrayMethods = """
+        using System.Linq; using System.Collections.Generic;
         public enum Tone { Low, Mid = 5, High = -3 }
         public enum Wide : long { A, B = 5000000000 }
         public sealed class Item { public int V; }
         public static class T
         {
             static bool Alike(Item a, Item b) => a == null ? b == null : b != null && a.V == b.V;
+            public static bool Recent(int[] a, int[] b, int i) => Enumerable.SequenceEqual(Enumerable.Reverse(a), Enumerable.Reverse(b));
+            public static bool Compared(Item[] a, Item[] b, int i) => Enumerable.SequenceEqual(a, b, EqualityComparer<Item>.Create(Alike));
             public static int At(int[] a, int[] b, int i) => a[i];
             public static long AtLong(long[] a, long[] b, int i) => a[i];
             public static int AtEnum(Tone[] a, Tone[] b, int i) => (int)a[i];
@@ -388,7 +482,67 @@ public sealed class ProgramModelTests
     [DataRow(OptimizationLevel.Debug)]
     public async Task ArraysBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization)
     {
-        var image = Compile(ArrayMethods, optimization);
+        var expected = await ItemsAgreeAsync(ArrayMethods, optimization, ProgramShape.Array);
+        foreach (var ends in new[] { ": threw nullReference", ": threw indexOutOfRange", ": 1", ": 0", ": -7", ": 2147483647" })
+        {
+            Assert.Contains(l => l.EndsWith(ends, StringComparison.Ordinal), expected);
+        }
+    }
+
+    private const string ListMethods = """
+        using System.Collections.Generic; using System.Linq;
+        public enum Tone { Low, Mid = 5, High = -3 }
+        public enum Wide : long { A, B = 5000000000 }
+        public sealed class Item { public int V; }
+        public static class T
+        {
+            static bool Alike(Item a, Item b) => a == null ? b == null : b != null && a.V == b.V;
+            static bool Never(Item a, Item b) => false;
+            static bool Smaller(int a, int b) => a < b;
+            static bool Dereferences(Item a, Item b) => a.V == b.V;
+            static int Number(List<Item> list, Item x) { var n = 0; for (var i = 0; i < list.Count; i++) if (Alike(list[i], x)) n++; return n; }
+            public static int At(List<int> a, List<int> b, int i) => a[i];
+            public static long AtLong(List<long> a, List<long> b, int i) => a[i];
+            public static int AtEnum(List<Tone> a, List<Tone> b, int i) => (int)a[i];
+            public static long AtWide(List<Wide> a, List<Wide> b, int i) => (long)a[i];
+            public static int AtItem(List<Item> a, List<Item> b, int i) => a[i] == null ? -7 : a[i].V;
+            public static int Count(List<Item> a, List<Item> b, int i) => checked(a.Count + i);
+            public static bool Identical(List<long> a, List<long> b, int i) => a == b;
+            public static bool Positions(List<Item> a, List<Item> b, int i) { if (a == null) return b == null; if (b == null || a.Count != b.Count) return false; for (var n = 0; n < a.Count; n++) if (!Alike(a[n], b[n])) return false; return true; }
+            public static bool Sequence(List<Item> a, List<Item> b, int i) => a.SequenceEqual(b, EqualityComparer<Item>.Create(Alike));
+            public static bool SequenceNever(List<Item> a, List<Item> b, int i) => a.SequenceEqual(b, EqualityComparer<Item>.Create(Never));
+            public static bool SequenceThrows(List<Item> a, List<Item> b, int i) => a.SequenceEqual(b, EqualityComparer<Item>.Create(Dereferences));
+            public static bool SequenceOrdered(List<int> a, List<int> b, int i) => a.SequenceEqual(b, EqualityComparer<int>.Create(Smaller));
+            public static bool AnyOrder(List<Item> a, List<Item> b, int i) { if (a.Count != b.Count) return false; for (var n = 0; n < a.Count; n++) if (Number(a, a[n]) != Number(b, a[n])) return false; return true; }
+        }
+        """;
+
+    /// <summary>
+    /// Lists and the methods of .NET the model states itself (ADR-14): Count, the indexer, SequenceEqual with the comparer that is passed. The runtime decides
+    /// whether they are stated right: null instead of a list, different lengths, a comparer that throws, is not symmetric or refuses everything.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task ListsBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+    {
+        var expected = await ItemsAgreeAsync(ListMethods, optimization, ProgramShape.List);
+        foreach (var name in new[] { "Positions", "Sequence", "AnyOrder" })
+        {
+            Assert.Contains(name + ": 1", expected);
+            Assert.Contains(name + ": 0", expected);
+        }
+
+        Assert.Contains("Sequence: threw argumentNull", expected);
+        Assert.Contains("SequenceNever: 1", expected, "Two empty lists; the comparer is not asked.");
+        Assert.Contains("SequenceThrows: threw nullReference", expected);
+        Assert.Contains("At: threw nullReference", expected);
+        Assert.Contains("At: threw argumentOutOfRange", expected);
+    }
+
+    private static async Task<List<string>> ItemsAgreeAsync(string source, OptimizationLevel optimization, ProgramShape shape)
+    {
+        var image = Compile(source, optimization);
         var types = Assembly.Load(image);
         var item = types.GetType("Item")!;
         var lean = new StringBuilder(Prelude).Append("""
@@ -420,8 +574,9 @@ public sealed class ProgramModelTests
             Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
             var program = extraction.Image;
             var kind = program.Methods[0].Parameters[0];
-            Assert.AreEqual(ProgramShape.Array, kind.Shape, method.Name);
-            var element = method.GetParameters()[0].ParameterType.GetElementType()!;
+            Assert.AreEqual(shape, kind.Shape, method.Name);
+            var type = method.GetParameters()[0].ParameterType;
+            var element = type.IsArray ? type.GetElementType()! : type.GetGenericArguments()[0];
             object? Entry(long? value)
             {
                 if (element != item)
@@ -434,7 +589,7 @@ public sealed class ProgramModelTests
                 return made;
             }
 
-            Array? Make(long?[]? values)
+            IList? Make(long?[]? values)
             {
                 if (values is null)
                 {
@@ -447,7 +602,7 @@ public sealed class ProgramModelTests
                     array.SetValue(Entry(values[n]), n);
                 }
 
-                return array;
+                return type.IsArray ? array : (IList)Activator.CreateInstance(type, array)!;
             }
 
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n");
@@ -458,7 +613,7 @@ public sealed class ProgramModelTests
                 var a = Make(left);
                 var b = right is "same" ? a : Make((long?[]?)right);
                 List<string> heap = [];
-                string Place(Array? array)
+                string Place(IList? array)
                 {
                     if (array is null)
                     {
@@ -477,7 +632,7 @@ public sealed class ProgramModelTests
                             ? Lean(Convert.ToInt64(value, CultureInfo.InvariantCulture)) : Lean(value!));
                     }
 
-                    heap.Add($".array ({ProgramText.Kind(kind.Element)}) [{string.Join(", ", entries)}]");
+                    heap.Add($".{(shape == ProgramShape.List ? "list" : "array")} ({ProgramText.Kind(kind.Element)}) [{string.Join(", ", entries)}]");
                     return $".ref (some {heap.Count - 1})";
                 }
 
@@ -494,9 +649,6 @@ public sealed class ProgramModelTests
         }
 
         await AgreeAsync(lean.ToString(), expected);
-        foreach (var ends in new[] { ": threw nullReference", ": threw indexOutOfRange", ": 1", ": 0", ": -7", ": 2147483647" })
-        {
-            Assert.Contains(l => l.EndsWith(ends, StringComparison.Ordinal), expected);
-        }
+        return expected;
     }
 }

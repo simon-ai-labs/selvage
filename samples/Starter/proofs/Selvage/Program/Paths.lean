@@ -19,7 +19,7 @@ def Kind.shape : Kind â†’ Option Shape
   | .bool | .int32 => some .i32
   | .int64 => some .i64
   | .num t => some (if t.wide then .i64 else .i32)
-  | .ref _ | .array _ => some .ref
+  | .ref _ | .items _ _ => some .ref
   | .other => none
 
 /-- Takes the arguments of a call from the stack; the last parameter lies on top. -/
@@ -134,12 +134,18 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr â†
     | some m => afterCall m.params m.returns next stack
     | none => match assoc i.externals t with
       | some .objectInit => afterCall [.ref none] none next stack
+      | some .comparerNew => afterCall [.ref none, .ref none] (some (.ref none)) next stack
+      | some .reverseInts => afterCall [.array .int32] (some (.ref none)) next stack
+      | some .iteratorEqual => afterCall [.ref none, .ref none] (some .bool) next stack
+      | some .sequenceEqual => afterCall [.ref none, .ref none, .ref none] (some .bool) next stack
       | some (.opaque params returns) => afterCall params returns next stack
       | _ => none
   | .callvirt t => match i.method t with
     | some m => if m.isStatic then none else afterCall m.params m.returns next stack
     | none => match assoc i.externals t with
       | some (.delegateInvoke params returns) => afterCall (.ref none :: params) returns next stack
+      | some .listCount => afterCall [.ref none] (some .int32) next stack
+      | some (.listItem elem) => afterCall [.ref none, .int32] (some elem) next stack
       | some (.opaque params returns) => afterCall params returns next stack
       | _ => none
 

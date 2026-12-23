@@ -41,7 +41,7 @@ to exclude that input with `Spec.Requires`, and that it is refused, and with whi
   the real prover.
 - **Covered:** loops of the marked method that follow each other, whose clauses read numbers, `bool`, enums and fields.
 - **Still outside:** `ArgumentNullException.ThrowIfNull` and the other helpers of .NET, messages put together at run time, exceptions of the assembly, `try`, `catch` and `finally`; `Spec.Throws` in a
-  `[Transition]` or with a comparison of two arrays; a loop inside another one, `foreach`, loops in called methods; a loop before or in which an object is made or a field is written; reading the entries of an array in such a loop;
+  `[Transition]` or with a comparison of two arrays or lists; a loop inside another one, `foreach`, loops in called methods; a loop before or in which an object is made or a field is written; reading the entries of an array in such a loop;
   a method whose local variables are not all numbers or `bool`.
 - **Less is said about such rules.** They have no hints (`SEL5001`, `SEL5002`) where these would need the invariant or an exception, the SAT solver is not asked for an input, and `SEL4004` does not say whether a changed `Spec.Throws` is weaker.
 - **Evidence.** The digest of the library changes, so every rule is proven again.

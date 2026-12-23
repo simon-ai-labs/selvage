@@ -43,9 +43,10 @@ public static class SmallRanges
         return cases >= 1 && cases <= MaxCases ? result : null;
     }
 
-    /// <summary>Whether the run of the program is the same on every heap (<c>Instr.isFree</c>).</summary>
+    /// <summary>Whether the run of the program is the same on every heap (<c>Instr.isFree</c> and <c>External.isFree</c>).</summary>
     public static bool IsFree(ProgramImage program) => program.Methods.SelectMany(m => m.Code.Instructions)
-        .All(i => i.Op is not (ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldsfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Callvirt or ProgramOp.Ldftn));
+        .All(i => i.Op is not (ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldsfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Callvirt or ProgramOp.Ldftn))
+        && program.Externals.All(e => e.Kind is ExternalKind.ObjectInit or ExternalKind.DelegateNew or ExternalKind.DelegateInvoke or ExternalKind.Opaque);
 
     private static readonly (BigInteger Low, BigInteger High) Always = (long.MinValue, ulong.MaxValue);
 

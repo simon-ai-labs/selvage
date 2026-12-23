@@ -43,7 +43,10 @@
 \setsansfont{Inter}[
   Extension = .otf, UprightFont = *-Regular, BoldFont = *-SemiBold,
   ItalicFont = *-Italic, BoldItalicFont = *-SemiBoldItalic]
-\setmonofont{Consolas}[Scale=MatchLowercase, BoldFont={Consolas Bold}]
+% Consolas ist nicht frei verfügbar; ohne sie wird Liberation Mono verwendet.
+\IfFontExistsTF{Consolas}
+  {\setmonofont{Consolas}[Scale=MatchLowercase, BoldFont={Consolas Bold}]}
+  {\setmonofont{Liberation Mono}[Scale=MatchLowercase]}
 \newfontfamily\labs@light{Inter-Light.otf}
 \newfontfamily\labs@medium{Inter-Medium.otf}
 \newfontfamily\labs@semibold{Inter-SemiBold.otf}[BoldFont=Inter-Bold.otf]

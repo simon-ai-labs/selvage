@@ -25,6 +25,7 @@ private def conditionHas (f : Term → Bool) : VC → Bool
   | .fail => false
   | .need p r | .assume p r => f p || conditionHas f r
   | .fork p a b => f p || conditionHas f a || conditionHas f b
+  | .all a b => conditionHas f a || conditionHas f b
 
 /-- The integers of the terms in `w` bits, enough for sums and differences of 64-bit numbers, or for products as well. -/
 private partial def integer (w : Nat) (vars : Array Lean.Term) (t : Term) : MacroM Lean.Term := do
@@ -71,6 +72,7 @@ private partial def condition (w : Nat) (vars : Array Lean.Term) : VC → MacroM
   | .need p r => do `($(← integer.truth w vars p) && $(← condition w vars r))
   | .assume p r => do `(!$(← integer.truth w vars p) || $(← condition w vars r))
   | .fork p a b => do `(bif $(← integer.truth w vars p) then $(← condition w vars a) else $(← condition w vars b))
+  | .all _ _ => Macro.throwError "the rule is not about numbers alone"
 
 /-- Reports an assignment that violates the rule, as the error of `bv_decide`. -/
 elab "sel_oracle " fuel:num : tactic => withMainContext do

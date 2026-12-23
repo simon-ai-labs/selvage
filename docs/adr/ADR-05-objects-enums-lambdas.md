@@ -52,7 +52,8 @@ with every method, constructor, override and lambda it can reach in the same ass
 | `Decode.lean`, `Paths.lean` | Bodies to instructions; every path of every method is valid code | yes |
 | `Rule.lean` | What a contract about places means, and `Contract.Obligation` | yes |
 | `Symbolic.lean`, `Conditions.lean`, `Terms.lean` | Symbolic run of the program and the conditions that are left | no, proven sound |
-| `Values.lean`, `Correct.lean`, `Sound.lean` | The proof that these conditions imply the obligation (`conditions_sound`) | no, checked by Lean |
+| `Values.lean`, `Observe.lean`, `Correct.lean`, `Sound.lean` | The proof that these conditions imply the obligation (`conditions_sound`) | no, checked by Lean |
+| `Loop.lean`, `Count.lean` | Loops over arrays and lists, and methods that count (ADR-10, ADR-14) | no, checked by Lean |
 | `Tactic.lean` | `sel_program n`: computes the conditions in the kernel, solves them with `omega` | no |
 
 - **Contract.** A clause reads *places*: a parameter, `this` or the result, and from there fields. It can compare a
@@ -160,9 +161,9 @@ reproduced with Selvage.
 - **Changed diagnostics.** A static method that used to be open or outside the model because of a local variable, a call or an
   unchecked addition is now proven or refuted. Reasons in `SEL1101` name the method and the construct.
 - **Outside, and reported as such:**
-  - types: structs, record structs, interfaces, generic classes, strings, collections, arrays except those of [ADR-10](ADR-10-arrays-and-loops.md), floating point;
-  - control flow: loops and recursion outside `small-range`, except the comparison of two arrays in ADR-10 and loops with `Spec.Decreases` in the marked method as described in ADR-12 (open, `SEL3001` or `SEL4010`), exception handlers, exceptions other than the twelve of ADR-12 as a result;
-  - calls: into .NET itself (also `ArgumentNullException.ThrowIfNull`), except to make an exception that is thrown;
+  - types: structs, record structs, interfaces, generic classes, strings, collections and arrays except those of [ADR-10](ADR-10-arrays-and-loops.md) and [ADR-14](ADR-14-lists-comparers-any-order.md), floating point;
+  - control flow: loops and recursion outside `small-range`, except the comparison of two arrays or lists in ADR-10, ADR-14 and ADR-13 and loops with `Spec.Decreases` in the marked method as described in ADR-12 (open, `SEL3001` or `SEL4010`), exception handlers, exceptions other than the twelve of ADR-12 as a result;
+  - calls: into .NET itself (also `ArgumentNullException.ThrowIfNull`), except to make an exception that is thrown and the methods of ADR-14 and ADR-13;
     virtual calls on an object whose class is not fixed; explicit or covariant overrides; generic methods;
   - delegates: as parameters or in fields of a parameter, of another type than `Action`, `Func` or one of the assembly, or
     to a method of another assembly; local functions that capture variables;

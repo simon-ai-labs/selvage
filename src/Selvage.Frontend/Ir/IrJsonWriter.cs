@@ -56,6 +56,14 @@ namespace Selvage.Frontend.Ir
                 sb.Append(pad).Append("  \"observe\": [").Append(string.Join(", ", rule.Observations.Select(Observation))).Append("],\n");
             }
 
+            if (rule.Storage.Count != 0)
+            {
+                var layouts = rule.Storage.OrderBy(t => t.Owner, StringComparer.Ordinal).Select(t =>
+                    "{\"owner\": " + Quote(t.Owner) + ", \"fields\": {" +
+                    string.Join(", ", t.Fields.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => Quote(f.Key) + ": " + Quote(f.Value))) + "}}");
+                sb.Append(pad).Append("  \"storage\": [").Append(string.Join(", ", layouts)).Append("],\n");
+            }
+
             sb.Append(pad).Append("  \"requires\": ");
             if (rule.Requires is null)
             {
@@ -98,7 +106,7 @@ namespace Selvage.Frontend.Ir
                 return "";
             }
 
-            var sb = new StringBuilder(", \"observe\": [" + string.Join(", ", o.Entries.Select(Observation)) + "], \"equal\": ");
+            var sb = new StringBuilder((o.AnyOrder ? ", \"anyOrder\": true" : "") + ", \"observe\": [" + string.Join(", ", o.Entries.Select(Observation)) + "], \"equal\": ");
             WriteExpr(sb, o.Equal);
             return sb.ToString();
         }

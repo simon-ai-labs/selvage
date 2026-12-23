@@ -35,13 +35,15 @@ inductive Observation where
   | same (left right : Place)
   deriving DecidableEq, Repr
 
-/-- The comparison of two arrays entry by entry. `observe` and `same` say when two entries are the same: there, argument 0 is
-    the entry of `left` and argument 1 the entry of `right` at the same position. -/
+/-- The comparison of two arrays or lists entry by entry. `observe` and `same` say when two entries are the same: there, argument 0
+    is the entry of `left` and argument 1 the entry of `right` at the same position. With `anyOrder` the position does not matter,
+    but how often an entry occurs does. -/
 structure Items where
   left : Place
   right : Place
   observe : List Observation
   same : Expr
+  anyOrder : Bool := false
   deriving Repr
 
 /-- The expressions see the values of `observe`, followed by those of `items`. -/
@@ -100,14 +102,18 @@ def Items.entries (i : Image) (v : View) (c : Items) (x y : Value) : Bool :=
   | .ok (.bool b) => b
   | _ => false
 
-/-- True for two null references, and for two arrays of the same length whose entries are the same at every position. -/
+/-- True for two null references, and for two arrays or lists of the same length whose entries are the same at every position. With
+    `anyOrder`: of the same length, and every entry of `left` is the same as equally many entries of `left` and of `right`. If
+    `entries` is an equivalence, that says that some order of `right` has the same entries as `left` at every position (`anyOrder_iff`). -/
 def Items.read (i : Image) (v : View) (c : Items) : Val :=
   match c.left.at i v, c.right.at i v with
   | some (.ref none), some (.ref none) => .bool true
   | some (.ref none), some (.ref (some _)) | some (.ref (some _)), some (.ref none) => .bool false
   | some (.ref (some a)), some (.ref (some b)) =>
     match (if c.left.old then v.before else v.after)[a]?, (if c.right.old then v.before else v.after)[b]? with
-    | some (.array _ xs), some (.array _ ys) => .bool (xs.length == ys.length && (xs.zip ys).all fun e => c.entries i v e.1 e.2)
+    | some (.items _ _ xs), some (.items _ _ ys) => .bool (xs.length == ys.length &&
+        if c.anyOrder then xs.all fun x => xs.countP (c.entries i v · x) == ys.countP (c.entries i v · x)
+        else (xs.zip ys).all fun e => c.entries i v e.1 e.2)
     | _, _ => missing .bool
   | _, _ => missing .bool
 
@@ -146,7 +152,7 @@ def HasKind (i : Image) (heap : List Obj) : Kind → Value → Prop
   | .int64, v => ∃ b, v = .num (.i64 b)
   | .num t, v => ∃ b, v = .num b ∧ wide b = t.wide ∧ t.slot.1 ≤ signed b ∧ signed b ≤ t.slot.2
   | .ref cls, v => ∃ r, v = .ref r ∧ Refers i heap cls r
-  | .array elem, v => ∃ r, v = .ref r ∧ ∀ a, r = some a → ∃ items, heap[a]? = some (.array elem items)
+  | .items list elem, v => ∃ r, v = .ref r ∧ ∀ a, r = some a → ∃ items, heap[a]? = some (.items list elem items)
   | .other, _ => True
 
 def Static.Ok (i : Image) (heap : List Obj) : Static → Value → Prop
@@ -159,8 +165,8 @@ def Static.Ok (i : Image) (heap : List Obj) : Static → Value → Prop
 structure World.Ok (i : Image) (w : World) : Prop where
   fields : ∀ (a : Nat) (exact : Option Nat) (types : List Nat) (values : Nat → Value), w.heap[a]? = some (.inst exact types values) →
     ∀ f ∈ i.fields, HasKind i w.heap f.kind (values f.token)
-  /-- `Array.MaxLength`: the runtime makes no longer array (`CORINFO_Array_MaxLength`). -/
-  arrays : ∀ (a : Nat) (elem : Kind) (items : List Value), w.heap[a]? = some (.array elem items) →
+  /-- `Array.MaxLength`: the runtime makes no longer array (`CORINFO_Array_MaxLength`), and a list keeps its entries in one. -/
+  arrays : ∀ (a : Nat) (list : Bool) (elem : Kind) (items : List Value), w.heap[a]? = some (.items list elem items) →
     items.length ≤ 0x7FFFFFC7 ∧ ∀ v ∈ items, HasKind i w.heap elem v
   statics : ∀ (t : Nat) (s : Static), assoc i.statics t = some s → s.Ok i w.heap (w.statics t)
 

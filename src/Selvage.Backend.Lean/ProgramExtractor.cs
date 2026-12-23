@@ -31,7 +31,8 @@ public static class ProgramExtractor
     /// <param name="named">The fields the contract speaks about; they join those the code uses.</param>
     /// <param name="foreign">Enums of other assemblies and the integer behind them, as the DLLs that declare them say. Any other value type of another assembly stays unknown.</param>
     /// <param name="loops">Whether the contract says what a loop of the method keeps (ADR-10).</param>
-    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false)
+    /// <param name="counts">Whether it compares in any order, so that a loop in a called method may count (ADR-14).</param>
+    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(named);
@@ -41,7 +42,11 @@ public static class ProgramExtractor
             using var pe = new PEReader(new MemoryStream(image, writable: false));
             var reader = new Reader(pe, pe.GetMetadataReader(), foreign ?? new Dictionary<string, ProgramKind>());
             var (program, tokens) = reader.Read(methodToken, named.Distinct().ToList());
-            var analysis = ProgramPaths.Analyze(program, loops);
+            var analysis = ProgramPaths.Analyze(program, loops, counts);
+            if (program.Externals.Any(e => e.Kind == ExternalKind.IteratorEqual) && !program.Externals.Any(e => e.Kind == ExternalKind.ReverseInts))
+            {
+                return empty with { Unsupported = "SequenceEqual without an explicit comparer requires two finite Reverse<int> calls on int arrays." };
+            }
             return analysis.Invalid is { } invalid
                 ? empty with { Unsupported = invalid, Rejected = program }
                 : empty with { Image = program, Fuel = analysis.Fuel, Named = tokens, ForeignEnums = reader.ForeignEnums, Uncovered = analysis.Uncovered };
@@ -93,7 +98,7 @@ public static class ProgramExtractor
                 }
 
                 foreach (var kind in methods.Values.SelectMany(m => m.Parameters.Concat(m.Locals).Append(m.Returns ?? ProgramKind.Other)).Concat(fields.Values.Select(f => f.Kind))
-                    .Where(k => k.Shape is ProgramShape.Reference or ProgramShape.Array && k.Class != 0).ToList())
+                    .Where(k => k.Shape is ProgramShape.Reference or ProgramShape.Array or ProgramShape.List && k.Class != 0).ToList())
                 {
                     Class(kind.Class);
                 }
@@ -209,6 +214,13 @@ public static class ProgramExtractor
                 return;
             }
 
+            if (handle.Kind == HandleKind.MethodSpecification && i.Op == ProgramOp.Call)
+            {
+                externals[token] = Linq((MethodSpecificationHandle)handle, token)
+                    ?? throw new Refused($"{from} uses a generic method outside the profile (IL offset {i.Offset}). SequenceEqual needs an explicit supported comparer or two Reverse<int> calls on int arrays.");
+                return;
+            }
+
             if (handle.Kind != HandleKind.MemberReference || i.Op == ProgramOp.Ldftn)
             {
                 throw new Refused($"{from} uses a generic method or takes the address of a method of another assembly (IL offset {i.Offset}); that is outside the profile.");
@@ -227,6 +239,12 @@ public static class ProgramExtractor
             if (IsActionOrFunc(type) && kinds.IsCore(member.Parent) && name is ".ctor" or "Invoke")
             {
                 Delegate(token, name, signature);
+                return;
+            }
+
+            if (Known(member, type, name, arguments) is { } described)
+            {
+                externals[token] = described with { Token = token };
                 return;
             }
 
@@ -257,6 +275,99 @@ public static class ProgramExtractor
             ["System.FormatException"] = "format",
             ["System.IndexOutOfRangeException"] = "indexOutOfRange",
         };
+
+        /// <summary>
+        /// A method of .NET whose meaning the model states itself (ADR-14): what it does was read in the sources of the runtime, and the tests compare both.
+        /// Name, type, number of parameters and the assembly have to be right; everything else stays unknown.
+        /// </summary>
+        private ProgramExternal? Known(MemberReference member, string type, string name, ImmutableArray<ProgramKind> arguments)
+        {
+            if (!kinds.IsCollections(member.Parent) || arguments is not [var entry])
+            {
+                return null;
+            }
+
+            var list = kinds.ListOf(entry);
+            var signature = md.GetBlobReader(member.Signature);
+            // ECMA-335 II.23.2.2. Match the open signature before substituting the arguments.
+            return (type, name) switch
+            {
+                ("System.Collections.Generic.List`1", "get_Count") when list.Shape == ProgramShape.List && Bytes(ref signature, 0x20, 0, 0x08) && signature.RemainingBytes == 0
+                    => new(0, ExternalKind.ListCount, [list], ProgramKind.Int32, "System.Collections.Generic.List::get_Count"),
+                ("System.Collections.Generic.List`1", "get_Item") when list.Shape == ProgramShape.List && Bytes(ref signature, 0x20, 1, 0x13, 0, 0x08) && signature.RemainingBytes == 0
+                    => new(0, ExternalKind.ListItem, [list, ProgramKind.Int32], entry, "System.Collections.Generic.List::get_Item"),
+                ("System.Collections.Generic.EqualityComparer`1", "Create") when Bytes(ref signature, 0, 2)
+                    && GenericClass(ref signature, type, 1, 0x13, 0)
+                    && GenericClass(ref signature, "System.Func`3", 3, 0x13, 0, 0x13, 0, 0x02)
+                    && GenericClass(ref signature, "System.Func`2", 2, 0x13, 0, 0x08) && signature.RemainingBytes == 0
+                    => new(0, ExternalKind.ComparerNew, [ProgramKind.Object, ProgramKind.Object], ProgramKind.Object, "System.Collections.Generic.EqualityComparer::Create"),
+                _ => null,
+            };
+        }
+
+        private static bool Bytes(ref BlobReader blob, params ReadOnlySpan<byte> expected)
+        {
+            foreach (var b in expected)
+            {
+                if (blob.RemainingBytes == 0 || blob.ReadByte() != b)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private bool GenericClass(ref BlobReader signature, string name, params ReadOnlySpan<byte> arguments)
+            => Bytes(ref signature, 0x15, 0x12) && signature.ReadTypeHandle() is { Kind: HandleKind.TypeReference } type
+                && kinds.IsCollections(type) && kinds.Parent(type).Name == name && Bytes(ref signature, arguments);
+
+        private ProgramExternal? Linq(MethodSpecificationHandle handle, int token)
+        {
+            const string enumerable = "System.Collections.Generic.IEnumerable`1";
+            var specification = md.GetMethodSpecification(handle);
+            if (specification.Method.Kind != HandleKind.MemberReference || specification.DecodeSignature(kinds, []) is not [var entry])
+            {
+                return null;
+            }
+
+            var member = md.GetMemberReference((MemberReferenceHandle)specification.Method);
+            if (!kinds.IsLinq(member.Parent) || kinds.Parent(member.Parent).Name != "System.Linq.Enumerable")
+            {
+                return null;
+            }
+
+            var signature = md.GetBlobReader(member.Signature);
+            if (!Bytes(ref signature, 0x10, 1))
+            {
+                return null;
+            }
+
+            // Enum entries also map to Int32 in the program. Only the actual System.Int32 instantiation is in the iterator profile.
+            var arguments = md.GetBlobReader(specification.Signature);
+            var ints = Bytes(ref arguments, 0x0a, 1, 0x08) && arguments.RemainingBytes == 0;
+            var count = signature.ReadCompressedInteger();
+            if (md.StringComparer.Equals(member.Name, "Reverse") && count == 1 && ints
+                && GenericClass(ref signature, enumerable, 1, 0x1e, 0) && Bytes(ref signature, 0x1d, 0x1e, 0) && signature.RemainingBytes == 0)
+            {
+                return new(token, ExternalKind.ReverseInts, [ProgramKind.ArrayOf(entry)], ProgramKind.Object, "System.Linq.Enumerable::Reverse<int>");
+            }
+
+            if (!md.StringComparer.Equals(member.Name, "SequenceEqual") || !Bytes(ref signature, 0x02)
+                || !GenericClass(ref signature, enumerable, 1, 0x1e, 0) || !GenericClass(ref signature, enumerable, 1, 0x1e, 0))
+            {
+                return null;
+            }
+
+            return count switch
+            {
+                2 when ints && signature.RemainingBytes == 0
+                    => new(token, ExternalKind.IteratorEqual, [ProgramKind.Object, ProgramKind.Object], ProgramKind.Bool, "System.Linq.Enumerable::SequenceEqual<int>"),
+                3 when GenericClass(ref signature, "System.Collections.Generic.IEqualityComparer`1", 1, 0x1e, 0) && signature.RemainingBytes == 0
+                    => new(token, ExternalKind.SequenceEqual, [ProgramKind.Object, ProgramKind.Object, ProgramKind.Object], ProgramKind.Bool, "System.Linq.Enumerable::SequenceEqual"),
+                _ => null,
+            };
+        }
 
         /* Access */
 
@@ -654,6 +765,9 @@ public static class ProgramExtractor
         /// <summary>The result of a method without one; no slot has this kind.</summary>
         public static ProgramKind Void => new(ProgramShape.Other, -1);
 
+        /// <summary><c>List</c> before its type argument; no slot has this kind.</summary>
+        private static ProgramKind OpenList => new(ProgramShape.List, -1);
+
         public ProgramKind GetPrimitiveType(PrimitiveTypeCode typeCode) => typeCode switch
         {
             PrimitiveTypeCode.Void => Void,
@@ -684,7 +798,7 @@ public static class ProgramExtractor
         {
             if (rawTypeKind == (byte)SignatureTypeKind.Class)
             {
-                return ProgramKind.Object;
+                return NameOf(handle) == "System.Collections.Generic.List`1" && IsCollections(handle) ? OpenList : ProgramKind.Object;
             }
 
             var name = NameOf(handle);
@@ -704,10 +818,15 @@ public static class ProgramExtractor
         /// An array the model describes. Its entries have one type, from whatever place it is seen: an array of a class that can have
         /// derived ones may be an array of such a class (ECMA-335 I.8.7.1), so only a sealed class counts. Any other array is an object nothing is known about.
         /// </summary>
-        public ProgramKind GetSZArrayType(ProgramKind elementType) => elementType.Shape is ProgramShape.Int32 or ProgramShape.Int64
-            || (elementType is { Shape: ProgramShape.Reference, Class: not 0 }
-                && (md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(elementType.Class)).Attributes & TypeAttributes.Sealed) != 0)
-                ? ProgramKind.ArrayOf(elementType) : ProgramKind.Object;
+        public ProgramKind GetSZArrayType(ProgramKind elementType) => IsEntry(elementType) ? ProgramKind.ArrayOf(elementType) : ProgramKind.Object;
+
+        /// <summary>A list the model describes. It takes the same entries as an array.</summary>
+        public ProgramKind ListOf(ProgramKind elementType) => IsEntry(elementType) ? ProgramKind.ListOf(elementType) : ProgramKind.Object;
+
+        private bool IsEntry(ProgramKind type) => type.Shape is ProgramShape.Int32 or ProgramShape.Int64
+            || (type is { Shape: ProgramShape.Reference, Class: not 0 }
+                && (md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(type.Class)).Attributes & TypeAttributes.Sealed) != 0);
+
         public ProgramKind GetArrayType(ProgramKind elementType, ArrayShape shape) => ProgramKind.Object;
         public ProgramKind GetByReferenceType(ProgramKind elementType) => ProgramKind.Other;
         public ProgramKind GetPointerType(ProgramKind elementType) => ProgramKind.Other;
@@ -718,7 +837,7 @@ public static class ProgramExtractor
 
         // A generic class of the assembly has no token of its own here, so its objects are of an unknown class.
         public ProgramKind GetGenericInstantiation(ProgramKind genericType, ImmutableArray<ProgramKind> typeArguments)
-            => genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other;
+            => genericType == OpenList ? ListOf(typeArguments[0]) : genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other;
 
         // The marker of an init accessor stands on its result; the calling code is the same.
         public ProgramKind GetModifiedType(ProgramKind modifier, ProgramKind unmodifiedType, bool isRequired) => unmodifiedType;
@@ -769,11 +888,33 @@ public static class ProgramExtractor
         }
 
         /// <summary>Whether the type comes from the core library, under one of the names through which an assembly refers to it.</summary>
-        public bool IsCore(EntityHandle parent)
+        public bool IsCore(EntityHandle parent) => Scope(parent) is "System.Runtime" or "System.Private.CoreLib" or "netstandard" or "mscorlib";
+
+        /// <summary>The same for the collections, to which an assembly mostly refers through another name.</summary>
+        public bool IsCollections(EntityHandle parent) => RuntimeScope(parent) is "System.Private.CoreLib" or "System.Runtime" or "System.Collections";
+
+        public bool IsLinq(EntityHandle parent) => RuntimeScope(parent) == "System.Linq";
+
+        private string? RuntimeScope(EntityHandle parent)
+        {
+            var type = parent.Kind == HandleKind.TypeSpecification ? Generic(parent) : parent.Kind == HandleKind.TypeReference ? (TypeReferenceHandle)parent : null;
+            if (type is null || md.GetTypeReference(type.Value).ResolutionScope is not { Kind: HandleKind.AssemblyReference } scope)
+            {
+                return null;
+            }
+
+            var reference = md.GetAssemblyReference((AssemblyReferenceHandle)scope);
+            var name = md.GetString(reference.Name);
+            var token = name == "System.Private.CoreLib" ? "7CEC85D7BEA7798E" : "B03F5F7F11D50A3A";
+            return reference.Version is { Major: 10 or 11, Minor: 0, Build: 0, Revision: 0 } && reference.Culture.IsNil
+                && reference.Flags == 0 && Convert.ToHexString(md.GetBlobBytes(reference.PublicKeyOrToken)) == token ? name : null;
+        }
+
+        private string? Scope(EntityHandle parent)
         {
             var reference = parent.Kind == HandleKind.TypeReference ? (TypeReferenceHandle)parent : parent.Kind == HandleKind.TypeSpecification ? Generic(parent) : null;
             return reference is { } type && md.GetTypeReference(type).ResolutionScope is { Kind: HandleKind.AssemblyReference } scope
-                && md.GetString(md.GetAssemblyReference((AssemblyReferenceHandle)scope).Name) is "System.Runtime" or "System.Private.CoreLib" or "netstandard" or "mscorlib";
+                ? md.GetString(md.GetAssemblyReference((AssemblyReferenceHandle)scope).Name) : null;
         }
 
         /// <summary>A type together with the type arguments it was written with.</summary>
@@ -787,7 +928,7 @@ public static class ProgramExtractor
             public Applied GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => Plain(kinds.GetTypeFromDefinition(reader, handle, rawTypeKind));
             public Applied GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind) => Plain(kinds.GetTypeFromReference(reader, handle, rawTypeKind));
             public Applied GetGenericInstantiation(Applied genericType, ImmutableArray<Applied> typeArguments)
-                => new(kinds.GetGenericInstantiation(genericType.Kind, []), [.. typeArguments.Select(a => a.Kind)]);
+                => new(kinds.GetGenericInstantiation(genericType.Kind, [.. typeArguments.Select(a => a.Kind)]), [.. typeArguments.Select(a => a.Kind)]);
             public Applied GetTypeFromSpecification(MetadataReader reader, ImmutableArray<ProgramKind> genericContext, TypeSpecificationHandle handle, byte rawTypeKind)
                 => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
             public Applied GetSZArrayType(Applied elementType) => Plain(ProgramKind.Object);

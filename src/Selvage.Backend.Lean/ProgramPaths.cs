@@ -11,8 +11,9 @@ public sealed record ProgramAnalysis(string? Invalid, string? Uncovered, int Fue
 /// Follows every path through every method of a program. The check of the stack is that of
 /// <c>Selvage.Program.Program.valid</c> in <c>proofs/Selvage/Program/Paths.lean</c>. It is not trusted: Lean checks
 /// the same as part of the obligation, and here the reason gets a name. The rest decides whether the symbolic
-/// execution ends: a loop or a recursion would have no bound. Only a rule that compares two arrays (ADR-10) or has Spec.Invariant
-/// says what every pass of a loop keeps, and then the method itself may have one.
+/// execution ends: a loop or a recursion would have no bound. Only a rule that compares two arrays or lists (ADR-10) or has
+/// Spec.Invariant says what every pass of a loop keeps, and then the method itself may have one. For a comparison in any order the
+/// methods it calls may have one as well, which counts equal entries (ADR-14).
 /// </summary>
 public static class ProgramPaths
 {
@@ -36,7 +37,8 @@ public static class ProgramPaths
     }
 
     /// <param name="loops">Whether the method itself may jump back.</param>
-    public static ProgramAnalysis Analyze(ProgramImage image, bool loops = false)
+    /// <param name="counts">Whether the methods it calls may as well.</param>
+    public static ProgramAnalysis Analyze(ProgramImage image, bool loops = false, bool counts = false)
     {
         ArgumentNullException.ThrowIfNull(image);
         try
@@ -53,7 +55,7 @@ public static class ProgramPaths
             }
 
             var paths = new Dictionary<int, long>();
-            return Count(image, flows, image.Entry, paths, [], loops) > MaxPaths
+            return Count(image, flows, image.Entry, paths, [], loops, counts) > MaxPaths
                 ? new ProgramAnalysis(null, $"the method has more than {Text(MaxPaths)} paths", 0)
                 : new ProgramAnalysis(null, null, image.Methods.Sum(m => m.Code.Instructions.Count));
         }
@@ -112,7 +114,7 @@ public static class ProgramPaths
     private static Slot? Shape(ProgramKind kind) => kind.Shape switch
     {
         ProgramShape.Bool => Slot.I32,
-        ProgramShape.Reference or ProgramShape.Array => Slot.Ref,
+        ProgramShape.Reference or ProgramShape.Array or ProgramShape.List => Slot.Ref,
         _ => kind.IsInteger ? kind.IsWide ? Slot.I64 : Slot.I32 : null,
     };
 
@@ -216,7 +218,9 @@ public static class ProgramPaths
                     : external?.Kind switch
                     {
                         ExternalKind.ObjectInit => Call([ProgramKind.Object], null),
-                        ExternalKind.DelegateInvoke => Call([ProgramKind.Object, .. external.Parameters], external.Returns),
+                        ExternalKind.DelegateInvoke when i.Op == ProgramOp.Callvirt => Call([ProgramKind.Object, .. external.Parameters], external.Returns),
+                        ExternalKind.ListCount or ExternalKind.ListItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
+                        ExternalKind.ComparerNew or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
                         _ => null,
                     };
         }
@@ -271,7 +275,7 @@ public static class ProgramPaths
     }
 
     /// <summary>The number of paths through a method and everything it calls, at most one more than the limit.</summary>
-    private static long Count(ProgramImage image, Dictionary<int, Flow> flows, int method, Dictionary<int, long> known, HashSet<int> running, bool loops)
+    private static long Count(ProgramImage image, Dictionary<int, Flow> flows, int method, Dictionary<int, long> known, HashSet<int> running, bool loops, bool counts)
     {
         if (known.TryGetValue(method, out var count))
         {
@@ -287,7 +291,7 @@ public static class ProgramPaths
             // After a jump back the next pass starts; the proof looks at one.
             var after = flow.Successors[offset].Sum(o => paths.GetValueOrDefault(o, 1));
             paths[offset] = Math.Min(MaxPaths + 1, Math.Max(after, 1) * Called(image, i).Select(c =>
-                !running.Contains(c.Method) ? Count(image, flows, c.Method, known, running, false)
+                !running.Contains(c.Method) ? Count(image, flows, c.Method, known, running, counts, counts)
                     : c.Open ? 1
                     : throw new Stop(null, $"{flow.Method.Name} calls {flows[c.Method].Method.Name} again before that ends; recursion is not covered")).DefaultIfEmpty(1).Sum());
         }
@@ -314,7 +318,7 @@ public static class ProgramPaths
             return (overriding.Count > 0 ? overriding : [token]).Select(m => (m, overriding.Count > 1));
         }
 
-        return image.Externals.Any(e => e.Token == token && e.Kind == ExternalKind.DelegateInvoke)
+        return image.Externals.Any(e => e.Token == token && e.Kind is (ExternalKind.DelegateInvoke or ExternalKind.SequenceEqual))
             ? image.Methods.SelectMany(m => m.Code.Instructions).Where(c => c.Op == ProgramOp.Ldftn).Select(c => (int)c.Operand).Distinct().Select(m => (m, true))
             : [];
     }

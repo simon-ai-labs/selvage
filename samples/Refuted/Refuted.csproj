@@ -12,7 +12,7 @@
     <SelvageProofs>$(MSBuildProjectDirectory)/../Starter/proofs</SelvageProofs>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Starter/**/*.cs;../Native/**/*.cs;../Examples/**/*.cs;../Objects/**/*.cs;../Enums/**/*.cs;../Payments/**/*.cs;../Programs/**/*.cs;../Reconciliation/Comparison.cs"
+    <Compile Include="../Starter/**/*.cs;../Native/**/*.cs;../Examples/**/*.cs;../Objects/**/*.cs;../Enums/**/*.cs;../Payments/**/*.cs;../Programs/**/*.cs;../Reconciliation/Comparison.cs;../Reconciliation/Manifests.cs"
              Exclude="../*/bin/**;../*/obj/**;../*/proofs/**" />
   </ItemGroup>
 </Project>

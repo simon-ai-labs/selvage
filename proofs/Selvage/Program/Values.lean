@@ -21,9 +21,9 @@ noncomputable def SVal.den (E : Env) : SVal → Value
   | .size t => .size (E.int t).toNat
   | .junk n => E.junk n
 
-/-- The reference names nothing, or an object from before the call that fits its class, or an array of its type. -/
+/-- The reference names nothing, or an object from before the call that fits its class, or an array or a list of its type. -/
 def Env.Knows (E : Env) (l : Loc) : Prop := Refers E.image E.world.heap (locClass E.image E.params l) (E.loc l) ∧
-  ∀ k, locElem E.image E.params l = some k → ∀ a, E.loc l = some a → ∃ items, E.world.heap[a]? = some (.array k items)
+  ∀ b k, locItems E.image E.params l = some (b, k) → ∀ a, E.loc l = some a → ∃ items, E.world.heap[a]? = some (.items b k items)
 
 /-- The term stays in the range of its type, and the object exists; `n` is the number of new objects. -/
 def SVal.Ok (E : Env) (n : Nat) : SVal → Prop

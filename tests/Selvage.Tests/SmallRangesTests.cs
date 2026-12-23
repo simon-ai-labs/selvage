@@ -48,6 +48,17 @@ public sealed class SmallRangesTests
     }
 
     [TestMethod]
+    public void AMethodOfDotNetThatUsesTheHeapIsNoSmallRange()
+    {
+        ProgramImage Calls(ExternalKind kind) => new(1, [], [new ProgramExternal(2, kind, [], null, "N")], [], [], [], []);
+        ExternalKind[] free = [ExternalKind.ObjectInit, ExternalKind.DelegateNew, ExternalKind.DelegateInvoke, ExternalKind.Opaque];
+        foreach (var kind in Enum.GetValues<ExternalKind>())
+        {
+            Assert.AreEqual(free.Contains(kind), SmallRanges.IsFree(Calls(kind)), kind.ToString());
+        }
+    }
+
+    [TestMethod]
     public void AnswerOfTheSolverIsReadAsAnInput()
     {
         const string said = """{"severity":"error","data":"The prover found a counterexample, consider the following assignment:\ninput0 = 18446744073709551615#64\ninput2 = 1#64\n"}""";

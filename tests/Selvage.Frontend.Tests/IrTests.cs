@@ -291,17 +291,20 @@ public sealed class IrTypeCheckerTests
         var entries = new[] { IrObservation.Value(At(0), IrType.Int32), IrObservation.Value(At(1), IrType.Int32) };
         var equal = Ir.Bin(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Param(1, IrType.Int32));
         IrObservation Items(int right = 1, IReadOnlyList<IrObservation>? read = null, IrExpr? same = null, bool old = true) => IrObservation.Items(At(0, old), At(right, old), read ?? entries, same ?? equal);
-        IReadOnlyList<string> Errors(IrExpr? requires, params IrObservation[] observed)
-        {
-            var array = IrSlot.Array(IrSlot.Of(IrType.Int32));
-            return IrTypeChecker.Check(new IrRule("R1", new IrTarget("A", "N.T", "M", false, [array, array, IrSlot.Of(IrType.Int32)], IrSlot.Of(IrType.Bool)), requires, Ir.True, observed));
-        }
+        IReadOnlyList<string> Of(IrSlot a, IrSlot b, IrExpr? requires, params IrObservation[] observed)
+            => IrTypeChecker.Check(new IrRule("R1", new IrTarget("A", "N.T", "M", false, [a, b, IrSlot.Of(IrType.Int32)], IrSlot.Of(IrType.Bool)), requires, Ir.True, observed));
+        var array = IrSlot.Array(IrSlot.Of(IrType.Int32));
+        var list = IrSlot.List(IrSlot.Of(IrType.Int32));
+        IReadOnlyList<string> Errors(IrExpr? requires, params IrObservation[] observed) => Of(array, array, requires, observed);
+
+        Assert.IsEmpty(Of(list, list, IrExpr.Param(0, IrType.Bool), Items()));
+        Assert.IsEmpty(Of(list, list, null, IrObservation.Items(At(0), At(1), entries, equal, anyOrder: true)));
 
         Assert.IsEmpty(Errors(IrExpr.Param(0, IrType.Bool), Items()));
         Assert.IsEmpty(Errors(null, Items(old: false)), "A postcondition may read the entries after the call.");
-        CollectionAssert.Contains(Errors(null, Items(right: 2)).ToList(), "observe/0: only two parameters that are arrays are compared entry by entry.");
-        CollectionAssert.Contains(Errors(null, Items(right: 7)).ToList(), "observe/0: only two parameters that are arrays are compared entry by entry.");
-        CollectionAssert.Contains(Errors(null, Items(), Items(old: false)).ToList(), "observe: a rule compares at most one pair of arrays.");
+        CollectionAssert.Contains(Errors(null, Items(right: 2)).ToList(), "observe/0: only two parameters that are arrays or lists are compared entry by entry.");
+        CollectionAssert.Contains(Errors(null, Items(right: 7)).ToList(), "observe/0: only two parameters that are arrays or lists are compared entry by entry.");
+        CollectionAssert.Contains(Errors(null, Items(), Items(old: false)).ToList(), "observe: a rule compares at most one pair of arrays or lists.");
         CollectionAssert.Contains(Errors(IrExpr.Param(0, IrType.Bool), Items(old: false)).ToList(), "observe/0: the precondition reads fields as they are before the call.");
         CollectionAssert.Contains(Errors(null, Items(read: [Items()])).ToList(), "observe/0: entries are not compared as arrays.");
         Assert.IsTrue(Errors(null, Items(same: IrExpr.Param(0, IrType.Int32))).Any(e => e.EndsWith("postcondition must be Bool.", StringComparison.Ordinal)));

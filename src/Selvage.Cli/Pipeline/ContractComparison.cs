@@ -35,11 +35,17 @@ public static class ContractComparison
         var assembled = new IrTarget(target["assembly"]!.GetValue<string>(), target["type"]!.GetValue<string>(), target["method"]!.GetValue<string>(),
             target["instance"]?.GetValue<bool>() ?? false, slots, Slot(target["returns"]!.GetValue<string>(), signature[..signature.IndexOf(' ', StringComparison.Ordinal)]));
         return new IrRule("APPROVED", assembled, o["requires"] is { } requires ? Expr(requires) : null, Expr(o["ensures"]!), o["observe"]?.AsArray().Select(n => Observation(n!)).ToList(),
-            o["throws"]?.AsArray().Select(t => new IrThrow(t!["exception"]!.GetValue<string>(), Expr(t["when"]!))).ToList());
+            o["throws"]?.AsArray().Select(t => new IrThrow(t!["exception"]!.GetValue<string>(), Expr(t["when"]!))).ToList(),
+            o["storage"]?.AsArray().Select(t => new IrStorage(t!["owner"]!.GetValue<string>(), t["fields"]!.AsObject().ToDictionary(f => f.Key, f => f.Value!.GetValue<string>(), StringComparer.Ordinal))).ToList());
     }
 
+    private const string ListKind = "List<";
+    private const string ListName = "System.Collections.Generic.List`1<";
+
     private static IrSlot Slot(string kind, string name)
-        => kind == "Void" ? IrSlot.Void : kind == "Ref" ? IrSlot.Class(name) : kind == "Bool" ? IrSlot.Of(IrType.Bool, name) : IrSlot.Of(Enum.Parse<IrNumber>(kind), name);
+        => kind.EndsWith("[]", StringComparison.Ordinal) ? IrSlot.Array(Slot(kind[..^2], name[..^2]))
+            : kind.StartsWith(ListKind, StringComparison.Ordinal) ? IrSlot.List(Slot(kind[ListKind.Length..^1], name[ListName.Length..^1]))
+            : kind == "Void" ? IrSlot.Void : kind == "Ref" ? IrSlot.Class(name) : kind == "Bool" ? IrSlot.Of(IrType.Bool, name) : IrSlot.Of(Enum.Parse<IrNumber>(kind), name);
 
     private static IrObservation Observation(JsonNode o)
     {
@@ -49,7 +55,7 @@ public static class ContractComparison
         {
             "value" => IrObservation.Value(places[0], Enum.Parse<IrType>(o["t"]!.GetValue<string>())),
             "isnull" => IrObservation.IsNull(places[0]),
-            "items" => IrObservation.Items(places[0], places[1], o["observe"]!.AsArray().Select(n => Observation(n!)).ToList(), Expr(o["equal"]!)),
+            "items" => IrObservation.Items(places[0], places[1], o["observe"]!.AsArray().Select(n => Observation(n!)).ToList(), Expr(o["equal"]!), o["anyOrder"]?.GetValue<bool>() ?? false),
             _ => IrObservation.Same(places[0], places[1]),
         };
     }
@@ -147,6 +153,9 @@ public static class ContractComparison
         return promised;
     }
 
+    private static HashSet<string> Layouts(IrRule rule)
+        => rule.Storage.Select(t => t.Owner + "|" + string.Join("|", t.Fields.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => f.Key + " " + f.Value))).ToHashSet(StringComparer.Ordinal);
+
     private static bool IsBefore(IrObservation o) => o.Places.All(p => p is { Old: true, Root: not IrPlace.ResultRoot });
 
     /// <summary>The theorem that <paramref name="stronger"/> refines <paramref name="weaker"/>. Names of classes and fields do not matter for it; they are numbered.</summary>
@@ -176,12 +185,18 @@ public static class ContractComparison
             return Undecided + ": the types of the method changed as well.";
         }
 
+        // The expressions can be the same while a field was added to a class they compare: then they say something else.
+        if (!Layouts(approved).SetEquals(Layouts(current)))
+        {
+            return Undecided + ": the classes it compares, or their stored fields, changed.";
+        }
+
         var (old, now) = aligned;
 
         // Neither the search nor the theorem looks into the entries.
         if (old.Observed.Any(o => o.Kind == IrObservationKind.Items))
         {
-            return Undecided + ": it compares the entries of arrays.";
+            return Undecided + ": it compares the entries of arrays or lists.";
         }
 
         if (approved.Throws.Count + current.Throws.Count > 0)

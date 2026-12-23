@@ -19,6 +19,9 @@ public enum ProgramShape
     /// <summary>A one-dimensional array; <see cref="ProgramKind.Element"/> is the type of its entries.</summary>
     Array,
 
+    /// <summary>A <c>System.Collections.Generic.List</c>; <see cref="ProgramKind.Element"/> is the type of its entries.</summary>
+    List,
+
     /// <summary>A type the model does not describe. Such a value is never read or written.</summary>
     Other,
 }
@@ -49,7 +52,10 @@ public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, Pro
     /// <summary>An array of <paramref name="element"/>, which is no array itself.</summary>
     public static ProgramKind ArrayOf(ProgramKind element) => new(ProgramShape.Array, element.Class, element.Shape);
 
-    /// <summary>The type of the entries of an array.</summary>
+    /// <summary>A list of <paramref name="element"/>, which is neither an array nor a list itself.</summary>
+    public static ProgramKind ListOf(ProgramKind element) => new(ProgramShape.List, element.Class, element.Shape);
+
+    /// <summary>The type of the entries of an array or a list.</summary>
     public ProgramKind Element => new(Entries, Class);
 }
 
@@ -74,6 +80,19 @@ public enum ExternalKind
     /// <summary><c>Invoke</c> of a delegate type; the parameters do not contain the delegate.</summary>
     DelegateInvoke,
 
+    /// <summary><c>List.Count</c> (ADR-14).</summary>
+    ListCount,
+
+    /// <summary>Reading an entry of a <c>List</c>.</summary>
+    ListItem,
+
+    /// <summary><c>EqualityComparer.Create</c> from a delegate.</summary>
+    ComparerNew,
+
+    /// <summary><c>Enumerable.SequenceEqual</c> with a comparer.</summary>
+    SequenceEqual,
+    ReverseInts,
+    IteratorEqual,
     /// <summary>The constructor of an exception of .NET (<see cref="ProgramExternal.Exception"/>) that takes references only.</summary>
     Exception,
 

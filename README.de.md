@@ -136,8 +136,9 @@ eines Projekts, das auch `net11.0` baut (siehe [docs/soundness.md](docs/soundnes
 `Spec.Ensures((bool same) => same == Spec.SameValues(a, b));` den Vergleich zweier Bestellpositionen
 einschliesslich ihrer gespeicherten Felder und `null`. Mit `Spec.SameValues(copy, Spec.Old(order))`
 laesst sich eine Kopie mit dem Zustand vor dem Aufruf vergleichen. `SameLines` vergleicht mit derselben
-Zeile zwei Arrays beliebiger Laenge; die Schleife ist bewiesen ([ADR-10](docs/adr/ADR-10-arrays-and-loops.md)). Der Lauf durch eine `List<T>` und das
-Sortieren werden zur Laufzeit getestet. [Grenzen und Bauanleitung](docs/structural-comparison.md).
+Zeile zwei Arrays beliebiger Laenge; die Schleife ist bewiesen ([ADR-10](docs/adr/ADR-10-arrays-and-loops.md)). `Manifests` zeigt dasselbe fuer
+`List<T>`: mit Index, mit `SequenceEqual` und dem uebergebenen Vergleicher, und mit `Spec.SameValuesInAnyOrder` in beliebiger Reihenfolge
+([ADR-14](docs/adr/ADR-14-lists-comparers-any-order.md)). Das Sortieren wird nur zur Laufzeit getestet. [Grenzen und Bauanleitung](docs/structural-comparison.md).
 Das veroeffentlichte Paket 1.0.0 enthaelt diese Erweiterung nicht.
 
 **Vier allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
@@ -164,7 +165,7 @@ jede Methode. Invoice und Filing haben eigene fehlerhafte Varianten. Beide Richt
 `bash samples/Refuted/Acceptance/run.sh`.
 
 Ausserhalb der Automatik (der Build meldet `SEL3001`): Division, Schleifen und Rekursion ueber mehr als einen kleinen Bereich (ausser dem
-Vergleich zweier Arrays mit `Spec.SameValues`)
+Vergleich zweier Arrays oder Listen mit `Spec.SameValues` oder `Spec.SameValuesInAnyOrder`)
 und Aussagen ueber ganze Ereignisfolgen (bewiesen wird jeder einzelne Uebergang). Ein Produkt zweier Variablen wird nur
 bewiesen, wenn die Regel nichts darueber braucht, ausser dass es dasselbe Produkt wie im Code ist.
 
@@ -198,12 +199,12 @@ dem ein Beweis erzeugt werden kann.
 
 ## Wichtigste Einschraenkungen
 
-- Was ausserhalb der drei Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
+- Was ausserhalb der vier Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
   der offene Beweise durchlaesst, gibt es nicht.
 - Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - Das CIL-Modell umfasst Arithmetik, Bits, Schiebeoperationen und Umwandlungen aller Ganzzahltypen, Vergleiche, Spruenge, lokale Variablen, Objekte und
-  Aufrufe innerhalb der Assembly. Ausserhalb liegen Structs, Interfaces, Strings, Collections, Arrays ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen,
-  `Func`-Parameter, Aufrufe in .NET, Typmuster, der Vergleich zweier Records, statische Felder,
+  Aufrufe innerhalb der Assembly. Ausserhalb liegen Structs, Interfaces, Strings, Collections, Arrays und Listen ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen,
+  `Func`-Parameter, Aufrufe in .NET ausser den vier aus ADR-14, Typmuster, der Vergleich zweier Records, statische Felder,
   Ausnahmebehandlung und Gleitkomma (vollstaendige Liste in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)), ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
 - Ein Beweis ueber ein Objekt gilt fuer alle Werte seiner Felder, auch fuer solche, die der Konstruktor ablehnt, fuer
   `null` und fuer zwei Parameter, die dasselbe Objekt sind. Ein Feld, das keine Klausel nennt, darf sich aendern. Eine

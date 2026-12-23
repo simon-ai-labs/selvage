@@ -86,12 +86,42 @@ public sealed class ContractComparisonTests
     }
 
     [TestMethod]
+    public void RecordOfListsInAnyOrderWithStoredFieldsIsReadBack()
+    {
+        foreach (var anyOrder in new[] { false, true })
+        {
+            var rule = Lists(anyOrder, new IrStorage("N.Line", new Dictionary<string, string> { ["_a"] = "System.Int32", ["_b"] = "System.Int64" }), new IrStorage("N.Empty", new Dictionary<string, string>()));
+            var read = ContractComparison.Recorded(JsonNode.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule));
+            Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read!));
+            Assert.IsTrue(read!.Target.Declared[0].IsList);
+            Assert.AreEqual(anyOrder, read.Observed[0].AnyOrder);
+        }
+    }
+
+    [TestMethod]
+    public async Task ChangedStoredFieldsAreNotCalledEquivalent()
+    {
+        IrRule Stored(params string[] fields) => new("R", Target, null, IrExpr.Bool(true), null, storage: [new IrStorage("N.Line", fields.ToDictionary(f => f, _ => "System.Int32"))]);
+        Assert.AreNotEqual(ApprovedContracts.Digest(Stored("_a")), ApprovedContracts.Digest(Stored("_a", "_b")));
+        Assert.AreEqual(ContractComparison.Undecided + ": the classes it compares, or their stored fields, changed.", await Verdict(Stored("_a"), Stored("_a", "_b")));
+        Assert.AreEqual(ContractComparison.Undecided + ": Lean is not available.", await Verdict(Stored("_a", "_b"), Stored("_b", "_a")));
+    }
+
+    private static IrRule Lists(bool anyOrder, params IrStorage[] storage)
+    {
+        IrPlace Argument(int index) => new(index, [], true);
+        var list = IrSlot.List(IrSlot.Class("N.Line"));
+        var entries = IrObservation.Items(Argument(0), Argument(1), [IrObservation.Same(Argument(0), Argument(1))], IrExpr.Param(0, IrType.Bool), anyOrder);
+        return new("R", new IrTarget("A", "N.T", "Same", false, [list, list], IrSlot.Of(IrType.Bool)), null, IrExpr.Param(0, IrType.Bool), [entries], storage: storage);
+    }
+
+    [TestMethod]
     public async Task ComparisonOfArraysIsNotDecidedWhicheverWayItChanged()
     {
         var same = IrExpr.Param(0, IrType.Bool);
         foreach (var (approved, current) in new[] { (same, IrExpr.Bool(true)), (IrExpr.Bool(true), same) })
         {
-            Assert.AreEqual(ContractComparison.Undecided + ": it compares the entries of arrays.", await Verdict(Arrays(approved), Arrays(current)));
+            Assert.AreEqual(ContractComparison.Undecided + ": it compares the entries of arrays or lists.", await Verdict(Arrays(approved), Arrays(current)));
         }
     }
 
@@ -101,7 +131,7 @@ public sealed class ContractComparisonTests
         IrPlace Argument(int index) => new(index, [], true);
         var entries = IrObservation.Items(Argument(0), Argument(1), [IrObservation.Value(Argument(0), IrType.Int32), IrObservation.Value(Argument(1), IrType.Int32)],
             IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, IrType.Int32), IrExpr.Param(1, IrType.Int32)));
-        return new("R", new IrTarget("A", "N.T", "Same", false, [IrSlot.Class("System.Int32[]"), IrSlot.Class("System.Int32[]")], IrSlot.Of(IrType.Bool)), null, ensures, [entries]);
+        return new("R", new IrTarget("A", "N.T", "Same", false, [IrSlot.Array(IrSlot.Of(IrType.Int32)), IrSlot.Array(IrSlot.Of(IrType.Int32))], IrSlot.Of(IrType.Bool)), null, ensures, [entries]);
     }
 
     private const string Said = """{"severity":"information","data":"X.refines : A.Refines X.a\n  X.b"}""";

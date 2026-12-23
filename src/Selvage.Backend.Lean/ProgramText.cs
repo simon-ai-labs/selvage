@@ -14,6 +14,18 @@ public static class ProgramText
         sb.Append("namespace Extracted\nopen Selvage.Program\n\n");
         sb.Append("/-- SHA-256 of the assembly the program was read from. -/\n");
         sb.Append("def assemblySha256 : String := \"").Append(extraction.AssemblySha256).Append("\"\n");
+        // Regenerating the hull during reuse and release binds the BCL binaries used for the runtime checks.
+        if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ComparerNew
+            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual))
+        {
+            foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
+            {
+                using var stream = File.OpenRead(library.Location);
+                var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
+                sb.Append("-- ").Append(library.FullName).Append(" SHA-256 ").Append(digest).Append('\n');
+            }
+        }
+
         sb.Append("/-- The method in the assembly, as the inspector names it. -/\n");
         sb.Append("def signature : String := ").Append(ExtractedText.Quote(signature)).Append("\n\n");
         sb.Append("/-- The method and everything it can reach: the bodies with their headers, unchanged, and what the tokens in them name. -/\n");
@@ -26,6 +38,12 @@ public static class ProgramText
             ExternalKind.ObjectInit => ".objectInit",
             ExternalKind.DelegateNew => ".delegateNew",
             ExternalKind.DelegateInvoke => $".delegateInvoke {Kinds(e.Parameters)} {Returned(e.Returns)}",
+            ExternalKind.ListCount => ".listCount",
+            ExternalKind.ListItem => $".listItem ({Kind(e.Returns!.Value)})",
+            ExternalKind.ComparerNew => ".comparerNew",
+            ExternalKind.ReverseInts => ".reverseInts",
+            ExternalKind.IteratorEqual => ".iteratorEqual",
+            ExternalKind.SequenceEqual => ".sequenceEqual",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
         }})");
@@ -70,6 +88,7 @@ public static class ProgramText
         ProgramShape.UInt64 => ".num .u64",
         ProgramShape.Reference => kind.Class == 0 ? ".ref none" : $".ref (some {Token(kind.Class)})",
         ProgramShape.Array => $".array ({Kind(kind.Element)})",
+        ProgramShape.List => $".list ({Kind(kind.Element)})",
         _ => ".other",
     };
 

@@ -45,10 +45,15 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
             return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble, Witness.Scalar(bound, values)), proof.Strategy, null, null);
         }
 
+        if (AssemblyInspector.StorageMismatch(image, bound.Storage) is { } mismatch)
+        {
+            return new ProofPlan(null, "", mismatch, null);
+        }
+
         var compares = bound.Observed.Any(o => o.Kind == IrObservationKind.Items);
         var named = bound.Observed.Concat(bound.Observed.SelectMany(o => o.Entries)).Concat(source.Loops.SelectMany(l => l.Observations)).SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
         var program = ProgramExtractor.Extract(image, methodToken, named.Values,
-            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares || source.Loops.Count > 0);
+            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares || source.Loops.Count > 0, bound.Observed.Any(o => o.AnyOrder));
         if (program.Image is not { } read)
         {
             return new ProofPlan(null, "", program.Unsupported, null);
@@ -76,7 +81,7 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
 
         if (compares && (bound.Throws.Count > 0 || source.Loops.Count > 0))
         {
-            return new ProofPlan(null, "", null, "Spec.Throws and Spec.Invariant together with a comparison of two arrays are not covered", read);
+            return new ProofPlan(null, "", null, "Spec.Throws and Spec.Invariant together with a comparison of two arrays or lists are not covered", read);
         }
 
         var loops = new List<(IrLoop, int, IReadOnlyList<int>)>();
@@ -116,7 +121,7 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
     private static bool Fits(IrSlot slot, ProgramKind kind) => slot.Scalar switch
     {
         IrType.Bool => kind.Shape == ProgramShape.Bool,
-        null => slot.Element is { } element ? kind.Shape == ProgramShape.Array && Fits(element, kind.Element) : kind.Shape == ProgramShape.Reference && kind.Class != 0,
+        null => slot.Element is { } element ? kind.Shape == (slot.IsList ? ProgramShape.List : ProgramShape.Array) && Fits(element, kind.Element) : kind.Shape == ProgramShape.Reference && kind.Class != 0,
         _ => kind.Shape.ToString() == slot.Number.ToString(),
     };
 }

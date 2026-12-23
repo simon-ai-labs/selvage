@@ -12,6 +12,13 @@ unit tests (775 + 463 + 47), and the acceptance scripts of Invoice, Filing and R
 `ProgramModelTests`, did not compile their Lean file since the model tells exceptions apart. They were repaired, compare the kind of every exception now, and passed on their
 own. Coverage is measured only in CI. Not run: Windows and the container images. The PDF of the data sheet is not rebuilt, because the font Consolas was not available.
 
+**Both together (2026-12-23), in no published version yet:** the two entries about lists and about unsigned numbers, exceptions and loops were developed side by side and
+are merged. The model now also says which exception the methods of `List<T>` and LINQ raise. A rule with `Spec.Throws` or `Spec.Invariant` cannot compare two arrays or lists.
+Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 on the merged state: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance`,
+and 1361 of 1361 unit tests (815 + 483 + 47, and 16 for `samples/Payments`). Of the end-to-end tests 218 ran and passed, then the run was stopped before its end; the rest, the
+acceptance scripts and the coverage were left to the job `proofs` in CI, which has to pass before the merge. Not run: Windows and the container images. The PDF of the data sheet is
+rebuilt, with its code in Liberation Mono.
+
 **Path of an open rule (issue 28, 2026-12-23), in no published version yet:** `SEL3001` names for each open part a path on which it is open. For
 this Lean is asked again, at most 32 times for one rule; the answers only serve the message. The proof library, the lock and the statements proven are unchanged.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1120 of 1120 unit
@@ -19,6 +26,17 @@ tests (677 + 380 + 47, and 16 for `samples/Payments`), 189 of 189 end-to-end tes
 (5977/6389), and the acceptance scripts of Invoice, Filing and Refuted. One further end-to-end test, about the path of a rule about objects, was added after
 that run and passed on its own. Not run: Windows and the container images. The source of the data sheet is updated and compiles; its PDF is not rebuilt,
 because the font Consolas was not available.
+
+**Lists, LINQ and any order (issues 63 to 67, 2026-12-23), in no published version yet:** `Spec.SameValues` on two lists, `SequenceEqual` with a comparer,
+the comparison of two reversed `int` arrays, and `Spec.SameValuesInAnyOrder` ([ADR-14](adr/ADR-14-lists-comparers-any-order.md),
+[ADR-13](adr/ADR-13-finite-traversal.md)); the stored fields of compared classes are checked against the DLL. **This changes the trusted part of the proof
+library:** `Model.lean`, `Paths.lean` and `Rule.lean`, with assumption A20. The lock and the axioms are unchanged. Run on Linux x64 with the SDK 11.0.100 and
+Lean 4.37.1, together with the changes of pull requests 61 and 69: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1268 of 1268
+unit tests (790 + 415 + 47, and 16 for `samples/Payments`), 207 of 207 end-to-end tests in three processes with an output directory each, coverage of these runs
+97.3 % lines (6780/6967) and 93.7 % branches (7136/7618), and the acceptance scripts of Refuted, Invoice and Filing, which proved 86 of 86 methods of the
+unchanged samples and refuted 91 of 91 broken ones. After that the skill for AI assistants was merged; the class `BuildTests` with its five new tests passed on
+the result, the other end-to-end tests were not repeated. Not run: Windows and the container images. The PDF of the data sheet is rebuilt with everything its
+source had gained since the last build. Consolas was not available, so its code is set in Liberation Mono.
 
 **Skill for AI assistants (2026-12-23), in no published version yet:** `Selvage.Build` and `Selvage.Sdk` hold a `SKILL.md` that tells an assistant when and how to
 write rules, and the build puts it into the user's repository ([ADR-06](adr/ADR-06-package-and-lean-download.md)). The proof library, the lock, the tool and the verification
