@@ -334,24 +334,16 @@ public sealed class ProgramExtractorTests
         => Assert.Contains(e => e.Kind == kind, Program("static bool Alike(Loner a, Loner b) => a == b; " + Using + body).Externals);
 
     [TestMethod]
-    [DataRow("{ a.Clear(); return 0; }", "Clear")]
-    [DataRow("{ a[0] = null; return 0; }", "set_Item")]
-    [DataRow("=> System.Linq.Enumerable.SequenceEqual(a, b) ? 1 : 0;", "SequenceEqual", DisplayName = "without a comparer Equals of the entries decides")]
-    [DataRow("=> System.Linq.Enumerable.Count(a);", "Count")]
-    [DataRow("=> a.Capacity;", "get_Capacity")]
-    public void OtherMethodsOfListsStayUnknown(string body, string name)
+    [DataRow("{ a.Clear(); return 0; }", "::Clear, which is not part of the assembly")]
+    [DataRow("{ a[0] = null; return 0; }", "::set_Item, which is not part of the assembly")]
+    [DataRow("=> System.Linq.Enumerable.SequenceEqual(a, b) ? 1 : 0;", "uses a generic method", DisplayName = "without a comparer Equals of the entries decides")]
+    [DataRow("=> System.Linq.Enumerable.Count(a);", "uses a generic method")]
+    [DataRow("=> a.Capacity;", "::get_Capacity, which is not part of the assembly")]
+    public void OtherMethodsOfListsStayUnknown(string body, string reason)
     {
         var image = Compile(Using + body);
         var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
-        if (extraction.Image is { } program)
-        {
-            Assert.AreEqual(ExternalKind.Opaque, program.Externals.Single(e => e.Name.EndsWith("::" + name, StringComparison.Ordinal)).Kind);
-            Assert.IsNotNull(extraction.Uncovered);
-        }
-        else
-        {
-            StringAssert.Contains(extraction.Unsupported, "outside the profile");
-        }
+        StringAssert.Contains(extraction.Uncovered ?? extraction.Unsupported, reason);
     }
 
     [TestMethod]

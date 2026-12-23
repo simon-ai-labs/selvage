@@ -56,7 +56,9 @@ namespace Selvage.Frontend.Binding
             switch (op)
             {
                 case IInvocationOperation call when IsMarker(call, "SameValues"):
-                    return SameValues(call);
+                    return SameValues(call, false);
+                case IInvocationOperation call when IsMarker(call, "SameValuesInAnyOrder"):
+                    return SameValues(call, true);
 
                 case IInvocationOperation call when IsOld(call):
                     return Old(call, () => Translate(call.Arguments[0].Value));

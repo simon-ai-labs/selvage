@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -48,18 +49,29 @@ public static class ObjectProber
                 continue;
             }
 
-            // An array is only ever an argument, and the parameter says of what type.
-            object Create(int index) => made[index] is { } type ? RuntimeHelpers.GetUninitializedObject(type)
-                : Array.CreateInstance(types[input.Arguments.IndexOf(Reference(index)) - (method.IsStatic ? 0 : 1)].GetElementType()!, input.Objects[index].Fields.Count);
+            // An array or a list is only ever an argument, and the parameter says of what type.
+            object Create(int index)
+            {
+                if (made[index] is { } type)
+                {
+                    return RuntimeHelpers.GetUninitializedObject(type);
+                }
+
+                var declared = types[input.Arguments.IndexOf(Reference(index)) - (method.IsStatic ? 0 : 1)];
+                var array = Array.CreateInstance(declared.IsArray ? declared.GetElementType()! : declared.GetGenericArguments()[0], input.Objects[index].Fields.Count);
+                return declared.IsArray ? array : Activator.CreateInstance(declared, array)!;
+            }
+
             var objects = made.Select((_, i) => Create(i)).ToList();
             object? Value(Type type, string text) => text == Null ? null : text[0] == '#' ? objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] : Prober.Parse(type, text);
             foreach (var (at, cell) in objects.Zip(input.Objects).ToList())
             {
-                if (at is Array array)
+                if (at is IList list)
                 {
+                    var entry = at is Array ? at.GetType().GetElementType()! : at.GetType().GetGenericArguments()[0];
                     foreach (var (index, text) in cell.Fields)
                     {
-                        array.SetValue(Value(array.GetType().GetElementType()!, text), int.Parse(index, System.Globalization.CultureInfo.InvariantCulture));
+                        list[int.Parse(index, System.Globalization.CultureInfo.InvariantCulture)] = Value(entry, text);
                     }
 
                     continue;
@@ -110,10 +122,10 @@ public static class ObjectProber
             var after = new List<Cell>();
             for (var i = 0; i < objects.Count; i++)
             {
-                // Entries only of the arrays that were passed: the contract reads no others.
-                if (i < made.Count && objects[i] is Array array)
+                // Entries only of the arrays and lists that were passed: the contract reads no others.
+                if (i < made.Count && objects[i] is IList list)
                 {
-                    after.Add(new Cell(input.Objects[i].Type, Enumerable.Range(0, array.Length).ToDictionary(Index, at => Text(array.GetValue(at)))));
+                    after.Add(new Cell(input.Objects[i].Type, Enumerable.Range(0, list.Count).ToDictionary(Index, at => Text(list[at]))));
                     continue;
                 }
 
@@ -127,7 +139,7 @@ public static class ObjectProber
         return true;
     }
 
-    private static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal);
+    private static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || type.StartsWith("System.Collections.Generic.List`1<", StringComparison.Ordinal);
 
     private static string Index(int at) => at.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -158,7 +170,7 @@ public static class ObjectProber
         public IrField? Field { get; init; }
         public List<Slot> Fields { get; } = [];
 
-        /// <summary>For an array its type as the signature names it; <see cref="Fields"/> are then the entries of the longest one.</summary>
+        /// <summary>For an array or a list its type as the signature names it; <see cref="Fields"/> are then the entries of the longest one.</summary>
         public string? Array { get; init; }
         public List<string> Choices { get; } = [];
     }
@@ -245,7 +257,7 @@ public static class ObjectProber
         }
 
         var parameters = image.Methods.First(m => m.Token == image.Entry).Parameters;
-        return (parameters.Select((k, i) => k.Shape == ProgramShape.Array ? Entries(names[i], k, rule.Target.Arguments[i].Name, i) : Add(names[i], k, null, 0, read.Where(p => p.Root == i).ToList())).ToList(), all);
+        return (parameters.Select((k, i) => k.Shape is ProgramShape.Array or ProgramShape.List ? Entries(names[i], k, rule.Target.Arguments[i].Name, i) : Add(names[i], k, null, 0, read.Where(p => p.Root == i).ToList())).ToList(), all);
     }
 
     /// <summary>An input as objects of the contract and as the text for the child process, with the choices that made it.</summary>
@@ -324,7 +336,7 @@ public static class ObjectProber
                 if (value != New && length < 0)
                 {
                     // Another place: only if there is an object of its own.
-                    return slot.Kind.Shape is not (ProgramShape.Reference or ProgramShape.Array) || value == Null ? value : indices.GetValueOrDefault(value);
+                    return slot.Kind.Shape is not (ProgramShape.Reference or ProgramShape.Array or ProgramShape.List) || value == Null ? value : indices.GetValueOrDefault(value);
                 }
 
                 var index = Reference(cells.Count);

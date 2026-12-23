@@ -4,21 +4,24 @@ using System.Linq;
 
 namespace Selvage.Frontend.Ir
 {
-    /// <summary>The type of a parameter or result of a rule about objects: an integer or truth value, a class of the assembly, an array of one of them, or nothing (<c>void</c>).</summary>
+    /// <summary>The type of a parameter or result of a rule about objects: an integer or truth value, a class of the assembly, an array or a list of one of them, or nothing (<c>void</c>).</summary>
     public sealed class IrSlot
     {
         private const string VoidName = "System.Void";
 
-        private IrSlot(IrType? scalar, string name, IrSlot? element = null)
+        private IrSlot(IrType? scalar, string name, IrSlot? element = null, bool isList = false)
         {
-            Scalar = scalar; Name = name; Element = element;
+            Scalar = scalar; Name = name; Element = element; IsList = isList;
         }
 
         /// <summary>The value type, or null for a reference and for <c>void</c>.</summary>
         public IrType? Scalar { get; }
 
-        /// <summary>For an array the type of its entries.</summary>
+        /// <summary>For an array or a list the type of its entries.</summary>
         public IrSlot? Element { get; }
+
+        /// <summary>True for a <c>System.Collections.Generic.List</c>.</summary>
+        public bool IsList { get; }
 
         /// <summary>The type name as it stands in the signature.</summary>
         public string Name { get; }
@@ -26,11 +29,12 @@ namespace Selvage.Frontend.Ir
         public bool IsReference => Scalar is null && Name != VoidName;
 
         /// <summary>The kind of the slot in the contract representation.</summary>
-        public string Kind => Scalar?.ToString() ?? (IsVoid ? "Void" : Element is null ? "Ref" : Element.Kind + "[]");
+        public string Kind => Scalar?.ToString() ?? (IsVoid ? "Void" : Element is null ? "Ref" : IsList ? "List<" + Element.Kind + ">" : Element.Kind + "[]");
 
         public static IrSlot Of(IrType type, string? name = null) => new IrSlot(type, name ?? IrTarget.ClrName(type));
         public static IrSlot Class(string name) => new IrSlot(null, name);
         public static IrSlot Array(IrSlot element) => new IrSlot(null, element.Name + "[]", element);
+        public static IrSlot List(IrSlot element) => new IrSlot(null, "System.Collections.Generic.List`1<" + element.Name + ">", element, true);
         public static readonly IrSlot Void = new IrSlot(null, VoidName);
     }
 
@@ -83,7 +87,7 @@ namespace Selvage.Frontend.Ir
         /// <summary>Whether two places refer to the same object.</summary>
         Same,
 
-        /// <summary>Whether two arrays are both null, or have the same length and the same entry at every position.</summary>
+        /// <summary>Whether two arrays or lists are both null, or have the same length and the same entries: at every position, or with <see cref="IrObservation.AnyOrder"/> equally often.</summary>
         Items,
     }
 
@@ -93,9 +97,9 @@ namespace Selvage.Frontend.Ir
     /// </summary>
     public sealed class IrObservation : IEquatable<IrObservation>
     {
-        private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null)
+        private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null, bool anyOrder = false)
         {
-            Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? new IrObservation[0]; Equal = equal;
+            Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? new IrObservation[0]; Equal = equal; AnyOrder = anyOrder;
         }
 
         public IrObservationKind Kind { get; }
@@ -110,17 +114,20 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>For <see cref="IrObservationKind.Items"/>: when two entries are the same.</summary>
         public IrExpr? Equal { get; }
+
+        /// <summary>For <see cref="IrObservationKind.Items"/>: the position does not matter, only how often an entry occurs.</summary>
+        public bool AnyOrder { get; }
         public IEnumerable<IrPlace> Places => Other is null ? new[] { Place } : new[] { Place, Other };
 
         public static IrObservation Value(IrPlace place, IrType type) => new IrObservation(IrObservationKind.Value, type, place, null);
         public static IrObservation IsNull(IrPlace place) => new IrObservation(IrObservationKind.IsNull, IrType.Bool, place, null);
         public static IrObservation Same(IrPlace left, IrPlace right) => new IrObservation(IrObservationKind.Same, IrType.Bool, left, right);
 
-        public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal)
-            => new IrObservation(IrObservationKind.Items, IrType.Bool, left, right, entries, equal);
+        public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal, bool anyOrder = false)
+            => new IrObservation(IrObservationKind.Items, IrType.Bool, left, right, entries, equal, anyOrder);
 
         // What two entries have to share follows from the types of the arrays, so the places say it all.
-        public bool Equals(IrObservation? other) => other != null && Kind == other.Kind && Type == other.Type && Place.Equals(other.Place) && Equals(Other, other.Other);
+        public bool Equals(IrObservation? other) => other != null && Kind == other.Kind && AnyOrder == other.AnyOrder && Type == other.Type && Place.Equals(other.Place) && Equals(Other, other.Other);
         public override bool Equals(object? obj) => Equals(obj as IrObservation);
         public override int GetHashCode() => Place.GetHashCode() * 31 + (int)Kind;
     }

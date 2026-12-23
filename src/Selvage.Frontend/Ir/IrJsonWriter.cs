@@ -90,7 +90,7 @@ namespace Selvage.Frontend.Ir
                 return "";
             }
 
-            var sb = new StringBuilder(", \"observe\": [" + string.Join(", ", o.Entries.Select(Observation)) + "], \"equal\": ");
+            var sb = new StringBuilder((o.AnyOrder ? ", \"anyOrder\": true" : "") + ", \"observe\": [" + string.Join(", ", o.Entries.Select(Observation)) + "], \"equal\": ");
             WriteExpr(sb, o.Equal);
             return sb.ToString();
         }

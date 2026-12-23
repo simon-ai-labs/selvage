@@ -84,7 +84,7 @@ namespace Selvage.Frontend.Emit
         /// </summary>
         public static string ProgramContract(IrRule rule, Func<string, string> classToken, Func<IrField, string> fieldToken)
         {
-            string Kind(IrSlot slot) => slot.Element is { } element ? ".array (" + Kind(element) + ")" : slot.Scalar is { } scalar ? "." + scalar.ToString().ToLowerInvariant() : ".ref (some " + classToken(slot.Name) + ")";
+            string Kind(IrSlot slot) => slot.Element is { } element ? (slot.IsList ? ".list (" : ".array (") + Kind(element) + ")" : slot.Scalar is { } scalar ? "." + scalar.ToString().ToLowerInvariant() : ".ref (some " + classToken(slot.Name) + ")";
             string Place(IrPlace p) => "⟨" + (p.Root == IrPlace.ResultRoot ? ".result" : ".arg " + p.Root.ToString(System.Globalization.CultureInfo.InvariantCulture))
                 + ", [" + string.Join(", ", p.Fields.Select(fieldToken)) + "], " + (p.Old ? "true" : "false") + "⟩";
             string Observation(IrObservation o)
@@ -97,16 +97,16 @@ namespace Selvage.Frontend.Emit
                 }
             }
 
-            // In Lean the comparisons of arrays follow the other observations.
+            // In Lean the comparisons of arrays and lists follow the other observations.
             var observed = rule.Observed;
             var order = observed.OrderBy(o => o.Kind == IrObservationKind.Items).ToList();
             var position = observed.Select(o => order.IndexOf(o)).ToList();
             var arrays = order.Where(o => o.Kind == IrObservationKind.Items).ToList();
             string Items(IrObservation o)
             {
-                var text = new StringBuilder("⟨" + Place(o.Place) + ", " + Place(o.Other!) + ",\n    [" + string.Join(",\n      ", o.Entries.Select(Observation)) + "],\n");
+                var text = new StringBuilder("{ left := " + Place(o.Place) + ", right := " + Place(o.Other!) + ",\n    observe := [" + string.Join(",\n      ", o.Entries.Select(Observation)) + "],\n    same :=\n");
                 Expr(text, o.Equal!, 2);
-                return text.Append('⟩').ToString();
+                return text.Append(o.AnyOrder ? ",\n    anyOrder := true }" : " }").ToString();
             }
 
             var sb = new StringBuilder();
