@@ -1,7 +1,7 @@
 <Project>
   <!--
     What Selvage.Build and Selvage.Sdk have in common: the CLI, the analyzer, the contract attributes, the build
-    targets, the toolchain lock and the Lean library. Not in the packages: Lean itself, which 'selvage setup'
+    targets, the toolchain lock, the Lean library and the skill for AI assistants. Not in the packages: Lean itself, which 'selvage setup'
     fetches at the pinned version, and the .NET SDK 11, which the user must have.
   -->
   <PropertyGroup>
@@ -22,6 +22,8 @@
     <ProjectReference Include="$(RepoRoot)src\Selvage.Cli\Selvage.Cli.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" UndefineProperties="TargetFramework" />
     <None Include="$(RepoRoot)pack\Selvage.Build\build\**" Pack="true" PackagePath="targets" Visible="false" />
     <None Include="$(RepoRoot)eng\toolchain.lock.json" Pack="true" PackagePath="tools" Visible="false" />
+    <!-- What tells an AI assistant how to work with Selvage; the build puts it into the user's repository. -->
+    <None Include="$(RepoRoot)pack\skills\**" Pack="true" PackagePath="skills" Visible="false" />
     <None Include="$(RepoRoot)proofs\Selvage.lean;$(RepoRoot)proofs\lean-toolchain;$(RepoRoot)proofs\lake-manifest.json" Pack="true" PackagePath="lean" Visible="false" />
     <!-- The conformance cases are a self-test of this repository; no project needs to build them. -->
     <None Include="$(RepoRoot)proofs\Selvage\**\*.lean" Exclude="$(RepoRoot)proofs\Selvage\Cil\Conformance*.lean" Pack="true" PackagePath="lean/Selvage" Visible="false" />
