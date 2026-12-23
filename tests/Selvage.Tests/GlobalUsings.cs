@@ -13,6 +13,8 @@ global using System.Text.Json.Nodes;
 global using System.Text.RegularExpressions;
 global using Microsoft.CodeAnalysis;
 global using Microsoft.CodeAnalysis.CSharp;
+global using Microsoft.CodeAnalysis.Emit;
+global using Microsoft.CodeAnalysis.Text;
 global using Selvage.Backend.Lean;
 global using Selvage.Cli;
 global using Selvage.Cli.Identity;

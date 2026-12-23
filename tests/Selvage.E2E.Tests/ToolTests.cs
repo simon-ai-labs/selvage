@@ -199,4 +199,38 @@ public sealed class ToolTests
 
         Assert.AreNotEqual(built.Errors[0], restored.Errors[0], "Restore and build fail with their own message.");
     }
+
+    [TestMethod]
+    public async Task SecondKernelRefusesAProofOverAnAxiomThatIsNotAllowed()
+    {
+        var file = Path.Combine(E2E.NewDirectory("hull"), "hull.lean");
+        await File.WriteAllTextAsync(file, await HullAsync("KERNEL01", "", ""));
+        const string theorem = "SelvageGenerated.KERNEL01.required";
+        async Task<KernelReport> AskAsync(params string[] axioms)
+        {
+            var module = Path.ChangeExtension(file, ".olean");
+            var lean = await Cli.InToolEnvironmentAsync(() => new LeanRunner("lake", TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, file, theorem, default, module));
+            Assert.IsTrue(lean.Value!.Report.Verified);
+            var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel("lake", TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, module, SecondKernelCheck.Shown(theorem), axioms));
+            Assert.AreEqual(ToolOutcome.Ok, call.Outcome, call.Diagnostic);
+            Assert.IsFalse(File.Exists(module));
+            return call.Value!;
+        }
+
+        var accepted = await AskAsync("propext", "Classical.choice", "Quot.sound");
+        Assert.AreEqual(0, accepted.ExitCode, accepted.Output);
+        StringAssert.StartsWith(accepted.Exporter, "lean4export ");
+        Assert.AreNotEqual("unknown", accepted.Version);
+        Assert.AreNotEqual(0, (await AskAsync("propext", "Quot.sound")).ExitCode);
+    }
+
+    [TestMethod]
+    public async Task SecondKernelThatCannotBeRunIsNoAcceptance()
+    {
+        // Lean is there, but the compiled file is not.
+        var missing = Path.Combine(E2E.NewDirectory("hull"), "hull.olean");
+        var call = await Cli.InToolEnvironmentAsync(() => new SecondKernel("lake", TimeSpan.FromMinutes(5)).CheckAsync(E2E.ProofRoot, missing, ["A"], []));
+        Assert.AreEqual(ToolOutcome.Failed, call.Outcome);
+        StringAssert.Contains(call.Diagnostic, "leanexport");
+    }
 }

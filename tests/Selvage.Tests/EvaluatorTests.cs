@@ -171,6 +171,31 @@ public sealed class EvaluatorTests
         Assert.IsTrue(Evaluate(Bundle(), Expectations() with { NativeCode = new HashSet<string> { "Other" } }).Released, "Another assembly does not concern the rule.");
     }
 
+    private const string KernelAnswer = "theorem SelvageGenerated.I01.required :\n  Selvage.Program.Contract.Obligation SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body :=\n  _\n\n"
+        + "def SelvageGenerated.I01.Extracted.assemblySha256 :\n  String :=\n  \"" + Sha + "\"\n\naxiom propext {a b : Prop} : Iff a b → Eq a b\n\naxiom Quot.sound.{u} {α : Sort u} : a\n\n";
+
+    [TestMethod]
+    public void SecondKernelHasToAcceptThisTheoremAboutThisDll()
+    {
+        static SecondKernelCheck Answer(string output, int exit = 0) => new() { Name = "nanoda", Version = "0.4", Exporter = "e 1", ExitCode = exit, Output = output };
+        var demanded = Expectations() with { SecondKernel = true };
+        var accepted = Evaluate(Bundle(change: e => e with { SecondKernel = Answer(KernelAnswer) }), demanded);
+        Assert.AreEqual(ResultStatus.Proven, accepted.Results[0].Status, accepted.Results[0].Reason);
+        Assert.AreEqual("nanoda 0.4", accepted.Results[0].SecondKernel);
+        Assert.IsTrue(Evaluate(Bundle(change: e => e with { SecondKernel = Answer(KernelAnswer.Replace("Program.", "")) }), demanded).Released, "Rules about values use the other model.");
+
+        AssertRejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.SecondKernel, ExitCodes.TechnicalError);
+        foreach (var refused in new[]
+        {
+            Answer("panicked", 101), Answer(KernelAnswer, 1), Answer(""), Answer(KernelAnswer.Replace("I01.contract", "I02.contract")), Answer(KernelAnswer.Replace("Contract.Obligation", "Trivial")),
+            Answer(KernelAnswer.Replace(Sha, new string('0', 64))), Answer(KernelAnswer + "axiom sorryAx.{u} (a : Sort u) : a\n\n"), Answer(KernelAnswer + "axiom propextra : False\n\n"),
+        })
+        {
+            // It counts also where nobody asked for it.
+            AssertRejected(Evaluate(Bundle(change: e => e with { SecondKernel = refused })), ResultStatus.Error, Codes.SecondKernel, ExitCodes.TechnicalError);
+        }
+    }
+
     [TestMethod]
     public void EvidenceNeedsTheSdkTheLockAdmits()
     {
@@ -541,6 +566,11 @@ public sealed class EvaluatorTests
     public void PipelineTimeoutIsUnknown()
         => AssertRejected(Evaluate(Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null, Failure = new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, "time") }) with { RawReportText = null }),
             ResultStatus.Unknown, Codes.Timeout, 3);
+
+    [TestMethod]
+    public void DivergenceOfTheRuntimeIsAnError()
+        => AssertRejected(Evaluate(Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null, Failure = new PipelineFailure(ResultStatus.Error, Codes.RuntimeDiverges, "differs") }) with { RawReportText = null }),
+            ResultStatus.Error, Codes.RuntimeDiverges, 4);
 
     [TestMethod]
     public void RequiredLevelAboveProvenLevelIsRejected()

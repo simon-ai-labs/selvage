@@ -147,13 +147,32 @@ public static class Prober
 
     public sealed record Outcome(bool Returned, string Text);
 
+    /// <summary>
+    /// The environment in which the runtime compiles every method with full optimisation at its first call. With the default settings
+    /// the probe, which calls the method once per input, mostly runs unoptimised code; production runs the optimised one.
+    /// </summary>
+    public static IReadOnlyDictionary<string, string?> Optimised { get; } = new Dictionary<string, string?> { ["DOTNET_TieredCompilation"] = "0" };
+
+    /// <summary>
+    /// The first input for which the unoptimised and the optimised code of the same method end differently, as a message, or null. The two are
+    /// one method to the model, so such a difference contradicts assumption A3 (docs/assumptions.md).
+    /// </summary>
+    /// <param name="inputs">The inputs as the reader sees them.</param>
+    /// <param name="unoptimised">How the method ended with the default settings, in the order of the inputs.</param>
+    /// <param name="optimised">How it ended with <see cref="Optimised"/>.</param>
+    public static string? Divergence(IEnumerable<string> inputs, IEnumerable<string> unoptimised, IEnumerable<string> optimised)
+        => inputs.Zip(unoptimised, optimised).Where(r => r.Second != r.Third).Select(r =>
+            $"Input ({r.First}): the DLL {Counterexample.Does(r.Second)} with the default settings of the runtime and {Counterexample.Does(r.Third)} with optimised code. "
+            + "The runtime does not execute the instructions as ECMA-335 describes them, or the method depends on more than its input; no proof about it can be relied on.").FirstOrDefault();
+
     /// <summary>Executes the target method for all inputs in a child process.</summary>
     public static async Task<(IReadOnlyList<Outcome>? Outcomes, string? Error)> ExecuteAsync(
         string assemblyPath, string declaringType, string method, IReadOnlyList<string> parameterTypes,
-        IReadOnlyList<IReadOnlyList<string>> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct)
+        IReadOnlyList<IReadOnlyList<string>> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct,
+        IReadOnlyDictionary<string, string?>? environment = null)
     {
         var (lines, error) = await RunAsync([Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes)],
-            inputs.Select(i => string.Join(' ', i)).ToList(), inputs.Count, workDirectory, timeout, ct).ConfigureAwait(false);
+            inputs.Select(i => string.Join(' ', i)).ToList(), inputs.Count, workDirectory, timeout, ct, environment).ConfigureAwait(false);
         if (lines is null)
         {
             return (null, error);
@@ -169,7 +188,7 @@ public static class Prober
 
     /// <summary>Starts the child process with an input file; every input gives one line.</summary>
     internal static async Task<(string[]? Lines, string? Error)> RunAsync(IReadOnlyList<string> target, IReadOnlyList<string> input, int expected,
-        string workDirectory, TimeSpan timeout, CancellationToken ct)
+        string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null)
     {
         var inputFile = Path.Combine(workDirectory, "probe-input.txt");
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the work directory of the tool
@@ -182,7 +201,7 @@ public static class Prober
         };
         arguments.AddRange(target);
         arguments.Add(inputFile);
-        var run = await ProcessRunner.RunAsync(host, arguments, workDirectory, timeout, null, ct).ConfigureAwait(false);
+        var run = await ProcessRunner.RunAsync(host, arguments, workDirectory, timeout, environment, ct).ConfigureAwait(false);
         if (!run.Started)
         {
             return (null, "The probe process could not be started: " + run.StandardError.Trim());

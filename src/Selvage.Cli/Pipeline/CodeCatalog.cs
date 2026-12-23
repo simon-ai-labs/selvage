@@ -10,6 +10,9 @@ public sealed record CodeCatalogResult(
 {
     /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name.</summary>
     public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>DLLs handed over whose PDB names other sources or options than those read, each with its code. They refuse the release, but not the run.</summary>
+    public IReadOnlyList<string> ForeignAssemblies { get; init; } = [];
 }
 
 /// <summary>
@@ -47,6 +50,7 @@ public static class CodeCatalog
         var assemblies = new Dictionary<string, string>(StringComparer.Ordinal);
         var sources = new Dictionary<string, CodeRule>(StringComparer.Ordinal);
         var sdks = new Dictionary<string, string>(StringComparer.Ordinal);
+        var foreign = new List<string>();
         var entries = new List<CatalogRule>();
         var captured = Captured(projects, "--project", access, errors);
         foreach (var project in projects)
@@ -71,6 +75,8 @@ public static class CodeCatalog
                 {
                     errors.Add(undeclared);
                 }
+
+                foreign.AddRange(OfAnotherSource(name, compilation, bound.SdkVersion, access));
             }
 
             foreach (var (id, rule) in bound.Rules)
@@ -124,7 +130,7 @@ public static class CodeCatalog
         // The same check as for a catalog from a file.
         var loaded = CatalogLoader.Load(EvidenceJson.Write(catalog));
         errors.AddRange(loaded.Errors.Select(e => $"{Codes.CatalogInvalid}: {e}"));
-        return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors) { Sdks = sdks };
+        return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors) { Sdks = sdks, ForeignAssemblies = foreign };
     }
 
     /// <summary>
@@ -138,9 +144,14 @@ public static class CodeCatalog
         var captured = Captured([project], "--contracts", access, errors);
         var bound = await ContractProject.BindAsync(project, configuration, targetFramework, captured.GetValueOrDefault(project), access, ct).ConfigureAwait(false);
         errors.AddRange(bound.Errors);
-        if (bound is { Errors.Count: 0, AssemblyName: { } name, Compilation: { } compilation } && Undeclared(name, compilation, bound.TargetPath, access, ct) is { } undeclared)
+        IReadOnlyList<string> foreign = [];
+        if (bound is { Errors.Count: 0, AssemblyName: { } name, Compilation: { } compilation })
         {
-            errors.Add(undeclared);
+            foreign = OfAnotherSource(name, compilation, bound.SdkVersion, access);
+            if (Undeclared(name, compilation, bound.TargetPath, access, ct) is { } undeclared)
+            {
+                errors.Add(undeclared);
+            }
         }
 
         if (catalog is not null)
@@ -158,7 +169,7 @@ public static class CodeCatalog
 
         // The binder reports an ID that is assigned twice; then the rules are not used.
         var sources = bound.Errors.Count > 0 ? [] : bound.CodeRules.ToDictionary(r => r.Id, StringComparer.Ordinal);
-        return new CodeCatalogResult(catalog, bound, new Dictionary<string, string>(), sources, errors);
+        return new CodeCatalogResult(catalog, bound, new Dictionary<string, string>(), sources, errors) { ForeignAssemblies = foreign };
     }
 
     /// <summary>The captured compiler inputs by project. Inputs of a project that <paramref name="option"/> does not name are an error.</summary>
@@ -180,6 +191,11 @@ public static class CodeCatalog
     /// <summary>Compares the bound sources with the DLL handed over for the assembly, otherwise with the one the project builds.</summary>
     private static string? Undeclared(string assembly, Microsoft.CodeAnalysis.Compilation compilation, string? targetPath, ProjectAccess access, CancellationToken ct)
         => (access.Supplied.GetValueOrDefault(assembly) ?? targetPath) is { } dll ? ContractProject.UndeclaredMethod(compilation, dll, ct) : null;
+
+    /// <summary>Compares sources and compiler options with those the PDB of a DLL handed over for the assembly records. The DLL a project builds itself is compiled from what was read.</summary>
+    private static IReadOnlyList<string> OfAnotherSource(string assembly, Microsoft.CodeAnalysis.Compilation compilation, string? sdkVersion, ProjectAccess access)
+        => access.Supplied.TryGetValue(assembly, out var dll) && File.Exists(dll) && PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(sdkVersion)) is { } difference
+            ? [$"{Codes.SourceMismatch}: The DLL '{dll}' does not come from the project as it was read: {difference}."] : [];
 
     private static CatalogRule? Entry(CodeRule code, string profile, Dictionary<string, string> digests, List<string> errors)
     {

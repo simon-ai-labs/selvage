@@ -404,11 +404,11 @@ public static class ObjectProber
 
     /// <summary>Runs the inputs in a child process.</summary>
     public static async Task<(IReadOnlyList<Output>? Outputs, string? Error)> ExecuteAsync(string assemblyPath, int token, ProgramImage image,
-        IReadOnlyList<Candidate> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct)
+        IReadOnlyList<Candidate> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null)
     {
         var fields = JsonSerializer.Serialize(image.Fields.Where(f => f.Kind.Shape != ProgramShape.Other).Select(f => f.Name));
         var (lines, error) = await Prober.RunAsync([Path.GetFullPath(assemblyPath), token.ToString(System.Globalization.CultureInfo.InvariantCulture)],
-            [fields, .. inputs.Select(i => JsonSerializer.Serialize(i.Input))], inputs.Count, workDirectory, timeout, ct).ConfigureAwait(false);
+            [fields, .. inputs.Select(i => JsonSerializer.Serialize(i.Input))], inputs.Count, workDirectory, timeout, ct, environment).ConfigureAwait(false);
         if (lines is null)
         {
             return (null, error);
@@ -423,6 +423,13 @@ public static class ObjectProber
             return (null, "The probe process returned an unreadable result: " + e.Message);
         }
     }
+
+    /// <summary>An input as the reader sees it.</summary>
+    internal static string Shown(Candidate input) => string.Join(", ", input.Choices.Select(c => $"{c.Path} = {c.Value}"));
+
+    /// <summary>How an execution ended, with everything the child process saw of it.</summary>
+    internal static string Shown(Output output)
+        => (output.Threw is { } threw ? "throw " + threw : output.Result) + string.Concat(output.Objects.SelectMany((o, i) => o.Fields.Select(f => $", #{i}.{f.Key} = {f.Value}")));
 
     /// <summary>Compares the executions with the contract. The first one that violates it is the counterexample.</summary>
     /// <param name="names">The names of the arguments, <c>this</c> first.</param>

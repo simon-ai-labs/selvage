@@ -46,7 +46,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   `System.Reflection.Emit.OpCodes` by a test; self-tests in `proofs/Selvage/Cil/Examples.lean` cover
   overflow, stuck and rejected bodies; `Conformance.lean` runs 1576 cases from the IL tests of the .NET
   runtime and 156 own cases through decoder and semantics, and a unit test runs the same bytes on the
-  .NET runtime. Every instruction of the profile has at least one case. `ConformanceRuns.lean` runs 160 valid whole programs
+  .NET runtime, once compiled without optimisation and once with it. Every instruction of the profile has at least one case. `ConformanceRuns.lean` runs 160 valid whole programs
   (1280 runs, also on the .NET runtime) and 240 damaged ones (960 runs; 71 of them are still valid code), and compares them with an independent
   interpreter (`eng/conformance/programs.py`); 80 further bodies have to be refused. All these are samples, not a proof.
   `ConformanceLaws.lean` proves for all values what the instructions compute and refuse, in terms of integers, and that
@@ -68,8 +68,9 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   proven, and where a loop starts is only a guess that Lean checks.
 - **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor
   would refuse. What is needed is a `Spec.Requires`, and nobody checks it at the caller. A field that no clause mentions may change.
-- **One kernel pass.** The kernel checks each proof when Lean checks the proof file. There is no
-  second, independent replay of the finished proof.
+- **One kernel in a build, two in a release.** In a build the kernel of Lean checks each proof when it checks the proof file. `selvage accept`,
+  and `verify` with `--second-kernel`, has `nanoda` check the finished proof again, with everything it rests on
+  ([ADR-11](adr/ADR-11-second-kernel.md)). Both read the same statement: an error in the exporter, the extraction or the library's meaning is not found this way.
 - **The download of Lean.** `selvage setup` unpacks only an archive with the SHA-256 in
   `toolchain.lock.json`. The digests are those GitHub states for the release files of Lean. What is unpacked
   under `~/.selvage/lean`, or installed there by elan, is not hashed again; only its version is compared.
@@ -98,8 +99,10 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **The receipt of the build is not signed.** `verified.txt` protects against a run that checked nothing
   and against old results, not against someone who writes the file.
 - **The recorded SDK is that of the compiler inputs.** In a build it is the SDK that compiled the DLL. For a
-  DLL handed over with `--assembly` or `--delivered` it is the SDK its project was read with; the DLL itself
-  does not say which SDK built it. The proof is about the bytes either way.
+  DLL handed over with `--assembly` or `--delivered` it is the SDK its project was read with. The DLL itself
+  does not say which SDK built it; its portable PDB does, and where that is present a difference in the compiler, its options or the
+  sources is refused (SEL4027). The PDB is data next to the DLL and not signed: it uncovers a mistake, not an attack. The proof is
+  about the bytes either way.
 - **Generated sources are compared by method.** That a method of the DLL is missing in the recorded sources is
   noticed (SEL4019). `[Verify]` is not compiled into the DLL, so only the capture from the compiler run
   tells which of them are marked.
@@ -125,7 +128,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **Native code in the DLL.** The runtime runs the native code of a ReadyToRun image and not its IL. `verify`, `accept` and
   `check` refuse such a DLL (SEL4025), and also a mixed-mode one. They read this from the CLI header: the image has to be marked as pure IL
   and must name no native header, the only place where the runtime looks for ReadyToRun code. This says nothing
-  about code that is put in at run time, for example by a profiler or a startup hook.
+  about code that is put in at run time, for example by a profiler, a startup hook or Hot Reload (assumption A18).
 - **Memory and stack.** The theorem assumes that the runtime has enough of both for the call, also for the objects it creates.
 - **Enums.** A rule about an enum is a rule about the integer behind it. The underlying type is read from
   the DLL and compared with the one the contract was bound to; a difference is `SEL4002`.

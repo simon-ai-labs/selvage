@@ -7,7 +7,7 @@ namespace Selvage.Tests;
 /// </summary>
 internal static class TestAssemblies
 {
-    private static readonly MetadataReference[] Runtime =
+    internal static readonly MetadataReference[] Runtime =
     [
         .. new[] { typeof(object), typeof(Console), typeof(System.Runtime.GCSettings), typeof(List<>), typeof(System.Collections.Generic.Dictionary<,>) }
             .Select(t => t.Assembly.Location).Distinct(StringComparer.Ordinal).Select(l => MetadataReference.CreateFromFile(l)),

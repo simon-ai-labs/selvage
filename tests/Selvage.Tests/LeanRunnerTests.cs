@@ -23,6 +23,20 @@ public sealed class LeanRunnerTests
     }
 
     [TestMethod]
+    public async Task SecondKernelWithoutLeanIsNotFound()
+    {
+        var call = await new SecondKernel("lake-does-not-exist-" + Guid.NewGuid().ToString("N"), TimeSpan.FromSeconds(5)).CheckAsync(Path.GetTempPath(), Path.Combine(Path.GetTempPath(), "hull.olean"), [], []);
+        Assert.AreEqual(ToolOutcome.NotFound, call.Outcome);
+        Assert.IsNull(call.Value);
+    }
+
+    [TestMethod]
+    [DataRow("{\"meta\":{\"exporter\":{\"name\":\"e\",\"version\":\"1\"}}}\n{}", "e 1")]
+    [DataRow("{\"meta\":1}", "unknown")]
+    [DataRow("no json", "unknown")]
+    public void ExporterIsReadFromTheFirstLine(string export, string expected) => Assert.AreEqual(expected, SecondKernel.Exporter(export));
+
+    [TestMethod]
     [DataRow(VersionText, "leanprover/lean4:v4.35.0")]
     [DataRow("info: downloading\nLean (version 4.36.0-rc1, x86_64-unknown-linux-gnu, commit ab, Release)\n", "leanprover/lean4:v4.36.0-rc1")]
     public async Task ToolchainIsReadFromLeanInTheProofPackage(string output, string expected)

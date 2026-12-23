@@ -45,20 +45,15 @@ public sealed partial class ConformanceProgramTests
 
     private static List<byte[]> Rejected() => Bytes().Matches(Parts("rejected")).Select(m => Body(m.Groups[1].Value)).ToList();
 
-    private static Type Of(int width) => width == 64 ? typeof(long) : typeof(int);
-
-    private static DynamicMethod Load(Program program)
+    private static MethodInfo Load(Program program, bool optimised)
     {
         var tiny = (program.Body[0] & 3) == 2;
-        var method = new DynamicMethod("program", Of(program.Returns), program.Parameters.Select(Of).ToArray());
-        var info = method.GetDynamicILInfo();
-        info.SetCode(program.Body[(tiny ? 1 : 12)..], tiny ? 8 : program.Body[2] | (program.Body[3] << 8));
-        info.SetLocalSignature(SignatureHelper.GetLocalVarSigHelper().GetSignature());
-        return method;
+        return RuntimeCode.Load(program.Returns, program.Parameters, program.Body[(tiny ? 1 : 12)..],
+            tiny ? 8 : program.Body[2] | (program.Body[3] << 8), optimised);
     }
 
     /// <summary>The end of a run on the runtime, written as in the Lean file.</summary>
-    private static string Execute(DynamicMethod method, Program program, Run run)
+    private static string Execute(MethodInfo method, Program program, Run run)
     {
         try
         {
@@ -81,7 +76,9 @@ public sealed partial class ConformanceProgramTests
     }
 
     [TestMethod]
-    public void ValidProgramsEndOnTheRuntimeAsRecorded()
+    [DataRow(false, DisplayName = "unoptimised code")]
+    [DataRow(true, DisplayName = "optimised code")]
+    public void ValidProgramsEndOnTheRuntimeAsRecorded(bool optimised)
     {
         var programs = Read("valid");
         Assert.HasCount(160, programs);
@@ -89,7 +86,7 @@ public sealed partial class ConformanceProgramTests
         var wrong = new List<string>();
         foreach (var program in programs)
         {
-            var method = Load(program);
+            var method = Load(program, optimised);
             wrong.AddRange(program.Runs.Select(r => (Run: r, Actual: Execute(method, program, r))).Where(x => x.Actual != x.Run.Outcome)
                 .Select(x => $"{Convert.ToHexString(program.Body)} ({string.Join(", ", x.Run.Arguments.Select(a => a.ToString("x", CultureInfo.InvariantCulture)))}): recorded {x.Run.Outcome}, runtime {x.Actual}"));
         }
@@ -138,12 +135,14 @@ public sealed partial class ConformanceProgramTests
     /// method declares: the runtime cuts such a value off instead of refusing the method.
     /// </summary>
     [TestMethod]
-    public void DamagedProgramsEndOnTheRuntimeAsRecordedOrAreRefusedAsInvalid()
+    [DataRow(false, DisplayName = "unoptimised code")]
+    [DataRow(true, DisplayName = "optimised code")]
+    public void DamagedProgramsEndOnTheRuntimeAsRecordedOrAreRefusedAsInvalid(bool optimised)
     {
         var ending = Read("damaged").SelectMany(p => p.Runs.Where(r => r.Outcome == "threw" || r.Outcome.StartsWith($"i{p.Returns} ", StringComparison.Ordinal)).Select(r => (Program: p, Run: r))).ToList();
         Assert.IsGreaterThan(100, ending.Count(e => e.Program.Valid));
         Assert.IsGreaterThan(10, ending.Count(e => !e.Program.Valid));
-        var wrong = ending.Select(e => (e.Run.Outcome, e.Program.Valid, Actual: Execute(Load(e.Program), e.Program, e.Run), Body: Convert.ToHexString(e.Program.Body)))
+        var wrong = ending.Select(e => (e.Run.Outcome, e.Program.Valid, Actual: Execute(Load(e.Program, optimised), e.Program, e.Run), Body: Convert.ToHexString(e.Program.Body)))
             .Where(e => e.Actual != e.Outcome && (e.Valid || e.Actual != Refused)).ToList();
 
         Assert.IsEmpty(wrong, string.Join("\n", wrong));
@@ -158,7 +157,7 @@ public sealed partial class ConformanceProgramTests
     private static Program Of(string parameters, int returns, string body)
         => new(Split(parameters).Select(w => int.Parse(w, CultureInfo.InvariantCulture)).ToArray(), returns, Convert.FromHexString(body.Replace(" ", "", StringComparison.Ordinal)), true, []);
 
-    private static string EndForZero(Program program) => Execute(Load(program), program, new Run(program.Parameters.Select(_ => 0UL).ToArray(), ""));
+    private static string EndForZero(Program program, bool optimised) => Execute(Load(program, optimised), program, new Run(program.Parameters.Select(_ => 0UL).ToArray(), ""));
 
     /// <summary>Each reason once. The run for zero arguments takes a valid path where there is one; the runtime refuses it all the same.</summary>
     [TestMethod]
@@ -175,7 +174,8 @@ public sealed partial class ConformanceProgramTests
         var program = Of(parameters, returns, body);
 
         Assert.AreEqual("The method has an invalid path: " + reason + ".", Reason(program));
-        Assert.AreEqual(Refused, EndForZero(program));
+        Assert.AreEqual(Refused, EndForZero(program, optimised: false));
+        Assert.AreEqual(Refused, EndForZero(program, optimised: true));
     }
 
     /// <summary>Different widths are refused by the model; the runtime accepts some of them and cuts a value off, so it is not asked for a refusal.</summary>
@@ -195,7 +195,8 @@ public sealed partial class ConformanceProgramTests
         var program = Of(parameters, returns, body);
 
         Assert.IsNull(Reason(program));
-        Assert.AreEqual(outcome, EndForZero(program));
+        Assert.AreEqual(outcome, EndForZero(program, optimised: false));
+        Assert.AreEqual(outcome, EndForZero(program, optimised: true));
     }
 
     /// <summary>The samples prove against the copy that 'selvage init' wrote; an old copy would leave every rule open.</summary>

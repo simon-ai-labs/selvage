@@ -328,6 +328,36 @@ public sealed class CheckTests
     }
 
     [TestMethod]
+    public async Task SuppliedDllIsComparedWithTheSourcesThroughItsPdb()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = fixture.NewOut();
+        Assert.AreEqual(0, (await fixture.RunAsync("verify", outDir)).ExitCode);
+        var directory = E2E.NewDirectory("shipped-pdb");
+        var copy = Path.Combine(directory, "Ledger.dll");
+        var pdb = Path.ChangeExtension(copy, ".pdb");
+        File.Copy(fixture.AssemblyPath, copy);
+        File.Copy(Path.ChangeExtension(fixture.AssemblyPath, ".pdb"), pdb);
+
+        // Neighbour: the same sources, the same compiler.
+        var same = await fixture.RunAsync("check", outDir, "--delivered", "Ledger=" + copy);
+        Assert.AreEqual(0, same.ExitCode, same.ToString());
+
+        // A comment changes neither the contract nor the IL, but it is another state of the source.
+        var source = fixture.SourcePath;
+        File.AppendAllText(source, "// later\n");
+        var changed = await fixture.RunAsync("check", outDir, "--delivered", "Ledger=" + copy);
+        Assert.AreEqual(ExitCodes.TechnicalError, changed.ExitCode, changed.ToString());
+        StringAssert.Contains(changed.Out, Codes.SourceMismatch);
+        StringAssert.Contains(changed.Out, $"another state of '{Path.GetFileName(source)}'");
+
+        // Without a PDB it stays an assumption.
+        File.Delete(pdb);
+        var without = await fixture.RunAsync("check", outDir, "--delivered", "Ledger=" + copy);
+        Assert.AreEqual(0, without.ExitCode, without.ToString());
+    }
+
+    [TestMethod]
     public async Task ProjectIsBuiltWhenAnotherDllIsSuppliedAndMustNotChangeThatDll()
     {
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
