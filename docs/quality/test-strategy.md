@@ -20,7 +20,7 @@ release is silent; a false alarm is loud.
 
 ## Risk matrix
 
-*Stage*: **PR** = job `tests` (no prover), **Proof** = job `proofs` (real Lean, on every pull request),
+*Stage*: **PR** = job `tests` (no prover), **Proof** = jobs `acceptance`, `e2e` and `proofs` (real Lean, on every pull request),
 **RC** = release candidate. *Gap* refers to `adfbf6e`; the review says what has changed since.
 
 | ID | Process and risk | Expected behaviour, source | Level and data | Test or gap | Stage | Accepted when |
@@ -53,13 +53,17 @@ release is silent; a false alarm is loud.
 |---|---|---|---|---|
 | `Selvage.Tests`, `Selvage.Frontend.Tests` | every PR, local | 1 min | sources in the test, own temporary directory, no prover and no network | PR blocked |
 | `Selvage.Filing.Tests`, `Payments.Tests` | every PR, local | 1 min | corpus in the repository; sample code, not product | PR blocked |
-| `Selvage.E2E.Tests` | every PR, job `proofs` | 5 min | own projects under the temporary directory, one copy of the proof library per run, removed at the end | PR blocked |
-| Acceptance scripts | every PR, job `proofs` | 5 min | the unchanged samples and their broken variants; logs kept as artifact `selvage-evidence` | PR blocked |
-| `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance` | every PR, job `proofs` | 1 min | recorded cases, bound to the library | PR blocked |
+| `Selvage.E2E.Tests` | every PR, job `e2e` in three parts side by side | 10 min | own projects under the temporary directory, one copy of the proof library per run, removed at the end | PR blocked |
+| Acceptance scripts | every PR, job `acceptance` | 5 min | the unchanged samples and their broken variants; logs kept as artifact `acceptance-logs` | PR blocked |
+| `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance` | every PR, job `acceptance` | 1 min | recorded cases, bound to the library | PR blocked |
 | Semgrep, Trivy | every PR, `main`, daily | 1 min | rules and vulnerability data are always current | PR blocked; an unchanged commit can turn red |
 | `eng/release/try.ps1` | tag | 60 min limit | fresh Windows machine, only the release files | no draft release |
 
 The budgets are targets for the wall time in CI. No test asserts a duration (AGENTS 7).
+
+**Jobs.** `acceptance` and the three parts of `e2e` start after `tests` and run at the same time. `proofs` runs last, also when a job before it failed,
+passes only if all of them succeeded, and checks the coverage over their reports together. `eng/coverage/run.sh` names the classes of the first two
+parts; the third runs every other class, so a new test class cannot be left out.
 
 **Stand-ins.** The prover is never replaced where a result is claimed. `FakeTool` stands in for Lean only
 in tests of process handling and output decoding. What such a test leaves open: whether real Lean prints
@@ -98,9 +102,9 @@ Two builds of the same checkout at the same time lock each other's files. Use a 
 |---|---|---|---|---|
 | Release build | 0 warnings, 0 errors | log of `tests` | no merge | job `tests` |
 | Unit tests | all pass, none skipped, every project ran | TRX, `check_tests.py` | no merge | job `tests` |
-| End-to-end tests | as above, with real Lean | TRX in `selvage-evidence` | no merge | job `proofs` |
-| Acceptance | every method proven, every variant refuted | `artifacts/acceptance` | no merge | job `proofs` |
-| Coverage | at least 90 % lines and 90 % branches | Cobertura in `selvage-evidence` | no merge | job `proofs` |
+| End-to-end tests | as above, with real Lean | TRX in `coverage-e2e-1` to `coverage-e2e-3` | no merge | job `e2e`, through `proofs` |
+| Acceptance | every method proven, every variant refuted | `acceptance-logs` | no merge | job `acceptance`, through `proofs` |
+| Coverage | at least 90 % lines and 90 % branches | Cobertura in the four artifacts `coverage-*` | no merge | job `proofs` |
 | SAST, SCA | no finding | code scanning | no merge | jobs `sast`, `sca` |
 | Release files | installed and used on a fresh machine | log of `try` | no draft | `release.yml` |
 | Publication | approved by a person | environment `nuget` | no package | protection of the environment |
@@ -131,7 +135,7 @@ are read again for every release, because a file in the repository does not show
 
 ## Performance
 
-There is no service level. Watched are the duration of the job `proofs` and the memory of Lean, which
+There is no service level. Watched are the duration of the workflow `verify` and the memory of Lean, which
 decides how many verifications fit on one machine. A target needs a measured profile: 10, 50 and 200
 rules, library already built, on the machine type of the CI. That measurement does not exist yet.
 
