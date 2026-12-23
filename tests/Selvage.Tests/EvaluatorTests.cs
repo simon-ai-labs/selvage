@@ -47,15 +47,16 @@ public sealed class EvaluatorTests
     /// An original report as <see cref="LeanRunner.CheckAsync"/> writes it. <paramref name="failureKind"/>
     /// names the failure the output of Lean stands for; without one the three report messages are present.
     /// </summary>
-    internal static string Raw(string id = "I01", string sha = Sha, string axioms = "propext, Quot.sound", string? failureKind = null)
+    internal static string Raw(string id = "I01", string sha = Sha, string axioms = "propext, Quot.sound", string? failureKind = null, bool satisfiable = true)
     {
         var space = "SelvageGenerated." + id;
         return failureKind switch
         {
             null => Report(space + ".required", 0,
-                Message("information", 40, $"{space}.required : {space}.contract.Obligation\n  {space}.Extracted.body"),
-                Message("information", 41, $"def {space}.Extracted.assemblySha256 : String :=\n\"{sha}\""),
-                Message("information", 42, $"'{space}.required' depends on axioms: [{axioms}]")),
+                [Message("information", 40, $"{space}.required : {space}.contract.Obligation\n  {space}.Extracted.body"),
+                    Message("information", 41, $"def {space}.Extracted.assemblySha256 : String :=\n\"{sha}\""),
+                    Message("information", 42, $"'{space}.required' depends on axioms: [{axioms}]"),
+                    .. satisfiable ? new[] { Message("information", 43, $"{space}.satisfiable : {space}.contract.Satisfiable {space}.Extracted.body"), Message("information", 44, $"'{space}.satisfiable' does not depend on any axioms") } : []]),
             "unsolved-goal" => Report(space + ".required", 1, Message("error", 7, "unsolved goals")),
             "resource-limit" => Report(space + ".required", 1, Message("error", 7, "(kernel) deterministic timeout")),
             "memory-limit" => Report(space + ".required", 1, Message("error", 7, "(kernel) excessive memory consumption detected")),
@@ -172,6 +173,7 @@ public sealed class EvaluatorTests
     }
 
     private const string KernelAnswer = "theorem SelvageGenerated.I01.required :\n  Selvage.Program.Contract.Obligation SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body :=\n  _\n\n"
+        + "theorem SelvageGenerated.I01.satisfiable :\n  Selvage.Program.Contract.Satisfiable SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body :=\n  _\n\n"
         + "def SelvageGenerated.I01.Extracted.assemblySha256 :\n  String :=\n  \"" + Sha + "\"\n\naxiom propext {a b : Prop} : Iff a b → Eq a b\n\naxiom Quot.sound.{u} {α : Sort u} : a\n\n";
 
     [TestMethod]
@@ -182,12 +184,12 @@ public sealed class EvaluatorTests
         var accepted = Evaluate(Bundle(change: e => e with { SecondKernel = Answer(KernelAnswer) }), demanded);
         Assert.AreEqual(ResultStatus.Proven, accepted.Results[0].Status, accepted.Results[0].Reason);
         Assert.AreEqual("nanoda 0.4", accepted.Results[0].SecondKernel);
-        Assert.IsTrue(Evaluate(Bundle(change: e => e with { SecondKernel = Answer(KernelAnswer.Replace("Program.", "")) }), demanded).Released, "Rules about values use the other model.");
+        Assert.IsTrue(Evaluate(Bundle(change: e => e with { SecondKernel = Answer(KernelAnswer.Replace("Program.", "").Replace("Satisfiable SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body", "Satisfiable SelvageGenerated.I01.contract")) }), demanded).Released, "Rules about values use the other model.");
 
         AssertRejected(Evaluate(Bundle(), demanded), ResultStatus.Error, Codes.SecondKernel, ExitCodes.TechnicalError);
         foreach (var refused in new[]
         {
-            Answer("panicked", 101), Answer(KernelAnswer, 1), Answer(""), Answer(KernelAnswer.Replace("I01.contract", "I02.contract")), Answer(KernelAnswer.Replace("Contract.Obligation", "Trivial")),
+            Answer("panicked", 101), Answer(KernelAnswer, 1), Answer(""), Answer(KernelAnswer.Replace("I01.contract", "I02.contract")), Answer(KernelAnswer.Replace("Contract.Obligation", "Trivial")), Answer(KernelAnswer.Replace("Contract.Satisfiable", "Trivial")),
             Answer(KernelAnswer.Replace(Sha, new string('0', 64))), Answer(KernelAnswer + "axiom sorryAx.{u} (a : Sort u) : a\n\n"), Answer(KernelAnswer + "axiom propextra : False\n\n"),
         })
         {
@@ -426,6 +428,14 @@ public sealed class EvaluatorTests
     public void UnsatisfiablePreconditionFailsAcceptance()
         => AssertRejected(Evaluate(Bundle(change: e => e with { Observations = new Observations { CandidatesTried = 100, InDomain = 0, ExamplesConfirmed = 0 } })),
             ResultStatus.Error, Codes.EmptyDomain, 4);
+
+    [TestMethod]
+    public void PreconditionWithoutAProofThatItCanBeMetFailsAcceptance()
+    {
+        // An input was tried, but the proof file does not say that there is one.
+        AssertRejected(Evaluate(Bundle(raw: Raw(satisfiable: false))), ResultStatus.Error, Codes.EmptyDomain, 4);
+        AssertRejected(Evaluate(Bundle(change: e => e with { Verifier = e.Verifier! with { Satisfiable = false } })), ResultStatus.Error, Codes.EvidenceTampered, 4);
+    }
 
     [TestMethod]
     public void HandwrittenProofFilesBlockTheRelease()

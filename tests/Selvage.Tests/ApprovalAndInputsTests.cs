@@ -12,11 +12,12 @@ public sealed class ApprovalAndInputsTests
     {
         const string digest = ", \"contractSha256\": \"ab\", \"clauses\": [\"c\"]";
         Assert.AreEqual("ab", ApprovedContracts.Read(Approval("selvage.required/2", "p", digest), "f", "p").Set!.Rules.Single().ContractSha256);
+        Assert.IsNotNull(ApprovedContracts.Read(Approval("selvage.required/3", "p", digest), "f", "p").Set);
         Assert.IsNotNull(ApprovedContracts.Read(Approval("selvage.required/1", "p", ""), "f", "p").Set, "The old schema still protects the presence of the rules.");
         foreach (var (json, reason) in new[]
         {
-            (Approval("selvage.required/3", "p", digest), "unknown schema"), (Approval("selvage.required/2", "q", digest), "profile 'q'"),
-            (Approval("selvage.required/2", "p", ""), "no contract for T"), ("{", "not readable"),
+            (Approval("selvage.required/4", "p", digest), "unknown schema"), (Approval("selvage.required/2", "q", digest), "profile 'q'"),
+            (Approval("selvage.required/2", "p", ""), "no contract for T"), (Approval("selvage.required/3", "p", ""), "no contract for T"), ("{", "not readable"),
         })
         {
             var (set, problem) = ApprovedContracts.Read(json, "f", "p");
@@ -49,15 +50,15 @@ public sealed class ApprovalAndInputsTests
     }
 
     [TestMethod]
-    public void NewApprovalNamesEveryChange()
+    public async Task NewApprovalNamesEveryChange()
     {
         static RequiredRule Rule(string signature, string? digest, params string[] clauses) => new() { Id = signature, Signature = signature, Title = signature, ContractSha256 = digest, Clauses = [.. clauses] };
         var previous = new RequiredSet { Rules = [Rule("same", "1", "x"), Rule("changed", "1", "x", "y"), Rule("constant", "1", "x"), Rule("old", null), Rule("gone", "1")] };
 
-        var changes = ApprovedContracts.Changes(previous, [Rule("same", "1", "x"), Rule("changed", "2", "x", "z"), Rule("constant", "2", "x"), Rule("old", "1"), Rule("new", "1")]).ToList();
+        var changes = await ApprovedContracts.ChangesAsync(previous, [Rule("same", "1", "x"), Rule("changed", "2", "x", "z"), Rule("constant", "2", "x"), Rule("old", "1"), Rule("new", "1")], (before, _) => Task.FromResult("Verdict on " + before.Title + "."));
 
         Assert.HasCount(5, changes, string.Join("\n", changes));
-        Assert.AreEqual("changed (changed). Approved and now missing: y Not approved: z", changes[0]);
+        Assert.AreEqual("changed (changed). Approved and now missing: y Not approved: z Verdict on changed.", changes[0]);
         StringAssert.Contains(changes[1], "a constant they use has another value");
         StringAssert.Contains(changes[2], "not recorded before");
         StringAssert.Contains(changes[3], "is new");

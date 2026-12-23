@@ -63,6 +63,8 @@ structured result, where the build places the message at the method.
 | SEL4026 | `EvaluatorTests.DivergenceOfTheRuntimeIsAnError` | `EvaluatorTests.ValidEvidenceIsProven` | result |
 | SEL4027 | `CheckTests.SuppliedDllIsComparedWithTheSourcesThroughItsPdb` | `CheckTests.SuppliedDllIsComparedWithTheSourcesThroughItsPdb` | run |
 | SEL4028 | `ReuseTests.SecondKernelIsAskedOnlyOnRequestAndDemandedByTheDecision` | `ReuseTests.SecondKernelIsAskedOnlyOnRequestAndDemandedByTheDecision` | result |
+| SEL5001 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | line |
+| SEL5002 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintsTests.MessageNamesThePlaceAndTheReason` | line |
 
 A test that stands in both columns contains both cases.
 

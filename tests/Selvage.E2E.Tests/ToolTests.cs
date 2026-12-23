@@ -67,7 +67,7 @@ public sealed class ToolTests
     {
         var hull = await HullAsync("SORRY01", "", "");
         var start = hull.IndexOf("theorem required", StringComparison.Ordinal);
-        var end = hull.IndexOf("end SelvageGenerated.SORRY01", start, StringComparison.Ordinal);
+        var end = hull.IndexOf("theorem satisfiable", start, StringComparison.Ordinal);
         var check = await CheckAsync("SORRY01", hull[..start] + "theorem required : contract.Obligation Extracted.body := by\n  sorry\n\n" + hull[end..]);
         CollectionAssert.Contains(check.Report.Axioms.ToList(), "sorryAx", "The release decision rejects this axiom.");
     }

@@ -298,6 +298,24 @@ public sealed class LeanReportDecoderTests
     }
 
     [TestMethod]
+    public void PreconditionCanBeMetOnlyIfTheReportStatesAndProvesIt()
+    {
+        static string With(string statement, string axioms) => Report(more: [EvaluatorTests.Message("information", 43, statement), EvaluatorTests.Message("information", 44, axioms)]);
+        const string values = Space + ".satisfiable : " + Space + ".contract.Satisfiable";
+        const string none = "'" + Space + ".satisfiable' does not depend on any axioms";
+        Assert.IsFalse(LeanRunner.Decode(Report()).Satisfiable);
+        Assert.IsTrue(LeanRunner.Decode(With(values, none)).Satisfiable);
+        Assert.IsTrue(LeanRunner.Decode(With(values + "\n  " + Space + ".Extracted.body", none)).Satisfiable);
+        CollectionAssert.Contains(LeanRunner.Decode(With(values, "'" + Space + ".satisfiable' depends on axioms: [sorryAx, propext]")).Axioms.ToList(), "sorryAx", "Its axioms count as well.");
+
+        const string other = "The statement about the precondition is not the required one.";
+        AssertRejected(other, With(Space + ".satisfiable : True", none));
+        AssertRejected(other, With(values.Replace("I01.contract", "I02.contract"), none));
+        AssertRejected("The axiom list has an unknown format or names a different theorem.", With(values, none.Replace("satisfiable", "required")));
+        AssertRejected("Lean's output names 0 axiom lists.", Report(more: EvaluatorTests.Message("information", 43, values)));
+    }
+
+    [TestMethod]
     public void AxiomListMustBelongToTheTheorem()
     {
         const string expected = "The axiom list has an unknown format or names a different theorem.";

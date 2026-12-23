@@ -282,7 +282,7 @@ public static class ReleaseEvaluator
         }
 
         if (decoded.Verified != normalized.Verified || decoded.Theorem != normalized.Theorem
-            || !decoded.Axioms.SequenceEqual(normalized.Axioms) || decoded.AssemblySha256 != normalized.AssemblySha256)
+            || !decoded.Axioms.SequenceEqual(normalized.Axioms) || decoded.AssemblySha256 != normalized.AssemblySha256 || decoded.Satisfiable != normalized.Satisfiable)
         {
             return Error(Codes.EvidenceTampered, "Normalized fields and original report do not match.");
         }
@@ -371,6 +371,11 @@ public static class ReleaseEvaluator
             return Error(Codes.EmptyDomain, "No admissible input was confirmed. An unsatisfiable precondition does not pass acceptance.");
         }
 
+        if (!decoded.Satisfiable)
+        {
+            return Error(Codes.EmptyDomain, "It is not proven that any input satisfies the precondition. If the Spec.Requires conditions contradict each other, the rule would be vacuously true.");
+        }
+
         // 8. Level. A contract theorem about the extracted entry point is Cil; named statements carry the
         //    level protected in the catalog, because their definition includes the refinement theorem.
         var level = rule.Statement.Kind == "contract" ? EvidenceLevel.Cil : rule.Level;
@@ -409,6 +414,7 @@ public static class ReleaseEvaluator
             FreshProof = e.FreshProof,
             ProvenIn = e.ProvenIn,
             SecondKernel = e.SecondKernel is { } second ? $"{second.Name} {second.Version}" : null,
+            Hints = e.Hints,
         };
     }
 
