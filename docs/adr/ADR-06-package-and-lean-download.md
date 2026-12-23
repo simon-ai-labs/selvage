@@ -42,3 +42,15 @@ project references stays `Selvage.Build`, and the build uses the CLI in it, neve
   and where no lock lies next to the CLI, the option is still required. The build names its lock always.
 - The version of the tool is part of the evidence, so tool and `Selvage.Build` must have the same version.
 - `Selvage.Templates` stays for those who use it. Its template and the one in `Selvage` come from the same files.
+
+## Addition of 23 December 2026: a skill for AI assistants
+
+**Decision.** `Selvage.Build` and `Selvage.Sdk` hold `skills/selvage/SKILL.md`, and the build copies it into the user's repository:
+`.claude/skills/selvage/` and `.agents/skills/selvage/`, the places where assistants look for skills. An assistant that writes code in the
+project does not know Selvage otherwise. The build does it, because NuGet runs nothing when a package reference is added.
+
+**Consequences.**
+- A build writes two files outside the project directory, up to the root of the Git repository, and says so. A file that exists is never
+  touched, so an edited one stays, and after an update of the package an old one stays until it is deleted. `SelvageSkill=false` turns it off.
+- The skill has no part in the verification and is in no evidence. If it cannot be written, that is a warning of MSBuild (`MSB3021`) and not an error.
+- What the skill says about the contract language, limits and diagnostics is documentation and changes together with them.

@@ -15,6 +15,9 @@ dotnet add package Selvage.Build
 The .NET SDK 11 must be installed. The first Release build on a machine fetches the pinned version of Lean
 (about 860 MB, 3.3 GB unpacked) and checks its SHA-256.
 
+The first build also puts a skill for AI assistants into the repository (`.claude/skills/selvage/SKILL.md` and
+`.agents/skills/selvage/SKILL.md`): when and how to write rules. An existing file is never touched; `SelvageSkill=false` leaves it out.
+
 ```csharp
 [Verify]
 public static long Outstanding(long total, long paid)

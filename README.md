@@ -69,6 +69,8 @@ The package holds the attributes, the analyzer, the command-line tool, the build
 
 **Lean** is not in the package, because it is too large for one. The first Release build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 860 MB, unpacked it takes 3.3 GB. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported; elsewhere Lean has to be installed with elan. A pinned Lean that elan already installed is used.
 
+**For AI assistants** the package brings a skill, [`SKILL.md`](pack/skills/selvage/SKILL.md): when a rule is worth writing, what can be proven, how to write it, and what to do about a diagnostic. The first build, Debug or Release, writes it to `.claude/skills/selvage/` and `.agents/skills/selvage/` at the root of the Git repository, or next to the project where there is none; commit it. An existing file is never touched, so it can be edited; after an update of the package, delete it to get the new one. `-p:SelvageSkill=false`, or the property in the project, leaves it out. It has no part in the verification: if it cannot be written, the build gives a warning of MSBuild and goes on. No published version contains it yet.
+
 **Without network access:** fetch the archive named in the lock on another machine and build with `-p:SelvageLeanArchive=<file>`. The same digest is required.
 
 The packages are on [nuget.org](https://www.nuget.org/packages/Selvage.Build); the author has not signed them. To use a state of this repository instead, `bash eng/release/pack.sh` builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
@@ -315,6 +317,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 | `pack/Selvage.Build` | The package for any project: attributes, analyzer, CLI, build targets and Lean library |
 | `pack/Selvage.Sdk` | The same content as an MSBuild SDK (`<Project Sdk="Selvage.Sdk" />`); the samples use it |
 | `src/Selvage.Cli` as a package | `Selvage`: the .NET tool and the project template, `dotnet tool install selvage` and `dotnet new install selvage` |
+| `pack/skills` | The skill for AI assistants that both packages put into the user's repository |
 | `pack/Selvage.Templates` | Project template: `dotnet new selvage -n MyProject` |
 | `eng/release`, `eng/docker` | Building and trying the packages; build containers |
 | `proofs/` | Lean library `Selvage` (contract semantics, CIL model, tactics); no proofs of individual methods |

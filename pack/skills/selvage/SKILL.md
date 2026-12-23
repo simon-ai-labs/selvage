@@ -1,0 +1,174 @@
+---
+name: selvage
+description: How to write C# in a project that uses Selvage, where rules at methods ([Verify], Spec.Requires, Spec.Ensures) are proven by dotnet build -c Release. Use when writing or changing C# in a project that references Selvage.Build or Selvage.Sdk, above all decisions about amounts, limits, permissions, state transitions or object state, when a method carries [Verify] or a Spec call, and when a build reports a diagnostic with a SEL code.
+---
+
+# Writing code with Selvage
+
+Selvage proves in the build that a compiled C# method fulfils the rule written at its start, for every input the
+rule admits. You write the rule and the code. Selvage writes the proof. Never write Lean, and never edit anything
+under `proofs/` or `obj/selvage/`.
+
+## The rule that comes first
+
+**Never change a rule only to make the build green.** A red build means code and rule disagree, or that the proof is
+open. Do not remove `[Verify]`, drop or weaken a `Spec.Ensures`, or narrow a `Spec.Requires` to get past it, unless
+the business rule really is different; then tell the user which rule you changed and why. Do not run
+`selvage approve` or edit `selvage.required.json` on your own: they record what a person has accepted.
+
+Take the rule from the requirement, not from the code. A rule that repeats a wrong implementation is proven too.
+If the requirement does not say what should happen in a case, ask.
+
+## When to use it
+
+Add a rule when a method **decides or calculates** something that must never be wrong:
+
+- amounts, balances, limits, quotas, fees by addition or subtraction, clamping
+- permissions and yes/no decisions over flags, numbers and enums
+- the next state of a workflow
+- a method that changes fields of its object and must keep them consistent
+- a comparison or copy that must cover every field
+
+Do not add one to code that only passes data on, maps, logs, formats, or talks to a database or network, and not to
+trivial getters. Test that code as usual.
+
+**Much real code mixes both. Split it:** put the decision into a small method over plain values and prove that; let the
+code around it load, loop and store. Say that the code around it is not proven.
+
+```csharp
+public async Task<bool> PayAsync(Guid id, long amount)
+{
+    var invoice = await _store.LoadAsync(id);              // not proven
+    if (!MayPay(invoice.Total, invoice.Paid, amount))      // proven
+        return false;
+    ...
+}
+```
+
+## What can be proven
+
+| | Works | Does not work |
+|---|---|---|
+| Parameters and result | `bool`, `int`, `long`, enums over `int` or `long`, classes and records of the same assembly | `string`, `decimal`, `double`, `DateTime`, `Guid`, structs, interfaces, `Func`, enums of .NET itself |
+| Collections | array parameters, only to compare two with `Spec.SameValues` | everything else about arrays, `List<T>`, LINQ |
+| Body | `+ - *`, comparisons, `if`, `switch`, `?:`, local variables, fields, `new`, lambdas made in the method, calls to methods of the same assembly | `/`, `%`, loops (except comparing two arrays), recursion, `try`, calls into .NET, static fields, exceptions as a result |
+| Method | static or instance, at most 5 parameters | generic, method of a struct; static on values: `private` or without parameters |
+
+Represent money as `long` in the smallest unit and time as `long`. Where a value cannot be expressed, compute it
+outside and pass the outcome in, for example `bool isExpired`. Products of two variables are proven only if the rule
+needs just the same product as the code.
+
+## How to write a rule
+
+The `Spec` calls are the first statements of the body. They are not in the compiled DLL and cost nothing at run time;
+in particular `Spec.Requires` **checks nothing at run time**, the caller has to make sure of it.
+
+```csharp
+using Selvage;
+
+[Verify]
+public static bool MayPay(long total, long paid, long amount)
+{
+    Spec.Requires(total >= 0L && paid >= 0L && paid <= total);
+    Spec.Ensures((bool ok) => ok == (amount > 0L && amount <= checked(total - paid)));
+
+    return amount > 0L && amount <= total - paid;
+}
+```
+
+| Element | Meaning |
+|---|---|
+| `[Verify]` | prove this method |
+| `Spec.Requires(condition)` | what the caller guarantees |
+| `Spec.Ensures((T result) => condition)` | what must hold afterwards; several are allowed. `T` is exactly the return type |
+| `Spec.Ensures(() => condition)` | the same for `void` |
+| `Spec.Old(value)` | in `Ensures`: the fields named in it as they were before the call |
+| `Spec.SameValues(a, b)` | all stored fields agree; for two array parameters every entry |
+
+A condition may use `+ - *`, comparisons, `&& || ! ?:`, literals, constants, enum members, parameters, the result,
+their fields, comparison with `null` (`a == null`, `a is null`, `a is not null`) and `ReferenceEquals`. Nothing else: no
+other method calls, no other `is` patterns, no `/`, `%` or bit operators.
+
+**Changing an object.** Say what changes, and also what does not: a field that no clause mentions may change.
+
+```csharp
+public sealed class Account
+{
+    private long _balance;
+    private int _bookings;
+
+    [Verify]
+    public bool TryWithdraw(long amount)
+    {
+        Spec.Requires(_balance >= 0L);
+        Spec.Ensures((bool done) => done == (amount > 0L && amount <= Spec.Old(_balance)));
+        Spec.Ensures((bool done) => _balance == (done ? checked(Spec.Old(_balance) - amount) : Spec.Old(_balance)));
+        Spec.Ensures((bool done) => _bookings == Spec.Old(_bookings));
+
+        if (amount <= 0L || amount > _balance)
+            return false;
+        _balance -= amount;
+        return true;
+    }
+}
+```
+
+**A workflow.** States and actions are numbers from 0; the method is `int M(int state, int action)`.
+
+```csharp
+// States: 0 open, 1 closed, 2 locked. Actions: 0 close, 1 lock.
+[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]
+public static int Decide(int state, int action)
+{
+    Spec.Step(state == 0 && action == 0 ? 1 : state == 1 && action == 1 ? 2 : state);
+
+    if (state == 0 && action == 0) return 1;
+    if (state == 1 && action == 1) return 2;
+    return state;
+}
+```
+
+Write good rules:
+
+- **Describe the result completely.** `result >= 0L` alone is also fulfilled by `return 0L`. Prefer `result == ...`
+  or `ok == (...)` over an implication in one direction.
+- **Write business limits as literals** in the rule (`<= 1_800L`), not through the constant the code uses. With a
+  shared constant a mistyped value stays proven.
+- **Use `checked` for arithmetic in the rule.** An overflow then counts as a violation instead of wrapping silently.
+- **Keep `Spec.Requires` as wide as the callers are.** Nothing is proven about inputs it excludes, so check that every
+  caller really satisfies it. Better still, handle bad input in the method and state the outcome in `Spec.Ensures`.
+- Guard an object with `null` before reading its fields, in the rule and in the code. A proof covers `null` for every
+  object parameter, and two parameters that are the same object.
+
+## Check it
+
+```bash
+dotnet build -c Release
+```
+
+Only a Release build proves; Debug and `dotnet test` in Debug prove nothing. The proof is done when the output says
+`all rules of <project> are proven`. Say "proven" only then, and only about methods with `[Verify]`. Details are in
+`obj/selvage/net11-release/report.md`. If the build notes that no approved rules are recorded, pass that on to the user.
+
+| Diagnostic | Meaning | What to do |
+|---|---|---|
+| `SEL2001` | Refuted. The message names an input, what the DLL returns and the violated clause | Follow that input through the code. Normally the **code** is wrong. If the input cannot occur, make sure the callers rule it out before adding it to `Spec.Requires` |
+| `SEL3001` | Open: not refuted, but not proven either. **Not a success** | Read the clause and path in the message. Move the hard part (loop, division) out and prove the decision that remains |
+| `SEL3002` | A limit of the prover was reached | Split the method, or use fewer branches and clauses |
+| `SEL1101` | The method or one it calls is outside what can be proven | Move that call or type out of the method and pass its result in |
+| `SEL1001`, `SEL1002`, `SEL1004` | The condition uses something not allowed | Rewrite it with the elements above |
+| `SEL1003` | No tried input satisfies `Spec.Requires` | The precondition contradicts itself; correct it |
+| `SEL1005` | Incomplete rule, for example no `Spec.Ensures` | Add what must hold afterwards |
+| `SEL1009` | Signature not supported | See the table above; make a `private` static method `internal` |
+| `SEL1012`, `SEL1013` | `Spec` call in the wrong place, or `[Verify]` missing | Move it to the start of the body; add `[Verify]` |
+| `SEL4003`, `SEL4004` | A rule approved by a person was removed or changed | Restore it. If the change is intended, tell the user; they approve it |
+| other `SEL40xx` | Setup or evidence, not your code | Report the message to the user. Do not switch the verification off |
+
+If a rule stays open after a real attempt, tell the user and leave the choice to them. Do not hide it.
+
+## When you are done
+
+Tell the user which methods are proven, what their rules say in plain words, what you assumed in `Spec.Requires`, and
+which code around them is not proven. Whether a rule says what the business means is for a person to decide.
+
+All diagnostics and limits: https://github.com/simon-ai-labs/selvage

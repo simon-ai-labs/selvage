@@ -66,6 +66,12 @@ Lean ist fuer ein Paket zu gross: Der erste Release-Build laedt die festgelegte 
 [nuget.org](https://www.nuget.org/packages/Selvage.Build); der Autor hat sie nicht signiert. Aus dem Stand dieses
 Repositorys baut `bash eng/release/pack.sh` sie nach `artifacts/release`.
 
+Fuer KI-Assistenten bringt das Paket einen Skill mit, [`SKILL.md`](pack/skills/selvage/SKILL.md) (englisch): wann sich eine
+Regel lohnt, was beweisbar ist, wie man sie schreibt und was bei einer Diagnose zu tun ist. Der erste Build, Debug oder
+Release, legt ihn unter `.claude/skills/selvage/` und `.agents/skills/selvage/` im Wurzelverzeichnis des Git-Repositorys ab,
+ohne Git neben dem Projekt; er gehoert eingecheckt. Eine vorhandene Datei bleibt unveraendert; nach einem Update des Pakets
+loescht man sie, um die neue zu bekommen. `SelvageSkill=false` laesst ihn weg. Noch in keiner veroeffentlichten Version.
+
 ## Selvage als Sprache
 
 Die Regel steht in der Methode, in gewoehnlichem C#:

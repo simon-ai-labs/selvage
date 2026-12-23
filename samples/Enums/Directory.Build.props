@@ -1,1 +1,6 @@
-<Project />
+<Project>
+  <PropertyGroup>
+    <!-- This repository holds the source of the skill (pack/skills); a build of a sample puts no copy next to it. -->
+    <SelvageSkill>false</SelvageSkill>
+  </PropertyGroup>
+</Project>
