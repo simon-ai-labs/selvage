@@ -19,6 +19,11 @@ and 1361 of 1361 unit tests (815 + 483 + 47, and 16 for `samples/Payments`). Of 
 acceptance scripts and the coverage were left to the job `proofs` in CI, which has to pass before the merge. Not run: Windows and the container images. The PDF of the data sheet is
 rebuilt, with its code in Liberation Mono.
 
+**Sample Guards (2026-12-23), in no published version yet:** [samples/Guards](../samples/Guards) shows `Spec.Throws`, `Spec.Invariant`, `Spec.Decreases`, unsigned and
+narrow integers and division in nine methods, each with a broken variant in `samples/Refuted`. The product, the proof library and the lock are unchanged. Run on Linux x64
+with the SDK 11.0.100 and Lean 4.37.1: 1361 of 1361 unit tests, and the acceptance scripts of Refuted, Invoice and Filing, which proved 95 of 95 methods of the unchanged
+samples and refuted 100 of 100 broken ones. Not run: the end-to-end tests, the coverage, Windows and the container images. The PDF of the data sheet is rebuilt.
+
 **Path of an open rule (issue 28, 2026-12-23), in no published version yet:** `SEL3001` names for each open part a path on which it is open. For
 this Lean is asked again, at most 32 times for one rule; the answers only serve the message. The proof library, the lock and the statements proven are unchanged.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1120 of 1120 unit

@@ -86,6 +86,15 @@ Reconciliation	System.Boolean Reconciliation.Manifests::RecentFirst(System.Int32
 Reconciliation	System.Boolean Reconciliation.Manifests::SameContents(System.Collections.Generic.List`1<Reconciliation.Line>,System.Collections.Generic.List`1<Reconciliation.Line>)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Manifests::SamePositions(System.Collections.Generic.List`1<Reconciliation.Line>,System.Collections.Generic.List`1<Reconciliation.Line>)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Manifests::SameSequence(System.Collections.Generic.List`1<Reconciliation.Line>,System.Collections.Generic.List`1<Reconciliation.Line>)	proven	-	-
+Guards	System.UInt64 Guards.Numbers::Combine(System.UInt32,System.UInt32)	proven	-	-
+Guards	System.Byte Guards.Numbers::Distance(System.SByte,System.SByte)	proven	-	-
+Guards	System.Byte Guards.Numbers::LowNibble(System.Byte)	proven	-	-
+Guards	System.UInt16 Guards.Numbers::Next(System.UInt16)	proven	-	-
+Guards	System.Int32 Guards.Loops::Packets(System.Int32)	proven	-	-
+Guards	System.Int32 Guards.Numbers::Pages(System.Int32,System.Int32)	proven	-	-
+Guards	System.Void Guards.Till::PayOut(System.Int64)	proven	-	-
+Guards	System.Int64 Guards.Loops::Points(System.Int32)	proven	-	-
+Guards	System.Int32 Guards.Till::Share(System.Int32,System.Int32)	proven	-	-
 Refuted	System.Int64 Objects.Types.Money::Add(System.Int64,System.Int64)	refuted	Money.cs:18	a = 0, b = 1
 Refuted	System.Int64 Examples.Fees::AddFee(System.Int64)	refuted	Fees.cs:19	amount = 0
 Refuted	System.Int32 Objects.Collections.Ring::Advance(System.Int32,System.Int32)	refuted	Ring.cs:16	index = 0, last = 0
@@ -97,11 +106,13 @@ Refuted	System.Boolean Objects.Functions.IntExtensions::Between(System.Int32,Sys
 Refuted	System.Int32 Objects.Types.Ticket::ByAge(System.Int32,System.Int32,System.Int32,System.Int32)	refuted	Ticket.cs:21	age = 14, child = -2, adult = 7, senior = 1073741824
 Refuted	System.Int64 Examples.Fees::Capped(System.Int64)	refuted	Fees.cs:49	amount = -9223372036854775808
 Refuted	System.Int64 Examples.Limits::Clamp(System.Int64,System.Int64,System.Int64)	refuted	Limits.cs:21	value = -9223372036854775807, min = -9223372036854775808, max = -9223372036854775808
+Refuted	System.UInt64 Guards.Numbers::Combine(System.UInt32,System.UInt32)	refuted	Numbers.cs:31	high = 0, low = 1
 Refuted	System.Boolean Objects.Functions.Thermostat::Crosses(System.Int32,System.Int32,System.Int32)	refuted	Thermostat.cs:27	before = -2147483647, now = -2147483647, limit = -2147483648
 Refuted	System.Int32 Workflow::Decide(System.Int32,System.Int32)	refuted	Workflow.cs:66	state = 0, action = 0
 Refuted	System.Int32 Objects.Machines.Order::Decide(System.Int32,System.Int32)	refuted	Order.cs:35	state = 0, action = 1
 Refuted	System.Int32 Objects.Collections.Node::Deeper(System.Int32)	refuted	Node.cs:20	depth = 1000
 Refuted	System.Int64 Examples.Limits::Distance(System.Int64,System.Int64)	refuted	Limits.cs:41	a = 0, b = 1
+Refuted	System.Byte Guards.Numbers::Distance(System.SByte,System.SByte)	refuted	Numbers.cs:75	a = -128, b = -127
 Refuted	System.Int64 Objects.Types.IShipping::FreeAbove(System.Int64,System.Int64,System.Int64)	refuted	IShipping.cs:18	orderValue = -9223372036854775808, limit = -9223372036854775808, fee = 1
 Refuted	Enums.HttpStatus Enums.Rules::FromCode(System.Int32)	refuted	Rules.cs:69	code = -2147483648
 Refuted	System.Int64 Totals::Gross(System.Int64,System.Int64)	refuted	Totals.cs:13	net = 0, vat = 1
@@ -112,6 +123,7 @@ Refuted	System.Int64 Starter.Amounts::Larger(System.Int64,System.Int64)	refuted	
 Refuted	System.Int32 Objects.Functions.Highest::Larger(System.Int32,System.Int32)	refuted	Highest.cs:19	a = -2147483648, b = -2147483647
 Refuted	System.Int32 Objects.Collections.Inventory::Left(System.Int32,System.Int32)	refuted	Inventory.cs:30	available = 0, wanted = 1
 Refuted	System.Int64 Objects.Functions.Limiter::Limit(System.Int64,System.Int64)	refuted	Limiter.cs:18	value = -9223372036854775808, maximum = -9223372036854775807
+Refuted	System.Byte Guards.Numbers::LowNibble(System.Byte)	refuted	Numbers.cs:17	value = 16
 Refuted	System.Boolean Objects.Decisions.Jury::Majority(System.Boolean,System.Boolean,System.Boolean)	refuted	Jury.cs:18	a = false, b = false, c = true
 Refuted	System.Boolean Objects.Functions.Products::Matches(System.Boolean,System.Int32,System.Int32)	refuted	Products.cs:20	inStock = false, price = -2147483648, budget = -2147483648
 Refuted	System.Boolean Objects.Decisions.User::MayEdit(System.Boolean,System.Boolean,System.Boolean)	refuted	User.cs:18	admin = true, owner = false, locked = true
@@ -123,16 +135,22 @@ Refuted	System.Boolean Objects.Collections.Eviction::Needed(System.Boolean,Syste
 Refuted	System.Int32 Objects.Functions.Batches::Next(System.Int32,System.Int32)	refuted	Batches.cs:24	rest = 1, size = 2
 Refuted	Enums.Light Enums.Rules::Next(Enums.Light)	refuted	Rules.cs:21	current = Green (1)
 Refuted	System.Int32 Objects.Machines.TrafficLight::Next(System.Int32,System.Int32)	refuted	TrafficLight.cs:29	state = 0, action = 1
+Refuted	System.UInt16 Guards.Numbers::Next(System.UInt16)	refuted	Numbers.cs:61	number = 65535
 Refuted	System.Int32 Objects.Types.Percentage::Normalise(System.Int32)	refuted	Percentage.cs:20	value = -2147483648
 Refuted	System.Boolean Objects.Decisions.Packet::Odd(System.Boolean,System.Boolean,System.Boolean)	refuted	Packet.cs:17	a = false, b = true, c = true
 Refuted	System.Int32 Objects.Functions.Settings::OrDefault(System.Boolean,System.Int32,System.Int32)	refuted	Settings.cs:21	present = true, value = -2147483648, fallback = 1
 Refuted	System.Int32 Objects.Types.ByScore::Order(System.Int32,System.Int32)	refuted	ByScore.cs:17	a = -2147483648, b = -2147483648
 Refuted	System.Int64 Starter.Amounts::Outstanding(System.Int64,System.Int64)	refuted	Amounts.cs:22	total = 0, paid = 1
 Refuted	System.Int64 Amounts::Outstanding(System.Int64,System.Int64)	refuted	Amounts.cs:15	total = 0, paid = 1
+Refuted	System.Int32 Guards.Loops::Packets(System.Int32)	refuted	Loops.cs:55	items = 0
+Refuted	System.Int32 Guards.Numbers::Pages(System.Int32,System.Int32)	refuted	Numbers.cs:46	items = 1, size = 2
+Refuted	System.Void Guards.Till::PayOut(System.Int64)	refuted	Till.cs:17	this = new, this._cash = 0, amount = 1
 Refuted	System.Int64 Examples.Checks::Pick(System.Boolean,System.Int64,System.Int64)	refuted	Checks.cs:45	first = false, a = -9223372036854775808, b = -9223372036854775807
+Refuted	System.Int64 Guards.Loops::Points(System.Int32)	refuted	Loops.cs:32	visits = 1
 Refuted	System.Int32 Enums.Rules::Priority(Enums.Role)	refuted	Rules.cs:101	role = Editor (2)
 Refuted	System.Int32 Examples.Checks::Remaining(System.Int32,System.Int32)	refuted	Checks.cs:61	capacity = 0, used = 1
 Refuted	System.Boolean Enums.Rules::Retry(Enums.HttpStatus,System.Int32,System.Int32)	refuted	Rules.cs:84	status = TooManyRequests (429), attempt = 0, maximum = 0
+Refuted	System.Int32 Guards.Till::Share(System.Int32,System.Int32)	refuted	Till.cs:43	total = 0, guests = 0
 Refuted	System.Int64 Enums.Rules::Shipping(Enums.Region,System.Int64)	refuted	Rules.cs:52	region = -9223372036854775808 (no name in Region), weight = 0
 Refuted	System.Int32 Examples.Checks::Sign(System.Int64)	refuted	Checks.cs:29	value = 0
 Refuted	System.Int32 Objects.Collections.Text::Start(System.Int32,System.Int32)	refuted	Text.cs:20	count = -2147483648, length = 0

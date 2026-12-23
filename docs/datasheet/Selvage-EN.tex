@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{23\,Dec\,2026, revision 4}
+\docdate{23\,Dec\,2026, revision 5}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -429,7 +429,7 @@ the build exactly like a refuted one.
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (sixteen), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+(six), \code{samples/Programs} (sixteen), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight), \code{samples/Guards} (nine),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -693,12 +693,12 @@ without a container and without network access.
 \subsection{Executed}
 
 The tests and acceptance runs below were executed on Linux on 23 December 2026 with Lean
-\code{v4.37.1}, for the state after version \code{1.0.1} that adds the comparison of lists. The unit tests were repeated
-after unsigned numbers, exceptions as a result and loops with an invariant were added; the other rows are from before that. Rows with another state say so. \repodoc{status.md} names the exceptions.
+\code{v4.37.1}, for the state after version \code{1.0.1} that adds the comparison of lists. The unit tests and
+the acceptance runs were repeated after unsigned numbers, exceptions as a result, loops with an invariant and the sample Guards were added; the end-to-end tests and the coverage are from before that. Rows with another state say so. \repodoc{status.md} names the exceptions.
 
 \noindent
 \begin{minipage}[t]{.235\linewidth}\statbox{1361}{unit tests passed, all of them, without prover, container or network}\end{minipage}\hfill
-\begin{minipage}[t]{.235\linewidth}\statbox{82\,/\,82}{methods of eight samples proven, and refuted with one defect each}\end{minipage}\hfill
+\begin{minipage}[t]{.235\linewidth}\statbox{91\,/\,91}{methods of nine samples proven, and refuted with one defect each}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{9\,/\,9}{broken variants of Invoice and Filing refuted with concrete inputs}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{97.3\,/\,93.7}{per cent of lines and branches covered by unit and end-to-end tests}\end{minipage}
 
@@ -717,7 +717,8 @@ after unsigned numbers, exceptions as a result and loops with an invariant were 
   \code{samples/Programs} & 16 of 16 methods proven.\\
   \code{samples/Payments} & 3 of 3 methods proven.\\
   \code{samples/Reconciliation} & 8 of 8 methods proven, six of them compare arrays or lists of any length.\\
-  \code{samples/Refuted}  & 82 of 82 methods with one defect refuted at the expected line with the expected inputs.\\
+  \code{samples/Guards} & 9 of 9 methods proven, with refused inputs, loops, unsigned numbers and division.\\
+  \code{samples/Refuted}  & 91 of 91 methods with one defect refuted at the expected line with the expected inputs.\\
   Packages from nuget.org & \code{0.1.0-pilot.3} on Windows and Linux: added to a new project, and a project from the template, both proven and refuted with one defect. That version must not be used any more, see \repodoc{status.md}.\\
   .NET tool \code{Selvage} & From the packed file on Windows: installed as a local tool, \code{doctor}, \code{approve}, \code{accept} and \code{verify} on a project with \code{Selvage.Build}; a project from its template created. Not yet from nuget.org.\\
   \code{selvage accept} on \code{samples/Starter} & Released: two fresh runs, 4 of 4 each, same statements (22 December 2026, on Windows, before \code{1.0.1}).\\

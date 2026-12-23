@@ -9,7 +9,7 @@
 #   dotnet pack pack/Selvage.Sdk -c Release -o artifacts/packages
 # Arguments: the parts to run, for example "Enums Refuted"; without arguments all.
 set -u
-samples="Starter Native Examples Objects Enums Payments Programs Reconciliation"
+samples="Starter Native Examples Objects Enums Payments Programs Reconciliation Guards"
 expected=samples/Refuted/Acceptance/expected.tsv
 root=$(pwd -W 2>/dev/null || pwd)
 fail=0
