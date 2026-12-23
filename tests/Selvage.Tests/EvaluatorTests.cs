@@ -548,6 +548,11 @@ public sealed class EvaluatorTests
             ResultStatus.Unknown, Codes.Timeout, 3);
 
     [TestMethod]
+    public void DivergenceOfTheRuntimeIsAnError()
+        => AssertRejected(Evaluate(Bundle(change: e => e with { Verifier = null, RawReport = null, RawReportSha256 = null, Failure = new PipelineFailure(ResultStatus.Error, Codes.RuntimeDiverges, "differs") }) with { RawReportText = null }),
+            ResultStatus.Error, Codes.RuntimeDiverges, 4);
+
+    [TestMethod]
     public void RequiredLevelAboveProvenLevelIsRejected()
     {
         var catalog = Catalog("I01");

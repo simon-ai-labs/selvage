@@ -710,6 +710,7 @@ public static class VerifyPipeline
             }
 
             Observations observations;
+            string? divergence = null;
             if (bound!.Target.IsScalar)
             {
                 if (Prober.UnreadableExample(bound.Target, rule.Examples) is { } unreadableExample)
@@ -729,6 +730,16 @@ public static class VerifyPipeline
                 }
 
                 observations = Prober.Judge(bound, parameters!, returns, rule.Examples, candidates, outcomes);
+                if (hull is not null && observations is { Counterexample: null, ExampleConflict: null })
+                {
+                    var (optimised, optimisedError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised).ConfigureAwait(false);
+                    if (optimised is null)
+                    {
+                        return Broken(optimisedError!);
+                    }
+
+                    divergence = Prober.Divergence(candidates.Select(c => string.Join(", ", c)), outcomes.Select(r => r.Text), optimised.Select(r => r.Text));
+                }
             }
             else if (rule.Examples.Count > 0)
             {
@@ -745,6 +756,16 @@ public static class VerifyPipeline
                 }
 
                 observations = ObjectProber.Judge(bound, names, source.Postconditions, source.Trace, candidates, outputs);
+                if (hull is not null && observations.Counterexample is null)
+                {
+                    var (optimised, optimisedError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised).ConfigureAwait(false);
+                    if (optimised is null)
+                    {
+                        return Broken(optimisedError!);
+                    }
+
+                    divergence = Prober.Divergence(candidates.Select(ObjectProber.Shown), outputs.Select(ObjectProber.Shown), optimised.Select(ObjectProber.Shown));
+                }
             }
             else
             {
@@ -753,6 +774,11 @@ public static class VerifyPipeline
             }
 
             evidence = evidence with { Observations = observations };
+            if (divergence is not null)
+            {
+                return Fail(ResultStatus.Error, Codes.RuntimeDiverges, divergence);
+            }
+
             if (observations.Counterexample is not null || observations.ExampleConflict is not null)
             {
                 // A refuted rule needs no proof attempt.

@@ -60,6 +60,7 @@ structured result, where the build places the message at the method.
 | SEL4023 | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | run |
 | SEL4024 | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | run |
 | SEL4025 | `VerifyTests.DllWithNativeCodeIsNotVerified` | `VerifyTests.DllWithNativeCodeIsNotVerified` | method |
+| SEL4026 | `EvaluatorTests.DivergenceOfTheRuntimeIsAnError` | `EvaluatorTests.ValidEvidenceIsProven` | result |
 
 A test that stands in both columns contains both cases.
 
@@ -69,5 +70,5 @@ Only what an elapsed time budget triggers, because no test runs into one (AGENTS
 for a used-up budget of Lean, `SEL4010` for a used-up budget of the probe process, and the stopping of the
 process itself. How a recorded timeout is evaluated is tested (`EvaluatorTests.PipelineTimeoutIsUnknown`).
 
-`SEL2002`, `SEL3002`, `SEL4013`, `SEL4014` and `SEL4016` are produced from prepared evidence in component
+`SEL2002`, `SEL3002`, `SEL4013`, `SEL4014`, `SEL4016` and `SEL4026` are produced from prepared evidence in component
 tests, not by a run of the real prover.
