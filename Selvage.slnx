@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/eng/">
+    <Project Path="eng/conformance/roslyn/CompilerShapes.csproj" />
+  </Folder>
   <Folder Name="/pack/">
     <Project Path="pack/Selvage.Build/Selvage.Build.csproj" />
     <Project Path="pack/Selvage.Sdk/Selvage.Sdk.csproj" />

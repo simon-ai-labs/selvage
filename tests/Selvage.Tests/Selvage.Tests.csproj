@@ -7,5 +7,6 @@
     <PackageReference Include="MSTest" />
     <ProjectReference Include="..\..\src\Selvage.Cli\Selvage.Cli.csproj" />
     <ProjectReference Include="..\..\samples\Invoice\Invoice\Invoice.csproj" />
+    <Compile Include="..\fixtures\ILVerification\IlVerification.cs" Link="Fixtures\IlVerification.cs" />
   </ItemGroup>
 </Project>

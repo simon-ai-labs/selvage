@@ -209,6 +209,31 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(reason is null, extraction.Fuel > 0);
     }
 
+    /// <summary>The runtime refuses access that is not allowed; <c>IlVerificationTests</c> holds such code. What C# allows has to pass.</summary>
+    [TestMethod]
+    [DataRow("class Outer { int v; static int P(int a) => a; public class In { public int Go(Outer o, int a) => P(a) + o.v; } }", "new Outer.In().Go(new Outer(), a)", DisplayName = "private member from a nested type")]
+    [DataRow("class Low { protected int V; protected int P(int a) => a; } class High : Low { public int Go(int a) => P(a) + V; }", "new High().Go(a)", DisplayName = "protected member from a derived type")]
+    [DataRow("class Low { protected static int P(int a) => a; } class High : Low { public class In { public int Go(int a) => P(a); } }", "new High.In().Go(a)", DisplayName = "protected member from a type nested in a derived one")]
+    [DataRow("class Low { private protected class In { public int V; } } class High : Low { public int Go() => new In().V; }", "new High().Go()", DisplayName = "protected type from a derived type")]
+    [DataRow("class Low { protected internal int V; internal int W; protected internal class In { public int V; } }", "new Low().V + new Low().W + new Low.In().V", DisplayName = "internal members")]
+    public void AccessThatCSharpAllowsIsAccepted(string types, string expression)
+    {
+        var image = Compile($"public static int M(int a) => {expression};", types);
+
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+    }
+
+    [TestMethod]
+    public void ObjectOfAnAbstractClassIsRefused()
+    {
+        var image = Compile("public static int M() => new Cell().A;");
+        var changed = TestAssemblies.WithTypeFlag(image, "Cell", TypeAttributes.Abstract);
+
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Assert.AreEqual("T::M creates an object with Cell::.ctor, which is no constructor of a class that can have objects (IL offset 0); that is not valid code.",
+            ProgramExtractor.Extract(changed, Token(changed, "T", "M"), []).Unsupported);
+    }
+
     [TestMethod]
     public void ModuleInitializerAndBrokenFileAreRefused()
     {

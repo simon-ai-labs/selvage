@@ -65,6 +65,18 @@ internal static class TestAssemblies
         return changed;
     }
 
+    /// <summary>The image with a further flag at one type (ECMA-335 II.22.37).</summary>
+    public static byte[] WithTypeFlag(byte[] image, string type, TypeAttributes added)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        var number = MetadataTokens.GetRowNumber(md.TypeDefinitions.Single(t => md.StringComparer.Equals(md.GetTypeDefinition(t).Name, type)));
+        var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.TypeDef) + (number - 1) * md.GetTableRowSize(TableIndex.TypeDef);
+        var changed = (byte[])image.Clone();
+        BitConverter.GetBytes(BitConverter.ToUInt32(image, row) | (uint)added).CopyTo(changed, row);
+        return changed;
+    }
+
     /// <summary>A valid PE file without .NET metadata.</summary>
     public static byte[] NativeImage()
     {
