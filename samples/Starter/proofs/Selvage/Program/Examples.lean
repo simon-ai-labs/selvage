@@ -167,11 +167,11 @@ def equalNumbers : Expr := .binary .eq false (.param 0 .int32) (.param 1 .int32)
 example : (numbersRule equalNumbers).Obligation (numbersImage 0x16 0x17) := by sel_program 80
 
 -- A loop that leaves out the first entry, one that leaves out every second, and a rule with another meaning stay open.
+private theorem ignore {p : Prop} (_ : p) : True := trivial
 example : True := by
-  fail_if_success have : (numbersRule equalNumbers).Obligation (numbersImage 0x17 0x17) := by (sel_program 80; done)
-  fail_if_success have : (numbersRule equalNumbers).Obligation (numbersImage 0x16 0x18) := by (sel_program 80; done)
-  fail_if_success have : (numbersRule (.binary .le false (.param 0 .int32) (.param 1 .int32))).Obligation (numbersImage 0x16 0x17) := by
-    (sel_program 80; done)
+  fail_if_success (refine ignore (p := (numbersRule equalNumbers).Obligation (numbersImage 0x17 0x17)) ?_; sel_program 80; done)
+  fail_if_success (refine ignore (p := (numbersRule equalNumbers).Obligation (numbersImage 0x16 0x18)) ?_; sel_program 80; done)
+  fail_if_success (refine ignore (p := (numbersRule (.binary .le false (.param 0 .int32) (.param 1 .int32))).Obligation (numbersImage 0x16 0x17)) ?_; sel_program 80; done)
   trivial
 
 end Selvage.Program.Examples
