@@ -1,6 +1,6 @@
 # Expected result of every method for every build of run.sh, read by eng/acceptance/check.py.
 # Recorded from a real run (ACCEPTANCE_RECORD=1) and reviewed against the sources: every refuted line is the
-# defective return statement of its variant. A new method or a new input is entered here by hand after review.
+# defective return statement of its variant, or the name of a method that returns nothing. A new method or a new input is entered here by hand after review.
 # Two methods named ApplyDiscount and two named Outstanding exist here; the recording cannot tell their lines apart,
 # they were assigned by their source files.
 # variant	signature	verdict	source	input
@@ -62,6 +62,22 @@ Enums	System.Int64 Enums.Rules::Shipping(Enums.Region,System.Int64)	proven	-	-
 Payments	System.Boolean Payments.PaymentRules::AreValidAmounts(System.Int64,System.Int64)	proven	-	-
 Payments	System.Int64 Payments.PaymentRules::Paid(System.Int64,System.Int64,System.Int64,System.Boolean)	proven	-	-
 Payments	System.Int64 Payments.PaymentRules::Remaining(System.Int64,System.Int64,System.Int64,System.Boolean)	proven	-	-
+Programs	Programs.Money Programs.Money::AtLeast(System.Int64)	proven	-	-
+Programs	System.Boolean Programs.Money::Covers(Programs.Money,Programs.Money)	proven	-	-
+Programs	System.Int32 Programs.Locals::DaysIn(System.Int32,System.Boolean)	proven	-	-
+Programs	System.Int64 Programs.Prices::Discounted(System.Int64,System.Int64)	proven	-	-
+Programs	System.Int64 Programs.Money::Fourfold(System.Int64)	proven	-	-
+Programs	System.Int32 Programs.Locals::Grade(System.Int32)	proven	-	-
+Programs	System.Void Programs.Account::Lock()	proven	-	-
+Programs	System.Boolean Programs.Account::MayWithdraw(System.Int64)	proven	-	-
+Programs	System.Void Programs.Account::MoveTo(Programs.Account,System.Int64)	proven	-	-
+Programs	Programs.Step Programs.Locals::Next(Programs.Step,System.Boolean)	proven	-	-
+Programs	Programs.Money Programs.Money::Plus(Programs.Money)	proven	-	-
+Programs	System.Int64 Programs.Prices::Shipping(System.Int64,System.Boolean)	proven	-	-
+Programs	System.Int64 Programs.Locals::Total(System.Int64,System.Int64,System.Boolean)	proven	-	-
+Programs	System.Boolean Programs.Account::TryWithdraw(System.Int64)	proven	-	-
+Programs	System.Int32 Programs.Prices::Twice(System.Int32)	proven	-	-
+Programs	System.Int64 Programs.Prices::WithTax(System.Int64,System.Boolean)	proven	-	-
 Refuted	System.Int64 Objects.Types.Money::Add(System.Int64,System.Int64)	refuted	Money.cs:18	a = 0, b = 1
 Refuted	System.Int64 Examples.Fees::AddFee(System.Int64)	refuted	Fees.cs:19	amount = 0
 Refuted	System.Int32 Objects.Collections.Ring::Advance(System.Int32,System.Int32)	refuted	Ring.cs:16	index = 0, last = 0
@@ -120,3 +136,19 @@ Refuted	System.Int64 Examples.Fees::Twice(System.Int64)	refuted	Fees.cs:34	amoun
 Refuted	System.Boolean Payments.PaymentRules::AreValidAmounts(System.Int64,System.Int64)	refuted	PaymentRules.cs:16	open = 1, discounted = 2
 Refuted	System.Int64 Payments.PaymentRules::Paid(System.Int64,System.Int64,System.Int64,System.Boolean)	refuted	PaymentRules.cs:37	available = 7, open = 4611686018427387903, discounted = 4611686018427387903, inTime = true
 Refuted	System.Int64 Payments.PaymentRules::Remaining(System.Int64,System.Int64,System.Int64,System.Boolean)	refuted	PaymentRules.cs:56	paid = 9223372036854775806, open = 9223372036854775807, discounted = 4611686018427387903, inTime = true
+Refuted	Programs.Money Programs.Money::AtLeast(System.Int64)	refuted	Money.cs:65	this = new, this.Cents = 0, minimum = 1
+Refuted	System.Boolean Programs.Money::Covers(Programs.Money,Programs.Money)	refuted	Money.cs:17	paid = null, price = new, price.Cents = 0
+Refuted	System.Int32 Programs.Locals::DaysIn(System.Int32,System.Boolean)	refuted	Locals.cs:42	month = 2, leapYear = false
+Refuted	System.Int64 Programs.Prices::Discounted(System.Int64,System.Int64)	refuted	Prices.cs:35	price = 0, discount = 1
+Refuted	System.Int64 Programs.Money::Fourfold(System.Int64)	refuted	Money.cs:50	cents = 1
+Refuted	System.Int32 Programs.Locals::Grade(System.Int32)	refuted	Locals.cs:87	points = 90
+Refuted	System.Void Programs.Account::Lock()	refuted	Account.cs:52	this = new, this._balance = 1, this._locked = false
+Refuted	System.Boolean Programs.Account::MayWithdraw(System.Int64)	refuted	Account.cs:24	this = new, this._balance = 0, this._locked = false, this.Limit = 0, amount = 0
+Refuted	System.Void Programs.Account::MoveTo(Programs.Account,System.Int64)	refuted	Account.cs:65	this = new, this._balance = 1, other = new, other._balance = 1, amount = 1
+Refuted	Programs.Step Programs.Locals::Next(Programs.Step,System.Boolean)	refuted	Locals.cs:66	current = Paid (1), failed = false
+Refuted	Programs.Money Programs.Money::Plus(Programs.Money)	refuted	Money.cs:33	this = new, this.Cents = 0, other = new, other.Cents = 1
+Refuted	System.Int64 Programs.Prices::Shipping(System.Int64,System.Boolean)	refuted	Prices.cs:53	weight = -9223372036854775808, express = false
+Refuted	System.Int64 Programs.Locals::Total(System.Int64,System.Int64,System.Boolean)	refuted	Locals.cs:25	net = 0, shipping = 1, express = true
+Refuted	System.Boolean Programs.Account::TryWithdraw(System.Int64)	refuted	Account.cs:47	this = new, this._balance = 1, amount = 1
+Refuted	System.Int32 Programs.Prices::Twice(System.Int32)	refuted	Prices.cs:82	value = -1000
+Refuted	System.Int64 Programs.Prices::WithTax(System.Int64,System.Boolean)	refuted	Prices.cs:69	net = 0, reduced = true

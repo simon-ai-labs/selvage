@@ -51,6 +51,20 @@ public sealed class SourceTraceTests
                 return a;
             }
 
+            public static long Loops(long a)
+            {
+                Spec.Ensures((long r) => r == a);
+                for (var i = 0; i < 1; i++) { if (a > 5L) return 7L; }
+                return a;
+            }
+
+            public static long Changed(long a)
+            {
+                Spec.Ensures((long r) => r == a);
+                a = checked(a + 1L);
+                return a;
+            }
+
             public static bool MaySend(bool open, bool approved)
             {
                 Spec.Ensures((bool allowed) => allowed == (open && approved));
@@ -186,9 +200,17 @@ public sealed class SourceTraceTests
     [TestMethod]
     public void StatementsOutsideTheReadableSubsetLeaveTheReturnOpenButClausesAreStillJudged()
     {
-        var explanation = Trace(Amounts, "Amounts", "Loop").Explain(["4"], "9");
+        var explanation = Trace(Amounts, "Amounts", "Loops").Explain(["4"], "9");
         Assert.IsNull(explanation.Return);
         Assert.IsNotNull(explanation.Clause);
+
+        // With one return statement it is clear where a method left that returned a value, but not where an exception came from.
+        Assert.IsNotNull(Trace(Amounts, "Amounts", "Loop").Explain(["4"], "9").Return);
+        Assert.IsNull(Trace(Amounts, "Amounts", "Loop").Explain(["4"], "overflow").Return);
+
+        // A clause means the parameter as passed.
+        Assert.IsNotNull(Trace(Amounts, "Amounts", "Changed").Explain(["4"], "5").Clause);
+        Assert.IsNull(Trace(Amounts, "Amounts", "Changed").Explain(["4"], "4").Clause);
 
         At(Trace(Amounts, "Amounts", "Local").Explain(["4"], "9").Return, Amounts, "return copy;");
     }

@@ -1,0 +1,267 @@
+using Microsoft.CodeAnalysis;
+using Selvage.Frontend.Binding;
+using Selvage.Frontend.Emit;
+using Selvage.Frontend.Ir;
+
+namespace Selvage.Frontend.Tests;
+
+/// <summary>Rules about objects (ADR-05): what a clause may name, how it is bound, and what is rejected where.</summary>
+[TestClass]
+public sealed class ObjectContractTests
+{
+    /// <summary>One method of the class Account; <paramref name="clauses"/> stand in front of its body.</summary>
+    private static string Source(string clauses, string head = "public long M(Account other, long amount)", string body = "return amount;", string members = "") => $$"""
+        using System;
+        using Selvage;
+        namespace Bank;
+        public enum Mode { Off, On }
+        public struct Point { public int X; }
+        public record Coin(long Cents) { public long Twice => Cents * 2; }
+        public class Owner
+        {
+            private long _hidden;
+            protected long _shared;
+            public virtual long Level { get; set; }
+            public long Hidden() => _hidden;
+        }
+        public class Account : Owner
+        {
+            internal long _balance; internal bool _closed; internal Mode _mode; internal Account _next; internal Coin _coin; internal string _name; internal int _small; internal Point _point;
+            internal static long Count; internal const long Limit = 5;
+            public long Balance { get; private set; }
+            public long Plain => _balance;
+            public long Block { get { return this._balance; } }
+            public long Arrow { get => _shared; }
+            public long Wide => _small;
+            public long Sum => _balance + 1;
+            {{members}}
+            [Verify]
+            {{head}}
+            {
+                {{clauses}}
+                {{body}}
+            }
+        }
+        """;
+
+    private static BoundRule Bound(string clauses, string head = "public long M(Account other, long amount)", string body = "return amount;")
+    {
+        var result = ContractBinder.Bind(TestSources.Compile(Source(clauses, head, body)));
+        Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
+        return result.Rules.Single();
+    }
+
+    private static string Show(IrObservation o)
+    {
+        string Place(IrPlace p) => (p.Root < 0 ? "result" : "arg" + p.Root) + string.Concat(p.Fields.Select(f => "." + f.Name)) + (p.Old ? "@old" : "");
+        return o.Kind + " " + string.Join(" ", o.Places.Select(Place)) + (o.Kind == IrObservationKind.Value ? " " + o.Type : "");
+    }
+
+    private static string[] Observed(string clauses, string head = "public long M(Account other, long amount)", string body = "return amount;")
+        => Bound(clauses, head, body).Rule.Observed.Select(Show).ToArray();
+
+    [TestMethod]
+    [DataRow("_balance == 1L", "Value arg0._balance Int64")]
+    [DataRow("this._balance == 1L", "Value arg0._balance Int64")]
+    [DataRow("(this)._balance == 1L", "Value arg0._balance Int64")]
+    [DataRow("_closed", "Value arg0._closed Bool")]
+    [DataRow("_mode == Mode.On", "Value arg0._mode Int32")]
+    [DataRow("Balance == 1L", "Value arg0.<Balance>k__BackingField Int64", DisplayName = "automatic property")]
+    [DataRow("Plain == 1L", "Value arg0._balance Int64", DisplayName = "property that names a field")]
+    [DataRow("Block == 1L", "Value arg0._balance Int64", DisplayName = "getter that returns a field")]
+    [DataRow("Arrow == 1L", "Value arg0._shared Int64", DisplayName = "field of the base class")]
+    [DataRow("_coin.Cents == 1L", "Value arg0._coin.<Cents>k__BackingField Int64", DisplayName = "property of a primary constructor of a record")]
+    [DataRow("other._next._balance == 1L", "Value arg1._next._balance Int64")]
+    [DataRow("amount == 1L", "Value arg2@old Int64", DisplayName = "a parameter means what was passed")]
+    [DataRow("Spec.Old(_balance) == 1L", "Value arg0._balance@old Int64")]
+    [DataRow("Spec.Old(_balance + other._balance) == 1L", "Value arg0._balance@old Int64", "Value arg1._balance@old Int64")]
+    [DataRow("Spec.Old(_next) == _next", "Same arg0._next@old arg0._next")]
+    [DataRow("other == null", "IsNull arg1@old")]
+    [DataRow("null != _next", "IsNull arg0._next")]
+    [DataRow("_next is null", "IsNull arg0._next")]
+    [DataRow("_next is not null", "IsNull arg0._next")]
+    [DataRow("_coin == null", "IsNull arg0._coin", DisplayName = "record compared with null")]
+    [DataRow("_coin != null", "IsNull arg0._coin")]
+    [DataRow("other == this", "Same arg1@old arg0@old")]
+    [DataRow("ReferenceEquals(other, _next)", "Same arg1@old arg0._next")]
+    [DataRow("_balance == _balance", "Value arg0._balance Int64", DisplayName = "the same place is read once")]
+    [DataRow("_balance <= Limit", "Value arg0._balance Int64", DisplayName = "constant")]
+    public void ClauseReadsThePlacesItNames(string condition, params string[] expected)
+        => CollectionAssert.AreEqual(expected, Observed($"Spec.Ensures((long r) => {condition});"));
+
+    [TestMethod]
+    public void PreconditionReadsTheValuesBeforeTheCallAndTheResultIsNoObservation()
+    {
+        var rule = Bound("Spec.Requires(_balance > 0L); Spec.Ensures((long r) => r == _balance);").Rule;
+
+        CollectionAssert.AreEqual(new[] { "Value arg0._balance@old Int64", "Value arg0._balance Int64" }, rule.Observed.Select(Show).ToArray());
+        Assert.AreEqual(IrOp.Gt, rule.Requires!.Op);
+        Assert.AreEqual(IrOp.Eq, rule.Ensures.Op);
+        Assert.IsTrue(rule.Target.IsInstance);
+        Assert.IsFalse(rule.Target.IsScalar);
+        Assert.AreEqual("System.Int64 Bank.Account::M(Bank.Account,System.Int64)", rule.Target.Signature);
+        CollectionAssert.AreEqual(new[] { "Ref", "Ref", "Int64" }, rule.Target.Arguments.Select(a => a.Kind).ToArray());
+    }
+
+    [TestMethod]
+    public void ReturnedObjectAndMethodWithoutResultAreBound()
+    {
+        CollectionAssert.AreEqual(new[] { "IsNull result", "Value result._balance Int64", "Same result arg0@old" },
+            Observed("Spec.Ensures((Account r) => r != null && r._balance == 0L && r != this);", "public Account M()", "return new Account();"));
+
+        var nothing = Bound("Spec.Ensures(() => _closed); Spec.Ensures(() => _balance == Spec.Old(_balance));", "public void M()", "_closed = true;");
+        Assert.IsTrue(nothing.Rule.Target.Result.IsVoid);
+        Assert.HasCount(2, nothing.Postconditions);
+        Assert.AreEqual("System.Void Bank.Account::M()", nothing.Rule.Target.Signature);
+
+        // A static method on numbers stays a rule without observations.
+        Assert.IsTrue(Bound("Spec.Ensures((long r) => r == a);", "public static long M(long a)", "return a;").Rule.Target.IsScalar);
+    }
+
+    [TestMethod]
+    [DataRow("Spec.Ensures((long r) => Level == 1L);", "Level", "SEL1002", DisplayName = "virtual property")]
+    [DataRow("Spec.Ensures((long r) => Sum == 1L);", "Sum", "SEL1002", DisplayName = "property with code")]
+    [DataRow("Spec.Ensures((long r) => Wide == 1L);", "Wide", "SEL1002", DisplayName = "property that converts a field")]
+    [DataRow("Spec.Ensures((long r) => _coin.Twice == 1L);", "_coin.Twice", "SEL1002")]
+    [DataRow("Spec.Ensures((long r) => Hidden() == 1L);", "Hidden()", "SEL1002", DisplayName = "call")]
+    [DataRow("Spec.Ensures((long r) => new Account()._balance == 1L);", "new Account()", "SEL1002")]
+    [DataRow("Spec.Ensures((long r) => Count == 1L);", "Count", "SEL1004", DisplayName = "static field")]
+    [DataRow("Spec.Ensures((long r) => _coin == other._coin);", "_coin == other._coin", "SEL1010", DisplayName = "records by content")]
+    [DataRow("Spec.Ensures((long r) => _name == null);", "_name", "SEL1001", DisplayName = "string")]
+    [DataRow("Spec.Ensures((long r) => _point.X == 1);", "_point", "SEL1001", DisplayName = "struct")]
+    [DataRow("Spec.Ensures((long r) => Spec.Old(r) == 1L);", "r", "SEL1001", DisplayName = "result before the call")]
+    [DataRow("Spec.Ensures((long r) => Spec.Old(other)._balance == 1L);", "Spec.Old(other)._balance", "SEL1001", DisplayName = "field after Old")]
+    [DataRow("Spec.Requires(Spec.Old(_balance) == 1L); Spec.Ensures((long r) => r == amount);", "Spec.Old(_balance)", "SEL1005", DisplayName = "Old in a precondition")]
+    [DataRow("Spec.Ensures(() => _balance == 1L);", "Spec.Ensures(() => _balance == 1L)", "SEL1005", DisplayName = "no parameter for the result")]
+    public void WhatIsNoPlaceIsReportedWhereItStands(string clauses, string at, string id)
+    {
+        var compilation = TestSources.Compile(Source(clauses));
+        var result = ContractBinder.Bind(compilation);
+
+        Assert.IsEmpty(result.Rules);
+        var diagnostic = result.Diagnostics.Single();
+        Assert.AreEqual(id, diagnostic.Id, diagnostic.ToString());
+        var text = compilation.SyntaxTrees.Single().ToString();
+        Assert.AreEqual(at, text.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length));
+        var clause = text.IndexOf(clauses, StringComparison.Ordinal);
+        Assert.IsTrue(diagnostic.Location.SourceSpan.Start >= clause && diagnostic.Location.SourceSpan.End <= clause + clauses.Length, "The diagnostic stands in the clause.");
+    }
+
+    [TestMethod]
+    [DataRow("public long Pay(Point p)", "Bank.Point")]
+    [DataRow("public long Pay(Func<long> p)", "System.Func<long>")]
+    [DataRow("public long Pay(string p)", "string")]
+    [DataRow("public long Pay(IDisposable p)", "System.IDisposable")]
+    [DataRow("public long Pay(System.Collections.Generic.List<int> p)", "System.Collections.Generic.List<int>")]
+    public void ParameterOfAnotherTypeIsReportedAtTheMethod(string head, string type)
+    {
+        var result = ContractBinder.Bind(TestSources.Compile(Source("Spec.Ensures((long r) => r == 0L);", head, "return 0L;")));
+
+        Assert.IsEmpty(result.Rules);
+        var diagnostic = result.Diagnostics.Single();
+        Assert.AreEqual("SEL1009", diagnostic.Id);
+        TestSources.AssertAt(diagnostic, "Pay");
+        StringAssert.Contains(diagnostic.GetMessage(), "parameter type " + type);
+    }
+
+    [TestMethod]
+    public void OldOutsideAClauseIsReported()
+    {
+        var compilation = TestSources.Compile(Source("Spec.Ensures((long r) => r == amount);", body: "return Spec.Old(amount);"));
+        var diagnostic = ContractBinder.Bind(compilation).Diagnostics.Single();
+        Assert.AreEqual("SEL1005", diagnostic.Id);
+        TestSources.AssertAt(diagnostic, "Spec.Old(amount)");
+        StringAssert.Contains(diagnostic.GetMessage(), "ordinary call");
+    }
+
+    [TestMethod]
+    public void PrivateFieldOfABaseClassIsNotWhatAGetterNames()
+    {
+        // The name in the getter means the static field of the surrounding class.
+        var compilation = TestSources.Compile("""
+            using Selvage;
+            public class Base { private long _x; public long Get() => _x; }
+            public static class Outer
+            {
+                private static long _x = 3;
+                public class Inner : Base
+                {
+                    public long X => _x;
+                    [Verify]
+                    public long M() { Spec.Ensures((long r) => r == X); return X; }
+                }
+            }
+            """);
+        var diagnostic = ContractBinder.Bind(compilation).Diagnostics.Single();
+        Assert.AreEqual("SEL1002", diagnostic.Id);
+        TestSources.AssertAt(diagnostic, "X", occurrence: 1);
+    }
+
+    [TestMethod]
+    public void ContractRepresentationAndLeanTextNameTheObservations()
+    {
+        var rule = Bound("Spec.Requires(other != null && other != this); Spec.Ensures((long r) => r == checked(Spec.Old(other._balance) + amount));").Rule;
+
+        var json = IrJsonWriter.Write([rule]);
+        StringAssert.Contains(json, "\"observe\"");
+        StringAssert.Contains(json, "Bank.Account::_balance");
+        Assert.AreNotEqual(json, IrJsonWriter.Write([Bound("Spec.Requires(other != null && other != this); Spec.Ensures((long r) => r == checked(other._balance + amount));").Rule]),
+            "The value before the call is another contract than the one after it.");
+
+        var contract = LeanEmitter.ProgramContract(rule, _ => "0x02000004", f => f.Name == "_balance" ? "0x04000001" : "?");
+        StringAssert.Contains(contract, "params := [.ref (some 0x02000004), .ref (some 0x02000004), .int64]");
+        StringAssert.Contains(contract, ".isNull ⟨.arg 1, [], true⟩");
+        StringAssert.Contains(contract, ".same ⟨.arg 1, [], true⟩ ⟨.arg 0, [], true⟩");
+        StringAssert.Contains(contract, ".value ⟨.arg 1, [0x04000001], true⟩ Selvage.Ty.int64");
+    }
+
+    /* Concrete calls */
+
+    private static readonly IrField Balance = new("Bank.Account", "_balance"), Next = new("Bank.Account", "_next");
+
+    private static IrObject Account(int id, long balance, object? next = null)
+        => new(id, "Bank.Account") { Fields = { [Balance] = IrValue.Of(balance), [Next] = next } };
+
+    [TestMethod]
+    public void CallReadsPlacesBeforeAndAfterAndMissingPlacesAreErrors()
+    {
+        var call = IrCall.Returned([Account(0, 5), null], [Account(0, 7, Account(1, 9)), null], Account(1, 9));
+        IrPlace At(int root, bool old, params IrField[] fields) => new(root, fields, old);
+        IrValue Read(IrPlace place) => call.Read(IrObservation.Value(place, IrType.Int64));
+
+        Assert.AreEqual(IrValue.Of(5L), Read(At(0, true, Balance)));
+        Assert.AreEqual(IrValue.Of(7L), Read(At(0, false, Balance)));
+        Assert.AreEqual(IrValue.Of(9L), Read(At(0, false, Next, Balance)));
+        Assert.IsTrue(Read(At(0, true, Next, Balance)).IsOverflow, "Beyond null there is no value.");
+        Assert.IsTrue(Read(At(1, true, Balance)).IsOverflow);
+        Assert.IsTrue(Read(At(0, true)).IsOverflow, "A reference is not a number.");
+
+        Assert.AreEqual(IrValue.Of(true), call.Read(IrObservation.IsNull(At(1, true))));
+        Assert.AreEqual(IrValue.Of(true), call.Read(IrObservation.IsNull(At(0, true, Next))));
+        Assert.AreEqual(IrValue.Of(false), call.Read(IrObservation.IsNull(At(0, false, Next))));
+        Assert.IsTrue(call.Read(IrObservation.IsNull(At(1, false, Next))).IsOverflow);
+
+        Assert.AreEqual(IrValue.Of(true), call.Read(IrObservation.Same(At(IrPlace.ResultRoot, false), At(0, false, Next))));
+        Assert.AreEqual(IrValue.Of(false), call.Read(IrObservation.Same(At(IrPlace.ResultRoot, false), At(0, true))));
+        Assert.AreEqual(IrValue.Of(true), call.Read(IrObservation.Same(At(1, true), At(0, true, Next))), "Null is null.");
+        Assert.IsTrue(call.Read(IrObservation.Same(At(0, true), At(1, true, Next))).IsOverflow);
+
+        Assert.IsTrue(IrCall.Entered([null]).Read(IrObservation.IsNull(At(IrPlace.ResultRoot, false))).IsOverflow, "Before the call there is no result.");
+    }
+
+    [TestMethod]
+    public void PlacesFieldsAndObservationsAreEqualByContent()
+    {
+        var place = new IrPlace(0, [Balance], true);
+        Assert.AreEqual(place, new IrPlace(0, [], true).Then(new IrField("Bank.Account", "_balance")));
+        Assert.AreEqual(place.GetHashCode(), new IrPlace(0, [new IrField("Bank.Account", "_balance")], true).GetHashCode());
+        Assert.AreNotEqual(place, new IrPlace(0, [Balance], false));
+        Assert.AreNotEqual(place, new IrPlace(1, [Balance], true));
+        Assert.AreNotEqual(place, new IrPlace(0, [Next], true));
+        Assert.AreNotEqual<object>(Balance, "Bank.Account::_balance");
+        Assert.AreEqual(IrObservation.IsNull(place), IrObservation.IsNull(place));
+        Assert.AreEqual(IrObservation.IsNull(place).GetHashCode(), IrObservation.IsNull(place).GetHashCode());
+        Assert.AreNotEqual(IrObservation.IsNull(place), IrObservation.Value(place, IrType.Bool));
+        Assert.AreNotEqual(IrObservation.Same(place, place), IrObservation.Same(place, new IrPlace(1, [], true)));
+    }
+}

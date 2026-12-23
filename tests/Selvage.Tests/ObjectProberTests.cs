@@ -1,0 +1,195 @@
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Text.Json;
+using Selvage.Backend.Lean;
+using Selvage.Cli.Pipeline;
+using Selvage.Frontend.Emit;
+using Selvage.Frontend.Ir;
+
+namespace Selvage.Tests;
+
+/// <summary>The search for counterexamples of rules about objects: which inputs it tries, how a method runs on them and what it reports.</summary>
+[TestClass]
+public sealed class ObjectProberTests
+{
+    private const string Source = """
+        using System;
+        namespace N
+        {
+            public enum Mode { Off, On }
+            public class Box
+            {
+                public long Total { get; set; }
+                public int Count; public bool Open; public Mode Mode; public Box Next; public string Name;
+                public Box(int never) { throw new InvalidOperationException("The search uses no constructor."); }
+                public long Add(long amount) { if (Count == 7) throw new ArgumentException("seven"); Total = unchecked(Total + amount); return Total; }
+                public Box Rest() => Next;
+                public void Link(Box other) { other.Next = this; }
+                public static bool Same(Box a, Box b) => ReferenceEquals(a, b);
+            }
+            public abstract class Shape { public int Area; public int Get() => Area; }
+            public sealed class Square : Shape { }
+            public abstract class Never { public int Area; public int Get() => Area; }
+        }
+        """;
+
+    private static readonly byte[] Image = TestAssemblies.Compile("ProbeObjects", Source);
+    private static readonly Assembly Loaded = Assembly.Load(Image);
+    private static readonly IrField Total = new("N.Box", "<Total>k__BackingField"), Count = new("N.Box", "Count"), Next = new("N.Box", "Next"), Area = new("N.Shape", "Area");
+
+    private static IrPlace At(int root, bool old, params IrField[] fields) => new(root, fields, old);
+
+    private static MethodInfo Method(string type, string name) => Loaded.GetType("N." + type)!.GetMethod(name)!;
+
+    private static IrSlot Slot(Type type) => type == typeof(void) ? IrSlot.Void : type == typeof(long) ? IrSlot.Of(IrType.Int64) : type == typeof(int) ? IrSlot.Of(IrType.Int32)
+        : type == typeof(bool) ? IrSlot.Of(IrType.Bool) : IrSlot.Class(type.FullName!);
+
+    private static (IrRule Rule, ProgramImage Image) Rule(string type, string name, IrExpr? requires, IrExpr ensures, params IrObservation[] observed)
+    {
+        var method = Method(type, name);
+        var target = new IrTarget("ProbeObjects", "N." + type, name, !method.IsStatic, method.GetParameters().Select(p => Slot(p.ParameterType)).ToList(), Slot(method.ReturnType));
+        var program = ProgramExtractor.Extract(Image, method.MetadataToken, observed.SelectMany(o => o.Places).SelectMany(p => p.Fields).Select(f => new FieldName(f.DeclaringType, f.Name)));
+        return (new IrRule("R", target, requires, ensures, observed), program.Image!);
+    }
+
+    private static List<ObjectProber.Output> Run(string type, string name, ProgramImage image, IEnumerable<ObjectProber.Input> inputs)
+    {
+        var writer = new StringWriter { NewLine = "\n" };
+        string[] lines = [JsonSerializer.Serialize(image.Fields.Where(f => f.Kind.Shape != ProgramShape.Other).Select(f => f.Name)), .. inputs.Select(i => JsonSerializer.Serialize(i))];
+        Assert.IsTrue(ObjectProber.RunChild(Loaded, Method(type, name).MetadataToken, lines, writer, _ => false));
+        return writer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonSerializer.Deserialize<ObjectProber.Output>(l)!).ToList();
+    }
+
+    private static Selvage.Evidence.Observations Judge(string type, string name, (IrRule Rule, ProgramImage Image) rule, params string[] names)
+    {
+        var candidates = ObjectProber.Candidates(rule.Rule, rule.Image, names);
+        return ObjectProber.Judge(rule.Rule, names, [], null, candidates, Run(type, name, rule.Image, candidates.Select(c => c.Input)));
+    }
+
+    private static readonly IrExpr True = IrExpr.Const(IrType.Bool, "true");
+
+    [TestMethod]
+    public void CandidatesContainNullAliasesAndLinkedObjectsButNoNullForThis()
+    {
+        var (rule, image) = Rule("Box", "Link", null, True, IrObservation.IsNull(At(1, true)), IrObservation.IsNull(At(0, true, Next)));
+        var inputs = ObjectProber.Candidates(rule, image, ["this", "other"]).Select(c => c.Input).ToList();
+
+        Assert.IsFalse(inputs.Exists(i => i.Arguments[0] == "null"), "C# calls an instance method on an object.");
+        Assert.IsTrue(inputs.Exists(i => i.Arguments[1] == "null"));
+        Assert.IsTrue(inputs.Exists(i => i.Arguments[1] == i.Arguments[0]), "Two arguments can be the same object.");
+        Assert.IsTrue(inputs.Exists(i => i.Arguments[1] != "null" && i.Arguments[1] != i.Arguments[0]));
+        Assert.IsTrue(inputs.Exists(i => i.Objects[0].Fields["N.Box::Next"] == "#1"), "An object behind a field.");
+        CollectionAssert.AreEqual(inputs.Select(i => JsonSerializer.Serialize(i)).ToList(), inputs.Select(i => JsonSerializer.Serialize(i)).Distinct().ToList(), "No input is tried twice.");
+        CollectionAssert.AreEqual(inputs.Select(i => JsonSerializer.Serialize(i)).ToList(),
+            ObjectProber.Candidates(rule, image, ["this", "other"]).Select(c => JsonSerializer.Serialize(c.Input)).ToList(), "Every run tries the same inputs.");
+    }
+
+    [TestMethod]
+    public void CandidatesKeepThePreconditionTheLimitAndTheConstantsOfTheRule()
+    {
+        // this.Count == 4711 and amount is any number.
+        var requires = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, IrType.Int32), IrExpr.Const(IrType.Int32, "4711"));
+        var (rule, image) = Rule("Box", "Add", requires, True, IrObservation.Value(At(0, true, Count), IrType.Int32));
+        var candidates = ObjectProber.Candidates(rule, image, ["this", "amount"], limit: 50);
+
+        Assert.HasCount(50, candidates);
+        Assert.IsTrue(candidates.All(c => c.Input.Objects[0].Fields["N.Box::Count"] == "4711"));
+        Assert.IsTrue(candidates.Any(c => c.Input.Arguments[1] == long.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.IsEmpty(ObjectProber.Candidates(new IrRule("R", rule.Target, IrExpr.Const(IrType.Bool, "false"), True, rule.Observed), image, ["this", "amount"]));
+    }
+
+    [TestMethod]
+    public void MethodRunsOnObjectsWithoutAConstructorAndReportsThemAfterwards()
+    {
+        var (_, image) = Rule("Box", "Link", null, True, IrObservation.Value(At(0, false, Total), IrType.Int64), IrObservation.Value(At(0, false, new IrField("N.Box", "Mode")), IrType.Int32),
+            IrObservation.Value(At(0, false, new IrField("N.Box", "Open")), IrType.Bool));
+        ObjectProber.Cell Box(string total, string next) => new("N.Box", new() { ["N.Box::<Total>k__BackingField"] = total, ["N.Box::Next"] = next, ["N.Box::Mode"] = "1", ["N.Box::Open"] = "true" });
+        var output = Run("Box", "Link", image, [new([Box("5", "null"), Box("6", "null")], ["#0", "#1"]), new([Box("5", "null")], ["#0", "null"])]);
+
+        Assert.AreEqual((true, null, "void"), (output[0].Built, output[0].Threw, output[0].Result));
+        Assert.AreEqual("#0", output[0].Objects[1].Fields["N.Box::Next"], "The same number is the same object, before and after.");
+        Assert.AreEqual("6", output[0].Objects[1].Fields["N.Box::<Total>k__BackingField"]);
+        Assert.AreEqual("1", output[0].Objects[0].Fields["N.Box::Mode"]);
+        Assert.AreEqual("true", output[0].Objects[0].Fields["N.Box::Open"]);
+        Assert.AreEqual("System.NullReferenceException", output[1].Threw);
+    }
+
+    [TestMethod]
+    public void AbstractClassIsRunWithADerivedOneAndWithoutOneNotAtAll()
+    {
+        var (_, shape) = Rule("Shape", "Get", null, True);
+        var ran = Run("Shape", "Get", shape, [new([new("N.Shape", new() { ["N.Shape::Area"] = "9" })], ["#0"])]).Single();
+        Assert.AreEqual("9", ran.Result);
+        Assert.AreEqual("N.Square", ran.Objects[0].Type);
+
+        var never = Rule("Never", "Get", null, IrExpr.Const(IrType.Bool, "false"));
+        Assert.IsFalse(Run("Never", "Get", never.Image, [new([new("N.Never", [])], ["#0"])]).Single().Built);
+        var observations = Judge("Never", "Get", never, "this");
+        Assert.IsNull(observations.Counterexample, "A method that never ran refutes nothing.");
+        Assert.AreEqual(0, observations.InDomain);
+    }
+
+    [TestMethod]
+    public void MissingLibraryEndsTheRunWithoutAResult()
+    {
+        var writer = new StringWriter();
+        string[] lines = ["[]", JsonSerializer.Serialize(new ObjectProber.Input([new("N.Box", [])], ["#0", "null"]))];
+        Assert.IsFalse(ObjectProber.RunChild(Loaded, Method("Box", "Link").MetadataToken, lines, writer, _ => true));
+        Assert.AreEqual("", writer.ToString());
+        Assert.ThrowsExactly<FormatException>(() => ObjectProber.RunChild(Loaded, Method("Box", "Link").MetadataToken, ["[\"N.Box::Gone\"]"], writer, _ => false));
+    }
+
+    [TestMethod]
+    public void FirstViolationIsReportedWithInputsResultAndChangedFields()
+    {
+        // The result is the total before the call: wrong as soon as amount is not 0.
+        var wrong = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Int64), IrExpr.Param(0, IrType.Int64));
+        var rule = Rule("Box", "Add", null, wrong, IrObservation.Value(At(0, true, Total), IrType.Int64), IrObservation.Value(At(0, false, Total), IrType.Int64));
+        var found = Judge("Box", "Add", rule, "this", "amount").Counterexample!;
+
+        CollectionAssert.Contains(found.Args.ToList(), "this = new");
+        CollectionAssert.Contains(found.Args.ToList(), "this.Total = 0", "The property, not the field behind it.");
+        Assert.IsTrue(found.Args.Any(a => a.StartsWith("amount = ", StringComparison.Ordinal) && a != "amount = 0"));
+        Assert.MatchesRegex(@"^(-?\d+), afterwards this\.Total = \1$", found.Actual);
+
+        // The right rule finds only the exception at Count == 7.
+        var right = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Int64), IrExpr.Param(0, IrType.Int64));
+        var thrown = Judge("Box", "Add", Rule("Box", "Add", null, right, IrObservation.Value(At(0, false, Total), IrType.Int64), IrObservation.Value(At(0, true, Count), IrType.Int32)), "this", "amount").Counterexample!;
+        Assert.AreEqual("throw System.ArgumentException", thrown.Actual);
+        CollectionAssert.Contains(thrown.Args.ToList(), "this.Count = 7");
+    }
+
+    [TestMethod]
+    public void HeldRuleHasNoCounterexampleAndAReturnedObjectIsNamed()
+    {
+        var same = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Bool), IrExpr.Param(0, IrType.Bool));
+        var held = Judge("Box", "Same", Rule("Box", "Same", null, same, IrObservation.Same(At(0, true), At(1, true))), "a", "b");
+        Assert.IsNull(held.Counterexample);
+        Assert.IsGreaterThan(0, held.InDomain);
+
+        var returned = Judge("Box", "Rest", Rule("Box", "Rest", null, IrExpr.Param(0, IrType.Bool), IrObservation.IsNull(At(IrPlace.ResultRoot, false)), IrObservation.IsNull(At(0, true, Next))), "this").Counterexample!;
+        Assert.AreEqual("an object of N.Box", returned.Actual);
+        CollectionAssert.Contains(returned.Args.ToList(), "this.Next = new");
+    }
+
+    [TestMethod]
+    public void ChildModeOfTheCommandLineRunsAMethodByItsToken()
+    {
+        var directory = Directory.CreateTempSubdirectory("selvage-objects").FullName;
+        try
+        {
+            var dll = Path.Combine(directory, "ProbeObjects.dll");
+            File.WriteAllBytes(dll, Image);
+            var input = Path.Combine(directory, "input.txt");
+            File.WriteAllLines(input, ["[\"N.Shape::Area\"]", JsonSerializer.Serialize(new ObjectProber.Input([new("N.Square", new() { ["N.Shape::Area"] = "3" })], ["#0"]))]);
+            using var state = new ProcessState();
+            Assert.AreEqual(0, Prober.RunChild([dll, Method("Shape", "Get").MetadataToken.ToString(System.Globalization.CultureInfo.InvariantCulture), input]), state.Error);
+            Assert.AreEqual("3", JsonSerializer.Deserialize<ObjectProber.Output>(state.Out)!.Result);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+}

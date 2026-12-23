@@ -439,7 +439,7 @@ public static class ProgramExtractor
             var contents = stores.Select(s => Cached(s.Code, s.At, instance)).Distinct().ToList();
             if (contents is not [{ } content])
             {
-                throw refused;
+                throw new Refused($"{from} makes a delegate of another type than Action, Func or one of the assembly, or one to a method of another assembly; that is outside the profile.");
             }
 
             statics[token] = new ProgramStatic(token, content.Method, content.Bound, 0, name);

@@ -297,11 +297,11 @@ namespace Selvage.Frontend.Binding
             switch (property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax())
             {
                 case PropertyDeclarationSyntax { ExpressionBody: { } arrow }:
-                    return Named(property.ContainingType, arrow.Expression);
+                    return Named(property, arrow.Expression);
 
                 case PropertyDeclarationSyntax { AccessorList: { } list } when list.Accessors.FirstOrDefault(a => a.Keyword.ValueText == "get") is { } getter
                     && (getter.Body != null || getter.ExpressionBody != null):
-                    return Named(property.ContainingType, getter.ExpressionBody?.Expression
+                    return Named(property, getter.ExpressionBody?.Expression
                         ?? (getter.Body!.Statements.Count == 1 && getter.Body.Statements[0] is ReturnStatementSyntax { Expression: { } returned } ? returned : null));
 
                 // A property of a primary constructor of a record is declared by the parameter itself.
@@ -310,15 +310,19 @@ namespace Selvage.Frontend.Binding
             }
         }
 
-        /// <summary>The instance field that <c>_name</c> or <c>this._name</c> means in this class. In a getter no local name can hide it.</summary>
-        private static IFieldSymbol? Named(INamedTypeSymbol type, ExpressionSyntax? expression)
+        /// <summary>
+        /// The instance field that <c>_name</c> or <c>this._name</c> means in this getter. No local name can hide it. A private field of a base
+        /// class is not what the name means, and a field of another type is converted on the way.
+        /// </summary>
+        private static IFieldSymbol? Named(IPropertySymbol property, ExpressionSyntax? expression)
         {
             var name = (expression is MemberAccessExpressionSyntax { Expression: ThisExpressionSyntax _ } access ? access.Name : expression) as IdentifierNameSyntax;
-            for (var at = type; name != null && at != null; at = at.BaseType)
+            for (var at = property.ContainingType; name != null && at != null; at = at.BaseType)
             {
                 if (at.GetMembers(name.Identifier.ValueText) is { Length: > 0 } members)
                 {
-                    return members[0] is IFieldSymbol { IsStatic: false, IsConst: false } field ? field : null;
+                    return members[0] is IFieldSymbol { IsStatic: false, IsConst: false } field && SymbolEqualityComparer.Default.Equals(field.Type, property.Type)
+                        && (field.DeclaredAccessibility != Accessibility.Private || SymbolEqualityComparer.Default.Equals(at, property.ContainingType)) ? field : null;
                 }
             }
 

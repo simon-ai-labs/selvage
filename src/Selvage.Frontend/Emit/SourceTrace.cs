@@ -118,7 +118,8 @@ namespace Selvage.Frontend.Emit
         /// Where the method leaves for these objects, or null if the source text does not say it clearly. The arguments begin with
         /// <c>this</c> for an instance method; their objects are changed as the method does it.
         /// </summary>
-        public Place? Leaves(IReadOnlyList<object?> arguments)
+        /// <param name="returned">Whether the method returned a value, so that it left at a return statement.</param>
+        public Place? Leaves(IReadOnlyList<object?> arguments, bool returned)
         {
             var environment = new Dictionary<ISymbol, object>(SymbolEqualityComparer.Default);
             var values = arguments.Select(FromHeap).ToList();
@@ -139,9 +140,20 @@ namespace Selvage.Frontend.Emit
             }
             catch (Stop)
             {
-                return null;
+                return returned ? OnlyReturn() : null;
             }
         }
+
+        /// <summary>The return statement of a method that has one. A method that returned left there, whatever it called before.</summary>
+        private Place? OnlyReturn()
+        {
+            var returns = Returns(body).Take(2).ToList();
+            return returns.Count == 1 ? At(returns[0].Syntax) : null;
+        }
+
+        private static IEnumerable<IOperation> Returns(IOperation operation)
+            => operation is IReturnOperation { ReturnedValue: { } } ? new[] { operation }
+                : operation is IAnonymousFunctionOperation || operation is ILocalFunctionOperation ? Enumerable.Empty<IOperation>() : operation.ChildOperations.SelectMany(Returns);
 
         /// <summary>The place of a clause for the message.</summary>
         public static Place At(Location location) => At(location.SourceTree!.GetRoot().FindNode(location.SourceSpan, getInnermostNodeForTie: true));
@@ -181,7 +193,8 @@ namespace Selvage.Frontend.Emit
 
             try
             {
-                var reached = Run(body.Operations, environment, method, 0);
+                // The clauses below speak about the parameters as passed, also if the method changes them.
+                var reached = Run(body.Operations, new Dictionary<ISymbol, object>(environment, SymbolEqualityComparer.Default), method, 0);
                 if (reached != null)
                 {
                     explanation.Return = At(reached.Syntax);
@@ -196,6 +209,8 @@ namespace Selvage.Frontend.Emit
             {
                 return explanation;
             }
+
+            explanation.Return ??= OnlyReturn();
 
             if (step != null)
             {

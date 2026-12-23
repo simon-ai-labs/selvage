@@ -224,9 +224,8 @@ public sealed class VerifyTests
     }
 
     [TestMethod]
-    [DataRow("return checked(a * a);", "a >= 0 && a <= 1000", "r == 0", "a = 1", "13,9", DisplayName = "multiplication of two variables")]
-    [DataRow("return unchecked(a + 1);", "a >= 0", "r > a", "a = 2147483647", "13,9", DisplayName = "unchecked addition")]
-    [DataRow("int s = 0; for (int i = 0; i <= a; i++) { s += i; } return s;", "a >= 0 && a <= 1000", "r == a", "a = 2", "8,23", DisplayName = "loop")]
+    [DataRow("return a <= 0 ? 0 : M(a - 1);", "a >= 0 && a <= 1000", "r == a", "a = 1", "13,9", DisplayName = "recursion")]
+    [DataRow("int s = 0; for (int i = 0; i <= a; i++) { s += i; } return s;", "a >= 0 && a <= 1000", "r == a", "a = 2", "13,61", DisplayName = "loop")]
     public async Task WrongMethodOutsideTheAutomationIsRefutedAndCheckAgrees(string body, string requires, string ensures, string input, string place)
     {
         var fixture = Fixture.Create("Uncovered", Sources.Uncovered(body, requires, ensures));
@@ -253,9 +252,31 @@ public sealed class VerifyTests
         StringAssert.Contains(DiagnosticLine(unprobed, "SEL3001"), "the automation does not cover this method yet (");
     }
 
+    /// <summary>The model of programs describes these bodies, so that a proof is tried; without the search it fails and the rule stays unproven.</summary>
     [TestMethod]
-    [DataRow("return unchecked(a + 1);", "a >= 0 && a <= 1000", "r > a", true, DisplayName = "the neighbour of the refuted methods")]
-    [DataRow("return unchecked(a + 1);", "a > 0 && a < 0", "r > a", false, DisplayName = "no input satisfies the precondition")]
+    [DataRow("return checked(a * a);", "a >= 0 && a <= 1000", "r == 0", "a = 1", DisplayName = "multiplication of two variables")]
+    [DataRow("return unchecked(a + 1);", "a >= 0", "r > a", "a = 2147483647", DisplayName = "unchecked addition")]
+    [DataRow("return Two(a) + 1;", "a >= 0 && a <= 1000", "r == a + a", "a = 0", DisplayName = "call")]
+    public async Task WrongMethodOfAProgramIsRefutedAndNeverProven(string body, string requires, string ensures, string input)
+    {
+        var fixture = Fixture.Create("Uncovered", Sources.Uncovered(body, requires, ensures, "private static int Two(int a) => a + a;"));
+
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        StringAssert.StartsWith(DiagnosticLine(run, "SEL2001"), $"{fixture.SourcePath}(13,9)");
+        StringAssert.Contains(DiagnosticLine(run, "SEL2001"), $"Input ({input})");
+
+        var outDir = fixture.NewOut("no-probe");
+        var unprobed = await fixture.RunAsync("verify", outDir, "--no-probe", "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Open, unprobed.ExitCode, unprobed.ToString());
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Unknown, rule.Status);
+        Assert.AreEqual("program", ReadEvidence(outDir, rule.Rule).Strategy);
+    }
+
+    [TestMethod]
+    [DataRow("int s = a; for (int i = 0; i < 1; i++) { s = unchecked(s + 1); } return s;", "a >= 0 && a <= 1000", "r > a", true, DisplayName = "a right method with a loop")]
+    [DataRow("int s = a; for (int i = 0; i < 1; i++) { s = unchecked(s + 1); } return s;", "a > 0 && a < 0", "r > a", false, DisplayName = "no input satisfies the precondition")]
     public async Task MethodOutsideTheAutomationWithoutACounterexampleStaysOpen(string body, string requires, string ensures, bool inDomain)
     {
         var fixture = Fixture.Create("Uncovered", Sources.Uncovered(body, requires, ensures));
@@ -300,12 +321,12 @@ public sealed class VerifyTests
         var line = DiagnosticLine(run, "SEL4010");
         StringAssert.StartsWith(line, fixture.SourcePath + "(8,23)");
         StringAssert.Contains(line, "The probe process returned 0 instead of ");
-        StringAssert.Contains(line, "No proof either: the automation does not cover this method yet (");
+        StringAssert.Contains(line, "No proof either: The method lies outside the CIL model: ");
         Assert.AreEqual(run.Out, (await fixture.RunAsync("check", outDir, "--format", "msbuild")).Out);
     }
 
     [TestMethod]
-    [DataRow("a", ExitCodes.Open, Codes.ProofOpen, DisplayName = "correct")]
+    [DataRow("a", ExitCodes.Open, Codes.UnsupportedExtraction, DisplayName = "correct")]
     [DataRow("1", ExitCodes.Refuted, Codes.Refuted, DisplayName = "wrong")]
     public async Task MethodOutsideTheAutomationBehindAStaticConstructorIsSearchedToo(string factor, int exit, string code)
     {
@@ -330,7 +351,7 @@ public sealed class VerifyTests
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
         var line = DiagnosticLine(run, "SEL1101");
         StringAssert.StartsWith(line, fixture.SourcePath + "(8,24)", "The diagnostic points at the method.");
-        StringAssert.Contains(line, "opcode 0x28");
+        StringAssert.Contains(line, "opcode 0x0F");
         var rule = E2E.ReadResult(outDir).Results.Single();
         Assert.AreEqual(ResultStatus.Unsupported, rule.Status);
         Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "hull.lean")), "There is nothing to prove.");
@@ -359,7 +380,7 @@ public sealed class VerifyTests
         var run = await fixture.RunAsync("verify", outDir, "--no-probe", "--format", "msbuild", "--assembly", "Damaged=" + damaged);
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-        StringAssert.Contains(DiagnosticLine(run, "SEL1101"), "The method has an invalid path: the instruction finds too few values on the stack (IL offset 4).");
+        StringAssert.Contains(DiagnosticLine(run, "SEL1101"), "The method Damaged.Choice::Pick has an invalid path: the instruction finds other values than it needs, or one of a type outside the profile (IL offset 4).");
         var rule = E2E.ReadResult(outDir).Results.Single();
         Assert.AreEqual(ResultStatus.Unsupported, rule.Status);
         Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "hull.lean")), "There is nothing to prove.");

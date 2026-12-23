@@ -1,0 +1,132 @@
+import Selvage.Program
+
+/-!
+# Self-tests of the model of programs (ADR-05)
+
+A small program: a class with a number and a link, a class derived from it, and methods that write fields, create
+an object, call a virtual method, and create and call a delegate. The kernel runs them, also on null and on two
+references to the same object, and `sel_program` proves rules about them. The last part shows bodies and images that
+the model refuses.
+-/
+
+namespace Selvage.Program.Examples
+open Selvage Selvage.Program
+
+def cell : Kind := .ref (some 1)
+
+/-- 20 `Pair(a, b) { a.N = 1; b.N = 2; return a.N; }`, 21 `Sub()`, 22 `virtual Id()`, 23 its override in Sub, 24 `new Sub().Id()`,
+    25 `v + v` checked, 26 a delegate to 25 called with the argument, 27 `switch`, 28 `a.Id()` on any cell. -/
+def image (entry : Nat) : Image where
+  entry := entry
+  methods := [
+    ⟨20, 1, true, false, [cell, cell], some .int64, 0, [],
+      [0x5E, 0x02, 0x17, 0x6A, 0x7D, 0x0A, 0x00, 0x00, 0x00, 0x03, 0x18, 0x6A, 0x7D, 0x0A, 0x00, 0x00, 0x00, 0x02, 0x7B, 0x0A, 0x00, 0x00, 0x00, 0x2A]⟩,
+    ⟨21, 2, false, false, [.ref (some 2)], none, 0, [], [0x1E, 0x02, 0x28, 0x1E, 0x00, 0x00, 0x00, 0x2A]⟩,
+    ⟨22, 1, false, true, [cell], some .int32, 0, [], [0x0A, 0x16, 0x2A]⟩,
+    ⟨23, 2, false, false, [.ref (some 2)], some .int32, 0, [], [0x0A, 0x1D, 0x2A]⟩,
+    ⟨24, 1, true, false, [], some .int32, 0, [], [0x2E, 0x73, 0x15, 0x00, 0x00, 0x00, 0x6F, 0x16, 0x00, 0x00, 0x00, 0x2A]⟩,
+    ⟨25, 1, true, false, [.int32], some .int32, 0, [], [0x12, 0x02, 0x02, 0xD6, 0x2A]⟩,
+    ⟨26, 1, true, false, [.int32], some .int32, 0, [],
+      [0x4E, 0x14, 0xFE, 0x06, 0x19, 0x00, 0x00, 0x00, 0x73, 0x1F, 0x00, 0x00, 0x00, 0x02, 0x6F, 0x20, 0x00, 0x00, 0x00, 0x2A]⟩,
+    ⟨27, 1, true, false, [.int32], some .int32, 0, [],
+      [0x52, 0x02, 0x45, 0x02, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x15, 0x2A, 0x1B, 0x2A, 0x1C, 0x2A]⟩,
+    ⟨28, 1, true, false, [cell], some .int32, 0, [], [0x1E, 0x02, 0x6F, 0x16, 0x00, 0x00, 0x00, 0x2A]⟩]
+  externals := [(30, .objectInit), (31, .delegateNew), (32, .delegateInvoke [.int32] (some .int32))]
+  fields := [⟨10, 1, .int64⟩, ⟨11, 1, cell⟩]
+  classes := [⟨1, [1], false⟩, ⟨2, [2, 1], true⟩]
+  overrides := [(2, 22, 23)]
+  statics := []
+
+/-- The number a run returns, or how it ends otherwise. -/
+def outcome : Res → String ⊕ Int
+  | .returned (some (.num (.i32 b))) _ => .inr b.toInt
+  | .returned (some (.num (.i64 b))) _ => .inr b.toInt
+  | .returned _ _ => .inl "returned"
+  | .threw => .inl "threw"
+  | .stuck => .inl "stuck"
+  | .outOfFuel => .inl "out of fuel"
+
+def start (i : Image) (heap : List Obj) (args : List Value) : String ⊕ Int :=
+  match (load i).bind fun p => (enter p i.entry args).map fun f => run p 40 f ⟨heap, fun _ => .ref none⟩ with
+  | some r => outcome r
+  | none => .inl "no program"
+
+/-- Two objects: one of a class the assembly does not know and that derives from class 1, and one of class 2. -/
+def heap : List Obj :=
+  [.inst none [1] fun t => if t = 11 then .ref (some 1) else .num (.i64 5), .inst (some 2) [2, 1] fun t => if t = 11 then .ref none else .num (.i64 6)]
+
+def int32 (v : Int) : Value := .num (.i32 (BitVec.ofInt 32 v))
+
+/-! ## Runs -/
+
+example : (load (image 20)).any (·.valid) = true := by decide +kernel
+
+example : start (image 20) heap [.ref (some 0), .ref (some 1)] = .inr 1 := by decide +kernel
+-- Two parameters can be the same object; the second store is then seen through the first one.
+example : start (image 20) heap [.ref (some 0), .ref (some 0)] = .inr 2 := by decide +kernel
+example : start (image 20) heap [.ref none, .ref (some 0)] = .inl "threw" := by decide +kernel
+example : start (image 20) heap [.ref (some 0), .ref none] = .inl "threw" := by decide +kernel
+-- A virtual call runs the method of the class of the object. For an object of an unknown class there is no answer.
+example : start (image 24) [] [] = .inr 7 := by decide +kernel
+example : start (image 28) heap [.ref (some 1)] = .inr 7 := by decide +kernel
+example : start (image 28) heap [.ref (some 0)] = .inl "stuck" := by decide +kernel
+example : start (image 28) heap [.ref none] = .inl "threw" := by decide +kernel
+-- A delegate runs its method; an overflow there ends the caller as well.
+example : start (image 26) [] [int32 21] = .inr 42 := by decide +kernel
+example : start (image 26) [] [int32 (2 ^ 30)] = .inl "threw" := by decide +kernel
+-- A switch reads its operand without a sign, so -1 is behind every target.
+example : (List.map (fun v => start (image 27) [] [int32 v]) [0, 1, 2, -1]) = [.inr 5, .inr 6, .inr (-1), .inr (-1)] := by decide +kernel
+-- An argument of another type does not enter the method.
+example : start (image 27) [] [.num (.i64 0)] = .inl "no program" := by decide +kernel
+
+/-! ## Proofs -/
+
+def isTrue (n : Nat) : Expr := .param n .bool
+def number (v : Int) : Expr := .const (.int32 (BitVec.ofInt 32 v))
+
+/-- Without null and without two names for one object the first field keeps its 1. -/
+def pairRule : Contract where
+  params := [cell, cell]
+  returns := some .int64
+  observe := [.isNull ⟨.arg 0, [], true⟩, .isNull ⟨.arg 1, [], true⟩, .same ⟨.arg 0, [], true⟩ ⟨.arg 1, [], true⟩, .value ⟨.arg 1, [10], false⟩ .int64]
+  requires := .binary .and false (.binary .and false (.unary .not false (isTrue 0)) (.unary .not false (isTrue 1))) (.unary .not false (isTrue 2))
+  ensures := .binary .and false (.binary .eq false (.result .int64) (.const (.int64 1))) (.binary .eq false (.param 3 .int64) (.const (.int64 2)))
+
+example : pairRule.Obligation (image 20) := by sel_program 40
+
+example : Contract.Obligation ⟨[], some .int32, [], .const (.bool true), .binary .eq false (.result .int32) (number 7)⟩ (image 24) := by
+  sel_program 40
+
+def twiceRule : Contract where
+  params := [.int32]
+  returns := some .int32
+  observe := [.value ⟨.arg 0, [], true⟩ .int32]
+  requires := .binary .and false (.binary .ge false (.param 0 .int32) (number 0)) (.binary .le false (.param 0 .int32) (number 1000))
+  ensures := .binary .ge false (.result .int32) (.param 0 .int32)
+
+example : twiceRule.Obligation (image 26) := by sel_program 40
+
+/-! ## Refused images -/
+
+def with28 (locals : List Kind) (token : Nat) (body : List Nat) : Image :=
+  { image 28 with methods := [⟨28, 1, true, false, [cell], some .int32, token, locals, body⟩] }
+
+def accepted (i : Image) : Bool := (load i).any (·.valid)
+
+-- A local variable needs its initialisation (0x10 in the header) and the signature the table describes.
+def readsLocal (flags token : Nat) : List Nat := [flags, 0x30, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, token, 0x00, 0x00, 0x11, 0x06, 0x2A]
+example : accepted (with28 [.int32] 0x11000003 (readsLocal 0x13 3)) = true := by decide +kernel
+example : accepted (with28 [.int32] 0x11000003 (readsLocal 0x03 3)) = false := by decide +kernel
+example : accepted (with28 [.int32] 0x11000003 (readsLocal 0x13 4)) = false := by decide +kernel
+example : accepted (with28 [.int64] 0x11000003 (readsLocal 0x13 3)) = false := by decide +kernel
+-- A call of a method and a field that the tables do not describe; a value where a reference is needed; the end of the body without `ret`.
+example : accepted (with28 [] 0 [0x1E, 0x02, 0x6F, 0x16, 0x00, 0x00, 0x00, 0x2A]) = false := by decide +kernel
+example : accepted (with28 [] 0 [0x1E, 0x02, 0x7B, 0x63, 0x00, 0x00, 0x00, 0x2A]) = false := by decide +kernel
+example : accepted (with28 [] 0 [0x22, 0x16, 0x7B, 0x0A, 0x00, 0x00, 0x00, 0x69, 0x2A]) = false := by decide +kernel
+example : accepted (with28 [] 0 [0x06, 0x16]) = false := by decide +kernel
+-- The table of a switch must lie inside the body.
+example : accepted (with28 [] 0 [0x1E, 0x16, 0x45, 0xFF, 0xFF, 0xFF, 0x7F, 0x2A]) = false := by decide +kernel
+-- An opcode outside the profile (0x75, isinst).
+example : accepted (with28 [] 0 [0x22, 0x02, 0x75, 0x01, 0x00, 0x00, 0x02, 0x26, 0x2A]) = false := by decide +kernel
+
+end Selvage.Program.Examples

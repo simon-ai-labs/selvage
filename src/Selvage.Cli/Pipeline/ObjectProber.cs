@@ -33,7 +33,7 @@ public static class ObjectProber
     /* The child process */
 
     /// <summary>The first line lists the fields to read afterwards, every other one is an input. False if a library is missing.</summary>
-    internal static bool RunChild(Assembly assembly, int token, string[] lines, TextWriter results, Func<Exception?, bool> lacks)
+    public static bool RunChild(Assembly assembly, int token, string[] lines, TextWriter results, Func<Exception?, bool> lacks)
     {
         var method = (MethodInfo)assembly.ManifestModule.ResolveMethod(token)!;
         var fields = JsonSerializer.Deserialize<List<string>>(lines[0])!.ToDictionary(n => n, n => FieldOf(assembly, n));
@@ -376,7 +376,7 @@ public static class ObjectProber
                 Args = input.Choices.Select(c => $"{c.Path} = {Shown(rule, trace, c.Field, c.Root, c.Value)}").ToList(),
                 Actual = call is null ? "throw " + output.Threw : Actual(rule, names, trace, call, output),
                 Source = "boundary-search",
-                Leaves = Place(trace?.Leaves(input.Arguments())),
+                Leaves = Place(trace?.Leaves(input.Arguments(), call is not null && output.Result != "void")),
                 Violated = Place(violated),
             };
             break;

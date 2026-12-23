@@ -1,0 +1,319 @@
+using System.Buffers.Binary;
+using System.Reflection;
+using System.Reflection.Emit;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using Microsoft.CodeAnalysis;
+using Selvage.Backend.Lean;
+
+namespace Selvage.Tests;
+
+/// <summary>
+/// The tables of a program and the reasons to refuse one (ADR-05). Whether the model computes what the runtime computes is shown by the
+/// end-to-end test <c>ProgramModelTests</c>; here it is what the tables contain and what never gets into them.
+/// </summary>
+[TestClass]
+public sealed class ProgramExtractorTests
+{
+    private const string Types = """
+        using System;
+        public enum Tone { Low, High }
+        public enum Wide : long { A }
+        public struct Point { public int X; }
+        public class Cell
+        {
+            public int A; public bool B; public Tone T; public Wide W; public Cell Next; public string Name; public Point P; public Func<int> F; public double D;
+            public virtual int Kind() => 1;
+            public virtual int Open() => 1;
+            public int Plain() => A;
+        }
+        public class Sub : Cell { public override int Kind() => 2; public override int Open() => Plain(); }
+        public sealed class Last : Sub { public override int Kind() => base.Kind(); }
+        public abstract class Shape { public abstract int Area(); }
+        public sealed class Square : Shape { public override int Area() => 4; }
+        public sealed class Loner { public int V; public int Get() => V; }
+        public class Generic<T> { public T V; public int Get() => 1; }
+        public interface IThing { int Do(); }
+        public delegate int Own(int a);
+        public delegate T OwnGeneric<T>(T a);
+        public class Early { static Early() { if (Environment.ProcessId < 0) throw new Exception(); } public int V; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)]
+        public class Overlap { [System.Runtime.InteropServices.FieldOffset(0)] public int A; [System.Runtime.InteropServices.FieldOffset(0)] public int B; }
+        public class Counter { public static int Total; }
+        """;
+
+    private static byte[] Compile(string members, string types = Types, OptimizationLevel optimization = OptimizationLevel.Release)
+        => TestAssemblies.Compile("Extract", $"{types}\npublic static class T {{ {members} }}\n", optimization: optimization);
+
+    private static int Token(byte[] image, string type, string method)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        return MetadataTokens.GetToken(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == type)
+            .GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == method));
+    }
+
+    private static ProgramExtraction Extract(string members, params FieldName[] named)
+    {
+        var image = Compile(members);
+        return ProgramExtractor.Extract(image, Token(image, "T", "M"), named);
+    }
+
+    private static ProgramImage Program(string members, params FieldName[] named)
+    {
+        var extraction = Extract(members, named);
+        Assert.IsNull(extraction.Unsupported);
+        return extraction.Image!;
+    }
+
+    [TestMethod]
+    public void ProgramHoldsTheMethodFirstAndEverythingItReaches()
+    {
+        var program = Program("static int Two(int a) => a + a; public static int M(Cell c, int a) { var d = new Sub(); d.A = Two(a); return d.A + c.Plain(); }");
+
+        Assert.AreEqual(program.Entry, program.Methods[0].Token);
+        CollectionAssert.AreEqual(new[] { "T::M", "Cell::Plain", "Cell::.ctor", "Sub::.ctor", "T::Two" }, program.Methods.Select(m => m.Name).ToArray());
+        CollectionAssert.AreEqual(new[] { "Cell::A" }, program.Fields.Select(f => f.Name).ToArray());
+        CollectionAssert.AreEqual(new[] { "Cell", "Sub", "T" }, program.Classes.Select(c => c.Name).Order(StringComparer.Ordinal).ToArray());
+        var (cell, sub) = (program.Classes.Single(c => c.Name == "Cell"), program.Classes.Single(c => c.Name == "Sub"));
+        CollectionAssert.AreEqual(new[] { sub.Token, cell.Token }, sub.Bases.ToArray());
+        Assert.IsFalse(sub.IsSealed);
+        CollectionAssert.AreEqual(new[] { ProgramKind.Of(cell.Token), ProgramKind.Int32 }, program.Methods[0].Parameters.ToArray());
+        Assert.AreEqual(ProgramKind.Int32, program.Methods[0].Returns);
+        Assert.AreEqual(ExternalKind.ObjectInit, program.Externals.Single().Kind);
+    }
+
+    [TestMethod]
+    public void FieldsTheContractNamesJoinTheTableWithTheirType()
+    {
+        FieldName Cell(string name) => new("Cell", name);
+        var extraction = Extract("public static int M(Cell c) => 1;", Cell("B"), Cell("T"), Cell("W"), Cell("Next"), Cell("Name"), Cell("P"), Cell("F"), Cell("D"));
+        ProgramShape Shape(string name) => extraction.Image!.Fields.Single(f => f.Token == extraction.Named[Cell(name)]).Kind.Shape;
+
+        Assert.AreEqual(ProgramShape.Bool, Shape("B"));
+        Assert.AreEqual(ProgramShape.Int32, Shape("T"));
+        Assert.AreEqual(ProgramShape.Int64, Shape("W"));
+        Assert.AreEqual(ProgramShape.Reference, Shape("Next"));
+        Assert.AreEqual(ProgramKind.Object, extraction.Image!.Fields.Single(f => f.Name == "Cell::Name").Kind);
+        Assert.AreEqual(ProgramKind.Object, extraction.Image!.Fields.Single(f => f.Name == "Cell::F").Kind);
+        Assert.AreEqual(ProgramShape.Other, Shape("P"));
+        Assert.AreEqual(ProgramShape.Other, Shape("D"));
+        Assert.AreEqual("The assembly has no field Cell::Missing, which the contract names.", Extract("public static int M(Cell c) => 1;", Cell("Missing")).Unsupported);
+    }
+
+    [TestMethod]
+    public void VirtualCallRunsTheOverrideOfEveryClassTheProgramKnowsExactly()
+    {
+        var program = Program("public static int M(bool b) { Cell c = b ? new Sub() : new Last(); return c.Kind(); }");
+        string Name(int token) => program.Methods.Single(m => m.Token == token).Name;
+        CollectionAssert.AreEquivalent(new[] { "Sub Cell::Kind Sub::Kind", "Last Cell::Kind Last::Kind" },
+            program.Overrides.Select(o => $"{program.Classes.Single(c => c.Token == o.Class).Name} {Name(o.Method)} {Name(o.Target)}").ToArray());
+
+        var isAbstract = Program("public static int M() { Shape s = new Square(); return s.Area(); }");
+        Assert.IsEmpty(isAbstract.Methods.Single(m => m.Name == "Shape::Area").Body);
+        Assert.HasCount(1, isAbstract.Overrides);
+
+        Assert.AreEqual("The method T::M calls Cell::Kind, which a derived class can override (IL offset 1).", Extract("public static int M(Cell c) => c.Kind();").Unsupported);
+        Assert.IsNull(Extract("public static int M(Loner c) => c.Get();").Unsupported, "Neighbouring case: the method is not virtual.");
+    }
+
+    [TestMethod]
+    [DataRow("public static int M(int a) { Func<int, int> f = x => x + 1; return f(a); }", true, DisplayName = "lambda without captured variables")]
+    [DataRow("static int Two(int a) => a + a; public static int M(int a) { Func<int, int> f = Two; return f(a); }", false, DisplayName = "method group")]
+    public void CacheOfADelegateIsKnownByWhatTheAssemblyStoresInIt(string members, bool bound)
+    {
+        var program = Program(members);
+        var cache = program.Statics.Single(s => s.Method != 0);
+        Assert.AreEqual(bound, cache.Bound);
+        Assert.IsTrue(program.Methods.Any(m => m.Token == cache.Method), "The method of the delegate belongs to the program.");
+        Assert.AreEqual(bound ? 1 : 0, program.Statics.Count(s => s.Class != 0));
+        CollectionAssert.IsSubsetOf(new[] { ExternalKind.DelegateNew, ExternalKind.DelegateInvoke }, program.Externals.Select(e => e.Kind).ToArray());
+    }
+
+    [TestMethod]
+    [DataRow("public static int M(int a) { Own f = x => x; return f(a); }", null, DisplayName = "own delegate type")]
+    [DataRow("public static int M(int a) { OwnGeneric<int> f = x => x; return f(a); }", "outside the profile", DisplayName = "own generic delegate type")]
+    [DataRow("public static int M(int a) { Predicate<int> f = x => x > 1; return f(a) ? 1 : 0; }", "T::M makes a delegate of another type than Action, Func or one of the assembly", DisplayName = "delegate type of another assembly")]
+    [DataRow("public static int M(int a) { Func<int, int> f = Math.Abs; return f(a); }", "or one to a method of another assembly", DisplayName = "delegate to foreign code")]
+    [DataRow("public static int M() => new Func<int>(() => 1).GetHashCode();", "is not part of the assembly", DisplayName = "another method of a delegate")]
+    [DataRow("public static int M(int a) => Counter.Total;", "T::M uses the static field Counter::Total; static fields are outside the profile.")]
+    [DataRow("public static int M(int a) => int.MaxValue.CompareTo(a);", "opcode 0x12", DisplayName = "address of a local variable")]
+    [DataRow("public static string M() => string.Empty;", "uses a static field of a generic type or of another assembly")]
+    [DataRow("static int Id<X>(int a) => a; public static int M(int a) => Id<int>(a);", "uses a generic method")]
+    [DataRow("public static int M(Generic<int> g) => g.V;", "uses a field of a generic type or of another assembly")]
+    [DataRow("public static int M(Generic<int> g) => g.Get();", "is not part of the assembly")]
+    [DataRow("public static int M(IThing g) => g.Do();", "IThing is not an ordinary class")]
+    [DataRow("public static int M(Early e) => e.V;", "Early has a static constructor; it can run before the method and can throw.")]
+    [DataRow("public static int M(Overlap o) { o.A = 1; return o.B; }", "The fields of Overlap have an explicit layout")]
+    [DataRow("public static int M(Loner o) { o.V = 1; return o.V; }", null, DisplayName = "class without fixed offsets")]
+    [DataRow("[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static int S() => 1; public static int M() => S();", "T::S is generic, synchronized")]
+    [DataRow("[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] static int S() => 1; public static int M() => S();", null)]
+    [DataRow("[System.Runtime.InteropServices.DllImport(\"x\")] static extern int S(); public static int M() => S();", "T::S has no body.")]
+    [DataRow("static int S(int a) { try { return checked(a + 1); } catch (OverflowException) { return 0; } } public static int M(int a) => S(a);", "T::S: The method has further sections (exception handlers)")]
+    [DataRow("[System.Runtime.CompilerServices.SkipLocalsInit] public static int M(int a) { int b = a + 1; if (b > 3) b = b * 2; return b + a + b; }", "SkipLocalsInit")]
+    [DataRow("public static int M(string a) => a.Length;", "T::M uses System.String::get_Length, which is not part of the assembly (IL offset 1).")]
+    [DataRow("public static object M() => \"a\";", "The method T::M uses a string (IL offset 0).")]
+    [DataRow("public static int M(int a) { if (a < 0) throw new ArgumentException(\"a\"); return a; }", null, DisplayName = "string on the way to an exception")]
+    public void WhatTheModelDoesNotDescribeIsRefusedWithTheReason(string members, string? reason)
+    {
+        var extraction = Extract(members);
+        if (reason is null)
+        {
+            Assert.IsNull(extraction.Unsupported);
+            Assert.IsNotNull(extraction.Image);
+        }
+        else
+        {
+            StringAssert.Contains(extraction.Unsupported, reason);
+            Assert.IsNull(extraction.Image, "There are no tables of a refused program.");
+        }
+    }
+
+    [TestMethod]
+    [DataRow("public static int M(int n) { var s = 0; for (var i = 0; i < n; i++) s += i; return s; }", "T::M contains a loop; loops are not covered")]
+    [DataRow("public static int M(int n) => n <= 0 ? 0 : M(n - 1);", "T::M calls T::M again before that ends; recursion is not covered")]
+    [DataRow("static int A(int n) => M(n); public static int M(int n) => n <= 0 ? 0 : A(n - 1);", "T::A calls T::M again before that ends; recursion is not covered")]
+    [DataRow("public static int M(int n) { var s = 0; if (n > 1) s++; if (n > 2) s++; if (n > 3) s++; if (n > 4) s++; if (n > 5) s++; if (n > 6) s++; if (n > 7) s++; if (n > 8) s++; if (n > 9) s++; return s; }", null, DisplayName = "512 paths")]
+    [DataRow("public static int M(int n) { var s = 0; if (n > 1) s++; if (n > 2) s++; if (n > 3) s++; if (n > 4) s++; if (n > 5) s++; if (n > 6) s++; if (n > 7) s++; if (n > 8) s++; if (n > 9) s++; if (n > 10) s++; return s; }", "the method has more than 512 paths")]
+    public void WhatTheAutomationDoesNotCoverKeepsTheTables(string members, string? reason)
+    {
+        var extraction = Extract(members);
+        Assert.IsNull(extraction.Unsupported);
+        Assert.IsNotNull(extraction.Image, "The search for counterexamples needs them.");
+        Assert.AreEqual(reason, extraction.Uncovered);
+        Assert.AreEqual(reason is null, extraction.Fuel > 0);
+    }
+
+    [TestMethod]
+    public void ModuleInitializerAndBrokenFileAreRefused()
+    {
+        var image = Compile("[System.Runtime.CompilerServices.ModuleInitializer] internal static void I() { } public static int M() => 1;");
+        Assert.AreEqual("The assembly has a module initializer; it runs before the method and can throw.", ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        StringAssert.StartsWith(ProgramExtractor.Extract([1, 2, 3], 0x06000001, []).Unsupported, "The assembly cannot be read: ");
+    }
+
+    [TestMethod]
+    public void ExplicitOverrideAndNewSlotAreNotTakenForAnOverrideByName()
+    {
+        // A method that hides the slot starts another one; the call through the base class still runs the override before it.
+        const string types = "public class A { public virtual int K() => 1; } public class B : A { public override int K() => 2; } public class C : B { public new virtual int K() => 3; } public sealed class D : C { public override int K() => 4; }";
+        var image = Compile("public static int M() { A a = new D(); return a.K(); }", types);
+        var program = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Image!;
+        Assert.AreEqual("B::K", program.Methods.Single(m => m.Token == program.Overrides.Single().Target).Name);
+
+        // A covariant result is written as an explicit override (MethodImpl).
+        const string covariant = "public class A { public virtual A K() => this; } public sealed class B : A { public override B K() => this; }";
+        image = Compile("public static A M() { A a = new B(); return a.K(); }", covariant);
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "A::K is overridden explicitly in B");
+    }
+
+    [TestMethod]
+    public void TextNamesTheTablesAndRefusesAnExtractionWithoutThem()
+    {
+        var extraction = Extract("public static int M(Cell c) { if (c == null) return 0; Func<int> f = () => 3; return c.A + f(); }");
+        var text = ProgramText.Section(extraction, "sig");
+        foreach (var part in new[] { $"\"{extraction.AssemblySha256}\"", "\"sig\"", $"entry := {ProgramText.Token(extraction.MethodToken)}", "-- T::M", "-- Cell::A", ".delegateNew", ".delegateInvoke [] (some (.int32))", ".cache", ".instance" })
+        {
+            StringAssert.Contains(text, part);
+        }
+
+        Assert.ThrowsExactly<ArgumentException>(() => ProgramText.Section(Extract("public static int M(int a) => Counter.Total;"), "sig"));
+    }
+
+    /* The decoder */
+
+    [TestMethod]
+    public void OpcodeTableAgreesWithTheRuntime()
+    {
+        var runtime = typeof(OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static).Select(f => (OpCode)f.GetValue(null)!).ToDictionary(o => (int)(ushort)o.Value);
+        foreach (var (code, name, _, _, operand) in ProgramDecoder.Opcodes)
+        {
+            Assert.AreEqual(runtime[code].Name, name);
+            var expected = runtime[code].OperandType switch
+            {
+                OperandType.InlineNone => CilOperand.None,
+                OperandType.ShortInlineVar => CilOperand.UInt8,
+                OperandType.ShortInlineBrTarget => CilOperand.ShortBranch,
+                OperandType.InlineBrTarget => CilOperand.LongBranch,
+                OperandType.InlineMethod or OperandType.InlineField or OperandType.InlineString or OperandType.InlineSwitch => CilOperand.Int32,
+                var other => throw new InvalidOperationException($"{name}: {other}"),
+            };
+            Assert.AreEqual(expected, operand, name);
+        }
+
+        Assert.IsFalse(ProgramDecoder.Opcodes.Select(o => o.Code).Intersect(CilDecoder.Opcodes.Select(o => o.Code)).Any(), "An opcode is decoded by one of the two tables.");
+    }
+
+    private static byte[] Tiny(params byte[] il) => [(byte)((il.Length << 2) | 2), .. il];
+
+    private static byte[] Fat(byte flags, int size, params byte[] il)
+    {
+        var body = new byte[12 + il.Length];
+        (body[0], body[1], body[2]) = (flags, 0x30, 3);
+        BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(4), size);
+        BinaryPrimitives.WriteInt32LittleEndian(body.AsSpan(8), 0x11000001);
+        il.CopyTo(body, 12);
+        return body;
+    }
+
+    [TestMethod]
+    public void SwitchAndLocalsAreDecoded()
+    {
+        var (code, reason) = ProgramDecoder.Decode(Tiny(0x02, 0x45, 2, 0, 0, 0, 1, 0, 0, 0, 0xFE, 0xFF, 0xFF, 0xFF, 0x2A, 0x2A), false);
+        Assert.IsNull(reason);
+        CollectionAssert.AreEqual(new[] { 15, 12 }, code!.Instructions[1].Targets.ToArray());
+        Assert.AreEqual(14, code.Instructions[1].Next);
+
+        (code, reason) = ProgramDecoder.Decode(Fat(0x13, 4, 0x02, 0x13, 0x05, 0x2A), true);
+        Assert.IsNull(reason);
+        Assert.AreEqual(3, code!.MaxStack);
+        Assert.AreEqual((ProgramOp.Stloc, 5L), (code.Instructions[1].Op, code.Instructions[1].Operand));
+        Assert.AreEqual(0x11000001, ProgramDecoder.LocalsToken(Fat(0x13, 1, 0x2A)));
+        Assert.AreEqual(0, ProgramDecoder.LocalsToken(Tiny(0x2A)));
+    }
+
+    [TestMethod]
+    public void DamagedBodiesAreRefusedWithTheReason()
+    {
+        void Refused(string reason, byte[] body, bool locals = false)
+        {
+            var (code, actual) = ProgramDecoder.Decode(body, locals);
+            Assert.IsNull(code);
+            StringAssert.Contains(actual, reason);
+        }
+
+        Refused("is empty", []);
+        Refused("names 3 bytes of code, the body has 1", [(3 << 2) | 2, 0x2A]);
+        Refused("neither tiny nor a fat one", [0x00, 0x2A]);
+        Refused("neither tiny nor a fat one", [0x13, 0x30, 0x2A]);
+        Refused("exception handlers", Fat(0x1B, 1, 0x2A));
+        Refused("SkipLocalsInit", Fat(0x03, 1, 0x2A), locals: true);
+        Assert.IsNull(ProgramDecoder.Decode(Fat(0x03, 1, 0x2A), false).Reason, "Without local variables there is nothing to initialize.");
+        Refused("names 2 bytes of code, the body has 1", Fat(0x13, 2, 0x2A));
+        Refused("opcode 0x75 at IL offset 1", Tiny(0x02, 0x75, 0, 0, 0, 0));
+        Refused("opcode 0xFE15 at IL offset 0", Tiny(0xFE, 0x15));
+        Refused("operand of 'call' at IL offset 0 is cut off", Tiny(0x28, 0, 0));
+        Refused("operand of 'switch' at IL offset 0 is cut off", Tiny(0x45, 0xFF, 0xFF, 0xFF, 0xFF));
+        Refused("operand of 'switch' at IL offset 0 is cut off", Tiny(0x45, 1));
+        Refused("jumps before the start", Tiny(0x2B, 0x80));
+        Refused("jumps before the start", Tiny(0x02, 0x45, 1, 0, 0, 0, 0, 0, 0, 0x80, 0x2A));
+    }
+
+    /// <summary>Damaged bodies that decode are refused by the check of the stack, as <c>Program.valid</c> in Lean does.</summary>
+    [TestMethod]
+    [DataRow("the stack is deeper than the method header allows", new byte[] { 0x16, 0x16, 0x16, 0x16, 0x16, 0x16, 0x16, 0x16, 0x16, 0x2A })]
+    [DataRow("no instruction starts here", new byte[] { 0x2B, 0x01, 0x2A })]
+    [DataRow("no instruction starts here", new byte[] { 0x16 }, DisplayName = "end without ret")]
+    [DataRow("finds other values than it needs", new byte[] { 0x65, 0x2A }, DisplayName = "empty stack")]
+    [DataRow("finds other values than it needs", new byte[] { 0x14, 0x2A }, DisplayName = "null as an integer")]
+    [DataRow("finds other values than it needs", new byte[] { 0x07, 0x2A }, DisplayName = "local variable that does not exist")]
+    [DataRow("different values on the stack", new byte[] { 0x02, 0x2C, 0x01, 0x16, 0x2B, 0xFE })]
+    public void StackThatDoesNotFitIsRefused(string reason, byte[] il)
+    {
+        var body = Tiny(il);
+        var code = ProgramDecoder.Decode(body, false).Code!;
+        var method = new ProgramMethod(0x06000001, 0x02000002, true, false, [ProgramKind.Int32], ProgramKind.Int32, 0, [], body, code, "T::M");
+        StringAssert.Contains(ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [], [], [], [], [])).Invalid, reason);
+    }
+}
