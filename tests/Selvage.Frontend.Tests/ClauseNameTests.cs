@@ -1,11 +1,5 @@
 extern alias analyzers;
 
-using System.Collections.Immutable;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.Diagnostics;
-using Selvage.Frontend.Binding;
-using Selvage.Frontend.Ir;
 
 namespace Selvage.Frontend.Tests;
 

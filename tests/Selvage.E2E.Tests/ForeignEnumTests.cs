@@ -1,5 +1,3 @@
-using Selvage.Evidence;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>Rules about an enum that another project of the solution declares. Its values are part of the statement, so its DLL is part of the evidence.</summary>

@@ -1,6 +1,3 @@
-using Selvage.Evidence;
-using Selvage.Frontend.Ir;
-
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>

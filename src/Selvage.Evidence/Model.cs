@@ -1,5 +1,3 @@
-using System.Text.Json.Serialization;
-
 namespace Selvage.Evidence;
 
 /// <summary>Result status of a required rule (section 18 of the implementation plan).</summary>

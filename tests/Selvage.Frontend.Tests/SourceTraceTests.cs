@@ -1,7 +1,3 @@
-using Selvage.Frontend.Emit;
-using Selvage.Frontend.Ir;
-using Microsoft.CodeAnalysis;
-
 namespace Selvage.Frontend.Tests;
 
 /// <summary>The explanation of a counterexample at the source: reached return, violated clause, expected value, action sequence.</summary>

@@ -1,6 +1,3 @@
-using Selvage.Cli.Pipeline;
-using Selvage.Evidence;
-
 namespace Selvage.E2E.Tests;
 
 /// <summary>verify against the real prover: proven, refuted and open rules, and what the run leaves on disk.</summary>

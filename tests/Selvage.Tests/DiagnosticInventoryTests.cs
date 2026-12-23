@@ -1,9 +1,3 @@
-using System.Reflection;
-using System.Text.RegularExpressions;
-using Microsoft.CodeAnalysis;
-using Selvage.Evidence;
-using Selvage.Frontend.Binding;
-
 namespace Selvage.Tests;
 
 /// <summary>
