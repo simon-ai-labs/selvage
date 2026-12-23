@@ -811,16 +811,20 @@ public static class VerifyPipeline
         };
     }
 
+    /// <summary>How often the prover is asked at most to find the paths on which a rule is open.</summary>
+    private const int PathQuestions = 32;
+
     /// <summary>
-    /// Asks the prover about the parts of an open rule one by one: whether the method returns at all, and every postcondition. The
-    /// answers only name what is open; the rule stays unproven whatever they are.
+    /// Asks the prover about the parts of an open rule one by one: whether the method returns at all, and every postcondition; and for
+    /// each open part, decision after decision, on which path. The answers only name what is open; the rule stays unproven whatever they are.
     /// </summary>
     private static async Task<OpenParts?> OpenPartsAsync(VerifyOptions o, LeanRunner runner, IrRule bound, CodeRule source, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums, string jobDirectory, CancellationToken ct)
     {
         var path = Path.Combine(jobDirectory, "part.lean");
-        async Task<bool> Shown(IrExpr ensures)
+        var questions = PathQuestions;
+        async Task<bool> Shown(IrRule part)
         {
-            if (ProofPlan.For(new IrRule(bound.Id, bound.Target, bound.Requires, ensures, bound.Observations), source, image, token, enums).Hull is not { } hull)
+            if (ProofPlan.For(part, source, image, token, enums).Hull is not { } hull)
             {
                 return false;
             }
@@ -829,20 +833,49 @@ public static class VerifyPipeline
             return (await runner.CheckAsync(o.ProofRoot, path, LeanEmitter.HullTheorem(bound.Id), ct).ConfigureAwait(false)).Value is { Report.Verified: true };
         }
 
-        try
+        IrRule Only(IrExpr ensures) => new(bound.Id, bound.Target, bound.Requires, ensures, bound.Observations);
+
+        // Every path named was asked about as it is named, so the message never claims more than the prover refused.
+        async Task<OpenPath?> PathOf(IrExpr ensures)
         {
-            if (!await Shown(IrExpr.Bool(true)).ConfigureAwait(false))
+            var at = source.Trace?.Paths(bound);
+            for (var next = at; next is not null;)
             {
-                // Without a return no postcondition could be shown either.
-                return new OpenParts(true, []);
+                at = next;
+                next = null;
+                foreach (var branch in at.Branches())
+                {
+                    if (questions-- <= 0)
+                    {
+                        break;
+                    }
+
+                    if (!await Shown(branch.Restrict(bound, ensures)).ConfigureAwait(false))
+                    {
+                        next = branch;
+                        break;
+                    }
+                }
             }
 
-            var open = new List<SourcePlace>();
+            return at is not { Steps.Count: > 0 } ? null
+                : new OpenPath(at.Steps.Select(s => new OpenStep(new SourcePlace(s.Place.File, s.Place.Line, s.Place.Column, s.Place.Text), s.Outcome)).ToList(), at.End?.Line);
+        }
+
+        try
+        {
+            if (!await Shown(Only(IrExpr.Bool(true))).ConfigureAwait(false))
+            {
+                // Without a return no postcondition could be shown either.
+                return new OpenParts(true, []) { Path = await PathOf(IrExpr.Bool(true)).ConfigureAwait(false) };
+            }
+
+            var open = new List<OpenClause>();
             foreach (var (condition, place) in source.Postconditions)
             {
-                if (source.Postconditions.Count == 1 || !await Shown(condition).ConfigureAwait(false))
+                if (source.Postconditions.Count == 1 || !await Shown(Only(condition)).ConfigureAwait(false))
                 {
-                    open.Add(new SourcePlace(place.File, place.Line, place.Column, place.Text));
+                    open.Add(new OpenClause(new SourcePlace(place.File, place.Line, place.Column, place.Text), await PathOf(condition).ConfigureAwait(false)));
                 }
             }
 

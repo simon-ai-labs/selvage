@@ -222,7 +222,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Call that is not allowed in a contract | `SEL1002` at the position in the expression |
 | Static field or other data in a contract that is neither reached from a parameter, `this` or the result nor a constant | `SEL1004` at the position in the expression |
 | No tried input satisfies the precondition | `SEL1003` |
-| Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the clauses that could not be shown, and how many inputs were tried |
+| Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the clauses that could not be shown, for each a path on which it is open (`on the path where a <= 0 is false (line 12), up to line 15`), and how many inputs were tried |
 | Clause in a branch, after other code, or in a method without `[Verify]` | `SEL1012`, `SEL1013` at the clause |
 | Required rule removed | `SEL4003`, when `selvage.required.json` names it |
 | Initial state of a workflow excluded by `Spec.State`, or a step into an excluded state | `SEL1014` at the condition, `SEL1015` at the step |
