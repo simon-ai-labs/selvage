@@ -28,6 +28,25 @@ public sealed class ObjectProberTests
                 public void Link(Box other) { other.Next = this; }
                 public static bool Same(Box a, Box b) => ReferenceEquals(a, b);
             }
+            public sealed class Line { public int Units; }
+            public static class Lines
+            {
+                public static bool Same(Line[] a, Line[] b)
+                {
+                    if (a == null || b == null) return a == b;
+                    if (a.Length != b.Length) return false;
+                    for (var i = 0; i < a.Length; i++) if (a[i] == null ? b[i] != null : b[i] == null || a[i].Units != b[i].Units) return false;
+                    return true;
+                }
+                public static bool Short(Line[] a, Line[] b)
+                {
+                    if (a == null || b == null) return a == b;
+                    if (a.Length != b.Length) return false;
+                    for (var i = 0; i < a.Length - 1; i++) if (a[i] == null ? b[i] != null : b[i] == null || a[i].Units != b[i].Units) return false;
+                    return true;
+                }
+                public static bool Clear(Line[] a, Line[] b) { a[0].Units = 0; return true; }
+            }
             public abstract class Shape { public int Area; public int Get() => Area; }
             public sealed class Square : Shape { }
             public abstract class Never { public int Area; public int Get() => Area; }
@@ -43,13 +62,13 @@ public sealed class ObjectProberTests
     private static MethodInfo Method(string type, string name) => Loaded.GetType("N." + type)!.GetMethod(name)!;
 
     private static IrSlot Slot(Type type) => type == typeof(void) ? IrSlot.Void : type == typeof(long) ? IrSlot.Of(IrType.Int64) : type == typeof(int) ? IrSlot.Of(IrType.Int32)
-        : type == typeof(bool) ? IrSlot.Of(IrType.Bool) : IrSlot.Class(type.FullName!);
+        : type == typeof(bool) ? IrSlot.Of(IrType.Bool) : type.IsArray ? IrSlot.Array(Slot(type.GetElementType()!)) : IrSlot.Class(type.FullName!);
 
     private static (IrRule Rule, ProgramImage Image) Rule(string type, string name, IrExpr? requires, IrExpr ensures, params IrObservation[] observed)
     {
         var method = Method(type, name);
         var target = new IrTarget("ProbeObjects", "N." + type, name, !method.IsStatic, method.GetParameters().Select(p => Slot(p.ParameterType)).ToList(), Slot(method.ReturnType));
-        var program = ProgramExtractor.Extract(Image, method.MetadataToken, observed.SelectMany(o => o.Places).SelectMany(p => p.Fields).Select(f => new FieldName(f.DeclaringType, f.Name)));
+        var program = ProgramExtractor.Extract(Image, method.MetadataToken, observed.Concat(observed.SelectMany(o => o.Entries)).SelectMany(o => o.Places).SelectMany(p => p.Fields).Select(f => new FieldName(f.DeclaringType, f.Name)), loops: true);
         return (new IrRule("R", target, requires, ensures, observed), program.Image!);
     }
 
@@ -171,6 +190,53 @@ public sealed class ObjectProberTests
         var returned = Judge("Box", "Rest", Rule("Box", "Rest", null, IrExpr.Param(0, IrType.Bool), IrObservation.IsNull(At(IrPlace.ResultRoot, false)), IrObservation.IsNull(At(0, true, Next))), "this").Counterexample!;
         Assert.AreEqual("an object of N.Box", returned.Actual);
         CollectionAssert.Contains(returned.Args.ToList(), "this.Next = new");
+    }
+
+    /// <summary>Two lines are the same: both null, or neither and with the same units.</summary>
+    private static (IrRule Rule, ProgramImage Image) Lines(string method)
+    {
+        IrField units = new("N.Line", "Units");
+        IrExpr Entry(int i, IrType type) => IrExpr.Param(i, type);
+        var equal = IrExpr.Cond(IrType.Bool, Entry(0, IrType.Bool), Entry(1, IrType.Bool), IrExpr.Binary(IrOp.And, IrType.Bool, false,
+            IrExpr.Unary(IrOp.Not, IrType.Bool, false, Entry(1, IrType.Bool)), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, Entry(2, IrType.Int32), Entry(3, IrType.Int32))));
+        var items = IrObservation.Items(At(0, true), At(1, true),
+            [IrObservation.IsNull(At(0, true)), IrObservation.IsNull(At(1, true)), IrObservation.Value(At(0, true, units), IrType.Int32), IrObservation.Value(At(1, true, units), IrType.Int32)], equal);
+        return Rule("Lines", method, null, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Bool), IrExpr.Param(0, IrType.Bool)), items);
+    }
+
+    [TestMethod]
+    public void ArraysAreTriedEmptyLongNullAndTwiceTheSame()
+    {
+        var (rule, image) = Lines("Same");
+        var inputs = ObjectProber.Candidates(rule, image, ["a", "b"]).Select(c => c.Input).ToList();
+        int? Length(ObjectProber.Input input, int argument) => input.Arguments[argument] == "null" ? null : input.Objects[int.Parse(input.Arguments[argument][1..], System.Globalization.CultureInfo.InvariantCulture)].Fields.Count;
+
+        CollectionAssert.AreEquivalent(new int?[] { null, 0, 1, 2, 3 }, inputs.Select(i => Length(i, 0)).Distinct().ToArray());
+        Assert.IsTrue(inputs.Exists(i => i.Arguments[0] != "null" && i.Arguments[0] == i.Arguments[1]), "Both arguments can be the same array.");
+        Assert.IsTrue(inputs.Exists(i => i.Objects.Exists(o => o.Type == "N.Line[]" && o.Fields.ContainsValue("null"))), "A missing entry.");
+        CollectionAssert.AreEqual(inputs.Select(i => JsonSerializer.Serialize(i)).Distinct().ToList(), inputs.Select(i => JsonSerializer.Serialize(i)).ToList(), "No input is tried twice.");
+    }
+
+    [TestMethod]
+    public void LoopThatStopsTooEarlyIsRefutedAndTheRightOneIsNot()
+    {
+        var held = Judge("Lines", "Same", Lines("Same"), "a", "b");
+        Assert.IsNull(held.Counterexample);
+        Assert.IsGreaterThan(0, held.InDomain);
+
+        var found = Judge("Lines", "Short", Lines("Short"), "a", "b").Counterexample!;
+        Assert.AreEqual("true", found.Actual);
+        Assert.IsTrue(found.Args.Any(a => a.StartsWith("a = new[", StringComparison.Ordinal)), string.Join(", ", found.Args));
+        Assert.IsTrue(found.Args.Any(a => a.StartsWith("b[0]", StringComparison.Ordinal)), string.Join(", ", found.Args));
+    }
+
+    [TestMethod]
+    public void EntriesOfAnArrayAreReportedAsTheMethodLeavesThem()
+    {
+        var (_, image) = Rule("Lines", "Clear", null, True, IrObservation.Value(At(0, false, new IrField("N.Line", "Units")), IrType.Int32));
+        var output = Run("Lines", "Clear", image, [new([new("N.Line[]", new() { ["0"] = "#1", ["1"] = "null" }), new("N.Line", new() { ["N.Line::Units"] = "5" })], ["#0", "null"])]).Single();
+        CollectionAssert.AreEquivalent(new Dictionary<string, string> { ["0"] = "#1", ["1"] = "null" }, output.Objects[0].Fields);
+        Assert.AreEqual("0", output.Objects[1].Fields["N.Line::Units"]);
     }
 
     [TestMethod]

@@ -269,6 +269,45 @@ public sealed class ProgramExtractorTests
         Assert.IsFalse(ProgramDecoder.Opcodes.Select(o => o.Code).Intersect(CilDecoder.Opcodes.Select(o => o.Code)).Any(), "An opcode is decoded by one of the two tables.");
     }
 
+    [TestMethod]
+    [DataRow("int[]", ProgramShape.Int32)]
+    [DataRow("long[]", ProgramShape.Int64)]
+    [DataRow("Tone[]", ProgramShape.Int32)]
+    [DataRow("Wide[]", ProgramShape.Int64)]
+    [DataRow("Loner[]", ProgramShape.Reference)]
+    [DataRow("Cell[]", null, DisplayName = "class that can have derived ones")]
+    [DataRow("bool[]", null)]
+    [DataRow("string[]", null)]
+    [DataRow("int[][]", null)]
+    [DataRow("int[,]", null)]
+    public void ArrayIsDescribedIfAllItsEntriesHaveOneKnownType(string type, ProgramShape? element)
+    {
+        var program = Program($"public static int M({type} a) => a == null ? 0 : 1;");
+        var kind = program.Methods[0].Parameters[0];
+        if (element is not { } shape)
+        {
+            Assert.AreEqual(ProgramKind.Object, kind);
+            return;
+        }
+
+        Assert.AreEqual((ProgramShape.Array, shape), (kind.Shape, kind.Element.Shape));
+        CollectionAssert.AreEqual(shape == ProgramShape.Reference ? new[] { "Loner" } : [], program.Classes.Where(c => c.Name != "T").Select(c => c.Name).ToArray(), "The class of the entries belongs to the program.");
+        StringAssert.Contains(ProgramText.Kind(kind), ".array (");
+    }
+
+    [TestMethod]
+    [DataRow("public static int M(int[] a) { var s = 0; for (var i = 0; i < a.Length; i++) s = unchecked(s + a[i]); return s; }", null)]
+    [DataRow("static int S(int[] a) { var s = 0; for (var i = 0; i < a.Length; i++) s = unchecked(s + a[i]); return s; } public static int M(int[] a) => S(a);", "T::S contains a loop; loops are not covered")]
+    [DataRow("public static int M(int[] a) => a.Length > 3 ? 1 : M(a);", "T::M calls T::M again before that ends; recursion is not covered")]
+    public void OnlyTheMethodItselfMayLoopAndOnlyIfTheContractSaysWhatTheLoopKeeps(string members, string? reason)
+    {
+        var image = Compile(members);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], loops: true);
+        Assert.IsNull(extraction.Unsupported);
+        Assert.AreEqual(reason, extraction.Uncovered);
+        Assert.IsNotNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Uncovered);
+    }
+
     private static byte[] Tiny(params byte[] il) => [(byte)((il.Length << 2) | 2), .. il];
 
     private static byte[] Fat(byte flags, int size, params byte[] il)
@@ -349,13 +388,15 @@ public sealed class ProgramExtractorTests
         byte[][] alone =
         [
             [0x25], [0x26], [0x65], [0x69], [0x6A], [0xB7], [0x7A], [0x10, 0], [0x13, 0], [0x2C, 0], [0x2D, 0], [0x2E, 0], [0x2F, 0], [0x34, 0], [0x45, 0, 0, 0, 0],
-            [0xFE, 0x01], [0xFE, 0x02], [0xFE, 0x03], [0xFE, 0x05], [0x58], [0x7B, .. token], [0x7D, .. token], [0x80, .. token], [0x28, .. token], [0x6F, .. token], [0x73, .. token],
+            [0xFE, 0x01], [0xFE, 0x02], [0xFE, 0x03], [0xFE, 0x05], [0x58], [0x8E], [0x94], [0x96], [0x9A], [0x7B, .. token], [0x7D, .. token], [0x80, .. token], [0x28, .. token], [0x6F, .. token], [0x73, .. token],
         ];
         byte[] mixed = [0x16, 0x16, 0x6A];
         byte[] nulls = [0x14, 0x14];
         var cases = alone
-            .Concat(new byte[][] { [0x58], [0xFE, 0x01], [0xFE, 0x02], [0xFE, 0x03], [0x2E, 0], [0x2F, 0], [0x34, 0] }.Select(i => (byte[])[.. mixed, .. i]))
-            .Concat(new byte[][] { [0x58], [0xFE, 0x02], [0xFE, 0x05], [0x2F, 0], [0x34, 0] }.Select(i => (byte[])[.. nulls, .. i]));
+            .Concat(new byte[][] { [0x58], [0xFE, 0x01], [0xFE, 0x02], [0xFE, 0x03], [0x2E, 0], [0x2F, 0], [0x34, 0], [0x8E], [0x94] }.Select(i => (byte[])[.. mixed, .. i]))
+            .Concat(new byte[][] { [0x58], [0xFE, 0x02], [0xFE, 0x05], [0x2F, 0], [0x34, 0], [0x94] }.Select(i => (byte[])[.. nulls, .. i]))
+            // The length is a native integer: it is converted before anything else reads it.
+            .Concat(new byte[][] { [0x2C, 0], [0x2D, 0], [0x65], [0x6A] }.Select(i => (byte[])[0x14, 0x8E, .. i]));
         foreach (var il in cases)
         {
             StackThatDoesNotFitIsRefused("finds other values than it needs", [.. il, 0x2A]);
