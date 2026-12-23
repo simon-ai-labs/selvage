@@ -46,7 +46,7 @@ second diagnostic is added.
 | SEL4001 | A verifier component is missing: the build runs with a .NET SDK older than 11 (when a `net11.0` project uses the package `Selvage.Build`, the restore of such an SDK fails first, with its own `NETSDK1045`), or Lean is not installed and could not be fetched or unpacked |
 | SEL4002 | Evidence or contract does not belong to this DLL: another hash (also with `--delivered`) or other types in the signature; an enum in the rule comes from another DLL than the one the evidence was made with; a declared DLL is missing, belongs to no required rule, differs between `--assembly` and `--delivered`, or changed while the project was read |
 | SEL4003 | A required rule from `selvage.required.json` is no longer marked in the project |
-| SEL4004 | Contract differs from the bound hash, or from the contract approved in `selvage.required.json`; the message names the clauses that are missing or new |
+| SEL4004 | Contract differs from the bound hash, or from the contract approved in `selvage.required.json`; the message names the clauses that are missing or new and says whether the new contract is weaker (with an input that shows it), at least as strong or equivalent (proven by Lean), or that this is not decided. It is an error in every case |
 | SEL4005 | Target method not found |
 | SEL4006 | Target method ambiguous |
 | SEL4007 | Original report or evidence has an unknown format, for example a failure record without a status or with the status "proven" |

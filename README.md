@@ -226,7 +226,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Clause in a branch, after other code, or in a method without `[Verify]` | `SEL1012`, `SEL1013` at the clause |
 | Required rule removed | `SEL4003`, when `selvage.required.json` names it |
 | Initial state of a workflow excluded by `Spec.State`, or a step into an excluded state | `SEL1014` at the condition, `SEL1015` at the step |
-| Approved contract changed | `SEL4004` with the clauses that are missing or new |
+| Approved contract changed | `SEL4004` with the clauses that are missing or new, and whether the contract became weaker (with an input), stronger or stayed equivalent |
 | Verification switched off in a Release build | `SEL4020` |
 | Project builds no `net11.0` | `SEL4021` |
 | Unusable argument or property, for example a timeout that is no number | `SEL4022` |

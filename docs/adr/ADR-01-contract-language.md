@@ -26,7 +26,10 @@ project against that file. `selvage approve` records the required rules in
 `selvage.required.json`; if one of them disappears, `SEL4003` blocks. Since schema 2 the file also
 records the digest and the text of every contract: a clause that is removed, narrowed or added
 blocks with `SEL4004` until the change is approved, while a change of the implementation alone keeps
-the approval. The file lies in the project, so its own change is still a matter of review. A file
+the approval. Since schema 3 it also holds the contract itself, and the message says how the new one relates to it: weaker, shown by
+an input or a result that only one of the two admits; at least as strong or equivalent, proven by Lean for every method body
+(`Selvage.Program.Refines`); or not decided. That is information for the person who approves and never an approval: the message stays an
+error. A refinement that holds only because of how two places in the objects depend on each other is not decided. The file lies in the project, so its own change is still a matter of review. A file
 with schema 1 is still read and protects only the presence of the rules; the run says so.
 
 **Unchanged.** The proof cannot choose what it shows: Selvage generates the required type from

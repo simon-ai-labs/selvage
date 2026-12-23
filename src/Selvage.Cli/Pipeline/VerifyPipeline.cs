@@ -149,13 +149,15 @@ public static class VerifyPipeline
                 Signature = r.Target.Signature,
                 Title = r.Title,
                 ContractSha256 = inputs.Contracts.Rules.TryGetValue(r.Id, out var rule) ? ApprovedContracts.Digest(rule) : null,
+                Contract = rule is null ? null : System.Text.Json.Nodes.JsonNode.Parse(ApprovedContracts.Text(rule)),
                 Clauses = inputs.Sources.TryGetValue(r.Id, out var source) ? source.Clauses : [],
             }).ToList();
         if (File.Exists(path))
         {
             // Approving again is a decision about the change, so the change is shown.
             var (previous, _) = ApprovedContracts.Read(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), path, o.Profile);
-            foreach (var change in previous is null ? [] : ApprovedContracts.Changes(previous, rules))
+            foreach (var change in previous is null ? [] : await ApprovedContracts.ChangesAsync(previous, rules, (before, now) => VerdictAsync(o, inputs.Lock, before,
+                inputs.Contracts.Rules[now.Id], inputs.Sources.GetValueOrDefault(now.Id), ct)).ConfigureAwait(false))
             {
                 o.Out.WriteLine("Selvage: newly approved: " + change);
             }
@@ -374,6 +376,9 @@ public static class VerifyPipeline
             errors.Add($"{Codes.CatalogInvalid}: The required set '{o.RequiredPath}' was not found.");
         }
 
+        var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
+        var toolLock = read.Lock;
+
         // Approved required set: a required rule that disappeared is noticed, even if the code builds, and
         // so is a contract that is no longer the approved one.
         if (o.RequiredPath is not null && File.Exists(o.RequiredPath))
@@ -395,7 +400,7 @@ public static class VerifyPipeline
 
                 if (code is not null)
                 {
-                    errors.AddRange(ApprovedContracts.Compare(required, code, Path.GetFileName(o.RequiredPath)));
+                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, Path.GetFileName(o.RequiredPath), (before, now, source) => VerdictAsync(o, toolLock, before, now, source, ct)).ConfigureAwait(false));
                     if (required.Schema == RequiredSet.LegacySchemaId)
                     {
                         o.Out.WriteLine($"Selvage: {Path.GetFileName(o.RequiredPath)} has the old schema and protects only the presence of the rules, not their contracts. Record them with 'selvage approve', see the quickstart.");
@@ -404,8 +409,6 @@ public static class VerifyPipeline
             }
         }
 
-        var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
-        var toolLock = read.Lock;
         if ((toolLock is null ? read.Message : LockProblem(toolLock)) is { } lockProblem)
         {
             errors.Add($"{Codes.ToolchainMismatch}: {lockProblem}");
@@ -424,6 +427,26 @@ public static class VerifyPipeline
         return errors.Count == 0 && catalog is not null && toolLock is not null
             ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [] }, errors)
             : (null, errors);
+    }
+
+    /// <summary>How a changed contract relates to the approved one. Without the pinned Lean only a search answers.</summary>
+    private static async Task<string> VerdictAsync(VerifyOptions o, ToolchainLock? toolLock, RequiredRule approved, IrRule current, CodeRule? source, CancellationToken ct)
+    {
+        LeanRunner? lean = null;
+        if (toolLock is not null)
+        {
+            Toolchain.UseLean(toolLock.LeanToolchain);
+            var runner = new LeanRunner(o.Lake, o.Timeout);
+            if ((await runner.ToolchainAsync(o.ProofRoot, ct).ConfigureAwait(false)).Value == toolLock.LeanToolchain
+                && (await runner.BuildLibraryAsync(o.ProofRoot, ct).ConfigureAwait(false)).Value)
+            {
+                lean = runner;
+            }
+        }
+
+        var names = (current.Target.IsInstance ? new[] { "this" } : []).Concat(source?.Trace?.ParameterNames ?? current.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
+        return await ContractComparison.VerdictAsync(ContractComparison.Recorded(approved.Contract, approved.ContractSha256!), current, names, lean, o.ProofRoot,
+            Path.Combine(ProfileDirectory(o), "comparison"), toolLock?.AllowedAxioms ?? [], ct).ConfigureAwait(false);
     }
 
     /// <summary>What makes a toolchain lock unusable for this version of Selvage, the same for doctor, verify and check.</summary>
@@ -1261,7 +1284,10 @@ public static class VerifyPipeline
 public sealed record RequiredSet
 {
     /// <summary>Since version 2 the approval binds the contract of every rule, not only its presence.</summary>
-    public const string SchemaId = "selvage.required/2";
+    public const string DigestSchemaId = "selvage.required/2";
+
+    /// <summary>Since version 3 it also holds the contract, so that a change can be judged as stronger or weaker.</summary>
+    public const string SchemaId = "selvage.required/3";
 
     /// <summary>Records only which rules exist. Still read, so that existing projects keep building.</summary>
     public const string LegacySchemaId = "selvage.required/1";
@@ -1279,6 +1305,9 @@ public sealed record RequiredRule
 
     /// <summary>Digest of target and contract without the rule ID. Required since version 2.</summary>
     public string? ContractSha256 { get; init; }
+
+    /// <summary>The contract behind the digest. It only serves the message about a change.</summary>
+    public System.Text.Json.Nodes.JsonNode? Contract { get; init; }
 
     /// <summary>The clauses as written, for the reader and for the message about a change. The digest decides.</summary>
     public List<string> Clauses { get; init; } = [];

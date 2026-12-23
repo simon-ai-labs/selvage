@@ -1,0 +1,215 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Selvage.Backend.Lean;
+using Selvage.Evidence;
+using Selvage.Frontend.Emit;
+using Selvage.Frontend.Ir;
+
+namespace Selvage.Cli.Pipeline;
+
+/// <summary>
+/// Says how a changed contract relates to the approved one. An input and a result that only one of them admits show that it became
+/// weaker; that it is at least as strong is proven by Lean for every method body (<c>Selvage.Program.Refines</c>). The answer only
+/// completes the message about the change: the contract stays unapproved whatever it is.
+/// </summary>
+public static class ContractComparison
+{
+    public const string Undecided = "Whether it is stronger or weaker is not decided";
+    private const string Space = "SelvageComparison";
+
+    /// <summary>More observations than this give too many combinations of missing places.</summary>
+    private const int MaxObservations = 6;
+
+    /// <summary>The recorded contract. Null if the text does not have the recorded digest, so that a damaged record says nothing.</summary>
+    public static IrRule? Recorded(JsonNode? contract, string digest)
+    {
+        try
+        {
+            return contract is not null && Rule(contract.AsObject()) is { } rule && ApprovedContracts.Digest(rule) == digest ? rule : null;
+        }
+        catch (Exception e) when (e is InvalidOperationException or FormatException or ArgumentException or OverflowException or KeyNotFoundException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static IrRule Rule(JsonObject o)
+    {
+        var target = o["target"]!.AsObject();
+        var signature = target["signature"]!.GetValue<string>();
+        var kinds = target["parameters"]!.AsArray().Select(p => p!.GetValue<string>());
+        var slots = kinds.Zip(Prober.TypeNames(signature), Slot).ToList();
+        var assembled = new IrTarget(target["assembly"]!.GetValue<string>(), target["type"]!.GetValue<string>(), target["method"]!.GetValue<string>(),
+            target["instance"]?.GetValue<bool>() ?? false, slots, Slot(target["returns"]!.GetValue<string>(), signature[..signature.IndexOf(' ', StringComparison.Ordinal)]));
+        return new IrRule("APPROVED", assembled, o["requires"] is { } requires ? Expr(requires) : null, Expr(o["ensures"]!), o["observe"]?.AsArray().Select(n => Observation(n!)).ToList());
+    }
+
+    private static IrSlot Slot(string kind, string name)
+        => kind == "Void" ? IrSlot.Void : kind == "Ref" ? IrSlot.Class(name) : IrSlot.Of(Enum.Parse<IrType>(kind), name);
+
+    private static IrObservation Observation(JsonNode o)
+    {
+        var places = o["p"]!.AsArray().Select(p => new IrPlace(p!["root"]!.GetValueKind() == JsonValueKind.String ? IrPlace.ResultRoot : p["root"]!.GetValue<int>(),
+            p["fields"]!.AsArray().Select(f => f!.GetValue<string>().Split("::", 2)).Select(f => new IrField(f[0], f[1])).ToList(), p["old"]!.GetValue<bool>())).ToList();
+        return o["o"]!.GetValue<string>() switch
+        {
+            "value" => IrObservation.Value(places[0], Enum.Parse<IrType>(o["t"]!.GetValue<string>())),
+            "isnull" => IrObservation.IsNull(places[0]),
+            "items" => IrObservation.Items(places[0], places[1], o["observe"]!.AsArray().Select(n => Observation(n!)).ToList(), Expr(o["equal"]!)),
+            _ => IrObservation.Same(places[0], places[1]),
+        };
+    }
+
+    private static IrExpr Expr(JsonNode e)
+    {
+        var type = Enum.Parse<IrType>(e["t"]!.GetValue<string>());
+        var children = e["a"]?.AsArray().Select(c => Expr(c!)).ToList() ?? [];
+        IrOp Op() => Enum.Parse<IrOp>(e["op"]!.GetValue<string>(), ignoreCase: true);
+        var isChecked = e["checked"]?.GetValue<bool>() ?? false;
+        return Enum.Parse<IrKind>(e["k"]!.GetValue<string>(), ignoreCase: true) switch
+        {
+            IrKind.Const => IrExpr.Const(type, e["v"]!.GetValue<string>()),
+            IrKind.Param => IrExpr.Param(e["i"]!.GetValue<int>(), type),
+            IrKind.Result => IrExpr.Result(type),
+            IrKind.Unary => IrExpr.Unary(Op(), type, isChecked, children[0]),
+            IrKind.Binary => IrExpr.Binary(Op(), type, isChecked, children[0], children[1]),
+            IrKind.Cond => IrExpr.Cond(type, children[0], children[1], children[2]),
+            _ => IrExpr.Widen(children[0]),
+        };
+    }
+
+    private static IrExpr Map(IrExpr e, Func<IrExpr, IrExpr> leaf)
+    {
+        var c = e.Children.Select(x => Map(x, leaf)).ToList();
+        return e.Kind switch
+        {
+            IrKind.Unary => IrExpr.Unary(e.Op, e.Type, e.Checked, c[0]),
+            IrKind.Binary => IrExpr.Binary(e.Op, e.Type, e.Checked, c[0], c[1]),
+            IrKind.Cond => IrExpr.Cond(e.Type, c[0], c[1], c[2]),
+            IrKind.Widen => IrExpr.Widen(c[0]),
+            _ => leaf(e),
+        };
+    }
+
+    /// <summary>Both rules with one common list of observations. Null if they are not about the same types.</summary>
+    public static (IrRule Old, IrRule New)? Aligned(IrRule old, IrRule current)
+    {
+        static string Types(IrTarget t) => t.IsInstance + string.Join(",", t.Declared.Append(t.Result).Select(s => s.Kind + " " + s.Name));
+        if (Types(old.Target) != Types(current.Target))
+        {
+            return null;
+        }
+
+        var common = old.Observed.Union(current.Observed).ToList();
+        IrRule With(IrRule rule)
+        {
+            IrExpr Moved(IrExpr e) => Map(e, n => n.Kind == IrKind.Param ? IrExpr.Param(common.IndexOf(rule.Observed[n.Index]), n.Type) : n);
+            return new IrRule(rule.Id, rule.Target, rule.Requires is null ? null : Moved(rule.Requires), Moved(rule.Ensures), common);
+        }
+
+        return (With(old), With(current));
+    }
+
+    /// <summary>An input, or an input with a result, that shows the new contract to be weaker. Objects are taken as different and not null.</summary>
+    public static string? Weaker(IrRule old, IrRule current, IReadOnlyList<string> names)
+    {
+        var observed = old.Observed;
+        IrType? result = old.Target.Result.Scalar;
+        IrExpr Closed(IrExpr e) => Map(e, n => n.Kind == IrKind.Result ? IrExpr.Param(observed.Count, n.Type) : n);
+        var clauses = new[] { old.Requires ?? IrExpr.Bool(true), current.Requires ?? IrExpr.Bool(true), current.Ensures, old.Ensures }.Select(Closed).ToList();
+        var types = observed.Select(o => o.Type).Concat(result is { } r ? [r] : Array.Empty<IrType>()).ToList();
+        var all = clauses.Aggregate((a, b) => IrExpr.Binary(IrOp.And, IrType.Bool, false, a, b));
+        var rule = new IrRule("COMPARED", new IrTarget("", "", "", types, IrType.Bool), null, all);
+        var objects = observed.Any(o => o.Kind != IrObservationKind.Value) ? " All objects the rule names exist and are different ones." : "";
+        string? promised = null;
+        foreach (var candidate in Prober.Candidates(rule, [], limit: 20_000).Where(c => observed.Select((o, i) => o.Kind == IrObservationKind.Value || c[i] == "false").All(x => x)))
+        {
+            var values = candidate.Select((v, i) => Prober.ToValue(types[i], v)).ToList();
+            bool Holds(int clause) => IrEvaluator.Evaluate(clauses[clause], values, null).IsTrue;
+            string Shown(bool before) => string.Join(", ", observed.Select((o, i) => (o, i)).Where(o => o.o.Kind == IrObservationKind.Value && IsBefore(o.o) == before)
+                .Select(o => $"{ObjectProber.Display(o.o.Place, names)}{(before ? "" : " afterwards")} = {candidate[o.i]}").Concat(!before && result is not null ? [$"result = {candidate[^1]}"] : []));
+            if (!Holds(0))
+            {
+                continue;
+            }
+
+            if (!Holds(1))
+            {
+                return $"It is weaker: the approved contract admits the input ({Shown(true)}), the new one does not.{objects}";
+            }
+
+            if (promised is null && Holds(2) && !Holds(3))
+            {
+                promised = $"It is weaker: for the input ({Shown(true)}) it admits {(Shown(false) is { Length: > 0 } outcome ? outcome : "a behaviour")}, which the approved contract does not.{objects}";
+            }
+        }
+
+        return promised;
+    }
+
+    private static bool IsBefore(IrObservation o) => o.Places.All(p => p is { Old: true, Root: not IrPlace.ResultRoot });
+
+    /// <summary>The theorem that <paramref name="stronger"/> refines <paramref name="weaker"/>. Names of classes and fields do not matter for it; they are numbered.</summary>
+    public static string Theorem(IrRule stronger, IrRule weaker)
+    {
+        var numbers = new Dictionary<string, int>(StringComparer.Ordinal);
+        string Number(string name) => (numbers.TryGetValue(name, out var n) ? n : numbers[name] = numbers.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        string Contract(IrRule rule, string name) => LeanEmitter.ProgramContract(rule, c => Number("class " + c), f => Number(f.ToString())).Replace("def contract ", $"def {name} ", StringComparison.Ordinal);
+        return new StringBuilder("-- Generated by Selvage. Do not edit and do not check in.\nimport Selvage.Program\n\nnamespace ").Append(Space).Append("\n\n")
+            .Append(Contract(stronger, "stronger")).Append('\n').Append(Contract(weaker, "weaker")).Append("\ntheorem refines : Selvage.Program.Refines stronger weaker := by\n  sel_refines\nend ").Append(Space)
+            .Append("\n\n#check (").Append(Space).Append(".refines : ").Append(Statement).Append(")\n#print axioms ").Append(Space).Append(".refines\n").ToString();
+    }
+
+    private const string Statement = $"Selvage.Program.Refines {Space}.stronger {Space}.weaker";
+
+    /// <summary>One sentence for the message about a changed contract.</summary>
+    /// <param name="lean">Runs Lean, or null where it is not available.</param>
+    public static async Task<string> VerdictAsync(IrRule? approved, IrRule current, IReadOnlyList<string> names, LeanRunner? lean, string proofRoot, string workDirectory, IReadOnlyList<string> allowedAxioms, CancellationToken ct)
+    {
+        if (approved is null)
+        {
+            return Undecided + ": the approval does not record the contract itself; the next 'selvage approve' does.";
+        }
+
+        if (Aligned(approved, current) is not var (old, now))
+        {
+            return Undecided + ": the types of the method changed as well.";
+        }
+
+        // Neither the search nor the theorem looks into the entries.
+        if (old.Observed.Any(o => o.Kind == IrObservationKind.Items))
+        {
+            return Undecided + ": it compares the entries of arrays.";
+        }
+
+        if (Weaker(old, now, names) is { } weaker)
+        {
+            return weaker;
+        }
+
+        if (lean is null || old.Observed.Count > MaxObservations)
+        {
+            return Undecided + (lean is null ? ": Lean is not available." : ".");
+        }
+
+        var directory = Directory.CreateDirectory(workDirectory).FullName;
+        async Task<bool> ProvenAsync(IrRule stronger, IrRule than)
+        {
+            var file = Path.Combine(directory, "comparison.lean");
+            await File.WriteAllTextAsync(file, Theorem(stronger, than), ct).ConfigureAwait(false);
+            try
+            {
+                return await lean.ProvesAsync(proofRoot, file, Space + ".refines", Statement, allowedAxioms, ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                File.Delete(file);
+            }
+        }
+
+        return !await ProvenAsync(now, old).ConfigureAwait(false) ? Undecided + "."
+            : await ProvenAsync(old, now).ConfigureAwait(false) ? "It is equivalent: Lean proved that each of the two implies the other."
+            : "It is at least as strong: Lean proved that every method that satisfies it also satisfies the approved one.";
+    }
+}

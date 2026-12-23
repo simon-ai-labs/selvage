@@ -106,7 +106,7 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SEL1012`, `SEL1013` an der Klausel |
 | Pflichtregel entfernt | `SEL4003`, wenn `selvage.required.json` sie nennt |
 | Startzustand eines Ablaufs von `Spec.State` ausgeschlossen, oder ein Schritt in einen ausgeschlossenen Zustand | `SEL1014` an der Bedingung, `SEL1015` am Schritt |
-| Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln |
+| Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln und der Angabe, ob der Vertrag schwaecher (mit Eingabe), staerker oder gleichwertig ist |
 | Pruefung im Release-Build abgeschaltet | `SEL4020` |
 | Projekt baut kein `net11.0` | `SEL4021` |
 | Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |

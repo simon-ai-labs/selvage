@@ -149,6 +149,54 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     }
 
     /// <summary>
+    /// Whether Lean accepts a file without an error and the file proves exactly this statement with allowed axioms only. For questions whose
+    /// answer decides no rule: every other outcome is a no.
+    /// </summary>
+    public async Task<bool> ProvesAsync(string proofRoot, string file, string theorem, string statement, IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default)
+    {
+        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), Path.GetFullPath(file)], proofRoot, ct).ConfigureAwait(false);
+        return p is { Started: true, TimedOut: false, ExitCode: 0 } && Proves(p.StandardOutput, theorem, statement, allowedAxioms);
+    }
+
+    /// <summary>The same question about the output of Lean.</summary>
+    public static bool Proves(string output, string theorem, string statement, IReadOnlyCollection<string> allowedAxioms)
+    {
+        List<JsonObject> messages;
+        try
+        {
+            messages = Messages(output);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
+        var said = messages.Where(m => Text(m, "severity") == "information").Select(m => Text(m, "data") ?? "").ToList();
+        return !messages.Exists(m => Text(m, "severity") == "error")
+            && said.Exists(d => Whitespace().Replace(d, " ") == $"{theorem} : {statement}")
+            && said.Select(d => AxiomsMessage().Match(d)).FirstOrDefault(m => m.Success && m.Groups[1].Value == theorem) is { } axioms
+            && axioms.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).All(allowedAxioms.Contains);
+    }
+
+    private static List<JsonObject> Messages(string output)
+    {
+        var messages = new List<JsonObject>();
+        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            try
+            {
+                messages.Add(JsonNode.Parse(line) as JsonObject ?? throw new FormatException("A message of Lean is not an object."));
+            }
+            catch (JsonException e)
+            {
+                throw new FormatException("A message of Lean is no JSON: " + e.Message, e);
+            }
+        }
+
+        return messages;
+    }
+
+    /// <summary>
     /// The required statement for a hull theorem, as Lean prints it with line breaks folded: the
     /// obligation of the contract about the extracted body, both from the namespace of the theorem.
     /// </summary>
@@ -184,19 +232,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         var checkLine = Number(root, "checkLine") ?? throw new FormatException("checkLine is missing.");
         var exitCode = Number(root, "exitCode") ?? throw new FormatException("exitCode is missing.");
         var output = Text(root, "output") ?? throw new FormatException("output is missing.");
-        var messages = new List<JsonObject>();
-        foreach (var line in output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            try
-            {
-                messages.Add(JsonNode.Parse(line) as JsonObject ?? throw new FormatException("A message of Lean is not an object."));
-            }
-            catch (JsonException e)
-            {
-                throw new FormatException("A message of Lean is no JSON: " + e.Message, e);
-            }
-        }
-
+        var messages = Messages(output);
         if (messages.FirstOrDefault(m => Text(m, "severity") == "error") is { } error)
         {
             var data = Text(error, "data") ?? "";

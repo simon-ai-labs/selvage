@@ -88,6 +88,8 @@ public sealed class ProgramRuleTests
         var rejected = await changed.RunAsync("verify", changed.NewOut(), "--required", required);
         Assert.AreEqual(ExitCodes.TechnicalError, rejected.ExitCode, rejected.ToString());
         StringAssert.Contains(rejected.All, Codes.ContractMismatch);
+        StringAssert.Contains(rejected.All, "It is weaker: for the input (amount = ");
+        StringAssert.Contains(rejected.All, "All objects the rule names exist and are different ones.");
     }
 
     [TestMethod]

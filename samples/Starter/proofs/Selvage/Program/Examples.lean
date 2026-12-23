@@ -218,4 +218,26 @@ example : arrays [.ref (some 0), .ref (some 0)] [(.int32, [.num (.i64 7)])] = fa
 example : arrays [.ref (some 0), .ref (some 0)] [(.int64, [.num (.i64 7)])] = false := by decide +kernel
 example : arrays [.ref (some 0), .ref (some 0)] [] = false := by decide +kernel
 
+/-! Comparing contracts: `result = a.N + 1` for `a.N > 5`, stronger and weaker. -/
+
+private def promise (pre post : Expr) : Contract := ⟨[cell], some .int64, [.value ⟨.arg 0, [10], true⟩ .int64, .value ⟨.arg 0, [10], false⟩ .int64], [], pre, post⟩
+private def least (n : Int) : Expr := .binary .gt false (.param 0 .int64) (.const (.int64 (BitVec.ofInt 64 n)))
+private def next : Expr := .binary .eq false (.result .int64) (.binary .add true (.param 0 .int64) (.const (.int64 1)))
+private def unchanged : Expr := .binary .eq false (.param 0 .int64) (.param 1 .int64)
+
+private def old : Contract := promise (least 5) next
+private def wider : Contract := promise (least 4) next
+private def stronger : Contract := promise (least 5) (.binary .and false next unchanged)
+private def readsAfter : Contract := promise (.binary .gt false (.param 1 .int64) (.const (.int64 5))) next
+example : Refines wider old := by unfold wider old promise least next; sel_refines
+example : Refines stronger old := by unfold stronger old promise least next unchanged; sel_refines
+-- The other way round something is missing.
+example : ¬ Refines old wider := fun h =>
+  absurd (h.2 [.int64 5, .int64 5] none rfl (by intro i o v ho hv; match i, ho, hv with
+    | 0, ho, hv => cases ho; cases hv; exact .inl rfl
+    | 1, ho, hv => cases ho; cases hv; exact .inl rfl) (by intro v h; cases h) (by decide +kernel)).1 (by decide +kernel)
+example : comparable readsAfter old = false := by decide +kernel
+-- Contracts about the entries of arrays are not compared.
+example : comparable (numbersRule equalNumbers) (numbersRule equalNumbers) = false := by decide +kernel
+
 end Selvage.Program.Examples
