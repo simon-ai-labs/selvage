@@ -29,7 +29,7 @@ Building the image compiles and proves the starter project; if that fails, no im
 it for the session, with the version that the project uses:
 
 ```powershell
-$tools = "$env:USERPROFILE\.nuget\packages\selvage.build\1.0.0\tools"
+$tools = "$env:USERPROFILE\.nuget\packages\selvage.build\1.0.1\tools"
 function selvage { dotnet "$tools\selvage.dll" @args }
 selvage doctor --lock "$tools\toolchain.lock.json"
 ```
@@ -40,7 +40,7 @@ In this repository it is `eng/toolchain.lock.json`.
 ## 2. New project
 
 ```powershell
-dotnet new install Selvage.Templates::1.0.0
+dotnet new install Selvage.Templates::1.0.1
 dotnet new selvage -n MyProject
 ```
 
@@ -130,5 +130,5 @@ selvage check --project MyProject.csproj --lock "$tools\toolchain.lock.json" --p
 
 The first Release build on a machine downloads and unpacks Lean. The first build of a project creates its Lean package under `proofs/` and builds the Lean library in
 it (measured on one machine: about 15 seconds). A package from before
-[ADR-04](adr/ADR-04-own-cil-model.md) or [ADR-08](adr/ADR-08-valid-paths.md) is renewed by the next build; after ADR-04 its folder `proofs/.lake/packages`
+[ADR-04](adr/ADR-04-own-cil-model.md), [ADR-08](adr/ADR-08-valid-paths.md) or [ADR-05](adr/ADR-05-objects-enums-lambdas.md), so also one of version `1.0.0`, is renewed by the next build; after ADR-04 its folder `proofs/.lake/packages`
 and the LeanCIL files under `~/.sizzle` (`LeanCIL`, `cache`; the directory from before the project was called Selvage) are no longer used and can be deleted.

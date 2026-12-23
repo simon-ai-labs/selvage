@@ -55,7 +55,7 @@ public bool TryWithdraw(long amount)
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
 
-State: version `1.0.0`, without a review by an outside party. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+State: version `1.0.1`, without a review by an outside party. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
 ## Setup
 
@@ -93,7 +93,7 @@ The first build of a project builds the Lean library in its `proofs` folder (mea
 ### New project
 
 ```powershell
-dotnet new install Selvage.Templates::1.0.0
+dotnet new install Selvage.Templates::1.0.1
 dotnet new selvage -n MyProject
 ```
 

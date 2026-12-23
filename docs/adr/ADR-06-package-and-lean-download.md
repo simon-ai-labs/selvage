@@ -28,4 +28,4 @@ verification compares the version Lean reports with the lock (`SEL4009`).
   several target frameworks only the `net11.0` assembly is verified.
 - The first Release build needs the network, or the archive as a file (`SelvageLeanArchive`).
 - The toolchain lock names archives for Windows and Linux on x64. Elsewhere Lean has to come from elan.
-- The package name `Selvage` belongs to somebody else on nuget.org.
+- The package is called `Selvage.Build`. The earlier name `Sizzle` belongs to a JavaScript library of somebody else on nuget.org.

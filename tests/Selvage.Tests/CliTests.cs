@@ -1122,6 +1122,9 @@ public sealed class DoctorTests
                 "  MISSING  Selvage library with the CIL model present (otherwise: 'selvage init')", "A library from before the path check is outdated.");
             Directory.CreateDirectory(Path.Combine(proofs, "Selvage", "Cil"));
             File.WriteAllText(Path.Combine(proofs, "Selvage", "Cil", "Paths.lean"), "");
+            CollectionAssert.Contains(Doctor(tool, throughEnvironment: false, "--proofs", proofs).Lines,
+                "  MISSING  Selvage library with the CIL model present (otherwise: 'selvage init')", "A library from before the program model, as in version 1.0.0, is outdated.");
+            File.WriteAllText(Path.Combine(proofs, "Selvage", "Program.lean"), "");
             var complete = Doctor(tool, throughEnvironment: false, "--proofs", proofs).Lines;
             CollectionAssert.Contains(complete, "  ok       proofs/lakefile.toml present");
             CollectionAssert.Contains(complete, "  ok       Selvage library with the CIL model present (otherwise: 'selvage init')");

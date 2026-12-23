@@ -105,6 +105,50 @@ public sealed class BuildTests
         Assert.HasCount(2, digests);
     }
 
+    /// <summary>A project that was proven with version 1.0.0 has a library without the program model; the next build brings it up to date.</summary>
+    [TestMethod]
+    public async Task LibraryOfAnEarlierVersionIsRenewedByTheBuild()
+    {
+        var fixture = Create("""
+            using Selvage;
+
+            public sealed class Account
+            {
+                private long _balance;
+
+                [Verify]
+                public void Clear()
+                {
+                    Spec.Ensures(() => _balance == 0L);
+                    _balance = 0L;
+                }
+            }
+            """);
+        var earlier = E2E.NewLibrary();
+        Directory.Delete(Path.Combine(earlier, "Selvage", "Program"), recursive: true);
+        File.Delete(Path.Combine(earlier, "Selvage", "Program.lean"));
+        var root = Path.Combine(earlier, "Selvage.lean");
+        File.WriteAllLines(root, File.ReadAllLines(root).Where(l => !l.StartsWith("import Selvage.Program", StringComparison.Ordinal)));
+        var proofs = Path.Combine(fixture.Directory, "proofs");
+        var init = await Cli.RunAsync("init", "--proofs", proofs, "--name", "Delivery", "--lock", E2E.LockPath, "--library", earlier);
+        Assert.AreEqual(0, init.ExitCode, init.ToString());
+
+        // The tool finds the library of its own version next to itself, as in the package.
+        var package = E2E.NewDirectory("package");
+        E2E.CopyTree(AppContext.BaseDirectory, Path.Combine(package, "tools"), _ => true);
+        E2E.CopyTree(E2E.NewLibrary(), Path.Combine(package, "lean"), _ => true);
+        var project = File.ReadAllText(fixture.ProjectPath);
+        File.WriteAllText(fixture.ProjectPath, project
+            .Replace(Path.Combine(AppContext.BaseDirectory, "selvage.dll"), Path.Combine(package, "tools", "selvage.dll"), StringComparison.Ordinal)
+            .Replace($"<SelvageProofs>{E2E.ProofRoot}</SelvageProofs>", $"<SelvageProofs>{proofs}</SelvageProofs>", StringComparison.Ordinal));
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(OutDir(fixture)).Results.Single().Status);
+        Assert.IsTrue(File.Exists(Path.Combine(proofs, "Selvage", "Program.lean")));
+    }
+
     /// <summary>A handwritten rule next to the one a source generator adds.</summary>
     private const string First = """
         using Selvage;

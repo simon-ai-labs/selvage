@@ -104,9 +104,9 @@
   </Target>
 
   <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Selvage library), and
-       renews a package from before ADR-04 or ADR-08, recognisable by the missing CIL model or path check: the
-       proofs of this version need both. -->
-  <Target Name="SelvageInit" BeforeTargets="SelvageVerify" DependsOnTargets="SelvageSetup" Condition="!Exists('$(SelvageProofs)/lakefile.toml') Or !Exists('$(SelvageProofs)/Selvage/Cil.lean') Or !Exists('$(SelvageProofs)/Selvage/Cil/Paths.lean')">
+       renews a package from before ADR-04, ADR-08 or ADR-05, recognisable by the missing CIL model, path check or
+       program model: the proofs of this version need all three. -->
+  <Target Name="SelvageInit" BeforeTargets="SelvageVerify" DependsOnTargets="SelvageSetup" Condition="!Exists('$(SelvageProofs)/lakefile.toml') Or !Exists('$(SelvageProofs)/Selvage/Cil.lean') Or !Exists('$(SelvageProofs)/Selvage/Cil/Paths.lean') Or !Exists('$(SelvageProofs)/Selvage/Program.lean')">
     <Exec Command="$(SelvageCommand) init --proofs &quot;$(SelvageProofs)&quot; --name &quot;$(AssemblyName)&quot; --lock &quot;$(SelvageLock)&quot;" />
   </Target>
 </Project>
