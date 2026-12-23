@@ -66,6 +66,14 @@ is outside the profile and ends as an open result, never as a proof.
 
 **Extended by [ADR-08](ADR-08-valid-paths.md):** the obligation also asks that every path of the method is valid code.
 
+**Sources of the model.** ECMA-335, Partition II and III, together with the
+[addendum](https://github.com/dotnet/runtime/blob/9ab2f025191d4acbd4be4b390ee2054933a535a0/docs/design/specs/Ecma-335-Augments.md)
+in which the .NET runtime maintains corrections to it. For the model three of its sections matter: backward branch constraints
+(what the stack may hold after an unconditional branch), module initializers (code that runs before the method) and
+unsigned conversion with overflow detection. Where the two differ, the addendum describes what the runtime does. That a `bool` is 0
+or 1 is a convention of the C# compiler, not of ECMA-335
+([Boolean Representation](https://github.com/dotnet/roslyn/blob/41e834187be12e62d01cfc2255765abbf8ab36b7/docs/compilers/Boolean%20Representation.md)).
+
 ## Trust base after the change
 
 1. Lean 4 `v4.37.1`, its kernel and the three allowed axioms (unchanged).
@@ -128,7 +136,8 @@ Each step leaves the build and the unit tests green.
   and `kernelReplayed` became `kernelChecked`. LeanCIL replayed the finished proof through the
   kernel in a second pass; now the kernel checks it once, when Lean checks the proof file.
   Later, `selvage.evidence/3` added the .NET SDK ([ADR-03](ADR-03-release.md)), and `selvage.evidence/4` with
-  `selvage.result/4` the run a kept proof comes from ([ADR-09](ADR-09-reuse-of-proofs.md)).
+  `selvage.result/4` the run a kept proof comes from ([ADR-09](ADR-09-reuse-of-proofs.md)),
+  and version 5 of both the answer of a second kernel ([ADR-11](ADR-11-second-kernel.md)).
 - **Place of the proof file.** Lean checks `hull.lean` in the output directory of the run. The proof package
   is shared by simultaneous builds; a file there could be overwritten between writing and checking.
 - **Statement.** The comparison requires the printed type of the theorem to be exactly the
