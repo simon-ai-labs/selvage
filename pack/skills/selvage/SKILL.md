@@ -50,8 +50,8 @@ public async Task<bool> PayAsync(Guid id, long amount)
 | | Works | Does not work |
 |---|---|---|
 | Parameters and result | `bool`, `int`, `long`, enums over `int` or `long`, classes and records of the same assembly | `string`, `decimal`, `double`, `DateTime`, `Guid`, structs, interfaces, `Func`, enums of .NET itself |
-| Collections | array parameters, only to compare two with `Spec.SameValues` | everything else about arrays, `List<T>`, LINQ |
-| Body | `+ - *`, comparisons, `if`, `switch`, `?:`, local variables, fields, `new`, lambdas made in the method, calls to methods of the same assembly | `/`, `%`, loops (except comparing two arrays), recursion, `try`, calls into .NET, static fields, exceptions as a result |
+| Collections | two array or two `List<T>` parameters, only to compare them with `Spec.SameValues` or `Spec.SameValuesInAnyOrder`: with an index, or with `SequenceEqual` and a comparer made by `EqualityComparer<T>.Create` | everything else about arrays, `List<T>` and LINQ, also `foreach` over a list |
+| Body | `+ - *`, comparisons, `if`, `switch`, `?:`, local variables, fields, `new`, lambdas made in the method, calls to methods of the same assembly | `/`, `%`, loops (except comparing two arrays or lists), recursion, `try`, other calls into .NET, static fields, exceptions as a result |
 | Method | static or instance, at most 5 parameters | generic, method of a struct; static on values: `private` or without parameters |
 
 Represent money as `long` in the smallest unit and time as `long`. Where a value cannot be expressed, compute it
@@ -83,7 +83,8 @@ public static bool MayPay(long total, long paid, long amount)
 | `Spec.Ensures((T result) => condition)` | what must hold afterwards; several are allowed. `T` is exactly the return type |
 | `Spec.Ensures(() => condition)` | the same for `void` |
 | `Spec.Old(value)` | in `Ensures`: the fields named in it as they were before the call |
-| `Spec.SameValues(a, b)` | all stored fields agree; for two array parameters every entry |
+| `Spec.SameValues(a, b)` | all stored fields agree; for two array or list parameters every entry, in order |
+| `Spec.SameValuesInAnyOrder(a, b)` | for two array or list parameters: the same entries, each equally often |
 
 A condition may use `+ - *`, comparisons, `&& || ! ?:`, literals, constants, enum members, parameters, the result,
 their fields, comparison with `null` (`a == null`, `a is null`, `a is not null`) and `ReferenceEquals`. Nothing else: no
