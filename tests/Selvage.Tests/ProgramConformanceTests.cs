@@ -44,7 +44,7 @@ public sealed partial class ProgramConformanceTests
     [DataRow("Conformance.lean", 14, 203, true, DisplayName = "our own cases, optimised code")]
     public void RuntimeGivesTheRecordedResults(string file, int tables, int cases, bool optimised)
     {
-        var all = Table().Matches(File.ReadAllText(Path.Combine(Repo.Root, "proofs", "Selvage", "Program", file)).ReplaceLineEndings("\n"));
+        var all = Table().Matches(File.ReadAllText(Path.Combine(Repo.Root, "proofs", "Selvage", "Program", Path.GetFileName(file))).ReplaceLineEndings("\n"));
         Assert.HasCount(tables, all);
         var wrong = new List<string>();
         var read = 0;
