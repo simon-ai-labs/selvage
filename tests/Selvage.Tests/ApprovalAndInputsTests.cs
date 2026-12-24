@@ -66,6 +66,28 @@ public sealed class ApprovalAndInputsTests
     }
 
     [TestMethod]
+    public void RulesThatNobodyApprovedYetAreNamedAndNotCountedAsApproved()
+    {
+        static CatalogRule Rule(string id, string signature) => new() { Id = id, Title = "Title of " + id, Target = new CatalogTarget { Signature = signature } };
+        var catalog = new Catalog { Rules = [Rule("A1", "S1"), Rule("A2", "S2"), Rule("A3", "S3")] };
+        var result = new ResultDocument { Results = [new RuleResult { Rule = "A1" }, new RuleResult { Rule = "A2" }] };
+        // The signature decides, not the ID. A3 is a rule of the catalog, but none of this result.
+        var some = new RequiredSet { Rules = [new RequiredRule { Id = "A2", Signature = "S1" }] };
+        var all = new RequiredSet { Rules = [.. some.Rules, new RequiredRule { Id = "X", Signature = "S2" }] };
+
+        CollectionAssert.AreEqual(new[] { "Title of A2" }, ApprovedContracts.NotYetApproved(some, catalog, result));
+        Assert.IsEmpty(ApprovedContracts.NotYetApproved(all, catalog, result));
+    }
+
+    [TestMethod]
+    [DataRow(1, null, "1 rule proven.")]
+    [DataRow(25, 0, "25 rules proven, all approved in f.json.")]
+    [DataRow(25, 6, "25 rules proven, 19 of them approved in f.json.")]
+    [DataRow(1, 1, "1 rule proven, 0 of them approved in f.json.")]
+    public void SummaryCountsTheApprovedRules(int proven, int? open, string expected)
+        => Assert.AreEqual(expected, ApprovedContracts.Summary(proven, open, "f.json"));
+
+    [TestMethod]
     public void CompilerInputsMustBeCompleteAndExist()
     {
         var directory = Directory.CreateTempSubdirectory("selvage-inputs-").FullName;

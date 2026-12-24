@@ -9,4 +9,13 @@
     <None Include="Sdk\**" Pack="true" PackagePath="Sdk" />
   </ItemGroup>
   <Import Project="..\Contents.targets" />
+  <!-- The version of the checkout stays the same between two changes, and NuGet does not look again at a package it already holds in that
+       version. So the copy of the last build goes, and the samples get this package. A published version never has the suffix. -->
+  <Target Name="_ForgetEarlierPackage" AfterTargets="Pack" Condition="$(Version.EndsWith('-dev'))">
+    <ItemGroup>
+      <_EarlierPackage Include="$(NuGetPackageRoot)selvage.sdk/$(Version)" Condition="'$(NuGetPackageRoot)' != ''" />
+      <_EarlierPackage Include="$(RepoRoot)artifacts/reconciliation-packages/selvage.sdk/$(Version)" />
+    </ItemGroup>
+    <RemoveDir Directories="@(_EarlierPackage)" />
+  </Target>
 </Project>

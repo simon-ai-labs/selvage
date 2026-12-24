@@ -68,6 +68,7 @@ Programs	System.Int32 Programs.Locals::DaysIn(System.Int32,System.Boolean)	prove
 Programs	System.Int64 Programs.Prices::Discounted(System.Int64,System.Int64)	proven	-	-
 Programs	System.Int64 Programs.Money::Fourfold(System.Int64)	proven	-	-
 Programs	System.Int32 Programs.Locals::Grade(System.Int32)	proven	-	-
+Programs	System.Int64 Programs.Prices::Line(System.Boolean,System.Int64,System.Int64)	proven	-	-
 Programs	System.Void Programs.Account::Lock()	proven	-	-
 Programs	System.Boolean Programs.Account::MayWithdraw(System.Int64)	proven	-	-
 Programs	System.Void Programs.Account::MoveTo(Programs.Account,System.Int64)	proven	-	-
@@ -160,6 +161,7 @@ Refuted	System.Int32 Programs.Locals::DaysIn(System.Int32,System.Boolean)	refute
 Refuted	System.Int64 Programs.Prices::Discounted(System.Int64,System.Int64)	refuted	Prices.cs:35	price = 0, discount = 1
 Refuted	System.Int64 Programs.Money::Fourfold(System.Int64)	refuted	Money.cs:50	cents = 1
 Refuted	System.Int32 Programs.Locals::Grade(System.Int32)	refuted	Locals.cs:87	points = 90
+Refuted	System.Int64 Programs.Prices::Line(System.Boolean,System.Int64,System.Int64)	refuted	Prices.cs:97	known = false, price = -9223372036854775808, count = -9223372036854775808
 Refuted	System.Void Programs.Account::Lock()	refuted	Account.cs:52	this = new, this._balance = 1, this._locked = false
 Refuted	System.Boolean Programs.Account::MayWithdraw(System.Int64)	refuted	Account.cs:24	this = new, this._balance = 0, this._locked = false, this.Limit = 0, amount = 0
 Refuted	System.Void Programs.Account::MoveTo(Programs.Account,System.Int64)	refuted	Account.cs:65	this = new, this._balance = 1, other = new, other._balance = 1, amount = 1

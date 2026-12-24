@@ -76,6 +76,8 @@ with every method, constructor, override and lambda it can reach in the same ass
   sums as factors, `q * b <= a < q * b + b` for a quotient with `a >= 0` and `b >= 1`, and for `&` that the result does not exceed an operand and
   that disjoint bits add up. `sel_ranges` removes a wrap whose operand provably stays in range. Both only add proven
   hypotheses or rewrite by theorems, so they can leave a goal open and never close a wrong one.
+  A choice (`known ? price : 7`) inside such a term is hidden from `omega`, so `sel_choices` takes at most four of them apart per path and decides
+  each case by itself. A quotient whose divisor becomes a constant only then stays open.
 - **Strategy.** Finite cases keep the strategies `bool-cases` and `transition-cases` of ADR-04. If the types and the precondition
   leave at most 256 inputs of a static method on numbers, `small-range` runs the program in the kernel for each of them
   (`Selvage.Program.byCases`). Lean computes the ranges from the precondition itself (`span`), and `run_free` shows that a program without

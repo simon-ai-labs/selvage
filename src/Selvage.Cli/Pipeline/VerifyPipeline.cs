@@ -316,6 +316,9 @@ public static class VerifyPipeline
 
         /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name. From a contract project it holds for every assembly.</summary>
         public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
+
+        /// <summary>The approved required set, null without <c>--required</c>.</summary>
+        public RequiredSet? Approved { get; init; }
     }
 
     /// <param name="mayBuild">False for a decision about an existing delivery: then no project is built.</param>
@@ -371,12 +374,14 @@ public static class VerifyPipeline
 
         var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
         var toolLock = read.Lock;
+        RequiredSet? approved = null;
 
         // Approved required set: a required rule that disappeared is noticed, even if the code builds, and
         // so is a contract that is no longer the approved one.
         if (o.RequiredPath is not null && File.Exists(o.RequiredPath))
         {
             var (required, problem) = ApprovedContracts.Read(await File.ReadAllTextAsync(o.RequiredPath, ct).ConfigureAwait(false), o.RequiredPath, o.Profile);
+            approved = required;
             if (required is null)
             {
                 errors.Add(problem!);
@@ -418,7 +423,7 @@ public static class VerifyPipeline
         }
 
         return errors.Count == 0 && catalog is not null && toolLock is not null
-            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [] }, errors)
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Approved = approved }, errors)
             : (null, errors);
     }
 
@@ -1229,6 +1234,11 @@ public static class VerifyPipeline
             result.Notes.Add("No approved rules are recorded (selvage.required.json), so a removed [Verify] or a rule changed together with the code is not noticed. Record them with 'selvage approve', see the quickstart.");
         }
 
+        if (result.Released && inputs.Approved is { } approved && ApprovedContracts.NotYetApproved(approved, inputs.Catalog, result) is { Count: > 0 } open)
+        {
+            result.Notes.Add($"Not approved yet in {Path.GetFileName(o.RequiredPath)}: {string.Join(", ", open)}. That such a rule is removed or changed together with the code is not noticed. Record it with 'selvage approve'.");
+        }
+
         Directory.CreateDirectory(directory);
         await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result), ct).ConfigureAwait(false);
@@ -1405,7 +1415,7 @@ public static class VerifyPipeline
         WriteLoadErrors(o, result.Problems);
         if (result.Released)
         {
-            o.Out.WriteLine($"Selvage: {result.Results.Count} {(result.Results.Count == 1 ? "rule" : "rules")} proven" + (o.RequiredPath is null ? "." : $", all approved in {Path.GetFileName(o.RequiredPath)}."));
+            o.Out.WriteLine("Selvage: " + ApprovedContracts.Summary(result.Results.Count, inputs.Approved is { } approved ? ApprovedContracts.NotYetApproved(approved, inputs.Catalog, result).Count : null, Path.GetFileName(o.RequiredPath)));
         }
 
         foreach (var note in result.Notes)

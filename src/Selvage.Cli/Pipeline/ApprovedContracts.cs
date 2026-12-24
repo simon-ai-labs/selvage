@@ -96,6 +96,24 @@ public static class ApprovedContracts
         return changes;
     }
 
+    /// <summary>The methods of a result that the approved set does not name. They are recognised by their signature; the title is for people.</summary>
+    public static List<string> NotYetApproved(RequiredSet approved, Catalog catalog, ResultDocument result)
+    {
+        var signatures = approved.Rules.Select(r => r.Signature).ToHashSet(StringComparer.Ordinal);
+        var rules = result.Results.Select(r => r.Rule).ToHashSet(StringComparer.Ordinal);
+        return [.. catalog.Rules.Where(r => rules.Contains(r.Id) && !signatures.Contains(r.Target.Signature)).Select(r => r.Title)];
+    }
+
+    /// <summary>The line about a release.</summary>
+    /// <param name="open">How many of the proven rules the approved set does not name, null without such a set.</param>
+    public static string Summary(int proven, int? open, string? file)
+        => $"{proven} {(proven == 1 ? "rule" : "rules")} proven" + open switch
+        {
+            null => ".",
+            0 => $", all approved in {file}.",
+            { } missing => $", {proven - missing} of them approved in {file}.",
+        };
+
     private static string Difference(IReadOnlyList<string> approved, IReadOnlyList<string> current)
     {
         var removed = approved.Except(current, StringComparer.Ordinal).ToList();

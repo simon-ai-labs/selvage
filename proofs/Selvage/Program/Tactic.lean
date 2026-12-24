@@ -610,23 +610,54 @@ macro "sel_split" : tactic => `(tactic| (
   try sel_unknowns
   sel_paths))
 
-/-- One path that `omega` alone does not decide. -/
+/-- One path, by what is known about its products, quotients and common digits. -/
+macro "sel_by_facts" : tactic => `(tactic| (
+  apply Classical.byContradiction
+  intro _
+  sel_facts
+  first
+    | omega
+    -- A second round: what simplified the operands of a quotient lets the quotient itself be simplified.
+    | (sel_quotients
+       try sel_ranges at *
+       try sel_ranges at *
+       all_goals (
+         sel_facts
+         omega))))
+
+/-- More choices than this are not taken apart: each one doubles the paths. -/
+private def mostChoices := 4
+
+/-- Takes the choices apart that stand in a product, a quotient or common digits and that the path does not decide. `omega` splits the
+    others itself, but these terms are names for it. Fails if there is none. -/
+elab "sel_choices" : tactic => do
+  let rec go : Nat → TacticM Unit
+    | 0 => withMainContext do
+      if (← openChoice).isSome then throwError "too many choices"
+    | left + 1 => withMainContext do
+      let some c ← openChoice | return
+      let c ← Term.exprToSyntax c
+      evalTactic (← `(tactic| (by_cases _h : $c) <;> try sel_ranges at *))
+      let mut rest := []
+      for g in ← getUnsolvedGoals do
+        setGoals [g]
+        go left
+        rest := rest ++ (← getUnsolvedGoals)
+      setGoals rest
+  unless (← openChoice).isSome do throwError "no choice"
+  go mostChoices
+
+/-- One path that `omega` alone does not decide. What `sel_ranges` simplifies can already be the whole goal, so nothing after it may ask for one. -/
 macro "sel_harder" : tactic => `(tactic| (
   sel_kept
   try sel_ranges at *
-  first
+  all_goals first
     | omega
-    | (apply Classical.byContradiction
-       intro _
-       sel_facts
-       first
+    | sel_by_facts
+    | (sel_choices
+       all_goals first
          | omega
-         -- A second round: what simplified the operands of a quotient lets the quotient itself be simplified.
-         | (sel_quotients
-            try sel_ranges at *
-            try sel_ranges at *
-            sel_facts
-            omega))))
+         | sel_by_facts)))
 
 /-- Decides every path it can; the others stay as open goals. -/
 macro "sel_terms" : tactic => `(tactic| (

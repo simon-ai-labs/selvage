@@ -85,4 +85,18 @@ public static class Prices
         return twice(value);
 #endif
     }
+
+    // 21 · A product whose factor depends on a condition.
+    [Verify]
+    public static long Line(bool known, long price, long count)
+    {
+        Spec.Ensures((long r) => r == (known ? price : 7L) * count);
+
+#if REFUTED
+        // Broken variant: another price for an unknown article than the contract promises.
+        return (known ? price : 8L) * count;
+#else
+        return (known ? price : 7L) * count;
+#endif
+    }
 }
