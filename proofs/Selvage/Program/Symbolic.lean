@@ -350,6 +350,37 @@ def readOld (l : Loc) (f : Field) (writes : List (Loc × Nat × SVal)) (w : SWor
       else branch (.eq (.addr l') (.addr l)) w fun b w => if b then k v w else readOld l f rest w k
     else readOld l f rest w k
 
+/-- The object of a reference from before the call is of this class; `Term.field` with the token of a class, see `Env.slot`. -/
+def ofClass (l : Loc) (cls : Nat) : Term := .eq (.field l cls) (.lit 1)
+
+/-- The class of the reference `l`, declared as `c`, has the fields of `owner`: by its declaration, or because the run has tested it. -/
+def hasFieldsOf (w : SWorld) (l : Loc) (c : Class) (owner : Nat) : Bool :=
+  c.bases.contains owner || ((i.field owner).isNone && lookup w.path (ofClass l owner) == some true)
+
+/-- `isinst`: the reference itself if the object is of this class, otherwise null. -/
+def isinstVC (v : SVal) (cls : Nat) (w : SWorld) (k : SVal → SWorld → VC) : VC :=
+  match v with
+  | .null => k .null w
+  | .new n => match w.news[n]? with
+    | some (.inst c _) => k (if c.bases.contains cls then .new n else .null) w
+    | _ => .fail
+  | .loc l => match (locClass i params l).bind i.cls with
+    | some c => if c.bases.contains cls then k (.loc l) w
+      else if (i.field cls).isNone then
+        branch (isNull l) w fun b w => if b then k .null w else
+          branch (ofClass l cls) w fun b w => k (if b then .loc l else .null) w
+      else .fail
+    | none => .fail
+  | _ => .fail
+
+/-- `castclass`: what `isinst` leaves, and it is null only for a null reference. -/
+def castVC (v : SVal) (cls : Nat) (w : SWorld) (k : SVal → SWorld → VC) : VC :=
+  isinstVC i params v cls w fun u w => match u, v with
+    | .null, .null => k .null w
+    | .null, .loc l => need (isNull l) (k .null w)
+    | .null, _ => .fail
+    | u, _ => k u w
+
 /-- Reads a field, before the call with `old`; goes on with `none` for a null reference. -/
 def loadVC (v : SVal) (f : Nat) (old : Bool) (w : SWorld) (k : Option SVal → SWorld → VC) : VC :=
   match i.field f with
@@ -360,7 +391,7 @@ def loadVC (v : SVal) (f : Nat) (old : Bool) (w : SWorld) (k : Option SVal → S
       | some (.inst c fields) => if c.bases.contains fd.owner then k (some ((assoc fields f).getD (szero fd.kind))) w else .fail
       | _ => .fail
     | .loc l => match (locClass i params l).bind i.cls with
-      | some c => if c.bases.contains fd.owner then
+      | some c => if hasFieldsOf i w l c fd.owner then
           branch (isNull l) w fun b w => if b then k none w else readOld l fd (if old then [] else w.writes) w fun v w => k (some v) w
         else .fail
       | none => .fail
@@ -376,7 +407,7 @@ def storeVC (target : SVal) (f : Nat) (v : SVal) (w : SWorld) (k : SWorld → VC
         | some (.inst c fields) => if c.bases.contains fd.owner then k { w with news := w.news.set n (.inst c ((f, v) :: fields)) } else .fail
         | _ => .fail
       | .loc l => match (locClass i params l).bind i.cls with
-        | some c => if c.bases.contains fd.owner then
+        | some c => if hasFieldsOf i w l c fd.owner then
             branch (isNull l) w fun b w => if b then .fail else k { w with writes := (l, f, v) :: w.writes }
           else .fail
         | none => .fail
@@ -713,6 +744,12 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
   | .ldelemI4 => elementVC params p false .int32 f.stack w fun v s w => go next (v :: s) w
   | .ldelemI8 => elementVC params p false .int64 f.stack w fun v s w => go next (v :: s) w
   | .ldelemRef => elementVC params p false (.ref none) f.stack w fun v s w => go next (v :: s) w
+  | .isinst t => match p.image.cls t, f.stack with
+    | some _, v :: s => isinstVC p.image params v t w fun v w => go next (v :: s) w
+    | _, _ => .fail
+  | .castclass t => match p.image.cls t, f.stack with
+    | some _, v :: s => castVC p.image params v t w fun v w => go next (v :: s) w
+    | _, _ => .fail
   | .convOvfI4 => match f.stack with
     | .i32 a :: s => go next (.i32 a :: s) w
     | .i64 a :: s => need a.fits32 (go next (.i32 a :: s) w)

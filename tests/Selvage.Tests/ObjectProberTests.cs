@@ -62,7 +62,9 @@ public sealed class ObjectProberTests
                 }
             }
             public abstract class Shape { public int Area; public int Get() => Area; }
-            public sealed class Square : Shape { }
+            public sealed class Square : Shape { public int Edge; }
+            public static class Asks { public static int Of(Shape shape) => shape is Square s ? s.Edge : -1; public static int Get(Shape shape) => shape.Area; }
+            public sealed class Round : Shape { }
             public abstract class Never { public int Area; public int Get() => Area; }
         }
         """;
@@ -161,6 +163,24 @@ public sealed class ObjectProberTests
         var observations = Judge("Never", "Get", never, "this");
         Assert.IsNull(observations.Counterexample, "A method that never ran refutes nothing.");
         Assert.AreEqual(0, observations.InDomain);
+    }
+
+    [TestMethod]
+    public void ObjectsOfADerivedClassAreTriedWhereTheCodeAsksForIt()
+    {
+        var (rule, image) = Rule("Asks", "Of", null, True);
+        var inputs = ObjectProber.Candidates(rule, image, ["shape"]).Select(c => c.Input).ToList();
+        var squares = inputs.Where(i => i.Objects.Exists(o => o.Type == "N.Square")).ToList();
+        Assert.IsTrue(squares.Exists(i => i.Objects[0].Fields["N.Square::Edge"] == "7"));
+        Assert.IsTrue(squares.TrueForAll(i => i.Objects[0].Fields.Count == 1));
+        Assert.IsTrue(inputs.Where(i => i.Objects.Exists(o => o.Type == "N.Shape")).All(i => !i.Objects[0].Fields.ContainsKey("N.Square::Edge")), "An object has only the fields of its own classes.");
+        Assert.AreEqual("7", Run("Asks", "Of", image, [squares.First(i => i.Objects[0].Fields["N.Square::Edge"] == "7")]).Single().Result);
+
+        Assert.AreEqual("N.Round", Run("Asks", "Of", image, [inputs.First(i => i.Objects.Exists(o => o.Type == "N.Shape"))]).Single().Objects[0].Type,
+            "For the abstract class stands one the code did not ask for.");
+
+        var (other, plain) = Rule("Asks", "Get", null, True);
+        Assert.IsFalse(ObjectProber.Candidates(other, plain, ["shape"]).Any(c => c.Input.Objects.Exists(o => o.Type == "N.Square")), "Neighbouring case: the code does not ask.");
     }
 
     [TestMethod]

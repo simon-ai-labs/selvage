@@ -168,6 +168,8 @@ public enum ProgramOp
     LdelemI4,
     LdelemI8,
     LdelemRef,
+    Isinst,
+    Castclass,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>

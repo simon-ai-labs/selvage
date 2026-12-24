@@ -78,6 +78,11 @@ public sealed class ProgramModelTests
             public static int Group(int a, bool b) { Func<int, int, int> f = Plus; Pick p = Pair; return p(f(a, 1), b); }
             public static int Method(int a) { var c = new Cell(3, null); Func<int> f = c.Sum; c.A = a; return f(); }
             public static int NoDelegate(bool b) { Func<int> f = b ? () => 4 : null; return f(); }
+            static Cell Made(int a) => a switch { 0 => new Cell(), 1 => new Sub(), 2 => new Last(), 3 => new Hides(), 4 => new Deep(), _ => null };
+            public static int Classes(int a) { var c = Made(a); return (c is Cell ? 1 : 0) + (c is Sub ? 2 : 0) + (c is Last ? 4 : 0) + (c is Hides ? 8 : 0) + (c is Deep ? 16 : 0); }
+            public static int Matched(int a) => Made(a) switch { null => -1, Last { Extra: 4 } l => l.Extra, Hides h and not Deep => h.Kind(), Sub s when s.A > 2 => s.A, var other => other.Twice };
+            public static int As(int a) { var s = Made(a) as Sub; return s == null ? -1 : s.Extra; }
+            public static int Cast(int a) { var c = Made(a); return c is Sub ? ((Sub)c).Extra : ((Cell)null)?.A ?? -1; }
             public static int Throws(int a) { if (a < 0) throw new ArgumentException("negative"); return a; }
         """;
 

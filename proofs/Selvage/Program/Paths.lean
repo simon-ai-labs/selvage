@@ -123,6 +123,9 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr â†
   | .ldelemRef => match stack with
     | .i32 :: .ref :: s => some [(next, .ref :: s)]
     | _ => none
+  | .isinst t | .castclass t => match i.cls t, stack with
+    | some _, .ref :: s => some [(next, .ref :: s)]
+    | _, _ => none
   | .newobj t => match i.method t with
     | some m => if m.isStatic âˆ¨ m.returns.isSome then none else afterCall m.params.tail (some (.ref none)) next stack
     | none => match assoc i.externals t, stack with

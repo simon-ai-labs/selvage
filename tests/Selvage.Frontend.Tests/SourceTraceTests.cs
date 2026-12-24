@@ -167,6 +167,87 @@ public sealed class SourceTraceTests
         }
         """;
 
+    private const string Kinds = """
+        public abstract class Shape { public int Height { get; set; } }
+        public sealed class Square : Shape { public int Width { get; set; } }
+        public class Pole : Shape { public Shape? Top; }
+        public sealed class Mast : Pole { public int Computed => 1; }
+        public static class Shapes
+        {
+            public static int Is(Shape? shape)
+            {
+                if (shape is Square) { return 10; }
+                if (!(shape is Pole)) { return 11; }
+                if (shape is Mast mast && mast.Height > 3) { return 12; }
+                return 13;
+            }
+
+            public static int Parts(Shape? shape)
+            {
+                if (shape is Square { Width: 1, Height: > 2 } square && square.Width == 1) { return 20; }
+                if (shape is Pole { Top: Square { Width: 7 } }) { return 21; }
+                if (shape is not (Square or Pole)) { return 22; }
+                return 23;
+            }
+
+            public static int Computed(Shape shape)
+            {
+                if (shape is Mast { Computed: 1 }) { return 30; }
+                return 31;
+            }
+
+            public static int As(Shape? shape)
+            {
+                var pole = shape as Pole;
+                if (pole == null) { return 50; }
+                if (((Mast)pole).Height == 3) { return 51; }
+                return 52;
+            }
+
+            public static int Fresh(Shape shape)
+            {
+                var made = new object();
+                if (made is Square) { return 40; }
+                return 41;
+            }
+        }
+        """;
+
+    [TestMethod]
+    public void ClassOfTheObjectChoosesTheReturn()
+    {
+        static IrObject Of(string type, long height = 0, long width = 0, IrObject? top = null) => new(1, type)
+        {
+            Fields =
+            {
+                [new("Shape", "<Height>k__BackingField")] = IrValue.Of(height), [new("Square", "<Width>k__BackingField")] = IrValue.Of(width), [new("Pole", "Top")] = top,
+            },
+        };
+        static SourceTrace.Place? Leaves(string method, IrObject? shape) => Trace(Kinds, "Shapes", method).Leaves([shape], true);
+
+        At(Leaves("Is", Of("Square")), Kinds, "return 10;");
+        At(Leaves("Is", null), Kinds, "return 11;");
+        At(Leaves("Is", Of("Mast", height: 4)), Kinds, "return 12;");
+        At(Leaves("Is", Of("Mast", height: 3)), Kinds, "return 13;");
+        At(Leaves("Is", Of("Pole", height: 4)), Kinds, "return 13;");
+        At(Leaves("Parts", Of("Square", height: 3, width: 1)), Kinds, "return 20;");
+        At(Leaves("Parts", Of("Square", height: 2, width: 1)), Kinds, "return 23;");
+        At(Leaves("Parts", Of("Mast", top: Of("Square", width: 7))), Kinds, "return 21;");
+        At(Leaves("Parts", Of("Mast")), Kinds, "return 23;");
+        At(Leaves("Parts", null), Kinds, "return 22;");
+
+        At(Leaves("As", null), Kinds, "return 50;");
+        At(Leaves("As", Of("Square")), Kinds, "return 50;");
+        At(Leaves("As", Of("Mast", height: 3)), Kinds, "return 51;");
+        At(Leaves("As", Of("Mast")), Kinds, "return 52;");
+        Assert.IsNull(Leaves("As", Of("Pole")), "The cast throws.");
+
+        Assert.IsNull(Leaves("Is", Of("Shape")), "An abstract class stands for a derived one, and the source does not say which.");
+        Assert.IsNull(Leaves("Computed", Of("Mast")), "The property is code of its own.");
+        At(Leaves("Computed", Of("Pole")), Kinds, "return 31;");
+        Assert.IsNull(Leaves("Fresh", Of("Pole")), "Nothing is known about a new object.");
+    }
+
     private static readonly IrField Count = new("Box", "_count"), Mode = new("Box", "Mode"), Next = new("Box", "<Next>k__BackingField");
 
     private static IrObject Box(int id, long count = 0, long mode = 0, IrObject? next = null)

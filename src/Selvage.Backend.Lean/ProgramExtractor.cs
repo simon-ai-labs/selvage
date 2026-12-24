@@ -165,8 +165,28 @@ public static class ProgramExtractor
                     case ProgramOp.Ldsfld or ProgramOp.Stsfld:
                         Static((int)i.Operand, name);
                         break;
+                    case ProgramOp.Isinst or ProgramOp.Castclass:
+                        Tested((int)i.Operand, definition.GetDeclaringType(), name, i.Offset);
+                        break;
                 }
             }
+        }
+
+        /// <summary>The class an object is tested for or cast to. An object knows its classes of this assembly, no interfaces and no type arguments.</summary>
+        private void Tested(int token, TypeDefinitionHandle from, string name, int offset)
+        {
+            if (MetadataTokens.EntityHandle(token) is not { Kind: HandleKind.TypeDefinition } handle)
+            {
+                throw new Refused($"{name} asks for a type that is no ordinary class of the assembly (IL offset {offset}); that is outside the profile.");
+            }
+
+            var type = (TypeDefinitionHandle)handle;
+            if (!IsVisible(type, from))
+            {
+                throw new Refused($"{name} has no access to {kinds.NameOf(type)} (IL offset {offset}); the runtime throws there.");
+            }
+
+            Class(token);
         }
 
         private static ProgramKind? Returned(MethodSignature<ProgramKind> signature) => signature.ReturnType == KindProvider.Void ? null : signature.ReturnType;

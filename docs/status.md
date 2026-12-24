@@ -3,6 +3,14 @@
 As of: 2026-12-24, published is version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**Classes of objects (issue 79, 2026-12-24), in no published version yet:** `is`, `as`, a cast and a `switch` over classes of the assembly are proven
+([ADR-18](adr/ADR-18-classes-of-objects.md)). **This changes the trusted part of the proof library:** the model of programs has the instructions `isinst` and `castclass`. The
+statements, the lock and the axioms are unchanged. The search tries objects of the classes the code asks for. Of issue 79 strings, `static readonly` fields and exception
+handlers are still missing. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: 1408 of 1408 tests of `Selvage.Tests` (903) and `Selvage.Frontend.Tests` (505), the
+comparison of the model with the .NET runtime (`ProgramsEndInTheModelAsOnTheRuntime` for Release and Debug, and the IL tests of ILVerify), the Release build with its 54 rules about
+Selvage itself, and the acceptance of `samples/Programs` (18 of 18 proven) and `samples/Refuted` (84 of 84 refuted). The other end-to-end tests, the other acceptance scripts and the coverage were left to CI. Not
+run: Windows, macOS and the container images.
+
 **Issues 80, 81 and 85 (2026-12-24), in no published version yet:** `[Verify]` works at the accessor of a property or an indexer, and at an operator, a local function, a
 lambda and the other places where the compiler lets it stand it is `SEL1009`; before that such an attribute without clauses was ignored without a word. The limit of steps of the
 theorem of a rule is 1000000 instead of 200000, so the method with 113 open goals from issue 81 is proven, in 36 s on one machine; a rule beyond the limit now takes longer until it
@@ -211,7 +219,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 16 of 16 methods proven |
+| `samples/Programs` | 18 of 18 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
