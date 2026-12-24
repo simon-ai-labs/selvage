@@ -1,9 +1,15 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-24, this is the state of version `1.1.0`; the release before it is `1.0.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
+As of: 2026-12-24, published is version `1.1.0`; the release before it is `1.0.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
-**`catch`, `using`, `lock`, and more about strings (issue 99, 2026-12-24), part of `1.1.0`:** methods with `catch`, any `finally` and `using`
+**`Selvage.Build` `1.1.0` as the verifier of Selvage (issue 76, 2026-12-24):** the reference is raised from `1.0.1`, and the step that wrote the package definition for
+`selvage init` beforehand is gone, because `1.1.0` sets up a project named `Selvage.*` itself. The proof library, the lock and the rules are unchanged. Run on Linux x64 with
+the SDK 11.0.101 and Lean 4.37.1 and the package from nuget.org, whose content is that of the release file: the Release build of the four projects with 69 of 69 rules proven from an
+empty `artifacts/self-verification`; a wrong rank of an exit code was refuted with inputs at its line; and the unit tests (1042 of 1042 in `Selvage.Tests`, 568 of 568 in
+`Selvage.Frontend.Tests`). Nine of the 34 rules of the backend are proven, but not in the approved list yet. The end-to-end tests and the acceptance scripts were left to the CI.
+
+**`catch`, `using`, `lock`, and more about strings (issue 99, 2026-12-24), published in `1.1.0`:** methods with `catch`, any `finally` and `using`
 ([ADR-26](adr/ADR-26-protected-regions.md)), with `lock` ([ADR-27](adr/ADR-27-lock.md)), with `Length`, single characters or a `switch` over many strings
 ([ADR-28](adr/ADR-28-length-and-characters.md)), and with `null` and a reference on the same place of the stack ([ADR-25](adr/ADR-25-null-where-paths-meet.md)) are proven.
 **This changes the trusted part of the proof library:** the model runs protected regions, `Monitor` has a meaning in the code of a `lock`, and strings have a length and characters (assumptions A22, A25 and A26).
@@ -14,7 +20,7 @@ Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build Selvage` and
 The other end-to-end tests and the coverage of both kinds together were left to the job `proofs` in the CI. Not run: Windows, macOS and the container images. Not covered: exception filters, what a caught exception
 says, `using` with an interface type, `foreach` over a list, statements about several threads, characters at variable indices, and everything that puts strings together.
 
-**Structs of the assembly (issue 78) and issues 93, 94 and 95 (2026-12-24), part of `1.1.0`:** a struct of the assembly can be a parameter, a result or a
+**Structs of the assembly (issue 78) and issues 93, 94 and 95 (2026-12-24), published in `1.1.0`:** a struct of the assembly can be a parameter, a result or a
 local variable of a proven method ([ADR-23](adr/ADR-23-structs.md)). **This changes the trusted part of the proof library:** the image of a program names its structs, and the
 check of all paths knows their values and addresses (assumption A24). For products with a condition in them (issue 93) only the search for proofs in the library changed. The statements,
 the axioms and the lock are unchanged. A build whose approved rules are not complete names the ones that are missing (issue 94), and the acceptance runs take the SDK package
@@ -26,38 +32,38 @@ among them `samples/Programs` (27 of 27 proven) and `samples/Refuted` (93 of 93 
 `proofs` in the CI. Not run: Windows, macOS and the container images. Not covered: code that changes a struct in place, structs in fields, arrays and lists, structs of .NET, and
 `==` of two record structs.
 
-**`try` with `finally` (issue 79, 2026-12-24), part of `1.1.0`:** a method with a `finally` that only sets variables and fields of `this` is proven
+**`try` with `finally` (issue 79, 2026-12-24), published in `1.1.0`:** a method with a `finally` that only sets variables and fields of `this` is proven
 ([ADR-24](adr/ADR-24-finally.md)). **This changes the trusted part of the proof library:** Lean reads the table of exception handlers and puts the `finally` into the
 ordinary code. Run on 2026-12-24 on Linux with the SDK 11.0.100 and Lean 4.37.1: `lake build Selvage`, the unit tests (981 of 981 in `Selvage.Tests`, 553 of 553 in
 `Selvage.Frontend.Tests`), the comparison of the model with the .NET runtime (`ProgramModelTests`, 8 of 8), the Release build with its 61 rules about Selvage itself, and the
 acceptance runs of `samples/Programs` (24 of 24 proven) and `samples/Refuted` (90 of 90 refuted). The other end-to-end tests, the other acceptance parts and the coverage were
 left to the job `proofs` in the CI. Not run: Windows, macOS and the container images. Not covered: `catch`, `using`, `lock`, and a `finally` with a decision or a call.
 
-**Constants in static fields (issue 79, 2026-12-24), part of `1.1.0`:** a method that reads a `static readonly` field with a constant is proven
+**Constants in static fields (issue 79, 2026-12-24), published in `1.1.0`:** a method that reads a `static readonly` field with a constant is proven
 ([ADR-22](adr/ADR-22-constants-in-static-fields.md)). **This changes the trusted part of the proof library:** a load of such a field gives the constant (assumption A23). It was run together with the entry above.
 
-**Strings that are compared (issue 79, 2026-12-24), part of `1.1.0`:** methods that compare strings with null, with each other and with literals are proven
+**Strings that are compared (issue 79, 2026-12-24), published in `1.1.0`:** methods that compare strings with null, with each other and with literals are proven
 ([ADR-21](adr/ADR-21-strings-by-content.md)). **This changes the trusted part of the proof library:** a string literal and the comparisons of two strings have a
 meaning in the model (assumption A22). Run on 2026-12-24 on Linux with the SDK 11.0.100 and Lean 4.37.1: `lake build Selvage`, the unit tests (949 of 949 in `Selvage.Tests`, 550 of 550 in `Selvage.Frontend.Tests`), the comparison of the
 model with the .NET runtime for all programs, the Release build with its 60 rules about Selvage itself, and the acceptance runs of `samples/Programs` (22 of 22 proven) and
 `samples/Refuted` (88 of 88 refuted). The other end-to-end tests, the other acceptance parts and the coverage were left to the job `proofs` in the CI. Not covered: everything
 that takes a string apart or puts one together, a `switch` over many strings, and strings in arrays and lists. 
 
-**Values that may be missing (issue 78, 2026-12-24), part of `1.1.0`:** `int?` and the other `Nullable<T>` of numbers, `bool` and enums are proven
+**Values that may be missing (issue 78, 2026-12-24), published in `1.1.0`:** `int?` and the other `Nullable<T>` of numbers, `bool` and enums are proven
 ([ADR-20](adr/ADR-20-nullable-values.md)). **This changes the trusted part of the proof library:** the methods of `Nullable<T>` are described, and an address
 whose use directly follows is replaced by the value (assumption A21). Run on 2026-12-24 on Linux with the SDK 11.0.100 and Lean 4.37.1: `lake build Selvage`,
 the unit tests, the comparison of the model with the .NET runtime (`ProgramModelTests`, 8 of 8), the Release build with its 60 rules about Selvage itself, and the acceptance runs of
 `samples/Programs` (20 of 20 proven) and `samples/Refuted` (86 of 86 refuted). That was before the merge with the entry below; after it the Release build and the unit tests ran again. The other end-to-end tests, the other acceptance parts and the coverage were left to the job
 `proofs` in the CI. Not covered: every other struct, `Nullable` in arrays and lists, and `Spec.SameValues` over a class with a `Nullable` field.
 
-**Proofs kept per method (2026-12-24), part of `1.1.0`:** with `--reuse` or `SelvageReuseProofs` a proof is kept if the proof file generated from the
+**Proofs kept per method (2026-12-24), published in `1.1.0`:** with `--reuse` or `SelvageReuseProofs` a proof is kept if the proof file generated from the
 new DLL is the same, also when other methods changed ([ADR-19](adr/ADR-19-reuse-per-method.md)). **This changes what a kept proof is bound to**, not what a rule means: the proof library, the
 statements, the axioms and the lock are unchanged. Evidence and result have version 6. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings and with the 54 rules about
 Selvage itself, 1447 of 1447 unit tests (886 + 498 + 47, and 16 for `samples/Payments`), 244 of 244 end-to-end tests, coverage of these runs 97.3 % lines (7254/7455) and 93.5 % branches (7671/8200),
 and the acceptance scripts of Invoice, Filing and Refuted. That was before the merge with the two entries below; the merged state was left to the job `proofs` in CI. Measured on four cores after a change in one method: 40 rules 22 s to 24 s before and 7 s to 8 s after, 200 rules 18 s against 102 s for
 the first build. Not run: Windows and the container images. The PDF of the data sheet is rebuilt, with its code in Liberation Mono.
 
-**Classes of objects (issue 79, 2026-12-24), part of `1.1.0`:** `is`, `as`, a cast and a `switch` over classes of the assembly are proven
+**Classes of objects (issue 79, 2026-12-24), published in `1.1.0`:** `is`, `as`, a cast and a `switch` over classes of the assembly are proven
 ([ADR-18](adr/ADR-18-classes-of-objects.md)). **This changes the trusted part of the proof library:** the model of programs has the instructions `isinst` and `castclass`. The
 statements, the lock and the axioms are unchanged. The search tries objects of the classes the code asks for. Of issue 79 exception
 handlers are still missing. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: 1408 of 1408 tests of `Selvage.Tests` (903) and `Selvage.Frontend.Tests` (505), the
@@ -65,7 +71,7 @@ comparison of the model with the .NET runtime (`ProgramsEndInTheModelAsOnTheRunt
 Selvage itself, and the acceptance of `samples/Programs` (18 of 18 proven) and `samples/Refuted` (84 of 84 refuted). The other end-to-end tests, the other acceptance scripts and the coverage were left to CI. Not
 run: Windows, macOS and the container images.
 
-**Issues 80, 81 and 85 (2026-12-24), part of `1.1.0`:** `[Verify]` works at the accessor of a property or an indexer, and at an operator, a local function, a
+**Issues 80, 81 and 85 (2026-12-24), published in `1.1.0`:** `[Verify]` works at the accessor of a property or an indexer, and at an operator, a local function, a
 lambda and the other places where the compiler lets it stand it is `SEL1009`; before that such an attribute without clauses was ignored without a word. The limit of steps of the
 theorem of a rule is 1000000 instead of 200000, so the method with 113 open goals from issue 81 is proven, in 36 s on one machine; a rule beyond the limit now takes longer until it
 ends as `SEL3002`. The compiled Lean library is shared between the projects of a machine ([ADR-17](adr/ADR-17-shared-library.md)). The proof library, the lock and the axioms are
@@ -73,14 +79,14 @@ unchanged. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: 1398 of 1398 
 these changes, and the Release build with its 54 rules about Selvage itself. The other end-to-end tests, the acceptance scripts and the coverage were left to the job `proofs` in
 CI. Not run: Windows, macOS and the container images.
 
-**Issues 77, 82, 83, 84 and 86 (2026-12-24), part of `1.1.0`:** the checkout has a version of its own, and a test fails while it has the number of the published
+**Issues 77, 82, 83, 84 and 86 (2026-12-24), published in `1.1.0`:** the checkout has a version of its own, and a test fails while it has the number of the published
 package; the documentation names the exit code of `selvage accept` and what `1.0.1` contains; a rule id, a digest or a name with a line feed at its end is refused in a catalog as
 well; the proof by cases of truth values has the same limit of five parameters as a rule. The proof library, the lock and the statements are unchanged. Run on Linux x64 with the
 SDK 11.0.100 and Lean 4.37.1: 1446 of 1446 unit tests (886 + 497 + 47, and 16 for `samples/Payments`), Release build with 54 of 54 rules about Selvage itself proven, and
 `eng/release/pack.sh`. The end-to-end tests, the acceptance scripts and the coverage were left to the job `proofs` in CI. Not run: Windows and the container images. The PDF of the
 data sheet is rebuilt, with its code in Liberation Mono.
 
-**Selvage on itself, and .NET 11 for the whole repository (2026-12-24), part of `1.1.0`:** four projects of Selvage reference the published
+**Selvage on itself, and .NET 11 for the whole repository (2026-12-24), published in `1.1.0`:** four projects of Selvage reference the published
 `Selvage.Build` `1.0.1`, and a Release build proves 54 rules about their own decisions ([ADR-16](adr/ADR-16-self-verification.md)). Most methods are outside what Selvage can
 prove; the ADR says which and why. Everything but the attributes and the analyzer is built for `net11.0`, and the container images no longer hold the SDK 10. `selvage init` now
 works for an assembly named `Selvage.*`. The proof library, the lock, the statements and the axioms are unchanged. Run on Linux x64 with the SDK 11.0.100 alone and Lean 4.37.1:
@@ -90,7 +96,7 @@ and 93.5 % branches (7627/8154). The acceptance scripts of Invoice, Filing and R
 gave the expected verdict for every method. Fourteen end-to-end tests failed in a first run because `lake` was not on the search path, and passed with it.
 `eng/release/pack.sh` made the packages before the merge. Not run: Windows and the container images. The data sheet states nothing that changed.
 
-**Build time (2026-12-24), part of `1.1.0`:** rules are checked side by side, and the hint `SEL5001` asks only about branches that no tried input
+**Build time (2026-12-24), published in `1.1.0`:** rules are checked side by side, and the hint `SEL5001` asks only about branches that no tried input
 reaches ([ADR-15](adr/ADR-15-build-time.md)). **The proof library changes:** its imports, and the tactics for the hints; the model, the statements, the lock and
 the axioms are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance
 Selvage.Program.Conformance`, 1368 of 1368 unit tests (822 + 483 + 47, and 16 for `samples/Payments`), 225 of 225 end-to-end tests, coverage of these runs 97.3 % lines

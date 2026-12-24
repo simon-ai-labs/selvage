@@ -55,7 +55,7 @@ public bool TryWithdraw(long amount)
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
 
-State: version `1.1.0`, without a review by an outside party. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+State: published is version `1.1.0`; this checkout is `1.1.1-dev`, without a review by an outside party. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
 ## Setup
 
@@ -318,9 +318,9 @@ Observations such as examples and the counterexample search can refute a rule bu
 
 ## Selvage on itself
 
-Selvage uses the published `Selvage.Build` `1.0.1` on its own code: a Release build of the command-line tool proves 69 rules about its decisions, such as
+Selvage uses the published `Selvage.Build` `1.1.0` on its own code: a Release build of the command-line tool proves 69 rules about its decisions, such as
 the exit codes, the condition for a release and the typing rules of contracts. Most methods are outside what Selvage can prove, among them
-everything that works with strings or structs of your own, or with a `catch`, which `1.0.1` does not describe yet. What is covered and what is not is in
+everything that puts strings together; for some that `1.1.0` can describe a rule is not written yet. What is covered and what is not is in
 [ADR-16](docs/adr/ADR-16-self-verification.md).
 
 ## Repository layout

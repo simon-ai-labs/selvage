@@ -1,4 +1,4 @@
 {
   "sdk": { "version": "11.0.100", "rollForward": "latestPatch" },
-  "msbuild-sdks": { "Selvage.Sdk": "1.1.0" }
+  "msbuild-sdks": { "Selvage.Sdk": "1.1.1-dev" }
 }
