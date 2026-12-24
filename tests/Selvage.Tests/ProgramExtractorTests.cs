@@ -1031,6 +1031,9 @@ public sealed class ProgramExtractorTests
         public class Wide1 { public virtual object X() => null; } public class Narrow1 : Wide1 { public override Shared X() => null; } public class Narrow2 : Wide1 { public override Pair2 X() => null; }
         public record First(int A); public sealed record Second(int A, int B) : First(A);
         public class Calls { [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); } public class Imports { [DllImport("x")] static extern void X(); extern void Y(); [MethodImpl(MethodImplOptions.Synchronized)] void Z() { } }
+        public class Around { Mixed M; public class Inner { } public enum Tone { Low } } public class AroundGood { public class Inner { } }
+        public class Result { public virtual Action<OfMixed> F() => null; } public class Special : Result { public override Action<object> F() => null; } public class Later : Special { }
+        public struct Tags { System.Buffers.StandardFormat A; public DateTime B; }
         public delegate int Of(Mixed m); [StructLayout(LayoutKind.Sequential, Size = 64)] public class Sized { public int V; }
         """;
 
@@ -1071,6 +1074,12 @@ public sealed class ProgramExtractorTests
     [DataRow("static readonly object G = new Narrow2(); static readonly First H = new Second(1, 2);", null, DisplayName = "covariant results that load")]
     [DataRow("static readonly object G = new Calls();", "Calls, a type that may not load", DisplayName = "a generic method of the runtime")]
     [DataRow("static readonly object G = new Imports();", null, DisplayName = "imported and synchronized methods")]
+    [DataRow("static readonly object G = new Around.Inner();", "Around, a type that may not load", DisplayName = "the class around the class")]
+    [DataRow("static readonly object G = new Dictionary<Around.Tone, int>();", "Dictionary`2::.ctor", DisplayName = "the class around an enum")]
+    [DataRow("static readonly object G = new AroundGood.Inner();", null, DisplayName = "a nested class")]
+    [DataRow("static readonly object G = new Special();", "Mixed, a type that may not load", DisplayName = "the result of an overridden method")]
+    [DataRow("static readonly object G = new Later();", "Mixed, a type that may not load", DisplayName = "the same in a base class")]
+    [DataRow("static readonly List<Tags[]> G = new();", null, DisplayName = "small structs of .NET")]
     [DataRow("static Mixed G;", "Mixed, a type that may not load", DisplayName = "in a static field nobody sets")]
     [DataRow("static Huge? G;", "its type needs a type that may be too large to load", DisplayName = "in a nullable static field")]
     [DataRow("static readonly object G = new Ends();", "Ends has a finalizer, which runs at some time", DisplayName = "a finalizer")]
@@ -1150,6 +1159,29 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(accepted, unsupported is null, unsupported);
     }
 
+    /// <summary>What a struct of .NET takes is not known here; it counts as the largest one.</summary>
+    [TestMethod]
+    [DataRow(31, true)]
+    [DataRow(32, false)]
+    public void StructsOfTheFrameworkCountAsLarge(int fields, bool accepted)
+    {
+        var unsupported = Next("static readonly List<Wide2[]> G = new();", types: $"public struct Wide2 {{ {string.Concat(Enumerable.Range(0, fields).Select(i => $"System.Text.Rune R{i};"))} }}");
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
+    [TestMethod]
+    [DataRow(100, 1, true)]
+    [DataRow(101, 1, false)]
+    [DataRow(1, 6000, true)]
+    [DataRow(1, 7000, false, DisplayName = "21 000 instructions")]
+    public void CodeBeyondTheLimitsOfTheRuntimeIsRefused(int parameters, int objects, bool accepted)
+    {
+        var arguments = string.Join(", ", Enumerable.Repeat("1", parameters));
+        var unsupported = Next(string.Concat(Enumerable.Range(0, objects).Select(i => $"static readonly object G{i} = new Much({arguments});")),
+            types: $"public class Much {{ public Much({string.Join(", ", Enumerable.Range(0, parameters).Select(i => "int p" + i))}) {{ }} }}");
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
     /// <summary>The runtime takes only so many members, and a long chain of base classes ends its process.</summary>
     [TestMethod]
     [DataRow(1, 99, true)]
@@ -1181,7 +1213,9 @@ public sealed class ProgramExtractorTests
     [DataRow("Name = \"<>9__0_0\"", "UnsafeAccessorKind.StaticField", false)]
     [DataRow("Name = \"<>9\"", "UnsafeAccessorKind.StaticField", false, DisplayName = "the object of the lambdas")]
     [DataRow("Name = \".cctor\"", "UnsafeAccessorKind.StaticMethod", false, DisplayName = "the static constructor")]
-    [DataRow("Name = \"Other\"", "UnsafeAccessorKind.StaticField", true, DisplayName = "another field")]
+    [DataRow("Name = \"Other\"", "UnsafeAccessorKind.StaticField", false, DisplayName = "another static field")]
+    [DataRow("Name = \"<>9__0_0\\0x\"", "UnsafeAccessorKind.StaticField", false, DisplayName = "a name that the runtime reads only in part")]
+    [DataRow("Name = \"_target\"", "UnsafeAccessorKind.Field", true, DisplayName = "a field of an object")]
     public void CacheOfADelegateThatAnAccessorReachesIsRefused(string name, string kind, bool accepted)
     {
         var image = Compile($"public static int M(int a) {{ Func<int, int> f = x => x + 1; return f(a); }} [UnsafeAccessor({kind}, {name})] extern static ref Func<int, int> A([UnsafeAccessorType(\"T+<>c\")] object o);", Layouts);

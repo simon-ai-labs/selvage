@@ -8,15 +8,16 @@ public static partial class ProgramExtractor
 {
     /// <summary>A type in a signature, with what it is made of.</summary>
     /// <param name="Own">The type of the assembly it names, if it does.</param>
+    /// <param name="Size">For a value of another assembly without type arguments: at least the bytes it takes.</param>
     /// <param name="IsOpen">Whether it is or names a generic type of the assembly, or something else that is not looked into.</param>
-    private sealed record Mention(bool IsValue, TypeDefinitionHandle Own, bool IsOpen, ImmutableArray<Mention> Parts)
+    private sealed record Mention(bool IsValue, TypeDefinitionHandle Own, bool IsOpen, ImmutableArray<Mention> Parts, int Size = 64)
     {
         /// <summary>How many type arguments and arrays stand in each other.</summary>
         public int Depth { get; } = Parts.IsEmpty ? 0 : Parts.Max(p => p.Depth) + 1;
     }
 
-    /// <param name="isKnown">Whether the runtime is known to load a type of another assembly.</param>
-    private sealed class MentionProvider(Func<TypeReferenceHandle, bool> isKnown) : ISignatureTypeProvider<Mention, object?>
+    /// <param name="bytes">The bytes a type of another assembly takes at most; 0 if the runtime is not known to load it.</param>
+    private sealed class MentionProvider(Func<TypeReferenceHandle, int> bytes) : ISignatureTypeProvider<Mention, object?>
     {
         /// <summary>The runtime loads no array with more.</summary>
         private const int MostDimensions = 32;
@@ -26,7 +27,8 @@ public static partial class ProgramExtractor
         // A number is as small as a reference, and it needs no other type.
         public Mention GetPrimitiveType(PrimitiveTypeCode typeCode) => Plain(typeCode == PrimitiveTypeCode.TypedReference);
         public Mention GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => new(rawTypeKind == (byte)SignatureTypeKind.ValueType, handle, false, []);
-        public Mention GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind) => Plain(rawTypeKind == (byte)SignatureTypeKind.ValueType, !isKnown(handle));
+        public Mention GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
+            => new(rawTypeKind == (byte)SignatureTypeKind.ValueType, default, bytes(handle) == 0, [], bytes(handle));
         public Mention GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind) => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
 
         /// <summary>Instances of a generic type of the assembly can need ever new ones of each other; such a type does not load.</summary>
@@ -62,7 +64,7 @@ public static partial class ProgramExtractor
     {
         private MentionProvider? mentions;
 
-        private MentionProvider Mentions => mentions ??= new(IsKnown);
+        private MentionProvider Mentions => mentions ??= new(Known);
 
         /// <summary>
         /// The bytes an object or a value may take here at most. The runtime makes no array whose entries are larger than 64 KB, and has a much higher limit for fields.
@@ -77,8 +79,7 @@ public static partial class ProgramExtractor
 
         private readonly Dictionary<TypeDefinitionHandle, string?> loads = [];
 
-        /// <summary>The members that the accessors of the assembly name.</summary>
-        private HashSet<string>? accessors;
+        private bool? hasStaticAccessor;
 
         /// <summary>Why the type may not load; null if it does. That holds for all types it needs: its base classes, its interfaces, and the types of the values it holds.</summary>
         private string? Loads(TypeDefinitionHandle type) => loads.TryGetValue(type, out var known) ? known : loads[type] = Loads([new Mention(false, type, false, [])]);
@@ -141,6 +142,12 @@ public static partial class ProgramExtractor
                 }
             }
 
+            // Before a nested type the runtime loads the one around it. The class C# writes for lambdas is used only in there.
+            if (!type.GetDeclaringType().IsNil && !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal))
+            {
+                open.Enqueue(new Mention(false, type.GetDeclaringType(), false, []));
+            }
+
             if (members > MostMembers)
             {
                 return false;
@@ -161,7 +168,11 @@ public static partial class ProgramExtractor
 
                 if (method.GetCustomAttributes().Any(a => kinds.IsNamed(md.GetCustomAttribute(a), "System.Runtime.CompilerServices.PreserveBaseOverridesAttribute")))
                 {
-                    open.Enqueue(method.DecodeSignature(Mentions, null).ReturnType);
+                    // It compares the result with those of the methods it overrides.
+                    foreach (var compared in ancestors.SelectMany(a => md.GetTypeDefinition(a).GetMethods()).Select(md.GetMethodDefinition).Where(m => md.GetString(m.Name) == md.GetString(method.Name)))
+                    {
+                        open.Enqueue(compared.DecodeSignature(Mentions, null).ReturnType);
+                    }
                 }
             }
 
@@ -178,13 +189,17 @@ public static partial class ProgramExtractor
         {
             HandleKind.TypeDefinition => new Mention(false, (TypeDefinitionHandle)type, false, []),
             HandleKind.TypeSpecification => md.GetTypeSpecification((TypeSpecificationHandle)type).DecodeSignature(Mentions, null),
-            _ => new Mention(false, default, !IsKnown((TypeReferenceHandle)type), []),
+            _ => new Mention(false, default, Known((TypeReferenceHandle)type) == 0, []),
         };
 
         /// <summary>
         /// Whether a type of another assembly is one of .NET, which its own tests have loaded, or an enum that was read from its DLL. What a library declares is not looked at here.
         /// </summary>
-        private bool IsKnown(TypeReferenceHandle type) => kinds.IsOfFramework(type) || foreign.ContainsKey(kinds.Parent(type).Name);
+        /// <returns>The bytes a value of it takes at most; 0 if it is none of them.</returns>
+        private int Known(TypeReferenceHandle type) => foreign.ContainsKey(kinds.Parent(type).Name) ? 8 : !kinds.IsOfFramework(type) ? 0
+            : kinds.Parent(type).Name is "System.DateTime" or "System.DateTimeOffset" or "System.DateOnly" or "System.TimeOnly" or "System.TimeSpan" or "System.Guid" or "System.Decimal" or "System.Threading.CancellationToken" ? 16
+            // The largest public struct of .NET 11 without type arguments takes 768 bytes (FileSystemEntry).
+            : 1024;
 
         /// <summary>Whether the runtime accepts the flags of the method (ECMA-335 II.23.1.11); with others it does not load the type. Those of a delegate are its own.</summary>
         private bool IsOrdinary(MethodDefinition method, TypeDefinitionHandle type)
@@ -209,8 +224,8 @@ public static partial class ProgramExtractor
                 return Bytes(type.Own, depth + 1);
             }
 
-            // 64 is a Vector512, the largest struct of .NET without type arguments in it; an InlineArray16 holds its argument 16 times.
-            var count = 64L;
+            // An InlineArray16 holds its argument 16 times, a Vector512 always takes 64 bytes.
+            var count = (long)type.Size;
             foreach (var part in type.Parts)
             {
                 count += 16L * (depth > 20 ? MostBytes : Bytes(part, depth + 1));
@@ -258,30 +273,18 @@ public static partial class ProgramExtractor
                 _ => true,
             };
             return md.MemberReferences.Select(md.GetMemberReference).Any(m => m.GetKind() == MemberReferenceKind.Field && md.GetString(m.Name) == md.GetString(field.Name) && Here(m.Parent))
-                || HasAccessor(md.GetString(field.Name));
+                || HasStaticAccessor();
         }
 
         /// <summary>
-        /// Whether an <c>UnsafeAccessor</c> of the assembly can reach a field of this name or a static constructor, which would run again. For which type it is meant is not looked at.
+        /// Whether an <c>UnsafeAccessor</c> of the assembly reaches a static member: a field, or a static constructor, which would run again. Which one it names is not looked at,
+        /// because the runtime finds the member in ways of its own, for example up to the first zero character of the name.
         /// </summary>
-        private bool HasAccessor(string field)
-        {
-            accessors ??= [.. md.MethodDefinitions.Select(md.GetMethodDefinition).SelectMany(m => m.GetCustomAttributes().Select(md.GetCustomAttribute)
-                .Where(a => kinds.IsNamed(a, "System.Runtime.CompilerServices.UnsafeAccessorAttribute")).Select(a => Accessed(a) ?? md.GetString(m.Name)))];
-            return accessors.Contains(field) || accessors.Contains(".cctor");
-        }
+        private bool HasStaticAccessor()
+            => hasStaticAccessor ??= md.MethodDefinitions.SelectMany(m => md.GetMethodDefinition(m).GetCustomAttributes()).Select(md.GetCustomAttribute)
+                .Any(a => kinds.IsNamed(a, "System.Runtime.CompilerServices.UnsafeAccessorAttribute") && !ReachesAnObject(md.GetBlobReader(a.Value)));
 
-        /// <summary>The member an <c>UnsafeAccessor</c> names; null if it names none and so means that of its own name (ECMA-335 II.23.3).</summary>
-        private string? Accessed(CustomAttribute attribute)
-        {
-            var value = md.GetBlobReader(attribute.Value);
-            // The prolog, the kind of the member, and one named argument: a property of type string.
-            if (value.ReadUInt16() != 1 || value.ReadInt32() < 0 || value.ReadUInt16() == 0)
-            {
-                return null;
-            }
-
-            return value.ReadByte() == 0x54 && value.ReadByte() == 0x0E && value.ReadSerializedString() == "Name" ? value.ReadSerializedString() : ".cctor";
-        }
+        /// <summary>The prolog and the kind of the member (ECMA-335 II.23.3): a constructor, a method or a field of an object. Everything else counts as static.</summary>
+        private static bool ReachesAnObject(BlobReader value) => value.Length >= 6 && value.ReadUInt16() == 1 && value.ReadInt32() is 0 or 1 or 3;
     }
 }

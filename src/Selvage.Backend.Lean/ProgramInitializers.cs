@@ -30,6 +30,10 @@ public static partial class ProgramExtractor
         /// <param name="Dictionary">For a new dictionary its type with the type arguments.</param>
         private readonly record struct Made(Held Held, int? Constant = null, int? Class = null, ProgramKind Type = default, EntityHandle Dictionary = default, bool IsNull = false, bool IsBool = false);
 
+        /// <summary>Far below what the compiler of the runtime takes: about 8 000 parameters and 65 000 variables, of which every new object needs one.</summary>
+        private const int MostParameters = 100;
+        private const int MostInstructions = 20_000;
+
         /// <summary>The constructors already found harmless; one whose check has not ended yet is there with <c>false</c>.</summary>
         private readonly Dictionary<MethodDefinitionHandle, bool> harmless = [];
 
@@ -129,14 +133,14 @@ public static partial class ProgramExtractor
             // The runtime runs a constructor only if it is marked as one (ECMA-335 II.10.5).
             const MethodAttributes marked = MethodAttributes.SpecialName | MethodAttributes.RTSpecialName;
             if (method.RelativeVirtualAddress == 0 || (method.Attributes & marked) != marked || !CilExtractor.RunsOnlyItsIl(method)
-                || method.DecodeSignature(kinds, []) is not { Header.CallingConvention: SignatureCallingConvention.Default, GenericParameterCount: 0 } signature || Returned(signature) is not null)
+                || method.DecodeSignature(kinds, []) is not { Header.CallingConvention: SignatureCallingConvention.Default, GenericParameterCount: 0, ParameterTypes.Length: <= MostParameters } signature || Returned(signature) is not null)
             {
                 return null;
             }
 
             var body = pe.GetMethodBody(method.RelativeVirtualAddress);
             var code = Body(handle);
-            return body.ExceptionRegions.IsEmpty && body.LocalSignature.IsNil && !code.Exists(i => i.Targets.Count > 0) ? (code, body.MaxStack) : null;
+            return code.Count <= MostInstructions && body.ExceptionRegions.IsEmpty && body.LocalSignature.IsNil && !code.Exists(i => i.Targets.Count > 0) ? (code, body.MaxStack) : null;
         }
 
         /// <summary>
