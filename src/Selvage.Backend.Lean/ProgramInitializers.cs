@@ -146,11 +146,12 @@ public static partial class ProgramExtractor
         {
             var owner = md.GetMethodDefinition(handle).GetDeclaringType();
             var signature = md.GetBlobReader(md.GetMethodDefinition(handle).Signature);
-            if ((md.GetMethodDefinition(handle).Attributes & MethodAttributes.Static) == 0 || !Bytes(ref signature, 0, 0, 0x01) || Straight(handle) is not var (code, most))
+            if ((md.GetMethodDefinition(handle).Attributes & MethodAttributes.Static) == 0 || !Bytes(ref signature, 0, 0, 0x01) || Straight(handle) is not { } straight)
             {
                 return ("use jumps, protected regions, local variables or a special form", null, 0);
             }
 
+            var (code, most) = straight;
             var stack = new Stack<Made>();
             var stored = new HashSet<int>();
             Made? found = null;
@@ -425,11 +426,12 @@ public static partial class ProgramExtractor
             var owner = method.GetDeclaringType();
             var parent = md.GetTypeDefinition(owner).BaseType;
             var parameters = method.DecodeSignature(kinds, []).ParameterTypes;
-            if ((method.Attributes & MethodAttributes.Static) != 0 || Straight(handle) is not var (code, most))
+            if ((method.Attributes & MethodAttributes.Static) != 0 || Straight(handle) is not { } straight)
             {
                 return refused;
             }
 
+            var (code, most) = straight;
             var stack = new Stack<Made>();
             foreach (var i in code)
             {
