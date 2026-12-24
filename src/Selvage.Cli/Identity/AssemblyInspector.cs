@@ -470,11 +470,27 @@ public static class AssemblyInspector
         public string GetArrayType(string elementType, ArrayShape shape) => elementType + "[" + new string(',', shape.Rank - 1) + "]";
         public string GetByReferenceType(string elementType) => elementType + "&";
         public string GetPointerType(string elementType) => elementType + "*";
-        public string GetPinnedType(string elementType) => elementType;
+
+        [Verify]
+        public string GetPinnedType(string elementType)
+        {
+            Spec.Ensures((string r) => r == elementType);
+
+            return elementType;
+        }
+
         public string GetGenericInstantiation(string genericType, ImmutableArray<string> typeArguments) => genericType + "<" + string.Join(",", typeArguments) + ">";
         public string GetGenericMethodParameter(object? genericContext, int index) => "!!" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
         public string GetGenericTypeParameter(object? genericContext, int index) => "!" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        public string GetModifiedType(string modifier, string unmodifiedType, bool isRequired) => unmodifiedType;
+
+        [Verify]
+        public string GetModifiedType(string modifier, string unmodifiedType, bool isRequired)
+        {
+            Spec.Ensures((string r) => r == unmodifiedType);
+
+            return unmodifiedType;
+        }
+
         public string GetFunctionPointerType(MethodSignature<string> signature) => "method " + signature.ReturnType + " *(" + string.Join(",", signature.ParameterTypes) + ")";
 
         // Keeps the reader alive as long as the provider is in use.

@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\eng\build\SelfVerification.props" />
   <!-- Console text, Markdown, JSON and SARIF from the release report. Makes no decision. -->
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>

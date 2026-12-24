@@ -16,7 +16,13 @@ namespace Selvage.Frontend.Binding
         }
 
         /// <summary>True for a call whose place is a loop.</summary>
-        public static bool IsLoopClause(string name) => name == "Invariant" || name == "Decreases";
+        [Verify]
+        public static bool IsLoopClause(string name)
+        {
+            Spec.Ensures((bool r) => r == (name == "Invariant" || name == "Decreases"));
+
+            return name == "Invariant" || name == "Decreases";
+        }
 
         /// <summary>
         /// The clauses of every loop of the method in the order of the source text, none if no loop has one, and <c>null</c> after a diagnostic.

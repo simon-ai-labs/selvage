@@ -3,6 +3,11 @@
 As of: 2026-12-24, published is version `1.1.0`; the release before it is `1.0.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**More rules about Selvage itself (2026-12-24), in no published version yet:** 19 more methods and getters of Selvage are proven, among them ones that compare or return strings, return a
+`Nullable<T>` or work with structs of the assembly, so 88 in all ([ADR-16](adr/ADR-16-self-verification.md)). Two more were tried and are not proven. The code of the methods, the proof library and the
+lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of now five projects with 88 of 88 rules proven by `Selvage.Build` `1.1.0`, and the unit tests (1042 of
+1042 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`). The new rules are not in the approved lists yet. The end-to-end tests, the acceptance scripts and the coverage were left to the CI.
+
 **`Selvage.Build` `1.1.0` as the verifier of Selvage (issue 76, 2026-12-24):** the reference is raised from `1.0.1`, and the step that wrote the package definition for
 `selvage init` beforehand is gone, because `1.1.0` sets up a project named `Selvage.*` itself. The proof library, the lock and the rules are unchanged. Run on Linux x64 with
 the SDK 11.0.101 and Lean 4.37.1 and the package from nuget.org, whose content is that of the release file: the Release build of the four projects with 69 of 69 rules proven from an

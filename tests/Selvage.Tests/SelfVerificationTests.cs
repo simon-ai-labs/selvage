@@ -1,6 +1,7 @@
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Selvage.Backend.Lean;
@@ -14,19 +15,38 @@ namespace Selvage.Tests;
 [TestClass]
 public sealed class SelfVerificationTests
 {
-    /// <summary>Methods whose IL is accepted but that have no rule: none can describe the signature or kind, or it is not written yet.</summary>
+    private const string OfAStruct = "a method of a struct cannot carry a rule";
+
+    /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
     private static readonly Dictionary<string, string> WithoutRule = new(StringComparer.Ordinal)
     {
-        ["IrNumbers.Of/1"] = "returns a Nullable; the rule is not written yet",
-        ["IrField.Equals/1"] = "compares strings; the rule is not written yet",
-        ["LeanEmitter.Ty/1"] = "returns a string; the rule is not written yet",
-        ["LoopTranslator.IsLoopClause/1"] = "compares strings; the rule is not written yet",
-        ["ProgramText.Flag/1"] = "returns a string; the rule is not written yet",
-        ["IrSlot.Class/1"] = "takes a string; the rule is not written yet",
         ["IrCall.Entered/1"] = "takes a list of any objects",
         ["IrCall.Returned/3"] = "takes lists of any objects",
-        ["NameProvider.GetPinnedType/1"] = "takes and returns a string; the rule is not written yet",
-        ["NameProvider.GetModifiedType/3"] = "takes and returns a string; the rule is not written yet",
+        ["IrField.Equals/1"] = "compares strings; the proof becomes too large for the prover",
+        ["IrTarget.get_Returns/0"] = "throws where there is no value; the proof stays open",
+        ["Lowering.get_Tree/0"] = "returns a field, so a rule would repeat the body",
+        ["ObjectTranslator.get_Observations/0"] = "returns a field, so a rule would repeat the body",
+        ["ObjectTranslator.get_ReadsOld/0"] = "returns a field, so a rule would repeat the body",
+        ["Reader.get_ForeignEnums/0"] = "returns a field, so a rule would repeat the body",
+        ["KindProvider.get_ForeignEnums/0"] = "returns a field, so a rule would repeat the body",
+        ["KindProvider.get_Void/0"] = "returns a constant and has no parameter",
+        ["KindProvider.get_OpenList/0"] = "returns a constant and has no parameter",
+        ["KindProvider.get_OpenNullable/0"] = "returns a constant and has no parameter",
+        ["KindProvider.GetArrayType/2"] = "takes a struct of .NET",
+        ["KindProvider.GetFunctionPointerType/1"] = "takes a struct of .NET",
+        ["KindProvider.GetGenericMethodParameter/2"] = "takes a struct of .NET",
+        ["ArgumentProvider.GetModifiedType/3"] = "takes a struct with a struct of .NET in it",
+        ["ProgramKind.Of/1"] = OfAStruct,
+        ["ProgramKind.ArrayOf/1"] = OfAStruct,
+        ["ProgramKind.ListOf/1"] = OfAStruct,
+        ["ProgramKind.get_Bool/0"] = OfAStruct,
+        ["ProgramKind.get_Int32/0"] = OfAStruct,
+        ["ProgramKind.get_Int64/0"] = OfAStruct,
+        ["ProgramKind.get_IsInteger/0"] = OfAStruct,
+        ["ProgramKind.get_IsWide/0"] = OfAStruct,
+        ["ProgramKind.get_Other/0"] = OfAStruct,
+        ["ProgramKind.get_Object/0"] = OfAStruct,
+        ["ProgramKind.get_Element/0"] = OfAStruct,
     };
 
     private static readonly string[] Assemblies = ["Selvage.Frontend", "Selvage.Evidence", "Selvage.Backend.Lean", "Selvage.Reporting", "Selvage.Cli"];
@@ -37,7 +57,10 @@ public sealed class SelfVerificationTests
     {
         // The output directory of the project itself: a run that measures coverage changes the copies next to the tests.
         var output = new DirectoryInfo(AppContext.BaseDirectory);
-        var image = File.ReadAllBytes(Path.Combine(output.Parent!.Parent!.FullName, assembly, output.Name, (assembly == "Selvage.Cli" ? "selvage" : assembly) + ".dll"));
+        var path = Path.Combine(output.Parent!.Parent!.FullName, assembly, output.Name, (assembly == "Selvage.Cli" ? "selvage" : assembly) + ".dll");
+        var image = File.ReadAllBytes(path);
+        var foreign = AssemblyInspector.Inspect(path).Enums.Where(e => e.Value.File is not null)
+            .ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal);
         using var pe = new PEReader(new MemoryStream(image));
         var md = pe.GetMetadataReader();
         var accepted = new HashSet<string>(StringComparer.Ordinal);
@@ -46,15 +69,14 @@ public sealed class SelfVerificationTests
             var method = md.GetMethodDefinition(handle);
             var name = md.GetString(method.Name);
             var type = md.GetString(md.GetTypeDefinition(method.GetDeclaringType()).Name);
-            // Constructors and operators cannot carry a rule, and rules for accessors are not written yet (ADR-16); names with '<' come from the compiler.
-            if (method.RelativeVirtualAddress == 0 || (method.Attributes & System.Reflection.MethodAttributes.SpecialName) != 0 || name.Contains('<') || type.Contains('<'))
+            // A constructor cannot carry a rule; names with '<' come from the compiler.
+            if (method.RelativeVirtualAddress == 0 || name.StartsWith('.') || name.Contains('<') || type.Contains('<'))
             {
                 continue;
             }
 
-            var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(handle), [], texts: Selvage.Frontend.Ir.IrText.Number);
-            // Rules for methods with structs of the assembly are not written yet (ADR-16); 1.0.1, the verifier before, did not describe structs.
-            if (extraction is { Unsupported: null, Uncovered: null, Image.Structs.Count: 0 })
+            var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(handle), [], foreign, texts: Selvage.Frontend.Ir.IrText.Number);
+            if (extraction is { Unsupported: null, Uncovered: null })
             {
                 accepted.Add(Key(type, name, method.GetParameters().Count(p => md.GetParameter(p).SequenceNumber > 0)));
             }
@@ -63,13 +85,20 @@ public sealed class SelfVerificationTests
         return accepted;
     }
 
-    /// <summary>The methods in the source, each with whether it carries <c>[Verify]</c>.</summary>
+    private static bool IsVerified(SyntaxList<AttributeListSyntax> attributes) => attributes.SelectMany(l => l.Attributes).Any(a => a.Name.ToString() == "Verify");
+
+    /// <summary>The methods and the getters with code in the source, each with whether it carries <c>[Verify]</c>.</summary>
     private static ILookup<string, bool> Written(string assembly)
-        => Directory.EnumerateFiles(Path.Combine(Repo.Root, "src", assembly), "*.cs", SearchOption.AllDirectories)
-            .SelectMany(file => CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
-            .Where(m => m.Parent is TypeDeclarationSyntax)
-            .ToLookup(m => Key(((TypeDeclarationSyntax)m.Parent!).Identifier.Text, m.Identifier.Text, m.ParameterList.Parameters.Count),
-                m => m.AttributeLists.SelectMany(l => l.Attributes).Any(a => a.Name.ToString() == "Verify"), StringComparer.Ordinal);
+    {
+        var types = Directory.EnumerateFiles(Path.Combine(Repo.Root, "src", assembly), "*.cs", SearchOption.AllDirectories)
+            .SelectMany(file => CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>()).ToList();
+        var methods = types.SelectMany(t => t.Members.OfType<MethodDeclarationSyntax>(),
+            (t, m) => (Key: Key(t.Identifier.Text, m.Identifier.Text, m.ParameterList.Parameters.Count), Verified: IsVerified(m.AttributeLists)));
+        var getters = types.SelectMany(t => t.Members.OfType<PropertyDeclarationSyntax>(), (t, p) => (Type: t, Property: p, Get: p.AccessorList?.Accessors.FirstOrDefault(a => a.Keyword.Text == "get")))
+            .Where(g => g.Property.ExpressionBody is not null || g.Get is { Body: not null } or { ExpressionBody: not null })
+            .Select(g => (Key: Key(g.Type.Identifier.Text, "get_" + g.Property.Identifier.Text, 0), Verified: g.Get is { } get && IsVerified(get.AttributeLists)));
+        return methods.Concat(getters).ToLookup(m => m.Key, m => m.Verified, StringComparer.Ordinal);
+    }
 
     [TestMethod]
     public void EveryMethodTheExtractionAcceptsCarriesARule()

@@ -1242,9 +1242,33 @@ public static class ProgramExtractor
                 && (md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(type.Class)).Attributes & TypeAttributes.Sealed) != 0);
 
         public ProgramKind GetArrayType(ProgramKind elementType, ArrayShape shape) => ProgramKind.Object;
-        public ProgramKind GetByReferenceType(ProgramKind elementType) => ProgramKind.Other;
-        public ProgramKind GetPointerType(ProgramKind elementType) => ProgramKind.Other;
-        public ProgramKind GetPinnedType(ProgramKind elementType) => ProgramKind.Other;
+
+        /// <summary>An address is outside the model, whatever it points to.</summary>
+        [Verify]
+        public ProgramKind GetByReferenceType(ProgramKind elementType)
+        {
+            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0);
+
+            return ProgramKind.Other;
+        }
+
+        /// <summary>A pointer is outside the model, whatever it points to.</summary>
+        [Verify]
+        public ProgramKind GetPointerType(ProgramKind elementType)
+        {
+            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0);
+
+            return ProgramKind.Other;
+        }
+
+        /// <summary>A pinned variable is outside the model, whatever it holds.</summary>
+        [Verify]
+        public ProgramKind GetPinnedType(ProgramKind elementType)
+        {
+            Spec.Ensures((ProgramKind r) => r.Shape == ProgramShape.Other && r.Class == 0);
+
+            return ProgramKind.Other;
+        }
         public ProgramKind GetFunctionPointerType(MethodSignature<ProgramKind> signature) => ProgramKind.Other;
         public ProgramKind GetGenericMethodParameter(ImmutableArray<ProgramKind> genericContext, int index) => ProgramKind.Other;
         public ProgramKind GetGenericTypeParameter(ImmutableArray<ProgramKind> genericContext, int index) => index < genericContext.Length ? genericContext[index] : ProgramKind.Other;
@@ -1254,7 +1278,13 @@ public static class ProgramExtractor
             => genericType == OpenList ? ListOf(typeArguments[0]) : genericType == OpenNullable ? Optional(typeArguments[0]) ?? ProgramKind.Other : genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other;
 
         // The marker of an init accessor stands on its result; the calling code is the same.
-        public ProgramKind GetModifiedType(ProgramKind modifier, ProgramKind unmodifiedType, bool isRequired) => unmodifiedType;
+        [Verify]
+        public ProgramKind GetModifiedType(ProgramKind modifier, ProgramKind unmodifiedType, bool isRequired)
+        {
+            Spec.Ensures((ProgramKind r) => r.Shape == unmodifiedType.Shape && r.Class == unmodifiedType.Class && r.Entries == unmodifiedType.Entries);
+
+            return unmodifiedType;
+        }
 
         public bool IsValueType(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) is "System.ValueType" or "System.Enum";
 
