@@ -11,6 +11,27 @@ refuses everything else (`SEL1101`). The proof library, the axioms and the lock 
 Linux x64 with Lean 4.37.1: the Release build with 88 of 88 rules about Selvage itself, the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`), the end-to-end test
 with that rule, and the comparison of the model with the .NET runtime. The other end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
+**`1.1.0` can prove a false rule about a method with a lambda or a constant in a static field (found with issue 113, 2026-12-24).** Two cases, both reproduced with the package from nuget.org on
+Linux x64 with the SDK 11.0.101. An `UnsafeAccessor` of the same assembly that names the field in which C# keeps a delegate can put another one there: `r == 5` was proven, and the DLL returned 6 after such
+a write. And an attribute `System.ThreadStaticAttribute` that the assembly declares itself was not recognised: `r == 5` was proven for a `static readonly` constant, and the DLL returned 0 on a second
+thread. Assemblies with neither are not affected. **In no published version yet:** both are refused (`SEL1101`).
+
+**A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
+be proven although a call throws a `TypeLoadException` (assumption A28).
+
+**Objects in static fields (issue 113, 2026-12-24), in no published version yet:** a `static readonly` constant counts also next to fields that get objects, if every initializer of the type is on a list
+of harmless ones, and a field with a new object is known to be never `null` and always the same object ([ADR-30](adr/ADR-30-objects-in-static-fields.md)). What is in the object stays unknown. **This
+changes the trusted extractor:** it accepts more static constructors and checks that the types they need load; assumption A23 says more, and A28 is new. No definition of the proof library changed, only
+two comments; the axioms and the lock are unchanged. ROUNDS
+RUNS
+
+**Rules at the static members of a struct (issue 111, 2026-12-24), in no published version yet:** a static getter can carry `[Verify]`, in a struct, a class or an interface; its counterexample is the one
+run it has. Instance members of a struct stay `SEL1009`, and the message now says why: in a struct no lambda can read `this` ([ADR-23](adr/ADR-23-structs.md)). Every member of a `ref struct` and of an
+extension block is `SEL1009` at its name. Static methods with parameters in a struct were possible in `1.1.0` already, although its documentation said otherwise. The extractor, the proof library and the
+lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build with 112 of 112 rules about Selvage itself; `samples/Programs` (33 of 33 proven) and `samples/Refuted`
+(99 of 99 refuted); static getters proven and refuted in the end-to-end tests, as the samples have none; and the unit tests (1074 of 1074 in `Selvage.Tests`, 597 of 597 in `Selvage.Frontend.Tests`).
+The other end-to-end tests, the other samples and the coverage were left to the CI.
+
 **Decisions of the binder (issue 105, 2026-12-24), in no published version yet:** seven decisions that stood next to calls to Roslyn, such as the number type behind a type of .NET and the contract
 operator for one of C#, are now methods of their own in `BindingDecisions` and are proven, so 95 rules about Selvage itself in all ([ADR-16](adr/ADR-16-self-verification.md)). What the binder accepts, the proof library and
 the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the five projects with 95 of 95 rules proven by `Selvage.Build` `1.1.0`; a wrong operator for `<<` was refuted
@@ -21,6 +42,12 @@ acceptance scripts and the coverage were left to the CI.
 metadata are now nine proven methods in `MetadataFlags`, so 104 rules in all ([ADR-16](adr/ADR-16-self-verification.md)). What is accepted and refused is meant to be unchanged; the tests show it, no proof does.
 Which layout of a type gives every field bytes of its own (issue 122) is one of the nine. The proof library and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the five projects with 104 of 104 rules proven by `Selvage.Build` `1.1.0`,
 wrong bodies of `OfNestedType`, `InitializesFirst` and `HasPlainLayout` refuted with inputs at their lines, and the unit tests (1059 of 1059 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`). The new rules are not in the approved lists yet. The end-to-end tests, the acceptance scripts and the coverage were left to the CI.
+
+**Decisions of the command-line tool (issue 107, 2026-12-24), in no published version yet:** the number of workers, whether a type of the contract is the one of the DLL, which method can be
+proven and which proof a release run counts are methods on plain values now, each with a rule: eight more, so 112 in all ([ADR-16](adr/ADR-16-self-verification.md)). The behaviour, the proof library
+and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build with 112 of 112 rules proven by `Selvage.Build` `1.1.0`; wrong bodies of `LeanWorkers`, both
+`Fits`, `IsCil`, `HasBodyToProve` and `IsFreshlyGenerated` were refuted with inputs at their lines; and the unit tests (1074 of 1074 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`).
+The new rules are not in the approved lists yet. The end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
 **More rules about Selvage itself (2026-12-24), in no published version yet:** 19 more methods and getters of Selvage are proven, among them ones that compare or return strings, return a
 `Nullable<T>` or work with structs of the assembly, so 88 in all ([ADR-16](adr/ADR-16-self-verification.md)). Two more were tried and are not proven. The code of the methods, the proof library and the
@@ -303,7 +330,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 32 of 32 methods proven |
+| `samples/Programs` | 36 of 36 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
