@@ -210,4 +210,53 @@ public sealed class DecisionTests
             Assert.AreEqual(outcome == ToolOutcome.TimedOut ? ResultStatus.Unknown : ResultStatus.Error, RunDecisions.WithoutAnswer(outcome));
         }
     }
+
+    [TestMethod]
+    public void NumberTypesOfTheContractAndTheDllAreTheSameWhereTheirNamesAre()
+    {
+        foreach (var number in Enum.GetValues<IrNumber>())
+        {
+            foreach (var shape in Enum.GetValues<ProgramShape>())
+            {
+                Assert.AreEqual(number.ToString() == shape.ToString(), RunDecisions.Fits(number, shape), $"{number} and {shape}");
+            }
+
+            Assert.AreEqual(number is IrNumber.Int32 or IrNumber.Int64, RunDecisions.IsCil(number), number.ToString());
+        }
+
+        Assert.IsFalse(RunDecisions.Fits((IrNumber)8, ProgramShape.UInt64), "A type without a name fits nothing.");
+        Assert.IsTrue(RunDecisions.IsCil(null), "A truth value.");
+    }
+
+    [TestMethod]
+    public void ReferencesArraysAndListsFitOnlyTheirOwnKind()
+    {
+        foreach (var shape in Enum.GetValues<ProgramShape>())
+        {
+            Assert.AreEqual(shape == ProgramShape.List, RunDecisions.Fits(true, true, shape, 0), shape.ToString());
+            Assert.AreEqual(shape == ProgramShape.Array, RunDecisions.Fits(true, false, shape, 0), shape.ToString());
+            Assert.AreEqual(shape == ProgramShape.Reference, RunDecisions.Fits(false, false, shape, 0x02000002), shape.ToString());
+            Assert.IsFalse(RunDecisions.Fits(false, false, shape, 0), "A class outside the assembly: " + shape);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false, true, true, true)]
+    [DataRow(true, false, true, true)]
+    [DataRow(true, null, true, true, DisplayName = "the contract does not say which kind it is")]
+    [DataRow(true, true, true, false)]
+    [DataRow(false, false, true, false)]
+    [DataRow(false, true, false, false, DisplayName = "no body")]
+    public void AProofNeedsTheKindOfMethodTheContractNames(bool isStatic, bool? instance, bool hasBody, bool expected)
+        => Assert.AreEqual(expected, RunDecisions.HasBodyToProve(isStatic, instance, hasBody));
+
+    [TestMethod]
+    [DataRow(true, true, 0, true)]
+    [DataRow(false, true, 0, false)]
+    [DataRow(true, false, 0, false, DisplayName = "kept from an earlier run")]
+    [DataRow(true, null, 0, false)]
+    [DataRow(true, true, 1, false)]
+    [DataRow(true, true, null, false)]
+    public void AReleaseRunCountsOnlyFreshGeneratedProofs(bool generated, bool? fresh, int? applicationFiles, bool expected)
+        => Assert.AreEqual(expected, RunDecisions.IsFreshlyGenerated(generated, fresh, applicationFiles));
 }

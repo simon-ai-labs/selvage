@@ -22,6 +22,12 @@ metadata are now nine proven methods in `MetadataFlags`, so 104 rules in all ([A
 Which layout of a type gives every field bytes of its own (issue 122) is one of the nine. The proof library and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the five projects with 104 of 104 rules proven by `Selvage.Build` `1.1.0`,
 wrong bodies of `OfNestedType`, `InitializesFirst` and `HasPlainLayout` refuted with inputs at their lines, and the unit tests (1059 of 1059 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`). The new rules are not in the approved lists yet. The end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
+**Decisions of the command-line tool (issue 107, 2026-12-24), in no published version yet:** the number of workers, whether a type of the contract is the one of the DLL, which method can be
+proven and which proof a release run counts are methods on plain values now, each with a rule: eight more, so 112 in all ([ADR-16](adr/ADR-16-self-verification.md)). The behaviour, the proof library
+and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build with 112 of 112 rules proven by `Selvage.Build` `1.1.0`; wrong bodies of `LeanWorkers`, both
+`Fits`, `IsCil`, `HasBodyToProve` and `IsFreshlyGenerated` were refuted with inputs at their lines; and the unit tests (1074 of 1074 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`).
+The new rules are not in the approved lists yet. The end-to-end tests, the acceptance scripts and the coverage were left to the CI.
+
 **More rules about Selvage itself (2026-12-24), in no published version yet:** 19 more methods and getters of Selvage are proven, among them ones that compare or return strings, return a
 `Nullable<T>` or work with structs of the assembly, so 88 in all ([ADR-16](adr/ADR-16-self-verification.md)). Two more were tried and are not proven. The code of the methods, the proof library and the
 lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of now five projects with 88 of 88 rules proven by `Selvage.Build` `1.1.0`, and the unit tests (1042 of

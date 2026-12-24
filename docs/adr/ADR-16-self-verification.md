@@ -24,7 +24,7 @@ the DLLs of its packages into its output directory (`CopyLocalLockFileAssemblies
 
 ## What is proven
 
-104 rules: 32 in the frontend, 10 in the evidence, 51 in the backend, 2 in the reports and 9 in the command-line tool.
+112 rules: 32 in the frontend, 10 in the evidence, 51 in the backend, 2 in the reports and 17 in the command-line tool.
 
 | Class | Decisions |
 |---|---|
@@ -33,14 +33,15 @@ the DLLs of its packages into its output directory (`CopyLocalLockFileAssemblies
 | `ReleaseDecisions` | exit codes and their precedence, when a delivery may be released, whether a proven level suffices, which other SDK counts |
 | `MethodFormat`, `ToolRun` | the header and operands of a method body, which flags leave a call to its IL; what the end of a tool run means |
 | `MetadataFlags` | which access a type, field or method gives and from where it can be used, whether an initializer can run before a method, and what single flags of types, methods and fields say |
-| `RunDecisions` | the exit code of `accept`, the limits of `--timeout`, native code in a DLL, the status of a rule without an answer of the prover |
+| `RunDecisions` | the exit code of `accept`, the limits of `--timeout`, native code in a DLL, the status of a rule without an answer of the prover, whether a type of the contract is the one of the DLL, whether a method is of the kind the contract names and has a body, which proof a release run counts |
+| `Toolchain` | how many rules are checked at the same time, from the setting, the cores and the memory |
 
 Most of these decisions stood inside longer methods and were moved out to be provable.
 
 ## What is not proven
 
-**Not every method can carry a rule.** Counted on 2026-12-24 with the extraction of `1.1.0`: of 861 handwritten methods and getters in the five projects,
-it accepts 132 and refuses 729. A constructor cannot carry a rule. Marking the others would leave the build open for good, because an open proof cannot
+**Not every method can carry a rule.** Counted on 2026-12-24 with the extraction of `1.1.0`: of 868 handwritten methods and getters in the five projects,
+it accepts 140 and refuses 728. A constructor cannot carry a rule. Marking the others would leave the build open for good, because an open proof cannot
 be let through (AGENTS.md, section 3). The reasons are limits of Selvage: strings that are put together, most type tests and
 static fields, generic methods, interfaces, and calls into other assemblies such as Roslyn.
 
