@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{24\,Dec\,2026, revision 11}
+\docdate{24\,Dec\,2026, revision 12}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.0.1}{Date}{24 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.1.0}{Date}{24 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -58,7 +58,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-This document describes the state after version \code{1.0.1}, with changes no published version has yet. Selvage has no \term{review by an outside party}. The document states what is
+This document describes version \code{1.1.0}. Selvage has no \term{review by an outside party}. The document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
@@ -200,7 +200,7 @@ The package also brings a skill for AI assistants: when a rule is worth writing,
 what to do about a diagnostic. The first build writes it to \code{.claude/skills/selvage/SKILL.md} and
 \code{.agents/skills/selvage/SKILL.md} at the root of the Git repository, or next to the project where there is none. An
 existing file is never touched, and \code{SelvageSkill=false} leaves it out. It has no part in the verification: if it
-cannot be written, that is a warning. No published version contains it yet.
+cannot be written, that is a warning. The packages contain it from \code{1.0.1} on.
 
 \subsection{Container}
 

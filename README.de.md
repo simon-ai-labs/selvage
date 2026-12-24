@@ -33,7 +33,7 @@ Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese
 Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
 Lean wird nichts gebraucht.
 
-Stand: veroeffentlicht ist Version `1.0.1`, dieser Checkout ist `1.0.2-dev`, ohne Pruefung durch Aussenstehende. Was nachgewiesen ist und was nicht, steht in
+Stand: Version `1.1.0`, ohne Pruefung durch Aussenstehende. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
 ## Installation
@@ -218,7 +218,7 @@ dem ein Beweis erzeugt werden kann.
 
 Selvage nutzt das veroeffentlichte `Selvage.Build` `1.0.1` fuer den eigenen Code: Ein Release-Build des Befehls beweist 69 Regeln ueber
 seine Entscheidungen, etwa Exitcodes, Freigabebedingung und die Typregeln der Vertraege. Die meisten Methoden liegen ausserhalb dessen, was Selvage
-beweisen kann, darunter bis zur naechsten Veroeffentlichung alles mit Strings, eigenen Structs oder einem `catch`. Was erfasst ist und was nicht, steht in
+beweisen kann, darunter alles mit Strings, eigenen Structs oder einem `catch`, das `1.0.1` noch nicht beschreibt. Was erfasst ist und was nicht, steht in
 [ADR-16](docs/adr/ADR-16-self-verification.md).
 
 ## Aufbau

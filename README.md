@@ -55,7 +55,7 @@ public bool TryWithdraw(long amount)
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
 
-State: published is version `1.0.1`; this checkout is `1.0.2-dev`, without a review by an outside party. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+State: version `1.1.0`, without a review by an outside party. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
 ## Setup
 
@@ -69,7 +69,7 @@ The package holds the attributes, the analyzer, the command-line tool, the build
 
 **Lean** is not in the package, because it is too large for one. The first Release build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 860 MB, unpacked it takes 3.3 GB. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported; elsewhere Lean has to be installed with elan. A pinned Lean that elan already installed is used.
 
-**For AI assistants** the package brings a skill, [`SKILL.md`](pack/skills/selvage/SKILL.md): when a rule is worth writing, what can be proven, how to write it, and what to do about a diagnostic. The first build, Debug or Release, writes it to `.claude/skills/selvage/` and `.agents/skills/selvage/` at the root of the Git repository, or next to the project where there is none; commit it. An existing file is never touched, so it can be edited; after an update of the package, delete it to get the new one. `-p:SelvageSkill=false`, or the property in the project, leaves it out. It has no part in the verification: if it cannot be written, the build gives a warning of MSBuild and goes on. No published version contains it yet.
+**For AI assistants** the package brings a skill, [`SKILL.md`](pack/skills/selvage/SKILL.md): when a rule is worth writing, what can be proven, how to write it, and what to do about a diagnostic. The first build, Debug or Release, writes it to `.claude/skills/selvage/` and `.agents/skills/selvage/` at the root of the Git repository, or next to the project where there is none; commit it. An existing file is never touched, so it can be edited; after an update of the package, delete it to get the new one. `-p:SelvageSkill=false`, or the property in the project, leaves it out. It has no part in the verification: if it cannot be written, the build gives a warning of MSBuild and goes on. The packages contain it from `1.0.1` on.
 
 **Without network access:** fetch the archive named in the lock on another machine and build with `-p:SelvageLeanArchive=<file>`. The same digest is required.
 
@@ -320,7 +320,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 
 Selvage uses the published `Selvage.Build` `1.0.1` on its own code: a Release build of the command-line tool proves 69 rules about its decisions, such as
 the exit codes, the condition for a release and the typing rules of contracts. Most methods are outside what Selvage can prove, among them
-everything that works with strings or structs of your own, or with a `catch`, which only the next version describes. What is covered and what is not is in
+everything that works with strings or structs of your own, or with a `catch`, which `1.0.1` does not describe yet. What is covered and what is not is in
 [ADR-16](docs/adr/ADR-16-self-verification.md).
 
 ## Repository layout
