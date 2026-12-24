@@ -64,7 +64,7 @@ public sealed class HintsTests
     [TestMethod]
     public void WithoutAReadableDllThereAreNoPlaces() => Assert.IsNull(Hints.Places(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), 0x06000001)(0));
 
-    private const string Hull = "import Selvage.Program\nnamespace SelvageGenerated.R\ntheorem required : x := by\n  sel_program 9\n";
+    private const string Hull = "import Selvage.Program\nnamespace SelvageGenerated.R\nset_option maxHeartbeats 1000000 in\ntheorem required : x := by\n  sel_program 9\n";
 
     [TestMethod]
     public void QuestionsNameTheInputsAndEveryBlock()
@@ -73,6 +73,7 @@ public sealed class HintsTests
         StringAssert.Contains(text, "\nsel_never 7 9 \"1 true;-3 false\" [2, 5]\nend SelvageGenerated.R\n");
         StringAssert.Contains(text, "#print axioms SelvageGenerated.R.unreached5\n");
         Assert.IsFalse(text.Contains("theorem required", StringComparison.Ordinal), "The proof of the rule is not made again.");
+        Assert.IsFalse(text.Contains("set_option", StringComparison.Ordinal), "The limit belongs to the proof.");
         StringAssert.Contains(Hints.Questions(Hull, "R", 7, [2], 9, cases: true, []), "\nsel_never 7 9 \"\" cases [2]\n");
     }
 

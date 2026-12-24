@@ -110,6 +110,39 @@ public sealed class ClausePlacementTests
     }
 
     [TestMethod]
+    public void AccessorsWithVerifyCarryARuleAndTheOneBesideItDoesNot()
+    {
+        const string Members = """
+            public sealed class Box
+            {
+                private int _size;
+                public int Size
+                {
+                    [Verify] get { Spec.Ensures((int r) => r == _size); return _size; }
+                    [Verify] set { Spec.Requires(value >= 0); Spec.Ensures(() => _size == value); _size = value; }
+                }
+                public int this[int i] { [Verify] get { Spec.Ensures((int r) => r == i); return i; } }
+            }
+            """;
+        Assert.IsEmpty(Diagnose(Members));
+        CollectionAssert.AreEquivalent(new[] { "get_Size", "set_Size", "get_Item" },
+            ContractBinder.Bind(Compile(Members)).Rules.Select(r => r.TargetSymbol.Name).ToArray());
+
+        CollectionAssert.AreEqual(new[] { ("SEL1013", 10, "Spec.Ensures(() => _size == value)") },
+            Diagnose(Members.Replace("[Verify] set { Spec.Requires(value >= 0);", "set {", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    [DataRow("public sealed class N { [Verify] public static bool operator !(N n) => false; }", "!", DisplayName = "operator")]
+    [DataRow("public sealed class N { [Verify] public static explicit operator int(N n) => 0; }", "operator", DisplayName = "conversion")]
+    [DataRow("public sealed class N { [Verify] ~N() { } }", "N", DisplayName = "finalizer")]
+    [DataRow("public static event System.Action E { [Verify] add { } remove { } }", "add", DisplayName = "event")]
+    [DataRow("public static int M(int x) { [Verify] static int Local(int a) => a; return Local(x); }", "Local", DisplayName = "local function")]
+    [DataRow("public static readonly System.Func<int, int> F = [Verify] (int a) => a;", "=>", DisplayName = "lambda")]
+    public void VerifyWhereNoRuleIsPossibleIsReportedAndNotIgnored(string member, string place)
+        => CollectionAssert.AreEqual(new[] { ("SEL1009", 4, place) }, Diagnose(member));
+
+    [TestMethod]
     public void MethodsOfAnotherSpecClassAreNotClauses()
         => Assert.IsEmpty(Diagnose("""
             public static class Other { public static class Spec { public static void Requires(bool c) { } public static void Ensures(long c) { } } }

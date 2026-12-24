@@ -94,7 +94,7 @@ dotnet selvage doctor
 
 `dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
-The first build of a project builds the Lean library in its `proofs` folder (measured on one machine: about 15 seconds).
+The first build on a machine compiles the Lean library (measured on one machine: about 15 seconds). It is kept under `~/.selvage/library`, and every further project gets a copy in its `proofs` folder ([ADR-17](docs/adr/ADR-17-shared-library.md)).
 
 ## Projects
 
@@ -169,6 +169,8 @@ A clause may use:
 Everything else is `SEL1001`, for example shifts, `char`, a conversion to a smaller type and the one from `byte` or `ushort` to `uint` or `ulong` (`SEL1006`).
 
 A method with `[Verify]` has at most five parameters, `this` not counted. A static method on values has at least one, and it and its class are at least `internal`; a `private` one is refused (`SEL1009`).
+
+The accessor of a property or an indexer can carry `[Verify]` as well: it stands before `get`, `set` or `init`, and the clauses are the first statements of its body. Reports call it `get_Name` and `set_Name`. An operator, a local function or a lambda cannot; `[Verify]` on one is `SEL1009`. Version `1.0.1` does not have this yet: it reports the clauses in an accessor as `SEL1013`, and `[Verify]` in such a place without a clause not at all.
 
 **A proven method also says something about its code.** A branch that no admitted input takes is named at its line (`SEL5001`), and so is checked arithmetic that never overflows (`SEL5002`). That is information only and never changes a result; `<SelvageHints>false</SelvageHints>` or `--no-hints` switches it off. Guards that throw are not reported.
 

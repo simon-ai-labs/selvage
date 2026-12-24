@@ -27,7 +27,7 @@ in `proofs/Selvage/Program/Conditions.lean` proves that what it leaves to show i
 Proof files outside `proofs/Selvage/` are subject to a source rule (SEL4011): no
 `axiom`, `sorry`, `native_decide`, `macro`, `syntax`, `notation`, `elab`, `unsafe`,
 `implemented_by`, `extern`, `#eval`, no new `OfNat` or coercion instances. `set_option`
-is allowed (the Filing proof raises `maxHeartbeats`). In addition, the comparison checks the axioms reported by Lean (SEL4008).
+is allowed (the Filing proof and every generated theorem of a rule raise `maxHeartbeats`, which limits only the effort of the search). In addition, the comparison checks the axioms reported by Lean (SEL4008).
 
 ## Known residual risks
 
@@ -92,9 +92,10 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
   `toolchain.lock.json`. The digests are those GitHub states for the release files of Lean. What is unpacked
   under `~/.selvage/lean`, or installed there by elan, is not hashed again; only its version is compared.
   Whoever can write there can replace the prover.
-- **Compiled library.** Lean loads the library from `proofs/.lake`, as Lake built it. Whoever can
+- **Compiled library.** Lean loads the library from `proofs/.lake`, as Lake built it there or in `~/.selvage/library`, from where it is copied
+  after a comparison of digests that lie next to it ([ADR-17](adr/ADR-17-shared-library.md)). Whoever can
   write there can change what the names mean without changing the hashed sources. For a release,
-  verify from a clean checkout.
+  verify from a clean checkout and without a `library` directory below the home of Selvage.
 - **A kept proof rests on stored evidence.** With `--reuse` or `SelvageReuseProofs` a run repeats the whole decision of
   `selvage check` over the evidence of an earlier run instead of calling Lean ([ADR-09](adr/ADR-09-reuse-of-proofs.md)). It is off by
   default, and `selvage accept` never does it. The next point applies to it.

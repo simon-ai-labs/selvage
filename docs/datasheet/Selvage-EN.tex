@@ -229,8 +229,8 @@ came with it applies. A project cannot reference the tool package (\code{NU1212}
 \code{SEL4001}.
 
 \begin{labsnote}[First run]
-The first Release build on a machine also fetches Lean. The first build of a project builds the Lean library in its \texttt{proofs} folder; measured on
-one machine, this took about 15 seconds.
+The first Release build on a machine also fetches Lean. It compiles the Lean library as well; measured on
+one machine, this took about 15 seconds. The library is kept under \texttt{\textasciitilde/.selvage/library}, and every further project gets a copy in its \texttt{proofs} folder.
 \end{labsnote}
 
 % =============================================================================
@@ -341,6 +341,9 @@ Limits are in \repodoc{adr/ADR-12-exceptions-and-loops.md}.
 Attributes and \code{Spec} calls are conditionally compiled. The compiler checks names and
 types, but writes neither the calls nor the expressions into the DLL. The shipped assembly
 does not reference \code{Selvage.Contracts}.
+
+The accessor of a property can carry a rule as well: \code{[Verify]} stands before \code{get},
+\code{set} or \code{init}. An operator, a local function or a lambda cannot (\code{SEL1009}).
 
 \subsection{What a contract may contain}
 

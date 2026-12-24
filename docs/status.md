@@ -3,6 +3,14 @@
 As of: 2026-12-24, published is version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**Issues 80, 81 and 85 (2026-12-24), in no published version yet:** `[Verify]` works at the accessor of a property or an indexer, and at an operator, a local function, a
+lambda and the other places where the compiler lets it stand it is `SEL1009`; before that such an attribute without clauses was ignored without a word. The limit of steps of the
+theorem of a rule is 1000000 instead of 200000, so the method with 113 open goals from issue 81 is proven, in 36 s on one machine; a rule beyond the limit now takes longer until it
+ends as `SEL3002`. The compiled Lean library is shared between the projects of a machine ([ADR-17](adr/ADR-17-shared-library.md)). The proof library, the lock and the axioms are
+unchanged. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: 1398 of 1398 tests of `Selvage.Tests` (894) and `Selvage.Frontend.Tests` (504), 13 end-to-end tests about
+these changes, and the Release build with its 54 rules about Selvage itself. The other end-to-end tests, the acceptance scripts and the coverage were left to the job `proofs` in
+CI. Not run: Windows, macOS and the container images.
+
 **Issues 77, 82, 83, 84 and 86 (2026-12-24), in no published version yet:** this checkout has the version `1.0.2-dev`, and a test fails while it has the number of the published
 package; the documentation names the exit code of `selvage accept` and what `1.0.1` contains; a rule id, a digest or a name with a line feed at its end is refused in a catalog as
 well; the proof by cases of truth values has the same limit of five parameters as a rule. The proof library, the lock and the statements are unchanged. Run on Linux x64 with the

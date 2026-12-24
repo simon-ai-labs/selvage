@@ -266,7 +266,7 @@ namespace Selvage.Frontend.Binding
             {
                 problem = "generic methods and types are not allowed in the first profile";
             }
-            else if (method.MethodKind != MethodKind.Ordinary)
+            else if (!AttributeContracts.CanCarryARule(method))
             {
                 problem = "'" + method.Name + "' is not an ordinary method";
             }

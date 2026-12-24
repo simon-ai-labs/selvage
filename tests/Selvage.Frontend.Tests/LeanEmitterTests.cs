@@ -99,6 +99,7 @@ public sealed class LeanEmitterTests
 
             private theorem c_0_0 : True := trivial
 
+            set_option maxHeartbeats 1000000 in
             theorem required : contract.Obligation Extracted.body := by
               refine ⟨Extracted.method, Extracted.decoded, by decide +kernel, ?_⟩
               intro args typed pre
@@ -129,7 +130,7 @@ public sealed class LeanEmitterTests
     public void AutoHullWithoutPreambleStartsTheTheoremDirectlyAndRejectsInvalidRuleIds()
     {
         var text = LeanEmitter.AutoHull(Sample, Section, "  omega");
-        StringAssert.Contains(text, "(Selvage.Expr.param 1 Selvage.Ty.int32))))\n\ntheorem required : contract.Obligation Extracted.body := by\n");
+        StringAssert.Contains(text, "(Selvage.Expr.param 1 Selvage.Ty.int32))))\n\nset_option maxHeartbeats 1000000 in\ntheorem required : contract.Obligation Extracted.body := by\n");
         StringAssert.Contains(text, "?_⟩\n  omega\nend SelvageGenerated.R01\n");
         foreach (var invalid in new[] { "", "r 1", "f01" })
         {

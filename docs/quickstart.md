@@ -188,7 +188,7 @@ dotnet selvage check --project MyProject.csproj --proofs proofs --out obj/selvag
 
 ## First run
 
-The first Release build on a machine downloads and unpacks Lean. The first build of a project creates its Lean package under `proofs/` and builds the Lean library in
-it (measured on one machine: about 15 seconds). A package whose library differs from the one of the installed version, for example after an update of Selvage, is
+The first Release build on a machine downloads and unpacks Lean. The first build of a project creates its Lean package under `proofs/` with the Lean library. The
+library is compiled once on a machine (measured on one: about 15 seconds) and kept under `~/.selvage/library`; a further project gets a copy ([ADR-17](adr/ADR-17-shared-library.md)). A package whose library differs from the one of the installed version, for example after an update of Selvage, is
 renewed by the next build. After a package from before [ADR-04](adr/ADR-04-own-cil-model.md), its folder `proofs/.lake/packages`
 and the LeanCIL files under `~/.sizzle` (`LeanCIL`, `cache`; the directory from before the project was called Selvage) are no longer used and can be deleted.

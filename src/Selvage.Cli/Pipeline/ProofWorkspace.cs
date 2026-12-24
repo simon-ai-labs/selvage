@@ -31,14 +31,51 @@ public static class ProofWorkspace
     }
 
     /// <summary>Only the library itself: a library directory used for development also holds build output.</summary>
-    private static IEnumerable<string> LibraryFiles(string library)
+    internal static IEnumerable<string> LibraryFiles(string library)
     {
         var modules = Path.Combine(library, "Selvage");
         var files = Directory.Exists(modules) ? Directory.EnumerateFiles(modules, "*.lean", SearchOption.AllDirectories) : [];
         return files.Prepend(Path.Combine(library, "Selvage.lean"));
     }
 
-    public static async Task<int> InitAsync(string proofs, string name, ToolchainLock toolLock, string library, TextWriter output)
+    /// <summary>Writes a text file of a Lean package: UTF-8 without a mark and with line feeds only.</summary>
+    internal static async Task WriteAsync(string path, string content)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed names and names from the library
+        await File.WriteAllTextAsync(path, content.ReplaceLineEndings("\n"), new UTF8Encoding(false)).ConfigureAwait(false);
+    }
+
+    /// <summary>The lakefile of the package for the assembly <paramref name="name"/>.</summary>
+    internal static string Lakefile(string name)
+    {
+        var root = name.Split('.')[0];
+        // An assembly named Selvage.* would name the library a second time, and Lean refuses such a package.
+        var own = string.Equals(root, "Selvage", StringComparison.OrdinalIgnoreCase) ? "" : $"""
+            # Proofs about the methods of {name}: {root}/<Method>.lean, theorem {root}.<Method>.obligation.
+            # They are built only by the verification.
+            [[lean_lib]]
+            name = "{root}"
+            defaultFacets = []
+
+            """;
+        return $"""
+            # Lean package of the evidence for {name}. Created by 'selvage init'.
+            # The name is the same for every project: only then can they share the compiled library.
+            name = "{SharedLibrary.PackageName}"
+            version = "0.1.0"
+            defaultTargets = ["Selvage"]
+
+            # Contract semantics, CIL model and tactics. Do not change; comes from the Selvage SDK.
+            [[lean_lib]]
+            name = "Selvage"
+
+            {own}
+            """;
+    }
+
+    /// <param name="home">Where the compiled library is kept for every project of this machine.</param>
+    public static async Task<int> InitAsync(string proofs, string name, ToolchainLock toolLock, string library, TextWriter output, string home)
     {
         if (name.Length == 0 || !char.IsLetter(name[0]) || !name.All(c => char.IsLetterOrDigit(c) || c is '_' or '.'))
         {
@@ -63,48 +100,25 @@ public static class ProofWorkspace
                 return;
             }
 
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed names and names from the library
-            await File.WriteAllTextAsync(path, content, new UTF8Encoding(false)).ConfigureAwait(false);
+            await WriteAsync(path, content).ConfigureAwait(false);
             created.Add(relative);
         }
 
-        var root = name.Split('.')[0];
         var lakefile = Path.Combine(proofs, "lakefile.toml");
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the proof directory
         var outdated = File.Exists(lakefile) && (await File.ReadAllTextAsync(lakefile).ConfigureAwait(false)).Contains("name = \"leancil\"", StringComparison.Ordinal);
-        // An assembly named Selvage.* would name the library a second time, and Lean refuses such a package.
-        var own = string.Equals(root, "Selvage", StringComparison.OrdinalIgnoreCase) ? "" : $"""
-            # Proofs about the methods of {name}: {root}/<Method>.lean, theorem {root}.<Method>.obligation.
-            # They are built only by the verification.
-            [[lean_lib]]
-            name = "{root}"
-            defaultFacets = []
-
-            """;
-        await Write("lakefile.toml", $"""
-            # Lean package of the evidence for {name}. Created by 'selvage init'.
-            name = "{root.ToLowerInvariant()}_proofs"
-            version = "0.1.0"
-            defaultTargets = ["Selvage"]
-
-            # Contract semantics, CIL model and tactics. Do not change; comes from the Selvage SDK.
-            [[lean_lib]]
-            name = "Selvage"
-
-            {own}
-            """, replace: outdated).ConfigureAwait(false);
+        await Write("lakefile.toml", Lakefile(name), replace: outdated).ConfigureAwait(false);
         if (outdated)
         {
             await Write("lake-manifest.json", """
                 {"version": "1.3.0",
                  "packagesDir": ".lake/packages",
                  "packages": [],
-                 "name": "{root.ToLowerInvariant()}_proofs",
+                 "name": "{package}",
                  "lakeDir": ".lake",
                  "fixedToolchain": false}
 
-                """.Replace("{root.ToLowerInvariant()}", root.ToLowerInvariant(), StringComparison.Ordinal), replace: true).ConfigureAwait(false);
+                """.Replace("{package}", SharedLibrary.PackageName, StringComparison.Ordinal), replace: true).ConfigureAwait(false);
         }
 
         await Write("lean-toolchain", toolLock.LeanToolchain + "\n").ConfigureAwait(false);
@@ -120,8 +134,24 @@ public static class ProofWorkspace
             ? $"Lean package {proofs} already exists; nothing changed."
             : $"Lean package {proofs} created: {string.Join(", ", created.Order(StringComparer.Ordinal))}");
 
+        static Task<ProcessResult> Build(string directory) => ProcessRunner.RunAsync(Tools.Lake, ["build", "Selvage"], directory, TimeSpan.FromHours(2));
+        ProcessResult? failed = null;
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the proof directory
+        if ((await File.ReadAllTextAsync(lakefile).ConfigureAwait(false)).Contains($"name = \"{SharedLibrary.PackageName}\"", StringComparison.Ordinal))
+        {
+            try
+            {
+                failed = await new SharedLibrary(home, toolLock.LeanToolchain, Build, output).ProvideAsync(proofs, library).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                output.WriteLine($"Selvage: the compiled Lean library cannot be shared through '{home}': {e.Message} It is built in this package.");
+            }
+        }
+
+        // Lake compares the sources with what was compiled, and compiles what does not fit.
         output.WriteLine("Building the Lean library ...");
-        var build = await ProcessRunner.RunAsync(Tools.Lake, ["build", "Selvage"], proofs, TimeSpan.FromHours(2)).ConfigureAwait(false);
+        var build = failed ?? await Build(proofs).ConfigureAwait(false);
         if (build.ExitCode != 0)
         {
             output.WriteLine(build.StandardOutput);

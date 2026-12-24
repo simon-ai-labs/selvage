@@ -19,6 +19,6 @@ public static class InitCommand
         }
 
         Toolchain.UseLean(toolLock.LeanToolchain);
-        return await ProofWorkspace.InitAsync(proofs, name, toolLock, library, Console.Out).ConfigureAwait(false);
+        return await ProofWorkspace.InitAsync(proofs, name, toolLock, library, Console.Out, Toolchain.Home).ConfigureAwait(false);
     }
 }
