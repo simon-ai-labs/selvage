@@ -74,7 +74,7 @@ public sealed class CatalogModeTests
         AssertRule(outDir, "N03", ResultStatus.Unsupported, Codes.UnsupportedExtraction);
         AssertRule(outDir, "N04", ResultStatus.Unknown, Codes.ProofOpen);
         AssertRule(outDir, "N05", ResultStatus.Error, Codes.TargetNotFound);
-        StringAssert.Contains(Result(outDir, "N02").Reason, "uses System.String::Concat, which is not part of the assembly");
+        StringAssert.Contains(Result(outDir, "N02").Reason, "uses System.String::Trim, which is not part of the assembly");
         StringAssert.Contains(Result(outDir, "N03").Reason, "opcode 0x23");
 
         // What is missing is the rule at the method or a contract, not a strategy of the automation.
