@@ -978,7 +978,8 @@ public static partial class ProgramExtractor
             }
 
             var refused = new Refused($"{from} uses the static field {name}; outside the profile is every static field but a readonly one with a constant or a new object: {reason}.");
-            if (MetadataFlags.OfNestedType((int)type.Attributes) != AccessScope.Type || !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal)
+            // The names of the fields that C# writes can stand in an attribute as well.
+            if (IsReachedOtherwise(field) || MetadataFlags.OfNestedType((int)type.Attributes) != AccessScope.Type || !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal)
                 || MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false))
             {
                 throw refused;

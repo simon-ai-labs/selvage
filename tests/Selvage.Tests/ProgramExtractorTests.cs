@@ -1094,6 +1094,8 @@ public sealed class ProgramExtractorTests
     [DataRow("namespace Other { class ThreadStaticAttribute : Attribute { } }", "[Other.ThreadStatic] public static readonly int F = 5;", null, DisplayName = "another attribute of that name")]
     [DataRow("public static class Reach { [UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = \"F\")] extern static ref int A(O o); public static void Pre() { A(null) = 7; } }", "public static readonly int F = 5;", "or something can take its address", DisplayName = "an accessor for the field")]
     [DataRow("public static class Reach { [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = \".cctor\")] extern static void A(O o); public static void Pre() { A(null); } }", "public static readonly int F = 5;", "or something can take its address", DisplayName = "an accessor for the static constructor")]
+    [DataRow("public static class Reach { [UnsafeAccessor(UnsafeAccessorKind.StaticField)] extern static ref int F(O o); public static void Pre() { F(null) = 7; } }", "public static readonly int F = 5;", "or something can take its address", DisplayName = "an accessor that has the name of the field itself")]
+    [DataRow("public static class Reach { [UnsafeAccessor(UnsafeAccessorKind.Field, Name = \"V\")] extern static ref int A(Sized o); }", "public static readonly int F = 5;", null, DisplayName = "an accessor for another field")]
     public void AttributeCountsByItsName(string types, string constant, string? reason)
     {
         var unsupported = Next("", "class", types, constant);
@@ -1105,6 +1107,19 @@ public sealed class ProgramExtractorTests
         {
             StringAssert.Contains(unsupported, reason);
         }
+    }
+
+    /// <summary>.NET hands out the fields in which C# keeps delegates as well; their names are known.</summary>
+    [TestMethod]
+    [DataRow("Name = \"<>9__0_0\"", "UnsafeAccessorKind.StaticField", false)]
+    [DataRow("Name = \"<>9\"", "UnsafeAccessorKind.StaticField", false, DisplayName = "the object of the lambdas")]
+    [DataRow("Name = \".cctor\"", "UnsafeAccessorKind.StaticMethod", false, DisplayName = "the static constructor")]
+    [DataRow("Name = \"Other\"", "UnsafeAccessorKind.StaticField", true, DisplayName = "another field")]
+    public void CacheOfADelegateThatAnAccessorReachesIsRefused(string name, string kind, bool accepted)
+    {
+        var image = Compile($"public static int M(int a) {{ Func<int, int> f = x => x + 1; return f(a); }} [UnsafeAccessor({kind}, {name})] extern static ref Func<int, int> A([UnsafeAccessorType(\"T+<>c\")] object o);", Layouts);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
     }
 
     /* Protected regions (ADR-26) */

@@ -29,8 +29,8 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
    dimensions, methods with a flag that .NET does not run in such a type, and everything that can take more than 32 000 bytes, those of the structs in it included. The estimate is high on purpose.
 4. **References are compared by class.** A parameter or a field of a class of the assembly takes only an object of that class or a derived one, because the model believes the declared class of what it reads there. A `bool` takes only 0, 1 or another `bool`.
 5. **A field that gets one of these new objects always holds the same object and is never `null`.** This is the `Static.instance` that the model already has for the object of a lambda. The field is `readonly`, not
-   `[ThreadStatic]`, and the store in the initializer is the only instruction of the assembly that stores to it or takes its address or token. No other member reference names such a field, and the assembly
-   has no `UnsafeAccessor`, with which .NET hands out a private field or the static constructor by name. The same holds for a constant; the runtime and so the extractor know `ThreadStatic` and `UnsafeAccessor` by their names, also when the
+   `[ThreadStatic]`, and the store in the initializer is the only instruction of the assembly that stores to it or takes its address or token. No other member reference names such a field, and no
+   `UnsafeAccessor` of the assembly, with which .NET hands out private members, names a field of that name or a static constructor. The same holds for a constant and for the fields in which C# keeps delegates (ADR-05); the runtime and so the extractor know `ThreadStatic` and `UnsafeAccessor` by their names, also when the
    assembly declares them itself.
 6. **The load is not a method that creates the object.** Then every load would give another one, and "always the same" would be false.
 
@@ -48,7 +48,7 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
 - A constructor that calls a method, sets a property, makes an object of its own, such as a `List<T>`, or calls another constructor of its class (`: this(...)`).
 - `double`, `float` and `decimal`, a computed value (`Limit + 1`), and a static constructor in the source.
 - A type with a base class, an interface or a struct field from a generic type of the assembly, also as the type that has the constant.
-- Any `UnsafeAccessor` in the assembly, whatever it reaches: its field is a name in an attribute, and that is not followed.
+- A field with the name of a member that an `UnsafeAccessor` in the assembly names, also if that belongs to another type, and every static field if one of them names a static constructor.
 - Like everywhere, an exception for want of memory is not considered (A25). That types load is checked only for static fields. For the types that a method uses in its body it is an assumption (A28).
   That a class has every method its interfaces and abstract base classes ask for is guaranteed by the compiler and not checked.
 - The search runs one process for many inputs. If a method depends on what an earlier call wrote into such an object, a counterexample can need that call as well.

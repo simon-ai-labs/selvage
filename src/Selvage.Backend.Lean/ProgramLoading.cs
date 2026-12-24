@@ -63,6 +63,9 @@ public static partial class ProgramExtractor
 
         private readonly Dictionary<TypeDefinitionHandle, string?> loads = [];
 
+        /// <summary>The members that the accessors of the assembly name.</summary>
+        private HashSet<string>? accessors;
+
         /// <summary>Why the type may not load; null if it does. That holds for all types it needs: its base classes, its interfaces, and the types of the values it holds.</summary>
         private string? Loads(TypeDefinitionHandle type) => loads.TryGetValue(type, out var known) ? known : loads[type] = Loads([new Mention(false, type, false, [])]);
 
@@ -208,7 +211,30 @@ public static partial class ProgramExtractor
                 _ => true,
             };
             return md.MemberReferences.Select(md.GetMemberReference).Any(m => m.GetKind() == MemberReferenceKind.Field && md.GetString(m.Name) == md.GetString(field.Name) && Here(m.Parent))
-                || md.MethodDefinitions.Select(md.GetMethodDefinition).Any(m => m.GetCustomAttributes().Any(a => kinds.IsNamed(md.GetCustomAttribute(a), "System.Runtime.CompilerServices.UnsafeAccessorAttribute")));
+                || HasAccessor(md.GetString(field.Name));
+        }
+
+        /// <summary>
+        /// Whether an <c>UnsafeAccessor</c> of the assembly can reach a field of this name or a static constructor, which would run again. For which type it is meant is not looked at.
+        /// </summary>
+        private bool HasAccessor(string field)
+        {
+            accessors ??= [.. md.MethodDefinitions.Select(md.GetMethodDefinition).SelectMany(m => m.GetCustomAttributes().Select(md.GetCustomAttribute)
+                .Where(a => kinds.IsNamed(a, "System.Runtime.CompilerServices.UnsafeAccessorAttribute")).Select(a => Accessed(a) ?? md.GetString(m.Name)))];
+            return accessors.Contains(field) || accessors.Contains(".cctor");
+        }
+
+        /// <summary>The member an <c>UnsafeAccessor</c> names; null if it names none and so means that of its own name (ECMA-335 II.23.3).</summary>
+        private string? Accessed(CustomAttribute attribute)
+        {
+            var value = md.GetBlobReader(attribute.Value);
+            // The prolog, the kind of the member, and one named argument: a property of type string.
+            if (value.ReadUInt16() != 1 || value.ReadInt32() < 0 || value.ReadUInt16() == 0)
+            {
+                return null;
+            }
+
+            return value.ReadByte() == 0x54 && value.ReadByte() == 0x0E && value.ReadSerializedString() == "Name" ? value.ReadSerializedString() : ".cctor";
         }
     }
 }
