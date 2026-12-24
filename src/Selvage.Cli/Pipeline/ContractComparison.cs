@@ -51,8 +51,11 @@ public static class ContractComparison
     {
         var places = o["p"]!.AsArray().Select(p => new IrPlace(p!["root"]!.GetValueKind() == JsonValueKind.String ? IrPlace.ResultRoot : p["root"]!.GetValue<int>(),
             p["fields"]!.AsArray().Select(f => f!.GetValue<string>().Split("::", 2)).Select(f => new IrField(f[0], f[1])).ToList(), p["old"]!.GetValue<bool>())).ToList();
+        IrJoined Text(JsonNode? text) => text is JsonArray parts ? IrJoined.Join(Text(parts[0]), Text(parts[1]))
+            : text?.GetValueKind() == JsonValueKind.Number ? IrJoined.At(places[text.GetValue<int>()]) : IrJoined.Of(text?.GetValue<string>());
         return o["o"]!.GetValue<string>() switch
         {
+            "joined" => IrObservation.Joined(Text(o["joined"]), o["t"]!.GetValue<string>() == nameof(IrType.Int32)),
             "value" => IrObservation.Value(places[0], Enum.Parse<IrType>(o["t"]!.GetValue<string>())),
             "isnull" => IrObservation.IsNull(places[0]),
             "items" => IrObservation.Items(places[0], places[1], o["observe"]!.AsArray().Select(n => Observation(n!)).ToList(), Expr(o["equal"]!), o["anyOrder"]?.GetValue<bool>() ?? false),
@@ -68,7 +71,7 @@ public static class ContractComparison
         var isChecked = e["checked"]?.GetValue<bool>() ?? false;
         return Enum.Parse<IrKind>(e["k"]!.GetValue<string>(), ignoreCase: true) switch
         {
-            IrKind.Const => IrExpr.Const(type, e["v"]!.GetValue<string>()),
+            IrKind.Const => e["text"] is { } text ? IrExpr.Literal(text.GetValue<string>()) : IrExpr.Const(type, e["v"]!.GetValue<string>()),
             IrKind.Param => IrExpr.Param(e["i"]!.GetValue<int>(), type),
             IrKind.Result => IrExpr.Result(type),
             IrKind.Unary => IrExpr.Unary(Op(), type, isChecked, children[0]),

@@ -99,6 +99,25 @@ public sealed class ContractComparisonTests
     }
 
     [TestMethod]
+    public async Task RecordOfJoinedTextsIsReadBackAndAnotherWayToJoinThemIsNotCalledWeaker()
+    {
+        IrPlace Argument(int index) => new(index, [], true);
+        var text = IrSlot.Class("System.String");
+        IrRule Joins(IrJoined joined) => new("R", new IrTarget("A", "N.T", "M", false, [text, text], IrSlot.Of(IrType.Bool)), null,
+            IrExpr.Binary(IrOp.And, IrType.Bool, false, Compare(IrOp.Eq, IrExpr.Param(0, Long), IrText.Number("x")), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, Long), IrExpr.Literal("x"))),
+            [IrObservation.Joined(joined, false), IrObservation.Joined(joined, true)]);
+        var (a, b, literals) = (IrJoined.At(Argument(0)), IrJoined.At(Argument(1)), IrJoined.Join(IrJoined.Of(null), IrJoined.Of("\"x\"")));
+        var left = Joins(IrJoined.Join(IrJoined.Join(a, literals), b));
+        var read = ContractComparison.Recorded(JsonNode.Parse(ApprovedContracts.Text(left)), ApprovedContracts.Digest(left))!;
+        Assert.AreEqual(ApprovedContracts.Text(left), ApprovedContracts.Text(read));
+        CollectionAssert.AreEqual(left.Observed.ToList(), read.Observed.ToList());
+        var right = Joins(IrJoined.Join(a, IrJoined.Join(literals, b)));
+        Assert.AreNotEqual(ApprovedContracts.Digest(left), ApprovedContracts.Digest(right));
+        Assert.AreEqual(ContractComparison.Undecided + ": Lean is not available.", await Verdict(left, right));
+        StringAssert.Contains(ContractComparison.Theorem(left, right), ".joined (.join (.join (.place ⟨.arg 0, [], true⟩)");
+    }
+
+    [TestMethod]
     public async Task ChangedStoredFieldsAreNotCalledEquivalent()
     {
         IrRule Stored(params string[] fields) => new("R", Target, null, IrExpr.Bool(true), null, storage: [new IrStorage("N.Line", fields.ToDictionary(f => f, _ => "System.Int32"))]);
