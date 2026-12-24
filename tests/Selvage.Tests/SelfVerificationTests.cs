@@ -19,9 +19,7 @@ public sealed class SelfVerificationTests
     private const string GetterOfAStruct = "a static getter; version 1.1.0, which checks this build, still refuses it (issue 111)";
     private const string StaticOfAStruct = "static in a struct and possible now; follows together with the static getters of ProgramKind (issue 111)";
 
-    private const string JoinsStrings = "joins strings, which the published version it is verified with does not describe (ADR-31); it gets a rule after the next release";
-
-    private const string NewWithJoinedTexts = "new with the joined texts (ADR-31); it gets a rule together with those after the next release";
+    private const string JoinsStrings = "joins strings; version 1.1.0, which checks this build, does not describe that (ADR-31)";
 
     /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
     private static readonly Dictionary<string, string> WithoutRule = new(StringComparer.Ordinal)
@@ -63,10 +61,6 @@ public sealed class SelfVerificationTests
         ["NameProvider.GetSZArrayType/1"] = JoinsStrings,
         ["NameProvider.GetByReferenceType/1"] = JoinsStrings,
         ["NameProvider.GetPointerType/1"] = JoinsStrings,
-        ["IrJoined.get_IsLiteral/0"] = NewWithJoinedTexts,
-        ["IrJoined.At/1"] = NewWithJoinedTexts,
-        ["IrJoined.Of/1"] = NewWithJoinedTexts,
-        ["IrJoined.Join/2"] = NewWithJoinedTexts,
     };
 
     private static readonly string[] Assemblies = ["Selvage.Frontend", "Selvage.Evidence", "Selvage.Backend.Lean", "Selvage.Reporting", "Selvage.Cli"];
@@ -147,6 +141,19 @@ public sealed class SelfVerificationTests
         Assert.IsGreaterThan(40, rules, "The search found the rules.");
         Assert.IsEmpty(missing, "Accepted, but without [Verify]: " + string.Join(", ", missing));
         CollectionAssert.AreEquivalent(WithoutRule.Keys.ToList(), excused.ToList(), "Every exception is still needed.");
+    }
+
+    /// <summary>
+    /// The extraction asked above is the one of this checkout. What only the published version refuses gets a rule as soon as a later one is referenced.
+    /// </summary>
+    [TestMethod]
+    public void WhatOnlyThePublishedVersionRefusesIsExcusedForThatVersionAlone()
+    {
+        var packages = File.ReadAllText(Path.Combine(Repo.Root, "Directory.Packages.props"));
+        var waiting = WithoutRule.Where(m => m.Value is JoinsStrings or GetterOfAStruct or StaticOfAStruct).Select(m => m.Key).ToList();
+
+        Assert.IsTrue(waiting.Count == 0 || packages.Contains("Include=\"Selvage.Build\" Version=\"1.1.0\"", StringComparison.Ordinal),
+            "Selvage.Build is no longer 1.1.0. Give these a rule or another reason: " + string.Join(", ", waiting));
     }
 
     [TestMethod]

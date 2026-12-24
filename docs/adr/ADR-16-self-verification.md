@@ -24,10 +24,11 @@ the DLLs of its packages into its output directory (`CopyLocalLockFileAssemblies
 
 ## What is proven
 
-112 rules: 32 in the frontend, 10 in the evidence, 51 in the backend, 2 in the reports and 17 in the command-line tool.
+116 rules: 36 in the frontend, 10 in the evidence, 51 in the backend, 2 in the reports and 17 in the command-line tool.
 
 | Class | Decisions |
 |---|---|
+| `IrJoined` | the three ways to make a text of a rule, and whether it is a literal |
 | `IrTyping`, `IrNumbers` | which types the operators and conversions of a contract take, the width and sign of a number type |
 | `BindingDecisions` | the integer type and the contract type behind a type of .NET, the contract operator for one of C#, which methods can carry a rule, which conversions concern an enum, which arithmetic a contract can say |
 | `ReleaseDecisions` | exit codes and their precedence, when a delivery may be released, whether a proven level suffices, which other SDK counts |
@@ -40,12 +41,13 @@ Most of these decisions stood inside longer methods and were moved out to be pro
 
 ## What is not proven
 
-**Not every method can carry a rule.** Counted on 2026-12-24 with the extraction of `1.1.0`: of 868 handwritten methods and getters in the five projects,
-it accepts 140 and refuses 728. A constructor cannot carry a rule. Marking the others would leave the build open for good, because an open proof cannot
+**Not every method can carry a rule.** Counted on 2026-12-24 with the extraction of `1.1.0`: of 915 handwritten methods and getters in the five projects, counted as `SelfVerificationTests` finds them,
+it accepts 144 and refuses 771. A constructor cannot carry a rule. Marking the others would leave the build open for good, because an open proof cannot
 be let through (AGENTS.md, section 3). The reasons are limits of Selvage: strings that are put together, most type tests and
 static fields, generic methods, interfaces, and calls into other assemblies such as Roslyn.
 
-**What the extraction accepts and still has no rule** stands in `SelfVerificationTests` with the reason. Instance members of a struct and constructors cannot carry one; the static getters of `ProgramKind` get theirs after the next release ([issue 111](https://github.com/simon-ai-labs/selvage/issues/111)), because the published `1.1.0` still refuses them, and its three static methods get theirs together with them. Some take lists of any
+**What the extraction accepts and still has no rule** stands in `SelfVerificationTests` with the reason. Instance members of a struct and constructors cannot carry one; the static getters of `ProgramKind` get theirs after the next release ([issue 111](https://github.com/simon-ai-labs/selvage/issues/111)), because the published `1.1.0` still refuses them, and its three static methods get theirs together with them. Ten methods join two to four strings, which this checkout describes and `1.1.0` does not
+([ADR-31](ADR-31-joined-texts.md)). As soon as a later version is referenced, a test fails until all of these have a rule or another reason. Some take lists of any
 objects or structs of .NET. Some only return a field or a constant, so a rule would repeat the body. Two were tried with `1.1.0` and are not proven: `IrField.Equals`, whose proof becomes too large
 for the prover, and `IrTarget.Returns`, whose proof about the exception stays open.
 

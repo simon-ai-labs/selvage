@@ -11,6 +11,31 @@ refuses everything else (`SEL1101`). The proof library, the axioms and the lock 
 Linux x64 with Lean 4.37.1: the Release build with 88 of 88 rules about Selvage itself, the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`), the end-to-end test
 with that rule, and the comparison of the model with the .NET runtime. The other end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
+**`1.1.0` can prove a rule whose clause throws in C# (found with issue 114, 2026-12-24).** A clause that throws counts as violated. `1.1.0` instead takes the outcome as known in some clauses with a `Nullable<T>` or an explicit null,
+although computing it throws. Reproduced with the package from nuget.org on Linux x64 with the SDK 11.0.101; each of these eight was reported as proven, and the clause, or in the last one the precondition, was run on .NET and threw:
+
+| Rule | Method | Throws for |
+|---|---|---|
+| `(int? r) => r != 10 / x` | returns null | `x = 0` |
+| `(int? r) => r != a / b`, both `int?` and required to have a value | returns null | `b = 0` |
+| `(int? r) => r != o!.N` | returns null | `o = null` |
+| `(bool r) => r == (a < 10 / x)` with `Requires(a == null)` | returns false | `x = 0` |
+| `(int r) => r == a.GetValueOrDefault(10 / x)` with `Requires(a != null)` | returns `a!.Value` | `x = 0` |
+| `(bool r) => r == (((int?)null).Value == 0)` | returns true | every input |
+| `(bool r) => r == ((a ?? null)!.Length == 0)` | returns `string.IsNullOrEmpty(a)` | `a = null` |
+| `Requires(x == 0 && a != 10 / x)`, which no input meets | returns true | `x = 0`; the rule is about no input |
+
+What such a rule says about inputs for which its clause does not throw was not found to be wrong. Clauses without a `Nullable<T>` and without a null that they write themselves are not known to be affected. Look for rules in which a part of a clause can throw, and verify them again with a later version.
+**In no published version yet:** such a clause is refuted, and a precondition that throws admits no input. **Approved rules:** the digest of a contract changes if a clause makes a `Nullable<T>` of a quotient, checked arithmetic or a field, or
+asks for `Length` or `Value` of a null it writes itself. Such a rule has to be approved again with `selvage approve`, also if it was right.
+
+**Strings joined from two to four strings (issue 114, first part, 2026-12-24), in no published version yet:** `a + b`, `$"{a}: {b}"` and `string.Concat` with two to four strings are proven, and a clause may join strings the same way
+([ADR-31](adr/ADR-31-joined-texts.md)). **This changes the trusted part of the proof library:** the model gives `string.Concat` a meaning; a world has two functions that say what a joined text is and which characters a text has behind the first one, about which nothing is
+assumed; the image of a program names the texts of the program and the rule, and Lean refuses it if two of them have the same number; and a rule can read a joined text (assumption A29). The extractor describes the three methods of .NET, and the frontend says how `+` and interpolation in a
+clause become this call. The axioms and the lock are unchanged. A clause that throws in C# is violated, see above, and an operator or a conversion of the user on a string is refused in a clause (`SEL1001`). The four ways to make and ask for a text of a rule are proven, so 116 rules about Selvage itself.
+@@RUN@@
+Not covered: five and more parts, `string.Concat` of an array, numbers, characters and formats in a joined text, the same text joined in two ways, and its characters behind the first one.
+
 **Rules at the static members of a struct (issue 111, 2026-12-24), in no published version yet:** a static getter can carry `[Verify]`, in a struct, a class or an interface; its counterexample is the one
 run it has. Instance members of a struct stay `SEL1009`, and the message now says why: in a struct no lambda can read `this` ([ADR-23](adr/ADR-23-structs.md)). Every member of a `ref struct` and of an
 extension block is `SEL1009` at its name. Static methods with parameters in a struct were possible in `1.1.0` already, although its documentation said otherwise. The extractor, the proof library and the
@@ -316,7 +341,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 33 of 33 methods proven |
+| `samples/Programs` | 36 of 36 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

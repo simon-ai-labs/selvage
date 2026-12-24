@@ -149,11 +149,40 @@ namespace Selvage.Frontend.Ir
         public IrJoined? Left { get; }
         public IrJoined? Right { get; }
 
-        public bool IsLiteral => Place is null && Left is null;
+        public bool IsLiteral
+        {
+            [Verify]
+            get
+            {
+                Spec.Ensures((bool r) => r == !(Place != null || Left != null));
 
-        public static IrJoined At(IrPlace place) => new IrJoined(place, null, null, null);
-        public static IrJoined Of(string? text) => new IrJoined(null, text, null, null);
-        public static IrJoined Join(IrJoined left, IrJoined right) => new IrJoined(null, null, left, right);
+                return Place is null && Left is null;
+            }
+        }
+
+        [Verify]
+        public static IrJoined At(IrPlace place)
+        {
+            Spec.Ensures((IrJoined r) => r != null && ReferenceEquals(r.Place, place) && r.Text == null && r.Left == null && r.Right == null);
+
+            return new IrJoined(place, null, null, null);
+        }
+
+        [Verify]
+        public static IrJoined Of(string? text)
+        {
+            Spec.Ensures((IrJoined r) => r != null && r.Text == text && r.Place == null && r.Left == null && r.Right == null);
+
+            return new IrJoined(null, text, null, null);
+        }
+
+        [Verify]
+        public static IrJoined Join(IrJoined left, IrJoined right)
+        {
+            Spec.Ensures((IrJoined r) => r != null && ReferenceEquals(r.Left, left) && ReferenceEquals(r.Right, right) && r.Place == null && r.Text == null);
+
+            return new IrJoined(null, null, left, right);
+        }
 
         public IEnumerable<IrPlace> Places => Place != null ? new[] { Place } : Left != null ? Left.Places.Concat(Right!.Places) : new IrPlace[0];
 
