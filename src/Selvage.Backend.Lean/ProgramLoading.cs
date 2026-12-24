@@ -19,9 +19,6 @@ public static partial class ProgramExtractor
     /// <param name="bytes">The bytes a type of another assembly takes at most; 0 if the runtime is not known to load it.</param>
     private sealed class MentionProvider(Func<TypeReferenceHandle, int> bytes) : ISignatureTypeProvider<Mention, object?>
     {
-        /// <summary>The runtime loads no array with more.</summary>
-        private const int MostDimensions = 32;
-
         private static Mention Plain(bool isValue, bool isOpen = false, params ImmutableArray<Mention> parts) => new(isValue, default, isOpen, parts);
 
         // A number is as small as a reference, and it needs no other type.
@@ -34,7 +31,10 @@ public static partial class ProgramExtractor
         /// <summary>Instances of a generic type of the assembly can need ever new ones of each other; such a type does not load.</summary>
         public Mention GetGenericInstantiation(Mention genericType, ImmutableArray<Mention> typeArguments) => Plain(genericType.IsValue, genericType.IsOpen || !genericType.Own.IsNil, typeArguments);
         public Mention GetSZArrayType(Mention elementType) => Plain(false, parts: [elementType]);
-        public Mention GetArrayType(Mention elementType, ArrayShape shape) => Plain(false, shape.Rank > MostDimensions, [elementType]);
+
+        /// <summary>The runtime of .NET 11 reads one wrongly in a constraint, and loads none with more than 32 dimensions.</summary>
+        public Mention GetArrayType(Mention elementType, ArrayShape shape) => Plain(false, true);
+
         public Mention GetByReferenceType(Mention elementType) => Plain(true, parts: [elementType]);
         public Mention GetPointerType(Mention elementType) => Plain(true, parts: [elementType]);
         public Mention GetFunctionPointerType(MethodSignature<Mention> signature) => Plain(true, true);
@@ -81,6 +81,105 @@ public static partial class ProgramExtractor
 
         private bool? hasStaticAccessor;
 
+        /// <summary>
+        /// Why one of the types may not load that an initializer names; null if all of them are on a short list. C# compiles too many types that the runtime refuses for a list of those: only numbers,
+        /// <c>bool</c>, <c>string</c>, <c>object</c>, reference types of .NET, one-dimensional arrays, and of the assembly enums, delegate types and simple classes pass, and what they name has to pass as well.
+        /// </summary>
+        /// <param name="owner">The type with the initializer. It is loaded already when that runs.</param>
+        private string? Simple(IEnumerable<Mention> needed, TypeDefinitionHandle owner)
+        {
+            var open = new Queue<Mention>(needed);
+            var seen = new HashSet<TypeDefinitionHandle>();
+            var members = 0;
+            while (open.TryDequeue(out var mention))
+            {
+                if (mention.IsOpen || mention.Depth > MostTypes || (mention.IsValue && mention.Own.IsNil))
+                {
+                    return "a type that is not simple";
+                }
+
+                foreach (var part in mention.Parts)
+                {
+                    open.Enqueue(part);
+                }
+
+                if (mention.Own.IsNil || mention.Own == owner || !seen.Add(mention.Own))
+                {
+                    continue;
+                }
+
+                var type = md.GetTypeDefinition(mention.Own);
+                members += type.GetMethods().Count + type.GetFields().Count;
+                if (seen.Count > MostTypes || members > MostMembers || !IsSimple(mention.Own, open))
+                {
+                    return $"{kinds.NameOf(mention.Own)}, a type that is not simple";
+                }
+
+                // The runtime loads the type around a nested one as well.
+                if (!type.GetDeclaringType().IsNil)
+                {
+                    open.Enqueue(new Mention(false, type.GetDeclaringType(), false, []));
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Whether the type alone is an enum, a delegate type or a simple class: with the flags C# gives an ordinary class, without type parameters, interfaces, generic or special methods, and derived from
+        /// <c>object</c> or another one. What its fields and its signature as a delegate type name goes into the queue.
+        /// </summary>
+        private bool IsSimple(TypeDefinitionHandle handle, Queue<Mention> open)
+        {
+            const TypeAttributes ordinary = TypeAttributes.VisibilityMask | TypeAttributes.Sealed | TypeAttributes.Abstract | TypeAttributes.BeforeFieldInit;
+            var type = md.GetTypeDefinition(handle);
+            var isDelegate = kinds.IsDelegate(handle);
+            if ((type.Attributes & ~ordinary) != 0 || type.GetGenericParameters().Count > 0 || type.GetInterfaceImplementations().Count > 0)
+            {
+                return false;
+            }
+
+            if (isDelegate)
+            {
+                foreach (var named in type.GetMethods().Select(m => md.GetMethodDefinition(m).DecodeSignature(Mentions, null)).SelectMany(m => m.ParameterTypes.Add(m.ReturnType)))
+                {
+                    open.Enqueue(named);
+                }
+
+                return true;
+            }
+
+            if (kinds.IsEnum(handle))
+            {
+                return true;
+            }
+
+            if (kinds.IsValueType(handle) || !type.GetMethods().Select(md.GetMethodDefinition).All(IsSimple))
+            {
+                return false;
+            }
+
+            if (type.BaseType.Kind == HandleKind.TypeDefinition)
+            {
+                open.Enqueue(new Mention(false, (TypeDefinitionHandle)type.BaseType, false, []));
+            }
+
+            foreach (var field in type.GetFields())
+            {
+                open.Enqueue(md.GetFieldDefinition(field).DecodeSignature(Mentions, null));
+            }
+
+            return IsObject(type.BaseType) || type.BaseType.Kind == HandleKind.TypeDefinition;
+        }
+
+        private bool IsSimple(MethodDefinition method)
+        {
+            const MethodImplAttributes harmless = MethodImplAttributes.NoInlining | MethodImplAttributes.NoOptimization | MethodImplAttributes.AggressiveInlining | MethodImplAttributes.AggressiveOptimization;
+            return (method.ImplAttributes & ~harmless) == 0 && (method.Attributes & MethodAttributes.PinvokeImpl) == 0 && method.GetGenericParameters().Count == 0
+                && (method.RelativeVirtualAddress != 0) == ((method.Attributes & MethodAttributes.Abstract) == 0)
+                && !method.GetCustomAttributes().Any(a => kinds.IsNamed(md.GetCustomAttribute(a), "System.Runtime.CompilerServices.PreserveBaseOverridesAttribute"));
+        }
+
         /// <summary>Why the type may not load; null if it does. That holds for all types it needs: its base classes, its interfaces, and the types of the values it holds.</summary>
         private string? Loads(TypeDefinitionHandle type) => loads.TryGetValue(type, out var known) ? known : loads[type] = Loads([new Mention(false, type, false, [])]);
 
@@ -92,7 +191,7 @@ public static partial class ProgramExtractor
             {
                 if (mention.IsOpen || mention.Depth > MostTypes)
                 {
-                    return "a generic type of the assembly, a type of a library outside of .NET, a function pointer or an array with too many dimensions, which may not load";
+                    return "a generic type of the assembly, a type of a library outside of .NET, a function pointer or an array with several dimensions, which may not load";
                 }
 
                 if (mention.IsValue && mention.Own.IsNil && Bytes(mention, 0) > MostBytes)
@@ -123,6 +222,14 @@ public static partial class ProgramExtractor
         private bool IsLoadable(TypeDefinitionHandle handle, Queue<Mention> open)
         {
             var type = md.GetTypeDefinition(handle);
+            // .NET loads no type of the Windows Runtime, and a class with a sequential layout only if that of its base class is, too.
+            var isSequential = (type.Attributes & TypeAttributes.LayoutMask) == TypeAttributes.SequentialLayout && !kinds.IsValueType(handle);
+            if ((type.Attributes & TypeAttributes.WindowsRuntime) != 0 || (isSequential && !IsObject(type.BaseType)
+                && !(type.BaseType.Kind == HandleKind.TypeDefinition && (md.GetTypeDefinition((TypeDefinitionHandle)type.BaseType).Attributes & TypeAttributes.LayoutMask) == TypeAttributes.SequentialLayout)))
+            {
+                return false;
+            }
+
             if (type.GetGenericParameters().Count > 0 || Bytes(handle, 0) > MostBytes || type.GetMethods().Any(m => !IsOrdinary(md.GetMethodDefinition(m), handle))
                 || ((type.Attributes & TypeAttributes.Abstract) == 0 && type.GetMethods().Any(m => (md.GetMethodDefinition(m).Attributes & MethodAttributes.Abstract) != 0)))
             {

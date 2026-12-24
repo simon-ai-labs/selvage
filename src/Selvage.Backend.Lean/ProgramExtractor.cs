@@ -1242,6 +1242,8 @@ public static partial class ProgramExtractor
             return (type.Kind == HandleKind.TypeDefinition ? NameOf((TypeDefinitionHandle)type) : Parent(type).Name) == name;
         }
 
+        public bool IsEnum(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) == "System.Enum";
+
         public bool IsDelegate(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) == "System.MulticastDelegate";
 
         private string? BaseName(TypeDefinition type) => type.BaseType.Kind == HandleKind.TypeReference ? NameOf((TypeReferenceHandle)type.BaseType) : null;

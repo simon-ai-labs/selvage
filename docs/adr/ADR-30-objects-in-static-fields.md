@@ -23,11 +23,13 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
    - `[key] = value` in the initializer of a new `Dictionary<K,V>`, with a constant key that is an integer, `bool`, `char`, an enum or a `string` and not `null`. The indexer replaces an entry with the same key and does not throw. That
      and what the constructors do was read in the code of `System.Private.CoreLib` that the .NET SDK 11.0.101 installs;
    - a lambda without captured variables as `Action`, `Func` or a delegate type of the assembly. Its code does not run.
-3. **The types have to load.** C# compiles types that no runtime loads, for example with an object and a number on the same bytes, of a gigabyte, or with generic interfaces that need ever new instances of each other.
-   The first use of one throws. So the type of the field, the classes that are created, the types of the parameters and fields in their constructors, those of the static fields that get a value, and the type arguments of
-   collections and delegates are checked with their base classes, interfaces and structs, the types around them, the constraints of their generic methods and the results of covariant overrides. Only what is known to load passes: from other assemblies the types
-   of .NET itself and enums read from their DLL, and from this one types that are not generic, with automatic or sequential layout, methods with ordinary flags, at most 32 000 bytes (those of the structs in it
-   included, estimated high on purpose), at most 10 000 members with those of the base classes, and at most 100 types that one needs or that stand in each other. Inline arrays and arrays with more than 32 dimensions are refused.
+3. **The types have to load, so only simple ones pass.** C# compiles types that no runtime loads, for example with an object and a number on the same bytes, of a gigabyte, or a sequential class derived from an
+   ordinary one. The first use of one throws, and the reasons for that are too many to list. So an initializer may name only numbers, `bool`, `char`, `string`, `object`, reference types of .NET, one-dimensional arrays
+   and, of the assembly, enums, delegate types and **simple classes**: not generic, without interfaces, with the layout C# gives a class by default, derived from `object` or another simple class, with fields of the types
+   in this list only, no generic, imported or specially marked method, and no override with another result type. What a type on the list names, and the type around a nested one, has to be on it as well; at most 100 types
+   and 10 000 members. A constant in an enum, also one of .NET or of a library, passes anywhere.
+   **The type that holds the field** can be any class, struct or interface, as before. It is checked for the causes known by now: an explicit or extended layout, inline arrays, size, constraints of generic methods, results
+   of covariant overrides, method flags, and types of the assembly that are generic or of a library in its base classes, interfaces and struct fields. That this finds every cause is not claimed (A28).
 4. **References are compared by class.** A parameter or a field of a class of the assembly takes only an object of that class or a derived one, because the model believes the declared class of what it reads there. A `bool` takes only 0, 1 or another `bool`.
 5. **A field that gets one of these new objects always holds the same object and is never `null`.** This is the `Static.instance` that the model already has for the object of a lambda. The field is `readonly`, not
    `[ThreadStatic]`, and the store in the initializer is the only instruction of the assembly that stores to it or takes its address or token. No other member reference names such a field, and no
@@ -49,9 +51,10 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
 - Arrays, also the empty one (`[]`), a collection with entries made by `Add` (`{ 1, 2 }`, `{ key, value }`), a capacity, every other comparer, collections of structs, and every other call.
 - A constructor that calls a method, sets a property, makes an object of its own, such as a `List<T>`, or calls another constructor of its class (`: this(...)`).
 - `double`, `float` and `decimal`, a computed value (`Limit + 1`), and a static constructor in the source.
-- A type with a base class, an interface or a struct field from a generic type of the assembly or from a library outside of .NET, also as the type that has the constant.
+- An object of any other class: with an interface, a record, one with a struct such as `int?` or `DateTime` in a field, a `[Serializable]` one. A list, a set or a dictionary of structs or of enums of .NET or a library.
+- A constant in a type with a base class, an interface or a struct field from a generic type of the assembly or from a library outside of .NET.
 - Every static field, also those with the delegates of lambdas, in an assembly with an `UnsafeAccessor` for a static field or a static method, whichever it names. Accessors for members of an object do no harm.
-- Like everywhere, an exception for want of memory is not considered (A25). That types load is checked only for static fields. For the type of a method and those it uses in its body it is an assumption (A28): a rule about such a method can be
+- Like everywhere, an exception for want of memory is not considered (A25). That the types of an initializer load follows from the list. For the type with the field, the type of a method and those it uses in its body it is an assumption (A28): a rule about such a method can be
   proven although a call throws, also with `1.1.0` ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)).
   Flags and tables of metadata that contradict each other, a private type named from outside, and a class that lacks a method its interface asks for are not looked for: no compiler writes them, and the runtime
   throws where the type is used.
@@ -64,6 +67,6 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
 - `ProgramModelTests` runs methods that use such fields in the model and on the .NET runtime, compiled with and without optimization: a constant next to objects, that an object is never null, the same on every load
   and another one than a new one, its class, a write to it, a virtual call and a `lock`.
 - `ProgramExtractorTests` has every case of the list, every neighbour that is refused, with its message, and initializers no compiler writes.
-- Several rounds of an independent attempt to get false rules proven found that a first version accepted types that do not load, some of them only as the type of a parameter or in a tuple, a `ThreadStatic` declared in the source, `UnsafeAccessor` and, in IL no compiler writes, objects of a wrong
+- Six rounds of an independent attempt to get false rules proven found that a first version accepted types that do not load, in each round for other reasons, a `ThreadStatic` declared in the source, `UnsafeAccessor` and, in IL no compiler writes, objects of a wrong
   class. Decisions 3 to 5 are the answer; `ProgramExtractorTests` has these cases.
 - `samples/Programs/Levels.cs` has three methods, proven, and with one defect each refuted.

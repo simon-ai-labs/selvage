@@ -158,6 +158,7 @@ public static partial class ProgramExtractor
             }
 
             var (code, most) = straight;
+            harmless.Clear();
             var stack = new Stack<Made>();
             var stored = new HashSet<int>();
             Made? found = null;
@@ -187,7 +188,7 @@ public static partial class ProgramExtractor
                     stack.Push(new Made(Held.Reference, Type: ProgramKind.Object));
                     at += 2;
                 }
-                else if (i.Op == ILOpCode.Stsfld && IsOwn(i.Operand, owner) && Loads([md.GetFieldDefinition((FieldDefinitionHandle)Entity(i.Operand)).DecodeSignature(Mentions, null)]) is null && stack.TryPop(out var value) && Holds(i.Operand, value))
+                else if (i.Op == ILOpCode.Stsfld && IsOwn(i.Operand, owner) && stack.TryPop(out var value) && Holds(i.Operand, value) && IsSimple(i.Operand, value, owner))
                 {
                     stored.Add(i.Operand);
                     // The instructions of a constant stand directly before the store; a conversion can be between them.
@@ -198,7 +199,7 @@ public static partial class ProgramExtractor
                 {
                     RequireAccess(new ProgramInstruction(i.Offset, ProgramOp.Newobj, default, i.Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
                     var made = (MethodDefinitionHandle)constructor;
-                    if (Creates(made) is { } reason)
+                    if (Creates(made, owner) is { } reason)
                     {
                         return ($"create an object with {Name(i.Operand)}, {reason}", null, 0);
                     }
@@ -211,7 +212,7 @@ public static partial class ProgramExtractor
                     var created = MetadataTokens.GetToken(md.GetMethodDefinition(made).GetDeclaringType());
                     stack.Push(new Made(Held.Reference, Class: created, Type: ProgramKind.Of(created)));
                 }
-                else if (!Framework(i, stack))
+                else if (!Framework(i, stack, owner))
                 {
                     return (Uses(i), null, 0);
                 }
@@ -248,7 +249,7 @@ public static partial class ProgramExtractor
         /// The few calls into .NET that end without an exception and call nothing of the assembly (sources of .NET 11.0.0): constructors without parameters, those of a
         /// dictionary and a set of strings with <c>StringComparer.Ordinal</c>, and the indexer that puts an entry into a new dictionary. A second entry under the same key replaces the first.
         /// </summary>
-        private bool Framework(IlInstruction i, Stack<Made> stack)
+        private bool Framework(IlInstruction i, Stack<Made> stack, TypeDefinitionHandle owner)
         {
             if (i.Op is not (ILOpCode.Newobj or ILOpCode.Call or ILOpCode.Callvirt) || Entity(i.Operand) is not { Kind: HandleKind.MemberReference } handle)
             {
@@ -272,7 +273,7 @@ public static partial class ProgramExtractor
             // Only here a string has a kind of its own.
             var arguments = isCollection ? new KindProvider(md, foreign, true).Parent(member.Parent).Arguments : [];
             // The runtime loads the type together with its arguments; which value types of other assemblies it takes is not known here.
-            if (arguments.Any(a => HeldIn(a) is null) || (isCollection && Loads([md.GetTypeSpecification((TypeSpecificationHandle)member.Parent).DecodeSignature(Mentions, null)]) is not null))
+            if (arguments.Any(a => HeldIn(a) is null) || (isCollection && Simple([md.GetTypeSpecification((TypeSpecificationHandle)member.Parent).DecodeSignature(Mentions, null)], owner) is not null))
             {
                 return false;
             }
@@ -312,7 +313,7 @@ public static partial class ProgramExtractor
         /// </summary>
         private bool IsLambda(List<IlInstruction> code, int at, TypeDefinitionHandle owner)
         {
-            if (at + 2 >= code.Count || code[at + 1].Op != ILOpCode.Ldftn || code[at + 2].Op != ILOpCode.Newobj || Entity(code[at + 2].Operand).IsNil || !MakesDelegate(code[at + 2].Operand)
+            if (at + 2 >= code.Count || code[at + 1].Op != ILOpCode.Ldftn || code[at + 2].Op != ILOpCode.Newobj || Entity(code[at + 2].Operand).IsNil || !MakesDelegate(code[at + 2].Operand, owner)
                 || Entity(code[at].Operand) is not { Kind: HandleKind.FieldDefinition } field || Entity(code[at + 1].Operand) is not { Kind: HandleKind.MethodDefinition } method)
             {
                 return false;
@@ -325,7 +326,7 @@ public static partial class ProgramExtractor
             RequireAccess(new ProgramInstruction(code[at].Offset, ProgramOp.Ldsfld, default, code[at].Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
             RequireAccess(new ProgramInstruction(code[at + 1].Offset, ProgramOp.Ldftn, default, code[at + 1].Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
             RequireAccess(new ProgramInstruction(code[at + 2].Offset, ProgramOp.Newobj, default, code[at + 2].Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
-            return body.GetGenericParameters().Count == 0 && signature.GenericParameterCount == 0 && signature.Header.IsInstance && (body.Attributes & (MethodAttributes.Static | MethodAttributes.Abstract)) == 0 && Loads([.. signature.ParameterTypes, signature.ReturnType, new Mention(false, closure, false, [])]) is null
+            return body.GetGenericParameters().Count == 0 && signature.GenericParameterCount == 0 && signature.Header.IsInstance && (body.Attributes & (MethodAttributes.Static | MethodAttributes.Abstract)) == 0 && Simple([.. signature.ParameterTypes, signature.ReturnType], owner) is null && Loads(closure) is null
                 && type.GetDeclaringType() == owner && md.GetMethodDefinition((MethodDefinitionHandle)method).GetDeclaringType() == closure
                 && !MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) && Initializer(type) is { } initializer && Straight(initializer) is not null
                 && Instance(initializer, closure) == code[at].Operand && Stores(code[at].Operand) is [_];
@@ -334,7 +335,7 @@ public static partial class ProgramExtractor
         /// <summary>
         /// The constructor of <c>Action</c>, <c>Func</c> or a delegate type of the assembly, with the types it has. An <c>Action</c> or a <c>Func</c> with more arguments than .NET has is none.
         /// </summary>
-        private bool MakesDelegate(int token)
+        private bool MakesDelegate(int token, TypeDefinitionHandle owner)
         {
             if (!IsDelegateConstructor(token))
             {
@@ -345,8 +346,7 @@ public static partial class ProgramExtractor
             if (handle.Kind == HandleKind.MethodDefinition)
             {
                 var definition = md.GetMethodDefinition((MethodDefinitionHandle)handle);
-                return md.StringComparer.Equals(definition.Name, ".ctor") && Loads(definition.GetDeclaringType()) is null
-                    && md.GetTypeDefinition(definition.GetDeclaringType()).GetMethods().Select(md.GetMethodDefinition).All(m => m.DecodeSignature(Mentions, null) is var s && Loads([.. s.ParameterTypes, s.ReturnType]) is null);
+                return md.StringComparer.Equals(definition.Name, ".ctor") && Simple([new Mention(false, definition.GetDeclaringType(), false, [])], owner) is null;
             }
 
             var member = md.GetMemberReference((MemberReferenceHandle)handle);
@@ -355,11 +355,11 @@ public static partial class ProgramExtractor
             // void .ctor(object, native int)
             return md.StringComparer.Equals(member.Name, ".ctor") && Bytes(ref signature, 0x20, 2, 0x01, 0x1C, 0x18) && signature.RemainingBytes == 0
                 && typeof(object).Assembly.GetType(name) is { } known && known.GetGenericArguments().Length == arguments.Length
-                && (member.Parent.Kind != HandleKind.TypeSpecification || Loads([md.GetTypeSpecification((TypeSpecificationHandle)member.Parent).DecodeSignature(Mentions, null)]) is null);
+                && (member.Parent.Kind != HandleKind.TypeSpecification || Simple([md.GetTypeSpecification((TypeSpecificationHandle)member.Parent).DecodeSignature(Mentions, null)], owner) is null);
         }
 
         /// <summary>Why the constructor is not known to do nothing but fill the new object; null if it is.</summary>
-        private string? Creates(MethodDefinitionHandle constructor)
+        private string? Creates(MethodDefinitionHandle constructor, TypeDefinitionHandle owner)
         {
             var type = md.GetTypeDefinition(md.GetMethodDefinition(constructor).GetDeclaringType());
             if (!md.StringComparer.Equals(md.GetMethodDefinition(constructor).Name, ".ctor") || (type.Attributes & TypeAttributes.Abstract) != 0)
@@ -367,7 +367,7 @@ public static partial class ProgramExtractor
                 return "which is no constructor of a class that can have objects";
             }
 
-            if (Loads(md.GetMethodDefinition(constructor).GetDeclaringType()) is { } missing)
+            if (Simple([new Mention(false, md.GetMethodDefinition(constructor).GetDeclaringType(), false, [])], owner) is { } missing)
             {
                 return "which needs " + missing;
             }
@@ -393,7 +393,7 @@ public static partial class ProgramExtractor
 
                 if (type.BaseType.Kind != HandleKind.TypeDefinition)
                 {
-                    return IsObject(type.BaseType) ? Fills(constructor) : $"and {name} derives from a class of another assembly";
+                    return IsObject(type.BaseType) ? Fills(constructor, owner) : $"and {name} derives from a class of another assembly";
                 }
 
                 at = (TypeDefinitionHandle)type.BaseType;
@@ -412,7 +412,7 @@ public static partial class ProgramExtractor
         /// <summary>
         /// Goes through a constructor: it may put its parameters and constants into fields of the new object and call the constructor of the base class, of which the same holds.
         /// </summary>
-        private string? Fills(MethodDefinitionHandle handle)
+        private string? Fills(MethodDefinitionHandle handle, TypeDefinitionHandle initialized)
         {
             var name = Name(MetadataTokens.GetToken(handle));
             var refused = $"and {name} does more than fill the new object";
@@ -424,7 +424,7 @@ public static partial class ProgramExtractor
             harmless[handle] = false;
             var method = md.GetMethodDefinition(handle);
             // The types of parameters and of the fields that are written are loaded with the code, whatever stands in them.
-            if (Loads(method.DecodeSignature(Mentions, null).ParameterTypes) is { } missing)
+            if (Simple(method.DecodeSignature(Mentions, null).ParameterTypes, initialized) is { } missing)
             {
                 return $"and {name} needs {missing}";
             }
@@ -464,7 +464,7 @@ public static partial class ProgramExtractor
                     && field.GetDeclaringType() == owner && (field.Attributes & FieldAttributes.Static) == 0
                     && stack.TryPop(out var value) && Fits(value, FieldKind(i.Operand)) && stack.TryPop(out var target) && target.Held == Held.This)
                 {
-                    if (Loads([field.DecodeSignature(Mentions, null)]) is not null)
+                    if (Simple([field.DecodeSignature(Mentions, null)], initialized) is not null)
                     {
                         return refused;
                     }
@@ -478,7 +478,7 @@ public static partial class ProgramExtractor
                     && md.GetMethodDefinition(inherited).GetDeclaringType() == parent && md.StringComparer.Equals(md.GetMethodDefinition(inherited).Name, ".ctor"))
                 {
                     RequireAccess(new ProgramInstruction(i.Offset, ProgramOp.Call, default, i.Operand, [], 0), owner, name);
-                    if (Fills(inherited) is { } reason)
+                    if (Fills(inherited, initialized) is { } reason)
                     {
                         return reason;
                     }
@@ -539,6 +539,13 @@ public static partial class ProgramExtractor
                 : value.Constant is not null && Bytes(ref signature, 0x06, 0x11) && signature.ReadTypeHandle() is { Kind: HandleKind.TypeReference } type && kinds.IsCore(type)
                     && typeof(object).Assembly.GetType(kinds.Parent(type).Name) is { IsEnum: true } known
                     && value.Held == (Enum.GetUnderlyingType(known) == typeof(long) || Enum.GetUnderlyingType(known) == typeof(ulong) ? Held.Int64 : Held.Int32);
+        }
+
+        /// <summary>Whether the type of a static field that gets the value is simple. A constant in an enum needs nothing of the type around it.</summary>
+        private bool IsSimple(int token, Made value, TypeDefinitionHandle owner)
+        {
+            var type = md.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(token)).DecodeSignature(Mentions, null);
+            return (type.IsValue && value.Constant is not null) || Simple([type], owner) is null;
         }
 
         private ProgramKind FieldKind(int token) => md.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(token)).DecodeSignature(kinds, []);

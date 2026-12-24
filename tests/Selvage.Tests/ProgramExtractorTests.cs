@@ -942,9 +942,9 @@ public sealed class ProgramExtractorTests
     [DataRow("static readonly Property G = new Property();", "create an object with Property::.ctor, and Property::.ctor does more than fill the new object", DisplayName = "a constructor that sets a property")]
     [DataRow("static readonly Holder G = new Holder();", "create an object with Holder::.ctor, and Holder::.ctor does more than fill the new object", DisplayName = "a constructor that makes a list")]
     [DataRow("static readonly Twice G = new Twice();", "create an object with Twice::.ctor, and Twice::.ctor does more than fill the new object", DisplayName = "a constructor that calls another one of its class")]
-    [DataRow("static readonly Oops G = new Oops();", "create an object with Oops::.ctor, and Oops derives from a class of another assembly", DisplayName = "a foreign base class")]
+    [DataRow("static readonly Oops G = new Oops();", "create an object with Oops::.ctor, which needs Oops, a type that is not simple", DisplayName = "a foreign base class")]
     [DataRow("static readonly Box<int> G = new Box<int>();", "use a generic type of the assembly::.ctor", DisplayName = "a generic class")]
-    [DataRow("static readonly Money G = new Money(1);", "create an object with Money::.ctor, and Money is not an ordinary class without type parameters", DisplayName = "a struct")]
+    [DataRow("static readonly Money G = new Money(1);", "create an object with Money::.ctor, which needs Money, a type that is not simple", DisplayName = "a struct")]
     public void ConstantIsRefusedNextToWhatMayThrowOrRunOtherCode(string others, string reason)
     {
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
@@ -1032,7 +1032,7 @@ public sealed class ProgramExtractorTests
         public record First(int A); public sealed record Second(int A, int B) : First(A);
         public class Calls { [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); } public class Imports { [DllImport("x")] static extern void X(); extern void Y(); [MethodImpl(MethodImplOptions.Synchronized)] void Z() { } }
         public class Around { Mixed M; public class Inner { } public enum Tone { Low } } public class AroundGood { public class Inner { } }
-        public class Result { public virtual Action<OfMixed> F() => null; } public class Special : Result { public override Action<object> F() => null; } public class Later : Special { }
+        public class Result { public virtual Action<OfMixed> Go() => null; } public class Special : Result { public override Action<object> Go() => null; } public class Later : Special { }
         public struct Tags { System.Buffers.StandardFormat A; public DateTime B; }
         public delegate int Of(Mixed m); [StructLayout(LayoutKind.Sequential, Size = 64)] public class Sized { public int V; }
         """;
@@ -1045,46 +1045,46 @@ public sealed class ProgramExtractorTests
 
     /// <summary>C# compiles types the runtime refuses to load. The first use of one throws, also next to a constant.</summary>
     [TestMethod]
-    [DataRow("static readonly object G = new Shared();", "Shared, a type that may not load", DisplayName = "fields that share their bytes")]
-    [DataRow("static readonly object G = new OfMixed();", "Mixed, a type that may not load", DisplayName = "a struct in the class")]
-    [DataRow("static readonly object G = new Under();", "Mixed, a type that may not load", DisplayName = "a struct in the base class")]
-    [DataRow("static readonly object G = new OfHuge();", "Huge, a type that may not load", DisplayName = "a size of a gigabyte")]
-    [DataRow("static readonly object G = new OfMany();", "Many, a type that may not load", DisplayName = "an inline array")]
-    [DataRow("static readonly object G = new OfS4();", "OfS4, a type that may not load", DisplayName = "structs in structs in structs")]
-    [DataRow("static readonly object G = new Endless();", "a generic type of the assembly, a type of a library outside of .NET, a function pointer or an array with too many dimensions, which may not load", DisplayName = "an endless generic type")]
+    [DataRow("static readonly object G = new Shared();", "Shared, a type that is not simple", DisplayName = "fields that share their bytes")]
+    [DataRow("static readonly object G = new OfMixed();", "Mixed, a type that is not simple", DisplayName = "a struct in the class")]
+    [DataRow("static readonly object G = new Under();", "Mixed, a type that is not simple", DisplayName = "a struct in the base class")]
+    [DataRow("static readonly object G = new OfHuge();", "Huge, a type that is not simple", DisplayName = "a size of a gigabyte")]
+    [DataRow("static readonly object G = new OfMany();", "Many, a type that is not simple", DisplayName = "an inline array")]
+    [DataRow("static readonly object G = new OfS4();", "S4, a type that is not simple", DisplayName = "structs in structs in structs")]
+    [DataRow("static readonly object G = new Endless();", "Endless, a type that is not simple", DisplayName = "an endless generic type")]
     [DataRow("static readonly object G = new List<Shared>();", "List`1::.ctor", DisplayName = "in a list")]
     [DataRow("static readonly object G = new List<Shared[]>();", "List`1::.ctor", DisplayName = "in an array in a list")]
     [DataRow("static readonly object G = new List<A<int>>();", "List`1::.ctor", DisplayName = "an endless generic type in a list")]
     [DataRow("static readonly Func<Mixed, int> G = x => 1;", "O/<>c::<>9", DisplayName = "in a delegate type")]
     [DataRow("static readonly Of G = x => 1;", "O/<>c::<>9", DisplayName = "in a delegate type of the assembly")]
-    [DataRow("static readonly object G = new Asks(null);", "and Asks::.ctor needs Shared, a type that may not load", DisplayName = "the type of a parameter")]
-    [DataRow("static readonly object G = new Passes();", "and Asks::.ctor needs Shared, a type that may not load", DisplayName = "the type of a parameter of the base class")]
-    [DataRow("static readonly object G = new Writes();", "Writes::.ctor does more than fill the new object", DisplayName = "the type of a field that is written")]
+    [DataRow("static readonly object G = new Asks(null);", "and Asks::.ctor needs Shared, a type that is not simple", DisplayName = "the type of a parameter")]
+    [DataRow("static readonly object G = new Passes();", "and Asks::.ctor needs Shared, a type that is not simple", DisplayName = "the type of a parameter of the base class")]
+    [DataRow("static readonly object G = new Writes();", "Shared, a type that is not simple", DisplayName = "the type of a field that is written")]
     [DataRow("static readonly Shared G = null;", "use stsfld", DisplayName = "the type of a static field that is written")]
-    [DataRow("static readonly object G = new Declares();", null, DisplayName = "the type of a field that nobody writes")]
+    [DataRow("static readonly object G = new Declares();", "Shared, a type that is not simple", DisplayName = "the type of a field that nobody writes")]
     [DataRow("static readonly object G = new List<(Large, Large, Large, Large, Large, Large, Large)[]>();", "List`1::.ctor", DisplayName = "a large tuple in an array")]
     [DataRow("static readonly object G = new List<int[,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,]>();", "List`1::.ctor", DisplayName = "an array with 33 dimensions")]
-    [DataRow("static readonly object G = new List<int[,,]>(); static (Pair, long) H;", null, DisplayName = "an array with 3 dimensions and a tuple")]
-    [DataRow("static readonly object G = new OfLocked();", "Locked, a type that may not load", DisplayName = "a synchronized method in a struct")]
-    [DataRow("static readonly object G = new Odd();", "Odd, a type that may not load", DisplayName = "a method the runtime would have to write")]
-    [DataRow("static readonly object G = new Limits1();", "Shared, a type that may not load", DisplayName = "a constraint of a generic method")]
+    [DataRow("static readonly object G = new List<int[,,]>(); static (Pair, long) H;", "List`1::.ctor", DisplayName = "an array with 3 dimensions and a tuple")]
+    [DataRow("static readonly object G = new OfLocked();", "Locked, a type that is not simple", DisplayName = "a synchronized method in a struct")]
+    [DataRow("static readonly object G = new Odd();", "Odd, a type that is not simple", DisplayName = "a method the runtime would have to write")]
+    [DataRow("static readonly object G = new Limits1();", "Limits1, a type that is not simple", DisplayName = "a constraint of a generic method")]
     [DataRow("static void X<U>() where U : List<Mixed> { }", "Mixed, a type that may not load", DisplayName = "a constraint in the class of the field")]
-    [DataRow("static readonly object G = new Limits2();", null, DisplayName = "a constraint that names the parameters")]
-    [DataRow("static readonly object G = new Narrow1();", "Shared, a type that may not load", DisplayName = "a covariant result")]
-    [DataRow("static readonly object G = new Narrow2(); static readonly First H = new Second(1, 2);", null, DisplayName = "covariant results that load")]
-    [DataRow("static readonly object G = new Calls();", "Calls, a type that may not load", DisplayName = "a generic method of the runtime")]
-    [DataRow("static readonly object G = new Imports();", null, DisplayName = "imported and synchronized methods")]
-    [DataRow("static readonly object G = new Around.Inner();", "Around, a type that may not load", DisplayName = "the class around the class")]
+    [DataRow("static readonly object G = new Limits2();", "Limits2, a type that is not simple", DisplayName = "a constraint that names the parameters")]
+    [DataRow("static readonly object G = new Narrow1();", "Narrow1, a type that is not simple", DisplayName = "a covariant result")]
+    [DataRow("static readonly object G = new Narrow2(); static readonly First H = new Second(1, 2);", "Narrow2, a type that is not simple", DisplayName = "covariant results that load")]
+    [DataRow("static readonly object G = new Calls();", "Calls, a type that is not simple", DisplayName = "a generic method of the runtime")]
+    [DataRow("static readonly object G = new Imports();", "Imports, a type that is not simple", DisplayName = "imported and synchronized methods")]
+    [DataRow("static readonly object G = new Around.Inner();", "Mixed, a type that is not simple", DisplayName = "the class around the class")]
     [DataRow("static readonly object G = new Dictionary<Around.Tone, int>();", "Dictionary`2::.ctor", DisplayName = "the class around an enum")]
     [DataRow("static readonly object G = new AroundGood.Inner();", null, DisplayName = "a nested class")]
-    [DataRow("static readonly object G = new Special();", "Mixed, a type that may not load", DisplayName = "the result of an overridden method")]
-    [DataRow("static readonly object G = new Later();", "Mixed, a type that may not load", DisplayName = "the same in a base class")]
-    [DataRow("static readonly List<Tags[]> G = new();", null, DisplayName = "small structs of .NET")]
+    [DataRow("static readonly object G = new Special();", "Special, a type that is not simple", DisplayName = "the result of an overridden method")]
+    [DataRow("static readonly object G = new Later();", "Special, a type that is not simple", DisplayName = "the same in a base class")]
+    [DataRow("static readonly List<Tags[]> G = new();", "List`1::.ctor", DisplayName = "small structs of .NET")]
     [DataRow("static Mixed G;", "Mixed, a type that may not load", DisplayName = "in a static field nobody sets")]
     [DataRow("static Huge? G;", "its type needs a type that may be too large to load", DisplayName = "in a nullable static field")]
     [DataRow("static readonly object G = new Ends();", "Ends has a finalizer, which runs at some time", DisplayName = "a finalizer")]
-    [DataRow("static readonly object G = new OfPair(); static Pair P; static DateTime? D; static KeyValuePair<Pair, Line> K;", null, DisplayName = "ordinary structs")]
-    [DataRow("static readonly Line G = new Line(1, \"a\"); static readonly object H = new Sized();", null, DisplayName = "a record and a fixed size")]
+    [DataRow("static readonly object G = new OfPair(); static Pair P; static DateTime? D; static KeyValuePair<Pair, Line> K;", "OfPair::.ctor, which needs Pair, a type that is not simple", DisplayName = "ordinary structs")]
+    [DataRow("static readonly Line G = new Line(1, \"a\"); static readonly object H = new Sized();", "Line::.ctor, which needs Line, a type that is not simple", DisplayName = "a record and a fixed size")]
     [DataRow("static O P; static readonly O Q = new O();", null, DisplayName = "the class itself")]
     public void TypeThatMayNotLoadSpoilsTheConstantsNextToIt(string field, string? reason)
     {
@@ -1096,6 +1096,64 @@ public sealed class ProgramExtractorTests
         else
         {
             StringAssert.Contains(unsupported, reason);
+        }
+    }
+
+    /// <summary>What a simple class is: the classes an initializer may create.</summary>
+    [TestMethod]
+    [DataRow("public class C { public int A; public string S; public object O; public C Next; public D Other; public Level L; public int P { get; set; } public virtual int V() => 1; public C(int a) { A = a; } } public class D : E { public override int V() => 3; } public abstract class E { public abstract int V(); } public class F : E { public override int V() => 2; }", "new C(1)", true)]
+    [DataRow("public enum Level { Low } public static class Outer { public const int K = 3; public class In { } public delegate int Of(In a); }", "new Outer.In()", true, DisplayName = "nested")]
+    [DataRow("public class C : System.IDisposable { public void Dispose() { } }", "new C()", false, DisplayName = "an interface")]
+    [DataRow("public class C { void X<U>() { } }", "new C()", false, DisplayName = "a generic method")]
+    [DataRow("public class C { void X<U>() where U : IEquatable<int[,]> { } }", "new C()", false, DisplayName = "an array with two dimensions in a constraint")]
+    [DataRow("public class C { public List<int> L; }", "new C()", true, DisplayName = "a list in a field")]
+    [DataRow("public class C { public int[] A; public Action<C> B; public System.IDisposable D; }", "new C()", true, DisplayName = "an array and types of .NET in fields")]
+    [DataRow("public class C { public int[,] A; }", "new C()", false, DisplayName = "an array with two dimensions in a field")]
+    [DataRow("public class C { public int? A; }", "new C()", false, DisplayName = "a struct of .NET in a field")]
+    [DataRow("public class B { } [StructLayout(LayoutKind.Sequential)] public class C : B { }", "new C()", false, DisplayName = "a sequential class on an ordinary one")]
+    [DataRow("[StructLayout(LayoutKind.Sequential)] public class C { }", "new C()", false, DisplayName = "a sequential class")]
+    [DataRow("public record C(int A);", "new C(1)", false, DisplayName = "a record")]
+    [DataRow("[System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeImport] public class C { }", "new C()", false, DisplayName = "a type of the Windows Runtime")]
+    [DataRow("public class Outer { Mixed M; public enum In { A } }", "new List<Outer.In>()", false, DisplayName = "an enum in a class that does not load")]
+    public void InitializerCreatesOnlySimpleClasses(string types, string created, bool accepted)
+    {
+        const string attribute = "namespace System.Runtime.InteropServices.WindowsRuntime { class WindowsRuntimeImportAttribute : Attribute { } }";
+        var unsupported = Next($"static readonly object G = {created};", types: types.Replace("public Level L;", "public Outer2.Level L;", StringComparison.Ordinal) + " public static class Outer2 { public enum Level { Low } } " + attribute);
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
+    /// <summary>The type with the fields may be any other one, as long as nothing speaks against it.</summary>
+    [TestMethod]
+    [DataRow("class O : IComparable<O>, IDisposable { %; public int CompareTo(O o) => 0; public void Dispose() { } int? N; Pair P; static (Pair, long)? Q; static DateTime D; int[,] A; List<Mixed> L; static T[] X<T>(T a) where T : IEquatable<T> => null; }", null)]
+    [DataRow("record O(int A) : First(A) { %; }", null, DisplayName = "a derived record")]
+    [DataRow("class O : Wide1 { %; public override Pair2 X() => null; [DllImport(\"x\")] static extern void Y(); [MethodImpl(MethodImplOptions.Synchronized)] void Z() { } }", null, DisplayName = "a covariant result that loads")]
+    [DataRow("[StructLayout(LayoutKind.Sequential, Size = 64)] class O { %; }", null, DisplayName = "sequential")]
+    [DataRow("struct O { %; public O(int a) { } static O P; static O? Q; }", null, DisplayName = "a struct that holds itself")]
+    [DataRow("static class O { %; static void X<U, V>() where U : Pair2, IEquatable<U> where V : U { } }", null, DisplayName = "constraints")]
+    [DataRow("class O : Under { %; }", "OfMixed")]
+    [DataRow("class O : OfHuge { %; }", "OfHuge")]
+    [DataRow("class O { %; OfS4 A; static S4 B; }", "S4")]
+    [DataRow("class O { %; static Many B; }", "Many")]
+    [DataRow("class O { %; Locked B; }", "Locked")]
+    [DataRow("class O { %; static void X<U>() where U : Shared { } }", "Shared")]
+    [DataRow("class O : Wide1 { %; public override Shared X() => null; }", "Shared")]
+    [DataRow("class O : Result { %; public override Action<object> Go() => null; }", "OfMixed")]
+    [DataRow("class O { %; [MethodImpl(MethodCodeType = MethodCodeType.Runtime)] extern void X(); }", "O")]
+    [DataRow("class O { %; [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); }", "O")]
+    [DataRow("[StructLayout(LayoutKind.Sequential)] class O : Pair2 { %; }", "O")]
+    [DataRow("class O : I<A<int>> { %; }", "a generic type of the assembly")]
+    [DataRow("class O { %; void X<U>() where U : IEquatable<int[,]> { } }", "a generic type of the assembly")]
+    public void OwnerOfAConstantIsCheckedAsFarAsItGoes(string owner, string? reason)
+    {
+        var image = Compile("public static int M(int a) => O.F;", $"{Layouts} {(owner[0] == '[' ? owner[..(owner.IndexOf(']', StringComparison.Ordinal) + 1)] + " public" + owner[(owner.IndexOf(']', StringComparison.Ordinal) + 1)..] : "public " + owner).Replace("%;", "public static readonly int F = 5;", StringComparison.Ordinal)}");
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        if (reason is null)
+        {
+            Assert.IsNull(unsupported);
+        }
+        else
+        {
+            StringAssert.Contains(unsupported, "its type needs " + reason);
         }
     }
 
@@ -1140,8 +1198,9 @@ public sealed class ProgramExtractorTests
     [DataRow("static readonly Lib.Base G = null;")]
     [DataRow("static readonly Func<Lib.Bad> G = () => default;")]
     [DataRow("static readonly object G = new Asks(); class Asks { void X<U>() where U : Lib.Base { } }")]
-    [DataRow("static readonly object G = new Names(); class Names { Lib.Base B; }", true, DisplayName = "a field that nobody writes")]
-    [DataRow("static readonly Lib.Tone G = Lib.Tone.High;", true, DisplayName = "an enum")]
+    [DataRow("static readonly object G = new Names(); class Names { Lib.Base B; }", DisplayName = "a field that nobody writes")]
+    [DataRow("static readonly Lib.Tone G = Lib.Tone.High; static Lib.Base B; static Lib.Tone C;", true, DisplayName = "a constant of an enum, and a field that nobody writes")]
+    [DataRow("static readonly List<Lib.Tone> G = new();", DisplayName = "a list of an enum, with a type around it that is not known")]
     public void TypeOfALibraryIsNotKnownToLoad(string field, bool accepted = false)
     {
         var library = TestAssemblies.Compile("Lib", "namespace Lib { public class Base { } public interface IBase { } public struct Bad { public int V; } public enum Tone { Low, High } }");
@@ -1165,7 +1224,7 @@ public sealed class ProgramExtractorTests
     [DataRow(32, false)]
     public void StructsOfTheFrameworkCountAsLarge(int fields, bool accepted)
     {
-        var unsupported = Next("static readonly List<Wide2[]> G = new();", types: $"public struct Wide2 {{ {string.Concat(Enumerable.Range(0, fields).Select(i => $"System.Text.Rune R{i};"))} }}");
+        var unsupported = Next("static Wide2 G;", types: $"public struct Wide2 {{ {string.Concat(Enumerable.Range(0, fields).Select(i => $"System.Text.Rune R{i};"))} }}");
         Assert.AreEqual(accepted, unsupported is null, unsupported);
     }
 
