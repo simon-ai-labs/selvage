@@ -75,7 +75,7 @@ public sealed record JobEvidence
     /// <summary>The earlier run in which Lean accepted a proof that is not fresh.</summary>
     public string? ProvenIn { get; init; }
 
-    /// <summary>The digest of the DLL for which Lean accepted a proof that is not fresh. The proof file for <see cref="Subject"/> is the same (ADR-17).</summary>
+    /// <summary>The digest of the DLL for which Lean accepted a proof that is not fresh. The proof file for <see cref="Subject"/> is the same (ADR-19).</summary>
     public string? ProvenFor { get; init; }
 
     /// <summary>Identifier of the run.</summary>

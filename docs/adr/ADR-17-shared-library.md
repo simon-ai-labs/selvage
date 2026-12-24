@@ -1,0 +1,32 @@
+# ADR-17 - One compiled Lean library for the projects of a machine
+
+**Status:** accepted and implemented (2026-12-24). The proof library, the lock and the axioms are unchanged.
+
+## Context
+
+Every project has its own Lean package under `proofs/` and compiled the same Lean library in it. A solution with four projects did that four
+times. The packages themselves cannot be shared, because projects that MSBuild builds side by side write their proofs there.
+
+## Decision
+
+1. **`selvage init` compiles the library once** in `~/.selvage/library/<digest>` (`SELVAGE_HOME` moves it) and copies the result into the package of
+   each project. The digest covers the pinned Lean, the platform, and name and content of every source file of the library.
+2. **It is compiled in a directory of its own**, from the sources in the package of Selvage. What a project has compiled never gets there, so an
+   altered file in one project cannot reach another one.
+3. **Every file is compared before it is copied**, by SHA-256 with the list written after the build. If one does not match, the build says so
+   and compiles the library again.
+4. **Lake has the last word.** After the copy `lake build` runs in the project as before: it compares the sources there with the traces and compiles
+   what does not fit.
+5. **One build at a time** prepares the library; others wait, behind the same kind of lock as the download of Lean.
+6. **The packages have one name**, `selvage_proofs`, because Lake takes the name into its traces. A package from an earlier version keeps its
+   lakefile and its name; it compiles its own library as before. To share, delete its `lakefile.toml` and build again.
+
+If the directory cannot be used, for example because it is read-only, the build says so and the package compiles its own library.
+
+## Limits
+
+- The files are copied, so the space on disk per project stays the same (118 MB measured). Links would save it, but then a change in one
+  project would reach all others.
+- The list of digests lies next to the files. It finds damage, not an attacker who can write to `~/.selvage`; that person can also replace
+  Lean there ([soundness](../soundness.md)).
+- Entries of earlier versions stay until somebody deletes them.

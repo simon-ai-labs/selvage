@@ -1,6 +1,6 @@
 # ADR-09 - Keeping the proof of an earlier run
 
-**Status:** accepted and implemented (2026-12-23); point 2 is extended by [ADR-17](ADR-17-reuse-per-method.md): the DLL may have changed where the proof file has not. It changes what a build may rely on; the default does not change.
+**Status:** accepted and implemented (2026-12-23); point 2 is extended by [ADR-19](ADR-19-reuse-per-method.md): the DLL may have changed where the proof file has not. It changes what a build may rely on; the default does not change.
 
 ## Context
 

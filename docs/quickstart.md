@@ -165,7 +165,7 @@ commit `selvage.required.json`.
 
 Every Release build proves all rules again. If that takes too long, `<SelvageReuseProofs>true</SelvageReuseProofs>` in the project keeps
 the proof of every rule whose method, contract, library and tools are still the same ([ADR-09](adr/ADR-09-reuse-of-proofs.md),
-[ADR-17](adr/ADR-17-reuse-per-method.md)). A changed method costs its own proof and those of the rules that call it. A new method or class can move
+[ADR-19](adr/ADR-19-reuse-per-method.md)). A changed method costs its own proof and those of the rules that call it. A new method or class can move
 the metadata tokens of those after it, and rules whose proof names them are proven again; at the end of the last file it moves none. The build says how many were kept.
 
 ## 5. Release
@@ -189,7 +189,7 @@ dotnet selvage check --project MyProject.csproj --proofs proofs --out obj/selvag
 
 ## First run
 
-The first Release build on a machine downloads and unpacks Lean. The first build of a project creates its Lean package under `proofs/` and builds the Lean library in
-it (measured on one machine: about 15 seconds). A package whose library differs from the one of the installed version, for example after an update of Selvage, is
+The first Release build on a machine downloads and unpacks Lean. The first build of a project creates its Lean package under `proofs/` with the Lean library. The
+library is compiled once on a machine (measured on one: about 15 seconds) and kept under `~/.selvage/library`; a further project gets a copy ([ADR-17](adr/ADR-17-shared-library.md)). A package whose library differs from the one of the installed version, for example after an update of Selvage, is
 renewed by the next build. After a package from before [ADR-04](adr/ADR-04-own-cil-model.md), its folder `proofs/.lake/packages`
 and the LeanCIL files under `~/.sizzle` (`LeanCIL`, `cache`; the directory from before the project was called Selvage) are no longer used and can be deleted.

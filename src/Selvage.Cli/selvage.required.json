@@ -309,7 +309,7 @@
       "id": "ISFREEFD0B9594",
       "signature": "System.Boolean Selvage.Cli.Pipeline.RunDecisions::IsFree(Selvage.Backend.Lean.ProgramOp)",
       "title": "IsFree",
-      "contractSha256": "fcebab8066837569cd9c80f6b5d95c724175c83f2e8799d3e84f1f89bf8d4be0",
+      "contractSha256": "9ee9540eef3d3277c365344ec7444a3f8770727465d3335af89be3f29614eba8",
       "contract": {
         "rule": "APPROVED",
         "target": {
@@ -370,17 +370,65 @@
                                         {
                                           "k": "binary",
                                           "t": "Bool",
-                                          "op": "eq",
+                                          "op": "or",
                                           "a": [
                                             {
-                                              "k": "param",
-                                              "t": "Int32",
-                                              "i": 0
+                                              "k": "binary",
+                                              "t": "Bool",
+                                              "op": "or",
+                                              "a": [
+                                                {
+                                                  "k": "binary",
+                                                  "t": "Bool",
+                                                  "op": "eq",
+                                                  "a": [
+                                                    {
+                                                      "k": "param",
+                                                      "t": "Int32",
+                                                      "i": 0
+                                                    },
+                                                    {
+                                                      "k": "const",
+                                                      "t": "Int32",
+                                                      "v": "21"
+                                                    }
+                                                  ]
+                                                },
+                                                {
+                                                  "k": "binary",
+                                                  "t": "Bool",
+                                                  "op": "eq",
+                                                  "a": [
+                                                    {
+                                                      "k": "param",
+                                                      "t": "Int32",
+                                                      "i": 0
+                                                    },
+                                                    {
+                                                      "k": "const",
+                                                      "t": "Int32",
+                                                      "v": "22"
+                                                    }
+                                                  ]
+                                                }
+                                              ]
                                             },
                                             {
-                                              "k": "const",
-                                              "t": "Int32",
-                                              "v": "21"
+                                              "k": "binary",
+                                              "t": "Bool",
+                                              "op": "eq",
+                                              "a": [
+                                                {
+                                                  "k": "param",
+                                                  "t": "Int32",
+                                                  "i": 0
+                                                },
+                                                {
+                                                  "k": "const",
+                                                  "t": "Int32",
+                                                  "v": "23"
+                                                }
+                                              ]
                                             }
                                           ]
                                         },
@@ -397,7 +445,7 @@
                                             {
                                               "k": "const",
                                               "t": "Int32",
-                                              "v": "22"
+                                              "v": "24"
                                             }
                                           ]
                                         }
@@ -416,7 +464,7 @@
                                         {
                                           "k": "const",
                                           "t": "Int32",
-                                          "v": "23"
+                                          "v": "25"
                                         }
                                       ]
                                     }
@@ -435,7 +483,7 @@
                                     {
                                       "k": "const",
                                       "t": "Int32",
-                                      "v": "24"
+                                      "v": "27"
                                     }
                                   ]
                                 }
@@ -454,7 +502,7 @@
                                 {
                                   "k": "const",
                                   "t": "Int32",
-                                  "v": "25"
+                                  "v": "28"
                                 }
                               ]
                             }
@@ -473,7 +521,7 @@
                             {
                               "k": "const",
                               "t": "Int32",
-                              "v": "27"
+                              "v": "34"
                             }
                           ]
                         }
@@ -492,7 +540,7 @@
                         {
                           "k": "const",
                           "t": "Int32",
-                          "v": "28"
+                          "v": "35"
                         }
                       ]
                     }
@@ -504,7 +552,7 @@
         }
       },
       "clauses": [
-        "Spec.Ensures((bool r) => r == !(op == ProgramOp.Ldfld || op == ProgramOp.Stfld || op == ProgramOp.Ldsfld || op == ProgramOp.Stsfld || op == ProgramOp.Newobj || op == ProgramOp.Callvirt || op == ProgramOp.Ldftn))"
+        "Spec.Ensures((bool r) => r == !(op == ProgramOp.Ldfld || op == ProgramOp.Stfld || op == ProgramOp.Ldsfld || op == ProgramOp.Stsfld || op == ProgramOp.Newobj || op == ProgramOp.Callvirt || op == ProgramOp.Ldftn || op == ProgramOp.Isinst || op == ProgramOp.Castclass))"
       ]
     },
     {

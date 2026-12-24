@@ -283,7 +283,7 @@ public sealed class InitTests
 
         Assert.AreEqual(0, first.ExitCode, first.ToString());
         var lakefile = File.ReadAllText(Path.Combine(proofs, "lakefile.toml"));
-        StringAssert.Contains(lakefile, "name = \"ledger_proofs\"");
+        StringAssert.Contains(lakefile, "name = \"selvage_proofs\"");
         StringAssert.Contains(lakefile, "name = \"Ledger\"");
         Assert.IsFalse(lakefile.Contains("[[require]]", StringComparison.Ordinal), "The package needs nothing but Lean.");
         Assert.IsFalse(lakefile.Contains('\r'), "Generated files use line feeds only.");
@@ -309,6 +309,35 @@ public sealed class InitTests
         Assert.AreEqual(lakefile, File.ReadAllText(Path.Combine(proofs, "lakefile.toml")));
         Assert.AreEqual(original, File.ReadAllText(library));
         Assert.IsFalse(second.Out.Contains("lakefile.toml", StringComparison.Ordinal), "Only what changed is listed.");
+    }
+
+    /// <summary>Lake accepts the copy: it compiles nothing in either package. A home that is a file cannot hold the library, which is said, and the package keeps its own.</summary>
+    [TestMethod]
+    public async Task ProjectsShareTheCompiledLibrary()
+    {
+        var home = E2E.NewDirectory("home");
+        var library = E2E.NewLibrary();
+        var environment = new Dictionary<string, string?> { ["SELVAGE_HOME"] = home };
+        var outputs = new List<string>();
+        var proofs = "";
+        foreach (var name in new[] { "Ledger", "Orders.Core" })
+        {
+            proofs = Path.Combine(E2E.NewDirectory("shared"), "proofs");
+            var run = await Cli.RunAsync(environment, "init", "--proofs", proofs, "--name", name, "--lock", E2E.LockPath, "--library", library);
+            Assert.AreEqual(0, run.ExitCode, run.ToString());
+            outputs.Add(run.Out);
+            var untouched = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("lake", ["build", "--no-build", "Selvage"], proofs, TimeSpan.FromMinutes(10)));
+            Assert.AreEqual(0, untouched.ExitCode, untouched.StandardOutput + untouched.StandardError);
+        }
+
+        StringAssert.Contains(outputs[0], "once for this machine");
+        Assert.IsFalse(outputs[1].Contains("once for this machine", StringComparison.Ordinal), outputs[1]);
+        Assert.HasCount(1, Directory.GetDirectories(Path.Combine(home, "library")));
+
+        environment["SELVAGE_HOME"] = Path.Combine(library, "Selvage.lean");
+        var alone = await Cli.RunAsync(environment, "init", "--proofs", proofs, "--name", "Orders.Core", "--lock", E2E.LockPath, "--library", library);
+        Assert.AreEqual(0, alone.ExitCode, alone.ToString());
+        StringAssert.Contains(alone.Out, "It is built in this package.");
     }
 
     [TestMethod]

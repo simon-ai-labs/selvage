@@ -4,11 +4,27 @@ As of: 2026-12-24, published is version `1.0.1`. It is `1.0.0` with the rules ab
 what is missing.
 
 **Proofs kept per method (2026-12-24), in no published version yet:** with `--reuse` or `SelvageReuseProofs` a proof is kept if the proof file generated from the
-new DLL is the same, also when other methods changed ([ADR-17](adr/ADR-17-reuse-per-method.md)). **This changes what a kept proof is bound to**, not what a rule means: the proof library, the
-statements, the axioms and the lock are unchanged. Evidence and result have version 6. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, 1369 of
-1369 unit tests (822 + 484 + 47, and 16 for `samples/Payments`), 238 of 238 end-to-end tests, coverage of these runs 97.3 % lines (7199/7400) and 93.3 % branches (7691/8241), and
-the acceptance scripts of Invoice, Filing and Refuted. Measured on four cores after a change in one method: 40 rules 22 s to 24 s before and 7 s to 8 s after, 200 rules 18 s against 102 s for
+new DLL is the same, also when other methods changed ([ADR-19](adr/ADR-19-reuse-per-method.md)). **This changes what a kept proof is bound to**, not what a rule means: the proof library, the
+statements, the axioms and the lock are unchanged. Evidence and result have version 6. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings and with the 54 rules about
+Selvage itself, 1447 of 1447 unit tests (886 + 498 + 47, and 16 for `samples/Payments`), 244 of 244 end-to-end tests, coverage of these runs 97.3 % lines (7254/7455) and 93.5 % branches (7671/8200),
+and the acceptance scripts of Invoice, Filing and Refuted. That was before the merge with the two entries below; the merged state was left to the job `proofs` in CI. Measured on four cores after a change in one method: 40 rules 22 s to 24 s before and 7 s to 8 s after, 200 rules 18 s against 102 s for
 the first build. Not run: Windows and the container images. The PDF of the data sheet is rebuilt, with its code in Liberation Mono.
+
+**Classes of objects (issue 79, 2026-12-24), in no published version yet:** `is`, `as`, a cast and a `switch` over classes of the assembly are proven
+([ADR-18](adr/ADR-18-classes-of-objects.md)). **This changes the trusted part of the proof library:** the model of programs has the instructions `isinst` and `castclass`. The
+statements, the lock and the axioms are unchanged. The search tries objects of the classes the code asks for. Of issue 79 strings, `static readonly` fields and exception
+handlers are still missing. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: 1408 of 1408 tests of `Selvage.Tests` (903) and `Selvage.Frontend.Tests` (505), the
+comparison of the model with the .NET runtime (`ProgramsEndInTheModelAsOnTheRuntime` for Release and Debug, and the IL tests of ILVerify), the Release build with its 54 rules about
+Selvage itself, and the acceptance of `samples/Programs` (18 of 18 proven) and `samples/Refuted` (84 of 84 refuted). The other end-to-end tests, the other acceptance scripts and the coverage were left to CI. Not
+run: Windows, macOS and the container images.
+
+**Issues 80, 81 and 85 (2026-12-24), in no published version yet:** `[Verify]` works at the accessor of a property or an indexer, and at an operator, a local function, a
+lambda and the other places where the compiler lets it stand it is `SEL1009`; before that such an attribute without clauses was ignored without a word. The limit of steps of the
+theorem of a rule is 1000000 instead of 200000, so the method with 113 open goals from issue 81 is proven, in 36 s on one machine; a rule beyond the limit now takes longer until it
+ends as `SEL3002`. The compiled Lean library is shared between the projects of a machine ([ADR-17](adr/ADR-17-shared-library.md)). The proof library, the lock and the axioms are
+unchanged. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: 1398 of 1398 tests of `Selvage.Tests` (894) and `Selvage.Frontend.Tests` (504), 13 end-to-end tests about
+these changes, and the Release build with its 54 rules about Selvage itself. The other end-to-end tests, the acceptance scripts and the coverage were left to the job `proofs` in
+CI. Not run: Windows, macOS and the container images.
 
 **Issues 77, 82, 83, 84 and 86 (2026-12-24), in no published version yet:** this checkout has the version `1.0.2-dev`, and a test fails while it has the number of the published
 package; the documentation names the exit code of `selvage accept` and what `1.0.1` contains; a rule id, a digest or a name with a line feed at its end is refused in a catalog as
@@ -210,7 +226,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 16 of 16 methods proven |
+| `samples/Programs` | 18 of 18 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

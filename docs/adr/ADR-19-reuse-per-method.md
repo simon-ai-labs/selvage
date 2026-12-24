@@ -1,4 +1,4 @@
-# ADR-17 - Keeping a proof while its method stays the same
+# ADR-19 - Keeping a proof while its method stays the same
 
 **Status:** accepted and implemented (2026-12-24). It extends point 2 of [ADR-09](ADR-09-reuse-of-proofs.md) and changes what a kept proof is bound to.
 

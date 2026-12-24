@@ -152,7 +152,7 @@ Das veroeffentlichte Paket enthaelt diese Erweiterung ab `1.0.1`.
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples)
 (zehn Methoden), [samples/Objects](samples/Objects) (dreissig bewiesene Entscheidungen in Klassen, Records,
-Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Programs](samples/Programs) (sechzehn Methoden mit lokalen Variablen, `switch`, Objekten, `Spec.Old`, Aufrufen, `new` und Lambdas),
+Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Programs](samples/Programs) (achtzehn Methoden mit lokalen Variablen, `switch`, Objekten, `Spec.Old`, Aufrufen, `new` und Lambdas),
 [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
 [samples/Payments](samples/Payments) (ein Zahlungseingang wird auf eine Liste offener Rechnungen verteilt; bewiesen sind
 die drei Regeln ueber die Betraege, nicht der Code, der die Liste filtert, sortiert und durchlaeuft),
@@ -204,7 +204,7 @@ dem ein Beweis erzeugt werden kann.
 - Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - Das CIL-Modell umfasst Arithmetik, Bits, Schiebeoperationen und Umwandlungen aller Ganzzahltypen, Vergleiche, Spruenge, lokale Variablen, Objekte und
   Aufrufe innerhalb der Assembly. Ausserhalb liegen Structs, Interfaces, Strings, Collections, Arrays und Listen ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen,
-  `Func`-Parameter, Aufrufe in .NET ausser den vier aus ADR-14, Typmuster, der Vergleich zweier Records, statische Felder,
+  `Func`-Parameter, Aufrufe in .NET ausser den vier aus ADR-14, `is`, `as` und Umwandlungen mit etwas anderem als einer Klasse der Assembly ([ADR-18](docs/adr/ADR-18-classes-of-objects.md)), der Vergleich zweier Records, statische Felder,
   Ausnahmebehandlung und Gleitkomma (vollstaendige Liste in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)), ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
 - Ein Beweis ueber ein Objekt gilt fuer alle Werte seiner Felder, auch fuer solche, die der Konstruktor ablehnt, fuer
   `null` und fuer zwei Parameter, die dasselbe Objekt sind. Ein Feld, das keine Klausel nennt, darf sich aendern. Eine

@@ -144,6 +144,13 @@ public sealed class ProgramExtractorTests
     [DataRow("static int S(int a) { try { return checked(a + 1); } catch (OverflowException) { return 0; } } public static int M(int a) => S(a);", "T::S: The method has further sections (exception handlers)")]
     [DataRow("[System.Runtime.CompilerServices.SkipLocalsInit] public static int M(int a) { int b = a + 1; if (b > 3) b = b * 2; return b + a + b; }", "SkipLocalsInit")]
     [DataRow("public static int M(string a) => a.Length;", "T::M uses System.String::get_Length, which is not part of the assembly (IL offset 1).")]
+    [DataRow("public static bool M(Cell c) => c is Sub;", null, DisplayName = "test for a class")]
+    [DataRow("public static int M(Cell c) => ((Last)c).A;", null, DisplayName = "cast to a class")]
+    [DataRow("public static IThing M(object c) => (IThing)c;", "IThing is not an ordinary class")]
+    [DataRow("public static string M(object o) => (string)o;", "T::M asks for a type that is no ordinary class of the assembly (IL offset 1)")]
+    [DataRow("public static bool M(Cell c) => c is IThing;", "IThing is not an ordinary class")]
+    [DataRow("public static bool M(object o) => o is string;", "T::M asks for a type that is no ordinary class of the assembly (IL offset 1)")]
+    [DataRow("public static bool M(object o) => o is Generic<int>;", "T::M asks for a type that is no ordinary class of the assembly (IL offset 1)")]
     [DataRow("public static object M() => \"a\";", "The method T::M uses a string (IL offset 0).")]
     [DataRow("public static int M(int a) { if (a < 0) throw new ArgumentException(\"a\"); return a; }", null, DisplayName = "string on the way to an exception")]
     public void WhatTheModelDoesNotDescribeIsRefusedWithTheReason(string members, string? reason)
@@ -159,6 +166,17 @@ public sealed class ProgramExtractorTests
             StringAssert.Contains(extraction.Unsupported, reason);
             Assert.IsNull(extraction.Image, "There are no tables of a refused program.");
         }
+    }
+
+    [TestMethod]
+    public void ClassAnObjectIsTestedForBelongsToTheProgram()
+    {
+        var program = Program("public static bool M(Cell c) => c is Last;");
+        var last = program.Classes.Single(c => c.Name == "Last");
+        Assert.HasCount(3, last.Bases, "Last, Sub and Cell.");
+        Assert.AreEqual((last.Token, program.Classes.Single(c => c.Name == "Cell").Token), (last.Bases[0], last.Bases[2]));
+        Assert.AreEqual(last.Token, (int)program.Methods.Single().Code!.Instructions.Single(i => i.Op == ProgramOp.Isinst).Operand);
+        Assert.IsFalse(Program("public static bool M(Cell c) => c == null;").Classes.Any(c => c.Name == "Last"), "Neighbouring case: nobody asks for it.");
     }
 
     [TestMethod]
@@ -277,7 +295,7 @@ public sealed class ProgramExtractorTests
                 OperandType.ShortInlineVar => CilOperand.UInt8,
                 OperandType.ShortInlineBrTarget => CilOperand.ShortBranch,
                 OperandType.InlineBrTarget => CilOperand.LongBranch,
-                OperandType.InlineMethod or OperandType.InlineField or OperandType.InlineString or OperandType.InlineSwitch => CilOperand.Int32,
+                OperandType.InlineMethod or OperandType.InlineField or OperandType.InlineString or OperandType.InlineSwitch or OperandType.InlineType => CilOperand.Int32,
                 var other => throw new InvalidOperationException($"{name}: {other}"),
             };
             Assert.AreEqual(expected, operand, name);
@@ -466,7 +484,7 @@ public sealed class ProgramExtractorTests
         Refused("SkipLocalsInit", Fat(0x03, 1, 0x2A), locals: true);
         Assert.IsNull(ProgramDecoder.Decode(Fat(0x03, 1, 0x2A), false).Reason, "Without local variables there is nothing to initialize.");
         Refused("names 2 bytes of code, the body has 1", Fat(0x13, 2, 0x2A));
-        Refused("opcode 0x75 at IL offset 1", Tiny(0x02, 0x75, 0, 0, 0, 0));
+        Refused("opcode 0x8C at IL offset 1", Tiny(0x02, 0x8C, 0, 0, 0, 0));
         Refused("opcode 0xFE15 at IL offset 0", Tiny(0xFE, 0x15));
         Refused("operand of 'call' at IL offset 0 is cut off", Tiny(0x28, 0, 0));
         Refused("operand of 'switch' at IL offset 0 is cut off", Tiny(0x45, 0xFF, 0xFF, 0xFF, 0xFF));

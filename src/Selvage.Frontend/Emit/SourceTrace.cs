@@ -490,9 +490,54 @@ namespace Selvage.Frontend.Emit
                 case IDeclarationPatternOperation { MatchesNull: true, DeclaredSymbol: { } variable }:
                     environment[variable] = value;
                     return true;
+                case IDeclarationPatternOperation { MatchedType: { } type } declared:
+                    return IsA(value, type) && Bind(declared.DeclaredSymbol, value, environment);
+                case ITypePatternOperation named:
+                    return IsA(value, named.MatchedType);
+                case IRecursivePatternOperation { MatchedType: { } type, DeconstructionSubpatterns.IsEmpty: true } parts:
+                    return IsA(value, type)
+                        && parts.PropertySubpatterns.All(p => Matches(p.Member is IMemberReferenceOperation member ? Read((Ir.IrObject)value, member) : throw new Stop(), p.Pattern, environment, depth))
+                        && Bind(parts.DeclaredSymbol, value, environment);
                 default:
                     throw new Stop();
             }
+        }
+
+        private static bool Bind(ISymbol? variable, object value, Dictionary<ISymbol, object> environment)
+        {
+            if (variable != null)
+            {
+                environment[variable] = value;
+            }
+
+            return true;
+        }
+
+        private static object Read(Ir.IrObject at, IMemberReferenceOperation member)
+            => FieldOf(member) is { } field && at.Fields.TryGetValue(field, out var content) ? FromHeap(content) : throw new Stop();
+
+        /// <summary>Whether the object is one of the class. Of an abstract class it was made as one of a derived class, and which one is not known here.</summary>
+        private bool IsA(object value, ITypeSymbol type)
+        {
+            if (ReferenceEquals(value, Null))
+            {
+                return false;
+            }
+
+            if (value is not Ir.IrObject at || compilation.GetTypeByMetadataName(at.Type.Replace('/', '+')) is not { } made)
+            {
+                throw new Stop();
+            }
+
+            for (INamedTypeSymbol? up = made; up != null; up = up.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(up, type))
+                {
+                    return true;
+                }
+            }
+
+            return made.IsAbstract ? throw new Stop() : false;
         }
 
         /// <summary>Runs a called method whose source text is at hand, for its value and its changes to objects.</summary>
@@ -579,8 +624,8 @@ namespace Selvage.Frontend.Emit
                     return held;
                 case IInstanceReferenceOperation _ when environment.FirstOrDefault(e => e.Key is IMethodSymbol).Value is { } self:
                     return self;
-                case IMemberReferenceOperation { Instance: { } owner } member when FieldOf(member) is { } field:
-                    return Evaluate(owner, environment, depth) is Ir.IrObject at && at.Fields.TryGetValue(field, out var content) ? FromHeap(content) : throw new Stop();
+                case IMemberReferenceOperation { Instance: { } owner } member when FieldOf(member) != null:
+                    return Evaluate(owner, environment, depth) is Ir.IrObject at ? Read(at, member) : throw new Stop();
                 case ISimpleAssignmentOperation assignment:
                     return Assign(assignment.Target, Evaluate(assignment.Value, environment, depth), environment, depth);
                 case ICompoundAssignmentOperation { OperatorMethod: null } compound:
@@ -591,6 +636,8 @@ namespace Selvage.Frontend.Emit
                     return step.IsPostfix ? before : after;
                 case IInvocationOperation call:
                     return Call(call, environment, depth);
+                case IIsTypeOperation test:
+                    return IsA(Evaluate(test.ValueOperand, environment, depth), test.TypeOperand) != test.IsNegated;
                 case IIsPatternOperation test:
                     return Matches(Evaluate(test.Value, environment, depth), test.Pattern, environment, depth);
                 case ISwitchExpressionOperation choose:
@@ -599,6 +646,9 @@ namespace Selvage.Frontend.Emit
                     return Evaluate((arm ?? throw new Stop()).Value, environment, depth);
                 case IConversionOperation { OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true } } widening:
                     return Evaluate(widening.Operand, environment, depth);
+                case IConversionOperation { OperatorMethod: null, Conversion.IsReference: true, Type: { } cast, IsTryCast: var quiet } narrowing:
+                    var whole = Evaluate(narrowing.Operand, environment, depth);
+                    return ReferenceEquals(whole, Null) || IsA(whole, cast) ? whole : quiet ? Null : throw new Stop();
                 case IConversionOperation conversion:
                     // Only what keeps the value; a narrowed or foreign value would lead to the wrong return.
                     var converted = Evaluate(conversion.Operand, environment, depth);

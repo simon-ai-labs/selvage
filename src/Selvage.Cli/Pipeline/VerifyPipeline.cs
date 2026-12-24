@@ -565,7 +565,7 @@ public static class VerifyPipeline
     /// <summary>
     /// The proofs of earlier runs that would be released for the current DLLs: the same decision as for a delivery, about the current contracts,
     /// proof library and lock, and in addition produced by these very tools. The evidence may name another DLL. The question is then asked
-    /// about the current one, for which the decision generates every proof file anew; only the same file is the same theorem (ADR-17).
+    /// about the current one, for which the decision generates every proof file anew; only the same file is the same theorem (ADR-19).
     /// Everything else is proven again.
     /// </summary>
     private static async Task<Dictionary<string, KeptProof>> ReusableAsync(VerifyOptions o, Inputs inputs, ToolIdentity tool, ConcurrentDictionary<string, Lazy<AssemblyFacts>> inspected, CancellationToken ct)

@@ -127,8 +127,16 @@ theorem congruence_holds {reads : List (Loc × Nat)} {l : Loc} {f : Nat} {x : Lo
     · exact ih
 
 theorem slot_eq {l : Loc} {a : Nat} {exact : Option Nat} {types : List Nat} {values : Nat → Value} (hl : E.loc l = some a)
-    (ho : E.world.heap[a]? = some (.inst exact types values)) (f : Nat) : E.slot (E.loc l) f = values f := by
-  simp [Env.slot, hl, ho]
+    (ho : E.world.heap[a]? = some (.inst exact types values)) {f : Nat} {fd : Field} (hf : E.image.field f = some fd) :
+    E.slot (E.loc l) f = values f := by
+  simp [Env.slot, hl, ho, hf]
+
+theorem ofClass_iff {l : Loc} {a cls : Nat} {exact : Option Nat} {types : List Nat} {values : Nat → Value} (hl : E.loc l = some a)
+    (ho : E.world.heap[a]? = some (.inst exact types values)) (hf : (E.image.field cls).isNone = true) :
+    E.prop (ofClass l cls) ↔ types.contains cls = true := by
+  have hf' : (E.image.field cls).isSome = false := by cases h : E.image.field cls <;> simp_all
+  simp only [ofClass, Env.prop, Env.int, Env.slot, hl, ho, hf', Bool.false_eq_true, ite_false]
+  cases types.contains cls <;> simp [Value.int]
 
 theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Field} {exact : Option Nat} {types : List Nat}
     {values : Nat → Value} {w : SWorld} {k : SVal → SWorld → VC} (hf : E.image.field f = some fd) (hl : E.loc l = some a)
@@ -136,7 +144,7 @@ theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Fie
     ∃ v w', w.Same w' ∧ w'.path = w.path ∧ v.den E = values f ∧ (∀ n, v.Ok E n) ∧ (k v w').holds E := by
   obtain ⟨hm, ht⟩ := field_mem hf
   have hk := hE.fields a exact types values ho fd hm
-  have hs := slot_eq hl ho f
+  have hs := slot_eq hl ho hf
   rw [ht] at hk
   unfold readBase at h
   simp only [ht] at h
@@ -237,6 +245,106 @@ theorem known_inst {l : Loc} {a : Nat} {c : Class} (hk : E.Knows l) (hl : E.loc 
   obtain ⟨exact, types, values, rfl, h1, h2⟩ := hco
   exact ⟨exact, types, values, ho, h1, h2⟩
 
+theorem hasFieldsOf_sound {w : SWorld} {l : Loc} {a owner : Nat} {c : Class} {exact : Option Nat} {types : List Nat} {values : Nat → Value}
+    (hp : PathOk E w.path) (hl : E.loc l = some a) (ho : E.world.heap[a]? = some (.inst exact types values))
+    (hsub : ∀ b ∈ c.bases, b ∈ types) (h : hasFieldsOf E.image w l c owner = true) : types.contains owner = true := by
+  simp only [hasFieldsOf, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at h
+  rcases h with h | ⟨h1, h2⟩
+  · simp only [List.contains_iff_mem] at h ⊢; exact hsub _ h
+  · exact (ofClass_iff hl ho h1).mp ((lookup_sound hp h2).mp rfl)
+
+/-- What `isinstVC` goes on with is what `isinst` leaves on the stack. -/
+theorem isinstVC_sound {v : SVal} {cls : Nat} {w : SWorld} {W : World} {k : SVal → SWorld → VC} (hr : Rep E w W)
+    (hv : v.Ok E w.news.length) (h : (isinstVC E.image E.params v cls w k).holds E) :
+    ∃ u w', w.Same w' ∧ Rep E w' W ∧ u.Ok E w.news.length ∧ (u = .null ∨ u = v) ∧ (k u w').holds E ∧
+      ((v.den E = .ref none ∧ u.den E = .ref none) ∨ ∃ a exact types values, v.den E = .ref (some a) ∧
+        W.heap[a]? = some (.inst exact types values) ∧ u.den E = .ref (if types.contains cls then some a else none)) := by
+  unfold isinstVC at h
+  split at h
+  · exact ⟨.null, w, .refl w, hr, trivial, .inl rfl, h, .inl ⟨rfl, rfl⟩⟩
+  · rename_i n
+    split at h
+    · rename_i c fields hn
+      obtain ⟨O, hO, values, rfl, _⟩ := hr.news n _ hn
+      refine ⟨_, w, .refl w, hr, ?_, ?_, h, .inr ⟨_, _, _, _, rfl, hO, ?_⟩⟩
+      · split
+        · exact hv
+        · trivial
+      · split
+        · exact .inr rfl
+        · exact .inl rfl
+      · split <;> simp [SVal.den, *]
+    · exact h.elim
+  · rename_i l
+    split at h
+    · rename_i c hcls
+      split at h
+      · rename_i hin
+        refine ⟨_, w, .refl w, hr, hv, .inr rfl, h, ?_⟩
+        cases hx : E.loc l with
+        | none => exact .inl ⟨by simp [SVal.den, hx], by simp [SVal.den, hx]⟩
+        | some a =>
+          obtain ⟨exact, types, values, ho, hsub, _⟩ := known_inst hv hx hcls
+          obtain ⟨values', ho', _⟩ := hr.old a _ _ _ ho
+          have : types.contains cls = true := by simp only [List.contains_iff_mem] at hin ⊢; exact hsub _ hin
+          exact .inr ⟨a, exact, types, values', by simp [SVal.den, hx], ho', by simp only [SVal.den, hx, this, ite_true]⟩
+      · split at h
+        · rename_i hf
+          obtain ⟨b, w1, hs, hp1, hb, h⟩ := branch_sound hr.path h
+          rw [isNull_iff] at hb
+          cases b
+          · obtain ⟨a, hx⟩ : ∃ a, E.loc l = some a := by
+              cases hx : E.loc l with
+              | none => simp [hx] at hb
+              | some a => exact ⟨a, rfl⟩
+            obtain ⟨exact, types, values, ho, _, _⟩ := known_inst hv hx hcls
+            obtain ⟨values', ho', _⟩ := hr.old a _ _ _ ho
+            simp only [Bool.false_eq_true, ite_false] at h
+            obtain ⟨b, w2, hs2, hp2, hb2, h⟩ := branch_sound hp1 h
+            rw [ofClass_iff hx ho hf] at hb2
+            refine ⟨_, w2, hs.trans hs2, (hr.same hs hp1).same hs2 hp2, ?_, ?_, h, .inr ⟨a, exact, types, values', by simp [SVal.den, hx], ho', ?_⟩⟩
+            · cases b
+              · trivial
+              · exact hv
+            · cases b
+              · exact .inl rfl
+              · exact .inr rfl
+            · cases b
+              · have : types.contains cls = false := by cases ht : types.contains cls <;> simp_all
+                simp only [Bool.false_eq_true, ite_false, SVal.den, this]
+              · simp only [ite_true, SVal.den, hx, hb2.mp rfl]
+          · exact ⟨.null, w1, hs, hr.same hs hp1, trivial, .inl rfl, h, .inl ⟨by simp [SVal.den, hb.mp rfl], rfl⟩⟩
+        · exact h.elim
+    · exact h.elim
+  · exact h.elim
+
+/-- What `castVC` goes on with is what `castclass` leaves on the stack, and the cast does not fail. -/
+theorem castVC_sound {v : SVal} {cls : Nat} {w : SWorld} {W : World} {k : SVal → SWorld → VC} (hr : Rep E w W)
+    (hv : v.Ok E w.news.length) (h : (castVC E.image E.params v cls w k).holds E) :
+    ∃ u w', w.Same w' ∧ Rep E w' W ∧ u.Ok E w.news.length ∧ (k u w').holds E ∧
+      ((v.den E = .ref none ∧ u.den E = .ref none) ∨ ∃ a exact types values, v.den E = .ref (some a) ∧
+        W.heap[a]? = some (.inst exact types values) ∧ types.contains cls = true ∧ u.den E = .ref (some a)) := by
+  obtain ⟨u, w', h1, h2, hu, hu', h, h3⟩ := isinstVC_sound hr hv h
+  have found (hk : (k u w').holds E) (hn : u.den E = .ref none → v.den E = .ref none) :
+      ∃ u w', w.Same w' ∧ Rep E w' W ∧ u.Ok E w.news.length ∧ (k u w').holds E ∧
+        ((v.den E = .ref none ∧ u.den E = .ref none) ∨ ∃ a exact types values, v.den E = .ref (some a) ∧
+          W.heap[a]? = some (.inst exact types values) ∧ types.contains cls = true ∧ u.den E = .ref (some a)) := by
+    refine ⟨u, w', h1, h2, hu, hk, ?_⟩
+    rcases h3 with h3 | ⟨a, exact, types, values, e1, e2, e3⟩
+    · exact .inl h3
+    · cases ht : types.contains cls with
+      | true => exact .inr ⟨a, exact, types, values, e1, e2, ht, by rw [ht] at e3; simpa using e3⟩
+      | false => rw [ht] at e3; rw [hn (by simpa using e3)] at e1; cases e1
+  split at h
+  · exact found h fun _ => rfl
+  · obtain ⟨hl, h⟩ := need_sound h
+    exact found h fun _ => by simp [SVal.den, (isNull_iff _).mp hl]
+  · exact h.elim
+  · have found := found h
+    rcases hu' with rfl | rfl
+    · cases v <;> simp_all
+    · exact found id
+
 /-- What `loadVC` finds is what a load from that heap finds. -/
 theorem loadVC_sound (hE : E.world.Ok E.image) {v : SVal} {f : Nat} {old : Bool} {w : SWorld} {W : World}
     {k : Option SVal → SWorld → VC} (hr : Rep E w W) (hv : v.Ok E w.news.length)
@@ -283,8 +391,7 @@ theorem loadVC_sound (hE : E.world.Ok E.image) {v : SVal} {f : Nat} {old : Bool}
             | none => simp [hx] at hb
             | some a => exact ⟨a, rfl⟩
           obtain ⟨exact, types, values, ho, hsub, _⟩ := known_inst hv ha hcls
-          have hin : types.contains fd.owner = true := by
-            simp only [List.contains_iff_mem] at hown ⊢; exact hsub _ hown
+          have hin : types.contains fd.owner = true := hasFieldsOf_sound hr.path ha ho hsub hown
           simp only [Bool.false_eq_true, ite_false] at h
           have hwr : ∀ e ∈ (if old = true then [] else w1.writes), e.2.2.Ok E w1.news.length := by
             split
@@ -398,8 +505,7 @@ theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorl
             | none => simp [hx] at hb
             | some a => exact ⟨a, rfl⟩
           obtain ⟨exact, types, values, hO, hsub, _⟩ := known_inst ho ha hcls
-          have hin : types.contains fd.owner = true := by
-            simp only [List.contains_iff_mem] at hown ⊢; exact hsub _ hown
+          have hin : types.contains fd.owner = true := hasFieldsOf_sound hr.path ha hO hsub hown
           simp only [Bool.false_eq_true, ite_false] at h
           obtain ⟨values', ho', hv'⟩ := hr1.old a _ _ _ hO
           have hload : E.image.load W.heap a f = some (values' f) := by

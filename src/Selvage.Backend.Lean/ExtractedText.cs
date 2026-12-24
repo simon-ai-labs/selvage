@@ -17,7 +17,7 @@ public static class ExtractedText
         sb.Append("namespace Extracted\n\n");
         sb.Append("/-- The method in the assembly, as the inspector names it. -/\n");
         sb.Append("def signature : String := ").Append(Quote(signature)).Append('\n');
-        // Not the token: it changes with every method before this one, and the proof does not depend on it (ADR-17).
+        // Not the token: it changes with every method before this one, and the proof does not depend on it (ADR-19).
         sb.Append("/-- Header and IL of the method body, unchanged. -/\n");
         sb.Append("def body : List Nat := [")
             .Append(string.Join(", ", extraction.Body.Select(b => "0x" + b.ToString("X2", CultureInfo.InvariantCulture)))).Append("]\n\n");

@@ -81,6 +81,14 @@ example : start (image 24) [] [] = .inr 7 := by decide +kernel
 example : start (image 28) heap [.ref (some 1)] = .inr 7 := by decide +kernel
 example : start (image 28) heap [.ref (some 0)] = .inl "stuck" := by decide +kernel
 example : start (image 28) heap [.ref none] = .inl "threw" := by decide +kernel
+-- `c is Sub`: yes for an object of class 2, no for null and for one of an unknown class derived from class 1.
+def asks : Image := { image 29 with methods := ⟨29, 1, true, false, [cell], some .bool, 0, [], [0x2A, 0x02, 0x75, 0x02, 0x00, 0x00, 0x00, 0x14, 0xFE, 0x03, 0x2A]⟩ :: (image 29).methods }
+example : [some 0, some 1, none].map (fun a => start asks heap [.ref a]) = [.inr 0, .inr 1, .inr 0] := by decide +kernel
+-- `(Sub)c`: the object itself or null; a cast that fails has no answer.
+def casts : Image := { image 29 with methods := ⟨29, 1, true, false, [cell], some .bool, 0, [], [0x2A, 0x02, 0x74, 0x02, 0x00, 0x00, 0x00, 0x14, 0xFE, 0x03, 0x2A]⟩ :: (image 29).methods }
+example : [some 0, some 1, none].map (fun a => start casts heap [.ref a]) = [.inl "stuck", .inr 1, .inr 0] := by decide +kernel
+-- A class the tables do not name has no answer, and the path check refuses it.
+example : ((load { asks with classes := [⟨1, [1], false⟩] }).any (·.valid)) = false ∧ ((load asks).any (·.valid)) = true := by decide +kernel
 -- A delegate runs its method; an overflow there ends the caller as well.
 example : start (image 26) [] [int32 21] = .inr 42 := by decide +kernel
 example : start (image 26) [] [int32 (2 ^ 30)] = .inl "threw" := by decide +kernel
@@ -136,8 +144,8 @@ example : accepted (with28 [] 0 [0x22, 0x16, 0x7B, 0x0A, 0x00, 0x00, 0x00, 0x69,
 example : accepted (with28 [] 0 [0x06, 0x16]) = false := by decide +kernel
 -- The table of a switch must lie inside the body.
 example : accepted (with28 [] 0 [0x1E, 0x16, 0x45, 0xFF, 0xFF, 0xFF, 0x7F, 0x2A]) = false := by decide +kernel
--- An opcode outside the profile (0x75, isinst).
-example : accepted (with28 [] 0 [0x22, 0x02, 0x75, 0x01, 0x00, 0x00, 0x02, 0x26, 0x2A]) = false := by decide +kernel
+-- An opcode outside the profile (0x8C, box).
+example : accepted (with28 [] 0 [0x22, 0x02, 0x8C, 0x01, 0x00, 0x00, 0x02, 0x26, 0x2A]) = false := by decide +kernel
 
 /-! ## Two arrays, entry by entry (ADR-10) -/
 

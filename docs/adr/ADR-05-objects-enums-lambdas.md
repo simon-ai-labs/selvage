@@ -167,7 +167,7 @@ reproduced with Selvage.
     virtual calls on an object whose class is not fixed; explicit or covariant overrides; generic methods;
   - delegates: as parameters or in fields of a parameter, of another type than `Action`, `Func` or one of the assembly, or
     to a method of another assembly; local functions that capture variables;
-  - patterns: type patterns (`is Money m`), equality of two records;
+  - patterns: `is`, `as` and casts with anything but an ordinary class of the assembly ([ADR-18](ADR-18-classes-of-objects.md)), equality of two records;
   - numbers: about a product of two variables, a quotient by a variable and `&`, `|`, `^` only what follows from the facts below; a quotient whose
     dividend can be negative or whose divisor can be below 1; floating point, `char`, `decimal`;
   - state: static fields, static constructors, a module initialiser, explicit field layout, `SkipLocalsInit`.

@@ -49,6 +49,8 @@ public static class ProgramDecoder
         (0x6F, "callvirt", ProgramOp.Callvirt, 0, CilOperand.Int32),
         (0x72, "ldstr", ProgramOp.Ldstr, 0, CilOperand.Int32),
         (0x73, "newobj", ProgramOp.Newobj, 0, CilOperand.Int32),
+        (0x74, "castclass", ProgramOp.Castclass, 0, CilOperand.Int32),
+        (0x75, "isinst", ProgramOp.Isinst, 0, CilOperand.Int32),
         (0x7A, "throw", ProgramOp.Throw, 0, CilOperand.None),
         (0x7B, "ldfld", ProgramOp.Ldfld, 0, CilOperand.Int32),
         (0x7D, "stfld", ProgramOp.Stfld, 0, CilOperand.Int32),

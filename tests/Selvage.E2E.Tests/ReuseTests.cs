@@ -2,7 +2,7 @@ namespace Selvage.E2E.Tests;
 
 /// <summary>
 /// A proof of an earlier run is kept only on request and only if its evidence would be released as it is (ADR-09),
-/// or if the proof file for the changed DLL is still the same (ADR-17).
+/// or if the proof file for the changed DLL is still the same (ADR-19).
 /// Everything else is proven again, or refuted, as if nothing had been stored.
 /// </summary>
 [TestClass]
