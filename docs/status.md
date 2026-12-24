@@ -4,7 +4,10 @@ As of: 2026-12-24, published is version `1.1.0`; the release before it is `1.0.1
 what is missing.
 
 **`Selvage.Build` `1.1.0` as the verifier of Selvage (issue 76, 2026-12-24):** the reference is raised from `1.0.1`, and the step that wrote the package definition for
-`selvage init` beforehand is gone, because `1.1.0` sets up a project named `Selvage.*` itself. The proof library, the lock and the rules are unchanged. Not run yet with the package from nuget.org.
+`selvage init` beforehand is gone, because `1.1.0` sets up a project named `Selvage.*` itself. The proof library, the lock and the rules are unchanged. Run on Linux x64 with
+the SDK 11.0.101 and Lean 4.37.1 and the package from nuget.org, whose content is that of the release file: the Release build of the four projects with 69 of 69 rules proven from an
+empty `artifacts/self-verification`; a wrong rank of an exit code was refuted with inputs at its line; and the unit tests (1042 of 1042 in `Selvage.Tests`, 568 of 568 in
+`Selvage.Frontend.Tests`). Nine of the 34 rules of the backend are proven, but not in the approved list yet. The end-to-end tests and the acceptance scripts were left to the CI.
 
 **`catch`, `using`, `lock`, and more about strings (issue 99, 2026-12-24), published in `1.1.0`:** methods with `catch`, any `finally` and `using`
 ([ADR-26](adr/ADR-26-protected-regions.md)), with `lock` ([ADR-27](adr/ADR-27-lock.md)), with `Length`, single characters or a `switch` over many strings
