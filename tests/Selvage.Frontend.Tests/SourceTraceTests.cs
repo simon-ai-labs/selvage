@@ -926,4 +926,24 @@ public sealed class SourceTraceTests
         Assert.IsNull(Leaves("Extended", "y"));
         Assert.IsNull(Leaves("Missing", null));
     }
+
+    [TestMethod]
+    public void ReadonlyFieldWithAConstantIsItsValue()
+    {
+        const string source = """
+            public static class Limits
+            {
+                static readonly long Most = 7; static readonly int Read = int.Parse("1");
+                public static int Over(long a) { if (a > Most) { return 1; } return 2; }
+                public static int Unknown(int a) { if (a > Read) { return 1; } return 2; }
+                public static int Late(int a) { if (a > Changed.Most) { return 1; } return 2; }
+            }
+            public static class Changed { public static readonly int Most = 7; static Changed() { Most = 8; } }
+            """;
+        string? Leaves(string method, IrType type, long value) => Trace(source, "Limits", method).Leaves([IrValue.Of(type, value)], true)?.Text;
+        Assert.AreEqual("return 1;", Leaves("Over", IrType.Int64, 8));
+        Assert.AreEqual("return 2;", Leaves("Over", IrType.Int64, 7));
+        Assert.IsNull(Leaves("Unknown", IrType.Int32, 8));
+        Assert.IsNull(Leaves("Late", IrType.Int32, 8));
+    }
 }

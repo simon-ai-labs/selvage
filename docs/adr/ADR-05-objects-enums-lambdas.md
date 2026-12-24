@@ -91,7 +91,7 @@ with every method, constructor, override and lambda it can reach in the same ass
 - **Multiplication.** `*` is allowed in a clause since then. Multiplication by a constant is linear arithmetic. A product of two
   variables is one unknown number to the proof: it can be compared with the same product, and nothing else is known about it.
 - **Cached lambdas.** The compiler keeps a lambda that captures nothing in a static field. The model accepts such a field
-  because every store in the whole assembly puts the same delegate there; the extractor checks this. No other static field is read.
+  because every store in the whole assembly puts the same delegate there; the extractor checks this. The only other static fields that are read are constants ([ADR-22](ADR-22-constants-in-static-fields.md)).
 - **Counterexamples.** The search makes objects without running a constructor, sets their fields, and tries `null`,
   new and shared references, two objects deep.
 - **Order of the steps.** The plan was to measure proof times after step 4. All steps were built on one symbolic run, so
@@ -170,5 +170,5 @@ reproduced with Selvage.
   - patterns: `is`, `as` and casts with anything but an ordinary class of the assembly ([ADR-18](ADR-18-classes-of-objects.md)), equality of two records;
   - numbers: about a product of two variables, a quotient by a variable and `&`, `|`, `^` only what follows from the facts below; a quotient whose
     dividend can be negative or whose divisor can be below 1; floating point, `char`, `decimal`;
-  - state: static fields, static constructors, a module initialiser, explicit field layout, `SkipLocalsInit`.
+  - state: static fields other than those of [ADR-22](ADR-22-constants-in-static-fields.md), static constructors, a module initialiser, explicit field layout, `SkipLocalsInit`.
 - **Overrides.** A rule at a virtual method is about its own body, not about an override in a subclass.

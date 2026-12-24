@@ -534,4 +534,12 @@ example : acceptedText (texts pair (.ref none) [0x0A, 0x02, 0x2A]) = false := by
 example : acceptedText (texts pair (.ref (some 5)) [0x0A, 0x14, 0x2A]) = true := by decide +kernel
 example : acceptedText (texts pair .bool [0x26, 0xFE, 0x06, 1, 0, 0, 0, 0x26, 0x16, 0x2A]) = false := by decide +kernel
 
+/-! ## Constants in static fields (ADR-22) -/
+
+/-- `return a + F;` with `static readonly int F = 7`, and the same without the method that says what `F` holds. -/
+def constant (known : Bool) : Image := { numbers [.int32] .int32 [0x22, 0x02, 0x7E, 1, 0, 0, 0x04, 0x58, 0x2A] with
+  methods := (numbers [.int32] .int32 [0x22, 0x02, 0x7E, 1, 0, 0, 0x04, 0x58, 0x2A]).methods ++ if known then [⟨0x04000001, 9, true, false, [], some .int32, 0, [], [0x0A, 0x1D, 0x2A]⟩] else [] }
+example : start (constant true) [] [.num (.i32 5)] = .inr 12 := by decide +kernel
+example : start (constant false) [] [.num (.i32 5)] = .inl "stuck" := by decide +kernel
+
 end Selvage.Program.Examples

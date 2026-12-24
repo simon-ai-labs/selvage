@@ -225,6 +225,8 @@ public static class ProgramExtractor
                 throw new Refused($"{name} uses the address of a variable or a field for something else than a Nullable<T> of an integer type, bool or an enum (IL offset {left.Offset}); that is outside the profile.");
             }
 
+            // The one store to a constant field is in the static constructor, which is never read as a method.
+            resolved = resolved with { Instructions = [.. resolved.Instructions.Select(i => i.Op == ProgramOp.Ldsfld && methods.ContainsKey((int)i.Operand) ? i with { Op = ProgramOp.Call } : i)] };
             methods[token] = method with { Code = texts is null ? resolved : ProgramStrings.Resolve(resolved) };
         }
 
@@ -760,16 +762,70 @@ public static class ProgramExtractor
             throw new Refused($"The assembly has no field {name.Class}::{name.Name}, which the contract names.");
         }
 
-        /* Static fields of the compiler */
+        /* Static fields */
 
         /// <summary>
-        /// Only the two static fields for which the C# compiler guarantees a fixed content: the cache of a delegate and
+        /// The method that stands for a <c>static readonly</c> field with a constant (ADR-22): it returns what the initializer stores. That holds at every access,
+        /// because the static constructor of the type does nothing but such stores. It cannot throw, and no code can read the field while it runs.
+        /// </summary>
+        private bool Constant(int token, FieldDefinition field, TypeDefinition type, string name)
+        {
+            const FieldAttributes Readonly = FieldAttributes.Static | FieldAttributes.InitOnly;
+            if ((field.Attributes & (Readonly | FieldAttributes.HasFieldRVA)) != Readonly || (type.Attributes & TypeAttributes.BeforeFieldInit) == 0 || type.GetGenericParameters().Count > 0
+                || field.GetCustomAttributes().Any(a => kinds.IsThreadStatic(md.GetCustomAttribute(a))) || Initializer(type) is not { } initializer || Stores(token) is not [_])
+            {
+                return false;
+            }
+
+            var code = Body(initializer);
+            var own = type.GetFields().Select(f => MetadataTokens.GetToken(f)).ToHashSet();
+            (int From, int To)? found = null;
+            var at = 0;
+            while (at < code.Count - 1)
+            {
+                var from = code[at].Offset;
+                if (code[at] is not ({ Literal: not null } or { Op: ILOpCode.Ldnull or ILOpCode.Ldstr }))
+                {
+                    return false;
+                }
+
+                at += code[at].Literal is not null && code[at + 1].Op is ILOpCode.Conv_i8 or ILOpCode.Conv_u8 ? 2 : 1;
+                if (code[at].Op != ILOpCode.Stsfld || !own.Contains(code[at].Operand))
+                {
+                    return false;
+                }
+
+                found = code[at].Operand == token ? (from, code[at].Offset) : found;
+                at++;
+            }
+
+            if (found is not { } constant)
+            {
+                return false;
+            }
+
+            var il = pe.GetMethodBody(md.GetMethodDefinition(initializer).RelativeVirtualAddress).GetILBytes()![constant.From..constant.To];
+            byte[] body = [(byte)((il.Length + 1) << 2 | 2), .. il, 0x2A];
+            var read = ProgramDecoder.Decode(body, false).Code!;
+            if (read.Instructions[0] is { Op: ProgramOp.Ldstr } text)
+            {
+                Literal((int)text.Operand);
+            }
+
+            methods[token] = new ProgramMethod(token, MetadataTokens.GetToken(field.GetDeclaringType()), true, false, [], field.DecodeSignature(kinds, []), 0, [], body,
+                texts is null ? read : ProgramStrings.Resolve(read), name);
+            return true;
+        }
+
+
+        /// <summary>
+        /// A constant, and the two static fields for which the C# compiler guarantees a fixed content: the cache of a delegate and
         /// the object a delegate without captured variables is called on. The content is not believed because of the name; every
         /// store to the field in the whole assembly is checked. The type is private to another one, so that no other assembly can store to it.
         /// </summary>
         private void Static(int token, string from)
         {
-            if (statics.ContainsKey(token))
+            if (statics.ContainsKey(token) || methods.ContainsKey(token))
             {
                 return;
             }
@@ -784,7 +840,12 @@ public static class ProgramExtractor
             var owner = field.GetDeclaringType();
             var type = md.GetTypeDefinition(owner);
             var name = $"{kinds.NameOf(owner)}::{md.GetString(field.Name)}";
-            var refused = new Refused($"{from} uses the static field {name}; static fields are outside the profile.");
+            var refused = new Refused($"{from} uses the static field {name}; outside the profile is every static field but a readonly one of a type whose static fields all get constants.");
+            if (Constant(token, field, type, name))
+            {
+                return;
+            }
+
             if ((type.Attributes & TypeAttributes.VisibilityMask) != TypeAttributes.NestedPrivate || !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal)
                 || (type.Attributes & TypeAttributes.BeforeFieldInit) == 0)
             {
@@ -986,6 +1047,10 @@ public static class ProgramExtractor
         public ProgramKind GetModifiedType(ProgramKind modifier, ProgramKind unmodifiedType, bool isRequired) => unmodifiedType;
 
         public bool IsValueType(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) is "System.ValueType" or "System.Enum";
+
+        /// <summary>Whether every thread has the field for itself; only one of them runs the initializer.</summary>
+        public bool IsThreadStatic(CustomAttribute attribute)
+            => attribute.Constructor.Kind == HandleKind.MemberReference && Parent(md.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Parent).Name == "System.ThreadStaticAttribute";
 
         public bool IsDelegate(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) == "System.MulticastDelegate";
 

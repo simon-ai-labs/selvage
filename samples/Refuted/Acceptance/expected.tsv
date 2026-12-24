@@ -84,6 +84,7 @@ Programs	System.Int32 Programs.Parcels::Days(Programs.Parcel)	proven	-	-
 Programs	System.Int64 Programs.Parcels::Refund(Programs.Parcel)	proven	-	-
 Programs	System.Boolean Programs.Ticket::Take(System.String)	proven	-	-
 Programs	System.Int32 Programs.Ticket::Priority(System.String)	proven	-	-
+Programs	System.Int32 Programs.Quota::Allowed(System.Int32,System.Boolean)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -180,3 +181,4 @@ Refuted	System.Boolean Reconciliation.Manifests::SamePositions(System.Collection
 Refuted	System.Boolean Reconciliation.Manifests::SameSequence(System.Collections.Generic.List`1<Reconciliation.Line>,System.Collections.Generic.List`1<Reconciliation.Line>)	refuted	Manifests.cs:38	expected = new[3], expected[0] = new, expected[0].Sku = 0, expected[0].Units = 1, expected[0].UnitCents = 0, expected[1] = new, expected[1].Sku = 0, expected[1].Units = 0, expected[1].UnitCents = 0, expected[2] = new, expected[2].Sku = 0, expected[2].Units = 0, expected[2].UnitCents = 0, actual = new[3], actual[0] = new, actual[0].Sku = 0, actual[0].Units = 0, actual[0].UnitCents = 0, actual[1] = new, actual[1].Sku = 0, actual[1].Units = 0, actual[1].UnitCents = 0, actual[2] = new, actual[2].Sku = 0, actual[2].Units = 0, actual[2].UnitCents = 0
 Refuted	System.Int32 Programs.Ticket::Priority(System.String)	refuted	Tickets.cs:17	label = "question"
 Refuted	System.Boolean Programs.Ticket::Take(System.String)	refuted	Tickets.cs:48	this = new, this.Owner = "", who = "a"
+Refuted	System.Int32 Programs.Quota::Allowed(System.Int32,System.Boolean)	refuted	Quota.cs:24	wanted = 4, member = false

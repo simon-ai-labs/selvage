@@ -3,12 +3,15 @@
 As of: 2026-12-24, published is version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**Constants in static fields (issue 79, 2026-12-24), in no published version yet:** a method that reads a `static readonly` field with a constant is proven
+([ADR-22](adr/ADR-22-constants-in-static-fields.md)). **This changes the trusted part of the proof library:** a load of such a field gives the constant (assumption A23). RUNSTATUS
+
 **Strings that are compared (issue 79, 2026-12-24), in no published version yet:** methods that compare strings with null, with each other and with literals are proven
 ([ADR-21](adr/ADR-21-strings-by-content.md)). **This changes the trusted part of the proof library:** a string literal and the comparisons of two strings have a
 meaning in the model (assumption A22). Run on 2026-12-24 on Linux with the SDK 11.0.100 and Lean 4.37.1: `lake build Selvage`, the unit tests (949 of 949 in `Selvage.Tests`, 550 of 550 in `Selvage.Frontend.Tests`), the comparison of the
 model with the .NET runtime for all programs, the Release build with its 60 rules about Selvage itself, and the acceptance runs of `samples/Programs` (22 of 22 proven) and
 `samples/Refuted` (88 of 88 refuted). The other end-to-end tests, the other acceptance parts and the coverage were left to the job `proofs` in the CI. Not covered: everything
-that takes a string apart or puts one together, a `switch` over many strings, and strings in arrays and lists. Of issue 79 `static readonly` fields and exception handlers are still missing.
+that takes a string apart or puts one together, a `switch` over many strings, and strings in arrays and lists. Of issue 79 exception handlers are still missing.
 
 **Values that may be missing (issue 78, 2026-12-24), in no published version yet:** `int?` and the other `Nullable<T>` of numbers, `bool` and enums are proven
 ([ADR-20](adr/ADR-20-nullable-values.md)). **This changes the trusted part of the proof library:** the methods of `Nullable<T>` are described, and an address
@@ -26,7 +29,7 @@ the first build. Not run: Windows and the container images. The PDF of the data 
 
 **Classes of objects (issue 79, 2026-12-24), in no published version yet:** `is`, `as`, a cast and a `switch` over classes of the assembly are proven
 ([ADR-18](adr/ADR-18-classes-of-objects.md)). **This changes the trusted part of the proof library:** the model of programs has the instructions `isinst` and `castclass`. The
-statements, the lock and the axioms are unchanged. The search tries objects of the classes the code asks for. Of issue 79 `static readonly` fields and exception
+statements, the lock and the axioms are unchanged. The search tries objects of the classes the code asks for. Of issue 79 exception
 handlers are still missing. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: 1408 of 1408 tests of `Selvage.Tests` (903) and `Selvage.Frontend.Tests` (505), the
 comparison of the model with the .NET runtime (`ProgramsEndInTheModelAsOnTheRuntime` for Release and Debug, and the IL tests of ILVerify), the Release build with its 54 rules about
 Selvage itself, and the acceptance of `samples/Programs` (18 of 18 proven) and `samples/Refuted` (84 of 84 refuted). The other end-to-end tests, the other acceptance scripts and the coverage were left to CI. Not

@@ -595,6 +595,12 @@ namespace Selvage.Frontend.Emit
             }
         }
 
+        /// <summary>The constant a <c>static readonly</c> field starts with; null if it is none or a static constructor can give it another value.</summary>
+        private IOperation? Initial(IFieldSymbol field)
+            => field.ContainingType.StaticConstructors.All(c => c.IsImplicitlyDeclared)
+                && field.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax() is VariableDeclaratorSyntax { Initializer: { } start } && compilation.ContainsSyntaxTree(start.SyntaxTree)
+                && compilation.GetSemanticModel(start.SyntaxTree).GetOperation(start) is IFieldInitializerOperation { Value: { ConstantValue.HasValue: true } value } ? value : null;
+
         private static Ir.IrField? FieldOf(IMemberReferenceOperation member)
             => (member is IPropertyReferenceOperation property ? Binding.ObjectTranslator.Stored(property.Property) : (member as IFieldReferenceOperation)?.Field) is { } field
                 ? new Ir.IrField(Binding.ContractBinder.MetadataName(field.ContainingType), field.MetadataName)
@@ -635,6 +641,8 @@ namespace Selvage.Frontend.Emit
                     return held;
                 case IInstanceReferenceOperation _ when environment.FirstOrDefault(e => e.Key is IMethodSymbol).Value is { } self:
                     return self;
+                case IFieldReferenceOperation { Field: { IsStatic: true, IsReadOnly: true } constant }:
+                    return Evaluate(Initial(constant) ?? throw new Stop(), new Dictionary<ISymbol, object>(SymbolEqualityComparer.Default), depth);
                 case IMemberReferenceOperation { Instance: { } owner } member when FieldOf(member) != null:
                     return Evaluate(owner, environment, depth) is Ir.IrObject at ? Read(at, member) : throw new Stop();
                 case ISimpleAssignmentOperation assignment:

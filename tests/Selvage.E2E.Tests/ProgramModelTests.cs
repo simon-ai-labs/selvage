@@ -67,6 +67,12 @@ public sealed class ProgramModelTests
             public static int Virtual(int a) { Cell c = a switch { 0 => new Cell(), 1 => new Sub(), 2 => new Last(), 3 => new Hides(), _ => new Deep() }; return checked(c.Kind() * 1000 + c.Mixed(a) + c.Sum()); }
             public static int Hidden(bool b) { Hides h = b ? new Deep() : new Hides(); return h.Kind() - ((Cell)h).Kind(); }
             public static long Shapes(int a, bool b) { Shape s = b ? new Square() : new Bar(50L); return s.Double(a); }
+            static readonly int Seven = 7; static readonly long Minus = -5; static readonly ulong Huge = 18446744073709551615; static readonly bool Yes = true; static readonly Tone Low = Tone.High; static readonly byte Small = 200; static readonly string Two = "two";
+            public static int FixedInt(int a) => unchecked(a + Seven + Small);
+            public static long FixedLong(long a) => Yes ? unchecked(a * Minus) : 0L;
+            public static bool FixedHuge(long a) => unchecked((ulong)a) < Huge;
+            public static int FixedEnum(int a) => (int)Low + a % 3;
+            public static bool FixedText(int a) => Word(a) == Two;
             static string Word(int a) { if (a == 0) return null; if (a == 1) return ""; if (a == 2) return "two"; if (a > 2) return "more"; return "less"; }
             public static bool TextEqual(int a, int b) => Word(a) == Word(b);
             public static bool TextDiffers(int a, int b) => Word(a) != Word(b);

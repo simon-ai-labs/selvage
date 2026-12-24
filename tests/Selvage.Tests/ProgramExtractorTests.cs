@@ -128,7 +128,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(int a) { Predicate<int> f = x => x > 1; return f(a) ? 1 : 0; }", "T::M makes a delegate of another type than Action, Func or one of the assembly", DisplayName = "delegate type of another assembly")]
     [DataRow("public static int M(int a) { Func<int, int> f = Math.Abs; return f(a); }", "or one to a method of another assembly", DisplayName = "delegate to foreign code")]
     [DataRow("public static int M() => new Func<int>(() => 1).GetHashCode();", "is not part of the assembly", DisplayName = "another method of a delegate")]
-    [DataRow("public static int M(int a) => Counter.Total;", "T::M uses the static field Counter::Total; static fields are outside the profile.")]
+    [DataRow("public static int M(int a) => Counter.Total;", "T::M uses the static field Counter::Total; outside the profile is every static field but a readonly one of a type whose static fields all get constants.")]
     [DataRow("public static int M(int a) => int.MaxValue.CompareTo(a);", "T::M uses the address of a variable or a field for something else than a Nullable<T> of an integer type, bool or an enum (IL offset 6)", DisplayName = "address of a local variable")]
     [DataRow("public static string M() => string.Empty;", "uses a static field of a generic type or of another assembly")]
     [DataRow("static int Id<X>(int a) => a; public static int M(int a) => Id<int>(a);", "uses a generic method")]
@@ -704,4 +704,31 @@ public sealed class ProgramExtractorTests
         var list = Compile("public static bool M(string[] a, string b) => b == \"x\";");
         Assert.AreEqual(ProgramKind.Object, ProgramExtractor.Extract(list, Token(list, "T", "M"), [], texts: IrText.Number).Image!.Methods[0].Parameters[0]);
     }
+
+    /* Constants in static fields (ADR-22) */
+
+    [TestMethod]
+    [DataRow("static readonly int F = 7; public static int M(int a) => a + F;")]
+    [DataRow("static readonly long F = -7; static readonly bool G = true; public static long M(int a) => G ? F : a;")]
+    [DataRow("static readonly ulong F = ulong.MaxValue; public static ulong M(int a) => F;")]
+    [DataRow("static readonly string F = \"x\"; public static bool M(string a) => a == F;")]
+    [DataRow("public static int M(int a) => Limits.Most;", DisplayName = "of another type")]
+    public void ReadonlyFieldWithAConstantIsRead(string members)
+    {
+        var extraction = Texts(members, Types + "public static class Limits { public static readonly int Most = 9; public static readonly string Name = null; }");
+        Assert.IsNull(extraction.Unsupported);
+        Assert.IsTrue(extraction.Image!.Methods.Any(m => m.Token >> 24 == 0x04 && m.Parameters.Count == 0));
+        Assert.IsFalse(extraction.Image.Methods.SelectMany(m => m.Code.Instructions).Any(i => i.Op == ProgramOp.Ldsfld));
+    }
+
+    [TestMethod]
+    [DataRow("static int F = 7; public static int M(int a) => F;", DisplayName = "not readonly")]
+    [DataRow("static readonly int F = 7; static readonly int G = int.Parse(\"1\"); public static int M(int a) => F;", DisplayName = "next to an initializer that can throw")]
+    [DataRow("static readonly int F = int.Parse(\"1\"); public static int M(int a) => F;", DisplayName = "computed")]
+    [DataRow("static readonly int F; public static int M(int a) => F;", DisplayName = "without an initializer")]
+    [DataRow("static readonly int F = 7; static int S(in int a) => a; static int Other() => S(in F); public static int M(int a) => F;", DisplayName = "with its address taken")]
+    [DataRow("[System.ThreadStatic] static readonly int F = 7; public static int M(int a) => F;", DisplayName = "one for every thread")]
+    [DataRow("public static int M(int a) => Late.F;", DisplayName = "with a static constructor in the source")]
+    public void OtherStaticFieldStaysOutside(string members)
+        => StringAssert.Contains(Texts(members, Types + "public static class Late { public static readonly int F = 7; static Late() { } }").Unsupported, "::F; outside the profile is every static field but a readonly one");
 }

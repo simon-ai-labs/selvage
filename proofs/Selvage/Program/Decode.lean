@@ -248,13 +248,20 @@ where
         | _ => .ldnull, n) :: go rest
     | e :: rest => e :: go rest
 
+/-- A `static readonly` field with a constant (ADR-22): the image has a method with the token of the field that returns what the initializer stores, and a load
+is the call of that method. No method of the assembly has the token of a field. -/
+def markConstants (i : Image) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
+  code.map fun
+    | (o, .ldsfld t, n) => (o, if (i.method t).isSome then .call t else .ldsfld t, n)
+    | e => e
+
 /-- The code of every method that has a body. An abstract one has none; to run it is `stuck`. -/
 def loadAll (i : Image) : List Method → Option (List (Nat × Code))
   | [] => some []
   | m :: rest => if m.body = [] then loadAll i rest else do
     let c ← decode m.localsToken m.locals m.body
     let cs ← loadAll i rest
-    pure ((m.token, { c with instrs := markTexts i (markAddresses i c.instrs) }) :: cs)
+    pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i c.instrs)) }) :: cs)
 
 /-- The exception of `throw new E(…)` if the code starts with it: `n` literals have been pushed. -/
 def thrownBy (externals : List (Nat × External)) : Nat → List (Nat × Instr × Nat) → Option Exn
