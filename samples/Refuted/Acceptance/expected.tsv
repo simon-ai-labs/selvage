@@ -87,6 +87,8 @@ Programs	System.Boolean Programs.Ticket::Take(System.String)	proven	-	-
 Programs	System.Int32 Programs.Ticket::Priority(System.String)	proven	-	-
 Programs	System.Int32 Programs.Quota::Allowed(System.Int32,System.Boolean)	proven	-	-
 Programs	System.Int64 Programs.Meter::Add(System.Int32)	proven	-	-
+Programs	Programs.Amount Programs.Amounts::Total(Programs.Amount,Programs.Amount,Programs.Amount)	proven	-	-
+Programs	Programs.Amount Programs.Amounts::Lower(Programs.Amount,Programs.Amount,System.Boolean)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -186,3 +188,5 @@ Refuted	System.Int32 Programs.Ticket::Priority(System.String)	refuted	Tickets.cs
 Refuted	System.Boolean Programs.Ticket::Take(System.String)	refuted	Tickets.cs:48	this = new, this.Owner = "", who = "a"
 Refuted	System.Int32 Programs.Quota::Allowed(System.Int32,System.Boolean)	refuted	Quota.cs:24	wanted = 4, member = false
 Refuted	System.Int64 Programs.Meter::Add(System.Int32)	refuted	Meter.cs:41	this = new, this._busy = false, this._total = 0, units = 1
+Refuted	Programs.Amount Programs.Amounts::Total(Programs.Amount,Programs.Amount,Programs.Amount)	refuted	Amounts.cs:25	goods = new, goods.Cents = 999999, goods.Net = false, shipping = new, shipping.Cents = 0, shipping.Net = true, tip = new, tip.Cents = 1000000, tip.Net = false
+Refuted	Programs.Amount Programs.Amounts::Lower(Programs.Amount,Programs.Amount,System.Boolean)	refuted	Amounts.cs:48	offer = new, offer.Cents = 0, list = new, list.Cents = 1, free = false

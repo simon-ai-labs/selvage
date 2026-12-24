@@ -21,6 +21,11 @@ inductive Shape where
   | text
   /-- The null a string may be compared with. -/
   | nothing
+  /-- A struct of the assembly (ADR-23). It is a reference in the model, and code that uses it as one is not valid. -/
+  | value
+  /-- The address of a struct in this variable (`Address.slot`), on which its methods run. It can be read, and only its constructor writes
+      through it. -/
+  | this (slot : Nat)
   deriving DecidableEq, Repr
 
 def Kind.shape : Kind → Option Shape
@@ -32,7 +37,7 @@ def Kind.shape : Kind → Option Shape
 
 /-- Only the described methods of `Nullable<T>` and `string` themselves (`inside`) look into the object that stands for the value. -/
 def Image.shapeOf (i : Image) (inside : Bool) : Kind → Option Shape
-  | .ref (some c) => some (if inside then .ref else if i.optionals.contains c then .optional else if i.text = some c then .text else .ref)
+  | .ref (some c) => some (if i.structs.contains c then .value else if inside then .ref else if i.optionals.contains c then .optional else if i.text = some c then .text else .ref)
   | k => k.shape
 
 /-- Whether a value goes where a type is asked for. Null is a string as well. -/
@@ -59,12 +64,26 @@ def afterCall (fits : Option Shape → Shape → Bool) (shape : Kind → Option 
   | some rest, some k => (shape k).map fun s => [(next, s :: rest)]
   | none, _ => none
 
+/-- Whether `this` is the address of a struct in the method. -/
+def Image.onStruct (i : Image) (m : Method) : Bool := !m.isStatic && i.structs.contains m.owner
+
+/-- Whether an object whose field has this owner is a struct. -/
+def Image.holds (i : Image) (f : Field) (v : Shape) : Bool :=
+  match v with
+  | .value | .this _ => i.structs.contains f.owner
+  | .ref => !i.structs.contains f.owner
+  | _ => false
+
 def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr → Option (List (Nat × List Shape)) :=
   let shape := i.shapeOf (i.optionals.contains m.owner || i.text == some m.owner)
+  -- An address on the stack would show what is stored to its variable.
+  let store (k : Option Kind) (to : Address) := match k, stack with
+    | some k, v :: s => if fits (shape k) v ∧ ¬ s.contains (.this to.slot) then some [(next, s)] else none
+    | _, _ => none
   fun
   | .core c => match c, stack with
     | .nop, s => some [(next, s)]
-    | .ldarg n, s => ((m.params[n]?).bind shape).map fun k => [(next, k :: s)]
+    | .ldarg n, s => if n = 0 ∧ i.onStruct m then some [(next, .this (Address.arg 0).slot :: s)] else ((m.params[n]?).bind shape).map fun k => [(next, k :: s)]
     | .ldcI4 _, s => some [(next, .i32 :: s)]
     | .ldcI8 _, s => some [(next, .i64 :: s)]
     | .dup, v :: s => if v = .address then none else some [(next, v :: v :: s)]
@@ -82,13 +101,9 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
       | some k, [v] => if fits (shape k) v then some [] else none
       | _, _ => none
     | _, _ => none
-  | .starg n => match m.params[n]?, stack with
-    | some k, v :: s => if fits (shape k) v then some [(next, s)] else none
-    | _, _ => none
+  | .starg n => if n = 0 ∧ i.onStruct m then none else store m.params[n]? (.arg n)
   | .ldloc n => ((m.locals[n]?).bind shape).map fun k => [(next, k :: stack)]
-  | .stloc n => match m.locals[n]?, stack with
-    | some k, v :: s => if fits (shape k) v then some [(next, s)] else none
-    | _, _ => none
+  | .stloc n => store m.locals[n]? (.loc n)
   | .nothing => some [(next, .nothing :: stack)]
   | .ldnull | .ldstr _ => some [(next, .ref :: stack)]
   | .neg | .not => match stack with
@@ -122,10 +137,13 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
     | .i32 :: s => some ((next, s) :: ts.map fun t => (t, s))
     | _ => none
   | .ldfld t => match i.field t, stack with
-    | some f, .ref :: s => (shape f.kind).map fun k => [(next, k :: s)]
+    | some f, v :: s => if i.holds f v then (shape f.kind).map fun k => [(next, k :: s)] else none
     | _, _ => none
   | .stfld t => match i.field t, stack with
-    | some f, v :: .ref :: s => if fits (shape f.kind) v then some [(next, s)] else none
+    | some f, v :: o :: s =>
+      -- Only the constructor of a struct writes to it, and only to the one it makes.
+      let own := i.structs.contains f.owner
+      if fits (shape f.kind) v ∧ i.holds f o ∧ (own → o = .this (Address.arg 0).slot ∧ i.onStruct m ∧ m.returns.isNone ∧ f.owner = m.owner) then some [(next, s)] else none
     | _, _ => none
   | .ldsfld t => (assoc i.statics t).map fun _ => [(next, .ref :: stack)]
   | .stsfld t => match assoc i.statics t, stack with
@@ -159,6 +177,9 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
   | .dropTarget => match stack with
     | .address :: s => some [(next, s)]
     | _ => none
+  | .asThis slot => match stack with
+    | .value :: s => some [(next, .this slot :: s)]
+    | _ => none
   | .newobj t => match i.method t with
     | some m => if m.isStatic ∨ m.returns.isSome then none else afterCall fits shape m.params.tail (some (.ref (some m.owner))) next stack
     | none => match assoc i.externals t, stack with
@@ -167,7 +188,13 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
       | some (.exception _ params), s => afterCall fitsOutside shape (List.replicate params (.ref none)) (some (.ref none)) next s
       | _, _ => none
   | .call t => match i.method t with
-    | some m => afterCall fits shape m.params m.returns next stack
+    | some c =>
+      if i.onStruct c then
+        -- `markNew` has made every other call of a constructor a `newobj`.
+        if c.returns.isNone then none else match takeKinds fits shape c.params.tail stack with
+        | some (.this _ :: s) => afterCall fits shape [] c.returns next s
+        | _ => none
+      else afterCall fits shape c.params c.returns next stack
     | none => match assoc i.externals t with
       | some .objectInit => afterCall fitsOutside shape [.ref none] none next stack
       | some .comparerNew => afterCall fitsOutside shape [.ref none, .ref none] (some (.ref none)) next stack
@@ -177,7 +204,7 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
       | some (.opaque params returns) => afterCall fitsOutside shape params returns next stack
       | _ => none
   | .callvirt t => match i.method t with
-    | some m => if m.isStatic then none else afterCall fits shape m.params m.returns next stack
+    | some m => if m.isStatic ∨ i.onStruct m then none else afterCall fits shape m.params m.returns next stack
     | none => match assoc i.externals t with
       | some (.delegateInvoke params returns) => if noText shape (params ++ returns.toList) then afterCall fits shape (.ref none :: params) returns next stack else none
       | some .listCount => afterCall fitsOutside shape [.ref none] (some .int32) next stack

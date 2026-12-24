@@ -86,7 +86,7 @@ public static class Prices
 #endif
     }
 
-    // 21 · A product whose factor depends on a condition.
+    // 26 · A product whose factor depends on a condition.
     [Verify]
     public static long Line(bool known, long price, long count)
     {

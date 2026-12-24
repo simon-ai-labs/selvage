@@ -915,6 +915,7 @@ theorem exec_sound (instr : Instr)
     · exact h.elim
   | address _ => exact h.elim
   | noValue | target | nothing => exact go (AllOk.cons (v := .null) trivial hs) h
+  | asThis _ => exact go hs h
   | dropTarget =>
     simp only [execVC] at h
     split at h

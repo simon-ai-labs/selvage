@@ -116,7 +116,7 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0xFE :: 0x03 :: r => some (.flagUn .gt, off + 2, r)
   | 0xFE :: 0x05 :: r => some (.flagUn .lt, off + 2, r)
   | 0xFE :: 0x06 :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldftn (off + 6) b0 b1 b2 b3 r
-  | 0xFE :: 0x15 :: b0 :: b1 :: b2 :: b3 :: r => withToken (fun _ => .address .init) (off + 6) b0 b1 b2 b3 r
+  | 0xFE :: 0x15 :: b0 :: b1 :: b2 :: b3 :: r => withToken (.address ∘ .init) (off + 6) b0 b1 b2 b3 r
   | bytes => (Cil.decodeOne off bytes).map fun (i, next, rest) => (.core i, next, rest)
 
 def decodeCode : Nat → Nat → List Nat → Option (List (Nat × Instr × Nat))
@@ -178,10 +178,13 @@ def decode (localsToken : Nat) (locals : List Kind) (body : List Nat) : Option C
     | [] => none
   else none
 
-/-! ## Addresses (ADR-20)
+/-! ## Addresses (ADR-20, ADR-23)
 
 The model has no addresses. A `Nullable<T>` that has a value is a reference to an object that nothing changes, one without is null. IL calls
-its methods on the address of the variable; where the call directly follows, that is the same as passing the value. -/
+its methods on the address of the variable; where the call directly follows, that is the same as passing the value.
+
+A struct of the assembly is a reference as well, to an object that only its constructor writes to. The address of a variable that holds one is the
+value in it as long as nothing is stored: `Program.valid` refuses a store to the variable while its address is on the stack, and a write through it. -/
 
 /-- The offsets to which an instruction jumps. -/
 def Instr.targets : Instr → List Nat
@@ -191,7 +194,7 @@ def Instr.targets : Instr → List Nat
 
 /-- What can stand between the address of a new value and the call of its constructor: no jump, no end and no other new value. -/
 def Instr.goesOn : Instr → Bool
-  | .core .ret | .throw | .address (.loc _) | .address .init => false
+  | .core .ret | .throw | .address (.loc _) | .address (.init _) => false
   | i => i.targets == []
 
 /-- The value the variable has where the address was asked for. -/
@@ -199,26 +202,38 @@ def Address.value : Address → Option Instr
   | .arg n => some (.core (.ldarg n))
   | .loc n => some (.ldloc n)
   | .field t => some (.ldfld t)
-  | .init | .leave _ | .endfinally => none
+  | .init _ | .leave _ | .endfinally => none
 
-/-- `new T?(v)` in place, behind the address of the local variable `n`: makes the value and stores it. Null has stood on the stack for the
+/-- A number for each variable of a method: even for the local ones, odd for the parameters. -/
+def Address.slot : Address → Nat
+  | .arg n => 2 * n + 1
+  | .loc n => 2 * n
+  | .field _ | .init _ | .leave _ | .endfinally => 0
+
+/-- The token of the constructor that stands for `initobj`: the same row in a table that metadata does not have. Its body does nothing. -/
+def zeroOf (type : Nat) : Nat := type + 0x78000000
+
+/-- `new T?(v)` in place, behind the address of a variable: makes the value and stores it with `store`. Null has stood on the stack for the
     address. The five bytes of the call are three instructions then. -/
-def storeNew (constructors jumped : List Nat) (n : Nat) : List (Nat × Instr × Nat) → Option (List (Nat × Instr × Nat))
+def storeNew (constructors jumped : List Nat) (store : Instr) : List (Nat × Instr × Nat) → Option (List (Nat × Instr × Nat))
   | [] => none
   | (o, i, next) :: rest => if jumped.contains o then none else match i with
-    | .call t => if constructors.contains t then some ((o, .newobj t, o + 1) :: (o + 1, .stloc n, o + 2) :: (o + 2, .dropTarget, next) :: rest)
-      else (storeNew constructors jumped n rest).map ((o, i, next) :: ·)
-    | i => if i.goesOn then (storeNew constructors jumped n rest).map ((o, i, next) :: ·) else none
+    | .call t => if constructors.contains t then some ((o, .newobj t, o + 1) :: (o + 1, store, o + 2) :: (o + 2, .dropTarget, next) :: rest)
+      else (storeNew constructors jumped store rest).map ((o, i, next) :: ·)
+    | i => if i.goesOn then (storeNew constructors jumped store rest).map ((o, i, next) :: ·) else none
 
-def markNew (constructors jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+/-- `structs` says which parameters hold a struct; only those are set in place, so that the address of another one is still read. -/
+def markNew (constructors jumped : List Nat) (structs : Nat → Bool) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
   | [] => []
   | (o, i, next) :: rest =>
-    let rest := markNew constructors jumped rest
-    match i with
-    | .address (.loc n) => match storeNew constructors jumped n rest with
-      | some stored => (o, .target, next) :: stored
-      | none => (o, i, next) :: rest
-    | _ => (o, i, next) :: rest
+    let rest := markNew constructors jumped structs rest
+    let store : Option Instr := match i with
+      | .address (.loc n) => some (.stloc n)
+      | .address (.arg n) => if structs n then some (.starg n) else none
+      | _ => none
+    match store.bind (storeNew constructors jumped · rest) with
+    | some stored => (o, .target, next) :: stored
+    | none => (o, i, next) :: rest
 
 /-- Whether a described method reads the value whose address was just asked for: at once, or after a constant as its argument. -/
 def readsNext (readers jumped : List Nat) : List (Nat × Instr × Nat) → Bool
@@ -229,17 +244,43 @@ def readsNext (readers jumped : List Nat) : List (Nat × Instr × Nat) → Bool
     | _ => false
 
 /-- `x = null` in place: `initobj` directly behind the address. For a field its object stays on the stack, and the six bytes of `initobj` are two
-    instructions then. -/
-def markEmpty (jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
-  | (o, .address a, n) :: (o', .address .init, n') :: rest =>
-    if jumped.contains o' then (o, .address a, n) :: (o', .address .init, n') :: markEmpty jumped rest else
+    instructions then. For a struct it makes a new one with zeros. -/
+def markEmpty (structs jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+  | (o, .address a, n) :: (o', .address (.init t), n') :: rest =>
+    if jumped.contains o' then (o, .address a, n) :: (o', .address (.init t), n') :: markEmpty structs jumped rest else
+    let value := if structs.contains t then .newobj (zeroOf t) else .noValue
     match a with
-    | .arg i => (o, .noValue, n) :: (o', .starg i, n') :: markEmpty jumped rest
-    | .loc i => (o, .noValue, n) :: (o', .stloc i, n') :: markEmpty jumped rest
-    | .field t => (o, .core .nop, n) :: (o', .noValue, o' + 1) :: (o' + 1, .stfld t, n') :: markEmpty jumped rest
-    | a => (o, .address a, n) :: (o', .address .init, n') :: markEmpty jumped rest
-  | e :: rest => e :: markEmpty jumped rest
+    | .arg i => (o, value, n) :: (o', .starg i, n') :: markEmpty structs jumped rest
+    | .loc i => (o, value, n) :: (o', .stloc i, n') :: markEmpty structs jumped rest
+    | .field f => (o, .core .nop, n) :: (o', value, o' + 1) :: (o' + 1, .stfld f, n') :: markEmpty structs jumped rest
+    | a => (o, .address a, n) :: (o', .address (.init t), n') :: markEmpty structs jumped rest
+  | e :: rest => e :: markEmpty structs jumped rest
   | [] => []
+
+/-- Whether the kind is a struct of the assembly. -/
+def Kind.isStruct (structs : List Nat) : Kind → Bool
+  | .ref (some c) => structs.contains c
+  | _ => false
+
+/-- The value of a parameter or a local variable that holds a struct, in place of its address. The two bytes of the instruction are two
+    instructions then. With `next` only where a field or a method of it is read at once; the others can be the place of a new value. -/
+def markThis (i : Image) (m : Method) (readers : List Nat) (next : Bool) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+  | [] => []
+  | (o, a, n) :: rest =>
+    let read := !next || match rest with
+      | (_, .ldfld _, _) :: _ => true
+      | (_, .call t, _) :: _ => readers.contains t
+      | _ => false
+    let kind := match a with
+      | .address (.arg k) => m.params[k]?
+      | .address (.loc k) => m.locals[k]?
+      | _ => none
+    match a with
+    | .address place => match place.value with
+      | some v => if read && kind.any (·.isStruct i.structs) then (o, v, o + 1) :: (o + 1, .asThis place.slot, n) :: markThis i m readers next rest
+        else (o, a, n) :: markThis i m readers next rest
+      | none => (o, a, n) :: markThis i m readers next rest
+    | _ => (o, a, n) :: markThis i m readers next rest
 
 /-- Resolves the addresses whose use directly follows. What is left is no valid code: an address nobody resolves, and a described method
     that is called on anything but an address. -/
@@ -251,16 +292,23 @@ def markReads (readers constructors jumped : List Nat) : Bool → List (Nat × I
         | some v => if readsNext readers jumped rest then (v, true) else (i, false)
         | none => (i, false)
       | .call _, true => (i, false)
-      | .call t, _ => (if readers.contains t || constructors.contains t then .address .init else i, false)
+      | .call t, _ => (if readers.contains t || constructors.contains t then .address (.init 0) else i, false)
       | .core (.ldcI4 _), true | .core (.ldcI8 _), true | .core .convI8, true => (i, true)
       | _, _ => (i, false)
     (o, i, next) :: markReads readers constructors jumped after rest
 
-def markAddresses (i : Image) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
-  if i.optionals.isEmpty then code else
-  let (constructors, readers) := (i.methods.filter fun m => i.optionals.contains m.owner).partition (·.returns.isNone)
+/-- The instance methods of the given types, first the constructors, then the others. -/
+def Image.methodsOf (i : Image) (types : List Nat) : List Nat × List Nat :=
+  let (constructors, readers) := (i.methods.filter fun m => !m.isStatic && types.contains m.owner).partition (·.returns.isNone)
+  (constructors.map (·.token), readers.map (·.token))
+
+def markAddresses (i : Image) (m : Method) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
+  if i.optionals.isEmpty && i.structs.isEmpty then code else
+  let (constructors, readers) := i.methodsOf i.optionals
+  let (structConstructors, structReaders) := i.methodsOf i.structs
   let jumped := code.flatMap (·.2.1.targets)
-  markReads (readers.map (·.token)) (constructors.map (·.token)) jumped false (markNew (constructors.map (·.token)) jumped (markEmpty jumped code))
+  let stored := markNew (constructors ++ structConstructors) jumped (fun n => m.params[n]?.any (·.isStruct i.structs)) (markThis i m structReaders true (markEmpty i.structs jumped code))
+  markReads readers constructors jumped false (markThis i m structReaders false stored)
 
 /-! ## Strings (ADR-21)
 
@@ -360,7 +408,7 @@ def loadAll (i : Image) : List Method → Option (List (Nat × Code))
     let c ← decode m.localsToken m.locals m.body
     let instrs ← inlineFinally (hasSelf i m c.instrs) c.instrs c.regions
     let cs ← loadAll i rest
-    pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i instrs)) }) :: cs)
+    pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m instrs)) }) :: cs)
 
 /-- The exception of `throw new E(…)` if the code starts with it: `n` literals have been pushed. -/
 def thrownBy (externals : List (Nat × External)) : Nat → List (Nat × Instr × Nat) → Option Exn

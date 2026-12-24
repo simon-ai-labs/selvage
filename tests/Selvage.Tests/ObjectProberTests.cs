@@ -80,6 +80,7 @@ public sealed class ObjectProberTests
                 public static int OrFive(int? a) => a ?? 5;
                 public static int? Next(int? a) { if (a == null) return null; return unchecked(a.Value + 1); }
             }
+            public readonly record struct Span(int From, int To) { public static Span Turn(Span s, bool b) => b ? new Span(s.To, s.From) : s; }
             public abstract class Never { public int Area; public int Get() => Area; }
         }
         """;
@@ -322,6 +323,27 @@ public sealed class ObjectProberTests
         using var state = new ProcessState();
         Assert.AreEqual(0, Prober.RunChild([dll, Method("Shape", "Get").MetadataToken.ToString(System.Globalization.CultureInfo.InvariantCulture), input]), state.Error);
         Assert.AreEqual("3", JsonSerializer.Deserialize<ObjectProber.Output>(state.Out)!.Result);
+    }
+
+    /* Structs of the assembly (ADR-23) */
+
+    [TestMethod]
+    public void StructIsNeverNullAndItsResultIsRead()
+    {
+        IrField from = new("N.Span", "<From>k__BackingField"), to = new("N.Span", "<To>k__BackingField");
+        IrObservation Value(int root, IrField field) => IrObservation.Value(At(root, root >= 0, field), IrType.Int32);
+        IrExpr Equal(int a, int b) => IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(a, IrType.Int32), IrExpr.Param(b, IrType.Int32));
+        var turned = Rule("Span", "Turn", null, IrExpr.Cond(IrType.Bool, IrExpr.Param(3, IrType.Bool), Equal(0, 1), Equal(0, 2)),
+            Value(IrPlace.ResultRoot, from), Value(0, to), Value(0, from), IrObservation.Value(At(1, true), IrType.Bool));
+        var inputs = ObjectProber.Candidates(turned.Rule, turned.Image, ["s", "b"]).Select(c => c.Input).ToList();
+        Assert.IsGreaterThan(2, inputs.Count);
+        Assert.IsTrue(inputs.TrueForAll(i => i.Arguments[0] == "#0"), "No input without the struct.");
+        Assert.IsNull(Judge("Span", "Turn", turned, "s", "b").Counterexample);
+
+        var wrong = Rule("Span", "Turn", null, Equal(0, 1), Value(IrPlace.ResultRoot, from), Value(0, from));
+        var found = Judge("Span", "Turn", wrong, "s", "b").Counterexample!;
+        CollectionAssert.AreEqual(new[] { "s = new", "s.From = 0", "s.To = 1", "b = true" }, found.Args.ToArray());
+        StringAssert.Contains(found.Actual, "result.From = 1");
     }
 
     /* Nullable (ADR-20) */

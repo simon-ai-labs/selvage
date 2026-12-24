@@ -714,6 +714,9 @@ namespace Selvage.Frontend.Emit
                     return operand == least ? throw Outside(minus.IsChecked) : -operand;
                 case IConditionalOperation choice when choice.WhenFalse != null:
                     return Evaluate((bool)Evaluate(choice.Condition, environment) ? choice.WhenTrue : choice.WhenFalse, environment, depth);
+                case IBinaryOperation { OperatorMethod.ContainingType.TypeKind: TypeKind.Struct } operators when Binding.ContractBinder.IsStruct(operators.OperatorMethod.ContainingType, method.ContainingAssembly):
+                    // Two structs with the same content are two objects here.
+                    throw new Stop();
                 case IBinaryOperation binary:
                     if (binary.OperatorKind == BinaryOperatorKind.ConditionalAnd)
                     {

@@ -339,21 +339,37 @@ namespace Selvage.Frontend.Binding
         /// object, an array or a list or returns nothing. All others keep the rule on values alone.
         /// </summary>
         internal static bool IsAboutObjects(IMethodSymbol method)
-            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => t is IArrayTypeSymbol || IsList(t) || OptionalValue(t) != null || IsText(t) || IsObjectClass(t, method.ContainingAssembly));
+            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => t is IArrayTypeSymbol || IsList(t) || OptionalValue(t) != null || IsText(t) || IsObject(t, method.ContainingAssembly));
 
-        /// <summary>Why the objects of an instance method are outside the profile; <c>null</c> if they are inside.</summary>
+        /// <summary>
+        /// Why the objects of an instance method are outside the profile; <c>null</c> if they are inside. In a struct C# lets no lambda read
+        /// <c>this</c>, so a clause could not say anything about it.
+        /// </summary>
         internal static string? NoClass(IMethodSymbol method) => IsObjectClass(method.ContainingType, method.ContainingAssembly) ? null
             : "'" + method.ContainingType.ToDisplayString() + "' is not a class; instance methods of structs and interfaces are outside the profile";
+
+        /// <summary>A type whose values are objects of the model: a class or a struct of this assembly.</summary>
+        internal static bool IsObject(ITypeSymbol? type, IAssemblySymbol assembly) => IsObjectClass(type, assembly) || IsStruct(type, assembly);
+
+        /// <summary>A struct the model describes (ADR-23): declared in this assembly and without type parameters. The extractor refuses what only the DLL shows.</summary>
+        internal static bool IsStruct(ITypeSymbol? type, IAssemblySymbol assembly)
+            => type is INamedTypeSymbol { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsTupleType: false } value && IsDeclared(value, assembly);
 
         /// <summary>A class whose objects the model describes: declared in this assembly, without type parameters, and no delegate.</summary>
         internal static bool IsObjectClass(ITypeSymbol? type, IAssemblySymbol assembly)
         {
-            if (!(type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsStatic: false }) || !SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, assembly))
+            return type is INamedTypeSymbol { TypeKind: TypeKind.Class, IsStatic: false } named && IsDeclared(named, assembly);
+        }
+
+        /// <summary>Whether the assembly declares the type and neither it nor a type around it has type parameters.</summary>
+        private static bool IsDeclared(INamedTypeSymbol type, IAssemblySymbol assembly)
+        {
+            if (!SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, assembly))
             {
                 return false;
             }
 
-            for (var outer = (INamedTypeSymbol)type; outer != null; outer = outer.ContainingType)
+            for (var outer = type; outer != null; outer = outer.ContainingType)
             {
                 if (outer.IsGenericType)
                 {
@@ -391,7 +407,8 @@ namespace Selvage.Frontend.Binding
             }
 
             var throws = new List<(IrThrow Clause, Location Location)>();
-            IrExpr? requires = null, ensures = null;
+            // A struct is an object in the model, and it is never null.
+            IrExpr? requires = translator.Structs(), ensures = null;
             var postconditions = new List<(IrExpr, Location)>();
             var complete = true;
             foreach (var clause in clauses)
@@ -432,7 +449,7 @@ namespace Selvage.Frontend.Binding
         /// </summary>
         internal static string? Outside(string what, ITypeSymbol type, IMethodSymbol method, bool objects = false)
         {
-            if (objects && (IsText(type) || IsObjectClass(type, method.ContainingAssembly)))
+            if (objects && (IsText(type) || IsObject(type, method.ContainingAssembly)))
             {
                 return null;
             }
@@ -444,7 +461,7 @@ namespace Selvage.Frontend.Binding
 
             if (MapType(type) is null)
             {
-                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, enum" + (objects ? ", Nullable<T> of these, string, non-generic class of the same assembly" : "") + (IsSequence(type) ? "; as a parameter also an array or a List<T> of int, long, an enum over them or a sealed class of the same assembly)" : ")");
+                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; as a parameter also an array or a List<T> of int, long, an enum over them or a sealed class of the same assembly)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)

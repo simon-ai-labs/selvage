@@ -151,11 +151,40 @@ public static class ProgramOptional
     }
 }
 
+/// <summary>
+/// The structs of the assembly (ADR-23). In the model a struct is a reference to an object that only its constructor writes to.
+/// </summary>
+public static class ProgramStruct
+{
+    private const int Zeros = 0x78000000;
+
+    /// <summary>The constructor that stands for <c>initobj</c>: the row of the struct in a table that metadata does not have. Its body does nothing.</summary>
+    [Verify]
+    public static int Zero(int type)
+    {
+        Spec.Requires(type >= 0x02000000 && type <= 0x02FFFFFF);
+        Spec.Ensures((int r) => r == type + 0x78000000);
+
+        return type + Zeros;
+    }
+
+    public static ProgramMethod ZeroMethod(int type, string name)
+    {
+        // Nothing but ret, behind a header of one byte.
+        byte[] body = [0x06, 0x2A];
+        return new(Zero(type), type, false, false, [ProgramKind.Of(type)], null, 0, [], body, ProgramDecoder.Decode(body, false).Code!, name + "::initobj");
+    }
+}
+
 /// <summary>An instance field that the program or its contract uses.</summary>
 public sealed record ProgramField(int Token, int Owner, ProgramKind Kind, string Name);
 
 /// <summary>A class of the assembly with itself and the classes of the assembly it derives from.</summary>
-public sealed record ProgramClass(int Token, IReadOnlyList<int> Bases, bool IsSealed, string Name);
+public sealed record ProgramClass(int Token, IReadOnlyList<int> Bases, bool IsSealed, string Name)
+{
+    /// <summary>Whether it is a struct: a value, which is never null.</summary>
+    public bool IsStruct { get; init; }
+}
 
 /// <summary>A method of the program with its unchanged body and the decoded instructions.</summary>
 public sealed record ProgramMethod(int Token, int Owner, bool IsStatic, bool IsVirtual, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns,
@@ -219,6 +248,9 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
 
     /// <summary>The classes that stand for a <c>Nullable</c>. IL calls their methods on an address.</summary>
     public IReadOnlyList<int> Optionals { get; } = [.. Classes.Where(c => ProgramOptional.IsClass(c.Token)).Select(c => c.Token)];
+
+    /// <summary>The structs. IL calls their methods on an address as well.</summary>
+    public IReadOnlyList<int> Structs { get; } = [.. Classes.Where(c => c.IsStruct).Select(c => c.Token)];
 }
 
 /// <summary>The instructions that only the model of programs has; <see cref="Core"/> stands for one of <see cref="CilOp"/>.</summary>
@@ -282,6 +314,9 @@ public enum ProgramOp
     /// <summary>The ends of a <c>try</c> and of its <c>finally</c>. <see cref="ProgramRegions"/> replaces them; none is left in a program.</summary>
     Leave,
     Endfinally,
+
+    /// <summary>Makes a struct on the stack the address on which its method is called. It is in no assembly; <see cref="ProgramAddresses"/> puts it there.</summary>
+    AsThis,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>

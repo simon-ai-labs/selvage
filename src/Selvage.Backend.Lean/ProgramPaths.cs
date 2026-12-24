@@ -39,6 +39,15 @@ public static class ProgramPaths
 
         /// <summary>The null a string may be compared with.</summary>
         Nothing,
+
+        /// <summary>A struct of the assembly. It is a reference in the model as well.</summary>
+        Value,
+
+        /// <summary>
+        /// The address of a struct on which its methods run. It can be read, and only its constructor writes through it. It is the last member: this and
+        /// every higher number is the address of one variable, counted as in <see cref="ProgramAddresses.OfLocal"/> and <see cref="ProgramAddresses.OfParameter"/>.
+        /// </summary>
+        This,
     }
 
     private sealed record Flow(ProgramMethod Method, IReadOnlyDictionary<int, ProgramInstruction> Code, IReadOnlyDictionary<int, IReadOnlyList<int>> Successors);
@@ -59,6 +68,7 @@ public static class ProgramPaths
             foreach (var flow in flows.Values)
             {
                 EndsInThrow(image, flow);
+                Assigned(image, flow);
             }
 
             foreach (var flow in flows.Values)
@@ -129,9 +139,10 @@ public static class ProgramPaths
         return new Flow(method, code, successors);
     }
 
-    private static Slot? Shape(ProgramKind kind) => kind.Shape switch
+    private static Slot? Shape(ProgramImage image, ProgramKind kind) => kind.Shape switch
     {
         ProgramShape.Bool => Slot.I32,
+        ProgramShape.Reference when image.Structs.Contains(kind.Class) => Slot.Value,
         ProgramShape.Reference when ProgramOptional.IsClass(kind.Class) => Slot.Optional,
         ProgramShape.Reference when kind.Class == ProgramStrings.Class => Slot.Text,
         ProgramShape.Reference or ProgramShape.Array or ProgramShape.List => Slot.Ref,
@@ -143,7 +154,7 @@ public static class ProgramPaths
     {
         // Only the described methods of Nullable and string themselves look into the object that stands for the value.
         var inside = ProgramOptional.IsClass(method.Owner) || method.Owner == ProgramStrings.Class;
-        Slot? Shape(ProgramKind kind) => ProgramPaths.Shape(kind) is var slot && slot is Slot.Optional or Slot.Text && inside ? Slot.Ref : slot;
+        Slot? Shape(ProgramKind kind) => ProgramPaths.Shape(image, kind) is var slot && slot is Slot.Optional or Slot.Text && inside ? Slot.Ref : slot;
         // Null is a string as well. For a method outside the assembly a string is an object.
         bool Fits(Slot? want, Slot value, bool outside = false) => want == value || (want == Slot.Text && value == Slot.Ref) || (outside && want == Slot.Ref && value == Slot.Text);
         bool NoText(IEnumerable<ProgramKind> kinds) => kinds.All(k => Shape(k) != Slot.Text);
@@ -154,6 +165,13 @@ public static class ProgramPaths
         bool Top(params Slot[] slots) => stack.AsSpan().EndsWith(slots);
         bool Store(Slot? slot) => stack.Length > 0 && Fits(slot, stack[^1]);
         var isNull = Top(Slot.Ref, Slot.Nothing) || Top(Slot.Text, Slot.Nothing);
+        // An address on the stack would show what is stored to its variable.
+        bool Set(Slot? slot, long variable) => Store(slot) && !stack.Contains(Slot.This + (int)variable);
+        var self = Slot.This + (int)ProgramAddresses.OfParameter(0);
+        var structs = image.Structs;
+        bool OnStruct(ProgramMethod m) => !m.IsStatic && structs.Contains(m.Owner);
+        bool Holds(ProgramField f, Slot of) => structs.Contains(f.Owner) ? of is Slot.Value or >= Slot.This : of == Slot.Ref;
+        var onThis = OnStruct(method) && i.Operand == 0;
         var pair = stack.Length >= 2 && stack[^1] == stack[^2] ? stack[^1] : (Slot?)null;
         var numbers = pair is Slot.I32 or Slot.I64;
         List<(int, Slot[])>? Call(IReadOnlyList<ProgramKind> parameters, ProgramKind? returns, bool outside = true)
@@ -170,6 +188,11 @@ public static class ProgramPaths
             return returns is null ? Next(parameters.Count) : Shape(returns.Value) is { } result ? Next(parameters.Count, result) : null;
         }
 
+        // ProgramAddresses has made every other call of a constructor a newobj.
+        List<(int, Slot[])>? CallOnStruct(ProgramMethod m)
+            => m.Returns is not null && stack.Length >= m.Parameters.Count && stack[^m.Parameters.Count] >= Slot.This && Call([.. m.Parameters.Skip(1)], m.Returns, false) is [var (next, after)]
+                ? [(next, [.. after[..^2], after[^1]])] : null;
+
         var called = image.Methods.FirstOrDefault(m => m.Token == i.Operand);
         var external = image.Externals.FirstOrDefault(e => e.Token == i.Operand);
         var opaque = external is { OnlyBeforeThrow: true };
@@ -179,7 +202,7 @@ public static class ProgramPaths
                 return i.Core switch
                 {
                     CilOp.Nop => Next(0),
-                    CilOp.Ldarg => Push(At(method.Parameters, i.Operand)),
+                    CilOp.Ldarg => onThis ? Next(0, self) : Push(At(method.Parameters, i.Operand)),
                     CilOp.LdcI4 => Next(0, Slot.I32),
                     CilOp.LdcI8 => Next(0, Slot.I64),
                     CilOp.Dup => stack.Length > 0 && !Top(Slot.Address) ? Next(0, stack[^1]) : null,
@@ -195,11 +218,11 @@ public static class ProgramPaths
                     _ => numbers ? Next(2, pair!.Value) : null,
                 };
             case ProgramOp.Starg:
-                return Store(At(method.Parameters, i.Operand)) ? Next(1) : null;
+                return !onThis && Set(At(method.Parameters, i.Operand), ProgramAddresses.OfParameter(i.Operand)) ? Next(1) : null;
             case ProgramOp.Ldloc:
                 return Push(At(method.Locals, i.Operand));
             case ProgramOp.Stloc:
-                return Store(At(method.Locals, i.Operand)) ? Next(1) : null;
+                return Set(At(method.Locals, i.Operand), ProgramAddresses.OfLocal(i.Operand)) ? Next(1) : null;
             case ProgramOp.Ldnull:
                 return Next(0, i.Operand switch { ProgramAddresses.NoValue => Slot.Optional, ProgramAddresses.Target => Slot.Address, ProgramStrings.Compared => Slot.Nothing, _ => Slot.Ref });
             case ProgramOp.Ldstr:
@@ -221,9 +244,11 @@ public static class ProgramPaths
             case ProgramOp.Switch:
                 return Top(Slot.I32) ? i.Targets.Append(i.Next).Select(t => (t, stack[..^1])).ToList() : null;
             case ProgramOp.Ldfld:
-                return Field(image, i) is { } read && Top(Slot.Ref) && Shape(read.Kind) is { } value ? Next(1, value) : null;
+                return Field(image, i) is { } read && stack.Length > 0 && Holds(read, stack[^1]) && Shape(read.Kind) is { } value ? Next(1, value) : null;
             case ProgramOp.Stfld:
-                return Field(image, i) is { } written && stack.Length > 1 && stack[^2] == Slot.Ref && Store(Shape(written.Kind)) ? Next(2) : null;
+                // Only the constructor of a struct writes to it, and only to the one it makes.
+                return Field(image, i) is { } written && stack.Length > 1 && Store(Shape(written.Kind)) && Holds(written, stack[^2])
+                    && (!structs.Contains(written.Owner) || (stack[^2] == self && OnStruct(method) && method.Returns is null && written.Owner == method.Owner)) ? Next(2) : null;
             case ProgramOp.Ldsfld:
                 return Next(0, Slot.Ref);
             case ProgramOp.Stsfld:
@@ -238,12 +263,15 @@ public static class ProgramPaths
                 return called is null || NoText(called.Returns is { } made ? [.. called.Parameters, made] : called.Parameters) ? Next(0, Slot.Code) : null;
             case ProgramOp.Throw:
                 return Top(Slot.Ref) ? [] : null;
+            case ProgramOp.AsThis:
+                return Top(Slot.Value) ? Next(1, Slot.This + (int)i.Operand) : null;
             case ProgramOp.Newobj:
                 return called is not null ? Call(called.Parameters.Skip(1).ToList(), ProgramKind.Of(called.Owner), false)
                     : opaque ? Call(external!.Parameters, ProgramKind.Object)
                     : external is { Kind: ExternalKind.DelegateNew } && Top(Slot.Ref, Slot.Code) ? Next(2, Slot.Ref) : null;
             default:
-                return called is not null ? Call(called.Parameters, called.Returns, false)
+                return called is not null && OnStruct(called) ? i.Op == ProgramOp.Call ? CallOnStruct(called) : null
+                    : called is not null ? Call(called.Parameters, called.Returns, false)
                     : opaque ? Call(external!.Parameters, external.Returns)
                     : external?.Kind switch
                     {
@@ -258,6 +286,42 @@ public static class ProgramPaths
     }
 
     private static ProgramField? Field(ProgramImage image, ProgramInstruction i) => image.Fields.FirstOrDefault(f => f.Token == i.Operand);
+
+    /// <summary>
+    /// A local variable that holds a struct starts with zeros, which the model does not say: there it would be null. C# sets every variable before
+    /// it reads it; code that does not is refused.
+    /// </summary>
+    private static void Assigned(ProgramImage image, Flow flow)
+    {
+        var locals = flow.Method.Locals.Select((k, i) => (Kind: k, Index: (long)i)).Where(l => Shape(image, l.Kind) == Slot.Value).Select(l => l.Index).ToHashSet();
+        var known = new Dictionary<int, HashSet<long>>();
+        var work = new Stack<(int Offset, HashSet<long> Set)>(locals.Count == 0 ? [] : [(0, [])]);
+        while (work.TryPop(out var at))
+        {
+            // Only what every path to the instruction has set counts.
+            if (known.TryGetValue(at.Offset, out var before))
+            {
+                if (before.IsSubsetOf(at.Set))
+                {
+                    continue;
+                }
+
+                at.Set.IntersectWith(before);
+            }
+
+            known[at.Offset] = at.Set;
+            var i = flow.Code[at.Offset];
+            if (i.Op == ProgramOp.Ldloc && locals.Contains(i.Operand) && !at.Set.Contains(i.Operand))
+            {
+                throw new Stop($"The method {flow.Method.Name} reads a struct in a local variable that it has not set on every path (IL offset {Text(at.Offset)}).", null);
+            }
+
+            foreach (var next in flow.Successors[at.Offset])
+            {
+                work.Push((next, i.Op == ProgramOp.Stloc ? [.. at.Set, i.Operand] : [.. at.Set]));
+            }
+        }
+    }
 
     /// <summary>
     /// A string and a call out of the assembly have a type but no meaning in the model. They are admitted where only an

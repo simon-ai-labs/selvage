@@ -41,6 +41,14 @@ namespace Selvage.Frontend.Binding
             }
         }
 
+        /// <summary>That no argument that is a struct is null; <c>null</c> without such an argument.</summary>
+        public IrExpr? Structs()
+        {
+            return _method.Parameters.Where(p => ContractBinder.IsStruct(p.Type, _method.ContainingAssembly))
+                .Select(p => Not(Observe(IrObservation.IsNull(new IrPlace(Argument(p), new IrField[0], true)))))
+                .Aggregate((IrExpr?)null, (all, one) => all is null ? one : IrExpr.Binary(IrOp.And, IrType.Bool, false, all, one));
+        }
+
         /// <summary>Whether what is being read lies in <c>Spec.Old</c>.</summary>
         protected bool ReadsOld => _old;
 
@@ -453,7 +461,7 @@ namespace Selvage.Frontend.Binding
         private IrPlace? Root(IOperation op, int root)
         {
             var slot = root == IrPlace.ResultRoot ? _target.Result : _target.Arguments[root];
-            if (slot.Scalar is null && slot.Element is null && ContractBinder.OptionalValue(op.Type) is null && !ContractBinder.IsText(op.Type) && !ContractBinder.IsObjectClass(op.Type, _method.ContainingAssembly))
+            if (slot.Scalar is null && slot.Element is null && ContractBinder.OptionalValue(op.Type) is null && !ContractBinder.IsText(op.Type) && !ContractBinder.IsObject(op.Type, _method.ContainingAssembly))
             {
                 Unsupported(op.Syntax, Describe(op));
                 return null;
@@ -480,7 +488,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            if (!ContractBinder.IsObjectClass(field.ContainingType, _method.ContainingAssembly) || field.RefKind != RefKind.None
+            if (!ContractBinder.IsObject(field.ContainingType, _method.ContainingAssembly) || field.RefKind != RefKind.None || ContractBinder.IsStruct(field.Type, _method.ContainingAssembly)
                 || ContractBinder.Outside("", field.Type, _method, true) != null)
             {
                 Unsupported(op.Syntax, Describe(op) + " of type " + field.Type.ToDisplayString());

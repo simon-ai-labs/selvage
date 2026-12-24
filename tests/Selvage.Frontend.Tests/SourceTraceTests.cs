@@ -852,6 +852,24 @@ public sealed class SourceTraceTests
         Assert.AreEqual("start in state 63, then action 63: returns 2", Trace(largest, "Sample", "Decide").Explain(["63", "63"], "2").Sequence);
     }
 
+    /// <summary>Two structs with the same content are two objects here, so an operator of the struct has no answer. Its fields do.</summary>
+    [TestMethod]
+    [DataRow("Fields", "return 1;")]
+    [DataRow("Operator", null)]
+    public void StructIsComparedByItsFieldsOnly(string method, string? expected)
+    {
+        const string source = """
+            public struct P { public int X; public static bool operator ==(P a, P b) => a.X == b.X; public static bool operator !=(P a, P b) => a.X != b.X; }
+            public static class Points
+            {
+                public static int Fields(P a, P b) { if (a.X == b.X) { return 1; } return 2; }
+                public static int Operator(P a, P b) { if (a == b) { return 1; } return 2; }
+            }
+            """;
+        static IrObject Of(int index) => new(index, "P") { Fields = { [new IrField("P", "X")] = IrValue.Of(IrType.Int32, 4) } };
+        Assert.AreEqual(expected, Trace(source, "Points", method).Leaves([Of(0), Of(1)], true)?.Text);
+    }
+
     [TestMethod]
     public void NullableIsItsValueOrNull()
     {

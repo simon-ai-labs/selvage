@@ -159,7 +159,8 @@ public sealed class ObjectContractTests
     }
 
     [TestMethod]
-    [DataRow("public long Pay(Point p)", "Bank.Point")]
+    [DataRow("public long Pay(ReadOnlySpan<int> p)", "System.ReadOnlySpan<int>", DisplayName = "struct of .NET")]
+    [DataRow("public long Pay((int A, int B) p)", "(int A, int B)", DisplayName = "tuple")]
     [DataRow("public long Pay(Func<long> p)", "System.Func<long>")]
     [DataRow("public long Pay(char p)", "char")]
     [DataRow("public long Pay(IDisposable p)", "System.IDisposable")]
@@ -274,6 +275,47 @@ public sealed class ObjectContractTests
         Assert.AreEqual(IrObservation.IsNull(place).GetHashCode(), IrObservation.IsNull(place).GetHashCode());
         Assert.AreNotEqual(IrObservation.IsNull(place), IrObservation.Value(place, IrType.Bool));
         Assert.AreNotEqual(IrObservation.Same(place, place), IrObservation.Same(place, new IrPlace(1, [], true)));
+    }
+
+    /* Structs of the assembly (ADR-23) */
+
+    /// <summary>In the model a struct is an object. That it is never null is part of every rule.</summary>
+    [TestMethod]
+    [DataRow("", "public long M(Point p)", 1, DisplayName = "one")]
+    [DataRow("Spec.Requires(p.X > 0);", "public long M(Point p, Account other, Point q)", 2, DisplayName = "two, a class between them and a precondition")]
+    [DataRow("", "public long M(Account p)", 0, DisplayName = "neighbouring case: a class")]
+    public void StructIsNeverNull(string requires, string head, int structs)
+    {
+        var rule = Bound(requires + "Spec.Ensures((long r) => r == 0L);", head, "return 0L;").Rule;
+        Assert.AreEqual(structs, rule.Observed.Count(o => o.Kind == IrObservationKind.IsNull));
+        Assert.AreEqual(structs == 0, rule.Requires is null);
+        if (structs == 0)
+        {
+            return;
+        }
+
+        IrObject Of(int x) => new(0, "Bank.Point") { Fields = { [new IrField("Bank.Point", "X")] = IrValue.Of(IrType.Int32, x) } };
+        bool Admits(params object?[] arguments) => IrEvaluator.Evaluate(rule.Requires!, IrCall.Entered([new IrObject(1, "Bank.Account"), .. arguments]).Read(rule), null).IsTrue;
+        Assert.IsTrue(structs == 1 ? Admits(Of(1)) : Admits(Of(1), null, Of(0)));
+        Assert.IsFalse(structs == 1 ? Admits([null]) : Admits(Of(1), null, null));
+        if (structs == 2)
+        {
+            Assert.IsFalse(Admits(null, null, Of(0)));
+            Assert.IsFalse(Admits(Of(0), null, Of(0)), "The precondition still counts.");
+        }
+    }
+
+    [TestMethod]
+    public void FieldsOfAStructAreRead()
+        => CollectionAssert.AreEqual(new[] { "IsNull arg1@old", "Value result.X Int32", "Value arg1.X Int32" }, Observed("Spec.Ensures((Point r) => r.X == p.X);", "public Point M(Point p)", "return p;"));
+
+    [TestMethod]
+    public void StructCarriesNoRuleItself()
+    {
+        var diagnostic = ContractBinder.Bind(TestSources.Compile("public struct P { public int X; [Selvage.Verify] public int M(int a) { Selvage.Spec.Ensures((int r) => r == a); return a; } }")).Diagnostics.Single();
+        Assert.AreEqual("SEL1009", diagnostic.Id);
+        TestSources.AssertAt(diagnostic, "M");
+        StringAssert.Contains(diagnostic.GetMessage(), "instance methods of structs and interfaces are outside the profile");
     }
 
     /* Nullable (ADR-20) */
