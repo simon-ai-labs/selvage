@@ -34,8 +34,8 @@ Most of these decisions stood inside longer methods and were moved out to be pro
 
 ## What is not proven
 
-**Not every method can carry a rule.** Of 977 method bodies that are not marked as generated, constructors and accessors included, the extraction
-accepts 114 and refuses 863. Marking the others would leave the build open for good, because an open proof cannot be let through (AGENTS.md, section 3). The
+**Not every method can carry a rule.** Of 869 handwritten method bodies in the five projects, constructors and accessors included, the extraction
+accepts 114 and refuses 755. Marking the others would leave the build open for good, because an open proof cannot be let through (AGENTS.md, section 3). The
 reasons are limits of Selvage: `struct` and `Nullable<T>`, strings, exception handlers, type tests, static fields, generic methods, interfaces,
 and calls into other assemblies such as Roslyn. `Selvage.Reporting` only builds text and has no rule at all.
 

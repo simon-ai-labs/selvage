@@ -18,7 +18,7 @@
   <ItemGroup>
     <PackageReference Include="Selvage.Build" PrivateAssets="all" />
   </ItemGroup>
-  <!-- 'selvage init' of 1.0.1 writes a package definition that Lean refuses for an assembly named Selvage.*: it names the library twice.
+  <!-- 'selvage init' of 1.0.1 writes a package definition that Lean refuses for an assembly named Selvage.*: it names the library twice (issue 76).
        It keeps one that is there, so the definition of proofs/ goes first. To be removed with the first release that contains the correction. -->
   <Target Name="_SelfVerificationPackage" BeforeTargets="_SelvageCompareLibrary" Condition="!Exists('$(SelvageProofs)/lakefile.toml')">
     <Copy SourceFiles="$(RepoRoot)proofs/lakefile.toml" DestinationFolder="$(SelvageProofs)" />

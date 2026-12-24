@@ -214,6 +214,13 @@ dem ein Beweis erzeugt werden kann.
   der Automatik, in der Regel bis zu 4096-mal mit Eingaben, die ihre Vorbedingung zulaesst, und bis zu 4096-mal mit den Konstanten des Codes, samt allem, was sie
   aufruft. Fremde Assemblies nur in einer isolierten Umgebung pruefen (`eng/docker/`).
 
+## Selvage an sich selbst
+
+Selvage nutzt das veroeffentlichte `Selvage.Build` `1.0.1` fuer den eigenen Code: Ein Release-Build des Befehls beweist 54 Regeln ueber
+seine Entscheidungen, etwa Exitcodes, Freigabebedingung und die Typregeln der Vertraege. Die meisten Methoden liegen ausserhalb dessen, was Selvage
+beweisen kann, darunter alles mit Strings, Structs oder Ausnahmebehandlung. Was erfasst ist und was nicht, steht in
+[ADR-16](docs/adr/ADR-16-self-verification.md).
+
 ## Aufbau
 
 | Pfad | Inhalt |
