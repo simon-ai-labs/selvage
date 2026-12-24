@@ -19,13 +19,17 @@ version number until it is raised; the restore refuses that one. The proofs use 
 `Selvage.Analyzers` compiles the sources of the frontend, so it takes `Selvage.Contracts.dll` from the same package, only to compile. The
 attributes and `Spec` calls are conditional and are in none of the DLLs.
 
+Rules about enums of Roslyn need its DLL next to `Selvage.Frontend.dll`, because the verifier reads their integer type from there. The project therefore copies
+the DLLs of its packages into its output directory (`CopyLocalLockFileAssemblies`).
+
 ## What is proven
 
-88 rules: 25 in the frontend, 10 in the evidence, 42 in the backend, 2 in the reports and 9 in the command-line tool.
+95 rules: 32 in the frontend, 10 in the evidence, 42 in the backend, 2 in the reports and 9 in the command-line tool.
 
 | Class | Decisions |
 |---|---|
 | `IrTyping`, `IrNumbers` | which types the operators and conversions of a contract take, the width and sign of a number type |
+| `BindingDecisions` | the integer type and the contract type behind a type of .NET, the contract operator for one of C#, which methods can carry a rule, which conversions concern an enum, which arithmetic a contract can say |
 | `ReleaseDecisions` | exit codes and their precedence, when a delivery may be released, whether a proven level suffices, which other SDK counts |
 | `MethodFormat`, `ToolRun` | the header and operands of a method body, which flags leave a call to its IL; what the end of a tool run means |
 | `RunDecisions` | the exit code of `accept`, the limits of `--timeout`, native code in a DLL, the status of a rule without an answer of the prover |
@@ -34,8 +38,8 @@ Most of these decisions stood inside longer methods and were moved out to be pro
 
 ## What is not proven
 
-**Not every method can carry a rule.** Counted on 2026-12-24 with the extraction of `1.1.0`: of 845 handwritten methods and getters in the five projects,
-it accepts 116 and refuses 729. A constructor cannot carry a rule. Marking the others would leave the build open for good, because an open proof cannot
+**Not every method can carry a rule.** Counted on 2026-12-24 with the extraction of `1.1.0`: of 853 handwritten methods and getters in the five projects,
+it accepts 123 and refuses 730. A constructor cannot carry a rule. Marking the others would leave the build open for good, because an open proof cannot
 be let through (AGENTS.md, section 3). The reasons are limits of Selvage: strings that are put together, most type tests and
 static fields, generic methods, interfaces, and calls into other assemblies such as Roslyn.
 
@@ -46,9 +50,10 @@ for the prover, and `IrTarget.Returns`, whose proof about the exception stays op
 `SelfVerificationTests` fails when any other method or getter that the extraction accepts has neither a rule nor an entry with a reason there, so a new one
 cannot be forgotten.
 
-**The rules cover the decision, not its use.** That `ReleaseEvaluator` reads the evidence correctly and passes the right values to
-`ReleaseDecisions` is shown by tests only. A `Spec.Requires` is an assumption about the callers and is not checked at run time. The rules were written
-together with the code by the same author; a wrong idea shared by both stays proven (assumption A9).
+**The rules cover the decision, not its use.** That `ReleaseEvaluator` reads the evidence correctly and passes the right values to `ReleaseDecisions`,
+or that the binder asks Roslyn the right question before `BindingDecisions`, is shown by tests only. A `Spec.Requires` is an assumption about the
+callers and is not checked at run time. The rules were written together with the code by the same author; a wrong idea shared by both stays proven
+(assumption A9).
 
 ## Consequences
 

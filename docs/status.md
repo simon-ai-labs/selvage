@@ -11,6 +11,12 @@ refuses everything else (`SEL1101`). The proof library, the axioms and the lock 
 Linux x64 with Lean 4.37.1: the Release build with 88 of 88 rules about Selvage itself, the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`), the end-to-end test
 with that rule, and the comparison of the model with the .NET runtime. The other end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
+**Decisions of the binder (issue 105, 2026-12-24), in no published version yet:** seven decisions that stood next to calls to Roslyn, such as the number type behind a type of .NET and the contract
+operator for one of C#, are now methods of their own in `BindingDecisions` and are proven, so 95 rules about Selvage itself in all ([ADR-16](adr/ADR-16-self-verification.md)). What the binder accepts, the proof library and
+the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the five projects with 95 of 95 rules proven by `Selvage.Build` `1.1.0`; a wrong operator for `<<` was refuted
+with its input at its line; and the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`). The new rules are not in the approved lists yet. The end-to-end tests, the
+acceptance scripts and the coverage were left to the CI.
+
 **More rules about Selvage itself (2026-12-24), in no published version yet:** 19 more methods and getters of Selvage are proven, among them ones that compare or return strings, return a
 `Nullable<T>` or work with structs of the assembly, so 88 in all ([ADR-16](adr/ADR-16-self-verification.md)). Two more were tried and are not proven. The code of the methods, the proof library and the
 lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of now five projects with 88 of 88 rules proven by `Selvage.Build` `1.1.0`, and the unit tests (1042 of

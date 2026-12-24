@@ -492,33 +492,13 @@ namespace Selvage.Frontend.Binding
             => type is INamedTypeSymbol { EnumUnderlyingType: { } underlying } ? underlying.SpecialType : type?.SpecialType ?? SpecialType.None;
 
         /// <summary>A built-in conversion from or to an enum; it converts the underlying integers.</summary>
-        public static bool IsEnumConversion(ITypeSymbol? from, ITypeSymbol? to) => from?.TypeKind == TypeKind.Enum || to?.TypeKind == TypeKind.Enum;
+        public static bool IsEnumConversion(ITypeSymbol? from, ITypeSymbol? to)
+            => BindingDecisions.IsEnumConversion(from?.TypeKind ?? TypeKind.Unknown, to?.TypeKind ?? TypeKind.Unknown);
 
-        internal static IrType? MapType(ITypeSymbol? type)
-        {
-            switch (Underlying(type))
-            {
-                case SpecialType.System_Boolean: return IrType.Bool;
-                default: return MapNumber(type)?.Type();
-            }
-        }
+        internal static IrType? MapType(ITypeSymbol? type) => BindingDecisions.TypeOf(Underlying(type));
 
         /// <summary>The integer type, for an enum the one behind it; null for any other type.</summary>
-        internal static IrNumber? MapNumber(ITypeSymbol? type)
-        {
-            switch (Underlying(type))
-            {
-                case SpecialType.System_SByte: return IrNumber.SByte;
-                case SpecialType.System_Byte: return IrNumber.Byte;
-                case SpecialType.System_Int16: return IrNumber.Int16;
-                case SpecialType.System_UInt16: return IrNumber.UInt16;
-                case SpecialType.System_Int32: return IrNumber.Int32;
-                case SpecialType.System_UInt32: return IrNumber.UInt32;
-                case SpecialType.System_Int64: return IrNumber.Int64;
-                case SpecialType.System_UInt64: return IrNumber.UInt64;
-                default: return null;
-            }
-        }
+        internal static IrNumber? MapNumber(ITypeSymbol? type) => BindingDecisions.NumberOf(Underlying(type));
 
         /// <summary>Metadata name with namespace, nested types with '/', the separator of ECMA-335 metadata.</summary>
         public static string MetadataName(INamedTypeSymbol type)
@@ -847,26 +827,7 @@ namespace Selvage.Frontend.Binding
             return left is null || right is null ? null : Combine(binary, op, left, right);
         }
 
-        protected static IrOp? OperatorOf(IBinaryOperation binary, ITypeSymbol? type) => binary.OperatorKind switch
-        {
-            BinaryOperatorKind.Add => IrOp.Add,
-            BinaryOperatorKind.Subtract => IrOp.Sub,
-            BinaryOperatorKind.Multiply => IrOp.Mul,
-            BinaryOperatorKind.Equals => IrOp.Eq,
-            BinaryOperatorKind.NotEquals => IrOp.Ne,
-            BinaryOperatorKind.LessThan => IrOp.Lt,
-            BinaryOperatorKind.LessThanOrEqual => IrOp.Le,
-            BinaryOperatorKind.GreaterThan => IrOp.Gt,
-            BinaryOperatorKind.GreaterThanOrEqual => IrOp.Ge,
-            BinaryOperatorKind.ConditionalAnd => IrOp.And,
-            BinaryOperatorKind.ConditionalOr => IrOp.Or,
-            BinaryOperatorKind.Divide => IrOp.Div,
-            BinaryOperatorKind.Remainder => IrOp.Rem,
-            BinaryOperatorKind.And when ContractBinder.MapNumber(type) != null => IrOp.BitAnd,
-            BinaryOperatorKind.Or when ContractBinder.MapNumber(type) != null => IrOp.BitOr,
-            BinaryOperatorKind.ExclusiveOr when ContractBinder.MapNumber(type) != null => IrOp.BitXor,
-            _ => null,
-        };
+        protected static IrOp? OperatorOf(IBinaryOperation binary, ITypeSymbol? type) => BindingDecisions.OperatorOf(binary.OperatorKind, ContractBinder.MapNumber(type) != null);
 
         /// <summary>The operation on two translated operands. For a lifted one they are the values, and its type counts without the <c>Nullable</c>.</summary>
         protected IrExpr? Combine(IBinaryOperation binary, IrOp op, IrExpr left, IrExpr right)
@@ -883,8 +844,7 @@ namespace Selvage.Frontend.Binding
                 case IrOp.Add:
                 case IrOp.Sub:
                 case IrOp.Mul:
-                    // The result of an enum over a narrow type is cut to that type, which a contract cannot say.
-                    if (left.Type == IrType.Bool || ContractBinder.MapNumber(type) is not { } sum || sum.Type() != left.Type || sum.Bits() < 32)
+                    if (ContractBinder.MapNumber(type) is not { } sum || !BindingDecisions.ComputesIn(sum, left.Type))
                     {
                         Unsupported(binary.Syntax, "arithmetic outside int, uint, long and ulong");
                         return null;

@@ -281,7 +281,7 @@ namespace Selvage.Frontend.Binding
         };
 
         /// <summary>Whether a rule can speak about this kind of method: an ordinary one, or an accessor of a property or an indexer.</summary>
-        internal static bool CanCarryARule(IMethodSymbol method) => method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet;
+        internal static bool CanCarryARule(IMethodSymbol method) => BindingDecisions.CanCarryARule(method.MethodKind);
 
         private static void Read(Compilation compilation, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
             List<BoundRule> direct, List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report)

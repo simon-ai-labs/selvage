@@ -333,7 +333,7 @@ namespace Selvage.Frontend.Binding
         /// <summary>A comparison of two <c>Nullable</c>: equal are two without a value and two with the same; every order is false without a value.</summary>
         private IrExpr? Lifted(IBinaryOperation binary)
         {
-            if (OperatorOf(binary, binary.LeftOperand.Type) is not { } op || !(op is IrOp.Eq or IrOp.Ne or IrOp.Lt or IrOp.Le or IrOp.Gt or IrOp.Ge))
+            if (OperatorOf(binary, binary.LeftOperand.Type) is not { } op || !BindingDecisions.IsComparison(op))
             {
                 return Refuse(binary);
             }
