@@ -33,7 +33,7 @@ Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese
 Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
 Lean wird nichts gebraucht.
 
-Stand: veroeffentlicht ist Version `1.1.0`, dieser Checkout ist `1.1.1-dev`, ohne Pruefung durch Aussenstehende. Was nachgewiesen ist und was nicht, steht in
+Stand: veroeffentlicht ist Version `1.1.0`, dieser Checkout ist `1.1.1-dev`, ohne Pruefung durch Aussenstehende. `1.1.0` kann eine falsche Regel ueber ein Struct mit `[ExtendedLayout]` beweisen ([docs/status.md](docs/status.md)); dieser Checkout lehnt ein solches Struct ab. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
 ## Installation

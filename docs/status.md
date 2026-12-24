@@ -3,6 +3,14 @@
 As of: 2026-12-24, published is version `1.1.0`; the release before it is `1.0.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**`1.1.0` can prove a false rule about a struct with `[ExtendedLayout]` ([issue 122](https://github.com/simon-ai-labs/selvage/issues/122), 2026-12-24).** The fields of a struct with
+`[ExtendedLayout(ExtendedLayoutKind.CUnion)]`, new in .NET 11, share their bytes, and `1.1.0` proves rules as if each had bytes of its own. Reproduced with the package from nuget.org on Linux x64
+with the SDK 11.0.101: a rule `r == 0` was reported as proven, and the DLL returned -48205658. Earlier versions refuse every struct of the assembly; structs and classes without the attribute are
+not affected. Verify methods with such a struct again with a later version. **In no published version yet:** the extractor accepts only automatic and sequential layout and
+refuses everything else (`SEL1101`). The proof library, the axioms and the lock are unchanged. Run on
+Linux x64 with Lean 4.37.1: the Release build with 88 of 88 rules about Selvage itself, the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`), the end-to-end test
+with that rule, and the comparison of the model with the .NET runtime. The other end-to-end tests, the acceptance scripts and the coverage were left to the CI.
+
 **More rules about Selvage itself (2026-12-24), in no published version yet:** 19 more methods and getters of Selvage are proven, among them ones that compare or return strings, return a
 `Nullable<T>` or work with structs of the assembly, so 88 in all ([ADR-16](adr/ADR-16-self-verification.md)). Two more were tried and are not proven. The code of the methods, the proof library and the
 lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of now five projects with 88 of 88 rules proven by `Selvage.Build` `1.1.0`, and the unit tests (1042 of

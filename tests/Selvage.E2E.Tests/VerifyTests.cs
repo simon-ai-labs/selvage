@@ -354,6 +354,44 @@ public sealed class VerifyTests
         Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "hull.lean")), "There is nothing to prove.");
     }
 
+    /// <summary>1.1.0 proved this rule, although the runtime returns -48205658: the fields of a union share their bytes (issue 122).</summary>
+    [TestMethod]
+    public async Task StructWhoseFieldsShareTheirBytesIsUnsupportedAndNeverProven()
+    {
+        static string Source(string attribute) => $$"""
+            using System.Runtime.InteropServices;
+            using Selvage;
+            namespace Unions;
+            {{attribute}}
+            public struct U { public int A; public int B; public U(int a, int b) { A = a; B = b; } }
+            public static class P
+            {
+                [Verify]
+                public static int K(int a, int b)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    var u = new U(a, b);
+                    return (a ^ (a >> 7)) * 16777619 + (b ^ (b >> 3)) * 40503 == 1774465779 ? u.A - a : 0;
+                }
+            }
+            """;
+        var union = Fixture.Create("Unions", Source("[ExtendedLayout(ExtendedLayoutKind.CUnion)]"));
+        var outDir = union.NewOut();
+        var run = await union.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        StringAssert.StartsWith(DiagnosticLine(run, "SEL1101"), union.SourcePath + "(9,23)", "The diagnostic points at the method.");
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Unsupported, rule.Status, rule.Reason);
+        StringAssert.Contains(rule.Reason, "U is not an ordinary class");
+
+        // With a place of its own for every field the rule is true.
+        var plain = Fixture.Create("Unions", Source("[StructLayout(LayoutKind.Sequential)]"));
+        var proven = plain.NewOut();
+        Assert.AreEqual(0, (await plain.RunAsync("verify", proven)).ExitCode);
+        Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(proven).Results.Single().Status);
+    }
+
     [TestMethod]
     public async Task MethodTheRuntimeLocksIsUnsupportedWhateverProvesIt()
     {

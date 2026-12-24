@@ -23,10 +23,15 @@ and copies the whole value where a class copies a reference. [ADR-20](ADR-20-nul
 5. **Nobody sees the reference.** As for `Nullable<T>`, a struct has shapes of its own on the stack, so a comparison, a branch or a cast on the reference
    makes the method invalid. Lean checks all of this itself in `Program.valid`; the same check in C# only gives the reason.
 
+## Correction (issue 122)
+
+`1.1.0` refused only the explicit layout and took a struct with `[ExtendedLayout(ExtendedLayoutKind.CUnion)]`, whose fields share their bytes, for one with a place of its own for every
+field, as point 1 needs it. A false rule could be proven. The extractor now accepts only automatic and sequential layout and refuses every other value of the two layout bits.
+
 ## Limits
 
 - `[Verify]` at a method of the struct itself stays `SEL1009`: a lambda in a struct cannot read `this` in C# (CS1673), so there is no clause that could speak about it.
-- Outside are structs of .NET (`DateTime`, `Guid`, tuples, spans), generic structs, structs with an explicit layout or a static constructor, a struct in a field, in an array or in a
+- Outside are structs of .NET (`DateTime`, `Guid`, tuples, spans), generic structs, structs with an explicit layout, the extended layout of .NET 11 (`[ExtendedLayout]`) or a static constructor, a struct in a field, in an array or in a
   list, methods of a struct that return nothing, `ref` and `in` parameters, and boxing.
 - `a == b` for two record structs is outside: the method the compiler writes asks `EqualityComparer<T>.Default`. Compare the fields.
 
