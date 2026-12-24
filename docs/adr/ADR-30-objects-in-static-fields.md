@@ -24,9 +24,10 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
      and what the constructors do was read in the code of `System.Private.CoreLib` that the .NET SDK 11.0.101 installs;
    - a lambda without captured variables as `Action`, `Func` or a delegate type of the assembly. Its code does not run.
 3. **The types have to load.** C# compiles types that no runtime loads, for example with an object and a number on the same bytes, of a gigabyte, or with generic interfaces that need ever new instances of each other.
-   The first use of one throws. So the type of the field, the classes that are created and the type arguments of collections and delegates are checked with their base classes, interfaces and structs. Refused are
-   among them generic types of the assembly, inline arrays, an explicit or extended layout, and more than 10 000 fields, those of the structs in it included.
-4. **References are compared by class.** A parameter or a field of a class of the assembly takes only an object of that class or a derived one, because the model believes the declared class of what it reads there.
+   The first use of one throws. So the type of the field, the classes that are created, the types of the parameters and fields in their constructors, those of the static fields that get a value, and the type arguments of
+   collections and delegates are checked with their base classes, interfaces and structs. Refused are among them generic types of the assembly, inline arrays, an explicit or extended layout, arrays with more than 32
+   dimensions, methods with a flag that .NET does not run in such a type, and everything that can take more than 32 000 bytes, those of the structs in it included. The estimate is high on purpose.
+4. **References are compared by class.** A parameter or a field of a class of the assembly takes only an object of that class or a derived one, because the model believes the declared class of what it reads there. A `bool` takes only 0, 1 or another `bool`.
 5. **A field that gets one of these new objects always holds the same object and is never `null`.** This is the `Static.instance` that the model already has for the object of a lambda. The field is `readonly`, not
    `[ThreadStatic]`, and the store in the initializer is the only instruction of the assembly that stores to it or takes its address or token. No other member reference names such a field, and the assembly
    has no `UnsafeAccessor`, with which .NET hands out a private field or the static constructor by name. The same holds for a constant; the runtime and so the extractor know `ThreadStatic` and `UnsafeAccessor` by their names, also when the
@@ -49,6 +50,7 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
 - A type with a base class, an interface or a struct field from a generic type of the assembly, also as the type that has the constant.
 - Any `UnsafeAccessor` in the assembly, whatever it reaches: its field is a name in an attribute, and that is not followed.
 - Like everywhere, an exception for want of memory is not considered (A25). That types load is checked only for static fields. For the types that a method uses in its body it is an assumption (A28).
+  That a class has every method its interfaces and abstract base classes ask for is guaranteed by the compiler and not checked.
 - The search runs one process for many inputs. If a method depends on what an earlier call wrote into such an object, a counterexample can need that call as well.
 
 ## How it is checked
@@ -56,6 +58,6 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
 - `ProgramModelTests` runs methods that use such fields in the model and on the .NET runtime, compiled with and without optimization: a constant next to objects, that an object is never null, the same on every load
   and another one than a new one, its class, a write to it, a virtual call and a `lock`.
 - `ProgramExtractorTests` has every case of the list, every neighbour that is refused, with its message, and initializers no compiler writes.
-- An independent attempt to get false rules proven found that a first version accepted types that do not load, a `ThreadStatic` declared in the source, `UnsafeAccessor` and, in IL no compiler writes, objects of a wrong
+- Two rounds of an independent attempt to get false rules proven found that a first version accepted types that do not load, some of them only as the type of a parameter or in a tuple, a `ThreadStatic` declared in the source, `UnsafeAccessor` and, in IL no compiler writes, objects of a wrong
   class. Decisions 3 to 5 are the answer; `ProgramExtractorTests` has these cases.
 - `samples/Programs/Levels.cs` has three methods, proven, and with one defect each refuted.

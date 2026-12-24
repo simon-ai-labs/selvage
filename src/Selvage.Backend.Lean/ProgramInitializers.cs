@@ -26,8 +26,9 @@ public static partial class ProgramExtractor
         /// <param name="Constant">Where the instructions of a constant begin; null for anything else.</param>
         /// <param name="Class">For a new object its class, 0 for one of another assembly; null for anything else.</param>
         /// <param name="Type">What is known of the type of a reference.</param>
+        /// <param name="IsBool">Whether the number can be a <c>bool</c>, which is 0 or 1 (A11).</param>
         /// <param name="Dictionary">For a new dictionary its type with the type arguments.</param>
-        private readonly record struct Made(Held Held, int? Constant = null, int? Class = null, ProgramKind Type = default, EntityHandle Dictionary = default, bool IsNull = false);
+        private readonly record struct Made(Held Held, int? Constant = null, int? Class = null, ProgramKind Type = default, EntityHandle Dictionary = default, bool IsNull = false, bool IsBool = false);
 
         /// <summary>The constructors already found harmless; one whose check has not ended yet is there with <c>false</c>.</summary>
         private readonly Dictionary<MethodDefinitionHandle, bool> harmless = [];
@@ -172,14 +173,14 @@ public static partial class ProgramExtractor
                 else if (i.Op == ILOpCode.Ldsfld && stored.Contains(i.Operand) && HeldIn(FieldKind(i.Operand)) is { } earlier)
                 {
                     // What the other field got is not followed; the object of this one would lose its class.
-                    stack.Push(new Made(earlier, Type: FieldKind(i.Operand)));
+                    stack.Push(new Made(earlier, Type: FieldKind(i.Operand), IsBool: FieldKind(i.Operand) == ProgramKind.Bool));
                 }
                 else if (i.Op == ILOpCode.Ldsfld && IsLambda(code, at, owner))
                 {
                     stack.Push(new Made(Held.Reference, Type: ProgramKind.Object));
                     at += 2;
                 }
-                else if (i.Op == ILOpCode.Stsfld && IsOwn(i.Operand, owner) && stack.TryPop(out var value) && Holds(i.Operand, value))
+                else if (i.Op == ILOpCode.Stsfld && IsOwn(i.Operand, owner) && Loads([md.GetFieldDefinition((FieldDefinitionHandle)Entity(i.Operand)).DecodeSignature(Mentions, null)]) is null && stack.TryPop(out var value) && Holds(i.Operand, value))
                 {
                     stored.Add(i.Operand);
                     // The instructions of a constant stand directly before the store; a conversion can be between them.
@@ -223,7 +224,7 @@ public static partial class ProgramExtractor
             switch (i)
             {
                 case { Literal: not null }:
-                    stack.Push(new Made(i.Op == ILOpCode.Ldc_i8 ? Held.Int64 : Held.Int32, i.Offset));
+                    stack.Push(new Made(i.Op == ILOpCode.Ldc_i8 ? Held.Int64 : Held.Int32, i.Offset, IsBool: i.Literal is 0 or 1));
                     return true;
                 case { Op: ILOpCode.Ldnull or ILOpCode.Ldstr }:
                     stack.Push(new Made(Held.Reference, i.Offset, Type: kinds.GetPrimitiveType(PrimitiveTypeCode.String), IsNull: i.Op == ILOpCode.Ldnull));
@@ -415,6 +416,12 @@ public static partial class ProgramExtractor
 
             harmless[handle] = false;
             var method = md.GetMethodDefinition(handle);
+            // The types of parameters and of the fields that are written are loaded with the code, whatever stands in them.
+            if (Loads(method.DecodeSignature(Mentions, null).ParameterTypes) is { } missing)
+            {
+                return $"and {name} needs {missing}";
+            }
+
             var owner = method.GetDeclaringType();
             var parent = md.GetTypeDefinition(owner).BaseType;
             var parameters = method.DecodeSignature(kinds, []).ParameterTypes;
@@ -439,7 +446,7 @@ public static partial class ProgramExtractor
                 }
                 else if (argument > 0 && argument <= parameters.Length && HeldIn(parameters[argument - 1]) is { } held)
                 {
-                    stack.Push(new Made(held, Type: parameters[argument - 1]));
+                    stack.Push(new Made(held, Type: parameters[argument - 1], IsBool: parameters[argument - 1] == ProgramKind.Bool));
                 }
                 else if (Loaded(i, stack))
                 {
@@ -449,7 +456,10 @@ public static partial class ProgramExtractor
                     && field.GetDeclaringType() == owner && (field.Attributes & FieldAttributes.Static) == 0
                     && stack.TryPop(out var value) && Fits(value, FieldKind(i.Operand)) && stack.TryPop(out var target) && target.Held == Held.This)
                 {
-                    // A field of the new object.
+                    if (Loads([field.DecodeSignature(Mentions, null)]) is not null)
+                    {
+                        return refused;
+                    }
                 }
                 else if (i.Op == ILOpCode.Call && token.Kind == HandleKind.MemberReference && IsObjectConstructor((MemberReferenceHandle)token)
                     && parent.Kind != HandleKind.TypeDefinition && stack.TryPop(out var self) && self.Held == Held.This)
@@ -493,7 +503,7 @@ public static partial class ProgramExtractor
         /// Whether a variable of the kind can take the value. A reference has to be of the class the variable says, because the model believes that of what it reads there.
         /// Of a variable whose class is not known it believes nothing.
         /// </summary>
-        private bool Fits(Made value, ProgramKind to) => value.Held == HeldIn(to) && (value.Held != Held.Reference || value.IsNull || to == ProgramKind.Object || value.Type == to
+        private bool Fits(Made value, ProgramKind to) => value.Held == HeldIn(to) && (value.IsBool || to != ProgramKind.Bool) && (value.Held != Held.Reference || value.IsNull || to == ProgramKind.Object || value.Type == to
             || (value.Type.Shape == ProgramShape.Reference && to.Shape == ProgramShape.Reference && value.Type.Class >> 24 == (int)HandleKind.TypeDefinition && to.Class >> 24 == (int)HandleKind.TypeDefinition
                 && Derives((TypeDefinitionHandle)MetadataTokens.EntityHandle(value.Type.Class), (TypeDefinitionHandle)MetadataTokens.EntityHandle(to.Class))));
 

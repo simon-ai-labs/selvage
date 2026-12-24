@@ -1024,6 +1024,9 @@ public sealed class ProgramExtractorTests
         public interface I<X> { } public class A<X> : I<A<A<X>>> { } public class Endless : I<A<int>> { }
         public class Ends { public static int N; ~Ends() { N++; } }
         public struct Pair { public int A; public long B; } public class OfPair { public Pair P; public Pair? Q; public Guid G; public DateTime D; } public sealed record Line(int A, string B) : IComparable<Line> { public int CompareTo(Line o) => 0; }
+        public class Asks { public Asks(Shared s) { } } public class Writes { Shared s; public Writes() { s = null; } } public class Declares { public Shared S; } public class Passes : Asks { public Passes() : base(null) { } }
+        public struct Locked { [MethodImpl(MethodImplOptions.Synchronized)] public void X() { } } public class OfLocked { public Locked L; } public class Odd { [MethodImpl(MethodCodeType = MethodCodeType.Runtime)] public extern void X(); }
+        [StructLayout(LayoutKind.Sequential, Size = 9999)] public struct Large { }
         public delegate int Of(Mixed m); [StructLayout(LayoutKind.Sequential, Size = 64)] public class Sized { public int V; }
         """;
 
@@ -1041,12 +1044,22 @@ public sealed class ProgramExtractorTests
     [DataRow("static readonly object G = new OfHuge();", "Huge, a type that may not load", DisplayName = "a size of a gigabyte")]
     [DataRow("static readonly object G = new OfMany();", "Many, a type that may not load", DisplayName = "an inline array")]
     [DataRow("static readonly object G = new OfS4();", "OfS4, a type that may not load", DisplayName = "structs in structs in structs")]
-    [DataRow("static readonly object G = new Endless();", "a generic type of the assembly or a function pointer, which may not load", DisplayName = "an endless generic type")]
+    [DataRow("static readonly object G = new Endless();", "a generic type of the assembly, a function pointer or an array with too many dimensions, which may not load", DisplayName = "an endless generic type")]
     [DataRow("static readonly object G = new List<Shared>();", "List`1::.ctor", DisplayName = "in a list")]
     [DataRow("static readonly object G = new List<Shared[]>();", "List`1::.ctor", DisplayName = "in an array in a list")]
     [DataRow("static readonly object G = new List<A<int>>();", "List`1::.ctor", DisplayName = "an endless generic type in a list")]
     [DataRow("static readonly Func<Mixed, int> G = x => 1;", "O/<>c::<>9", DisplayName = "in a delegate type")]
     [DataRow("static readonly Of G = x => 1;", "O/<>c::<>9", DisplayName = "in a delegate type of the assembly")]
+    [DataRow("static readonly object G = new Asks(null);", "and Asks::.ctor needs Shared, a type that may not load", DisplayName = "the type of a parameter")]
+    [DataRow("static readonly object G = new Passes();", "and Asks::.ctor needs Shared, a type that may not load", DisplayName = "the type of a parameter of the base class")]
+    [DataRow("static readonly object G = new Writes();", "Writes::.ctor does more than fill the new object", DisplayName = "the type of a field that is written")]
+    [DataRow("static readonly Shared G = null;", "use stsfld", DisplayName = "the type of a static field that is written")]
+    [DataRow("static readonly object G = new Declares();", null, DisplayName = "the type of a field that nobody writes")]
+    [DataRow("static readonly object G = new List<(Large, Large, Large, Large, Large, Large, Large)[]>();", "List`1::.ctor", DisplayName = "a large tuple in an array")]
+    [DataRow("static readonly object G = new List<int[,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,]>();", "List`1::.ctor", DisplayName = "an array with 33 dimensions")]
+    [DataRow("static readonly object G = new List<int[,,]>(); static (Pair, long) H;", null, DisplayName = "an array with 3 dimensions and a tuple")]
+    [DataRow("static readonly object G = new OfLocked();", "Locked, a type that may not load", DisplayName = "a synchronized method in a struct")]
+    [DataRow("static readonly object G = new Odd();", "Odd, a type that may not load", DisplayName = "a method the runtime would have to write")]
     [DataRow("static Mixed G;", "Mixed, a type that may not load", DisplayName = "in a static field nobody sets")]
     [DataRow("static Huge? G;", "Huge, a type that may not load", DisplayName = "in a nullable static field")]
     [DataRow("static readonly object G = new Ends();", "Ends has a finalizer, which runs at some time", DisplayName = "a finalizer")]

@@ -13,9 +13,13 @@ public static partial class ProgramExtractor
 
     private sealed class MentionProvider : ISignatureTypeProvider<Mention, object?>
     {
+        /// <summary>The runtime loads no array with more.</summary>
+        private const int MostDimensions = 32;
+
         private static Mention Plain(bool isValue, bool isOpen = false, params ImmutableArray<Mention> parts) => new(isValue, default, isOpen, parts);
 
-        public Mention GetPrimitiveType(PrimitiveTypeCode typeCode) => Plain(typeCode is not (PrimitiveTypeCode.Object or PrimitiveTypeCode.String));
+        // A number is as small as a reference, and it needs no other type.
+        public Mention GetPrimitiveType(PrimitiveTypeCode typeCode) => Plain(typeCode == PrimitiveTypeCode.TypedReference);
         public Mention GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => new(rawTypeKind == (byte)SignatureTypeKind.ValueType, handle, false, []);
         public Mention GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind) => Plain(rawTypeKind == (byte)SignatureTypeKind.ValueType);
         public Mention GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind) => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
@@ -23,7 +27,7 @@ public static partial class ProgramExtractor
         /// <summary>Instances of a generic type of the assembly can need ever new ones of each other; such a type does not load.</summary>
         public Mention GetGenericInstantiation(Mention genericType, ImmutableArray<Mention> typeArguments) => Plain(genericType.IsValue, genericType.IsOpen || !genericType.Own.IsNil, typeArguments);
         public Mention GetSZArrayType(Mention elementType) => Plain(false, parts: [elementType]);
-        public Mention GetArrayType(Mention elementType, ArrayShape shape) => Plain(false, parts: [elementType]);
+        public Mention GetArrayType(Mention elementType, ArrayShape shape) => Plain(false, shape.Rank > MostDimensions, [elementType]);
         public Mention GetByReferenceType(Mention elementType) => Plain(true, parts: [elementType]);
         public Mention GetPointerType(Mention elementType) => Plain(true, parts: [elementType]);
         public Mention GetFunctionPointerType(MethodSignature<Mention> signature) => Plain(true, true);
@@ -52,8 +56,10 @@ public static partial class ProgramExtractor
     {
         private static readonly MentionProvider Mentions = new();
 
-        /// <summary>As much as a type may hold, counted in fields. Far from the limits of the runtime, and more than handwritten types have.</summary>
-        private const int MostFields = 10_000;
+        /// <summary>
+        /// The bytes an object or a value may take here at most. The runtime makes no array whose entries are larger than 64 KB, and has a much higher limit for fields.
+        /// </summary>
+        private const int MostBytes = 32_000;
 
         private readonly Dictionary<TypeDefinitionHandle, string?> loads = [];
 
@@ -68,7 +74,12 @@ public static partial class ProgramExtractor
             {
                 if (mention.IsOpen)
                 {
-                    return "a generic type of the assembly or a function pointer, which may not load";
+                    return "a generic type of the assembly, a function pointer or an array with too many dimensions, which may not load";
+                }
+
+                if (mention.IsValue && mention.Own.IsNil && Bytes(mention, 0) > MostBytes)
+                {
+                    return "a type that may be too large to load";
                 }
 
                 foreach (var part in mention.Parts)
@@ -94,7 +105,7 @@ public static partial class ProgramExtractor
         private bool IsLoadable(TypeDefinitionHandle handle, Queue<Mention> open)
         {
             var type = md.GetTypeDefinition(handle);
-            if (type.GetGenericParameters().Count > 0 || Fields(handle, 0) > MostFields
+            if (type.GetGenericParameters().Count > 0 || Bytes(handle, 0) > MostBytes || type.GetMethods().Any(m => !IsOrdinary(md.GetMethodDefinition(m), handle))
                 || ((type.Attributes & TypeAttributes.Abstract) == 0 && type.GetMethods().Any(m => (md.GetMethodDefinition(m).Attributes & MethodAttributes.Abstract) != 0)))
             {
                 return false;
@@ -130,25 +141,51 @@ public static partial class ProgramExtractor
             return true;
         }
 
-        /// <summary>How many fields an object or a value of the type has, with those of the structs in it; more than <see cref="MostFields"/> if its layout is none of its own.</summary>
-        private int Fields(TypeDefinitionHandle handle, int depth)
+        /// <summary>Whether the runtime accepts the flags of the method (ECMA-335 II.23.1.11); with others it does not load the type. Those of a delegate are its own.</summary>
+        private bool IsOrdinary(MethodDefinition method, TypeDefinitionHandle type)
+            => kinds.IsDelegate(type) || ((method.ImplAttributes & (MethodImplAttributes.CodeTypeMask | MethodImplAttributes.Unmanaged)) == 0
+                && !(kinds.IsValueType(type) && (method.ImplAttributes & MethodImplAttributes.Synchronized) != 0));
+
+        /// <summary>At least as many bytes as a value of the type, or a reference to an object of it, takes.</summary>
+        private int Bytes(Mention type, int depth)
+        {
+            if (!type.IsValue)
+            {
+                return 8;
+            }
+
+            if (!type.Own.IsNil)
+            {
+                return Bytes(type.Own, depth + 1);
+            }
+
+            // 64 is a Vector512, the largest struct of .NET without type arguments in it; an InlineArray16 holds its argument 16 times.
+            var count = 64L;
+            foreach (var part in type.Parts)
+            {
+                count += 16L * (depth > 20 ? MostBytes : Bytes(part, depth + 1));
+            }
+
+            return (int)Math.Min(count, MostBytes + 1);
+        }
+
+        /// <summary>At least as many bytes as the fields of the type take; more than <see cref="MostBytes"/> if its layout is none of its own.</summary>
+        private int Bytes(TypeDefinitionHandle handle, int depth)
         {
             var type = md.GetTypeDefinition(handle);
             var size = type.GetLayout().Size;
-            if (depth > 20 || size > MostFields || !MetadataFlags.HasPlainLayout((int)type.Attributes) || type.GetCustomAttributes().Any(a => kinds.IsNamed(md.GetCustomAttribute(a), "System.Runtime.CompilerServices.InlineArrayAttribute")))
+            if (depth > 20 || size > MostBytes || !MetadataFlags.HasPlainLayout((int)type.Attributes) || type.GetCustomAttributes().Any(a => kinds.IsNamed(md.GetCustomAttribute(a), "System.Runtime.CompilerServices.InlineArrayAttribute")))
             {
-                return MostFields + 1;
+                return MostBytes + 1;
             }
 
             var count = Math.Max(size, 1);
             foreach (var field in type.GetFields().Select(md.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) == 0))
             {
-                var held = field.DecodeSignature(Mentions, null);
-                // 64 is more than any struct of .NET that C# lets stand in a field.
-                count += !held.IsValue ? 1 : held.Own.IsNil ? 64 : Fields(held.Own, depth + 1);
-                if (count > MostFields)
+                count += Bytes(field.DecodeSignature(Mentions, null), depth);
+                if (count > MostBytes)
                 {
-                    return count;
+                    return MostBytes + 1;
                 }
             }
 
