@@ -55,5 +55,6 @@ together with the code by the same author; a wrong idea shared by both stays pro
   ([ADR-09](ADR-09-reuse-of-proofs.md)).
 - `selvage init` of `1.0.1` cannot set up a project named `Selvage.*`: its package definition names the library twice, and Lean refuses it. This is
   corrected here; until a release contains the correction, `SelfVerification.props` copies a definition first.
-- After a release the reference is raised to it: `Directory.Packages.props`, then `dotnet restore --force-evaluate`, a Release build, and
+- After a release the version of this checkout is raised to the next one with the suffix `-dev`, so that no package made here carries a published number,
+  and the reference is raised to the release: `Directory.Packages.props`, then `dotnet restore --force-evaluate`, a Release build, and
   `selvage approve` where the build asks for it.

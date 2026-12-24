@@ -7,7 +7,7 @@ namespace Selvage.Frontend.Ir
     /// </summary>
     public static class IrJsonWriter
     {
-        public const string DocumentSchema = "selvage.contract-ir/1";
+        public const string DocumentSchema = IrRule.Schema;
 
         public static string Write(IReadOnlyList<IrRule> rules)
         {

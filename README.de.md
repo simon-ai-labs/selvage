@@ -33,7 +33,7 @@ Rumpf der Methode aus der Assembly, und Lean prueft einen Satz ueber genau diese
 Eingaben. Was die Instruktionen bedeuten, legt ein eigenes CIL-Modell in Lean fest; ausser .NET und
 Lean wird nichts gebraucht.
 
-Stand: Version `1.0.1`, ohne Pruefung durch Aussenstehende. Was nachgewiesen ist und was nicht, steht in
+Stand: veroeffentlicht ist Version `1.0.1`, dieser Checkout ist `1.0.2-dev`, ohne Pruefung durch Aussenstehende. Was nachgewiesen ist und was nicht, steht in
 [docs/claims.md](docs/claims.md) und [docs/status.md](docs/status.md).
 
 ## Installation
@@ -82,8 +82,8 @@ Die Regel steht in der Methode, in gewoehnlichem C#:
 | `Spec.Requires(bedingung)` | Vorbedingung ueber die Parameter sowie die Felder von `this` und von Parametern |
 | `Spec.Ensures((T r) => bedingung)` | Nachbedingung ueber Parameter, Rueckgabewert und deren Felder nach dem Aufruf; mehrere sind erlaubt |
 | `Spec.Ensures(() => bedingung)` | dasselbe fuer eine Methode ohne Rueckgabewert |
-| `Spec.Throws<TException>(bedingung)` (nicht im veroeffentlichten `1.0.0`) | gilt die Bedingung vor dem Aufruf, muss die Methode genau diese Ausnahme aus `System` werfen; gilt keine, muss sie zurueckkehren ([ADR-12](docs/adr/ADR-12-exceptions-and-loops.md)) |
-| `Spec.Invariant(() => bedingung)`, `Spec.Decreases(() => zahl)` (nicht im veroeffentlichten `1.0.0`) | am Anfang des Rumpfs einer `for`-, `while`- oder `do`-Schleife: was bei jeder Entscheidung ueber einen weiteren Durchlauf gilt, und eine Zahl, die dort nie negativ ist und mit jedem Durchlauf faellt. Sie helfen dem Beweis und gehoeren nicht zum Vertrag |
+| `Spec.Throws<TException>(bedingung)` (ab `1.0.1`) | gilt die Bedingung vor dem Aufruf, muss die Methode genau diese Ausnahme aus `System` werfen; gilt keine, muss sie zurueckkehren ([ADR-12](docs/adr/ADR-12-exceptions-and-loops.md)) |
+| `Spec.Invariant(() => bedingung)`, `Spec.Decreases(() => zahl)` (ab `1.0.1`) | am Anfang des Rumpfs einer `for`-, `while`- oder `do`-Schleife: was bei jeder Entscheidung ueber einen weiteren Durchlauf gilt, und eine Zahl, die dort nie negativ ist und mit jedem Durchlauf faellt. Sie helfen dem Beweis und gehoeren nicht zum Vertrag |
 | `Spec.Old(wert)` | nur in `Spec.Ensures`: die darin genannten Felder, wie sie vor dem Aufruf waren, zum Beispiel `Spec.Old(_balance)` |
 | `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` ist der Uebergang eines endlichen Ablaufs. `[Transition]` ergaenzt `[Verify]` nur; ohne `[Verify]` melden die Spec-Aufrufe `SEL1013` |
 | `Spec.State((int s) => ...)`, `Spec.Step(ausdruck)` | gueltige Zustaende und der gewollte Uebergang. `Spec.State` wirkt wie eine Vorbedingung: ueber die uebrigen Zustaende ist nichts bewiesen. Der Startzustand muss gueltig sein (`SEL1014`), und `Spec.Step` darf aus einem gueltigen Zustand nicht in einen ausgeschlossenen fuehren (`SEL1015`) |
@@ -139,7 +139,7 @@ laesst sich eine Kopie mit dem Zustand vor dem Aufruf vergleichen. `SameLines` v
 Zeile zwei Arrays beliebiger Laenge; die Schleife ist bewiesen ([ADR-10](docs/adr/ADR-10-arrays-and-loops.md)). `Manifests` zeigt dasselbe fuer
 `List<T>`: mit Index, mit `SequenceEqual` und dem uebergebenen Vergleicher, und mit `Spec.SameValuesInAnyOrder` in beliebiger Reihenfolge
 ([ADR-14](docs/adr/ADR-14-lists-comparers-any-order.md)). Das Sortieren wird nur zur Laufzeit getestet. [Grenzen und Bauanleitung](docs/structural-comparison.md).
-Das veroeffentlichte Paket 1.0.0 enthaelt diese Erweiterung nicht.
+Das veroeffentlichte Paket enthaelt diese Erweiterung ab `1.0.1`.
 
 **Vier allgemeine Beweisverfahren.** Selvage waehlt nach Signatur und Rumpf, nie nach Namen:
 

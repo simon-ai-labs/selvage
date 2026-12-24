@@ -106,13 +106,13 @@ public static partial class CatalogLoader
         RespectRequiredConstructorParameters = true,
     };
 
-    [GeneratedRegex("^[A-Z][A-Z0-9]{0,15}$")]
+    [GeneratedRegex("^[A-Z][A-Z0-9]{0,15}\\z")]
     private static partial Regex RuleIdPattern();
 
-    [GeneratedRegex("^[0-9a-f]{64}$")]
+    [GeneratedRegex("^[0-9a-f]{64}\\z")]
     private static partial Regex Sha256Pattern();
 
-    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")]
+    [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\z")]
     private static partial Regex LeanNamePattern();
 
     public static CatalogLoadResult Load(string json)

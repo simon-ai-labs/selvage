@@ -32,7 +32,7 @@ public sealed class AutoProofTests
     }
 
     [TestMethod]
-    public void BooleanSignaturesAreEnumeratedFromOneToSixParameters()
+    public void BooleanSignaturesAreEnumeratedUpToTheMostParametersARuleCanHave()
     {
         var one = For("public static bool M(bool a) => !a;");
         Assert.AreEqual("bool-cases", one.Strategy);
@@ -42,10 +42,11 @@ public sealed class AutoProofTests
         Assert.Contains("  cases p0 <;>\n    first\n    | (exfalso; revert pre; decide +kernel)\n", one.Proof);
         Assert.Contains("    | exact Cil.checkAt_sound (fuel := Extracted.bound) (by decide +kernel) pre\n", one.Proof);
 
-        var six = For("public static bool M(bool a, bool b, bool c, bool d, bool e, bool f) => a;");
-        Assert.AreEqual("bool-cases", six.Strategy);
-        Assert.Contains("cases p0 <;> cases p1 <;> cases p2 <;> cases p3 <;> cases p4 <;> cases p5 <;>\n", six.Proof);
-        Assert.Contains("[.bool, .bool, .bool, .bool, .bool, .bool]", six.Proof);
+        var five = For("public static bool M(bool a, bool b, bool c, bool d, bool e) => a;");
+        Assert.AreEqual("bool-cases", five.Strategy);
+        Assert.Contains("cases p0 <;> cases p1 <;> cases p2 <;> cases p3 <;> cases p4 <;>\n", five.Proof);
+        Assert.Contains("[.bool, .bool, .bool, .bool, .bool]", five.Proof);
+        Assert.IsNull(Try("public static bool M(bool a, bool b, bool c, bool d, bool e, bool f) => a;"));
     }
 
     [TestMethod]

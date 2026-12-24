@@ -209,6 +209,9 @@ namespace Selvage.Frontend.Binding
     /// </summary>
     public static class AttributeContracts
     {
+        /// <summary>The most parameters a method with a rule can have.</summary>
+        public const int MaxParameters = 5;
+
         private const string Contracts = "Selvage.Contracts";
 
         public static Lowering Lower(Compilation compilation, System.Action<Diagnostic> report, CancellationToken cancellationToken = default)
@@ -389,7 +392,7 @@ namespace Selvage.Frontend.Binding
             {
                 problem = noClass;
             }
-            else if (method.Parameters.Length > 5)
+            else if (method.Parameters.Length > MaxParameters)
             {
                 problem = "it has " + method.Parameters.Length.ToString(CultureInfo.InvariantCulture) + " parameters; a rule supports at most five";
             }

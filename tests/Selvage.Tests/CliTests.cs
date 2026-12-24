@@ -42,20 +42,28 @@ public sealed class AssemblyInspectorShapeTests
     private static string _directory = "";
     private static AssemblyFacts _shapes = null!;
 
-    public static string ShapesPath => Path.Combine(_directory, "Shapes.dll");
+    private static string ShapesPath => Path.Combine(_directory, "Shapes.dll");
 
     [ClassInitialize]
     public static void CompileSubjects(TestContext context)
     {
         _directory = Directory.CreateTempSubdirectory("selvage-shapes").FullName;
-        var dependency = TestAssemblies.Compile("ProbeDep", DependencySource);
-        File.WriteAllBytes(Path.Combine(_directory, "ProbeDep.dll"), dependency);
-        File.WriteAllBytes(ShapesPath, TestAssemblies.Compile("Shapes", ShapesSource, references: dependency));
+        WriteSubjects(_directory);
         _shapes = AssemblyInspector.Inspect(ShapesPath);
     }
 
     [ClassCleanup]
     public static void RemoveSubjects() => Directory.Delete(_directory, recursive: true);
+
+    /// <summary>Writes the assembly under test and its dependency; returns the path of the first.</summary>
+    internal static string WriteSubjects(string directory)
+    {
+        var dependency = TestAssemblies.Compile("ProbeDep", DependencySource);
+        File.WriteAllBytes(Path.Combine(directory, "ProbeDep.dll"), dependency);
+        var shapes = Path.Combine(directory, "Shapes.dll");
+        File.WriteAllBytes(shapes, TestAssemblies.Compile("Shapes", ShapesSource, references: dependency));
+        return shapes;
+    }
 
     private static MethodFact Method(string name) => _shapes.Methods.Single(m => m.Signature.Contains("::" + name + "(", StringComparison.Ordinal));
 
@@ -792,10 +800,12 @@ public sealed class CommandLineTests
     [TestMethod]
     public void InspectListsInstanceMethodsButNeitherConstructorsNorBodylessMethods()
     {
-        var run = ProcessState.Run("inspect", AssemblyInspectorShapeTests.ShapesPath);
+        using var directory = new TempDirectory();
+        var shapes = AssemblyInspectorShapeTests.WriteSubjects(directory.Path);
+        var run = ProcessState.Run("inspect", shapes);
         Assert.AreEqual(0, run.Exit, run.Error);
         StringAssert.Contains(run.Out, "System.Int32 Global::Zero()");
-        var dependency = Path.Combine(Path.GetDirectoryName(AssemblyInspectorShapeTests.ShapesPath)!, "ProbeDep.dll");
+        var dependency = Path.Combine(directory.Path, "ProbeDep.dll");
         StringAssert.Contains(run.Out.ReplaceLineEndings("\n"), "Reference  ProbeDep.dll " + Hashing.Sha256File(dependency) + "\n");
         StringAssert.Contains(run.Out, "::Instance(");
         Assert.IsFalse(run.Out.Contains("::NoBody(", StringComparison.Ordinal));
@@ -822,7 +832,8 @@ public sealed class CommandLineTests
         Assert.AreEqual("SEL4005: The method 'System.Int64 Invoice.Amounts::Missing()' does not exist in Invoice.\n", missing.Error.ReplaceLineEndings("\n"));
         Assert.AreEqual("", missing.Out);
 
-        var shapes = AssemblyInspectorShapeTests.ShapesPath;
+        using var directory = new TempDirectory();
+        var shapes = AssemblyInspectorShapeTests.WriteSubjects(directory.Path);
         StringAssert.StartsWith(ProcessState.Run("inspect", shapes, "--method", "System.Void Shapes.Kinds`1::Same(System.Int32)").Error, "SEL4006: ");
         Assert.AreEqual(0, ProcessState.Run("inspect", shapes, "--method", "System.Int32 Shapes.Kinds`1::Instance()").Exit);
         var signature = AssemblyInspector.Inspect(shapes).Methods.Single(m => m.Signature.Contains("::NoBody(", StringComparison.Ordinal)).Signature;
