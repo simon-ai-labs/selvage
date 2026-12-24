@@ -45,7 +45,7 @@ it accepts 140 and refuses 728. A constructor cannot carry a rule. Marking the o
 be let through (AGENTS.md, section 3). The reasons are limits of Selvage: strings that are put together, most type tests and
 static fields, generic methods, interfaces, and calls into other assemblies such as Roslyn.
 
-**What the extraction accepts and still has no rule** stands in `SelfVerificationTests` with the reason. Methods of a struct and constructors cannot carry one. Some take lists of any
+**What the extraction accepts and still has no rule** stands in `SelfVerificationTests` with the reason. Instance members of a struct and constructors cannot carry one; the static getters of `ProgramKind` get theirs after the next release ([issue 111](https://github.com/simon-ai-labs/selvage/issues/111)), because the published `1.1.0` still refuses them, and its three static methods get theirs together with them. Some take lists of any
 objects or structs of .NET. Some only return a field or a constant, so a rule would repeat the body. Two were tried with `1.1.0` and are not proven: `IrField.Equals`, whose proof becomes too large
 for the prover, and `IrTarget.Returns`, whose proof about the exception stays open.
 

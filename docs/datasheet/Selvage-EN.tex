@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{24\,Dec\,2026, revision 13}
+\docdate{24\,Dec\,2026, revision 14}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -58,7 +58,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-This document describes version \code{1.1.0}, except for one correction made after it: \code{1.1.0} can report a false rule as proven if the method uses a struct with \code{[ExtendedLayout]} (see \repodoc{status.md}). Selvage has no \term{review by an outside party}. The document states what is
+This document describes the current state, which is ahead of the published version \code{1.1.0}. New after it is a rule at a static getter. Corrected after it is an error: \code{1.1.0} can report a false rule as proven if the method uses a struct with \code{[ExtendedLayout]} (see \repodoc{status.md}). Selvage has no \term{review by an outside party}. The document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
@@ -357,7 +357,8 @@ that can change the number are not allowed; a clause that divides by zero counts
 constant that rule and code share changes in both at once.
 
 A method has at most five parameters. A static method on values has at least one and is at least
-\code{internal}. Types are \code{bool}, the integer types from \code{sbyte} to \code{ulong}, enums over them, also of
+\code{internal}; a static getter has none. A static method or getter of a struct can carry a rule, an instance member of a struct or a member of a
+\code{ref struct} cannot (\code{SEL1009}). Types are \code{bool}, the integer types from \code{sbyte} to \code{ulong}, enums over them, also of
 another assembly that is delivered with it, \code{Nullable<T>} of these, \code{string} as a value that is compared and measured, and classes and structs of the assembly.
 
 The analyzer reports what it cannot bind, at the position in the expression:
@@ -431,7 +432,7 @@ the build exactly like a refuted one.
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (32), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+(six), \code{samples/Programs} (33), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================

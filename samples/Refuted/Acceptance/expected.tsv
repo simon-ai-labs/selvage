@@ -94,6 +94,7 @@ Programs	System.Int32 Programs.Hall::Release(System.Int32)	proven	-	-
 Programs	System.Int32 Programs.Fees::Capped(System.Int32)	proven	-	-
 Programs	System.Int32 Programs.Deliveries::Days(System.String)	proven	-	-
 Programs	System.Boolean Programs.Deliveries::IsCode(System.String)	proven	-	-
+Programs	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -200,3 +201,4 @@ Refuted	System.Int32 Programs.Hall::Release(System.Int32)	refuted	Seats.cs:70	th
 Refuted	System.Int32 Programs.Fees::Capped(System.Int32)	refuted	Fees.cs:21	units = 1073741823
 Refuted	System.Int32 Programs.Deliveries::Days(System.String)	refuted	Deliveries.cs:15	service = "freight"
 Refuted	System.Boolean Programs.Deliveries::IsCode(System.String)	refuted	Deliveries.cs:41	code = "PPPPPPPPP"
+Refuted	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	refuted	Weights.cs:17	goods = new, goods.Grams = 0, goods.Fragile = false, boxes = 2
