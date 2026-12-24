@@ -101,7 +101,8 @@ public static class ProgramExtractor
         public (ProgramImage Image, Dictionary<FieldName, int> Named) Read(int entry, List<FieldName> named)
         {
             // The first type definition is always the module itself (ECMA-335 II.22.37).
-            if (Initializer(md.GetTypeDefinition(MetadataTokens.TypeDefinitionHandle(1))) is not null)
+            var module = md.GetTypeDefinition(MetadataTokens.TypeDefinitionHandle(1));
+            if (MetadataFlags.InitializesFirst((int)module.Attributes, isModule: true) && Initializer(module) is not null)
             {
                 throw new Refused("The assembly has a module initializer; it runs before the method and can throw.");
             }
@@ -217,7 +218,7 @@ public static class ProgramExtractor
                 caught[named] = Caught(named, name);
             }
 
-            var isVirtual = !isStatic && (definition.Attributes & (MethodAttributes.Virtual | MethodAttributes.Final)) == MethodAttributes.Virtual && !type.IsSealed;
+            var isVirtual = MetadataFlags.IsOverridable((int)definition.Attributes, type.IsSealed);
             var method = new ProgramMethod(token, owner, isStatic, isVirtual, isStatic ? signature.ParameterTypes : [ProgramKind.Of(owner), .. signature.ParameterTypes],
                 Returned(signature), localsToken, locals, body, code, name);
             // In the model a method of a struct without a result is its constructor. Any other one could only change the struct or nothing.
@@ -621,20 +622,19 @@ public static class ProgramExtractor
         /// </summary>
         private void RequireAccess(ProgramInstruction i, TypeDefinitionHandle from, string name)
         {
-            if (i.Op is not (ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj or ProgramOp.Ldftn or ProgramOp.Ldfld or ProgramOp.Ldflda or ProgramOp.Stfld or ProgramOp.Ldsfld or ProgramOp.Stsfld))
+            if (!MetadataFlags.UsesMember(i.Op))
             {
                 return;
             }
 
-            // The bits for a method (II.23.1.10) and for a field (II.23.1.5) mean the same.
             var handle = MetadataTokens.EntityHandle((int)i.Operand);
-            var (owner, access, member) = handle.Kind switch
+            var (owner, attributes, member) = handle.Kind switch
             {
-                HandleKind.MethodDefinition when md.GetMethodDefinition((MethodDefinitionHandle)handle) is var m => (m.GetDeclaringType(), m.Attributes & MethodAttributes.MemberAccessMask, m.Name),
-                HandleKind.FieldDefinition when md.GetFieldDefinition((FieldDefinitionHandle)handle) is var f => (f.GetDeclaringType(), (MethodAttributes)(f.Attributes & FieldAttributes.FieldAccessMask), f.Name),
+                HandleKind.MethodDefinition when md.GetMethodDefinition((MethodDefinitionHandle)handle) is var m => (m.GetDeclaringType(), (int)m.Attributes, m.Name),
+                HandleKind.FieldDefinition when md.GetFieldDefinition((FieldDefinitionHandle)handle) is var f => (f.GetDeclaringType(), (int)f.Attributes, f.Name),
                 _ => default,
             };
-            if (!owner.IsNil && !(IsVisible(owner, from) && Reaches(access, owner, from)))
+            if (!owner.IsNil && !(IsVisible(owner, from) && Reaches(MetadataFlags.OfMember(attributes), owner, from)))
             {
                 throw new Refused($"{name} has no access to {kinds.NameOf(owner)}::{md.GetString(member)} (IL offset {i.Offset}); the runtime throws there.");
             }
@@ -645,13 +645,7 @@ public static class ProgramExtractor
         {
             for (var at = type; md.GetTypeDefinition(at).GetDeclaringType() is { IsNil: false } outer; at = outer)
             {
-                var access = (md.GetTypeDefinition(at).Attributes & TypeAttributes.VisibilityMask) switch
-                {
-                    TypeAttributes.NestedPrivate => MethodAttributes.Private,
-                    TypeAttributes.NestedFamily or TypeAttributes.NestedFamANDAssem => MethodAttributes.Family,
-                    _ => MethodAttributes.Public,
-                };
-                if (!Reaches(access, outer, from))
+                if (!Reaches(MetadataFlags.OfNestedType((int)md.GetTypeDefinition(at).Attributes), outer, from))
                 {
                     return false;
                 }
@@ -661,16 +655,17 @@ public static class ProgramExtractor
         }
 
         /// <summary>Access within one assembly: a private member from its type and those nested in it, a protected one also from derived types.</summary>
-        private bool Reaches(MethodAttributes access, TypeDefinitionHandle owner, TypeDefinitionHandle from)
+        private bool Reaches(AccessScope scope, TypeDefinitionHandle owner, TypeDefinitionHandle from)
         {
-            if (access is not (MethodAttributes.Private or MethodAttributes.Family or MethodAttributes.FamANDAssem))
+            if (MetadataFlags.Reaches(scope, same: false, derives: false))
             {
                 return true;
             }
 
             for (var at = from; !at.IsNil; at = md.GetTypeDefinition(at).GetDeclaringType())
             {
-                if (at == owner || (access != MethodAttributes.Private && Derives(at, owner)))
+                // The base classes are read only where they count.
+                if (MetadataFlags.Reaches(scope, at == owner, derives: false) || (MetadataFlags.Reaches(scope, same: false, derives: true) && Derives(at, owner)))
                 {
                     return true;
                 }
@@ -726,7 +721,7 @@ public static class ProgramExtractor
         /// <summary>Without beforefieldinit the runtime runs it before a constructor or a static method, otherwise only before an access to a static field.</summary>
         private void RefuseInitializer(TypeDefinition type, string name)
         {
-            if ((type.Attributes & TypeAttributes.BeforeFieldInit) == 0 && Initializer(type) is not null)
+            if (MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) && Initializer(type) is not null)
             {
                 throw new Refused($"{name} has a static constructor; it can run before the method and can throw.");
             }
@@ -765,7 +760,7 @@ public static class ProgramExtractor
                 }
 
                 // Two fields of such a class can share their bytes.
-                if (!HasPlainLayout(type))
+                if (!MetadataFlags.HasPlainLayout((int)type.Attributes))
                 {
                     throw new Refused($"The fields of {name} have an explicit or extended layout; that is outside the profile.");
                 }
@@ -852,7 +847,7 @@ public static class ProgramExtractor
                 foreach (var method in definition.GetMethods())
                 {
                     var called = md.GetMethodDefinition(method);
-                    if (md.StringComparer.Equals(called.Name, "Dispose") && (called.Attributes & (MethodAttributes.Virtual | MethodAttributes.MemberAccessMask)) == (MethodAttributes.Virtual | MethodAttributes.Public)
+                    if (md.StringComparer.Equals(called.Name, "Dispose") && MetadataFlags.IsPublicVirtual((int)called.Attributes)
                         && called.GetGenericParameters().Count == 0 && called.DecodeSignature(kinds, []) is { ParameterTypes.Length: 0 } signature && Returned(signature) is null)
                     {
                         var slot = MetadataTokens.GetToken(method);
@@ -961,8 +956,7 @@ public static class ProgramExtractor
         /// </summary>
         private bool Constant(int token, FieldDefinition field, TypeDefinition type, string name)
         {
-            const FieldAttributes Readonly = FieldAttributes.Static | FieldAttributes.InitOnly;
-            if ((field.Attributes & (Readonly | FieldAttributes.HasFieldRVA)) != Readonly || (type.Attributes & TypeAttributes.BeforeFieldInit) == 0 || type.GetGenericParameters().Count > 0
+            if (!MetadataFlags.IsStaticReadonly((int)field.Attributes) || MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) || type.GetGenericParameters().Count > 0
                 || field.GetCustomAttributes().Any(a => kinds.IsThreadStatic(md.GetCustomAttribute(a))) || Initializer(type) is not { } initializer || Stores(token) is not [_])
             {
                 return false;
@@ -1037,8 +1031,8 @@ public static class ProgramExtractor
                 return;
             }
 
-            if ((type.Attributes & TypeAttributes.VisibilityMask) != TypeAttributes.NestedPrivate || !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal)
-                || (type.Attributes & TypeAttributes.BeforeFieldInit) == 0)
+            if (MetadataFlags.OfNestedType((int)type.Attributes) != AccessScope.Type || !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal)
+                || MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false))
             {
                 throw refused;
             }
@@ -1138,12 +1132,6 @@ public static class ProgramExtractor
         }
     }
 
-    /// <summary>
-    /// Whether every field of the type has bytes of its own: automatic or sequential layout (ECMA-335 II.23.1.15). With an explicit layout two fields can share
-    /// their bytes, and with the extended layout of .NET 11 (both bits) all of them can (<c>CUnion</c>); the model knows neither.
-    /// </summary>
-    private static bool HasPlainLayout(TypeDefinition type) => (type.Attributes & TypeAttributes.LayoutMask) is TypeAttributes.AutoLayout or TypeAttributes.SequentialLayout;
-
     /// <summary>Types as the model sees them. The context holds the type arguments of a generic delegate.</summary>
     private sealed class KindProvider(MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, bool texts) : ISignatureTypeProvider<ProgramKind, ImmutableArray<ProgramKind>>
     {
@@ -1205,7 +1193,7 @@ public static class ProgramExtractor
             }
 
             var type = md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(token));
-            return BaseName(type) == "System.ValueType" && type.GetGenericParameters().Count == 0 && HasPlainLayout(type)
+            return BaseName(type) == "System.ValueType" && type.GetGenericParameters().Count == 0 && MetadataFlags.HasPlainLayout((int)type.Attributes)
                 && !type.GetMethods().Any(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, ".cctor"));
         }
 

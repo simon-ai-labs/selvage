@@ -84,13 +84,14 @@ public static class CilExtractor
     {
         bool HasInitializer(TypeDefinition type) => type.GetMethods().Any(h => md.StringComparer.Equals(md.GetMethodDefinition(h).Name, ".cctor"));
         var declaring = md.GetTypeDefinition(method.GetDeclaringType());
-        if ((declaring.Attributes & TypeAttributes.BeforeFieldInit) == 0 && HasInitializer(declaring))
+        if (MetadataFlags.InitializesFirst((int)declaring.Attributes, isModule: false) && HasInitializer(declaring))
         {
             return "The type has a static constructor; it runs before the method and can throw.";
         }
 
         // The first type definition is always the module itself (ECMA-335 II.22.37).
-        return HasInitializer(md.GetTypeDefinition(MetadataTokens.TypeDefinitionHandle(1)))
+        var module = md.GetTypeDefinition(MetadataTokens.TypeDefinitionHandle(1));
+        return MetadataFlags.InitializesFirst((int)module.Attributes, isModule: true) && HasInitializer(module)
             ? "The assembly has a module initializer; it runs before the method and can throw."
             : null;
     }
