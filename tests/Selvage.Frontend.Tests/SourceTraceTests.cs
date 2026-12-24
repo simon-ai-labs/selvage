@@ -896,4 +896,34 @@ public sealed class SourceTraceTests
         Assert.AreEqual("High (1)", Trace(source, "Offers", "Named").DisplayArgument(0, "1"));
         Assert.AreEqual("null", Trace(source, "Offers", "Named").DisplayResult("null"));
     }
+
+    [TestMethod]
+    public void StringIsComparedByItsText()
+    {
+        const string source = """
+            public static class Texts
+            {
+                public static int Level(string a) { switch (a) { case "high": return 1; case "low": return 2; case null: return 3; default: return 4; } }
+                public static int Asked(string a) { if (string.IsNullOrEmpty(a)) { return 1; } if (a.Equals("x")) { return 2; } if (string.Equals(a, "y")) { return 3; } if (a != "z") { return 4; } return 5; }
+                public static int Other(string a) { if ((a ?? "none") == "none") { return 1; } return 2; }
+                public static int Joined(string a) { if (a + "x" == "yx") { return 1; } return 2; }
+                public static int Extended(string a) { a += "x"; if (a == "yx") { return 1; } return 2; }
+                public static int Missing(string a) { if (a.Equals("x")) { return 1; } return 2; }
+            }
+            """;
+        static string? Leaves(string method, string? text) => Trace(source, "Texts", method)
+            .Leaves([text is null ? null : new IrObject(0, "System.String") { Fields = { [IrText.Field] = IrValue.Of(IrType.Int64, IrText.Number(text)) } }], true)?.Text;
+        foreach (var (method, text, expected) in new (string, string?, int)[]
+        {
+            ("Level", "high", 1), ("Level", "low", 2), ("Level", null, 3), ("Level", "High", 4),
+            ("Asked", null, 1), ("Asked", "", 1), ("Asked", "x", 2), ("Asked", "y", 3), ("Asked", "a", 4), ("Asked", "z", 5), ("Other", null, 1), ("Other", "none", 1), ("Other", "x", 2),
+        })
+        {
+            Assert.AreEqual($"return {expected};", Leaves(method, text), $"{method}({text})");
+        }
+
+        Assert.IsNull(Leaves("Joined", "y"), "The number of a string that is put together is not known.");
+        Assert.IsNull(Leaves("Extended", "y"));
+        Assert.IsNull(Leaves("Missing", null));
+    }
 }

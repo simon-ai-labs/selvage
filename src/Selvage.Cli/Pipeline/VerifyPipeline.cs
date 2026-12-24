@@ -743,7 +743,7 @@ public static class VerifyPipeline
         inputs.Sources.TryGetValue(rule.Id, out var source);
         if (!isContract)
         {
-            if (ProgramExtractor.Extract(image, Token(resolution.Subject), []).Unsupported is { } beyond)
+            if (ProgramExtractor.Extract(image, Token(resolution.Subject), [], texts: IrText.Number).Unsupported is { } beyond)
             {
                 return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: " + beyond);
             }

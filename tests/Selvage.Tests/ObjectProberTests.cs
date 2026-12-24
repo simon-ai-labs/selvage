@@ -65,6 +65,14 @@ public sealed class ObjectProberTests
             public sealed class Square : Shape { public int Edge; }
             public static class Asks { public static int Of(Shape shape) => shape is Square s ? s.Edge : -1; public static int Get(Shape shape) => shape.Area; }
             public sealed class Round : Shape { }
+            public sealed class Note
+            {
+                public string Text;
+                public void Set(string text) { Text = text; }
+                public void Mark() { Text = "done"; }
+                public static int Rank(string text) => text == "hi\"gh" ? 2 : 1;
+                public static string Named(string text) => text ?? "none";
+            }
             public sealed class Maybe
             {
                 public Mode? Mode;
@@ -85,13 +93,13 @@ public sealed class ObjectProberTests
     private static MethodInfo Method(string type, string name) => Loaded.GetType("N." + type)!.GetMethod(name)!;
 
     private static IrSlot Slot(Type type) => type == typeof(void) ? IrSlot.Void : type == typeof(long) ? IrSlot.Of(IrType.Int64) : type == typeof(int) ? IrSlot.Of(IrType.Int32)
-        : type == typeof(bool) ? IrSlot.Of(IrType.Bool) : type.IsArray ? IrSlot.Array(Slot(type.GetElementType()!)) : Nullable.GetUnderlyingType(type) is { } value ? IrSlot.Class($"System.Nullable`1<{value.FullName}>") : type.IsGenericType ? IrSlot.List(Slot(type.GetGenericArguments()[0])) : IrSlot.Class(type.FullName!);
+        : type == typeof(string) ? IrSlot.Class("System.String") : type == typeof(bool) ? IrSlot.Of(IrType.Bool) : type.IsArray ? IrSlot.Array(Slot(type.GetElementType()!)) : Nullable.GetUnderlyingType(type) is { } value ? IrSlot.Class($"System.Nullable`1<{value.FullName}>") : type.IsGenericType ? IrSlot.List(Slot(type.GetGenericArguments()[0])) : IrSlot.Class(type.FullName!);
 
     private static (IrRule Rule, ProgramImage Image) Rule(string type, string name, IrExpr? requires, IrExpr ensures, params IrObservation[] observed)
     {
         var method = Method(type, name);
         var target = new IrTarget("ProbeObjects", "N." + type, name, !method.IsStatic, method.GetParameters().Select(p => Slot(p.ParameterType)).ToList(), Slot(method.ReturnType));
-        var program = ProgramExtractor.Extract(Image, method.MetadataToken, observed.Concat(observed.SelectMany(o => o.Entries)).SelectMany(o => o.Places).SelectMany(p => p.Fields).Select(f => new FieldName(f.DeclaringType, f.Name)), loops: true);
+        var program = ProgramExtractor.Extract(Image, method.MetadataToken, observed.Concat(observed.SelectMany(o => o.Entries)).SelectMany(o => o.Places).SelectMany(p => p.Fields).Select(f => new FieldName(f.DeclaringType, f.Name)), loops: true, texts: IrText.Number);
         return (new IrRule("R", target, requires, ensures, observed), program.Image!);
     }
 
@@ -355,5 +363,31 @@ public sealed class ObjectProberTests
         Assert.AreEqual("1", Held(outputs[0], outputs[0].Objects[0].Fields["N.Maybe::Mode"]));
         Assert.AreEqual("null", outputs[1].Result);
         Assert.AreEqual("null", outputs[1].Objects[0].Fields["N.Maybe::Mode"]);
+    }
+
+    /* Strings (ADR-21) */
+
+    [TestMethod]
+    public void StringIsTriedWithTheTextsOfTheCodeAndShownAsText()
+    {
+        var isNull = IrExpr.Param(0, IrType.Bool);
+        var rule = Rule("Note", "Rank", null, IrExpr.Binary(IrOp.Ne, IrType.Bool, false, IrExpr.Result(IrType.Int32), IrExpr.Int32(2)), IrObservation.IsNull(At(0, true)), IrObservation.Value(At(0, true, IrText.Field), IrType.Int64));
+        CollectionAssert.AreEqual(new[] { "text = \"hi\\\"gh\"" }, Judge("Note", "Rank", rule, "text").Counterexample!.Args.ToArray());
+        Assert.IsNotNull(Judge("Note", "Rank", Rule("Note", "Rank", null, isNull, IrObservation.IsNull(At(0, true))), "text").Counterexample);
+
+        var named = Rule("Note", "Named", null, IrExpr.Param(0, IrType.Bool), IrObservation.IsNull(At(IrPlace.ResultRoot, false)));
+        var found = Judge("Note", "Named", named, "text").Counterexample!;
+        StringAssert.StartsWith(found.Actual, "\"");
+        Assert.AreEqual("text = " + found.Actual, found.Args[0], "The method returns what it was given.");
+    }
+
+    [TestMethod]
+    public void FieldWithAStringIsFilledAndReadByItsText()
+    {
+        var text = new IrField("N.Note", "Text");
+        var set = Rule("Note", "Set", null, IrExpr.Param(0, IrType.Bool), IrObservation.IsNull(At(0, false, text)));
+        StringAssert.StartsWith(string.Join(", ", Judge("Note", "Set", set, "this", "text").Counterexample!.Args), "this = new, this.Text = ");
+        var mark = Rule("Note", "Mark", null, IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(0, IrType.Bool)), IrObservation.IsNull(At(0, true, text)), IrObservation.Value(At(0, false, text, IrText.Field), IrType.Int64));
+        Assert.AreEqual("void, afterwards this.Text = \"done\"", Judge("Note", "Mark", mark, "this").Counterexample!.Actual);
     }
 }

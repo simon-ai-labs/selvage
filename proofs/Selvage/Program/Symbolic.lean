@@ -748,7 +748,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
     | some _, v :: s => isinstVC p.image params v t w fun v w => go next (v :: s) w
     | _, _ => .fail
   | .address _ => .fail
-  | .noValue | .target => go next (.null :: f.stack) w
+  | .noValue | .target | .nothing => go next (.null :: f.stack) w
   | .dropTarget => match f.stack with
     | _ :: s => go next s w
     | [] => .fail

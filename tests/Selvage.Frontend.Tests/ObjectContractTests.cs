@@ -21,7 +21,7 @@ public sealed class ObjectContractTests
         }
         public class Account : Owner
         {
-            internal long _balance; internal bool _closed; internal Mode _mode; internal Account _next; internal Coin _coin; internal string _name; internal int _small; internal int? _limit; internal Mode? _last; internal double? _rate; internal Point _point;
+            internal long _balance; internal bool _closed; internal Mode _mode; internal Account _next; internal Coin _coin; internal string _name; internal int _small; internal string _title; internal int? _limit; internal Mode? _last; internal double? _rate; internal Point _point;
             internal static long Count; internal const long Limit = 5;
             public long Balance { get; private set; }
             public long Plain => _balance;
@@ -79,6 +79,10 @@ public sealed class ObjectContractTests
     [DataRow("_coin != null", "IsNull arg0._coin")]
     [DataRow("other == this", "Same arg1@old arg0@old")]
     [DataRow("ReferenceEquals(other, _next)", "Same arg1@old arg0._next")]
+    [DataRow("_name == null", "IsNull arg0._name", "Value arg0._name.value Int64", DisplayName = "string and null")]
+    [DataRow("_name == \"x\"", "IsNull arg0._name", "Value arg0._name.value Int64", DisplayName = "string and literal")]
+    [DataRow("Spec.Old(_name) != _title", "IsNull arg0._name@old", "Value arg0._name.value@old Int64", "IsNull arg0._title", "Value arg0._title.value Int64", DisplayName = "two strings")]
+    [DataRow("string.IsNullOrEmpty(_name)", "IsNull arg0._name", "Value arg0._name.value Int64")]
     [DataRow("_limit == null", "IsNull arg0._limit", DisplayName = "empty Nullable")]
     [DataRow("_limit is not null", "IsNull arg0._limit")]
     [DataRow("_limit.HasValue", "IsNull arg0._limit", "Value arg0._limit.value Int32")]
@@ -128,7 +132,11 @@ public sealed class ObjectContractTests
     [DataRow("Spec.Ensures((long r) => new Account()._balance == 1L);", "new Account()", "SEL1002")]
     [DataRow("Spec.Ensures((long r) => Count == 1L);", "Count", "SEL1004", DisplayName = "static field")]
     [DataRow("Spec.Ensures((long r) => _coin == other._coin);", "_coin == other._coin", "SEL1010", DisplayName = "records by content")]
-    [DataRow("Spec.Ensures((long r) => _name == null);", "_name", "SEL1001", DisplayName = "string")]
+    [DataRow("Spec.Ensures((long r) => ReferenceEquals(_name, _title));", "_name", "SEL1001", DisplayName = "strings as objects")]
+    [DataRow("Spec.Ensures((long r) => string.Equals(_name, _title, StringComparison.OrdinalIgnoreCase));", "string.Equals(_name, _title, StringComparison.OrdinalIgnoreCase)", "SEL1002", DisplayName = "another comparison")]
+    [DataRow("Spec.Ensures((long r) => _name.Length == 3);", "_name.Length", "SEL1002", DisplayName = "length of a string")]
+    [DataRow("Spec.Ensures((long r) => _name + \"x\" == _title);", "_name + \"x\"", "SEL1001", DisplayName = "strings put together")]
+    [DataRow("Spec.Ensures((long r) => _name.Equals(_title));", "_name.Equals(_title)", "SEL1002", DisplayName = "Equals of a string that can be null")]
     [DataRow("Spec.Ensures((long r) => _rate == null);", "_rate", "SEL1001", DisplayName = "Nullable outside the profile")]
     [DataRow("Spec.Ensures((long r) => _limit.ToString() == null);", "_limit.ToString()", "SEL1002", DisplayName = "another method of Nullable")]
     [DataRow("Spec.Ensures((long r) => _point.X == 1);", "_point", "SEL1001", DisplayName = "struct")]
@@ -153,7 +161,7 @@ public sealed class ObjectContractTests
     [TestMethod]
     [DataRow("public long Pay(Point p)", "Bank.Point")]
     [DataRow("public long Pay(Func<long> p)", "System.Func<long>")]
-    [DataRow("public long Pay(string p)", "string")]
+    [DataRow("public long Pay(char p)", "char")]
     [DataRow("public long Pay(IDisposable p)", "System.IDisposable")]
     [DataRow("public long Pay(System.Collections.Generic.List<string> p)", "System.Collections.Generic.List<string>")]
     public void ParameterOfAnotherTypeIsReportedAtTheMethod(string head, string type)
@@ -339,5 +347,60 @@ public sealed class ObjectContractTests
         var diagnostic = ContractBinder.Bind(TestSources.Compile(source)).Diagnostics.Single();
         Assert.AreEqual("SEL1009", diagnostic.Id);
         StringAssert.Contains(diagnostic.GetMessage(), "double? is outside the profile");
+    }
+
+    /* Strings (ADR-21) */
+
+    [TestMethod]
+    [DataRow("a == b")]
+    [DataRow("a != b")]
+    [DataRow("a == \"x\" || b is null")]
+    [DataRow("null != b")]
+    [DataRow("string.Equals(a, b)")]
+    [DataRow("string.Equals(a, b, System.StringComparison.Ordinal)")]
+    [DataRow("string.IsNullOrEmpty(a)")]
+    [DataRow("(a ?? \"x\") == b")]
+    [DataRow("(a ?? b) == null")]
+    [DataRow("(b == null ? a : \"\") == a")]
+    public void ConditionOnStringsMeansWhatCSharpSays(string condition)
+    {
+        var rule = StringRule(condition);
+        using var image = new MemoryStream();
+        Assert.IsTrue(TestSources.Compile("public static class E { public static bool M(string a, string b) => " + condition + "; }").Emit(image).Success);
+        var evaluated = System.Reflection.Assembly.Load(image.ToArray()).GetType("E")!.GetMethod("M")!.CreateDelegate<Func<string?, string?, bool>>();
+        foreach (var a in new[] { null, "", "x", "y" })
+        {
+            foreach (var b in new[] { null, "", "x", "y" })
+            {
+                static object? Held(string? text) => text is null ? null : new IrObject(0, "System.String") { Fields = { [IrText.Field] = IrValue.Of(IrType.Int64, IrText.Number(text)) } };
+                var arguments = new List<object?> { Held(a), Held(b) };
+                var expected = evaluated(a, b);
+                foreach (var returned in new[] { expected, !expected })
+                {
+                    var result = IrValue.Of(returned);
+                    Assert.AreEqual(returned == expected, IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned(arguments, arguments, result).Read(rule), result).IsTrue, $"{condition} with a = {a ?? "null"}, b = {b ?? "null"}");
+                }
+            }
+        }
+    }
+
+    private static IrRule StringRule(string condition)
+    {
+        var bound = ContractBinder.Bind(TestSources.Compile("public static class T { [Selvage.Verify] public static bool M(string a, string b) { Selvage.Spec.Ensures((bool r) => r == (" + condition + ")); return true; } }"));
+        Assert.IsEmpty(bound.Diagnostics, TestSources.Show(bound.Diagnostics));
+        return bound.Rules.Single().Rule;
+    }
+
+    [TestMethod]
+    public void TextOfALiteralStandsInTheContractAndTwoTextsWithOneNumberAreNoticed()
+    {
+        var rule = StringRule("a == \"high\" || a == \"l\\u00f6w\"");
+        CollectionAssert.AreEqual(new[] { "high", "l\u00f6w" }, IrText.In(rule).ToArray());
+        StringAssert.Contains(IrJsonWriter.WriteRule(rule), "\"text\": \"l\\u00f6w\"");
+        // The first eight bytes of the SHA-256 of no byte are e3 b0 c4 42 98 fc 1c 14.
+        Assert.AreEqual(0x141CFC9842C4B0E3L, IrText.Number(""));
+        Assert.AreNotEqual(IrText.Number("a"), IrText.Number("\u6100"));
+        Assert.IsFalse(IrText.Collide(["a", "b", "a"], IrText.Number));
+        Assert.IsTrue(IrText.Collide(["a", "b"], _ => 1L));
     }
 }

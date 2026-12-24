@@ -341,7 +341,7 @@ instance : FromData Static := ⟨fun
   | .node ``Static.instance [c] => return .instance (← get c)
   | _ => none⟩
 instance : FromData Image := ⟨fun
-  | .node ``Image.mk [e, m, x, f, c, o, s, a] => return ⟨← get e, ← get m, ← get x, ← get f, ← get c, ← get o, ← get s, ← get a⟩
+  | .node ``Image.mk [e, m, x, f, c, o, s, a, t] => return ⟨← get e, ← get m, ← get x, ← get f, ← get c, ← get o, ← get s, ← get a, ← get t⟩
   | _ => none⟩
 
 instance : FromData Ty := ⟨fun

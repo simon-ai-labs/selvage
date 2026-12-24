@@ -686,10 +686,10 @@ internal static class Sources
         public static class Things
         {
             [Verify]
-            public static long Len(string s)
+            public static long Len(decimal s)
             {
                 Spec.Ensures((long r) => r >= 0L);
-                return s.Length;
+                return (long)s;
             }
 
             [Verify]

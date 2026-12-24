@@ -42,7 +42,7 @@ public sealed class ProgramModelTests
         public sealed class Square : Shape { public override long Area(int n) => checked((long)n + n); }
         public sealed class Bar(long width) : Shape { public override long Area(int n) => checked(width - n); }
         public delegate int Pick(int a, bool b);
-        public sealed class Slot { public int? N; public Tone? T; public long? Wide { get; set; } public byte? Small; public bool? Flag; }
+        public sealed class Slot { public string Text; public int? N; public Tone? T; public long? Wide { get; set; } public byte? Small; public bool? Flag; }
         """;
 
     private const string Methods = """
@@ -67,6 +67,20 @@ public sealed class ProgramModelTests
             public static int Virtual(int a) { Cell c = a switch { 0 => new Cell(), 1 => new Sub(), 2 => new Last(), 3 => new Hides(), _ => new Deep() }; return checked(c.Kind() * 1000 + c.Mixed(a) + c.Sum()); }
             public static int Hidden(bool b) { Hides h = b ? new Deep() : new Hides(); return h.Kind() - ((Cell)h).Kind(); }
             public static long Shapes(int a, bool b) { Shape s = b ? new Square() : new Bar(50L); return s.Double(a); }
+            static string Word(int a) { if (a == 0) return null; if (a == 1) return ""; if (a == 2) return "two"; if (a > 2) return "more"; return "less"; }
+            public static bool TextEqual(int a, int b) => Word(a) == Word(b);
+            public static bool TextDiffers(int a, int b) => Word(a) != Word(b);
+            public static bool TextEquals(int a, int b) => string.Equals(Word(a), Word(b));
+            public static bool TextOrdinal(int a, int b) => string.Equals(Word(a), Word(b), System.StringComparison.Ordinal);
+            public static bool TextOwnOrdinal(int a, int b) => Word(a).Equals(Word(b), System.StringComparison.Ordinal);
+            public static bool TextOwn(int a, int b) => Word(a).Equals(Word(b));
+            public static bool TextEmpty(int a) => string.IsNullOrEmpty(Word(a));
+            public static bool TextNull(int a) => Word(a) == null;
+            public static bool TextNotNull(int a) => Word(a) is not null;
+            public static int TextSwitch(int a) => Word(a) switch { "two" => 2, "more" => 1, null => 0, _ => 9 };
+            public static bool TextDefault(int a) => (Word(a) ?? "more") == "more";
+            public static int TextField(int a) { var s = new Slot { Text = Word(a) }; if (s.Text == "two") s.Text = "2"; return s.Text == "2" ? 1 : s.Text == null ? 2 : 3; }
+            public static int TextThrown(int a) { if (Word(a) == "less") throw new System.ArgumentException("less", nameof(a)); return 1; }
             static int? Maybe(int a, bool b) => b ? a : null;
             public static int MaybeOr(int a, bool b) => Maybe(a, b) ?? 7;
             public static long MaybeOrWide(long a, bool b) { long? x = b ? a : null; return x ?? 7L; }
@@ -255,7 +269,7 @@ public sealed class ProgramModelTests
         var expected = new List<string>();
         foreach (var method in methods)
         {
-            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, []);
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: Selvage.Frontend.Ir.IrText.Number);
             Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
             var inputs = Inputs(method).ToList();
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval report \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(Lean)) + "]"))}]\nend {method.Name}\n\n");
@@ -305,7 +319,7 @@ public sealed class ProgramModelTests
         var expected = new List<string>();
         foreach (var subject in IlVerification.Read(E2E.RepoRoot))
         {
-            var extraction = ProgramExtractor.Extract(subject.Assembly, subject.Token, []);
+            var extraction = ProgramExtractor.Extract(subject.Assembly, subject.Token, [], texts: Selvage.Frontend.Ir.IrText.Number);
             var refused = extraction.Unsupported?.Contains("has an invalid path", StringComparison.Ordinal) == true;
             if (extraction.Image is null && !refused)
             {

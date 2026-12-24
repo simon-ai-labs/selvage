@@ -75,7 +75,7 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0x6D :: r => some (.conv .u32, off + 1, r)
   | 0x6E :: r => some (.conv .u64, off + 1, r)
   | 0x6F :: b0 :: b1 :: b2 :: b3 :: r => withToken .callvirt (off + 5) b0 b1 b2 b3 r
-  | 0x72 :: _ :: _ :: _ :: _ :: r => some (.ldstr, off + 5, r)
+  | 0x72 :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldstr (off + 5) b0 b1 b2 b3 r
   | 0x73 :: b0 :: b1 :: b2 :: b3 :: r => withToken .newobj (off + 5) b0 b1 b2 b3 r
   | 0x74 :: b0 :: b1 :: b2 :: b3 :: r => withToken .castclass (off + 5) b0 b1 b2 b3 r
   | 0x75 :: b0 :: b1 :: b2 :: b3 :: r => withToken .isinst (off + 5) b0 b1 b2 b3 r
@@ -228,17 +228,38 @@ def markAddresses (i : Image) (code : List (Nat × Instr × Nat)) : List (Nat ×
   let jumped := code.flatMap (·.2.1.targets)
   markReads (readers.map (·.token)) (constructors.map (·.token)) jumped false (markNew (constructors.map (·.token)) jumped (markEmpty jumped code))
 
+/-! ## Strings (ADR-21)
+
+A string is a reference to an object that nothing changes and that holds a number; two strings are equal if their numbers are. Whether two equal
+strings are the same object is not what the model says, so valid code must not ask for it. -/
+
+/-- The table of the tokens of `ldstr`; no method of the assembly has such a token. -/
+def isText (token : Nat) : Bool := token / 0x1000000 == 0x70
+
+/-- A string becomes the call of the method that makes it, and `null` directly before a comparison is marked: a string may be compared with nothing else. -/
+def markTexts (i : Image) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
+  if i.text.isNone then code else go code
+where
+  go : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+    | [] => []
+    | (o, .ldstr t, n) :: rest => (o, if isText t && (i.method t).isSome then .call t else .ldstr t, n) :: go rest
+    | (o, .ldnull, n) :: rest => (o, match rest with
+        | (_, .core (.binop .ceq), _) :: _ | (_, .flagUn .gt, _) :: _ => .nothing
+        | _ => .ldnull, n) :: go rest
+    | e :: rest => e :: go rest
+
 /-- The code of every method that has a body. An abstract one has none; to run it is `stuck`. -/
 def loadAll (i : Image) : List Method → Option (List (Nat × Code))
   | [] => some []
   | m :: rest => if m.body = [] then loadAll i rest else do
     let c ← decode m.localsToken m.locals m.body
     let cs ← loadAll i rest
-    pure ((m.token, { c with instrs := markAddresses i c.instrs }) :: cs)
+    pure ((m.token, { c with instrs := markTexts i (markAddresses i c.instrs) }) :: cs)
 
 /-- The exception of `throw new E(…)` if the code starts with it: `n` literals have been pushed. -/
 def thrownBy (externals : List (Nat × External)) : Nat → List (Nat × Instr × Nat) → Option Exn
-  | n, (_, .ldstr, _) :: rest | n, (_, .ldnull, _) :: rest => thrownBy externals (n + 1) rest
+  | n, (_, .ldstr _, _) :: rest | n, (_, .ldnull, _) :: rest => thrownBy externals (n + 1) rest
+  | n, (_, .call t, _) :: rest => if isText t then thrownBy externals (n + 1) rest else none
   | n, (_, .newobj t, _) :: (_, .throw, _) :: _ => match assoc externals t with
     | some (.exception e params) => if params = n then some e else none
     | _ => none

@@ -119,6 +119,11 @@ namespace Selvage.Frontend.Ir
             {
                 case IrKind.Const:
                     sb.Append(", \"v\": ").Append(Quote(e.Value!));
+                    if (e.Text != null)
+                    {
+                        sb.Append(", \"text\": ").Append(Quote(e.Text));
+                    }
+
                     break;
                 case IrKind.Param:
                     sb.Append(", \"i\": ").Append(e.Index.ToString(System.Globalization.CultureInfo.InvariantCulture));

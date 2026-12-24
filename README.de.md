@@ -203,7 +203,7 @@ dem ein Beweis erzeugt werden kann.
   der offene Beweise durchlaesst, gibt es nicht.
 - Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - Das CIL-Modell umfasst Arithmetik, Bits, Schiebeoperationen und Umwandlungen aller Ganzzahltypen, Vergleiche, Spruenge, lokale Variablen, Objekte und
-  Aufrufe innerhalb der Assembly. `Nullable<T>` von Ganzzahlen, `bool` und Enums gehoert dazu ([ADR-20](docs/adr/ADR-20-nullable-values.md)). Ausserhalb liegen andere Structs, Interfaces, Strings, Collections, Arrays und Listen ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen,
+  Aufrufe innerhalb der Assembly. `Nullable<T>` von Ganzzahlen, `bool` und Enums gehoert dazu ([ADR-20](docs/adr/ADR-20-nullable-values.md)), ebenso der Vergleich von Strings mit `==` ([ADR-21](docs/adr/ADR-21-strings-by-content.md)). Ausserhalb liegen andere Structs, Interfaces, alles Weitere an Strings, Collections, Arrays und Listen ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen,
   `Func`-Parameter, Aufrufe in .NET ausser den vier aus ADR-14, `is`, `as` und Umwandlungen mit etwas anderem als einer Klasse der Assembly ([ADR-18](docs/adr/ADR-18-classes-of-objects.md)), der Vergleich zweier Records, statische Felder,
   Ausnahmebehandlung und Gleitkomma (vollstaendige Liste in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)), ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
 - Ein Beweis ueber ein Objekt gilt fuer alle Werte seiner Felder, auch fuer solche, die der Konstruktor ablehnt, fuer
@@ -218,7 +218,7 @@ dem ein Beweis erzeugt werden kann.
 
 Selvage nutzt das veroeffentlichte `Selvage.Build` `1.0.1` fuer den eigenen Code: Ein Release-Build des Befehls beweist 60 Regeln ueber
 seine Entscheidungen, etwa Exitcodes, Freigabebedingung und die Typregeln der Vertraege. Die meisten Methoden liegen ausserhalb dessen, was Selvage
-beweisen kann, darunter alles mit Strings, eigenen Structs oder Ausnahmebehandlung. Was erfasst ist und was nicht, steht in
+beweisen kann, darunter bis zur naechsten Veroeffentlichung alles mit Strings, und alles mit eigenen Structs oder Ausnahmebehandlung. Was erfasst ist und was nicht, steht in
 [ADR-16](docs/adr/ADR-16-self-verification.md).
 
 ## Aufbau

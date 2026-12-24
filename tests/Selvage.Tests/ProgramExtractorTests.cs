@@ -635,4 +635,73 @@ public sealed class ProgramExtractorTests
         Left(ProgramOp.Initobj, 0x02, 0xFE, 0x15, 0, 0, 0, 0, 0x2A);
         Left(ProgramOp.Ldarga, 0x0F, 0, 0x2B, 0x00, 0xFE, 0x15, 0, 0, 0, 0, 0x2A);
     }
+
+    /* Strings (ADR-21) */
+
+    private static ProgramExtraction Texts(string members, string types = Types, Func<string, long>? number = null)
+    {
+        var image = Compile(members, types);
+        return ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: number ?? IrText.Number);
+    }
+
+    [TestMethod]
+    [DataRow("public static bool M(string a) => a == \"x\";", "op_Equality")]
+    [DataRow("public static bool M(string a, string b) => a != b;", "op_Inequality")]
+    [DataRow("public static bool M(string a, string b) => string.Equals(a, b);", "Equals")]
+    [DataRow("public static bool M(string a, string b) => a.Equals(b);", "Equals")]
+    [DataRow("public static bool M(string a, string b) => string.Equals(a, b, System.StringComparison.Ordinal);", "Equals")]
+    [DataRow("public static bool M(string a, string b) => a.Equals(b, System.StringComparison.Ordinal);", "Equals")]
+    [DataRow("public static bool M(string a) => string.IsNullOrEmpty(a);", "IsNullOrEmpty")]
+    [DataRow("public static bool M(string a) => a is \"\";", "op_Equality")]
+    [DataRow("static string N; public static string M(string a) => a;", null, DisplayName = "only passed on")]
+    [DataRow("static string N(int a) { if (a > 1) return \"x\"; return null; } public static bool M(int a) => N(a) == null;", null, DisplayName = "made in the method")]
+    [DataRow("public static bool M(string a) => a == null;", null, DisplayName = "compared with null")]
+    [DataRow("public static bool M(string a) => a != null;", null, DisplayName = "compared with null, the other way round")]
+    public void StringsAreDescribed(string members, string? method)
+    {
+        var extraction = Texts(members);
+        Assert.IsNull(extraction.Unsupported);
+        Assert.IsTrue(extraction.Image!.HasTexts);
+        Assert.AreEqual(method is not null, extraction.Image.Methods.Any(m => m.Name == "System.String::" + method));
+        StringAssert.Contains(ProgramText.Section(extraction, "M"), "  text := some 0x7A000001\n");
+    }
+
+    [TestMethod]
+    public void LiteralIsAMethodThatMakesItsNumber()
+    {
+        var image = Texts("public static bool M(string a) => a == \"high\" || a == \"low\";").Image!;
+        CollectionAssert.IsSubsetOf(new[] { "high", "low" }, image.Texts.Values.ToList());
+        var literals = image.Methods.Where(m => m.Token >> 24 == 0x70).ToList();
+        CollectionAssert.AreEquivalent(new[] { IrText.Number("high"), IrText.Number("low") }, literals.Select(l => l.Code.Instructions[0].Operand).ToArray());
+        Assert.IsFalse(image.Methods.SelectMany(m => m.Code.Instructions).Any(i => i.Op == ProgramOp.Ldstr));
+        StringAssert.Contains(Texts("public static bool M(string a) => a == \"high\" || a == \"low\";", number: _ => 1).Unsupported, "have the same number");
+    }
+
+    [TestMethod]
+    [DataRow("public static bool M(string a, string b) => (object)a == (object)b;", DisplayName = "compared as objects")]
+    [DataRow("public static object M(string a) => a;", DisplayName = "returned as an object")]
+    [DataRow("static bool S(object a, object b) => a == b; public static bool M(string a, string b) => S(a, b);", DisplayName = "passed as objects")]
+    [DataRow("public static bool M(string a) { System.Func<string, bool> f = x => x == \"y\"; return f(a); }", DisplayName = "through a delegate")]
+    [DataRow("static string N(int a) => \"x\"; public static bool M(string a) { System.Func<int, object> f = N; object g = f(1); return g == f(2) || a == \"y\"; }", DisplayName = "as the result of a delegate")]
+    public void StringIsNoObjectForTheCheckOfTheStack(string members) => StringAssert.Contains(Texts(members).Unsupported, "invalid path");
+
+    [TestMethod]
+    [DataRow("public static bool M(string a) => a.Length == 3;", "System.String::get_Length")]
+    [DataRow("public static int M(string a) => a switch { \"x\" => 1, \"\" => 2, _ => 3 };", "System.String::get_Length", DisplayName = "a switch with the empty string asks for the length")]
+    [DataRow("public static string M(string a) => a + \"x\";", "System.String::Concat")]
+    [DataRow("public static bool M(string a) => string.IsNullOrWhiteSpace(a);", "System.String::IsNullOrWhiteSpace")]
+    [DataRow("public static bool M(string a) => a.Equals((object)\"x\");", "System.Object::Equals")]
+    public void OtherMethodsOfStringStayOutside(string members, string name) => StringAssert.Contains(Texts(members).Unsupported, name + ", which is not part of the assembly");
+
+    [TestMethod]
+    public void StringStaysAnObjectWhereNothingComparesIt()
+    {
+        var image = Compile("public static int M(int a) { if (a < 0) throw new System.ArgumentException(\"a\" + a.GetType()); return a; }".Replace(" + a.GetType()", "", StringComparison.Ordinal));
+        Assert.IsFalse(ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number).Image!.HasTexts);
+        var compared = Compile("public static bool M(string a) => a == \"x\";");
+        StringAssert.Contains(ProgramExtractor.Extract(compared, Token(compared, "T", "M"), []).Unsupported, "a string", "Without numbers nothing is known about strings.");
+        Assert.IsTrue(Texts("public static int M(string a) { if (a == \"x\") throw new System.ArgumentException(\"message\", nameof(a)); return 1; }").Image!.HasTexts, "A string is an object for an exception.");
+        var list = Compile("public static bool M(string[] a, string b) => b == \"x\";");
+        Assert.AreEqual(ProgramKind.Object, ProgramExtractor.Extract(list, Token(list, "T", "M"), [], texts: IrText.Number).Image!.Methods[0].Parameters[0]);
+    }
 }

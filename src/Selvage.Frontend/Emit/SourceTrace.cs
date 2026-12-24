@@ -180,8 +180,8 @@ namespace Selvage.Frontend.Emit
         /// <summary>The value of an enum member as 64 bits; one of a <c>ulong</c> enum beyond <c>long.MaxValue</c> is negative here, as in the metadata reader.</summary>
         private static long Member(IFieldSymbol member) => member.ConstantValue is ulong large ? unchecked((long)large) : Convert.ToInt64(member.ConstantValue, CultureInfo.InvariantCulture);
 
-        // A Nullable with a value is this value here, one without is null.
-        private static object FromHeap(object? value) => value is Ir.IrObject at && at.Type.StartsWith(Optional, StringComparison.Ordinal) ? FromHeap(at.Fields.Values.Single()) : value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : Ir.IrNumber.Int64.Contains(scalar.Number) ? (long)scalar.Number : throw new Stop() : value ?? Null;
+        // A Nullable with a value is this value here, one without is null; a string is its number.
+        private static object FromHeap(object? value) => value is Ir.IrObject at && (at.Type.StartsWith(Optional, StringComparison.Ordinal) || at.Type == Ir.IrText.Field.DeclaringType) ? FromHeap(at.Fields.Values.Single()) : value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : Ir.IrNumber.Int64.Contains(scalar.Number) ? (long)scalar.Number : throw new Stop() : value ?? Null;
 
         private static object? ToHeap(object value)
             => value is bool flag ? Ir.IrValue.Of(flag) : value is long number ? Ir.IrValue.Of(number) : ReferenceEquals(value, Null) ? null : value;
@@ -615,6 +615,8 @@ namespace Selvage.Frontend.Emit
                         return wide;
                     case sbyte or byte or short or ushort or uint:
                         return Convert.ToInt64(operation.ConstantValue.Value, CultureInfo.InvariantCulture);
+                    case string text:
+                        return Ir.IrText.Number(text);
                     case null:
                         return Null;
                 }
@@ -637,7 +639,7 @@ namespace Selvage.Frontend.Emit
                     return Evaluate(owner, environment, depth) is Ir.IrObject at ? Read(at, member) : throw new Stop();
                 case ISimpleAssignmentOperation assignment:
                     return Assign(assignment.Target, Evaluate(assignment.Value, environment, depth), environment, depth);
-                case ICompoundAssignmentOperation { OperatorMethod: null } compound:
+                case ICompoundAssignmentOperation { OperatorMethod: null } compound when !Binding.ContractBinder.IsText(compound.Type):
                     return Assign(compound.Target, Operate(compound.OperatorKind, Evaluate(compound.Target, environment, depth), Evaluate(compound.Value, environment, depth), compound.Type, compound.IsChecked), environment, depth);
                 case IIncrementOrDecrementOperation { OperatorMethod: null } step:
                     var before = Evaluate(step.Target, environment, depth);
@@ -650,7 +652,12 @@ namespace Selvage.Frontend.Emit
                 case IInvocationOperation { TargetMethod: { Name: "GetValueOrDefault" }, Instance: { } read } call when Binding.ContractBinder.OptionalValue(read.Type) is { } type:
                     return Evaluate(read, environment, depth) is var some && !ReferenceEquals(some, Null) ? some
                         : call.Arguments.Length == 1 ? Evaluate(call.Arguments[0].Value, environment, depth) : Binding.ContractBinder.MapNumber(type) is null ? false : (object)0L;
-                case ICoalesceOperation choice when Binding.ContractBinder.OptionalValue(choice.Value.Type) != null:
+                case IInvocationOperation { TargetMethod: { Name: "Equals", ContainingType.SpecialType: SpecialType.System_String } } same when Binding.ObjectTranslator.IsOrdinal(same):
+                    var texts = (same.Instance is { } text ? new[] { text } : new IOperation[0]).Concat(same.Arguments.Select(a => a.Value)).Select(o => Evaluate(o, environment, depth)).ToList();
+                    return same.Instance != null && ReferenceEquals(texts[0], Null) ? throw new Stop() : texts[0].Equals(texts[1]);
+                case IInvocationOperation { TargetMethod: { Name: "IsNullOrEmpty", ContainingType.SpecialType: SpecialType.System_String } } empty:
+                    return Evaluate(empty.Arguments[0].Value, environment, depth) is var content && (ReferenceEquals(content, Null) || content.Equals(Ir.IrText.Number("")));
+                case ICoalesceOperation choice when Binding.ContractBinder.OptionalValue(choice.Value.Type) != null || Binding.ContractBinder.IsText(choice.Value.Type):
                     return Evaluate(choice.Value, environment, depth) is var first && !ReferenceEquals(first, Null) ? first : Evaluate(choice.WhenNull, environment, depth);
                 case IInvocationOperation call:
                     return Call(call, environment, depth);
@@ -698,6 +705,12 @@ namespace Selvage.Frontend.Emit
                     if (binary.OperatorKind == BinaryOperatorKind.ConditionalOr)
                     {
                         return (bool)Evaluate(binary.LeftOperand, environment, depth) || (bool)Evaluate(binary.RightOperand, environment, depth);
+                    }
+
+                    // Another operator on strings makes a new one, whose number is not known.
+                    if (Binding.ContractBinder.IsText(binary.Type))
+                    {
+                        throw new Stop();
                     }
 
                     var (one, other) = (Evaluate(binary.LeftOperand, environment, depth), Evaluate(binary.RightOperand, environment, depth));

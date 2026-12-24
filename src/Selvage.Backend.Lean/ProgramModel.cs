@@ -211,6 +211,12 @@ public sealed record ProgramOverride(int Class, int Method, int Target);
 public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Methods, IReadOnlyList<ProgramExternal> Externals, IReadOnlyList<ProgramField> Fields,
     IReadOnlyList<ProgramClass> Classes, IReadOnlyList<ProgramOverride> Overrides, IReadOnlyList<ProgramStatic> Statics)
 {
+    /// <summary>The strings the program names, under the numbers that stand for them (ADR-21).</summary>
+    public IReadOnlyDictionary<long, string> Texts { get; init; } = new Dictionary<long, string>();
+
+    /// <summary>Whether the image describes strings.</summary>
+    public bool HasTexts { get; } = Classes.Any(c => c.Token == ProgramStrings.Class);
+
     /// <summary>The classes that stand for a <c>Nullable</c>. IL calls their methods on an address.</summary>
     public IReadOnlyList<int> Optionals { get; } = [.. Classes.Where(c => ProgramOptional.IsClass(c.Token)).Select(c => c.Token)];
 }

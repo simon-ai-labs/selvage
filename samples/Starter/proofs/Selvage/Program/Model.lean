@@ -124,7 +124,8 @@ inductive Instr where
   | ldloc (index : Nat)
   | stloc (index : Nat)
   | ldnull
-  | ldstr
+  /-- A string. `markTexts` replaces it by the call of the method that stands for it, where the image describes strings (ADR-21). -/
+  | ldstr (text : Nat)
   | neg
   | convI4
   | convOvfI4
@@ -162,6 +163,8 @@ inductive Instr where
   | noValue
   | target
   | dropTarget
+  /-- `ldnull` directly before a comparison, where the image describes strings. Apart from what counts as valid code it is `ldnull`. -/
+  | nothing
   deriving DecidableEq, Repr
 
 /-- An instance field: its class and its type. -/
@@ -237,6 +240,8 @@ structure Image where
   statics : List (Nat × Static)
   /-- The classes that stand for a `Nullable<T>` (ADR-20). IL calls their methods on the address of the value; one without a result is a constructor. -/
   optionals : List Nat := []
+  /-- The class that stands for `string` (ADR-21). What it holds tells two strings apart that differ. -/
+  text : Option Nat := none
   deriving DecidableEq, Repr
 
 /-- A decoded body. -/
@@ -552,7 +557,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
     | some k, v :: s => if k.accepts v then .next { f with pc := next, stack := s, locals := f.locals.set n v } w else stuck
     | _, _ => stuck
   | .ldnull => go next (.ref none :: f.stack)
-  | .ldstr => stuck
+  | .ldstr _ => stuck
   | .neg => match f.stack with
     | .num (.i32 a) :: s => go next (.num (.i32 (-a)) :: s)
     | .num (.i64 a) :: s => go next (.num (.i64 (-a)) :: s)
@@ -647,7 +652,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
       | _ => stuck
     | _, _ => stuck
   | .address _ => stuck
-  | .noValue | .target => go next (.ref none :: f.stack)
+  | .noValue | .target | .nothing => go next (.ref none :: f.stack)
   | .dropTarget => match f.stack with
     | _ :: s => go next s
     | [] => stuck

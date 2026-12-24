@@ -691,7 +691,7 @@ theorem exec_sound (instr : Instr)
       · exact h.elim
     · exact h.elim
   | ldnull => exact go (AllOk.cons (v := .null) trivial hs) h
-  | ldstr => exact h.elim
+  | ldstr _ => exact h.elim
   | throw => exact h.elim
   | throwNew e => exact h.elim
   | ldlen =>
@@ -914,7 +914,7 @@ theorem exec_sound (instr : Instr)
         simpa only [SFrame.den, List.map_cons, e3] using this
     · exact h.elim
   | address _ => exact h.elim
-  | noValue | target => exact go (AllOk.cons (v := .null) trivial hs) h
+  | noValue | target | nothing => exact go (AllOk.cons (v := .null) trivial hs) h
   | dropTarget =>
     simp only [execVC] at h
     split at h
