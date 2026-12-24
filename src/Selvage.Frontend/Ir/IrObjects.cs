@@ -128,6 +128,44 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>Whether two arrays or lists are both null, or have the same length and the same entries: at every position, or with <see cref="IrObservation.AnyOrder"/> equally often.</summary>
         Items,
+
+        /// <summary>The number of a joined text, or its length (ADR-31).</summary>
+        Joined,
+    }
+
+    /// <summary>A text in a rule: that at a place, one the rule names, or two joined ones. Null counts as the empty text, as in <c>string.Concat</c>.</summary>
+    public sealed class IrJoined : IEquatable<IrJoined>
+    {
+        private IrJoined(IrPlace? place, string? text, IrJoined? left, IrJoined? right)
+        {
+            Place = place; Text = text; Left = left; Right = right;
+        }
+
+        public IrPlace? Place { get; }
+
+        /// <summary>The text the rule names. Null is the null reference; see <see cref="IsLiteral"/>.</summary>
+        public string? Text { get; }
+
+        public IrJoined? Left { get; }
+        public IrJoined? Right { get; }
+
+        public bool IsLiteral => Place is null && Left is null;
+
+        public static IrJoined At(IrPlace place) => new IrJoined(place, null, null, null);
+        public static IrJoined Of(string? text) => new IrJoined(null, text, null, null);
+        public static IrJoined Join(IrJoined left, IrJoined right) => new IrJoined(null, null, left, right);
+
+        public IEnumerable<IrPlace> Places => Place != null ? new[] { Place } : Left != null ? Left.Places.Concat(Right!.Places) : new IrPlace[0];
+
+        /// <summary>The texts the rule names in it.</summary>
+        public IEnumerable<string> Texts => Left != null ? Left.Texts.Concat(Right!.Texts) : Text != null ? new[] { Text } : new string[0];
+
+        /// <summary>This text and every one it is joined from.</summary>
+        public IEnumerable<IrJoined> All => Left != null ? Left.All.Concat(Right!.All).Concat(new[] { this }) : new[] { this };
+
+        public bool Equals(IrJoined? other) => other != null && Equals(Place, other.Place) && Text == other.Text && Equals(Left, other.Left) && Equals(Right, other.Right);
+        public override bool Equals(object? obj) => Equals(obj as IrJoined);
+        public override int GetHashCode() => Place?.GetHashCode() ?? (Left != null ? Left.GetHashCode() * 31 + Right!.GetHashCode() : Text is null ? 0 : StringComparer.Ordinal.GetHashCode(Text));
     }
 
     /// <summary>
@@ -136,9 +174,9 @@ namespace Selvage.Frontend.Ir
     /// </summary>
     public sealed class IrObservation : IEquatable<IrObservation>
     {
-        private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null, bool anyOrder = false)
+        private IrObservation(IrObservationKind kind, IrType type, IrPlace place, IrPlace? other, IReadOnlyList<IrObservation>? entries = null, IrExpr? equal = null, bool anyOrder = false, IrJoined? text = null)
         {
-            Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? new IrObservation[0]; Equal = equal; AnyOrder = anyOrder;
+            Kind = kind; Type = type; Place = place; Other = other; Entries = entries ?? new IrObservation[0]; Equal = equal; AnyOrder = anyOrder; Text = text;
         }
 
         public IrObservationKind Kind { get; }
@@ -156,7 +194,11 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>For <see cref="IrObservationKind.Items"/>: the position does not matter, only how often an entry occurs.</summary>
         public bool AnyOrder { get; }
-        public IEnumerable<IrPlace> Places => Other is null ? new[] { Place } : new[] { Place, Other };
+
+        /// <summary>For <see cref="IrObservationKind.Joined"/>: the text. <see cref="Places"/> are those in it; <see cref="Place"/> says nothing then.</summary>
+        public IrJoined? Text { get; }
+
+        public IEnumerable<IrPlace> Places => Text != null ? Text.Places : Other is null ? new[] { Place } : new[] { Place, Other };
 
         public static IrObservation Value(IrPlace place, IrType type) => new IrObservation(IrObservationKind.Value, type, place, null);
         public static IrObservation IsNull(IrPlace place) => new IrObservation(IrObservationKind.IsNull, IrType.Bool, place, null);
@@ -165,9 +207,15 @@ namespace Selvage.Frontend.Ir
         public static IrObservation Items(IrPlace left, IrPlace right, IReadOnlyList<IrObservation> entries, IrExpr equal, bool anyOrder = false)
             => new IrObservation(IrObservationKind.Items, IrType.Bool, left, right, entries, equal, anyOrder);
 
+        private static readonly IrPlace Nowhere = new IrPlace(IrPlace.ResultRoot, new IrField[0], false);
+
+        /// <summary>The number of a joined text as an Int64, or its length as an Int32.</summary>
+        public static IrObservation Joined(IrJoined text, bool length)
+            => new IrObservation(IrObservationKind.Joined, length ? IrType.Int32 : IrType.Int64, Nowhere, null, text: text);
+
         // What two entries have to share follows from the types of the arrays, so the places say it all.
-        public bool Equals(IrObservation? other) => other != null && Kind == other.Kind && AnyOrder == other.AnyOrder && Type == other.Type && Place.Equals(other.Place) && Equals(Other, other.Other);
+        public bool Equals(IrObservation? other) => other != null && Kind == other.Kind && AnyOrder == other.AnyOrder && Type == other.Type && Place.Equals(other.Place) && Equals(Other, other.Other) && Equals(Text, other.Text);
         public override bool Equals(object? obj) => Equals(obj as IrObservation);
-        public override int GetHashCode() => Place.GetHashCode() * 31 + (int)Kind;
+        public override int GetHashCode() => (Text?.GetHashCode() ?? Place.GetHashCode()) * 31 + (int)Kind;
     }
 }

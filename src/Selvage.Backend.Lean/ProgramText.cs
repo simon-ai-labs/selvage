@@ -44,6 +44,8 @@ public static class ProgramText
             ExternalKind.MonitorEnter => ".monitorEnter",
             ExternalKind.MonitorExit => ".monitorExit",
             ExternalKind.SequenceEqual => ".sequenceEqual",
+            ExternalKind.Join => $".join {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
+            ExternalKind.Character => $".character {e.Index.ToString(CultureInfo.InvariantCulture)}",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
         }})");
@@ -71,9 +73,20 @@ public static class ProgramText
             sb.Append("  caught := [").Append(string.Join(", ", image.Caught.OrderBy(c => c.Key).Select(c => $"({Token(c.Key)}, [{string.Join(", ", c.Value.Select(e => "." + e))}])"))).Append("]\n");
         }
 
+        if (image.HasTexts)
+        {
+            // Lean wants them in the order of their numbers, so that it sees at once that no two are the same.
+            sb.Append("  literals := ").Append(Texts(image.Texts.Concat(image.RuleTexts))).Append('\n');
+        }
+
         sb.Append("\nend Extracted\n");
         return sb.ToString();
     }
+
+    /// <summary>Texts as Lean has them: the number and the UTF-16 code units, in the order of the numbers.</summary>
+    public static string Texts(IEnumerable<KeyValuePair<long, string>> texts)
+        => "[" + string.Join(",\n    ", texts.Distinct().OrderBy(t => unchecked((ulong)t.Key)).ThenBy(t => t.Value, StringComparer.Ordinal)
+            .Select(t => $"(0x{t.Key.ToString("X16", CultureInfo.InvariantCulture)}, [{string.Join(", ", t.Value.Select(c => ((int)c).ToString(CultureInfo.InvariantCulture)))}])")) + "]";
 
     /// <summary>One entry per line, after a comment with its name in the assembly.</summary>
     private static void Table<T>(StringBuilder sb, string field, IReadOnlyList<T> entries, Func<T, string?> name, Func<T, string> text)

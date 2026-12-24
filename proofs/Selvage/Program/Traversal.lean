@@ -132,7 +132,7 @@ theorem verified {body : Image} {p : Program} (r e : Nat) (loaded : load body = 
             · simp only [enter, hm, hc, params, locals]
               rfl
             · let v : View := ⟨[.ref (some a), .ref (some b)], w.heap,
-                w.heap ++ [.reverseIterator xs] ++ [.reverseIterator ys], some (answer (decide (xs = ys)))⟩
+                w.heap ++ [.reverseIterator xs] ++ [.reverseIterator ys], some (answer (decide (xs = ys))), w.texts⟩
               have same : pair.read p.image v = .bool (decide (xs = ys)) := by
                 have h1 : v.after[a]? = some (.array .int32 xs) := retained (retained hx _) _
                 have h2 : v.after[b]? = some (.array .int32 ys) := retained (retained hy _) _

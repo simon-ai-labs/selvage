@@ -241,6 +241,9 @@ public static class ObjectProber
 
     private const int MostTexts = 200;
 
+    /// <summary>The longest text of a rule that is taken apart for the texts it can be joined from.</summary>
+    private const int MaxPieces = 32;
+
     private static string NewArray(int length) => $"new[{Index(length)}]";
 
     private static IrField FieldName(ProgramField field)
@@ -338,13 +341,14 @@ public static class ObjectProber
         public required Input Input { get; init; }
 
         /// <summary>The arguments with new objects on every call, so that a reader may change them.</summary>
-        public List<object?> Arguments() => Heap(Input.Objects, Input.Arguments);
+        public List<object?> Arguments() => Heap(Input.Objects, Input.Arguments, Input.Texts);
     }
 
     /// <summary>The objects behind a list of cells. A number has the type its text and its field say; both are the same for the expressions.</summary>
-    private static List<object?> Heap(List<Cell> cells, IEnumerable<string> values)
+    /// <param name="texts">The text of every number that stands for one.</param>
+    internal static List<object?> Heap(List<Cell> cells, IEnumerable<string> values, IReadOnlyDictionary<string, string>? texts = null)
     {
-        var objects = cells.Select((c, i) => new IrObject(i, c.Type)).ToList();
+        var objects = cells.Select((c, i) => new IrObject(i, c.Type) { Text = c.Type == ProgramStrings.Name ? texts?.GetValueOrDefault(c.Fields[ProgramStrings.Content.Name]) : null }).ToList();
         object? Value(string text) => text switch
         {
             Null => null,
@@ -393,9 +397,11 @@ public static class ObjectProber
     private static IEnumerable<string> Texts(IrRule rule, ProgramImage image, IReadOnlyCollection<System.Numerics.BigInteger> constants)
     {
         var characters = image.Methods.Any(m => m.Name == ProgramStrings.CharacterName) ? constants.Where(c => c > 0 && c <= char.MaxValue).Select(c => (char)(ushort)c).ToList() : [];
-        var lengths = characters.Count > 0 || image.Methods.Any(m => m.Name == ProgramStrings.LengthName) || rule.Observed.SelectMany(o => o.Places).Any(p => p.Fields.Contains(IrText.Length))
+        var lengths = characters.Count > 0 || image.Methods.Any(m => m.Name == ProgramStrings.LengthName) || rule.Observed.SelectMany(o => o.Places).Any(p => p.Fields.Contains(IrText.Length)) || rule.Observed.Any(o => o.Text is not null)
             ? constants.Where(c => c >= 0 && c <= MaxText).SelectMany(c => new[] { (int)c - 1, (int)c, (int)c + 1 }).Where(n => n > 0).Distinct().Order().ToList() : [];
-        return IrText.In(rule).Concat(image.Texts.OrderBy(t => t.Value, StringComparer.Ordinal).Select(t => t.Value)).Concat(["", "a", "b"])
+        // A text the rule compares with joined ones is made of its beginnings and ends.
+        var pieces = rule.Observed.Any(o => o.Text is not null) ? IrText.In(rule).Where(t => t.Length is > 1 and <= MaxPieces).SelectMany(t => Enumerable.Range(1, t.Length - 1).SelectMany(n => new[] { t[..n], t[n..] })) : [];
+        return IrText.In(rule).Concat(image.Texts.OrderBy(t => t.Value, StringComparer.Ordinal).Select(t => t.Value)).Concat(["", "a", "b"]).Concat(pieces)
             .Concat(characters.Prepend('a').SelectMany(c => lengths.Select(n => new string(c, n)))).Distinct(StringComparer.Ordinal).Take(MostTexts);
     }
 
@@ -566,7 +572,8 @@ public static class ObjectProber
             var asked = IrEvaluator.Outcome(rule, IrCall.Entered(input.Arguments()).Read(rule));
             if (output.Threw is null)
             {
-                var after = Heap(output.Objects, output.Result == "void" ? input.Input.Arguments : [.. input.Input.Arguments, output.Result]);
+                var texts = (input.Input.Texts ?? []).Concat(output.Texts ?? []).DistinctBy(t => t.Key).ToDictionary(StringComparer.Ordinal);
+                var after = Heap(output.Objects, output.Result == "void" ? input.Input.Arguments : [.. input.Input.Arguments, output.Result], texts);
                 var returned = output.Result == "void" ? null : after[^1];
                 call = IrCall.Returned(input.Arguments(), after, returned);
                 result = returned as IrValue?;

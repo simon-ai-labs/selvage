@@ -406,6 +406,17 @@ public sealed class ObjectProberTests
     }
 
     [TestMethod]
+    public void JoinedTextsAreTriedWithThePiecesOfTheTextsOfTheRule()
+    {
+        // Requires(text + "-" + text == "ab-ab"); the texts of the rule alone do not meet it.
+        var text = IrJoined.At(At(0, true));
+        var twice = IrObservation.Joined(IrJoined.Join(IrJoined.Join(text, IrJoined.Of("-")), text), false);
+        var requires = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(1, IrType.Int64), IrExpr.Literal("ab-ab"));
+        var rule = Rule("Note", "Rank", requires, IrExpr.Binary(IrOp.Ne, IrType.Bool, false, IrExpr.Result(IrType.Int32), IrExpr.Int32(1)), IrObservation.IsNull(At(0, true)), twice);
+        CollectionAssert.AreEqual(new[] { "text = \"ab\"" }, Judge("Note", "Rank", rule, "text").Counterexample!.Args.ToArray());
+    }
+
+    [TestMethod]
     public void TextsAreAsLongAsTheCodeSaysAndMadeOfItsCharacters()
     {
         var length = IrExpr.Binary(IrOp.BitAnd, IrType.Int32, false, IrExpr.Param(1, IrType.Int32), IrExpr.Int32(IrText.LengthMask));

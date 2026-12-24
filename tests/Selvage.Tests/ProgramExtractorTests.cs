@@ -779,17 +779,97 @@ public sealed class ProgramExtractorTests
     public void StringIsNoObjectForTheCheckOfTheStack(string members) => StringAssert.Contains(Texts(members).Unsupported, "invalid path");
 
     [TestMethod]
-    [DataRow("public static string M(string a) => a + \"x\";", "System.String::Concat")]
+    [DataRow("public static string M(string a, object c) => string.Concat((object)a, c);", "System.String::Concat", DisplayName = "objects")]
+    [DataRow("static string N(string[] a) => string.Concat(a); public static string M(string a) => N(null) + a;", "System.String::Concat", DisplayName = "an array")]
     [DataRow("public static bool M(string a) => string.IsNullOrWhiteSpace(a);", "System.String::IsNullOrWhiteSpace")]
     [DataRow("public static bool M(string a) => a.Equals((object)\"x\");", "System.Object::Equals")]
     [DataRow("public static bool M(string a) => a.StartsWith('x');", "System.String::StartsWith")]
     public void OtherMethodsOfStringStayOutside(string members, string name) => StringAssert.Contains(Texts(members).Unsupported, name + ", which is not part of the assembly");
 
+    /* Joined texts (ADR-31) */
+
+    [TestMethod]
+    [DataRow("public static string M(string a, string b) => a + b;", new[] { 2 })]
+    [DataRow("public static string M(string a, string b) => $\"{a}: {b}\";", new[] { 3 })]
+    [DataRow("public static string M(string a, string b) => \"x\" + a + \"y\" + b;", new[] { 4 })]
+    [DataRow("public static string M(string a, string b) => string.Concat(a, string.Concat(\"x\", \"y\", b));", new[] { 2, 3 })]
+    [DataRow("static string N(int a) => a > 1 ? \"x\" : null; public static bool M(int a) => (N(a) + N(1)) == null;", new[] { 2 }, DisplayName = "of texts the method makes")]
+    [DataRow("static string N; public static int M(int a) { var t = string.Concat(null, (string)null); return a; }", new[] { 2 }, DisplayName = "with nothing else that asks for strings")]
+    public void JoinOfTwoToFourStringsIsDescribed(string members, int[] parts)
+    {
+        var extraction = Texts(members);
+        Assert.IsNull(extraction.Unsupported);
+        var joins = extraction.Image!.Externals.Where(e => e.Kind == ExternalKind.Join).ToList();
+        CollectionAssert.AreEquivalent(parts, joins.Select(e => e.Parameters.Count).ToArray());
+        Assert.IsTrue(joins.All(e => e.Name == "System.String::Concat" && !e.OnlyBeforeThrow && e.Returns == ProgramKind.Of(ProgramStrings.Class)));
+        foreach (var count in parts)
+        {
+            StringAssert.Contains(ProgramText.Section(extraction, "M"), $", .join {count})");
+        }
+    }
+
+    /// <summary>What stands next to it and stays outside, with the reason SEL1101 names.</summary>
+    [TestMethod]
+    [DataRow("public static string M(string a, char c) => a + c;", "uses the address of a variable or a field", DisplayName = "a character")]
+    [DataRow("public static string M(int n) => $\"{n}\";", "uses a generic method outside the profile", DisplayName = "a number in a hole")]
+    [DataRow("public static string M(string s) => $\"{s,5}\";", "uses a generic method outside the profile", DisplayName = "an alignment")]
+    [DataRow("public static string M(string a, string b) => string.Join(\"-\", a, b);", "is outside the profile", DisplayName = "string.Join")]
+    [DataRow("public static string M(string a, string b) => \"x\" + a + \"y\" + b + \"z\";", "The opcode 0x8D", DisplayName = "five parts")]
+    [DataRow("public static string M(string a, string b) => $\"x{a}y{b}z\";", "uses the address of a variable or a field", DisplayName = "an interpolation with five parts")]
+    public void OtherWaysToPutATextTogetherStayOutside(string members, string reason)
+    {
+        var extraction = Texts(members);
+        Assert.IsNull(extraction.Image);
+        StringAssert.Contains(extraction.Unsupported, reason);
+    }
+
+    [TestMethod]
+    public void MessageOfAnExceptionAsksForNoDescription()
+    {
+        var image = Texts("public static int M(int a, string b) { if (a < 0) throw new System.ArgumentException(\"bad \" + b.GetType()); return a; }".Replace("b.GetType()", "nameof(a)", StringComparison.Ordinal)).Image!;
+        Assert.IsTrue(image.HasTexts, "The parameter is a string.");
+        var thrown = Compile("static string N() => null; public static int M(int a) { if (a < 0) throw new System.ArgumentException(\"bad \" + N()); return a; }");
+        var program = ProgramExtractor.Extract(thrown, Token(thrown, "T", "M"), [], texts: IrText.Number).Image!;
+        Assert.IsFalse(program.HasTexts);
+        Assert.AreEqual(ExternalKind.Opaque, program.Externals.Single(e => e.Name == "System.String::Concat").Kind);
+    }
+
+    [TestMethod]
+    public void TextsOfTheProgramAndTheRuleStandInTheOrderOfTheirNumbers()
+    {
+        var extraction = Texts("public static bool M(string a) => a == \"high\" || a == \"l\\ud83d\\ude00\";");
+        var both = extraction with { Image = extraction.Image! with { RuleTexts = new Dictionary<long, string> { [IrText.Number("high")] = "high", [IrText.Number("\uffff")] = "\uffff" } } };
+        var text = ProgramText.Section(both, "M");
+        var lines = text[text.IndexOf("  literals := [", StringComparison.Ordinal)..];
+        StringAssert.Contains(lines, $"(0x{IrText.Number("high").ToString("X16", System.Globalization.CultureInfo.InvariantCulture)}, [104, 105, 103, 104]),");
+        StringAssert.Contains(lines, "[108, 55357, 56832]),");
+        // A first character from 0x8000 on makes the number negative in C#; in Lean it is the highest one.
+        StringAssert.Contains(lines, ", [65535])]");
+        Assert.AreEqual(3, lines.Split("(0x").Length - 1, "No text stands there twice.");
+    }
+
+    [TestMethod]
+    public void JoinIsOnlyTheMethodWithStrings()
+    {
+        var text = ProgramKind.Of(ProgramStrings.Class);
+        Assert.IsNotNull(ProgramStrings.Join(1, "Concat", true, [text, text]));
+        Assert.IsNotNull(ProgramStrings.Join(1, "Concat", true, [text, text, text, text]));
+        Assert.IsNull(ProgramStrings.Join(1, "Concat", true, [text]));
+        Assert.IsNull(ProgramStrings.Join(1, "Concat", true, [text, text, text, text, text]));
+        Assert.IsNull(ProgramStrings.Join(1, "Concat", true, [text, ProgramKind.Object]));
+        Assert.IsNull(ProgramStrings.Join(1, "Concat", false, [text, text]));
+        Assert.IsNull(ProgramStrings.Join(1, "Join", true, [text, text]));
+    }
+
     [TestMethod]
     public void CharactersAreDescribedAtTheIndicesTheProgramNames()
     {
         var image = Texts("public static bool M(string a) => a[0] == 'x' && a[2] == 'y' && a != \"high\";").Image!;
-        CollectionAssert.AreEquivalent(new[] { "System.String::value", "System.String::length", "System.String::character 2" }, image.Fields.Where(f => f.Owner == ProgramStrings.Class).Select(f => f.Name).ToArray());
+        CollectionAssert.AreEquivalent(new[] { "System.String::value", "System.String::length" }, image.Fields.Where(f => f.Owner == ProgramStrings.Class).Select(f => f.Name).ToArray());
+        var character = image.Externals.Single(e => e.Kind == ExternalKind.Character);
+        Assert.AreEqual("System.String::character 2", character.Name, "The first character comes out of the number.");
+        Assert.AreEqual(2, character.Index);
+        StringAssert.Contains(ProgramText.Section(Texts("public static bool M(string a) => a[0] == 'x' && a[2] == 'y' && a != \"high\";"), "M"), $"({ProgramText.Token(character.Token)}, .character 2)");
         Assert.IsTrue(image.Externals.Any(e => e.Token == ProgramStrings.NoCharacter && e.Exception == "indexOutOfRange"));
         var read = image.Methods.Single(m => m.Name == ProgramStrings.CharacterName);
         Assert.IsTrue(read.Code.Instructions.Any(i => i is { Op: ProgramOp.Core, Core: CilOp.LdcI4, Operand: 'g' }), "The character of a literal is known.");

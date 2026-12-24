@@ -104,6 +104,7 @@ theorem initial_rep {path : List (Term × Bool)} {rule : Option Compared} (hp : 
   iterators := fun _ _ h => h
   comparers := fun _ _ _ h => h
   rule := hu
+  texts := rfl
   news := fun n o h => by simp at h
   statics := fun _ => rfl
   newsOk := fun o h => by cases h
@@ -152,7 +153,7 @@ theorem conditions_sound {c : Contract} {p : Program} (fuel : Nat)
   have hE : E.world.Ok E.image := by rw [← hEdef]; exact hW
   rw [hparams] at h
   obtain ⟨env, w1, hs1, hr1, h, henv⟩ := observeAll_sound hi hE (result := none) (initial_rep hp0 (by intro r h; cases h)) (hok _) (by intro u hu; cases hu) h
-  have hview (W' : World) (r : Option SVal) : viewOf E vs W' r = ⟨args, W.heap, W'.heap, r.map (SVal.den E)⟩ := by
+  have hview (W' : World) (r : Option SVal) : viewOf E vs W' r = ⟨args, W.heap, W'.heap, r.map (SVal.den E), W.texts⟩ := by
     simp only [viewOf, hden, hargs, hworld]
   rw [hview, ← hworld, ← hi] at henv
   split at h

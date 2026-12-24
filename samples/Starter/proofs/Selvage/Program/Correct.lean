@@ -1163,6 +1163,33 @@ theorem exec_sound (instr : Instr)
         · simp only [hlen, ite_false]
           have := same (s := .i32 (.flag sameTrue) :: rest) hsame hr' hok h
           simp only [SFrame.den, List.map_cons, hne hlen] at this; exact this
+      · rename_i parts hx
+        split at h
+        case h_2 => exact h.elim
+        rename_i as rest c number length hpop hc hf
+        obtain ⟨h1, h2, h3⟩ := spop_sound hs hpop
+        rw [hi] at h
+        obtain ⟨t, w', xs, hsame, hr', h, hts, hrep⟩ := joinVC_sound hE hr h2 zero_text h
+        have hn := hsame.news
+        obtain ⟨o, ho, hor⟩ := textObj_sound hi hf (c := c) hrep
+        have hnew : (SVal.new w'.news.length).den E = .ref (some W.heap.length) := by simp [SVal.den, hr'.size]
+        rw [← hi] at hts
+        have hall : W.texts.all xs = xs.foldl E.world.texts.joined (0, 0) := by rw [Texts.all, hr'.texts]
+        simp only [exec, SFrame.den, hm, hx, h1, hc, hts, hall, ho]
+        have := Outcome.next (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals, .new w'.news.length :: rest, next⟩ _ _
+          (hr'.new hor (by
+            intro e he
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+            rcases he with rfl | rfl
+            · exact hrep.ok.2
+            · exact hrep.ok.1))
+          ⟨ha.mono (by simp [hn]), hl.mono (by simp [hn]), AllOk.cons (v := .new w'.news.length) (by simp [SVal.Ok]) (h3.mono (by simp [hn]))⟩ (by simp [hn]) h
+        simpa only [SFrame.den, List.map_cons, hnew] using this
+      · rename_i index n s hx
+        obtain ⟨hc, hc'⟩ := char_sound (E := E) n index
+        simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, hr.texts]
+        have := go (s := .i32 (.char n index) :: s) (AllOk.cons (v := .i32 (.char n index)) hc' hs.tail) h
+        simp only [SFrame.den, List.map_cons, hc] at this; exact this
       · exact h.elim
   | callvirt t =>
     simp only [execVC] at h

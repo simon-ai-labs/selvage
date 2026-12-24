@@ -41,9 +41,10 @@ A `param` node then means the observation with that index, not the parameter of 
 
 | Field | Meaning |
 |---|---|
-| `o` | `value`: the number or truth value at a place; `isnull`: whether the reference there is null; `same`: whether two places hold the same reference; `items`: whether the arrays or lists at two places are both null, or have the same length and the same entry at every position |
+| `o` | `value`: the number or truth value at a place; `isnull`: whether the reference there is null; `same`: whether two places hold the same reference; `items`: whether the arrays or lists at two places are both null, or have the same length and the same entry at every position; `joined`: the number (`Int64`) or the length (`Int32`) of a joined text |
 | `t` | Type of the observation |
-| `p` | One place, two for `same` and `items` |
+| `p` | One place, two for `same` and `items`, and for `joined` those of the text from left to right |
+| `joined` | Only for `joined`: the text. An index is the place in `p`, a string is a text the rule names, `null` the null reference, and a list of two the text that joining them gives |
 | `observe`, `equal` | Only for `items`: what is read of two entries, and the expression of type `Bool` over it that says when they are the same. There root 0 is the entry of the first array or list and root 1 that of the second |
 | `anyOrder` | Only for `items`, and only if `true`: the position does not matter; every entry of the first occurs equally often in both |
 

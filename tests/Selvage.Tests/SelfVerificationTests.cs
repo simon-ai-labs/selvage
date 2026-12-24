@@ -17,6 +17,10 @@ public sealed class SelfVerificationTests
 {
     private const string OfAStruct = "a method of a struct cannot carry a rule";
 
+    private const string JoinsStrings = "joins strings, which the published version it is verified with does not describe (ADR-31); it gets a rule after the next release";
+
+    private const string NewWithJoinedTexts = "new with the joined texts (ADR-31); it gets a rule together with those after the next release";
+
     /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
     private static readonly Dictionary<string, string> WithoutRule = new(StringComparer.Ordinal)
     {
@@ -47,6 +51,20 @@ public sealed class SelfVerificationTests
         ["ProgramKind.get_Other/0"] = OfAStruct,
         ["ProgramKind.get_Object/0"] = OfAStruct,
         ["ProgramKind.get_Element/0"] = OfAStruct,
+        ["IrSlot.Array/1"] = JoinsStrings,
+        ["IrSlot.List/1"] = JoinsStrings,
+        ["IrField.ToString/0"] = JoinsStrings,
+        ["LeanEmitter.HullTheorem/1"] = JoinsStrings,
+        ["KindProvider.Qualified/2"] = JoinsStrings,
+        ["Hints.Space/1"] = JoinsStrings,
+        ["ToolchainLockFile.get_Message/0"] = JoinsStrings,
+        ["NameProvider.GetSZArrayType/1"] = JoinsStrings,
+        ["NameProvider.GetByReferenceType/1"] = JoinsStrings,
+        ["NameProvider.GetPointerType/1"] = JoinsStrings,
+        ["IrJoined.get_IsLiteral/0"] = NewWithJoinedTexts,
+        ["IrJoined.At/1"] = NewWithJoinedTexts,
+        ["IrJoined.Of/1"] = NewWithJoinedTexts,
+        ["IrJoined.Join/2"] = NewWithJoinedTexts,
     };
 
     private static readonly string[] Assemblies = ["Selvage.Frontend", "Selvage.Evidence", "Selvage.Backend.Lean", "Selvage.Reporting", "Selvage.Cli"];

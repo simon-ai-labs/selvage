@@ -378,10 +378,11 @@ def plainAt (n : Nat) : List Kind → List Observation → Bool
   | k :: ks, .value ⟨.arg m, [], true⟩ ty :: os => m == n && scalarTy (some k) == some ty && plainAt (n + 1) ks os
   | _, _ => false
 
-def noWorld : World := ⟨[], fun _ => .ref none⟩
+/-- Of the functions of texts nothing is asked here. -/
+def noWorld : World := ⟨[], fun _ => .ref none, .base⟩
 
 def caseHolds (c : Contract) (p : Program) (fuel : Nat) (args : List Value) : Bool :=
-  let seen := c.observe.map (·.read p.image ⟨args, [], [], none⟩)
+  let seen := c.observe.map (·.read p.image ⟨args, [], [], none, noWorld.texts⟩)
   if Selvage.Holds seen none c.requires then
     match enter p p.image.entry args with
     | none => false
@@ -398,8 +399,8 @@ def spans (e : Expr) : List Kind → Nat → List (List Value)
 def allCases (c : Contract) (p : Program) (fuel : Nat) : Bool :=
   c.items.isEmpty && p.codes.all (·.2.isFree) && p.image.externals.all (·.2.isFree) && plainAt 0 c.params c.observe && every (spans c.requires c.params 0) (caseHolds c p fuel)
 
-theorem plain_read {i : Image} {a : List Value} {b x b' x' : List Obj} {r r' : Option Value} : ∀ {ks : List Kind} {os : List Observation} {n : Nat},
-    plainAt n ks os = true → os.map (·.read i ⟨a, b, x, r⟩) = os.map (·.read i ⟨a, b', x', r'⟩)
+theorem plain_read {i : Image} {a : List Value} {b x b' x' : List Obj} {r r' : Option Value} {t t' : Texts} : ∀ {ks : List Kind} {os : List Observation} {n : Nat},
+    plainAt n ks os = true → os.map (·.read i ⟨a, b, x, r, t⟩) = os.map (·.read i ⟨a, b', x', r', t'⟩)
   | [], [], _, _ => rfl
   | [], _ :: _, _, h | _ :: _, [], _, h => by simp [plainAt] at h
   | k :: ks, o :: os, n, h => by
@@ -493,13 +494,13 @@ theorem byCases {c : Contract} {p : Program} (fuel : Nat) (h : allCases c p fuel
     obtain ⟨v', hv', hkind⟩ := hargs.get hk
     rw [hv] at hv'; cases hv'
     simp only [Nat.zero_add] at ho ⊢
-    have hs := sure_reads (v := ⟨args, w.heap, w.heap, none⟩) (old := true) hargs (by rw [hk]; exact hty)
+    have hs := sure_reads (v := ⟨args, w.heap, w.heap, none, w.texts⟩) (old := true) hargs (by rw [hk]; exact hty)
     obtain ⟨x, hx⟩ := Option.isSome_iff_exists.mp hs
-    have hread : (c.observe.map (·.read p.image ⟨args, w.heap, w.heap, none⟩))[i]? = some x := by
+    have hread : (c.observe.map (·.read p.image ⟨args, w.heap, w.heap, none, w.texts⟩))[i]? = some x := by
       rw [List.getElem?_map, ho]; simp only [Option.map_some, Observation.read, hx, Option.getD_some]
     refine values_sound hkind hty ?_ (span_sound hread _ hreq)
     simpa [Place.at, hv, deref] using hx
-  have same := fun b x r => plain_read (i := p.image) (a := args) (b := b) (x := x) (b' := []) (x' := []) (r := r) (r' := none) hplain
+  have same := fun b x r => plain_read (i := p.image) (a := args) (b := b) (x := x) (b' := []) (x' := []) (r := r) (r' := none) (t := w.texts) (t' := noWorld.texts) hplain
   unfold caseHolds at hcase
   rw [same] at hreq
   simp only [hreq, ↓reduceIte] at hcase

@@ -224,12 +224,21 @@ public enum ExternalKind
     /// <summary><c>Monitor.Enter</c> with the variable that says whether it was entered, and <c>Monitor.Exit</c> (ADR-27).</summary>
     MonitorEnter,
     MonitorExit,
+
+    /// <summary><c>string.Concat</c> with as many strings as it has parameters (ADR-31).</summary>
+    Join,
+
+    /// <summary>The character of a text at the index <see cref="ProgramExternal.Index"/>, from 1 on. It is in no assembly; the described <c>get_Chars</c> calls it.</summary>
+    Character,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
 {
     /// <summary>For <see cref="ExternalKind.Exception"/> the name in <c>Selvage.Program.Exn</c>.</summary>
     public string? Exception { get; init; }
+
+    /// <summary>For <see cref="ExternalKind.Character"/> the index in the text.</summary>
+    public int Index { get; init; }
 
     /// <summary>Whether the method is known by its types alone. It is admitted only where nothing but a throw can follow.</summary>
     public bool OnlyBeforeThrow
@@ -256,6 +265,9 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
 {
     /// <summary>The strings the program names, under the numbers that stand for them (ADR-21).</summary>
     public IReadOnlyDictionary<long, string> Texts { get; init; } = new Dictionary<long, string>();
+
+    /// <summary>The texts the rule names, in the same way. Lean gets both and checks that different ones have different numbers (ADR-31).</summary>
+    public IReadOnlyDictionary<long, string> RuleTexts { get; init; } = new Dictionary<long, string>();
 
     /// <summary>The types a <c>catch</c> names, and the exceptions of the model each of them catches (ADR-26).</summary>
     public IReadOnlyDictionary<int, IReadOnlyList<string>> Caught { get; init; } = new Dictionary<int, IReadOnlyList<string>>();

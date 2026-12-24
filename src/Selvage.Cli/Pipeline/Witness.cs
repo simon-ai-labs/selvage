@@ -50,7 +50,11 @@ internal static class Witness
         ProgramKind Declared(ObjectProber.Cell array) => parameters[bound.Target.Arguments.ToList().FindIndex(a => a.Name == array.Type)];
         var entries = arrays.Select(a => $"({(Declared(a).Shape == ProgramShape.List ? "true" : "false")}, {ProgramText.Kind(Declared(a).Element)}, [{string.Join(", ", a.Fields.Values.Select(v => Value(Declared(a).Element, Place(v))))}])");
         var arguments = input.Arguments.Zip(parameters, (a, k) => Value(k, Place(a)));
-        return $"Selvage.Program.Start.satisfies ⟨[{string.Join(", ", arguments)}],\n    [{string.Join(",\n      ", objects)}], [{string.Join(", ", statics)}], [{string.Join(", ", entries)}]⟩ (by decide +kernel)";
+        // The texts that occur: those of the objects, those the program and the rule name, and those the rule joins.
+        var call = IrCall.Entered(ObjectProber.Heap(input.Objects, input.Arguments, input.Texts));
+        IEnumerable<string> texts = !program.HasTexts ? [] : input.Objects.Where(o => o.Type == ProgramStrings.Name).Select(o => input.Texts![o.Fields[ProgramStrings.Content.Name]]).Concat(program.Texts.Values).Concat(program.RuleTexts.Values)
+            .Concat(bound.Observed.SelectMany(o => o.Text?.All ?? []).Where(t => t.Left is not null).Select(t => call.TryJoin(t, out var joined) ? joined : "").Where(t => t.Length > 0));
+        return $"Selvage.Program.Start.satisfies ⟨[{string.Join(", ", arguments)}],\n    [{string.Join(",\n      ", objects)}], [{string.Join(", ", statics)}], [{string.Join(", ", entries)}],\n    {ProgramText.Texts(texts.Select(t => KeyValuePair.Create(IrText.Number(t), t)))}⟩ (by decide +kernel)";
     }
 
     private static string Value(ProgramKind kind, string text) => kind.Shape switch

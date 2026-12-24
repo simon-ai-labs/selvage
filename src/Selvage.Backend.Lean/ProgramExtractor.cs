@@ -51,7 +51,7 @@ public static class ProgramExtractor
 
             // Strings are described only where that is needed; elsewhere they stay objects nothing is known about.
             var (reader, program, tokens, analysis) = Read(fields.Contains(ProgramStrings.Value) || fields.Contains(ProgramStrings.Length) ? texts : null);
-            if (texts is not null && !program.HasTexts && (reader.AsksForTexts || (analysis.Invalid is not null && program.Methods.Any(m => m.Code.Instructions.Any(i => i.Op == ProgramOp.Ldstr)))))
+            if (texts is not null && !program.HasTexts && (reader.AsksForTexts || (analysis.Invalid is not null && (reader.JoinsTexts || program.Methods.Any(m => m.Code.Instructions.Any(i => i.Op == ProgramOp.Ldstr))))))
             {
                 (reader, program, tokens, analysis) = Read(texts);
             }
@@ -98,6 +98,9 @@ public static class ProgramExtractor
         /// <summary>Whether the code compares strings, or the method takes or returns one, and the strings were not described.</summary>
         public bool AsksForTexts { get; private set; }
 
+        /// <summary>Whether the code joins strings. That alone asks for no description: before a <c>throw</c> it makes the message of an exception, about which nothing has to be known.</summary>
+        public bool JoinsTexts { get; private set; }
+
         public (ProgramImage Image, Dictionary<FieldName, int> Named) Read(int entry, List<FieldName> named)
         {
             // The first type definition is always the module itself (ECMA-335 II.22.37).
@@ -134,9 +137,9 @@ public static class ProgramExtractor
             {
                 methods[token] = ProgramStrings.Read(token, indices, literals);
                 externals[ProgramStrings.NoCharacter] = new ProgramExternal(ProgramStrings.NoCharacter, ExternalKind.Exception, [], null, "System.IndexOutOfRangeException::.ctor") { Exception = "indexOutOfRange" };
-                foreach (var field in indices.Where(at => at > 0).Select(ProgramStrings.Character))
+                foreach (var character in indices.Where(at => at > 0).Select(ProgramStrings.Character))
                 {
-                    fields[field.Token] = field;
+                    externals[character.Token] = character;
                 }
             }
 
@@ -457,6 +460,17 @@ public static class ProgramExtractor
                     {
                         Class(ProgramStrings.Class);
                         methods[token] = described;
+                        return;
+                    }
+                }
+
+                if (i.Op == ProgramOp.Call && ProgramStrings.Join(token, name, !strings.Header.IsInstance, strings.ParameterTypes) is { } join)
+                {
+                    JoinsTexts = true;
+                    if (texts is not null)
+                    {
+                        Class(ProgramStrings.Class);
+                        externals[token] = join;
                         return;
                     }
                 }

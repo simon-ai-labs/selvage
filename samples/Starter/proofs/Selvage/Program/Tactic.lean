@@ -336,6 +336,8 @@ instance : FromData External := ⟨fun
   | .node ``External.sequenceEqual _ => some .sequenceEqual
   | .node ``External.monitorEnter _ => some .monitorEnter
   | .node ``External.monitorExit _ => some .monitorExit
+  | .node ``External.join [n] => return .join (← get n)
+  | .node ``External.character [n] => return .character (← get n)
   | .node ``External.opaque [p, r] => return .opaque (← get p) (← get r)
   | _ => none⟩
 instance : FromData Static := ⟨fun
@@ -343,7 +345,7 @@ instance : FromData Static := ⟨fun
   | .node ``Static.instance [c] => return .instance (← get c)
   | _ => none⟩
 instance : FromData Image := ⟨fun
-  | .node ``Image.mk [e, m, x, f, c, o, s, a, t, v, h] => return ⟨← get e, ← get m, ← get x, ← get f, ← get c, ← get o, ← get s, ← get a, ← get t, ← get v, ← get h⟩
+  | .node ``Image.mk [e, m, x, f, c, o, s, a, t, v, h, l] => return ⟨← get e, ← get m, ← get x, ← get f, ← get c, ← get o, ← get s, ← get a, ← get t, ← get v, ← get h, ← get l⟩
   | _ => none⟩
 
 instance : FromData Ty := ⟨fun
@@ -387,10 +389,17 @@ instance : FromData Root := ⟨fun
 instance : FromData Place := ⟨fun
   | .node ``Place.mk [r, f, o] => return ⟨← get r, ← get f, ← get o⟩
   | _ => none⟩
+partial def getJoined : Data → Option Joined
+  | .node ``Joined.place [p] => (get p).map .place
+  | .node ``Joined.literal [n, l] => return .literal (← get n) (← get l)
+  | .node ``Joined.join [a, b] => return .join (← getJoined a) (← getJoined b)
+  | _ => none
+instance : FromData Joined := ⟨getJoined⟩
 instance : FromData Observation := ⟨fun
   | .node ``Observation.value [p, t] => return .value (← get p) (← get t)
   | .node ``Observation.isNull [p] => return .isNull (← get p)
   | .node ``Observation.same [p, q] => return .same (← get p) (← get q)
+  | .node ``Observation.joined [t, l] => return .joined (← get t) (← get l)
   | _ => none⟩
 instance : FromData Items := ⟨fun
   | .node ``Items.mk [l, r, o, s, a] => return ⟨← get l, ← get r, ← get o, ← get s, ← get a⟩
@@ -607,7 +616,7 @@ elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withM
 
 /-- The conditions as statements about unknown integers, one goal per path. -/
 macro "sel_split" : tactic => `(tactic| (
-  simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite,
+  simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite, int_join, int_char, int_cap,
     true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
     true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
   try sel_unknowns
@@ -689,6 +698,7 @@ macro "sel_harder" : tactic => `(tactic| (
   try sel_ranges at *
   all_goals first
     | omega
+    | sel_joins
     | sel_by_facts
     | (sel_choices
        all_goals first
@@ -698,6 +708,7 @@ macro "sel_harder" : tactic => `(tactic| (
 /-- Decides every path it can; the others stay as open goals. -/
 macro "sel_terms" : tactic => `(tactic| (
   sel_split
+  all_goals try sel_texts
   all_goals try sel_decided
   all_goals try omega
   all_goals first
@@ -707,6 +718,7 @@ macro "sel_terms" : tactic => `(tactic| (
 /-- The same for a question where one open path is already the answer: it fails at the first one and does not look at the others. -/
 macro "sel_all_terms" : tactic => `(tactic| (
   sel_split
+  all_goals try sel_texts
   all_goals try sel_decided
   first
     | (all_goals first

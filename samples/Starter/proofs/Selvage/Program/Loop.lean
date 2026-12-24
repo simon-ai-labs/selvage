@@ -439,13 +439,13 @@ theorem all_congr {α : Type} {f g : α → Bool} : ∀ (xs : List α), (∀ x �
 theorem items_read (hE : E.world.Ok E.image) {w : SWorld} {W : World} (hr : Rep E w W) (hw : w.writes = []) {it : Items}
     (hplain : it.plain E.image = true) {args : List SVal} {a b : Nat} (hp : it.params E.params args = some (a, b))
     (ha : AllOk E 0 args) (r : Option Value) :
-    it.read E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r⟩ = .bool (E.compares it a b) := by
+    it.read E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r, E.world.texts⟩ = .bool (E.compares it a b) := by
   obtain ⟨o, o', la, lb, ka, kb, h1, h2, h3, h4, hka, hkb, h5, h6⟩ := params_spec hp
   have ga := (ha.get h5).2 la ka (by simp only [locItems, h3])
   have gb := (ha.get h6).2 lb kb (by simp only [locItems, h4])
-  have pa : it.left.at E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r⟩ = some (.ref (E.loc (.arg a))) := by
+  have pa : it.left.at E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r, E.world.texts⟩ = some (.ref (E.loc (.arg a))) := by
     simp only [h1, Place.at, List.getElem?_map, h5, Option.map_some, deref, SVal.den]
-  have pb : it.right.at E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r⟩ = some (.ref (E.loc (.arg b))) := by
+  have pb : it.right.at E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r, E.world.texts⟩ = some (.ref (E.loc (.arg b))) := by
     simp only [h2, Place.at, List.getElem?_map, h6, Option.map_some, deref, SVal.den]
   unfold Items.read Env.compares
   rw [pa, pb]
@@ -499,7 +499,7 @@ include hi hE in
 theorem returnVC_sound {c : Contract} {it : Items} {args : List SVal} {a b : Nat} {r : Option SVal} {w : SWorld} {W : World}
     (hc : c.items = [it]) (hcp : c.params = E.params) (hp : it.params c.params args = some (a, b)) (hs : E.same = E.compares it a b)
     (hr : Rep E w W) (hok : ∀ n, AllOk E n args) (hro : OptOk E w.news.length r) (h : (returnVC c p it args r w).holds E) :
-    Selvage.Holds (c.read p.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r.map (SVal.den E)⟩) (resultVal c.returns (r.map (SVal.den E))) c.ensures := by
+    Selvage.Holds (c.read p.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r.map (SVal.den E), E.world.texts⟩) (resultVal c.returns (r.map (SVal.den E))) c.ensures := by
   unfold returnVC at h
   split at h
   case isFalse => exact h.elim
@@ -513,7 +513,7 @@ theorem returnVC_sound {c : Contract} {it : Items} {args : List SVal} {a b : Nat
   split at h
   case h_2 => exact h.elim
   rename_i d v htr
-  have hread : EnvRep E (env ++ [sameEntry]) (c.read p.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r.map (SVal.den E)⟩) := by
+  have hread : EnvRep E (env ++ [sameEntry]) (c.read p.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r.map (SVal.den E), E.world.texts⟩) := by
     simp only [Contract.read, hc, List.map_cons, List.map_nil, hi]
     refine henv.append ?_
     rw [items_read hE hr (by simpa using hw) (hi ▸ hplain) hp (hok 0)]
@@ -565,7 +565,7 @@ end
 
 /-- The method counts from every start. -/
 def Items.Counted (it : Items) (p : Program) (t : Nat) : Prop :=
-  ∀ W : World, W.Ok p.image → Counts p W (fun x y => it.entries p.image ⟨[], W.heap, W.heap, none⟩ x y) t
+  ∀ W : World, W.Ok p.image → Counts p W (fun x y => it.entries p.image ⟨[], W.heap, W.heap, none, W.texts⟩ x y) t
 
 theorem loop_sound {c : Contract} {p : Program} (fuel : Nat) (counters : List Nat) (L : Loop)
     (counted : ∀ it ∈ c.items, ∀ t ∈ counters, it.Counted p t)
@@ -600,10 +600,10 @@ theorem loop_sound {c : Contract} {p : Program} (fuel : Nat) (counters : List Na
     exact ⟨rfl, arrA i J, rfl, fun t ht => counted it (by rw [hitems]; exact List.mem_cons_self ..) t ht W hW⟩
   have post (i J) {r w' W'} (hr : Rep (E i J) w' W') (hro : OptOk (E i J) w'.news.length r)
       (h : (returnVC c p it vs r w').holds (E i J)) :
-      Selvage.Holds (c.read p.image ⟨args, W.heap, W'.heap, r.map (SVal.den (E i J))⟩) (resultVal c.returns (r.map (SVal.den (E i J)))) c.ensures := by
+      Selvage.Holds (c.read p.image ⟨args, W.heap, W'.heap, r.map (SVal.den (E i J)), W.texts⟩) (resultVal c.returns (r.map (SVal.den (E i J)))) c.ensures := by
     have := returnVC_sound (E := E i J) rfl hW hitems rfl hpar (hs i J) hr (hok i J) hro h
     rw [hden] at this; exact this
-  let Q : Option Value → World → Prop := fun v W' => Selvage.Holds (c.read p.image ⟨args, W.heap, W'.heap, v⟩) (resultVal c.returns v) c.ensures
+  let Q : Option Value → World → Prop := fun v W' => Selvage.Holds (c.read p.image ⟨args, W.heap, W'.heap, v, W.texts⟩) (resultVal c.returns v) c.ensures
   -- The way to the loop.
   let F := E 0 fun _ => .code 0
   replace h := h F
@@ -626,7 +626,7 @@ theorem loop_sound {c : Contract} {p : Program} (fuel : Nat) (counters : List Na
   split at h
   case h_2 => exact h.elim
   rename_i d v htr
-  have hread : EnvRep F (env ++ [sameEntry]) (c.read p.image ⟨args, W.heap, W.heap, none⟩) := by
+  have hread : EnvRep F (env ++ [sameEntry]) (c.read p.image ⟨args, W.heap, W.heap, none, W.texts⟩) := by
     simp only [Contract.read, hitems, List.map_cons, List.map_nil]
     simp only [viewOf] at henv
     rw [hden] at henv

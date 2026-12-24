@@ -201,6 +201,11 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr â†
       | some .objectInit => afterCall fitsOutside shape [.ref none] none next stack
       | some .comparerNew => afterCall fitsOutside shape [.ref none, .ref none] (some (.ref none)) next stack
       | some .reverseInts => afterCall fitsOutside shape [.array .int32] (some (.ref none)) next stack
+      -- What is joined are strings, and an object that is none has no text; the run is `stuck` there.
+      | some (.join parts) => match i.text with
+        | some c => afterCall fits shape (List.replicate parts (.ref (some c))) (some (.ref (some c))) next stack
+        | none => none
+      | some (.character _) => afterCall fits shape [.int64] (some (.num .u16)) next stack
       | some .iteratorEqual => afterCall fitsOutside shape [.ref none, .ref none] (some .bool) next stack
       | some .sequenceEqual => afterCall fitsOutside shape [.ref none, .ref none, .ref none] (some .bool) next stack
       | some (.opaque params returns) => afterCall fitsOutside shape params returns next stack

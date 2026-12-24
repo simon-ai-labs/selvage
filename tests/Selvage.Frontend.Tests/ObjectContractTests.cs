@@ -140,7 +140,14 @@ public sealed class ObjectContractTests
     [DataRow("Spec.Ensures((long r) => _gate == other);", "_gate", "SEL1001", DisplayName = "field of type object compared with an object")]
     [DataRow("Spec.Ensures((long r) => ReferenceEquals(_gate, other));", "_gate", "SEL1001", DisplayName = "field of type object as an object")]
     [DataRow("Spec.Ensures((long r) => _name.Trim() == _title);", "_name.Trim()", "SEL1002", DisplayName = "another method of a string")]
-    [DataRow("Spec.Ensures((long r) => _name + \"x\" == _title);", "_name + \"x\"", "SEL1001", DisplayName = "strings put together")]
+    [DataRow("Spec.Ensures((long r) => _name + amount == _title);", "amount", "SEL1001", DisplayName = "a number joined to a string")]
+    [DataRow("Spec.Ensures((long r) => $\"{_name}{amount}\" == _title);", "amount", "SEL1001", DisplayName = "a number in an interpolated string")]
+    [DataRow("Spec.Ensures((long r) => $\"{_name,5}\" == _title);", "{_name,5}", "SEL1001", DisplayName = "an alignment")]
+    [DataRow("Spec.Ensures((long r) => $\"{_name:X}\" == _title);", "{_name:X}", "SEL1001", DisplayName = "a format")]
+    [DataRow("Spec.Ensures((long r) => _name + _name[0] == _title);", "_name[0]", "SEL1001", DisplayName = "a character joined to a string")]
+    [DataRow("Spec.Ensures((long r) => string.Join(\"-\", _name, _title) == _title);", "string.Join(\"-\", _name, _title)", "SEL1002", DisplayName = "string.Join")]
+    [DataRow("Spec.Ensures((long r) => string.Concat((object)_name, _title) == _title);", "string.Concat((object)_name, _title)", "SEL1002", DisplayName = "Concat of objects")]
+    [DataRow("Spec.Requires(Spec.Old(_name + \"x\") == _title); Spec.Ensures((long r) => r == amount);", "Spec.Old(_name + \"x\")", "SEL1005", DisplayName = "Old of a joined text in a precondition")]
     [DataRow("Spec.Ensures((long r) => _name.Equals(_title));", "_name.Equals(_title)", "SEL1002", DisplayName = "Equals of a string that can be null")]
     [DataRow("Spec.Ensures((long r) => _rate == null);", "_rate", "SEL1001", DisplayName = "Nullable outside the profile")]
     [DataRow("Spec.Ensures((long r) => _limit.ToString() == null);", "_limit.ToString()", "SEL1002", DisplayName = "another method of Nullable")]
@@ -411,6 +418,23 @@ public sealed class ObjectContractTests
     [DataRow("(a ?? \"x\") == b")]
     [DataRow("(a ?? b) == null")]
     [DataRow("(b == null ? a : \"\") == a")]
+    [DataRow("a + b == \"xy\"")]
+    [DataRow("a + b == b + a")]
+    [DataRow("a + null == a")]
+    [DataRow("$\"{a}\" == a")]
+    [DataRow("a + \"\" == null")]
+    [DataRow("(a + \"-\" + b).Length == 3")]
+    [DataRow("string.IsNullOrEmpty(a + b)")]
+    [DataRow("$\"{a}-{b}\" == \"x-\"")]
+    [DataRow("$\"{{{a}\\\"\" == \"{y\\\"\"")]
+    [DataRow("string.Concat(a, string.Concat(b, \"x\")) == \"yx\"")]
+    [DataRow("string.Concat(a, null, b) == b")]
+    [DataRow("string.Concat(str1: a, str0: b) == \"xy\"")]
+    [DataRow("string.Concat(\"x\", null) == a")]
+    [DataRow("a + (b ?? \"x\") + \"y\" == \"yxy\"")]
+    [DataRow("a + (b == null ? a : \"x\") == \"yx\"")]
+    [DataRow("(b == null ? a : a + b) == null")]
+    [DataRow("a + 'y' + null + \"x\" == \"xyx\"")]
     public void ConditionOnStringsMeansWhatCSharpSays(string condition)
     {
         var rule = StringRule(condition);
@@ -421,7 +445,7 @@ public sealed class ObjectContractTests
         {
             foreach (var b in new[] { null, "", "x", "y" })
             {
-                static object? Held(string? text) => text is null ? null : new IrObject(0, "System.String") { Fields = { [IrText.Field] = IrValue.Of(IrType.Int64, IrText.Number(text)), [IrText.Length] = IrValue.Of(IrType.Int32, text.Length) } };
+                static object? Held(string? text) => text is null ? null : new IrObject(0, "System.String") { Text = text, Fields = { [IrText.Field] = IrValue.Of(IrType.Int64, IrText.Number(text)), [IrText.Length] = IrValue.Of(IrType.Int32, text.Length) } };
                 var arguments = new List<object?> { Held(a), Held(b) };
                 var expected = evaluated(a, b);
                 foreach (var returned in new[] { expected, !expected })
@@ -431,6 +455,98 @@ public sealed class ObjectContractTests
                 }
             }
         }
+    }
+
+    /* Joined texts (ADR-31) */
+
+    /// <summary>The steps of a joined text, as the C# compiler makes them: only then does a rule name the same text as the code.</summary>
+    [TestMethod]
+    [DataRow("a + b", "[0, 1]")]
+    [DataRow("a + (b + a)", "[[0, 1], 2]", DisplayName = "a sum on the right")]
+    [DataRow("a + \"x\" + \"y\" + b", "[[0, \"xy\"], 1]", DisplayName = "neighbouring constants")]
+    [DataRow("a + 'x' + null + \"\" + b", "[[0, \"x\"], 1]", DisplayName = "a character, null and the empty text")]
+    [DataRow("a + \"\" + b", "[0, 1]", DisplayName = "nothing between two parts")]
+    [DataRow("$\"{a}: {b}\"", "[[0, \": \"], 1]", DisplayName = "holes")]
+    [DataRow("$\"{a}{$\"-{b}\"}\" + \"!\"", "[[[0, \"-\"], 1], \"!\"]", DisplayName = "one interpolated string in another")]
+    [DataRow("a + string.Concat(b, a)", "[[0, 1], 2]", DisplayName = "Concat in a sum")]
+    [DataRow("string.Concat(a, string.Concat(b, a))", "[0, [1, 2]]", DisplayName = "Concat in Concat")]
+    [DataRow("string.Concat(a, null, \"\")", "[[0, null], \"\"]", DisplayName = "Concat as it is written")]
+    [DataRow("string.Concat(str1: a, str0: b)", "[0, 1]", DisplayName = "named arguments")]
+    [DataRow("a + \"1\" + b + \"2\" + a", "[[[[0, \"1\"], 1], \"2\"], 2]", DisplayName = "more parts than one call of the code takes")]
+    public void JoinedTextIsWrittenInTheStepsOfTheCompiler(string text, string steps)
+    {
+        var rule = StringRule(text + " == b");
+        var joined = rule.Observed.Where(o => o.Kind == IrObservationKind.Joined).ToList();
+        CollectionAssert.AreEqual(new[] { IrType.Int64, IrType.Int32 }, joined.Select(o => o.Type).ToArray(), "The number and the length.");
+        Assert.AreEqual(2, IrJsonWriter.WriteRule(rule).Split("\"joined\": " + steps + "}").Length - 1, IrJsonWriter.WriteRule(rule));
+        Assert.IsEmpty(IrTypeChecker.Check(rule));
+        CollectionAssert.AreEquivalent(joined[0].Text!.All.Where(t => t is { IsLiteral: true, Text: not null }).Select(t => t.Text).Distinct().ToList(), IrText.In(rule).Distinct().ToList());
+    }
+
+    [TestMethod]
+    [DataRow("a + null", DisplayName = "null")]
+    [DataRow("a + \"\"", DisplayName = "the empty text")]
+    [DataRow("$\"{a}\"", DisplayName = "one hole")]
+    public void SinglePartIsNoJoinButNullBecomesEmpty(string text)
+    {
+        var rule = StringRule("(" + text + ") == b");
+        Assert.IsFalse(rule.Observed.Any(o => o.Kind == IrObservationKind.Joined));
+        CollectionAssert.AreEqual(new[] { "" }, IrText.In(rule).Distinct().ToArray());
+    }
+
+    [TestMethod]
+    public void JoinedTextStandsInLeanAsItsSteps()
+    {
+        var lean = LeanEmitter.ProgramContract(StringRule("string.Concat(a, null) + \"x\" + b == b"), _ => "0x7A000001", _ => "?");
+        StringAssert.Contains(lean, $".joined (.join (.join (.place ⟨.arg 0, [], true⟩) (.literal {IrText.Number("x")} 1)) (.place ⟨.arg 1, [], true⟩)) false");
+        StringAssert.Contains(LeanEmitter.ProgramContract(StringRule("string.Concat(a, null) == b"), _ => "0x7A000001", _ => "?"), ".joined (.join (.place ⟨.arg 0, [], true⟩) (.literal 0 0)) true");
+        // Two choices make four texts, and the constants next to a choice stay apart from it, as in the code.
+        Assert.AreEqual(4, StringRule("(a ?? \"1\") + \"2\" + (b ?? \"3\") == b").Observed.Count(o => o.Kind == IrObservationKind.Joined && o.Type == IrType.Int64));
+    }
+
+    [TestMethod]
+    public void ObservationsOfJoinedTextsAreTheSameOnlyForTheSameSteps()
+    {
+        var a = IrJoined.At(new IrPlace(0, new IrField[0], true));
+        var b = IrJoined.At(new IrPlace(1, new IrField[0], true));
+        var one = IrObservation.Joined(IrJoined.Join(IrJoined.Join(a, IrJoined.Of("x")), b), false);
+        Assert.AreEqual(one, IrObservation.Joined(IrJoined.Join(IrJoined.Join(a, IrJoined.Of("x")), b), false));
+        Assert.AreEqual(one.GetHashCode(), IrObservation.Joined(IrJoined.Join(IrJoined.Join(a, IrJoined.Of("x")), b), false).GetHashCode());
+        Assert.AreEqual(IrJoined.Of("x").GetHashCode(), IrJoined.Of("x").GetHashCode());
+        foreach (var other in new[] { IrJoined.Join(a, IrJoined.Join(IrJoined.Of("x"), b)), IrJoined.Join(IrJoined.Join(a, IrJoined.Of(null)), b), IrJoined.Join(IrJoined.Join(a, IrJoined.Of("y")), b), IrJoined.Join(b, a) })
+        {
+            Assert.AreNotEqual(one, IrObservation.Joined(other, false));
+            Assert.AreNotEqual(one.Text!.GetHashCode(), other.GetHashCode());
+        }
+
+        Assert.AreNotEqual(one, IrObservation.Joined(one.Text!, true));
+        Assert.IsFalse(one.Text!.Equals((object)"x"));
+        Assert.AreNotEqual(IrJoined.Of(null).GetHashCode(), IrJoined.Of("x").GetHashCode());
+    }
+
+    [TestMethod]
+    public void OnlyStringsAreJoined()
+    {
+        var at = new IrPlace(0, new IrField[0], true);
+        IReadOnlyList<string> Errors(IrSlot slot, IrPlace place) => IrTypeChecker.Check(new IrRule("R1", new IrTarget("A", "N.T", "M", false, [slot], IrSlot.Of(IrType.Bool)), null, IrExpr.Bool(true),
+            [IrObservation.Joined(IrJoined.Join(IrJoined.At(place), IrJoined.Of("x")), true)]));
+        Assert.IsEmpty(Errors(IrSlot.Class("System.String"), at));
+        Assert.Contains("observe/0: only strings are joined.", Errors(IrSlot.Class("N.C"), at));
+        Assert.Contains("observe/0: only strings are joined.", Errors(IrSlot.Class("System.String"), new IrPlace(1, new IrField[0], true)));
+        Assert.Contains("observe/0: only strings are joined.", Errors(IrSlot.Class("System.String"), new IrPlace(IrPlace.ResultRoot, new IrField[0], false)));
+        Assert.IsEmpty(Errors(IrSlot.Class("N.C"), at.Then(new IrField("N.C", "Name"))));
+    }
+
+    [TestMethod]
+    public void JoinedTextBehindNullHasNoValue()
+    {
+        var name = new IrField("N.C", "Name");
+        var text = IrJoined.Join(IrJoined.Of("x"), IrJoined.At(new IrPlace(0, new[] { name }, true)));
+        IrValue Length(object? argument) => IrCall.Entered([argument]).Read(IrObservation.Joined(text, true));
+        Assert.IsTrue(Length(null).IsOverflow);
+        Assert.AreEqual("1", Length(new IrObject(0, "N.C") { Fields = { [name] = null } }).ToString());
+        Assert.AreEqual("3", Length(new IrObject(0, "N.C") { Fields = { [name] = new IrObject(1, "System.String") { Text = "ab" } } }).ToString());
+        Assert.IsTrue(Length(new IrObject(0, "N.C") { Fields = { [name] = new IrObject(1, "System.String") } }).IsOverflow, "Without its text nothing is known.");
     }
 
     private static IrRule StringRule(string condition)

@@ -131,12 +131,17 @@ namespace Selvage.Frontend.Emit
             int Root(int root) => root >= IrLoop.Local ? 2 * rule.Target.Arguments.Count + slots[root - IrLoop.Local] : IrTyping.Position(root, rule.Target.Arguments.Count);
             string Place(IrPlace p) => "⟨" + (p.Root == IrPlace.ResultRoot ? ".result" : ".arg " + Root(p.Root).ToString(System.Globalization.CultureInfo.InvariantCulture))
                 + ", [" + string.Join(", ", p.Fields.Select(fieldToken)) + "], " + (p.Old ? "true" : "false") + "⟩";
+            // Null has the length of the empty text, and nothing asks for its number.
+            string Joined(IrJoined t) => t.Left != null ? "(.join " + Joined(t.Left) + " " + Joined(t.Right!) + ")"
+                : t.Place != null ? "(.place " + Place(t.Place) + ")"
+                : "(.literal " + (t.Text is null ? 0UL : unchecked((ulong)IrText.Number(t.Text))).ToString(System.Globalization.CultureInfo.InvariantCulture) + " " + (t.Text ?? "").Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
             string Observation(IrObservation o)
             {
                 switch (o.Kind)
                 {
                     case IrObservationKind.Value: return ".value " + Place(o.Place) + " " + Ty(o.Type);
                     case IrObservationKind.IsNull: return ".isNull " + Place(o.Place);
+                    case IrObservationKind.Joined: return ".joined " + Joined(o.Text!) + (o.Type == IrType.Int32 ? " true" : " false");
                     default: return ".same " + Place(o.Place) + " " + Place(o.Other!);
                 }
             }

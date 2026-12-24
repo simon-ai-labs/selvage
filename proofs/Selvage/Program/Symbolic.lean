@@ -39,6 +39,8 @@ def Term.fixed : Term → Bool
   | .index | .item _ | .tally | .count _ _ => false
   | .field l _ | .addr l | .len l => l.fixed
   | .wrap32 a | .wrap64 a | .uns32 a | .uns64 a | .flag a | .not a | .div a _ | .mod a _ => a.fixed
+  | .char a _ | .cap a => a.fixed
+  | .join a la b lb => a.fixed && la.fixed && b.fixed && lb.fixed
   | .quot a b | .band a b | .add a b | .sub a b | .mul a b | .eq a b | .lt a b | .le a b | .iff a b | .and a b | .or a b => a.fixed && b.fixed
   | .ite a b c => a.fixed && b.fixed && c.fixed
 
@@ -413,6 +415,43 @@ def storeVC (target : SVal) (f : Nat) (v : SVal) (w : SWorld) (k : SWorld → VC
         | none => .fail
       | _ => .fail)
 
+/-! ## Texts (ADR-31) -/
+
+/-- `Texts.joined` on terms: the number and the length. That a text can be null or empty makes no path; the number stays one term, and `sel_joins` says what it is. -/
+def joinTerm (a b : Term × Term) : Term × Term :=
+  if a.2 = .lit 0 then b else (.join a.1 a.2 b.1 b.2, (a.2.mkAdd b.2).mkCap)
+
+/-- What the first reading of a string from before the call says about its two fields. For null both terms are 0, see `Env.slot`; only that of the length counts then. -/
+def textKnown (w : SWorld) (l : Loc) (number length : Nat) (rest : VC) : VC :=
+  if w.reads.contains (l, number) ∧ w.reads.contains (l, length) then rest else
+    .assume (congruence (priorReads w l number) l number (.field · number)) (.assume (congruence (priorReads w l length) l length (.field · length))
+      (.assume (Term.fits64 (.field l number)) (.assume (Term.fits32 (.field l length)) (.assume (.or (.not (isNull l)) (.eq (.field l length) (.lit 0))) rest))))
+
+/-- `Image.textOf`. The two fields of a string from before the call are read without a path of its own for null, and always yield the same terms. -/
+def textVC (v : SVal) (old : Bool) (w : SWorld) (k : Term × Term → SWorld → VC) : VC :=
+  match v, i.textFields with
+  | .null, _ => k (.lit 0, .lit 0) w
+  | .new n, some (number, length) => match i.field number, i.field length, w.news[n]? with
+    | some nf, some lf, some (.inst c fields) =>
+      if old = false ∧ c.bases.contains nf.owner = true ∧ c.bases.contains lf.owner = true then
+        match (assoc fields number).getD (szero nf.kind), (assoc fields length).getD (szero lf.kind) with
+        | .i64 n, .i32 l => k (n, l.mkBand (.lit 2147483647)) w
+        | _, _ => .fail
+      else .fail
+    | _, _, _ => .fail
+  | .loc l, some (number, length) => match i.field number, i.field length, (locClass i params l).bind i.cls with
+    | some nf, some lf, some c =>
+      if c.bases.contains nf.owner = true ∧ c.bases.contains lf.owner = true ∧ nf.kind = .int64 ∧ lf.kind = .int32 ∧ w.writes.all (fun e => e.2.1 != number && e.2.1 != length) = true then
+        textKnown w l number length (k (.field l number, Term.mkBand (.field l length) (.lit 2147483647)) { w with reads := (l, number) :: (l, length) :: w.reads })
+      else .fail
+    | _, _, _ => .fail
+  | _, _ => .fail
+
+/-- Joins these values from left to right, behind the texts joined so far. -/
+def joinVC (sofar : Term × Term) : List SVal → SWorld → (Term × Term → SWorld → VC) → VC
+  | [], w, k => k sofar w
+  | v :: vs, w, k => textVC i params v false w fun t w => joinVC (joinTerm sofar t) vs w k
+
 /-! ## Instructions -/
 
 def spop (n : Nat) (stack : List SVal) : Option (List SVal × List SVal) :=
@@ -509,6 +548,16 @@ def valueTerm : Ty → SVal → Option Term
   | .uint64, .i64 t => some t.mkUns64
   | _, _ => none
 
+/-- `Joined.read`. -/
+def joinedVC (args : List SVal) (result : Option SVal) : Joined → SWorld → (Option (Term × Term) → SWorld → VC) → VC
+  | .place q, w, k => placeVC params p args result q w fun v w => match v with
+    | none => k none w
+    | some v => textVC p.image params v q.old w fun t w => k (some t) w
+  | .literal n l, w, k => k (some (.lit n.toInt, .lit (l &&& 0x7FFFFFFF).toInt)) w
+  | .join a b, w, k => joinedVC args result a w fun x w => joinedVC args result b w fun y w => k (match x, y with
+    | some x, some y => some (joinTerm x y)
+    | _, _ => none) w
+
 def observeVC (args : List SVal) (result : Option SVal) (w : SWorld) (k : Ty × Option Term → SWorld → VC) : Observation → VC
   | .value q ty => placeVC params p args result q w fun v w => match v with
     | none => k (ty, none) w
@@ -520,6 +569,7 @@ def observeVC (args : List SVal) (result : Option SVal) (w : SWorld) (k : Ty × 
     | some v => match sameTerm v .null with
       | some t => k (.bool, some t) w
       | none => .fail
+  | .joined t length => joinedVC params p args result t w fun t w => k (if length then .int32 else .int64, t.map fun t => if length then t.2 else t.1) w
   | .same q r => placeVC params p args result q w fun v w => placeVC params p args result r w fun u w => match v, u with
     | some v, some u => match sameTerm v u with
       | some t => k (.bool, some t) w
@@ -624,6 +674,7 @@ def Place.plain (i : Image) (q : Place) : Bool := q.fields.all fun f => (i.field
 def Observation.plain (i : Image) : Observation → Bool
   | .value q _ | .isNull q => q.plain i
   | .same q r => q.plain i && r.plain i
+  | .joined _ _ => false
 def Items.plain (i : Image) (it : Items) : Bool := it.observe.all (·.plain i)
 
 /-- The comparison yields `true` on the start. -/
@@ -858,6 +909,11 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
           | none => .fail
         else .fail
       | some .sequenceEqual, stack => sequenceVC params p stack w each fun s w => go next s w
+      | some (.join n), stack => match spop n stack, p.image.textClass, p.image.textFields with
+        | some (args, rest), some c, some (number, length) => joinVC p.image params (.lit 0, .lit 0) args w fun t w =>
+          go next (.new w.news.length :: rest) { w with news := w.news ++ [.inst c [(length, .i32 t.2), (number, .i64 t.1)]] }
+        | _, _, _ => .fail
+      | some (.character index), .i64 n :: s => go next (.i32 (.char n index) :: s) w
       | _, _ => .fail
   | .callvirt t => match p.image.method t with
     | some m => match spop m.params.length f.stack with

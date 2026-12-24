@@ -135,7 +135,7 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   arguments (static state, time, environment) can behave differently elsewhere. A library that is missing next
   to the DLL is reported as a failed search (`SEL4010`), not as a counterexample.
 - **Coverage.** The models contain `int32` and `int64` arithmetic, comparisons, branches, local variables, classes with their
-  fields, calls within the assembly, `new` and lambdas made in the method, `Nullable<T>` of numbers, `bool` and enums, structs of the assembly that no code changes in place ([ADR-23](adr/ADR-23-structs.md)), the comparisons, the length and characters of strings, `catch`, `finally`, `using` ([ADR-26](adr/ADR-26-protected-regions.md)) and `lock` in a single thread ([ADR-27](adr/ADR-27-lock.md)). Exceptions are covered as the end of the marked method. Exception filters, structs of .NET, everything else about strings, other collections,
+  fields, calls within the assembly, `new` and lambdas made in the method, `Nullable<T>` of numbers, `bool` and enums, structs of the assembly that no code changes in place ([ADR-23](adr/ADR-23-structs.md)), the comparisons, the length and characters of strings, two to four strings joined ([ADR-31](adr/ADR-31-joined-texts.md)), `catch`, `finally`, `using` ([ADR-26](adr/ADR-26-protected-regions.md)) and `lock` in a single thread ([ADR-27](adr/ADR-27-lock.md)). Exceptions are covered as the end of the marked method. Exception filters, structs of .NET, everything else about strings, other collections,
   other calls into .NET and floating point are outside and are reported as `SEL1101`, never proven. The complete list is in
   [ADR-05](adr/ADR-05-objects-enums-lambdas.md).
 - **Overrides.** A rule at a virtual method says nothing about an override in a subclass.
@@ -149,7 +149,9 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   `check` refuse such a DLL (SEL4025), and also a mixed-mode one. They read this from the CLI header: the image has to be marked as pure IL
   and must name no native header, the only place where the runtime looks for ReadyToRun code. This says nothing
   about code that is put in at run time, for example by a profiler, a startup hook or Hot Reload (assumption A18).
-- **Memory and stack.** The theorem assumes that the runtime has enough of both for the call, also for the objects it creates.
+- **Memory and stack.** The theorem assumes that the runtime has enough of both for the call, also for the objects it creates and the texts it joins.
+- **Joined texts.** The model says of a joined text how long it is, what its first character is and that the same parts in the same steps give the same text, and nothing else. The same text joined in
+  other steps is neither proven equal nor proven different ([ADR-31](adr/ADR-31-joined-texts.md)).
 - **Enums.** A rule about an enum is a rule about the integer behind it. The underlying type is read from
   the DLL and compared with the one the contract was bound to; a difference is `SEL4002`.
 - **`bool` arguments.** CIL allows any non-zero value as `true`. The proof covers callers that

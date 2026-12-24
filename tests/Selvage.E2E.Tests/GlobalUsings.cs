@@ -12,4 +12,5 @@ global using Selvage.Backend.Lean;
 global using Selvage.Cli;
 global using Selvage.Cli.Pipeline;
 global using Selvage.Evidence;
+global using Selvage.Frontend.Ir;
 global using Selvage.Fixtures;

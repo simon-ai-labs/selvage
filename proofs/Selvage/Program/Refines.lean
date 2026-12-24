@@ -17,12 +17,19 @@ open Selvage
 
 def Observation.ty : Observation → Ty
   | .value _ ty => ty
+  | .joined _ length => if length then .int32 else .int64
   | _ => .bool
+
+def Joined.isBefore : Joined → Bool
+  | .place p => p.old && p.root != .result
+  | .literal _ _ => true
+  | .join a b => a.isBefore && b.isBefore
 
 /-- Reads only the state before the call. -/
 def Observation.isBefore : Observation → Bool
   | .value p _ | .isNull p => p.old && p.root != .result
   | .same p q => p.old && p.root != .result && q.old && q.root != .result
+  | .joined t _ => t.isBefore
 
 def scalarTy : Option Kind → Option Ty
   | some .bool => some .bool
@@ -85,16 +92,28 @@ theorem eval_noResult {f : Nat → Bool} {r : Option Val} (ps : List Val) : ∀ 
     simp only [reads, Bool.and_eq_true] at e
     simp only [eval, eval_noResult ps a e.1.1, eval_noResult ps b e.1.2, eval_noResult ps c e.2]
 
-theorem at_before {i : Image} {p : Place} {a : List Value} {b x y : List Obj} {r s : Option Value} (ho : p.old = true) (hr : p.root ≠ .result) :
-    p.at i ⟨a, b, x, r⟩ = p.at i ⟨a, b, y, s⟩ := by
+theorem at_before {i : Image} {p : Place} {a : List Value} {b x y : List Obj} {r s : Option Value} {t : Texts} (ho : p.old = true) (hr : p.root ≠ .result) :
+    p.at i ⟨a, b, x, r, t⟩ = p.at i ⟨a, b, y, s, t⟩ := by
   cases p with | mk root fields old => cases root <;> simp_all [Place.at]
 
-theorem read_before {i : Image} {o : Observation} {a : List Value} {b x y : List Obj} {r s : Option Value} (h : o.isBefore = true) :
-    o.read i ⟨a, b, x, r⟩ = o.read i ⟨a, b, y, s⟩ := by
+theorem joined_before {i : Image} {j : Joined} {a : List Value} {b x y : List Obj} {r s : Option Value} {t : Texts} (h : j.isBefore = true) :
+    j.read i ⟨a, b, x, r, t⟩ = j.read i ⟨a, b, y, s, t⟩ := by
+  induction j with
+  | place p =>
+    simp only [Joined.isBefore, Bool.and_eq_true, bne_iff_ne] at h
+    simp only [Joined.read, at_before (x := x) (y := y) (r := r) (s := s) h.1 h.2, h.1, ite_true]
+  | literal n l => rfl
+  | join u v hu hv =>
+    simp only [Joined.isBefore, Bool.and_eq_true] at h
+    simp only [Joined.read, hu h.1, hv h.2]
+
+theorem read_before {i : Image} {o : Observation} {a : List Value} {b x y : List Obj} {r s : Option Value} {t : Texts} (h : o.isBefore = true) :
+    o.read i ⟨a, b, x, r, t⟩ = o.read i ⟨a, b, y, s, t⟩ := by
   cases o <;> simp only [Observation.isBefore, Bool.and_eq_true, bne_iff_ne] at h <;> simp only [Observation.read]
   · rw [at_before (x := x) (y := y) (r := r) (s := s) h.1 h.2]
   · rw [at_before (x := x) (y := y) (r := r) (s := s) h.1 h.2]
   · rw [at_before (x := x) (y := y) (r := r) (s := s) h.1.1.1 h.1.1.2, at_before (x := x) (y := y) (r := r) (s := s) h.1.2 h.2]
+  · rw [joined_before (x := x) (y := y) (r := r) (s := s) h]
 
 theorem toVal_ty {ty : Ty} {v : Value} {x : Val} (h : toVal ty v = some x) : x.ty = ty := by
   unfold toVal at h
@@ -150,6 +169,13 @@ theorem read_observed (i : Image) (v : View) {heap : List Obj} {params : List Ki
       exact .inl (toVal_ty hx)
   | isNull p => simp only [Observation.read, Observation.about, Observation.ty]; split; exact .inl rfl; exact .inr ⟨rfl, rfl⟩
   | same p q => simp only [Observation.read, Observation.about, Observation.ty]; split; exact .inl rfl; exact .inr ⟨rfl, rfl⟩
+  | joined t length =>
+    simp only [Observation.read, Observation.about, Observation.ty]
+    cases t.read i v <;> cases length
+    · exact .inr ⟨rfl, rfl⟩
+    · exact .inr ⟨rfl, rfl⟩
+    · exact .inl rfl
+    · exact .inl rfl
 
 theorem resultVal_ty {k : Option Kind} {r : Option Value} {v : Val} (h : resultVal k r = some v) : scalarTy k = some v.ty := by
   unfold resultVal at h
@@ -172,11 +198,11 @@ theorem Refines.obligation {new old : Contract} {body : Image} (h : Refines new 
     intro i o x hi hx
     rw [List.getElem?_map, hi] at hx; cases hx
     exact read_observed _ _ (heap := w.heap) (by rw [hv]; exact hargs) _
-  obtain ⟨hreq', _⟩ := h _ none (by simp) (read ⟨args, w.heap, w.heap, none⟩ rfl) (by intro v hv; cases hv) hreq
+  obtain ⟨hreq', _⟩ := h _ none (by simp) (read ⟨args, w.heap, w.heap, none, w.texts⟩ rfl) (by intro v hv; cases hv) hreq
   obtain ⟨frame, fuel, v, w', henter, hrun, hens⟩ := hold args w hw (hp ▸ hargs) hthis (by rw [readNew]; exact hreq')
   refine ⟨frame, fuel, v, w', henter, hrun, ?_⟩
   rw [readOld]
-  have hreq'' : Selvage.Holds (old.observe.map (·.read p.image ⟨args, w.heap, w'.heap, v⟩)) none old.requires := by
+  have hreq'' : Selvage.Holds (old.observe.map (·.read p.image ⟨args, w.heap, w'.heap, v, w.texts⟩)) none old.requires := by
     unfold Selvage.Holds at hreq ⊢
     rw [← hreq]
     refine eval_congr (fun i hi => ?_) _ (before _ (by simp))
@@ -342,7 +368,7 @@ theorem refines_of {new old : Contract} {vcs : List VC} (hc : comparable new old
   refine ⟨⟨hp, hr, ho, hni, hoi, before⟩, fun vals res hlen htyped hres hreq => ?_⟩
   have lifted := fun e he => eval_lift (vals := vals) (r := scalarTy old.returns) (res := res) hres e (by rw [hlen]; exact bounded e he)
   let all := withResult vals (scalarTy old.returns) res
-  let E : Env := { image := ⟨0, [], [], [], [], [], [], [], none, [], []⟩, params := [], args := all.map toValue, world := ⟨[], fun _ => .ref none⟩ }
+  let E : Env := { image := ⟨0, [], [], [], [], [], [], [], none, [], [], []⟩, params := [], args := all.map toValue, world := ⟨[], fun _ => .ref none, .base⟩ }
   have hall : all.length = (types old).length := by
     simp only [all, withResult, types, List.length_append, List.length_map, hlen]; cases scalarTy old.returns <;> rfl
   obtain ⟨mask, hm, hrep, hknown⟩ := symbols_sound (E := E) (types old) all 0 hall (by

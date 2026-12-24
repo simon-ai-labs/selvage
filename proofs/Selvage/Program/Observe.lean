@@ -1,4 +1,4 @@
-import Selvage.Program.Sound
+import Selvage.Program.Texts
 
 /-!
 # Soundness: expressions, observations and entries (ADR-05, ADR-14)
@@ -436,7 +436,7 @@ theorem deref_sound {old : Bool} (fs : List Nat) {v : SVal} {w : SWorld} {W : Wo
 
 /-- The view that belongs to symbolic arguments, a world and a symbolic result. -/
 noncomputable def viewOf (E : Env) (args : List SVal) (W : World) (result : Option SVal) : View :=
-  ⟨args.map (SVal.den E), E.world.heap, W.heap, result.map (SVal.den E)⟩
+  ⟨args.map (SVal.den E), E.world.heap, W.heap, result.map (SVal.den E), E.world.texts⟩
 
 variable {args : List SVal} {result : Option SVal}
 
@@ -485,6 +485,40 @@ theorem valueTerm_sound {n : Nat} {ty : Ty} {v : SVal} {t : Term} (hv : v.Ok E n
 theorem missing_ty (ty : Ty) : (missing ty).ty ≠ ty := by cases ty <;> simp [missing]
 
 include hi hE in
+theorem joined_sound {t : Joined} : ∀ {w : SWorld} {W : World} {k : Option (Term × Term) → SWorld → VC}, Rep E w W → AllOk E w.news.length args → OptOk E w.news.length result →
+    (joinedVC E.params p args result t w k).holds E →
+    ∃ r w', w.Same w' ∧ Rep E w' W ∧ (k r w').holds E ∧ match r with
+      | some u => ∃ x, t.read E.image (viewOf E args W result) = some x ∧ TextRep E u x
+      | none => t.read E.image (viewOf E args W result) = none := by
+  induction t with
+  | place q =>
+    intro w W k hr ha hres h
+    simp only [joinedVC] at h
+    obtain ⟨r, w1, h1, h2, h3, h, h5⟩ := place_sound hi hE hr ha hres h
+    cases r with
+    | none => exact ⟨none, w1, h1, h2, h, by simp only [Joined.read, h5, Option.map_none, Option.bind_none]⟩
+    | some v =>
+      simp only [hi] at h
+      obtain ⟨t, w2, x, h1', h2', h, h6, h7⟩ := textVC_sound hE h2 (by rw [h1.news]; exact h3 v rfl) h
+      exact ⟨some t, w2, h1.trans h1', h2', h, x, by simp only [Joined.read, h5, Option.map_some, Option.bind_some]; exact h6, h7⟩
+  | literal n l => intro w W k hr _ _ h; exact ⟨_, w, .refl w, hr, h, _, rfl, literal_text n l⟩
+  | join a b iha ihb =>
+    intro w W k hr ha hres h
+    simp only [joinedVC] at h
+    obtain ⟨x, w1, h1, h2, h, hx⟩ := iha hr ha hres h
+    obtain ⟨y, w2, h1', h2', h, hy⟩ := ihb h2 (by rw [h1.news]; exact ha) (by rw [h1.news]; exact hres) h
+    refine ⟨_, w2, h1.trans h1', h2', h, ?_⟩
+    cases x with
+    | none => simp only at hx; simp only [Joined.read, hx]
+    | some x =>
+      obtain ⟨x', hx, hx'⟩ := hx
+      cases y with
+      | none => simp only at hy; simp only [Joined.read, hx, hy]
+      | some y =>
+        obtain ⟨y', hy, hy'⟩ := hy
+        exact ⟨_, by simp only [Joined.read, hx, hy]; rfl, joinTerm_sound hx' hy'⟩
+
+include hi hE in
 theorem observe_sound {o : Observation} {w : SWorld} {W : World} {k : Ty × Option Term → SWorld → VC} (hr : Rep E w W)
     (ha : AllOk E w.news.length args) (hres : OptOk E w.news.length result)
     (h : (observeVC E.params p args result w k o).holds E) :
@@ -517,6 +551,18 @@ theorem observe_sound {o : Observation} {w : SWorld} {W : World} {k : Ty × Opti
         simp only [SVal.den, Value.ref.injEq] at hb; subst hb
         exact ⟨_, w', h1, h2, h, by simp only [Option.map_some, hv]; exact ⟨_, rfl, by rw [← hab]; cases a <;> simp⟩⟩
       · exact h.elim
+  | joined t length =>
+    simp only [observeVC] at h
+    obtain ⟨r, w', h1, h2, h, h5⟩ := joined_sound hi hE hr ha hres h
+    refine ⟨_, w', h1, h2, h, ?_⟩
+    cases r with
+    | none => simp only at h5; simp only [Observation.read, h5, Option.map_none]; exact missing_ty _
+    | some u =>
+      obtain ⟨x, h5, h6, h7, _⟩ := h5
+      simp only [Observation.read, h5, Option.map_some]
+      cases length with
+      | true => exact ⟨_, rfl, h7⟩
+      | false => exact ⟨_, rfl, h6⟩
   | same q q' =>
     simp only [observeVC] at h
     obtain ⟨r, w', h1, h2, h3, h, h5⟩ := place_sound hi hE hr ha hres h
@@ -614,6 +660,11 @@ theorem term_fixed (t : Term) (h : t.fixed = true) : (E.at i junk).int t = E.int
     · simp [Env.int, hp, mt this.mp hp]
   | wrap32 a ih | wrap64 a ih | uns32 a ih | uns64 a ih | not a ih | div a _ ih | mod a _ ih =>
     have := ih h; constructor <;> simp [Env.int, Env.prop, this]
+  | cap a ih => have := (ih h).1; exact ⟨by simp only [Env.int, this], by simp [Env.prop]⟩
+  | char a i ih => have := (ih h).1; exact ⟨by simp only [Env.int, this]; rfl, by simp [Env.prop]⟩
+  | join a la b lb iha ihla ihb ihlb =>
+    simp only [Term.fixed, Bool.and_eq_true] at h
+    exact ⟨by simp only [Env.int, (iha h.1.1.1).1, (ihla h.1.1.2).1, (ihb h.1.2).1, (ihlb h.2).1]; rfl, by simp [Env.prop]⟩
   | add a b iha ihb | sub a b iha ihb | mul a b iha ihb | eq a b iha ihb | lt a b iha ihb | le a b iha ihb | iff a b iha ihb
   | and a b iha ihb | or a b iha ihb | quot a b iha ihb | band a b iha ihb =>
     simp only [Term.fixed, Bool.and_eq_true] at h
@@ -691,7 +742,8 @@ theorem rep_at {w : SWorld} {W : World} (hs : w.steady = true) (hr : Rep E w W) 
     writesOk := by simp only [h1]; intro e he; cases he
     staticsOk := fun e he => (sval_steady (h3 e he) i junk _).2 (hr.staticsOk e he)
     path := by intro e he; cases he
-    rule := hr.rule }
+    rule := hr.rule
+    texts := hr.texts }
 
 /-! ## A later heap without changes -/
 
@@ -762,13 +814,13 @@ theorem deref_later : ∀ (fs : List Nat) {v : Value}, E.Known v → (fs.all fun
     · rfl
 
 /-- Whether two entries of the start are the same. -/
-def Env.entries (E : Env) (it : Items) (x y : Value) : Bool := it.entries E.image ⟨[], E.world.heap, E.world.heap, none⟩ x y
+def Env.entries (E : Env) (it : Items) (x y : Value) : Bool := it.entries E.image ⟨[], E.world.heap, E.world.heap, none, E.world.texts⟩ x y
 
 include hE hr hw in
 theorem entries_later {it : Items} (hp : it.plain E.image = true) {x y : Value} (hx : E.Known x) (hy : E.Known y) (args : List Value)
-    (r : Option Value) : it.entries E.image ⟨args, E.world.heap, W.heap, r⟩ x y = E.entries it x y := by
+    (r : Option Value) : it.entries E.image ⟨args, E.world.heap, W.heap, r, E.world.texts⟩ x y = E.entries it x y := by
   have at_ (q : Place) (hq : q.plain E.image = true) :
-      q.at E.image ⟨[x, y], E.world.heap, W.heap, none⟩ = q.at E.image ⟨[x, y], E.world.heap, E.world.heap, none⟩ := by
+      q.at E.image ⟨[x, y], E.world.heap, W.heap, none, E.world.texts⟩ = q.at E.image ⟨[x, y], E.world.heap, E.world.heap, none, E.world.texts⟩ := by
     unfold Place.at
     cases q.root with
     | result => rfl
@@ -785,8 +837,8 @@ theorem entries_later {it : Items} (hp : it.plain E.image = true) {x y : Value} 
         | true => rfl
         | false => simp only [Bool.false_eq_true, ite_false]; exact deref_later hE hr hw q.fields hk hq
       · rfl
-  have hmap : it.observe.map (·.read E.image ⟨[x, y], E.world.heap, W.heap, none⟩) =
-      it.observe.map (·.read E.image ⟨[x, y], E.world.heap, E.world.heap, none⟩) := by
+  have hmap : it.observe.map (·.read E.image ⟨[x, y], E.world.heap, W.heap, none, E.world.texts⟩) =
+      it.observe.map (·.read E.image ⟨[x, y], E.world.heap, E.world.heap, none, E.world.texts⟩) := by
     apply List.map_congr_left
     intro o ho
     have hp := List.all_eq_true.mp hp o ho
@@ -796,6 +848,7 @@ theorem entries_later {it : Items} (hp : it.plain E.image = true) {x y : Value} 
     | same q r =>
       simp only [Observation.plain, Bool.and_eq_true] at hp
       simp only [Observation.read, at_ q hp.1, at_ r hp.2]
+    | joined t length => simp [Observation.plain] at hp
   simp only [Env.entries, Items.entries, hmap]
 end
 
@@ -821,6 +874,7 @@ theorem pure_world {w : SWorld} {W : World} (hr : Rep E w W) (h : w.pure = true)
       | items b k vs => exact hr.arrays a b k vs ha
       | reverseIterator xs => exact hr.iterators a xs ha
       | comparer t m => exact hr.comparers a t m ha
+  have ht := hr.texts
   cases W; cases hw : E.world; simp_all
 
 /-- What has to hold of the two entries at one position. -/
@@ -856,7 +910,7 @@ include hi hE in
 theorem sameVC_sound {it : Items} {x y : SVal} {w : SWorld} {W : World} {k : Term → SWorld → VC} (hr : Rep E w W)
     (hok : AllOk E w.news.length [x, y]) (h : (sameVC E.params p it x y w k).holds E) :
     ∃ t w', w.Same w' ∧ Rep E w' W ∧ (k t w').holds E ∧
-      (E.prop t ↔ it.entries E.image ⟨[], E.world.heap, W.heap, none⟩ (x.den E) (y.den E) = true) := by
+      (E.prop t ↔ it.entries E.image ⟨[], E.world.heap, W.heap, none, E.world.texts⟩ (x.den E) (y.den E) = true) := by
   unfold sameVC at h
   obtain ⟨env, w', h1, h2, h, henv⟩ := observeAll_sound hi hE (result := none) hr hok (by intro u hu; cases hu) h
   split at h
@@ -880,7 +934,7 @@ theorem entriesVC_sound {it : Items} {la lb : Loc} {w : SWorld} {W : World} {k :
     (h : (entriesVC E.params p it la lb w k).holds E) :
     ∃ x y t w', (E.items (E.loc la))[E.index]? = some (x.den E) ∧ (E.items (E.loc lb))[E.index]? = some (y.den E) ∧
       (∀ n, x.Ok E n) ∧ (∀ n, y.Ok E n) ∧
-      (E.prop t ↔ it.entries E.image ⟨[], E.world.heap, W.heap, none⟩ (x.den E) (y.den E) = true) ∧
+      (E.prop t ↔ it.entries E.image ⟨[], E.world.heap, W.heap, none, E.world.texts⟩ (x.den E) (y.den E) = true) ∧
       w.Same w' ∧ Rep E w' W ∧ (k x y t w').holds E := by
   unfold entriesVC at h
   rw [hi] at h

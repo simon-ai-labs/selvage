@@ -55,6 +55,13 @@ namespace Selvage.Frontend.Ir
             for (var i = 0; i < rule.Observations!.Count; i++)
             {
                 var observation = rule.Observations[i];
+                if (observation.Kind == IrObservationKind.Joined)
+                {
+                    // Every place in it holds a string: an argument of that type or a field, which the DLL confirms by its type.
+                    Require(observation.Places.All(p => p.Fields.Count > 0 || (p.Root == IrPlace.ResultRoot ? rule.Target.Result : p.Root >= 0 && p.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[p.Root] : null)?.Name == IrText.Field.DeclaringType),
+                        "observe/" + i, "only strings are joined.", errors);
+                }
+
                 if (observation.Kind == IrObservationKind.Items)
                 {
                     Entries(rule, observation, "observe/" + i, errors);

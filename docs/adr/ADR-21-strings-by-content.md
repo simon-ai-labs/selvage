@@ -1,6 +1,6 @@
 # ADR-21 - Strings that are compared, not taken apart
 
-**Status:** accepted and implemented (2026-12-24), extended by [ADR-28](ADR-28-length-and-characters.md), which adds the length and characters and makes the numbers of texts in another way (point 2). **The trusted model changes:** the meaning of a string literal and of the comparisons of two strings is
+**Status:** accepted and implemented (2026-12-24), extended by [ADR-28](ADR-28-length-and-characters.md), which adds the length and characters and makes the numbers of texts in another way (point 2), and by [ADR-31](ADR-31-joined-texts.md), which joins strings. **The trusted model changes:** the meaning of a string literal and of the comparisons of two strings is
 new. The axioms and the lock are unchanged.
 
 ## Context
@@ -13,7 +13,7 @@ in its signature was `SEL1009`, and one that compared a string was `SEL1101` ([i
 1. **A string is a reference to an object that holds a number.** Two strings are equal if they hold the same number. The class of that object is not in the assembly, and nothing
    changes the object. A proof covers every number, and so every text, also those the program does not name.
 2. **The number of a literal is its first character and six bytes of the SHA-256 of its UTF-16 code units** (until [ADR-28](ADR-28-length-and-characters.md) eight bytes of the hash). The command-line tool compares the numbers of all texts of the rule and the
-   code, and refuses the method (`SEL1101`) if two different ones have the same number. Nothing has to be assumed about the texts of the input: a proof holds for
+   code, and refuses the method (`SEL1101`) if two different ones have the same number; since [ADR-31](ADR-31-joined-texts.md) Lean checks it again. Nothing has to be assumed about the texts of the input: a proof holds for
    all numbers, so for every single run each text the program does not name can be given a number no other text of that run has.
 3. **The comparisons are described as IL on that object:** `==`, `!=`, `string.Equals(a, b)`, `a.Equals(b)`, both also with `StringComparison.Ordinal`, and
    `string.IsNullOrEmpty`. They follow
@@ -30,12 +30,11 @@ in its signature was `SEL1009`, and one that compared a string was `SEL1101` ([i
 
 ## Limits
 
-- `+` and interpolation, `Substring`, `Contains`, `ToString`, `CompareTo`, every comparison that ignores case or follows a culture, and `string.Empty` (write `""`) stay outside.
+- `+` and interpolation beyond [ADR-31](ADR-31-joined-texts.md), `Substring`, `Contains`, `ToString`, `CompareTo`, every comparison that ignores case or follows a culture, and `string.Empty` (write `""`) stay outside.
 - Arrays and lists of strings stay outside, and `Spec.SameValues` does not compare a class with a `string` field.
 - A clause does not know `a.Equals(b)`, because it would have to fail for a null `a`; `a == b` says the same.
 
 ## How it is checked
 
-The soundness proof of the execution covers the new instructions like all others. That the described methods do what .NET does is an assumption (A22), and so is
-that the numbers of the literals are compared correctly, which happens in C# and not in Lean. `ProgramModelTests` runs methods with strings in the model and on the .NET runtime, compiled with and without optimization, and
+The soundness proof of the execution covers the new instructions like all others. That the described methods do what .NET does is an assumption (A22). `ProgramModelTests` runs methods with strings in the model and on the .NET runtime, compiled with and without optimization, and
 compares every result and every exception. `Examples.lean` shows images that Lean refuses. `samples/Programs/Tickets.cs` has two methods, proven, and with one defect each refuted.

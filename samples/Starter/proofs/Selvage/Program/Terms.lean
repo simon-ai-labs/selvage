@@ -53,6 +53,11 @@ inductive Term where
   /-- Division truncated toward zero, and bitwise `and`, where the operand is not a constant. -/
   | quot (a b : Term)
   | band (a b : Term)
+  /-- The number of two joined texts, each given by its number and its length, and a character of a text (ADR-31). -/
+  | join (a la b lb : Term)
+  | char (a : Term) (index : Nat)
+  /-- The number, or 2147483647 if it is greater: the length of a joined text. -/
+  | cap (a : Term)
   | wrap32 (a : Term)
   | wrap64 (a : Term)
   | uns32 (a : Term)
@@ -163,6 +168,9 @@ noncomputable def Env.int (E : Env) : Term → Int
   | .mod a k => E.int a % k
   | .quot a b => (E.int a).tdiv (E.int b)
   | .band a b => bitAnd (E.int a) (E.int b)
+  | .join a la b lb => (E.world.texts.joined (.ofInt 64 (E.int a), .ofInt 32 (E.int la)) (.ofInt 64 (E.int b), .ofInt 32 (E.int lb))).1.toInt
+  | .char a i => (E.world.texts.char (.ofInt 64 (E.int a)) i).toNat
+  | .cap a => min (E.int a) 2147483647
   | .wrap32 a => (E.int a + 2147483648) % 4294967296 - 2147483648
   | .wrap64 a => (E.int a + 9223372036854775808) % 18446744073709551616 - 9223372036854775808
   | .uns32 a => E.int a % 4294967296
@@ -260,6 +268,11 @@ def Term.mkMul : Term → Term → Term
 def Term.bounds : Term → Option (Int × Int)
   | .lit n => some (n, n)
   | .flag _ => some (0, 1)
+  | .join _ _ _ _ => some (-9223372036854775808, 9223372036854775807)
+  | .char _ _ => some (0, 65535)
+  | .cap a => match a.bounds with
+    | some (lo, hi) => some (min lo 2147483647, min hi 2147483647)
+    | none => none
   | .mod _ k => if 0 < k then some (0, k - 1) else none
   | .uns32 _ => some (0, 4294967295)
   | .uns64 _ => some (0, 18446744073709551615)
@@ -302,6 +315,10 @@ def Term.mkUns32 : Term → Term
 def Term.mkUns64 : Term → Term
   | .lit n => .lit (n % 18446744073709551616)
   | a => if a.within 0 18446744073709551615 then a else .uns64 a
+
+def Term.mkCap : Term → Term
+  | .lit n => .lit (min n 2147483647)
+  | a => if a.within (-9223372036854775808) 2147483647 then a else .cap a
 
 def Term.mkDiv (a : Term) (k : Int) : Term := match a with
   | .lit n => .lit (n / k)
@@ -443,8 +460,16 @@ theorem bounds_sound {t : Term} {lo hi : Int} (h : t.bounds = some (lo, hi)) : l
   induction t generalizing lo hi with
   | lit n => cases h; simp [Env.int]
   | flag p => cases h; simp only [Env.int]; split <;> simp
+  | join a la b lb =>
+    cases h; simp only [Env.int]
+    generalize (E.world.texts.joined _ _).1 = x
+    have h1 := BitVec.le_toInt x; have h2 := BitVec.toInt_lt (x := x); omega
+  | char a i => cases h; simp only [Env.int]; have := (E.world.texts.char (.ofInt 64 (E.int a)) i).isLt; omega
   | mod a k => simp only [Term.bounds] at h; split at h <;> cases h; simp only [Env.int]
                have h1 := Int.emod_nonneg (E.int a) (b := k) (by omega); have h2 := Int.emod_lt_of_pos (E.int a) (b := k) (by omega); omega
+  | cap a ih =>
+    simp only [Term.bounds] at h; split at h <;> cases h
+    rename_i ha; have := ih ha; simp only [Env.int]; omega
   | uns32 a => cases h; simp only [Env.int]; omega
   | uns64 a => cases h; simp only [Env.int]; omega
   | wrap32 a => cases h; simp only [Env.int]; omega
@@ -502,6 +527,13 @@ theorem int_mkUns64 (a : Term) : E.int a.mkUns64 = E.int a % 1844674407370955161
   · split
     · rename_i h; have := within_sound E h; omega
     · simp [Env.int]
+
+theorem int_mkCap (a : Term) : E.int a.mkCap = min (E.int a) 2147483647 := by
+  unfold Term.mkCap; split
+  · simp only [Env.int]
+  · split
+    · rename_i h; have := within_sound E h; omega
+    · simp only [Env.int]
 
 @[simp] theorem int_mkDiv (a : Term) (k : Int) : E.int (a.mkDiv k) = E.int a / k := by
   unfold Term.mkDiv; split
