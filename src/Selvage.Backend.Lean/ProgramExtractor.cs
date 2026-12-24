@@ -24,7 +24,7 @@ public sealed record ProgramExtraction(string AssemblySha256, int MethodToken, P
 /// mean (ADR-05). The assembly is treated as data. Lean decodes the bodies itself, but it believes the tables: they are part of
 /// what is trusted. Whatever a table could not state exactly is refused here with a reason.
 /// </summary>
-public static class ProgramExtractor
+public static partial class ProgramExtractor
 {
     private sealed class Refused(string reason) : Exception(reason);
 
@@ -74,7 +74,7 @@ public static class ProgramExtractor
         }
     }
 
-    private sealed class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts)
+    private sealed partial class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts)
     {
         private readonly KindProvider kinds = new(md, foreign, texts is not null);
         private readonly Dictionary<long, string> literals = [];
@@ -951,60 +951,7 @@ public static class ProgramExtractor
         /* Static fields */
 
         /// <summary>
-        /// The method that stands for a <c>static readonly</c> field with a constant (ADR-22): it returns what the initializer stores. That holds at every access,
-        /// because the static constructor of the type does nothing but such stores. It cannot throw, and no code can read the field while it runs.
-        /// </summary>
-        private bool Constant(int token, FieldDefinition field, TypeDefinition type, string name)
-        {
-            if (!MetadataFlags.IsStaticReadonly((int)field.Attributes) || MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) || type.GetGenericParameters().Count > 0
-                || field.GetCustomAttributes().Any(a => kinds.IsThreadStatic(md.GetCustomAttribute(a))) || Initializer(type) is not { } initializer || Stores(token) is not [_])
-            {
-                return false;
-            }
-
-            var code = Body(initializer);
-            var own = type.GetFields().Select(f => MetadataTokens.GetToken(f)).ToHashSet();
-            (int From, int To)? found = null;
-            var at = 0;
-            while (at < code.Count - 1)
-            {
-                var from = code[at].Offset;
-                if (code[at] is not ({ Literal: not null } or { Op: ILOpCode.Ldnull or ILOpCode.Ldstr }))
-                {
-                    return false;
-                }
-
-                at += code[at].Literal is not null && code[at + 1].Op is ILOpCode.Conv_i8 or ILOpCode.Conv_u8 ? 2 : 1;
-                if (code[at].Op != ILOpCode.Stsfld || !own.Contains(code[at].Operand))
-                {
-                    return false;
-                }
-
-                found = code[at].Operand == token ? (from, code[at].Offset) : found;
-                at++;
-            }
-
-            if (found is not { } constant)
-            {
-                return false;
-            }
-
-            var il = pe.GetMethodBody(md.GetMethodDefinition(initializer).RelativeVirtualAddress).GetILBytes()![constant.From..constant.To];
-            byte[] body = [(byte)((il.Length + 1) << 2 | 2), .. il, 0x2A];
-            var read = ProgramDecoder.Decode(body, false).Code!;
-            if (read.Instructions[0] is { Op: ProgramOp.Ldstr } text)
-            {
-                Literal((int)text.Operand);
-            }
-
-            methods[token] = new ProgramMethod(token, MetadataTokens.GetToken(field.GetDeclaringType()), true, false, [], field.DecodeSignature(kinds, []), 0, [], body,
-                texts is null ? read : ProgramStrings.Resolve(read), name);
-            return true;
-        }
-
-
-        /// <summary>
-        /// A constant, and the two static fields for which the C# compiler guarantees a fixed content: the cache of a delegate and
+        /// A constant or an object of a <c>static readonly</c> field (ADR-22, ADR-30), and the two static fields for which the C# compiler guarantees a fixed content: the cache of a delegate and
         /// the object a delegate without captured variables is called on. The content is not believed because of the name; every
         /// store to the field in the whole assembly is checked. The type is private to another one, so that no other assembly can store to it.
         /// </summary>
@@ -1025,12 +972,12 @@ public static class ProgramExtractor
             var owner = field.GetDeclaringType();
             var type = md.GetTypeDefinition(owner);
             var name = $"{kinds.NameOf(owner)}::{md.GetString(field.Name)}";
-            var refused = new Refused($"{from} uses the static field {name}; outside the profile is every static field but a readonly one of a type whose static fields all get constants.");
-            if (Constant(token, field, type, name))
+            if (Describe(token, field, type, name) is not { } reason)
             {
                 return;
             }
 
+            var refused = new Refused($"{from} uses the static field {name}; outside the profile is every static field but a readonly one with a constant or a new object: {reason}.");
             if (MetadataFlags.OfNestedType((int)type.Attributes) != AccessScope.Type || !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal)
                 || MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false))
             {

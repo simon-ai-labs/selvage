@@ -1,6 +1,6 @@
 # ADR-22 - Constants in `static readonly` fields
 
-**Status:** accepted and implemented (2026-12-24). **The trusted model changes:** what a load of such a field gives is new. The axioms and the lock are
+**Status:** accepted and implemented (2026-12-24). Extended by [ADR-30](ADR-30-objects-in-static-fields.md): next to the constants the initializers may also make certain objects. **The trusted model changes:** what a load of such a field gives is new. The axioms and the lock are
 unchanged.
 
 ## Context
@@ -21,8 +21,8 @@ one was `SEL1101` ([issue 79](https://github.com/simon-ai-labs/selvage/issues/79
 
 ## Limits
 
-- One other initializer in the type, such as `static readonly Dictionary<...> Cache = new();`, puts all static fields of the type outside: it runs at the same moment and
-  can throw. Move the constants to a type of their own, or make them `const`.
+- One other initializer in the type that is not on the list of [ADR-30](ADR-30-objects-in-static-fields.md), such as `static readonly int[] Table = new int[3];` or `= int.Parse(...)`, puts all static fields of the type
+  outside: it runs at the same moment and could throw. Move the constants to a type of their own, or make them `const`.
 - Fields of another assembly, `static` fields that can change and `decimal` stay outside.
 - A clause cannot name the field (`SEL1004`); it says the value or names a `const`.
 - Code that writes to an `initonly` field from another assembly, which C# does not compile, and code that does so through unsafe memory, is not considered (A23).

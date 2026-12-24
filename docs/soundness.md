@@ -13,7 +13,7 @@
 5. The extractor (`Selvage.Backend.Lean/CilExtractor.cs`): that the bytes in the proof file are the
    body of the named method in the DLL with the hash in the evidence. For a program (`ProgramExtractor.cs`) also that its tables
    say what the metadata of the DLL says: which method, field or class a token names, the types and the base classes,
-   which override a virtual call reaches, and which static fields only ever hold one cached lambda.
+   which override a virtual call reaches, and which static fields only ever hold one cached lambda, one constant or one object ([ADR-30](adr/ADR-30-objects-in-static-fields.md)).
 6. The Selvage code that generates the proof files, computes hashes, reads Lean's output and compares.
 7. The rules at the methods.
 
@@ -141,7 +141,9 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
 - **Overrides.** A rule at a virtual method says nothing about an override in a subclass.
 - **Code before the method.** A static constructor (unless the type is `beforefieldinit`, as for plain
   static field initialisers) and a module initialiser run before the first call and can throw. The theorem
-  speaks about the body only; such a method is reported as `SEL1101` and not proven.
+  speaks about the body only; such a method is reported as `SEL1101` and not proven. A method that reads a `static readonly` field runs the field
+  initialisers of that type as well. It is accepted only if every one of them is on the list of [ADR-30](adr/ADR-30-objects-in-static-fields.md), so that none can throw. Of an object in such a field the
+  proof knows that it is there and always the same one, not what is in it.
 - **Code around the method.** The runtime takes a lock around a method with `MethodImplOptions.Synchronized`, and the call can
   block or throw. The IL does not show it. Only the options that tell the JIT how to compile are accepted (`NoInlining`,
   `NoOptimization`, `AggressiveInlining`, `AggressiveOptimization`); a method with any other flag is `SEL1101`.
