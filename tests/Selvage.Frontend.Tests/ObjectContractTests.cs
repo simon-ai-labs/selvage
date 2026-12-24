@@ -534,10 +534,11 @@ public sealed class ObjectContractTests
     [DataRow("(Text.Some ?? a) + a == b", "Text.Some ?? a", DisplayName = "the same in a joined text")]
     public void OperatorOfTheUserIsNoJoinAndItsConversionOfNullIsNotNull(string condition, string at)
     {
-        var compilation = TestSources.Compile("#nullable enable\npublic sealed class Own { public const Own? None = null; public static string operator +(Own? p, string? s) => \"z\"; public static string operator +(string? s, Own? p) => \"z\"; "
+        var source = "#nullable enable\npublic sealed class Own { public const Own? None = null; public static string operator +(Own? p, string? s) => \"z\"; public static string operator +(string? s, Own? p) => \"z\"; "
             + "public static explicit operator Own(string? s) => new Own(); public static explicit operator int?(Own? o) => 5; } "
             + "public sealed class Text { public const Text? Some = null; public static implicit operator string?(Text? t) => null; } "
-            + "public static class T { [Selvage.Verify] public static bool M(string? a, string? b) { Selvage.Spec.Ensures((bool r) => r == (" + condition + ")); return true; } }");
+            + "public static class T { [Selvage.Verify] public static bool M(string? a, string? b) { Selvage.Spec.Ensures((bool r) => r == (CONDITION)); return true; } }";
+        var compilation = TestSources.Compile(source.Replace("CONDITION", condition, StringComparison.Ordinal));
         var result = ContractBinder.Bind(compilation);
         Assert.IsEmpty(result.Rules);
         var diagnostic = result.Diagnostics.Single();
