@@ -7,6 +7,8 @@
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <NoWarn>$(NoWarn);RS2008;RS1035</NoWarn>
+    <!-- Rules about enums of Roslyn read their integer type from its DLL, which therefore has to lie next to this one. -->
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
   <ItemGroup>
     <!-- The API level of the analyzer, which shares these sources; the CLI runs them with its newer Roslyn. -->
