@@ -29,7 +29,9 @@ public sealed class SelfVerificationTests
 
     private static HashSet<string> Accepted(string assembly)
     {
-        var image = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, (assembly == "Selvage.Cli" ? "selvage" : assembly) + ".dll"));
+        // The output directory of the project itself: a run that measures coverage changes the copies next to the tests.
+        var output = new DirectoryInfo(AppContext.BaseDirectory);
+        var image = File.ReadAllBytes(Path.Combine(output.Parent!.Parent!.FullName, assembly, output.Name, (assembly == "Selvage.Cli" ? "selvage" : assembly) + ".dll"));
         using var pe = new PEReader(new MemoryStream(image));
         var md = pe.GetMetadataReader();
         var accepted = new HashSet<string>(StringComparer.Ordinal);
