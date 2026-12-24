@@ -26,11 +26,26 @@ public static partial class ProgramExtractor
         public Mention GetArrayType(Mention elementType, ArrayShape shape) => Plain(false, parts: [elementType]);
         public Mention GetByReferenceType(Mention elementType) => Plain(true, parts: [elementType]);
         public Mention GetPointerType(Mention elementType) => Plain(true, parts: [elementType]);
-        public Mention GetPinnedType(Mention elementType) => elementType;
-        public Mention GetModifiedType(Mention modifier, Mention unmodifiedType, bool isRequired) => unmodifiedType;
         public Mention GetFunctionPointerType(MethodSignature<Mention> signature) => Plain(true, true);
         public Mention GetGenericMethodParameter(object? genericContext, int index) => Plain(true, true);
         public Mention GetGenericTypeParameter(object? genericContext, int index) => Plain(true, true);
+
+        [Verify]
+        public Mention GetPinnedType(Mention elementType)
+        {
+            Spec.Ensures((Mention r) => ReferenceEquals(r, elementType));
+
+            return elementType;
+        }
+
+        // A modifier is a mark for the compiler; the type is the same.
+        [Verify]
+        public Mention GetModifiedType(Mention modifier, Mention unmodifiedType, bool isRequired)
+        {
+            Spec.Ensures((Mention r) => ReferenceEquals(r, unmodifiedType));
+
+            return unmodifiedType;
+        }
     }
 
     private sealed partial class Reader

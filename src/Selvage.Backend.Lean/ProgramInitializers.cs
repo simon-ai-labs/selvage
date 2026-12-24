@@ -494,9 +494,8 @@ public static partial class ProgramExtractor
         /// Of a variable whose class is not known it believes nothing.
         /// </summary>
         private bool Fits(Made value, ProgramKind to) => value.Held == HeldIn(to) && (value.Held != Held.Reference || value.IsNull || to == ProgramKind.Object || value.Type == to
-            || (IsOfAssembly(value.Type) && IsOfAssembly(to) && Derives((TypeDefinitionHandle)MetadataTokens.EntityHandle(value.Type.Class), (TypeDefinitionHandle)MetadataTokens.EntityHandle(to.Class))));
-
-        private static bool IsOfAssembly(ProgramKind kind) => kind.Shape == ProgramShape.Reference && kind.Class >> 24 == (int)HandleKind.TypeDefinition;
+            || (value.Type.Shape == ProgramShape.Reference && to.Shape == ProgramShape.Reference && value.Type.Class >> 24 == (int)HandleKind.TypeDefinition && to.Class >> 24 == (int)HandleKind.TypeDefinition
+                && Derives((TypeDefinitionHandle)MetadataTokens.EntityHandle(value.Type.Class), (TypeDefinitionHandle)MetadataTokens.EntityHandle(to.Class))));
 
         /// <summary>What the token of an instruction names; nothing if it is no token of a type or a member.</summary>
         private static EntityHandle Entity(int token) => token >> 24 is 0x02 or 0x04 or 0x06 or 0x0A or 0x1B or 0x2B ? MetadataTokens.EntityHandle(token) : default;
