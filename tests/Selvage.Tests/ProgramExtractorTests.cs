@@ -1141,6 +1141,15 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(accepted, unsupported is null, unsupported);
     }
 
+    [TestMethod]
+    [DataRow(100, true)]
+    [DataRow(101, false)]
+    public void TypeArgumentsStandInEachOtherOnlySoDeep(int depth, bool accepted)
+    {
+        var unsupported = Next($"static readonly {string.Concat(Enumerable.Repeat("List<", depth))}int{new string('>', depth)} G = null;");
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
     /// <summary>The runtime takes only so many members, and a long chain of base classes ends its process.</summary>
     [TestMethod]
     [DataRow(1, 99, true)]

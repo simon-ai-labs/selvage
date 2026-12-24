@@ -9,7 +9,11 @@ public static partial class ProgramExtractor
     /// <summary>A type in a signature, with what it is made of.</summary>
     /// <param name="Own">The type of the assembly it names, if it does.</param>
     /// <param name="IsOpen">Whether it is or names a generic type of the assembly, or something else that is not looked into.</param>
-    private sealed record Mention(bool IsValue, TypeDefinitionHandle Own, bool IsOpen, ImmutableArray<Mention> Parts);
+    private sealed record Mention(bool IsValue, TypeDefinitionHandle Own, bool IsOpen, ImmutableArray<Mention> Parts)
+    {
+        /// <summary>How many type arguments and arrays stand in each other.</summary>
+        public int Depth { get; } = Parts.IsEmpty ? 0 : Parts.Max(p => p.Depth) + 1;
+    }
 
     /// <param name="isKnown">Whether the runtime is known to load a type of another assembly.</param>
     private sealed class MentionProvider(Func<TypeReferenceHandle, bool> isKnown) : ISignatureTypeProvider<Mention, object?>
@@ -65,8 +69,10 @@ public static partial class ProgramExtractor
         /// </summary>
         private const int MostBytes = 32_000;
 
-        /// <summary>The members of a type with its base classes, and the types that one needs. The runtime takes about 65 000 members and fails with some thousand base classes.</summary>
+        /// <summary>The members of a type with its base classes. The runtime takes about 65 000 and fails with some thousand base classes.</summary>
         private const int MostMembers = 10_000;
+
+        /// <summary>The types that one needs, its base classes, and the type arguments in each other.</summary>
         private const int MostTypes = 100;
 
         private readonly Dictionary<TypeDefinitionHandle, string?> loads = [];
@@ -83,7 +89,7 @@ public static partial class ProgramExtractor
             var seen = new HashSet<TypeDefinitionHandle>();
             while (open.TryDequeue(out var mention))
             {
-                if (mention.IsOpen)
+                if (mention.IsOpen || mention.Depth > MostTypes)
                 {
                     return "a generic type of the assembly, a type of a library outside of .NET, a function pointer or an array with too many dimensions, which may not load";
                 }
