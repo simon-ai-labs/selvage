@@ -122,7 +122,8 @@ public static class ObjectProber
                     return Reference(objects.Count - 1);
                 }
 
-                if (value is null or ValueType)
+                // A struct of the assembly comes in a box, and the box is its object.
+                if (value is null || (value is ValueType && !IsStruct(value.GetType(), assembly)))
                 {
                     return value is null ? Null : Prober.Format(value);
                 }
@@ -165,6 +166,8 @@ public static class ObjectProber
     }
 
     internal static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || type.StartsWith("System.Collections.Generic.List`1<", StringComparison.Ordinal);
+
+    private static bool IsStruct(Type type, Assembly assembly) => type is { IsValueType: true, IsEnum: false } && type.Assembly == assembly;
 
     private static bool IsOptional(string name) => name.StartsWith(ProgramOptional.Prefix, StringComparison.Ordinal);
 
@@ -270,7 +273,8 @@ public static class ObjectProber
                     var derived = image.Classes.Where(c => c != type && c.Bases.Contains(kind.Class)).ToList();
                     slot.Choices.Add(New);
                     slot.Choices.AddRange(derived.Select(NewOf));
-                    if (!(rule.Target.IsInstance && all.Count == 1))
+                    // A struct is never null, and no other place holds the same one.
+                    if (!type.IsStruct && !(rule.Target.IsInstance && all.Count == 1))
                     {
                         slot.Choices.Add(Null);
                         slot.Choices.AddRange(all.Where(s => !IsValue(type.Name) && s != slot && s.Choices.Contains(New) && classes[s.Kind.Class].Bases.Contains(kind.Class)).Select(s => s.Path));

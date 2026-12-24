@@ -31,8 +31,7 @@ addresses, so every method with an `int?` was `SEL1009` or `SEL1101` ([issue 78]
 - `double?`, `decimal?`, `DateTime?` and `Nullable` of any other struct stay outside, as do boxing (`object o = a`), `ToString`, `Equals`, `GetHashCode` and arrays or lists of `int?`.
 - `Spec.SameValues` does not compare a class with a `Nullable` field.
 - `a ?? b` with a `Nullable` on both sides, and `&` and `|` on `bool?`, are not in the contract language.
-- Other structs stay outside. A struct of the assembly has several fields that code changes through its address, and that needs a model of addresses or of
-  copies.
+- Structs of the assembly are described in [ADR-23](ADR-23-structs.md); all others stay outside.
 
 ## How it is checked
 

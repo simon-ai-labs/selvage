@@ -210,6 +210,12 @@ public static class ProgramExtractor
             var isVirtual = !isStatic && (definition.Attributes & (MethodAttributes.Virtual | MethodAttributes.Final)) == MethodAttributes.Virtual && !type.IsSealed;
             var method = new ProgramMethod(token, owner, isStatic, isVirtual, isStatic ? signature.ParameterTypes : [ProgramKind.Of(owner), .. signature.ParameterTypes],
                 Returned(signature), localsToken, locals, body, code, name);
+            // In the model a method of a struct without a result is its constructor. Any other one could only change the struct or nothing.
+            if (type.IsStruct && !isStatic && method.Returns is null && !md.StringComparer.Equals(definition.Name, ".ctor"))
+            {
+                throw new Refused($"{name} returns nothing; such a method of a struct is outside the profile.");
+            }
+
             methods.Add(token, method);
             foreach (var i in code.Instructions)
             {
@@ -231,19 +237,36 @@ public static class ProgramExtractor
                     case ProgramOp.Isinst or ProgramOp.Castclass:
                         Tested((int)i.Operand, definition.GetDeclaringType(), name, i.Offset);
                         break;
+                    case ProgramOp.Initobj when kinds.IsStruct((int)i.Operand):
+                        Tested((int)i.Operand, definition.GetDeclaringType(), name, i.Offset);
+                        methods[ProgramStruct.Zero((int)i.Operand)] = ProgramStruct.ZeroMethod((int)i.Operand, classes[(int)i.Operand].Name);
+                        break;
                 }
             }
 
             var described = methods.Values.Where(m => ProgramOptional.IsClass(m.Owner)).ToLookup(m => m.Returns is null, m => m.Token);
-            var (resolved, left) = ProgramAddresses.Resolve(code, described[false].ToHashSet(), described[true].ToHashSet());
+            var (resolved, left) = ProgramAddresses.Resolve(code, described[false].ToHashSet(), described[true].ToHashSet(), Structs(method));
             if (left is not null)
             {
-                throw new Refused($"{name} uses the address of a variable or a field for something else than a Nullable<T> of an integer type, bool or an enum (IL offset {left.Offset}); that is outside the profile.");
+                throw new Refused($"{name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum (IL offset {left.Offset}); that is outside the profile.");
             }
 
             // The one store to a constant field is in the static constructor, which is never read as a method.
             resolved = resolved with { Instructions = [.. resolved.Instructions.Select(i => i.Op == ProgramOp.Ldsfld && methods.ContainsKey((int)i.Operand) ? i with { Op = ProgramOp.Call } : i)] };
             methods[token] = method with { Code = texts is null ? resolved : ProgramStrings.Resolve(resolved) };
+        }
+
+        /// <summary>The structs of the assembly in a method, and what it calls on them.</summary>
+        private ProgramAddresses.Structs Structs(ProgramMethod method)
+        {
+            var called = method.Code.Instructions.Where(i => i.Op == ProgramOp.Call).Select(i => (int)i.Operand).Distinct()
+                .Where(t => MetadataTokens.EntityHandle(t).Kind == HandleKind.MethodDefinition)
+                .Select(t => (Token: t, Definition: md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(t))))
+                .Where(m => (m.Definition.Attributes & MethodAttributes.Static) == 0 && kinds.IsStruct(MetadataTokens.GetToken(m.Definition.GetDeclaringType())))
+                .ToLookup(m => Returned(m.Definition.DecodeSignature(kinds, [])) is null, m => m.Token);
+            var types = method.Parameters.Concat(method.Locals).Select(k => k.Class).Where(kinds.IsStruct)
+                .Concat(method.Code.Instructions.Where(i => i.Op == ProgramOp.Initobj).Select(i => (int)i.Operand).Where(kinds.IsStruct)).ToHashSet();
+            return new(types, called[false].ToHashSet(), called[true].ToHashSet(), method.Parameters, method.Locals);
         }
 
         /// <summary>The class an object is tested for or cast to. An object knows its classes of this assembly, no interfaces and no type arguments.</summary>
@@ -638,9 +661,9 @@ public static class ProgramExtractor
             {
                 var type = md.GetTypeDefinition(at);
                 var name = kinds.NameOf(at);
-                if (kinds.IsValueType(at) || kinds.IsDelegate(at) || (type.Attributes & TypeAttributes.Interface) != 0 || type.GetGenericParameters().Count > 0)
+                if ((kinds.IsValueType(at) && !kinds.IsStruct(token)) || kinds.IsDelegate(at) || (type.Attributes & TypeAttributes.Interface) != 0 || type.GetGenericParameters().Count > 0)
                 {
-                    throw new Refused($"{name} is not an ordinary class without type parameters; structs, interfaces and generic types are outside the profile.");
+                    throw new Refused($"{name} is not an ordinary class without type parameters; interfaces, generic types and structs with an explicit layout or a static constructor are outside the profile.");
                 }
 
                 // Two fields of such a class can share their bytes.
@@ -660,7 +683,7 @@ public static class ProgramExtractor
             }
 
             var definition = md.GetTypeDefinition(handle);
-            return classes[token] = new ProgramClass(token, bases, (definition.Attributes & TypeAttributes.Sealed) != 0, kinds.NameOf(handle));
+            return classes[token] = new ProgramClass(token, bases, (definition.Attributes & TypeAttributes.Sealed) != 0, kinds.NameOf(handle)) { IsStruct = kinds.IsStruct(token) };
         }
 
         private MethodDefinitionHandle? Initializer(TypeDefinition type)
@@ -748,7 +771,9 @@ public static class ProgramExtractor
 
             var definition = md.GetFieldDefinition((FieldDefinitionHandle)handle);
             var owner = MetadataTokens.GetToken(definition.GetDeclaringType());
-            fields[token] = new ProgramField(token, owner, definition.DecodeSignature(kinds, []), $"{Class(owner).Name}::{md.GetString(definition.Name)}");
+            // A struct in a field changes through the address of the field; the model has no such place.
+            var kind = definition.DecodeSignature(kinds, []);
+            fields[token] = new ProgramField(token, owner, kinds.IsStruct(kind.Class) ? ProgramKind.Other : kind, $"{Class(owner).Name}::{md.GetString(definition.Name)}");
         }
 
         private int Field(FieldName name)
@@ -1006,7 +1031,24 @@ public static class ProgramExtractor
             // An enum is the integer behind it: the type of its one instance field (ECMA-335 II.14.3).
             return BaseName(type) == "System.Enum"
                 ? type.GetFields().Select(reader.GetFieldDefinition).Single(f => (f.Attributes & FieldAttributes.Static) == 0).DecodeSignature(this, [])
-                : ProgramKind.Other;
+                : IsStruct(MetadataTokens.GetToken(handle)) ? ProgramKind.Of(MetadataTokens.GetToken(handle)) : ProgramKind.Other;
+        }
+
+        /// <summary>
+        /// Whether the token names a struct of the assembly the model describes (ADR-23): no enum, without type parameters, with a place of its own for every
+        /// field, and without a static constructor that a use of it would run.
+        /// </summary>
+        public bool IsStruct(int token)
+        {
+            // Class 0 and the classes of Nullable are no rows of metadata.
+            if (token >> 24 != (int)HandleKind.TypeDefinition || (token & 0xFFFFFF) == 0)
+            {
+                return false;
+            }
+
+            var type = md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(token));
+            return BaseName(type) == "System.ValueType" && type.GetGenericParameters().Count == 0 && (type.Attributes & TypeAttributes.LayoutMask) != TypeAttributes.ExplicitLayout
+                && !type.GetMethods().Any(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, ".cctor"));
         }
 
         public ProgramKind GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
@@ -1044,7 +1086,7 @@ public static class ProgramExtractor
         public ProgramKind ListOf(ProgramKind elementType) => IsEntry(elementType) ? ProgramKind.ListOf(elementType) : ProgramKind.Object;
 
         private bool IsEntry(ProgramKind type) => type.Shape is ProgramShape.Int32 or ProgramShape.Int64
-            || (type is { Shape: ProgramShape.Reference, Class: not 0 and not ProgramStrings.Class } && !ProgramOptional.IsClass(type.Class)
+            || (type is { Shape: ProgramShape.Reference, Class: not 0 and not ProgramStrings.Class } && !ProgramOptional.IsClass(type.Class) && !IsStruct(type.Class)
                 && (md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(type.Class)).Attributes & TypeAttributes.Sealed) != 0);
 
         public ProgramKind GetArrayType(ProgramKind elementType, ArrayShape shape) => ProgramKind.Object;

@@ -3,6 +3,18 @@
 As of: 2026-12-24, published is version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**Structs of the assembly (issue 78) and issues 93, 94 and 95 (2026-12-24), in no published version yet:** a struct of the assembly can be a parameter, a result or a
+local variable of a proven method ([ADR-23](adr/ADR-23-structs.md)). **This changes the trusted part of the proof library:** the image of a program names its structs, and the
+check of all paths knows their values and addresses (assumption A24). For products with a condition in them (issue 93) only the search for proofs in the library changed. The statements,
+the axioms and the lock are unchanged. A build whose approved rules are not complete names the ones that are missing (issue 94), and the acceptance runs take the SDK package
+of the current build, not one of the same version from an earlier one (issue 95).
+Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build Selvage` and both conformance libraries, the Release build without warnings and with its 65 rules about Selvage itself,
+the unit tests (1011 of 1011 in `Selvage.Tests`, 561 of 561 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`, 16 of 16 for `samples/Payments`), the comparison of the
+model with the .NET runtime (`ProgramsEndInTheModelAsOnTheRuntime` for Release and Debug, and the IL tests of ILVerify), the end-to-end tests of `ReuseTests`, and all acceptance scripts,
+among them `samples/Programs` (27 of 27 proven) and `samples/Refuted` (93 of 93 refuted). The other end-to-end tests and the coverage of both kinds together were left to the job
+`proofs` in the CI. Not run: Windows, macOS and the container images. Not covered: code that changes a struct in place, structs in fields, arrays and lists, structs of .NET, and
+`==` of two record structs.
+
 **`try` with `finally` (issue 79, 2026-12-24), in no published version yet:** a method with a `finally` that only sets variables and fields of `this` is proven
 ([ADR-24](adr/ADR-24-finally.md)). **This changes the trusted part of the proof library:** Lean reads the table of exception handlers and puts the `finally` into the
 ordinary code. Run on 2026-12-24 on Linux with the SDK 11.0.100 and Lean 4.37.1: `lake build Selvage`, the unit tests (981 of 981 in `Selvage.Tests`, 553 of 553 in
@@ -250,7 +262,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 24 of 24 methods proven |
+| `samples/Programs` | 27 of 27 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

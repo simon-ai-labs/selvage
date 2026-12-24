@@ -14,6 +14,10 @@ expected=samples/Refuted/Acceptance/expected.tsv
 root=$(pwd -W 2>/dev/null || pwd)
 fail=0
 . eng/acceptance/common.sh
+# The version of the checkout stays the same between two changes, and NuGet does not look again at a package it already holds in
+# that version. These runs therefore have a package folder of their own and take the package anew from artifacts/packages.
+export NUGET_PACKAGES=$root/artifacts/acceptance-packages
+rm -rf artifacts/acceptance-packages/selvage.sdk
 sources() { for s in $samples; do find "samples/$s" -name '*.cs' -not -path '*/bin/*' -not -path '*/obj/*' -not -path '*/proofs/*'; done; }
 
 # A method that is new in the sources but in no expectation must not go unnoticed.

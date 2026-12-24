@@ -475,6 +475,57 @@ def emptied : Image := optional [.ref (some 5)]
 example : start made [] [.ref none, .num (.i32 8)] = .inr 8 := by decide +kernel
 example : start emptied [] [.ref none, .num (.i32 8)] = .inr 5 := by decide +kernel
 
+/-! ## Structs of the assembly (ADR-23) -/
+
+/-- The struct 5 with the field 6: 40 `X`, 42 `.ctor`, what stands for `initobj`, and one method that uses them. -/
+def struct (locals : List Kind) (body : List Nat) (reader : List Nat := [0x1E, 0x02, 0x7B, 0x06, 0, 0, 0, 0x2A]) : Image where
+  entry := 1
+  methods := [⟨1, 9, true, false, [.ref (some 5), .int32], some .int32, if locals.isEmpty then 0 else 0x11000001, locals, body⟩,
+    ⟨40, 5, false, false, [.ref (some 5)], some .int32, 0, [], reader⟩,
+    ⟨42, 5, false, false, [.ref (some 5), .int32], none, 0, [], [0x22, 0x02, 0x03, 0x7D, 0x06, 0, 0, 0, 0x2A]⟩,
+    ⟨zeroOf 5, 5, false, false, [.ref (some 5)], none, 0, [], [0x06, 0x2A]⟩]
+  externals := []
+  fields := [⟨6, 5, .int32⟩]
+  classes := [⟨5, [5], true⟩]
+  overrides := []
+  statics := []
+  structs := [5]
+def fat (stack : Nat) (code : List Nat) : List Nat := [0x13, 0x30, stack, 0, code.length, 0, 0, 0, 1, 0, 0, 0x11] ++ code
+def one : List Obj := [.inst (some 5) [5] fun _ => .num (.i32 3)]
+/-- `ldarga.s 0; call X`, `ldarga.s 0; ldfld` and `ldarg.0; ldfld`. -/
+def getter : Image := struct [] [0x22, 0x0F, 0, 0x28, 40, 0, 0, 0, 0x2A]
+example : start getter one [.ref (some 0), .num (.i32 1)] = .inr 3 := by decide +kernel
+example : start (struct [] [0x22, 0x0F, 0, 0x7B, 6, 0, 0, 0, 0x2A]) one [.ref (some 0), .num (.i32 1)] = .inr 3 := by decide +kernel
+example : start (struct [] [0x1E, 0x02, 0x7B, 6, 0, 0, 0, 0x2A]) one [.ref (some 0), .num (.i32 1)] = .inr 3 := by decide +kernel
+example : (load getter).any (·.valid) = true := by decide +kernel
+/-- `ldloca.s 0; ldarg.1; call .ctor; ldloca.s 0; call X`, and `initobj` in place of the constructor: every field is zero. -/
+def built : Image := struct [.ref (some 5)] (fat 2 [0x12, 0, 0x03, 0x28, 42, 0, 0, 0, 0x12, 0, 0x28, 40, 0, 0, 0, 0x2A])
+def zeroed : Image := struct [.ref (some 5)] (fat 2 [0x12, 0, 0xFE, 0x15, 5, 0, 0, 0, 0x12, 0, 0x28, 40, 0, 0, 0, 0x2A])
+example : start built one [.ref (some 0), .num (.i32 8)] = .inr 8 := by decide +kernel
+example : start zeroed one [.ref (some 0), .num (.i32 8)] = .inr 0 := by decide +kernel
+example : (load built).any (·.valid) && (load zeroed).any (·.valid) = true := by decide +kernel
+/-- `ldarga.s 0; ldarg.1; call .ctor; ldarga.s 0; call X`: a new value in a parameter. -/
+example : start (struct [] [0x42, 0x0F, 0, 0x03, 0x28, 42, 0, 0, 0, 0x0F, 0, 0x28, 40, 0, 0, 0, 0x2A]) one [.ref (some 0), .num (.i32 8)] = .inr 8 := by decide +kernel
+/-- The method called on the value itself, a write through the address, one of a method that is no constructor, a constructor called on a
+    struct that exists already, and a test of the reference: no valid code. -/
+example : (load (struct [] [0x1E, 0x02, 0x28, 40, 0, 0, 0, 0x2A])).any (·.valid) = false := by decide +kernel
+example : (load (struct [] [0x2E, 0x0F, 0, 0x03, 0x7D, 6, 0, 0, 0, 0x03, 0x2A])).any (·.valid) = false := by decide +kernel
+example : (load (struct [] [0x1E, 0x02, 0x7B, 6, 0, 0, 0, 0x2A] [0x26, 0x02, 0x17, 0x7D, 6, 0, 0, 0, 0x17, 0x2A])).any (·.valid) = false := by decide +kernel
+example : (load (struct [] [0x1E, 0x02, 0x7B, 6, 0, 0, 0, 0x2A] [0x26, 0x02, 0x17, 0x28, 42, 0, 0, 0, 0x17, 0x2A])).any (·.valid) = false := by decide +kernel
+example : (load (struct [] [0x16, 0x02, 0x2D, 0x00, 0x03, 0x2A])).any (·.valid) = false := by decide +kernel
+/-- `ldarga.s 0; ldloc.0; starg.s 0; call X`: the address would show the new value. -/
+example : (load (struct [.ref (some 5)] (fat 2 [0x0F, 0, 0x06, 0x10, 0, 0x28, 40, 0, 0, 0, 0x2A]))).any (·.valid) = false := by decide +kernel
+/-- `ldarga.s 0; ldarg.0; stloc.0; call X`: a store to another variable does not matter. -/
+example : (load (struct [.ref (some 5)] (fat 2 [0x0F, 0, 0x02, 0x0A, 0x28, 40, 0, 0, 0, 0x2A]))).any (·.valid) = true := by decide +kernel
+/-- The address itself is no result, and `this` of a struct is no value. -/
+example : (load { struct [] [0x0E, 0x0F, 0, 0x2A] with methods := [⟨1, 9, true, false, [.ref (some 5)], some (.ref (some 5)), 0, [], [0x0E, 0x0F, 0, 0x2A]⟩] }).any (·.valid) = false := by decide +kernel
+example : (load { struct [] [0x0A, 0x02, 0x2A] with methods := [⟨1, 9, true, false, [.ref (some 5)], some (.ref (some 5)), 0, [], [0x0A, 0x02, 0x2A]⟩] }).any (·.valid) = true := by decide +kernel
+/-- The rule needs that the struct is not null: that is what `Requires` says about every struct. -/
+def structRule (pre : Expr) : Contract := ⟨[.ref (some 5), .int32], some .int32, [.value ⟨.arg 0, [6], true⟩ .int32, .isNull ⟨.arg 0, [], true⟩], [], pre, same⟩
+example : (structRule (.unary .not false (.param 1 .bool))).Obligation getter := by sel_outcomes 20 []
+example : True := by fail_if_success (refine refused ((structRule (.const (.bool true))).Obligation getter) ?_; sel_outcomes 20 []; done)
+                     trivial
+
 /-! ## Loops with an invariant (issue 44) -/
 
 /-- `int i = 0; while (i < n) i += step; return i;` -/

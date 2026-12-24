@@ -81,8 +81,8 @@ inductive Address where
   | arg (index : Nat)
   | loc (index : Nat)
   | field (token : Nat)
-  /-- `initobj`: the address lies on the stack. -/
-  | init
+  /-- `initobj` for a type: the address lies on the stack. -/
+  | init (type : Nat)
   | leave (target : Nat)
   | endfinally
   deriving DecidableEq, Repr
@@ -169,6 +169,9 @@ inductive Instr where
   | dropTarget
   /-- `ldnull` directly before a comparison, where the image describes strings. Apart from what counts as valid code it is `ldnull`. -/
   | nothing
+  /-- Makes a struct on the stack the address of its variable, on which its method is called (ADR-23). Apart from what counts as valid code it is
+      `nop`. The number names the variable, see `Address.slot`. -/
+  | asThis (slot : Nat)
   deriving DecidableEq, Repr
 
 /-- An instance field: its class and its type. -/
@@ -246,6 +249,8 @@ structure Image where
   optionals : List Nat := []
   /-- The class that stands for `string` (ADR-21). What it holds tells two strings apart that differ. -/
   text : Option Nat := none
+  /-- The structs of the assembly (ADR-23). An instance method of one is called on an address; one without a result is a constructor. -/
+  structs : List Nat := []
   deriving DecidableEq, Repr
 
 /-- A `try` with a `finally` directly behind it: the offsets where the one and the other start, and where the `finally` ends. -/
@@ -668,6 +673,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .dropTarget => match f.stack with
     | _ :: s => go next s
     | [] => stuck
+  | .asThis _ => go next f.stack
   | .newobj t => match p.image.method t with
     | some m => match p.image.cls m.owner, popArgs (m.params.length - 1) f.stack with
       | some c, some (args, rest) =>

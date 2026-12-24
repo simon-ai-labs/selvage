@@ -266,6 +266,16 @@ elab "sel_quotients" : tactic => do
   unless ((← known).foldl (fun f h => opaqueTerms h f) #[]).any fun e => e.getAppFn.isConstOf ``Int.tdiv || e.getAppFn.isConstOf ``Selvage.bitAnd do
     throwError "no quotient"
 
+/-- The condition of a choice inside a term, inner ones first. -/
+private partial def choice? (e : Lean.Expr) : Option Lean.Expr :=
+  e.getAppArgs.findSome? choice? <|> match e.getAppFnArgs with
+    | (``ite, #[_, c, _, _, _]) => if c.hasLooseBVars then none else some c
+    | _ => none
+
+/-- The condition of a choice that `omega` does not see, because it stands in a term without a meaning for it. -/
+def openChoice : TacticM (Option Lean.Expr) := do
+  return ((← known).foldl (fun f h => opaqueTerms h f) #[]).findSome? choice?
+
 /-- The variables of which a remainder is taken. -/
 private partial def reduced (e : Lean.Expr) (found : Array (Lean.Expr × Lean.Expr)) : Array (Lean.Expr × Lean.Expr) :=
   let found := e.getAppArgs.foldl (fun f a => reduced a f) found

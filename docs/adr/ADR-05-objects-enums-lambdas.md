@@ -76,6 +76,8 @@ with every method, constructor, override and lambda it can reach in the same ass
   sums as factors, `q * b <= a < q * b + b` for a quotient with `a >= 0` and `b >= 1`, and for `&` that the result does not exceed an operand and
   that disjoint bits add up. `sel_ranges` removes a wrap whose operand provably stays in range. Both only add proven
   hypotheses or rewrite by theorems, so they can leave a goal open and never close a wrong one.
+  A choice (`known ? price : 7`) inside such a term is hidden from `omega`, so `sel_choices` takes at most four of them apart per path and decides
+  each case by itself. A quotient whose divisor becomes a constant only then stays open.
 - **Strategy.** Finite cases keep the strategies `bool-cases` and `transition-cases` of ADR-04. If the types and the precondition
   leave at most 256 inputs of a static method on numbers, `small-range` runs the program in the kernel for each of them
   (`Selvage.Program.byCases`). Lean computes the ranges from the precondition itself (`span`), and `run_free` shows that a program without
@@ -161,7 +163,7 @@ reproduced with Selvage.
 - **Changed diagnostics.** A static method that used to be open or outside the model because of a local variable, a call or an
   unchecked addition is now proven or refuted. Reasons in `SEL1101` name the method and the construct.
 - **Outside, and reported as such:**
-  - types: structs except `Nullable<T>` ([ADR-20](ADR-20-nullable-values.md)), record structs, interfaces, generic classes, strings except comparing them ([ADR-21](ADR-21-strings-by-content.md)), collections and arrays except those of [ADR-10](ADR-10-arrays-and-loops.md) and [ADR-14](ADR-14-lists-comparers-any-order.md), floating point;
+  - types: structs except `Nullable<T>` ([ADR-20](ADR-20-nullable-values.md)) and those of the assembly that no code changes in place ([ADR-23](ADR-23-structs.md)), interfaces, generic classes, strings except comparing them ([ADR-21](ADR-21-strings-by-content.md)), collections and arrays except those of [ADR-10](ADR-10-arrays-and-loops.md) and [ADR-14](ADR-14-lists-comparers-any-order.md), floating point;
   - control flow: loops and recursion outside `small-range`, except the comparison of two arrays or lists in ADR-10, ADR-14 and ADR-13 and loops with `Spec.Decreases` in the marked method as described in ADR-12 (open, `SEL3001` or `SEL4010`), exception handlers other than the `finally` of [ADR-24](ADR-24-finally.md), exceptions other than the twelve of ADR-12 as a result;
   - calls: into .NET itself (also `ArgumentNullException.ThrowIfNull`), except to make an exception that is thrown and the methods of ADR-14 and ADR-13;
     virtual calls on an object whose class is not fixed; explicit or covariant overrides; generic methods;

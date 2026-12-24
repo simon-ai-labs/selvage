@@ -59,6 +59,11 @@ public static class ProgramText
             sb.Append("  text := some ").Append(Token(ProgramStrings.Class)).Append('\n');
         }
 
+        if (image.Structs.Count > 0)
+        {
+            sb.Append("  structs := [").Append(string.Join(", ", image.Structs.Select(Token))).Append("]\n");
+        }
+
         sb.Append("\nend Extracted\n");
         return sb.ToString();
     }

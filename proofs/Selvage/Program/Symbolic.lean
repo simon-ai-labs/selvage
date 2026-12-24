@@ -752,6 +752,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
   | .dropTarget => match f.stack with
     | _ :: s => go next s w
     | [] => .fail
+  | .asThis _ => go next f.stack w
   | .castclass t => match p.image.cls t, f.stack with
     | some _, v :: s => castVC p.image params v t w fun v w => go next (v :: s) w
     | _, _ => .fail

@@ -99,6 +99,18 @@ public sealed class ReuseTests
         Assert.AreEqual(0, approved.ExitCode, approved.ToString());
         Assert.DoesNotContain(Hint, approved.All);
         StringAssert.Contains(approved.Out, "2 rules proven, all approved in selvage.required.json.");
+        Assert.DoesNotContain("Not approved yet", approved.All);
+
+        // A rule added after the approval is proven and released, but nobody may believe that it is approved.
+        var set = E2E.ReadJson(required);
+        var rules = set["rules"]!.AsArray();
+        var added = rules[1]!["title"]!.GetValue<string>();
+        rules.RemoveAt(1);
+        File.WriteAllText(required, set.ToJsonString());
+        var partly = await sample.Fixture.RunAsync("check", sample.CopyEvidence("partly"), "--required", required, "--format", "msbuild");
+        Assert.AreEqual(0, partly.ExitCode, partly.ToString());
+        StringAssert.Contains(partly.Out, "2 rules proven, 1 of them approved in selvage.required.json.");
+        StringAssert.Contains(partly.Out, $"Not approved yet in selvage.required.json: {added}.");
     }
 
     [TestMethod]

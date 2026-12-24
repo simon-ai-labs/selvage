@@ -348,7 +348,7 @@ public sealed class VerifyTests
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
         var line = DiagnosticLine(run, "SEL1101");
         StringAssert.StartsWith(line, fixture.SourcePath + "(8,24)", "The diagnostic points at the method.");
-        StringAssert.Contains(line, "uses the address of a variable or a field for something else than a Nullable<T>");
+        StringAssert.Contains(line, "uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T>");
         var rule = E2E.ReadResult(outDir).Results.Single();
         Assert.AreEqual(ResultStatus.Unsupported, rule.Status);
         Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "hull.lean")), "There is nothing to prove.");

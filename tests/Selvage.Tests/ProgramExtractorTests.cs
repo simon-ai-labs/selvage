@@ -129,7 +129,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(int a) { Func<int, int> f = Math.Abs; return f(a); }", "or one to a method of another assembly", DisplayName = "delegate to foreign code")]
     [DataRow("public static int M() => new Func<int>(() => 1).GetHashCode();", "is not part of the assembly", DisplayName = "another method of a delegate")]
     [DataRow("public static int M(int a) => Counter.Total;", "T::M uses the static field Counter::Total; outside the profile is every static field but a readonly one of a type whose static fields all get constants.")]
-    [DataRow("public static int M(int a) => int.MaxValue.CompareTo(a);", "T::M uses the address of a variable or a field for something else than a Nullable<T> of an integer type, bool or an enum (IL offset 6)", DisplayName = "address of a local variable")]
+    [DataRow("public static int M(int a) => int.MaxValue.CompareTo(a);", "T::M uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum (IL offset 6)", DisplayName = "address of a local variable")]
     [DataRow("public static string M() => string.Empty;", "uses a static field of a generic type or of another assembly")]
     [DataRow("static int Id<X>(int a) => a; public static int M(int a) => Id<int>(a);", "uses a generic method")]
     [DataRow("public static int M(Generic<int> g) => g.V;", "uses a field of a generic type or of another assembly")]
@@ -182,10 +182,9 @@ public sealed class ProgramExtractorTests
     [TestMethod]
     [DataRow("public struct S { public int V; public static int M(int a) => a > 0 ? a : 0; }", null, DisplayName = "struct")]
     [DataRow("public interface S { static int M(int a) => a > 0 ? a : 0; }", null, DisplayName = "interface")]
-    [DataRow("public struct S { public int V; public static int M(int a) => new S().V; }", "", DisplayName = "an object of the struct takes part")]
     [DataRow("public struct S { public static int V; static S() { V = 1; } public static int M(int a) => a; }", "S has a static constructor", DisplayName = "struct with a static constructor")]
     [DataRow("public interface S { static int V; static S() { V = 1; } static int M(int a) => a; }", "S has a static constructor", DisplayName = "interface with a static constructor")]
-    [DataRow("public struct S { public int V; public int M(int a) => a; }", "S is not an ordinary class", DisplayName = "instance method of a struct")]
+    [DataRow("public struct S { public int V; static S() { } public int M(int a) => a; }", "S is not an ordinary class", DisplayName = "instance method of a struct with a static constructor")]
     public void StaticMethodOnValuesMayStandInAStructOrAnInterface(string type, string? reason)
     {
         var image = Compile("public static int Unused() => 1;", type);
@@ -594,7 +593,7 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Extract(members);
         Assert.IsNull(extraction.Image);
-        StringAssert.Contains(extraction.Unsupported, reason.Replace("a field (IL", "a field for something else than a Nullable<T> of an integer type, bool or an enum (IL", StringComparison.Ordinal));
+        StringAssert.Contains(extraction.Unsupported, reason.Replace("a field (IL", "a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum (IL", StringComparison.Ordinal));
     }
 
     /// <summary>In the model a Nullable is a reference; valid code never uses it as one. Lean refuses the same (Examples.lean).</summary>
@@ -615,6 +614,83 @@ public sealed class ProgramExtractorTests
 
         StringAssert.Contains(Analyze(0x02000002).Invalid, "finds other values than it needs");
         Assert.IsNull(Analyze(type).Invalid, "The described methods themselves look into it.");
+    }
+
+    /* Structs of the assembly (ADR-23) */
+
+    private const string StructTypes = Types + """
+        public readonly struct Pair { public Pair(int a, long b) { A = a; B = b; } public int A { get; } public long B { get; } public int Plus(Pair other) => A + other.A; public Pair Swap() => new Pair((int)B, A); }
+        public struct Loose { public int A; public int? N; public void Reset() { A = 0; } public void Nothing() { } public int Set() { A = 1; return A; } public Loose Self() => this; }
+        public class Holder { public Pair P; public Pair[] All; }
+        public struct Generic1<X> { public int A; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public struct Union { [System.Runtime.InteropServices.FieldOffset(0)] public int A; }
+        public struct Counted { public static int Made; public int A; static Counted() { Made = 1; } }
+        """;
+
+    [TestMethod]
+    [DataRow("public static int M(Pair p) => p.A;", 1)]
+    [DataRow("public static int M(Pair p, Pair q) => p.Plus(q.Swap());", 5, DisplayName = "a method called on the result of another")]
+    [DataRow("public static Pair M(int a) => new Pair(a, 1L);", 1)]
+    [DataRow("public static Pair M(int a) { var p = new Pair(a, 1L); var q = new Pair(p.A, p.B); return a > 0 ? p : q; }", 3, DisplayName = "made in place from another")]
+    [DataRow("public static int M(Pair p, bool b) { Pair q = default; if (b) q = p; return q.A; }", 2, DisplayName = "initobj")]
+    [DataRow("public static int M(Loose l) => l.A + (l.N ?? 3);", 0, DisplayName = "fields that are not readonly, and a Nullable in one")]
+    [DataRow("public static bool M(Pair p, Cell c) => c == null;", 0, DisplayName = "only passed")]
+    public void StructOfTheAssemblyIsAValue(string members, int called)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var image = Compile(members, StructTypes, optimization);
+            var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+            Assert.IsNull(extraction.Unsupported);
+            Assert.IsNull(extraction.Uncovered);
+            var program = extraction.Image!;
+            var type = program.Classes.Single(c => c.IsStruct);
+            CollectionAssert.AreEqual(new[] { type.Token }, program.Structs.ToArray());
+            Assert.AreEqual(called, program.Methods.Count(m => m.Owner == type.Token));
+            Assert.IsFalse(program.Methods.SelectMany(m => m.Code.Instructions).Any(i => ProgramAddresses.IsAddress(i.Op)), "No address is left.");
+            StringAssert.Contains(ProgramText.Section(extraction, "M"), $"  structs := [{ProgramText.Token(type.Token)}]\n");
+        }
+
+        Assert.IsEmpty(Program("public static int M(Cell c) => c.A;").Structs, "Neighbouring case: a class.");
+    }
+
+    [TestMethod]
+    [DataRow("public static int M(Loose l) { l.A = 1; return l.A; }", "T::M has an invalid path", DisplayName = "written by the method")]
+    [DataRow("public static int M(Loose l) => l.Set();", "Loose::Set has an invalid path", DisplayName = "written by its own method")]
+    [DataRow("public static int M(Loose l) { l.Reset(); return l.A; }", "Loose::Reset returns nothing; such a method of a struct is outside the profile.")]
+    [DataRow("public static int M(Loose l) { l.Nothing(); return l.A; }", "Loose::Nothing returns nothing")]
+    [DataRow("public static Loose M(Loose l) => l.Self();", "opcode 0x71", DisplayName = "copied through its address")]
+    [DataRow("public static int M(Holder h) => h.P.A;", "uses the address of a variable or a field", DisplayName = "in a field")]
+    [DataRow("public static Pair M(Holder h) => h.P;", "one of a type outside the profile", DisplayName = "in a field, taken whole")]
+    [DataRow("public static Pair M(Holder h) => h.All[0];", "opcode 0xA3", DisplayName = "in an array")]
+    [DataRow("public static object M(Pair p) => p;", "opcode 0x8C", DisplayName = "boxed")]
+    [DataRow("static int S(ref Pair p) => p.A; public static int M(Pair p) => S(ref p);", "invalid path", DisplayName = "passed by reference")]
+    [DataRow("public static int M(Generic1<int> g) => g.A;", "uses a field of a generic type", DisplayName = "generic")]
+    [DataRow("public static int M(Union u) => u.A;", "Union is not an ordinary class", DisplayName = "explicit layout")]
+    [DataRow("public static int M(Counted c) => c.A;", "Counted is not an ordinary class", DisplayName = "static constructor")]
+    [DataRow("public static int M(Pair p, Pair q) => p.Plus(p = q);", "invalid path", DisplayName = "stored while its address is in use")]
+    public void StructOutsideTheModelIsRefused(string members, string reason)
+    {
+        var image = Compile(members, StructTypes);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        Assert.IsNull(extraction.Image);
+        StringAssert.Contains(extraction.Unsupported, reason);
+    }
+
+    /// <summary>The runtime starts a local variable with zeros; in the model there would be none. C# does not compile such code.</summary>
+    [TestMethod]
+    [DataRow(true, new byte[] { 0x06, 0x26, 0x02, 0x2A }, DisplayName = "never set")]
+    [DataRow(true, new byte[] { 0x02, 0x2D, 0x02, 0x03, 0x0A, 0x06, 0x26, 0x02, 0x2A }, DisplayName = "set on one path")]
+    [DataRow(false, new byte[] { 0x03, 0x0A, 0x06, 0x26, 0x02, 0x2A }, DisplayName = "set")]
+    [DataRow(false, new byte[] { 0x02, 0x2D, 0x04, 0x03, 0x0A, 0x2B, 0x02, 0x03, 0x0A, 0x06, 0x26, 0x02, 0x2A }, DisplayName = "set on both paths")]
+    public void StructInALocalVariableIsSetBeforeItIsRead(bool refused, byte[] il)
+    {
+        const int type = 0x02000003;
+        var method = new ProgramMethod(0x06000001, 0x02000002, true, false, [ProgramKind.Int32, ProgramKind.Of(type)], ProgramKind.Int32, 0x11000001, [ProgramKind.Of(type)],
+            Tiny(il), ProgramDecoder.Decode(Tiny(il), false).Code!, "T::M");
+        var analysis = ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [], [], [new ProgramClass(type, [type], true, "S") { IsStruct = true }], [], []));
+        Assert.AreEqual(refused, analysis.Invalid?.Contains("reads a struct in a local variable that it has not set on every path", StringComparison.Ordinal) ?? false, analysis.Invalid);
+        Assert.AreEqual(refused, analysis.Invalid is not null);
     }
 
     [TestMethod]

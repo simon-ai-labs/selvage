@@ -43,6 +43,9 @@ public sealed class ProgramModelTests
         public sealed class Bar(long width) : Shape { public override long Area(int n) => checked(width - n); }
         public delegate int Pick(int a, bool b);
         public sealed class Slot { public string Text; public int? N; public Tone? T; public long? Wide { get; set; } public byte? Small; public bool? Flag; }
+        public readonly record struct Money(long Cents, bool Net, Tone Tone) { public Money Plus(Money o) => new(checked(Cents + o.Cents), Net && o.Net, Tone); public bool Less(Money o) => Cents < o.Cents; public static Money Of(long c) => new(c, true, Tone.Mid); public Money Twice() => Plus(new Money(Cents, Net, Tone.Low)); }
+        public readonly record struct Label(string Name, int Rank) { public bool Is(string name) => Name == name; public Label Up() => new(Name, unchecked(Rank + 1)); }
+        public struct Open { public int A; public int? N; public Open(int a) { A = a; N = a > 3 ? a : null; } public int Sum() => unchecked(A + (N ?? 1)); }
         """;
 
     private const string Methods = """
@@ -106,6 +109,17 @@ public sealed class ProgramModelTests
             public static int MaybeOfNull(bool b) { Slot s = b ? new Slot() : null; return s.N.HasValue ? 1 : 2; }
             static int Clear(int? x) { x = null; return x ?? 6; }
             public static int MaybeArgument(int a) => Clear(a);
+            public static long MoneyMade(long a, bool b) { var m = new Money(a, b, Tone.High); return m.Net ? m.Cents : unchecked(m.Cents - (long)m.Tone); }
+            public static long MoneySum(long a, bool b) { var m = Money.Of(a); var n = new Money(m.Cents, b, m.Tone); return m.Plus(n.Plus(m)).Cents; }
+            public static bool MoneyLess(long a, long b) => Money.Of(a).Less(new Money(b, false, Tone.Low).Twice());
+            public static long MoneyZero(long a, bool b) { Money m = default; if (b) m = Money.Of(a); return m.Net ? m.Cents : (long)m.Tone; }
+            static Money Renewed(Money m, bool b) { if (b) m = new Money(unchecked(m.Cents + 1), m.Net, m.Tone); else m = default; return m; }
+            public static long MoneyArgument(long a, bool b) { var m = Money.Of(a); var n = Renewed(m, b); return unchecked(m.Cents - n.Cents); }
+            public static long MoneyLambda(long a, int b) { Func<Money, long> f = m => checked(m.Cents + b); return f(Money.Of(a)); }
+            public static int OpenSum(int a) { var o = new Open(a); var p = o; o = new Open(unchecked(a + 1)); return unchecked(o.Sum() - p.Sum()); }
+            public static int LabelText(int a, bool b) { var l = new Label(b ? "x" : "y", a).Up(); Label none = default; return l.Is("x") ? l.Rank : none.Is(l.Name) ? 1 : 2; }
+            public static int LabelFinally(int a, bool b) { var l = new Label("x", a); var n = 0; try { n = l.Up().Rank; } finally { n = unchecked(n + 1); } return b ? n : l.Rank; }
+            public static int OpenZero(bool b) { var o = b ? new Open(9) : new Open(); return o.N.HasValue ? o.Sum() : o.A; }
             public static int Chain(int a) => new Cell(2, new Cell(5, null)).Add(a).Add(1).Sum();
             public static long Property(int a) { var c = new Cell { Twice = a }; c.Twice += 3; return c.Twice; }
             public static long Record(long a) { var c = new Coin(a); var d = c.Half(); return d.Cents == c.Cents ? 1 : unchecked(c.Cents - d.Cents); }

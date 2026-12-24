@@ -161,7 +161,7 @@ and so does one of a project that builds no `net11.0` (`SEL4021`). `dotnet publi
 
 **Then record the rules.** A green build does not notice that somebody removed a `[Verify]` or changed rule and code together.
 As long as no set is recorded, the build says so. As soon as the first rules are proven, run `selvage approve` (section 5) and
-commit `selvage.required.json`.
+commit `selvage.required.json`. When rules are added later, the build counts the approved ones and names those that are not approved yet.
 
 Every Release build proves all rules again. If that takes too long, `<SelvageReuseProofs>true</SelvageReuseProofs>` in the project keeps
 the proof of every rule whose method, contract, library and tools are still the same ([ADR-09](adr/ADR-09-reuse-of-proofs.md),

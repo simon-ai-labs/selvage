@@ -53,7 +53,8 @@ public sealed class SelfVerificationTests
             }
 
             var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(handle), [], texts: Selvage.Frontend.Ir.IrText.Number);
-            if (extraction is { Unsupported: null, Uncovered: null })
+            // The published version, which proves the rules here, does not describe structs of the assembly yet.
+            if (extraction is { Unsupported: null, Uncovered: null, Image.Structs.Count: 0 })
             {
                 accepted.Add(Key(type, name, method.GetParameters().Count(p => md.GetParameter(p).SequenceNumber > 0)));
             }
