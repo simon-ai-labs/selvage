@@ -761,13 +761,13 @@ public static class ProgramExtractor
                 var name = kinds.NameOf(at);
                 if ((kinds.IsValueType(at) && !kinds.IsStruct(token)) || kinds.IsDelegate(at) || (type.Attributes & TypeAttributes.Interface) != 0 || type.GetGenericParameters().Count > 0)
                 {
-                    throw new Refused($"{name} is not an ordinary class without type parameters; interfaces, generic types and structs with an explicit layout or a static constructor are outside the profile.");
+                    throw new Refused($"{name} is not an ordinary class without type parameters; interfaces, generic types and structs with an explicit or extended layout or a static constructor are outside the profile.");
                 }
 
                 // Two fields of such a class can share their bytes.
-                if ((type.Attributes & TypeAttributes.LayoutMask) == TypeAttributes.ExplicitLayout)
+                if (!HasPlainLayout(type))
                 {
-                    throw new Refused($"The fields of {name} have an explicit layout; that is outside the profile.");
+                    throw new Refused($"The fields of {name} have an explicit or extended layout; that is outside the profile.");
                 }
 
                 RefuseInitializer(type, name);
@@ -1138,6 +1138,12 @@ public static class ProgramExtractor
         }
     }
 
+    /// <summary>
+    /// Whether every field of the type has bytes of its own: automatic or sequential layout (ECMA-335 II.23.1.15). With an explicit layout two fields can share
+    /// their bytes, and with the extended layout of .NET 11 (both bits) all of them can (<c>CUnion</c>); the model knows neither.
+    /// </summary>
+    private static bool HasPlainLayout(TypeDefinition type) => (type.Attributes & TypeAttributes.LayoutMask) is TypeAttributes.AutoLayout or TypeAttributes.SequentialLayout;
+
     /// <summary>Types as the model sees them. The context holds the type arguments of a generic delegate.</summary>
     private sealed class KindProvider(MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, bool texts) : ISignatureTypeProvider<ProgramKind, ImmutableArray<ProgramKind>>
     {
@@ -1199,7 +1205,7 @@ public static class ProgramExtractor
             }
 
             var type = md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(token));
-            return BaseName(type) == "System.ValueType" && type.GetGenericParameters().Count == 0 && (type.Attributes & TypeAttributes.LayoutMask) != TypeAttributes.ExplicitLayout
+            return BaseName(type) == "System.ValueType" && type.GetGenericParameters().Count == 0 && HasPlainLayout(type)
                 && !type.GetMethods().Any(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, ".cctor"));
         }
 

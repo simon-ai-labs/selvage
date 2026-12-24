@@ -136,7 +136,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(Generic<int> g) => g.Get();", "is not part of the assembly")]
     [DataRow("public static int M(IThing g) => g.Do();", "IThing is not an ordinary class")]
     [DataRow("public static int M(Early e) => e.V;", "Early has a static constructor; it can run before the method and can throw.")]
-    [DataRow("public static int M(Overlap o) { o.A = 1; return o.B; }", "The fields of Overlap have an explicit layout")]
+    [DataRow("public static int M(Overlap o) { o.A = 1; return o.B; }", "The fields of Overlap have an explicit or extended layout")]
     [DataRow("public static int M(Loner o) { o.V = 1; return o.V; }", null, DisplayName = "class without fixed offsets")]
     [DataRow("[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static int S() => 1; public static int M() => S();", "T::S is generic, synchronized")]
     [DataRow("[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] static int S() => 1; public static int M() => S();", null)]
@@ -624,6 +624,10 @@ public sealed class ProgramExtractorTests
         public class Holder { public Pair P; public Pair[] All; }
         public struct Generic1<X> { public int A; }
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public struct Union { [System.Runtime.InteropServices.FieldOffset(0)] public int A; }
+        [System.Runtime.InteropServices.ExtendedLayout(System.Runtime.InteropServices.ExtendedLayoutKind.CUnion)] public struct CUnion { public int A; public int B; }
+        [System.Runtime.InteropServices.ExtendedLayout(System.Runtime.InteropServices.ExtendedLayoutKind.CStruct)] public struct CStruct { public int A; public int B; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] public struct InOrder { public int A; public int B; }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)] public struct AnyOrder { public int A; public int B; }
         public struct Counted { public static int Made; public int A; static Counted() { Made = 1; } }
         """;
 
@@ -635,6 +639,8 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(Pair p, bool b) { Pair q = default; if (b) q = p; return q.A; }", 2, DisplayName = "initobj")]
     [DataRow("public static int M(Loose l) => l.A + (l.N ?? 3);", 0, DisplayName = "fields that are not readonly, and a Nullable in one")]
     [DataRow("public static bool M(Pair p, Cell c) => c == null;", 0, DisplayName = "only passed")]
+    [DataRow("public static int M(InOrder s) => s.B;", 0, DisplayName = "sequential layout")]
+    [DataRow("public static int M(AnyOrder s) => s.B;", 0, DisplayName = "automatic layout")]
     public void StructOfTheAssemblyIsAValue(string members, int called)
     {
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
@@ -667,6 +673,8 @@ public sealed class ProgramExtractorTests
     [DataRow("static int S(ref Pair p) => p.A; public static int M(Pair p) => S(ref p);", "invalid path", DisplayName = "passed by reference")]
     [DataRow("public static int M(Generic1<int> g) => g.A;", "uses a field of a generic type", DisplayName = "generic")]
     [DataRow("public static int M(Union u) => u.A;", "Union is not an ordinary class", DisplayName = "explicit layout")]
+    [DataRow("public static int M(CUnion u) => u.B;", "CUnion is not an ordinary class", DisplayName = "extended layout, fields that share their bytes")]
+    [DataRow("public static int M(CStruct u) => u.B;", "CStruct is not an ordinary class", DisplayName = "extended layout, fields one after the other")]
     [DataRow("public static int M(Counted c) => c.A;", "Counted is not an ordinary class", DisplayName = "static constructor")]
     [DataRow("public static int M(Pair p, Pair q) => p.Plus(p = q);", "invalid path", DisplayName = "stored while its address is in use")]
     public void StructOutsideTheModelIsRefused(string members, string reason)
