@@ -207,8 +207,7 @@ public static class VerifyPipeline
         {
             var run = runs[i - 1];
             o.Out.WriteLine($"Selvage: release run {i} of 2 ({run.RunId})");
-            var code = await RunAsync(run, ct).ConfigureAwait(false);
-            worst = Math.Max(worst, code);
+            worst = Math.Max(worst, await RunAsync(run, ct).ConfigureAwait(false));
             var file = Path.Combine(ProfileDirectory(run), "result.json");
             documents.Add(File.Exists(file) ? EvidenceJson.Read<ResultDocument>(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false)) : null);
         }
@@ -251,7 +250,8 @@ public static class VerifyPipeline
             differences.Add("at least one run did not write a result");
         }
 
-        var accepted = worst == 0 && differences.Count == 0;
+        var code = RunDecisions.AcceptanceCode(worst, differences.Count);
+        var accepted = code == ExitCodes.Fulfilled;
         var summary = new
         {
             schema = "selvage.acceptance/1",
@@ -269,7 +269,7 @@ public static class VerifyPipeline
         o.Out.WriteLine(accepted
             ? $"Selvage: release yes. Two fresh runs, {documents[0]!.Results.Count} rules each proven automatically, same statements."
             : "Selvage: release no.");
-        return accepted ? 0 : Math.Max(worst, ExitCodes.TechnicalError);
+        return code;
     }
 
     private static void WriteLoadErrors(VerifyOptions o, IEnumerable<string> errors)
@@ -830,12 +830,13 @@ public static class VerifyPipeline
 
         if (verified.Value is null)
         {
-            return verified.Outcome switch
+            var code = verified.Outcome switch
             {
-                ToolOutcome.TimedOut => evidence with { Failure = new PipelineFailure(ResultStatus.Unknown, Codes.Timeout, verified.Diagnostic) },
-                ToolOutcome.InvalidReport => evidence with { Failure = new PipelineFailure(ResultStatus.Error, Codes.ReportInvalid, verified.Diagnostic) },
-                _ => evidence with { Failure = new PipelineFailure(ResultStatus.Error, Codes.ToolFailure, verified.Diagnostic) },
+                ToolOutcome.TimedOut => Codes.Timeout,
+                ToolOutcome.InvalidReport => Codes.ReportInvalid,
+                _ => Codes.ToolFailure,
             };
+            return evidence with { Failure = new PipelineFailure(RunDecisions.WithoutAnswer(verified.Outcome), code, verified.Diagnostic) };
         }
 
         if (o.Probe && !verified.Value.Report.Verified && plan.Strategy == ProofPlan.ProgramStrategy && bound!.Target.IsScalar && !LeanEmitter.Asks(bound) && plan.Loops is null)
@@ -872,7 +873,7 @@ public static class VerifyPipeline
             var second = await new SecondKernel(o.Lake, o.Timeout).CheckAsync(o.ProofRoot, module, SecondKernelCheck.Shown(LeanEmitter.HullTheorem(rule.Id)), inputs.Lock.AllowedAxioms, ct).ConfigureAwait(false);
             if (second.Value is not { } answer)
             {
-                return second.Outcome == ToolOutcome.TimedOut ? Fail(ResultStatus.Unknown, Codes.Timeout, second.Diagnostic) : Fail(ResultStatus.Error, Codes.ToolFailure, second.Diagnostic);
+                return Fail(RunDecisions.WithoutAnswer(second.Outcome), second.Outcome == ToolOutcome.TimedOut ? Codes.Timeout : Codes.ToolFailure, second.Diagnostic);
             }
 
             evidence = evidence with { SecondKernel = new SecondKernelCheck { Name = answer.Name, Version = answer.Version, Exporter = answer.Exporter, ExitCode = answer.ExitCode, Output = answer.Output } };

@@ -3,6 +3,9 @@ namespace Selvage.Backend.Lean;
 public sealed record ProcessResult(int ExitCode, string StandardOutput, string StandardError, bool TimedOut, TimeSpan Elapsed, string CommandLine)
 {
     public bool Started { get; init; } = true;
+
+    /// <summary>Whether the tool was found, ran to its end and reported success.</summary>
+    public ToolOutcome Outcome => ToolRun.Outcome(Started, TimedOut, ExitCode);
 }
 
 /// <summary>

@@ -91,7 +91,7 @@ public static class AssemblyInspector
     }
 
     private static bool HasNativeCode(PEReader pe)
-        => pe.PEHeaders.CorHeader is { } header && ((header.Flags & CorFlags.ILOnly) == 0 || header.ManagedNativeHeaderDirectory.Size != 0);
+        => pe.PEHeaders.CorHeader is { } header && RunDecisions.HasNativeCode((int)header.Flags, header.ManagedNativeHeaderDirectory.Size);
 
     /// <summary>The methods of an assembly image, without anything that needs its file.</summary>
     public static IReadOnlyList<MethodFact> Methods(Stream image)

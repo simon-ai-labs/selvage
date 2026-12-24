@@ -80,19 +80,20 @@ public sealed record LockedSdk
             return true;
         }
 
-        if (Parse(sdk) is not { } found || found.CompareTo(wanted) < 0)
+        if (Parse(sdk) is not { } found)
         {
             return false;
         }
 
-        return RollForward switch
+        var policy = RollForward switch
         {
-            "patch" or "latestPatch" => found.Major == wanted.Major && found.Minor == wanted.Minor && found.Build / 100 == wanted.Build / 100,
-            "feature" or "latestFeature" => found.Major == wanted.Major && found.Minor == wanted.Minor,
-            "minor" or "latestMinor" => found.Major == wanted.Major,
-            "major" or "latestMajor" => true,
-            _ => false,
+            "patch" or "latestPatch" => Evidence.RollForward.Patch,
+            "feature" or "latestFeature" => Evidence.RollForward.Feature,
+            "minor" or "latestMinor" => Evidence.RollForward.Minor,
+            "major" or "latestMajor" => Evidence.RollForward.Major,
+            _ => Evidence.RollForward.None,
         };
+        return ReleaseDecisions.Admits(policy, found.CompareTo(wanted) < 0, found.Major == wanted.Major, found.Minor == wanted.Minor, ReleaseDecisions.IsSameBand(found.Build, wanted.Build));
 
         // The release a version names; for a pinned preview the release it leads to.
         Version? Parse(string text)

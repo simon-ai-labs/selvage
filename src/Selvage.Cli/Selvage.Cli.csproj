@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\eng\build\SelfVerification.props" />
   <!--
     Order and parallelism of the verification jobs; calls Frontend, Backend, Evidence and Reporting.
     Packed as Selvage, the .NET tool ('dotnet tool install selvage') and the project template ('dotnet new install
@@ -7,7 +8,7 @@
   -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <AssemblyName>selvage</AssemblyName>
     <RootNamespace>Selvage.Cli</RootNamespace>
     <RollForward>LatestMajor</RollForward>

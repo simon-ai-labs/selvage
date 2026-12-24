@@ -79,7 +79,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     public async Task<ToolCall<string>> ToolchainAsync(string proofRoot, CancellationToken ct = default)
     {
         var p = await Run(["env", "lean", "--version"], proofRoot, ct, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
-        if (!p.Started || p.TimedOut || p.ExitCode != 0)
+        if (p.Outcome != ToolOutcome.Ok)
         {
             return Classify<string>(p, "lake env lean --version");
         }
@@ -94,7 +94,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     public async Task<ToolCall<bool>> BuildLibraryAsync(string proofRoot, CancellationToken ct = default)
     {
         var p = await Run(["build", "Selvage"], proofRoot, ct).ConfigureAwait(false);
-        return !p.Started || p.TimedOut || p.ExitCode != 0 ? Classify<bool>(p, "lake build Selvage") : new ToolCall<bool>(ToolOutcome.Ok, true, "", p);
+        return p.Outcome != ToolOutcome.Ok ? Classify<bool>(p, "lake build Selvage") : new ToolCall<bool>(ToolOutcome.Ok, true, "", p);
     }
 
     /// <summary>Megabytes Lean may use for one proof file. One method must not take down the machine that builds it.</summary>
@@ -278,8 +278,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
                 Verified = false,
                 Stage = "lean",
                 Theorem = theorem,
-                // 128 + SIGKILL: nobody but the system ends Lean this way, and it does so when memory runs out.
-                FailureKind = exitCode == 137 ? "memory-limit" : "tool-error",
+                FailureKind = ToolRun.IsOutOfMemory(exitCode) ? "memory-limit" : "tool-error",
                 FailureMessage = $"Lean exited with code {exitCode.ToString(CultureInfo.InvariantCulture)} without an error message.",
             };
         }

@@ -44,12 +44,12 @@ required_for_builds() {
 missing=0
 for id in Selvage.Build Selvage.Sdk Selvage; do
   case $id in
-    Selvage) entry=tools/net10.0/any/DotnetToolSettings.xml ;;
+    Selvage) entry=tools/net11.0/any/DotnetToolSettings.xml ;;
     Selvage.Build) entry="build/Selvage.Build.props build/Selvage.Build.targets" ;;
     Selvage.Sdk) entry="Sdk/Sdk.props Sdk/Sdk.targets" ;;
   esac
   unzip -Z1 "$out/$id.$version.nupkg" | sort > "artifacts/$id.contents.txt"
-  { printf '%s\n' $entry; if [ "$id" = Selvage ]; then required tools/net10.0/any tools/net10.0/lean; git ls-files pack/Selvage.Templates/content | sed 's:^pack/Selvage.Templates/::'; else required_for_builds; fi; } > "artifacts/$id.required.txt"
+  { printf '%s\n' $entry; if [ "$id" = Selvage ]; then required tools/net11.0/any tools/net11.0/lean; git ls-files pack/Selvage.Templates/content | sed 's:^pack/Selvage.Templates/::'; else required_for_builds; fi; } > "artifacts/$id.required.txt"
   while read -r file; do
     grep -qxF -- "$file" "artifacts/$id.contents.txt" || { echo "pack.sh: the package $id does not contain $file" >&2; missing=1; }
   done < "artifacts/$id.required.txt"

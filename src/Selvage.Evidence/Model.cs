@@ -98,18 +98,9 @@ public static class ExitCodes
         var code = Fulfilled;
         foreach (var status in statuses)
         {
-            var next = status switch
-            {
-                ResultStatus.Proven => Fulfilled,
-                ResultStatus.Refuted => Refuted,
-                ResultStatus.Unknown or ResultStatus.Unsupported => Open,
-                _ => TechnicalError,
-            };
-            code = Rank(next) > Rank(code) ? next : code;
+            code = ReleaseDecisions.Worse(code, ReleaseDecisions.ExitCode(status));
         }
 
         return code;
-
-        static int Rank(int c) => c switch { TechnicalError => 3, Refuted => 2, Open => 1, _ => 0 };
     }
 }

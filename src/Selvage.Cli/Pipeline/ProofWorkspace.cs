@@ -73,6 +73,15 @@ public static class ProofWorkspace
         var lakefile = Path.Combine(proofs, "lakefile.toml");
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the proof directory
         var outdated = File.Exists(lakefile) && (await File.ReadAllTextAsync(lakefile).ConfigureAwait(false)).Contains("name = \"leancil\"", StringComparison.Ordinal);
+        // An assembly named Selvage.* would name the library a second time, and Lean refuses such a package.
+        var own = string.Equals(root, "Selvage", StringComparison.OrdinalIgnoreCase) ? "" : $"""
+            # Proofs about the methods of {name}: {root}/<Method>.lean, theorem {root}.<Method>.obligation.
+            # They are built only by the verification.
+            [[lean_lib]]
+            name = "{root}"
+            defaultFacets = []
+
+            """;
         await Write("lakefile.toml", $"""
             # Lean package of the evidence for {name}. Created by 'selvage init'.
             name = "{root.ToLowerInvariant()}_proofs"
@@ -83,12 +92,7 @@ public static class ProofWorkspace
             [[lean_lib]]
             name = "Selvage"
 
-            # Proofs about the methods of {name}: {root}/<Method>.lean, theorem {root}.<Method>.obligation.
-            # They are built only by the verification.
-            [[lean_lib]]
-            name = "{root}"
-            defaultFacets = []
-
+            {own}
             """, replace: outdated).ConfigureAwait(false);
         if (outdated)
         {

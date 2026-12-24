@@ -722,7 +722,7 @@ namespace Selvage.Frontend.Binding
             var target = ContractBinder.MapType(to);
             // Between an enum and its underlying type, and from a narrow integer to int, the value stays the same.
             var keeps = ContractBinder.MapNumber(from) is { } narrow && ContractBinder.MapNumber(to) is { } wide
-                ? wide.Contains(narrow.Min()) && wide.Contains(narrow.Max()) && (common.IsNumeric || ContractBinder.IsEnumConversion(from, to))
+                ? IrTyping.Keeps(narrow, wide) && (common.IsNumeric || ContractBinder.IsEnumConversion(from, to))
                 : (bool?)null;
             if (source != null && (common.IsIdentity || (source == target && keeps == true)))
             {

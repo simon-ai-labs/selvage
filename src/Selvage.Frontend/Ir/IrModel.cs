@@ -26,8 +26,19 @@ namespace Selvage.Frontend.Ir
     public static class IrNumbers
     {
         /// <summary>The type in which a contract reads the number.</summary>
+        [Verify]
         public static IrType Type(this IrNumber number)
-            => number == IrNumber.UInt32 ? IrType.UInt32 : number == IrNumber.Int64 ? IrType.Int64 : number == IrNumber.UInt64 ? IrType.UInt64 : IrType.Int32;
+        {
+            Spec.Ensures((IrType r) => r == (number == IrNumber.UInt32 ? IrType.UInt32 : number == IrNumber.Int64 ? IrType.Int64 : number == IrNumber.UInt64 ? IrType.UInt64 : IrType.Int32));
+
+            return number switch
+            {
+                IrNumber.UInt32 => IrType.UInt32,
+                IrNumber.Int64 => IrType.Int64,
+                IrNumber.UInt64 => IrType.UInt64,
+                _ => IrType.Int32,
+            };
+        }
 
         /// <summary>The integer type that holds exactly the values of a contract type; null for a truth value.</summary>
         public static IrNumber? Of(IrType type)
@@ -43,9 +54,26 @@ namespace Selvage.Frontend.Ir
             }
         }
 
-        public static int Bits(this IrNumber number) => 8 << ((int)number / 2);
+        /// <summary>The width of the type.</summary>
+        [Verify]
+        public static int Bits(this IrNumber number)
+        {
+            Spec.Requires(number >= IrNumber.SByte && number <= IrNumber.UInt64);
+            Spec.Ensures((int r) => r == (number == IrNumber.SByte || number == IrNumber.Byte ? 8 : number == IrNumber.Int16 || number == IrNumber.UInt16 ? 16
+                : number == IrNumber.Int32 || number == IrNumber.UInt32 ? 32 : 64));
 
-        public static bool IsSigned(this IrNumber number) => (int)number % 2 == 0;
+            return 8 << ((int)number / 2);
+        }
+
+        /// <summary>Whether the type has negative values.</summary>
+        [Verify]
+        public static bool IsSigned(this IrNumber number)
+        {
+            Spec.Requires(number >= IrNumber.SByte && number <= IrNumber.UInt64);
+            Spec.Ensures((bool r) => r == (number == IrNumber.SByte || number == IrNumber.Int16 || number == IrNumber.Int32 || number == IrNumber.Int64));
+
+            return (int)number % 2 == 0;
+        }
 
         /// <summary>The smallest value of the type.</summary>
         public static BigInteger Min(this IrNumber number) => number.IsSigned() ? -(BigInteger.One << (number.Bits() - 1)) : BigInteger.Zero;

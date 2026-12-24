@@ -1,10 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\eng\build\SelfVerification.props" />
   <!--
     Bind the contract project and translate it into the versioned contract representation (LS-14).
-    netstandard2.0 and without a JSON dependency, so that the analyzer can include the same sources.
+    Without a JSON dependency, because the analyzer includes the same sources and compiles them for netstandard2.0.
   -->
   <PropertyGroup>
-    <TargetFramework>netstandard2.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <NoWarn>$(NoWarn);RS2008;RS1035</NoWarn>
   </PropertyGroup>
   <ItemGroup>

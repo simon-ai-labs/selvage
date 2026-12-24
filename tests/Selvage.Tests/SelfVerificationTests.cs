@@ -1,0 +1,103 @@
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Selvage.Backend.Lean;
+
+namespace Selvage.Tests;
+
+/// <summary>
+/// Selvage verifies itself with its last published version (docs/adr/ADR-16-self-verification.md). Every named method whose IL the
+/// extraction accepts carries a rule or stands here with the reason why it cannot.
+/// </summary>
+[TestClass]
+public sealed class SelfVerificationTests
+{
+    /// <summary>Methods whose IL is accepted but whose signature or kind no rule can describe.</summary>
+    private static readonly Dictionary<string, string> WithoutRule = new(StringComparer.Ordinal)
+    {
+        ["IrCall.Entered/1"] = "takes a list of any objects",
+        ["IrCall.Returned/3"] = "takes lists of any objects",
+        ["NameProvider.GetPinnedType/1"] = "takes and returns a string",
+        ["NameProvider.GetModifiedType/3"] = "takes and returns a string",
+    };
+
+    private static readonly string[] Assemblies = ["Selvage.Frontend", "Selvage.Evidence", "Selvage.Backend.Lean", "Selvage.Reporting", "Selvage.Cli"];
+
+    private static string Key(string type, string method, int parameters) => $"{type}.{method}/{parameters}";
+
+    private static HashSet<string> Accepted(string assembly)
+    {
+        var image = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, (assembly == "Selvage.Cli" ? "selvage" : assembly) + ".dll"));
+        using var pe = new PEReader(new MemoryStream(image));
+        var md = pe.GetMetadataReader();
+        var accepted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var handle in md.MethodDefinitions)
+        {
+            var method = md.GetMethodDefinition(handle);
+            var name = md.GetString(method.Name);
+            var type = md.GetString(md.GetTypeDefinition(method.GetDeclaringType()).Name);
+            // Constructors, accessors and operators cannot carry a rule; names with '<' come from the compiler.
+            if (method.RelativeVirtualAddress == 0 || (method.Attributes & System.Reflection.MethodAttributes.SpecialName) != 0 || name.Contains('<') || type.Contains('<'))
+            {
+                continue;
+            }
+
+            var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(handle), []);
+            if (extraction is { Unsupported: null, Uncovered: null })
+            {
+                accepted.Add(Key(type, name, method.GetParameters().Count(p => md.GetParameter(p).SequenceNumber > 0)));
+            }
+        }
+
+        return accepted;
+    }
+
+    /// <summary>The methods in the source, each with whether it carries <c>[Verify]</c>.</summary>
+    private static ILookup<string, bool> Written(string assembly)
+        => Directory.EnumerateFiles(Path.Combine(Repo.Root, "src", assembly), "*.cs", SearchOption.AllDirectories)
+            .SelectMany(file => CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>())
+            .Where(m => m.Parent is TypeDeclarationSyntax)
+            .ToLookup(m => Key(((TypeDeclarationSyntax)m.Parent!).Identifier.Text, m.Identifier.Text, m.ParameterList.Parameters.Count),
+                m => m.AttributeLists.SelectMany(l => l.Attributes).Any(a => a.Name.ToString() == "Verify"), StringComparer.Ordinal);
+
+    [TestMethod]
+    public void EveryMethodTheExtractionAcceptsCarriesARule()
+    {
+        var missing = new List<string>();
+        var excused = new HashSet<string>(StringComparer.Ordinal);
+        var rules = 0;
+        foreach (var assembly in Assemblies)
+        {
+            var written = Written(assembly);
+            rules += written.Sum(m => m.Count(v => v));
+            // A method that only the compiler wrote, such as a member of a record, is not in the source.
+            foreach (var method in Accepted(assembly).Where(written.Contains))
+            {
+                if (WithoutRule.ContainsKey(method))
+                {
+                    excused.Add(method);
+                }
+                else if (!written[method].All(v => v))
+                {
+                    missing.Add($"{assembly}: {method}");
+                }
+            }
+        }
+
+        Assert.IsGreaterThan(40, rules, "The search found the rules.");
+        Assert.IsEmpty(missing, "Accepted, but without [Verify]: " + string.Join(", ", missing));
+        CollectionAssert.AreEquivalent(WithoutRule.Keys.ToList(), excused.ToList(), "Every exception is still needed.");
+    }
+
+    [TestMethod]
+    public void EveryAssemblyWithRulesIsVerifiedByThePublishedPackage()
+    {
+        foreach (var assembly in Assemblies)
+        {
+            var project = File.ReadAllText(Path.Combine(Repo.Root, "src", assembly, assembly + ".csproj"));
+            Assert.AreEqual(Written(assembly).Any(m => m.Any(v => v)), project.Contains("SelfVerification.props", StringComparison.Ordinal), assembly);
+        }
+    }
+}

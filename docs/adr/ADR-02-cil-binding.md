@@ -10,12 +10,12 @@ and the comparison rejects evidence from another state (SEL4009).
 
 **Finding.** At this revision LeanCIL accepts only Release assemblies with
 `.NETCoreApp,Version=v11.0`. A DLL built for `net10.0` is not extracted. Therefore there is
-exactly one profile with CIL evidence: `net11-release`. The sample libraries are additionally
-built and tested for `net10.0`, but appear in no release list.
+exactly one profile with CIL evidence: `net11-release`. The sample libraries were additionally
+built and tested for `net10.0` until 2026-12-24; now everything in this repository but the analyzer and the attributes, which stay `netstandard2.0`, is `net11.0`.
 
 **Consequences.**
-- The verifier needs the .NET SDK 11 and runs on Linux x64. On a development machine with
-  SDK 10, build, analyzer and tests run, but no `verify`.
+- The verifier needs the .NET SDK 11 and runs on Linux x64. The build and the tests of this
+  repository need it as well.
 - Product code that ships `net10.0` is not covered by this state. This is the
   most important limitation of the pilot.
 - LeanCIL is a development state without a published package; it is built locally from the
