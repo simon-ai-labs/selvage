@@ -1061,7 +1061,7 @@ public sealed class ProgramExtractorTests
     [DataRow("static readonly object G = new OfLocked();", "Locked, a type that may not load", DisplayName = "a synchronized method in a struct")]
     [DataRow("static readonly object G = new Odd();", "Odd, a type that may not load", DisplayName = "a method the runtime would have to write")]
     [DataRow("static Mixed G;", "Mixed, a type that may not load", DisplayName = "in a static field nobody sets")]
-    [DataRow("static Huge? G;", "Huge, a type that may not load", DisplayName = "in a nullable static field")]
+    [DataRow("static Huge? G;", "its type needs a type that may be too large to load", DisplayName = "in a nullable static field")]
     [DataRow("static readonly object G = new Ends();", "Ends has a finalizer, which runs at some time", DisplayName = "a finalizer")]
     [DataRow("static readonly object G = new OfPair(); static Pair P; static DateTime? D; static KeyValuePair<Pair, Line> K;", null, DisplayName = "ordinary structs")]
     [DataRow("static readonly Line G = new Line(1, \"a\"); static readonly object H = new Sized();", null, DisplayName = "a record and a fixed size")]
