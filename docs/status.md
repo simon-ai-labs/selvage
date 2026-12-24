@@ -3,6 +3,13 @@
 As of: 2026-12-24, published is version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**Values that may be missing (issue 78, 2026-12-24), in no published version yet:** `int?` and the other `Nullable<T>` of numbers, `bool` and enums are proven
+([ADR-20](adr/ADR-20-nullable-values.md)). **This changes the trusted part of the proof library:** the methods of `Nullable<T>` are described, and an address
+whose use directly follows is replaced by the value (assumption A21). Run on 2026-12-24 on Linux with the SDK 11.0.100 and Lean 4.37.1: `lake build Selvage`,
+the unit tests, the comparison of the model with the .NET runtime (`ProgramModelTests`, 8 of 8), the Release build with its 60 rules about Selvage itself, and the acceptance runs of
+`samples/Programs` (20 of 20 proven) and `samples/Refuted` (86 of 86 refuted). That was before the merge with the entry below; after it the Release build and the unit tests ran again. The other end-to-end tests, the other acceptance parts and the coverage were left to the job
+`proofs` in the CI. Not covered: every other struct, `Nullable` in arrays and lists, and `Spec.SameValues` over a class with a `Nullable` field.
+
 **Proofs kept per method (2026-12-24), in no published version yet:** with `--reuse` or `SelvageReuseProofs` a proof is kept if the proof file generated from the
 new DLL is the same, also when other methods changed ([ADR-19](adr/ADR-19-reuse-per-method.md)). **This changes what a kept proof is bound to**, not what a rule means: the proof library, the
 statements, the axioms and the lock are unchanged. Evidence and result have version 6. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings and with the 54 rules about
@@ -226,7 +233,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 18 of 18 methods proven |
+| `samples/Programs` | 20 of 20 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

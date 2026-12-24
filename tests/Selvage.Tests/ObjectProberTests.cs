@@ -65,6 +65,13 @@ public sealed class ObjectProberTests
             public sealed class Square : Shape { public int Edge; }
             public static class Asks { public static int Of(Shape shape) => shape is Square s ? s.Edge : -1; public static int Get(Shape shape) => shape.Area; }
             public sealed class Round : Shape { }
+            public sealed class Maybe
+            {
+                public Mode? Mode;
+                public Mode? Flip() { var old = Mode; if (old != null) Mode = N.Mode.On; return old; }
+                public static int OrFive(int? a) => a ?? 5;
+                public static int? Next(int? a) { if (a == null) return null; return unchecked(a.Value + 1); }
+            }
             public abstract class Never { public int Area; public int Get() => Area; }
         }
         """;
@@ -78,7 +85,7 @@ public sealed class ObjectProberTests
     private static MethodInfo Method(string type, string name) => Loaded.GetType("N." + type)!.GetMethod(name)!;
 
     private static IrSlot Slot(Type type) => type == typeof(void) ? IrSlot.Void : type == typeof(long) ? IrSlot.Of(IrType.Int64) : type == typeof(int) ? IrSlot.Of(IrType.Int32)
-        : type == typeof(bool) ? IrSlot.Of(IrType.Bool) : type.IsArray ? IrSlot.Array(Slot(type.GetElementType()!)) : type.IsGenericType ? IrSlot.List(Slot(type.GetGenericArguments()[0])) : IrSlot.Class(type.FullName!);
+        : type == typeof(bool) ? IrSlot.Of(IrType.Bool) : type.IsArray ? IrSlot.Array(Slot(type.GetElementType()!)) : Nullable.GetUnderlyingType(type) is { } value ? IrSlot.Class($"System.Nullable`1<{value.FullName}>") : type.IsGenericType ? IrSlot.List(Slot(type.GetGenericArguments()[0])) : IrSlot.Class(type.FullName!);
 
     private static (IrRule Rule, ProgramImage Image) Rule(string type, string name, IrExpr? requires, IrExpr ensures, params IrObservation[] observed)
     {
@@ -307,5 +314,46 @@ public sealed class ObjectProberTests
         using var state = new ProcessState();
         Assert.AreEqual(0, Prober.RunChild([dll, Method("Shape", "Get").MetadataToken.ToString(System.Globalization.CultureInfo.InvariantCulture), input]), state.Error);
         Assert.AreEqual("3", JsonSerializer.Deserialize<ObjectProber.Output>(state.Out)!.Result);
+    }
+
+    /* Nullable (ADR-20) */
+
+    private static IrField ValueOf(string number) => new($"System.Nullable`1<System.{number}>", "value");
+
+    [TestMethod]
+    public void NullableIsTriedWithAndWithoutAValueAndShownAsTheValue()
+    {
+        IrObservation Value(int root, string number, IrType type) => IrObservation.Value(At(root, root >= 0, ValueOf(number)), type);
+        var none = IrExpr.Param(0, IrType.Bool);
+        var ensures = IrExpr.Cond(IrType.Bool, none, True, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Int32), IrExpr.Param(1, IrType.Int32)));
+        var rule = Rule("Maybe", "OrFive", null, ensures, IrObservation.IsNull(At(0, true)), Value(0, "Int32", IrType.Int32));
+        var inputs = ObjectProber.Candidates(rule.Rule, rule.Image, ["a"]).Select(c => c.Input).ToList();
+        Assert.IsTrue(inputs.Exists(i => i.Arguments[0] == "null"));
+        Assert.IsTrue(inputs.Exists(i => i.Arguments[0] == "#0" && i.Objects[0].Fields.Values.Single() == "0"));
+        Assert.IsNull(Judge("Maybe", "OrFive", rule, "a").Counterexample);
+
+        var wrong = Rule("Maybe", "OrFive", null, IrExpr.Unary(IrOp.Not, IrType.Bool, false, none), IrObservation.IsNull(At(0, true)));
+        CollectionAssert.AreEqual(new[] { "a = null" }, Judge("Maybe", "OrFive", wrong, "a").Counterexample!.Args.ToArray());
+
+        var returned = Rule("Maybe", "Next", null, IrExpr.Param(0, IrType.Bool), IrObservation.IsNull(At(IrPlace.ResultRoot, false)));
+        var found = Judge("Maybe", "Next", returned, "a").Counterexample!;
+        CollectionAssert.AreEqual(new[] { "a = 0" }, found.Args.ToArray());
+        Assert.AreEqual("1", found.Actual);
+    }
+
+    [TestMethod]
+    public void FieldAndResultOfNullableKeepTheTypeOfTheEnum()
+    {
+        var mode = new IrField("N.Maybe", "Mode");
+        var (_, image) = Rule("Maybe", "Flip", null, True, IrObservation.IsNull(At(0, false, mode)), IrObservation.Value(At(0, false, mode, ValueOf("Int32")), IrType.Int32));
+        ObjectProber.Input Input(string? value) => new([new("N.Maybe", new() { ["N.Maybe::Mode"] = value is null ? "null" : "#1" }), .. value is null ? Array.Empty<ObjectProber.Cell>()
+            : [new("System.Nullable`1<System.Int32>", new() { ["System.Nullable`1<System.Int32>::value"] = value })]], ["#0"]);
+        var outputs = Run("Maybe", "Flip", image, [Input("0"), Input(null)]);
+
+        string Held(ObjectProber.Output o, string reference) => reference == "null" ? reference : o.Objects[int.Parse(reference.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)].Fields.Values.Single();
+        Assert.AreEqual("0", Held(outputs[0], outputs[0].Result), "The old value is returned.");
+        Assert.AreEqual("1", Held(outputs[0], outputs[0].Objects[0].Fields["N.Maybe::Mode"]));
+        Assert.AreEqual("null", outputs[1].Result);
+        Assert.AreEqual("null", outputs[1].Objects[0].Fields["N.Maybe::Mode"]);
     }
 }

@@ -21,7 +21,7 @@ public sealed class ObjectContractTests
         }
         public class Account : Owner
         {
-            internal long _balance; internal bool _closed; internal Mode _mode; internal Account _next; internal Coin _coin; internal string _name; internal int _small; internal Point _point;
+            internal long _balance; internal bool _closed; internal Mode _mode; internal Account _next; internal Coin _coin; internal string _name; internal int _small; internal int? _limit; internal Mode? _last; internal double? _rate; internal Point _point;
             internal static long Count; internal const long Limit = 5;
             public long Balance { get; private set; }
             public long Plain => _balance;
@@ -79,6 +79,12 @@ public sealed class ObjectContractTests
     [DataRow("_coin != null", "IsNull arg0._coin")]
     [DataRow("other == this", "Same arg1@old arg0@old")]
     [DataRow("ReferenceEquals(other, _next)", "Same arg1@old arg0._next")]
+    [DataRow("_limit == null", "IsNull arg0._limit", DisplayName = "empty Nullable")]
+    [DataRow("_limit is not null", "IsNull arg0._limit")]
+    [DataRow("_limit.HasValue", "IsNull arg0._limit", "Value arg0._limit.value Int32")]
+    [DataRow("_limit == 3", "IsNull arg0._limit", "Value arg0._limit.value Int32")]
+    [DataRow("_limit > Spec.Old(_limit)", "IsNull arg0._limit", "Value arg0._limit.value Int32", "IsNull arg0._limit@old", "Value arg0._limit.value@old Int32")]
+    [DataRow("_last == Mode.On", "IsNull arg0._last", "Value arg0._last.value Int32", DisplayName = "Nullable of an enum")]
     [DataRow("_balance == _balance", "Value arg0._balance Int64", DisplayName = "the same place is read once")]
     [DataRow("_balance <= Limit", "Value arg0._balance Int64", DisplayName = "constant")]
     public void ClauseReadsThePlacesItNames(string condition, params string[] expected)
@@ -123,6 +129,8 @@ public sealed class ObjectContractTests
     [DataRow("Spec.Ensures((long r) => Count == 1L);", "Count", "SEL1004", DisplayName = "static field")]
     [DataRow("Spec.Ensures((long r) => _coin == other._coin);", "_coin == other._coin", "SEL1010", DisplayName = "records by content")]
     [DataRow("Spec.Ensures((long r) => _name == null);", "_name", "SEL1001", DisplayName = "string")]
+    [DataRow("Spec.Ensures((long r) => _rate == null);", "_rate", "SEL1001", DisplayName = "Nullable outside the profile")]
+    [DataRow("Spec.Ensures((long r) => _limit.ToString() == null);", "_limit.ToString()", "SEL1002", DisplayName = "another method of Nullable")]
     [DataRow("Spec.Ensures((long r) => _point.X == 1);", "_point", "SEL1001", DisplayName = "struct")]
     [DataRow("Spec.Ensures((long r) => Spec.Old(r) == 1L);", "r", "SEL1001", DisplayName = "result before the call")]
     [DataRow("Spec.Ensures((long r) => Spec.Old(other)._balance == 1L);", "Spec.Old(other)._balance", "SEL1001", DisplayName = "field after Old")]
@@ -258,5 +266,78 @@ public sealed class ObjectContractTests
         Assert.AreEqual(IrObservation.IsNull(place).GetHashCode(), IrObservation.IsNull(place).GetHashCode());
         Assert.AreNotEqual(IrObservation.IsNull(place), IrObservation.Value(place, IrType.Bool));
         Assert.AreNotEqual(IrObservation.Same(place, place), IrObservation.Same(place, new IrPlace(1, [], true)));
+    }
+
+    /* Nullable (ADR-20) */
+
+    /// <summary>What a condition about <c>a</c> and <c>b</c> says, for no value, a small and a large one.</summary>
+    [TestMethod]
+    [DataRow("a == b")]
+    [DataRow("a != b")]
+    [DataRow("a < b")]
+    [DataRow("a >= b")]
+    [DataRow("b == a + 1")]
+    [DataRow("a.HasValue && a.Value > 4")]
+    [DataRow("(a ?? 7) == (b ?? 9)")]
+    [DataRow("a.GetValueOrDefault() == b.GetValueOrDefault(3)")]
+    [DataRow("(a > 4 ? a : null) == b")]
+    [DataRow("(a) == null || a == 8")]
+    [DataRow("wide == a")]
+    [DataRow("wide == 5 || wide > b")]
+    [DataRow("a is null && b is not null")]
+    public void ConditionOnNullableMeansWhatCSharpSays(string condition)
+    {
+        var method = "public static class T { [Selvage.Verify] public static bool M(int? a, int? b, long? wide) { Selvage.Spec.Ensures((bool r) => r == (" + condition + ")); return " + condition + "; } }";
+        var compilation = TestSources.Compile(method);
+        var bound = ContractBinder.Bind(compilation);
+        Assert.IsEmpty(bound.Diagnostics, TestSources.Show(bound.Diagnostics));
+        var rule = bound.Rules.Single().Rule;
+        var ends = new int?[] { null, 0, 4, 5, 8, 9 };
+        var evaluated = OnTheRuntime(condition);
+        foreach (var a in ends)
+        {
+            foreach (var b in ends)
+            {
+                foreach (var wide in new long?[] { null, 5, 8 })
+                {
+                    object? Held(string type, long? value) => value is { } v ? new IrObject(0, type) { Fields = { [new IrField(type, "value")] = IrValue.Of(IrType.Int64, v) } } : null;
+                    var arguments = new List<object?> { Held("System.Nullable`1<System.Int32>", a), Held("System.Nullable`1<System.Int32>", b), Held("System.Nullable`1<System.Int64>", wide) };
+                    var expected = evaluated(a, b, wide);
+                    var result = IrValue.Of(expected);
+                    Assert.IsTrue(IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned(arguments, arguments, result).Read(rule), result).IsTrue, $"{condition} with a = {a}, b = {b}, wide = {wide}");
+                    var other = IrValue.Of(!expected);
+                    Assert.IsFalse(IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned(arguments, arguments, other).Read(rule), other).IsTrue);
+                }
+            }
+        }
+    }
+
+    /// <summary>The condition as the compiler and the runtime understand it.</summary>
+    private static Func<int?, int?, long?, bool> OnTheRuntime(string condition)
+    {
+        using var image = new MemoryStream();
+        var emitted = TestSources.Compile("public static class E { public static bool M(int? a, int? b, long? wide) => " + condition + "; }").Emit(image);
+        Assert.IsTrue(emitted.Success);
+        return System.Reflection.Assembly.Load(image.ToArray()).GetType("E")!.GetMethod("M")!.CreateDelegate<Func<int?, int?, long?, bool>>();
+    }
+
+    [TestMethod]
+    [DataRow("(a & true) == b", "a & true", "SEL1001", DisplayName = "logic with three values")]
+    [DataRow("(a ?? b) == true", "a ?? b", "SEL1001", DisplayName = "a Nullable in place of another")]
+    public void ConditionOnNullableOutsideTheLanguageIsReportedWhereItStands(string condition, string at, string id)
+    {
+        var source = "public static class T { [Selvage.Verify] public static bool M(bool? a, bool? b) { Selvage.Spec.Ensures((bool r) => " + condition + "); return true; } }";
+        var diagnostic = ContractBinder.Bind(TestSources.Compile(source)).Diagnostics.Single();
+        Assert.AreEqual(id, diagnostic.Id, diagnostic.ToString());
+        Assert.AreEqual(at, source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length));
+    }
+
+    [TestMethod]
+    public void NullableOfATypeOutsideTheProfileIsNoParameter()
+    {
+        var source = "public static class T { [Selvage.Verify] public static bool M(int? a, double? b) { Selvage.Spec.Ensures((bool r) => r); return true; } }";
+        var diagnostic = ContractBinder.Bind(TestSources.Compile(source)).Diagnostics.Single();
+        Assert.AreEqual("SEL1009", diagnostic.Id);
+        StringAssert.Contains(diagnostic.GetMessage(), "double? is outside the profile");
     }
 }

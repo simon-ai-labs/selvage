@@ -315,10 +315,20 @@ namespace Selvage.Frontend.Binding
             => type is INamedTypeSymbol { MetadataName: "List`1", ContainingType: null, TypeKind: TypeKind.Class } list
                 && list.ContainingNamespace.ToDisplayString() == "System.Collections.Generic" && list.DeclaringSyntaxReferences.IsEmpty;
 
+        private const string OptionalPrefix = "System.Nullable`1<";
+
+        /// <summary>For a <c>Nullable</c> of a type the profile has as a value: that type; null for any other type (ADR-20).</summary>
+        internal static ITypeSymbol? OptionalValue(ITypeSymbol? type)
+            => type is INamedTypeSymbol { OriginalDefinition: { SpecialType: SpecialType.System_Nullable_T } } optional && MapType(optional.TypeArguments[0]) is not null ? optional.TypeArguments[0] : null;
+
+        /// <summary>The field that holds the value. Its class is named with the integer behind an enum, as the extractor does it.</summary>
+        internal static IrField OptionalField(ITypeSymbol value) => new IrField(OptionalPrefix + (MapNumber(value)?.ClrName() ?? IrTarget.ClrName(IrType.Bool)) + ">", "value");
+
         private static IrSlot Slot(ITypeSymbol type)
         {
             var name = type.TypeKind == TypeKind.Enum ? MetadataName((INamedTypeSymbol)type) : null;
-            return EntryType(type) is { } entry ? IsList(type) ? IrSlot.List(Slot(entry)) : IrSlot.Array(Slot(entry)) : MapNumber(type) is { } number ? IrSlot.Of(number, name) : MapType(type) is { } scalar ? IrSlot.Of(scalar) : IrSlot.Class(MetadataName((INamedTypeSymbol)type));
+            return EntryType(type) is { } entry ? IsList(type) ? IrSlot.List(Slot(entry)) : IrSlot.Array(Slot(entry)) : MapNumber(type) is { } number ? IrSlot.Of(number, name) : MapType(type) is { } scalar ? IrSlot.Of(scalar)
+                : OptionalValue(type) is { } value ? IrSlot.Class(OptionalPrefix + Slot(value).Name + ">") : IrSlot.Class(MetadataName((INamedTypeSymbol)type));
         }
 
         /// <summary>
@@ -326,7 +336,7 @@ namespace Selvage.Frontend.Binding
         /// object, an array or a list or returns nothing. All others keep the rule on values alone.
         /// </summary>
         internal static bool IsAboutObjects(IMethodSymbol method)
-            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => t is IArrayTypeSymbol || IsList(t) || IsObjectClass(t, method.ContainingAssembly));
+            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => t is IArrayTypeSymbol || IsList(t) || OptionalValue(t) != null || IsObjectClass(t, method.ContainingAssembly));
 
         /// <summary>Why the objects of an instance method are outside the profile; <c>null</c> if they are inside.</summary>
         internal static string? NoClass(IMethodSymbol method) => IsObjectClass(method.ContainingType, method.ContainingAssembly) ? null
@@ -424,9 +434,14 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
+            if (objects && OptionalValue(type) is { } optional)
+            {
+                return Outside(what, optional, method);
+            }
+
             if (MapType(type) is null)
             {
-                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, enum" + (objects ? ", non-generic class of the same assembly" : "") + (IsSequence(type) ? "; as a parameter also an array or a List<T> of int, long, an enum over them or a sealed class of the same assembly)" : ")");
+                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, enum" + (objects ? ", Nullable<T> of these, non-generic class of the same assembly" : "") + (IsSequence(type) ? "; as a parameter also an array or a List<T> of int, long, an enum over them or a sealed class of the same assembly)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)
@@ -800,38 +815,43 @@ namespace Selvage.Frontend.Binding
                 }
             }
 
-            IrOp op;
-            switch (binary.OperatorKind)
+            if (OperatorOf(binary, binary.Type) is not { } op)
             {
-                case BinaryOperatorKind.Add: op = IrOp.Add; break;
-                case BinaryOperatorKind.Subtract: op = IrOp.Sub; break;
-                case BinaryOperatorKind.Multiply: op = IrOp.Mul; break;
-                case BinaryOperatorKind.Equals: op = IrOp.Eq; break;
-                case BinaryOperatorKind.NotEquals: op = IrOp.Ne; break;
-                case BinaryOperatorKind.LessThan: op = IrOp.Lt; break;
-                case BinaryOperatorKind.LessThanOrEqual: op = IrOp.Le; break;
-                case BinaryOperatorKind.GreaterThan: op = IrOp.Gt; break;
-                case BinaryOperatorKind.GreaterThanOrEqual: op = IrOp.Ge; break;
-                case BinaryOperatorKind.ConditionalAnd: op = IrOp.And; break;
-                case BinaryOperatorKind.ConditionalOr: op = IrOp.Or; break;
-                case BinaryOperatorKind.Divide: op = IrOp.Div; break;
-                case BinaryOperatorKind.Remainder: op = IrOp.Rem; break;
-                case BinaryOperatorKind.And when ContractBinder.MapNumber(binary.Type) != null: op = IrOp.BitAnd; break;
-                case BinaryOperatorKind.Or when ContractBinder.MapNumber(binary.Type) != null: op = IrOp.BitOr; break;
-                case BinaryOperatorKind.ExclusiveOr when ContractBinder.MapNumber(binary.Type) != null: op = IrOp.BitXor; break;
-                default:
-                    // Also & and | of truth values without short-circuit: deliberately not allowed, so that the evaluation order stays unambiguous.
-                    Unsupported(binary.Syntax, Describe(binary));
-                    return null;
+                // Also & and | of truth values without short-circuit: deliberately not allowed, so that the evaluation order stays unambiguous.
+                Unsupported(binary.Syntax, Describe(binary));
+                return null;
             }
 
             var left = Translate(binary.LeftOperand);
             var right = Translate(binary.RightOperand);
-            if (left is null || right is null)
-            {
-                return null;
-            }
+            return left is null || right is null ? null : Combine(binary, op, left, right);
+        }
 
+        protected static IrOp? OperatorOf(IBinaryOperation binary, ITypeSymbol? type) => binary.OperatorKind switch
+        {
+            BinaryOperatorKind.Add => IrOp.Add,
+            BinaryOperatorKind.Subtract => IrOp.Sub,
+            BinaryOperatorKind.Multiply => IrOp.Mul,
+            BinaryOperatorKind.Equals => IrOp.Eq,
+            BinaryOperatorKind.NotEquals => IrOp.Ne,
+            BinaryOperatorKind.LessThan => IrOp.Lt,
+            BinaryOperatorKind.LessThanOrEqual => IrOp.Le,
+            BinaryOperatorKind.GreaterThan => IrOp.Gt,
+            BinaryOperatorKind.GreaterThanOrEqual => IrOp.Ge,
+            BinaryOperatorKind.ConditionalAnd => IrOp.And,
+            BinaryOperatorKind.ConditionalOr => IrOp.Or,
+            BinaryOperatorKind.Divide => IrOp.Div,
+            BinaryOperatorKind.Remainder => IrOp.Rem,
+            BinaryOperatorKind.And when ContractBinder.MapNumber(type) != null => IrOp.BitAnd,
+            BinaryOperatorKind.Or when ContractBinder.MapNumber(type) != null => IrOp.BitOr,
+            BinaryOperatorKind.ExclusiveOr when ContractBinder.MapNumber(type) != null => IrOp.BitXor,
+            _ => null,
+        };
+
+        /// <summary>The operation on two translated operands. For a lifted one they are the values, and its type counts without the <c>Nullable</c>.</summary>
+        protected IrExpr? Combine(IBinaryOperation binary, IrOp op, IrExpr left, IrExpr right)
+        {
+            var type = ContractBinder.OptionalValue(binary.Type) ?? binary.Type;
             if (left.Type != right.Type)
             {
                 Unsupported(binary.Syntax, "operands of different types without explicit widening");
@@ -844,7 +864,7 @@ namespace Selvage.Frontend.Binding
                 case IrOp.Sub:
                 case IrOp.Mul:
                     // The result of an enum over a narrow type is cut to that type, which a contract cannot say.
-                    if (left.Type == IrType.Bool || ContractBinder.MapNumber(binary.Type) is not { } sum || sum.Type() != left.Type || sum.Bits() < 32)
+                    if (left.Type == IrType.Bool || ContractBinder.MapNumber(type) is not { } sum || sum.Type() != left.Type || sum.Bits() < 32)
                     {
                         Unsupported(binary.Syntax, "arithmetic outside int, uint, long and ulong");
                         return null;

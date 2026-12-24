@@ -341,7 +341,7 @@ instance : FromData Static := ⟨fun
   | .node ``Static.instance [c] => return .instance (← get c)
   | _ => none⟩
 instance : FromData Image := ⟨fun
-  | .node ``Image.mk [e, m, x, f, c, o, s] => return ⟨← get e, ← get m, ← get x, ← get f, ← get c, ← get o, ← get s⟩
+  | .node ``Image.mk [e, m, x, f, c, o, s, a] => return ⟨← get e, ← get m, ← get x, ← get f, ← get c, ← get o, ← get s, ← get a⟩
   | _ => none⟩
 
 instance : FromData Ty := ⟨fun
@@ -415,6 +415,7 @@ deriving instance ToExpr for Shift
 deriving instance ToExpr for Kind
 deriving instance ToExpr for UCond
 deriving instance ToExpr for Exn
+deriving instance ToExpr for Address
 deriving instance ToExpr for Instr
 deriving instance ToExpr for Field
 deriving instance ToExpr for Class

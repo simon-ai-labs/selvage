@@ -27,13 +27,13 @@ public static class ObjectProber
     public static bool RunChild(Assembly assembly, int token, string[] lines, TextWriter results, Func<Exception?, bool> lacks)
     {
         var method = (MethodInfo)assembly.ManifestModule.ResolveMethod(token)!;
-        var fields = JsonSerializer.Deserialize<List<string>>(lines[0])!.ToDictionary(n => n, n => FieldOf(assembly, n));
+        var fields = JsonSerializer.Deserialize<List<string>>(lines[0])!.Where(n => !IsOptional(n)).ToDictionary(n => n, n => FieldOf(assembly, n));
         var types = method.GetParameters().Select(p => p.ParameterType).ToList();
         foreach (var line in lines.Skip(1))
         {
             var input = JsonSerializer.Deserialize<Input>(line)!;
-            var made = input.Objects.Select(o => IsArray(o.Type) ? null : Concrete(assembly, o.Type, input.Asked ?? [])).ToList();
-            if (made.Zip(input.Objects).Any(m => m.First is null && !IsArray(m.Second.Type)))
+            var made = input.Objects.Select(o => IsArray(o.Type) || IsOptional(o.Type) ? null : Concrete(assembly, o.Type, input.Asked ?? [])).ToList();
+            if (made.Zip(input.Objects).Any(m => m.First is null && !IsArray(m.Second.Type) && !IsOptional(m.Second.Type)))
             {
                 results.WriteLine(JsonSerializer.Serialize(new Output(false, null, "", [])));
                 continue;
@@ -47,14 +47,21 @@ public static class ObjectProber
                     return RuntimeHelpers.GetUninitializedObject(type);
                 }
 
+                // A Nullable is a value; only its place says of what type. Until then the cell stands for it.
+                if (IsOptional(input.Objects[index].Type))
+                {
+                    return input.Objects[index];
+                }
+
                 var declared = types[input.Arguments.IndexOf(Reference(index)) - (method.IsStatic ? 0 : 1)];
                 var array = Array.CreateInstance(declared.IsArray ? declared.GetElementType()! : declared.GetGenericArguments()[0], input.Objects[index].Fields.Count);
                 return declared.IsArray ? array : Activator.CreateInstance(declared, array)!;
             }
 
             var objects = made.Select((_, i) => Create(i)).ToList();
-            object? Value(Type type, string text) => text == Null ? null : text[0] == '#' ? objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] : Prober.Parse(type, text);
-            foreach (var (at, cell) in objects.Zip(input.Objects).ToList())
+            object? Value(Type type, string text) => text == Null ? null : text[0] != '#' ? Prober.Parse(type, text)
+                : objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] is var at && at is Cell held ? Prober.Parse(Nullable.GetUnderlyingType(type)!, held.Fields.Values.Single()) : at;
+            foreach (var (at, cell) in objects.Zip(input.Objects).Where(o => o.First is not Cell).ToList())
             {
                 if (at is IList list)
                 {
@@ -91,8 +98,15 @@ public static class ObjectProber
                 threw = e.InnerException?.GetType().FullName ?? "unknown";
             }
 
-            string Text(object? value)
+            string Text(object? value, Type? declared = null)
             {
+                if (value is not null && declared is not null && Nullable.GetUnderlyingType(declared) is { } content)
+                {
+                    var name = $"{ProgramOptional.Prefix}{(content.IsEnum ? Enum.GetUnderlyingType(content) : content).FullName}>";
+                    objects.Add(new Cell(name, new() { [$"{name}::{ProgramOptional.ValueField}"] = Prober.Format(value) }));
+                    return Reference(objects.Count - 1);
+                }
+
                 if (value is null or ValueType)
                 {
                     return value is null ? Null : Prober.Format(value);
@@ -108,10 +122,16 @@ public static class ObjectProber
                 return Reference(index);
             }
 
-            var returned = method.ReturnType == typeof(void) ? "void" : Text(result);
+            var returned = method.ReturnType == typeof(void) ? "void" : Text(result, method.ReturnType);
             var after = new List<Cell>();
             for (var i = 0; i < objects.Count; i++)
             {
+                if (objects[i] is Cell optional)
+                {
+                    after.Add(optional);
+                    continue;
+                }
+
                 // Entries only of the arrays and lists that were passed: the contract reads no others.
                 if (i < made.Count && objects[i] is IList list)
                 {
@@ -120,7 +140,7 @@ public static class ObjectProber
                 }
 
                 after.Add(new Cell(objects[i].GetType().FullName!.Replace('+', '/'),
-                    fields.Where(f => f.Value.DeclaringType!.IsInstanceOfType(objects[i])).ToDictionary(f => f.Key, f => Text(f.Value.GetValue(objects[i])))));
+                    fields.Where(f => f.Value.DeclaringType!.IsInstanceOfType(objects[i])).ToDictionary(f => f.Key, f => Text(f.Value.GetValue(objects[i]), f.Value.FieldType))));
             }
 
             results.WriteLine(JsonSerializer.Serialize(new Output(true, threw, returned, after)));
@@ -130,6 +150,8 @@ public static class ObjectProber
     }
 
     internal static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || type.StartsWith("System.Collections.Generic.List`1<", StringComparison.Ordinal);
+
+    private static bool IsOptional(string name) => name.StartsWith(ProgramOptional.Prefix, StringComparison.Ordinal);
 
     private static string Index(int at) => at.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -190,7 +212,7 @@ public static class ObjectProber
 
     /// <summary>The name of a field for the reader; behind an automatic property that of the property.</summary>
     public static string Display(IrField field)
-        => field.Name.StartsWith('<') && field.Name.IndexOf('>') is var end and > 0 ? field.Name[1..end] : field.Name;
+        => IsOptional(field.DeclaringType) ? "Value" : field.Name.StartsWith('<') && field.Name.IndexOf('>') is var end and > 0 ? field.Name[1..end] : field.Name;
 
     public static string Display(IrPlace place, IReadOnlyList<string> names)
         => string.Join('.', new[] { place.Root == IrPlace.ResultRoot ? "result" : names[place.Root] }.Concat(place.Fields.Select(Display)));
@@ -223,7 +245,7 @@ public static class ObjectProber
                     if (!(rule.Target.IsInstance && all.Count == 1))
                     {
                         slot.Choices.Add(Null);
-                        slot.Choices.AddRange(all.Where(s => s != slot && s.Choices.Contains(New) && classes[s.Kind.Class].Bases.Contains(kind.Class)).Select(s => s.Path));
+                        slot.Choices.AddRange(all.Where(s => !IsOptional(type.Name) && s != slot && s.Choices.Contains(New) && classes[s.Kind.Class].Bases.Contains(kind.Class)).Select(s => s.Path));
                     }
 
                     foreach (var f in image.Fields.Where(f => (type.Bases.Contains(f.Owner) || derived.Exists(d => d.Bases.Contains(f.Owner))) && f.Kind.Shape != ProgramShape.Other))
@@ -451,8 +473,15 @@ public static class ObjectProber
         }
     }
 
+    /// <summary>The choices for the reader: a Nullable with a value is this value.</summary>
+    private static IEnumerable<(string Path, string Value, IrField? Field, int Root)> Read(Candidate input)
+    {
+        var held = input.Choices.Where(c => c.Field is { } f && IsOptional(f.DeclaringType)).ToDictionary(c => c.Path[..c.Path.LastIndexOf('.')], c => c.Value, StringComparer.Ordinal);
+        return input.Choices.Where(c => c.Field is null || !IsOptional(c.Field.DeclaringType)).Select(c => held.TryGetValue(c.Path, out var value) ? c with { Value = value } : c);
+    }
+
     /// <summary>An input as the reader sees it.</summary>
-    internal static string Shown(Candidate input) => string.Join(", ", input.Choices.Select(c => $"{c.Path} = {c.Value}"));
+    internal static string Shown(Candidate input) => string.Join(", ", Read(input).Select(c => $"{c.Path} = {c.Value}"));
 
     /// <summary>How an execution ended, with everything the child process saw of it.</summary>
     internal static string Shown(Output output)
@@ -485,7 +514,7 @@ public static class ObjectProber
             var violated = call is null || asked.Clause >= 0 ? default : postconditions.Select(p => (p.Place, Value: IrEvaluator.Evaluate(p.Condition, call.Read(rule), result))).FirstOrDefault(p => !p.Value.IsTrue);
             counterexample = Prober.Blame(new Counterexample
             {
-                Args = input.Choices.Select(c => $"{c.Path} = {Shown(rule, trace, c.Field, c.Root, c.Value)}").ToList(),
+                Args = Read(input).Select(c => $"{c.Path} = {Shown(rule, trace, c.Field, c.Root, c.Value)}").ToList(),
                 Actual = call is null ? "throw " + output.Threw : Actual(rule, names, trace, call, output),
                 Source = "boundary-search",
                 Leaves = Place(trace?.Leaves(input.Arguments(), call is not null && output.Result != "void")),
@@ -509,9 +538,10 @@ public static class ObjectProber
     /// <summary>The returned value, the fields of a returned object and the changed fields, as far as the contract reads them.</summary>
     private static string Actual(IrRule rule, IReadOnlyList<string> names, SourceTrace? trace, IrCall call, Output output)
     {
-        var result = output.Result[0] == '#' ? "an object of " + output.Objects[int.Parse(output.Result.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)].Type
-            : trace?.DisplayResult(output.Result) ?? output.Result;
-        var fields = rule.Observed.Where(o => o.Kind == IrObservationKind.Value && !o.Place.Old && o.Place.Fields.Count > 0).Distinct()
+        var made = output.Result[0] == '#' ? output.Objects[int.Parse(output.Result.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] : null;
+        var value = made is null ? output.Result : IsOptional(made.Type) ? made.Fields.Values.Single() : null;
+        var result = value is null ? "an object of " + made!.Type : trace?.DisplayResult(value) ?? value;
+        var fields = rule.Observed.Where(o => o.Kind == IrObservationKind.Value && !o.Place.Old && o.Place.Fields.Count > (o.Place.Root == IrPlace.ResultRoot && IsOptional(o.Place.Fields.FirstOrDefault()?.DeclaringType ?? "") ? 1 : 0)).Distinct()
             .Select(o => (o.Place, Value: call.Read(o))).Where(o => !o.Value.IsOverflow
                 && (o.Place.Root == IrPlace.ResultRoot || !o.Value.Equals(call.Read(IrObservation.Value(new IrPlace(o.Place.Root, o.Place.Fields, true), o.Value.Type)))))
             .Select(o => $"{Display(o.Place, names)} = {Shown(rule, trace, o.Place.Fields[^1], 0, o.Value.ToString())}").ToList();

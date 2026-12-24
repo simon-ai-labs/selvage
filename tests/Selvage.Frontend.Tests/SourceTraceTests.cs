@@ -851,4 +851,49 @@ public sealed class SourceTraceTests
             """;
         Assert.AreEqual("start in state 63, then action 63: returns 2", Trace(largest, "Sample", "Decide").Explain(["63", "63"], "2").Sequence);
     }
+
+    [TestMethod]
+    public void NullableIsItsValueOrNull()
+    {
+        const string source = """
+            public enum Rank { Low, High }
+            public sealed class Offer { public int? Limit; }
+            public static class Offers
+            {
+                public static int Asked(int? a) { if (!a.HasValue) return 1; if (a.Value > 5) return 2; return a.GetValueOrDefault() == 3 ? 3 : 4; }
+                public static int Default(int? a) { if (a.GetValueOrDefault(9) == 9) { return 1; } if ((a ?? 8) == 7) { return 2; } if (a.GetValueOrDefault() == 0) { return 3; } return 4; }
+                public static int Lifted(int? a) { if (a + 1 == 4) { return 1; } if (a == null) { return 2; } if (a < 0) { return 3; } if (a != 7) { return 4; } return 5; }
+                public static int Pattern(int? a) { switch (a) { case null: return 1; case > 5: return 2; case int x when x == 3: return 3; default: return 4; } }
+                public static int Field(Offer o) { if (o.Limit is int x && x > 2) { o.Limit = null; } if (o.Limit is null) { return 1; } return 2; }
+                public static int Flag(bool? a) { if (a.GetValueOrDefault()) { return 1; } if (a != null) { return 2; } return 3; }
+                public static int Thrown(int? a) { if (a.Value > 0) { return 1; } return 2; }
+                public static Rank? Named(Rank? a) => a;
+            }
+            """;
+        static IrObject? Held(string number, object? value) => value is null ? null : new IrObject(0, $"System.Nullable`1<System.{number}>")
+        {
+            Fields = { [new IrField($"System.Nullable`1<System.{number}>", "value")] = value is bool flag ? IrValue.Of(flag) : IrValue.Of((int)value) },
+        };
+        static SourceTrace.Place? Leaves(string method, object? argument) => Trace(source, "Offers", method).Leaves([argument], true);
+        foreach (var (method, value, expected) in new (string, int?, int)[]
+        {
+            ("Asked", null, 1), ("Asked", 6, 2), ("Asked", 3, 3), ("Default", null, 1), ("Default", 9, 1), ("Default", 7, 2), ("Default", 0, 3), ("Default", 1, 4),
+            ("Lifted", 3, 1), ("Lifted", null, 2), ("Lifted", -4, 3), ("Lifted", 6, 4), ("Lifted", 7, 5),
+            ("Pattern", null, 1), ("Pattern", 6, 2), ("Pattern", 3, 3), ("Pattern", 4, 4),
+        })
+        {
+            StringAssert.Contains(Leaves(method, Held("Int32", value))!.Text, method == "Asked" && value is 3 ? "return a.GetValueOrDefault() == 3" : $"return {expected};", $"{method}({value})");
+        }
+
+        static IrObject Offer(int? limit) => new(1, "Offer") { Fields = { [new IrField("Offer", "Limit")] = Held("Int32", limit) } };
+        Assert.AreEqual("return 1;", Leaves("Field", Offer(3))!.Text);
+        Assert.AreEqual("return 1;", Leaves("Field", Offer(null))!.Text);
+        Assert.AreEqual("return 2;", Leaves("Field", Offer(2))!.Text);
+        Assert.AreEqual("return 1;", Leaves("Flag", Held("Boolean", true))!.Text);
+        Assert.AreEqual("return 2;", Leaves("Flag", Held("Boolean", false))!.Text);
+        Assert.AreEqual("return 3;", Leaves("Flag", null)!.Text);
+        Assert.IsNull(Leaves("Thrown", null), "Reading a value that is not there reaches no return.");
+        Assert.AreEqual("High (1)", Trace(source, "Offers", "Named").DisplayArgument(0, "1"));
+        Assert.AreEqual("null", Trace(source, "Offers", "Named").DisplayResult("null"));
+    }
 }

@@ -129,7 +129,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(int a) { Func<int, int> f = Math.Abs; return f(a); }", "or one to a method of another assembly", DisplayName = "delegate to foreign code")]
     [DataRow("public static int M() => new Func<int>(() => 1).GetHashCode();", "is not part of the assembly", DisplayName = "another method of a delegate")]
     [DataRow("public static int M(int a) => Counter.Total;", "T::M uses the static field Counter::Total; static fields are outside the profile.")]
-    [DataRow("public static int M(int a) => int.MaxValue.CompareTo(a);", "opcode 0x12", DisplayName = "address of a local variable")]
+    [DataRow("public static int M(int a) => int.MaxValue.CompareTo(a);", "T::M uses the address of a variable or a field for something else than a Nullable<T> of an integer type, bool or an enum (IL offset 6)", DisplayName = "address of a local variable")]
     [DataRow("public static string M() => string.Empty;", "uses a static field of a generic type or of another assembly")]
     [DataRow("static int Id<X>(int a) => a; public static int M(int a) => Id<int>(a);", "uses a generic method")]
     [DataRow("public static int M(Generic<int> g) => g.V;", "uses a field of a generic type or of another assembly")]
@@ -485,7 +485,8 @@ public sealed class ProgramExtractorTests
         Assert.IsNull(ProgramDecoder.Decode(Fat(0x03, 1, 0x2A), false).Reason, "Without local variables there is nothing to initialize.");
         Refused("names 2 bytes of code, the body has 1", Fat(0x13, 2, 0x2A));
         Refused("opcode 0x8C at IL offset 1", Tiny(0x02, 0x8C, 0, 0, 0, 0));
-        Refused("opcode 0xFE15 at IL offset 0", Tiny(0xFE, 0x15));
+        Refused("opcode 0xFE1A at IL offset 0", Tiny(0xFE, 0x1A));
+        Refused("operand of 'initobj' at IL offset 0 is cut off", Tiny(0xFE, 0x15));
         Refused("operand of 'call' at IL offset 0 is cut off", Tiny(0x28, 0, 0));
         Refused("operand of 'switch' at IL offset 0 is cut off", Tiny(0x45, 0xFF, 0xFF, 0xFF, 0xFF));
         Refused("operand of 'switch' at IL offset 0 is cut off", Tiny(0x45, 1));
@@ -531,5 +532,107 @@ public sealed class ProgramExtractorTests
         {
             StackThatDoesNotFitIsRefused("finds other values than it needs", [.. il, 0x2A]);
         }
+    }
+
+    /* Nullable (ADR-20) */
+
+    [TestMethod]
+    [DataRow("public static int M(int? a) => a.HasValue ? a.Value : 0;", "get_HasValue", "get_Value")]
+    [DataRow("public static int M(int? a) => a ?? 5;", "GetValueOrDefault")]
+    [DataRow("public static long M(long? a) => a ?? 5L;", "GetValueOrDefault", DisplayName = "constant that is widened")]
+    [DataRow("public static bool M(bool? a) => a.GetValueOrDefault();", "GetValueOrDefault")]
+    [DataRow("public static int? M(int a) => a;", ".ctor")]
+    [DataRow("public static int M(int a) { int? x = a; if (a > 3) x = null; return x.Value; }", ".ctor", "get_Value", DisplayName = "local variable set in place and emptied")]
+    [DataRow("public static byte? M(DayOfWeek a, byte? b) => b;", DisplayName = "only passed on")]
+    public void MethodsOfNullableAreDescribed(string members, params string[] expected)
+    {
+        var foreign = new Dictionary<string, ProgramKind> { ["System.DayOfWeek"] = ProgramKind.Int32 };
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var image = Compile(members, optimization: optimization);
+            var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], foreign);
+            Assert.IsNull(extraction.Unsupported);
+            var program = extraction.Image!;
+            var described = program.Methods.Where(m => program.Optionals.Contains(m.Owner)).ToList();
+            CollectionAssert.IsSubsetOf(expected, described.Select(m => m.Name[(m.Name.LastIndexOf(':') + 1)..]).ToList());
+            Assert.IsNotEmpty(program.Optionals);
+            Assert.IsFalse(program.Methods.SelectMany(m => m.Code.Instructions).Any(i => ProgramAddresses.IsAddress(i.Op)), "No address is left.");
+            StringAssert.Contains(ProgramText.Section(extraction, "M"), "  optionals := [0x7E0000");
+        }
+    }
+
+    [TestMethod]
+    public void FieldOfNullableIsResetInPlaceAndNamedByTheContract()
+    {
+        const string types = Types + "public class Slot { public int? N; public DayOfWeek? D; }";
+        var image = Compile("public static void M(Slot s) { s.N = null; }", types);
+        var value = new FieldName("System.Nullable`1<System.Int32>", "value");
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [new FieldName("Slot", "N"), value]);
+
+        Assert.IsNull(extraction.Unsupported);
+        var type = extraction.Image!.Classes.Single(c => ProgramOptional.IsClass(c.Token));
+        Assert.AreEqual("System.Nullable`1<System.Int32>", type.Name);
+        Assert.AreEqual(ProgramOptional.Field(type.Token).Token, extraction.Named[value]);
+        var code = extraction.Image.Methods[0].Code.Instructions;
+        CollectionAssert.AreEqual(new[] { ProgramOp.Core, ProgramOp.Core, ProgramOp.Ldnull, ProgramOp.Stfld, ProgramOp.Core }, code.Select(i => i.Op).ToArray());
+        CollectionAssert.AreEqual(code.Skip(1).Select(i => i.Offset).ToArray(), code.SkipLast(1).Select(i => i.Next).ToArray(), "Every instruction follows the one before.");
+        Assert.IsNull(ProgramOptional.Named("System.Nullable`1<System.Double>"));
+    }
+
+    [TestMethod]
+    [DataRow("public static bool M(double? a) => a.HasValue;", "uses the address of a variable or a field", DisplayName = "value outside the profile")]
+    [DataRow("public static string M(int? a) => a.ToString();", "opcode 0xFE16", DisplayName = "another method")]
+    [DataRow("static int S(ref int a) => a; public static int M(int a) => S(ref a);", "uses the address of a variable or a field (IL offset 0)", DisplayName = "reference to a parameter")]
+    [DataRow("public static object M(int? a) => a;", "opcode 0x8C", DisplayName = "boxed")]
+    [DataRow("public static TimeSpan M() { TimeSpan t = default; return t; }", "invalid path", DisplayName = "initobj of another struct")]
+    public void OtherUsesOfAddressesAreRefused(string members, string reason)
+    {
+        var extraction = Extract(members);
+        Assert.IsNull(extraction.Image);
+        StringAssert.Contains(extraction.Unsupported, reason.Replace("a field (IL", "a field for something else than a Nullable<T> of an integer type, bool or an enum (IL", StringComparison.Ordinal));
+    }
+
+    /// <summary>In the model a Nullable is a reference; valid code never uses it as one. Lean refuses the same (Examples.lean).</summary>
+    [TestMethod]
+    [DataRow(new byte[] { 0x02, 0x2D, 0x00, 0x16, 0x2A }, DisplayName = "brtrue")]
+    [DataRow(new byte[] { 0x02, 0x02, 0xFE, 0x01, 0x2A }, DisplayName = "ceq")]
+    [DataRow(new byte[] { 0x02, 0x14, 0xFE, 0x03, 0x2A }, DisplayName = "cgt.un with null")]
+    [DataRow(new byte[] { 0x02, 0x7A }, DisplayName = "throw")]
+    public void NullableIsNoReferenceForTheCheckOfTheStack(byte[] il)
+    {
+        var type = ProgramOptional.Class(ProgramShape.Int32);
+        ProgramAnalysis Analyze(int owner)
+        {
+            var body = Tiny(il);
+            var method = new ProgramMethod(0x06000001, owner, true, false, [ProgramKind.Of(type)], ProgramKind.Int32, 0, [], body, ProgramDecoder.Decode(body, false).Code!, "T::M");
+            return ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [], [], [], [], []));
+        }
+
+        StringAssert.Contains(Analyze(0x02000002).Invalid, "finds other values than it needs");
+        Assert.IsNull(Analyze(type).Invalid, "The described methods themselves look into it.");
+    }
+
+    [TestMethod]
+    public void AddressIsReplacedOnlyWhereItsUseFollowsAtOnce()
+    {
+        const int reader = 1, constructor = 2;
+        static byte[] Call(int token) => [0x28, (byte)token, 0, 0, 0];
+        static (ProgramCode Code, ProgramInstruction? Left) Resolve(params byte[] il) => ProgramAddresses.Resolve(ProgramDecoder.Decode(Tiny(il), false).Code!, new HashSet<int> { reader }, new HashSet<int> { constructor });
+        void Left(ProgramOp op, params byte[] il) => Assert.AreEqual(op, Resolve(il).Left?.Op);
+
+        Assert.IsNull(Resolve([0x0F, 0, .. Call(reader), 0x2A]).Left);
+        Assert.IsNull(Resolve([0x0F, 0, 0x1B, 0x6A, .. Call(reader), 0x2A]).Left);
+        Left(ProgramOp.Ldarga, [0x0F, 0, 0x00, .. Call(reader), 0x2A]);
+        Left(ProgramOp.Ldarga, [0x0F, 0, 0x2B, 0x00, .. Call(reader), 0x2A]);
+        Left(ProgramOp.Ldarga, [0x0F, 0]);
+        Left(ProgramOp.Call, [0x02, .. Call(reader), 0x2A]);
+        Assert.IsNull(Resolve([0x12, 0, 0x03, .. Call(constructor), 0x2A]).Left);
+        Left(ProgramOp.Call, [0x02, 0x03, .. Call(constructor), 0x2A]);
+        Left(ProgramOp.Ldloca, [0x12, 0, 0x03, 0x2B, 0x00, .. Call(constructor), 0x2A]);
+        Left(ProgramOp.Ldloca, [0x12, 0, 0x2A]);
+        Assert.IsNull(Resolve(0x0F, 0, 0xFE, 0x15, 0, 0, 0, 0, 0x2A).Left);
+        Assert.AreEqual(ProgramOp.Starg, Resolve(0x0F, 0, 0xFE, 0x15, 0, 0, 0, 0, 0x2A).Code.Instructions[1].Op);
+        Left(ProgramOp.Initobj, 0x02, 0xFE, 0x15, 0, 0, 0, 0, 0x2A);
+        Left(ProgramOp.Ldarga, 0x0F, 0, 0x2B, 0x00, 0xFE, 0x15, 0, 0, 0, 0, 0x2A);
     }
 }

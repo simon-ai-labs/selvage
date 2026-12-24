@@ -21,7 +21,7 @@ attributes and `Spec` calls are conditional and are in none of the DLLs.
 
 ## What is proven
 
-54 rules: 18 in the frontend, 10 in the evidence, 19 in the backend and 7 in the command-line tool.
+60 rules: 18 in the frontend, 10 in the evidence, 25 in the backend and 7 in the command-line tool.
 
 | Class | Decisions |
 |---|---|

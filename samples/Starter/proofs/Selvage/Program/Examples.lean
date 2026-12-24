@@ -440,6 +440,41 @@ example : True := by fail_if_success (refine refused ((guardedRule same).Throwin
 example : True := by fail_if_success (refine refused ((guardedRule same).Throwing [(.argumentOutOfRange, bin .le (.param 0 .int32) (i32 0))] guarded) ?_; sel_outcomes 20 []; done)
                      trivial
 
+/-! ## Nullable (ADR-20) -/
+
+/-- 40 `HasValue`, 41 `GetValueOrDefault(d)`, 42 `.ctor`, as the extractor describes them, and one method that uses them. -/
+def optional (locals : List Kind) (body : List Nat) : Image where
+  entry := 1
+  methods := [⟨1, 9, true, false, [.ref (some 5), .int32], some .int32, if locals.isEmpty then 0 else 0x11000001, locals, body⟩,
+    ⟨40, 5, false, false, [.ref (some 5)], some .bool, 0, [], [0x16, 0x02, 0x14, 0xFE, 0x03, 0x2A]⟩,
+    ⟨41, 5, false, false, [.ref (some 5), .int32], some .int32, 0, [], [0x32, 0x02, 0x2D, 0x02, 0x03, 0x2A, 0x02, 0x7B, 0x06, 0, 0, 0, 0x2A]⟩,
+    ⟨42, 5, false, false, [.ref (some 5), .int32], none, 0, [], [0x22, 0x02, 0x03, 0x7D, 0x06, 0, 0, 0, 0x2A]⟩]
+  externals := []
+  fields := [⟨6, 5, .int32⟩]
+  classes := [⟨5, [5], true⟩]
+  overrides := []
+  statics := []
+  optionals := [5]
+/-- `ldarga.s 0; call HasValue`, and the same with `nop` between: only an address whose use follows at once stands for its value. -/
+def asked : Image := optional [] [0x22, 0x0F, 0x00, 0x28, 40, 0, 0, 0, 0x2A]
+example : start asked [.inst (some 5) [5] fun _ => .num (.i32 3)] [.ref (some 0), .num (.i32 1)] = .inr 1 := by decide +kernel
+example : start asked [] [.ref none, .num (.i32 1)] = .inr 0 := by decide +kernel
+example : (load asked).any (·.valid) = true := by decide +kernel
+example : (load (optional [] [0x26, 0x0F, 0x00, 0x00, 0x28, 40, 0, 0, 0, 0x2A])).any (·.valid) = false := by decide +kernel
+/-- The method called on the value itself is no valid code. -/
+example : (load (optional [] [0x1E, 0x02, 0x28, 40, 0, 0, 0, 0x2A])).any (·.valid) = false := by decide +kernel
+/-- `ldarga.s 0; br +0; call HasValue`: a jump lands between the address and its use. -/
+example : (load (optional [] [0x2A, 0x0F, 0x00, 0x2B, 0x00, 0x28, 40, 0, 0, 0, 0x2A])).any (·.valid) = false := by decide +kernel
+/-- `ldarg.0; brtrue.s +0; ldc.i4.0; ret`: a `Nullable` is no reference to test. -/
+example : (load (optional [] [0x16, 0x02, 0x2D, 0x00, 0x16, 0x2A])).any (·.valid) = false := by decide +kernel
+/-- `ldloca.s 0; ldarg.1; call .ctor; ldloca.s 0; ldc.i4.5; call GetValueOrDefault`, and `initobj` in place of the constructor. -/
+def made : Image := optional [.ref (some 5)]
+  [0x13, 0x30, 0x02, 0, 0x11, 0, 0, 0, 1, 0, 0, 0x11, 0x12, 0x00, 0x03, 0x28, 42, 0, 0, 0, 0x12, 0x00, 0x1B, 0x28, 41, 0, 0, 0, 0x2A]
+def emptied : Image := optional [.ref (some 5)]
+  [0x13, 0x30, 0x02, 0, 0x11, 0, 0, 0, 1, 0, 0, 0x11, 0x12, 0x00, 0xFE, 0x15, 1, 0, 0, 0x1B, 0x12, 0x00, 0x1B, 0x28, 41, 0, 0, 0, 0x2A]
+example : start made [] [.ref none, .num (.i32 8)] = .inr 8 := by decide +kernel
+example : start emptied [] [.ref none, .num (.i32 8)] = .inr 5 := by decide +kernel
+
 /-! ## Loops with an invariant (issue 44) -/
 
 /-- `int i = 0; while (i < n) i += step; return i;` -/

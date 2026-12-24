@@ -39,8 +39,10 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0x0B :: r => some (.stloc 1, off + 1, r)
   | 0x0C :: r => some (.stloc 2, off + 1, r)
   | 0x0D :: r => some (.stloc 3, off + 1, r)
+  | 0x0F :: i :: r => some (.address (.arg i), off + 2, r)
   | 0x10 :: i :: r => some (.starg i, off + 2, r)
   | 0x11 :: i :: r => some (.ldloc i, off + 2, r)
+  | 0x12 :: i :: r => some (.address (.loc i), off + 2, r)
   | 0x13 :: i :: r => some (.stloc i, off + 2, r)
   | 0x14 :: r => some (.ldnull, off + 1, r)
   | 0x28 :: b0 :: b1 :: b2 :: b3 :: r => withToken .call (off + 5) b0 b1 b2 b3 r
@@ -79,6 +81,7 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0x75 :: b0 :: b1 :: b2 :: b3 :: r => withToken .isinst (off + 5) b0 b1 b2 b3 r
   | 0x7A :: r => some (.throw, off + 1, r)
   | 0x7B :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldfld (off + 5) b0 b1 b2 b3 r
+  | 0x7C :: b0 :: b1 :: b2 :: b3 :: r => withToken (.address ∘ .field) (off + 5) b0 b1 b2 b3 r
   | 0x7D :: b0 :: b1 :: b2 :: b3 :: r => withToken .stfld (off + 5) b0 b1 b2 b3 r
   | 0x7E :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldsfld (off + 5) b0 b1 b2 b3 r
   | 0x80 :: b0 :: b1 :: b2 :: b3 :: r => withToken .stsfld (off + 5) b0 b1 b2 b3 r
@@ -110,6 +113,7 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0xFE :: 0x03 :: r => some (.flagUn .gt, off + 2, r)
   | 0xFE :: 0x05 :: r => some (.flagUn .lt, off + 2, r)
   | 0xFE :: 0x06 :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldftn (off + 6) b0 b1 b2 b3 r
+  | 0xFE :: 0x15 :: b0 :: b1 :: b2 :: b3 :: r => withToken (fun _ => .address .init) (off + 6) b0 b1 b2 b3 r
   | bytes => (Cil.decodeOne off bytes).map fun (i, next, rest) => (.core i, next, rest)
 
 def decodeCode : Nat → Nat → List Nat → Option (List (Nat × Instr × Nat))
@@ -140,13 +144,97 @@ def decode (localsToken : Nat) (locals : List Kind) (body : List Nat) : Option C
     | [] => none
   else none
 
+/-! ## Addresses (ADR-20)
+
+The model has no addresses. A `Nullable<T>` that has a value is a reference to an object that nothing changes, one without is null. IL calls
+its methods on the address of the variable; where the call directly follows, that is the same as passing the value. -/
+
+/-- The offsets to which an instruction jumps. -/
+def Instr.targets : Instr → List Nat
+  | .core (.br t) | .core (.brfalse t) | .core (.brtrue t) | .core (.bcmp _ t) | .bcmpUn _ t => [t]
+  | .switch ts => ts
+  | _ => []
+
+/-- What can stand between the address of a new value and the call of its constructor: no jump, no end and no other new value. -/
+def Instr.goesOn : Instr → Bool
+  | .core .ret | .throw | .address (.loc _) | .address .init => false
+  | i => i.targets == []
+
+/-- The value the variable has where the address was asked for. -/
+def Address.value : Address → Option Instr
+  | .arg n => some (.core (.ldarg n))
+  | .loc n => some (.ldloc n)
+  | .field t => some (.ldfld t)
+  | .init => none
+
+/-- `new T?(v)` in place, behind the address of the local variable `n`: makes the value and stores it. Null has stood on the stack for the
+    address. The five bytes of the call are three instructions then. -/
+def storeNew (constructors jumped : List Nat) (n : Nat) : List (Nat × Instr × Nat) → Option (List (Nat × Instr × Nat))
+  | [] => none
+  | (o, i, next) :: rest => if jumped.contains o then none else match i with
+    | .call t => if constructors.contains t then some ((o, .newobj t, o + 1) :: (o + 1, .stloc n, o + 2) :: (o + 2, .dropTarget, next) :: rest)
+      else (storeNew constructors jumped n rest).map ((o, i, next) :: ·)
+    | i => if i.goesOn then (storeNew constructors jumped n rest).map ((o, i, next) :: ·) else none
+
+def markNew (constructors jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+  | [] => []
+  | (o, i, next) :: rest =>
+    let rest := markNew constructors jumped rest
+    match i with
+    | .address (.loc n) => match storeNew constructors jumped n rest with
+      | some stored => (o, .target, next) :: stored
+      | none => (o, i, next) :: rest
+    | _ => (o, i, next) :: rest
+
+/-- Whether a described method reads the value whose address was just asked for: at once, or after a constant as its argument. -/
+def readsNext (readers jumped : List Nat) : List (Nat × Instr × Nat) → Bool
+  | [] => false
+  | (o, i, _) :: rest => !jumped.contains o && match i with
+    | .call t => readers.contains t
+    | .core (.ldcI4 _) | .core (.ldcI8 _) | .core .convI8 => readsNext readers jumped rest
+    | _ => false
+
+/-- `x = null` in place: `initobj` directly behind the address. For a field its object stays on the stack, and the six bytes of `initobj` are two
+    instructions then. -/
+def markEmpty (jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+  | (o, .address a, n) :: (o', .address .init, n') :: rest =>
+    if jumped.contains o' then (o, .address a, n) :: (o', .address .init, n') :: markEmpty jumped rest else
+    match a with
+    | .arg i => (o, .noValue, n) :: (o', .starg i, n') :: markEmpty jumped rest
+    | .loc i => (o, .noValue, n) :: (o', .stloc i, n') :: markEmpty jumped rest
+    | .field t => (o, .core .nop, n) :: (o', .noValue, o' + 1) :: (o' + 1, .stfld t, n') :: markEmpty jumped rest
+    | .init => (o, .address .init, n) :: (o', .address .init, n') :: markEmpty jumped rest
+  | e :: rest => e :: markEmpty jumped rest
+  | [] => []
+
+/-- Resolves the addresses whose use directly follows. What is left is no valid code: an address nobody resolves, and a described method
+    that is called on anything but an address. -/
+def markReads (readers constructors jumped : List Nat) : Bool → List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+  | _, [] => []
+  | asked, (o, i, next) :: rest =>
+    let (i, after) := match i, asked with
+      | .address a, _ => match a.value with
+        | some v => if readsNext readers jumped rest then (v, true) else (i, false)
+        | none => (i, false)
+      | .call _, true => (i, false)
+      | .call t, _ => (if readers.contains t || constructors.contains t then .address .init else i, false)
+      | .core (.ldcI4 _), true | .core (.ldcI8 _), true | .core .convI8, true => (i, true)
+      | _, _ => (i, false)
+    (o, i, next) :: markReads readers constructors jumped after rest
+
+def markAddresses (i : Image) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
+  if i.optionals.isEmpty then code else
+  let (constructors, readers) := (i.methods.filter fun m => i.optionals.contains m.owner).partition (·.returns.isNone)
+  let jumped := code.flatMap (·.2.1.targets)
+  markReads (readers.map (·.token)) (constructors.map (·.token)) jumped false (markNew (constructors.map (·.token)) jumped (markEmpty jumped code))
+
 /-- The code of every method that has a body. An abstract one has none; to run it is `stuck`. -/
-def loadAll : List Method → Option (List (Nat × Code))
+def loadAll (i : Image) : List Method → Option (List (Nat × Code))
   | [] => some []
-  | m :: rest => if m.body = [] then loadAll rest else do
+  | m :: rest => if m.body = [] then loadAll i rest else do
     let c ← decode m.localsToken m.locals m.body
-    let cs ← loadAll rest
-    pure ((m.token, c) :: cs)
+    let cs ← loadAll i rest
+    pure ((m.token, { c with instrs := markAddresses i c.instrs }) :: cs)
 
 /-- The exception of `throw new E(…)` if the code starts with it: `n` literals have been pushed. -/
 def thrownBy (externals : List (Nat × External)) : Nat → List (Nat × Instr × Nat) → Option Exn
@@ -165,7 +253,7 @@ def markThrows (externals : List (Nat × External)) : List (Nat × Instr × Nat)
       | none => (o, i, n)) :: markThrows externals rest
 
 /-- The program of an image, if every body lies within the profile. -/
-def load (image : Image) : Option Program := (loadAll image.methods).map fun codes =>
+def load (image : Image) : Option Program := (loadAll image image.methods).map fun codes =>
   ⟨image, codes.map fun (t, c) => (t, { c with instrs := markThrows image.externals c.instrs })⟩
 
 end Selvage.Program

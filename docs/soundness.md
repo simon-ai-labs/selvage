@@ -135,7 +135,7 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   arguments (static state, time, environment) can behave differently elsewhere. A library that is missing next
   to the DLL is reported as a failed search (`SEL4010`), not as a counterexample.
 - **Coverage.** The models contain `int32` and `int64` arithmetic, comparisons, branches, local variables, classes with their
-  fields, calls within the assembly, `new` and lambdas made in the method. Exceptions are covered as the end of the marked method. Exception handlers, structs, strings, other collections,
+  fields, calls within the assembly, `new` and lambdas made in the method, and `Nullable<T>` of numbers, `bool` and enums. Exceptions are covered as the end of the marked method. Exception handlers, other structs, strings, other collections,
   other calls into .NET and floating point are outside and are reported as `SEL1101`, never proven. The complete list is in
   [ADR-05](adr/ADR-05-objects-enums-lambdas.md).
 - **Overrides.** A rule at a virtual method says nothing about an override in a subclass.
