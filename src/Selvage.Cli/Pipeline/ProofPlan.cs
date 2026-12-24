@@ -124,13 +124,12 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
         };
     }
 
-    /// <summary>The model of a single method knows <c>bool</c>, <c>int</c> and <c>long</c>.</summary>
-    private static bool Cil(IrTarget target) => target.Declared.Append(target.Result).All(s => s.Number is null or IrNumber.Int32 or IrNumber.Int64);
+    private static bool Cil(IrTarget target) => target.Declared.Append(target.Result).All(s => RunDecisions.IsCil(s.Number));
 
     private static bool Fits(IrSlot slot, ProgramKind kind) => slot.Scalar switch
     {
         IrType.Bool => kind.Shape == ProgramShape.Bool,
-        null => slot.Element is { } element ? kind.Shape == (slot.IsList ? ProgramShape.List : ProgramShape.Array) && Fits(element, kind.Element) : kind.Shape == ProgramShape.Reference && kind.Class != 0,
-        _ => kind.Shape.ToString() == slot.Number.ToString(),
+        null => RunDecisions.Fits(slot.Element is not null, slot.IsList, kind.Shape, kind.Class) && (slot.Element is not { } element || Fits(element, kind.Element)),
+        _ => slot.Number is { } number && RunDecisions.Fits(number, kind.Shape),
     };
 }

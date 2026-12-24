@@ -54,6 +54,65 @@ public sealed class OrdinaryRuleTests
         StringAssert.Contains(refuted.All, "error SEL2001: Method set_Limit is refuted.");
     }
 
+    /// <summary>Static members of a struct (ADR-23): with the struct as parameter and result, and getters, which have no input at all.</summary>
+    [TestMethod]
+    public async Task StaticMembersOfAStructAreProvenAndWrongOnesAreRefuted()
+    {
+        const string Correct = """
+            public enum Shape { None, Number = 4, List }
+            public readonly record struct Kind(Shape Shape, int Class = 0)
+            {
+                public static Kind Number
+                {
+                    [Verify] get { Spec.Ensures((Kind r) => r.Shape == Shape.Number && r.Class == 0); return new(Shape.Number); }
+                }
+                internal static int Most
+                {
+                    [Verify] get { Spec.Ensures((int r) => r == 5); return 5; }
+                }
+                [Verify] public static Kind ListOf(Kind element) { Spec.Ensures((Kind r) => r.Shape == Shape.List && r.Class == element.Class); return new(Shape.List, element.Class); }
+                [Verify] internal static bool IsKnown(int number) { Spec.Ensures((bool r) => r == (number >= 0 && number <= 5)); return number >= 0 && number <= Most; }
+            }
+            public struct Loose
+            {
+                private int _count;
+                public Loose(int count) { _count = count; }
+                [Verify] public static Loose Larger(Loose a, Loose b) { Spec.Ensures((Loose r) => r._count >= a._count && r._count >= b._count); Loose most = default; most = a._count > b._count ? a : b; return most; }
+            }
+            """;
+        var fixture = Fixture.Create("Ordinary", Class(Correct));
+        var outDir = fixture.NewOut();
+        var proven = await fixture.RunAsync("verify", outDir);
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        CollectionAssert.AreEquivalent(new[] { "get_Number", "get_Most", "ListOf", "IsKnown", "Larger" }, E2E.ReadResult(outDir).Results.Select(r => r.Title).ToArray());
+        var check = await fixture.RunAsync("check", outDir);
+        Assert.AreEqual(0, check.ExitCode, check.ToString());
+
+        var (refuted, results) = await VerifyAsync(Correct.Replace("return new(Shape.Number);", "return new(Shape.Number, 1);", StringComparison.Ordinal).Replace("return 5;", "return 6;", StringComparison.Ordinal)
+            .Replace("element.Class); }", "0); }", StringComparison.Ordinal).Replace("a._count > b._count", "a._count < b._count", StringComparison.Ordinal));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Refuted), refuted.ToString());
+        StringAssert.Contains(refuted.All, "error SEL2001: Method get_Number is refuted. Input (): the DLL returns an object of Ordinary.Rules/Kind, afterwards result.Shape = Number (4), result.Class = 1.");
+        StringAssert.Contains(refuted.All, "error SEL2001: Method get_Most is refuted. Input (): the DLL returns 6.");
+        StringAssert.Contains(refuted.All, "error SEL2001: Method ListOf is refuted. Input (element = new, element.Shape = ");
+        StringAssert.Contains(refuted.All, "error SEL2001: Method IsKnown is refuted. Input (number = 6): the DLL returns true, expected false.");
+        StringAssert.Contains(refuted.All, "error SEL2001: Method Larger is refuted. Input (a = new, a._count = 0, b = new, b._count = 1)");
+    }
+
+    [TestMethod]
+    [DataRow("public struct S { public int A; [Verify] public static S M(S a) { Spec.Ensures((S r) => r.A == 1); a.A = 1; return a; } }", "has an invalid path", DisplayName = "changes a struct in place")]
+    [DataRow("public struct S { public static int Made; static S() { Made = 1; } [Verify] public static int M(int a) { Spec.Ensures((int r) => r == a); return a; } }", "has a static constructor", DisplayName = "static constructor")]
+    [DataRow("public struct S { public static int Made = 1; public int A; [Verify] public static int M(S a) { Spec.Ensures((int r) => r == a.A); return a.A; } }", "is not an ordinary class", DisplayName = "initializer of a static field, with the struct as parameter")]
+    [DataRow("public struct S { public static int Made; public static int M { [Verify] get { Spec.Ensures((int r) => r == 0); return Made; } } }", "uses the static field", DisplayName = "getter of a field that changes")]
+    public async Task StaticMemberOfAStructOutsideTheModelStaysOpen(string source, string reason)
+    {
+        var (run, results) = await VerifyAsync(source);
+
+        Assert.AreNotEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual(Codes.UnsupportedExtraction, results.Values.Single().Code, run.ToString());
+        StringAssert.Contains(run.All, reason);
+    }
+
     /// <summary>A quotient as the width of a shift, compared with every pair of two enums: over a hundred goals, more than the default limit of Lean for one theorem.</summary>
     [TestMethod]
     public async Task ManyPathsOverTwoEnumsAreProven()

@@ -97,6 +97,7 @@ Programs	System.Boolean Programs.Deliveries::IsCode(System.String)	proven	-	-
 Programs	System.String Programs.Names::Qualified(System.String,System.String)	proven	-	-
 Programs	System.String Programs.Names::Entry(System.String,System.String)	proven	-	-
 Programs	System.Void Programs.Names::Move(System.String,System.String)	proven	-	-
+Programs	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -206,3 +207,4 @@ Refuted	System.Boolean Programs.Deliveries::IsCode(System.String)	refuted	Delive
 Refuted	System.String Programs.Names::Qualified(System.String,System.String)	refuted	Names.cs:19	space = ".", name = "."
 Refuted	System.String Programs.Names::Entry(System.String,System.String)	refuted	Names.cs:33	key = ": ", value = "a"
 Refuted	System.Void Programs.Names::Move(System.String,System.String)	refuted	Names.cs:41	this = new, this.Room = "", building = null, number = "aaa"
+Refuted	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	refuted	Weights.cs:17	goods = new, goods.Grams = 0, goods.Fragile = false, boxes = 2

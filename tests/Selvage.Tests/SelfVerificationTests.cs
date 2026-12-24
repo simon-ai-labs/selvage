@@ -15,7 +15,9 @@ namespace Selvage.Tests;
 [TestClass]
 public sealed class SelfVerificationTests
 {
-    private const string OfAStruct = "a method of a struct cannot carry a rule";
+    private const string OfAStruct = "an instance member of a struct cannot carry a rule";
+    private const string GetterOfAStruct = "a static getter; version 1.1.0, which checks this build, still refuses it (issue 111)";
+    private const string StaticOfAStruct = "static in a struct and possible now; follows together with the static getters of ProgramKind (issue 111)";
 
     private const string JoinsStrings = "joins strings, which the published version it is verified with does not describe (ADR-31); it gets a rule after the next release";
 
@@ -40,16 +42,16 @@ public sealed class SelfVerificationTests
         ["KindProvider.GetFunctionPointerType/1"] = "takes a struct of .NET",
         ["KindProvider.GetGenericMethodParameter/2"] = "takes a struct of .NET",
         ["ArgumentProvider.GetModifiedType/3"] = "takes a struct with a struct of .NET in it",
-        ["ProgramKind.Of/1"] = OfAStruct,
-        ["ProgramKind.ArrayOf/1"] = OfAStruct,
-        ["ProgramKind.ListOf/1"] = OfAStruct,
-        ["ProgramKind.get_Bool/0"] = OfAStruct,
-        ["ProgramKind.get_Int32/0"] = OfAStruct,
-        ["ProgramKind.get_Int64/0"] = OfAStruct,
+        ["ProgramKind.Of/1"] = StaticOfAStruct,
+        ["ProgramKind.ArrayOf/1"] = StaticOfAStruct,
+        ["ProgramKind.ListOf/1"] = StaticOfAStruct,
+        ["ProgramKind.get_Bool/0"] = GetterOfAStruct,
+        ["ProgramKind.get_Int32/0"] = GetterOfAStruct,
+        ["ProgramKind.get_Int64/0"] = GetterOfAStruct,
         ["ProgramKind.get_IsInteger/0"] = OfAStruct,
         ["ProgramKind.get_IsWide/0"] = OfAStruct,
-        ["ProgramKind.get_Other/0"] = OfAStruct,
-        ["ProgramKind.get_Object/0"] = OfAStruct,
+        ["ProgramKind.get_Other/0"] = GetterOfAStruct,
+        ["ProgramKind.get_Object/0"] = GetterOfAStruct,
         ["ProgramKind.get_Element/0"] = OfAStruct,
         ["IrSlot.Array/1"] = JoinsStrings,
         ["IrSlot.List/1"] = JoinsStrings,

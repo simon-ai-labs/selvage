@@ -105,17 +105,46 @@ public static partial class Toolchain
     }
 
     /// <summary>One worker per 4 GB of memory, at least one, at most one per core.</summary>
+    [Verify]
     public static int LeanWorkers(int processors, long memoryBytes)
-        => (int)Math.Clamp(memoryBytes / (4L << 30), 1, Math.Max(1, processors));
+    {
+        Spec.Ensures((int r) => r >= 1 && (r == 1 || r <= processors));
+        Spec.Ensures((int r) => r == 1 || r * 4_294_967_296L <= memoryBytes);
+        Spec.Ensures((int r) => r >= processors || (r + 1L) * 4_294_967_296L > memoryBytes);
+
+        // The cast loses nothing: a long divided by 4 GB always fits into an int.
+        return AtMostOnePerCore((int)(memoryBytes / (4L << 30)), processors);
+    }
 
     /// <summary>
     /// How many rules a run checks at the same time: <c>LEAN_NUM_THREADS</c>, which <see cref="Prepare"/> derives from cores and memory
     /// unless it is set, at least one and at most one per core.
     /// </summary>
     public static int Workers()
-        => int.TryParse(Environment.GetEnvironmentVariable(EnvironmentVariables.LeanNumThreads), NumberStyles.None, CultureInfo.InvariantCulture, out var set)
-            ? Math.Clamp(set, 1, Environment.ProcessorCount)
-            : LeanWorkers(Environment.ProcessorCount, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+        => Workers(int.TryParse(Environment.GetEnvironmentVariable(EnvironmentVariables.LeanNumThreads), NumberStyles.None, CultureInfo.InvariantCulture, out var set) ? set : null,
+            Environment.ProcessorCount, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+
+    /// <summary>The number that is set counts, within the cores; without one the memory decides.</summary>
+    [Verify]
+    public static int Workers(int? set, int processors, long memoryBytes)
+    {
+        Spec.Ensures((int r) => r >= 1 && (r == 1 || r <= processors));
+        Spec.Ensures((int r) => !set.HasValue || ((r == 1 || r <= set.GetValueOrDefault()) && (r >= set.GetValueOrDefault() || r >= processors)));
+        Spec.Ensures((int r) => set.HasValue || r == 1 || r * 4_294_967_296L <= memoryBytes);
+        Spec.Ensures((int r) => set.HasValue || r >= processors || (r + 1L) * 4_294_967_296L > memoryBytes);
+
+        return set is { } wanted ? AtMostOnePerCore(wanted, processors) : LeanWorkers(processors, memoryBytes);
+    }
+
+    /// <summary>The number wanted, but at least one and at most one per core.</summary>
+    [Verify]
+    public static int AtMostOnePerCore(int wanted, int processors)
+    {
+        Spec.Ensures((int r) => r >= 1 && (r == 1 || (r <= processors && r <= wanted)));
+        Spec.Ensures((int r) => r >= wanted || r >= processors);
+
+        return wanted < 1 || processors < 1 ? 1 : wanted < processors ? wanted : processors;
+    }
 
     private static bool OnPath(string tool, IEnumerable<string> path)
     {

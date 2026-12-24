@@ -278,9 +278,9 @@ namespace Selvage.Frontend.Binding
             {
                 problem = "ref, out and in parameters are not allowed";
             }
-            else if (!method.IsStatic)
+            else
             {
-                problem = NoClass(method);
+                problem = NoHome(method);
             }
 
             var parameters = new List<IrSlot>();
@@ -342,11 +342,28 @@ namespace Selvage.Frontend.Binding
             => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => t is IArrayTypeSymbol || IsList(t) || OptionalValue(t) != null || IsText(t) || IsObject(t, method.ContainingAssembly));
 
         /// <summary>
-        /// Why the objects of an instance method are outside the profile; <c>null</c> if they are inside. In a struct C# lets no lambda read
-        /// <c>this</c>, so a clause could not say anything about it.
+        /// Why a method cannot carry a rule in the type it stands in; <c>null</c> if it can. An instance method needs a class: in a struct C# lets
+        /// no lambda read <c>this</c>, so a clause could not say anything about it. A static method can stand in a struct or an interface as well,
+        /// but nothing in a <c>ref struct</c> can carry a rule (ADR-23).
         /// </summary>
-        internal static string? NoClass(IMethodSymbol method) => IsObjectClass(method.ContainingType, method.ContainingAssembly) ? null
-            : "'" + method.ContainingType.ToDisplayString() + "' is not a class; instance methods of structs and interfaces are outside the profile";
+        internal static string? NoHome(IMethodSymbol method)
+        {
+            var type = method.ContainingType;
+            if (type.TypeKind == TypeKind.Extension)
+            {
+                return "a member of an extension block is outside the profile; an ordinary static method can carry the rule";
+            }
+
+            if (type.IsRefLikeType)
+            {
+                // Static or not: the advice for other structs would lead to the next refusal.
+                return "'" + type.ToDisplayString() + "' is a ref struct; .NET does not call its methods by reflection, so no run could refute the rule";
+            }
+
+            return method.IsStatic || IsObjectClass(type, method.ContainingAssembly) ? null
+                : "'" + type.ToDisplayString() + "' is not a class; instance methods of structs and interfaces are outside the profile"
+                    + (type.TypeKind == TypeKind.Struct ? ": in a struct no lambda can read 'this' (CS1673), so no clause could speak about it. A static method or getter can carry a rule" : "");
+        }
 
         /// <summary>A type whose values are objects of the model: a class or a struct of this assembly.</summary>
         internal static bool IsObject(ITypeSymbol? type, IAssemblySymbol assembly) => IsObjectClass(type, assembly) || IsStruct(type, assembly);

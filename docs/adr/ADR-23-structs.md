@@ -22,6 +22,14 @@ and copies the whole value where a class copies a reference. [ADR-20](ADR-20-nul
    read: the runtime would start it with zeros, the model with nothing. C# demands this anyway.
 5. **Nobody sees the reference.** As for `Nullable<T>`, a struct has shapes of its own on the stack, so a comparison, a branch or a cast on the reference
    makes the method invalid. Lean checks all of this itself in `Program.valid`; the same check in C# only gives the reason.
+6. **A static member of a struct can carry a rule, an instance member cannot** ([issue 111](https://github.com/simon-ai-labs/selvage/issues/111)). A clause of a static method or getter
+   needs no `this`. The struct is only the place where the method is written; it may be the type of a parameter or of the result as well. In a struct no lambda can read `this`
+   (CS1673), so a clause of an instance member could not speak about the value it works on. A new way to write such a clause would be a second contract language; the rule goes to a
+   static method that takes the value as a parameter. The extractor and the model did not change for this.
+7. **A static getter needs no input.** Until now every static member without parameters was refused. A getter stands for one value, and a rule can say which. Its proof covers every heap, and
+   its counterexample is the one run it has, reported as `Input ()`. A static method without parameters stays `SEL1009`. The same holds for a static getter of a class.
+
+Version `1.1.0` already took static methods with parameters in a struct, although this page and the README called every method of a struct `SEL1009`. New after it are the getters.
 
 ## Correction (issue 122)
 
@@ -30,7 +38,11 @@ field, as point 1 needs it. A false rule could be proven. The extractor now acce
 
 ## Limits
 
-- `[Verify]` at a method of the struct itself stays `SEL1009`: a lambda in a struct cannot read `this` in C# (CS1673), so there is no clause that could speak about it.
+- `[Verify]` at an instance member of a struct stays `SEL1009`, also if its clauses do not speak about `this`.
+- `SEL1009` are also static members of a generic struct and of one inside a generic type, and every member of a `ref struct`: .NET does not call a method of a `ref struct` by reflection
+  (`NotSupportedException`, measured with .NET 11), so no run in the child process could refute its rule.
+- A static member of a struct with a static constructor is `SEL1101`, as in a class. If only the initializer of a static field makes the constructor, a rule that does not work with a value of the
+  struct is possible.
 - Outside are structs of .NET (`DateTime`, `Guid`, tuples, spans), generic structs, structs with an explicit layout, the extended layout of .NET 11 (`[ExtendedLayout]`) or a static constructor, a struct in a field, in an array or in a
   list, methods of a struct that return nothing, `ref` and `in` parameters, and boxing.
 - `a == b` for two record structs is outside: the method the compiler writes asks `EqualityComparer<T>.Default`. Compare the fields.
@@ -40,4 +52,5 @@ field, as point 1 needs it. A false rule could be proven. The extractor now acce
 The soundness proof of the execution covers the new instructions like all others. `ProgramModelTests` runs methods with structs in the model and on the .NET runtime, compiled
 with and without optimization, and compares every result and every exception. `Examples.lean` shows images that Lean refuses, among them a write outside
 the constructor and a store under an address in use. What the model leaves to C# is assumption A24. `samples/Programs/Amounts.cs` has two methods, proven, and with one defect
-each refuted.
+each refuted, `samples/Programs/Weights.cs` one in the struct itself. `OrdinaryRuleTests` proves and refutes static methods and getters of a readonly struct and of one that is not, and shows
+those that stay `SEL1101`; `ObjectContractTests` checks every case that stays `SEL1009` with its place.
