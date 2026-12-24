@@ -5,7 +5,7 @@ import Selvage.Program.Conditions
 
 `runVC` knows one good end of a run: the method returns. This layer adds two things on top of it and leaves it as it is.
 
-A run may end in an exception that the rule asks for. Before each instruction, `raises` lists what makes it raise an
+A run may end in an exception that the rule asks for, or a handler of the program goes on after it (ADR-26). Before each instruction, `raises` lists what makes it raise an
 exception; that `exec` then ends so is `raise_sound`, and everything else is `exec_sound`.
 
 A run may be cut at the head of a loop of the method itself. The invariant is shown there, and a second run starts at the
@@ -45,7 +45,7 @@ def binRaises : Cil.BinOp → SVal → SVal → List Raise
   | _, _, _ => []
 
 /-- In the order in which the instruction checks. Not complete: what is missing here is not proven. -/
-def raises (p : Program) (stack : List SVal) : Instr → List Raise
+def raises (p : Program) (pending : Option Pending) (stack : List SVal) : Instr → List Raise
   | .core (.binop op) => match stack with
     | b :: a :: _ => binRaises op a b
     | _ => []
@@ -78,6 +78,13 @@ def raises (p : Program) (stack : List SVal) : Instr → List Raise
         | _ => []
       | _ => []
   | .throwNew e => [⟨.tt, true, e⟩]
+  | .throw => [⟨.tt, true, .other⟩]
+  | .endfinally => match pending with
+    | some (.raising e) => [⟨.tt, true, e⟩]
+    | _ => []
+  | .rethrow => match pending with
+    | some (.caught e) => [⟨.tt, true, e⟩]
+    | _ => []
   | _ => []
 
 /-- The first entry whose term has its value decides. -/
@@ -86,28 +93,28 @@ inductive Raised (E : Env) : List Raise → Exn → Prop where
   | there {r : Raise} {rs : List Raise} {e : Exn} : ¬ (r.value = true ↔ E.prop r.term) → Raised E rs e → Raised E (r :: rs) e
 
 /-- Goes on where nothing is raised, and ends in `thrown` where something is. -/
-def raisesVC (thrown : Exn → VC) : List Raise → SWorld → (SWorld → VC) → VC
+def raisesVC (thrown : Exn → SWorld → VC) : List Raise → SWorld → (SWorld → VC) → VC
   | [], w, k => k w
-  | r :: rs, w, k => branch r.term w fun b w => if b = r.value then thrown r.exn else raisesVC thrown rs w k
+  | r :: rs, w, k => branch r.term w fun b w => if b = r.value then thrown r.exn w else raisesVC thrown rs w k
 
 section
 variable {E : Env} {p : Program}
 
-theorem raisesVC_sound {thrown : Exn → VC} {W : World} {k : SWorld → VC} (rs : List Raise) {w : SWorld} (hr : Rep E w W)
+theorem raisesVC_sound {thrown : Exn → SWorld → VC} {W : World} {k : SWorld → VC} (rs : List Raise) {w : SWorld} (hr : Rep E w W)
     (h : (raisesVC thrown rs w k).holds E) :
-    (∃ e, Raised E rs e ∧ (thrown e).holds E) ∨ ∃ w', w.Same w' ∧ Rep E w' W ∧ (k w').holds E := by
+    (∃ e w', Raised E rs e ∧ w.Same w' ∧ Rep E w' W ∧ (thrown e w').holds E) ∨ ∃ w', w.Same w' ∧ Rep E w' W ∧ (k w').holds E := by
   induction rs generalizing w with
   | nil => exact .inr ⟨w, .refl w, hr, h⟩
   | cons r rs ih =>
     obtain ⟨b, w1, hs, hp, hb, h⟩ := branch_sound hr.path h
     have hr1 := hr.same hs hp
     split at h
-    · rename_i hv; exact .inl ⟨_, .here (by rw [← hv]; exact hb), h⟩
+    · rename_i hv; exact .inl ⟨_, w1, .here (by rw [← hv]; exact hb), hs, hr1, h⟩
     · rename_i hv
       have hn : ¬ (r.value = true ↔ E.prop r.term) := by
         intro hc; apply hv; rw [Bool.eq_iff_iff]; exact hb.trans hc.symm
-      rcases ih hr1 h with ⟨e, h1, h2⟩ | ⟨w2, h1, h2, h3⟩
-      · exact .inl ⟨e, .there hn h1, h2⟩
+      rcases ih hr1 h with ⟨e, w2, h1, h2, h3, h4⟩ | ⟨w2, h1, h2, h3⟩
+      · exact .inl ⟨e, w2, .there hn h1, hs.trans h2, h3, h4⟩
       · exact .inr ⟨w2, hs.trans h1, h2, h3⟩
 
 theorem Raised.nil {e : Exn} (h : Raised E [] e) : False := by cases h
@@ -175,8 +182,8 @@ theorem binop_raised {n : Nat} {op : Cil.BinOp} {a b : SVal} (hv : a.Ok E n) (hu
       | (simp only [SVal.den, binop, Cil.binop, toInt_ofInt64 hv, toInt_ofInt64 hu, f64 h]; rfl)
 
 theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {pc : Nat} {W : World} {next n : Nat} {i : Instr} {e : Exn}
-    (hs : AllOk E n stack) (h : Raised E (raises p stack i) e) :
-    exec p (SFrame.den E ⟨m, code, args, locals, stack, pc⟩) W next i = .done (.threw e) := by
+    (hs : AllOk E n stack) (h : Raised E (raises p code.pending stack i) e) :
+    exec p (SFrame.den E ⟨m, code, args, locals, stack, pc⟩) W next i = .done (.threw e W) := by
   unfold raises at h
   split at h
   · split at h
@@ -248,6 +255,13 @@ theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {
         · exact h.nil.elim
       · exact h.nil.elim
   · rw [h.one.1]; rfl
+  · rw [h.one.1]; rfl
+  · split at h
+    · rename_i hp; rw [h.one.1]; simp only [exec, SFrame.den, hp]
+    · exact h.nil.elim
+  · split at h
+    · rename_i hp; rw [h.one.1]; simp only [exec, SFrame.den, hp]
+    · exact h.nil.elim
   · exact h.nil.elim
 end
 
@@ -256,71 +270,39 @@ end
 /-- The run ends with this result, with enough fuel. -/
 def Ends (p : Program) (f : Frame) (w : World) (r : Res) : Prop := r ≠ .outOfFuel ∧ ∃ fuel, run p fuel f w = r
 
-/-- More fuel changes no result of the calls of `SequenceEqual`. -/
-theorem runAll_ends {go go' : Frame → World → Res} (hgo : ∀ f w r, r ≠ .outOfFuel → go f w = r → go' f w = r) :
-    ∀ (cs : List Frame) (w : World) (r : Res), r ≠ .outOfFuel → runAll go cs w = r → runAll go' cs w = r
-  | [], _, _, _, h => h
-  | c :: cs, w, r, hne, h => by
-    simp only [runAll] at h ⊢
-    cases hc : go c w with
-    | returned v w' =>
-      rw [hc] at h; rw [hgo _ _ _ (by simp) hc]
-      revert h
-      split
-      · rename_i e; cases e
-        split
-        · exact id
-        · exact runAll_ends hgo cs _ r hne
-      · exact id
-      · rename_i e; exact id
-    | outOfFuel => rw [hc] at h; exact absurd h.symm hne
-    | threw e => rw [hc] at h; rw [hgo _ _ _ (by simp) hc]; exact h
-    | stuck => rw [hc] at h; rw [hgo _ _ _ (by simp) hc]; exact h
-
-theorem ends_more {p : Program} (extra : Nat) : ∀ (fuel : Nat) {f : Frame} {w : World} {r : Res}, r ≠ .outOfFuel → run p fuel f w = r →
-    run p (fuel + extra) f w = r
-  | 0, _, _, _, hne, h => absurd h.symm hne
-  | fuel + 1, f, w, r, hne, h => by
-    rw [Nat.add_right_comm]
-    simp only [run] at h ⊢
-    cases hs : step p f w with
-    | next f' w' => rw [hs] at h; exact ends_more extra fuel hne h
-    | done r' => rw [hs] at h; exact h
-    | call callee w' resume made =>
-      rw [hs] at h
-      simp only at h ⊢
-      cases hc : run p fuel callee w' with
-      | returned v w'' =>
-        rw [hc] at h
-        rw [ends_more extra fuel (by simp) hc]
-        exact ends_more extra fuel hne h
-      | outOfFuel => rw [hc] at h; exact absurd h.symm hne
-      | threw e => rw [hc] at h; rw [ends_more extra fuel (by simp) hc]; exact h
-      | stuck => rw [hc] at h; rw [ends_more extra fuel (by simp) hc]; exact h
-    | all calls w' resume =>
-      rw [hs] at h
-      simp only at h ⊢
-      have more := runAll_ends (go := run p fuel) (go' := run p (fuel + extra)) (fun f w r hne h => ends_more extra fuel hne h) calls w'
-      cases hc : runAll (run p fuel) calls w' with
-      | returned v w'' =>
-        rw [hc] at h
-        rw [more _ (by simp) hc]
-        exact ends_more extra fuel hne h
-      | outOfFuel => rw [hc] at h; exact absurd h.symm hne
-      | threw e => rw [hc] at h; rw [more _ (by simp) hc]; exact h
-      | stuck => rw [hc] at h; rw [more _ (by simp) hc]; exact h
-
-theorem Ends.done {p : Program} {f : Frame} {w : World} {r : Res} (hne : r ≠ .outOfFuel) (h : step p f w = .done r) : Ends p f w r :=
-  ⟨hne, 1, by simp only [run, h]⟩
+theorem Ends.returned {p : Program} {f : Frame} {w w' : World} {v : Option Value} (h : step p f w = .done (.returned v w')) : Ends p f w (.returned v w') :=
+  ⟨by simp, 1, by simp only [run, h, Frame.handle]⟩
 
 theorem Ends.next {p : Program} {f f' : Frame} {w w' : World} {r : Res} (h : step p f w = .next f' w') (he : Ends p f' w' r) : Ends p f w r := by
   obtain ⟨hne, fuel, he⟩ := he
   exact ⟨hne, fuel + 1, by simp only [run, h, he]⟩
 
-theorem Ends.threw {p : Program} {f c g : Frame} {w w' : World} {made : Option Value} {e : Exn} (h : step p f w = .call c w' g made)
-    (he : Ends p c w' (.threw e)) : Ends p f w (.threw e) := by
-  obtain ⟨_, fuel, he⟩ := he
-  exact ⟨by simp, fuel + 1, by simp only [run, h, he]⟩
+/-- The instruction raises the exception, or the method it calls ends in it. -/
+inductive Throws (p : Program) (f : Frame) (w : World) (e : Exn) (w1 : World) : Prop where
+  | here : step p f w = .done (.threw e w1) → Throws p f w e w1
+  | call {c g : Frame} {w' : World} {made : Option Value} : step p f w = .call c w' g made → Ends p c w' (.threw e w1) → Throws p f w e w1
+
+theorem Throws.run {p : Program} {f : Frame} {w w1 : World} {e : Exn} (h : Throws p f w e w1) :
+    ∃ n, ∀ m, Program.run p (n + m + 1) f w = f.handle p (Program.run p (n + m)) (.threw e w1) := by
+  cases h with
+  | here h => exact ⟨0, fun m => by simp only [Program.run, h]⟩
+  | call h he =>
+    obtain ⟨_, n, he⟩ := he
+    exact ⟨n, fun m => by simp only [Program.run, h, ends_more m n (by simp) he]⟩
+
+theorem Throws.out {p : Program} {f : Frame} {w w1 : World} {e : Exn} (h : Throws p f w e w1) (hl : f.code.land p.image f.pc e = .out) :
+    Ends p f w (.threw e w1) := by
+  obtain ⟨n, h⟩ := h.run
+  exact ⟨by simp, n + 0 + 1, (h 0).trans (by simp only [Frame.handle, hl])⟩
+
+theorem Throws.handled {p : Program} {f : Frame} {w w1 : World} {e : Exn} {code : Code} {pc : Nat} {x : Bool} {r : Res} (h : Throws p f w e w1)
+    (hl : f.code.land p.image f.pc e = .handler code pc x)
+    (hr : Ends p { f with code := code, pc := pc, stack := if x then [.code 0] else [] } w1 r) : Ends p f w r := by
+  obtain ⟨n, h⟩ := h.run
+  obtain ⟨hne, m, hr⟩ := hr
+  refine ⟨hne, n + m + 1, ?_⟩
+  rw [h m]; simp only [Frame.handle, hl]
+  rw [Nat.add_comm]; exact ends_more n m hne hr
 
 theorem Ends.call {p : Program} {f c g : Frame} {w w' w'' : World} {made v : Option Value} {r : Res} (h : step p f w = .call c w' g made)
     (he : Ends p c w' (.returned v w'')) (hr : Ends p (g.push (made.or v)) w'' r) : Ends p f w r := by
@@ -337,47 +319,56 @@ theorem Ends.all {p : Program} {f g : Frame} {cs : List Frame} {w w' w'' : World
   simp only [run, h, runAll_ends (go' := run p (n + m)) (fun f w r hne h => ends_more m n hne h) cs w' _ (by simp) he]
   rw [Nat.add_comm]; exact ends_more n m hne hr
 
-/-- `expect`: the exception the rule asks for, if any. `head`: where the run is cut, except at its first instruction if `first`. -/
-def runX (params : List Kind) (p : Program) (expect : Option Exn) :
+/-- `wanted` are the exceptions after which `thrown` says what is left, any other must not happen. `head`: where the run is cut, except at its first
+    instruction if `first`. -/
+def runX (params : List Kind) (p : Program) : (wanted : Exn → Bool) → (thrown : Exn → SWorld → VC) →
     (head : Nat → Bool) → (cut : SFrame → SWorld → VC) → (first : Bool) → Nat → SFrame → SWorld → (Option SVal → SWorld → VC) → VC
-  | _, _, _, 0, _, _, _ => .fail
-  | head, cut, first, fuel + 1, f, w, k =>
+  | _, _, _, _, _, 0, _, _, _ => .fail
+  | wanted, thrown, head, cut, first, fuel + 1, f, w, k =>
     if !first && head f.pc then cut f w else
     match fetch f.code.instrs f.pc with
     | none => .fail
     | some (instr, next) =>
+      let wants (e : Exn) : Bool := match f.code.land p.image f.pc e with
+        | .out => wanted e
+        | .handler .. => true
+        | .unknown => false
+      let caught (e : Exn) (w : SWorld) : VC := match f.code.land p.image f.pc e with
+        | .out => thrown e w
+        | .handler code pc x => runX params p wanted thrown head cut false fuel { f with code := code, pc := pc, stack := if x then [.code 0] else [] } w k
+        | .unknown => .fail
       let go (w : SWorld) : VC := execVC params p f w next instr
-        (fun f w => runX params p expect head cut false fuel f w k)
-        (fun callee w resume made => runX params p expect (fun _ => false) (fun _ _ => .fail) false fuel callee w fun v w =>
-          runX params p expect head cut false fuel (resume.push (made.or v)) w k)
+        (fun f w => runX params p wanted thrown head cut false fuel f w k)
+        (fun callee w resume made => runX params p wants caught (fun _ => false) (fun _ _ => .fail) false fuel callee w fun v w =>
+          runX params p wanted thrown head cut false fuel (resume.push (made.or v)) w k)
         k (fun _ _ _ => .fail)
-      let rs := raises p f.stack instr
-      if rs.any (some ·.exn == expect) then raisesVC (fun e => if some e = expect then .done .tt else .fail) rs w go else go w
+      let rs := raises p f.code.pending f.stack instr
+      if rs.any (wants ·.exn) then raisesVC caught rs w go else go w
 
 section
 variable {E : Env} {p : Program}
 
-/-- How a cut run ends: it returns, it raises the expected exception, or it comes to a head, from where on every end is one of the whole run. -/
-inductive Ran (E : Env) (p : Program) (expect : Option Exn) (cut : SFrame → SWorld → VC) (k : Option SVal → SWorld → VC) (n : Nat)
+/-- How a cut run ends: it returns, it ends in an exception, or it comes to a head, from where on every end is one of the whole run. -/
+inductive Ran (E : Env) (p : Program) (thrown : Exn → SWorld → VC) (cut : SFrame → SWorld → VC) (k : Option SVal → SWorld → VC) (n : Nat)
     (f : Frame) (W : World) : Prop where
   | returned (v : Option SVal) (w' : SWorld) (W' : World) : Ends p f W (.returned (v.map (SVal.den E)) W') → Rep E w' W' →
-      OptOk E w'.news.length v → n ≤ w'.news.length → (k v w').holds E → Ran E p expect cut k n f W
-  | threw (e : Exn) : expect = some e → Ends p f W (.threw e) → Ran E p expect cut k n f W
+      OptOk E w'.news.length v → n ≤ w'.news.length → (k v w').holds E → Ran E p thrown cut k n f W
+  | threw (e : Exn) (w' : SWorld) (W' : World) : Ends p f W (.threw e W') → Rep E w' W' → n ≤ w'.news.length → (thrown e w').holds E → Ran E p thrown cut k n f W
   | cut (f' : SFrame) (w' : SWorld) (W' : World) : (∀ r, Ends p (f'.den E) W' r → Ends p f W r) → Rep E w' W' →
-      f'.Ok E w'.news.length → n ≤ w'.news.length → (cut f' w').holds E → Ran E p expect cut k n f W
+      f'.Ok E w'.news.length → n ≤ w'.news.length → (cut f' w').holds E → Ran E p thrown cut k n f W
 
-theorem Ran.before {expect : Option Exn} {cut : SFrame → SWorld → VC} {k : Option SVal → SWorld → VC} {n m : Nat} {f g : Frame} {W V : World}
-    (hn : n ≤ m) (h : ∀ r, Ends p g V r → Ends p f W r) (hr : Ran E p expect cut k m g V) : Ran E p expect cut k n f W := by
+theorem Ran.before {thrown : Exn → SWorld → VC} {cut : SFrame → SWorld → VC} {k : Option SVal → SWorld → VC} {n m : Nat} {f g : Frame} {W V : World}
+    (hn : n ≤ m) (h : ∀ r, Ends p g V r → Ends p f W r) (hr : Ran E p thrown cut k m g V) : Ran E p thrown cut k n f W := by
   cases hr with
   | returned v w' W' h1 h2 h3 h4 h5 => exact .returned v w' W' (h _ h1) h2 h3 (by omega) h5
-  | threw e h1 h2 => exact .threw e h1 (h _ h2)
+  | threw e w' W' h1 h2 h3 h4 => exact .threw e w' W' (h _ h1) h2 (by omega) h4
   | cut f' w' W' h1 h2 h3 h4 h5 => exact .cut f' w' W' (fun r hr => h r (h1 r hr)) h2 h3 (by omega) h5
 
-theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.RuleOk p) {expect : Option Exn} (fuel : Nat) {head : Nat → Bool}
+theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.RuleOk p) (fuel : Nat) {wanted : Exn → Bool} {thrown : Exn → SWorld → VC} {head : Nat → Bool}
     {cut : SFrame → SWorld → VC} {first : Bool} {f : SFrame} {w : SWorld} {W : World} {k : Option SVal → SWorld → VC} (hr : Rep E w W)
-    (hf : f.Ok E w.news.length) (h : (runX E.params p expect head cut first fuel f w k).holds E) :
-    Ran E p expect cut k w.news.length (f.den E) W := by
-  induction fuel generalizing head cut first f w W k with
+    (hf : f.Ok E w.news.length) (h : (runX E.params p wanted thrown head cut first fuel f w k).holds E) :
+    Ran E p thrown cut k w.news.length (f.den E) W := by
+  induction fuel generalizing wanted thrown head cut first f w W k with
   | zero => simp only [runX] at h; exact h.elim
   | succ fuel ih =>
     simp only [runX] at h
@@ -387,13 +378,32 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
     · exact h.elim
     rename_i instr next hfetch
     have hstep : step p (f.den E) W = exec p (f.den E) W next instr := by simp only [step, SFrame.den, hfetch]
-    have main : ∀ w1, w.Same w1 → Rep E w1 W → (execVC E.params p f w1 next instr
-        (fun f w => runX E.params p expect head cut false fuel f w k)
-        (fun callee w resume made => runX E.params p expect (fun _ => false) (fun _ _ => .fail) false fuel callee w fun v w =>
-          runX E.params p expect head cut false fuel (resume.push (made.or v)) w k) k (fun _ _ _ => .fail)).holds E →
-        Ran E p expect cut k w.news.length (f.den E) W := by
-      intro w1 hs1 hr1 h
-      rw [← hs1.news] at hf
+    -- An exception of this instruction or of the method it calls.
+    have land : ∀ e w1 W1, Throws p (f.den E) W e W1 → Rep E w1 W1 → w.news.length ≤ w1.news.length →
+        (match f.code.land p.image f.pc e with
+          | .out => thrown e w1
+          | .handler code pc x => runX E.params p wanted thrown head cut false fuel { f with code := code, pc := pc, stack := if x then [.code 0] else [] } w1 k
+          | .unknown => .fail).holds E → Ran E p thrown cut k w.news.length (f.den E) W := by
+      intro e w1 W1 ht hr1 hn h
+      split at h
+      · rename_i hl; exact .threw e w1 W1 (ht.out hl) hr1 hn h
+      · rename_i code pc x hl
+        refine (ih (f := { f with code := code, pc := pc, stack := if x then [.code 0] else [] }) hr1 ⟨hf.args.mono hn, hf.locals.mono hn, ?_⟩ h).before hn fun r he => ht.handled hl ?_
+        · cases x
+          · intro v hv; cases hv
+          · exact AllOk.cons (v := .code 0) trivial (by intro v hv; cases hv)
+        · cases x <;> exact he
+      · exact h.elim
+    have main : ∀ (wants : Exn → Bool) w1, w.Same w1 → Rep E w1 W → (execVC E.params p f w1 next instr
+        (fun f w => runX E.params p wanted thrown head cut false fuel f w k)
+        (fun callee w resume made => runX E.params p wants (fun e w => match f.code.land p.image f.pc e with
+            | .out => thrown e w
+            | .handler code pc x => runX E.params p wanted thrown head cut false fuel { f with code := code, pc := pc, stack := if x then [.code 0] else [] } w k
+            | .unknown => .fail) (fun _ => false) (fun _ _ => .fail) false fuel callee w fun v w =>
+          runX E.params p wanted thrown head cut false fuel (resume.push (made.or v)) w k) k (fun _ _ _ => .fail)).holds E →
+        Ran E p thrown cut k w.news.length (f.den E) W := by
+      intro wants w1 hs1 hr1 h
+      rw [← hs1.news] at hf land
       have := exec_sound (m := f.method) (code := f.code) (pc := f.pc) (each := fun _ _ _ => .fail) hi hE hR instr (fun _ _ _ _ _ _ _ _ h => h.elim) hr1 hf.args hf.locals hf.stack h
       change Outcome p E _ _ _ _ (exec p (f.den E) W next instr) at this
       rw [← hstep] at this
@@ -409,10 +419,10 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
         obtain ⟨m, hc⟩ := hc
         refine (ih hr' hok hk).before hn fun q he => Ends.all hst hc (r := q) ?_
         rw [push_den] at he; exact he
-      | done v w' W' hr' hv hn hk => exact .returned v w' W' (.done (by simp) hst) hr' hv hn hk
+      | done v w' W' hr' hv hn hk => exact .returned v w' W' (.returned hst) hr' hv hn hk
       | call c w' r made W' hr' hc hres hmade hn hk =>
         cases ih hr' hc hk with
-        | threw e h1 h2 => exact .threw e h1 (h2.threw hst)
+        | threw e w2 W2 h1 h2 h3 h4 => exact land e w2 W2 (.call hst h1) h2 (by omega) h4
         | cut _ _ _ _ _ _ _ h => exact h.elim
         | returned v w2 W2 h1 h2 h3 h4 h5 =>
           have hok : (r.push (made.or v)).Ok E w2.news.length := by
@@ -426,15 +436,12 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
           rw [push_den] at he
           cases made <;> cases v <;> exact he
     split at h
-    · rcases raisesVC_sound _ hr h with ⟨e, h1, h2⟩ | ⟨w1, h1, h2, h3⟩
-      · split at h2
-        · rename_i he
-          refine .threw e he.symm (.done (by simp) ?_)
-          rw [hstep]
-          exact raise_sound (m := f.method) (code := f.code) (pc := f.pc) hf.stack h1
-        · exact h2.elim
-      · exact main w1 h1 h2 h3
-    · exact main w (.refl w) hr h
+    · rcases raisesVC_sound _ hr h with ⟨e, w1, h1, h2, h3, h4⟩ | ⟨w1, h1, h2, h3⟩
+      · refine land e w1 W (.here ?_) h3 (by rw [h2.news]; exact Nat.le_refl _) h4
+        rw [hstep]
+        exact raise_sound (m := f.method) (code := f.code) (pc := f.pc) hf.stack h1
+      · exact main _ w1 h1 h2 h3
+    · exact main _ w (.refl w) hr h
 end
 
 end Selvage.Program

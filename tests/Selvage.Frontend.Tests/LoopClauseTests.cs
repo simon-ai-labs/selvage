@@ -75,7 +75,7 @@ public sealed class LoopClauseTests
     [DataRow("while (n > 0) { Spec.Decreases(() => n); n--; } for (int i = 0; i < 3; i++) { }", "SEL1005", "for", DisplayName = "another loop without clauses")]
     [DataRow("while (n > 0) { Spec.Decreases(() => n); n--; do { Spec.Decreases(() => 1); } while (flag); }", "SEL1005", "do", DisplayName = "a loop inside another one")]
     [DataRow("Func<long> m = () => 1; while (n > 0) { Spec.Decreases(m); n--; }", "SEL1005", "Spec.Decreases(m)", DisplayName = "no lambda")]
-    [DataRow("var s = \"a\"; while (n > 0) { Spec.Invariant(() => s.Length > 0); Spec.Decreases(() => n); n--; }", "SEL1002", "s.Length")]
+    [DataRow("var s = \"a\"; while (n > 0) { Spec.Invariant(() => s.Trim() == s); Spec.Decreases(() => n); n--; }", "SEL1002", "s.Trim()")]
     [DataRow("while (n > 0) { Spec.Invariant(() => Math.Abs(n) > 0); Spec.Decreases(() => n); n--; }", "SEL1002", "Math.Abs(n)")]
     public void ClauseThatHasNoMeaningIsReportedAtItsPlace(string body, string code, string at)
     {

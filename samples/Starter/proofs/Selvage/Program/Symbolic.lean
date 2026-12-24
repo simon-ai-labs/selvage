@@ -562,8 +562,8 @@ def translate (env : List (Ty × Option Term)) (result : Option (Ty × Term)) : 
   | .cond c a b => match translate env result c, translate env result a, translate env result b with
     | some (.bool, dc, vc), some (ta, da, va), some (tb, db, vb) =>
       if ta = tb then
-        some (ta, dc.mkAnd ((vc.mkAnd da).mkOr (vc.mkNot.mkAnd db)),
-          if ta = .bool then (vc.mkAnd va).mkOr (vc.mkNot.mkAnd vb) else .ite vc va vb)
+        some (ta, dc.mkAnd (Term.mkChoice vc da db),
+          if ta = .bool then Term.mkChoice vc va vb else .ite vc va vb)
       else none
     | _, _, _ => none
   | .binary op c a b => match translate env result a, translate env result b with
@@ -747,6 +747,15 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
   | .isinst t => match p.image.cls t, f.stack with
     | some _, v :: s => isinstVC p.image params v t w fun v w => go next (v :: s) w
     | _, _ => .fail
+  | .leave t =>
+    let to := f.code.leave f.pc t
+    goOn { f with code := to.1, pc := to.2, stack := [] } w
+  | .endfinally => match f.code.pending with
+    | some (.goto t) =>
+      let to := f.code.leave f.pc t
+      goOn { f with code := to.1, pc := to.2, stack := [] } w
+    | _ => .fail
+  | .rethrow => .fail
   | .address _ => .fail
   | .noValue | .target | .nothing => go next (.null :: f.stack) w
   | .dropTarget => match f.stack with

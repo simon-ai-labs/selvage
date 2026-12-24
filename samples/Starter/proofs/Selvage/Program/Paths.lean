@@ -171,6 +171,8 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
   | .isinst t | .castclass t => match i.cls t, stack with
     | some _, .ref :: s => some [(next, .ref :: s)]
     | _, _ => none
+  | .leave t => some [(t, [])]
+  | .endfinally | .rethrow => some []
   | .address _ => none
   | .noValue => some [(next, .optional :: stack)]
   | .target => some [(next, .address :: stack)]
@@ -219,24 +221,45 @@ def followAt (i : Image) (m : Method) (c : Code) (pc : Nat) (stack : List Shape)
   | none => none
   | some (instr, next) => follow i m next stack instr
 
-/-- Visits every offset once, with the shape of the first path that reaches it. -/
+/-- What a value is where two paths meet: a string, if one of them brings a string and the other null (ADR-25). -/
+def Shape.join (a b : Shape) : Option Shape :=
+  if a = b then some a else if (a = .text ∧ b = .ref) ∨ (a = .ref ∧ b = .text) then some .text else none
+
+def joinAll : List Shape → List Shape → Option (List Shape)
+  | [], [] => some []
+  | a :: as, b :: bs => match a.join b, joinAll as bs with
+    | some c, some cs => some (c :: cs)
+    | _, _ => none
+  | _, _ => none
+
+/-- Whether a stack is one of those that `want` describes. -/
+def covers (want stack : List Shape) : Bool := joinAll want stack == some want
+
+/-- Visits every offset with the shape of the first path that reaches it, and again where another path makes it a wider one. -/
 def shapes (i : Image) (m : Method) (c : Code) : Nat → List (Nat × List Shape) → Shapes → Shapes
   | 0, _, table => table
   | _, [], table => table
   | fuel + 1, (pc, stack) :: work, table =>
-    if (assoc table pc).isSome then shapes i m c fuel work table
-    else shapes i m c fuel ((followAt i m c pc stack).getD [] ++ work) ((pc, stack) :: table)
+    let visit (stack : List Shape) := shapes i m c fuel ((followAt i m c pc stack).getD [] ++ work) ((pc, stack) :: table.filter (·.1 != pc))
+    match assoc table pc with
+    | none => visit stack
+    | some known => match joinAll known stack with
+      | some wider => if wider = known then shapes i m c fuel work table else visit wider
+      | none => shapes i m c fuel work table
+
+/-- The stack a handler starts with. -/
+def Region.shape (r : Region) : List Shape := if r.catches.isSome then [.ref] else []
 
 /-- As in `Selvage.Cil.consistent`: a wrong table makes a valid method fail, never an invalid one pass. -/
 def consistent (i : Image) (m : Method) (c : Code) (table : Shapes) : Bool :=
   assoc table 0 == some [] &&
-  -- A `try` is entered, and its `finally` started, with nothing on the stack (ECMA-335 III.1.7.5 and I.12.4.2.8).
-  c.regions.all (fun r => (assoc table r.start).all (· == []) && assoc table r.handler == some []) &&
+  -- A `try` is entered, and its `finally` started, with nothing on the stack, a `catch` with the exception (ECMA-335 III.1.7.5 and I.12.4.2.8).
+  c.regions.all (fun r => (assoc table r.start).all (· == []) && assoc table r.handler == some r.shape) &&
   table.all fun (pc, stack) => match followAt i m c pc stack with
     | none => false
-    | some after => after.all fun (pc', stack') => decide (stack'.length ≤ c.maxStack) && assoc table pc' == some stack'
+    | some after => after.all fun (pc', stack') => decide (stack'.length ≤ c.maxStack) && (assoc table pc').any (covers · stack')
 
-/-- An upper bound for the entries of the work list. -/
+/-- An upper bound for the entries of the work list, if every offset is visited once. -/
 def successors : List (Nat × Instr × Nat) → Nat
   | [] => 2
   | (_, .switch ts, _) :: rest => ts.length + 1 + successors rest
@@ -247,7 +270,7 @@ def successors : List (Nat × Instr × Nat) → Nat
 def Program.valid (p : Program) : Bool :=
   let codes := (loadAll p.image p.image.methods).getD []
   p.image.methods.all fun m => m.body == [] || match assoc codes m.token with
-    | some c => consistent p.image m c (shapes p.image m c (successors c.instrs + c.regions.length) ((0, []) :: c.regions.map fun r => (r.handler, [])) [])
+    | some c => consistent p.image m c (shapes p.image m c ((successors c.instrs + c.regions.length) * (c.maxStack + 1)) ((0, []) :: c.regions.map fun r => (r.handler, r.shape)) [])
     | none => false
 
 end Selvage.Program

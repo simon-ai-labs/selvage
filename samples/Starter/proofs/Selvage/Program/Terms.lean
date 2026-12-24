@@ -216,6 +216,9 @@ def Term.mkOr : Term → Term → Term
   | _, .tt => .tt
   | p, q => .or p q
 
+/-- The one or the other, by a condition. If both hold, the condition does not matter. -/
+def Term.mkChoice (c p q : Term) : Term := if p = .tt ∧ q = .tt then .tt else (c.mkAnd p).mkOr (c.mkNot.mkAnd q)
+
 def Term.mkFlag : Term → Term
   | .tt => .lit 1
   | .ff => .lit 0
@@ -392,6 +395,10 @@ theorem number_none {a : Option Nat} : number a = -1 ↔ a = none := by
   unfold Term.mkAnd; split <;> simp [Env.prop]
 @[simp] theorem prop_mkOr (p q : Term) : E.prop (p.mkOr q) ↔ E.prop p ∨ E.prop q := by
   unfold Term.mkOr; split <;> simp [Env.prop]
+@[simp] theorem prop_mkChoice (c p q : Term) : E.prop (Term.mkChoice c p q) ↔ (E.prop c ∧ E.prop p) ∨ (¬ E.prop c ∧ E.prop q) := by
+  unfold Term.mkChoice; split
+  · rename_i h; simp [h.1, h.2, Env.prop, Classical.em]
+  · simp
 open Classical in
 @[simp] theorem int_mkFlag (p : Term) : E.int p.mkFlag = if E.prop p then 1 else 0 := by
   unfold Term.mkFlag; split <;> simp [Env.int, Env.prop]

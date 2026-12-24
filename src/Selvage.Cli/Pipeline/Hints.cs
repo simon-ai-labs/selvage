@@ -20,7 +20,7 @@ public static class Hints
     public static IReadOnlyList<int> Branches(ProgramMethod method)
     {
         ArgumentNullException.ThrowIfNull(method);
-        var after = method.Code.Instructions.ToDictionary(i => i.Offset, Successors);
+        var after = ProgramRegions.Runs(method.Code);
         var before = after.SelectMany(a => a.Value.Select(t => (From: a.Key, To: t))).ToLookup(e => e.To, e => e.From);
         var returning = Closure(method.Code.Instructions.Where(i => i is { Op: ProgramOp.Core, Core: CilOp.Ret }).Select(i => i.Offset), o => before[o]);
         return after.Where(a => a.Value.Count > 1).SelectMany(a => a.Value).Distinct().Where(returning.Contains).Order().Take(MaxQuestions).ToList();
@@ -31,7 +31,7 @@ public static class Hints
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(unreached);
-        var after = method.Code.Instructions.ToDictionary(i => i.Offset, Successors);
+        var after = ProgramRegions.Runs(method.Code);
         var reached = Closure([0], o => after[o].Where(t => !unreached.Contains(t)));
         return unreached.Where(u => reached.Any(r => after[r].Contains(u))).Order().ToList();
     }
@@ -53,16 +53,6 @@ public static class Hints
 
         return seen;
     }
-
-    internal static List<int> Successors(ProgramInstruction i) => i switch
-    {
-        { Op: ProgramOp.Throw } or { Op: ProgramOp.Core, Core: CilOp.Ret } => [],
-        { Op: ProgramOp.Core, Core: CilOp.Br } => [(int)i.Operand],
-        { Op: ProgramOp.Switch } => i.Targets.Append(i.Next).Distinct().ToList(),
-        { Op: ProgramOp.Core, Core: CilOp.Brfalse or CilOp.Brtrue or CilOp.Beq or CilOp.Bne or CilOp.Bge or CilOp.Bgt or CilOp.Ble or CilOp.Blt }
-            or { Op: ProgramOp.BgeUn or ProgramOp.BgtUn or ProgramOp.BleUn or ProgramOp.BltUn } => new[] { (int)i.Operand, i.Next }.Distinct().ToList(),
-        _ => [i.Next],
-    };
 
     /// <summary>The operations of the method that throw on overflow.</summary>
     public static IReadOnlyList<int> Checked(ProgramMethod method)

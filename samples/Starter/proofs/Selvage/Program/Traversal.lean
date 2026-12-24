@@ -64,13 +64,13 @@ private theorem execute (p : Program) (m : Method) (c : Code) (r e : Nat)
       some (.reverseIterator ys) := by simp only [List.getElem?_concat_length]
   have first' := retained first [.reverseIterator ys]
   cases c with
-  | mk maxStack instrs regions =>
+  | mk maxStack instrs regions pending =>
     change instrs = _ at code
     subst instrs
     have advance (n : Nat) (f : Frame) (w : World) (g : Frame) (w' : World)
         (h : step p f w = .next g w') : run p (n+1) f w = run p n g w' := by rw [run, h]
     let frame (pc : Nat) (s : List Value) : Frame :=
-      ⟨m, ⟨maxStack, instructions r e, regions⟩, [.ref (some a), .ref (some b)], [], s, pc⟩
+      ⟨m, ⟨maxStack, instructions r e, regions, pending⟩, [.ref (some a), .ref (some b)], [], s, pc⟩
     let w1 : World := { w with heap := w.heap ++ [.reverseIterator xs] }
     let w2 : World := { w1 with heap := w1.heap ++ [.reverseIterator ys] }
     let l := Value.ref (some w.heap.length)
@@ -93,7 +93,7 @@ private theorem execute (p : Program) (m : Method) (c : Code) (r e : Nat)
     have last (b : Bool) : step p (frame 17 [answer b]) w2 = .done (.returned (some (answer b)) w2) := by
       change exec p _ _ 18 (.core .ret) = _
       cases b <;> simp only [exec, frame, ret, answer] <;> rfl
-    rw [last]
+    rw [last]; rfl
 
 def recognized (p : Program) (r e : Nat) : Bool :=
   match p.image.method p.image.entry, assoc p.codes p.image.entry with

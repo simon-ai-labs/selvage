@@ -329,7 +329,7 @@ theorem runTo_sound (head fuel : Nat) {f : SFrame} {w : SWorld} {W : World} {arr
         · exact .inl (.of_reaches (reach .refl) h)
         · exact .inr ⟨g, w3, W3, reach h1', h2', h3', h4'⟩
     | done v w' W' hr' hv hn hk =>
-      exact .inl ⟨1, _, W', by simp only [run, hstep], v, w', rfl, hr', hv, hk⟩
+      exact .inl ⟨1, _, W', by simp only [run, hstep, Frame.handle], v, w', rfl, hr', hv, hk⟩
 end
 
 /-- What an arrival means. -/

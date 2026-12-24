@@ -126,6 +126,11 @@ public static class Prober
             return Enum.ToObject(type, Parse(Enum.GetUnderlyingType(type), text));
         }
 
+        if (type == typeof(char))
+        {
+            return (char)ushort.Parse(text, CultureInfo.InvariantCulture);
+        }
+
         // For an integer type this reads the text and refuses a number out of range.
         return Convert.ChangeType(text, type, CultureInfo.InvariantCulture);
     }
@@ -134,6 +139,7 @@ public static class Prober
     {
         bool b => b ? "true" : "false",
         Enum e => e.ToString("D"),
+        char c => ((ushort)c).ToString(CultureInfo.InvariantCulture),
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
         null => "void",
         _ => value.ToString() ?? "",

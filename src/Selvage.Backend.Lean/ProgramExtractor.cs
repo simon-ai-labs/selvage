@@ -50,7 +50,7 @@ public static class ProgramExtractor
             }
 
             // Strings are described only where that is needed; elsewhere they stay objects nothing is known about.
-            var (reader, program, tokens, analysis) = Read(fields.Contains(ProgramStrings.Value) ? texts : null);
+            var (reader, program, tokens, analysis) = Read(fields.Contains(ProgramStrings.Value) || fields.Contains(ProgramStrings.Length) ? texts : null);
             if (texts is not null && !program.HasTexts && (reader.AsksForTexts || (analysis.Invalid is not null && program.Methods.Any(m => m.Code.Instructions.Any(i => i.Op == ProgramOp.Ldstr)))))
             {
                 (reader, program, tokens, analysis) = Read(texts);
@@ -79,7 +79,7 @@ public static class ProgramExtractor
         private readonly KindProvider kinds = new(md, foreign, texts is not null);
         private readonly Dictionary<long, string> literals = [];
         private int entry;
-        private bool guarded;
+        private readonly Dictionary<int, IReadOnlyList<string>> caught = [];
         private readonly Dictionary<int, ProgramMethod> methods = [];
         private readonly Dictionary<int, ProgramExternal> externals = [];
         private readonly Dictionary<int, ProgramField> fields = [];
@@ -88,6 +88,8 @@ public static class ProgramExtractor
         private readonly Dictionary<(int Class, int Method), int> overrides = [];
         private readonly HashSet<int> created = [];
         private readonly HashSet<int> virtuals = [];
+        private readonly HashSet<int> disposes = [];
+        private readonly Dictionary<int, SortedSet<int>> reads = [];
         private readonly Queue<int> pending = [];
         private ILookup<int, (List<IlInstruction> Code, int At)>? uses;
 
@@ -127,15 +129,19 @@ public static class ProgramExtractor
                 Dispatch();
             }
 
-            // A call on null, or a delegate for null, would run the finally of the marked method without an object.
-            if (guarded && methods.Values.Any(m => m.Code.Instructions.Any(i => i.Op is ProgramOp.Call or ProgramOp.Ldftn && i.Operand == entry)))
+            foreach (var (token, indices) in reads)
             {
-                throw new Refused($"{Name(entry)} is called or used as a delegate by its own program and there is a finally; that is outside the profile.");
+                methods[token] = ProgramStrings.Read(token, indices, literals);
+                externals[ProgramStrings.NoCharacter] = new ProgramExternal(ProgramStrings.NoCharacter, ExternalKind.Exception, [], null, "System.IndexOutOfRangeException::.ctor") { Exception = "indexOutOfRange" };
+                foreach (var field in indices.Where(at => at > 0).Select(ProgramStrings.Character))
+                {
+                    fields[field.Token] = field;
+                }
             }
 
             return (new ProgramImage(entry, [.. methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. externals.Values.OrderBy(e => e.Token)],
                 [.. fields.Values.OrderBy(f => f.Token)], [.. classes.Values.OrderBy(c => c.Token)],
-                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)]) { Texts = literals }, tokens);
+                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)]) { Texts = literals, Caught = caught }, tokens);
         }
 
         /* Strings (ADR-21) */
@@ -158,7 +164,8 @@ public static class ProgramExtractor
             if (texts is not null)
             {
                 Class(ProgramStrings.Class);
-                methods[token] = ProgramStrings.Literal(token, Number(md.GetUserString(MetadataTokens.UserStringHandle(token & 0xFFFFFF))));
+                var text = md.GetUserString(MetadataTokens.UserStringHandle(token & 0xFFFFFF));
+                methods[token] = ProgramStrings.Literal(token, Number(text), text);
                 methods[ProgramStrings.Made.Token] = ProgramStrings.Made;
             }
         }
@@ -200,13 +207,16 @@ public static class ProgramExtractor
                 throw new Refused($"{name}: {reason}");
             }
 
-            (code, reason) = ProgramRegions.Inline(code, token == entry && !isStatic);
-            if (reason is not null)
+            if (!ProgramRegions.IsTidy(code))
             {
-                throw new Refused($"{name} {reason}");
+                throw new Refused($"{name} has a jump into a try or a handler, or out of one; that is not valid code.");
             }
 
-            guarded |= code.Regions.Count > 0;
+            foreach (var named in code.Regions.Where(r => r.Catches is not null).Select(r => r.Catches!.Value))
+            {
+                caught[named] = Caught(named, name);
+            }
+
             var isVirtual = !isStatic && (definition.Attributes & (MethodAttributes.Virtual | MethodAttributes.Final)) == MethodAttributes.Virtual && !type.IsSealed;
             var method = new ProgramMethod(token, owner, isStatic, isVirtual, isStatic ? signature.ParameterTypes : [ProgramKind.Of(owner), .. signature.ParameterTypes],
                 Returned(signature), localsToken, locals, body, code, name);
@@ -223,7 +233,7 @@ public static class ProgramExtractor
                 switch (i.Op)
                 {
                     case ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj or ProgramOp.Ldftn:
-                        Reference(i, name);
+                        Reference(i, code.Instructions.FirstOrDefault(p => p.Next == i.Offset), name);
                         break;
                     case ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldflda:
                         Field((int)i.Operand, name);
@@ -242,6 +252,13 @@ public static class ProgramExtractor
                         methods[ProgramStruct.Zero((int)i.Operand)] = ProgramStruct.ZeroMethod((int)i.Operand, classes[(int)i.Operand].Name);
                         break;
                 }
+            }
+
+            var monitors = externals.Values.ToLookup(e => e.Kind, e => e.Token);
+            code = ProgramRegions.Locks(code, monitors[ExternalKind.MonitorEnter].ToHashSet(), monitors[ExternalKind.MonitorExit].ToHashSet());
+            if (code.Instructions.FirstOrDefault(i => i.Op == ProgramOp.Call && externals.TryGetValue((int)i.Operand, out var e) && e.Kind is ExternalKind.MonitorEnter or ExternalKind.MonitorExit) is { } open)
+            {
+                throw new Refused($"{name} calls {externals[(int)open.Operand].Name} otherwise than lock does (IL offset {open.Offset}); that is outside the profile.");
             }
 
             var described = methods.Values.Where(m => ProgramOptional.IsClass(m.Owner)).ToLookup(m => m.Returns is null, m => m.Token);
@@ -286,9 +303,46 @@ public static class ProgramExtractor
             Class(token);
         }
 
+        /// <summary>
+        /// The exceptions of the model a <c>catch</c> of the type catches (sources of the runtime: the classes the exceptions derive from). One that is not named there,
+        /// also every one of the assembly, is <c>other</c>; the model stops where a <c>catch</c> might or might not catch it.
+        /// </summary>
+        private IReadOnlyList<string> Caught(int token, string from)
+        {
+            var handle = MetadataTokens.EntityHandle(token);
+            if (handle.Kind == HandleKind.TypeDefinition)
+            {
+                return [];
+            }
+
+            if (handle.Kind != HandleKind.TypeReference)
+            {
+                throw new Refused($"{from} has a catch for a generic type or a type parameter; that is outside the profile.");
+            }
+
+            var name = kinds.Parent(handle).Name;
+            var types = Exceptions.Where(e => name == e.Key || (Bases.TryGetValue(e.Key, out var type) && type == name) || name is "System.SystemException" or "System.Exception" or "System.Object").Select(e => e.Value).ToList();
+            if (types.Count > 0 && !kinds.IsCore(handle))
+            {
+                throw new Refused($"{from} has a catch for {name}, which is not that of the core library; that is outside the profile.");
+            }
+
+            return name is "System.Exception" or "System.Object" ? [.. types, "other"] : types;
+        }
+
+        /// <summary>The exceptions that derive from another one than <c>SystemException</c>.</summary>
+        private static readonly Dictionary<string, string> Bases = new(StringComparer.Ordinal)
+        {
+            ["System.OverflowException"] = "System.ArithmeticException",
+            ["System.DivideByZeroException"] = "System.ArithmeticException",
+            ["System.ArgumentNullException"] = "System.ArgumentException",
+            ["System.ArgumentOutOfRangeException"] = "System.ArgumentException",
+        };
+
         private static ProgramKind? Returned(MethodSignature<ProgramKind> signature) => signature.ReturnType == KindProvider.Void ? null : signature.ReturnType;
 
-        private void Reference(ProgramInstruction i, string from)
+        /// <param name="before">The instruction in front of it.</param>
+        private void Reference(ProgramInstruction i, ProgramInstruction? before, string from)
         {
             var token = (int)i.Operand;
             var handle = MetadataTokens.EntityHandle(token);
@@ -359,9 +413,22 @@ public static class ProgramExtractor
                 return;
             }
 
-            if (Known(member, type, name, arguments) is { } described)
+            if (type == "System.Threading.Monitor" && i.Op == ProgramOp.Call && Monitor(member, name) is { } monitor)
             {
-                externals[token] = described with { Token = token };
+                externals[token] = monitor with { Token = token };
+                return;
+            }
+
+            if (type == "System.IDisposable" && name == "Dispose" && i.Op == ProgramOp.Callvirt && kinds.IsCore(member.Parent) && signature.ParameterTypes.Length == 0)
+            {
+                disposes.Add(token);
+                methods.TryAdd(token, new ProgramMethod(token, 0, false, true, [ProgramKind.Object], null, 0, [], [], new ProgramCode(0, []), $"{type}::{name}"));
+                return;
+            }
+
+            if (Known(member, type, name, arguments) is { } known)
+            {
+                externals[token] = known with { Token = token };
                 return;
             }
 
@@ -382,14 +449,32 @@ public static class ProgramExtractor
             if (type == ProgramStrings.Name && kinds.IsCollections(member.Parent))
             {
                 var strings = member.DecodeMethodSignature(new KindProvider(md, foreign, true), []);
-                if (ProgramStrings.Method(token, name, !strings.Header.IsInstance, strings.ParameterTypes, texts?.Invoke("") ?? 0) is { } comparison)
+                if (ProgramStrings.Method(token, name, !strings.Header.IsInstance, strings.ParameterTypes) is { } described)
                 {
                     AsksForTexts |= texts is null;
                     if (texts is not null)
                     {
                         Class(ProgramStrings.Class);
-                        Number("");
-                        methods[token] = comparison;
+                        methods[token] = described;
+                        return;
+                    }
+                }
+
+                if (name == "get_Chars" && strings.Header.IsInstance && strings.ParameterTypes is [{ Shape: ProgramShape.Int32 }])
+                {
+                    AsksForTexts |= texts is null;
+                    if (texts is not null)
+                    {
+                        if (before is not { Op: ProgramOp.Core, Core: CilOp.LdcI4, Operand: >= 0 and <= ProgramStrings.MaxIndex } index)
+                        {
+                            throw new Refused($"{from} reads a character of a string at an index that is no constant from 0 to {ProgramStrings.MaxIndex.ToString(CultureInfo.InvariantCulture)} (IL offset {i.Offset}); that is outside the profile.");
+                        }
+
+                        // Which literals there are is only known at the end.
+                        Class(ProgramStrings.Class);
+                        reads.TryAdd(token, []);
+                        reads[token].Add((int)index.Operand);
+                        methods[token] = ProgramStrings.Read(token, [], literals);
                         return;
                     }
                 }
@@ -397,7 +482,7 @@ public static class ProgramExtractor
 
             ProgramKind[] self = signature.Header.IsInstance && i.Op != ProgramOp.Newobj ? [ProgramKind.Object] : [];
             var external = new ProgramExternal(token, ExternalKind.Opaque, [.. self, .. signature.ParameterTypes], Returned(signature), $"{type}::{name}");
-            if (externals.TryGetValue(token, out var known) && known.Parameters.Count != external.Parameters.Count)
+            if (externals.TryGetValue(token, out var earlier) && earlier.Parameters.Count != external.Parameters.Count)
             {
                 throw new Refused($"{from} uses {external.Name} both as a call and to create an object; that is outside the profile.");
             }
@@ -450,6 +535,18 @@ public static class ProgramExtractor
                     => new(0, ExternalKind.ComparerNew, [ProgramKind.Object, ProgramKind.Object], ProgramKind.Object, "System.Collections.Generic.EqualityComparer::Create"),
                 _ => null,
             };
+        }
+
+        /// <summary>The two methods C# calls for <c>lock</c>: <c>void Enter(object, ref bool)</c> and <c>void Exit(object)</c>.</summary>
+        private ProgramExternal? Monitor(MemberReference member, string name)
+        {
+            var signature = md.GetBlobReader(member.Signature);
+            return !kinds.IsThreading(member.Parent) ? null
+                : name == "Enter" && Bytes(ref signature, 0, 2, 0x01, 0x1C, 0x10, 0x02) && signature.RemainingBytes == 0
+                    ? new(0, ExternalKind.MonitorEnter, [ProgramKind.Object, ProgramKind.Other], null, "System.Threading.Monitor::Enter")
+                : name == "Exit" && Bytes(ref signature, 0, 1, 0x01, 0x1C) && signature.RemainingBytes == 0
+                    ? new(0, ExternalKind.MonitorExit, [ProgramKind.Object], null, "System.Threading.Monitor::Exit")
+                : null;
         }
 
         private static bool Bytes(ref BlobReader blob, params ReadOnlySpan<byte> expected)
@@ -652,6 +749,7 @@ public static class ProgramExtractor
             if (token == ProgramStrings.Class)
             {
                 fields[ProgramStrings.Field] = ProgramStrings.Content;
+                fields[ProgramStrings.Measure.Token] = ProgramStrings.Measure;
                 return classes[token] = new ProgramClass(token, [token], true, ProgramStrings.Name);
             }
 
@@ -705,6 +803,18 @@ public static class ProgramExtractor
         /// </summary>
         private void Dispatch()
         {
+            foreach (var slot in disposes)
+            {
+                foreach (var type in classes.Values.Where(c => c.Token >> 24 == (int)HandleKind.TypeDefinition && !c.IsStruct && (c.IsSealed || created.Contains(c.Token)) && !overrides.ContainsKey((c.Token, slot))).ToList())
+                {
+                    if (Disposed(type) is { } target)
+                    {
+                        overrides[(type.Token, slot)] = target;
+                        pending.Enqueue(target);
+                    }
+                }
+            }
+
             foreach (var slot in virtuals.Where(v => methods[v].IsVirtual))
             {
                 foreach (var type in classes.Values.Where(c => (c.IsSealed || created.Contains(c.Token)) && c.Bases.Contains(methods[slot].Owner)))
@@ -717,6 +827,46 @@ public static class ProgramExtractor
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// What <c>IDisposable.Dispose</c> runs for an object of the class (ECMA-335 II.12.2): the public virtual method of that name in the last class that names the
+        /// interface or below it, or the override of it. Null if the class is not disposable.
+        /// </summary>
+        private int? Disposed(ProgramClass type)
+        {
+            var names = type.Bases.Select(b => (Token: b, Type: md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(b)))).ToList();
+            var at = names.FindIndex(b => b.Type.GetInterfaceImplementations().Select(md.GetInterfaceImplementation).Any(i => i.Interface.Kind == HandleKind.TypeReference && kinds.IsCore(i.Interface) && kinds.Parent(i.Interface).Name == "System.IDisposable"));
+            if (at < 0)
+            {
+                return null;
+            }
+
+            foreach (var (owner, definition) in names.Skip(at))
+            {
+                if (definition.GetMethodImplementations().Select(md.GetMethodImplementation).Any(i => Declared(i.MethodDeclaration) == "Dispose"))
+                {
+                    throw new Refused($"{kinds.NameOf((TypeDefinitionHandle)MetadataTokens.EntityHandle(owner))} implements IDisposable.Dispose explicitly; that is outside the profile.");
+                }
+
+                foreach (var method in definition.GetMethods())
+                {
+                    var called = md.GetMethodDefinition(method);
+                    if (md.StringComparer.Equals(called.Name, "Dispose") && (called.Attributes & (MethodAttributes.Virtual | MethodAttributes.MemberAccessMask)) == (MethodAttributes.Virtual | MethodAttributes.Public)
+                        && called.GetGenericParameters().Count == 0 && called.DecodeSignature(kinds, []) is { ParameterTypes.Length: 0 } signature && Returned(signature) is null)
+                    {
+                        var slot = MetadataTokens.GetToken(method);
+                        if (!methods.ContainsKey(slot))
+                        {
+                            Method(slot);
+                        }
+
+                        return Override(type, slot);
+                    }
+                }
+            }
+
+            throw new Refused($"{type.Name} is IDisposable, but its method Dispose was not found in the assembly.");
         }
 
         /// <summary>
@@ -784,10 +934,10 @@ public static class ProgramExtractor
                 return ProgramOptional.Field(optional).Token;
             }
 
-            if (name == ProgramStrings.Value && texts is not null)
+            if (name.Class == ProgramStrings.Name && texts is not null)
             {
                 Class(ProgramStrings.Class);
-                return ProgramStrings.Field;
+                return name == ProgramStrings.Length ? ProgramStrings.Measure.Token : ProgramStrings.Field;
             }
 
             foreach (var type in md.TypeDefinitions.Where(t => kinds.NameOf(t) == name.Class))
@@ -1013,6 +1163,8 @@ public static class ProgramExtractor
             PrimitiveTypeCode.Boolean => ProgramKind.Bool,
             PrimitiveTypeCode.Int32 => ProgramKind.Int32,
             PrimitiveTypeCode.Int64 => ProgramKind.Int64,
+            // ECMA-335 I.12.1.2: a character is an unsigned number of 16 bits.
+            PrimitiveTypeCode.Char => new ProgramKind(ProgramShape.UInt16),
             PrimitiveTypeCode.String when texts => ProgramKind.Of(ProgramStrings.Class),
             PrimitiveTypeCode.String or PrimitiveTypeCode.Object => ProgramKind.Object,
             _ => ProgramKind.Integer(typeCode.ToString()) ?? ProgramKind.Other,
@@ -1158,6 +1310,9 @@ public static class ProgramExtractor
 
         /// <summary>The same for the collections, to which an assembly mostly refers through another name.</summary>
         public bool IsCollections(EntityHandle parent) => RuntimeScope(parent) is "System.Private.CoreLib" or "System.Runtime" or "System.Collections";
+
+        /// <summary>The same for <c>Monitor</c>.</summary>
+        public bool IsThreading(EntityHandle parent) => RuntimeScope(parent) is "System.Private.CoreLib" or "System.Runtime" or "System.Threading";
 
         public bool IsLinq(EntityHandle parent) => RuntimeScope(parent) == "System.Linq";
 

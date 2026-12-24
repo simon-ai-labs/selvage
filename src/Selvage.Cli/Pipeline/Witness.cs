@@ -28,6 +28,8 @@ internal static class Witness
 
         var fields = program.Fields.GroupBy(f => f.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var classes = program.Classes.GroupBy(c => c.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First().Token, StringComparer.Ordinal);
+        // No class has this number: an object about which nothing else is known.
+        classes[ObjectProber.Plain] = 0;
         // Lean keeps the arrays and lists behind the objects.
         var held = program.Statics.Where(s => s.Class != 0).ToList();
         var arrays = input.Objects.Where(o => ObjectProber.IsArray(o.Type)).ToList();

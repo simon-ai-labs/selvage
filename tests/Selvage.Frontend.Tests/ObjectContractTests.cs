@@ -21,7 +21,7 @@ public sealed class ObjectContractTests
         }
         public class Account : Owner
         {
-            internal long _balance; internal bool _closed; internal Mode _mode; internal Account _next; internal Coin _coin; internal string _name; internal int _small; internal string _title; internal int? _limit; internal Mode? _last; internal double? _rate; internal Point _point;
+            internal long _balance; internal bool _closed; internal Mode _mode; internal Account _next; internal Coin _coin; internal string _name; internal int _small; internal string _title; internal int? _limit; internal Mode? _last; internal double? _rate; internal readonly object _gate = new object(); internal Point _point;
             internal static long Count; internal const long Limit = 5;
             public long Balance { get; private set; }
             public long Plain => _balance;
@@ -75,14 +75,17 @@ public sealed class ObjectContractTests
     [DataRow("null != _next", "IsNull arg0._next")]
     [DataRow("_next is null", "IsNull arg0._next")]
     [DataRow("_next is not null", "IsNull arg0._next")]
+    [DataRow("_gate != null", "IsNull arg0._gate", DisplayName = "field of type object compared with null")]
+    [DataRow("_next._gate is null", "IsNull arg0._next._gate")]
     [DataRow("_coin == null", "IsNull arg0._coin", DisplayName = "record compared with null")]
     [DataRow("_coin != null", "IsNull arg0._coin")]
     [DataRow("other == this", "Same arg1@old arg0@old")]
     [DataRow("ReferenceEquals(other, _next)", "Same arg1@old arg0._next")]
-    [DataRow("_name == null", "IsNull arg0._name", "Value arg0._name.value Int64", DisplayName = "string and null")]
-    [DataRow("_name == \"x\"", "IsNull arg0._name", "Value arg0._name.value Int64", DisplayName = "string and literal")]
-    [DataRow("Spec.Old(_name) != _title", "IsNull arg0._name@old", "Value arg0._name.value@old Int64", "IsNull arg0._title", "Value arg0._title.value Int64", DisplayName = "two strings")]
-    [DataRow("string.IsNullOrEmpty(_name)", "IsNull arg0._name", "Value arg0._name.value Int64")]
+    [DataRow("_name == null", "IsNull arg0._name", "Value arg0._name.value Int64", "Value arg0._name.length Int32", DisplayName = "string and null")]
+    [DataRow("_name == \"x\"", "IsNull arg0._name", "Value arg0._name.value Int64", "Value arg0._name.length Int32", DisplayName = "string and literal")]
+    [DataRow("Spec.Old(_name) != _title", "IsNull arg0._name@old", "Value arg0._name.value@old Int64", "Value arg0._name.length@old Int32", "IsNull arg0._title", "Value arg0._title.value Int64", "Value arg0._title.length Int32", DisplayName = "two strings")]
+    [DataRow("string.IsNullOrEmpty(_name)", "IsNull arg0._name", "Value arg0._name.value Int64", "Value arg0._name.length Int32")]
+    [DataRow("_name.Length == 3", "IsNull arg0._name", "Value arg0._name.value Int64", "Value arg0._name.length Int32", DisplayName = "length of a string")]
     [DataRow("_limit == null", "IsNull arg0._limit", DisplayName = "empty Nullable")]
     [DataRow("_limit is not null", "IsNull arg0._limit")]
     [DataRow("_limit.HasValue", "IsNull arg0._limit", "Value arg0._limit.value Int32")]
@@ -134,7 +137,9 @@ public sealed class ObjectContractTests
     [DataRow("Spec.Ensures((long r) => _coin == other._coin);", "_coin == other._coin", "SEL1010", DisplayName = "records by content")]
     [DataRow("Spec.Ensures((long r) => ReferenceEquals(_name, _title));", "_name", "SEL1001", DisplayName = "strings as objects")]
     [DataRow("Spec.Ensures((long r) => string.Equals(_name, _title, StringComparison.OrdinalIgnoreCase));", "string.Equals(_name, _title, StringComparison.OrdinalIgnoreCase)", "SEL1002", DisplayName = "another comparison")]
-    [DataRow("Spec.Ensures((long r) => _name.Length == 3);", "_name.Length", "SEL1002", DisplayName = "length of a string")]
+    [DataRow("Spec.Ensures((long r) => _gate == other);", "_gate", "SEL1001", DisplayName = "field of type object compared with an object")]
+    [DataRow("Spec.Ensures((long r) => ReferenceEquals(_gate, other));", "_gate", "SEL1001", DisplayName = "field of type object as an object")]
+    [DataRow("Spec.Ensures((long r) => _name.Trim() == _title);", "_name.Trim()", "SEL1002", DisplayName = "another method of a string")]
     [DataRow("Spec.Ensures((long r) => _name + \"x\" == _title);", "_name + \"x\"", "SEL1001", DisplayName = "strings put together")]
     [DataRow("Spec.Ensures((long r) => _name.Equals(_title));", "_name.Equals(_title)", "SEL1002", DisplayName = "Equals of a string that can be null")]
     [DataRow("Spec.Ensures((long r) => _rate == null);", "_rate", "SEL1001", DisplayName = "Nullable outside the profile")]
@@ -401,6 +406,8 @@ public sealed class ObjectContractTests
     [DataRow("string.Equals(a, b)")]
     [DataRow("string.Equals(a, b, System.StringComparison.Ordinal)")]
     [DataRow("string.IsNullOrEmpty(a)")]
+    [DataRow("a != null && a.Length == 1")]
+    [DataRow("(a ?? \"xyz\").Length > (b ?? \"xy\").Length")]
     [DataRow("(a ?? \"x\") == b")]
     [DataRow("(a ?? b) == null")]
     [DataRow("(b == null ? a : \"\") == a")]
@@ -414,7 +421,7 @@ public sealed class ObjectContractTests
         {
             foreach (var b in new[] { null, "", "x", "y" })
             {
-                static object? Held(string? text) => text is null ? null : new IrObject(0, "System.String") { Fields = { [IrText.Field] = IrValue.Of(IrType.Int64, IrText.Number(text)) } };
+                static object? Held(string? text) => text is null ? null : new IrObject(0, "System.String") { Fields = { [IrText.Field] = IrValue.Of(IrType.Int64, IrText.Number(text)), [IrText.Length] = IrValue.Of(IrType.Int32, text.Length) } };
                 var arguments = new List<object?> { Held(a), Held(b) };
                 var expected = evaluated(a, b);
                 foreach (var returned in new[] { expected, !expected })
@@ -439,8 +446,9 @@ public sealed class ObjectContractTests
         var rule = StringRule("a == \"high\" || a == \"l\\u00f6w\"");
         CollectionAssert.AreEqual(new[] { "high", "l\u00f6w" }, IrText.In(rule).ToArray());
         StringAssert.Contains(IrJsonWriter.WriteRule(rule), "\"text\": \"l\\u00f6w\"");
-        // The first eight bytes of the SHA-256 of no byte are e3 b0 c4 42 98 fc 1c 14.
-        Assert.AreEqual(0x141CFC9842C4B0E3L, IrText.Number(""));
+        // The first six bytes of the SHA-256 of no byte are e3 b0 c4 42 98 fc.
+        Assert.AreEqual(0xFC9842C4B0E3L, IrText.Number(""));
+        Assert.AreEqual('\uffff', (char)(IrText.Number("\uffffa") >> 48), "The first character stands in front.");
         Assert.AreNotEqual(IrText.Number("a"), IrText.Number("\u6100"));
         Assert.IsFalse(IrText.Collide(["a", "b", "a"], IrText.Number));
         Assert.IsTrue(IrText.Collide(["a", "b"], _ => 1L));

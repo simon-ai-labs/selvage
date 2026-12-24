@@ -13,6 +13,7 @@ namespace Selvage.Frontend.Binding
         private IParameterSymbol? _result;
         private bool _ensures;
         private bool _old;
+        private bool _asksForNull;
 
         public ObjectTranslator(string rule, IrTarget target, IMethodSymbol method, System.Action<Diagnostic> report)
             : base(rule, target, report)
@@ -99,23 +100,26 @@ namespace Selvage.Frontend.Binding
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } same when ContractBinder.IsText(same.LeftOperand.Type) && ContractBinder.IsText(same.RightOperand.Type):
                     return EqualTexts(same.LeftOperand, same.RightOperand) is not { } texts ? null : same.OperatorKind == BinaryOperatorKind.Equals ? texts : Not(texts);
 
-                case IInvocationOperation { TargetMethod: { Name: "Equals", IsStatic: true, ContainingType: { SpecialType: SpecialType.System_String } } } call when IsOrdinal(call):
+                case IInvocationOperation call when IsCall(call, "Equals", SpecialType.System_String) && call.TargetMethod.IsStatic && IsOrdinal(call):
                     return EqualTexts(call.Arguments[0].Value, call.Arguments[1].Value);
 
-                case IInvocationOperation { TargetMethod: { Name: "IsNullOrEmpty", ContainingType: { SpecialType: SpecialType.System_String } } } call:
-                    return Text(call.Arguments[0].Value) is { } asked ? IrExpr.Cond(IrType.Bool, asked.IsNull, IrExpr.Bool(true), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, asked.Value, IrExpr.Literal(""))) : null;
+                case IInvocationOperation call when IsCall(call, "IsNullOrEmpty", SpecialType.System_String):
+                    return Text(call.Arguments[0].Value) is { } asked ? IrExpr.Cond(IrType.Bool, asked.IsNull, IrExpr.Bool(true), IsEmpty(asked)) : null;
 
-                case IInvocationOperation { TargetMethod: { Name: "ReferenceEquals", ContainingType: { SpecialType: SpecialType.System_Object } } } call:
+                case IPropertyReferenceOperation property when IsLength(property.Property):
+                    return Text(property.Instance!) is { } ruler ? ruler.Length : null;
+
+                case IInvocationOperation call when IsCall(call, "ReferenceEquals", SpecialType.System_Object):
                     return Compare(call.Arguments[0].Value, call.Arguments[1].Value, false);
 
-                case IPropertyReferenceOperation { Property: { Name: "HasValue" }, Instance: { } maybeEmpty } when ContractBinder.OptionalValue(maybeEmpty.Type) != null:
-                    return Optional(maybeEmpty) is { } known ? Not(known.IsNull) : null;
+                case IPropertyReferenceOperation property when property.Property.Name == "HasValue" && ContractBinder.OptionalValue(property.Instance?.Type) != null:
+                    return Optional(property.Instance!) is { } known ? Not(known.IsNull) : null;
 
-                case IPropertyReferenceOperation { Property: { Name: "Value" }, Instance: { } taken } when ContractBinder.OptionalValue(taken.Type) != null:
-                    return Optional(taken) is { } existing ? existing.Value : null;
+                case IPropertyReferenceOperation property when property.Property.Name == "Value" && ContractBinder.OptionalValue(property.Instance?.Type) != null:
+                    return Optional(property.Instance!) is { } existing ? existing.Value : null;
 
-                case IInvocationOperation { TargetMethod: { Name: "GetValueOrDefault" }, Instance: { } read } call when ContractBinder.OptionalValue(read.Type) is { } content:
-                    return Optional(read) is not { } maybe || (call.Arguments.Length == 0 ? Zero(content) : Translate(call.Arguments[0].Value)) is not { } otherwise
+                case IInvocationOperation call when call.TargetMethod.Name == "GetValueOrDefault" && ContractBinder.OptionalValue(call.Instance?.Type) is { } content:
+                    return Optional(call.Instance!) is not { } maybe || (call.Arguments.Length == 0 ? Zero(content) : Translate(call.Arguments[0].Value)) is not { } otherwise
                         ? null : IrExpr.Cond(maybe.Value.Type, maybe.IsNull, otherwise, maybe.Value);
 
                 case ICoalesceOperation choice when ContractBinder.OptionalValue(choice.Value.Type) != null && ContractBinder.MapType(choice.Type) != null:
@@ -241,17 +245,44 @@ namespace Selvage.Frontend.Binding
 
         /* Strings (ADR-21) */
 
-        /// <summary>Two strings are equal if both are null or both have the same number.</summary>
+        /// <summary>A string in a clause: whether it is null, and the number and the length of its text, which exist only if it is not.</summary>
+        private readonly struct TextExpr
+        {
+            public TextExpr(IrExpr isNull, IrExpr number, IrExpr length)
+            {
+                IsNull = isNull; Number = number; Length = length;
+            }
+
+            public IrExpr IsNull { get; }
+            public IrExpr Number { get; }
+            public IrExpr Length { get; }
+        }
+
+        private static IrExpr IsEmpty(TextExpr text) => IrExpr.Binary(IrOp.Eq, IrType.Bool, false, text.Length, IrExpr.Int32(0));
+
+        /// <summary>
+        /// Two strings that are not null are equal if they have the same length and, unless they are empty, the same number, as the described comparisons say it.
+        /// For the empty text the length alone decides.
+        /// </summary>
+        private static IrExpr SameText(TextExpr one, TextExpr other)
+        {
+            var literal = one.Number.Text ?? other.Number.Text;
+            var numbers = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, one.Number, other.Number);
+            return literal == "" ? IsEmpty(one.Number.Text is null ? one : other)
+                : IrExpr.Cond(IrType.Bool, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, one.Length, other.Length), literal != null ? numbers : IrExpr.Cond(IrType.Bool, IsEmpty(one), IrExpr.Bool(true), numbers), IrExpr.Bool(false));
+        }
+
+        /// <summary>Two strings are equal if both are null or both have the same text.</summary>
         private IrExpr? EqualTexts(IOperation left, IOperation right)
             => Text(left) is { } one && Text(right) is { } other
-                ? IrExpr.Cond(IrType.Bool, one.IsNull, other.IsNull, IrExpr.Cond(IrType.Bool, other.IsNull, IrExpr.Bool(false), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, one.Value, other.Value))) : null;
+                ? IrExpr.Cond(IrType.Bool, one.IsNull, other.IsNull, IrExpr.Cond(IrType.Bool, other.IsNull, IrExpr.Bool(false), SameText(one, other))) : null;
 
-        private OptionalExpr? Text(IOperation op)
+        private TextExpr? Text(IOperation op)
         {
             op = ContractBinder.Unwrap(op);
             if (op.ConstantValue is { HasValue: true, Value: var constant })
             {
-                return constant is string text ? new OptionalExpr(IrExpr.Bool(false), IrExpr.Literal(text)) : new OptionalExpr(IrExpr.Bool(true), IrExpr.Int64(0));
+                return constant is string text ? new TextExpr(IrExpr.Bool(false), IrExpr.Literal(text), IrExpr.Int32(text.Length)) : new TextExpr(IrExpr.Bool(true), IrExpr.Int64(0), IrExpr.Int32(0));
             }
 
             switch (op)
@@ -263,9 +294,14 @@ namespace Selvage.Frontend.Binding
                     return Text(choice.Value) is { } value && Text(choice.WhenNull) is { } otherwise ? Either(value.IsNull, otherwise, value) : null;
 
                 default:
-                    return PlaceOf(op) is { } place ? new OptionalExpr(Observe(IrObservation.IsNull(place)), Observe(IrObservation.Value(place.Then(IrText.Field), IrType.Int64))) : null;
+                    return PlaceOf(op) is { } place ? new TextExpr(Observe(IrObservation.IsNull(place)), Observe(IrObservation.Value(place.Then(IrText.Field), IrType.Int64)),
+                        IrExpr.Binary(IrOp.BitAnd, IrType.Int32, false, Observe(IrObservation.Value(place.Then(IrText.Length), IrType.Int32)), IrExpr.Int32(IrText.LengthMask))) : null;
             }
         }
+
+        private static bool IsCall(IInvocationOperation call, string name, SpecialType type) => call.TargetMethod.Name == name && call.TargetMethod.ContainingType.SpecialType == type;
+
+        private static bool IsLength(IPropertySymbol property) => property.Name == "Length" && ContractBinder.IsText(property.ContainingType);
 
         /// <summary>Whether <c>string.Equals</c> compares the texts as <c>==</c> does.</summary>
         internal static bool IsOrdinal(IInvocationOperation equals)
@@ -273,6 +309,9 @@ namespace Selvage.Frontend.Binding
 
         private static OptionalExpr Either(IrExpr condition, OptionalExpr first, OptionalExpr second)
             => new OptionalExpr(IrExpr.Cond(IrType.Bool, condition, first.IsNull, second.IsNull), IrExpr.Cond(first.Value.Type, condition, first.Value, second.Value));
+
+        private static TextExpr Either(IrExpr condition, TextExpr first, TextExpr second)
+            => new TextExpr(IrExpr.Cond(IrType.Bool, condition, first.IsNull, second.IsNull), IrExpr.Cond(IrType.Int64, condition, first.Number, second.Number), IrExpr.Cond(IrType.Int32, condition, first.Length, second.Length));
 
         /// <summary>The value in the type of another <c>Nullable</c>, if that keeps every value.</summary>
         private static IrExpr? Converted(IrExpr value, ITypeSymbol? from, ITypeSymbol to)
@@ -361,7 +400,10 @@ namespace Selvage.Frontend.Binding
                 return Text(left) is not { } text ? null : negate ? Not(text.IsNull) : text.IsNull;
             }
 
+            // About an object of no class of the assembly, such as the one a lock is taken on, a rule can ask whether it is there.
+            _asksForNull = IsNull(right);
             var first = PlaceOf(left);
+            _asksForNull = false;
             IrExpr? equal = null;
             if (IsNull(right))
             {
@@ -483,13 +525,15 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
+            var plain = _asksForNull && field.Type.SpecialType == SpecialType.System_Object;
+            _asksForNull = false;
             if (PlaceOf(owner) is not { } place)
             {
                 return null;
             }
 
             if (!ContractBinder.IsObject(field.ContainingType, _method.ContainingAssembly) || field.RefKind != RefKind.None || ContractBinder.IsStruct(field.Type, _method.ContainingAssembly)
-                || ContractBinder.Outside("", field.Type, _method, true) != null)
+                || (!plain && ContractBinder.Outside("", field.Type, _method, true) != null))
             {
                 Unsupported(op.Syntax, Describe(op) + " of type " + field.Type.ToDisplayString());
                 return null;

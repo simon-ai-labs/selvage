@@ -45,6 +45,9 @@ public sealed class ProgramModelTests
         public sealed class Slot { public string Text; public int? N; public Tone? T; public long? Wide { get; set; } public byte? Small; public bool? Flag; }
         public readonly record struct Money(long Cents, bool Net, Tone Tone) { public Money Plus(Money o) => new(checked(Cents + o.Cents), Net && o.Net, Tone); public bool Less(Money o) => Cents < o.Cents; public static Money Of(long c) => new(c, true, Tone.Mid); public Money Twice() => Plus(new Money(Cents, Net, Tone.Low)); }
         public readonly record struct Label(string Name, int Rank) { public bool Is(string name) => Name == name; public Label Up() => new(Name, unchecked(Rank + 1)); }
+        public class Res : IDisposable { public Cell Log; public int Id; public Res(Cell log, int id) { if (id < 0) throw new ArgumentException("id"); Log = log; Id = id; } public virtual void Dispose() { Log.A = unchecked(Log.A * 10 + Id); if (Id == 100) throw new InvalidOperationException(); } }
+        public sealed class Quiet : Res { public Quiet(Cell log) : base(log, 1) { } public override void Dispose() { Log.B = 5; } }
+        public class Oops : OverflowException { }
         public struct Open { public int A; public int? N; public Open(int a) { A = a; N = a > 3 ? a : null; } public int Sum() => unchecked(A + (N ?? 1)); }
         """;
 
@@ -88,6 +91,12 @@ public sealed class ProgramModelTests
             public static bool TextOwnOrdinal(int a, int b) => Word(a).Equals(Word(b), System.StringComparison.Ordinal);
             public static bool TextOwn(int a, int b) => Word(a).Equals(Word(b));
             public static bool TextEmpty(int a) => string.IsNullOrEmpty(Word(a));
+            static string Long(int a) => a switch { 0 => null, 1 => "", 2 => "low", 3 => "high", 4 => "lazy", 5 => "never", 6 => "often", 7 => "today", 8 => "\uffff\u0000", -1 => "now", -2 => "noon", _ => "nothing of these" };
+            public static int TextLength(int a) => Long(a).Length;
+            public static int TextFirst(int a) => Long(a)[0];
+            public static int TextThird(int a) => unchecked(Long(a)[2] * 3 + Long(a)[1]);
+            public static bool TextLengths(int a, int b) => Long(a)?.Length == Long(b)?.Length;
+            public static bool TextOfLong(int a, int b) => Long(a) == Long(b);
             public static bool TextNull(int a) => Word(a) == null;
             public static bool TextNotNull(int a) => Word(a) is not null;
             public static int TextSwitch(int a) => Word(a) switch { "two" => 2, "more" => 1, null => 0, _ => 9 };
@@ -137,10 +146,41 @@ public sealed class ProgramModelTests
             public static int Matched(int a) => Made(a) switch { null => -1, Last { Extra: 4 } l => l.Extra, Hides h and not Deep => h.Kind(), Sub s when s.A > 2 => s.A, var other => other.Twice };
             public static int As(int a) { var s = Made(a) as Sub; return s == null ? -1 : s.Extra; }
             public static int Cast(int a) { var c = Made(a); return c is Sub ? ((Sub)c).Extra : ((Cell)null)?.A ?? -1; }
+            static int Div(int a, int b) => checked(a / b + int.MaxValue - 5);
+            public static int CatchAll(int a, int b) { int x = 1; try { x = 2; x = Div(a, b); } catch { x = unchecked(x + 40); } return x; }
+            public static int CatchSome(int a, int b) { int x = 1; try { x = 2; x = Div(a, b); } catch (DivideByZeroException) { return x + 100; } catch (OverflowException) { x += 200; } return x; }
+            public static int CatchBase(int a, int b) { try { return Div(a, b); } catch (ArithmeticException) { return -1; } }
+            public static int CatchOther(int a, int b) { try { return Div(a, b); } catch (ArgumentException) { return -1; } catch (Oops) { return -2; } catch (SystemException) { return -3; } }
+            public static int CatchThrown(int a) { try { if (a > 3) throw new ArgumentOutOfRangeException(nameof(a)); if (a < 0) throw new InvalidOperationException("less"); return a; } catch (ArgumentException) { return 50; } catch (Exception) { return 60; } }
+            public static int CatchHeap(int a) { var c = new Cell(a, null); try { c.Add(5); c.B = 7; c.Add(int.MaxValue); c.B = 8; } catch (OverflowException) { return unchecked(c.A + (int)c.B); } return c.A; }
+            public static int CatchNull(int a) { Cell c = a > 3 ? null : new Cell(a, null); try { return c.A; } catch (NullReferenceException) { return -7; } }
+            public static int CatchNested(int a, int b) { int x = 0; try { try { x = Div(a, b); } catch (OverflowException) { x = 5; throw; } finally { x = unchecked(x * 3 + 1); } } catch (ArithmeticException) { x = unchecked(x + 1000); } return x; }
+            public static int CatchThenThrow(int a) { int x = 0; try { try { x = checked(a + 1); } catch (OverflowException) { x = 9; throw new InvalidOperationException(); } } catch (InvalidOperationException) { x++; } return x; }
+            public static int CatchLoop(int a) { int n = 0; for (int i = 0; i < 4; i++) { try { if (i == 2) continue; if (i == a) break; n = checked(n + a); } catch (OverflowException) { n = -1; } finally { n = unchecked(n + 10); } } return n; }
+            public static int FinallyReturn(int a) { var c = new Cell(a, null); int r = FinallyReturn(c); return unchecked(r + c.A); }
+            static int FinallyReturn(Cell c) { try { if (c.A > 5) return c.A; c.A = 3; } finally { c.A = unchecked(c.A + 1); } return 9; }
+            public static int FinallyThrows(int a) { int x = 0; try { x = checked(a + 1); } finally { x = 7 / a; } return x; }
+            public static int FinallyReplaces(int a) { int x = 0; try { try { x = checked(a + 1); } finally { if (a > 1000) throw new ArgumentException("late"); } } catch (ArgumentException) { return -1; } catch (OverflowException) { return -2; } return x; }
+            public static int FinallyNested(int a) { int x = 1; try { try { x = checked(a * 2); } finally { x = unchecked(x + 1); } } finally { x = unchecked(x * 5); } return x; }
+            public static int FinallyAlways(int a) { var c = new Cell(a, null); try { try { throw new ArgumentException(); } finally { c.A = unchecked(c.A + 1); } } catch (ArgumentException) { return c.A; } }
+            public static int Uses(int a) { var c = new Cell(1, null); using (var r = new Res(c, 2)) { c.A = checked(c.A + a); } return c.A; }
+            public static int UsesCaught(int a) { var c = new Cell(1, null); try { using var r = new Res(c, a); using var s = new Quiet(c); c.A = checked(c.A + a); } catch (OverflowException) { c.C = true; } catch (InvalidOperationException) { return -5; } return unchecked(c.A + (int)c.B + (c.C ? 1000 : 0)); }
+            public static int UsesNull(int a) { var c = new Cell(1, null); using (Res r = a > 3 ? null : new Res(c, a)) { c.A = 4; } return c.A; }
+            public static int Locks(int a) { var c = new Cell(a, null); lock (c) { c.A = checked(c.A + 1); } return c.A; }
+            public static int LocksCaught(int a) { var c = new Cell(a, null); try { lock (c) { lock (c.Next ?? c) { c.B = 3; c.A = checked(c.A + 1); } } } catch (OverflowException) { return (int)c.B; } return c.A; }
+            public static int LocksNull(int a) { Cell c = a > 3 ? null : new Cell(a, null); lock (c) { return c.A; } }
+            static bool Known(string s) => s == null || s == "two";
+            public static bool TextOrNull(bool b) => Known(b ? "x" : null);
+            public static bool NullOrText(bool b) => Known(b ? null : "two");
+            public static int LabelOrNull(int a, bool b) { var l = new Label(b ? "x" : null, a).Up(); return l.Is(null) ? 1 : l.Rank; }
             public static int Throws(int a) { if (a < 0) throw new ArgumentException("negative"); return a; }
         """;
 
     /// <summary>Methods from a small grammar; the same ones in every run.</summary>
+    private const string ManyTexts = """
+            public static int TextOfMany(int a) => Long(a) switch { "" => -1, "low" => 1, "high" => 2, "lazy" => 3, "never" => 4, "often" => 5, "today" => 6, "now" => 7, "noon" => 8, "\uffff\u0000" => 9, null => 10, _ => 0 };
+        """;
+
     private static string Generated(int count)
     {
         var random = new Random(20261222);
@@ -187,7 +227,7 @@ public sealed class ProgramModelTests
     private static byte[] Compile(string source, OptimizationLevel optimization)
     {
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "System.Linq.dll").Select(p => MetadataReference.CreateFromFile(p));
+            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "System.Linq.dll" or "System.Threading.dll").Select(p => MetadataReference.CreateFromFile(p));
         using var image = new MemoryStream();
         var result = CSharpCompilation.Create("Model" + optimization, [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization)).Emit(image);
@@ -270,7 +310,7 @@ public sealed class ProgramModelTests
             | .returned (some (.num (.i32 b))) _ => toString b.toInt
             | .returned (some (.num (.i64 b))) _ => toString b.toInt
             | .returned _ _ => "reference"
-            | .threw e => s!"threw {e.label}"
+            | .threw e _ => s!"threw {e.label}"
             | .stuck => "stuck"
             | .outOfFuel => "out of fuel"
 
@@ -287,7 +327,9 @@ public sealed class ProgramModelTests
     [DataRow(OptimizationLevel.Debug)]
     public async Task ProgramsEndInTheModelAsOnTheRuntime(OptimizationLevel optimization)
     {
-        var image = Compile($"{Classes}\npublic static class T\n{{\n{Methods}\n{Generated(40)}}}\n", optimization);
+        // Without optimization C# sorts many texts by a hash, which reads every character and stays outside (ADR-28).
+        var many = optimization == OptimizationLevel.Release ? ManyTexts : "";
+        var image = Compile($"{Classes}\npublic static class T\n{{\n{Methods}\n{many}\n{Generated(40)}}}\n", optimization);
         var methods = Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly);
         var lean = new StringBuilder(Prelude);
         var expected = new List<string>();
@@ -332,7 +374,7 @@ public sealed class ProgramModelTests
                       | .returned (some (.num (.i64 b))) _ => toString b.toInt
                       | .returned (some (.ref none)) _ => "null"
                       | .returned _ _ => "reference"
-                      | .threw e => s!"threw {e.label}"
+                      | .threw e _ => s!"threw {e.label}"
                       | .stuck => "stuck"
                       | .outOfFuel => "stuck"
                   -- Nothing is proven about a run that gets stuck, so it contradicts no runtime.
@@ -620,7 +662,7 @@ public sealed class ProgramModelTests
                   | .returned (some (.num (.i32 b))) _ => toString b.toInt
                   | .returned (some (.num (.i64 b))) _ => toString b.toInt
                   | .returned _ _ => "reference"
-                  | .threw e => s!"threw {e.label}"
+                  | .threw e _ => s!"threw {e.label}"
                   | .stuck => "stuck"
                   | .outOfFuel => "out of fuel"
 

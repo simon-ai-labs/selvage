@@ -29,6 +29,7 @@ def Code.isFree (c : Code) : Bool := c.instrs.all fun i => i.2.1.isFree
 
 def Res.within (u : World) : Res → Res
   | .returned v _ => .returned v u
+  | .threw e _ => .threw e u
   | r => r
 
 def Step.within (u : World) : Step → Step
@@ -65,6 +66,9 @@ theorem enter_free {p : Program} {t : Nat} {args : List Value} {f : Frame} (hp :
     · cases h
   · cases h
 
+theorem leave_free {c : Code} (pc t : Nat) (h : c.isFree = true) : (c.leave pc t).1.isFree = true := by
+  unfold Code.leave; split <;> exact h
+
 theorem exec_free {p : Program} (hp : p.codes.all (·.2.isFree) = true) (hx : p.image.externals.all (·.2.isFree) = true) {f : Frame} (hf : f.code.isFree = true) {i : Instr}
     (hi : i.isFree = true) (n : Nat) (w u : World) : exec p f u n i = (exec p f w n i).within u ∧ (exec p f w n i).isFree := by
   cases i <;> simp only [Instr.isFree, Bool.false_eq_true] at hi
@@ -85,7 +89,30 @@ theorem exec_free {p : Program} (hp : p.codes.all (·.2.isFree) = true) (hx : p.
   all_goals
     simp only [exec]
     repeat' split
-    all_goals first | exact ⟨rfl, hf⟩ | exact ⟨rfl, trivial⟩
+    all_goals first | exact ⟨rfl, leave_free _ _ hf⟩ | exact ⟨rfl, hf⟩ | exact ⟨rfl, trivial⟩
+
+theorem land_free {i : Image} {c c' : Code} {pc pc' : Nat} {e : Exn} {x : Bool} (hc : c.isFree = true) (h : c.land i pc e = .handler c' pc' x) :
+    c'.isFree = true := by
+  unfold Code.land at h
+  generalize c.regions = rs at h
+  induction rs with
+  | nil => cases h
+  | cons r rest ih =>
+    simp only [Code.land.go] at h
+    repeat' split at h
+    all_goals first | (cases h; exact hc) | exact ih h | cases h
+
+theorem handle_free {p : Program} {f : Frame} {go : Frame → World → Res} {u : World} (hf : f.code.isFree = true)
+    (h : ∀ g : Frame, g.code.isFree = true → ∀ w, go g u = (go g w).within u) (r : Res) :
+    f.handle p go (r.within u) = (f.handle p go r).within u := by
+  cases r with
+  | threw e w' =>
+    simp only [Res.within, Frame.handle]
+    split
+    · rename_i hl; exact h _ (land_free hf hl) w'
+    · rfl
+    · rfl
+  | _ => rfl
 
 theorem run_free {p : Program} (hp : p.codes.all (·.2.isFree) = true) (hx : p.image.externals.all (·.2.isFree) = true) (u : World) : ∀ (fuel : Nat) {f : Frame}, f.code.isFree = true →
     ∀ w, run p fuel f u = (run p fuel f w).within u
@@ -96,12 +123,13 @@ theorem run_free {p : Program} (hp : p.codes.all (·.2.isFree) = true) (hx : p.i
       split
       · exact ⟨rfl, trivial⟩
       · rename_i i n h; exact exec_free hp hx hf (fetch_free hf h) n w u
+    have handled := handle_free (p := p) (go := run p fuel) (u := u) hf (fun g hg w => run_free hp hx u fuel hg w)
     simp only [run, hstep.1]
     have hfree := hstep.2
     cases h : step p f w with
     | next f' w' => rw [h] at hfree; simp only [Step.within]; exact run_free hp hx u fuel hfree w'
     | all cs w' r => rw [h] at hfree; exact hfree.elim
-    | done r => rfl
+    | done r => exact handled r
     | call c w' r m =>
       rw [h] at hfree
       simp only [Step.within]
@@ -111,6 +139,7 @@ theorem run_free {p : Program} (hp : p.codes.all (·.2.isFree) = true) (hx : p.i
         simp only [Res.within]
         have : (r.push (m.or v)).code.isFree = true := by cases m.or v <;> exact hfree.2
         exact run_free hp hx u fuel this w''
+      | threw e w'' => exact handled (.threw e w'')
       | _ => rfl
 
 /-! ## What a precondition says about a parameter -/

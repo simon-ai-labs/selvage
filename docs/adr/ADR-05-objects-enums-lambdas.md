@@ -164,7 +164,7 @@ reproduced with Selvage.
   unchecked addition is now proven or refuted. Reasons in `SEL1101` name the method and the construct.
 - **Outside, and reported as such:**
   - types: structs except `Nullable<T>` ([ADR-20](ADR-20-nullable-values.md)) and those of the assembly that no code changes in place ([ADR-23](ADR-23-structs.md)), interfaces, generic classes, strings except comparing them ([ADR-21](ADR-21-strings-by-content.md)), collections and arrays except those of [ADR-10](ADR-10-arrays-and-loops.md) and [ADR-14](ADR-14-lists-comparers-any-order.md), floating point;
-  - control flow: loops and recursion outside `small-range`, except the comparison of two arrays or lists in ADR-10, ADR-14 and ADR-13 and loops with `Spec.Decreases` in the marked method as described in ADR-12 (open, `SEL3001` or `SEL4010`), exception handlers other than the `finally` of [ADR-24](ADR-24-finally.md), exceptions other than the twelve of ADR-12 as a result;
+  - control flow: loops and recursion outside `small-range`, except the comparison of two arrays or lists in ADR-10, ADR-14 and ADR-13 and loops with `Spec.Decreases` in the marked method as described in ADR-12 (open, `SEL3001` or `SEL4010`), exception filters and `fault` blocks ([ADR-26](ADR-26-protected-regions.md)), exceptions other than the twelve of ADR-12 as a result;
   - calls: into .NET itself (also `ArgumentNullException.ThrowIfNull`), except to make an exception that is thrown and the methods of ADR-14 and ADR-13;
     virtual calls on an object whose class is not fixed; explicit or covariant overrides; generic methods;
   - delegates: as parameters or in fields of a parameter, of another type than `Action`, `Func` or one of the assembly, or

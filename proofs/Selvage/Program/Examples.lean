@@ -52,7 +52,7 @@ def outcome : Res → String ⊕ Int
   | .returned (some (.num (.i32 b))) _ => .inr b.toInt
   | .returned (some (.num (.i64 b))) _ => .inr b.toInt
   | .returned _ _ => .inl "returned"
-  | .threw _ => .inl "threw"
+  | .threw _ _ => .inl "threw"
   | .stuck => .inl "stuck"
   | .outOfFuel => .inl "out of fuel"
 
@@ -593,23 +593,38 @@ def constant (known : Bool) : Image := { numbers [.int32] .int32 [0x22, 0x02, 0x
 example : start (constant true) [] [.num (.i32 5)] = .inr 12 := by decide +kernel
 example : start (constant false) [] [.num (.i32 5)] = .inl "stuck" := by decide +kernel
 
-/-! ## `finally` (ADR-24) -/
+/-! ## Protected regions (ADR-26) -/
 
 /-- `try { x = checked(a + 1); } finally { <last> } return x;` in a body of 32 bytes with one small clause, which starts at `start` and is of the given kind. -/
-def guarding (kind start : Nat) (last : List Nat) : Image := { numbers [.int32] .int32 [] with
+def guarding (kind start : Nat) (last : List Nat) (type : Nat := 0) : Image := { numbers [.int32] .int32 [] with
   methods := [⟨1, 9, true, false, [.int32], some .int32, 0x11000001, [.int32],
-    [0x1B, 0x30, 2, 0, 16, 0, 0, 0, 1, 0, 0, 0x11, 0x02, 0x17, 0xD6, 0x0A, 0xDE, 0x08] ++ last ++ [0xDC, 0x06, 0x2A,
-      0x01, 0x10, 0, 0, kind, 0, start, 0, 6 - start, 6, 0, 8, 0, 0, 0, 0]⟩] }
+    [0x1B, 0x30, 2, 0, 16, 0, 0, 0, 1, 0, 0, 0x11, 0x02, 0x17, 0xD6, 0x0A, 0xDE, 0x08] ++ last ++ [if kind = 0 then 0x00 else 0xDC, 0x06, 0x2A,
+      0x01, 0x10, 0, 0, kind, 0, start, 0, 6 - start, 6, 0, 8, type, 0, 0, 0]⟩]
+  caught := [(1, [.overflow, .other]), (2, [.overflow]), (3, [.divideByZero])] }
 /-- `x = 7 - x;`, then an instruction that does nothing. -/
 def changes : List Nat := [0x1D, 0x06, 0x59, 0x0A, 0x00, 0x00, 0x00]
 example : start (guarding 2 0 changes) [] [.num (.i32 2)] = .inr 4 := by decide +kernel
 example : start (guarding 2 0 changes) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
-/-- A `catch`, a `try` that is entered with a value on the stack, and a `finally` that can throw are not read. -/
+/-- A `finally` that divides by zero ends in that exception, whether or not there was one before. -/
+def divides : List Nat := [0x1D, 0x16, 0x5B, 0x0A, 0x00, 0x00, 0x00]
+example : start (guarding 2 0 divides) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+/-- `catch { x = 9; }`: for everything, for the exception that is raised, for another one, and for a type nothing is said about. -/
+def catches : List Nat := [0x26, 0x1F, 0x09, 0x0A, 0x00, 0x00, 0xDE]
+example : start (guarding 0 0 catches 1) [] [.num (.i32 2)] = .inr 3 := by decide +kernel
+example : start (guarding 0 0 catches 1) [] [.num (.i32 2147483647)] = .inr 9 := by decide +kernel
+example : start (guarding 0 0 catches 2) [] [.num (.i32 2147483647)] = .inr 9 := by decide +kernel
+example : start (guarding 0 0 catches 3) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+example : start (guarding 0 0 catches 4) [] [.num (.i32 2147483647)] = .inl "stuck" := by decide +kernel
 private def reads (i : Image) : Bool := match load i with | some p => p.valid | none => false
 example : reads (guarding 2 0 changes) = true := by decide +kernel
-example : reads (guarding 0 0 changes) = false := by decide +kernel
+example : reads (guarding 2 0 divides) = true := by decide +kernel
+/-- A filter, a `try` that is entered with a value on the stack, and a handler that runs over its end are not read. -/
+example : reads (guarding 1 0 changes) = false := by decide +kernel
 example : reads (guarding 2 1 changes) = false := by decide +kernel
-example : reads (guarding 2 0 [0x1D, 0x06, 0xDA, 0x0A, 0x00, 0x00, 0x00]) = false := by decide +kernel
-example : reads (guarding 2 0 [0x1D, 0x06, 0x5B, 0x0A, 0x00, 0x00, 0x00]) = false := by decide +kernel
+example : reads (guarding 0 0 changes 1) = false := by decide +kernel
+/-- `throw;` in a `catch` goes on with the exception. In a `finally` there is none to go on with, and a `catch` does not end like a `finally`. -/
+example : start (guarding 0 0 [0x26, 0xFE, 0x1A, 0x00, 0x00, 0x00, 0xDE] 1) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+example : reads (guarding 2 0 [0xFE, 0x1A, 0x00, 0x00, 0x00, 0x00, 0x00]) = false := by decide +kernel
+example : reads (guarding 0 0 [0x26, 0xDC, 0x00, 0x00, 0x00, 0x00, 0xDE] 1) = false := by decide +kernel
 
 end Selvage.Program.Examples
