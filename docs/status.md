@@ -17,6 +17,11 @@ the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: 
 with its input at its line; and the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`). The new rules are not in the approved lists yet. The end-to-end tests, the
 acceptance scripts and the coverage were left to the CI.
 
+**Access and initializers in the backend (issue 106, 2026-12-24), in no published version yet:** the decisions of both extractors about access, initializers and single flags of the
+metadata are now nine proven methods in `MetadataFlags`, so 104 rules in all ([ADR-16](adr/ADR-16-self-verification.md)). What is accepted and refused is meant to be unchanged; the tests show it, no proof does.
+Which layout of a type gives every field bytes of its own (issue 122) is one of the nine. The proof library and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the five projects with 104 of 104 rules proven by `Selvage.Build` `1.1.0`,
+wrong bodies of `OfNestedType`, `InitializesFirst` and `HasPlainLayout` refuted with inputs at their lines, and the unit tests (1059 of 1059 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`). The new rules are not in the approved lists yet. The end-to-end tests, the acceptance scripts and the coverage were left to the CI.
+
 **More rules about Selvage itself (2026-12-24), in no published version yet:** 19 more methods and getters of Selvage are proven, among them ones that compare or return strings, return a
 `Nullable<T>` or work with structs of the assembly, so 88 in all ([ADR-16](adr/ADR-16-self-verification.md)). Two more were tried and are not proven. The code of the methods, the proof library and the
 lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of now five projects with 88 of 88 rules proven by `Selvage.Build` `1.1.0`, and the unit tests (1042 of

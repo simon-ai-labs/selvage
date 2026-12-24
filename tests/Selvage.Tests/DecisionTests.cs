@@ -118,6 +118,60 @@ public sealed class DecisionTests
     [DataRow(-1, false)]
     public void AMethodTokenNamesARowOfItsTable(int token, bool method) => Assert.AreEqual(method, MethodFormat.IsMethodToken(token));
 
+    /// <summary>The numbers are those of ECMA-335 II.23.1.5, II.23.1.10 and II.23.1.15, in the order of the three bits.</summary>
+    [TestMethod]
+    public void AccessBitsMeanWhatTheStandardSays()
+    {
+        const AccessScope all = AccessScope.Assembly, derived = AccessScope.Derived, own = AccessScope.Type;
+        // CompilerControlled, Private, FamANDAssem, Assem, Family, FamORAssem, Public.
+        CollectionAssert.AreEqual(new[] { all, own, derived, all, derived, all, all }, Enumerable.Range(0, 7).Select(MetadataFlags.OfMember).ToArray());
+        // NotPublic, Public, then nested: Public, Private, Family, Assembly, FamANDAssem, FamORAssem.
+        CollectionAssert.AreEqual(new[] { all, all, all, own, derived, all, derived, all }, Enumerable.Range(0, 8).Select(MetadataFlags.OfNestedType).ToArray());
+        Assert.AreEqual(own, MetadataFlags.OfMember(~7 | 1), "The other bits do not count.");
+        Assert.AreEqual(own, MetadataFlags.OfNestedType(~7 | 3), "The other bits do not count.");
+    }
+
+    [TestMethod]
+    [DataRow(AccessScope.Assembly, false, false, true)]
+    [DataRow(AccessScope.Derived, true, false, true)]
+    [DataRow(AccessScope.Derived, false, true, true)]
+    [DataRow(AccessScope.Derived, false, false, false)]
+    [DataRow(AccessScope.Type, true, false, true)]
+    [DataRow(AccessScope.Type, false, true, false, DisplayName = "a derived type does not reach a private member")]
+    [DataRow((AccessScope)99, false, true, false, DisplayName = "a scope without a name gives nothing")]
+    public void AScopeAdmitsItsTypes(AccessScope scope, bool same, bool derives, bool reaches) => Assert.AreEqual(reaches, MetadataFlags.Reaches(scope, same, derives));
+
+    [TestMethod]
+    public void OnlyInstructionsWithAFieldOrAMethodUseAMember()
+        => CollectionAssert.AreEquivalent(
+            new[] { ProgramOp.Ldfld, ProgramOp.Stfld, ProgramOp.Ldflda, ProgramOp.Ldsfld, ProgramOp.Stsfld, ProgramOp.Newobj, ProgramOp.Call, ProgramOp.Callvirt, ProgramOp.Ldftn },
+            Enum.GetValues<ProgramOp>().Where(MetadataFlags.UsesMember).ToArray());
+
+    [TestMethod]
+    [DataRow(0x00000001, false, true)]
+    [DataRow(0x00100001, false, false, DisplayName = "beforefieldinit")]
+    [DataRow(0x00100000, true, true, DisplayName = "the module runs it all the same")]
+    public void AnInitializerRunsFirstUnlessOnlyFieldsNeedIt(int attributes, bool isModule, bool first) => Assert.AreEqual(first, MetadataFlags.InitializesFirst(attributes, isModule));
+
+    [TestMethod]
+    public void FlagsOfTypesMethodsAndFieldsAreTold()
+    {
+        // 0x18 is the extended layout of .NET 11, with which the fields of a struct can share their bytes.
+        CollectionAssert.AreEqual(new[] { true, true, false, false }, new[] { 0x00, 0x08, 0x10, 0x18 }.Select(MetadataFlags.HasPlainLayout).ToArray());
+        Assert.IsTrue(MetadataFlags.IsOverridable(0x46, isSealed: false));
+        Assert.IsFalse(MetadataFlags.IsOverridable(0x46, isSealed: true));
+        Assert.IsFalse(MetadataFlags.IsOverridable(0x66, isSealed: false), "final");
+        Assert.IsFalse(MetadataFlags.IsOverridable(0x56, isSealed: false), "static");
+        Assert.IsFalse(MetadataFlags.IsOverridable(0x06, isSealed: false), "not virtual");
+        Assert.IsTrue(MetadataFlags.IsPublicVirtual(0x1E6));
+        Assert.IsFalse(MetadataFlags.IsPublicVirtual(0x1E1), "private");
+        Assert.IsFalse(MetadataFlags.IsPublicVirtual(0x06), "not virtual");
+        Assert.IsTrue(MetadataFlags.IsStaticReadonly(0x36));
+        Assert.IsFalse(MetadataFlags.IsStaticReadonly(0x16), "not readonly");
+        Assert.IsFalse(MetadataFlags.IsStaticReadonly(0x26), "not static");
+        Assert.IsFalse(MetadataFlags.IsStaticReadonly(0x136), "with data in the file");
+    }
+
     [TestMethod]
     [DataRow(true, false, 0, ToolOutcome.Ok)]
     [DataRow(true, false, 1, ToolOutcome.Failed)]
