@@ -21,8 +21,11 @@ would have to reason about sequences. But most rules only name the text they exp
 6. **A clause may join strings too:** `+`, interpolation whose holes are strings without alignment and format, and `string.Concat`, over parameters, fields, the result, `Spec.Old`, constants, `a ?? b` and conditionals. It reads the text with the same function in Lean as the code.
    Because the steps matter, the frontend names them as the C# compiler does: nested `+` and interpolation become one row from the left, neighbouring constants become one, and constants that are null or empty are left out; if one part is left, it is `a ?? ""`.
    The arguments of a `string.Concat` that stands alone stay as they are written. A clause may have more than four parts.
-7. **Null and empty parts are no paths.** A join is one term of the symbolic run. `sel_joins` takes the cases of an empty part only where the proof needs them. What would hold if two strings were the same object is dropped there, unless the path says that they are.
-8. **Before a `throw` nothing changes.** A join that only makes the message of an exception does not ask for a description of strings.
+7. **A clause that throws in C# is violated.** A joined text is never null, but `r != o.Name + "x"` still throws for a null `o`, whatever `r` is. The question whether a joined text is null therefore reads the text. The same holds since this change for a `Nullable` that a
+   clause makes of a quotient, checked arithmetic or a field, for both sides of an operator on two of them, for the argument of `GetValueOrDefault`, and for `Value` and `Length` of a `null` the clause itself writes; before, such a clause could be proven although it throws. An operator
+   or a conversion that the user has written is refused (`SEL1001`), also with `null` as its operand.
+8. **Null and empty parts are no paths.** A join is one term of the symbolic run. `sel_joins` takes the cases of an empty part only where the proof needs them. What would hold if two strings were the same object is dropped there, unless the path says that they are.
+9. **Before a `throw` nothing changes.** A join that only makes the message of an exception does not ask for a description of strings.
 
 ### That a precondition can be met
 
@@ -44,4 +47,4 @@ If the search finds no input that meets the precondition, the rule ends in `SEL1
 
 The soundness proof of the execution covers the new instructions like all others (`Texts.lean`). That `string.Concat` does what [String.Manipulation.cs](https://github.com/dotnet/runtime/blob/v11.0.0/src/libraries/System.Private.CoreLib/src/System/String.Manipulation.cs) of .NET 11.0.0 says is assumption A29.
 `ProgramModelTests` joins null, the empty text, one character and a surrogate pair in all combinations of two, three and four parts, in the model and on the .NET runtime, compiled with and without optimization, and compares the texts, the lengths and the first characters. `JoinedTextTests`
-proves clauses that write the same text as the code in 18 ways, and shows what stays open in both directions. `Examples.lean` shows starts and lists of texts that Lean refuses. `samples/Programs/Names.cs` has three methods, proven, and with one defect each refuted.
+proves clauses that write the same text as the code in 18 ways, shows what stays open in both directions, and that no clause that throws is proven. `Examples.lean` shows starts and lists of texts that Lean refuses. `samples/Programs/Names.cs` has three methods, proven, and with one defect each refuted.

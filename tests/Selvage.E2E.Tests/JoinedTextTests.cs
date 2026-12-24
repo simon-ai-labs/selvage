@@ -8,13 +8,15 @@ namespace Selvage.E2E.Tests;
 public sealed class JoinedTextTests
 {
     /// <summary>Verifies a class of static methods and returns the result of each by its name.</summary>
-    private static async Task<(Dictionary<string, RuleResult> Results, CliResult Run)> VerifyAsync(IEnumerable<string> methods)
+    private static async Task<(Dictionary<string, RuleResult> Results, CliResult Run)> VerifyAsync(IEnumerable<string> methods, string types = "")
     {
         var fixture = Fixture.Create("Texts", $$"""
             using System;
             using Selvage;
 
             namespace Texts;
+
+            {{types}}
 
             public static class T
             {
@@ -77,6 +79,48 @@ public sealed class JoinedTextTests
         Assert.AreEqual(ResultStatus.Refuted, results["Zero"].Status);
         Assert.AreEqual(ResultStatus.Unknown, results["NotZero"].Status);
         Assert.AreEqual(Codes.EmptyDomain, results["Never"].Code);
+    }
+
+    /// <summary>A clause that throws in C# is violated, also where its outcome does not depend on the part that throws.</summary>
+    [TestMethod]
+    public async Task ClauseThatThrowsInCSharpIsNeverProven()
+    {
+        string[] throwing =
+        [
+            "string? Unequal(Box? o) { Spec.Ensures((string? r) => r != o!.Name + \"x\"); return null; }",
+            "string? NotNull(string? a, Box? o) { Spec.Ensures((string? r) => (o!.Name + \"x\") != null); return a; }",
+            "string? Coalesced(string? a, Box? o) { Spec.Ensures((string? r) => ((o!.Name + \"x\") ?? a) != null); return a; }",
+            "bool Called(string? a, Box? o) { Spec.Requires(a == null); Spec.Ensures((bool r) => r == string.Equals(o!.Name + \"x\", a)); return false; }",
+            "bool NullLength(string? a) { Spec.Ensures((bool r) => r == ((a ?? null)!.Length == 0)); return string.IsNullOrEmpty(a); }",
+            "int? Quotient(int x) { Spec.Ensures((int? r) => r != 10 / x); return null; }",
+            "int? Field(Box? o) { Spec.Ensures((int? r) => r != o!.N); return null; }",
+            "int? Both(int? a, int? b) { Spec.Ensures((int? r) => r != a / b); return null; }",
+            "bool Less(int? a, int x) { Spec.Requires(a == null); Spec.Ensures((bool r) => r == (a < 10 / x)); return false; }",
+            "int Otherwise(int? a, int x) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.GetValueOrDefault(10 / x)); return a!.Value; }",
+            "bool NullValue(int? x) { Spec.Ensures((bool r) => r == (((int?)null).Value == 0)); return true; }",
+        ];
+        string[] impossible =
+        [
+            "bool Joined(string? a, Box? o) { Spec.Requires(o == null && a == null); Spec.Requires(a != o!.Name + \"x\"); Spec.Ensures((bool r) => r); return true; }",
+            "bool Divided(int? a, int x) { Spec.Requires(x == 0 && a != 10 / x); Spec.Ensures((bool r) => r); return true; }",
+        ];
+        string[] right =
+        [
+            "string? Guarded(string? a, Box? o) { Spec.Ensures((string? r) => o == null || r == a + o.Name); return o == null ? null : a + o.Name; }",
+            "int? Sum(int? a, int? b) { Spec.Requires(a < 100 && b < 100 && a > 0 && b > 0); Spec.Ensures((int? r) => r == checked(a + b)); return a + b; }",
+            "int? Divide(int a, int x) { Spec.Requires(x > 0); Spec.Ensures((int? r) => r == a / x); return a / x; }",
+            "bool Surrogate(string? a) { Spec.Requires(a == \"\\uD800\"); Spec.Ensures((bool r) => r); return a == \"\\uD800\"; }",
+            "string? Hidden(Derived d) { Spec.Requires(d != null); Spec.Ensures((string? r) => r == d.Base + d.Name); return ((Box)d).Name + d.Name; }",
+        ];
+
+        var (results, run) = await VerifyAsync([.. throwing, .. impossible, .. right],
+            "public class Box { public string? Name; public int N; public string? Base { get => Name; } } public sealed class Derived : Box { public new string? Name; }");
+
+        string Name(string method) => method[(method[..method.IndexOf('(', StringComparison.Ordinal)].LastIndexOf(' ') + 1)..method.IndexOf('(', StringComparison.Ordinal)];
+        Assert.HasCount(throwing.Length + impossible.Length + right.Length, results);
+        Assert.IsTrue(throwing.All(m => results[Name(m)].Status == ResultStatus.Refuted), run.ToString());
+        Assert.IsTrue(impossible.All(m => results[Name(m)].Code == Codes.EmptyDomain), run.ToString());
+        Assert.IsTrue(right.All(m => results[Name(m)].Status == ResultStatus.Proven), run.ToString());
     }
 
     [TestMethod]

@@ -524,6 +524,24 @@ public sealed class ObjectContractTests
         Assert.AreNotEqual(IrJoined.Of(null).GetHashCode(), IrJoined.Of("x").GetHashCode());
     }
 
+    /// <summary>An operator or a conversion of the user is code of its own, also where its operand is null.</summary>
+    [TestMethod]
+    [DataRow("(Own?)null + a == b", "(Own?)null + a", DisplayName = "an operator with null in front")]
+    [DataRow("$\"<{a + Own.None}>\" == b", "a + Own.None", DisplayName = "an operator in a hole")]
+    [DataRow("(Own)(string?)null == null", "(Own)(string?)null", DisplayName = "a conversion of null")]
+    [DataRow("(int?)(Own?)null == null", "(int?)(Own?)null", DisplayName = "a conversion of null to a Nullable")]
+    public void OperatorOfTheUserIsNoJoinAndItsConversionOfNullIsNotNull(string condition, string at)
+    {
+        var compilation = TestSources.Compile("#nullable enable\npublic sealed class Own { public const Own? None = null; public static string operator +(Own? p, string? s) => \"z\"; public static string operator +(string? s, Own? p) => \"z\"; "
+            + "public static explicit operator Own(string? s) => new Own(); public static explicit operator int?(Own? o) => 5; } "
+            + "public static class T { [Selvage.Verify] public static bool M(string? a, string? b) { Selvage.Spec.Ensures((bool r) => r == (" + condition + ")); return true; } }");
+        var result = ContractBinder.Bind(compilation);
+        Assert.IsEmpty(result.Rules);
+        var diagnostic = result.Diagnostics.Single();
+        Assert.AreEqual("SEL1001", diagnostic.Id, diagnostic.ToString());
+        Assert.AreEqual(at, compilation.SyntaxTrees.Single().ToString().Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length));
+    }
+
     [TestMethod]
     public void OnlyStringsAreJoined()
     {

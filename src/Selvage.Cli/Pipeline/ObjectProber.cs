@@ -17,10 +17,41 @@ public static class ObjectProber
 
     /// <summary>One input: all objects, and the arguments with <c>this</c> first.</summary>
     /// <remarks>The object of a string holds a number (ADR-21); <paramref name="Texts"/> says which text it stands for.</remarks>
-    public sealed record Input(List<Cell> Objects, List<string> Arguments, List<string>? Asked = null, Dictionary<string, string>? Texts = null);
+    public sealed record Input(List<Cell> Objects, List<string> Arguments, List<string>? Asked = null, [property: JsonConverter(typeof(AnyTexts))] Dictionary<string, string>? Texts = null);
 
     /// <summary>One execution. Without <paramref name="Threw"/> the method returned; <paramref name="Built"/> is false if a class of the input has no objects.</summary>
-    public sealed record Output(bool Built, string? Threw, string Result, List<Cell> Objects, Dictionary<string, string>? Texts = null);
+    public sealed record Output(bool Built, string? Threw, string Result, List<Cell> Objects, [property: JsonConverter(typeof(AnyTexts))] Dictionary<string, string>? Texts = null);
+
+    /// <summary>Texts between the two processes. JSON has no unpaired surrogates and would replace them, so such a text goes as a list of its code units.</summary>
+    internal sealed class AnyTexts : JsonConverter<Dictionary<string, string>>
+    {
+        public override Dictionary<string, string> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => JsonNode.Parse(ref reader)!.AsObject().ToDictionary(t => t.Key, t => t.Value is JsonArray units ? string.Concat(units.Select(u => (char)u!.GetValue<int>())) : t.Value!.GetValue<string>(), StringComparer.Ordinal);
+
+        public override void Write(Utf8JsonWriter writer, Dictionary<string, string> value, JsonSerializerOptions options)
+        {
+            writer.WriteStartObject();
+            foreach (var (number, text) in value)
+            {
+                writer.WritePropertyName(number);
+                if (System.Text.Encoding.Unicode.GetString(System.Text.Encoding.Unicode.GetBytes(text)) == text)
+                {
+                    writer.WriteStringValue(text);
+                    continue;
+                }
+
+                writer.WriteStartArray();
+                foreach (var unit in text)
+                {
+                    writer.WriteNumberValue(unit);
+                }
+
+                writer.WriteEndArray();
+            }
+
+            writer.WriteEndObject();
+        }
+    }
 
     /* The child process */
 
@@ -297,7 +328,9 @@ public static class ObjectProber
                     foreach (var f in image.Fields.Where(f => (type.Bases.Contains(f.Owner) || derived.Exists(d => d.Bases.Contains(f.Owner))) && f.Kind.Shape != ProgramShape.Other && (f.Owner != ProgramStrings.Class || f.Token == ProgramStrings.Field)))
                     {
                         var name = FieldName(f);
-                        slot.Fields.Add(Add(path + "." + Display(name), f.Kind, name, f.Owner, depth + 1, below.Where(p => p.Fields.Count > depth && p.Fields[depth].Equals(name)).ToList()));
+                        // A field can hide one of a base class with the same name.
+                        var at = path + "." + Display(name);
+                        slot.Fields.Add(Add(slot.Fields.Exists(s => s.Path == at) ? $"{at} ({name.DeclaringType})" : at, f.Kind, name, f.Owner, depth + 1, below.Where(p => p.Fields.Count > depth && p.Fields[depth].Equals(name)).ToList()));
                     }
 
                     break;

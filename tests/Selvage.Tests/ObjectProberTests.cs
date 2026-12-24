@@ -406,6 +406,17 @@ public sealed class ObjectProberTests
     }
 
     [TestMethod]
+    public void TextsReachTheOtherProcessUnchanged()
+    {
+        var texts = new Dictionary<string, string> { ["1"] = "", ["2"] = "\ud800", ["3"] = "a\udc00\ud800", ["4"] = "\ud83d\ude00\"\0" };
+        var input = JsonSerializer.Deserialize<ObjectProber.Input>(JsonSerializer.Serialize(new ObjectProber.Input([], [], null, texts)))!;
+        CollectionAssert.AreEqual(texts.ToList(), input.Texts!.ToList(), "Also with a surrogate that stands alone.");
+        var output = JsonSerializer.Deserialize<ObjectProber.Output>(JsonSerializer.Serialize(new ObjectProber.Output(true, null, "", [], texts)))!;
+        CollectionAssert.AreEqual(texts.ToList(), output.Texts!.ToList());
+        Assert.IsNull(JsonSerializer.Deserialize<ObjectProber.Input>(JsonSerializer.Serialize(new ObjectProber.Input([], [])))!.Texts);
+    }
+
+    [TestMethod]
     public void JoinedTextsAreTriedWithThePiecesOfTheTextsOfTheRule()
     {
         // Requires(text + "-" + text == "ab-ab"); the texts of the rule alone do not meet it.
