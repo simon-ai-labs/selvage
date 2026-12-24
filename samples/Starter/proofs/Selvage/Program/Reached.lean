@@ -43,7 +43,52 @@ elab "sel_reach " fuel:num cases:(" cases")? : tactic => withMainContext do
     let hvc ← byKernel (← mkEq (← mkAppM ``conditions #[← mkAppM ``Contract.returning #[c], ← mkAppM ``Program.without #[program, method, offset], n]) vc) vc
     replaceMainGoal (← goal.apply (← mkAppOptM ``neverReached #[c, body, program, method, offset, n, vc, hload, hvc]))
 
-macro "sel_unreached " fuel:num : tactic => `(tactic| (sel_reach $fuel; intro E; sel_terms))
+macro "sel_unreached " fuel:num : tactic => `(tactic| (sel_reach $fuel; intro E; sel_all_terms))
 macro "sel_unreached_cases " fuel:num : tactic => `(tactic| (sel_reach $fuel cases; decide +kernel))
+
+/-! ## Which instructions to ask about
+
+Where a run with an admitted input gets, there is nothing to prove, and looking for the proof is what takes time. What follows only
+leaves out questions: a mistake here can hide a hint, never cause one. -/
+
+/-- Like `run`, and collects the positions in `method` the run gets to. -/
+private def visit (p : Program) (method : Nat) : Nat → Frame → World → StateM (List Nat) Res
+  | 0, _, _ => return .outOfFuel
+  | fuel + 1, f, w => do
+    if f.method.token = method then modify fun seen => if seen.contains f.pc then seen else f.pc :: seen
+    match step p f w with
+    | .next f' w' => visit p method fuel f' w'
+    | .call callee w' resume made => match ← visit p method fuel callee w' with
+      | .returned v w'' => visit p method fuel (resume.push (made.or v)) w''
+      | r => return r
+    | .all _ _ _ => return .stuck
+    | .done r => return r
+
+/-- An argument as the search writes it. -/
+private def argument (k : Kind) (text : String) : Option Value := do
+  match k with
+  | .bool => return .num (.i32 (if text = "true" then 1 else 0))
+  | .int32 => return .num (.i32 (BitVec.ofInt 32 (← text.toInt?)))
+  | .int64 => return .num (.i64 (BitVec.ofInt 64 (← text.toInt?)))
+  | .num t => return .num (bits t.wide (← text.toInt?))
+  | _ => none
+
+/-- `sel_never method fuel "inputs" offsets` states and proves `unreached<offset>` for the offsets that no run with these inputs gets to. The
+    inputs are separated by `;`, their arguments by a space. -/
+elab "sel_never " method:num ppSpace fuel:num ppSpace inputs:str each:(" cases")? " [" offsets:num,* "]" : command => do
+  let some p := load (← Command.liftTermElabM do readValue (← Term.elabTerm (mkIdent `Extracted.body) none)) | throwError "the body does not decode"
+  let kinds := ((p.image.method p.image.entry).map (·.params)).getD []
+  let mut left := offsets.getElems.toList
+  for input in inputs.getString.splitOn ";" do
+    if left.isEmpty then break
+    let words := (input.splitOn " ").filter (· ≠ "")
+    let some args := (kinds.zip words).mapM fun (k, word) => argument k word | break
+    let some frame := enter p p.image.entry args | break
+    let (_, seen) := (visit p method.getNat fuel.getNat frame ⟨[], fun _ => .ref none⟩).run []
+    left := left.filter fun o => !seen.contains o.getNat
+  for offset in left do
+    let name := mkIdent (.mkSimple s!"unreached{offset.getNat}")
+    let proof ← if each.isSome then `(tactic| sel_unreached_cases $fuel) else `(tactic| sel_unreached $fuel)
+    Command.elabCommand (← `(theorem $name : NeverReached $(mkIdent `contract) $(mkIdent `Extracted.body) $method $offset := by $proof:tactic))
 
 end Selvage.Program

@@ -63,4 +63,27 @@ public sealed class HintsTests
 
     [TestMethod]
     public void WithoutAReadableDllThereAreNoPlaces() => Assert.IsNull(Hints.Places(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), 0x06000001)(0));
+
+    private const string Hull = "import Selvage.Program\nnamespace SelvageGenerated.R\ntheorem required : x := by\n  sel_program 9\n";
+
+    [TestMethod]
+    public void QuestionsNameTheInputsAndEveryBlock()
+    {
+        var text = Hints.Questions(Hull, "R", 7, [2, 5], 9, cases: false, [["1", "true"], ["-3", "false"]]);
+        StringAssert.Contains(text, "\nsel_never 7 9 \"1 true;-3 false\" [2, 5]\nend SelvageGenerated.R\n");
+        StringAssert.Contains(text, "#print axioms SelvageGenerated.R.unreached5\n");
+        Assert.IsFalse(text.Contains("theorem required", StringComparison.Ordinal), "The proof of the rule is not made again.");
+        StringAssert.Contains(Hints.Questions(Hull, "R", 7, [2], 9, cases: true, []), "\nsel_never 7 9 \"\" cases [2]\n");
+    }
+
+    [TestMethod]
+    [DataRow(256, "0;1;2;", "254;255\"", DisplayName = "as many as are run")]
+    [DataRow(512, "0;2;4;", "508;510\"", DisplayName = "twice as many: every second one")]
+    public void ManyInputsAreTakenEvenly(int count, string first, string last)
+    {
+        var text = Hints.Questions(Hull, "R", 7, [2], 9, cases: false, Enumerable.Range(0, count).Select(i => (IReadOnlyList<string>)[i.ToString(System.Globalization.CultureInfo.InvariantCulture)]).ToList());
+        StringAssert.Contains(text, "\"" + first);
+        StringAssert.Contains(text, last);
+        Assert.AreEqual(255, text.Count(c => c == ';'));
+    }
 }

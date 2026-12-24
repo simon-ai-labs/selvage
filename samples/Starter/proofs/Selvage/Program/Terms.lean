@@ -1,4 +1,7 @@
-import Lean
+import Lean.Elab.Command
+import Lean.Elab.Deriving.ToExpr
+import Lean.Elab.Tactic.Omega
+import Lean.Meta.Tactic.Generalize
 import Selvage.Program.Rule
 import Selvage.Program.Bits
 

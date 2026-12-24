@@ -61,4 +61,33 @@ public sealed class HintTests
         Assert.AreEqual(0, reached.ExitCode, reached.ToString());
         Assert.IsFalse(reached.Out.Contains("(12,13)", StringComparison.Ordinal), reached.Out);
     }
+
+    [TestMethod]
+    public async Task RulesSideBySideGiveTheSameAsOneAfterTheOther()
+    {
+        // Two proven rules with hints, and between them in the catalog one that is refuted.
+        var source = Source("amount > 0L && amount < 1000L").Replace("return month > 3 ? 2 : 1;", """
+            return month > 3 ? 2 : 1;
+                }
+
+                [Verify]
+                public static int Half(int month)
+                {
+                    Spec.Requires(month >= 1 && month <= 12);
+                    Spec.Ensures((int r) => r >= 1 && r <= 2);
+                    return month > 6 ? 3 : 1;
+            """, StringComparison.Ordinal);
+        var fixture = Fixture.Create("Fees", source);
+        async Task<string> Run(string workers, string name)
+        {
+            var run = await Cli.RunAsync(new Dictionary<string, string?> { ["LEAN_NUM_THREADS"] = workers }, fixture.Args("verify", fixture.NewOut(name)));
+            Assert.AreEqual(2, run.ExitCode, run.ToString());
+            return run.Out.Replace(name, "", StringComparison.Ordinal);
+        }
+
+        var single = await Run("1", "single");
+        StringAssert.Contains(single, "SEL2001");
+        StringAssert.Contains(single, "SEL5001");
+        Assert.AreEqual(single, await Run("3", "beside"));
+    }
 }
