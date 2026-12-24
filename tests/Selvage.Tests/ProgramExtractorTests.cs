@@ -1030,6 +1030,7 @@ public sealed class ProgramExtractorTests
         public class Limits1 { void X<U>() where U : Shared { } } public class Limits2 { static void X<U, V>() where U : Pair2, IEquatable<U> where V : U { } } public class Pair2 { }
         public class Wide1 { public virtual object X() => null; } public class Narrow1 : Wide1 { public override Shared X() => null; } public class Narrow2 : Wide1 { public override Pair2 X() => null; }
         public record First(int A); public sealed record Second(int A, int B) : First(A);
+        public class Calls { [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); } public class Imports { [DllImport("x")] static extern void X(); extern void Y(); [MethodImpl(MethodImplOptions.Synchronized)] void Z() { } }
         public delegate int Of(Mixed m); [StructLayout(LayoutKind.Sequential, Size = 64)] public class Sized { public int V; }
         """;
 
@@ -1047,7 +1048,7 @@ public sealed class ProgramExtractorTests
     [DataRow("static readonly object G = new OfHuge();", "Huge, a type that may not load", DisplayName = "a size of a gigabyte")]
     [DataRow("static readonly object G = new OfMany();", "Many, a type that may not load", DisplayName = "an inline array")]
     [DataRow("static readonly object G = new OfS4();", "OfS4, a type that may not load", DisplayName = "structs in structs in structs")]
-    [DataRow("static readonly object G = new Endless();", "a generic type of the assembly, a function pointer or an array with too many dimensions, which may not load", DisplayName = "an endless generic type")]
+    [DataRow("static readonly object G = new Endless();", "a generic type of the assembly, a type of a library outside of .NET, a function pointer or an array with too many dimensions, which may not load", DisplayName = "an endless generic type")]
     [DataRow("static readonly object G = new List<Shared>();", "List`1::.ctor", DisplayName = "in a list")]
     [DataRow("static readonly object G = new List<Shared[]>();", "List`1::.ctor", DisplayName = "in an array in a list")]
     [DataRow("static readonly object G = new List<A<int>>();", "List`1::.ctor", DisplayName = "an endless generic type in a list")]
@@ -1068,6 +1069,8 @@ public sealed class ProgramExtractorTests
     [DataRow("static readonly object G = new Limits2();", null, DisplayName = "a constraint that names the parameters")]
     [DataRow("static readonly object G = new Narrow1();", "Shared, a type that may not load", DisplayName = "a covariant result")]
     [DataRow("static readonly object G = new Narrow2(); static readonly First H = new Second(1, 2);", null, DisplayName = "covariant results that load")]
+    [DataRow("static readonly object G = new Calls();", "Calls, a type that may not load", DisplayName = "a generic method of the runtime")]
+    [DataRow("static readonly object G = new Imports();", null, DisplayName = "imported and synchronized methods")]
     [DataRow("static Mixed G;", "Mixed, a type that may not load", DisplayName = "in a static field nobody sets")]
     [DataRow("static Huge? G;", "its type needs a type that may be too large to load", DisplayName = "in a nullable static field")]
     [DataRow("static readonly object G = new Ends();", "Ends has a finalizer, which runs at some time", DisplayName = "a finalizer")]
@@ -1115,6 +1118,41 @@ public sealed class ProgramExtractorTests
         {
             StringAssert.Contains(unsupported, reason);
         }
+    }
+
+    /// <summary>What a library declares is in another file; only its enums are read there.</summary>
+    [TestMethod]
+    [DataRow("static Lib.Bad G;")]
+    [DataRow("static readonly object G = new Holds(); class Holds { Lib.Bad B; }")]
+    [DataRow("static readonly object G = new Child(); class Child : Lib.Base { }")]
+    [DataRow("static readonly object G = new Has(); class Has : Lib.IBase { }")]
+    [DataRow("static readonly object G = new Takes(null); class Takes { public Takes(Lib.Base b) { } }")]
+    [DataRow("static readonly List<Lib.Base> G = new();")]
+    [DataRow("static readonly Lib.Base G = null;")]
+    [DataRow("static readonly Func<Lib.Bad> G = () => default;")]
+    [DataRow("static readonly object G = new Asks(); class Asks { void X<U>() where U : Lib.Base { } }")]
+    [DataRow("static readonly object G = new Names(); class Names { Lib.Base B; }", true, DisplayName = "a field that nobody writes")]
+    [DataRow("static readonly Lib.Tone G = Lib.Tone.High;", true, DisplayName = "an enum")]
+    public void TypeOfALibraryIsNotKnownToLoad(string field, bool accepted = false)
+    {
+        var library = TestAssemblies.Compile("Lib", "namespace Lib { public class Base { } public interface IBase { } public struct Bad { public int V; } public enum Tone { Low, High } }");
+        var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public static class T {{ public static int M(int a) => O.F; }} public class O {{ public static readonly int F = 5; {field} }}", references: library);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], new Dictionary<string, ProgramKind> { ["Lib.Tone"] = ProgramKind.Int32 }).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
+    /// <summary>The runtime takes only so many members, and a long chain of base classes ends its process.</summary>
+    [TestMethod]
+    [DataRow(1, 99, true)]
+    [DataRow(1, 100, false, DisplayName = "101 classes in a row")]
+    [DataRow(4000, 1, true)]
+    [DataRow(4000, 2, false, DisplayName = "12 000 fields in three classes")]
+    public void TypeWithMoreThanACompilerIsMeantForIsRefused(int fields, int bases, bool accepted)
+    {
+        var body = string.Concat(Enumerable.Range(0, fields).Select(i => $"static int V{i};"));
+        var chain = string.Join("\n", Enumerable.Range(0, bases + 1).Select(i => $"public class C{i} {(i == 0 ? "" : ": C" + (i - 1))} {{ {body} }}"));
+        var unsupported = Next($"static readonly object G = new C{bases}();", types: chain);
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
     }
 
     /// <summary>All lambdas without captured variables of a class stand in one class of the compiler; one can keep it from loading.</summary>

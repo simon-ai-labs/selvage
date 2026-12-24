@@ -11,7 +11,8 @@ public static partial class ProgramExtractor
     /// <param name="IsOpen">Whether it is or names a generic type of the assembly, or something else that is not looked into.</param>
     private sealed record Mention(bool IsValue, TypeDefinitionHandle Own, bool IsOpen, ImmutableArray<Mention> Parts);
 
-    private sealed class MentionProvider : ISignatureTypeProvider<Mention, object?>
+    /// <param name="isKnown">Whether the runtime is known to load a type of another assembly.</param>
+    private sealed class MentionProvider(Func<TypeReferenceHandle, bool> isKnown) : ISignatureTypeProvider<Mention, object?>
     {
         /// <summary>The runtime loads no array with more.</summary>
         private const int MostDimensions = 32;
@@ -21,7 +22,7 @@ public static partial class ProgramExtractor
         // A number is as small as a reference, and it needs no other type.
         public Mention GetPrimitiveType(PrimitiveTypeCode typeCode) => Plain(typeCode == PrimitiveTypeCode.TypedReference);
         public Mention GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => new(rawTypeKind == (byte)SignatureTypeKind.ValueType, handle, false, []);
-        public Mention GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind) => Plain(rawTypeKind == (byte)SignatureTypeKind.ValueType);
+        public Mention GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind) => Plain(rawTypeKind == (byte)SignatureTypeKind.ValueType, !isKnown(handle));
         public Mention GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind) => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
 
         /// <summary>Instances of a generic type of the assembly can need ever new ones of each other; such a type does not load.</summary>
@@ -55,12 +56,18 @@ public static partial class ProgramExtractor
 
     private sealed partial class Reader
     {
-        private static readonly MentionProvider Mentions = new();
+        private MentionProvider? mentions;
+
+        private MentionProvider Mentions => mentions ??= new(IsKnown);
 
         /// <summary>
         /// The bytes an object or a value may take here at most. The runtime makes no array whose entries are larger than 64 KB, and has a much higher limit for fields.
         /// </summary>
         private const int MostBytes = 32_000;
+
+        /// <summary>The members of a type with its base classes, and the types that one needs. The runtime takes about 65 000 members and fails with some thousand base classes.</summary>
+        private const int MostMembers = 10_000;
+        private const int MostTypes = 100;
 
         private readonly Dictionary<TypeDefinitionHandle, string?> loads = [];
 
@@ -78,7 +85,7 @@ public static partial class ProgramExtractor
             {
                 if (mention.IsOpen)
                 {
-                    return "a generic type of the assembly, a function pointer or an array with too many dimensions, which may not load";
+                    return "a generic type of the assembly, a type of a library outside of .NET, a function pointer or an array with too many dimensions, which may not load";
                 }
 
                 if (mention.IsValue && mention.Own.IsNil && Bytes(mention, 0) > MostBytes)
@@ -96,7 +103,7 @@ public static partial class ProgramExtractor
                     continue;
                 }
 
-                if (!IsLoadable(mention.Own, open))
+                if (seen.Count > MostTypes || !IsLoadable(mention.Own, open))
                 {
                     return $"{kinds.NameOf(mention.Own)}, a type that may not load";
                 }
@@ -116,14 +123,21 @@ public static partial class ProgramExtractor
             }
 
             var ancestors = new HashSet<TypeDefinitionHandle> { handle };
+            var members = type.GetMethods().Count + type.GetFields().Count + type.GetInterfaceImplementations().Count;
             for (var at = type; at.BaseType.Kind == HandleKind.TypeDefinition && !at.BaseType.IsNil;)
             {
                 var parent = (TypeDefinitionHandle)at.BaseType;
                 at = md.GetTypeDefinition(parent);
-                if (!ancestors.Add(parent) || (at.Attributes & (TypeAttributes.Sealed | TypeAttributes.Interface)) != 0)
+                members += at.GetMethods().Count + at.GetFields().Count + at.GetInterfaceImplementations().Count;
+                if (!ancestors.Add(parent) || ancestors.Count > MostTypes || (at.Attributes & (TypeAttributes.Sealed | TypeAttributes.Interface)) != 0)
                 {
                     return false;
                 }
+            }
+
+            if (members > MostMembers)
+            {
+                return false;
             }
 
             foreach (var needed in type.GetInterfaceImplementations().Select(i => md.GetInterfaceImplementation(i).Interface).Append(type.BaseType).Where(t => !t.IsNil))
@@ -158,14 +172,23 @@ public static partial class ProgramExtractor
         {
             HandleKind.TypeDefinition => new Mention(false, (TypeDefinitionHandle)type, false, []),
             HandleKind.TypeSpecification => md.GetTypeSpecification((TypeSpecificationHandle)type).DecodeSignature(Mentions, null),
-            _ => new Mention(false, default, false, []),
+            _ => new Mention(false, default, !IsKnown((TypeReferenceHandle)type), []),
         };
+
+        /// <summary>
+        /// Whether a type of another assembly is one of .NET, which its own tests have loaded, or an enum that was read from its DLL. What a library declares is not looked at here.
+        /// </summary>
+        private bool IsKnown(TypeReferenceHandle type) => kinds.IsOfFramework(type) || foreign.ContainsKey(kinds.Parent(type).Name);
 
         /// <summary>Whether the runtime accepts the flags of the method (ECMA-335 II.23.1.11); with others it does not load the type. Those of a delegate are its own.</summary>
         private bool IsOrdinary(MethodDefinition method, TypeDefinitionHandle type)
-            => kinds.IsDelegate(type) || ((method.ImplAttributes & (MethodImplAttributes.CodeTypeMask | MethodImplAttributes.Unmanaged)) == 0
-                && !((method.ImplAttributes & MethodImplAttributes.InternalCall) != 0 && method.RelativeVirtualAddress != 0)
-                && !(kinds.IsValueType(type) && (method.ImplAttributes & MethodImplAttributes.Synchronized) != 0));
+        {
+            // All others are for methods of .NET itself, or for code that is no IL. A delegate has methods without a body.
+            const MethodImplAttributes harmless = MethodImplAttributes.NoInlining | MethodImplAttributes.NoOptimization | MethodImplAttributes.AggressiveInlining | MethodImplAttributes.AggressiveOptimization
+                | MethodImplAttributes.PreserveSig | MethodImplAttributes.ForwardRef | MethodImplAttributes.Async;
+            var allowed = kinds.IsValueType(type) ? harmless : harmless | MethodImplAttributes.Synchronized;
+            return kinds.IsDelegate(type) || ((method.ImplAttributes & ~allowed) == 0 && ((method.Attributes & MethodAttributes.PinvokeImpl) == 0 || method.GetGenericParameters().Count == 0));
+        }
 
         /// <summary>At least as many bytes as a value of the type, or a reference to an object of it, takes.</summary>
         private int Bytes(Mention type, int depth)

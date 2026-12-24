@@ -1124,7 +1124,7 @@ public static partial class ProgramExtractor
 
             // An enum is the integer behind it: the type of its one instance field (ECMA-335 II.14.3).
             return BaseName(type) == "System.Enum"
-                ? type.GetFields().Select(reader.GetFieldDefinition).Single(f => (f.Attributes & FieldAttributes.Static) == 0).DecodeSignature(this, [])
+                ? type.GetFields().Select(reader.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) == 0).ToList() is [var value] ? value.DecodeSignature(this, []) : ProgramKind.Other
                 : IsStruct(MetadataTokens.GetToken(handle)) ? ProgramKind.Of(MetadataTokens.GetToken(handle)) : ProgramKind.Other;
         }
 
@@ -1295,6 +1295,26 @@ public static partial class ProgramExtractor
         public bool IsThreading(EntityHandle parent) => RuntimeScope(parent) is "System.Private.CoreLib" or "System.Runtime" or "System.Threading";
 
         public bool IsLinq(EntityHandle parent) => RuntimeScope(parent) == "System.Linq";
+
+        /// <summary>Whether the type comes from an assembly of .NET, by its name and the keys Microsoft signs these assemblies with.</summary>
+        public bool IsOfFramework(TypeReferenceHandle type)
+        {
+            var scope = md.GetTypeReference(type).ResolutionScope;
+            if (scope.Kind == HandleKind.TypeReference)
+            {
+                return IsOfFramework((TypeReferenceHandle)scope);
+            }
+
+            if (scope.Kind != HandleKind.AssemblyReference)
+            {
+                return false;
+            }
+
+            var reference = md.GetAssemblyReference((AssemblyReferenceHandle)scope);
+            var name = md.GetString(reference.Name);
+            return (name is "System" or "mscorlib" or "netstandard" or "Microsoft.CSharp" || name.StartsWith("System.", StringComparison.Ordinal) || name.StartsWith("Microsoft.Win32.", StringComparison.Ordinal))
+                && Convert.ToHexString(md.GetBlobBytes(reference.PublicKeyOrToken)) is "B03F5F7F11D50A3A" or "7CEC85D7BEA7798E" or "CC7B13FFCD2DDD51" or "B77A5C561934E089";
+        }
 
         private string? RuntimeScope(EntityHandle parent)
         {

@@ -25,8 +25,9 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
    - a lambda without captured variables as `Action`, `Func` or a delegate type of the assembly. Its code does not run.
 3. **The types have to load.** C# compiles types that no runtime loads, for example with an object and a number on the same bytes, of a gigabyte, or with generic interfaces that need ever new instances of each other.
    The first use of one throws. So the type of the field, the classes that are created, the types of the parameters and fields in their constructors, those of the static fields that get a value, and the type arguments of
-   collections and delegates are checked with their base classes, interfaces and structs, the constraints of their generic methods and the results of covariant overrides. Refused are among them generic types of the assembly, inline arrays, an explicit or extended layout, arrays with more than 32
-   dimensions, methods with a flag that .NET does not run in such a type, and everything that can take more than 32 000 bytes, those of the structs in it included. The estimate is high on purpose.
+   collections and delegates are checked with their base classes, interfaces and structs, the constraints of their generic methods and the results of covariant overrides. Only what is known to load passes: from other assemblies the types
+   of .NET itself and enums read from their DLL, and from this one types that are not generic, with automatic or sequential layout, methods with ordinary flags, at most 32 000 bytes (those of the structs in it
+   included, estimated high on purpose), at most 10 000 members with those of the base classes, and at most 100 types that one needs. Inline arrays and arrays with more than 32 dimensions are refused.
 4. **References are compared by class.** A parameter or a field of a class of the assembly takes only an object of that class or a derived one, because the model believes the declared class of what it reads there. A `bool` takes only 0, 1 or another `bool`.
 5. **A field that gets one of these new objects always holds the same object and is never `null`.** This is the `Static.instance` that the model already has for the object of a lambda. The field is `readonly`, not
    `[ThreadStatic]`, and the store in the initializer is the only instruction of the assembly that stores to it or takes its address or token. No other member reference names such a field, and no
@@ -47,11 +48,12 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
 - Arrays, also the empty one (`[]`), a collection with entries made by `Add` (`{ 1, 2 }`, `{ key, value }`), a capacity, every other comparer, collections of structs, and every other call.
 - A constructor that calls a method, sets a property, makes an object of its own, such as a `List<T>`, or calls another constructor of its class (`: this(...)`).
 - `double`, `float` and `decimal`, a computed value (`Limit + 1`), and a static constructor in the source.
-- A type with a base class, an interface or a struct field from a generic type of the assembly, also as the type that has the constant.
+- A type with a base class, an interface or a struct field from a generic type of the assembly or from a library outside of .NET, also as the type that has the constant.
 - A field with the name of a member that an `UnsafeAccessor` in the assembly names, also if that belongs to another type, and every static field if one of them names a static constructor.
 - Like everywhere, an exception for want of memory is not considered (A25). That types load is checked only for static fields. For the type of a method and those it uses in its body it is an assumption (A28): a rule about such a method can be
   proven although a call throws, also with `1.1.0` ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)).
-  That a class has every method its interfaces and abstract base classes ask for is guaranteed by the compiler and not checked.
+  Flags and tables of metadata that contradict each other, a private type named from outside, and a class that lacks a method its interface asks for are not looked for: no compiler writes them, and the runtime
+  throws where the type is used.
 - Code that changes a string or the inside of a delegate, for example through `MemoryMarshal.AsMemory` or an `UnsafeAccessor` for a private field of .NET, writes to memory that .NET does not hand out. It is not considered,
   as in [ADR-22](ADR-22-constants-in-static-fields.md) (A23).
 - The search runs one process for many inputs. If a method depends on what an earlier call wrote into such an object, a counterexample can need that call as well.
@@ -61,6 +63,6 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
 - `ProgramModelTests` runs methods that use such fields in the model and on the .NET runtime, compiled with and without optimization: a constant next to objects, that an object is never null, the same on every load
   and another one than a new one, its class, a write to it, a virtual call and a `lock`.
 - `ProgramExtractorTests` has every case of the list, every neighbour that is refused, with its message, and initializers no compiler writes.
-- Three rounds of an independent attempt to get false rules proven found that a first version accepted types that do not load, some of them only as the type of a parameter or in a tuple, a `ThreadStatic` declared in the source, `UnsafeAccessor` and, in IL no compiler writes, objects of a wrong
+- Several rounds of an independent attempt to get false rules proven found that a first version accepted types that do not load, some of them only as the type of a parameter or in a tuple, a `ThreadStatic` declared in the source, `UnsafeAccessor` and, in IL no compiler writes, objects of a wrong
   class. Decisions 3 to 5 are the answer; `ProgramExtractorTests` has these cases.
 - `samples/Programs/Levels.cs` has three methods, proven, and with one defect each refuted.
