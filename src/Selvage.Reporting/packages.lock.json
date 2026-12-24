@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "Selvage.Build": {
+        "type": "Direct",
+        "requested": "[1.1.0, )",
+        "resolved": "1.1.0",
+        "contentHash": "R4HWbhKRq/G+gPzDuknFF2sQcZoa44xO8MKSRx9P4GaTgY6TQ5lUq/hoy9VXueECLB3Fz39AFnqxi2k1h7qzkw=="
+      },
+      "selvage.evidence": {
+        "type": "Project"
+      }
+    }
+  }
+}

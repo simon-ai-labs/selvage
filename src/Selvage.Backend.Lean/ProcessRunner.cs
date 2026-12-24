@@ -5,7 +5,16 @@ public sealed record ProcessResult(int ExitCode, string StandardOutput, string S
     public bool Started { get; init; } = true;
 
     /// <summary>Whether the tool was found, ran to its end and reported success.</summary>
-    public ToolOutcome Outcome => ToolRun.Outcome(Started, TimedOut, ExitCode);
+    public ToolOutcome Outcome
+    {
+        [Verify]
+        get
+        {
+            Spec.Ensures((ToolOutcome r) => (r == ToolOutcome.Ok) == (Started && !TimedOut && ExitCode == 0));
+
+            return ToolRun.Outcome(Started, TimedOut, ExitCode);
+        }
+    }
 }
 
 /// <summary>

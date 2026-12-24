@@ -14,7 +14,16 @@ public enum LeanInstallOutcome
 
 public sealed record LeanInstallResult(LeanInstallOutcome Outcome, string Diagnostic)
 {
-    public bool Ready => ToolRun.IsReady(Outcome);
+    public bool Ready
+    {
+        [Verify]
+        get
+        {
+            Spec.Ensures((bool r) => r == (Outcome == LeanInstallOutcome.Installed || Outcome == LeanInstallOutcome.AlreadyPresent));
+
+            return ToolRun.IsReady(Outcome);
+        }
+    }
 }
 
 /// <summary>

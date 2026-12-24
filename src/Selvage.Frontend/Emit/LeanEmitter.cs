@@ -216,8 +216,13 @@ namespace Selvage.Frontend.Emit
             return char.ToLowerInvariant(name[0]) + name.Substring(1);
         }
 
-        private static string Ty(IrType type)
+        [Verify]
+        internal static string Ty(IrType type)
         {
+            Spec.Throws<ArgumentOutOfRangeException>(type < IrType.Bool || type > IrType.UInt64);
+            Spec.Ensures((string r) => r == (type == IrType.Bool ? "Selvage.Ty.bool" : type == IrType.Int32 ? "Selvage.Ty.int32" : type == IrType.Int64 ? "Selvage.Ty.int64"
+                : type == IrType.UInt32 ? "Selvage.Ty.uint32" : "Selvage.Ty.uint64"));
+
             switch (type)
             {
                 case IrType.Bool: return "Selvage.Ty.bool";

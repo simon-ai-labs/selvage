@@ -41,8 +41,14 @@ namespace Selvage.Frontend.Ir
         }
 
         /// <summary>The integer type that holds exactly the values of a contract type; null for a truth value.</summary>
+        [Verify]
         public static IrNumber? Of(IrType type)
         {
+            Spec.Throws<ArgumentOutOfRangeException>(type < IrType.Bool || type > IrType.UInt64);
+            Spec.Ensures((IrNumber? r) => r.HasValue == (type != IrType.Bool));
+            Spec.Ensures((IrNumber? r) => type == IrType.Bool || r.GetValueOrDefault() == (type == IrType.Int32 ? IrNumber.Int32 : type == IrType.Int64 ? IrNumber.Int64
+                : type == IrType.UInt32 ? IrNumber.UInt32 : IrNumber.UInt64));
+
             switch (type)
             {
                 case IrType.Bool: return null;

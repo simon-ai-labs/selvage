@@ -46,7 +46,16 @@ namespace Selvage.Frontend.Binding
         public IReadOnlyList<IrLoop> Loops { get; set; } = new IrLoop[0];
 
         /// <summary>True for contract rules from <c>[Requires]</c> and <c>[Ensures]</c>.</summary>
-        public bool IsContract => Statement is null;
+        public bool IsContract
+        {
+            [Verify]
+            get
+            {
+                Spec.Ensures((bool r) => r == (Statement == null));
+
+                return Statement is null;
+            }
+        }
     }
 
     /// <summary>

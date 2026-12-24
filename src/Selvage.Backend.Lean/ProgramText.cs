@@ -116,5 +116,11 @@ public static class ProgramText
 
     private static string Returned(ProgramKind? kind) => kind is { } k ? $"(some ({Kind(k)}))" : "none";
 
-    private static string Flag(bool value) => value ? "true" : "false";
+    [Verify]
+    internal static string Flag(bool value)
+    {
+        Spec.Ensures((string r) => r == (value ? "true" : "false"));
+
+        return value ? "true" : "false";
+    }
 }

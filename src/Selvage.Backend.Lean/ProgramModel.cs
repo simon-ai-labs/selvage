@@ -232,7 +232,16 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
     public string? Exception { get; init; }
 
     /// <summary>Whether the method is known by its types alone. It is admitted only where nothing but a throw can follow.</summary>
-    public bool OnlyBeforeThrow => MethodFormat.OnlyBeforeThrow(Kind);
+    public bool OnlyBeforeThrow
+    {
+        [Verify]
+        get
+        {
+            Spec.Ensures((bool r) => r == (Kind == ExternalKind.Opaque || Kind == ExternalKind.Exception));
+
+            return MethodFormat.OnlyBeforeThrow(Kind);
+        }
+    }
 }
 
 /// <summary>A static field in which the C# compiler keeps a delegate (<see cref="Method"/>) or the object it is called on (<see cref="Class"/>).</summary>

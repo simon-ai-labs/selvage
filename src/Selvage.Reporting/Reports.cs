@@ -7,22 +7,37 @@ namespace Selvage.Reporting;
 /// </summary>
 public static class Reports
 {
-    public static string StatusLabel(ResultStatus status) => status switch
+    [Verify]
+    public static string StatusLabel(ResultStatus status)
     {
-        ResultStatus.Proven => "Proven",
-        ResultStatus.Refuted => "Refuted",
-        ResultStatus.Unknown => "Unknown",
-        ResultStatus.Unsupported => "Unsupported",
-        _ => "Error",
-    };
+        Spec.Ensures((string r) => (r == "Proven") == (status == ResultStatus.Proven));
+        Spec.Ensures((string r) => status == ResultStatus.Proven || r == (status == ResultStatus.Refuted ? "Refuted" : status == ResultStatus.Unknown ? "Unknown"
+            : status == ResultStatus.Unsupported ? "Unsupported" : "Error"));
 
-    public static string LevelLabel(EvidenceLevel level) => level switch
+        return status switch
+        {
+            ResultStatus.Proven => "Proven",
+            ResultStatus.Refuted => "Refuted",
+            ResultStatus.Unknown => "Unknown",
+            ResultStatus.Unsupported => "Unsupported",
+            _ => "Error",
+        };
+    }
+
+    [Verify]
+    public static string LevelLabel(EvidenceLevel level)
     {
-        EvidenceLevel.Model => "Model",
-        EvidenceLevel.Cil => "CIL",
-        EvidenceLevel.CilRefinement => "CIL with refinement theorem",
-        _ => "none",
-    };
+        Spec.Ensures((string r) => r == (level == EvidenceLevel.Model ? "Model" : level == EvidenceLevel.Cil ? "CIL"
+            : level == EvidenceLevel.CilRefinement ? "CIL with refinement theorem" : "none"));
+
+        return level switch
+        {
+            EvidenceLevel.Model => "Model",
+            EvidenceLevel.Cil => "CIL",
+            EvidenceLevel.CilRefinement => "CIL with refinement theorem",
+            _ => "none",
+        };
+    }
 
     public static string NextStep(RuleResult r) => r.Status switch
     {
