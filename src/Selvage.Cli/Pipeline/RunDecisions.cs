@@ -49,9 +49,9 @@ public static class RunDecisions
     public static bool IsFree(ProgramOp op)
     {
         Spec.Ensures((bool r) => r == !(op == ProgramOp.Ldfld || op == ProgramOp.Stfld || op == ProgramOp.Ldsfld || op == ProgramOp.Stsfld
-            || op == ProgramOp.Newobj || op == ProgramOp.Callvirt || op == ProgramOp.Ldftn));
+            || op == ProgramOp.Newobj || op == ProgramOp.Callvirt || op == ProgramOp.Ldftn || op == ProgramOp.Isinst || op == ProgramOp.Castclass));
 
-        return op is not (ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldsfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Callvirt or ProgramOp.Ldftn);
+        return op is not (ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldsfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Callvirt or ProgramOp.Ldftn or ProgramOp.Isinst or ProgramOp.Castclass);
     }
 
     /// <summary>The same for a method outside the assembly (<c>External.isFree</c>).</summary>

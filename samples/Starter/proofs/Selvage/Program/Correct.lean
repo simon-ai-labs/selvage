@@ -897,6 +897,38 @@ theorem exec_sound (instr : Instr)
         simp only [exec, SFrame.den, List.map_cons, hv, hi, hload]
         exact same h1 h2 (AllOk.cons hu hs.tail) h
     · exact h.elim
+  | isinst t =>
+    simp only [execVC] at h
+    split at h
+    · rename_i c v s hc
+      have hc' := hi ▸ hc
+      rw [hi] at h
+      obtain ⟨u, w', h1, h2, hu, _, h, h3⟩ := isinstVC_sound hr hs.head h
+      simp only [exec, SFrame.den, List.map_cons, hc]
+      rcases h3 with ⟨e1, e2⟩ | ⟨a, exact, types, values, e1, e2, e3⟩
+      · simp only [e1]
+        have := same h1 h2 (AllOk.cons hu hs.tail) h
+        simpa only [SFrame.den, List.map_cons, e2] using this
+      · simp only [e1, e2]
+        have := same h1 h2 (AllOk.cons hu hs.tail) h
+        simpa only [SFrame.den, List.map_cons, e3] using this
+    · exact h.elim
+  | castclass t =>
+    simp only [execVC] at h
+    split at h
+    · rename_i c v s hc
+      have hc' := hi ▸ hc
+      rw [hi] at h
+      obtain ⟨u, w', h1, h2, hu, h, h3⟩ := castVC_sound hr hs.head h
+      simp only [exec, SFrame.den, List.map_cons, hc]
+      rcases h3 with ⟨e1, e2⟩ | ⟨a, exact, types, values, e1, e2, e3, e4⟩
+      · simp only [e1]
+        have := same h1 h2 (AllOk.cons hu hs.tail) h
+        simpa only [SFrame.den, List.map_cons, e2] using this
+      · simp only [e1, e2, e3, ite_true]
+        have := same h1 h2 (AllOk.cons hu hs.tail) h
+        simpa only [SFrame.den, List.map_cons, e4] using this
+    · exact h.elim
   | stfld t =>
     simp only [execVC] at h
     split at h

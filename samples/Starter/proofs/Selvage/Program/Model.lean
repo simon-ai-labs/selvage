@@ -142,6 +142,10 @@ inductive Instr where
   | ldelemI4
   | ldelemI8
   | ldelemRef
+  /-- `is` and the type patterns of C#, for a class of the assembly. -/
+  | isinst (cls : Nat)
+  /-- A cast to a class of the assembly. -/
+  | castclass (cls : Nat)
   deriving DecidableEq, Repr
 
 /-- An instance field: its class and its type. -/
@@ -611,6 +615,19 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .ldelemI4 => load false .int32
   | .ldelemI8 => load false .int64
   | .ldelemRef => load false (.ref none)
+  | .isinst t => match p.image.cls t, f.stack with
+    | some _, .ref none :: s => go next (.ref none :: s)
+    | some _, .ref (some a) :: s => match w.heap[a]? with
+      | some (.inst _ types _) => go next (.ref (if types.contains t then some a else none) :: s)
+      | _ => stuck
+    | _, _ => stuck
+  -- A cast that fails throws `InvalidCastException`, which no rule can name; here it has no answer, so nothing is proven about it.
+  | .castclass t => match p.image.cls t, f.stack with
+    | some _, .ref none :: s => go next (.ref none :: s)
+    | some _, .ref (some a) :: s => match w.heap[a]? with
+      | some (.inst _ types _) => if types.contains t then go next (.ref (some a) :: s) else stuck
+      | _ => stuck
+    | _, _ => stuck
   | .newobj t => match p.image.method t with
     | some m => match p.image.cls m.owner, popArgs (m.params.length - 1) f.stack with
       | some c, some (args, rest) =>

@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{24\,Dec\,2026, revision 4}
+\docdate{24\,Dec\,2026, revision 5}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -409,7 +409,8 @@ shown, or \code{SEL1101} if the method is outside the model:
 \end{itemize}
 
 Outside the model, reported as \code{SEL1101} or already in the contract, are structs, interfaces,
-strings, other collections, \code{Func} parameters, other calls into .NET, type patterns, equality of two records,
+strings, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
+anything but a class of the assembly, equality of two records,
 static fields and exceptions other than twelve of the namespace \code{System}. The full list is in
 \repodoc{adr/ADR-05-objects-enums-lambdas.md}; arrays and lists are described in \repodoc{adr/ADR-10-arrays-and-loops.md}
 and \repodoc{adr/ADR-14-lists-comparers-any-order.md}, the comparison of two reversed arrays in
@@ -429,7 +430,7 @@ the build exactly like a refuted one.
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (sixteen), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+(six), \code{samples/Programs} (eighteen), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================

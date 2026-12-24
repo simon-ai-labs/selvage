@@ -204,6 +204,8 @@ public static class ProgramPaths
                 return Top(Slot.Ref) ? Next(1, Slot.Size) : null;
             case ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef:
                 return Top(Slot.Ref, Slot.I32) ? Next(2, i.Op switch { ProgramOp.LdelemI4 => Slot.I32, ProgramOp.LdelemI8 => Slot.I64, _ => Slot.Ref }) : null;
+            case ProgramOp.Isinst or ProgramOp.Castclass:
+                return Top(Slot.Ref) ? Next(0) : null;
             case ProgramOp.Ldftn:
                 return Next(0, Slot.Code);
             case ProgramOp.Throw:

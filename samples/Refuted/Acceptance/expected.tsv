@@ -78,6 +78,8 @@ Programs	System.Int64 Programs.Locals::Total(System.Int64,System.Int64,System.Bo
 Programs	System.Boolean Programs.Account::TryWithdraw(System.Int64)	proven	-	-
 Programs	System.Int32 Programs.Prices::Twice(System.Int32)	proven	-	-
 Programs	System.Int64 Programs.Prices::WithTax(System.Int64,System.Boolean)	proven	-	-
+Programs	System.Int32 Programs.Parcels::Days(Programs.Parcel)	proven	-	-
+Programs	System.Int64 Programs.Parcels::Refund(Programs.Parcel)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -160,6 +162,8 @@ Refuted	System.Int64 Programs.Locals::Total(System.Int64,System.Int64,System.Boo
 Refuted	System.Boolean Programs.Account::TryWithdraw(System.Int64)	refuted	Account.cs:47	this = new, this._balance = 1, amount = 1
 Refuted	System.Int32 Programs.Prices::Twice(System.Int32)	refuted	Prices.cs:82	value = -1000
 Refuted	System.Int64 Programs.Prices::WithTax(System.Int64,System.Boolean)	refuted	Prices.cs:69	net = 0, reduced = true
+Refuted	System.Int32 Programs.Parcels::Days(Programs.Parcel)	refuted	Parcels.cs:45	parcel = new Programs.Crate, parcel.Weight = 4611686018427387903
+Refuted	System.Int64 Programs.Parcels::Refund(Programs.Parcel)	refuted	Parcels.cs:33	parcel = new Programs.Crate, parcel.Deposit = -1
 Refuted	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	refuted	Comparison.cs:48	booked = new[3], booked[0] = 0, booked[1] = 0, booked[2] = 1, paid = new[3], paid[0] = 0, paid[1] = 0, paid[2] = 0
 Refuted	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	refuted	Comparison.cs:19	a = new, a.Sku = -2, a.Units = 2, a.UnitCents = 4611686018427387903, b = new, b.Sku = -2, b.Units = 2, b.UnitCents = 7
 Refuted	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	refuted	Comparison.cs:27	expected = new[2], expected[0] = new, expected[0].Sku = 0, expected[0].Units = 0, expected[0].UnitCents = 0, expected[1] = new, expected[1].Sku = 0, expected[1].Units = 0, expected[1].UnitCents = 0, actual = new[3], actual[0] = new, actual[0].Sku = 0, actual[0].Units = 0, actual[0].UnitCents = 0, actual[1] = new, actual[1].Sku = 0, actual[1].Units = 0, actual[1].UnitCents = 0, actual[2] = new, actual[2].Sku = 0, actual[2].Units = 0, actual[2].UnitCents = 0

@@ -75,6 +75,8 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0x6F :: b0 :: b1 :: b2 :: b3 :: r => withToken .callvirt (off + 5) b0 b1 b2 b3 r
   | 0x72 :: _ :: _ :: _ :: _ :: r => some (.ldstr, off + 5, r)
   | 0x73 :: b0 :: b1 :: b2 :: b3 :: r => withToken .newobj (off + 5) b0 b1 b2 b3 r
+  | 0x74 :: b0 :: b1 :: b2 :: b3 :: r => withToken .castclass (off + 5) b0 b1 b2 b3 r
+  | 0x75 :: b0 :: b1 :: b2 :: b3 :: r => withToken .isinst (off + 5) b0 b1 b2 b3 r
   | 0x7A :: r => some (.throw, off + 1, r)
   | 0x7B :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldfld (off + 5) b0 b1 b2 b3 r
   | 0x7D :: b0 :: b1 :: b2 :: b3 :: r => withToken .stfld (off + 5) b0 b1 b2 b3 r

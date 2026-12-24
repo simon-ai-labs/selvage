@@ -16,7 +16,7 @@ public static class ObjectProber
     public sealed record Cell(string Type, Dictionary<string, string> Fields);
 
     /// <summary>One input: all objects, and the arguments with <c>this</c> first.</summary>
-    public sealed record Input(List<Cell> Objects, List<string> Arguments);
+    public sealed record Input(List<Cell> Objects, List<string> Arguments, List<string>? Asked = null);
 
     /// <summary>One execution. Without <paramref name="Threw"/> the method returned; <paramref name="Built"/> is false if a class of the input has no objects.</summary>
     public sealed record Output(bool Built, string? Threw, string Result, List<Cell> Objects);
@@ -32,7 +32,7 @@ public static class ObjectProber
         foreach (var line in lines.Skip(1))
         {
             var input = JsonSerializer.Deserialize<Input>(line)!;
-            var made = input.Objects.Select(o => IsArray(o.Type) ? null : Concrete(assembly, o.Type)).ToList();
+            var made = input.Objects.Select(o => IsArray(o.Type) ? null : Concrete(assembly, o.Type, input.Asked ?? [])).ToList();
             if (made.Zip(input.Objects).Any(m => m.First is null && !IsArray(m.Second.Type)))
             {
                 results.WriteLine(JsonSerializer.Serialize(new Output(false, null, "", [])));
@@ -143,11 +143,15 @@ public static class ObjectProber
             ?? throw new FormatException("Unknown field " + name);
     }
 
-    /// <summary>The class itself, or for an abstract one the first class derived from it that has objects.</summary>
-    private static Type? Concrete(Assembly assembly, string name)
+    /// <summary>
+    /// The class itself, or for an abstract one the first class derived from it that has objects. One the code does not ask for
+    /// (<paramref name="asked"/>) comes first: it is the case that a switch over the classes can have forgotten.
+    /// </summary>
+    private static Type? Concrete(Assembly assembly, string name, List<string> asked)
     {
         var type = assembly.GetType(name.Replace('/', '+'), throwOnError: true)!;
-        return type.IsAbstract ? assembly.GetTypes().FirstOrDefault(t => t is { IsAbstract: false, ContainsGenericParameters: false } && t.IsSubclassOf(type)) : type;
+        return type.IsAbstract ? assembly.GetTypes().Where(t => t is { IsAbstract: false, ContainsGenericParameters: false } && t.IsSubclassOf(type))
+            .MinBy(t => asked.Contains(t.FullName!.Replace('+', '/'))) : type;
     }
 
     /* The inputs */
@@ -158,6 +162,9 @@ public static class ObjectProber
         public required string Path { get; init; }
         public required ProgramKind Kind { get; init; }
         public IrField? Field { get; init; }
+
+        /// <summary>The class that declares the field; 0 for a parameter or an entry.</summary>
+        public int Owner { get; init; }
         public List<Slot> Fields { get; } = [];
 
         /// <summary>For an array or a list its type as the signature names it; <see cref="Fields"/> are then the entries of the longest one.</summary>
@@ -166,6 +173,9 @@ public static class ObjectProber
     }
 
     private const string New = "new";
+
+    /// <summary>An object of a class derived from the declared one, for code that asks for the class.</summary>
+    private static string NewOf(ProgramClass type) => $"{New} {type.Name}";
 
     /// <summary>The longest array tried: long enough to leave out the first, the last or every second entry.</summary>
     private const int MaxLength = 3;
@@ -191,9 +201,9 @@ public static class ObjectProber
         var all = new List<Slot>();
         var classes = image.Classes.ToDictionary(c => c.Token);
         var read = rule.Observed.SelectMany(o => o.Places).Where(p => p.Root != IrPlace.ResultRoot).ToList();
-        Slot Add(string path, ProgramKind kind, IrField? field, int depth, List<IrPlace> below)
+        Slot Add(string path, ProgramKind kind, IrField? field, int owner, int depth, List<IrPlace> below)
         {
-            var slot = new Slot { Path = path, Kind = kind, Field = field };
+            var slot = new Slot { Path = path, Kind = kind, Field = field, Owner = owner };
             all.Add(slot);
             switch (kind.Shape)
             {
@@ -207,17 +217,19 @@ public static class ObjectProber
                         .OrderBy(BigInteger.Abs).ThenBy(v => v.Sign < 0).Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)));
                     break;
                 case ProgramShape.Reference when classes.TryGetValue(kind.Class, out var type) && (depth < 2 || below.Exists(p => p.Fields.Count > depth)):
+                    var derived = image.Classes.Where(c => c != type && c.Bases.Contains(kind.Class)).ToList();
                     slot.Choices.Add(New);
+                    slot.Choices.AddRange(derived.Select(NewOf));
                     if (!(rule.Target.IsInstance && all.Count == 1))
                     {
                         slot.Choices.Add(Null);
                         slot.Choices.AddRange(all.Where(s => s != slot && s.Choices.Contains(New) && classes[s.Kind.Class].Bases.Contains(kind.Class)).Select(s => s.Path));
                     }
 
-                    foreach (var f in image.Fields.Where(f => type.Bases.Contains(f.Owner) && f.Kind.Shape != ProgramShape.Other))
+                    foreach (var f in image.Fields.Where(f => (type.Bases.Contains(f.Owner) || derived.Exists(d => d.Bases.Contains(f.Owner))) && f.Kind.Shape != ProgramShape.Other))
                     {
                         var name = FieldName(f);
-                        slot.Fields.Add(Add(path + "." + Display(name), f.Kind, name, depth + 1, below.Where(p => p.Fields.Count > depth && p.Fields[depth].Equals(name)).ToList()));
+                        slot.Fields.Add(Add(path + "." + Display(name), f.Kind, name, f.Owner, depth + 1, below.Where(p => p.Fields.Count > depth && p.Fields[depth].Equals(name)).ToList()));
                     }
 
                     break;
@@ -241,14 +253,14 @@ public static class ObjectProber
                 .SelectMany(o => o.Entries.SelectMany(e => e.Places).Where(p => o.Places.ElementAt(p.Root).Root == root)).ToList();
             for (var i = 0; i < MaxLength; i++)
             {
-                slot.Fields.Add(Add($"{path}[{Index(i)}]", kind.Element, null, 0, below));
+                slot.Fields.Add(Add($"{path}[{Index(i)}]", kind.Element, null, 0, 0, below));
             }
 
             return slot;
         }
 
         var parameters = image.Methods.First(m => m.Token == image.Entry).Parameters;
-        return (parameters.Select((k, i) => k.Shape is ProgramShape.Array or ProgramShape.List ? Entries(names[i], k, rule.Target.Arguments[i].Name, i) : Add(names[i], k, null, 0, read.Where(p => p.Root == i).ToList())).ToList(), all);
+        return (parameters.Select((k, i) => k.Shape is ProgramShape.Array or ProgramShape.List ? Entries(names[i], k, rule.Target.Arguments[i].Name, i) : Add(names[i], k, null, 0, 0, read.Where(p => p.Root == i).ToList())).ToList(), all);
     }
 
     /// <summary>An input as objects of the contract and as the text for the child process, with the choices that made it.</summary>
@@ -310,7 +322,8 @@ public static class ObjectProber
     {
         var constants = Prober.Constants(rule, code);
         var (roots, all) = Slots(rule, image, names, constants);
-        var classes = image.Classes.ToDictionary(c => c.Token, c => c.Name);
+        var classes = image.Classes.ToDictionary(c => c.Token);
+        var asked = all.Exists(s => s.Choices.Exists(c => classes.Values.Any(k => c == NewOf(k)))) ? classes.Values.Select(c => c.Name).ToList() : null;
         var found = new List<Candidate>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         void Try(Func<int, string> choice)
@@ -318,13 +331,15 @@ public static class ObjectProber
             var values = all.Select((s, i) => (Slot: s, Value: choice(i))).ToDictionary(s => s.Slot, s => s.Value);
             var cells = new List<Cell>();
             var indices = new Dictionary<string, string>(StringComparer.Ordinal);
-            var candidate = new Candidate { Input = new Input(cells, []) };
+            var candidate = new Candidate { Input = new Input(cells, [], asked) };
             string? Place(Slot slot, int root)
             {
                 var value = values[slot];
                 candidate.Choices.Add((slot.Path, value, slot.Field, root));
                 var length = slot.Array is null ? -1 : Enumerable.Range(0, MaxLength + 1).FirstOrDefault(n => value == NewArray(n), -1);
-                if (value != New && length < 0)
+                var made = slot.Kind.Shape != ProgramShape.Reference ? null
+                    : value == New ? classes[slot.Kind.Class] : classes.Values.FirstOrDefault(c => value == NewOf(c));
+                if (made is null && length < 0)
                 {
                     // Another place: only if there is an object of its own.
                     return slot.Kind.Shape is not (ProgramShape.Reference or ProgramShape.Array or ProgramShape.List) || value == Null ? value : indices.GetValueOrDefault(value);
@@ -332,9 +347,9 @@ public static class ObjectProber
 
                 var index = Reference(cells.Count);
                 indices[slot.Path] = index;
-                var cell = new Cell(slot.Array ?? classes[slot.Kind.Class], []);
+                var cell = new Cell(slot.Array ?? made!.Name, []);
                 cells.Add(cell);
-                foreach (var (field, at) in slot.Fields.Take(length < 0 ? slot.Fields.Count : length).Select((f, i) => (f, i)))
+                foreach (var (field, at) in (made is null ? slot.Fields.Take(length) : slot.Fields.Where(f => made.Bases.Contains(f.Owner))).Select((f, i) => (f, i)))
                 {
                     if (Place(field, root) is not { } content)
                     {
