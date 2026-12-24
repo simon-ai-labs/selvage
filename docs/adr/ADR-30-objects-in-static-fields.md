@@ -49,7 +49,8 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
 - `double`, `float` and `decimal`, a computed value (`Limit + 1`), and a static constructor in the source.
 - A type with a base class, an interface or a struct field from a generic type of the assembly, also as the type that has the constant.
 - A field with the name of a member that an `UnsafeAccessor` in the assembly names, also if that belongs to another type, and every static field if one of them names a static constructor.
-- Like everywhere, an exception for want of memory is not considered (A25). That types load is checked only for static fields. For the types that a method uses in its body it is an assumption (A28).
+- Like everywhere, an exception for want of memory is not considered (A25). That types load is checked only for static fields. For the types that a method uses in its body it is an assumption (A28): a rule about such a method can be
+  proven although a call throws, also with `1.1.0` ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)).
   That a class has every method its interfaces and abstract base classes ask for is guaranteed by the compiler and not checked.
 - The search runs one process for many inputs. If a method depends on what an earlier call wrote into such an object, a counterexample can need that call as well.
 
