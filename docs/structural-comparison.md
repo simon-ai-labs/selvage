@@ -1,6 +1,6 @@
 # Comparing objects and order lines with Selvage
 
-The published package `1.0.0` does not contain `Spec.SameValues` and `Spec.SameValuesInAnyOrder`; build the SDK from this repository. [Comparison.cs](../samples/Reconciliation/Comparison.cs) and [Manifests.cs](../samples/Reconciliation/Manifests.cs) have the contracts
+`Spec.SameValues` and `Spec.SameValuesInAnyOrder` are in the published package from `1.0.1` on. [Comparison.cs](../samples/Reconciliation/Comparison.cs) and [Manifests.cs](../samples/Reconciliation/Manifests.cs) have the contracts
 and [Program.cs](../samples/Reconciliation/Program.cs) exercises the list operations.
 
 ## Choose what equality means

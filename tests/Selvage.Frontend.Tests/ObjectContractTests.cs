@@ -253,7 +253,7 @@ public sealed class ObjectContractTests
         Assert.AreNotEqual(place, new IrPlace(0, [Balance], false));
         Assert.AreNotEqual(place, new IrPlace(1, [Balance], true));
         Assert.AreNotEqual(place, new IrPlace(0, [Next], true));
-        Assert.AreNotEqual<object>(Balance, "Bank.Account::_balance");
+        Assert.AreNotEqual<object>("Bank.Account::_balance", Balance);
         Assert.AreEqual(IrObservation.IsNull(place), IrObservation.IsNull(place));
         Assert.AreEqual(IrObservation.IsNull(place).GetHashCode(), IrObservation.IsNull(place).GetHashCode());
         Assert.AreNotEqual(IrObservation.IsNull(place), IrObservation.Value(place, IrType.Bool));

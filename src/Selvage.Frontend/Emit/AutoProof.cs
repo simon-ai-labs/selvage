@@ -48,7 +48,7 @@ namespace Selvage.Frontend.Emit
                 return IrTyping.IsWorkflow(states, actions, 0) ? Transition(states, actions) : null;
             }
 
-            return method.Parameters.Length >= 1 && method.Parameters.Length <= 6
+            return method.Parameters.Length >= 1 && method.Parameters.Length <= AttributeContracts.MaxParameters
                 && method.ReturnType.SpecialType == SpecialType.System_Boolean
                 && method.Parameters.All(p => p.Type.SpecialType == SpecialType.System_Boolean)
                 ? Booleans(method.Parameters.Length)

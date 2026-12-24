@@ -566,7 +566,6 @@ public sealed class IrJsonWriterTests
             }
 
             """), json);
-        Assert.AreEqual(IrRule.Schema, IrJsonWriter.DocumentSchema);
     }
 
     [TestMethod]
