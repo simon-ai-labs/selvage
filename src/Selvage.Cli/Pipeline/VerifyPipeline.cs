@@ -236,8 +236,8 @@ public static class VerifyPipeline
                 {
                     differences.Add($"{r.Rule}: the evidence does not come from these two runs");
                 }
-                else if (r.ProofSource != "SelvageGenerated" || twin.ProofSource != "SelvageGenerated" || r.FreshProof != true || twin.FreshProof != true
-                    || r.ApplicationProofFiles != 0 || twin.ApplicationProofFiles != 0)
+                else if (!RunDecisions.IsFreshlyGenerated(r.ProofSource == "SelvageGenerated", r.FreshProof, r.ApplicationProofFiles)
+                    || !RunDecisions.IsFreshlyGenerated(twin.ProofSource == "SelvageGenerated", twin.FreshProof, twin.ApplicationProofFiles))
                 {
                     differences.Add($"{r.Rule}: no fresh, automatically generated proof in both runs");
                 }
