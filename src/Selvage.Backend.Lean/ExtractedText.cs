@@ -1,7 +1,7 @@
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// Writes the extracted method as a Lean section <c>Extracted</c>: origin, the raw body bytes, the
+/// Writes the extracted method as a Lean section <c>Extracted</c>: its name, the raw body bytes, the
 /// decoded method and the theorem that Lean's decoder yields exactly this method from the bytes.
 /// The section is part of the generated proof file; nothing in it is trusted without Lean's check
 /// except the bytes themselves.
@@ -15,12 +15,10 @@ public static class ExtractedText
             ?? throw new ArgumentException("Only a body inside the profile can be written: " + extraction.Decoding.Reason, nameof(extraction));
         var sb = new StringBuilder();
         sb.Append("namespace Extracted\n\n");
-        sb.Append("/-- SHA-256 of the assembly the body was read from. -/\n");
-        sb.Append("def assemblySha256 : String := \"").Append(extraction.AssemblySha256).Append("\"\n");
         sb.Append("/-- The method in the assembly, as the inspector names it. -/\n");
         sb.Append("def signature : String := ").Append(Quote(signature)).Append('\n');
-        sb.Append("/-- Header and IL of the method body (token 0x")
-            .Append(extraction.MethodToken.ToString("X8", CultureInfo.InvariantCulture)).Append("), unchanged. -/\n");
+        // Not the token: it changes with every method before this one, and the proof does not depend on it (ADR-19).
+        sb.Append("/-- Header and IL of the method body, unchanged. -/\n");
         sb.Append("def body : List Nat := [")
             .Append(string.Join(", ", extraction.Body.Select(b => "0x" + b.ToString("X2", CultureInfo.InvariantCulture)))).Append("]\n\n");
         sb.Append("def method : Selvage.Cil.Method where\n");

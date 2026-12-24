@@ -90,6 +90,9 @@ public sealed class LeanEmitterTests
 
             namespace SelvageGenerated.R01
 
+            /-- SHA-256 of this file with an empty text here. Lean prints it, so that its report belongs to this file and no other. -/
+            def proofSha256 : String := ""
+
             namespace Extracted
             def body : List Nat := []
             end Extracted
@@ -107,10 +110,24 @@ public sealed class LeanEmitterTests
             end SelvageGenerated.R01
 
             #check (SelvageGenerated.R01.required : SelvageGenerated.R01.contract.Obligation SelvageGenerated.R01.Extracted.body)
-            #print SelvageGenerated.R01.Extracted.assemblySha256
+            #print SelvageGenerated.R01.proofSha256
             #print axioms SelvageGenerated.R01.required
 
-            """), text);
+            """), text.Replace(LeanEmitter.ProofDigest(text), ""));
+    }
+
+    [TestMethod]
+    public void ProofFileCarriesTheDigestOfEverythingElseInIt()
+    {
+        static string Hull(string section, string proof = "  omega") => LeanEmitter.AutoHull(Sample, section, proof);
+        var text = Hull(Section);
+        var digest = LeanEmitter.ProofDigest(text);
+        var rest = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.Replace(digest, "")));
+
+        Assert.AreEqual(Convert.ToHexStringLower(rest), digest);
+        Assert.AreEqual(text, Hull(Section), "The same input gives the same file.");
+        Assert.AreNotEqual(digest, LeanEmitter.ProofDigest(Hull(Section.Replace("[]", "[1]"))), "Another body is another file.");
+        Assert.AreNotEqual(digest, LeanEmitter.ProofDigest(Hull(Section, "  simp")));
     }
 
     [TestMethod]

@@ -3,6 +3,13 @@
 As of: 2026-12-24, published is version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**Proofs kept per method (2026-12-24), in no published version yet:** with `--reuse` or `SelvageReuseProofs` a proof is kept if the proof file generated from the
+new DLL is the same, also when other methods changed ([ADR-19](adr/ADR-19-reuse-per-method.md)). **This changes what a kept proof is bound to**, not what a rule means: the proof library, the
+statements, the axioms and the lock are unchanged. Evidence and result have version 6. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings and with the 54 rules about
+Selvage itself, 1447 of 1447 unit tests (886 + 498 + 47, and 16 for `samples/Payments`), 244 of 244 end-to-end tests, coverage of these runs 97.3 % lines (7254/7455) and 93.5 % branches (7671/8200),
+and the acceptance scripts of Invoice, Filing and Refuted. That was before the merge with the two entries below; the merged state was left to the job `proofs` in CI. Measured on four cores after a change in one method: 40 rules 22 s to 24 s before and 7 s to 8 s after, 200 rules 18 s against 102 s for
+the first build. Not run: Windows and the container images. The PDF of the data sheet is rebuilt, with its code in Liberation Mono.
+
 **Classes of objects (issue 79, 2026-12-24), in no published version yet:** `is`, `as`, a cast and a `switch` over classes of the assembly are proven
 ([ADR-18](adr/ADR-18-classes-of-objects.md)). **This changes the trusted part of the proof library:** the model of programs has the instructions `isinst` and `castclass`. The
 statements, the lock and the axioms are unchanged. The search tries objects of the classes the code asks for. Of issue 79 strings, `static readonly` fields and exception

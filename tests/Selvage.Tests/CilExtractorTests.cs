@@ -122,7 +122,8 @@ public sealed partial class CilExtractorTests
         var text = ExtractedText.Section(extraction!, "System.Int64 N.T::Sub(System.Int64,System.Int64)");
 
         StringAssert.StartsWith(text, "namespace Extracted\n");
-        StringAssert.Contains(text, $"def assemblySha256 : String := \"{extraction!.AssemblySha256}\"\n");
+        Assert.DoesNotContain(extraction!.AssemblySha256, text, "The proof does not depend on the rest of the DLL.");
+        Assert.DoesNotContain("0x06", text, "Nor on where the method stands in it.");
         StringAssert.Contains(text, "def signature : String := \"System.Int64 N.T::Sub(System.Int64,System.Int64)\"\n");
         StringAssert.Contains(text, "def body : List Nat := [0x12, 0x02, 0x03, 0xDA, 0x2A]\n");
         StringAssert.Contains(text, "  maxStack := 8\n  code := [(0, .ldarg 0, 1),\n    (1, .ldarg 1, 2),\n    (2, .binop .subOvf, 3),\n    (3, .ret, 4)]\n");

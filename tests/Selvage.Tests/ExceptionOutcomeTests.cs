@@ -93,15 +93,15 @@ public sealed class ExceptionOutcomeTests
     public void StatementAboutExceptionsIsAnotherOne()
     {
         const string theorem = "SelvageGenerated.I01.required";
-        var asking = new ExpectedProof(theorem, "") { Throws = true };
+        var asking = new ExpectedProof(theorem, "", "") { Throws = true };
         Assert.AreEqual(LeanRunner.RequiredStatement(theorem, throws: true), asking.Statement);
-        Assert.AreEqual(LeanRunner.RequiredStatement(theorem), new ExpectedProof(theorem, "").Statement);
+        Assert.AreEqual(LeanRunner.RequiredStatement(theorem), new ExpectedProof(theorem, "", "").Statement);
 
         const string space = "SelvageGenerated.I01";
         SecondKernelCheck Answer(string statement) => new()
         {
             Name = "nanoda", Version = "0.4", Exporter = "e 1", ExitCode = 0,
-            Output = $"theorem {theorem} : Selvage.Program.Contract.{statement} {space}.Extracted.body := _\n\ntheorem {space}.satisfiable : Selvage.Program.Contract.Satisfiable {space}.contract {space}.Extracted.body := _\n\ndef {space}.Extracted.assemblySha256 : String := \"ab\"",
+            Output = $"theorem {theorem} : Selvage.Program.Contract.{statement} {space}.Extracted.body := _\n\ntheorem {space}.satisfiable : Selvage.Program.Contract.Satisfiable {space}.contract {space}.Extracted.body := _\n\ndef {space}.proofSha256 : String := \"ab\"",
         };
         var throwing = Answer($"Throwing {space}.contract {space}.asked");
         var plain = Answer($"Obligation {space}.contract");
