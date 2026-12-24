@@ -1,0 +1,42 @@
+# ADR-15 - Rules side by side, and fewer questions for the hints
+
+**Status:** accepted and implemented (2026-12-24). It changes the proof library, but not what a rule means, and so needs a full acceptance
+run (AGENTS.md, section 3).
+
+## Context
+
+A Release build checked one rule after the other. Measured on four cores with the SDK 11.0.101 and Lean 4.37.1, the time of a build grew in
+proportion to the number of rules, about 1.6 s for each. A single method was the exception: with `n` independent `if` it has `2^n` paths, and with
+seven of them the build took 104 s. Only 10 s of these were the proof. The others went to the hint `SEL5001`: for every branch Lean was asked
+whether it is never reached, and for a branch that is reached it searched every path for a proof that does not exist.
+
+Where the rest of the time goes, and how the tools next to Selvage deal with it, was read in the sources:
+
+| Read | Found | Here |
+|---|---|---|
+| [dotnet/roslyn](https://github.com/dotnet/roslyn) `3d56c95b`, `RoslynParallel.cs` | work on independent parts runs on `Environment.ProcessorCount` threads | rules side by side, but limited by memory as well |
+| dotnet/roslyn, `docs/compilers/Compiler Server.md` | a process that stays alive saves the start of the compiler | not taken over: a proof is checked by a new Lean process |
+| [dotnet/runtime](https://github.com/dotnet/runtime) `8259517f`, `clrconfigvalues.h` and `eeconfig.cpp` | `TieredPGO` is on by default and instruments code at its first tier; a value in the environment comes before that of `runtimeconfig.json` | switched off for the tool, and back on for the method under test |
+| Lean 4.37.1, `import` | `import Lean` loads all of Lean, about 0.6 s in every process; the modules the library needs, about 0.3 s | the library imports those modules |
+
+## Decision
+
+1. **Rules run side by side**, as many as `LEAN_NUM_THREADS` says: by default one for every 4 GB of memory, which is the limit of one Lean
+   process, and at most one per core. Every rule keeps its own directory, its own processes and its own time budget. The order of the catalog
+   decides the output, not the order in which rules finish.
+2. **A branch that is reached is not asked about.** `sel_never` runs the model with up to 256 of the inputs of the counterexample search and leaves
+   out every branch one of them gets to. For the others the statement and its proof are as before: a mistake in this step can hide a hint, never
+   cause one.
+3. **A question ends at the first open path.** One such path is the answer; the others were tried as well before.
+4. **The library imports only what it uses of Lean**, not `import Lean`.
+5. **The tool runs without `TieredPGO`.** The process that calls the method under test gets `DOTNET_TieredPGO=1`, the default of the runtime, unless
+   the user has set the variable. So the method runs with the same settings as before.
+
+## Consequences
+
+- No rule means anything else: the model, the statements, `sel_program`, the axioms and the lock are unchanged. The digest of the proof library changes, so
+  evidence of an earlier version is not kept (`--reuse`) but proven again.
+- `DurationMs` in the evidence is the time of a rule next to others. The sum over all rules is more than the time of the build.
+- Projects that MSBuild builds in parallel do not know of each other; each runs as many rules at once as if it were alone. `LEAN_NUM_THREADS` limits it.
+- A method with many independent branches still takes exponential time, because its proof goes through every path. This stays open.
+- Also open: the compiler in the tool is compiled anew at every start, because its package holds no ReadyToRun code. That would need a package for each platform.

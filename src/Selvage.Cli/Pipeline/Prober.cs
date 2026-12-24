@@ -148,6 +148,15 @@ public static class Prober
     public static IReadOnlyDictionary<string, string?> Optimised { get; } = new Dictionary<string, string?> { ["DOTNET_TieredCompilation"] = "0" };
 
     /// <summary>
+    /// The default settings of the runtime. The tool itself runs without the profile the runtime collects (<c>TieredPGO</c>), and its child process
+    /// would inherit that; the method under test runs as it does elsewhere. A value the user has set is kept.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, string?> Standard { get; } = new Dictionary<string, string?>
+    {
+        ["DOTNET_TieredPGO"] = Environment.GetEnvironmentVariable("DOTNET_TieredPGO") is { Length: > 0 } set ? set : "1",
+    };
+
+    /// <summary>
     /// The first input for which the unoptimised and the optimised code of the same method end differently, as a message, or null. The two are
     /// one method to the model, so such a difference contradicts assumption A3 (docs/assumptions.md).
     /// </summary>
@@ -195,7 +204,7 @@ public static class Prober
         };
         arguments.AddRange(target);
         arguments.Add(inputFile);
-        var run = await ProcessRunner.RunAsync(host, arguments, workDirectory, timeout, environment, ct).ConfigureAwait(false);
+        var run = await ProcessRunner.RunAsync(host, arguments, workDirectory, timeout, environment ?? Standard, ct).ConfigureAwait(false);
         if (!run.Started)
         {
             return (null, "The probe process could not be started: " + run.StandardError.Trim());

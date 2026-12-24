@@ -1356,6 +1356,25 @@ public sealed class ToolchainPrepareTests
         });
 
     [TestMethod]
+    [DataRow("1", 1)]
+    [DataRow("0", 1, DisplayName = "at least one")]
+    [DataRow("100000", null, DisplayName = "at most one per core")]
+    public void RulesCheckedAtOnceFollowTheWorkerLimit(string set, int? expected)
+        => WithHome(_ =>
+        {
+            Environment.SetEnvironmentVariable("LEAN_NUM_THREADS", set);
+            Assert.AreEqual(expected ?? Environment.ProcessorCount, Toolchain.Workers());
+        });
+
+    [TestMethod]
+    public void UnreadableWorkerLimitIsDerived()
+        => WithHome(_ =>
+        {
+            Environment.SetEnvironmentVariable("LEAN_NUM_THREADS", "many");
+            Assert.AreEqual(Toolchain.LeanWorkers(Environment.ProcessorCount, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes), Toolchain.Workers());
+        });
+
+    [TestMethod]
     public void HostFromTheProcessIsUsedWithoutHostVariable()
         => WithHome(home =>
         {

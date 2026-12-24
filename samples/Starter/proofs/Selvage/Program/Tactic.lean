@@ -600,31 +600,48 @@ elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withM
   replaceMainGoal (valid.mvarId! :: types.mvarId! :: goals)
 
 
-/-- The conditions as statements about unknown integers, for `omega`. -/
-macro "sel_terms" : tactic => `(tactic| (
+/-- The conditions as statements about unknown integers, one goal per path. -/
+macro "sel_split" : tactic => `(tactic| (
   simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite,
     true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
     true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
   try sel_unknowns
-  sel_paths
-  all_goals try omega
-  all_goals first
-    | (sel_kept
-       try sel_ranges at *
+  sel_paths))
+
+/-- One path that `omega` alone does not decide. -/
+macro "sel_harder" : tactic => `(tactic| (
+  sel_kept
+  try sel_ranges at *
+  first
+    | omega
+    | (apply Classical.byContradiction
+       intro _
+       sel_facts
        first
          | omega
-         | (apply Classical.byContradiction
-            intro _
+         -- A second round: what simplified the operands of a quotient lets the quotient itself be simplified.
+         | (sel_quotients
+            try sel_ranges at *
+            try sel_ranges at *
             sel_facts
-            first
-              | omega
-              -- A second round: what simplified the operands of a quotient lets the quotient itself be simplified.
-              | (sel_quotients
-                 try sel_ranges at *
-                 try sel_ranges at *
-                 sel_facts
-                 omega)))
+            omega))))
+
+/-- Decides every path it can; the others stay as open goals. -/
+macro "sel_terms" : tactic => `(tactic| (
+  sel_split
+  all_goals try omega
+  all_goals first
+    | sel_harder
     | skip))
+
+/-- The same for a question where one open path is already the answer: it fails at the first one and does not look at the others. -/
+macro "sel_all_terms" : tactic => `(tactic| (
+  sel_split
+  first
+    | (all_goals first
+        | omega
+        | sel_harder)
+    | fail "a path stays open"))
 
 macro "sel_program " fuel:num : tactic => `(tactic| (
   sel_conditions $fuel
