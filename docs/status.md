@@ -9,7 +9,8 @@ prove; the ADR says which and why. Everything but the attributes and the analyze
 works for an assembly named `Selvage.*`. The proof library, the lock, the statements and the axioms are unchanged. Run on Linux x64 with the SDK 11.0.100 alone and Lean 4.37.1:
 Release build of the command-line tool with 54 of 54 rules proven, 14 of 14 defects put into proven methods refuted with inputs (before the merge with the entry
 below), 1436 of 1436 unit tests (876 + 497 + 47, and 16 for `samples/Payments`), 227 of 227 end-to-end tests in three parts, coverage of these runs 97.3 % lines (7202/7400)
-and 93.5 % branches (7627/8154). The acceptance scripts of Invoice, Filing and Refuted are still running. Fourteen end-to-end tests failed in a first run because `lake` was not on the search path, and passed with it.
+and 93.5 % branches (7627/8154). The acceptance scripts of Invoice, Filing and Refuted
+gave the expected verdict for every method. Fourteen end-to-end tests failed in a first run because `lake` was not on the search path, and passed with it.
 `eng/release/pack.sh` made the packages before the merge. Not run: Windows and the container images. The data sheet states nothing that changed.
 
 **Build time (2026-12-24), in no published version yet:** rules are checked side by side, and the hint `SEL5001` asks only about branches that no tried input
