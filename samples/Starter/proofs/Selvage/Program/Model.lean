@@ -74,7 +74,7 @@ inductive Kind where
   | other
   deriving DecidableEq, Repr
 
-/-- What an instruction with an address names, before `markAddresses` (ADR-19). -/
+/-- What an instruction with an address names, before `markAddresses` (ADR-20). -/
 inductive Address where
   | arg (index : Nat)
   | loc (index : Nat)
@@ -235,7 +235,7 @@ structure Image where
   /-- Object class, called virtual method, method that runs. -/
   overrides : List (Nat × Nat × Nat)
   statics : List (Nat × Static)
-  /-- The classes that stand for a `Nullable<T>` (ADR-19). IL calls their methods on the address of the value; one without a result is a constructor. -/
+  /-- The classes that stand for a `Nullable<T>` (ADR-20). IL calls their methods on the address of the value; one without a result is a constructor. -/
   optionals : List Nat := []
   deriving DecidableEq, Repr
 

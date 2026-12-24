@@ -1,7 +1,7 @@
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// The methods of <c>Nullable</c> that the model describes (ADR-19). IL calls them on the address of the value, and the model has no
+/// The methods of <c>Nullable</c> that the model describes (ADR-20). IL calls them on the address of the value, and the model has no
 /// addresses: a value is a reference to an object nothing changes, no value is null. Here every address whose use follows at once is replaced,
 /// as <c>markAddresses</c> in <c>proofs/Selvage/Program/Decode.lean</c> does it. Lean does the same again and trusts none of this.
 /// </summary>

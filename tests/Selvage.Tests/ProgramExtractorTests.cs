@@ -271,11 +271,12 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Extract("public static int M(Cell c) { if (c == null) return 0; Func<int> f = () => 3; return c.A + f(); }");
         var text = ProgramText.Section(extraction, "sig");
-        foreach (var part in new[] { $"\"{extraction.AssemblySha256}\"", "\"sig\"", $"entry := {ProgramText.Token(extraction.MethodToken)}", "-- T::M", "-- Cell::A", ".delegateNew", ".delegateInvoke [] (some (.int32))", ".cache", ".instance" })
+        foreach (var part in new[] { "\"sig\"", $"entry := {ProgramText.Token(extraction.MethodToken)}", "-- T::M", "-- Cell::A", ".delegateNew", ".delegateInvoke [] (some (.int32))", ".cache", ".instance" })
         {
             StringAssert.Contains(text, part);
         }
 
+        Assert.DoesNotContain(extraction.AssemblySha256, text, "The proof does not depend on the rest of the DLL.");
         Assert.ThrowsExactly<ArgumentException>(() => ProgramText.Section(Extract("public static int M(int a) => Counter.Total;"), "sig"));
     }
 
@@ -533,7 +534,7 @@ public sealed class ProgramExtractorTests
         }
     }
 
-    /* Nullable (ADR-19) */
+    /* Nullable (ADR-20) */
 
     [TestMethod]
     [DataRow("public static int M(int? a) => a.HasValue ? a.Value : 0;", "get_HasValue", "get_Value")]

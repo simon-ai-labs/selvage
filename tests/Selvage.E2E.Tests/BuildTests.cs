@@ -694,6 +694,55 @@ public sealed class BuildTests
     }
 
     [TestMethod]
+    public async Task BuildProvesOnlyTheChangedMethodAgainAndDeliversTheNewDll()
+    {
+        const string source = """
+            using Selvage;
+            namespace Two;
+            public static class Rules
+            {
+                [Verify]
+                public static long Cap(long value)
+                {
+                    Spec.Ensures((long r) => r <= 100L);
+                    return value > 100L ? 100L : value;
+                }
+
+                [Verify]
+                public static long Floor(long value)
+                {
+                    Spec.Ensures((long r) => r >= 0L);
+                    return value < 0L ? 0L : value;
+                }
+            }
+            """;
+        var fixture = CreateWithPackage(source);
+        string[] options = ["-c", "Release", "-p:SelvageReuseProofs=true"];
+        var first = await BuildAsync(fixture, options);
+        Assert.AreEqual(0, first.ExitCode, first.StandardOutput);
+
+        fixture.WriteSource(source.Replace("value < 0L ? 0L : value", "value >= 0L ? value : 0L", StringComparison.Ordinal));
+        var second = await BuildAsync(fixture, options);
+
+        Assert.AreEqual(0, second.ExitCode, second.StandardOutput);
+        StringAssert.Contains(second.StandardOutput, "1 of 2 proofs were not run again");
+        Assert.IsTrue(E2E.ReadResult(OutDir(fixture)).Results.Single(r => r.FreshProof == true).Rule.StartsWith("FLOOR", StringComparison.Ordinal));
+        var delivered = Hashing.Sha256File(fixture.AssemblyPath);
+        StringAssert.EndsWith(File.ReadAllText(Receipt(fixture)).TrimEnd(), delivered);
+        var published = E2E.NewDirectory("published");
+        var publish = await DotnetAsync("publish", fixture, "-c", "Release", "--no-build", "-o", published);
+        Assert.AreEqual(0, publish.ExitCode, publish.StandardOutput);
+        Assert.AreEqual(delivered, Hashing.Sha256File(Path.Combine(published, Path.GetFileName(fixture.AssemblyPath))));
+
+        // A defect in one method stops the build at its line, whatever is kept for the other.
+        fixture.WriteSource(source.Replace("value < 0L ? 0L : value", "value", StringComparison.Ordinal));
+        var broken = await BuildAsync(fixture, options);
+        Assert.AreNotEqual(0, broken.ExitCode, broken.StandardOutput);
+        StringAssert.Contains(broken.StandardOutput, "error SEL2001");
+        Assert.IsFalse(File.Exists(Receipt(fixture)));
+    }
+
+    [TestMethod]
     public async Task ReceiptOfAnEarlierBuildDoesNotCoverALaterOne()
     {
         // Without debug information a changed contract leaves the DLL byte for byte the same.

@@ -55,7 +55,7 @@ second diagnostic is added.
 | SEL4009 | Toolchain state differs from `toolchain.lock.json`: another Lean, a Lean archive with another SHA-256 than the pinned one, or evidence whose compiler inputs came from a .NET SDK that the pinned version and its `rollForward` do not admit, or that records no SDK; also a lock that is unreadable or not set |
 | SEL4010 | A tool or the probe process failed (for example the method did not end within the time budget, ended the process, or needs an assembly that is not next to the DLL), or the directory of the proofs is not set |
 | SEL4011 | The proof directory contains an application-specific Lean file, or a file violates the source rule |
-| SEL4012 | A different theorem than the required one was checked, or a proof file other than the one Selvage generates for the current contract and the delivered method |
+| SEL4012 | A different theorem than the required one was checked, or a proof file other than the one Selvage generates for the current contract and the delivered method, or the report of the verifier is about another proof file |
 | SEL4013 | Evidence level is not sufficient |
 | SEL4014 | Observations on the DLL contradict the contract, or an example of the catalog has a value that is not one of its type |
 | SEL4015 | There is no contract for the rule |

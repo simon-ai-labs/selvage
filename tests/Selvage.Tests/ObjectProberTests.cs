@@ -316,7 +316,7 @@ public sealed class ObjectProberTests
         Assert.AreEqual("3", JsonSerializer.Deserialize<ObjectProber.Output>(state.Out)!.Result);
     }
 
-    /* Nullable (ADR-19) */
+    /* Nullable (ADR-20) */
 
     private static IrField ValueOf(string number) => new($"System.Nullable`1<System.{number}>", "value");
 

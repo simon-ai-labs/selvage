@@ -60,7 +60,7 @@ public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, Pro
 }
 
 /// <summary>
-/// The classes that stand for <c>Nullable</c> in the model (ADR-19), one for every type of the value. They are not in the assembly; their tokens
+/// The classes that stand for <c>Nullable</c> in the model (ADR-20), one for every type of the value. They are not in the assembly; their tokens
 /// are of tables that metadata does not have.
 /// </summary>
 public static class ProgramOptional

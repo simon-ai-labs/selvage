@@ -1,4 +1,4 @@
-# ADR-19 - Values that may be missing: `Nullable<T>`
+# ADR-20 - Values that may be missing: `Nullable<T>`
 
 **Status:** accepted and implemented (2026-12-24). **The trusted model changes:** the meaning of `Nullable<T>`, and of the addresses its methods are
 called on, is new. The axioms and the lock are unchanged.

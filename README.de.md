@@ -203,7 +203,7 @@ dem ein Beweis erzeugt werden kann.
   der offene Beweise durchlaesst, gibt es nicht.
 - Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - Das CIL-Modell umfasst Arithmetik, Bits, Schiebeoperationen und Umwandlungen aller Ganzzahltypen, Vergleiche, Spruenge, lokale Variablen, Objekte und
-  Aufrufe innerhalb der Assembly. `Nullable<T>` von Ganzzahlen, `bool` und Enums gehoert dazu ([ADR-19](docs/adr/ADR-19-nullable-values.md)). Ausserhalb liegen andere Structs, Interfaces, Strings, Collections, Arrays und Listen ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen,
+  Aufrufe innerhalb der Assembly. `Nullable<T>` von Ganzzahlen, `bool` und Enums gehoert dazu ([ADR-20](docs/adr/ADR-20-nullable-values.md)). Ausserhalb liegen andere Structs, Interfaces, Strings, Collections, Arrays und Listen ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen,
   `Func`-Parameter, Aufrufe in .NET ausser den vier aus ADR-14, `is`, `as` und Umwandlungen mit etwas anderem als einer Klasse der Assembly ([ADR-18](docs/adr/ADR-18-classes-of-objects.md)), der Vergleich zweier Records, statische Felder,
   Ausnahmebehandlung und Gleitkomma (vollstaendige Liste in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)), ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
 - Ein Beweis ueber ein Objekt gilt fuer alle Werte seiner Felder, auch fuer solche, die der Konstruktor ablehnt, fuer

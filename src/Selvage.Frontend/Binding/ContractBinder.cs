@@ -317,7 +317,7 @@ namespace Selvage.Frontend.Binding
 
         private const string OptionalPrefix = "System.Nullable`1<";
 
-        /// <summary>For a <c>Nullable</c> of a type the profile has as a value: that type; null for any other type (ADR-19).</summary>
+        /// <summary>For a <c>Nullable</c> of a type the profile has as a value: that type; null for any other type (ADR-20).</summary>
         internal static ITypeSymbol? OptionalValue(ITypeSymbol? type)
             => type is INamedTypeSymbol { OriginalDefinition: { SpecialType: SpecialType.System_Nullable_T } } optional && MapType(optional.TypeArguments[0]) is not null ? optional.TypeArguments[0] : null;
 

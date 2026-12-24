@@ -268,7 +268,7 @@ public sealed class ObjectContractTests
         Assert.AreNotEqual(IrObservation.Same(place, place), IrObservation.Same(place, new IrPlace(1, [], true)));
     }
 
-    /* Nullable (ADR-19) */
+    /* Nullable (ADR-20) */
 
     /// <summary>What a condition about <c>a</c> and <c>b</c> says, for no value, a small and a large one.</summary>
     [TestMethod]

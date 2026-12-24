@@ -11,7 +11,7 @@
    `Decode.lean`, `Paths.lean`, `Rule.lean`; [ADR-05](adr/ADR-05-objects-enums-lambdas.md)). It is Selvage's own code as well.
 4. The rest of the reviewed Lean library `proofs/Selvage/` (expression semantics, `Obligation`).
 5. The extractor (`Selvage.Backend.Lean/CilExtractor.cs`): that the bytes in the proof file are the
-   body of the named method in the DLL with the named hash. For a program (`ProgramExtractor.cs`) also that its tables
+   body of the named method in the DLL with the hash in the evidence. For a program (`ProgramExtractor.cs`) also that its tables
    say what the metadata of the DLL says: which method, field or class a token names, the types and the base classes,
    which override a virtual call reaches, and which static fields only ever hold one cached lambda.
 6. The Selvage code that generates the proof files, computes hashes, reads Lean's output and compares.
@@ -98,7 +98,9 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   verify from a clean checkout and without a `library` directory below the home of Selvage.
 - **A kept proof rests on stored evidence.** With `--reuse` or `SelvageReuseProofs` a run repeats the whole decision of
   `selvage check` over the evidence of an earlier run instead of calling Lean ([ADR-09](adr/ADR-09-reuse-of-proofs.md)). It is off by
-  default, and `selvage accept` never does it. The next point applies to it.
+  default, and `selvage accept` never does it. The next point applies to it. The DLL may be another one than that of the earlier run, as long as
+  the proof file generated from it is the same ([ADR-19](adr/ADR-19-reuse-per-method.md)). An invented report therefore holds for every later DLL with this
+  method, not only for one.
 - **The evidence is not signed.** The decision recomputes everything that can be derived from the
   contract and the DLL, but whoever may write to the evidence directory can invent a report of Lean
   about the right proof file. `selvage check` therefore needs evidence from a trusted place; where that

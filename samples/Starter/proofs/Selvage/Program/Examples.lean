@@ -440,7 +440,7 @@ example : True := by fail_if_success (refine refused ((guardedRule same).Throwin
 example : True := by fail_if_success (refine refused ((guardedRule same).Throwing [(.argumentOutOfRange, bin .le (.param 0 .int32) (i32 0))] guarded) ?_; sel_outcomes 20 []; done)
                      trivial
 
-/-! ## Nullable (ADR-19) -/
+/-! ## Nullable (ADR-20) -/
 
 /-- 40 `HasValue`, 41 `GetValueOrDefault(d)`, 42 `.ctor`, as the extractor describes them, and one method that uses them. -/
 def optional (locals : List Kind) (body : List Nat) : Image where

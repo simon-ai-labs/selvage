@@ -144,7 +144,7 @@ def decode (localsToken : Nat) (locals : List Kind) (body : List Nat) : Option C
     | [] => none
   else none
 
-/-! ## Addresses (ADR-19)
+/-! ## Addresses (ADR-20)
 
 The model has no addresses. A `Nullable<T>` that has a value is a reference to an object that nothing changes, one without is null. IL calls
 its methods on the address of the variable; where the call directly follows, that is the same as passing the value. -/

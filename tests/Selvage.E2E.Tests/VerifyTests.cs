@@ -50,10 +50,10 @@ public sealed class VerifyTests
 
         Assert.IsTrue(evidence.Verifier!.Verified);
         Assert.AreEqual(evidence.HullTheorem, evidence.Verifier.Theorem);
-        Assert.AreEqual(rule.Subject!.AssemblySha256, evidence.Verifier.AssemblySha256, "Lean read the digest from the proof it checked.");
         Assert.AreEqual(Hashing.Sha256Hex(File.ReadAllText(Path.Combine(job, "lean.raw.json"))), evidence.RawReportSha256);
         Assert.AreEqual(Hashing.Sha256Hex(File.ReadAllText(Path.Combine(job, "hull.lean"))), evidence.HullSha256);
         var hull = File.ReadAllText(Path.Combine(job, "hull.lean"));
+        Assert.AreEqual(Selvage.Frontend.Emit.LeanEmitter.ProofDigest(hull), evidence.Verifier.ProofSha256, "Lean read the digest from the proof file it checked.");
         StringAssert.Contains(hull, $"namespace SelvageGenerated.{rule.Rule}");
         StringAssert.Contains(hull, "theorem required : contract.Obligation Extracted.body");
         Assert.IsFalse(hull.Contains("sorry", StringComparison.Ordinal) || hull.Contains("axiom ", StringComparison.Ordinal), "The generated proof uses no escape hatch.");
@@ -101,7 +101,7 @@ public sealed class VerifyTests
             var evidence = ReadEvidence(outDir, result.Rule);
             var hull = Path.Combine(E2E.ProfileDirectory(outDir), result.Rule, "hull.lean");
             Assert.AreEqual(Hashing.Sha256Hex(File.ReadAllText(hull)), evidence.HullSha256);
-            Assert.AreEqual(result.Subject!.AssemblySha256, evidence.Verifier!.AssemblySha256);
+            Assert.AreEqual(Selvage.Frontend.Emit.LeanEmitter.ProofDigest(File.ReadAllText(hull)), evidence.Verifier!.ProofSha256);
         }
     }
 

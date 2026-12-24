@@ -1,7 +1,7 @@
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// Writes an extracted program as the Lean section <c>Extracted</c>: origin, the raw bytes of every body and the tables
+/// Writes an extracted program as the Lean section <c>Extracted</c>: its name, the raw bytes of every body and the tables
 /// about their metadata tokens. Lean decodes the bytes itself.
 /// </summary>
 public static class ProgramText
@@ -12,8 +12,6 @@ public static class ProgramText
         var image = extraction.Image ?? throw new ArgumentException("Only a program inside the profile can be written.", nameof(extraction));
         var sb = new StringBuilder();
         sb.Append("namespace Extracted\nopen Selvage.Program\n\n");
-        sb.Append("/-- SHA-256 of the assembly the program was read from. -/\n");
-        sb.Append("def assemblySha256 : String := \"").Append(extraction.AssemblySha256).Append("\"\n");
         // Regenerating the hull during reuse and release binds the BCL binaries used for the runtime checks.
         if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ComparerNew
             or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual) || image.Optionals.Count > 0)

@@ -157,7 +157,7 @@ namespace Selvage.Frontend.Binding
             }
         }
 
-        /* Nullable (ADR-19) */
+        /* Nullable (ADR-20) */
 
         /// <summary>A <c>Nullable</c> in a clause: whether it is null, and its value, which exists only if it is not.</summary>
         private readonly struct OptionalExpr
