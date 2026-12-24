@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{24\,Dec\,2026, revision 6}
+\docdate{24\,Dec\,2026, revision 9}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -358,7 +358,7 @@ constant that rule and code share changes in both at once.
 
 A method has at most five parameters. A static method on values has at least one and is at least
 \code{internal}. Types are \code{bool}, the integer types from \code{sbyte} to \code{ulong}, enums over them, also of
-another assembly that is delivered with it, \code{Nullable<T>} of these, and classes of the assembly.
+another assembly that is delivered with it, \code{Nullable<T>} of these, \code{string} as a value that is compared, and classes of the assembly.
 
 The analyzer reports what it cannot bind, at the position in the expression:
 
@@ -403,16 +403,16 @@ shown, or \code{SEL1101} if the method is outside the model:
 \begin{itemize}
   \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands
         and a few further proven facts;
-  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, and \code{Enumerable.Reverse} on two \code{int} arrays) and into other assemblies, exception handlers;
-  \item structs other than \code{Nullable<T>} of numbers, \code{bool} and enums, interfaces, strings, other arrays and collections, and floating point;
+  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, and \code{Enumerable.Reverse} on two \code{int} arrays) and into other assemblies, exception handlers other than a \code{finally} that only sets variables and fields of \code{this};
+  \item structs other than \code{Nullable<T>} of numbers, \code{bool} and enums, interfaces, everything about strings but whether they are null or equal, other arrays and collections, and floating point;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.
 \end{itemize}
 
 Outside the model, reported as \code{SEL1101} or already in the contract, are structs other than \code{Nullable<T>}, interfaces,
-strings, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
+work on strings other than comparing them, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
 anything but a class of the assembly, equality of two records,
-static fields and exceptions other than twelve of the namespace \code{System}. The full list is in
+static fields other than \code{static readonly} ones with a constant, and exceptions other than twelve of the namespace \code{System}. The full list is in
 \repodoc{adr/ADR-05-objects-enums-lambdas.md}; arrays and lists are described in \repodoc{adr/ADR-10-arrays-and-loops.md}
 and \repodoc{adr/ADR-14-lists-comparers-any-order.md}, the comparison of two reversed arrays in
 \repodoc{adr/ADR-13-finite-traversal.md}.
@@ -794,7 +794,7 @@ public static long ApplyDiscount(long amount, long discount)
   \item Whatever lies outside the four strategies stays open and blocks the build.
   \item Only \code{net11.0} in Release is verified.
   \item A rule is released only with a proof that its precondition can be met. The input for it comes from a search; \code{SEL1003} is therefore no proof that the precondition is contradictory.
-  \item Loops over more than a small range, other than the comparison of two arrays or lists, structs of your own, strings, other collections, other calls into .NET and floating point are not covered.
+  \item Loops over more than a small range, other than the comparison of two arrays or lists, structs of your own, work on strings other than comparing them, other collections, other calls into .NET and floating point are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
   \item The author has not signed the packages; they carry the repository signature of nuget.org.
   \item A required rule is protected by a file in the project; there is no approval authority

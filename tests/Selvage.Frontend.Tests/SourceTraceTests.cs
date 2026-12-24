@@ -896,4 +896,76 @@ public sealed class SourceTraceTests
         Assert.AreEqual("High (1)", Trace(source, "Offers", "Named").DisplayArgument(0, "1"));
         Assert.AreEqual("null", Trace(source, "Offers", "Named").DisplayResult("null"));
     }
+
+    [TestMethod]
+    public void StringIsComparedByItsText()
+    {
+        const string source = """
+            public static class Texts
+            {
+                public static int Level(string a) { switch (a) { case "high": return 1; case "low": return 2; case null: return 3; default: return 4; } }
+                public static int Asked(string a) { if (string.IsNullOrEmpty(a)) { return 1; } if (a.Equals("x")) { return 2; } if (string.Equals(a, "y")) { return 3; } if (a != "z") { return 4; } return 5; }
+                public static int Other(string a) { if ((a ?? "none") == "none") { return 1; } return 2; }
+                public static int Joined(string a) { if (a + "x" == "yx") { return 1; } return 2; }
+                public static int Extended(string a) { a += "x"; if (a == "yx") { return 1; } return 2; }
+                public static int Missing(string a) { if (a.Equals("x")) { return 1; } return 2; }
+            }
+            """;
+        static string? Leaves(string method, string? text) => Trace(source, "Texts", method)
+            .Leaves([text is null ? null : new IrObject(0, "System.String") { Fields = { [IrText.Field] = IrValue.Of(IrType.Int64, IrText.Number(text)) } }], true)?.Text;
+        foreach (var (method, text, expected) in new (string, string?, int)[]
+        {
+            ("Level", "high", 1), ("Level", "low", 2), ("Level", null, 3), ("Level", "High", 4),
+            ("Asked", null, 1), ("Asked", "", 1), ("Asked", "x", 2), ("Asked", "y", 3), ("Asked", "a", 4), ("Asked", "z", 5), ("Other", null, 1), ("Other", "none", 1), ("Other", "x", 2),
+        })
+        {
+            Assert.AreEqual($"return {expected};", Leaves(method, text), $"{method}({text})");
+        }
+
+        Assert.IsNull(Leaves("Joined", "y"), "The number of a string that is put together is not known.");
+        Assert.IsNull(Leaves("Extended", "y"));
+        Assert.IsNull(Leaves("Missing", null));
+    }
+
+    [TestMethod]
+    public void ReadonlyFieldWithAConstantIsItsValue()
+    {
+        const string source = """
+            public static class Limits
+            {
+                static readonly long Most = 7; static readonly int Read = int.Parse("1");
+                public static int Over(long a) { if (a > Most) { return 1; } return 2; }
+                public static int Unknown(int a) { if (a > Read) { return 1; } return 2; }
+                public static int Late(int a) { if (a > Changed.Most) { return 1; } return 2; }
+            }
+            public static class Changed { public static readonly int Most = 7; static Changed() { Most = 8; } }
+            """;
+        string? Leaves(string method, IrType type, long value) => Trace(source, "Limits", method).Leaves([IrValue.Of(type, value)], true)?.Text;
+        Assert.AreEqual("return 1;", Leaves("Over", IrType.Int64, 8));
+        Assert.AreEqual("return 2;", Leaves("Over", IrType.Int64, 7));
+        Assert.IsNull(Leaves("Unknown", IrType.Int32, 8));
+        Assert.IsNull(Leaves("Late", IrType.Int32, 8));
+    }
+
+    [TestMethod]
+    public void FinallyRunsBeforeTheCodeGoesOn()
+    {
+        const string source = """
+            public static class Ends
+            {
+                public static int After(int a) { int x = 0; try { x = a; } finally { x = x + 1; } if (x > 5) { return 1; } return 2; }
+                public static int Inside(int a) { int x = 0; try { if (a > 5) { return x; } } finally { x = 1; } return 2; }
+                static int Read(int a) { int x = a; try { return x; } finally { x = 0; } }
+                public static int Outer(int a) { if (Read(a) > 0) { return 1; } return 2; }
+                public static int Caught(int a) { try { a = 1; } catch { a = 2; } return a; }
+            }
+            """;
+        string? Leaves(string method, long a) => Trace(source, "Ends", method).Leaves([IrValue.Of(IrType.Int32, a)], true)?.Text;
+        Assert.AreEqual("return 1;", Leaves("After", 5));
+        Assert.AreEqual("return 2;", Leaves("After", 4));
+        Assert.AreEqual("return x;", Leaves("Inside", 6));
+        Assert.AreEqual("return 2;", Leaves("Inside", 5));
+        Assert.IsNull(Leaves("Outer", 1), "The value of the return was computed before the finally.");
+        Assert.AreEqual("return a;", Leaves("Caught", 1), "Behind a catch only the one return of the method is known.");
+    }
 }

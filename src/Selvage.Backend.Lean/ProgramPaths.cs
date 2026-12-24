@@ -33,6 +33,12 @@ public static class ProgramPaths
 
         /// <summary>The address of a variable about to be set.</summary>
         Address,
+
+        /// <summary>A string where the image describes them. It may be compared with null only; whether two equal ones are the same object is not known.</summary>
+        Text,
+
+        /// <summary>The null a string may be compared with.</summary>
+        Nothing,
     }
 
     private sealed record Flow(ProgramMethod Method, IReadOnlyDictionary<int, ProgramInstruction> Code, IReadOnlyDictionary<int, IReadOnlyList<int>> Successors);
@@ -77,7 +83,8 @@ public static class ProgramPaths
         var code = method.Code.Instructions.ToDictionary(i => i.Offset);
         var shapes = new Dictionary<int, Slot[]>();
         var successors = new Dictionary<int, IReadOnlyList<int>>();
-        var work = new Stack<(int Offset, Slot[] Stack)>([(0, [])]);
+        var work = new Stack<(int Offset, Slot[] Stack)>([.. method.Code.Regions.Select(r => (r.Handler, Array.Empty<Slot>())), (0, [])]);
+        var empty = method.Code.Regions.SelectMany(r => new[] { r.Start, r.Handler }).ToHashSet();
         while (work.TryPop(out var at))
         {
             Stop Invalid(string what) => new($"The method {method.Name} has an invalid path: {what} (IL offset {Text(at.Offset)}).", null);
@@ -89,6 +96,11 @@ public static class ProgramPaths
                 }
 
                 continue;
+            }
+
+            if (at.Stack.Length > 0 && empty.Contains(at.Offset))
+            {
+                throw Invalid("a try or a finally starts with values on the stack");
             }
 
             if (!code.TryGetValue(at.Offset, out var instruction))
@@ -121,6 +133,7 @@ public static class ProgramPaths
     {
         ProgramShape.Bool => Slot.I32,
         ProgramShape.Reference when ProgramOptional.IsClass(kind.Class) => Slot.Optional,
+        ProgramShape.Reference when kind.Class == ProgramStrings.Class => Slot.Text,
         ProgramShape.Reference or ProgramShape.Array or ProgramShape.List => Slot.Ref,
         _ => kind.IsInteger ? kind.IsWide ? Slot.I64 : Slot.I32 : null,
     };
@@ -128,22 +141,27 @@ public static class ProgramPaths
     /// <summary>Where the instruction continues and with which stack (the last value is on top); <c>null</c> if it is invalid here.</summary>
     private static List<(int Offset, Slot[] Stack)>? After(ProgramImage image, ProgramMethod method, ProgramInstruction i, Slot[] stack)
     {
-        // Only the described methods of Nullable itself look into the object that stands for the value.
-        Slot? Shape(ProgramKind kind) => ProgramPaths.Shape(kind) is var slot && slot == Slot.Optional && ProgramOptional.IsClass(method.Owner) ? Slot.Ref : slot;
+        // Only the described methods of Nullable and string themselves look into the object that stands for the value.
+        var inside = ProgramOptional.IsClass(method.Owner) || method.Owner == ProgramStrings.Class;
+        Slot? Shape(ProgramKind kind) => ProgramPaths.Shape(kind) is var slot && slot is Slot.Optional or Slot.Text && inside ? Slot.Ref : slot;
+        // Null is a string as well. For a method outside the assembly a string is an object.
+        bool Fits(Slot? want, Slot value, bool outside = false) => want == value || (want == Slot.Text && value == Slot.Ref) || (outside && want == Slot.Ref && value == Slot.Text);
+        bool NoText(IEnumerable<ProgramKind> kinds) => kinds.All(k => Shape(k) != Slot.Text);
         Slot? At(IReadOnlyList<ProgramKind> kinds, long index) => index < kinds.Count ? Shape(kinds[(int)index]) : null;
         List<(int, Slot[])> Next(int taken, params Slot[] results) => [(i.Next, [.. stack[..^taken], .. results])];
         List<(int, Slot[])>? Push(Slot? slot) => slot is { } s ? Next(0, s) : null;
         List<(int, Slot[])> Branch(int taken) => [((int)i.Operand, stack[..^taken]), (i.Next, stack[..^taken])];
         bool Top(params Slot[] slots) => stack.AsSpan().EndsWith(slots);
-        bool Store(Slot? slot) => slot is { } s && Top(s);
+        bool Store(Slot? slot) => stack.Length > 0 && Fits(slot, stack[^1]);
+        var isNull = Top(Slot.Ref, Slot.Nothing) || Top(Slot.Text, Slot.Nothing);
         var pair = stack.Length >= 2 && stack[^1] == stack[^2] ? stack[^1] : (Slot?)null;
         var numbers = pair is Slot.I32 or Slot.I64;
-        List<(int, Slot[])>? Call(IReadOnlyList<ProgramKind> parameters, ProgramKind? returns)
+        List<(int, Slot[])>? Call(IReadOnlyList<ProgramKind> parameters, ProgramKind? returns, bool outside = true)
         {
             for (var p = 0; p < parameters.Count; p++)
             {
                 var below = parameters.Count - p;
-                if (stack.Length < below || Shape(parameters[p]) != stack[^below])
+                if (stack.Length < below || !Fits(Shape(parameters[p]), stack[^below], outside))
                 {
                     return null;
                 }
@@ -168,11 +186,11 @@ public static class ProgramPaths
                     CilOp.Pop => stack.Length > 0 && Top(Slot.Address) == (i.Operand == ProgramAddresses.Target) ? Next(1) : null,
                     CilOp.ConvI8 => Top(Slot.I32) || Top(Slot.I64) ? Next(1, Slot.I64) : null,
                     CilOp.Br => [((int)i.Operand, stack)],
-                    CilOp.Brfalse or CilOp.Brtrue => Top(Slot.I32) || Top(Slot.I64) || Top(Slot.Ref) ? Branch(1) : null,
+                    CilOp.Brfalse or CilOp.Brtrue => Top(Slot.I32) || Top(Slot.I64) || Top(Slot.Ref) || Top(Slot.Text) ? Branch(1) : null,
                     CilOp.Beq or CilOp.Bne => numbers || pair == Slot.Ref ? Branch(2) : null,
                     CilOp.Bge or CilOp.Bgt or CilOp.Ble or CilOp.Blt => numbers ? Branch(2) : null,
                     CilOp.Ret => method.Returns is null ? (stack.Length == 0 ? [] : null) : stack.Length == 1 && Store(Shape(method.Returns.Value)) ? [] : null,
-                    CilOp.Ceq => numbers || pair == Slot.Ref ? Next(2, Slot.I32) : null,
+                    CilOp.Ceq => numbers || pair == Slot.Ref || isNull ? Next(2, Slot.I32) : null,
                     CilOp.Cgt or CilOp.Clt => numbers ? Next(2, Slot.I32) : null,
                     _ => numbers ? Next(2, pair!.Value) : null,
                 };
@@ -183,7 +201,7 @@ public static class ProgramPaths
             case ProgramOp.Stloc:
                 return Store(At(method.Locals, i.Operand)) ? Next(1) : null;
             case ProgramOp.Ldnull:
-                return Next(0, i.Operand switch { ProgramAddresses.NoValue => Slot.Optional, ProgramAddresses.Target => Slot.Address, _ => Slot.Ref });
+                return Next(0, i.Operand switch { ProgramAddresses.NoValue => Slot.Optional, ProgramAddresses.Target => Slot.Address, ProgramStrings.Compared => Slot.Nothing, _ => Slot.Ref });
             case ProgramOp.Ldstr:
                 return Next(0, Slot.Ref);
             case ProgramOp.Neg or ProgramOp.Not:
@@ -197,7 +215,7 @@ public static class ProgramPaths
             case ProgramOp.Conv or ProgramOp.ConvI4 or ProgramOp.ConvOvf:
                 return Top(Slot.I32) || Top(Slot.I64) ? Next(1, i.Operand == 1 ? Slot.I64 : Slot.I32) : null;
             case ProgramOp.CgtUn or ProgramOp.CltUn:
-                return numbers || (pair == Slot.Ref && i.Op == ProgramOp.CgtUn) ? Next(2, Slot.I32) : null;
+                return numbers || ((pair == Slot.Ref || isNull) && i.Op == ProgramOp.CgtUn) ? Next(2, Slot.I32) : null;
             case ProgramOp.BgeUn or ProgramOp.BgtUn or ProgramOp.BleUn or ProgramOp.BltUn:
                 return numbers ? Branch(2) : null;
             case ProgramOp.Switch:
@@ -205,7 +223,7 @@ public static class ProgramPaths
             case ProgramOp.Ldfld:
                 return Field(image, i) is { } read && Top(Slot.Ref) && Shape(read.Kind) is { } value ? Next(1, value) : null;
             case ProgramOp.Stfld:
-                return Field(image, i) is { } written && Shape(written.Kind) is { } stored && Top(Slot.Ref, stored) ? Next(2) : null;
+                return Field(image, i) is { } written && stack.Length > 1 && stack[^2] == Slot.Ref && Store(Shape(written.Kind)) ? Next(2) : null;
             case ProgramOp.Ldsfld:
                 return Next(0, Slot.Ref);
             case ProgramOp.Stsfld:
@@ -217,20 +235,21 @@ public static class ProgramPaths
             case ProgramOp.Isinst or ProgramOp.Castclass:
                 return Top(Slot.Ref) ? Next(0) : null;
             case ProgramOp.Ldftn:
-                return Next(0, Slot.Code);
+                return called is null || NoText(called.Returns is { } made ? [.. called.Parameters, made] : called.Parameters) ? Next(0, Slot.Code) : null;
             case ProgramOp.Throw:
                 return Top(Slot.Ref) ? [] : null;
             case ProgramOp.Newobj:
-                return called is not null ? Call(called.Parameters.Skip(1).ToList(), ProgramOptional.IsClass(called.Owner) ? ProgramKind.Of(called.Owner) : ProgramKind.Object)
+                return called is not null ? Call(called.Parameters.Skip(1).ToList(), ProgramKind.Of(called.Owner), false)
                     : opaque ? Call(external!.Parameters, ProgramKind.Object)
                     : external is { Kind: ExternalKind.DelegateNew } && Top(Slot.Ref, Slot.Code) ? Next(2, Slot.Ref) : null;
             default:
-                return called is not null ? Call(called.Parameters, called.Returns)
+                return called is not null ? Call(called.Parameters, called.Returns, false)
                     : opaque ? Call(external!.Parameters, external.Returns)
                     : external?.Kind switch
                     {
                         ExternalKind.ObjectInit => Call([ProgramKind.Object], null),
-                        ExternalKind.DelegateInvoke when i.Op == ProgramOp.Callvirt => Call([ProgramKind.Object, .. external.Parameters], external.Returns),
+                        ExternalKind.DelegateInvoke when i.Op == ProgramOp.Callvirt && NoText(external.Returns is { } answer ? [.. external.Parameters, answer] : external.Parameters)
+                            => Call([ProgramKind.Object, .. external.Parameters], external.Returns, false),
                         ExternalKind.ListCount or ExternalKind.ListItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
                         ExternalKind.ComparerNew or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
                         _ => null,

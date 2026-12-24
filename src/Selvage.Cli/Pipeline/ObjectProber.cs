@@ -16,10 +16,11 @@ public static class ObjectProber
     public sealed record Cell(string Type, Dictionary<string, string> Fields);
 
     /// <summary>One input: all objects, and the arguments with <c>this</c> first.</summary>
-    public sealed record Input(List<Cell> Objects, List<string> Arguments, List<string>? Asked = null);
+    /// <remarks>The object of a string holds a number (ADR-21); <paramref name="Texts"/> says which text it stands for.</remarks>
+    public sealed record Input(List<Cell> Objects, List<string> Arguments, List<string>? Asked = null, Dictionary<string, string>? Texts = null);
 
     /// <summary>One execution. Without <paramref name="Threw"/> the method returned; <paramref name="Built"/> is false if a class of the input has no objects.</summary>
-    public sealed record Output(bool Built, string? Threw, string Result, List<Cell> Objects);
+    public sealed record Output(bool Built, string? Threw, string Result, List<Cell> Objects, Dictionary<string, string>? Texts = null);
 
     /* The child process */
 
@@ -27,13 +28,13 @@ public static class ObjectProber
     public static bool RunChild(Assembly assembly, int token, string[] lines, TextWriter results, Func<Exception?, bool> lacks)
     {
         var method = (MethodInfo)assembly.ManifestModule.ResolveMethod(token)!;
-        var fields = JsonSerializer.Deserialize<List<string>>(lines[0])!.Where(n => !IsOptional(n)).ToDictionary(n => n, n => FieldOf(assembly, n));
+        var fields = JsonSerializer.Deserialize<List<string>>(lines[0])!.Where(n => !IsValue(n)).ToDictionary(n => n, n => FieldOf(assembly, n));
         var types = method.GetParameters().Select(p => p.ParameterType).ToList();
         foreach (var line in lines.Skip(1))
         {
             var input = JsonSerializer.Deserialize<Input>(line)!;
-            var made = input.Objects.Select(o => IsArray(o.Type) || IsOptional(o.Type) ? null : Concrete(assembly, o.Type, input.Asked ?? [])).ToList();
-            if (made.Zip(input.Objects).Any(m => m.First is null && !IsArray(m.Second.Type) && !IsOptional(m.Second.Type)))
+            var made = input.Objects.Select(o => IsArray(o.Type) || IsValue(o.Type) ? null : Concrete(assembly, o.Type, input.Asked ?? [])).ToList();
+            if (made.Zip(input.Objects).Any(m => m.First is null && !IsArray(m.Second.Type) && !IsValue(m.Second.Type)))
             {
                 results.WriteLine(JsonSerializer.Serialize(new Output(false, null, "", [])));
                 continue;
@@ -45,6 +46,11 @@ public static class ObjectProber
                 if (made[index] is { } type)
                 {
                     return RuntimeHelpers.GetUninitializedObject(type);
+                }
+
+                if (IsText(input.Objects[index].Type))
+                {
+                    return new string(input.Texts![input.Objects[index].Fields.Values.Single()].AsSpan());
                 }
 
                 // A Nullable is a value; only its place says of what type. Until then the cell stands for it.
@@ -61,7 +67,7 @@ public static class ObjectProber
             var objects = made.Select((_, i) => Create(i)).ToList();
             object? Value(Type type, string text) => text == Null ? null : text[0] != '#' ? Prober.Parse(type, text)
                 : objects[int.Parse(text.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] is var at && at is Cell held ? Prober.Parse(Nullable.GetUnderlyingType(type)!, held.Fields.Values.Single()) : at;
-            foreach (var (at, cell) in objects.Zip(input.Objects).Where(o => o.First is not Cell).ToList())
+            foreach (var (at, cell) in objects.Zip(input.Objects).Where(o => o.First is not Cell and not string).ToList())
             {
                 if (at is IList list)
                 {
@@ -98,8 +104,17 @@ public static class ObjectProber
                 threw = e.InnerException?.GetType().FullName ?? "unknown";
             }
 
+            var texts = new Dictionary<string, string>(StringComparer.Ordinal);
             string Text(object? value, Type? declared = null)
             {
+                if (value is string text)
+                {
+                    var number = Number(text);
+                    texts[number] = text;
+                    objects.Add(new Cell(ProgramStrings.Name, new() { [ProgramStrings.Content.Name] = number }));
+                    return Reference(objects.Count - 1);
+                }
+
                 if (value is not null && declared is not null && Nullable.GetUnderlyingType(declared) is { } content)
                 {
                     var name = $"{ProgramOptional.Prefix}{(content.IsEnum ? Enum.GetUnderlyingType(content) : content).FullName}>";
@@ -126,9 +141,9 @@ public static class ObjectProber
             var after = new List<Cell>();
             for (var i = 0; i < objects.Count; i++)
             {
-                if (objects[i] is Cell optional)
+                if (objects[i] is Cell or string)
                 {
-                    after.Add(optional);
+                    after.Add(objects[i] as Cell ?? input.Objects[i]);
                     continue;
                 }
 
@@ -143,7 +158,7 @@ public static class ObjectProber
                     fields.Where(f => f.Value.DeclaringType!.IsInstanceOfType(objects[i])).ToDictionary(f => f.Key, f => Text(f.Value.GetValue(objects[i]), f.Value.FieldType))));
             }
 
-            results.WriteLine(JsonSerializer.Serialize(new Output(true, threw, returned, after)));
+            results.WriteLine(JsonSerializer.Serialize(new Output(true, threw, returned, after, texts.Count == 0 ? null : texts)));
         }
 
         return true;
@@ -152,6 +167,16 @@ public static class ObjectProber
     internal static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || type.StartsWith("System.Collections.Generic.List`1<", StringComparison.Ordinal);
 
     private static bool IsOptional(string name) => name.StartsWith(ProgramOptional.Prefix, StringComparison.Ordinal);
+
+    private static bool IsText(string name) => name == ProgramStrings.Name || name == ProgramStrings.Content.Name;
+
+    /// <summary>A type or a field that stands for a value without an identity.</summary>
+    private static bool IsValue(string name) => IsOptional(name) || IsText(name);
+
+    private static string Number(string text) => IrText.Number(text).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>A text as C# writes it.</summary>
+    private static string Quoted(string text) => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(text, true);
 
     private static string Index(int at) => at.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -212,13 +237,13 @@ public static class ObjectProber
 
     /// <summary>The name of a field for the reader; behind an automatic property that of the property.</summary>
     public static string Display(IrField field)
-        => IsOptional(field.DeclaringType) ? "Value" : field.Name.StartsWith('<') && field.Name.IndexOf('>') is var end and > 0 ? field.Name[1..end] : field.Name;
+        => IsValue(field.DeclaringType) ? "Value" : field.Name.StartsWith('<') && field.Name.IndexOf('>') is var end and > 0 ? field.Name[1..end] : field.Name;
 
     public static string Display(IrPlace place, IReadOnlyList<string> names)
-        => string.Join('.', new[] { place.Root == IrPlace.ResultRoot ? "result" : names[place.Root] }.Concat(place.Fields.Select(Display)));
+        => string.Join('.', new[] { place.Root == IrPlace.ResultRoot ? "result" : names[place.Root] }.Concat(place.Fields.Where((f, i) => i == 0 && place.Root == IrPlace.ResultRoot || !IsValue(f.DeclaringType)).Select(Display)));
 
     /// <summary>The places an input fills, objects before their fields. Below a parameter two objects deep, and as deep as the contract reads.</summary>
-    private static (List<Slot> Roots, List<Slot> All) Slots(IrRule rule, ProgramImage image, IReadOnlyList<string> names, SortedSet<BigInteger> constants)
+    private static (List<Slot> Roots, List<Slot> All) Slots(IrRule rule, ProgramImage image, IReadOnlyList<string> names, SortedSet<BigInteger> constants, IReadOnlyCollection<string> texts)
     {
         var all = new List<Slot>();
         var classes = image.Classes.ToDictionary(c => c.Token);
@@ -231,6 +256,9 @@ public static class ObjectProber
             {
                 case ProgramShape.Bool:
                     slot.Choices.AddRange(["false", "true"]);
+                    break;
+                case var _ when owner == ProgramStrings.Class:
+                    slot.Choices.AddRange(texts);
                     break;
                 case var _ when kind.IsInteger:
                     var number = Enum.Parse<IrNumber>(kind.Shape.ToString());
@@ -245,7 +273,7 @@ public static class ObjectProber
                     if (!(rule.Target.IsInstance && all.Count == 1))
                     {
                         slot.Choices.Add(Null);
-                        slot.Choices.AddRange(all.Where(s => !IsOptional(type.Name) && s != slot && s.Choices.Contains(New) && classes[s.Kind.Class].Bases.Contains(kind.Class)).Select(s => s.Path));
+                        slot.Choices.AddRange(all.Where(s => !IsValue(type.Name) && s != slot && s.Choices.Contains(New) && classes[s.Kind.Class].Bases.Contains(kind.Class)).Select(s => s.Path));
                     }
 
                     foreach (var f in image.Fields.Where(f => (type.Bases.Contains(f.Owner) || derived.Exists(d => d.Bases.Contains(f.Owner))) && f.Kind.Shape != ProgramShape.Other))
@@ -342,8 +370,10 @@ public static class ObjectProber
 
     private static List<Candidate> Selection(IrRule rule, ProgramImage image, IReadOnlyList<string> names, int limit, IEnumerable<long> code)
     {
+        // The texts of the rule and the code, and two that neither of them names.
+        var texts = !image.HasTexts ? null : IrText.In(rule).Concat(image.Texts.OrderBy(t => t.Value, StringComparer.Ordinal).Select(t => t.Value)).Concat(["", "a", "b"]).Distinct(StringComparer.Ordinal).ToDictionary(Number, t => t, StringComparer.Ordinal);
         var constants = Prober.Constants(rule, code);
-        var (roots, all) = Slots(rule, image, names, constants);
+        var (roots, all) = Slots(rule, image, names, constants, texts?.Keys.ToList() ?? []);
         var classes = image.Classes.ToDictionary(c => c.Token);
         var asked = all.Exists(s => s.Choices.Exists(c => classes.Values.Any(k => c == NewOf(k)))) ? classes.Values.Select(c => c.Name).ToList() : null;
         var found = new List<Candidate>();
@@ -353,7 +383,7 @@ public static class ObjectProber
             var values = all.Select((s, i) => (Slot: s, Value: choice(i))).ToDictionary(s => s.Slot, s => s.Value);
             var cells = new List<Cell>();
             var indices = new Dictionary<string, string>(StringComparer.Ordinal);
-            var candidate = new Candidate { Input = new Input(cells, [], asked) };
+            var candidate = new Candidate { Input = new Input(cells, [], asked, texts) };
             string? Place(Slot slot, int root)
             {
                 var value = values[slot];
@@ -473,11 +503,11 @@ public static class ObjectProber
         }
     }
 
-    /// <summary>The choices for the reader: a Nullable with a value is this value.</summary>
+    /// <summary>The choices for the reader: a Nullable with a value is this value, a string its text.</summary>
     private static IEnumerable<(string Path, string Value, IrField? Field, int Root)> Read(Candidate input)
     {
-        var held = input.Choices.Where(c => c.Field is { } f && IsOptional(f.DeclaringType)).ToDictionary(c => c.Path[..c.Path.LastIndexOf('.')], c => c.Value, StringComparer.Ordinal);
-        return input.Choices.Where(c => c.Field is null || !IsOptional(c.Field.DeclaringType)).Select(c => held.TryGetValue(c.Path, out var value) ? c with { Value = value } : c);
+        var held = input.Choices.Where(c => c.Field is { } f && IsValue(f.DeclaringType)).ToDictionary(c => c.Path[..c.Path.LastIndexOf('.')], c => IsText(c.Field!.DeclaringType) ? Quoted(input.Input.Texts![c.Value]) : c.Value, StringComparer.Ordinal);
+        return input.Choices.Where(c => c.Field is null || !IsValue(c.Field.DeclaringType)).Select(c => held.TryGetValue(c.Path, out var value) ? c with { Value = value } : c);
     }
 
     /// <summary>An input as the reader sees it.</summary>
@@ -539,12 +569,12 @@ public static class ObjectProber
     private static string Actual(IrRule rule, IReadOnlyList<string> names, SourceTrace? trace, IrCall call, Output output)
     {
         var made = output.Result[0] == '#' ? output.Objects[int.Parse(output.Result.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] : null;
-        var value = made is null ? output.Result : IsOptional(made.Type) ? made.Fields.Values.Single() : null;
+        var value = made is null ? output.Result : IsText(made.Type) ? Quoted(output.Texts![made.Fields.Values.Single()]) : IsOptional(made.Type) ? made.Fields.Values.Single() : null;
         var result = value is null ? "an object of " + made!.Type : trace?.DisplayResult(value) ?? value;
-        var fields = rule.Observed.Where(o => o.Kind == IrObservationKind.Value && !o.Place.Old && o.Place.Fields.Count > (o.Place.Root == IrPlace.ResultRoot && IsOptional(o.Place.Fields.FirstOrDefault()?.DeclaringType ?? "") ? 1 : 0)).Distinct()
+        var fields = rule.Observed.Where(o => o.Kind == IrObservationKind.Value && !o.Place.Old && o.Place.Fields.Count > (o.Place.Root == IrPlace.ResultRoot && IsValue(o.Place.Fields.FirstOrDefault()?.DeclaringType ?? "") ? 1 : 0)).Distinct()
             .Select(o => (o.Place, Value: call.Read(o))).Where(o => !o.Value.IsOverflow
                 && (o.Place.Root == IrPlace.ResultRoot || !o.Value.Equals(call.Read(IrObservation.Value(new IrPlace(o.Place.Root, o.Place.Fields, true), o.Value.Type)))))
-            .Select(o => $"{Display(o.Place, names)} = {Shown(rule, trace, o.Place.Fields[^1], 0, o.Value.ToString())}").ToList();
+            .Select(o => $"{Display(o.Place, names)} = {(IsText(o.Place.Fields[^1].DeclaringType) ? Quoted((output.Texts ?? [])[o.Value.ToString()]) : Shown(rule, trace, o.Place.Fields[^1], 0, o.Value.ToString()))}").ToList();
         return fields.Count == 0 ? result : $"{result}, afterwards {string.Join(", ", fields)}";
     }
 }

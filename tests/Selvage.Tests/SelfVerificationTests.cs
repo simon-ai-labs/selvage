@@ -18,6 +18,10 @@ public sealed class SelfVerificationTests
     private static readonly Dictionary<string, string> WithoutRule = new(StringComparer.Ordinal)
     {
         ["IrNumbers.Of/1"] = "returns a Nullable, which the published version does not describe",
+        ["IrField.Equals/1"] = "compares strings, which the published version does not describe",
+        ["LeanEmitter.Ty/1"] = "returns a string, which the published version does not describe",
+        ["LoopTranslator.IsLoopClause/1"] = "compares strings, which the published version does not describe",
+        ["ProgramText.Flag/1"] = "returns a string, which the published version does not describe",
         ["IrSlot.Class/1"] = "takes a string",
         ["IrCall.Entered/1"] = "takes a list of any objects",
         ["IrCall.Returned/3"] = "takes lists of any objects",
@@ -48,7 +52,7 @@ public sealed class SelfVerificationTests
                 continue;
             }
 
-            var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(handle), []);
+            var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(handle), [], texts: Selvage.Frontend.Ir.IrText.Number);
             if (extraction is { Unsupported: null, Uncovered: null })
             {
                 accepted.Add(Key(type, name, method.GetParameters().Count(p => md.GetParameter(p).SequenceNumber > 0)));

@@ -13,7 +13,7 @@ open Lean Meta Elab Tactic
 /-- The program with `ldstr` in place of the instruction at `offset` of `method`. -/
 def Program.without (p : Program) (method offset : Nat) : Program :=
   { p with codes := p.codes.map fun (t, c) => if t = method
-      then (t, { c with instrs := c.instrs.map fun (o, i, n) => if o = offset then (o, .ldstr, n) else (o, i, n) }) else (t, c) }
+      then (t, { c with instrs := c.instrs.map fun (o, i, n) => if o = offset then (o, .ldstr 0, n) else (o, i, n) }) else (t, c) }
 
 /-- The rule without its postcondition: the method returns. -/
 def Contract.returning (c : Contract) : Contract := { c with ensures := .const (.bool true) }

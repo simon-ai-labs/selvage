@@ -315,6 +315,9 @@ namespace Selvage.Frontend.Binding
             => type is INamedTypeSymbol { MetadataName: "List`1", ContainingType: null, TypeKind: TypeKind.Class } list
                 && list.ContainingNamespace.ToDisplayString() == "System.Collections.Generic" && list.DeclaringSyntaxReferences.IsEmpty;
 
+        /// <summary>A string is a value about which a rule can only ask whether it is null or equal to another one (ADR-21).</summary>
+        internal static bool IsText(ITypeSymbol? type) => type?.SpecialType == SpecialType.System_String;
+
         private const string OptionalPrefix = "System.Nullable`1<";
 
         /// <summary>For a <c>Nullable</c> of a type the profile has as a value: that type; null for any other type (ADR-20).</summary>
@@ -336,7 +339,7 @@ namespace Selvage.Frontend.Binding
         /// object, an array or a list or returns nothing. All others keep the rule on values alone.
         /// </summary>
         internal static bool IsAboutObjects(IMethodSymbol method)
-            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => t is IArrayTypeSymbol || IsList(t) || OptionalValue(t) != null || IsObjectClass(t, method.ContainingAssembly));
+            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => t is IArrayTypeSymbol || IsList(t) || OptionalValue(t) != null || IsText(t) || IsObjectClass(t, method.ContainingAssembly));
 
         /// <summary>Why the objects of an instance method are outside the profile; <c>null</c> if they are inside.</summary>
         internal static string? NoClass(IMethodSymbol method) => IsObjectClass(method.ContainingType, method.ContainingAssembly) ? null
@@ -429,7 +432,7 @@ namespace Selvage.Frontend.Binding
         /// </summary>
         internal static string? Outside(string what, ITypeSymbol type, IMethodSymbol method, bool objects = false)
         {
-            if (objects && IsObjectClass(type, method.ContainingAssembly))
+            if (objects && (IsText(type) || IsObjectClass(type, method.ContainingAssembly)))
             {
                 return null;
             }
@@ -441,7 +444,7 @@ namespace Selvage.Frontend.Binding
 
             if (MapType(type) is null)
             {
-                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, enum" + (objects ? ", Nullable<T> of these, non-generic class of the same assembly" : "") + (IsSequence(type) ? "; as a parameter also an array or a List<T> of int, long, an enum over them or a sealed class of the same assembly)" : ")");
+                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, enum" + (objects ? ", Nullable<T> of these, string, non-generic class of the same assembly" : "") + (IsSequence(type) ? "; as a parameter also an array or a List<T> of int, long, an enum over them or a sealed class of the same assembly)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)

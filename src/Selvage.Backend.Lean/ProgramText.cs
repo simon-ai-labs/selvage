@@ -14,7 +14,7 @@ public static class ProgramText
         sb.Append("namespace Extracted\nopen Selvage.Program\n\n");
         // Regenerating the hull during reuse and release binds the BCL binaries used for the runtime checks.
         if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ComparerNew
-            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual) || image.Optionals.Count > 0)
+            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual) || image.Optionals.Count > 0 || image.HasTexts)
         {
             foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
             {
@@ -52,6 +52,11 @@ public static class ProgramText
         if (image.Optionals.Count > 0)
         {
             sb.Append("  optionals := [").Append(string.Join(", ", image.Optionals.Select(Token))).Append("]\n");
+        }
+
+        if (image.HasTexts)
+        {
+            sb.Append("  text := some ").Append(Token(ProgramStrings.Class)).Append('\n');
         }
 
         sb.Append("\nend Extracted\n");

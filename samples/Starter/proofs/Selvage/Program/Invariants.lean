@@ -658,7 +658,11 @@ theorem load_image {body : Image} {p : Program} (h : load body = some p) : p.ima
   unfold load at h
   cases hl : loadAll body body.methods with
   | none => rw [hl] at h; cases h
-  | some codes => rw [hl] at h; cases h; rfl
+  | some codes =>
+    simp only [hl, Option.bind_some] at h
+    split at h
+    · cases h
+    · cases h; rfl
 
 /-- The conditions of a rule with exceptions, loops or both give the rule. -/
 theorem throwing {c : Contract} {asked : Asked} {loops : List Invariant} {body : Image} {p : Program} {fuel : Nat} (hload : load body = some p)

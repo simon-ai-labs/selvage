@@ -32,7 +32,8 @@ public static class ProgramExtractor
     /// <param name="foreign">Enums of other assemblies and the integer behind them, as the DLLs that declare them say. Any other value type of another assembly stays unknown.</param>
     /// <param name="loops">Whether the contract says what a loop of the method keeps (ADR-10).</param>
     /// <param name="counts">Whether it compares in any order, so that a loop in a called method may count (ADR-14).</param>
-    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false)
+    /// <param name="texts">The number that stands for a string (ADR-21). Without it nothing is known about strings.</param>
+    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(named);
@@ -40,9 +41,21 @@ public static class ProgramExtractor
         try
         {
             using var pe = new PEReader(new MemoryStream(image, writable: false));
-            var reader = new Reader(pe, pe.GetMetadataReader(), foreign ?? new Dictionary<string, ProgramKind>());
-            var (program, tokens) = reader.Read(methodToken, named.Distinct().ToList());
-            var analysis = ProgramPaths.Analyze(program, loops, counts);
+            var fields = named.Distinct().ToList();
+            (Reader Reader, ProgramImage Program, Dictionary<FieldName, int> Tokens, ProgramAnalysis Analysis) Read(Func<string, long>? numbers)
+            {
+                var reader = new Reader(pe, pe.GetMetadataReader(), foreign ?? new Dictionary<string, ProgramKind>(), numbers);
+                var (program, tokens) = reader.Read(methodToken, fields);
+                return (reader, program, tokens, ProgramPaths.Analyze(program, loops, counts));
+            }
+
+            // Strings are described only where that is needed; elsewhere they stay objects nothing is known about.
+            var (reader, program, tokens, analysis) = Read(fields.Contains(ProgramStrings.Value) ? texts : null);
+            if (texts is not null && !program.HasTexts && (reader.AsksForTexts || (analysis.Invalid is not null && program.Methods.Any(m => m.Code.Instructions.Any(i => i.Op == ProgramOp.Ldstr)))))
+            {
+                (reader, program, tokens, analysis) = Read(texts);
+            }
+
             if (program.Externals.Any(e => e.Kind == ExternalKind.IteratorEqual) && !program.Externals.Any(e => e.Kind == ExternalKind.ReverseInts))
             {
                 return empty with { Unsupported = "SequenceEqual without an explicit comparer requires two finite Reverse<int> calls on int arrays." };
@@ -61,9 +74,12 @@ public static class ProgramExtractor
         }
     }
 
-    private sealed class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign)
+    private sealed class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts)
     {
-        private readonly KindProvider kinds = new(md, foreign);
+        private readonly KindProvider kinds = new(md, foreign, texts is not null);
+        private readonly Dictionary<long, string> literals = [];
+        private int entry;
+        private bool guarded;
         private readonly Dictionary<int, ProgramMethod> methods = [];
         private readonly Dictionary<int, ProgramExternal> externals = [];
         private readonly Dictionary<int, ProgramField> fields = [];
@@ -77,6 +93,9 @@ public static class ProgramExtractor
 
         public IReadOnlyCollection<string> ForeignEnums => kinds.ForeignEnums;
 
+        /// <summary>Whether the code compares strings, or the method takes or returns one, and the strings were not described.</summary>
+        public bool AsksForTexts { get; private set; }
+
         public (ProgramImage Image, Dictionary<FieldName, int> Named) Read(int entry, List<FieldName> named)
         {
             // The first type definition is always the module itself (ECMA-335 II.22.37).
@@ -85,6 +104,8 @@ public static class ProgramExtractor
                 throw new Refused("The assembly has a module initializer; it runs before the method and can throw.");
             }
 
+            this.entry = entry;
+            AsksForTexts = texts is null && TakesText(entry);
             var tokens = named.ToDictionary(n => n, Field);
             pending.Enqueue(entry);
             while (pending.Count > 0)
@@ -106,9 +127,40 @@ public static class ProgramExtractor
                 Dispatch();
             }
 
+            // A call on null, or a delegate for null, would run the finally of the marked method without an object.
+            if (guarded && methods.Values.Any(m => m.Code.Instructions.Any(i => i.Op is ProgramOp.Call or ProgramOp.Ldftn && i.Operand == entry)))
+            {
+                throw new Refused($"{Name(entry)} is called or used as a delegate by its own program and there is a finally; that is outside the profile.");
+            }
+
             return (new ProgramImage(entry, [.. methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. externals.Values.OrderBy(e => e.Token)],
                 [.. fields.Values.OrderBy(f => f.Token)], [.. classes.Values.OrderBy(c => c.Token)],
-                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)]), tokens);
+                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)]) { Texts = literals }, tokens);
+        }
+
+        /* Strings (ADR-21) */
+
+        private bool TakesText(int entry)
+        {
+            var signature = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(entry)).DecodeSignature(new KindProvider(md, new Dictionary<string, ProgramKind>(), true), []);
+            return signature.ParameterTypes.Append(signature.ReturnType).Contains(ProgramKind.Of(ProgramStrings.Class));
+        }
+
+        /// <summary>The number of a text. Two texts with the same one would count as equal.</summary>
+        private long Number(string text)
+        {
+            var number = texts!(text);
+            return literals.TryAdd(number, text) || literals[number] == text ? number : throw new Refused("Two strings of the program have the same number in the model; it cannot tell them apart.");
+        }
+
+        private void Literal(int token)
+        {
+            if (texts is not null)
+            {
+                Class(ProgramStrings.Class);
+                methods[token] = ProgramStrings.Literal(token, Number(md.GetUserString(MetadataTokens.UserStringHandle(token & 0xFFFFFF))));
+                methods[ProgramStrings.Made.Token] = ProgramStrings.Made;
+            }
         }
 
         /* Methods */
@@ -148,6 +200,13 @@ public static class ProgramExtractor
                 throw new Refused($"{name}: {reason}");
             }
 
+            (code, reason) = ProgramRegions.Inline(code, token == entry && !isStatic);
+            if (reason is not null)
+            {
+                throw new Refused($"{name} {reason}");
+            }
+
+            guarded |= code.Regions.Count > 0;
             var isVirtual = !isStatic && (definition.Attributes & (MethodAttributes.Virtual | MethodAttributes.Final)) == MethodAttributes.Virtual && !type.IsSealed;
             var method = new ProgramMethod(token, owner, isStatic, isVirtual, isStatic ? signature.ParameterTypes : [ProgramKind.Of(owner), .. signature.ParameterTypes],
                 Returned(signature), localsToken, locals, body, code, name);
@@ -162,6 +221,9 @@ public static class ProgramExtractor
                         break;
                     case ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldflda:
                         Field((int)i.Operand, name);
+                        break;
+                    case ProgramOp.Ldstr:
+                        Literal((int)i.Operand);
                         break;
                     case ProgramOp.Ldsfld or ProgramOp.Stsfld:
                         Static((int)i.Operand, name);
@@ -179,7 +241,9 @@ public static class ProgramExtractor
                 throw new Refused($"{name} uses the address of a variable or a field for something else than a Nullable<T> of an integer type, bool or an enum (IL offset {left.Offset}); that is outside the profile.");
             }
 
-            methods[token] = method with { Code = resolved };
+            // The one store to a constant field is in the static constructor, which is never read as a method.
+            resolved = resolved with { Instructions = [.. resolved.Instructions.Select(i => i.Op == ProgramOp.Ldsfld && methods.ContainsKey((int)i.Operand) ? i with { Op = ProgramOp.Call } : i)] };
+            methods[token] = method with { Code = texts is null ? resolved : ProgramStrings.Resolve(resolved) };
         }
 
         /// <summary>The class an object is tested for or cast to. An object knows its classes of this assembly, no interfaces and no type arguments.</summary>
@@ -290,6 +354,22 @@ public static class ProgramExtractor
                 }
 
                 return;
+            }
+
+            if (type == ProgramStrings.Name && kinds.IsCollections(member.Parent))
+            {
+                var strings = member.DecodeMethodSignature(new KindProvider(md, foreign, true), []);
+                if (ProgramStrings.Method(token, name, !strings.Header.IsInstance, strings.ParameterTypes, texts?.Invoke("") ?? 0) is { } comparison)
+                {
+                    AsksForTexts |= texts is null;
+                    if (texts is not null)
+                    {
+                        Class(ProgramStrings.Class);
+                        Number("");
+                        methods[token] = comparison;
+                        return;
+                    }
+                }
             }
 
             ProgramKind[] self = signature.Header.IsInstance && i.Op != ProgramOp.Newobj ? [ProgramKind.Object] : [];
@@ -546,6 +626,12 @@ public static class ProgramExtractor
                 return classes[token] = new ProgramClass(token, [token], true, ProgramOptional.Name(ProgramOptional.Value(token)));
             }
 
+            if (token == ProgramStrings.Class)
+            {
+                fields[ProgramStrings.Field] = ProgramStrings.Content;
+                return classes[token] = new ProgramClass(token, [token], true, ProgramStrings.Name);
+            }
+
             var handle = (TypeDefinitionHandle)MetadataTokens.EntityHandle(token);
             var bases = new List<int>();
             for (var at = handle; ;)
@@ -673,6 +759,12 @@ public static class ProgramExtractor
                 return ProgramOptional.Field(optional).Token;
             }
 
+            if (name == ProgramStrings.Value && texts is not null)
+            {
+                Class(ProgramStrings.Class);
+                return ProgramStrings.Field;
+            }
+
             foreach (var type in md.TypeDefinitions.Where(t => kinds.NameOf(t) == name.Class))
             {
                 foreach (var field in md.GetTypeDefinition(type).GetFields().Where(f => md.StringComparer.Equals(md.GetFieldDefinition(f).Name, name.Name)
@@ -686,16 +778,70 @@ public static class ProgramExtractor
             throw new Refused($"The assembly has no field {name.Class}::{name.Name}, which the contract names.");
         }
 
-        /* Static fields of the compiler */
+        /* Static fields */
 
         /// <summary>
-        /// Only the two static fields for which the C# compiler guarantees a fixed content: the cache of a delegate and
+        /// The method that stands for a <c>static readonly</c> field with a constant (ADR-22): it returns what the initializer stores. That holds at every access,
+        /// because the static constructor of the type does nothing but such stores. It cannot throw, and no code can read the field while it runs.
+        /// </summary>
+        private bool Constant(int token, FieldDefinition field, TypeDefinition type, string name)
+        {
+            const FieldAttributes Readonly = FieldAttributes.Static | FieldAttributes.InitOnly;
+            if ((field.Attributes & (Readonly | FieldAttributes.HasFieldRVA)) != Readonly || (type.Attributes & TypeAttributes.BeforeFieldInit) == 0 || type.GetGenericParameters().Count > 0
+                || field.GetCustomAttributes().Any(a => kinds.IsThreadStatic(md.GetCustomAttribute(a))) || Initializer(type) is not { } initializer || Stores(token) is not [_])
+            {
+                return false;
+            }
+
+            var code = Body(initializer);
+            var own = type.GetFields().Select(f => MetadataTokens.GetToken(f)).ToHashSet();
+            (int From, int To)? found = null;
+            var at = 0;
+            while (at < code.Count - 1)
+            {
+                var from = code[at].Offset;
+                if (code[at] is not ({ Literal: not null } or { Op: ILOpCode.Ldnull or ILOpCode.Ldstr }))
+                {
+                    return false;
+                }
+
+                at += code[at].Literal is not null && code[at + 1].Op is ILOpCode.Conv_i8 or ILOpCode.Conv_u8 ? 2 : 1;
+                if (code[at].Op != ILOpCode.Stsfld || !own.Contains(code[at].Operand))
+                {
+                    return false;
+                }
+
+                found = code[at].Operand == token ? (from, code[at].Offset) : found;
+                at++;
+            }
+
+            if (found is not { } constant)
+            {
+                return false;
+            }
+
+            var il = pe.GetMethodBody(md.GetMethodDefinition(initializer).RelativeVirtualAddress).GetILBytes()![constant.From..constant.To];
+            byte[] body = [(byte)((il.Length + 1) << 2 | 2), .. il, 0x2A];
+            var read = ProgramDecoder.Decode(body, false).Code!;
+            if (read.Instructions[0] is { Op: ProgramOp.Ldstr } text)
+            {
+                Literal((int)text.Operand);
+            }
+
+            methods[token] = new ProgramMethod(token, MetadataTokens.GetToken(field.GetDeclaringType()), true, false, [], field.DecodeSignature(kinds, []), 0, [], body,
+                texts is null ? read : ProgramStrings.Resolve(read), name);
+            return true;
+        }
+
+
+        /// <summary>
+        /// A constant, and the two static fields for which the C# compiler guarantees a fixed content: the cache of a delegate and
         /// the object a delegate without captured variables is called on. The content is not believed because of the name; every
         /// store to the field in the whole assembly is checked. The type is private to another one, so that no other assembly can store to it.
         /// </summary>
         private void Static(int token, string from)
         {
-            if (statics.ContainsKey(token))
+            if (statics.ContainsKey(token) || methods.ContainsKey(token))
             {
                 return;
             }
@@ -710,7 +856,12 @@ public static class ProgramExtractor
             var owner = field.GetDeclaringType();
             var type = md.GetTypeDefinition(owner);
             var name = $"{kinds.NameOf(owner)}::{md.GetString(field.Name)}";
-            var refused = new Refused($"{from} uses the static field {name}; static fields are outside the profile.");
+            var refused = new Refused($"{from} uses the static field {name}; outside the profile is every static field but a readonly one of a type whose static fields all get constants.");
+            if (Constant(token, field, type, name))
+            {
+                return;
+            }
+
             if ((type.Attributes & TypeAttributes.VisibilityMask) != TypeAttributes.NestedPrivate || !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal)
                 || (type.Attributes & TypeAttributes.BeforeFieldInit) == 0)
             {
@@ -813,7 +964,7 @@ public static class ProgramExtractor
     }
 
     /// <summary>Types as the model sees them. The context holds the type arguments of a generic delegate.</summary>
-    private sealed class KindProvider(MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign) : ISignatureTypeProvider<ProgramKind, ImmutableArray<ProgramKind>>
+    private sealed class KindProvider(MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, bool texts) : ISignatureTypeProvider<ProgramKind, ImmutableArray<ProgramKind>>
     {
         private readonly SortedSet<string> used = new(StringComparer.Ordinal);
 
@@ -837,6 +988,7 @@ public static class ProgramExtractor
             PrimitiveTypeCode.Boolean => ProgramKind.Bool,
             PrimitiveTypeCode.Int32 => ProgramKind.Int32,
             PrimitiveTypeCode.Int64 => ProgramKind.Int64,
+            PrimitiveTypeCode.String when texts => ProgramKind.Of(ProgramStrings.Class),
             PrimitiveTypeCode.String or PrimitiveTypeCode.Object => ProgramKind.Object,
             _ => ProgramKind.Integer(typeCode.ToString()) ?? ProgramKind.Other,
         };
@@ -892,7 +1044,7 @@ public static class ProgramExtractor
         public ProgramKind ListOf(ProgramKind elementType) => IsEntry(elementType) ? ProgramKind.ListOf(elementType) : ProgramKind.Object;
 
         private bool IsEntry(ProgramKind type) => type.Shape is ProgramShape.Int32 or ProgramShape.Int64
-            || (type is { Shape: ProgramShape.Reference, Class: not 0 } && !ProgramOptional.IsClass(type.Class)
+            || (type is { Shape: ProgramShape.Reference, Class: not 0 and not ProgramStrings.Class } && !ProgramOptional.IsClass(type.Class)
                 && (md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(type.Class)).Attributes & TypeAttributes.Sealed) != 0);
 
         public ProgramKind GetArrayType(ProgramKind elementType, ArrayShape shape) => ProgramKind.Object;
@@ -911,6 +1063,10 @@ public static class ProgramExtractor
         public ProgramKind GetModifiedType(ProgramKind modifier, ProgramKind unmodifiedType, bool isRequired) => unmodifiedType;
 
         public bool IsValueType(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) is "System.ValueType" or "System.Enum";
+
+        /// <summary>Whether every thread has the field for itself; only one of them runs the initializer.</summary>
+        public bool IsThreadStatic(CustomAttribute attribute)
+            => attribute.Constructor.Kind == HandleKind.MemberReference && Parent(md.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Parent).Name == "System.ThreadStaticAttribute";
 
         public bool IsDelegate(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) == "System.MulticastDelegate";
 

@@ -17,6 +17,10 @@ inductive Shape where
   | optional
   /-- The address of a variable about to be set. -/
   | address
+  /-- A string where the image describes strings. It is a reference in the model that must not be compared with another one. -/
+  | text
+  /-- The null a string may be compared with. -/
+  | nothing
   deriving DecidableEq, Repr
 
 def Kind.shape : Kind → Option Shape
@@ -26,28 +30,37 @@ def Kind.shape : Kind → Option Shape
   | .ref _ | .items _ _ => some .ref
   | .other => none
 
-/-- Only the described methods of `Nullable<T>` themselves (`inside`) look into the object that stands for the value. -/
+/-- Only the described methods of `Nullable<T>` and `string` themselves (`inside`) look into the object that stands for the value. -/
 def Image.shapeOf (i : Image) (inside : Bool) : Kind → Option Shape
-  | .ref (some c) => some (if !inside && i.optionals.contains c then .optional else .ref)
+  | .ref (some c) => some (if inside then .ref else if i.optionals.contains c then .optional else if i.text = some c then .text else .ref)
   | k => k.shape
 
+/-- Whether a value goes where a type is asked for. Null is a string as well. -/
+def fits (want : Option Shape) (v : Shape) : Bool := want == some v || want == some .text && v == .ref
+
+/-- For a method outside the assembly, which the model does not run or which has no use for a string, a string is an object. -/
+def fitsOutside (want : Option Shape) (v : Shape) : Bool := fits want v || want == some .ref && v == .text
+
 /-- Takes the arguments of a call from the stack; the last parameter lies on top. -/
-def takeKinds (shape : Kind → Option Shape) (params : List Kind) (stack : List Shape) : Option (List Shape) :=
+def takeKinds (fits : Option Shape → Shape → Bool) (shape : Kind → Option Shape) (params : List Kind) (stack : List Shape) : Option (List Shape) :=
   go params.reverse stack
 where
   go : List Kind → List Shape → Option (List Shape)
     | [], s => some s
-    | k :: ks, v :: s => if shape k = some v then go ks s else none
+    | k :: ks, v :: s => if fits (shape k) v then go ks s else none
     | _ :: _, [] => none
 
-def afterCall (shape : Kind → Option Shape) (params : List Kind) (returns : Option Kind) (next : Nat) (stack : List Shape) : Option (List (Nat × List Shape)) :=
-  match takeKinds shape params stack, returns with
+/-- A delegate may take or give an object where its method takes or gives a string, so no string goes through one. -/
+def noText (shape : Kind → Option Shape) (kinds : List Kind) : Bool := kinds.all fun k => shape k != some .text
+
+def afterCall (fits : Option Shape → Shape → Bool) (shape : Kind → Option Shape) (params : List Kind) (returns : Option Kind) (next : Nat) (stack : List Shape) : Option (List (Nat × List Shape)) :=
+  match takeKinds fits shape params stack, returns with
   | some rest, none => some [(next, rest)]
   | some rest, some k => (shape k).map fun s => [(next, s :: rest)]
   | none, _ => none
 
 def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr → Option (List (Nat × List Shape)) :=
-  let shape := i.shapeOf (i.optionals.contains m.owner)
+  let shape := i.shapeOf (i.optionals.contains m.owner || i.text == some m.owner)
   fun
   | .core c => match c, stack with
     | .nop, s => some [(next, s)]
@@ -57,26 +70,27 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
     | .dup, v :: s => if v = .address then none else some [(next, v :: v :: s)]
     | .pop, v :: s => if v = .address then none else some [(next, s)]
     | .convI8, .i32 :: s | .convI8, .i64 :: s => some [(next, .i64 :: s)]
-    | .binop .ceq, .ref :: .ref :: s => some [(next, .i32 :: s)]
+    | .binop .ceq, .ref :: .ref :: s | .binop .ceq, .nothing :: .ref :: s | .binop .ceq, .nothing :: .text :: s => some [(next, .i32 :: s)]
     | .binop op, .i32 :: .i32 :: s => some [(next, if op.width .w32 = .w32 then .i32 :: s else .i64 :: s)]
     | .binop op, .i64 :: .i64 :: s => some [(next, if op.width .w64 = .w32 then .i32 :: s else .i64 :: s)]
     | .br t, s => some [(t, s)]
-    | .brfalse t, v :: s | .brtrue t, v :: s => if v = .i32 ∨ v = .i64 ∨ v = .ref then some [(t, s), (next, s)] else none
+    | .brfalse t, v :: s | .brtrue t, v :: s => if v = .i32 ∨ v = .i64 ∨ v = .ref ∨ v = .text then some [(t, s), (next, s)] else none
     | .bcmp c t, .ref :: .ref :: s => if c = .eq ∨ c = .ne then some [(t, s), (next, s)] else none
     | .bcmp _ t, .i32 :: .i32 :: s | .bcmp _ t, .i64 :: .i64 :: s => some [(t, s), (next, s)]
     | .ret, s => match m.returns, s with
       | none, [] => some []
-      | some k, [v] => if shape k = some v then some [] else none
+      | some k, [v] => if fits (shape k) v then some [] else none
       | _, _ => none
     | _, _ => none
   | .starg n => match m.params[n]?, stack with
-    | some k, v :: s => if shape k = some v then some [(next, s)] else none
+    | some k, v :: s => if fits (shape k) v then some [(next, s)] else none
     | _, _ => none
   | .ldloc n => ((m.locals[n]?).bind shape).map fun k => [(next, k :: stack)]
   | .stloc n => match m.locals[n]?, stack with
-    | some k, v :: s => if shape k = some v then some [(next, s)] else none
+    | some k, v :: s => if fits (shape k) v then some [(next, s)] else none
     | _, _ => none
-  | .ldnull | .ldstr => some [(next, .ref :: stack)]
+  | .nothing => some [(next, .nothing :: stack)]
+  | .ldnull | .ldstr _ => some [(next, .ref :: stack)]
   | .neg | .not => match stack with
     | .i32 :: _ | .i64 :: _ => some [(next, stack)]
     | _ => none
@@ -99,7 +113,7 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
     | _ => none
   | .flagUn c => match stack with
     | .i32 :: .i32 :: s | .i64 :: .i64 :: s => some [(next, .i32 :: s)]
-    | .ref :: .ref :: s => if c = .gt then some [(next, .i32 :: s)] else none
+    | .ref :: .ref :: s | .nothing :: .ref :: s | .nothing :: .text :: s => if c = .gt then some [(next, .i32 :: s)] else none
     | _ => none
   | .bcmpUn _ t => match stack with
     | .i32 :: .i32 :: s | .i64 :: .i64 :: s => some [(t, s), (next, s)]
@@ -111,13 +125,15 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
     | some f, .ref :: s => (shape f.kind).map fun k => [(next, k :: s)]
     | _, _ => none
   | .stfld t => match i.field t, stack with
-    | some f, v :: .ref :: s => if shape f.kind = some v then some [(next, s)] else none
+    | some f, v :: .ref :: s => if fits (shape f.kind) v then some [(next, s)] else none
     | _, _ => none
   | .ldsfld t => (assoc i.statics t).map fun _ => [(next, .ref :: stack)]
   | .stsfld t => match assoc i.statics t, stack with
     | some _, .ref :: s => some [(next, s)]
     | _, _ => none
-  | .ldftn t => (i.method t).map fun _ => [(next, .code :: stack)]
+  | .ldftn t => match i.method t with
+    | some m => if noText shape (m.params ++ m.returns.toList) then some [(next, .code :: stack)] else none
+    | none => none
   | .throwNew _ => some []
   | .throw => match stack with
     | .ref :: _ => some []
@@ -144,29 +160,29 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
     | .address :: s => some [(next, s)]
     | _ => none
   | .newobj t => match i.method t with
-    | some m => if m.isStatic ∨ m.returns.isSome then none else afterCall shape m.params.tail (some (.ref (some m.owner))) next stack
+    | some m => if m.isStatic ∨ m.returns.isSome then none else afterCall fits shape m.params.tail (some (.ref (some m.owner))) next stack
     | none => match assoc i.externals t, stack with
       | some .delegateNew, .code :: .ref :: s => some [(next, .ref :: s)]
-      | some (.opaque params none), s => afterCall shape params (some (.ref none)) next s
-      | some (.exception _ params), s => afterCall shape (List.replicate params (.ref none)) (some (.ref none)) next s
+      | some (.opaque params none), s => afterCall fitsOutside shape params (some (.ref none)) next s
+      | some (.exception _ params), s => afterCall fitsOutside shape (List.replicate params (.ref none)) (some (.ref none)) next s
       | _, _ => none
   | .call t => match i.method t with
-    | some m => afterCall shape m.params m.returns next stack
+    | some m => afterCall fits shape m.params m.returns next stack
     | none => match assoc i.externals t with
-      | some .objectInit => afterCall shape [.ref none] none next stack
-      | some .comparerNew => afterCall shape [.ref none, .ref none] (some (.ref none)) next stack
-      | some .reverseInts => afterCall shape [.array .int32] (some (.ref none)) next stack
-      | some .iteratorEqual => afterCall shape [.ref none, .ref none] (some .bool) next stack
-      | some .sequenceEqual => afterCall shape [.ref none, .ref none, .ref none] (some .bool) next stack
-      | some (.opaque params returns) => afterCall shape params returns next stack
+      | some .objectInit => afterCall fitsOutside shape [.ref none] none next stack
+      | some .comparerNew => afterCall fitsOutside shape [.ref none, .ref none] (some (.ref none)) next stack
+      | some .reverseInts => afterCall fitsOutside shape [.array .int32] (some (.ref none)) next stack
+      | some .iteratorEqual => afterCall fitsOutside shape [.ref none, .ref none] (some .bool) next stack
+      | some .sequenceEqual => afterCall fitsOutside shape [.ref none, .ref none, .ref none] (some .bool) next stack
+      | some (.opaque params returns) => afterCall fitsOutside shape params returns next stack
       | _ => none
   | .callvirt t => match i.method t with
-    | some m => if m.isStatic then none else afterCall shape m.params m.returns next stack
+    | some m => if m.isStatic then none else afterCall fits shape m.params m.returns next stack
     | none => match assoc i.externals t with
-      | some (.delegateInvoke params returns) => afterCall shape (.ref none :: params) returns next stack
-      | some .listCount => afterCall shape [.ref none] (some .int32) next stack
-      | some (.listItem elem) => afterCall shape [.ref none, .int32] (some elem) next stack
-      | some (.opaque params returns) => afterCall shape params returns next stack
+      | some (.delegateInvoke params returns) => if noText shape (params ++ returns.toList) then afterCall fits shape (.ref none :: params) returns next stack else none
+      | some .listCount => afterCall fitsOutside shape [.ref none] (some .int32) next stack
+      | some (.listItem elem) => afterCall fitsOutside shape [.ref none, .int32] (some elem) next stack
+      | some (.opaque params returns) => afterCall fitsOutside shape params returns next stack
       | _ => none
 
 abbrev Shapes := List (Nat × List Shape)
@@ -187,6 +203,8 @@ def shapes (i : Image) (m : Method) (c : Code) : Nat → List (Nat × List Shape
 /-- As in `Selvage.Cil.consistent`: a wrong table makes a valid method fail, never an invalid one pass. -/
 def consistent (i : Image) (m : Method) (c : Code) (table : Shapes) : Bool :=
   assoc table 0 == some [] &&
+  -- A `try` is entered, and its `finally` started, with nothing on the stack (ECMA-335 III.1.7.5 and I.12.4.2.8).
+  c.regions.all (fun r => (assoc table r.start).all (· == []) && assoc table r.handler == some []) &&
   table.all fun (pc, stack) => match followAt i m c pc stack with
     | none => false
     | some after => after.all fun (pc', stack') => decide (stack'.length ≤ c.maxStack) && assoc table pc' == some stack'
@@ -202,7 +220,7 @@ def successors : List (Nat × Instr × Nat) → Nat
 def Program.valid (p : Program) : Bool :=
   let codes := (loadAll p.image p.image.methods).getD []
   p.image.methods.all fun m => m.body == [] || match assoc codes m.token with
-    | some c => consistent p.image m c (shapes p.image m c (successors c.instrs) [(0, [])] [])
+    | some c => consistent p.image m c (shapes p.image m c (successors c.instrs + c.regions.length) ((0, []) :: c.regions.map fun r => (r.handler, [])) [])
     | none => false
 
 end Selvage.Program

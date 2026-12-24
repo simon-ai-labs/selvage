@@ -502,4 +502,63 @@ example : True := by fail_if_success (refine refused (countingRule.Obligation (c
 example : True := by fail_if_success (refine refused (countingRule.Obligation (counting 1)) ?_; sel_outcomes 20 ((counted upTo missing).map ({ · with head := 9 })); done)
                      trivial
 
+/-! ## Strings (ADR-21) -/
+
+/-- A method on two strings with the described ones: 40 `op_Equality`, 41 the constructor, and the literal `0x70000001` with the number 7. -/
+def texts (params : List Kind) (returns : Kind) (body : List Nat) : Image where
+  entry := 1
+  methods := [⟨1, 9, true, false, params, some returns, 0, [], body⟩,
+    ⟨40, 5, true, false, [.ref (some 5), .ref (some 5)], some .bool, 0, [], [0x72, 0x02, 0x2D, 0x05, 0x03, 0x14, 0xFE, 0x01, 0x2A, 0x03, 0x2D, 0x02, 0x16, 0x2A,
+      0x02, 0x7B, 0x06, 0, 0, 0, 0x03, 0x7B, 0x06, 0, 0, 0, 0xFE, 0x01, 0x2A]⟩,
+    ⟨41, 5, false, false, [.ref (some 5), .int64], none, 0, [], [0x22, 0x02, 0x03, 0x7D, 0x06, 0, 0, 0, 0x2A]⟩,
+    ⟨0x70000001, 5, true, false, [], some (.ref (some 5)), 0, [], [0x3E, 0x21, 7, 0, 0, 0, 0, 0, 0, 0, 0x73, 41, 0, 0, 0, 0x2A]⟩]
+  externals := []
+  fields := [⟨6, 5, .int64⟩]
+  classes := [⟨5, [5], true⟩]
+  overrides := []
+  statics := []
+  text := some 5
+private def string (n : Int) : Obj := .inst (some 5) [5] fun _ => .num (.i64 (BitVec.ofInt 64 n))
+/-- `a == "..."` compares what the strings hold: another object with the same number is equal, one with another number and null are not. -/
+def isSeven : Image := texts [.ref (some 5)] .bool [0x32, 0x02, 0x72, 1, 0, 0, 0x70, 0x28, 40, 0, 0, 0, 0x2A]
+example : start isSeven [string 7] [.ref (some 0)] = .inr 1 := by decide +kernel
+example : start isSeven [string 8] [.ref (some 0)] = .inr 0 := by decide +kernel
+example : start isSeven [] [.ref none] = .inr 0 := by decide +kernel
+/-- Valid code compares a string with null, but not with another string, and gives it neither to an object nor to a delegate. -/
+private def acceptedText (i : Image) : Bool := match load i with | some p => p.valid | none => false
+private def pair : List Kind := [.ref (some 5), .ref (some 5)]
+example : acceptedText isSeven = true := by decide +kernel
+example : acceptedText (texts pair .bool [0x16, 0x02, 0x14, 0xFE, 0x01, 0x2A]) = true := by decide +kernel
+example : acceptedText (texts pair .bool [0x16, 0x02, 0x03, 0xFE, 0x01, 0x2A]) = false := by decide +kernel
+example : acceptedText (texts pair (.ref none) [0x0A, 0x02, 0x2A]) = false := by decide +kernel
+example : acceptedText (texts pair (.ref (some 5)) [0x0A, 0x14, 0x2A]) = true := by decide +kernel
+example : acceptedText (texts pair .bool [0x26, 0xFE, 0x06, 1, 0, 0, 0, 0x26, 0x16, 0x2A]) = false := by decide +kernel
+
+/-! ## Constants in static fields (ADR-22) -/
+
+/-- `return a + F;` with `static readonly int F = 7`, and the same without the method that says what `F` holds. -/
+def constant (known : Bool) : Image := { numbers [.int32] .int32 [0x22, 0x02, 0x7E, 1, 0, 0, 0x04, 0x58, 0x2A] with
+  methods := (numbers [.int32] .int32 [0x22, 0x02, 0x7E, 1, 0, 0, 0x04, 0x58, 0x2A]).methods ++ if known then [⟨0x04000001, 9, true, false, [], some .int32, 0, [], [0x0A, 0x1D, 0x2A]⟩] else [] }
+example : start (constant true) [] [.num (.i32 5)] = .inr 12 := by decide +kernel
+example : start (constant false) [] [.num (.i32 5)] = .inl "stuck" := by decide +kernel
+
+/-! ## `finally` (ADR-24) -/
+
+/-- `try { x = checked(a + 1); } finally { <last> } return x;` in a body of 32 bytes with one small clause, which starts at `start` and is of the given kind. -/
+def guarding (kind start : Nat) (last : List Nat) : Image := { numbers [.int32] .int32 [] with
+  methods := [⟨1, 9, true, false, [.int32], some .int32, 0x11000001, [.int32],
+    [0x1B, 0x30, 2, 0, 16, 0, 0, 0, 1, 0, 0, 0x11, 0x02, 0x17, 0xD6, 0x0A, 0xDE, 0x08] ++ last ++ [0xDC, 0x06, 0x2A,
+      0x01, 0x10, 0, 0, kind, 0, start, 0, 6 - start, 6, 0, 8, 0, 0, 0, 0]⟩] }
+/-- `x = 7 - x;`, then an instruction that does nothing. -/
+def changes : List Nat := [0x1D, 0x06, 0x59, 0x0A, 0x00, 0x00, 0x00]
+example : start (guarding 2 0 changes) [] [.num (.i32 2)] = .inr 4 := by decide +kernel
+example : start (guarding 2 0 changes) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+/-- A `catch`, a `try` that is entered with a value on the stack, and a `finally` that can throw are not read. -/
+private def reads (i : Image) : Bool := match load i with | some p => p.valid | none => false
+example : reads (guarding 2 0 changes) = true := by decide +kernel
+example : reads (guarding 0 0 changes) = false := by decide +kernel
+example : reads (guarding 2 1 changes) = false := by decide +kernel
+example : reads (guarding 2 0 [0x1D, 0x06, 0xDA, 0x0A, 0x00, 0x00, 0x00]) = false := by decide +kernel
+example : reads (guarding 2 0 [0x1D, 0x06, 0x5B, 0x0A, 0x00, 0x00, 0x00]) = false := by decide +kernel
+
 end Selvage.Program.Examples

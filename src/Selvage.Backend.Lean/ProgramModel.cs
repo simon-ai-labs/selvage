@@ -211,6 +211,12 @@ public sealed record ProgramOverride(int Class, int Method, int Target);
 public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Methods, IReadOnlyList<ProgramExternal> Externals, IReadOnlyList<ProgramField> Fields,
     IReadOnlyList<ProgramClass> Classes, IReadOnlyList<ProgramOverride> Overrides, IReadOnlyList<ProgramStatic> Statics)
 {
+    /// <summary>The strings the program names, under the numbers that stand for them (ADR-21).</summary>
+    public IReadOnlyDictionary<long, string> Texts { get; init; } = new Dictionary<long, string>();
+
+    /// <summary>Whether the image describes strings.</summary>
+    public bool HasTexts { get; } = Classes.Any(c => c.Token == ProgramStrings.Class);
+
     /// <summary>The classes that stand for a <c>Nullable</c>. IL calls their methods on an address.</summary>
     public IReadOnlyList<int> Optionals { get; } = [.. Classes.Where(c => ProgramOptional.IsClass(c.Token)).Select(c => c.Token)];
 }
@@ -272,9 +278,17 @@ public enum ProgramOp
     Ldloca,
     Ldflda,
     Initobj,
+
+    /// <summary>The ends of a <c>try</c> and of its <c>finally</c>. <see cref="ProgramRegions"/> replaces them; none is left in a program.</summary>
+    Leave,
+    Endfinally,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>
 public sealed record ProgramInstruction(int Offset, ProgramOp Op, CilOp Core, long Operand, IReadOnlyList<int> Targets, int Next);
 
-public sealed record ProgramCode(int MaxStack, IReadOnlyList<ProgramInstruction> Instructions);
+public sealed record ProgramCode(int MaxStack, IReadOnlyList<ProgramInstruction> Instructions)
+{
+    /// <summary>The protected regions, none of which lies in another.</summary>
+    public IReadOnlyList<ProgramRegion> Regions { get; init; } = [];
+}

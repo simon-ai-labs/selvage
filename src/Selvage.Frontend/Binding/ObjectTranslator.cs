@@ -88,11 +88,20 @@ namespace Selvage.Frontend.Binding
                 case IInvocationOperation call when IsOld(call):
                     return Old(call, () => Translate(call.Arguments[0].Value));
 
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } same when ContractBinder.IsText(same.LeftOperand.Type) && ContractBinder.IsText(same.RightOperand.Type):
+                    return EqualTexts(same.LeftOperand, same.RightOperand) is not { } texts ? null : same.OperatorKind == BinaryOperatorKind.Equals ? texts : Not(texts);
+
+                case IInvocationOperation { TargetMethod: { Name: "Equals", IsStatic: true, ContainingType: { SpecialType: SpecialType.System_String } } } call when IsOrdinal(call):
+                    return EqualTexts(call.Arguments[0].Value, call.Arguments[1].Value);
+
+                case IInvocationOperation { TargetMethod: { Name: "IsNullOrEmpty", ContainingType: { SpecialType: SpecialType.System_String } } } call:
+                    return Text(call.Arguments[0].Value) is { } asked ? IrExpr.Cond(IrType.Bool, asked.IsNull, IrExpr.Bool(true), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, asked.Value, IrExpr.Literal(""))) : null;
+
                 case IInvocationOperation { TargetMethod: { Name: "ReferenceEquals", ContainingType: { SpecialType: SpecialType.System_Object } } } call:
                     return Compare(call.Arguments[0].Value, call.Arguments[1].Value, false);
 
-                case IPropertyReferenceOperation { Property: { Name: "HasValue" }, Instance: { } asked } when ContractBinder.OptionalValue(asked.Type) != null:
-                    return Optional(asked) is { } known ? Not(known.IsNull) : null;
+                case IPropertyReferenceOperation { Property: { Name: "HasValue" }, Instance: { } maybeEmpty } when ContractBinder.OptionalValue(maybeEmpty.Type) != null:
+                    return Optional(maybeEmpty) is { } known ? Not(known.IsNull) : null;
 
                 case IPropertyReferenceOperation { Property: { Name: "Value" }, Instance: { } taken } when ContractBinder.OptionalValue(taken.Type) != null:
                     return Optional(taken) is { } existing ? existing.Value : null;
@@ -210,8 +219,7 @@ namespace Selvage.Frontend.Binding
                     return null;
 
                 case IConditionalOperation { WhenFalse: { } no } choice:
-                    return Translate(choice.Condition) is { } condition && Optional(choice.WhenTrue) is { } first && Optional(no) is { } second
-                        ? new OptionalExpr(IrExpr.Cond(IrType.Bool, condition, first.IsNull, second.IsNull), IrExpr.Cond(first.Value.Type, condition, first.Value, second.Value)) : null;
+                    return Translate(choice.Condition) is { } condition && Optional(choice.WhenTrue) is { } first && Optional(no) is { } second ? Either(condition, first, second) : null;
 
                 case IBinaryOperation { OperatorMethod: null, IsLifted: true } binary when OperatorOf(binary, value) is { } arithmetic && value.SpecialType != SpecialType.System_Boolean:
                     return Optional(binary.LeftOperand) is { } left && Optional(binary.RightOperand) is { } right && Combine(binary, arithmetic, left.Value, right.Value) is { } sum
@@ -222,6 +230,41 @@ namespace Selvage.Frontend.Binding
                         Observe(IrObservation.Value(place.Then(ContractBinder.OptionalField(value)), ContractBinder.MapType(value)!.Value))) : null;
             }
         }
+
+        /* Strings (ADR-21) */
+
+        /// <summary>Two strings are equal if both are null or both have the same number.</summary>
+        private IrExpr? EqualTexts(IOperation left, IOperation right)
+            => Text(left) is { } one && Text(right) is { } other
+                ? IrExpr.Cond(IrType.Bool, one.IsNull, other.IsNull, IrExpr.Cond(IrType.Bool, other.IsNull, IrExpr.Bool(false), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, one.Value, other.Value))) : null;
+
+        private OptionalExpr? Text(IOperation op)
+        {
+            op = ContractBinder.Unwrap(op);
+            if (op.ConstantValue is { HasValue: true, Value: var constant })
+            {
+                return constant is string text ? new OptionalExpr(IrExpr.Bool(false), IrExpr.Literal(text)) : new OptionalExpr(IrExpr.Bool(true), IrExpr.Int64(0));
+            }
+
+            switch (op)
+            {
+                case IConditionalOperation { WhenFalse: { } no } choice:
+                    return Translate(choice.Condition) is { } condition && Text(choice.WhenTrue) is { } first && Text(no) is { } second ? Either(condition, first, second) : null;
+
+                case ICoalesceOperation choice:
+                    return Text(choice.Value) is { } value && Text(choice.WhenNull) is { } otherwise ? Either(value.IsNull, otherwise, value) : null;
+
+                default:
+                    return PlaceOf(op) is { } place ? new OptionalExpr(Observe(IrObservation.IsNull(place)), Observe(IrObservation.Value(place.Then(IrText.Field), IrType.Int64))) : null;
+            }
+        }
+
+        /// <summary>Whether <c>string.Equals</c> compares the texts as <c>==</c> does.</summary>
+        internal static bool IsOrdinal(IInvocationOperation equals)
+            => equals.TargetMethod.Parameters.Zip(equals.Arguments, (p, a) => ContractBinder.IsText(p.Type) || p.Type.Name == "StringComparison" && a.Value.ConstantValue is { HasValue: true, Value: (int)StringComparison.Ordinal }).All(o => o);
+
+        private static OptionalExpr Either(IrExpr condition, OptionalExpr first, OptionalExpr second)
+            => new OptionalExpr(IrExpr.Cond(IrType.Bool, condition, first.IsNull, second.IsNull), IrExpr.Cond(first.Value.Type, condition, first.Value, second.Value));
 
         /// <summary>The value in the type of another <c>Nullable</c>, if that keeps every value.</summary>
         private static IrExpr? Converted(IrExpr value, ITypeSymbol? from, ITypeSymbol to)
@@ -299,6 +342,17 @@ namespace Selvage.Frontend.Binding
                 (left, right) = (right, left);
             }
 
+            // Whether two equal strings are the same object is not known.
+            if (!IsNull(right) && (IsHiddenText(left) || IsHiddenText(right)))
+            {
+                return Refuse(IsHiddenText(left) ? left : right);
+            }
+
+            if (ContractBinder.IsText(left.Type) && IsNull(right))
+            {
+                return Text(left) is not { } text ? null : negate ? Not(text.IsNull) : text.IsNull;
+            }
+
             var first = PlaceOf(left);
             IrExpr? equal = null;
             if (IsNull(right))
@@ -312,6 +366,10 @@ namespace Selvage.Frontend.Binding
 
             return equal is null ? null : negate ? IrExpr.Unary(IrOp.Not, IrType.Bool, false, equal) : equal;
         }
+
+        /// <summary>A string, also where it is passed as an object.</summary>
+        private static bool IsHiddenText(IOperation op)
+            => ContractBinder.IsText(op.Type) || op is IConversionOperation conversion && IsHiddenText(conversion.Operand) || op is IParenthesizedOperation parenthesized && IsHiddenText(parenthesized.Operand);
 
         protected IrExpr Observe(IrObservation observation)
         {
@@ -395,7 +453,7 @@ namespace Selvage.Frontend.Binding
         private IrPlace? Root(IOperation op, int root)
         {
             var slot = root == IrPlace.ResultRoot ? _target.Result : _target.Arguments[root];
-            if (slot.Scalar is null && slot.Element is null && ContractBinder.OptionalValue(op.Type) is null && !ContractBinder.IsObjectClass(op.Type, _method.ContainingAssembly))
+            if (slot.Scalar is null && slot.Element is null && ContractBinder.OptionalValue(op.Type) is null && !ContractBinder.IsText(op.Type) && !ContractBinder.IsObjectClass(op.Type, _method.ContainingAssembly))
             {
                 Unsupported(op.Syntax, Describe(op));
                 return null;
