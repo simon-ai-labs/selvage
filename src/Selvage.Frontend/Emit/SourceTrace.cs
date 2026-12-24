@@ -405,6 +405,16 @@ namespace Selvage.Frontend.Emit
                         var taken = Evaluate(branch.Condition, environment, depth) is bool yes && yes ? branch.WhenTrue : branch.WhenFalse;
                         reached = taken is null ? null : Run(new[] { taken }, environment, owner, depth);
                         break;
+                    case ITryOperation { Catches.Length: 0, Finally: { } last } guarded:
+                        reached = Run(guarded.Body.Operations, environment, owner, depth);
+                        // The value is computed before the finally runs, but here it is asked for afterwards.
+                        if (depth > 0 && reached is IReturnOperation { ReturnedValue: { ConstantValue.HasValue: false } })
+                        {
+                            throw new Stop();
+                        }
+
+                        reached = Run(last.Operations, environment, owner, depth) ?? reached;
+                        break;
                     case ISwitchOperation choice:
                         reached = Switch(choice, environment, owner, depth);
                         break;

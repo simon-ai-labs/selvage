@@ -415,6 +415,7 @@ deriving instance ToExpr for Shift
 deriving instance ToExpr for Kind
 deriving instance ToExpr for UCond
 deriving instance ToExpr for Exn
+deriving instance ToExpr for Region
 deriving instance ToExpr for Address
 deriving instance ToExpr for Instr
 deriving instance ToExpr for Field

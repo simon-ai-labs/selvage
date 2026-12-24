@@ -85,6 +85,7 @@ Programs	System.Int64 Programs.Parcels::Refund(Programs.Parcel)	proven	-	-
 Programs	System.Boolean Programs.Ticket::Take(System.String)	proven	-	-
 Programs	System.Int32 Programs.Ticket::Priority(System.String)	proven	-	-
 Programs	System.Int32 Programs.Quota::Allowed(System.Int32,System.Boolean)	proven	-	-
+Programs	System.Int64 Programs.Meter::Add(System.Int32)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -182,3 +183,4 @@ Refuted	System.Boolean Reconciliation.Manifests::SameSequence(System.Collections
 Refuted	System.Int32 Programs.Ticket::Priority(System.String)	refuted	Tickets.cs:17	label = "question"
 Refuted	System.Boolean Programs.Ticket::Take(System.String)	refuted	Tickets.cs:48	this = new, this.Owner = "", who = "a"
 Refuted	System.Int32 Programs.Quota::Allowed(System.Int32,System.Boolean)	refuted	Quota.cs:24	wanted = 4, member = false
+Refuted	System.Int64 Programs.Meter::Add(System.Int32)	refuted	Meter.cs:41	this = new, this._busy = false, this._total = 0, units = 1

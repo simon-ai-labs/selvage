@@ -67,6 +67,10 @@ public sealed class ProgramModelTests
             public static int Virtual(int a) { Cell c = a switch { 0 => new Cell(), 1 => new Sub(), 2 => new Last(), 3 => new Hides(), _ => new Deep() }; return checked(c.Kind() * 1000 + c.Mixed(a) + c.Sum()); }
             public static int Hidden(bool b) { Hides h = b ? new Deep() : new Hides(); return h.Kind() - ((Cell)h).Kind(); }
             public static long Shapes(int a, bool b) { Shape s = b ? new Square() : new Bar(50L); return s.Double(a); }
+            public static int Finally(int a) { int x = 1; try { x = checked(a + 1); } finally { x = unchecked(x * 3); } return x; }
+            public static int FinallyTwice(int a, int b) { int x = 0; try { x = checked(a * 2); } finally { x = x - 1; } try { if (b > 3) throw new System.ArgumentException(); x = checked(x + b); } finally { x = -x; } return x; }
+            static int Cleans(int a) { int x = 0; try { x = 7 / a; } finally { x = x << 1; } return x; }
+            public static int FinallyCalled(int a) => unchecked(Cleans(a) + 1);
             static readonly int Seven = 7; static readonly long Minus = -5; static readonly ulong Huge = 18446744073709551615; static readonly bool Yes = true; static readonly Tone Low = Tone.High; static readonly byte Small = 200; static readonly string Two = "two";
             public static int FixedInt(int a) => unchecked(a + Seven + Small);
             public static long FixedLong(long a) => Yes ? unchecked(a * Minus) : 0L;

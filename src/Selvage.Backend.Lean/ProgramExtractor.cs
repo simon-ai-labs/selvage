@@ -78,6 +78,8 @@ public static class ProgramExtractor
     {
         private readonly KindProvider kinds = new(md, foreign, texts is not null);
         private readonly Dictionary<long, string> literals = [];
+        private int entry;
+        private bool guarded;
         private readonly Dictionary<int, ProgramMethod> methods = [];
         private readonly Dictionary<int, ProgramExternal> externals = [];
         private readonly Dictionary<int, ProgramField> fields = [];
@@ -102,6 +104,7 @@ public static class ProgramExtractor
                 throw new Refused("The assembly has a module initializer; it runs before the method and can throw.");
             }
 
+            this.entry = entry;
             AsksForTexts = texts is null && TakesText(entry);
             var tokens = named.ToDictionary(n => n, Field);
             pending.Enqueue(entry);
@@ -122,6 +125,12 @@ public static class ProgramExtractor
                 }
 
                 Dispatch();
+            }
+
+            // A call on null, or a delegate for null, would run the finally of the marked method without an object.
+            if (guarded && methods.Values.Any(m => m.Code.Instructions.Any(i => i.Op is ProgramOp.Call or ProgramOp.Ldftn && i.Operand == entry)))
+            {
+                throw new Refused($"{Name(entry)} is called or used as a delegate by its own program and there is a finally; that is outside the profile.");
             }
 
             return (new ProgramImage(entry, [.. methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. externals.Values.OrderBy(e => e.Token)],
@@ -191,6 +200,13 @@ public static class ProgramExtractor
                 throw new Refused($"{name}: {reason}");
             }
 
+            (code, reason) = ProgramRegions.Inline(code, token == entry && !isStatic);
+            if (reason is not null)
+            {
+                throw new Refused($"{name} {reason}");
+            }
+
+            guarded |= code.Regions.Count > 0;
             var isVirtual = !isStatic && (definition.Attributes & (MethodAttributes.Virtual | MethodAttributes.Final)) == MethodAttributes.Virtual && !type.IsSealed;
             var method = new ProgramMethod(token, owner, isStatic, isVirtual, isStatic ? signature.ParameterTypes : [ProgramKind.Of(owner), .. signature.ParameterTypes],
                 Returned(signature), localsToken, locals, body, code, name);

@@ -203,6 +203,8 @@ def shapes (i : Image) (m : Method) (c : Code) : Nat → List (Nat × List Shape
 /-- As in `Selvage.Cil.consistent`: a wrong table makes a valid method fail, never an invalid one pass. -/
 def consistent (i : Image) (m : Method) (c : Code) (table : Shapes) : Bool :=
   assoc table 0 == some [] &&
+  -- A `try` is entered, and its `finally` started, with nothing on the stack (ECMA-335 III.1.7.5 and I.12.4.2.8).
+  c.regions.all (fun r => (assoc table r.start).all (· == []) && assoc table r.handler == some []) &&
   table.all fun (pc, stack) => match followAt i m c pc stack with
     | none => false
     | some after => after.all fun (pc', stack') => decide (stack'.length ≤ c.maxStack) && assoc table pc' == some stack'
@@ -218,7 +220,7 @@ def successors : List (Nat × Instr × Nat) → Nat
 def Program.valid (p : Program) : Bool :=
   let codes := (loadAll p.image p.image.methods).getD []
   p.image.methods.all fun m => m.body == [] || match assoc codes m.token with
-    | some c => consistent p.image m c (shapes p.image m c (successors c.instrs) [(0, [])] [])
+    | some c => consistent p.image m c (shapes p.image m c (successors c.instrs + c.regions.length) ((0, []) :: c.regions.map fun r => (r.handler, [])) [])
     | none => false
 
 end Selvage.Program

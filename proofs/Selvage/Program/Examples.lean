@@ -542,4 +542,23 @@ def constant (known : Bool) : Image := { numbers [.int32] .int32 [0x22, 0x02, 0x
 example : start (constant true) [] [.num (.i32 5)] = .inr 12 := by decide +kernel
 example : start (constant false) [] [.num (.i32 5)] = .inl "stuck" := by decide +kernel
 
+/-! ## `finally` (ADR-24) -/
+
+/-- `try { x = checked(a + 1); } finally { <last> } return x;` in a body of 32 bytes with one small clause, which starts at `start` and is of the given kind. -/
+def guarding (kind start : Nat) (last : List Nat) : Image := { numbers [.int32] .int32 [] with
+  methods := [⟨1, 9, true, false, [.int32], some .int32, 0x11000001, [.int32],
+    [0x1B, 0x30, 2, 0, 16, 0, 0, 0, 1, 0, 0, 0x11, 0x02, 0x17, 0xD6, 0x0A, 0xDE, 0x08] ++ last ++ [0xDC, 0x06, 0x2A,
+      0x01, 0x10, 0, 0, kind, 0, start, 0, 6 - start, 6, 0, 8, 0, 0, 0, 0]⟩] }
+/-- `x = 7 - x;`, then an instruction that does nothing. -/
+def changes : List Nat := [0x1D, 0x06, 0x59, 0x0A, 0x00, 0x00, 0x00]
+example : start (guarding 2 0 changes) [] [.num (.i32 2)] = .inr 4 := by decide +kernel
+example : start (guarding 2 0 changes) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+/-- A `catch`, a `try` that is entered with a value on the stack, and a `finally` that can throw are not read. -/
+private def reads (i : Image) : Bool := match load i with | some p => p.valid | none => false
+example : reads (guarding 2 0 changes) = true := by decide +kernel
+example : reads (guarding 0 0 changes) = false := by decide +kernel
+example : reads (guarding 2 1 changes) = false := by decide +kernel
+example : reads (guarding 2 0 [0x1D, 0x06, 0xDA, 0x0A, 0x00, 0x00, 0x00]) = false := by decide +kernel
+example : reads (guarding 2 0 [0x1D, 0x06, 0x5B, 0x0A, 0x00, 0x00, 0x00]) = false := by decide +kernel
+
 end Selvage.Program.Examples

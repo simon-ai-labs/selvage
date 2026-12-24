@@ -21,7 +21,7 @@ attributes and `Spec` calls are conditional and are in none of the DLLs.
 
 ## What is proven
 
-60 rules: 18 in the frontend, 10 in the evidence, 25 in the backend and 7 in the command-line tool.
+61 rules: 18 in the frontend, 10 in the evidence, 26 in the backend and 7 in the command-line tool.
 
 | Class | Decisions |
 |---|---|
@@ -36,7 +36,7 @@ Most of these decisions stood inside longer methods and were moved out to be pro
 
 **Not every method can carry a rule.** Of 869 handwritten method bodies in the five projects, constructors and accessors included, the extraction
 accepts 114 and refuses 755. Marking the others would leave the build open for good, because an open proof cannot be let through (AGENTS.md, section 3). The
-reasons are limits of Selvage: `struct` and `Nullable<T>`, strings, exception handlers, type tests, static fields, generic methods, interfaces,
+reasons are limits of Selvage: `struct` and `Nullable<T>`, strings, `catch`, type tests, static fields, generic methods, interfaces,
 and calls into other assemblies such as Roslyn. `Selvage.Reporting` only builds text and has no rule at all.
 
 Four methods are accepted by the extraction but have parameters no rule can describe. Accessors and constructors cannot carry a rule. The test

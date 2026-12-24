@@ -83,7 +83,8 @@ public static class ProgramPaths
         var code = method.Code.Instructions.ToDictionary(i => i.Offset);
         var shapes = new Dictionary<int, Slot[]>();
         var successors = new Dictionary<int, IReadOnlyList<int>>();
-        var work = new Stack<(int Offset, Slot[] Stack)>([(0, [])]);
+        var work = new Stack<(int Offset, Slot[] Stack)>([.. method.Code.Regions.Select(r => (r.Handler, Array.Empty<Slot>())), (0, [])]);
+        var empty = method.Code.Regions.SelectMany(r => new[] { r.Start, r.Handler }).ToHashSet();
         while (work.TryPop(out var at))
         {
             Stop Invalid(string what) => new($"The method {method.Name} has an invalid path: {what} (IL offset {Text(at.Offset)}).", null);
@@ -95,6 +96,11 @@ public static class ProgramPaths
                 }
 
                 continue;
+            }
+
+            if (at.Stack.Length > 0 && empty.Contains(at.Offset))
+            {
+                throw Invalid("a try or a finally starts with values on the stack");
             }
 
             if (!code.TryGetValue(at.Offset, out var instruction))

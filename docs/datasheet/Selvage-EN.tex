@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{24\,Dec\,2026, revision 8}
+\docdate{24\,Dec\,2026, revision 9}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -403,7 +403,7 @@ shown, or \code{SEL1101} if the method is outside the model:
 \begin{itemize}
   \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands
         and a few further proven facts;
-  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, and \code{Enumerable.Reverse} on two \code{int} arrays) and into other assemblies, exception handlers;
+  \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, and \code{Enumerable.Reverse} on two \code{int} arrays) and into other assemblies, exception handlers other than a \code{finally} that only sets variables and fields of \code{this};
   \item structs other than \code{Nullable<T>} of numbers, \code{bool} and enums, interfaces, everything about strings but whether they are null or equal, other arrays and collections, and floating point;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.

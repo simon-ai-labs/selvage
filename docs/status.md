@@ -3,15 +3,22 @@
 As of: 2026-12-24, published is version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**`try` with `finally` (issue 79, 2026-12-24), in no published version yet:** a method with a `finally` that only sets variables and fields of `this` is proven
+([ADR-24](adr/ADR-24-finally.md)). **This changes the trusted part of the proof library:** Lean reads the table of exception handlers and puts the `finally` into the
+ordinary code. Run on 2026-12-24 on Linux with the SDK 11.0.100 and Lean 4.37.1: `lake build Selvage`, the unit tests (981 of 981 in `Selvage.Tests`, 553 of 553 in
+`Selvage.Frontend.Tests`), the comparison of the model with the .NET runtime (`ProgramModelTests`, 8 of 8), the Release build with its 61 rules about Selvage itself, and the
+acceptance runs of `samples/Programs` (24 of 24 proven) and `samples/Refuted` (90 of 90 refuted). The other end-to-end tests, the other acceptance parts and the coverage were
+left to the job `proofs` in the CI. Not run: Windows, macOS and the container images. Not covered: `catch`, `using`, `lock`, and a `finally` with a decision or a call.
+
 **Constants in static fields (issue 79, 2026-12-24), in no published version yet:** a method that reads a `static readonly` field with a constant is proven
-([ADR-22](adr/ADR-22-constants-in-static-fields.md)). **This changes the trusted part of the proof library:** a load of such a field gives the constant (assumption A23). RUNSTATUS
+([ADR-22](adr/ADR-22-constants-in-static-fields.md)). **This changes the trusted part of the proof library:** a load of such a field gives the constant (assumption A23). It was run together with the entry above.
 
 **Strings that are compared (issue 79, 2026-12-24), in no published version yet:** methods that compare strings with null, with each other and with literals are proven
 ([ADR-21](adr/ADR-21-strings-by-content.md)). **This changes the trusted part of the proof library:** a string literal and the comparisons of two strings have a
 meaning in the model (assumption A22). Run on 2026-12-24 on Linux with the SDK 11.0.100 and Lean 4.37.1: `lake build Selvage`, the unit tests (949 of 949 in `Selvage.Tests`, 550 of 550 in `Selvage.Frontend.Tests`), the comparison of the
 model with the .NET runtime for all programs, the Release build with its 60 rules about Selvage itself, and the acceptance runs of `samples/Programs` (22 of 22 proven) and
 `samples/Refuted` (88 of 88 refuted). The other end-to-end tests, the other acceptance parts and the coverage were left to the job `proofs` in the CI. Not covered: everything
-that takes a string apart or puts one together, a `switch` over many strings, and strings in arrays and lists. Of issue 79 exception handlers are still missing.
+that takes a string apart or puts one together, a `switch` over many strings, and strings in arrays and lists. 
 
 **Values that may be missing (issue 78, 2026-12-24), in no published version yet:** `int?` and the other `Nullable<T>` of numbers, `bool` and enums are proven
 ([ADR-20](adr/ADR-20-nullable-values.md)). **This changes the trusted part of the proof library:** the methods of `Nullable<T>` are described, and an address
@@ -243,7 +250,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 22 of 22 methods proven |
+| `samples/Programs` | 24 of 24 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

@@ -946,4 +946,26 @@ public sealed class SourceTraceTests
         Assert.IsNull(Leaves("Unknown", IrType.Int32, 8));
         Assert.IsNull(Leaves("Late", IrType.Int32, 8));
     }
+
+    [TestMethod]
+    public void FinallyRunsBeforeTheCodeGoesOn()
+    {
+        const string source = """
+            public static class Ends
+            {
+                public static int After(int a) { int x = 0; try { x = a; } finally { x = x + 1; } if (x > 5) { return 1; } return 2; }
+                public static int Inside(int a) { int x = 0; try { if (a > 5) { return x; } } finally { x = 1; } return 2; }
+                static int Read(int a) { int x = a; try { return x; } finally { x = 0; } }
+                public static int Outer(int a) { if (Read(a) > 0) { return 1; } return 2; }
+                public static int Caught(int a) { try { a = 1; } catch { a = 2; } return a; }
+            }
+            """;
+        string? Leaves(string method, long a) => Trace(source, "Ends", method).Leaves([IrValue.Of(IrType.Int32, a)], true)?.Text;
+        Assert.AreEqual("return 1;", Leaves("After", 5));
+        Assert.AreEqual("return 2;", Leaves("After", 4));
+        Assert.AreEqual("return x;", Leaves("Inside", 6));
+        Assert.AreEqual("return 2;", Leaves("Inside", 5));
+        Assert.IsNull(Leaves("Outer", 1), "The value of the return was computed before the finally.");
+        Assert.AreEqual("return a;", Leaves("Caught", 1), "Behind a catch only the one return of the method is known.");
+    }
 }

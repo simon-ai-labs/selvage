@@ -137,6 +137,15 @@ public static class CilExtractor
         }
 
         reader.Reset();
-        return reader.ReadBytes(length);
+        var body = reader.ReadBytes(length);
+        if (!MethodFormat.IsTiny(header) && MethodFormat.HasSections(header))
+        {
+            // The table of exception handlers belongs to the body. Whether it is one the profile knows the decoder says.
+            var behind = reader.ReadBytes(Math.Min(reader.RemainingBytes, 0xFFFFFF + 4));
+            var padding = ProgramRegions.Padding(length - MethodFormat.HeaderSize(body[1]));
+            return behind.Length > padding && ProgramRegions.Length(behind.AsSpan(padding)) is { } more && more <= behind.Length - padding ? [.. body, .. behind.AsSpan(0, padding + more)] : body;
+        }
+
+        return body;
     }
 }

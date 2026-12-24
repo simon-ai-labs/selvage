@@ -141,7 +141,7 @@ public sealed class ProgramExtractorTests
     [DataRow("[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static int S() => 1; public static int M() => S();", "T::S is generic, synchronized")]
     [DataRow("[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] static int S() => 1; public static int M() => S();", null)]
     [DataRow("[System.Runtime.InteropServices.DllImport(\"x\")] static extern int S(); public static int M() => S();", "T::S has no body.")]
-    [DataRow("static int S(int a) { try { return checked(a + 1); } catch (OverflowException) { return 0; } } public static int M(int a) => S(a);", "T::S: The method has further sections (exception handlers)")]
+    [DataRow("static int S(int a) { try { return checked(a + 1); } catch (OverflowException) { return 0; } } public static int M(int a) => S(a);", "T::S: The method has an exception handler outside the profile: only a finally is in the profile, no catch.")]
     [DataRow("[System.Runtime.CompilerServices.SkipLocalsInit] public static int M(int a) { int b = a + 1; if (b > 3) b = b * 2; return b + a + b; }", "SkipLocalsInit")]
     [DataRow("public static int M(string a) => a.Length;", "T::M uses System.String::get_Length, which is not part of the assembly (IL offset 1).")]
     [DataRow("public static bool M(Cell c) => c is Sub;", null, DisplayName = "test for a class")]
@@ -480,7 +480,12 @@ public sealed class ProgramExtractorTests
         Refused("names 3 bytes of code, the body has 1", [(3 << 2) | 2, 0x2A]);
         Refused("neither tiny nor a fat one", [0x00, 0x2A]);
         Refused("neither tiny nor a fat one", [0x13, 0x30, 0x2A]);
-        Refused("exception handlers", Fat(0x1B, 1, 0x2A));
+        Refused("cut off", Fat(0x1B, 1, 0x2A));
+        Refused("cut off", Fat(0x1B, 1, 0x2A, 0, 0));
+        Refused("other sections", Fat(0x1B, 1, 0x2A, 0, 0, 0, 0x02, 4, 0, 0));
+        Refused("cut off", Fat(0x1B, 1, 0x2A, 0, 0, 0, 0x01, 8, 0, 0, 2, 0, 0, 0));
+        Refused("only a finally", Fat(0x1B, 1, 0x2A, 0, 0, 0, 0x01, 16, 0, 0, 2, 0, 0, 0, 1, 2, 0, 1, 0, 0, 0, 0));
+        Refused("flag that ECMA-335 does not know", Fat(0x17, 1, 0x2A));
         Refused("SkipLocalsInit", Fat(0x03, 1, 0x2A), locals: true);
         Assert.IsNull(ProgramDecoder.Decode(Fat(0x03, 1, 0x2A), false).Reason, "Without local variables there is nothing to initialize.");
         Refused("names 2 bytes of code, the body has 1", Fat(0x13, 2, 0x2A));
@@ -731,4 +736,64 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(int a) => Late.F;", DisplayName = "with a static constructor in the source")]
     public void OtherStaticFieldStaysOutside(string members)
         => StringAssert.Contains(Texts(members, Types + "public static class Late { public static readonly int F = 7; static Late() { } }").Unsupported, "::F; outside the profile is every static field but a readonly one");
+
+    /* finally (ADR-24) */
+
+    [TestMethod]
+    [DataRow("public static int M(int a) { int x = 0; try { x = checked(a + 1); } finally { x = x * 2; } return x; }", 1)]
+    [DataRow("public static int M(int a) { int x = 0; try { x = checked(a + 1); } finally { x++; } try { x = checked(x + a); } finally { x--; } return x; }", 2, DisplayName = "two after each other")]
+    [DataRow("static int S(int a) { int x = 0; try { x = checked(a + 1); } finally { x = -x; } return x; } public static int M(int a) => S(a);", 1, DisplayName = "in a method that is called")]
+    [DataRow("public static long M(int a) { long x = 0; try { if (a < 0) throw new ArgumentException(); x = a; } finally { x = x << 1; } return x; }", 1, DisplayName = "a throw in the try")]
+    public void FinallyIsAPartOfTheOrdinaryCode(string members, int regions)
+    {
+        var extraction = Extract(members);
+        Assert.IsNull(extraction.Unsupported);
+        Assert.AreEqual(regions, extraction.Image!.Methods.Sum(m => m.Code.Regions.Count));
+        Assert.IsFalse(extraction.Image.Methods.SelectMany(m => m.Code.Instructions).Any(i => i.Op is ProgramOp.Leave or ProgramOp.Endfinally));
+    }
+
+    [TestMethod]
+    public void FinallyMaySetAFieldOfThisInTheMarkedMethodOnly()
+    {
+        const string counter = "public class Guard { bool _busy; int _sum; public int M(int a) { _busy = true; try { _sum = checked(_sum + a); } finally { _busy = false; } return _sum; } public int Outer(int a) => M(a); }";
+        var image = Compile("", Types + counter);
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "Guard", "M"), []).Unsupported);
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "Guard", "Outer"), []).Unsupported, "the finally does more than");
+        const string again = "public static int M(int a) { int x = 0; try { x = checked(a + 1); } finally { x--; } return a > 0 ? M(a - 1) : x; }";
+        StringAssert.Contains(Extract(again).Unsupported, "is called or used as a delegate by its own program");
+    }
+
+    [TestMethod]
+    [DataRow("static int S(int a) => a; public static int M(int a) { int x = 0; try { x = checked(a + 1); } finally { x = S(x); } return x; }", "the finally does more than", DisplayName = "a call")]
+    [DataRow("public static int M(int a) { int x = 0; try { x = checked(a + 1); } finally { x = checked(x + 1); } return x; }", "the finally does more than", DisplayName = "an overflow")]
+    [DataRow("public static int M(int a) { int x = 0; try { x = checked(a + 1); } finally { x = 7 / a; } return x; }", "the finally does more than", DisplayName = "a division")]
+    [DataRow("public static int M(int a) { int x = 0; try { x = checked(a + 1); } finally { if (x > 3) x = 2; } return x; }", "the finally does more than", DisplayName = "a decision")]
+    [DataRow("public static int M(int a) { int x = 0; try { if (a > 5) return 1; x = 3; } finally { x++; } return x; }", "more than one place after the finally", DisplayName = "a return in the try")]
+    [DataRow("public static int M(int a) { int x = 0; try { throw new ArgumentException(); } finally { x++; } }", "the try never ends without an exception", DisplayName = "always an exception")]
+    [DataRow("public static int M(int a) { int x = 0; try { try { x = checked(a + 1); } finally { x++; } } finally { x--; } return x; }", "one lies in another", DisplayName = "one in another")]
+    [DataRow("public static int M(int a) { int x = 0; try { x = checked(a + 1); } catch { x = 1; } return x; }", "only a finally", DisplayName = "a catch")]
+    public void OtherHandlerStaysOutside(string members, string reason) => StringAssert.Contains(Extract(members).Unsupported, reason);
+
+    [TestMethod]
+    [DataRow(new byte[] { 0xDE, 0x02, 0x1F, 0x00, 0x2A }, 0, 2, 1, "leads into it or out of it", DisplayName = "the end of the finally is not the end of its last instruction")]
+    [DataRow(new byte[] { 0x2B, 0x01, 0x00, 0x00, 0xDE, 0x01, 0xDC, 0x2A }, 2, 4, 1, "leads into it or out of it", DisplayName = "a jump into the try")]
+    [DataRow(new byte[] { 0x2A, 0xDE, 0x01, 0xDC, 0x2A }, 0, 3, 1, "leads into it or out of it", DisplayName = "a ret in the try")]
+    [DataRow(new byte[] { 0xDE, 0x02, 0x00, 0xDC, 0x2A }, 0, 3, 1, "leads into it or out of it", DisplayName = "a try that runs into its finally")]
+    [DataRow(new byte[] { 0xDE, 0x02, 0x00, 0x00, 0x2A }, 0, 2, 2, "the finally does more than", DisplayName = "a finally without its end")]
+    [DataRow(new byte[] { 0xDE, 0x01, 0xDC, 0xDE, 0x00, 0x2A }, 0, 2, 1, "leaves no try", DisplayName = "leave behind the finally")]
+    public void RegionThatNoCompilerWritesIsRefused(byte[] il, int start, int size, int length, string reason)
+    {
+        var code = ProgramDecoder.Decode(Tiny(il), false).Code! with { Regions = [new ProgramRegion(start, start + size, start + size + length)] };
+        StringAssert.Contains(ProgramRegions.Inline(code, false).Reason, reason);
+    }
+
+    [TestMethod]
+    public void TryThatStartsWithAValueOnTheStackIsRefused()
+    {
+        var body = Tiny(0x02, 0xDE, 0x01, 0xDC, 0x2A);
+        var (code, reason) = ProgramRegions.Inline(ProgramDecoder.Decode(body, false).Code! with { Regions = [new ProgramRegion(1, 3, 4)] }, false);
+        Assert.IsNull(reason);
+        var method = new ProgramMethod(0x06000001, 0x02000002, true, false, [ProgramKind.Int32], ProgramKind.Int32, 0, [], body, code, "T::M");
+        StringAssert.Contains(ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [], [], [], [], [])).Invalid, "starts with values on the stack");
+    }
 }

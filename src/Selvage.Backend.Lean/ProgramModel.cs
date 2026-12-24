@@ -278,9 +278,17 @@ public enum ProgramOp
     Ldloca,
     Ldflda,
     Initobj,
+
+    /// <summary>The ends of a <c>try</c> and of its <c>finally</c>. <see cref="ProgramRegions"/> replaces them; none is left in a program.</summary>
+    Leave,
+    Endfinally,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>
 public sealed record ProgramInstruction(int Offset, ProgramOp Op, CilOp Core, long Operand, IReadOnlyList<int> Targets, int Next);
 
-public sealed record ProgramCode(int MaxStack, IReadOnlyList<ProgramInstruction> Instructions);
+public sealed record ProgramCode(int MaxStack, IReadOnlyList<ProgramInstruction> Instructions)
+{
+    /// <summary>The protected regions, none of which lies in another.</summary>
+    public IReadOnlyList<ProgramRegion> Regions { get; init; } = [];
+}

@@ -84,6 +84,9 @@ public static class ProgramDecoder
         (0xD7, "add.ovf.un", ProgramOp.NumOvf, 0, CilOperand.None),
         (0xD9, "mul.ovf.un", ProgramOp.NumOvf, 0, CilOperand.None),
         (0xDB, "sub.ovf.un", ProgramOp.NumOvf, 0, CilOperand.None),
+        (0xDC, "endfinally", ProgramOp.Endfinally, 0, CilOperand.None),
+        (0xDD, "leave", ProgramOp.Leave, 0, CilOperand.LongBranch),
+        (0xDE, "leave.s", ProgramOp.Leave, 0, CilOperand.ShortBranch),
         (0xFE03, "cgt.un", ProgramOp.CgtUn, 0, CilOperand.None),
         (0xFE05, "clt.un", ProgramOp.CltUn, 0, CilOperand.None),
         (0xFE06, "ldftn", ProgramOp.Ldftn, 0, CilOperand.Int32),
@@ -122,9 +125,9 @@ public static class ProgramDecoder
             return (null, "The method header is neither tiny nor a fat one of three words.");
         }
 
-        if (MethodFormat.HasSections(body[0]))
+        if ((body[0] & 4) != 0)
         {
-            return (null, "The method has further sections (exception handlers); they are outside the profile.");
+            return (null, "The method header has a flag that ECMA-335 does not know.");
         }
 
         if (hasLocals && !MethodFormat.InitializesLocals(body[0]))
@@ -133,6 +136,14 @@ public static class ProgramDecoder
         }
 
         var size = BinaryPrimitives.ReadUInt32LittleEndian(body[4..8]);
+        if (MethodFormat.HasSections(body[0]) && size <= (uint)(body.Length - 12))
+        {
+            var (code, reason) = DecodeCode(body.Slice(12, (int)size), BinaryPrimitives.ReadUInt16LittleEndian(body[2..4]));
+            var behind = body[(12 + (int)size)..];
+            var (regions, problem) = code is null || behind.Length < ProgramRegions.Padding((int)size) ? (null, reason ?? "The table of exception handlers is cut off.") : ProgramRegions.Read(behind[ProgramRegions.Padding((int)size)..]);
+            return regions is null ? (null, problem) : (code! with { Regions = regions }, null);
+        }
+
         return size == (uint)(body.Length - 12)
             ? DecodeCode(body[12..], BinaryPrimitives.ReadUInt16LittleEndian(body[2..4]))
             : (null, $"The fat header names {size.ToString(CultureInfo.InvariantCulture)} bytes of code, the body has {Text(body.Length - 12)}.");

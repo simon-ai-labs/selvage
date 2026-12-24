@@ -18,7 +18,8 @@ proof can rely on it. In particular:
 - a method outside the assembly, a string and a static field without a stated invariant are `stuck`.
 
 A null reference where an object is needed ends in `threw`, as does a checked overflow and `throw`. There are
-no exception handlers in the profile, so a `threw` of a called method ends the whole run.
+no handlers that catch in the profile, and a `finally` changes nothing about the exception (`inlineFinally` in `Decode.lean`), so a `threw` of a called
+method ends the whole run.
 -/
 
 namespace Selvage.Program
@@ -74,13 +75,16 @@ inductive Kind where
   | other
   deriving DecidableEq, Repr
 
-/-- What an instruction with an address names, before `markAddresses` (ADR-20). -/
+/-- What decoding leaves for a later step to replace: what an instruction with an address names (`markAddresses`, ADR-20), and the two instructions that
+leave a protected region (`inlineFinally`, ADR-24). -/
 inductive Address where
   | arg (index : Nat)
   | loc (index : Nat)
   | field (token : Nat)
   /-- `initobj`: the address lies on the stack. -/
   | init
+  | leave (target : Nat)
+  | endfinally
   deriving DecidableEq, Repr
 
 /-- Operations on two integers beyond those of ADR-04. -/
@@ -156,7 +160,7 @@ inductive Instr where
   | isinst (cls : Nat)
   /-- A cast to a class of the assembly. -/
   | castclass (cls : Nat)
-  /-- An instruction with an address that `markAddresses` did not resolve. It is no valid code of the profile and has no meaning. -/
+  /-- An instruction that no later step resolved. It is no valid code of the profile and has no meaning. -/
   | address (of : Address)
   /-- What `markAddresses` puts in place of addresses: an empty `Nullable`, null where the address of a variable about to be set stood, and the
       end of that place. Apart from what counts as valid code they are `ldnull` and `pop`. -/
@@ -244,10 +248,18 @@ structure Image where
   text : Option Nat := none
   deriving DecidableEq, Repr
 
+/-- A `try` with a `finally` directly behind it: the offsets where the one and the other start, and where the `finally` ends. -/
+structure Region where
+  start : Nat
+  handler : Nat
+  stop : Nat
+  deriving DecidableEq, Repr
+
 /-- A decoded body. -/
 structure Code where
   maxStack : Nat
   instrs : List (Nat × Instr × Nat)
+  regions : List Region := []
   deriving DecidableEq, Repr
 
 /-- An image with its bodies decoded, in the order of `Image.methods`. -/
