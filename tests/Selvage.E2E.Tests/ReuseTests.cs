@@ -2,7 +2,7 @@ namespace Selvage.E2E.Tests;
 
 /// <summary>
 /// A proof of an earlier run is kept only on request and only if its evidence would be released as it is (ADR-09),
-/// or if the proof file for the changed DLL is still the same (ADR-16).
+/// or if the proof file for the changed DLL is still the same (ADR-17).
 /// Everything else is proven again, or refuted, as if nothing had been stored.
 /// </summary>
 [TestClass]
@@ -346,5 +346,88 @@ public sealed class ReuseTests
 
         Assert.AreEqual(ExitCodes.TechnicalError, check.ExitCode, check.ToString());
         Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.Code == Codes.SubjectMismatch), check.ToString());
+    }
+
+    [TestMethod]
+    public async Task MethodWithALoopKeepsItsProofWhenItMovesAndNotWhenItsLoopChanges()
+    {
+        const string source = """
+            using Selvage;
+            namespace Loops;
+            public static class Loop
+            {
+                [Verify]
+                public static int Count(int n)
+                {
+                    Spec.Requires(n >= 0);
+                    Spec.Ensures((int r) => r == n);
+                    var i = 0;
+                    while (i < n)
+                    {
+                        Spec.Invariant(() => 0 <= i && i <= n);
+                        Spec.Decreases(() => n - i);
+                        i++;
+                    }
+
+                    return i;
+                }
+            }
+            """;
+        var fixture = Fixture.Create("Loops", source);
+        var outDir = fixture.NewOut();
+        await VerifyAsync(fixture, outDir, kept: 0);
+
+        fixture.WriteSource("// one line more\n" + source);
+        await VerifyAsync(fixture, outDir, kept: 1);
+        fixture.WriteSource(source.Replace("i++;", "i = 1 + i;", StringComparison.Ordinal));
+        await VerifyAsync(fixture, outDir, kept: 0);
+        fixture.WriteSource(source.Replace("while (i < n)", "while (i < n - 1)", StringComparison.Ordinal));
+        var broken = await fixture.RunAsync("verify", outDir, "--reuse");
+        Assert.AreEqual(ExitCodes.Refuted, broken.ExitCode, broken.ToString());
+    }
+
+    [TestMethod]
+    public async Task AlteredEvidenceOfAnEarlierDllIsProvenAgain()
+    {
+        var fixture = Fixture.Create("Parts", Parts);
+        var origin = fixture.NewOut();
+        await VerifyAsync(fixture, origin, kept: 0);
+        fixture.WriteSource(Parts + "\n// end\n");
+
+        // One rule is altered each time; the others show that the changed DLL alone is no reason.
+        var changes = new (string Name, Action<string> Change)[]
+        {
+            ("report", d => File.AppendAllText(Path.Combine(d, "lean.raw.json"), " ")),
+            ("report of another rule", d =>
+            {
+                var other = Directory.GetDirectories(Path.GetDirectoryName(d)!).Order(StringComparer.Ordinal).Last();
+                var raw = File.ReadAllText(Path.Combine(other, "lean.raw.json"));
+                File.WriteAllText(Path.Combine(d, "lean.raw.json"), raw);
+                Alter(d, e => { e["rawReportSha256"] = Hashing.Sha256Hex(raw); e["verifier"] = E2E.ReadJson(Path.Combine(other, "evidence.json"))["verifier"]!.DeepClone(); });
+            }),
+            ("axioms", d => Alter(d, e => e["verifier"]!["axioms"] = new JsonArray("sorryAx"))),
+            ("proof library", d => Alter(d, e => e["proofTreeSha256"] = new string('0', 64))),
+            ("no earlier run named", d => Alter(d, e => e["freshProof"] = false)),
+            ("no report", d => File.Delete(Path.Combine(d, "lean.raw.json"))),
+        };
+        foreach (var (name, change) in changes)
+        {
+            var outDir = fixture.NewOut("altered");
+            E2E.CopyTree(origin, outDir, _ => true);
+            var job = Directory.GetDirectories(E2E.ProfileDirectory(outDir)).Order(StringComparer.Ordinal).First();
+            change(job);
+
+            var results = await VerifyAsync(fixture, outDir, kept: 4);
+
+            Assert.AreEqual(Path.GetFileName(job), results.Single(r => r.FreshProof == true).Rule, name);
+        }
+
+        static void Alter(string job, Action<JsonNode> change)
+        {
+            var path = Path.Combine(job, "evidence.json");
+            var evidence = E2E.ReadJson(path);
+            change(evidence);
+            File.WriteAllText(path, evidence.ToJsonString());
+        }
     }
 }

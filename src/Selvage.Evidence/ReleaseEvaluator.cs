@@ -111,7 +111,7 @@ public static class ReleaseEvaluator
             CatalogVersion = catalog.CatalogVersion,
             Profile = profile,
             ExitCode = exit,
-            Released = exit == ExitCodes.Fulfilled && results.Count > 0 && results.All(r => r.Status == ResultStatus.Proven),
+            Released = ReleaseDecisions.Releases(exit, results.Count, results.Count(r => r.Status == ResultStatus.Proven)),
             Results = results,
             Problems = problems,
             Notes = notes,
@@ -135,7 +135,7 @@ public static class ReleaseEvaluator
         }
 
         // A failure names one of the three states without a verdict. Anything else, above all "proven", is no failure.
-        if (e.Failure is { } stated && (stated.Status is not (ResultStatus.Error or ResultStatus.Unknown or ResultStatus.Unsupported)
+        if (e.Failure is { } stated && (!ReleaseDecisions.IsWithoutVerdict(stated.Status)
             || string.IsNullOrWhiteSpace(stated.Code) || string.IsNullOrWhiteSpace(stated.Message)))
         {
             return Error(Codes.ReportInvalid, "The failure record of the evidence is incomplete or contradictory.");
@@ -355,7 +355,7 @@ public static class ReleaseEvaluator
             return Error(Codes.SubjectMismatch, $"The rule speaks about an enum of {swapped}; the evidence holds for other bytes of this file than the ones delivered.");
         }
 
-        if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh || fresh != (e.ProvenIn is null) || fresh != (e.ProvenFor is null) || e.ProvenIn is "" || e.ProvenFor is "" || string.IsNullOrEmpty(e.Run)
+        if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh || !ReleaseDecisions.IsOriginStated(fresh, e.ProvenIn is not null) || !ReleaseDecisions.IsOriginStated(fresh, e.ProvenFor is not null) || e.ProvenIn is "" || e.ProvenFor is "" || string.IsNullOrEmpty(e.Run)
             || e.StrategySha256 != Hashing.Sha256Hex(e.Strategy + "\n" + tool.SelvageVersion))
         {
             return Error(Codes.EvidenceTampered, "The evidence does not state completely how the proof was produced (source, strategy, application proof files, run).");
@@ -379,16 +379,12 @@ public static class ReleaseEvaluator
         }
 
         // 7. Vacuous contracts: at least one admissible business case must be confirmed on the DLL.
-        if (rule.Proof.Kind == ProofKind.Automated && rule.Examples.Count == 0)
+        var automated = rule.Proof.Kind == ProofKind.Automated;
+        if (!ReleaseDecisions.IsInhabited(automated, rule.Examples.Count, e.Observations?.InDomain ?? 0, e.Observations?.ExamplesConfirmed ?? 0))
         {
-            if (e.Observations is not { InDomain: > 0 })
-            {
-                return Error(Codes.EmptyDomain, "None of the checked inputs satisfies the precondition. If the Spec.Requires conditions contradict each other, the rule would be vacuously true.");
-            }
-        }
-        else if (e.Observations is not { ExamplesConfirmed: > 0 })
-        {
-            return Error(Codes.EmptyDomain, "No admissible input was confirmed. An unsatisfiable precondition does not pass acceptance.");
+            return Error(Codes.EmptyDomain, automated && rule.Examples.Count == 0
+                ? "None of the checked inputs satisfies the precondition. If the Spec.Requires conditions contradict each other, the rule would be vacuously true."
+                : "No admissible input was confirmed. An unsatisfiable precondition does not pass acceptance.");
         }
 
         if (!decoded.Satisfiable)
@@ -399,7 +395,7 @@ public static class ReleaseEvaluator
         // 8. Level. A contract theorem about the extracted entry point is Cil; named statements carry the
         //    level protected in the catalog, because their definition includes the refinement theorem.
         var level = rule.Statement.Kind == "contract" ? EvidenceLevel.Cil : rule.Level;
-        if (level < rule.Level)
+        if (!ReleaseDecisions.Reaches(level, rule.Level))
         {
             return Error(Codes.LevelInsufficient, $"The proven level is {level}, the required level is {rule.Level}.");
         }

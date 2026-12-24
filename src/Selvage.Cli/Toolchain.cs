@@ -63,7 +63,7 @@ public static partial class Toolchain
         }
     }
 
-    [GeneratedRegex(@"^leanprover/lean4:(v[0-9]+(?:\.[0-9]+)*(?:-[0-9A-Za-z]+)?)$")]
+    [GeneratedRegex(@"^leanprover/lean4:(v[0-9]+(?:\.[0-9]+)*(?:-[0-9A-Za-z]+)?)\z")]
     private static partial Regex PinnedLean();
 
     /// <summary>

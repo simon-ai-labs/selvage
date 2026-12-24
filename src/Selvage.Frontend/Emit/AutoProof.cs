@@ -9,9 +9,6 @@ namespace Selvage.Frontend.Emit
     /// </summary>
     public static class AutoProof
     {
-        /// <summary>The largest number of states and of actions that are gone through one by one.</summary>
-        private const int MaxCases = 64;
-
         public sealed class Result
         {
             internal Result(string proof, string strategy, string preamble = "")
@@ -47,10 +44,11 @@ namespace Selvage.Frontend.Emit
                 int Number(string key) => transition.NamedArguments.Where(a => a.Key == key).Select(a => a.Value.Value as int? ?? 0).FirstOrDefault();
                 var states = Number("StateCount");
                 var actions = Number("ActionCount");
-                return states < 1 || states > MaxCases || actions < 1 || actions > MaxCases ? null : Transition(states, actions);
+                // Where the workflow starts does not matter to its transitions.
+                return IrTyping.IsWorkflow(states, actions, 0) ? Transition(states, actions) : null;
             }
 
-            return method.Parameters.Length >= 1 && method.Parameters.Length <= 6
+            return method.Parameters.Length >= 1 && method.Parameters.Length <= AttributeContracts.MaxParameters
                 && method.ReturnType.SpecialType == SpecialType.System_Boolean
                 && method.Parameters.All(p => p.Type.SpecialType == SpecialType.System_Boolean)
                 ? Booleans(method.Parameters.Length)

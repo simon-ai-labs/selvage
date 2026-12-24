@@ -45,8 +45,8 @@ public static class SmallRanges
 
     /// <summary>Whether the run of the program is the same on every heap (<c>Instr.isFree</c> and <c>External.isFree</c>).</summary>
     public static bool IsFree(ProgramImage program) => program.Methods.SelectMany(m => m.Code.Instructions)
-        .All(i => i.Op is not (ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldsfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Callvirt or ProgramOp.Ldftn))
-        && program.Externals.All(e => e.Kind is ExternalKind.ObjectInit or ExternalKind.DelegateNew or ExternalKind.DelegateInvoke or ExternalKind.Opaque);
+        .All(i => RunDecisions.IsFree(i.Op))
+        && program.Externals.All(e => RunDecisions.IsFree(e.Kind));
 
     private static readonly (BigInteger Low, BigInteger High) Always = (long.MinValue, ulong.MaxValue);
 
@@ -67,7 +67,7 @@ public static class SmallRanges
         }
 
         var (op, bound) = IsParameter(parameter, e.Children[0]) ? (e.Op, Literal(e.Children[1]))
-            : IsParameter(parameter, e.Children[1]) ? (Turned(e.Op), Literal(e.Children[0])) : (e.Op, null);
+            : IsParameter(parameter, e.Children[1]) ? (IrTyping.Turned(e.Op), Literal(e.Children[0])) : (e.Op, null);
         return bound is not { } n ? always : op switch
         {
             IrOp.Eq => (n, n),
@@ -78,8 +78,6 @@ public static class SmallRanges
             _ => always,
         };
     }
-
-    private static IrOp Turned(IrOp op) => op switch { IrOp.Lt => IrOp.Gt, IrOp.Le => IrOp.Ge, IrOp.Gt => IrOp.Lt, IrOp.Ge => IrOp.Le, _ => op };
 
     private static bool IsParameter(int index, IrExpr e) => e.Kind is IrKind.Widen or IrKind.WidenUn ? IsParameter(index, e.Children[0]) : e.Kind == IrKind.Param && e.Index == index;
 

@@ -1,14 +1,11 @@
 <Project>
   <!--
-    Target frameworks of the sample product libraries.
-    net11.0 (Release) is the only profile with CIL evidence. net10.0 is built and tested as well,
-    but appears in no release list (docs/adr/ADR-02-cil-binding.md). The CIL model itself does not
-    depend on the target framework; opening a second profile is a decision of its own (ADR-04). With an SDK 10 (development host) only net10.0 is produced.
+    Target framework of the sample product libraries. net11.0 in Release is the only profile with CIL
+    evidence (docs/adr/ADR-02-cil-binding.md). The CIL model itself does not depend on the target
+    framework; opening a second profile is a decision of its own (ADR-04).
   -->
   <PropertyGroup>
-    <SelvageSdkMajor>$([System.Version]::Parse($(NETCoreSdkVersion.Split('-')[0])).Major)</SelvageSdkMajor>
-    <TargetFrameworks Condition="$(SelvageSdkMajor) &gt;= 11">net10.0;net11.0</TargetFrameworks>
-    <TargetFramework Condition="$(SelvageSdkMajor) &lt; 11">net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Optimize Condition="'$(Configuration)' == 'Release'">true</Optimize>
   </PropertyGroup>
   <!--

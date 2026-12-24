@@ -56,6 +56,7 @@ release is silent; a false alarm is loud.
 | `Selvage.E2E.Tests` | every PR, job `e2e` in three parts side by side | 10 min | own projects under the temporary directory, one copy of the proof library per run, removed at the end | PR blocked |
 | Acceptance scripts | every PR, job `acceptance` | 5 min | the unchanged samples and their broken variants; logs kept as artifact `acceptance-logs` | PR blocked |
 | `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance` | every PR, job `acceptance` | 1 min | recorded cases, bound to the library | PR blocked |
+| The rules of Selvage itself ([ADR-16](../adr/ADR-16-self-verification.md)) | every Release build of the command-line tool, so every PR in the jobs `acceptance` and `e2e` | not set | the published `Selvage.Build`, pinned by digest | PR blocked |
 | Semgrep, Trivy | every PR, `main`, daily | 1 min | rules and vulnerability data are always current | PR blocked; an unchanged commit can turn red |
 | `eng/release/try.ps1` | tag | 60 min limit | fresh Windows machine, only the release files | no draft release |
 

@@ -24,7 +24,7 @@ public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnl
     {
         static ToolCall<KernelReport> Failed(ProcessResult p, string what) => p.TimedOut
             ? new(ToolOutcome.TimedOut, null, $"Timeout after {p.Elapsed.TotalSeconds:F0} s in {what}; the process tree was terminated.", p)
-            : new(p.Started ? ToolOutcome.Failed : ToolOutcome.NotFound, null, $"The second kernel could not be run: {what} "
+            : new(p.Outcome, null, $"The second kernel could not be run: {what} "
                 + (p.Started ? $"exited with code {p.ExitCode}: {First(p.StandardError)}" : $"was not found: {p.StandardError.Trim()}"), p);
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(module))!;
@@ -32,14 +32,14 @@ public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnl
         Task<ProcessResult> Run(string tool, params string[] arguments) => ProcessRunner.RunAsync(tool, arguments, proofRoot, timeout, search, ct);
 
         var prefix = await Run(lake, "env", "lean", "--print-prefix").ConfigureAwait(false);
-        if (prefix is not { Started: true, TimedOut: false, ExitCode: 0 })
+        if (prefix.Outcome != ToolOutcome.Ok)
         {
             return Failed(prefix, "lean --print-prefix");
         }
 
         string Tool(string name) => Path.Combine(prefix.StandardOutput.Trim(), "bin", name + (OperatingSystem.IsWindows() ? ".exe" : ""));
         var version = await Run(Tool("nanoda_bin"), "--help").ConfigureAwait(false);
-        if (version is not { Started: true, TimedOut: false, ExitCode: 0 })
+        if (version.Outcome != ToolOutcome.Ok)
         {
             return Failed(version, "nanoda_bin --help");
         }
@@ -49,7 +49,7 @@ public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnl
         try
         {
             var written = await Run(lake, ["env", Tool("leanexport"), Path.GetFileNameWithoutExtension(module), "--", .. shown]).ConfigureAwait(false);
-            if (written is not { Started: true, TimedOut: false, ExitCode: 0 })
+            if (written.Outcome != ToolOutcome.Ok)
             {
                 return Failed(written, "leanexport");
             }
@@ -82,7 +82,7 @@ public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnl
         ["unpermitted_axiom_hard_error"] = true,
         ["nat_extension"] = true,
         ["string_extension"] = true,
-        ["num_threads"] = Math.Min(Environment.ProcessorCount, 4),
+        ["num_threads"] = ToolRun.Threads(Environment.ProcessorCount),
         ["stack_size_bytes"] = StackBytes,
         ["pp_declars"] = new JsonArray([.. shown.Select(s => (JsonNode)s)]),
         ["pp_to_stdout"] = true,

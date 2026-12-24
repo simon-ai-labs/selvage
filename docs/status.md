@@ -1,14 +1,31 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-24, version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
+As of: 2026-12-24, published is version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
 **Proofs kept per method (2026-12-24), in no published version yet:** with `--reuse` or `SelvageReuseProofs` a proof is kept if the proof file generated from the
-new DLL is the same, also when other methods changed ([ADR-16](adr/ADR-16-reuse-per-method.md)). **This changes what a kept proof is bound to**, not what a rule means: the proof library, the
+new DLL is the same, also when other methods changed ([ADR-17](adr/ADR-17-reuse-per-method.md)). **This changes what a kept proof is bound to**, not what a rule means: the proof library, the
 statements, the axioms and the lock are unchanged. Evidence and result have version 6. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, 1369 of
 1369 unit tests (822 + 484 + 47, and 16 for `samples/Payments`), 238 of 238 end-to-end tests, coverage of these runs 97.3 % lines (7199/7400) and 93.3 % branches (7691/8241), and
 the acceptance scripts of Invoice, Filing and Refuted. Measured on four cores after a change in one method: 40 rules 22 s to 24 s before and 7 s to 8 s after, 200 rules 18 s against 102 s for
 the first build. Not run: Windows and the container images. The PDF of the data sheet is rebuilt, with its code in Liberation Mono.
+
+**Issues 77, 82, 83, 84 and 86 (2026-12-24), in no published version yet:** this checkout has the version `1.0.2-dev`, and a test fails while it has the number of the published
+package; the documentation names the exit code of `selvage accept` and what `1.0.1` contains; a rule id, a digest or a name with a line feed at its end is refused in a catalog as
+well; the proof by cases of truth values has the same limit of five parameters as a rule. The proof library, the lock and the statements are unchanged. Run on Linux x64 with the
+SDK 11.0.100 and Lean 4.37.1: 1446 of 1446 unit tests (886 + 497 + 47, and 16 for `samples/Payments`), Release build with 54 of 54 rules about Selvage itself proven, and
+`eng/release/pack.sh`. The end-to-end tests, the acceptance scripts and the coverage were left to the job `proofs` in CI. Not run: Windows and the container images. The PDF of the
+data sheet is rebuilt, with its code in Liberation Mono.
+
+**Selvage on itself, and .NET 11 for the whole repository (2026-12-24), in no published version yet:** four projects of Selvage reference the published
+`Selvage.Build` `1.0.1`, and a Release build proves 54 rules about their own decisions ([ADR-16](adr/ADR-16-self-verification.md)). Most methods are outside what Selvage can
+prove; the ADR says which and why. Everything but the attributes and the analyzer is built for `net11.0`, and the container images no longer hold the SDK 10. `selvage init` now
+works for an assembly named `Selvage.*`. The proof library, the lock, the statements and the axioms are unchanged. Run on Linux x64 with the SDK 11.0.100 alone and Lean 4.37.1:
+Release build of the command-line tool with 54 of 54 rules proven, 14 of 14 defects put into proven methods refuted with inputs (before the merge with the entry
+below), 1436 of 1436 unit tests (876 + 497 + 47, and 16 for `samples/Payments`), 227 of 227 end-to-end tests in three parts, coverage of these runs 97.3 % lines (7202/7400)
+and 93.5 % branches (7627/8154). The acceptance scripts of Invoice, Filing and Refuted
+gave the expected verdict for every method. Fourteen end-to-end tests failed in a first run because `lake` was not on the search path, and passed with it.
+`eng/release/pack.sh` made the packages before the merge. Not run: Windows and the container images. The data sheet states nothing that changed.
 
 **Build time (2026-12-24), in no published version yet:** rules are checked side by side, and the hint `SEL5001` asks only about branches that no tried input
 reaches ([ADR-15](adr/ADR-15-build-time.md)). **The proof library changes:** its imports, and the tactics for the hints; the model, the statements, the lock and
@@ -18,7 +35,7 @@ Selvage.Program.Conformance`, 1368 of 1368 unit tests (822 + 483 + 47, and 16 fo
 time, medians of whole builds before and after: 10 rules 18.7 s and 6.7 s, 80 rules 132 s and 36 s, one method with seven independent `if` 104 s and 12 s, one with
 a chain of 16 `if` 29 s and 5.7 s. The rules are the ten methods of `samples/Examples`, repeated. Not run: Windows and the container images. The data sheet states nothing that changed.
 
-**Unsigned numbers, exceptions and loops (issues 25, 44, 45 and 47, 2026-12-23), in no published version yet:** `byte`, `sbyte`, `short`, `ushort`, `uint` and
+**Unsigned numbers, exceptions and loops (issues 25, 44, 45 and 47, 2026-12-23), published in `1.0.1`:** `byte`, `sbyte`, `short`, `ushort`, `uint` and
 `ulong`, division, remainder, shifts and bit operations ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)); `Spec.Throws`, `Spec.Invariant` and `Spec.Decreases`
 ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). **This changes the trusted part of the proof library:** the model of programs has new instructions and tells twelve exceptions
 apart, a contract can speak about unsigned numbers, and a rule with `Spec.Throws` has a statement of its own; assumption A19 is new. The axioms are unchanged. Run on Linux x64
@@ -27,14 +44,14 @@ unit tests (775 + 463 + 47), and the acceptance scripts of Invoice, Filing and R
 `ProgramModelTests`, did not compile their Lean file since the model tells exceptions apart. They were repaired, compare the kind of every exception now, and passed on their
 own. Coverage is measured only in CI. Not run: Windows and the container images. The PDF of the data sheet is not rebuilt, because the font Consolas was not available.
 
-**Both together (2026-12-23), in no published version yet:** the two entries about lists and about unsigned numbers, exceptions and loops were developed side by side and
+**Both together (2026-12-23), published in `1.0.1`:** the two entries about lists and about unsigned numbers, exceptions and loops were developed side by side and
 are merged. The model now also says which exception the methods of `List<T>` and LINQ raise. A rule with `Spec.Throws` or `Spec.Invariant` cannot compare two arrays or lists.
 Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1 on the merged state: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance`,
 and 1361 of 1361 unit tests (815 + 483 + 47, and 16 for `samples/Payments`). Of the end-to-end tests 218 ran and passed, then the run was stopped before its end; the rest, the
 acceptance scripts and the coverage were left to the job `proofs` in CI, which has to pass before the merge. Not run: Windows and the container images. The PDF of the data sheet is
 rebuilt, with its code in Liberation Mono.
 
-**Path of an open rule (issue 28, 2026-12-23), in no published version yet:** `SEL3001` names for each open part a path on which it is open. For
+**Path of an open rule (issue 28, 2026-12-23), published in `1.0.1`:** `SEL3001` names for each open part a path on which it is open. For
 this Lean is asked again, at most 32 times for one rule; the answers only serve the message. The proof library, the lock and the statements proven are unchanged.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1120 of 1120 unit
 tests (677 + 380 + 47, and 16 for `samples/Payments`), 189 of 189 end-to-end tests, coverage of these runs 97.1 % lines (5949/6129) and 93.6 % branches
@@ -42,7 +59,7 @@ tests (677 + 380 + 47, and 16 for `samples/Payments`), 189 of 189 end-to-end tes
 that run and passed on its own. Not run: Windows and the container images. The source of the data sheet is updated and compiles; its PDF is not rebuilt,
 because the font Consolas was not available.
 
-**Lists, LINQ and any order (issues 63 to 67, 2026-12-23), in no published version yet:** `Spec.SameValues` on two lists, `SequenceEqual` with a comparer,
+**Lists, LINQ and any order (issues 63 to 67, 2026-12-23), published in `1.0.1`:** `Spec.SameValues` on two lists, `SequenceEqual` with a comparer,
 the comparison of two reversed `int` arrays, and `Spec.SameValuesInAnyOrder` ([ADR-14](adr/ADR-14-lists-comparers-any-order.md),
 [ADR-13](adr/ADR-13-finite-traversal.md)); the stored fields of compared classes are checked against the DLL. **This changes the trusted part of the proof
 library:** `Model.lean`, `Paths.lean` and `Rule.lean`, with assumption A20. The lock and the axioms are unchanged. Run on Linux x64 with the SDK 11.0.100 and
@@ -53,7 +70,7 @@ unchanged samples and refuted 91 of 91 broken ones. After that the skill for AI 
 the result, the other end-to-end tests were not repeated. Not run: Windows and the container images. The PDF of the data sheet is rebuilt with everything its
 source had gained since the last build. Consolas was not available, so its code is set in Liberation Mono.
 
-**Skill for AI assistants (2026-12-23), in no published version yet:** `Selvage.Build` and `Selvage.Sdk` hold a `SKILL.md` that tells an assistant when and how to
+**Skill for AI assistants (2026-12-23), published in `1.0.1`:** `Selvage.Build` and `Selvage.Sdk` hold a `SKILL.md` that tells an assistant when and how to
 write rules, and the build puts it into the user's repository ([ADR-06](adr/ADR-06-package-and-lean-download.md)). The proof library, the lock, the tool and the verification
 are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, 1170 of 1170 unit tests (713 + 394 + 47, and 16 for
 `samples/Payments`), 201 of 201 end-to-end tests, and the acceptance scripts of Invoice, Filing and Refuted. By hand, with the packages from `eng/release/pack.sh` in a new
@@ -61,7 +78,7 @@ Git repository: the skill is written, and the complete example methods in it are
 because no production C# changed. Whether assistants write better rules with it was not measured. The source of the data sheet is updated; its PDF is not
 rebuilt, because LuaLaTeX was not available, and the source was not compiled.
 
-**Structural comparison (2026-12-23, not in the published `1.0.0`):** [`Spec.SameValues`](structural-comparison.md) and the
+**Structural comparison (2026-12-23, published in `1.0.1`):** [`Spec.SameValues`](structural-comparison.md) and the
 sample Reconciliation. **The proof library changes:** a repeated read of a field before the call no longer repeats its alias
 conditions. The toolchain lock, the axioms, the program semantics and the obligation are unchanged. Sorting and walking through
 lists in the sample is tested at run time, not proven. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1, together with the
@@ -71,7 +88,7 @@ methods of the unchanged samples and refuted 85 of 85 broken ones. All 185 end-t
 failed at first and passed when repeated; the likely cause is the one named under the arrays below. Coverage, measured in the first run:
 96.1 % lines (5722/5953) and 91.8 % branches (5620/6121). The test projects ran in parts. Not run: Windows and the container images.
 
-**Arrays of any length (2026-12-23, not in the published `1.0.0`):** `Spec.SameValues` on two array parameters, with the loop that compares them
+**Arrays of any length (2026-12-23, published in `1.0.1`):** `Spec.SameValues` on two array parameters, with the loop that compares them
 ([ADR-10](adr/ADR-10-arrays-and-loops.md)). **This changes the trusted part of the proof library:** `Model.lean`, `Decode.lean`, `Paths.lean` and `Rule.lean`
 have arrays, four instructions and the meaning of such a comparison. The toolchain lock and the axioms are unchanged. Run on Linux x64 with the
 SDK 11.0.100 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1133 of 1133 unit tests
@@ -132,7 +149,7 @@ well. Coverage of these runs: 96.9 % lines (5746/5930), 93.1 % branches (5666/60
 (`UseSharedCompilation=false`): with an old server running, a first attempt hung in the C# compiler. Not run with this change: Linux, the
 acceptance runs of the samples, the container images, and the publication on nuget.org.
 
-**Issues 21 to 35 (2026-12-23):** Changes after a trial of `1.0.0`, on top of `1.0.1` and in no published version yet. This changes the proof library: contracts can multiply (`mul` in `Expr.lean`, the tactics and
+**Issues 21 to 35 (2026-12-23):** Changes after a trial of `1.0.0`, published in `1.0.1`. This changes the proof library: contracts can multiply (`mul` in `Expr.lean`, the tactics and
 the program model). The strategy `paths` is removed; `program` proves what it proved, and the rules with negative constants, mixed conditions and large constants
 that it left open. Also new: enums of other assemblies, `SEL1014` and `SEL1015`, a memory limit for Lean, constants of the code in the counterexample search,
 proofs kept on request ([ADR-09](adr/ADR-09-reuse-of-proofs.md)), `SEL4024` for a project that references the one with the rules, and a hint when no rules
@@ -141,9 +158,9 @@ Run on Windows with Lean 4.37.1: all unit and end-to-end tests with coverage, th
 acceptance runs of Invoice, Filing and Refuted with its seven samples. The checks `tests` and `proofs` passed
 on Linux for the pull request before the package `Selvage` was merged into it. Not run for this state: `eng/release/try.ps1` and the container images outside those checks.
 
-**Two false releases closed (2026-12-23), after 1.0.1 and in no published version yet:** Versions up to `1.0.1` can release a rule as proven although something else than the
+**Two false releases closed (2026-12-23), published in `1.0.1`:** Versions up to `1.0.0` can release a rule as proven although something else than the
 proven IL runs. A DLL with ReadyToRun code was verified by its IL, which the runtime does not run; and a method with
-`MethodImplOptions.Synchronized` over plain values was proven, although its call can block or throw. Both were reproduced with the state of `1.0.1`; the
+`MethodImplOptions.Synchronized` over plain values was proven, although its call can block or throw. Both were reproduced with a state before the change that already had the number `1.0.1`; the
 sources of `1.0.0` contain neither check. Such a DLL is now `SEL4025`, such a method `SEL1101`. An ordinary build is not affected by the first case. Until a
 version with this change is used, do not release DLLs published with `PublishReadyToRun` or DLLs from others with `--assembly` or `--delivered`. The
 proof library, the lock and the build targets are unchanged.
@@ -154,7 +171,7 @@ and Lean 4.37.1: 1087 of 1087 unit tests (677 + 347 + 47, and 16 for `samples/Pa
 proofs. By hand: a DLL compiled by crossgen, with two bytes of its IL changed, is refused by `verify`, also with `--reuse`, and before the merge by `accept` and
 `check --delivered`. Not run with this change: Windows, the container images outside those checks, and `eng/release/try.ps1`.
 
-**Invalid IL from ILVerify (2026-12-23), after 1.0.1 and in no published version yet:** The 513 IL tests of ILVerify are a self-test now
+**Invalid IL from ILVerify (2026-12-23), published in `1.0.1`:** The 513 IL tests of ILVerify are a self-test now
 ([soundness](soundness.md)). They showed two defects. A method that uses a member it has no access to was accepted, and the model ran on where the runtime
 throws, so a rule about such a method could have been proven; and `newobj` on an abstract method ended in an unhandled exception. Both are `SEL1101` now.
 The C# compiler 5.12 wrote no such access in the 62,115 method bodies compiled from the tests of Roslyn (`eng/conformance/roslyn`), and none of them is

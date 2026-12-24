@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.0.1}{Date}{23 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.0.1}{Date}{24 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -447,7 +447,9 @@ matching exit code. Every diagnostic blocks the build.
   \code{Error}       & Evidence is missing, does not match or was altered (\code{SEL40xx}). & 4\\
 \end{labstable}
 
-When several are present, exit code 4 takes precedence over 2, and 2 over 3.
+When several are present, exit code 4 takes precedence over 2, and 2 over 3. \code{selvage accept} is the
+exception: it ends with 0 for a release and with 4 for everything else, also when a rule is refuted or open.
+The exit code of each run is in \code{acceptance.json}.
 
 \subsection{What the build reports}
 

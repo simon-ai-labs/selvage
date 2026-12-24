@@ -153,11 +153,11 @@ namespace Selvage.Frontend.Ir
                     }
                     else if (e.Op == IrOp.Not)
                     {
-                        Require(e.Type == IrType.Bool && e.Children[0].Type == IrType.Bool && !e.Checked, path, "not expects Bool without overflow mode.", errors);
+                        Require(IrTyping.Negation(e.Type, e.Children[0].Type, e.Checked), path, "not expects Bool without overflow mode.", errors);
                     }
                     else if (e.Op == IrOp.Neg)
                     {
-                        Require((e.Type == IrType.Int32 || e.Type == IrType.Int64) && e.Children[0].Type == e.Type, path, "neg expects a signed integer operand of the same type.", errors);
+                        Require(IrTyping.Minus(e.Type, e.Children[0].Type), path, "neg expects a signed integer operand of the same type.", errors);
                     }
                     else
                     {
@@ -179,28 +179,28 @@ namespace Selvage.Frontend.Ir
                         case IrOp.Add:
                         case IrOp.Sub:
                         case IrOp.Mul:
-                            Require(IsInt(e.Type) && l == e.Type && r == e.Type, path, e.Op + " expects two integers of the result type.", errors);
+                            Require(IrTyping.Arithmetic(e.Type, l, r), path, e.Op + " expects two integers of the result type.", errors);
                             break;
                         case IrOp.Div:
                         case IrOp.Rem:
                         case IrOp.BitAnd:
                         case IrOp.BitOr:
                         case IrOp.BitXor:
-                            Require(IsInt(e.Type) && l == e.Type && r == e.Type && !e.Checked, path, e.Op + " expects two integers of the result type without overflow mode.", errors);
+                            Require(IrTyping.Unmoded(e.Type, l, r, e.Checked), path, e.Op + " expects two integers of the result type without overflow mode.", errors);
                             break;
                         case IrOp.Lt:
                         case IrOp.Le:
                         case IrOp.Gt:
                         case IrOp.Ge:
-                            Require(e.Type == IrType.Bool && IsInt(l) && l == r && !e.Checked, path, e.Op + " expects two integers of the same type.", errors);
+                            Require(IrTyping.Ordering(e.Type, l, r, e.Checked), path, e.Op + " expects two integers of the same type.", errors);
                             break;
                         case IrOp.Eq:
                         case IrOp.Ne:
-                            Require(e.Type == IrType.Bool && l == r && !e.Checked, path, e.Op + " expects two operands of the same type.", errors);
+                            Require(IrTyping.Equality(e.Type, l, r, e.Checked), path, e.Op + " expects two operands of the same type.", errors);
                             break;
                         case IrOp.And:
                         case IrOp.Or:
-                            Require(e.Type == IrType.Bool && l == IrType.Bool && r == IrType.Bool && !e.Checked, path, e.Op + " expects two Bool operands.", errors);
+                            Require(IrTyping.Logic(e.Type, l, r, e.Checked), path, e.Op + " expects two Bool operands.", errors);
                             break;
                         default:
                             errors.Add(path + ": operator " + e.Op + " is not binary.");
@@ -215,23 +215,21 @@ namespace Selvage.Frontend.Ir
                     }
                     else
                     {
-                        Require(e.Children[0].Type == IrType.Bool && e.Children[1].Type == e.Type && e.Children[2].Type == e.Type, path, "cond expects Bool and two branches of the result type.", errors);
+                        Require(IrTyping.Conditional(e.Type, e.Children[0].Type, e.Children[1].Type, e.Children[2].Type), path, "cond expects Bool and two branches of the result type.", errors);
                     }
 
                     break;
                 case IrKind.Widen:
-                    Require(e.Children.Count == 1 && e.Type == IrType.Int64 && (e.Children[0].Type == IrType.Int32 || e.Children[0].Type == IrType.UInt32), path, "widen widens exactly Int32 or UInt32 to Int64.", errors);
+                    Require(e.Children.Count == 1 && IrTyping.Widening(e.Type, e.Children[0].Type), path, "widen widens exactly Int32 or UInt32 to Int64.", errors);
                     break;
                 case IrKind.WidenUn:
-                    Require(e.Children.Count == 1 && e.Type == IrType.UInt64 && e.Children[0].Type == IrType.UInt32, path, "widenun widens exactly UInt32 to UInt64.", errors);
+                    Require(e.Children.Count == 1 && IrTyping.UnsignedWidening(e.Type, e.Children[0].Type), path, "widenun widens exactly UInt32 to UInt64.", errors);
                     break;
                 default:
                     errors.Add(path + ": unknown node.");
                     break;
             }
         }
-
-        private static bool IsInt(IrType t) => t != IrType.Bool;
 
         private static void Require(bool ok, string path, string message, List<string> errors)
         {

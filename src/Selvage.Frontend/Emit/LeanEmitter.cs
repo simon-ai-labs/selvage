@@ -103,7 +103,7 @@ namespace Selvage.Frontend.Emit
 
         private const string DigestStart = "def proofSha256 : String := \"";
 
-        /// <summary>The digest a proof file carries and Lean prints. It covers everything else in the file, and nothing in the file names the DLL (ADR-16).</summary>
+        /// <summary>The digest a proof file carries and Lean prints. It covers everything else in the file, and nothing in the file names the DLL (ADR-17).</summary>
         public static string ProofDigest(string hull) => hull.Substring(hull.IndexOf(DigestStart, System.StringComparison.Ordinal) + DigestStart.Length, 64);
 
         /// <summary>
@@ -119,7 +119,7 @@ namespace Selvage.Frontend.Emit
                     : "." + scalar.ToString().ToLowerInvariant();
             // At a loop the arguments of the call are followed by the parameters and the local variables as they are there.
             var slots = (IReadOnlyList<int>)new int[0];
-            int Root(int root) => root >= IrLoop.Local ? 2 * rule.Target.Arguments.Count + slots[root - IrLoop.Local] : root >= IrLoop.Current ? rule.Target.Arguments.Count + root - IrLoop.Current : root;
+            int Root(int root) => root >= IrLoop.Local ? 2 * rule.Target.Arguments.Count + slots[root - IrLoop.Local] : IrTyping.Position(root, rule.Target.Arguments.Count);
             string Place(IrPlace p) => "⟨" + (p.Root == IrPlace.ResultRoot ? ".result" : ".arg " + Root(p.Root).ToString(System.Globalization.CultureInfo.InvariantCulture))
                 + ", [" + string.Join(", ", p.Fields.Select(fieldToken)) + "], " + (p.Old ? "true" : "false") + "⟩";
             string Observation(IrObservation o)

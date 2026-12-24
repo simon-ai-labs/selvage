@@ -98,7 +98,7 @@ is allowed (the Filing proof raises `maxHeartbeats`). In addition, the compariso
 - **A kept proof rests on stored evidence.** With `--reuse` or `SelvageReuseProofs` a run repeats the whole decision of
   `selvage check` over the evidence of an earlier run instead of calling Lean ([ADR-09](adr/ADR-09-reuse-of-proofs.md)). It is off by
   default, and `selvage accept` never does it. The next point applies to it. The DLL may be another one than that of the earlier run, as long as
-  the proof file generated from it is the same ([ADR-16](adr/ADR-16-reuse-per-method.md)). An invented report therefore holds for every later DLL with this
+  the proof file generated from it is the same ([ADR-17](adr/ADR-17-reuse-per-method.md)). An invented report therefore holds for every later DLL with this
   method, not only for one.
 - **The evidence is not signed.** The decision recomputes everything that can be derived from the
   contract and the DLL, but whoever may write to the evidence directory can invent a report of Lean

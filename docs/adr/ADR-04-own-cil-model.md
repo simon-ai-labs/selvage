@@ -138,7 +138,7 @@ Each step leaves the build and the unit tests green.
   Later, `selvage.evidence/3` added the .NET SDK ([ADR-03](ADR-03-release.md)), and `selvage.evidence/4` with
   `selvage.result/4` the run a kept proof comes from ([ADR-09](ADR-09-reuse-of-proofs.md)),
   version 5 of both the answer of a second kernel ([ADR-11](ADR-11-second-kernel.md)), and version 6 of both the DLL a kept proof was made for
-  ([ADR-16](ADR-16-reuse-per-method.md)).
+  ([ADR-17](ADR-17-reuse-per-method.md)).
 - **Place of the proof file.** Lean checks `hull.lean` in the output directory of the run. The proof package
   is shared by simultaneous builds; a file there could be overwritten between writing and checking.
 - **Statement.** The comparison requires the printed type of the theorem to be exactly the

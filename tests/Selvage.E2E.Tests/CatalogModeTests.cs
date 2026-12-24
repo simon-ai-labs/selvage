@@ -120,6 +120,38 @@ public sealed class CatalogModeTests
     }
 
     [TestMethod]
+    public async Task ProtectedCatalogKeepsAProofForAnotherDllButNotForAnotherVersion()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = fixture.NewOut("protected");
+        Assert.AreEqual(0, (await fixture.RunAsync("verify", fixture.NewOut("build"))).ExitCode);
+        var catalog = await DerivedAsync(fixture);
+        var before = Hashing.Sha256File(fixture.AssemblyPath);
+        async Task<RuleResult> Verify()
+        {
+            var run = await Cli.RunAsync(Args("verify", catalog, outDir, Subject(fixture, "--reuse")));
+            Assert.AreEqual(0, run.ExitCode, run.ToString());
+            return E2E.ReadResult(outDir).Results.Single();
+        }
+
+        Assert.AreEqual(true, (await Verify()).FreshProof);
+
+        // Another DLL with the same method.
+        fixture.WriteSource(Sources.Ledger() + "\n// end\n");
+        Assert.AreEqual(0, (await fixture.RunAsync("verify", fixture.NewOut("build"))).ExitCode);
+        Assert.AreNotEqual(before, Hashing.Sha256File(fixture.AssemblyPath));
+        var kept = await Verify();
+        Assert.AreEqual(false, kept.FreshProof);
+        Assert.AreEqual(before, kept.ProvenFor);
+
+        // Somebody gave the catalog another version: evidence for the earlier one does not count.
+        var content = E2E.ReadJson(catalog);
+        content["catalogVersion"] = "approved-2";
+        File.WriteAllText(catalog, content.ToJsonString());
+        Assert.AreEqual(true, (await Verify()).FreshProof);
+    }
+
+    [TestMethod]
     public async Task DerivedCatalogWithItsProjectIsProvenByTheSameProofAsTheProject()
     {
         var sample = await Shared.SampleAsync();

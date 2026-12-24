@@ -17,5 +17,8 @@
     <!-- The oldest compiler and editor the analyzer loads in; it uses the Roslyn of its host. -->
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" VersionOverride="4.14.0" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
+    <!-- The rules in the shared sources need the attributes to compile; nothing of them ends up in the DLL. They are proven in Selvage.Frontend. -->
+    <PackageReference Include="Selvage.Build" PrivateAssets="all" IncludeAssets="none" GeneratePathProperty="true" />
+    <Reference Include="Selvage.Contracts" HintPath="$(PkgSelvage_Build)/contracts/Selvage.Contracts.dll" Private="false" />
   </ItemGroup>
 </Project>

@@ -55,7 +55,7 @@ public bool TryWithdraw(long amount)
 
 The proof is a statement about the assembly, not about the source text: Lean checks a theorem over exactly the extracted instructions, for all inputs that satisfy the precondition.
 
-State: version `1.0.1`, without a review by an outside party. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
+State: published is version `1.0.1`; this checkout is `1.0.2-dev`, without a review by an outside party. What is proven, what is assumed and what is missing is in [docs/claims.md](docs/claims.md), [docs/assumptions.md](docs/assumptions.md) and [docs/status.md](docs/status.md).
 
 ## Setup
 
@@ -135,10 +135,10 @@ The rule is written inside the method, at the start of its body:
 | `Spec.Requires(condition)` | Precondition over the parameters, and the fields of `this` and of parameters |
 | `Spec.Ensures((T r) => condition)` | Postcondition over the parameters, the return value and their fields after the call; several are allowed |
 | `Spec.Ensures(() => condition)` | The same for a method that returns nothing |
-| `Spec.Throws<TException>(condition)` (not in the published `1.0.0`) | Where the condition holds before the call, the method has to throw exactly this exception of the namespace `System`; where none holds it has to return ([ADR-12](docs/adr/ADR-12-exceptions-and-loops.md)). A rule with it needs no `Spec.Ensures` |
-| `Spec.Invariant(() => condition)`, `Spec.Decreases(() => number)` (not in the published `1.0.0`) | At the start of the body of a `for`, `while` or `do` loop: what holds each time the loop decides whether to go on, and a number that is never negative there and falls with every pass. They help the proof and are no part of the contract |
-| `Spec.SameValues(left, right)` (not in the published `1.0.0`) | [Compare stored fields recursively](docs/structural-comparison.md) for sealed classes and records, including nulls, and two array or `List<T>` parameters entry by entry for every length. Use `Spec.Old` on either side in a postcondition |
-| `Spec.SameValuesInAnyOrder(left, right)` (not in the published `1.0.0`) | The same for two array or `List<T>` parameters whose order does not matter: every entry occurs equally often in both |
+| `Spec.Throws<TException>(condition)` (from `1.0.1` on) | Where the condition holds before the call, the method has to throw exactly this exception of the namespace `System`; where none holds it has to return ([ADR-12](docs/adr/ADR-12-exceptions-and-loops.md)). A rule with it needs no `Spec.Ensures` |
+| `Spec.Invariant(() => condition)`, `Spec.Decreases(() => number)` (from `1.0.1` on) | At the start of the body of a `for`, `while` or `do` loop: what holds each time the loop decides whether to go on, and a number that is never negative there and falls with every pass. They help the proof and are no part of the contract |
+| `Spec.SameValues(left, right)` (from `1.0.1` on) | [Compare stored fields recursively](docs/structural-comparison.md) for sealed classes and records, including nulls, and two array or `List<T>` parameters entry by entry for every length. Use `Spec.Old` on either side in a postcondition |
+| `Spec.SameValuesInAnyOrder(left, right)` (from `1.0.1` on) | The same for two array or `List<T>` parameters whose order does not matter: every entry occurs equally often in both |
 | `Spec.Old(value)` | Only in `Spec.Ensures`: the fields named in it as they were before the call, for example `Spec.Old(_balance)` |
 | `[Verify, Transition(InitialState = 0, StateCount = 3, ActionCount = 2)]` | `int Decide(int state, int action)` is the transition of a finite workflow, 1 to 64 states and 1 to 64 actions. `[Transition]` only adds to `[Verify]`; without `[Verify]` the `Spec` calls are `SEL1013` |
 | `Spec.State((int s) => ...)` | Which states within the bounds are valid; it works like a precondition, and nothing is proven about the other states. The initial state must be valid (`SEL1014`), and `Spec.Step` must not lead from a valid state to an excluded one (`SEL1015`) |
@@ -154,7 +154,7 @@ comparer in [Reconciliation](samples/Reconciliation). The application passes it 
 `SameLines` there compares two arrays of any length with the same line of contract, and its loop is proven
 ([ADR-10](docs/adr/ADR-10-arrays-and-loops.md)). `Manifests` does the same for a `List<T>`: with an index, with `SequenceEqual` and the comparer that is
 passed, and in any order ([ADR-14](docs/adr/ADR-14-lists-comparers-any-order.md)). `RecentFirst` compares two finite reverse iterators on `int[]` ([ADR-13](docs/adr/ADR-13-finite-traversal.md)). Sorting is covered by runtime checks only. Build the SDK from this checkout
-for this example. The published package 1.0.0 does not contain the marker.
+for this example. The marker is in the published package from `1.0.1` on.
 
 A clause may use:
 
@@ -209,7 +209,7 @@ Every diagnostic blocks the build. There is no switch, property or default that 
 | `Unsupported` | The method, or one it calls, is outside the CIL model (`SEL1101`) | `3` |
 | `Error` | Evidence is missing, does not match or was altered (`SEL40xx`) | `4` |
 
-When several are present, `4` takes precedence over `2`, and `2` over `3`.
+When several are present, `4` takes precedence over `2`, and `2` over `3`. `selvage accept` is the exception: it ends with `0` for a release and with `4` for everything else, also when a rule is refuted or open. The exit code of each run is in `acceptance.json`.
 
 ### Code ranges
 
@@ -312,6 +312,13 @@ Observations such as examples and the counterexample search can refute a rule bu
 4. Run `dotnet build -c Release` and correct the code or the rule until every rule is proven.
 5. Record the required rules with `selvage approve`, as soon as the first ones are proven.
 6. Confirm with `selvage accept`, and compare the shipped assembly with `selvage check --delivered`.
+
+## Selvage on itself
+
+Selvage uses the published `Selvage.Build` `1.0.1` on its own code: a Release build of the command-line tool proves 54 rules about its decisions, such as
+the exit codes, the condition for a release and the typing rules of contracts. Most methods are outside what Selvage can prove, among them
+everything that works with strings, structs or exception handlers. What is covered and what is not is in
+[ADR-16](docs/adr/ADR-16-self-verification.md).
 
 ## Repository layout
 

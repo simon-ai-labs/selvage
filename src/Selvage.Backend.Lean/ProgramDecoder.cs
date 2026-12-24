@@ -93,7 +93,7 @@ public static class ProgramDecoder
 
     /// <summary>The token of the signature that describes the local variables; 0 if there are none or the header does not name one.</summary>
     public static int LocalsToken(ReadOnlySpan<byte> body)
-        => body.Length >= 12 && (body[0] & 3) == 3 ? BinaryPrimitives.ReadInt32LittleEndian(body[8..12]) : 0;
+        => body.Length >= MethodFormat.FatHeader && MethodFormat.IsFat(body[0]) ? BinaryPrimitives.ReadInt32LittleEndian(body[8..12]) : 0;
 
     /// <summary>Decodes header and IL, or says why the body lies outside the profile.</summary>
     /// <param name="hasLocals">Whether the signature of the local variables names any.</param>
@@ -104,25 +104,24 @@ public static class ProgramDecoder
             return (null, "The method body is empty.");
         }
 
-        if ((body[0] & 3) == 2)
+        if (MethodFormat.IsTiny(body[0]))
         {
-            return body.Length - 1 == body[0] >> 2
+            return body.Length - 1 == MethodFormat.TinyCode(body[0])
                 ? DecodeCode(body[1..], 8)
-                : (null, $"The tiny header names {Text(body[0] >> 2)} bytes of code, the body has {Text(body.Length - 1)}.");
+                : (null, $"The tiny header names {Text(MethodFormat.TinyCode(body[0]))} bytes of code, the body has {Text(body.Length - 1)}.");
         }
 
-        if ((body[0] & 3) != 3 || body.Length < 12 || body[1] >> 4 != 3)
+        if (!MethodFormat.IsFat(body[0]) || body.Length < MethodFormat.FatHeader || MethodFormat.HeaderSize(body[1]) != MethodFormat.FatHeader)
         {
             return (null, "The method header is neither tiny nor a fat one of three words.");
         }
 
-        var flags = body[0] | ((body[1] & 0x0F) << 8);
-        if ((flags & 0x0C) != 0)
+        if (MethodFormat.HasSections(body[0]))
         {
             return (null, "The method has further sections (exception handlers); they are outside the profile.");
         }
 
-        if (hasLocals && (flags & 0x10) == 0)
+        if (hasLocals && !MethodFormat.InitializesLocals(body[0]))
         {
             return (null, "The method does not initialize its local variables (SkipLocalsInit); that is outside the profile.");
         }
@@ -145,14 +144,8 @@ public static class ProgramDecoder
                 return (null, $"The opcode 0x{value.ToString("X2", CultureInfo.InvariantCulture)} at IL offset {Text(offset)} is outside the profile.");
             }
 
-            var start = offset + (value > 0xFF ? 2 : 1);
-            long width = entry.Operand switch
-            {
-                CilOperand.None => 0,
-                CilOperand.Int8 or CilOperand.UInt8 or CilOperand.ShortBranch => 1,
-                CilOperand.Int32 or CilOperand.LongBranch => 4,
-                _ => 8,
-            };
+            var start = offset + MethodFormat.OpcodeSize(value);
+            long width = MethodFormat.Width(entry.Operand);
             var isSwitch = entry.Op == ProgramOp.Switch;
             if (isSwitch && start + 4 <= il.Length)
             {
@@ -182,7 +175,7 @@ public static class ProgramDecoder
                 CilOperand.ShortBranch => next + (sbyte)operand[0],
                 _ => next + (long)BinaryPrimitives.ReadInt32LittleEndian(operand),
             };
-            if ((entry.Operand is CilOperand.ShortBranch or CilOperand.LongBranch && argument < 0) || targets.Exists(t => t < 0))
+            if (MethodFormat.JumpsOut(entry.Operand, argument) || targets.Exists(t => t < 0))
             {
                 return (null, $"The branch at IL offset {Text(offset)} jumps before the start of the method.");
             }

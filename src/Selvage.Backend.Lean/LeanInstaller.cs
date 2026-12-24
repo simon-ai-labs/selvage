@@ -14,7 +14,7 @@ public enum LeanInstallOutcome
 
 public sealed record LeanInstallResult(LeanInstallOutcome Outcome, string Diagnostic)
 {
-    public bool Ready => Outcome is LeanInstallOutcome.Installed or LeanInstallOutcome.AlreadyPresent;
+    public bool Ready => ToolRun.IsReady(Outcome);
 }
 
 /// <summary>

@@ -96,6 +96,21 @@ public sealed class CatalogValidationTests
         => AssertRejected(Load(r => r with { Id = id }), $"Rule {id}: invalid rule ID.");
 
     [TestMethod]
+    [DataRow("A", true)]
+    [DataRow("A234567890123456", true, DisplayName = "sixteen characters")]
+    [DataRow("A2345678901234567", false, DisplayName = "seventeen characters")]
+    [DataRow("I01\n", false, DisplayName = "a line feed at the end")]
+    [DataRow("1A", false)]
+    [DataRow("i01", false)]
+    [DataRow("I-1", false)]
+    [DataRow("", false)]
+    public void TheCatalogTakesTheRuleIdsThatTheFrontendTakes(string id, bool valid)
+    {
+        Assert.AreEqual(valid, Frontend.Ir.SelvageRuleId.IsValid(id));
+        Assert.AreEqual(valid, !Load(r => r with { Id = id }).Errors.Any(e => e.Contains("invalid rule ID", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
     public void LongestRuleIdIsAccepted()
         => Assert.IsTrue(Load(r => r with { Id = "ABCDEFGHIJKLMNOP" }).Ok);
 
