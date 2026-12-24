@@ -150,4 +150,43 @@ public sealed class ProgramRuleTests
         StringAssert.Contains(emitted.Out, "«Book.Ledger::_total»");
         StringAssert.Contains(emitted.Out, "returns := none");
     }
+
+    /// <summary>What the model does not claim of an object in a static field (ADR-30), although every run would confirm it.</summary>
+    [TestMethod]
+    public async Task ContentAndDifferenceOfObjectsInStaticFieldsStayOpen()
+    {
+        const string source = """
+            using Selvage;
+
+            namespace Kept;
+
+            public class Node { public readonly int Level; public Node(int level) { Level = level; } public virtual int Kind() => 1; }
+
+            public static class Tree
+            {
+                public static readonly int Limit = 5;
+                public static readonly Node Root = new Node(1), Other = new Node(2);
+
+                [Verify]
+                public static int Known(int a) { Spec.Ensures((int r) => r == (a < 5 ? a : 5)); return Root == Root && a < Limit ? a : Limit; }
+
+                [Verify]
+                public static int Level(int a) { Spec.Ensures((int r) => r == 1); return Root.Level; }
+
+                [Verify]
+                public static bool Differ(int a) { Spec.Ensures((bool r) => r); return Root != Other; }
+            }
+            """;
+        var fixture = Fixture.Create("Kept", source);
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        Assert.AreEqual(ResultStatus.Proven, Result(outDir, "Known").Status);
+        foreach (var open in new[] { "Level", "Differ" })
+        {
+            Assert.AreEqual((ResultStatus.Unknown, Codes.ProofOpen), (Result(outDir, open).Status, Result(outDir, open).Code), open);
+        }
+    }
 }

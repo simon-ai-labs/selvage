@@ -1050,7 +1050,7 @@ public static partial class ProgramExtractor
                 || md.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType() != owner
                 || Body((MethodDefinitionHandle)constructor) is not [{ Op: ILOpCode.Ldarg_0 }, { Op: ILOpCode.Call } call, { Op: ILOpCode.Ret }]
                 || MetadataTokens.EntityHandle(call.Operand) is not { Kind: HandleKind.MemberReference } parent
-                || md.GetMemberReference((MemberReferenceHandle)parent).Parent is var type && !(kinds.IsCore(type) && kinds.Parent(type).Name == "System.Object"))
+                || !IsObjectConstructor((MemberReferenceHandle)parent))
             {
                 return null;
             }
@@ -1067,7 +1067,7 @@ public static partial class ProgramExtractor
         {
             uses ??= md.MethodDefinitions.Where(h => md.GetMethodDefinition(h) is { RelativeVirtualAddress: not 0 } m && (m.ImplAttributes & MethodImplAttributes.CodeTypeMask) == MethodImplAttributes.IL)
                 .Select(Body).SelectMany(code => code.Select((_, at) => (Code: code, At: at)))
-                .Where(u => u.Code[u.At].Op is ILOpCode.Stsfld or ILOpCode.Ldsflda or ILOpCode.Ldtoken).ToLookup(u => u.Code[u.At].Operand);
+                .Where(u => u.Code[u.At].Op is ILOpCode.Stsfld or ILOpCode.Ldsflda or ILOpCode.Ldtoken or ILOpCode.Stfld or ILOpCode.Ldflda).ToLookup(u => u.Code[u.At].Operand);
             var found = uses[field].ToList();
             return found.Exists(u => u.Code[u.At].Op != ILOpCode.Stsfld) ? null : found;
         }
@@ -1231,7 +1231,15 @@ public static partial class ProgramExtractor
 
         /// <summary>Whether every thread has the field for itself; only one of them runs the initializer.</summary>
         public bool IsThreadStatic(CustomAttribute attribute)
-            => attribute.Constructor.Kind == HandleKind.MemberReference && Parent(md.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Parent).Name == "System.ThreadStaticAttribute";
+            => IsNamed(attribute, "System.ThreadStaticAttribute");
+
+        /// <summary>Whether the attribute has the name. The runtime goes by the name alone, also for an attribute the assembly declares itself.</summary>
+        public bool IsNamed(CustomAttribute attribute, string name)
+        {
+            var type = attribute.Constructor.Kind == HandleKind.MethodDefinition ? md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType()
+                : md.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Parent;
+            return (type.Kind == HandleKind.TypeDefinition ? NameOf((TypeDefinitionHandle)type) : Parent(type).Name) == name;
+        }
 
         public bool IsDelegate(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) == "System.MulticastDelegate";
 

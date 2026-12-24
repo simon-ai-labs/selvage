@@ -979,8 +979,8 @@ public sealed class ProgramExtractorTests
     [DataRow("static readonly Node G = new Node(1), F = G;", "it gets neither a constant nor a new object", DisplayName = "the object of another field")]
     [DataRow("static readonly Func<int, int> F = x => x;", "it gets neither a constant nor a new object", DisplayName = "a delegate")]
     [DataRow("[ThreadStatic] static readonly Node F = new Node(1);", "every thread has it for itself")]
-    [DataRow("static readonly Node F;", "not exactly one instruction of the assembly stores to it, or one takes its address or its token", DisplayName = "without an initializer")]
-    [DataRow("static readonly Node F = new Node(1); static ref readonly Node Out() => ref F;", "not exactly one instruction of the assembly stores to it, or one takes its address or its token", DisplayName = "with its address taken")]
+    [DataRow("static readonly Node F;", "not exactly one instruction of the assembly stores to it, or something can take its address", DisplayName = "without an initializer")]
+    [DataRow("static readonly Node F = new Node(1); static ref readonly Node Out() => ref F;", "not exactly one instruction of the assembly stores to it, or something can take its address", DisplayName = "with its address taken")]
     public void OtherFieldWithAnObjectStaysOutside(string members, string reason)
         => Assert.AreEqual($"T::M uses the static field T::F; outside the profile is every static field but a readonly one with a constant or a new object: {reason}.",
             Constants(members + " public static object M(int a) => F;", OptimizationLevel.Release).Unsupported);
@@ -1003,6 +1003,87 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, ": its type has a static constructor in the source, or is not marked beforefieldinit.");
         var marked = TestAssemblies.WithTypeFlag(image, "S", TypeAttributes.BeforeFieldInit);
         var unsupported = ProgramExtractor.Extract(marked, Token(marked, "T", "M"), []).Unsupported;
+        if (reason is null)
+        {
+            Assert.IsNull(unsupported);
+        }
+        else
+        {
+            StringAssert.Contains(unsupported, reason);
+        }
+    }
+
+    private const string Layouts = """
+        using System; using System.Runtime.InteropServices; using System.Runtime.CompilerServices; using System.Collections.Generic;
+        [StructLayout(LayoutKind.Explicit)] public class Shared { [FieldOffset(0)] public object O; [FieldOffset(0)] public int I; }
+        [StructLayout(LayoutKind.Explicit)] public struct Mixed { [FieldOffset(0)] public object O; [FieldOffset(0)] public int I; }
+        [StructLayout(LayoutKind.Sequential, Size = 1000000000)] public struct Huge { public int V; }
+        [InlineArray(1000000000)] public struct Many { public int V; }
+        public struct S0 { public long A, B, C, D, E, F, G, H; } public struct S1 { public S0 A, B, C, D, E, F, G, H; } public struct S2 { public S1 A, B, C, D, E, F, G, H; } public struct S3 { public S2 A, B, C, D, E, F, G, H; } public struct S4 { public S3 A, B, C, D, E, F, G, H; }
+        public class OfMixed { public Mixed M; } public class OfHuge { public Huge A, B, C; } public class OfMany { public Many M; } public class OfS4 { public S4 S; } public class Under : OfMixed { }
+        public interface I<X> { } public class A<X> : I<A<A<X>>> { } public class Endless : I<A<int>> { }
+        public class Ends { public static int N; ~Ends() { N++; } }
+        public struct Pair { public int A; public long B; } public class OfPair { public Pair P; public Pair? Q; public Guid G; public DateTime D; } public sealed record Line(int A, string B) : IComparable<Line> { public int CompareTo(Line o) => 0; }
+        public delegate int Of(Mixed m); [StructLayout(LayoutKind.Sequential, Size = 64)] public class Sized { public int V; }
+        """;
+
+    private static string? Next(string field, string owner = "", string types = "", string constant = "public static readonly int F = 5;")
+    {
+        var image = Compile("public static int M(int a) => O.F;", $"{Layouts} {types} public {(owner.Length == 0 ? "class" : owner)} O {{ {constant} {field} }}");
+        return ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+    }
+
+    /// <summary>C# compiles types the runtime refuses to load. The first use of one throws, also next to a constant.</summary>
+    [TestMethod]
+    [DataRow("static readonly object G = new Shared();", "Shared, a type that may not load", DisplayName = "fields that share their bytes")]
+    [DataRow("static readonly object G = new OfMixed();", "Mixed, a type that may not load", DisplayName = "a struct in the class")]
+    [DataRow("static readonly object G = new Under();", "Mixed, a type that may not load", DisplayName = "a struct in the base class")]
+    [DataRow("static readonly object G = new OfHuge();", "Huge, a type that may not load", DisplayName = "a size of a gigabyte")]
+    [DataRow("static readonly object G = new OfMany();", "Many, a type that may not load", DisplayName = "an inline array")]
+    [DataRow("static readonly object G = new OfS4();", "OfS4, a type that may not load", DisplayName = "structs in structs in structs")]
+    [DataRow("static readonly object G = new Endless();", "a generic type of the assembly or a function pointer, which may not load", DisplayName = "an endless generic type")]
+    [DataRow("static readonly object G = new List<Shared>();", "List`1::.ctor", DisplayName = "in a list")]
+    [DataRow("static readonly object G = new List<Shared[]>();", "List`1::.ctor", DisplayName = "in an array in a list")]
+    [DataRow("static readonly object G = new List<A<int>>();", "List`1::.ctor", DisplayName = "an endless generic type in a list")]
+    [DataRow("static readonly Func<Mixed, int> G = x => 1;", "O/<>c::<>9", DisplayName = "in a delegate type")]
+    [DataRow("static readonly Of G = x => 1;", "O/<>c::<>9", DisplayName = "in a delegate type of the assembly")]
+    [DataRow("static Mixed G;", "Mixed, a type that may not load", DisplayName = "in a static field nobody sets")]
+    [DataRow("static Huge? G;", "Huge, a type that may not load", DisplayName = "in a nullable static field")]
+    [DataRow("static readonly object G = new Ends();", "Ends has a finalizer, which runs at some time", DisplayName = "a finalizer")]
+    [DataRow("static readonly object G = new OfPair(); static Pair P; static DateTime? D; static KeyValuePair<Pair, Line> K;", null, DisplayName = "ordinary structs")]
+    [DataRow("static readonly Line G = new Line(1, \"a\"); static readonly object H = new Sized();", null, DisplayName = "a record and a fixed size")]
+    [DataRow("static O P; static readonly O Q = new O();", null, DisplayName = "the class itself")]
+    public void TypeThatMayNotLoadSpoilsTheConstantsNextToIt(string field, string? reason)
+    {
+        var unsupported = Next(field);
+        if (reason is null)
+        {
+            Assert.IsNull(unsupported);
+        }
+        else
+        {
+            StringAssert.Contains(unsupported, reason);
+        }
+    }
+
+    [TestMethod]
+    public void OwnerThatMayNotLoadIsRefused()
+    {
+        StringAssert.Contains(Next("[FieldOffset(0)] public object A; [FieldOffset(0)] public int B;", "partial class",
+            "[StructLayout(LayoutKind.Explicit)] public partial class O { }"), "its type needs O, a type that may not load");
+        Assert.IsNull(Next("public object A; public int B;"));
+        Assert.IsNull(Next("public O(int a) { }", "struct"), "Neighbouring case: a struct.");
+    }
+
+    /// <summary>The runtime knows both attributes by their names, also when the assembly declares them itself.</summary>
+    [TestMethod]
+    [DataRow("namespace System { class ThreadStaticAttribute : Attribute { } }", "[ThreadStatic] public static readonly int F = 5;", "every thread has it for itself")]
+    [DataRow("namespace Other { class ThreadStaticAttribute : Attribute { } }", "[Other.ThreadStatic] public static readonly int F = 5;", null, DisplayName = "another attribute of that name")]
+    [DataRow("public static class Reach { [UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = \"F\")] extern static ref int A(O o); public static void Pre() { A(null) = 7; } }", "public static readonly int F = 5;", "or something can take its address", DisplayName = "an accessor for the field")]
+    [DataRow("public static class Reach { [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = \".cctor\")] extern static void A(O o); public static void Pre() { A(null); } }", "public static readonly int F = 5;", "or something can take its address", DisplayName = "an accessor for the static constructor")]
+    public void AttributeCountsByItsName(string types, string constant, string? reason)
+    {
+        var unsupported = Next("", "class", types, constant);
         if (reason is null)
         {
             Assert.IsNull(unsupported);
