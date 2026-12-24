@@ -129,7 +129,7 @@ public static class Hints
         ArgumentNullException.ThrowIfNull(hull);
         ArgumentNullException.ThrowIfNull(offsets);
         ArgumentNullException.ThrowIfNull(inputs);
-        var sb = new StringBuilder(hull[..hull.IndexOf("theorem required ", StringComparison.Ordinal)]);
+        var sb = new StringBuilder(Frontend.Emit.LeanEmitter.BeforeTheorem(hull));
         // Taken evenly: the inputs with the constants of the code are the last ones.
         var tried = inputs.Count <= MaxInputs ? inputs : Enumerable.Range(0, MaxInputs).Select(i => inputs[(int)((long)i * inputs.Count / MaxInputs)]);
         sb.Append(CultureInfo.InvariantCulture, $"sel_never {method} {fuel} \"{string.Join(';', tried.Select(i => string.Join(' ', i)))}\"{(cases ? " cases" : "")} [{string.Join(", ", offsets)}]\n");

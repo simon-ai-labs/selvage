@@ -54,6 +54,15 @@ namespace Selvage.Frontend.Emit
         /// <summary>Whether the statement is the one about exceptions (<c>Selvage.Program.Contract.Throwing</c>).</summary>
         public static bool Asks(IrRule rule) => rule.Throws.Count > 0;
 
+        /// <summary>
+        /// The start of the theorem of the rule. Lean stops a declaration after 200000 steps unless told otherwise; a method with a hundred paths needs
+        /// more. The time budget and the memory limit of the run still end a proof that finds no end.
+        /// </summary>
+        private const string Required = "set_option maxHeartbeats 1000000 in\ntheorem required ";
+
+        /// <summary>The proof file up to the theorem of the rule: the bytes of the method and the contract.</summary>
+        public static string BeforeTheorem(string hull) => hull.Substring(0, hull.IndexOf(Required, StringComparison.Ordinal));
+
         /// <summary>The proof file of a program as a question to a SAT solver: which input violates the rule?</summary>
         public static string Question(string hull)
             => hull.Replace("import Selvage.Program\n", "import Selvage.Program\nimport Selvage.Program.Oracle\n").Replace("  sel_program ", "  sel_oracle ");
@@ -74,7 +83,7 @@ namespace Selvage.Frontend.Emit
             sb.Append(extracted).Append('\n');
             sb.Append(contract);
             var (relation, asked) = Asks(rule) ? (".contract.Throwing ", space + ".asked ") : (".contract.Obligation ", "");
-            sb.Append("theorem required : ").Append(relation.Substring(1)).Append(asked.Length > 0 ? "asked " : "").Append("Extracted.body := by\n");
+            sb.Append(Required).Append(": ").Append(relation.Substring(1)).Append(asked.Length > 0 ? "asked " : "").Append("Extracted.body := by\n");
             sb.Append(proof);
             if (satisfiable is not null)
             {

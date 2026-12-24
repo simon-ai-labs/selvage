@@ -40,7 +40,7 @@ public sealed class LeanInstaller(HttpMessageHandler? handler = null)
         try
         {
             var parent = Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(target))!).FullName;
-            using var only = await EnterAsync(Path.Combine(parent, ".lock"), output, ct).ConfigureAwait(false);
+            using var only = await DirectoryLock.EnterAsync(Path.Combine(parent, ".lock"), "Selvage: another build is installing Lean; waiting for it ...", output, ct).ConfigureAwait(false);
             if (HasLake(target))
             {
                 return new LeanInstallResult(LeanInstallOutcome.AlreadyPresent, "");
@@ -151,27 +151,6 @@ public sealed class LeanInstaller(HttpMessageHandler? handler = null)
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             return $"no data for {StalledAfter.TotalMinutes:F0} minutes.";
-        }
-    }
-
-    /// <summary>A file that only one process can hold open; the others wait until it is released.</summary>
-    private static async Task<FileStream> EnterAsync(string path, TextWriter output, CancellationToken ct)
-    {
-        for (var waiting = false; ; waiting = true)
-        {
-            try
-            {
-                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            }
-            catch (IOException) when (File.Exists(path))
-            {
-                if (!waiting)
-                {
-                    output.WriteLine("Selvage: another build is installing Lean; waiting for it ...");
-                }
-
-                await Task.Delay(TimeSpan.FromMilliseconds(500), ct).ConfigureAwait(false);
-            }
         }
     }
 }

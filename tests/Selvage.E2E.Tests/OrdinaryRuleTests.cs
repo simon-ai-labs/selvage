@@ -26,6 +26,57 @@ public sealed class OrdinaryRuleTests
     }
 
     [TestMethod]
+    public async Task AccessorsAreProvenAndAWrongOneIsRefuted()
+    {
+        const string Correct = """
+            public sealed class Account
+            {
+                private int _limit;
+                private int _used;
+                public int Free
+                {
+                    [Verify] get { Spec.Requires(_used >= 0 && _limit >= _used); Spec.Ensures((int r) => r >= 0 && r == _limit - _used); return _limit - _used; }
+                }
+                public int Limit
+                {
+                    get => _limit;
+                    [Verify] set { Spec.Ensures(() => _limit == value && _used == Spec.Old(_used)); _limit = value; }
+                }
+            }
+            """;
+        var (proven, results) = await VerifyAsync(Correct);
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        CollectionAssert.AreEquivalent(new[] { "get_Free", "set_Limit" }, results.Keys.ToArray());
+
+        var (refuted, _) = await VerifyAsync(Correct.Replace("_limit >= _used", "_limit >= 0", StringComparison.Ordinal).Replace("_limit = value; }", "_limit = value + 1; }", StringComparison.Ordinal));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        StringAssert.Contains(refuted.All, "error SEL2001: Method get_Free is refuted. Input (this = new, this._limit = 0, this._used = 1): the DLL returns -1.");
+        StringAssert.Contains(refuted.All, "error SEL2001: Method set_Limit is refuted.");
+    }
+
+    /// <summary>A quotient as the width of a shift, compared with every pair of two enums: over a hundred goals, more than the default limit of Lean for one theorem.</summary>
+    [TestMethod]
+    public async Task ManyPathsOverTwoEnumsAreProven()
+    {
+        var (run, results) = await VerifyAsync("""
+                public enum N { SByte, Byte, Int16, UInt16, Int32, UInt32, Int64, UInt64 }
+                public enum T { Bool, Int32, Int64, UInt32, UInt64 }
+                internal static int Bits(N n) => 8 << ((int)n / 2);
+                internal static T Type(N n) => n switch { N.UInt32 => T.UInt32, N.Int64 => T.Int64, N.UInt64 => T.UInt64, _ => T.Int32 };
+
+                [Verify] public static bool Computes(N number, T type)
+                {
+                    Spec.Requires(number >= N.SByte && number <= N.UInt64);
+                    Spec.Ensures((bool r) => r == ((number == N.Int32 && type == T.Int32) || (number == N.UInt32 && type == T.UInt32) || (number == N.Int64 && type == T.Int64) || (number == N.UInt64 && type == T.UInt64)));
+                    return Bits(number) >= 32 && Type(number) == type;
+                }
+            """);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual(ResultStatus.Proven, results["Computes"].Status);
+    }
+
+    [TestMethod]
     public async Task NegativeBoundsMixedConditionsAndLargeConstantsAreProven()
     {
         var (run, results) = await VerifyAsync("""

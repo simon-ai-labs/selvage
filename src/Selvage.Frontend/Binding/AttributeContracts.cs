@@ -232,17 +232,17 @@ namespace Selvage.Frontend.Binding
                 cancellationToken.ThrowIfCancellationRequested();
                 SemanticModel? model = null;
                 Orphans(compilation, tree, report, cancellationToken);
-                foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes().OfType<MethodDeclarationSyntax>())
+                foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes())
                 {
-                    if (node.AttributeLists.Count == 0)
+                    if (Marked(node) is not { } name)
                     {
                         continue;
                     }
 
                     model ??= compilation.GetSemanticModel(tree);
-                    if (model.GetDeclaredSymbol(node, cancellationToken) is IMethodSymbol method)
+                    if ((node is LambdaExpressionSyntax ? model.GetSymbolInfo(node, cancellationToken).Symbol : model.GetDeclaredSymbol(node, cancellationToken)) is IMethodSymbol method)
                     {
-                        Read(compilation, method, node.Identifier.GetLocation(), declared, direct, segments, text, ref count, report);
+                        Read(compilation, method, name.GetLocation(), declared, direct, segments, text, ref count, report);
                     }
                 }
             }
@@ -257,6 +257,22 @@ namespace Selvage.Frontend.Binding
             var generated = CSharpSyntaxTree.ParseText(text.ToString(), options, "Selvage.Generated.Contracts.g.cs", Encoding.UTF8, cancellationToken);
             return new Lowering(compilation.AddSyntaxTrees(generated), generated, segments, declared.ToImmutable(), direct);
         }
+
+        /// <summary>The name, or what stands in its place, of everything with attributes that the compiler lets carry one for methods.</summary>
+        private static SyntaxToken? Marked(SyntaxNode node) => node switch
+        {
+            MethodDeclarationSyntax { AttributeLists.Count: > 0 } method => method.Identifier,
+            AccessorDeclarationSyntax { AttributeLists.Count: > 0 } accessor => accessor.Keyword,
+            OperatorDeclarationSyntax { AttributeLists.Count: > 0 } binary => binary.OperatorToken,
+            ConversionOperatorDeclarationSyntax { AttributeLists.Count: > 0 } conversion => conversion.OperatorKeyword,
+            DestructorDeclarationSyntax { AttributeLists.Count: > 0 } destructor => destructor.Identifier,
+            LocalFunctionStatementSyntax { AttributeLists.Count: > 0 } local => local.Identifier,
+            LambdaExpressionSyntax { AttributeLists.Count: > 0 } lambda => lambda.ArrowToken,
+            _ => null,
+        };
+
+        /// <summary>Whether a rule can speak about this kind of method: an ordinary one, or an accessor of a property or an indexer.</summary>
+        internal static bool CanCarryARule(IMethodSymbol method) => method.MethodKind is MethodKind.Ordinary or MethodKind.PropertyGet or MethodKind.PropertySet;
 
         private static void Read(Compilation compilation, IMethodSymbol method, Location location, ImmutableArray<DeclaredRule>.Builder declared,
             List<BoundRule> direct, List<Lowering.Segment> segments, StringBuilder text, ref int count, System.Action<Diagnostic> report)
@@ -280,7 +296,7 @@ namespace Selvage.Frontend.Binding
             var model = compilation.GetSemanticModel(tree);
             foreach (var call in SpecCalls(model, tree.GetRoot(cancellationToken)))
             {
-                var member = call.Ancestors().OfType<MemberDeclarationSyntax>().First();
+                var member = call.Ancestors().First(a => a is MemberDeclarationSyntax || a is AccessorDeclarationSyntax);
                 var symbol = model.GetDeclaredSymbol(member, cancellationToken);
                 if (!(symbol is IMethodSymbol method && IsVerified(method)))
                 {
@@ -321,7 +337,8 @@ namespace Selvage.Frontend.Binding
         private static HashSet<SyntaxNode> ContractBlock(SemanticModel model, SyntaxNode method)
         {
             var block = new HashSet<SyntaxNode>();
-            foreach (var statement in (method as MethodDeclarationSyntax)?.Body?.Statements ?? default)
+            var body = method is AccessorDeclarationSyntax accessor ? accessor.Body : (method as MethodDeclarationSyntax)?.Body;
+            foreach (var statement in body?.Statements ?? default)
             {
                 if (statement is ExpressionStatementSyntax { Expression: InvocationExpressionSyntax call } && SpecCalls(model, statement).Contains(call))
                 {
@@ -383,8 +400,13 @@ namespace Selvage.Frontend.Binding
         {
             var id = VerifyId(method);
             string? problem = null;
-            var objects = ContractBinder.IsAboutObjects(method);
-            if (method.IsGenericMethod || method.ContainingType.IsGenericType)
+            // An accessor has no name in C# that a delegate could take, so its rule is always bound directly.
+            var objects = method.MethodKind != MethodKind.Ordinary || ContractBinder.IsAboutObjects(method);
+            if (!CanCarryARule(method))
+            {
+                problem = "only an ordinary method or an accessor of a property can carry a rule";
+            }
+            else if (method.IsGenericMethod || method.ContainingType.IsGenericType)
             {
                 problem = "only non-generic methods of non-generic types";
             }
