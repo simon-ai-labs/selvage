@@ -54,7 +54,7 @@ public sealed class EvaluatorTests
         {
             null => Report(space + ".required", 0,
                 [Message("information", 40, $"{space}.required : {space}.contract.Obligation\n  {space}.Extracted.body"),
-                    Message("information", 41, $"def {space}.Extracted.assemblySha256 : String :=\n\"{sha}\""),
+                    Message("information", 41, $"def {space}.proofSha256 : String :=\n\"{sha}\""),
                     Message("information", 42, $"'{space}.required' depends on axioms: [{axioms}]"),
                     .. satisfiable ? new[] { Message("information", 43, $"{space}.satisfiable : {space}.contract.Satisfiable {space}.Extracted.body"), Message("information", 44, $"'{space}.satisfiable' does not depend on any axioms") } : []]),
             "unsolved-goal" => Report(space + ".required", 1, Message("error", 7, "unsolved goals")),
@@ -130,7 +130,7 @@ public sealed class EvaluatorTests
         NativeCode = new HashSet<string>(),
         Lock = Lock(),
         ContractDigests = (ids.Length == 0 ? ["I01"] : ids).ToDictionary(i => i, _ => contract),
-        ExpectedProofs = (ids.Length == 0 ? ["I01"] : ids).ToDictionary(i => i, i => new ExpectedProof($"SelvageGenerated.{i}.required", new string('a', 64))),
+        ExpectedProofs = (ids.Length == 0 ? ["I01"] : ids).ToDictionary(i => i, i => new ExpectedProof($"SelvageGenerated.{i}.required", new string('a', 64), Sha)),
         ProofTreeSha256 = new string('b', 64),
     };
 
@@ -174,10 +174,10 @@ public sealed class EvaluatorTests
 
     private const string KernelAnswer = "theorem SelvageGenerated.I01.required :\n  Selvage.Program.Contract.Obligation SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body :=\n  _\n\n"
         + "theorem SelvageGenerated.I01.satisfiable :\n  Selvage.Program.Contract.Satisfiable SelvageGenerated.I01.contract\n    SelvageGenerated.I01.Extracted.body :=\n  _\n\n"
-        + "def SelvageGenerated.I01.Extracted.assemblySha256 :\n  String :=\n  \"" + Sha + "\"\n\naxiom propext {a b : Prop} : Iff a b → Eq a b\n\naxiom Quot.sound.{u} {α : Sort u} : a\n\n";
+        + "def SelvageGenerated.I01.proofSha256 :\n  String :=\n  \"" + Sha + "\"\n\naxiom propext {a b : Prop} : Iff a b → Eq a b\n\naxiom Quot.sound.{u} {α : Sort u} : a\n\n";
 
     [TestMethod]
-    public void SecondKernelHasToAcceptThisTheoremAboutThisDll()
+    public void SecondKernelHasToAcceptThisTheoremInThisProofFile()
     {
         static SecondKernelCheck Answer(string output, int exit = 0) => new() { Name = "nanoda", Version = "0.4", Exporter = "e 1", ExitCode = exit, Output = output };
         var demanded = Expectations() with { SecondKernel = true };
@@ -268,8 +268,8 @@ public sealed class EvaluatorTests
         => AssertRejected(Evaluate(Bundle(), Expectations(delivered: OtherSha)), ResultStatus.Error, Codes.SubjectMismatch, 4);
 
     [TestMethod]
-    public void VerifierCheckedOtherBytes()
-        => AssertRejected(Evaluate(Bundle(raw: Raw(sha: OtherSha))), ResultStatus.Error, Codes.SubjectMismatch, 4);
+    public void VerifierCheckedAnotherProofFile()
+        => AssertRejected(Evaluate(Bundle(raw: Raw(sha: OtherSha))), ResultStatus.Error, Codes.StatementMismatch, 4);
 
     [TestMethod]
     public void OtherMethodIsRejected()
@@ -384,7 +384,7 @@ public sealed class EvaluatorTests
         const string space = "SelvageGenerated.I01";
         var raw = Report(space + ".required", 0,
             Message("information", 40, space + ".required : True"),
-            Message("information", 41, $"def {space}.Extracted.assemblySha256 : String :=\n\"{Sha}\""),
+            Message("information", 41, $"def {space}.proofSha256 : String :=\n\"{Sha}\""),
             Message("information", 42, $"'{space}.required' does not depend on any axioms"));
         AssertRejected(Evaluate(Bundle(change: e => e with { RawReportSha256 = Hashing.Sha256Hex(raw) }) with { RawReportText = raw }),
             ResultStatus.Error, Codes.ReportInvalid, 4);
@@ -512,7 +512,9 @@ public sealed class EvaluatorTests
         [
             e => e with { ProofSource = null }, e => e with { ProofSource = "Handwritten" }, e => e with { Strategy = null }, e => e with { Strategy = "other" },
             e => e with { StrategySha256 = null }, e => e with { ApplicationProofFiles = null }, e => e with { FreshProof = null }, e => e with { FreshProof = false },
-            e => e with { Run = null }, e => e with { ProvenIn = "r-1" }, e => e with { FreshProof = false, ProvenIn = "" }, e => e with { FreshProof = null, ProvenIn = "r-1" },
+            e => e with { Run = null }, e => e with { ProvenIn = "r-1" }, e => e with { FreshProof = false, ProvenIn = "", ProvenFor = OtherSha },
+            e => e with { FreshProof = null, ProvenIn = "r-1", ProvenFor = OtherSha }, e => e with { ProvenFor = OtherSha }, e => e with { ProvenIn = "r-1", ProvenFor = OtherSha },
+            e => e with { FreshProof = false, ProvenIn = "r-1" }, e => e with { FreshProof = false, ProvenFor = OtherSha }, e => e with { FreshProof = false, ProvenIn = "r-1", ProvenFor = "" },
         ];
         foreach (var gap in gaps)
         {
@@ -523,12 +525,14 @@ public sealed class EvaluatorTests
     [TestMethod]
     public void ProofOfAnEarlierRunIsProvenAndNamedAsSuch()
     {
-        var doc = Evaluate(Bundle(change: e => e with { FreshProof = false, ProvenIn = "r-1" }));
+        var doc = Evaluate(Bundle(change: e => e with { FreshProof = false, ProvenIn = "r-1", ProvenFor = OtherSha }));
 
         Assert.IsTrue(doc.Released);
         Assert.IsFalse(doc.Results[0].FreshProof);
         Assert.AreEqual("r-1", doc.Results[0].ProvenIn);
+        Assert.AreEqual(OtherSha, doc.Results[0].ProvenFor);
         Assert.IsNull(Evaluate(Bundle()).Results[0].ProvenIn);
+        Assert.IsNull(Evaluate(Bundle()).Results[0].ProvenFor);
     }
 
     [TestMethod]

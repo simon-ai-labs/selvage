@@ -164,8 +164,9 @@ As long as no set is recorded, the build says so. As soon as the first rules are
 commit `selvage.required.json`.
 
 Every Release build proves all rules again. If that takes too long, `<SelvageReuseProofs>true</SelvageReuseProofs>` in the project keeps
-the proof of an earlier build whose evidence still fits the DLL, the contract, the library and the tools
-([ADR-09](adr/ADR-09-reuse-of-proofs.md)). The build says how many were kept.
+the proof of every rule whose method, contract, library and tools are still the same ([ADR-09](adr/ADR-09-reuse-of-proofs.md),
+[ADR-16](adr/ADR-16-reuse-per-method.md)). A changed method costs its own proof and those of the rules that call it. A new method or class can move
+the metadata tokens of those after it, and rules whose proof names them are proven again; at the end of the last file it moves none. The build says how many were kept.
 
 ## 5. Release
 

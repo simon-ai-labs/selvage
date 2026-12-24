@@ -15,9 +15,9 @@ language (Rust), which shares no code with Lean's kernel.
    `SelvageSecondKernel=true`, does the same outside a release. By default a build asks only Lean.
 2. **The second kernel starts from nothing.** The export holds the theorem and every definition and lemma below it, those of the
    Selvage library and of Lean included, and all of them are checked. No compiled file is taken on trust.
-3. **Its answer has to name what it checked.** It prints back the statement, the digest of the DLL and the axioms. The evidence keeps
+3. **Its answer has to name what it checked.** It prints back the statement, the digest of the proof file (until [ADR-16](ADR-16-reuse-per-method.md) that of the DLL) and the axioms. The evidence keeps
    this answer unchanged, with the names and versions of the kernel and the exporter; no field says "accepted". The release decision derives that:
-   exit code 0, the required statement, the digest of the delivered DLL, and nothing besides the allowed axioms. Anything else,
+   exit code 0, the required statement, the digest of the proof file for the delivered DLL, and nothing besides the allowed axioms. Anything else,
    a crash included, is `SEL4028`. A kernel that cannot be started is `SEL4010`, a used-up time budget leaves the proof open (`SEL3001`).
 4. **`selvage check --second-kernel` demands that answer.** Without the option an answer that is there still has to be an acceptance.
 5. **Both tools come from the directory of the pinned Lean**, never from the search path.

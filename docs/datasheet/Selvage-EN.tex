@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{23\,Dec\,2026, revision 3}
+\docdate{24\,Dec\,2026, revision 4}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -260,7 +260,7 @@ dotnet build -c Release
 \end{codeblock}
 
 Selvage generates the proof, and Lean checks it against the built DLL. Results are written to
-\code{obj/selvage/net11-release/}: \code{result.json} in schema 4, \code{report.md} and the
+\code{obj/selvage/net11-release/}: \code{result.json} in schema 6, \code{report.md} and the
 evidence per rule. Debug builds do not verify. As long as no required rules are recorded with
 \code{selvage approve}, the build says that a removed or changed rule is not noticed. A Release build with the verification switched off
 fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}).
@@ -268,8 +268,9 @@ fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL
 proved (\code{SEL4024}), also when the published project only references the one with the rules.
 
 Every Release build proves every rule again. With the property \code{SelvageReuseProofs} set to
-\code{true} it keeps the proof of an earlier build whose evidence still fits the DLL, the contract, the
-library and the tools. \code{selvage accept} always proves from scratch.
+\code{true} it keeps the proof of every rule whose method, with everything it calls, contract, library and tools
+are the same as in the earlier build. Examples and the counterexample search run again on a changed DLL. A new method or
+class can move the metadata tokens of those after it; rules whose proof names them are proven again. \code{selvage accept} always proves from scratch.
 
 % =============================================================================
 \section{Contract language}\label{sec:language}

@@ -3,6 +3,13 @@
 As of: 2026-12-24, version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
+**Proofs kept per method (2026-12-24), in no published version yet:** with `--reuse` or `SelvageReuseProofs` a proof is kept if the proof file generated from the
+new DLL is the same, also when other methods changed ([ADR-16](adr/ADR-16-reuse-per-method.md)). **This changes what a kept proof is bound to**, not what a rule means: the proof library, the
+statements, the axioms and the lock are unchanged. Evidence and result have version 6. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, 1369 of
+1369 unit tests (822 + 484 + 47, and 16 for `samples/Payments`), 238 of 238 end-to-end tests, coverage of these runs 97.3 % lines (7199/7400) and 93.3 % branches (7691/8241), and
+the acceptance scripts of Invoice, Filing and Refuted. Measured on four cores after a change in one method: 40 rules 22 s to 24 s before and 7 s to 8 s after, 200 rules 18 s against 102 s for
+the first build. Not run: Windows and the container images. The PDF of the data sheet is rebuilt, with its code in Liberation Mono.
+
 **Build time (2026-12-24), in no published version yet:** rules are checked side by side, and the hint `SEL5001` asks only about branches that no tried input
 reaches ([ADR-15](adr/ADR-15-build-time.md)). **The proof library changes:** its imports, and the tactics for the hints; the model, the statements, the lock and
 the axioms are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance

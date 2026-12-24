@@ -3,8 +3,8 @@ namespace Selvage.Evidence;
 /// <summary>A piece of evidence with its original report, as read from the artifact directory.</summary>
 public sealed record EvidenceBundle(JobEvidence Evidence, string? RawReportText, string? Location = null);
 
-/// <summary>The proof file a rule must have: its theorem and the digest of the text, derived anew from contract and delivered bytes.</summary>
-public sealed record ExpectedProof(string Theorem, string HullSha256)
+/// <summary>The proof file a rule must have, derived anew from contract and delivered bytes: its theorem, the digest of the text, and the digest that it makes Lean print.</summary>
+public sealed record ExpectedProof(string Theorem, string HullSha256, string ProofSha256)
 {
     /// <summary>The DLLs next to the delivered one whose enums the statement speaks about: file name to SHA-256.</summary>
     public IReadOnlyDictionary<string, string> References { get; init; } = new Dictionary<string, string>();
@@ -296,7 +296,7 @@ public static class ReleaseEvaluator
         }
 
         if (decoded.Verified != normalized.Verified || decoded.Theorem != normalized.Theorem
-            || !decoded.Axioms.SequenceEqual(normalized.Axioms) || decoded.AssemblySha256 != normalized.AssemblySha256 || decoded.Satisfiable != normalized.Satisfiable)
+            || !decoded.Axioms.SequenceEqual(normalized.Axioms) || decoded.ProofSha256 != normalized.ProofSha256 || decoded.Satisfiable != normalized.Satisfiable)
         {
             return Error(Codes.EvidenceTampered, "Normalized fields and original report do not match.");
         }
@@ -344,20 +344,21 @@ public static class ReleaseEvaluator
             return Error(Codes.StatementMismatch, "The proof file checked is not the one that this Selvage version generates for the current contract and the delivered method.");
         }
 
+        // What the evidence says about the file is one thing, which file Lean read another: that digest comes from its report.
+        if (decoded.ProofSha256 != expectedProof.ProofSha256)
+        {
+            return Error(Codes.StatementMismatch, "The report of the verifier is about another proof file than the one for the current contract and the delivered method.");
+        }
+
         if (expectedProof.References.FirstOrDefault(r => !subject.References.TryGetValue(r.Key, out var recorded) || recorded != r.Value) is { Key: { } swapped })
         {
             return Error(Codes.SubjectMismatch, $"The rule speaks about an enum of {swapped}; the evidence holds for other bytes of this file than the ones delivered.");
         }
 
-        if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh || fresh != (e.ProvenIn is null) || e.ProvenIn is "" || string.IsNullOrEmpty(e.Run)
+        if (e.ProofSource != "SelvageGenerated" || string.IsNullOrEmpty(e.Strategy) || e.ApplicationProofFiles is null || e.FreshProof is not { } fresh || fresh != (e.ProvenIn is null) || fresh != (e.ProvenFor is null) || e.ProvenIn is "" || e.ProvenFor is "" || string.IsNullOrEmpty(e.Run)
             || e.StrategySha256 != Hashing.Sha256Hex(e.Strategy + "\n" + tool.SelvageVersion))
         {
             return Error(Codes.EvidenceTampered, "The evidence does not state completely how the proof was produced (source, strategy, application proof files, run).");
-        }
-
-        if (decoded.AssemblySha256 != subject.AssemblySha256)
-        {
-            return Error(Codes.SubjectMismatch, "The verifier checked different bytes than those named in the job.");
         }
 
         var forbidden = decoded.Axioms.Where(a => !expectations.Lock.AllowedAxioms.Contains(a, StringComparer.Ordinal)).ToList();
@@ -372,7 +373,7 @@ public static class ReleaseEvaluator
             return Error(Codes.SecondKernel, "The proof was not checked by the second kernel, and this decision requires it.");
         }
 
-        if (e.SecondKernel?.Problem(expectedProof.Theorem, subject.AssemblySha256, expectations.Lock.AllowedAxioms, expectedProof.Throws) is { } refusal)
+        if (e.SecondKernel?.Problem(expectedProof.Theorem, expectedProof.ProofSha256, expectations.Lock.AllowedAxioms, expectedProof.Throws) is { } refusal)
         {
             return Error(Codes.SecondKernel, $"Lean accepted the proof, the second kernel ({e.SecondKernel.Name} {e.SecondKernel.Version}) did not: {refusal}");
         }
@@ -432,6 +433,7 @@ public static class ReleaseEvaluator
             GoalMatched = true,
             FreshProof = e.FreshProof,
             ProvenIn = e.ProvenIn,
+            ProvenFor = e.ProvenFor,
             SecondKernel = e.SecondKernel is { } second ? $"{second.Name} {second.Version}" : null,
             Hints = e.Hints,
         };

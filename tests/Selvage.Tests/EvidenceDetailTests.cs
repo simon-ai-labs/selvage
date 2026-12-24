@@ -620,7 +620,7 @@ public sealed class ReleaseDecisionTests
         const string reason = "Normalized fields and original report do not match.";
         AssertRejected(Evaluate(Change(e => e with { Verifier = e.Verifier! with { Theorem = "SelvageGenerated.I02.required" } })), ResultStatus.Error, Codes.EvidenceTampered, reason);
         AssertRejected(Evaluate(Change(e => e with { Verifier = e.Verifier! with { Axioms = ["propext"] } })), ResultStatus.Error, Codes.EvidenceTampered, reason);
-        AssertRejected(Evaluate(Change(e => e with { Verifier = e.Verifier! with { AssemblySha256 = new string('0', 64) } })), ResultStatus.Error, Codes.EvidenceTampered, reason);
+        AssertRejected(Evaluate(Change(e => e with { Verifier = e.Verifier! with { ProofSha256 = new string('0', 64) } })), ResultStatus.Error, Codes.EvidenceTampered, reason);
         AssertRejected(Evaluate(Change(e => e with { Verifier = e.Verifier! with { Verified = false } })), ResultStatus.Error, Codes.EvidenceTampered, reason);
     }
 
@@ -694,9 +694,9 @@ public sealed class ReleaseDecisionTests
         => AssertRejected(Evaluate(Change(e => e with { HullSha256 = null })), ResultStatus.Error, Codes.StatementMismatch, "The proof file checked is not the one");
 
     [TestMethod]
-    public void ReportAboutOtherBytesThanTheSubjectIsRejected()
+    public void ReportAboutAnotherProofFileIsRejected()
         => AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(sha: new string('c', 64)))),
-            ResultStatus.Error, Codes.SubjectMismatch, "The verifier checked different bytes than those named in the job.");
+            ResultStatus.Error, Codes.StatementMismatch, "The report of the verifier is about another proof file");
 
     [TestMethod]
     public void ForbiddenAxiomsAreListed()
@@ -981,7 +981,7 @@ public sealed class ReportFormatTests
         var doc = Document(Result("I01", ResultStatus.Unknown, Codes.ProofOpen) with { Rerun = "selvage verify --rule I01" }) with { Run = "r1" };
         var read = EvidenceJson.Read<ResultDocument>(EvidenceJson.Write(doc));
         Assert.AreEqual("r1", read.Run);
-        Assert.AreEqual(5, read.SchemaVersion);
+        Assert.AreEqual(6, read.SchemaVersion);
         Assert.AreEqual("selvage verify --rule I01", read.Results[0].Rerun);
         Assert.AreEqual(ResultStatus.Unknown, read.Results[0].Status);
         Assert.IsFalse(read.Released);

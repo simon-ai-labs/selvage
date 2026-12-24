@@ -6,7 +6,7 @@ namespace Selvage.Evidence;
 /// </summary>
 public sealed record JobEvidence
 {
-    public const string SchemaId = "selvage.evidence/5";
+    public const string SchemaId = "selvage.evidence/6";
 
     [JsonRequired] public string Schema { get; init; } = "";
     [JsonRequired] public string Rule { get; init; } = "";
@@ -48,6 +48,9 @@ public sealed record JobEvidence
     /// <summary>What the proof says about the code besides the rule. Without influence on the decision.</summary>
     public List<Hint>? Hints { get; init; }
 
+    /// <summary>The IL offsets behind the hints about branches. A later run that keeps the proof finds their lines anew.</summary>
+    public List<int>? Unreached { get; init; }
+
     /// <summary>Pipeline failure before or outside the verifier.</summary>
     public PipelineFailure? Failure { get; init; }
     public long DurationMs { get; init; }
@@ -72,6 +75,9 @@ public sealed record JobEvidence
     /// <summary>The earlier run in which Lean accepted a proof that is not fresh.</summary>
     public string? ProvenIn { get; init; }
 
+    /// <summary>The digest of the DLL for which Lean accepted a proof that is not fresh. The proof file for <see cref="Subject"/> is the same (ADR-16).</summary>
+    public string? ProvenFor { get; init; }
+
     /// <summary>Identifier of the run.</summary>
     public string? Run { get; init; }
 }
@@ -87,7 +93,9 @@ public sealed record VerifierFacts
     [JsonRequired] public string Theorem { get; init; } = "";
     public string? Statement { get; init; }
     public List<string> Axioms { get; init; } = [];
-    public string? AssemblySha256 { get; init; }
+
+    /// <summary>The digest of the proof file, as Lean printed it. It binds the report to that file, and the decision generates the file anew from the DLL.</summary>
+    public string? ProofSha256 { get; init; }
 
     /// <summary>The proof file also proves that the precondition can be met.</summary>
     public bool Satisfiable { get; init; }
@@ -152,7 +160,7 @@ public sealed record Counterexample
 
 /// <summary>
 /// The answer of a second kernel, unchanged. There is no field that says "accepted": <see cref="Problem"/> derives it from the answer,
-/// which has to name the required theorem, the DLL it is about and no axiom that is not allowed.
+/// which has to name the required theorem, the proof file it is about and no axiom that is not allowed.
 /// </summary>
 public sealed record SecondKernelCheck
 {
@@ -167,9 +175,9 @@ public sealed record SecondKernelCheck
     /// <summary>The definitions the kernel has to print back for a proof.</summary>
     public static IReadOnlyList<string> Shown(string theorem) => [theorem, Space(theorem) + ".satisfiable", Digest(theorem)];
 
-    /// <summary>Why the answer is no acceptance of this theorem about this DLL. Null: it is one.</summary>
+    /// <summary>Why the answer is no acceptance of this theorem in this proof file. Null: it is one.</summary>
     /// <param name="throws">Whether the rule names exceptions; then the statement is another one.</param>
-    public string? Problem(string theorem, string assemblySha256, IReadOnlyCollection<string> allowedAxioms, bool throws = false)
+    public string? Problem(string theorem, string proofSha256, IReadOnlyCollection<string> allowedAxioms, bool throws = false)
     {
         if (ExitCode != 0)
         {
@@ -181,16 +189,16 @@ public sealed record SecondKernelCheck
         (string Model, string About)[] models = [("Selvage.Contract", ""), ("Selvage.Program.Contract", $" {space}.Extracted.body")];
         if (parts.Count < 3 || !models.Any(m => parts[0] == $"theorem {theorem} : {m.Model}.{(throws ? $"Throwing {space}.contract {space}.asked" : $"Obligation {space}.contract")} {space}.Extracted.body := _"
                 && parts[1] == $"theorem {space}.satisfiable : {m.Model}.Satisfiable {space}.contract{m.About} := _")
-            || parts[2] != $"def {Digest(theorem)} : String := \"{assemblySha256}\"")
+            || parts[2] != $"def {Digest(theorem)} : String := \"{proofSha256}\"")
         {
-            return "its answer does not name the required statement about this DLL";
+            return "its answer does not name the required statement in this proof file";
         }
 
         return parts.Skip(3).FirstOrDefault(p => !allowedAxioms.Any(a => p.StartsWith($"axiom {a} ", StringComparison.Ordinal) || p.StartsWith($"axiom {a}.{{", StringComparison.Ordinal))) is { } other
             ? "it names something other than the allowed axioms: " + other : null;
     }
 
-    private static string Digest(string theorem) => Space(theorem) + ".Extracted.assemblySha256";
+    private static string Digest(string theorem) => Space(theorem) + ".proofSha256";
 
     private static string Space(string theorem) => theorem[..Math.Max(theorem.LastIndexOf('.'), 0)];
 }
@@ -265,6 +273,9 @@ public sealed record RuleResult
     /// <summary>The earlier run in which Lean accepted a proof that is not fresh.</summary>
     public string? ProvenIn { get; init; }
 
+    /// <summary>The digest of the DLL for which Lean accepted a proof that is not fresh.</summary>
+    public string? ProvenFor { get; init; }
+
     /// <summary>What the proof says about the code besides the rule. Without influence on the decision.</summary>
     public List<Hint>? Hints { get; init; }
 
@@ -278,10 +289,10 @@ public sealed record Hint(string Code, SourcePlace Place, string Text);
 /// <summary>Selvage's own release report (result.json). Independent of Lean's output format.</summary>
 public sealed record ResultDocument
 {
-    public const string SchemaId = "selvage.result/5";
+    public const string SchemaId = "selvage.result/6";
 
     [JsonRequired] public string Schema { get; init; } = "";
-    public int SchemaVersion { get; init; } = 5;
+    public int SchemaVersion { get; init; } = 6;
     public string? Run { get; init; }
     [JsonRequired] public string CatalogVersion { get; init; } = "";
     [JsonRequired] public string Profile { get; init; } = "";

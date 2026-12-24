@@ -237,7 +237,7 @@ public sealed class LeanReportDecoderTests
     private const string Theorem = Space + ".required";
     private const string Statement = Theorem + " : " + Space + ".contract.Obligation " + Space + ".Extracted.body";
     private static readonly string Sha = new('b', 64);
-    private static readonly string Digest = $"def {Space}.Extracted.assemblySha256 : String :=\n\"{Sha}\"";
+    private static readonly string Digest = $"def {Space}.proofSha256 : String :=\n\"{Sha}\"";
     private const string Axioms = "'" + Theorem + "' depends on axioms: [propext, Classical.choice,\n Quot.sound]";
 
     private static string Report(string statement = Statement, string? digest = null, string axioms = Axioms, params string[] more)
@@ -258,7 +258,7 @@ public sealed class LeanReportDecoderTests
         Assert.AreEqual(Theorem, report.Theorem);
         Assert.AreEqual(Statement, report.Statement);
         Assert.AreEqual(Statement, LeanRunner.RequiredStatement(Theorem));
-        Assert.AreEqual(Sha, report.AssemblySha256);
+        Assert.AreEqual(Sha, report.ProofSha256);
         CollectionAssert.AreEqual(new[] { "Classical.choice", "Quot.sound", "propext" }, report.Axioms.ToArray());
         Assert.IsNull(report.FailureKind);
     }
@@ -291,7 +291,7 @@ public sealed class LeanReportDecoderTests
     [TestMethod]
     public void DigestMustBelongToTheExtractionOfTheRule()
     {
-        const string expected = "The assembly digest has an unknown format or belongs to a different extraction.";
+        const string expected = "The digest of the proof file has an unknown format or belongs to a different rule.";
         AssertRejected(expected, Report(digest: Digest.Replace("I01", "I02")));
         AssertRejected(expected, Report(digest: Digest.Replace(Sha, "abc")));
         AssertRejected(expected, Report(digest: Digest.Replace(Sha, Sha.ToUpperInvariant())));
@@ -327,7 +327,7 @@ public sealed class LeanReportDecoderTests
     public void EachReportMessageMustOccurExactlyOnce()
     {
         AssertRejected("Lean's output names 0 statements.", EvaluatorTests.Report(Theorem, 0));
-        AssertRejected("Lean's output names 0 assembly digests.", EvaluatorTests.Report(Theorem, 0, EvaluatorTests.Message("information", 40, Statement)));
+        AssertRejected("Lean's output names 0 proof file digests.", EvaluatorTests.Report(Theorem, 0, EvaluatorTests.Message("information", 40, Statement)));
         AssertRejected("Lean's output names 0 axiom lists.",
             EvaluatorTests.Report(Theorem, 0, EvaluatorTests.Message("information", 40, Statement), EvaluatorTests.Message("information", 41, Digest)));
         AssertRejected("Lean's output names 2 statements.", Report(more: EvaluatorTests.Message("information", 40, Statement)));

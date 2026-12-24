@@ -19,7 +19,9 @@ public sealed record VerifyReport
     public required string Theorem { get; init; }
     public string? Statement { get; init; }
     public IReadOnlyList<string> Axioms { get; init; } = [];
-    public string? AssemblySha256 { get; init; }
+    
+    /// <summary>The digest of the proof file, as Lean printed it from the file it checked.</summary>
+    public string? ProofSha256 { get; init; }
 
     /// <summary>The file also proves that the precondition can be met.</summary>
     public bool Satisfiable { get; init; }
@@ -36,7 +38,7 @@ public sealed record LeanCheck(string Raw, VerifyReport Report);
 /// Runs Lean on a generated proof file and reads the result from Lean's own messages (ADR-04).
 /// <c>lean --json</c> prints one JSON object per message. The file ends with three commands whose
 /// output is the report: <c>#check</c> on the hull theorem with its required type,
-/// <c>#print</c> of the digest of the extracted assembly and <c>#print axioms</c>. This class makes
+/// <c>#print</c> of the digest of the file and <c>#print axioms</c>. This class makes
 /// no business decision; it reports what Lean said.
 /// </summary>
 public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyDictionary<string, string?>? environment = null)
@@ -54,7 +56,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     [GeneratedRegex(@"^'(.+)' (?:depends on axioms: \[(.*)\]|does not depend on any axioms)$", RegexOptions.Singleline)]
     private static partial Regex AxiomsMessage();
 
-    [GeneratedRegex(@"^def (.+)\.assemblySha256 : String :=\s*""([0-9a-f]{64})""$")]
+    [GeneratedRegex(@"^def (.+)\.proofSha256 : String :=\s*""([0-9a-f]{64})""$")]
     private static partial Regex DigestMessage();
 
     private Task<ProcessResult> Run(IReadOnlyList<string> arguments, string workingDirectory, CancellationToken ct, TimeSpan? limit = null)
@@ -297,10 +299,10 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             throw new FormatException("The statement checked is not the required one.");
         }
 
-        var digest = DigestMessage().Match(At(1, "assembly digests"));
-        if (!digest.Success || digest.Groups[1].Value != Space(theorem) + ".Extracted")
+        var digest = DigestMessage().Match(At(1, "proof file digests"));
+        if (!digest.Success || digest.Groups[1].Value != Space(theorem))
         {
-            throw new FormatException("The assembly digest has an unknown format or belongs to a different extraction.");
+            throw new FormatException("The digest of the proof file has an unknown format or belongs to a different rule.");
         }
 
         List<string> Axioms(int offset, string about)
@@ -332,7 +334,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             Stage = "lean",
             Theorem = theorem,
             Statement = statement,
-            AssemblySha256 = digest.Groups[2].Value,
+            ProofSha256 = digest.Groups[2].Value,
             Satisfiable = satisfiable,
             Axioms = axioms.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList(),
         };

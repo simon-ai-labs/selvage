@@ -190,6 +190,7 @@ unterscheiden. Das Modell bleibt unveraendert, nur der Generator und die Taktik 
 (`assemblySha256`); so aendert sich jede Beweisdatei, sobald sich irgendwo in der DLL etwas aendert. Den Hash aus dem Satz in den Nachweis verschieben und
 den Beweis unter Rumpf, Vertrag und Hash der Beweisbibliothek ablegen. Ein Treffer wird im Kernel neu geprueft (gemessen: unter
 1 s), nie einfach geglaubt. Roslyn [baut deterministisch][determinism]; unveraenderte Methoden treffen also.
+Umgesetzt ist das ohne Ablage und ohne neue Pruefung im Kernel in [ADR-16](../adr/ADR-16-reuse-per-method.md).
 
 ## C. Abdeckung
 

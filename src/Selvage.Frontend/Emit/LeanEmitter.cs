@@ -71,6 +71,9 @@ namespace Selvage.Frontend.Emit
             sb.Append(imports);
             sb.Append("open Selvage\n\n");
             sb.Append("namespace ").Append(space).Append("\n\n");
+            sb.Append("/-- SHA-256 of this file with an empty text here. Lean prints it, so that its report belongs to this file and no other. -/\n");
+            var digest = sb.Append(DigestStart).Length;
+            sb.Append("\"\n\n");
             sb.Append(extracted).Append('\n');
             sb.Append(contract);
             var (relation, asked) = Asks(rule) ? (".contract.Throwing ", space + ".asked ") : (".contract.Obligation ", "");
@@ -83,7 +86,7 @@ namespace Selvage.Frontend.Emit
 
             sb.Append("end ").Append(space).Append("\n\n");
             sb.Append("#check (").Append(space).Append(".required : ").Append(space).Append(relation).Append(asked).Append(space).Append(".Extracted.body)\n");
-            sb.Append("#print ").Append(space).Append(".Extracted.assemblySha256\n");
+            sb.Append("#print ").Append(space).Append(".proofSha256\n");
             sb.Append("#print axioms ").Append(space).Append(".required\n");
             if (satisfiable is not null)
             {
@@ -91,8 +94,17 @@ namespace Selvage.Frontend.Emit
                 sb.Append("#print axioms ").Append(space).Append(".satisfiable\n");
             }
 
-            return sb.ToString();
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                var hash = sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(sb.ToString()));
+                return sb.Insert(digest, string.Concat(hash.Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)))).ToString();
+            }
         }
+
+        private const string DigestStart = "def proofSha256 : String := \"";
+
+        /// <summary>The digest a proof file carries and Lean prints. It covers everything else in the file, and nothing in the file names the DLL (ADR-16).</summary>
+        public static string ProofDigest(string hull) => hull.Substring(hull.IndexOf(DigestStart, System.StringComparison.Ordinal) + DigestStart.Length, 64);
 
         /// <summary>
         /// The definition <c>contract</c> for the model of programs. A place is a path of field tokens; what they are in this

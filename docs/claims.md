@@ -32,7 +32,7 @@ in addition, at least one admissible input per rule confirmed on the DLL.
 - Nothing about code outside the named method and the methods of the same assembly it calls: callers, adapters, encoding, database,
   network, identity checks. See [assumptions.md](assumptions.md).
 - Nothing about other builds. A rebuilt DLL has another hash and needs a new
-  run. `selvage check --delivered` compares the shipped bytes.
+  run. With `SelvageReuseProofs` that run keeps a proof if the proof file for the new DLL is the same ([ADR-16](adr/ADR-16-reuse-per-method.md)). `selvage check --delivered` compares the shipped bytes.
 - Nothing about the profile `net10.0`. The only profile with evidence is Release for .NET 11
   ([ADR-02](adr/ADR-02-cil-binding.md)).
 - Nothing about the JIT, the runtime, the hardware, or the correctness of Lean and of the CIL model themselves

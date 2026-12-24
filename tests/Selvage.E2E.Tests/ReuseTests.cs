@@ -1,7 +1,8 @@
 namespace Selvage.E2E.Tests;
 
 /// <summary>
-/// A proof of an earlier run is kept only on request and only if its evidence would be released as it is (ADR-09).
+/// A proof of an earlier run is kept only on request and only if its evidence would be released as it is (ADR-09),
+/// or if the proof file for the changed DLL is still the same (ADR-16).
 /// Everything else is proven again, or refuted, as if nothing had been stored.
 /// </summary>
 [TestClass]
@@ -121,5 +122,229 @@ public sealed class ReuseTests
         File.WriteAllText(Path.Combine(directory, "evidence.json"), evidence.ToJsonString());
         Assert.AreEqual(4, (await sample.Fixture.RunAsync("check", outDir)).ExitCode);
         Assert.AreEqual(Codes.SecondKernel, E2E.ReadResult(outDir).Results[0].Code);
+    }
+
+    /// <summary>Rules about a value, a call, a field, a virtual call and an enum. Every later test changes one line of it.</summary>
+    private const string Parts = """
+        using Selvage;
+        namespace Parts;
+        public enum Kind { Small = 1, Large = 2 }
+        public class Rate { public virtual long Of() => 3L; }
+        public sealed class Higher : Rate { public override long Of() => 4L; }
+        public sealed class Account
+        {
+            public int Open;
+            public Account(int open) => Open = open;
+        }
+
+        public static class Rules
+        {
+            [Verify]
+            public static long Clamp(long value)
+            {
+                Spec.Requires(value >= 0L);
+                Spec.Ensures((long r) => r >= 0L && r <= 100L);
+                return value > 100L ? 100L : value;
+            }
+
+            [Verify]
+            public static long Called(long value)
+            {
+                Spec.Requires(value >= 0L && value <= 1000L);
+                Spec.Ensures((long r) => r >= value);
+                return checked(value + Fee(value));
+            }
+
+            [Verify]
+            public static bool Field(Account a)
+            {
+                Spec.Requires(a is not null);
+                Spec.Ensures((bool r) => r == (a.Open > 0));
+                return a.Open > 0;
+            }
+
+            [Verify]
+            public static long Virtual(bool higher)
+            {
+                Spec.Ensures((long r) => r >= 3L);
+                Rate rate = higher ? new Higher() : new Rate();
+                return rate.Of();
+            }
+
+            [Verify]
+            public static bool Member(Kind kind)
+            {
+                Spec.Ensures((bool r) => r == (kind == Kind.Large));
+                return kind == Kind.Large;
+            }
+
+            public static long Fee(long value) => value > 100L ? 5L : 7L;
+        }
+        """;
+
+    /// <summary>The name of the method starts the rule ID, in capitals.</summary>
+    private static string Names(IEnumerable<RuleResult> rules) => string.Join(' ', new[] { "Clamp", "Called", "Field", "Virtual", "Member" }.Where(n => rules.Any(r => r.Rule.StartsWith(n.ToUpperInvariant(), StringComparison.Ordinal))));
+
+    [TestMethod]
+    [DataRow("return value > 100L ? 100L : value;", "return value < 100L ? value : 100L;", "Clamp", DisplayName = "body")]
+    [DataRow("value > 100L ? 5L : 7L", "value > 100L ? 6L : 7L", "Called", DisplayName = "body of a called method")]
+    [DataRow("public int Open;", "public long Open;", "Field", DisplayName = "type of a field")]
+    [DataRow("public override long Of() => 4L;", "public override long Of() => 5L;", "Virtual", DisplayName = "override")]
+    [DataRow("Large = 2", "Large = 3", "Member", DisplayName = "value of an enum member")]
+    [DataRow("r >= 0L && r <= 100L", "r >= 0L && r <= 101L", "Clamp", DisplayName = "contract")]
+    [DataRow("namespace Parts;", "namespace Parts;\n\n", "", DisplayName = "lines only")]
+    public async Task OnlyWhatTheChangeReachesIsProvenAgain(string line, string changed, string again)
+    {
+        var fixture = Fixture.Create("Parts", Parts);
+        var outDir = fixture.NewOut();
+        await VerifyAsync(fixture, outDir, kept: 0, "--run", "first");
+        var before = E2E.ReadResult(outDir).Results[0].Subject!.AssemblySha256;
+
+        Assert.HasCount(2, Parts.Split(line));
+        fixture.WriteSource(Parts.Replace(line, changed, StringComparison.Ordinal));
+        var expected = again.Length == 0 ? 0 : 1;
+        var results = await VerifyAsync(fixture, outDir, kept: 5 - expected, "--run", "second");
+
+        Assert.AreEqual(again, Names(results.Where(r => r.FreshProof == true)));
+        var delivered = Hashing.Sha256File(fixture.AssemblyPath);
+        Assert.AreNotEqual(before, delivered);
+        Assert.IsTrue(results.All(r => r.Subject!.AssemblySha256 == delivered), "Every rule names the DLL of this run.");
+        Assert.IsTrue(results.All(r => r.FreshProof == true ? r.ProvenFor is null : r.ProvenFor == before && r.ProvenIn == "first"));
+        var check = await fixture.RunAsync("check", outDir);
+        Assert.AreEqual(0, check.ExitCode, check.ToString());
+
+        // A chain still names the DLL that Lean saw.
+        fixture.WriteSource(Parts.Replace(line, changed, StringComparison.Ordinal) + "\n// end\n");
+        Assert.IsTrue((await VerifyAsync(fixture, outDir, kept: 5)).All(r => r.ProvenFor == (Names([r]) == again ? delivered : before)));
+    }
+
+    [TestMethod]
+    public async Task NewMethodInFrontMovesTheTokensAndOnlyProofsThatNameThemRunAgain()
+    {
+        var fixture = Fixture.Create("Parts", Parts);
+        var outDir = fixture.NewOut();
+        await VerifyAsync(fixture, outDir, kept: 0);
+        var small = Directory.GetDirectories(E2E.ProfileDirectory(outDir)).Where(d => !File.ReadAllText(Path.Combine(d, "hull.lean")).Contains("0x06", StringComparison.Ordinal)).Select(d => Path.GetFileName(d)!).ToList();
+
+        fixture.WriteSource(Parts.Replace("public enum Kind", "public static class Added { public static int One() => 1; }\npublic enum Kind", StringComparison.Ordinal));
+        var results = await VerifyAsync(fixture, outDir, small.Count);
+
+        CollectionAssert.AreEquivalent(small, results.Where(r => r.FreshProof == false).Select(r => r.Rule).ToList());
+    }
+
+    [TestMethod]
+    public async Task NewRuleAtTheEndIsProvenNextToKeptProofs()
+    {
+        var fixture = Fixture.Create("Parts", Parts);
+        var outDir = fixture.NewOut();
+        await VerifyAsync(fixture, outDir, kept: 0);
+
+        fixture.WriteSource(Parts + "\npublic static class More\n{\n    [Verify]\n    public static int Zero(int value)\n    {\n        Spec.Ensures((int r) => r == 0);\n        return 0;\n    }\n}\n");
+        var results = await VerifyAsync(fixture, outDir, kept: 5);
+
+        Assert.IsTrue(results.Single(r => r.FreshProof == true).Rule.StartsWith("ZERO", StringComparison.Ordinal));
+    }
+
+    [TestMethod]
+    public async Task BrokenMethodIsRefutedNextToKeptProofs()
+    {
+        var fixture = Fixture.Create("Parts", Parts);
+        var outDir = fixture.NewOut();
+        await VerifyAsync(fixture, outDir, kept: 0);
+
+        // The contract of Called stays, and so does its own body: only the method it calls is wrong now.
+        fixture.WriteSource(Parts.Replace("value > 100L ? 5L : 7L", "value > 100L ? -5L : 7L", StringComparison.Ordinal));
+        var run = await fixture.RunAsync("verify", outDir, "--reuse");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var results = E2E.ReadResult(outDir).Results;
+        var refuted = results.Single(r => r.Status == ResultStatus.Refuted);
+        Assert.AreEqual("Called", Names([refuted]));
+        Assert.IsNotNull(refuted.Counterexample);
+        Assert.IsNull(refuted.FreshProof);
+        Assert.AreEqual(4, results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false }));
+    }
+
+    [TestMethod]
+    public async Task KeptProofIsObservedOnTheNewDllAndItsHintsNameTheNewLines()
+    {
+        const string source = """
+            using Selvage;
+            namespace Fees;
+            public static class Fee
+            {
+                [Verify]
+                public static long Of(long amount)
+                {
+                    Spec.Requires(amount > 0L && amount < 1000L);
+                    Spec.Ensures((long r) => r >= 0L);
+                    if (amount <= 0L)
+                    {
+                        return 0L;
+                    }
+
+                    return checked(amount + 1L);
+                }
+            }
+            """;
+        var fixture = Fixture.Create("Fees", source);
+        var outDir = fixture.NewOut();
+        Assert.IsTrue((await VerifyAsync(fixture, outDir, kept: 0, "--second-kernel"))[0].Hints!.Any(h => h is { Code: Codes.NeverReached, Place.Line: 12 }));
+        var path = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule, "evidence.json");
+        var evidence = E2E.ReadJson(path);
+        var observed = evidence["observations"]!["inDomain"]!.GetValue<int>();
+        evidence["observations"]!["inDomain"] = 1;
+        File.WriteAllText(path, evidence.ToJsonString());
+
+        fixture.WriteSource("// one line more\n" + source);
+        var kept = (await VerifyAsync(fixture, outDir, kept: 1, "--second-kernel"))[0];
+
+        CollectionAssert.AreEquivalent(new[] { (Codes.NeverReached, 13), (Codes.NeverOverflows, 16) }, kept.Hints!.Select(h => (h.Code, h.Place.Line)).ToArray());
+        Assert.IsNotNull(kept.SecondKernel);
+        Assert.AreEqual(observed, E2E.ReadJson(path)["observations"]!["inDomain"]!.GetValue<int>(), "What the old evidence says about inputs is not carried over.");
+    }
+
+    [TestMethod]
+    public async Task ReportOfAnotherProofFileIsNeitherReleasedNorKept()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = fixture.NewOut();
+        await VerifyAsync(fixture, outDir, kept: 0);
+        var job = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule);
+        var (evidence, report) = (E2E.ReadJson(Path.Combine(job, "evidence.json")), File.ReadAllText(Path.Combine(job, "lean.raw.json")));
+
+        // The evidence claims the new method, down to the digest of its proof file. The report is still the one about the old method.
+        fixture.WriteSource(Sources.Ledger(Sources.LedgerCorrectOtherBody));
+        await VerifyAsync(fixture, outDir, kept: 0);
+        var current = E2E.ReadJson(Path.Combine(job, "evidence.json"));
+        evidence["subject"] = current["subject"]!.DeepClone();
+        evidence["hullSha256"] = current["hullSha256"]!.DeepClone();
+        void Forge()
+        {
+            File.WriteAllText(Path.Combine(job, "evidence.json"), evidence.ToJsonString());
+            File.WriteAllText(Path.Combine(job, "lean.raw.json"), report);
+        }
+
+        Forge();
+        var check = await fixture.RunAsync("check", outDir);
+        Assert.AreEqual(ExitCodes.TechnicalError, check.ExitCode, check.ToString());
+        Assert.AreEqual(Codes.StatementMismatch, E2E.ReadResult(outDir).Results[0].Code);
+        Forge();
+        await VerifyAsync(fixture, outDir, kept: 0);
+    }
+
+    [TestMethod]
+    public async Task EvidenceOfAnEarlierDllIsNotReleasedByCheck()
+    {
+        var fixture = Fixture.Create("Parts", Parts);
+        var outDir = fixture.NewOut();
+        await VerifyAsync(fixture, outDir, kept: 0);
+        fixture.WriteSource(Parts + "\n// end\n");
+        await fixture.RunAsync("verify", fixture.NewOut("other"));
+
+        var check = await fixture.RunAsync("check", outDir);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, check.ExitCode, check.ToString());
+        Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.Code == Codes.SubjectMismatch), check.ToString());
     }
 }
