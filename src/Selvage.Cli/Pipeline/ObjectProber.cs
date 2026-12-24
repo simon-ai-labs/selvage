@@ -328,9 +328,11 @@ public static class ObjectProber
                     foreach (var f in image.Fields.Where(f => (type.Bases.Contains(f.Owner) || derived.Exists(d => d.Bases.Contains(f.Owner))) && f.Kind.Shape != ProgramShape.Other && (f.Owner != ProgramStrings.Class || f.Token == ProgramStrings.Field)))
                     {
                         var name = FieldName(f);
-                        // A field can hide one of a base class with the same name.
+                        // The name means the field of the most derived class; one that it hides is named with its own class.
                         var at = path + "." + Display(name);
-                        slot.Fields.Add(Add(slot.Fields.Exists(s => s.Path == at) ? $"{at} ({name.DeclaringType})" : at, f.Kind, name, f.Owner, depth + 1, below.Where(p => p.Fields.Count > depth && p.Fields[depth].Equals(name)).ToList()));
+                        var hidden = slot.Fields.Exists(s => s.Path == at) || image.Fields.Any(o => o.Owner != f.Owner && classes.GetValueOrDefault(o.Owner)?.Bases.Contains(f.Owner) == true
+                            && (type.Bases.Contains(o.Owner) || derived.Exists(d => d.Bases.Contains(o.Owner))) && Display(FieldName(o)) == Display(name));
+                        slot.Fields.Add(Add(hidden ? $"{at} ({name.DeclaringType})" : at, f.Kind, name, f.Owner, depth + 1, below.Where(p => p.Fields.Count > depth && p.Fields[depth].Equals(name)).ToList()));
                     }
 
                     break;

@@ -530,10 +530,13 @@ public sealed class ObjectContractTests
     [DataRow("$\"<{a + Own.None}>\" == b", "a + Own.None", DisplayName = "an operator in a hole")]
     [DataRow("(Own)(string?)null == null", "(Own)(string?)null", DisplayName = "a conversion of null")]
     [DataRow("(int?)(Own?)null == null", "(int?)(Own?)null", DisplayName = "a conversion of null to a Nullable")]
+    [DataRow("(Text.Some ?? a) == b", "Text.Some ?? a", DisplayName = "a conversion on the left of ??")]
+    [DataRow("(Text.Some ?? a) + a == b", "Text.Some ?? a", DisplayName = "the same in a joined text")]
     public void OperatorOfTheUserIsNoJoinAndItsConversionOfNullIsNotNull(string condition, string at)
     {
         var compilation = TestSources.Compile("#nullable enable\npublic sealed class Own { public const Own? None = null; public static string operator +(Own? p, string? s) => \"z\"; public static string operator +(string? s, Own? p) => \"z\"; "
             + "public static explicit operator Own(string? s) => new Own(); public static explicit operator int?(Own? o) => 5; } "
+            + "public sealed class Text { public const Text? Some = null; public static implicit operator string?(Text? t) => null; } "
             + "public static class T { [Selvage.Verify] public static bool M(string? a, string? b) { Selvage.Spec.Ensures((bool r) => r == (" + condition + ")); return true; } }");
         var result = ContractBinder.Bind(compilation);
         Assert.IsEmpty(result.Rules);

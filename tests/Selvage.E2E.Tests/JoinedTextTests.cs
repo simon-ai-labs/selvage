@@ -97,6 +97,7 @@ public sealed class JoinedTextTests
             "int? Both(int? a, int? b) { Spec.Ensures((int? r) => r != a / b); return null; }",
             "bool Less(int? a, int x) { Spec.Requires(a == null); Spec.Ensures((bool r) => r == (a < 10 / x)); return false; }",
             "int Otherwise(int? a, int x) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.GetValueOrDefault(10 / x)); return a!.Value; }",
+            "string? Shown(Derived d) { Spec.Requires(d != null); Spec.Ensures((string? r) => r == d.Name); return ((Box)d).Name; }",
             "bool NullValue(int? x) { Spec.Ensures((bool r) => r == (((int?)null).Value == 0)); return true; }",
         ];
         string[] impossible =
@@ -119,6 +120,7 @@ public sealed class JoinedTextTests
         string Name(string method) => method[(method[..method.IndexOf('(', StringComparison.Ordinal)].LastIndexOf(' ') + 1)..method.IndexOf('(', StringComparison.Ordinal)];
         Assert.HasCount(throwing.Length + impossible.Length + right.Length, results);
         Assert.IsTrue(throwing.All(m => results[Name(m)].Status == ResultStatus.Refuted), run.ToString());
+        Assert.Contains("d.Name (Texts.Box) = ", string.Join(", ", results["Shown"].Counterexample!.Args), "The hidden field carries its class.");
         Assert.IsTrue(impossible.All(m => results[Name(m)].Code == Codes.EmptyDomain), run.ToString());
         Assert.IsTrue(right.All(m => results[Name(m)].Status == ResultStatus.Proven), run.ToString());
     }

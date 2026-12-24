@@ -146,7 +146,7 @@ def Numbers.image (n : Numbers) : Image where
 /-- How the run of one case ends. -/
 def Numbers.run (n : Numbers) (a b : Nat) : Option Res :=
   (load n.image).bind fun p => (enter p 1 (value n.first a :: if n.second = 0 then [] else [value n.second b])).map fun f =>
-    Program.run p 8 f ⟨[], fun _ => .ref none⟩
+    Program.run p 8 f ⟨[], fun _ => .ref none, .base⟩
 
 /-- The remainder of the smallest number and -1 is the one case of the tables the model gives no meaning to: the specification
     lets the runtime choose, so the run is stuck and nothing is provable about it. -/

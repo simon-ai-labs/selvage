@@ -122,7 +122,7 @@ namespace Selvage.Frontend.Binding
                     return Optional(call.Instance!) is not { } maybe || (call.Arguments.Length == 0 ? Zero(content) : Translate(call.Arguments[0].Value)) is not { } otherwise
                         ? null : Evaluated(otherwise, IrExpr.Cond(maybe.Value.Type, maybe.IsNull, otherwise, maybe.Value));
 
-                case ICoalesceOperation choice when ContractBinder.OptionalValue(choice.Value.Type) != null && ContractBinder.MapType(choice.Type) != null:
+                case ICoalesceOperation { ValueConversion: { IsUserDefined: false } } choice when ContractBinder.OptionalValue(choice.Value.Type) != null && ContractBinder.MapType(choice.Type) != null:
                     return Optional(choice.Value) is not { } first || Translate(choice.WhenNull) is not { } second ? null
                         : first.Value.Type == second.Type ? IrExpr.Cond(second.Type, first.IsNull, second, first.Value)
                         : Refuse(op);
@@ -328,7 +328,7 @@ namespace Selvage.Frontend.Binding
                 case IConditionalOperation { WhenFalse: { } no } choice:
                     return Translate(choice.Condition) is { } condition && Text(choice.WhenTrue) is { } first && Text(no) is { } second ? Either(condition, first, second) : null;
 
-                case ICoalesceOperation choice:
+                case ICoalesceOperation { ValueConversion: { IsUserDefined: false } } choice:
                     return Text(choice.Value) is { } value && Text(choice.WhenNull) is { } otherwise ? Either(value.IsNull, otherwise, value) : null;
 
                 default:
@@ -446,7 +446,7 @@ namespace Selvage.Frontend.Binding
                 case IConditionalOperation { WhenFalse: { } no } choice:
                     return Translate(choice.Condition) is { } condition && Join(choice.WhenTrue) is { } first && Join(no) is { } second ? new JoinedExpr(condition, first, second) : null;
 
-                case ICoalesceOperation choice:
+                case ICoalesceOperation { ValueConversion: { IsUserDefined: false } } choice:
                     return Text(choice.Value) is { } value && Join(choice.WhenNull) is { } otherwise && Join(choice.Value) is { } kept ? new JoinedExpr(value.IsNull, otherwise, kept) : null;
 
                 default:
