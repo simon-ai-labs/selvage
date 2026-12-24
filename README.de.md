@@ -95,7 +95,7 @@ Beispiel Schiebeoperationen und `char`; eine Umwandlung in einen kleineren Typ i
 Klausel gilt als Verletzung.
 
 Eine Methode mit `[Verify]` hat hoechstens fuenf Parameter (`this` zaehlt nicht mit). Eine statische Methode ueber Werte hat
-mindestens einen und ist samt ihrer Klasse mindestens `internal`; eine private wird abgelehnt (`SEL1009`).
+mindestens einen (ein statischer Getter hat keinen; Version `1.1.0` lehnt ihn noch ab) und ist samt ihrer Klasse mindestens `internal`; eine private wird abgelehnt (`SEL1009`).
 
 **Fachliche Grenzwerte gehoeren als Literal in die Klausel.** Stehen Regel und Code auf derselben Konstanten, bleibt ein
 Tippfehler in ihr bewiesen. Umgekehrt schuetzt `selvage approve`: es haelt den Wert fest, eine Aenderung ist `SEL4004`.
@@ -152,7 +152,7 @@ Das veroeffentlichte Paket enthaelt diese Erweiterung ab `1.0.1`.
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples)
 (zehn Methoden), [samples/Objects](samples/Objects) (dreissig bewiesene Entscheidungen in Klassen, Records,
-Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Programs](samples/Programs) (32 Methoden mit lokalen Variablen, `switch`, Objekten, `Spec.Old`, Aufrufen, `new` und Lambdas),
+Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Programs](samples/Programs) (33 Methoden mit lokalen Variablen, `switch`, Objekten, `Spec.Old`, Aufrufen, `new` und Lambdas),
 [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
 [samples/Payments](samples/Payments) (ein Zahlungseingang wird auf eine Liste offener Rechnungen verteilt; bewiesen sind
 die drei Regeln ueber die Betraege, nicht der Code, der die Liste filtert, sortiert und durchlaeuft),

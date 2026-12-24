@@ -419,16 +419,17 @@ namespace Selvage.Frontend.Binding
             {
                 problem = "only non-generic methods of non-generic types";
             }
-            else if (!method.IsStatic && ContractBinder.NoClass(method) is { } noClass)
+            else if (ContractBinder.NoHome(method) is { } noHome)
             {
-                problem = noClass;
+                problem = noHome;
             }
             else if (method.Parameters.Length > MaxParameters)
             {
                 problem = "it has " + method.Parameters.Length.ToString(CultureInfo.InvariantCulture) + " parameters; a rule supports at most five";
             }
-            else if (method.Parameters.Length == 0 && method.IsStatic)
+            else if (method.Parameters.Length == 0 && method.IsStatic && method.MethodKind != MethodKind.PropertyGet)
             {
+                // A static getter has none either, but it stands for one value, and a rule can say which.
                 problem = "it is static and has no parameters; there is no input a rule could speak about";
             }
             else if (!objects && (!compilation.IsSymbolAccessibleWithin(method, compilation.Assembly) || !Visible(compilation, method.ContainingType)))

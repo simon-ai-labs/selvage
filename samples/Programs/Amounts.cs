@@ -2,7 +2,7 @@ using Selvage;
 
 namespace Programs;
 
-/// <summary>A struct with methods of its own. A rule stands at a method of a class that takes or returns it.</summary>
+/// <summary>A struct with methods of its own. The rules here stand at methods of a class that take or return it.</summary>
 public readonly record struct Amount(long Cents, bool Net)
 {
     public bool Covers(Amount price) => Cents >= price.Cents;

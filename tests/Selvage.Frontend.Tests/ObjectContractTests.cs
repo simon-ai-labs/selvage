@@ -323,6 +323,101 @@ public sealed class ObjectContractTests
         StringAssert.Contains(diagnostic.GetMessage(), "instance methods of structs and interfaces are outside the profile");
     }
 
+    /// <summary>A struct whose one marked member is on line 5.</summary>
+    private static string Struct(string member, string head = "public struct P") => $$"""
+        using Selvage;
+        {{head}}
+        {
+            public int X;
+            {{member}}
+        }
+        """;
+
+    [TestMethod]
+    [DataRow("public struct P", "[Verify] public static P Of(int x) { Spec.Ensures((P r) => r.X == x); return default; }", "P P::Of(System.Int32)", DisplayName = "result of the struct itself")]
+    [DataRow("public struct P", "[Verify] public static P Max(P a, P b) { Spec.Ensures((P r) => r.X >= a.X); return a; }", "P P::Max(P,P)", DisplayName = "parameters of the struct itself")]
+    [DataRow("public struct P", "[Verify] internal static int Twice(int x) { Spec.Ensures((int r) => r >= x); return x; }", "System.Int32 P::Twice(System.Int32)", DisplayName = "numbers alone")]
+    [DataRow("public struct P", "[Verify] private static P Hidden(P a) { Spec.Ensures((P r) => r.X == a.X); return a; }", "P P::Hidden(P)", DisplayName = "private")]
+    [DataRow("public struct P", "public static P Zero { [Verify] get { Spec.Ensures((P r) => r.X == 0); return default; } }", "P P::get_Zero()", DisplayName = "getter")]
+    [DataRow("public struct P", "private static int Seven { [Verify] get { Spec.Ensures((int r) => r == 7); return 7; } }", "System.Int32 P::get_Seven()", DisplayName = "getter of a number")]
+    [DataRow("public record struct P", "[Verify] public static bool Same(P a, P b) { Spec.Ensures((bool r) => r == (a.X == b.X)); return a.X == b.X; }", "System.Boolean P::Same(P,P)", DisplayName = "record")]
+    [DataRow("public class P", "public static int Seven { [Verify] get { Spec.Ensures((int r) => r == 7); return 7; } }", "System.Int32 P::get_Seven()", DisplayName = "getter of a class")]
+    [DataRow("public interface P", "static int Seven { [Verify] get { Spec.Ensures((int r) => r == 7); return 7; } }", "System.Int32 P::get_Seven()", DisplayName = "getter of an interface")]
+    public void StaticMemberOfAStructCarriesARule(string head, string member, string signature)
+    {
+        var source = Struct(member, head);
+        var result = ContractBinder.Bind(TestSources.Compile(head.Contains("interface", StringComparison.Ordinal) ? source.Replace("public int X;", "", StringComparison.Ordinal) : source));
+
+        Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
+        Assert.AreEqual(signature, result.Rules.Single().Rule.Target.Signature);
+    }
+
+    /// <summary>A static getter has no input, so its rule reads nothing but the result.</summary>
+    [TestMethod]
+    public void RuleOfAStaticGetterSpeaksAboutTheResultAlone()
+    {
+        const string Member = "public static P Zero { [Verify] get { Spec.Ensures((P r) => r.X == 0); return default; } }";
+        var rule = ContractBinder.Bind(TestSources.Compile(Struct(Member))).Rules.Single().Rule;
+
+        Assert.IsEmpty(rule.Target.Arguments);
+        Assert.IsNull(rule.Requires);
+        CollectionAssert.AreEqual(new[] { "Value result.X Int32" }, rule.Observed.Select(Show).ToArray());
+    }
+
+    private const string StaticInstead = "A static method or getter can carry a rule";
+    private const string NoThis = "in a struct no lambda can read 'this' (CS1673), so no clause could speak about it. " + StaticInstead;
+    private const string OfARefStruct = "'P' is a ref struct; .NET does not call its methods by reflection, so no run could refute the rule";
+
+    [TestMethod]
+    [DataRow("public struct P", "[Verify] public int |M|(int a) { Spec.Ensures((int r) => r == a); return a; }", NoThis, DisplayName = "instance method")]
+    [DataRow("public record struct P(int Y)", "[Verify] public int |M|(int a) { Spec.Ensures((int r) => r == a); return a; }", NoThis, DisplayName = "instance method of a record")]
+    [DataRow("public struct P", "public int M { [Verify] |get| { Spec.Ensures((int r) => r == 1); return 1; } }", NoThis, DisplayName = "instance getter")]
+    [DataRow("public struct P", "public int M { get => 1; [Verify] |set| { Spec.Ensures(() => value == value); X = value; } }", NoThis, DisplayName = "setter that changes the struct")]
+    [DataRow("public ref struct P", "[Verify] public int |M|(int a) { Spec.Ensures((int r) => r == a); return a; }", OfARefStruct, DisplayName = "instance method of a ref struct")]
+    [DataRow("public ref struct P", "public int M { [Verify] |get| { Spec.Ensures((int r) => r == 1); return 1; } }", OfARefStruct, DisplayName = "instance getter of a ref struct")]
+    [DataRow("public ref struct P", "[Verify] public static int |M|(int a) { Spec.Ensures((int r) => r == a); return a; }", OfARefStruct, DisplayName = "static method of a ref struct")]
+    [DataRow("public ref struct P", "public static int M { [Verify] |get| { Spec.Ensures((int r) => r == 1); return 1; } }", OfARefStruct, DisplayName = "static getter of a ref struct")]
+    [DataRow("public struct P<T>", "[Verify] public static int |M|(int a) { Spec.Ensures((int r) => r == a); return a; }", "non-generic types", DisplayName = "static method of a generic struct")]
+    [DataRow("public struct P<T>", "public static int M { [Verify] |get| { Spec.Ensures((int r) => r == 1); return 1; } }", "non-generic types", DisplayName = "static getter of a generic struct")]
+    [DataRow("public struct P<T>", "public struct Q { [Verify] public static int |M|(int a) { Spec.Ensures((int r) => r == a); return a; } }", "non-generic types", DisplayName = "struct in a generic one")]
+    [DataRow("public struct P", "[Verify] public static P |M|() { Spec.Ensures((P r) => r.X == 0); return default; }", "it is static and has no parameters", DisplayName = "static method without parameters")]
+    [DataRow("public struct P", "[Verify] public static P operator |-|(P a) { return a; }", "only an ordinary method", DisplayName = "operator")]
+    [DataRow("public struct P", "[Verify] public static int |M|(System.Collections.Generic.List<P> a) { Spec.Ensures((int r) => r == 0); return 0; }", "parameter type System.Collections.Generic.List<P> is outside", DisplayName = "list of the struct itself")]
+    [DataRow("public struct P", "[Verify] public static int |M|(in P a) { Spec.Ensures((int r) => r == 0); return 0; }", "ref, out and in parameters", DisplayName = "in parameter")]
+    [DataRow("public struct P", "[Verify] public static P? |M|(int a) { Spec.Ensures((P? r) => r == null); return null; }", "return type P? is outside", DisplayName = "Nullable of the struct itself")]
+    public void OtherMembersOfAStructAreReportedAtTheirName(string head, string member, string reason)
+    {
+        // The place is written between two bars.
+        var parts = Struct(member, head).Split('|');
+        var diagnostic = ContractBinder.Bind(TestSources.Compile(string.Concat(parts))) is { Rules.IsEmpty: true } result ? result.Diagnostics.Single() : throw new AssertFailedException("The method is bound.");
+
+        Assert.AreEqual("SEL1009", diagnostic.Id);
+        Assert.AreEqual(new TextSpan(parts[0].Length, parts[1].Length), diagnostic.Location.SourceSpan, diagnostic.ToString());
+        StringAssert.Contains(diagnostic.GetMessage(), reason);
+        Assert.AreEqual(reason == NoThis, diagnostic.GetMessage().Contains(StaticInstead, StringComparison.Ordinal), "Only where a static member would be accepted may the message recommend one.");
+    }
+
+    [TestMethod]
+    public void InstanceMethodOfAnInterfaceIsNotRefusedForTheReasonOfAStruct()
+    {
+        var diagnostic = ContractBinder.Bind(TestSources.Compile("public interface P { [Selvage.Verify] public int M(int a) { Selvage.Spec.Ensures((int r) => r == a); return a; } }")).Diagnostics.Single();
+        Assert.AreEqual("SEL1009", diagnostic.Id);
+        TestSources.AssertAt(diagnostic, "M");
+        StringAssert.EndsWith(diagnostic.GetMessage(), "instance methods of structs and interfaces are outside the profile");
+    }
+
+    /// <summary>The compiler puts such a member elsewhere than a rule about it would look for it.</summary>
+    [TestMethod]
+    [DataRow("[Selvage.Verify] public static int M(int a) { Selvage.Spec.Ensures((int r) => r == a); return a; }", "M")]
+    [DataRow("public static int M { [Selvage.Verify] get { Selvage.Spec.Ensures((int r) => r == 1); return 1; } }", "get")]
+    public void MemberOfAnExtensionBlockIsReportedAtItsName(string member, string name)
+    {
+        var diagnostic = ContractBinder.Bind(TestSources.Compile("public static class E { extension(int) { " + member + " } }")).Diagnostics.Single();
+        Assert.AreEqual("SEL1009", diagnostic.Id);
+        TestSources.AssertAt(diagnostic, name);
+        StringAssert.Contains(diagnostic.GetMessage(), "a member of an extension block is outside the profile");
+    }
+
     /* Nullable (ADR-20) */
 
     /// <summary>What a condition about <c>a</c> and <c>b</c> says, for no value, a small and a large one.</summary>
