@@ -500,7 +500,7 @@ public static class VerifyPipeline
         }
         var policy = ProofPolicy.Check(o.ProofRoot);
         var proofTree = ProofTreeDigest(o.ProofRoot);
-        var inspected = new Dictionary<string, AssemblyFacts>(StringComparer.Ordinal);
+        var inspected = new ConcurrentDictionary<string, Lazy<AssemblyFacts>>(StringComparer.Ordinal);
 
         // The run itself clears away evidence of rules that no longer exist in the source code
         // (renamed, removed). Only when the required set is derived from the project: there a removal
@@ -515,35 +515,41 @@ public static class VerifyPipeline
         }
 
         var reusable = o.Reuse && tool is not null ? await ReusableAsync(o, inputs, tool, ct).ConfigureAwait(false) : [];
-        foreach (var (rule, profile) in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile))
+        // Every rule has a directory and processes of its own and shares only what is read. An exception ends the run, as it would one by one (ADR-15).
+        await Parallel.ForEachAsync(Announced(), new ParallelOptions { MaxDegreeOfParallelism = Toolchain.Workers(), CancellationToken = ct }, async (required, token) =>
         {
-            if (o.OnlyRules is not null && !o.OnlyRules.Contains(rule.Id))
-            {
-                continue;
-            }
-
+            var (rule, profile) = required;
             var watch = Stopwatch.StartNew();
             var jobDirectory = Path.Combine(directory, rule.Id);
             if (reusable.TryGetValue(rule.Id, out var earlier))
             {
                 earlier = earlier with { Run = o.RunId, FreshProof = false, ProvenIn = earlier.ProvenIn ?? earlier.Run, DurationMs = watch.ElapsedMilliseconds };
-                await File.WriteAllTextAsync(Path.Combine(jobDirectory, "evidence.json"), EvidenceJson.Write(earlier), ct).ConfigureAwait(false);
-                continue;
+                await File.WriteAllTextAsync(Path.Combine(jobDirectory, "evidence.json"), EvidenceJson.Write(earlier), token).ConfigureAwait(false);
+                return;
             }
 
             DeleteJob(jobDirectory);
             Directory.CreateDirectory(jobDirectory);
-            if (o.Format != Formats.MsBuild)
-            {
-                o.Out.WriteLine($"[{rule.Id}] {rule.Title}");
-            }
-
-            var evidence = await RunJobAsync(o, inputs, rule, profile, runner, version, tool, policy, proofTree, inspected, jobDirectory, ct).ConfigureAwait(false);
+            var evidence = await RunJobAsync(o, inputs, rule, profile, runner, version, tool, policy, proofTree, inspected, jobDirectory, token).ConfigureAwait(false);
             evidence = evidence with { DurationMs = watch.ElapsedMilliseconds };
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "evidence.json"), EvidenceJson.Write(evidence), ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "evidence.json"), EvidenceJson.Write(evidence), token).ConfigureAwait(false);
             if (evidence.Subject is not null)
             {
-                await File.WriteAllTextAsync(Path.Combine(jobDirectory, "subject.json"), EvidenceJson.Write(evidence.Subject), ct).ConfigureAwait(false);
+                await File.WriteAllTextAsync(Path.Combine(jobDirectory, "subject.json"), EvidenceJson.Write(evidence.Subject), token).ConfigureAwait(false);
+            }
+        }).ConfigureAwait(false);
+
+        // The rules of the run in the order of the catalog, each named when it is handed out. Only one worker at a time asks for the next.
+        IEnumerable<(CatalogRule Rule, string Profile)> Announced()
+        {
+            foreach (var (rule, profile) in CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Where(r => o.OnlyRules is null || o.OnlyRules.Contains(r.Rule.Id)))
+            {
+                if (o.Format != Formats.MsBuild && !reusable.ContainsKey(rule.Id))
+                {
+                    o.Out.WriteLine($"[{rule.Id}] {rule.Title}");
+                }
+
+                yield return (rule, profile);
             }
         }
 
@@ -564,7 +570,7 @@ public static class VerifyPipeline
 
     private static async Task<JobEvidence> RunJobAsync(VerifyOptions o, Inputs inputs, CatalogRule rule, string profile, LeanRunner runner,
         ToolCall<string> version, ToolIdentity? tool, IReadOnlyList<PolicyViolation> policy, string proofTree,
-        Dictionary<string, AssemblyFacts> inspected, string jobDirectory, CancellationToken ct)
+        ConcurrentDictionary<string, Lazy<AssemblyFacts>> inspected, string jobDirectory, CancellationToken ct)
     {
         var isContract = rule.Statement.Kind == "contract";
         inputs.Contracts.Rules.TryGetValue(rule.Id, out var bound);
@@ -600,18 +606,14 @@ public static class VerifyPipeline
             return Fail(ResultStatus.Error, Codes.TargetNotFound, $"No built DLL was given or found for the assembly '{rule.Target.Assembly}'.");
         }
 
-        if (!inspected.TryGetValue(assemblyPath, out var facts))
+        AssemblyFacts facts;
+        try
         {
-            try
-            {
-                facts = AssemblyInspector.Inspect(assemblyPath);
-            }
-            catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
-            {
-                return Fail(ResultStatus.Error, Codes.TargetNotFound, $"'{assemblyPath}' is not a readable .NET assembly: {e.Message}");
-            }
-
-            inspected[assemblyPath] = facts;
+            facts = inspected.GetOrAdd(assemblyPath, path => new Lazy<AssemblyFacts>(() => AssemblyInspector.Inspect(path))).Value;
+        }
+        catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
+        {
+            return Fail(ResultStatus.Error, Codes.TargetNotFound, $"'{assemblyPath}' is not a readable .NET assembly: {e.Message}");
         }
 
         if (facts.Name != rule.Target.Assembly)
@@ -725,6 +727,7 @@ public static class VerifyPipeline
         }
 
         // Examples and boundary values on the DLL.
+        IReadOnlyList<IReadOnlyList<string>> admitted = [];
         if (o.Probe)
         {
             JobEvidence Broken(string probeError)
@@ -747,6 +750,7 @@ public static class VerifyPipeline
                 var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : n == "System.Boolean" ? "Bool" : n["System.".Length..]).ToList();
                 // The rule says nothing about other inputs, and a loop may never end for them.
                 var candidates = Prober.Candidates(bound, rule.Examples, members: Prober.Members(rule.Target.Signature, facts.Enums), code: CodeConstants.Of(image, Token(resolution.Subject))).Where(c => Prober.InDomain(bound, c)).ToList();
+                admitted = candidates;
                 var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
                 if (outcomes is null)
                 {
@@ -880,7 +884,7 @@ public static class VerifyPipeline
 
         if (o.Hints && verified.Value.Report.Verified && plan.Program is { } proven && !bound!.Throws.Any(t => t.Exception == "System.OverflowException"))
         {
-            var hints = await HintsAsync(o, runner, rule.Id, plan, proven, assemblyPath, bound!.Requires is not null, inputs.Lock.AllowedAxioms, jobDirectory, ct).ConfigureAwait(false);
+            var hints = await HintsAsync(o, runner, rule.Id, plan, proven, assemblyPath, bound!.Requires is not null, inputs.Lock.AllowedAxioms, admitted, jobDirectory, ct).ConfigureAwait(false);
             evidence = evidence with { Hints = hints };
         }
 
@@ -904,7 +908,7 @@ public static class VerifyPipeline
     }
 
     /// <summary>Asks the prover which branches of a proven method no admitted input takes. Only a finished proof of that is reported.</summary>
-    private static async Task<List<Hint>?> HintsAsync(VerifyOptions o, LeanRunner runner, string rule, ProofPlan plan, ProgramImage program, string assembly, bool restricted, IReadOnlyList<string> axioms, string jobDirectory, CancellationToken ct)
+    private static async Task<List<Hint>?> HintsAsync(VerifyOptions o, LeanRunner runner, string rule, ProofPlan plan, ProgramImage program, string assembly, bool restricted, IReadOnlyList<string> axioms, IReadOnlyList<IReadOnlyList<string>> inputs, string jobDirectory, CancellationToken ct)
     {
         var method = program.Methods.First(m => m.Token == program.Entry);
         var places = Hints.Places(assembly, program.Entry);
@@ -916,7 +920,7 @@ public static class VerifyPipeline
             var path = Path.Combine(jobDirectory, "hints.lean");
             try
             {
-                await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, program.Entry, blocks, plan.Fuel, plan.Strategy == ProofPlan.CasesStrategy), ct).ConfigureAwait(false);
+                await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, program.Entry, blocks, plan.Fuel, plan.Strategy == ProofPlan.CasesStrategy, inputs), ct).ConfigureAwait(false);
                 var shown = await runner.ProvenAsync(o.ProofRoot, path, blocks.Select(b => (Hints.Theorem(rule, b), Hints.Statement(rule, program.Entry, b))).ToList(), axioms, ct).ConfigureAwait(false);
                 unreached = blocks.Where((_, i) => shown[i]).ToList();
             }

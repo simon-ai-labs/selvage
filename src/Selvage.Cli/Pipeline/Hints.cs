@@ -116,17 +116,23 @@ public static class Hints
         }
     }
 
-    /// <summary>The proof file of the rule with one question per block in place of the required theorem.</summary>
-    public static string Questions(string hull, string rule, int method, IReadOnlyList<int> offsets, int fuel, bool cases)
+    /// <summary>More inputs than this are not run in the model.</summary>
+    private const int MaxInputs = 256;
+
+    /// <summary>
+    /// The proof file of the rule with one question per block in place of the required theorem. A block that the model reaches with one of the
+    /// inputs is not asked about (<c>sel_never</c>): the answer is known, and the prover would search for it in vain.
+    /// </summary>
+    /// <param name="inputs">Admitted inputs of a rule about values; none for a rule about objects.</param>
+    public static string Questions(string hull, string rule, int method, IReadOnlyList<int> offsets, int fuel, bool cases, IReadOnlyList<IReadOnlyList<string>> inputs)
     {
         ArgumentNullException.ThrowIfNull(hull);
         ArgumentNullException.ThrowIfNull(offsets);
+        ArgumentNullException.ThrowIfNull(inputs);
         var sb = new StringBuilder(hull[..hull.IndexOf("theorem required ", StringComparison.Ordinal)]);
-        foreach (var offset in offsets)
-        {
-            sb.Append(CultureInfo.InvariantCulture, $"theorem unreached{offset} : Selvage.Program.NeverReached contract Extracted.body {method} {offset} := by\n  {(cases ? "sel_unreached_cases" : "sel_unreached")} {fuel}\n");
-        }
-
+        // Taken evenly: the inputs with the constants of the code are the last ones.
+        var tried = inputs.Count <= MaxInputs ? inputs : Enumerable.Range(0, MaxInputs).Select(i => inputs[(int)((long)i * inputs.Count / MaxInputs)]);
+        sb.Append(CultureInfo.InvariantCulture, $"sel_never {method} {fuel} \"{string.Join(';', tried.Select(i => string.Join(' ', i)))}\"{(cases ? " cases" : "")} [{string.Join(", ", offsets)}]\n");
         sb.Append("end ").Append(Space(rule)).Append("\n\n");
         foreach (var offset in offsets)
         {

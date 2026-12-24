@@ -108,6 +108,15 @@ public static partial class Toolchain
     public static int LeanWorkers(int processors, long memoryBytes)
         => (int)Math.Clamp(memoryBytes / (4L << 30), 1, Math.Max(1, processors));
 
+    /// <summary>
+    /// How many rules a run checks at the same time: <c>LEAN_NUM_THREADS</c>, which <see cref="Prepare"/> derives from cores and memory
+    /// unless it is set, at least one and at most one per core.
+    /// </summary>
+    public static int Workers()
+        => int.TryParse(Environment.GetEnvironmentVariable(EnvironmentVariables.LeanNumThreads), NumberStyles.None, CultureInfo.InvariantCulture, out var set)
+            ? Math.Clamp(set, 1, Environment.ProcessorCount)
+            : LeanWorkers(Environment.ProcessorCount, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes);
+
     private static bool OnPath(string tool, IEnumerable<string> path)
     {
         string[] extensions = OperatingSystem.IsWindows() ? [".exe", ".cmd", ".bat"] : [string.Empty];

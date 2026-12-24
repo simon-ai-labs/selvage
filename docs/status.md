@@ -1,7 +1,15 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-23, version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
+As of: 2026-12-24, version `1.0.1`. It is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
+
+**Build time (2026-12-24), in no published version yet:** rules are checked side by side, and the hint `SEL5001` asks only about branches that no tried input
+reaches ([ADR-15](adr/ADR-15-build-time.md)). **The proof library changes:** its imports, and the tactics for the hints; the model, the statements, the lock and
+the axioms are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance
+Selvage.Program.Conformance`, 1368 of 1368 unit tests (822 + 483 + 47, and 16 for `samples/Payments`), 225 of 225 end-to-end tests, coverage of these runs 97.3 % lines
+(7147/7345) and 93.4 % branches (7652/8195), and the acceptance scripts of Invoice, Filing and Refuted. Measured on a machine with four cores, three rules at a
+time, medians of whole builds before and after: 10 rules 18.7 s and 6.7 s, 80 rules 132 s and 36 s, one method with seven independent `if` 104 s and 12 s, one with
+a chain of 16 `if` 29 s and 5.7 s. The rules are the ten methods of `samples/Examples`, repeated. Not run: Windows and the container images. The data sheet states nothing that changed.
 
 **Unsigned numbers, exceptions and loops (issues 25, 44, 45 and 47, 2026-12-23), in no published version yet:** `byte`, `sbyte`, `short`, `ushort`, `uint` and
 `ulong`, division, remainder, shifts and bit operations ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)); `Spec.Throws`, `Spec.Invariant` and `Spec.Decreases`
