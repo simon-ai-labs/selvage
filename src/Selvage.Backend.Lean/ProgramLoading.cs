@@ -31,7 +31,8 @@ public static partial class ProgramExtractor
         public Mention GetByReferenceType(Mention elementType) => Plain(true, parts: [elementType]);
         public Mention GetPointerType(Mention elementType) => Plain(true, parts: [elementType]);
         public Mention GetFunctionPointerType(MethodSignature<Mention> signature) => Plain(true, true);
-        public Mention GetGenericMethodParameter(object? genericContext, int index) => Plain(true, true);
+        // It stands only in the constraints of a generic method here, which are loaded without an argument for it.
+        public Mention GetGenericMethodParameter(object? genericContext, int index) => Plain(false);
         public Mention GetGenericTypeParameter(object? genericContext, int index) => Plain(true, true);
 
         [Verify]
@@ -127,12 +128,21 @@ public static partial class ProgramExtractor
 
             foreach (var needed in type.GetInterfaceImplementations().Select(i => md.GetInterfaceImplementation(i).Interface).Append(type.BaseType).Where(t => !t.IsNil))
             {
-                open.Enqueue(needed.Kind switch
+                open.Enqueue(Mentioned(needed));
+            }
+
+            // The runtime also loads what a generic method asks of its type arguments, and the result of a method that overrides one with a more general result.
+            foreach (var method in type.GetMethods().Select(md.GetMethodDefinition))
+            {
+                foreach (var constraint in method.GetGenericParameters().SelectMany(p => md.GetGenericParameter(p).GetConstraints()).Select(c => md.GetGenericParameterConstraint(c).Type))
                 {
-                    HandleKind.TypeDefinition => new Mention(false, (TypeDefinitionHandle)needed, false, []),
-                    HandleKind.TypeSpecification => md.GetTypeSpecification((TypeSpecificationHandle)needed).DecodeSignature(Mentions, null),
-                    _ => new Mention(false, default, false, []),
-                });
+                    open.Enqueue(Mentioned(constraint));
+                }
+
+                if (method.GetCustomAttributes().Any(a => kinds.IsNamed(md.GetCustomAttribute(a), "System.Runtime.CompilerServices.PreserveBaseOverridesAttribute")))
+                {
+                    open.Enqueue(method.DecodeSignature(Mentions, null).ReturnType);
+                }
             }
 
             // The class of an object in a field is loaded when somebody makes one, the type of a value together with the type that holds it.
@@ -144,9 +154,17 @@ public static partial class ProgramExtractor
             return true;
         }
 
+        private Mention Mentioned(EntityHandle type) => type.Kind switch
+        {
+            HandleKind.TypeDefinition => new Mention(false, (TypeDefinitionHandle)type, false, []),
+            HandleKind.TypeSpecification => md.GetTypeSpecification((TypeSpecificationHandle)type).DecodeSignature(Mentions, null),
+            _ => new Mention(false, default, false, []),
+        };
+
         /// <summary>Whether the runtime accepts the flags of the method (ECMA-335 II.23.1.11); with others it does not load the type. Those of a delegate are its own.</summary>
         private bool IsOrdinary(MethodDefinition method, TypeDefinitionHandle type)
             => kinds.IsDelegate(type) || ((method.ImplAttributes & (MethodImplAttributes.CodeTypeMask | MethodImplAttributes.Unmanaged)) == 0
+                && !((method.ImplAttributes & MethodImplAttributes.InternalCall) != 0 && method.RelativeVirtualAddress != 0)
                 && !(kinds.IsValueType(type) && (method.ImplAttributes & MethodImplAttributes.Synchronized) != 0));
 
         /// <summary>At least as many bytes as a value of the type, or a reference to an object of it, takes.</summary>

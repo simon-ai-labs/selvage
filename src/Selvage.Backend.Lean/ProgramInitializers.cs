@@ -60,7 +60,7 @@ public static partial class ProgramExtractor
                 return "its type has a static constructor in the source, or is not marked beforefieldinit";
             }
 
-            if (field.GetCustomAttributes().Any(a => kinds.IsThreadStatic(md.GetCustomAttribute(a))))
+            if (IsOfOneThread(field))
             {
                 return "every thread has it for itself";
             }
@@ -106,6 +106,8 @@ public static partial class ProgramExtractor
 
             return "it gets neither a constant nor a new object";
         }
+
+        private bool IsOfOneThread(FieldDefinition field) => field.GetCustomAttributes().Any(a => kinds.IsThreadStatic(md.GetCustomAttribute(a)));
 
         private void Constant(int token, FieldDefinition field, string name, ReadOnlySpan<byte> il)
         {

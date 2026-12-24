@@ -1027,6 +1027,9 @@ public sealed class ProgramExtractorTests
         public class Asks { public Asks(Shared s) { } } public class Writes { Shared s; public Writes() { s = null; } } public class Declares { public Shared S; } public class Passes : Asks { public Passes() : base(null) { } }
         public struct Locked { [MethodImpl(MethodImplOptions.Synchronized)] public void X() { } } public class OfLocked { public Locked L; } public class Odd { [MethodImpl(MethodCodeType = MethodCodeType.Runtime)] public extern void X(); }
         [StructLayout(LayoutKind.Sequential, Size = 9999)] public struct Large { }
+        public class Limits1 { void X<U>() where U : Shared { } } public class Limits2 { static void X<U, V>() where U : Pair2, IEquatable<U> where V : U { } } public class Pair2 { }
+        public class Wide1 { public virtual object X() => null; } public class Narrow1 : Wide1 { public override Shared X() => null; } public class Narrow2 : Wide1 { public override Pair2 X() => null; }
+        public record First(int A); public sealed record Second(int A, int B) : First(A);
         public delegate int Of(Mixed m); [StructLayout(LayoutKind.Sequential, Size = 64)] public class Sized { public int V; }
         """;
 
@@ -1060,6 +1063,11 @@ public sealed class ProgramExtractorTests
     [DataRow("static readonly object G = new List<int[,,]>(); static (Pair, long) H;", null, DisplayName = "an array with 3 dimensions and a tuple")]
     [DataRow("static readonly object G = new OfLocked();", "Locked, a type that may not load", DisplayName = "a synchronized method in a struct")]
     [DataRow("static readonly object G = new Odd();", "Odd, a type that may not load", DisplayName = "a method the runtime would have to write")]
+    [DataRow("static readonly object G = new Limits1();", "Shared, a type that may not load", DisplayName = "a constraint of a generic method")]
+    [DataRow("static void X<U>() where U : List<Mixed> { }", "Mixed, a type that may not load", DisplayName = "a constraint in the class of the field")]
+    [DataRow("static readonly object G = new Limits2();", null, DisplayName = "a constraint that names the parameters")]
+    [DataRow("static readonly object G = new Narrow1();", "Shared, a type that may not load", DisplayName = "a covariant result")]
+    [DataRow("static readonly object G = new Narrow2(); static readonly First H = new Second(1, 2);", null, DisplayName = "covariant results that load")]
     [DataRow("static Mixed G;", "Mixed, a type that may not load", DisplayName = "in a static field nobody sets")]
     [DataRow("static Huge? G;", "its type needs a type that may be too large to load", DisplayName = "in a nullable static field")]
     [DataRow("static readonly object G = new Ends();", "Ends has a finalizer, which runs at some time", DisplayName = "a finalizer")]
@@ -1107,6 +1115,18 @@ public sealed class ProgramExtractorTests
         {
             StringAssert.Contains(unsupported, reason);
         }
+    }
+
+    /// <summary>All lambdas without captured variables of a class stand in one class of the compiler; one can keep it from loading.</summary>
+    [TestMethod]
+    [DataRow("MethodImplOptions.InternalCall", false)]
+    [DataRow("MethodImplOptions.Unmanaged", false)]
+    [DataRow("MethodImplOptions.NoInlining", true)]
+    public void AnotherLambdaCanSpoilTheClassOfALambda(string option, bool accepted)
+    {
+        var image = Compile($"public static int M(int a) {{ Func<int, int> f = x => x + 1; return f(a); }} static object Z() {{ Func<int> g = [MethodImpl({option})] () => 7; return g; }}", Layouts);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
     }
 
     /// <summary>.NET hands out the fields in which C# keeps delegates as well; their names are known.</summary>
