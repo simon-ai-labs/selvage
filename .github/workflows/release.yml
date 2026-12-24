@@ -37,9 +37,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: 10.0.x
-      - run: dotnet test tests/Selvage.Tests -c Release
-      - run: dotnet test tests/Selvage.Frontend.Tests -c Release
+          dotnet-version: 11.0.x
+      - run: dotnet test tests/Selvage.Tests -c Debug
+      - run: dotnet test tests/Selvage.Frontend.Tests -c Debug
       - name: Build the release files
         run: bash eng/release/pack.sh "$GITHUB_REF_NAME"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

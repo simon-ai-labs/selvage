@@ -1,0 +1,26 @@
+<Project>
+  <!--
+    Selvage proves its own decisions with the published Selvage.Build (docs/adr/ADR-16-self-verification.md). The verifier is a
+    release from nuget.org and never the code of this checkout, so a defect introduced here cannot approve itself.
+    packages.lock.json holds the digest of that package: a package of the same version built from this checkout is refused by the restore.
+    A Release build proves the rules; a Debug build proves nothing and needs neither Lean nor a network.
+  -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- Not the library in proofs/: that is the one of this checkout, and the released verifier brings its own. -->
+    <SelvageProofs>$(ArtifactsPath)/self-verification/$(MSBuildProjectName)/proofs</SelvageProofs>
+    <SelvageOutput>$(ArtifactsPath)/self-verification/$(MSBuildProjectName)/evidence</SelvageOutput>
+    <!-- One build of the solution would otherwise prove the same bytes again for every project that references them (ADR-09). -->
+    <SelvageReuseProofs>true</SelvageReuseProofs>
+    <!-- The source of the skill is pack/skills; a copy in this repository would drift from it. -->
+    <SelvageSkill>false</SelvageSkill>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Selvage.Build" PrivateAssets="all" />
+  </ItemGroup>
+  <!-- 'selvage init' of 1.0.1 writes a package definition that Lean refuses for an assembly named Selvage.*: it names the library twice (issue 76).
+       It keeps one that is there, so the definition of proofs/ goes first. To be removed with the first release that contains the correction. -->
+  <Target Name="_SelfVerificationPackage" BeforeTargets="_SelvageCompareLibrary" Condition="!Exists('$(SelvageProofs)/lakefile.toml')">
+    <Copy SourceFiles="$(RepoRoot)proofs/lakefile.toml" DestinationFolder="$(SelvageProofs)" />
+  </Target>
+</Project>

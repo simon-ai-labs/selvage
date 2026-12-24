@@ -422,8 +422,7 @@ namespace Selvage.Frontend.Binding
                 int Number(string key) => transition.NamedArguments.Where(a => a.Key == key).Select(a => a.Value.Value as int? ?? 0).FirstOrDefault();
                 (states, actions, initial) = (Number("StateCount"), Number("ActionCount"), Number("InitialState"));
                 if (!method.IsStatic || method.Parameters.Length != 2 || method.Parameters.Any(p => p.Type.SpecialType != SpecialType.System_Int32)
-                    || method.ReturnType.SpecialType != SpecialType.System_Int32 || states < 1 || states > 64 || actions < 1 || actions > 64
-                    || initial < 0 || initial >= states)
+                    || method.ReturnType.SpecialType != SpecialType.System_Int32 || !IrTyping.IsWorkflow(states, actions, initial))
                 {
                     report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, location, method.Name,
                         "[Transition] expects int Method(int state, int action), 1 to 64 states and actions and an initial state within the bounds"));

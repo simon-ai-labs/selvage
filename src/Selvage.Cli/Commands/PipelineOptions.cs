@@ -49,7 +49,7 @@ public static class PipelineOptions
         => text is Formats.Text or Formats.MsBuild ? text : throw new ArgumentException($"--format expects {Formats.Text} or {Formats.MsBuild}: '{text}'.");
 
     private static int Seconds(string text)
-        => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && seconds is >= 1 and <= MaxTimeoutSeconds
+        => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && RunDecisions.IsTimeout(seconds)
             ? seconds
             : throw new ArgumentException($"--timeout expects whole seconds from 1 to {MaxTimeoutSeconds}: '{text}'.");
 }

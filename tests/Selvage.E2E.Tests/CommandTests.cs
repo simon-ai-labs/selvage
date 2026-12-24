@@ -312,6 +312,21 @@ public sealed class InitTests
     }
 
     [TestMethod]
+    [DataRow("Selvage.Evidence")]
+    [DataRow("selvage")]
+    public async Task InitNamesTheLibraryOnceForAnAssemblyWithTheNameOfTheLibrary(string name)
+    {
+        var proofs = Path.Combine(E2E.NewDirectory("init-own-name"), "proofs");
+
+        var run = await Cli.RunAsync("init", "--proofs", proofs, "--name", name, "--lock", E2E.LockPath, "--library", E2E.NewLibrary());
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        var lakefile = File.ReadAllText(Path.Combine(proofs, "lakefile.toml"));
+        Assert.HasCount(2, lakefile.Split("[[lean_lib]]"), lakefile);
+        StringAssert.Contains(lakefile, "name = \"Selvage\"\n");
+    }
+
+    [TestMethod]
     public async Task InitTakesOnlyTheLibraryFromADirectoryUsedForDevelopment()
     {
         var library = E2E.NewLibrary();

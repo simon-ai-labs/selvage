@@ -1,4 +1,4 @@
-# Verifier for Selvage (Linux x64): .NET SDK 10 and 11 and elan with the Lean toolchain of the
+# Verifier for Selvage (Linux x64): .NET SDK 11 and elan with the Lean toolchain of the
 # proof package. Nothing else is needed to verify.
 #
 #   docker build -f eng/docker/Dockerfile.verifier -t selvage-verifier .
@@ -23,7 +23,6 @@ RUN apt-get update \
 
 RUN curl -sSfL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
  && bash /tmp/dotnet-install.sh --version "$DOTNET_SDK" --install-dir /opt/dotnet \
- && bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /opt/dotnet \
  && rm /tmp/dotnet-install.sh
 
 RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh \

@@ -107,7 +107,7 @@ namespace Selvage.Frontend.Emit
                     : "." + scalar.ToString().ToLowerInvariant();
             // At a loop the arguments of the call are followed by the parameters and the local variables as they are there.
             var slots = (IReadOnlyList<int>)new int[0];
-            int Root(int root) => root >= IrLoop.Local ? 2 * rule.Target.Arguments.Count + slots[root - IrLoop.Local] : root >= IrLoop.Current ? rule.Target.Arguments.Count + root - IrLoop.Current : root;
+            int Root(int root) => root >= IrLoop.Local ? 2 * rule.Target.Arguments.Count + slots[root - IrLoop.Local] : IrTyping.Position(root, rule.Target.Arguments.Count);
             string Place(IrPlace p) => "⟨" + (p.Root == IrPlace.ResultRoot ? ".result" : ".arg " + Root(p.Root).ToString(System.Globalization.CultureInfo.InvariantCulture))
                 + ", [" + string.Join(", ", p.Fields.Select(fieldToken)) + "], " + (p.Old ? "true" : "false") + "⟩";
             string Observation(IrObservation o)

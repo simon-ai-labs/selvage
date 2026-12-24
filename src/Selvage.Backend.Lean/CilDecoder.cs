@@ -139,15 +139,15 @@ public static class CilDecoder
         }
 
         var header = body[0];
-        if ((header & 3) == 2)
+        if (MethodFormat.IsTiny(header))
         {
-            var size = header >> 2;
+            var size = MethodFormat.TinyCode(header);
             return body.Length - 1 == size
                 ? DecodeCode(body[1..], 8)
                 : new CilDecoding(null, $"The tiny header names {size} bytes of code, the body has {body.Length - 1}.");
         }
 
-        if ((header & 3) != 3)
+        if (!MethodFormat.IsFat(header))
         {
             return new CilDecoding(null, "The method header is neither tiny nor fat.");
         }
@@ -157,13 +157,12 @@ public static class CilDecoder
             return new CilDecoding(null, "The fat method header is incomplete.");
         }
 
-        var flags = header | ((body[1] & 0x0F) << 8);
-        if (body[1] >> 4 != 3)
+        if (MethodFormat.HeaderSize(body[1]) != MethodFormat.FatHeader)
         {
             return new CilDecoding(null, "The fat method header does not have the size of three words.");
         }
 
-        if ((flags & 0x0C) != 0)
+        if (MethodFormat.HasSections(header))
         {
             return new CilDecoding(null, "The method has further sections (exception handlers); they are outside the profile.");
         }
@@ -192,14 +191,8 @@ public static class CilDecoder
                 return new CilDecoding(null, $"The opcode 0x{value:X2} at IL offset {offset} is outside the profile.");
             }
 
-            var start = offset + (value > 0xFF ? 2 : 1);
-            var width = entry.Operand switch
-            {
-                CilOperand.None => 0,
-                CilOperand.Int8 or CilOperand.UInt8 or CilOperand.ShortBranch => 1,
-                CilOperand.Int32 or CilOperand.LongBranch => 4,
-                _ => 8,
-            };
+            var start = offset + MethodFormat.OpcodeSize(value);
+            var width = MethodFormat.Width(entry.Operand);
             if (start + width > il.Length)
             {
                 return new CilDecoding(null, $"The operand of '{entry.Name}' at IL offset {offset} is cut off.");
@@ -217,7 +210,7 @@ public static class CilDecoder
                 CilOperand.ShortBranch => next + (sbyte)operand[0],
                 _ => next + (long)(int)ReadUInt32(operand),
             };
-            if (entry.Operand is CilOperand.ShortBranch or CilOperand.LongBranch && argument < 0)
+            if (MethodFormat.JumpsOut(entry.Operand, argument))
             {
                 return new CilDecoding(null, $"The branch at IL offset {offset} jumps before the start of the method.");
             }

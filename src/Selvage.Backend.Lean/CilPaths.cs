@@ -67,12 +67,7 @@ public static class CilPaths
     /// <summary>Where the instruction continues and with which stack (the last value is on top), or why it is invalid here.</summary>
     private static ((long Offset, CilWidth[] Stack)[]? After, string? Reason) Follow(CilInstruction i, CilWidth[] stack, IReadOnlyList<CilWidth> parameters, CilWidth returns)
     {
-        var takes = i.Op switch
-        {
-            CilOp.Nop or CilOp.Ldarg or CilOp.LdcI4 or CilOp.LdcI8 or CilOp.Br => 0,
-            CilOp.Dup or CilOp.Pop or CilOp.ConvI8 or CilOp.Brfalse or CilOp.Brtrue or CilOp.Ret => 1,
-            _ => 2,
-        };
+        var takes = MethodFormat.Takes(i.Op);
         if (stack.Length < takes)
         {
             return (null, "the instruction finds too few values on the stack");

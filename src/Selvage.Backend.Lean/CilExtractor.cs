@@ -21,7 +21,7 @@ public static class CilExtractor
     {
         ArgumentNullException.ThrowIfNull(image);
         var sha = Convert.ToHexStringLower(SHA256.HashData(image));
-        if (methodToken >> 24 != 0x06 || (methodToken & 0xFFFFFF) == 0)
+        if (!MethodFormat.IsMethodToken(methodToken))
         {
             return (null, $"0x{methodToken:X8} is not the token of a method definition.");
         }
@@ -71,8 +71,7 @@ public static class CilExtractor
     /// </summary>
     internal static bool RunsOnlyItsIl(MethodDefinition method)
     {
-        const MethodImplAttributes harmless = MethodImplAttributes.NoInlining | MethodImplAttributes.NoOptimization | MethodImplAttributes.AggressiveInlining | MethodImplAttributes.AggressiveOptimization;
-        return (method.ImplAttributes & ~harmless) == 0 && (method.Attributes & MethodAttributes.PinvokeImpl) == 0;
+        return MethodFormat.RunsOnlyItsIl((int)method.ImplAttributes, (int)method.Attributes);
     }
 
     /// <summary>
@@ -110,17 +109,17 @@ public static class CilExtractor
 
         var header = reader.ReadByte();
         int length;
-        if ((header & 3) == 2)
+        if (MethodFormat.IsTiny(header))
         {
-            length = 1 + (header >> 2);
+            length = 1 + MethodFormat.TinyCode(header);
         }
-        else if ((header & 3) == 3 && reader.Length >= 12)
+        else if (MethodFormat.IsFat(header) && reader.Length >= MethodFormat.FatHeader)
         {
             var second = reader.ReadByte();
             reader.ReadUInt16();
             var codeSize = reader.ReadUInt32();
-            var headerSize = (second >> 4) * 4;
-            if (headerSize < 12 || codeSize > int.MaxValue - headerSize)
+            var headerSize = MethodFormat.HeaderSize(second);
+            if (headerSize < MethodFormat.FatHeader || codeSize > int.MaxValue - headerSize)
             {
                 return null;
             }

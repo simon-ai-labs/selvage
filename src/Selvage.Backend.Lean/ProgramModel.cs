@@ -37,10 +37,10 @@ public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, Pro
     public static ProgramKind? Integer(string? clrName)
         => Enum.TryParse<ProgramShape>(clrName?.Replace("System.", "", StringComparison.Ordinal), out var shape) && new ProgramKind(shape).IsInteger ? new ProgramKind(shape) : null;
 
-    public bool IsInteger => Shape is ProgramShape.Int32 or ProgramShape.Int64 or (>= ProgramShape.SByte and <= ProgramShape.UInt64);
+    public bool IsInteger => MethodFormat.IsInteger(Shape);
 
     /// <summary>Whether the value takes 64 bits.</summary>
-    public bool IsWide => Shape is ProgramShape.Int64 or ProgramShape.UInt64;
+    public bool IsWide => MethodFormat.IsWide(Shape);
     public static ProgramKind Other => new(ProgramShape.Other);
 
     /// <summary>A reference to an object of any class.</summary>
@@ -106,7 +106,7 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
     public string? Exception { get; init; }
 
     /// <summary>Whether the method is known by its types alone. It is admitted only where nothing but a throw can follow.</summary>
-    public bool OnlyBeforeThrow => Kind is ExternalKind.Opaque or ExternalKind.Exception;
+    public bool OnlyBeforeThrow => MethodFormat.OnlyBeforeThrow(Kind);
 }
 
 /// <summary>A static field in which the C# compiler keeps a delegate (<see cref="Method"/>) or the object it is called on (<see cref="Class"/>).</summary>

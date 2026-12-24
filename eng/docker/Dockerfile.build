@@ -6,7 +6,7 @@
 #
 #   1 check tools   2 compile C#   3 bind rules   4 check proofs   5 release
 #
-# Included: .NET SDK 10 and 11, Lean (elan), the Selvage CLI, the SDK package
+# Included: .NET SDK 11, Lean (elan), the Selvage CLI, the SDK package
 # Selvage.Sdk and the Lean library as source.
 # The verifier executes the DLL under verification in the probe process: build third-party
 # code in the container only without credentials.
@@ -28,7 +28,6 @@ RUN apt-get update \
 
 RUN curl -sSfL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
  && bash /tmp/dotnet-install.sh --version "$DOTNET_SDK" --install-dir /opt/dotnet \
- && bash /tmp/dotnet-install.sh --channel 10.0 --install-dir /opt/dotnet \
  && rm /tmp/dotnet-install.sh
 
 RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh \

@@ -313,6 +313,13 @@ Observations such as examples and the counterexample search can refute a rule bu
 5. Record the required rules with `selvage approve`, as soon as the first ones are proven.
 6. Confirm with `selvage accept`, and compare the shipped assembly with `selvage check --delivered`.
 
+## Selvage on itself
+
+Selvage uses the published `Selvage.Build` `1.0.1` on its own code: a Release build of the command-line tool proves 54 rules about its decisions, such as
+the exit codes, the condition for a release and the typing rules of contracts. Most methods are outside what Selvage can prove, among them
+everything that works with strings, structs or exception handlers. What is covered and what is not is in
+[ADR-16](docs/adr/ADR-16-self-verification.md).
+
 ## Repository layout
 
 | Path | Content |
