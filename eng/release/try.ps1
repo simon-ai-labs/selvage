@@ -94,7 +94,9 @@ foreach ($project in 'FromPackage', 'FromTemplate') {
   $source = Get-Content $project\Amounts.cs -Raw
   if (-not $source.Contains($body)) { throw 'The template no longer contains the method body this script breaks.' }
   Set-Content $project\Amounts.cs $source.Replace($body, 'return checked(total - paid);')
-  dotnet build $project -c Release | Tee-Object -Variable refuted
+  # This build must fail. Its output is shown indented, so that GitHub does not mark the expected errors as errors of
+  # the run: the problem matcher of setup-dotnet takes only lines that start without a space. The check reads the original.
+  dotnet build $project -c Release | Tee-Object -Variable refuted | ForEach-Object { "  $_" }
   if ($LASTEXITCODE -eq 0 -or -not ($refuted -match 'Amounts\.cs\(\d+,\d+\): error SEL2001: .*Input \(total = ')) {
     throw "The defect in $project was not refuted with concrete inputs."
   }
