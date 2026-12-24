@@ -214,11 +214,16 @@ public enum ExternalKind
     SequenceEqual,
     ReverseInts,
     IteratorEqual,
+
     /// <summary>The constructor of an exception of .NET (<see cref="ProgramExternal.Exception"/>) that takes references only.</summary>
     Exception,
 
     /// <summary>Any other method outside the assembly. It is known by its types only and is never run by the model.</summary>
     Opaque,
+
+    /// <summary><c>Monitor.Enter</c> with the variable that says whether it was entered, and <c>Monitor.Exit</c> (ADR-27).</summary>
+    MonitorEnter,
+    MonitorExit,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
@@ -242,6 +247,12 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
 {
     /// <summary>The strings the program names, under the numbers that stand for them (ADR-21).</summary>
     public IReadOnlyDictionary<long, string> Texts { get; init; } = new Dictionary<long, string>();
+
+    /// <summary>The types a <c>catch</c> names, and the exceptions of the model each of them catches (ADR-26).</summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<string>> Caught { get; init; } = new Dictionary<int, IReadOnlyList<string>>();
+
+    /// <summary>Whether a method of the program has a <c>catch</c>.</summary>
+    public bool HasCatch => Caught.Count > 0;
 
     /// <summary>Whether the image describes strings.</summary>
     public bool HasTexts { get; } = Classes.Any(c => c.Token == ProgramStrings.Class);
@@ -311,12 +322,18 @@ public enum ProgramOp
     Ldflda,
     Initobj,
 
-    /// <summary>The ends of a <c>try</c> and of its <c>finally</c>. <see cref="ProgramRegions"/> replaces them; none is left in a program.</summary>
+    /// <summary>The end of a <c>try</c> or a <c>catch</c>, and that of a <c>finally</c>.</summary>
     Leave,
     Endfinally,
 
     /// <summary>Makes a struct on the stack the address on which its method is called. It is in no assembly; <see cref="ProgramAddresses"/> puts it there.</summary>
     AsThis,
+
+    /// <summary><c>throw;</c> in a <c>catch</c>.</summary>
+    Rethrow,
+
+    /// <summary>Throws the exception for an argument that is null. It is in no assembly; <see cref="ProgramRegions.Locks"/> puts it there.</summary>
+    ThrowNull,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>
@@ -324,6 +341,6 @@ public sealed record ProgramInstruction(int Offset, ProgramOp Op, CilOp Core, lo
 
 public sealed record ProgramCode(int MaxStack, IReadOnlyList<ProgramInstruction> Instructions)
 {
-    /// <summary>The protected regions, none of which lies in another.</summary>
+    /// <summary>The protected regions, an inner one before the one around it.</summary>
     public IReadOnlyList<ProgramRegion> Regions { get; init; } = [];
 }

@@ -132,7 +132,7 @@ private partial def limits (e : Lean.Expr) (t : Lean.Expr) (found : Array Int) :
     if a == t then add a b else add b a
   | _ => found
 
-private def byOmega (type : Lean.Expr) : TacticM (Option Lean.Expr) := do
+def byOmega (type : Lean.Expr) : TacticM (Option Lean.Expr) := do
   let state ← saveState
   let goal ← mkFreshExprMVar type
   try

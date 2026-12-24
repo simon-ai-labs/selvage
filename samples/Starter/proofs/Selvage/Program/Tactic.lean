@@ -334,6 +334,8 @@ instance : FromData External := ⟨fun
   | .node ``External.reverseInts _ => some .reverseInts
   | .node ``External.iteratorEqual _ => some .iteratorEqual
   | .node ``External.sequenceEqual _ => some .sequenceEqual
+  | .node ``External.monitorEnter _ => some .monitorEnter
+  | .node ``External.monitorExit _ => some .monitorExit
   | .node ``External.opaque [p, r] => return .opaque (← get p) (← get r)
   | _ => none⟩
 instance : FromData Static := ⟨fun
@@ -341,7 +343,7 @@ instance : FromData Static := ⟨fun
   | .node ``Static.instance [c] => return .instance (← get c)
   | _ => none⟩
 instance : FromData Image := ⟨fun
-  | .node ``Image.mk [e, m, x, f, c, o, s, a, t, v] => return ⟨← get e, ← get m, ← get x, ← get f, ← get c, ← get o, ← get s, ← get a, ← get t, ← get v⟩
+  | .node ``Image.mk [e, m, x, f, c, o, s, a, t, v, h] => return ⟨← get e, ← get m, ← get x, ← get f, ← get c, ← get o, ← get s, ← get a, ← get t, ← get v, ← get h⟩
   | _ => none⟩
 
 instance : FromData Ty := ⟨fun
@@ -416,6 +418,7 @@ deriving instance ToExpr for Kind
 deriving instance ToExpr for UCond
 deriving instance ToExpr for Exn
 deriving instance ToExpr for Region
+deriving instance ToExpr for Pending
 deriving instance ToExpr for Address
 deriving instance ToExpr for Instr
 deriving instance ToExpr for Field
@@ -610,6 +613,39 @@ macro "sel_split" : tactic => `(tactic| (
   try sel_unknowns
   sel_paths))
 
+/-- Fewer comparisons than this in one goal are left to `omega` together. -/
+private def manyComparisons := 6
+
+/-- Decides the comparisons of a goal one by one, by what the path says, and removes the choices they stand in. `omega` alone would go
+    through the combinations of them. Fails if there are only a few or none can be decided. -/
+elab "sel_decided" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let target ← instantiateMVars (← goal.getType)
+  let found ← IO.mkRef (#[] : Array Lean.Expr)
+  target.forEach fun e => do
+    let compares := match e.getAppFnArgs with
+      | (``Eq, #[.const ``Int _, _, _]) | (``LE.le, #[.const ``Int _, _, _, _]) | (``LT.lt, #[.const ``Int _, _, _, _]) => true
+      | _ => false
+    if compares && !e.hasLooseBVars && (e.find? (·.isConstOf ``ite)).isNone then
+      found.modify fun all => if all.contains e then all else all.push e
+  let comparisons ← found.get
+  if comparisons.size < manyComparisons then throwError "only a few comparisons"
+  let mut facts : SimpTheorems := {}
+  for law in [``ite_true, ``ite_false, ``true_and, ``and_true, ``false_and, ``and_false, ``true_or, ``or_true, ``false_or, ``or_false,
+      ``not_true_eq_false, ``not_false_eq_true, ``eq_self] do
+    facts ← facts.addConst law
+  let mut decided := 0
+  for c in comparisons do
+    if let some proof := ← do match ← byOmega (mkNot c) with
+        | some no => pure (some no)
+        | none => byOmega c then
+      facts ← facts.add (.other (.num `decided decided)) #[] proof
+      decided := decided + 1
+  if decided = 0 then throwError "nothing is decided"
+  let context ← Simp.mkContext (simpTheorems := #[facts]) (congrTheorems := ← getSimpCongrTheorems)
+  let (left, _) ← simpTarget goal context
+  replaceMainGoal left.toList
+
 /-- One path, by what is known about its products, quotients and common digits. -/
 macro "sel_by_facts" : tactic => `(tactic| (
   apply Classical.byContradiction
@@ -662,6 +698,7 @@ macro "sel_harder" : tactic => `(tactic| (
 /-- Decides every path it can; the others stay as open goals. -/
 macro "sel_terms" : tactic => `(tactic| (
   sel_split
+  all_goals try sel_decided
   all_goals try omega
   all_goals first
     | sel_harder
@@ -670,6 +707,7 @@ macro "sel_terms" : tactic => `(tactic| (
 /-- The same for a question where one open path is already the answer: it fails at the first one and does not look at the others. -/
 macro "sel_all_terms" : tactic => `(tactic| (
   sel_split
+  all_goals try sel_decided
   first
     | (all_goals first
         | omega

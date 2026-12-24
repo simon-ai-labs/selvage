@@ -110,12 +110,13 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0xD7 :: r => some (.num .addOvfUn, off + 1, r)
   | 0xD9 :: r => some (.num .mulOvfUn, off + 1, r)
   | 0xDB :: r => some (.num .subOvfUn, off + 1, r)
-  | 0xDC :: r => some (.address .endfinally, off + 1, r)
-  | 0xDD :: b0 :: b1 :: b2 :: b3 :: r => (Cil.jump (off + 5) (Cil.int32LE [b0, b1, b2, b3])).map fun t => (.address (.leave t), off + 5, r)
-  | 0xDE :: b0 :: r => (Cil.jump (off + 2) (Cil.int8 b0)).map fun t => (.address (.leave t), off + 2, r)
+  | 0xDC :: r => some (.endfinally, off + 1, r)
+  | 0xDD :: b0 :: b1 :: b2 :: b3 :: r => (Cil.jump (off + 5) (Cil.int32LE [b0, b1, b2, b3])).map fun t => (.leave t, off + 5, r)
+  | 0xDE :: b0 :: r => (Cil.jump (off + 2) (Cil.int8 b0)).map fun t => (.leave t, off + 2, r)
   | 0xFE :: 0x03 :: r => some (.flagUn .gt, off + 2, r)
   | 0xFE :: 0x05 :: r => some (.flagUn .lt, off + 2, r)
   | 0xFE :: 0x06 :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldftn (off + 6) b0 b1 b2 b3 r
+  | 0xFE :: 0x1A :: r => some (.rethrow, off + 2, r)
   | 0xFE :: 0x15 :: b0 :: b1 :: b2 :: b3 :: r => withToken (.address ∘ .init) (off + 6) b0 b1 b2 b3 r
   | bytes => (Cil.decodeOne off bytes).map fun (i, next, rest) => (.core i, next, rest)
 
@@ -127,21 +128,22 @@ def decodeCode : Nat → Nat → List Nat → Option (List (Nat × Instr × Nat)
     let tail ← decodeCode fuel next rest
     pure ((off, i, next) :: tail)
 
-/-- One clause of the table of protected regions (ECMA-335 II.25.4.6): a `finally` directly behind its `try`; everything else is outside the profile. -/
-def region (flags start size handler length : Nat) : Option Region :=
-  if flags = 2 ∧ start + size = handler ∧ 0 < size ∧ 0 < length then some ⟨start, handler, handler + length⟩ else none
+/-- One clause of the table of protected regions (ECMA-335 II.25.4.6): a `catch` or a `finally`; a filter and a fault handler are outside the profile. -/
+def region (flags start size handler length type : Nat) : Option Region :=
+  if flags = 0 then some ⟨start, start + size, handler, handler + length, some type⟩
+  else if flags = 2 then some ⟨start, start + size, handler, handler + length, none⟩ else none
 
 def smallClauses : List Nat → Option (List Region)
   | [] => some []
-  | f0 :: f1 :: s0 :: s1 :: n :: h0 :: h1 :: l :: _ :: _ :: _ :: _ :: rest => do
-    let r ← region (uLE [f0, f1]) (uLE [s0, s1]) n (uLE [h0, h1]) l
+  | f0 :: f1 :: s0 :: s1 :: n :: h0 :: h1 :: l :: t0 :: t1 :: t2 :: t3 :: rest => do
+    let r ← region (uLE [f0, f1]) (uLE [s0, s1]) n (uLE [h0, h1]) l (uLE [t0, t1, t2, t3])
     pure (r :: (← smallClauses rest))
   | _ => none
 
 def fatClauses : List Nat → Option (List Region)
   | [] => some []
-  | f0 :: f1 :: f2 :: f3 :: s0 :: s1 :: s2 :: s3 :: n0 :: n1 :: n2 :: n3 :: h0 :: h1 :: h2 :: h3 :: l0 :: l1 :: l2 :: l3 :: _ :: _ :: _ :: _ :: rest => do
-    let r ← region (uLE [f0, f1, f2, f3]) (uLE [s0, s1, s2, s3]) (uLE [n0, n1, n2, n3]) (uLE [h0, h1, h2, h3]) (uLE [l0, l1, l2, l3])
+  | f0 :: f1 :: f2 :: f3 :: s0 :: s1 :: s2 :: s3 :: n0 :: n1 :: n2 :: n3 :: h0 :: h1 :: h2 :: h3 :: l0 :: l1 :: l2 :: l3 :: t0 :: t1 :: t2 :: t3 :: rest => do
+    let r ← region (uLE [f0, f1, f2, f3]) (uLE [s0, s1, s2, s3]) (uLE [n0, n1, n2, n3]) (uLE [h0, h1, h2, h3]) (uLE [l0, l1, l2, l3]) (uLE [t0, t1, t2, t3])
     pure (r :: (← fatClauses rest))
   | _ => none
 
@@ -159,7 +161,7 @@ def decode (localsToken : Nat) (locals : List Kind) (body : List Nat) : Option C
     match body with
     | h :: code =>
       if h % 4 = 2 then
-        if code.length = h / 4 ∧ localsToken = 0 ∧ locals = [] then (decodeCode code.length 0 code).map fun c => ⟨8, c, []⟩ else none
+        if code.length = h / 4 ∧ localsToken = 0 ∧ locals = [] then (decodeCode code.length 0 code).map fun c => ⟨8, c, [], none⟩ else none
       else if h % 4 = 3 then
         match code with
         | f1 :: s0 :: s1 :: c0 :: c1 :: c2 :: c3 :: t0 :: t1 :: t2 :: t3 :: il =>
@@ -168,10 +170,10 @@ def decode (localsToken : Nat) (locals : List Kind) (body : List Nat) : Option C
               ∧ (localsToken = 0 → locals = []) ∧ (locals = [] ∨ (flags / 16) % 2 = 1) then
             let size := uLE [c0, c1, c2, c3]
             if (flags / 8) % 2 = 0 then
-              if il.length = size then (decodeCode size 0 il).map fun c => ⟨uLE [s0, s1], c, []⟩ else none
+              if il.length = size then (decodeCode size 0 il).map fun c => ⟨uLE [s0, s1], c, [], none⟩ else none
             else do
               let c ← decodeCode size 0 (il.take size)
-              pure ⟨uLE [s0, s1], c, ← sections size (il.drop size)⟩
+              pure ⟨uLE [s0, s1], c, ← sections size (il.drop size), none⟩
           else none
         | _ => none
       else none
@@ -188,13 +190,13 @@ value in it as long as nothing is stored: `Program.valid` refuses a store to the
 
 /-- The offsets to which an instruction jumps. -/
 def Instr.targets : Instr → List Nat
-  | .core (.br t) | .core (.brfalse t) | .core (.brtrue t) | .core (.bcmp _ t) | .bcmpUn _ t => [t]
+  | .core (.br t) | .core (.brfalse t) | .core (.brtrue t) | .core (.bcmp _ t) | .bcmpUn _ t | .leave t => [t]
   | .switch ts => ts
   | _ => []
 
 /-- What can stand between the address of a new value and the call of its constructor: no jump, no end and no other new value. -/
 def Instr.goesOn : Instr → Bool
-  | .core .ret | .throw | .address (.loc _) | .address (.init _) => false
+  | .core .ret | .throw | .endfinally | .rethrow | .address (.loc _) | .address (.init _) => false
   | i => i.targets == []
 
 /-- The value the variable has where the address was asked for. -/
@@ -202,13 +204,13 @@ def Address.value : Address → Option Instr
   | .arg n => some (.core (.ldarg n))
   | .loc n => some (.ldloc n)
   | .field t => some (.ldfld t)
-  | .init _ | .leave _ | .endfinally => none
+  | .init _ => none
 
 /-- A number for each variable of a method: even for the local ones, odd for the parameters. -/
 def Address.slot : Address → Nat
   | .arg n => 2 * n + 1
   | .loc n => 2 * n
-  | .field _ | .init _ | .leave _ | .endfinally => 0
+  | .field _ | .init _ => 0
 
 /-- The token of the constructor that stands for `initobj`: the same row in a table that metadata does not have. Its body does nothing. -/
 def zeroOf (type : Nat) : Nat := type + 0x78000000
@@ -337,78 +339,90 @@ def markConstants (i : Image) (code : List (Nat × Instr × Nat)) : List (Nat ×
     | (o, .ldsfld t, n) => (o, if (i.method t).isSome then .call t else .ldsfld t, n)
     | e => e
 
-/-! ## `finally` (ADR-24)
+/-! ## Protected regions (ADR-26)
 
-Without an exception a `finally` runs when `leave` leaves the `try`, and then the code goes on where `leave` points. With one place to go on this is a jump into the
-`finally` and one out of it. With an exception the run ends in the model at once. In truth the `finally` runs before; it changes nothing about the
-end if it can neither throw nor run forever, and what it does to the heap no statement about an exception mentions. So it may only do what `quiet` lets through. -/
-
-/-- The offsets an instruction can jump to. -/
-def jumps : Instr → List Nat
-  | .address (.leave t) => [t]
-  | i => i.targets
+`run` follows an exception to its handler and `leave` through every `finally`. That is what the runtime does if the regions are as ECMA-335 III.1.7.5 and
+I.12.4.2 ask for; `tidy` checks what the model relies on. -/
 
 /-- Whether the instruction never goes on with the next one. -/
 def endsBlock : Instr → Bool
-  | .core (.br _) | .throw | .address (.leave _) | .address .endfinally => true
+  | .core (.br _) | .throw | .leave _ | .endfinally | .rethrow => true
   | _ => false
 
-/-- Whether a straight piece of code cannot throw. The stack holds which values are known to be an object: only `this`, where `self` says that it is one. -/
-def quiet (self : Bool) : List Instr → List Bool → Bool
-  | [.address .endfinally], _ => true
-  | .core .nop :: r, s => quiet self r s
-  | .core (.ldarg n) :: r, s => quiet self r ((self && n == 0) :: s)
-  | .core (.ldcI4 _) :: r, s | .core (.ldcI8 _) :: r, s | .ldloc _ :: r, s | .ldnull :: r, s => quiet self r (false :: s)
-  | .core .dup :: r, v :: s => quiet self r (v :: v :: s)
-  | .core .pop :: r, _ :: s | .stloc _ :: r, _ :: s => quiet self r s
-  | .core .convI8 :: r, _ :: s | .convI4 :: r, _ :: s | .conv _ :: r, _ :: s | .neg :: r, _ :: s | .not :: r, _ :: s => quiet self r (false :: s)
-  | .core (.binop op) :: r, _ :: _ :: s => op != .addOvf && op != .subOvf && op != .mulOvf && quiet self r (false :: s)
-  | .shift _ :: r, _ :: _ :: s | .flagUn _ :: r, _ :: _ :: s => quiet self r (false :: s)
-  | .ldfld _ :: r, true :: s => quiet self r (false :: s)
-  | .stfld _ :: r, _ :: true :: s => quiet self r s
-  | _, _ => false
+/-- A piece of the code is entered only at `entry`, and left only by an exception, by `leave` if that is allowed, or by its last instruction. -/
+def closed (code : List (Nat × Instr × Nat)) (start stop : Nat) (entry : Option Nat) (leaves : Bool) : Bool :=
+  let within (pc : Nat) : Bool := decide (start ≤ pc ∧ pc < stop)
+  code.any (·.1 == start) && code.any (·.2.2 == stop) && code.all fun (o, i, next) =>
+    if within o then
+      i != .core .ret && ((match i with | .leave _ => leaves | _ => false) || i.targets.all within) && (next != stop || endsBlock i)
+    else i.targets.all (fun t => !within t || entry == some t) && (next != start || entry == some start || endsBlock i)
 
-/-- Whether a region is one the model follows, and the one place where the code goes on after it. -/
-def goesOn (self : Bool) (code : List (Nat × Instr × Nat)) (r : Region) : Option Nat :=
-  let inTry := code.filter fun e => r.start ≤ e.1 && e.1 < r.handler
-  let inFinally := code.filter fun e => r.handler ≤ e.1 && e.1 < r.stop
-  let around := code.filter fun e => e.1 < r.start || r.stop ≤ e.1
-  let leaves := inTry.filterMap fun e => match e.2.1 with | .address (.leave t) => some t | _ => none
-  match leaves with
-  | t :: more =>
-    if more.all (· == t) && (t < r.start || r.stop ≤ t)
-        && (inTry.head?.map (·.1) == some r.start) && (inFinally.head?.map (·.1) == some r.handler) && (inFinally.getLast?.map (·.2.2) == some r.stop)
-        && inTry.all (fun e => e.2.1 != .core .ret && e.2.1 != .address .endfinally
-          && ((match e.2.1 with | .address (.leave _) => true | _ => false) || (jumps e.2.1).all fun t => r.start ≤ t && t < r.handler))
-        && inTry.getLast?.any (fun e => endsBlock e.2.1)
-        && quiet self (inFinally.map (·.2.1)) []
-        && around.all (fun e => (jumps e.2.1).all fun t => t ≤ r.start || r.stop ≤ t)
-    then some t else none
-  | [] => none
+/-- Whether two pieces are apart, or one lies in the other. -/
+def nested (a b : Nat × Nat) : Bool := decide (a.2 ≤ b.1 ∨ b.2 ≤ a.1 ∨ (a.1 ≤ b.1 ∧ b.2 ≤ a.2) ∨ (b.1 ≤ a.1 ∧ a.2 ≤ b.2))
 
-/-- Puts jumps in place of `leave` and `endfinally`, if every region is one the model follows and none lies in or over another. -/
-def inlineFinally (self : Bool) (code : List (Nat × Instr × Nat)) (regions : List Region) : Option (List (Nat × Instr × Nat)) :=
-  if regions.Pairwise (fun a b => a.stop ≤ b.start ∨ b.stop ≤ a.start) then
-    regions.foldlM (init := code) fun done r => (goesOn self code r).map fun t => done.map fun
-      | (o, i, n) =>
-        if r.start ≤ o ∧ o < r.handler then (o, match i with | .address (.leave _) => .core (.br r.handler) | i => i, n)
-        else if r.handler ≤ o ∧ o < r.stop then (o, match i with | .address .endfinally => .core (.br t) | i => i, n)
-        else (o, i, n)
-  else none
+def tidy (code : List (Nat × Instr × Nat)) : List Region → Bool
+  | [] => true
+  | r :: rest =>
+    closed code r.start r.stop (some r.start) true && closed code r.handler r.last none r.catches.isSome &&
+    decide (r.start < r.stop ∧ 0 < r.handler ∧ r.handler < r.last ∧ (r.stop ≤ r.handler ∨ r.last ≤ r.start)) &&
+    rest.all (fun s =>
+      nested (r.start, r.stop) (s.start, s.stop) && nested (r.start, r.stop) (s.handler, s.last) &&
+      nested (r.handler, r.last) (s.start, s.stop) && nested (r.handler, r.last) (s.handler, s.last) &&
+      -- An inner `try` comes first.
+      ((r.start, r.stop) == (s.start, s.stop) || !decide (r.start ≤ s.start ∧ s.stop ≤ r.stop))) &&
+    tidy code rest
 
-/-- Whether `this` is an object whenever the method runs, so that access to its fields cannot throw: a rule about an instance method starts with an object, a virtual
-call checks for one, and `load` refuses a program that calls the method in another way. -/
-def hasSelf (i : Image) (m : Method) (code : List (Nat × Instr × Nat)) : Bool :=
-  i.entry == m.token && !m.isStatic && code.all fun e => e.2.1 != .starg 0 && e.2.1 != .address (.arg 0)
+/-- Whether `endfinally` stands only in a `finally` itself, not in a region inside of it, and `rethrow` only in a `catch` and in no other handler inside of it. -/
+def placed (code : List (Nat × Instr × Nat)) (regions : List Region) : Bool := code.all fun (o, i, _) =>
+  let within (a b : Nat) : Bool := decide (a ≤ o ∧ o < b)
+  let covers (r : Region) (a b : Nat) : Bool := decide (a ≤ r.handler ∧ r.last ≤ b)
+  match i with
+  | .endfinally => regions.any fun r => r.catches.isNone && within r.handler r.last &&
+      regions.all fun s => (!within s.start s.stop || covers r s.start s.stop) && (!within s.handler s.last || covers r s.handler s.last)
+  | .rethrow => regions.any fun r => r.catches.isSome && within r.handler r.last && regions.all fun s => !within s.handler s.last || covers r s.handler s.last
+  | _ => true
+
+/-! ## `lock` (ADR-27)
+
+A run is that of one thread. For it `Monitor.Enter` only checks for null, and `Monitor.Exit` does nothing if the run has entered before. The second holds in the code
+that C# makes for `lock`, and only there the two calls get a meaning. -/
+
+/-- Whether the region is what C# makes for `lock`: the local variable with the object, and the one that says whether it was entered. -/
+def lockOf (externals : List (Nat × External)) (code : List (Nat × Instr × Nat)) (r : Region) : Option (Nat × Nat) :=
+  let calls (t : Nat) (e : External) : Bool := assoc externals t == some e
+  let part (a b : Nat) := code.filter fun e => decide (a ≤ e.1 ∧ e.1 < b)
+  match r.catches, part r.start r.stop, (part r.handler r.last).filter (·.2.1 != .core .nop), (code.filter fun e => decide (e.2.2 ≤ r.start)).reverse with
+  | none, (s, .ldloc o, a) :: (a', .address (.loc t), b) :: (b', .call enter, _) :: rest,
+      [(_, .ldloc t', _), (_, .core (.brfalse f), _), (_, .ldloc o', _), (l, .call leave, _), (e, .endfinally, _)], (_, .stloc t'', n) :: (_, .core (.ldcI4 z), n') :: _ =>
+    if calls enter .monitorEnter && calls leave .monitorExit && t == t' && t == t'' && o == o' && o != t && decide (l < f ∧ f ≤ e) && z == 0 && n == r.start && s == r.start && a == a' && b == b'
+        && n' + 1 ≤ n && rest.all (fun e => ![.stloc o, .stloc t, .address (.loc o), .address (.loc t)].contains e.2.1)
+        && code.all (fun e => !(e.2.1.targets.any fun q => decide (n' ≤ q ∧ q ≤ b)))
+        then some (o, t) else none
+  | _, _, _, _ => none
+
+/-- `Enter` throws for null and then notes that it was entered; the seven bytes of the two instructions are four instructions then. `Exit` drops its argument. -/
+def markLock (r : Region) (taken : Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+  | (o, .address (.loc t), n) :: (o', .call m, n') :: rest =>
+    if t = taken ∧ r.guards o then (o, .core (.brtrue (o' + 1)), o') :: (o', .throwNew .argumentNull, o' + 1) :: (o' + 1, .core (.ldcI4 1), o' + 2) :: (o' + 2, .stloc t, n') :: markLock r taken rest
+    else (o, .address (.loc t), n) :: markLock r taken ((o', .call m, n') :: rest)
+  | (o, .call m, n) :: rest => (o, if r.handler ≤ o ∧ o < r.last then .core .pop else .call m, n) :: markLock r taken rest
+  | e :: rest => e :: markLock r taken rest
+  | [] => []
+
+def markLocks (i : Image) (c : Code) : List (Nat × Instr × Nat) :=
+  c.regions.foldl (init := c.instrs) fun done r => match lockOf i.externals c.instrs r with
+    | some (_, taken) => markLock r taken done
+    | none => done
 
 /-- The code of every method that has a body. An abstract one has none; to run it is `stuck`. -/
 def loadAll (i : Image) : List Method → Option (List (Nat × Code))
   | [] => some []
   | m :: rest => if m.body = [] then loadAll i rest else do
     let c ← decode m.localsToken m.locals m.body
-    let instrs ← inlineFinally (hasSelf i m c.instrs) c.instrs c.regions
-    let cs ← loadAll i rest
-    pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m instrs)) }) :: cs)
+    if tidy c.instrs c.regions && placed c.instrs c.regions then
+      let cs ← loadAll i rest
+      pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markLocks i c))) }) :: cs)
+    else none
 
 /-- The exception of `throw new E(…)` if the code starts with it: `n` literals have been pushed. -/
 def thrownBy (externals : List (Nat × External)) : Nat → List (Nat × Instr × Nat) → Option Exn
@@ -429,7 +443,6 @@ def markThrows (externals : List (Nat × External)) : List (Nat × Instr × Nat)
 
 /-- The program of an image, if every body lies within the profile. -/
 def load (image : Image) : Option Program := (loadAll image image.methods).bind fun codes =>
-  if codes.any (fun e => !e.2.regions.isEmpty) && codes.any (fun e => e.2.instrs.any fun i => i.2.1 == .call image.entry || i.2.1 == .ldftn image.entry) then none else some
-  ⟨image, codes.map fun (t, c) => (t, { c with instrs := markThrows image.externals c.instrs })⟩
+  some ⟨image, codes.map fun (t, c) => (t, { c with instrs := markThrows image.externals c.instrs })⟩
 
 end Selvage.Program

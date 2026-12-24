@@ -61,7 +61,7 @@ public static class ProgramAddresses
             return (code, null);
         }
 
-        var jumped = code.Instructions.SelectMany(i => i.Targets.Select(t => (long)t).Concat(IsBranch(i.Op, i.Core) ? [i.Operand] : [])).ToHashSet();
+        var jumped = code.Instructions.SelectMany(i => i.Targets.Select(t => (long)t).Concat(i.Op == ProgramOp.Leave || IsBranch(i.Op, i.Core) ? [i.Operand] : [])).ToHashSet();
         var result = code.Instructions.ToList();
         for (var at = 0; at + 1 < result.Count; at++)
         {
@@ -190,7 +190,7 @@ public static class ProgramAddresses
                 return;
             }
 
-            if (IsBranch(i.Op, i.Core) || i.Op is ProgramOp.Switch or ProgramOp.Throw or ProgramOp.Ldloca or ProgramOp.Initobj || i is { Op: ProgramOp.Core, Core: CilOp.Ret })
+            if (IsBranch(i.Op, i.Core) || i.Op is ProgramOp.Switch or ProgramOp.Throw or ProgramOp.Leave or ProgramOp.Endfinally or ProgramOp.Rethrow or ProgramOp.Ldloca or ProgramOp.Initobj || i is { Op: ProgramOp.Core, Core: CilOp.Ret })
             {
                 return;
             }

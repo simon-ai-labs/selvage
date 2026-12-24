@@ -72,7 +72,9 @@ public sealed class ObjectProberTests
                 public void Mark() { Text = "done"; }
                 public static int Rank(string text) => text == "hi\"gh" ? 2 : 1;
                 public static string Named(string text) => text ?? "none";
+                public static bool IsCode(string text) => text != null && text.Length >= 5 && text[0] == 'P';
             }
+            public sealed class Door { public object Gate; public int Count; public int Enter() => Gate == null ? 0 : 1; }
             public sealed class Maybe
             {
                 public Mode? Mode;
@@ -401,6 +403,30 @@ public sealed class ObjectProberTests
         var found = Judge("Note", "Named", named, "text").Counterexample!;
         StringAssert.StartsWith(found.Actual, "\"");
         Assert.AreEqual("text = " + found.Actual, found.Args[0], "The method returns what it was given.");
+    }
+
+    [TestMethod]
+    public void TextsAreAsLongAsTheCodeSaysAndMadeOfItsCharacters()
+    {
+        var length = IrExpr.Binary(IrOp.BitAnd, IrType.Int32, false, IrExpr.Param(1, IrType.Int32), IrExpr.Int32(IrText.LengthMask));
+        var five = IrExpr.Cond(IrType.Bool, IrExpr.Result(IrType.Bool), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, length, IrExpr.Int32(5)), True);
+        var rule = Rule("Note", "IsCode", null, five, IrObservation.IsNull(At(0, true)), IrObservation.Value(At(0, true, IrText.Length), IrType.Int32));
+        var candidates = ObjectProber.Candidates(rule.Rule, rule.Image, ["text"], code: [5, 'P', 0]);
+        var found = ObjectProber.Judge(rule.Rule, ["text"], [], null, candidates, Run("Note", "IsCode", rule.Image, candidates.Select(c => c.Input))).Counterexample!;
+        CollectionAssert.AreEqual(new[] { "text = \"PPPPPP\"" }, found.Args.ToArray());
+        // Where nobody asks for a length, no such text is tried.
+        var plain = Rule("Note", "Rank", null, True, IrObservation.IsNull(At(0, true)), IrObservation.Value(At(0, true, IrText.Field), IrType.Int64));
+        Assert.IsTrue(ObjectProber.Candidates(plain.Rule, plain.Image, ["text"]).All(c => c.Input.Texts!.Values.All(t => t is "" or "a" or "b" or "hi\"gh")));
+    }
+
+    [TestMethod]
+    public void FieldOfTypeObjectIsTriedWithAnObjectAndWithNull()
+    {
+        var gate = new IrField("N.Door", "Gate");
+        var rule = Rule("Door", "Enter", null, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Int32), IrExpr.Int32(1)), IrObservation.IsNull(At(0, true, gate)));
+        CollectionAssert.Contains(Judge("Door", "Enter", rule, "this").Counterexample!.Args.ToArray(), "this.Gate = null");
+        var there = Rule("Door", "Enter", null, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.Int32), IrExpr.Int32(0)), IrObservation.IsNull(At(0, true, gate)));
+        CollectionAssert.Contains(Judge("Door", "Enter", there, "this").Counterexample!.Args.ToArray(), "this.Gate = new");
     }
 
     [TestMethod]

@@ -181,7 +181,7 @@ namespace Selvage.Frontend.Emit
         private static long Member(IFieldSymbol member) => member.ConstantValue is ulong large ? unchecked((long)large) : Convert.ToInt64(member.ConstantValue, CultureInfo.InvariantCulture);
 
         // A Nullable with a value is this value here, one without is null; a string is its number.
-        private static object FromHeap(object? value) => value is Ir.IrObject at && (at.Type.StartsWith(Optional, StringComparison.Ordinal) || at.Type == Ir.IrText.Field.DeclaringType) ? FromHeap(at.Fields.Values.Single()) : value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : Ir.IrNumber.Int64.Contains(scalar.Number) ? (long)scalar.Number : throw new Stop() : value ?? Null;
+        private static object FromHeap(object? value) => value is Ir.IrObject at && (at.Type.StartsWith(Optional, StringComparison.Ordinal) || at.Type == Ir.IrText.Field.DeclaringType) ? FromHeap(at.Type == Ir.IrText.Field.DeclaringType ? at.Fields[Ir.IrText.Field] : at.Fields.Values.Single()) : value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : Ir.IrNumber.Int64.Contains(scalar.Number) ? (long)scalar.Number : throw new Stop() : value ?? Null;
 
         private static object? ToHeap(object value)
             => value is bool flag ? Ir.IrValue.Of(flag) : value is long number ? Ir.IrValue.Of(number) : ReferenceEquals(value, Null) ? null : value;

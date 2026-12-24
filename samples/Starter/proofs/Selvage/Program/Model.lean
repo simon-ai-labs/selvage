@@ -17,9 +17,8 @@ proof can rely on it. In particular:
 - a field is read or written only on an object whose class declares it;
 - a method outside the assembly, a string and a static field without a stated invariant are `stuck`.
 
-A null reference where an object is needed ends in `threw`, as does a checked overflow and `throw`. There are
-no handlers that catch in the profile, and a `finally` changes nothing about the exception (`inlineFinally` in `Decode.lean`), so a `threw` of a called
-method ends the whole run.
+A null reference where an object is needed raises an exception, as does a checked overflow and `throw`. `run` looks for a handler (ADR-26), first in the
+method itself and then in the one that called it; without one the run ends in `threw`.
 -/
 
 namespace Selvage.Program
@@ -75,16 +74,13 @@ inductive Kind where
   | other
   deriving DecidableEq, Repr
 
-/-- What decoding leaves for a later step to replace: what an instruction with an address names (`markAddresses`, ADR-20), and the two instructions that
-leave a protected region (`inlineFinally`, ADR-24). -/
+/-- What decoding leaves for a later step to replace: what an instruction with an address names (`markAddresses`, ADR-20). -/
 inductive Address where
   | arg (index : Nat)
   | loc (index : Nat)
   | field (token : Nat)
   /-- `initobj` for a type: the address lies on the stack. -/
   | init (type : Nat)
-  | leave (target : Nat)
-  | endfinally
   deriving DecidableEq, Repr
 
 /-- Operations on two integers beyond those of ADR-04. -/
@@ -150,6 +146,12 @@ inductive Instr where
   | callvirt (method : Nat)
   | ldftn (method : Nat)
   | throw
+  /-- Leaves a `try` or a `catch`; every `finally` on the way runs first. -/
+  | leave (target : Nat)
+  /-- The end of a `finally`: goes on with what had led to it. -/
+  | endfinally
+  /-- `throw;` in a `catch`. -/
+  | rethrow
   /-- `throw new E(…)` with literals as arguments, at the offset where the first of them is pushed; see `markThrows`. -/
   | throwNew (exn : Exn)
   | ldlen
@@ -222,6 +224,9 @@ inductive External where
   | sequenceEqual
   | reverseInts
   | iteratorEqual
+  /-- `Monitor.Enter(object, ref bool)` and `Monitor.Exit(object)`. They have a meaning only as C# uses them for `lock`; see `markLocks` in `Decode.lean`. -/
+  | monitorEnter
+  | monitorExit
   /-- Any other method. Only its signature is known; for `newobj` without the new object. -/
   | opaque (params : List Kind) (returns : Option Kind)
   deriving DecidableEq, Repr
@@ -251,20 +256,33 @@ structure Image where
   text : Option Nat := none
   /-- The structs of the assembly (ADR-23). An instance method of one is called on an address; one without a result is a constructor. -/
   structs : List Nat := []
+  /-- The types a `catch` names, and the exceptions each one catches. One that has `other` catches everything (ADR-26). -/
+  caught : List (Nat × List Exn) := []
   deriving DecidableEq, Repr
 
-/-- A `try` with a `finally` directly behind it: the offsets where the one and the other start, and where the `finally` ends. -/
+/-- One entry of the table of protected regions: the `try` from `start` to `stop`, its handler from `handler` to `last`, and the type the handler catches;
+    `none` for a `finally`. -/
 structure Region where
   start : Nat
-  handler : Nat
   stop : Nat
+  handler : Nat
+  last : Nat
+  catches : Option Nat
   deriving DecidableEq, Repr
 
-/-- A decoded body. -/
+/-- What a handler goes on with when it ends: where `leave` was going, or the exception. -/
+inductive Pending where
+  | goto (target : Nat)
+  | raising (exn : Exn)
+  | caught (exn : Exn)
+  deriving DecidableEq, Repr
+
+/-- A decoded body. `pending` changes while it runs; a body as decoded has none. -/
 structure Code where
   maxStack : Nat
   instrs : List (Nat × Instr × Nat)
   regions : List Region := []
+  pending : Option Pending := none
   deriving DecidableEq, Repr
 
 /-- An image with its bodies decoded, in the order of `Image.methods`. -/
@@ -282,6 +300,40 @@ def Image.field (i : Image) (t : Nat) : Option Field := i.fields.find? (·.token
 def Image.cls (i : Image) (t : Nat) : Option Class := i.classes.find? (·.token == t)
 def Image.target (i : Image) (cls method : Nat) : Option Nat :=
   (i.overrides.find? fun o => o.1 == cls && o.2.1 == method).map (·.2.2)
+
+/-! ### Protected regions (ADR-26)
+
+The table lists an inner `try` before an outer one, and the clauses of one `try` in the order in which they are tried (ECMA-335 I.12.4.2.5); `tidy` in
+`Decode.lean` checks it. -/
+
+def Region.guards (r : Region) (pc : Nat) : Bool := decide (r.start ≤ pc ∧ pc < r.stop)
+
+/-- Where `leave` goes: into the innermost `finally` whose `try` it leaves, and to its target if there is none. -/
+def Code.leave (c : Code) (pc target : Nat) : Code × Nat :=
+  match c.regions.find? fun r => r.catches.isNone && r.guards pc && !r.guards target with
+  | some r => ({ c with pending := some (.goto target) }, r.handler)
+  | none => ({ c with pending := none }, target)
+
+/-- Where an exception goes. -/
+inductive Landing where
+  /-- Out of the method. -/
+  | out
+  /-- To the handler at this offset; a `catch` finds the exception on the stack. -/
+  | handler (code : Code) (pc : Nat) (exception : Bool)
+  /-- The model does not say whether the clause catches this exception. -/
+  | unknown
+
+def Code.land (i : Image) (c : Code) (pc : Nat) (e : Exn) : Landing := go c.regions
+where
+  go : List Region → Landing
+    | [] => .out
+    | r :: rest => if r.guards pc then match r.catches with
+        | none => .handler { c with pending := some (.raising e) } r.handler false
+        | some type => match assoc i.caught type with
+          | none => .unknown
+          | some es => if es.contains e || es.contains .other then .handler { c with pending := some (.caught e) } r.handler true
+            else if e = .other then .unknown else go rest
+      else go rest
 
 /-- An object. `exact` is its class if the assembly defines it; `types` are all classes of the assembly it is an
     instance of. A delegate has the object it is called on and its method. -/
@@ -312,7 +364,7 @@ structure Frame where
 
 inductive Res where
   | returned (value : Option Value) (world : World)
-  | threw (exn : Exn)
+  | threw (exn : Exn) (world : World)
   | stuck
   | outOfFuel
 
@@ -523,10 +575,10 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   let go (pc : Nat) (stack : List Value) : Step := .next { f with pc := pc, stack := stack } w
   let stuck : Step := .done .stuck
   let load (list : Bool) (k : Kind) : Step := match f.stack with
-    | .num (.i32 _) :: .ref none :: _ => .done (.threw .nullReference)
+    | .num (.i32 _) :: .ref none :: _ => .done (.threw .nullReference w)
     | .num (.i32 n) :: .ref (some a) :: s => match element w.heap list k a n with
       | some (some v) => go next (v :: s)
-      | some none => .done (.threw (if list then .argumentOutOfRange else .indexOutOfRange))
+      | some none => .done (.threw (if list then .argumentOutOfRange else .indexOutOfRange) w)
       | none => stuck
     | _ => stuck
   let enterWith (t : Nat) (args rest : List Value) (w : World) (made : Option Value) : Step :=
@@ -547,7 +599,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
     | .convI8, .num (.i64 a) :: s => go next (.num (.i64 a) :: s)
     | .binop op, b :: a :: s => match binop op a b with
       | .ok v => go next (v :: s)
-      | .error .overflow => .done (.threw .overflow)
+      | .error .overflow => .done (.threw .overflow w)
       | .error .invalid => stuck
     | .br t, s => go t s
     | .brfalse t, v :: s => match isZero v with
@@ -586,7 +638,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
     | _ => stuck
   | .convOvfI4 => match f.stack with
     | .num (.i32 a) :: s => go next (.num (.i32 a) :: s)
-    | .num (.i64 a) :: s => if Cil.Fits32 a.toInt then go next (.num (.i32 (a.truncate 32)) :: s) else .done (.threw .overflow)
+    | .num (.i64 a) :: s => if Cil.Fits32 a.toInt then go next (.num (.i32 (a.truncate 32)) :: s) else .done (.threw .overflow w)
     | _ => stuck
   | .not => match f.stack with
     | .num a :: s => go next (.num (complement a) :: s)
@@ -594,7 +646,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .num op => match f.stack with
     | .num b :: .num a :: s => match numOp op a b with
       | .ok v => go next (.num v :: s)
-      | .error .overflow => .done (.threw (op.fault b))
+      | .error .overflow => .done (.threw (op.fault b) w)
       | .error .invalid => stuck
     | _ => stuck
   | .shift op => match f.stack with
@@ -608,7 +660,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .convOvf t un => match f.stack with
     | .num a :: s => match convertChecked t un a with
       | .ok v => go next (.num v :: s)
-      | .error _ => .done (.threw .overflow)
+      | .error _ => .done (.threw .overflow w)
     | _ => stuck
   | .flagUn c => match f.stack with
     | b :: a :: s => match compareUn c a b with
@@ -624,13 +676,13 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
     | .num (.i32 v) :: s => go (ts[v.toNat]?.getD next) s
     | _ => stuck
   | .ldfld t => match f.stack with
-    | .ref none :: _ => .done (.threw .nullReference)
+    | .ref none :: _ => .done (.threw .nullReference w)
     | .ref (some a) :: s => match p.image.load w.heap a t with
       | some v => go next (v :: s)
       | none => stuck
     | _ => stuck
   | .stfld t => match f.stack with
-    | _ :: .ref none :: _ => .done (.threw .nullReference)
+    | _ :: .ref none :: _ => .done (.threw .nullReference w)
     | v :: .ref (some a) :: s => match p.image.store w.heap a t v with
       | some heap => .next { f with pc := next, stack := s } { w with heap := heap }
       | none => stuck
@@ -644,10 +696,10 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .ldftn t => match p.image.method t with
     | some _ => go next (.code t :: f.stack)
     | none => stuck
-  | .throw => .done (.threw .other)
-  | .throwNew e => .done (.threw e)
+  | .throw => .done (.threw .other w)
+  | .throwNew e => .done (.threw e w)
   | .ldlen => match f.stack with
-    | .ref none :: _ => .done (.threw .nullReference)
+    | .ref none :: _ => .done (.threw .nullReference w)
     | .ref (some a) :: s => match w.heap[a]? with
       | some (.array _ items) => go next (.size items.length :: s)
       | _ => stuck
@@ -668,6 +720,18 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
       | some (.inst _ types _) => if types.contains t then go next (.ref (some a) :: s) else stuck
       | _ => stuck
     | _, _ => stuck
+  | .leave t =>
+    let to := f.code.leave f.pc t
+    .next { f with code := to.1, pc := to.2, stack := [] } w
+  | .endfinally => match f.code.pending with
+    | some (.goto t) =>
+      let to := f.code.leave f.pc t
+      .next { f with code := to.1, pc := to.2, stack := [] } w
+    | some (.raising e) => .done (.threw e w)
+    | _ => stuck
+  | .rethrow => match f.code.pending with
+    | some (.caught e) => .done (.threw e w)
+    | _ => stuck
   | .address _ => stuck
   | .noValue | .target | .nothing => go next (.ref none :: f.stack)
   | .dropTarget => match f.stack with
@@ -692,12 +756,12 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
       | none => stuck
     | none => match assoc p.image.externals t, f.stack with
       | some .objectInit, .ref _ :: s => go next s
-      | some .comparerNew, .ref _ :: .ref none :: _ => .done (.threw .argumentNull)
+      | some .comparerNew, .ref _ :: .ref none :: _ => .done (.threw .argumentNull w)
       | some .comparerNew, .ref _ :: .ref (some d) :: s => match w.heap[d]? with
         | some (.delegate target m) =>
           .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [.comparer target m] }
         | _ => stuck
-      | some .reverseInts, .ref none :: _ => .done (.threw .argumentNull)
+      | some .reverseInts, .ref none :: _ => .done (.threw .argumentNull w)
       | some .reverseInts, .ref (some a) :: s => match w.heap[a]? with
         | some (.array .int32 xs) =>
           .next { f with pc := next, stack := .ref (some w.heap.length) :: s }
@@ -708,9 +772,9 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
         | some (.reverseIterator xs), some (.reverseIterator ys) =>
           match (Finite.recent xs ys).1 with
           | some equal => go next (.num (.i32 (if equal then 1 else 0)) :: s)
-          | none => .done (.threw .other)
+          | none => .done (.threw .other w)
         | _, _ => stuck
-      | some .sequenceEqual, .ref _ :: .ref _ :: .ref none :: _ | some .sequenceEqual, .ref _ :: .ref none :: .ref _ :: _ => .done (.threw .argumentNull)
+      | some .sequenceEqual, .ref _ :: .ref _ :: .ref none :: _ | some .sequenceEqual, .ref _ :: .ref none :: .ref _ :: _ => .done (.threw .argumentNull w)
       | some .sequenceEqual, .ref (some c) :: .ref (some b) :: .ref (some a) :: s =>
         match w.heap[a]?, w.heap[b]?, w.heap[c]? with
         | some (.items _ _ xs), some (.items _ _ ys), some (.comparer target m) =>
@@ -724,14 +788,14 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
       | _, _ => stuck
   | .callvirt t => match p.image.method t with
     | some m => match popArgs m.params.length f.stack with
-      | some (.ref none :: _, _) => .done (.threw .nullReference)
+      | some (.ref none :: _, _) => .done (.threw .nullReference w)
       | some (.ref (some a) :: args, rest) => match p.image.dispatch w.heap m a with
         | some target => enterWith target (.ref (some a) :: args) rest w none
         | none => stuck
       | _ => stuck
     | none => match assoc p.image.externals t with
       | some (.delegateInvoke params returns) => match popArgs (params.length + 1) f.stack with
-        | some (.ref none :: _, _) => .done (.threw .nullReference)
+        | some (.ref none :: _, _) => .done (.threw .nullReference w)
         | some (.ref (some a) :: args, rest) => match w.heap[a]? with
           | some (.delegate target m) =>
             if (p.image.method m).any (·.returns == returns) then
@@ -740,7 +804,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
           | _ => stuck
         | _ => stuck
       | some .listCount => match f.stack with
-        | .ref none :: _ => .done (.threw .nullReference)
+        | .ref none :: _ => .done (.threw .nullReference w)
         | .ref (some a) :: s => match w.heap[a]? with
           | some (.list _ items) => go next (.num (.i32 (.ofNat 32 items.length)) :: s)
           | _ => stuck
@@ -769,6 +833,15 @@ def runAll (go : Frame → World → Res) : List Frame → World → Res
     | .returned _ _ => .stuck
     | r => r
 
+/-- What a result other than a return means for the frame: an exception goes to a handler of the method, if one is there. The object on the stack of a
+    `catch` is one the model says nothing about: it can be dropped, and no other instruction of the profile takes it. -/
+def Frame.handle (f : Frame) (p : Program) (go : Frame → World → Res) : Res → Res
+  | .threw e w => match f.code.land p.image f.pc e with
+    | .handler code pc exception => go { f with code := code, pc := pc, stack := if exception then [.code 0] else [] } w
+    | .out => .threw e w
+    | .unknown => .stuck
+  | r => r
+
 /-- Runs a frame to its return. A call runs the called method with the same fuel limit. -/
 def run (p : Program) : Nat → Frame → World → Res
   | 0, _, _ => .outOfFuel
@@ -776,10 +849,10 @@ def run (p : Program) : Nat → Frame → World → Res
     | .next f' w' => run p fuel f' w'
     | .call callee w' resume made => match run p fuel callee w' with
       | .returned v w'' => run p fuel (resume.push (made.or v)) w''
-      | r => r
+      | r => f.handle p (run p fuel) r
     | .all calls w' resume => match runAll (run p fuel) calls w' with
       | .returned v w'' => run p fuel (resume.push v) w''
-      | r => r
-    | .done r => r
+      | r => f.handle p (run p fuel) r
+    | .done r => f.handle p (run p fuel) r
 
 end Selvage.Program

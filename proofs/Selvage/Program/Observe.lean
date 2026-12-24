@@ -252,7 +252,7 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
         by_cases hd : E.prop dc
         · obtain ⟨x, hx, t, rfl, ht⟩ := hc.1 hd
           have hval (s : Term) (u : Term) (hs : E.prop vc → s = va) (hs' : ¬ E.prop vc → s = vb) (y : Val)
-              (hy : ValRep E ty s y) : ValRep E ty (if ty = .bool then (vc.mkAnd va).mkOr (vc.mkNot.mkAnd vb) else .ite vc va vb) y := by
+              (hy : ValRep E ty s y) : ValRep E ty (if ty = .bool then Term.mkChoice vc va vb else .ite vc va vb) y := by
             have _ := u
             cases ty <;> obtain ⟨z, rfl, hz⟩ := hy <;> refine ⟨z, rfl, ?_⟩
             · by_cases h : E.prop vc
@@ -264,12 +264,12 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
               · rw [← hz, hs' h]; simp [Env.int, h]
           cases t
           · have hv : ¬ E.prop vc := by simpa using ht
-            simp only [Means, eval, hx, prop_mkAnd, prop_mkOr, prop_mkNot, hd, hv, not_false_eq_true, true_and, false_and, false_or]
+            simp only [Means, eval, hx, prop_mkAnd, prop_mkChoice, hd, hv, not_false_eq_true, true_and, false_and, false_or]
             refine ⟨fun h => ?_, hb.2⟩
             obtain ⟨y, hy, hr⟩ := hb.1 h
             exact ⟨y, hy, hval vb vb (fun h => (hv h).elim) (fun _ => rfl) y hr⟩
           · have hv : E.prop vc := by simpa using ht
-            simp only [Means, eval, hx, prop_mkAnd, prop_mkOr, prop_mkNot, hd, hv, not_true_eq_false, true_and, false_and, or_false]
+            simp only [Means, eval, hx, prop_mkAnd, prop_mkChoice, hd, hv, not_true_eq_false, true_and, false_and, or_false]
             refine ⟨fun h => ?_, ha.2⟩
             obtain ⟨y, hy, hr⟩ := ha.1 h
             exact ⟨y, hy, hval va va (fun _ => rfl) (fun h => (h hv).elim) y hr⟩

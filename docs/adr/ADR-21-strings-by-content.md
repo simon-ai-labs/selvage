@@ -1,6 +1,6 @@
 # ADR-21 - Strings that are compared, not taken apart
 
-**Status:** accepted and implemented (2026-12-24). **The trusted model changes:** the meaning of a string literal and of the comparisons of two strings is
+**Status:** accepted and implemented (2026-12-24), extended by [ADR-28](ADR-28-length-and-characters.md), which adds the length and characters and makes the numbers of texts in another way (point 2). **The trusted model changes:** the meaning of a string literal and of the comparisons of two strings is
 new. The axioms and the lock are unchanged.
 
 ## Context
@@ -12,7 +12,7 @@ in its signature was `SEL1009`, and one that compared a string was `SEL1101` ([i
 
 1. **A string is a reference to an object that holds a number.** Two strings are equal if they hold the same number. The class of that object is not in the assembly, and nothing
    changes the object. A proof covers every number, and so every text, also those the program does not name.
-2. **The number of a literal is the first eight bytes of the SHA-256 of its UTF-16 code units.** The command-line tool compares the numbers of all texts of the rule and the
+2. **The number of a literal is its first character and six bytes of the SHA-256 of its UTF-16 code units** (until [ADR-28](ADR-28-length-and-characters.md) eight bytes of the hash). The command-line tool compares the numbers of all texts of the rule and the
    code, and refuses the method (`SEL1101`) if two different ones have the same number. Nothing has to be assumed about the texts of the input: a proof holds for
    all numbers, so for every single run each text the program does not name can be given a number no other text of that run has.
 3. **The comparisons are described as IL on that object:** `==`, `!=`, `string.Equals(a, b)`, `a.Equals(b)`, both also with `StringComparison.Ordinal`, and
@@ -30,8 +30,7 @@ in its signature was `SEL1009`, and one that compared a string was `SEL1101` ([i
 
 ## Limits
 
-- `Length`, a character, `+` and interpolation, `Substring`, `Contains`, `ToString`, `CompareTo`, every comparison that ignores case or follows a culture, and `string.Empty` (write `""`) stay outside.
-- A `switch` with a case for `""`, and one over many strings, asks for the length or a character in IL and stays outside; `a == ""` and `a is ""` do not.
+- `+` and interpolation, `Substring`, `Contains`, `ToString`, `CompareTo`, every comparison that ignores case or follows a culture, and `string.Empty` (write `""`) stay outside.
 - Arrays and lists of strings stay outside, and `Spec.SameValues` does not compare a class with a `string` field.
 - A clause does not know `a.Equals(b)`, because it would have to fail for a null `a`; `a == b` says the same.
 

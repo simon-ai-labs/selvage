@@ -33,7 +33,7 @@ public static class ObjectProber
         foreach (var line in lines.Skip(1))
         {
             var input = JsonSerializer.Deserialize<Input>(line)!;
-            var made = input.Objects.Select(o => IsArray(o.Type) || IsValue(o.Type) ? null : Concrete(assembly, o.Type, input.Asked ?? [])).ToList();
+            var made = input.Objects.Select(o => IsArray(o.Type) || IsValue(o.Type) ? null : o.Type == Plain ? typeof(object) : Concrete(assembly, o.Type, input.Asked ?? [])).ToList();
             if (made.Zip(input.Objects).Any(m => m.First is null && !IsArray(m.Second.Type) && !IsValue(m.Second.Type)))
             {
                 results.WriteLine(JsonSerializer.Serialize(new Output(false, null, "", [])));
@@ -50,7 +50,7 @@ public static class ObjectProber
 
                 if (IsText(input.Objects[index].Type))
                 {
-                    return new string(input.Texts![input.Objects[index].Fields.Values.Single()].AsSpan());
+                    return new string(input.Texts![input.Objects[index].Fields[ProgramStrings.Content.Name]].AsSpan());
                 }
 
                 // A Nullable is a value; only its place says of what type. Until then the cell stands for it.
@@ -111,7 +111,7 @@ public static class ObjectProber
                 {
                     var number = Number(text);
                     texts[number] = text;
-                    objects.Add(new Cell(ProgramStrings.Name, new() { [ProgramStrings.Content.Name] = number }));
+                    objects.Add(OfText(number, text));
                     return Reference(objects.Count - 1);
                 }
 
@@ -165,13 +165,19 @@ public static class ObjectProber
         return true;
     }
 
+    /// <summary>The type of an object that no class of the assembly describes. A rule can only ask whether there is one.</summary>
+    internal const string Plain = "System.Object";
+
     internal static bool IsArray(string type) => type.EndsWith("[]", StringComparison.Ordinal) || type.StartsWith("System.Collections.Generic.List`1<", StringComparison.Ordinal);
 
     private static bool IsStruct(Type type, Assembly assembly) => type is { IsValueType: true, IsEnum: false } && type.Assembly == assembly;
 
     private static bool IsOptional(string name) => name.StartsWith(ProgramOptional.Prefix, StringComparison.Ordinal);
 
-    private static bool IsText(string name) => name == ProgramStrings.Name || name == ProgramStrings.Content.Name;
+    private static bool IsText(string name) => name == ProgramStrings.Name || name.StartsWith(ProgramStrings.Name + "::", StringComparison.Ordinal);
+
+    /// <summary>The object of a string.</summary>
+    private static Cell OfText(string number, string text) => new(ProgramStrings.Name, new() { [ProgramStrings.Content.Name] = number, [ProgramStrings.Measure.Name] = Index(text.Length) });
 
     /// <summary>A type or a field that stands for a value without an identity.</summary>
     private static bool IsValue(string name) => IsOptional(name) || IsText(name);
@@ -230,6 +236,11 @@ public static class ObjectProber
     /// <summary>The longest array tried: long enough to leave out the first, the last or every second entry.</summary>
     private const int MaxLength = 3;
 
+    /// <summary>The longest text tried only for its length or its characters.</summary>
+    private const int MaxText = 256;
+
+    private const int MostTexts = 200;
+
     private static string NewArray(int length) => $"new[{Index(length)}]";
 
     private static IrField FieldName(ProgramField field)
@@ -277,15 +288,18 @@ public static class ObjectProber
                     if (!type.IsStruct && !(rule.Target.IsInstance && all.Count == 1))
                     {
                         slot.Choices.Add(Null);
-                        slot.Choices.AddRange(all.Where(s => !IsValue(type.Name) && s != slot && s.Choices.Contains(New) && classes[s.Kind.Class].Bases.Contains(kind.Class)).Select(s => s.Path));
+                        slot.Choices.AddRange(all.Where(s => !IsValue(type.Name) && s != slot && s.Choices.Contains(New) && s.Kind.Class != 0 && classes[s.Kind.Class].Bases.Contains(kind.Class)).Select(s => s.Path));
                     }
 
-                    foreach (var f in image.Fields.Where(f => (type.Bases.Contains(f.Owner) || derived.Exists(d => d.Bases.Contains(f.Owner))) && f.Kind.Shape != ProgramShape.Other))
+                    foreach (var f in image.Fields.Where(f => (type.Bases.Contains(f.Owner) || derived.Exists(d => d.Bases.Contains(f.Owner))) && f.Kind.Shape != ProgramShape.Other && (f.Owner != ProgramStrings.Class || f.Token == ProgramStrings.Field)))
                     {
                         var name = FieldName(f);
                         slot.Fields.Add(Add(path + "." + Display(name), f.Kind, name, f.Owner, depth + 1, below.Where(p => p.Fields.Count > depth && p.Fields[depth].Equals(name)).ToList()));
                     }
 
+                    break;
+                case ProgramShape.Reference when kind.Class == 0 && below.Exists(p => p.Fields.Count == depth):
+                    slot.Choices.AddRange([New, Null]);
                     break;
                 default:
                     slot.Choices.Add(Null);
@@ -372,11 +386,23 @@ public static class ObjectProber
         return result;
     }
 
+    /// <summary>
+    /// The texts of the rule and the code, and some that neither of them names. Where the length counts, also texts about as long as the numbers there say, and where a character counts,
+    /// also those made of a character named there.
+    /// </summary>
+    private static IEnumerable<string> Texts(IrRule rule, ProgramImage image, IReadOnlyCollection<System.Numerics.BigInteger> constants)
+    {
+        var characters = image.Methods.Any(m => m.Name == ProgramStrings.CharacterName) ? constants.Where(c => c > 0 && c <= char.MaxValue).Select(c => (char)(ushort)c).ToList() : [];
+        var lengths = characters.Count > 0 || image.Methods.Any(m => m.Name == ProgramStrings.LengthName) || rule.Observed.SelectMany(o => o.Places).Any(p => p.Fields.Contains(IrText.Length))
+            ? constants.Where(c => c >= 0 && c <= MaxText).SelectMany(c => new[] { (int)c - 1, (int)c, (int)c + 1 }).Where(n => n > 0).Distinct().Order().ToList() : [];
+        return IrText.In(rule).Concat(image.Texts.OrderBy(t => t.Value, StringComparer.Ordinal).Select(t => t.Value)).Concat(["", "a", "b"])
+            .Concat(characters.Prepend('a').SelectMany(c => lengths.Select(n => new string(c, n)))).Distinct(StringComparer.Ordinal).Take(MostTexts);
+    }
+
     private static List<Candidate> Selection(IrRule rule, ProgramImage image, IReadOnlyList<string> names, int limit, IEnumerable<long> code)
     {
-        // The texts of the rule and the code, and two that neither of them names.
-        var texts = !image.HasTexts ? null : IrText.In(rule).Concat(image.Texts.OrderBy(t => t.Value, StringComparer.Ordinal).Select(t => t.Value)).Concat(["", "a", "b"]).Distinct(StringComparer.Ordinal).ToDictionary(Number, t => t, StringComparer.Ordinal);
         var constants = Prober.Constants(rule, code);
+        var texts = image.HasTexts ? Texts(rule, image, constants).ToDictionary(Number, t => t, StringComparer.Ordinal) : null;
         var (roots, all) = Slots(rule, image, names, constants, texts?.Keys.ToList() ?? []);
         var classes = image.Classes.ToDictionary(c => c.Token);
         var asked = all.Exists(s => s.Choices.Exists(c => classes.Values.Any(k => c == NewOf(k)))) ? classes.Values.Select(c => c.Name).ToList() : null;
@@ -393,9 +419,10 @@ public static class ObjectProber
                 var value = values[slot];
                 candidate.Choices.Add((slot.Path, value, slot.Field, root));
                 var length = slot.Array is null ? -1 : Enumerable.Range(0, MaxLength + 1).FirstOrDefault(n => value == NewArray(n), -1);
-                var made = slot.Kind.Shape != ProgramShape.Reference ? null
+                var plain = slot.Kind.Class == 0 && value == New;
+                var made = slot.Kind.Shape != ProgramShape.Reference || plain ? null
                     : value == New ? classes[slot.Kind.Class] : classes.Values.FirstOrDefault(c => value == NewOf(c));
-                if (made is null && length < 0)
+                if (made is null && length < 0 && !plain)
                 {
                     // Another place: only if there is an object of its own.
                     return slot.Kind.Shape is not (ProgramShape.Reference or ProgramShape.Array or ProgramShape.List) || value == Null ? value : indices.GetValueOrDefault(value);
@@ -403,7 +430,7 @@ public static class ObjectProber
 
                 var index = Reference(cells.Count);
                 indices[slot.Path] = index;
-                var cell = new Cell(slot.Array ?? made!.Name, []);
+                var cell = new Cell(slot.Array ?? made?.Name ?? Plain, []);
                 cells.Add(cell);
                 foreach (var (field, at) in (made is null ? slot.Fields.Take(length) : slot.Fields.Where(f => made.Bases.Contains(f.Owner))).Select((f, i) => (f, i)))
                 {
@@ -413,6 +440,11 @@ public static class ObjectProber
                     }
 
                     cell.Fields[field.Field?.ToString() ?? Index(at)] = content;
+                    if (field.Owner == ProgramStrings.Class)
+                    {
+                        // The text says how long it is.
+                        cell.Fields[ProgramStrings.Measure.Name] = Index(texts![content].Length);
+                    }
                 }
 
                 return index;
@@ -573,10 +605,10 @@ public static class ObjectProber
     private static string Actual(IrRule rule, IReadOnlyList<string> names, SourceTrace? trace, IrCall call, Output output)
     {
         var made = output.Result[0] == '#' ? output.Objects[int.Parse(output.Result.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] : null;
-        var value = made is null ? output.Result : IsText(made.Type) ? Quoted(output.Texts![made.Fields.Values.Single()]) : IsOptional(made.Type) ? made.Fields.Values.Single() : null;
+        var value = made is null ? output.Result : IsText(made.Type) ? Quoted(output.Texts![made.Fields[ProgramStrings.Content.Name]]) : IsOptional(made.Type) ? made.Fields.Values.Single() : null;
         var result = value is null ? "an object of " + made!.Type : trace?.DisplayResult(value) ?? value;
         var fields = rule.Observed.Where(o => o.Kind == IrObservationKind.Value && !o.Place.Old && o.Place.Fields.Count > (o.Place.Root == IrPlace.ResultRoot && IsValue(o.Place.Fields.FirstOrDefault()?.DeclaringType ?? "") ? 1 : 0)).Distinct()
-            .Select(o => (o.Place, Value: call.Read(o))).Where(o => !o.Value.IsOverflow
+            .Where(o => !IrText.Length.Equals(o.Place.Fields.LastOrDefault())).Select(o => (o.Place, Value: call.Read(o))).Where(o => !o.Value.IsOverflow
                 && (o.Place.Root == IrPlace.ResultRoot || !o.Value.Equals(call.Read(IrObservation.Value(new IrPlace(o.Place.Root, o.Place.Fields, true), o.Value.Type)))))
             .Select(o => $"{Display(o.Place, names)} = {(IsText(o.Place.Fields[^1].DeclaringType) ? Quoted((output.Texts ?? [])[o.Value.ToString()]) : Shown(rule, trace, o.Place.Fields[^1], 0, o.Value.ToString()))}").ToList();
         return fields.Count == 0 ? result : $"{result}, afterwards {string.Join(", ", fields)}";

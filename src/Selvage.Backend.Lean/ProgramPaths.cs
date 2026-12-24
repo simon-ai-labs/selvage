@@ -87,30 +87,41 @@ public static class ProgramPaths
         }
     }
 
-    /// <summary>Visits every offset once with the stack of the first path that reaches it, and compares every other path with it.</summary>
+    /// <summary>What the stack is where two paths meet: a string, where one of them brings a string and the other null (ADR-25).</summary>
+    private static Slot[]? Join(Slot[] one, Slot[] other)
+    {
+        static bool Meets(Slot a, Slot b) => a == b || (a, b) is (Slot.Text, Slot.Ref) or (Slot.Ref, Slot.Text);
+        return one.Length == other.Length && one.Zip(other).All(s => Meets(s.First, s.Second)) ? [.. one.Zip(other, (a, b) => a == b ? a : Slot.Text)] : null;
+    }
+
+    /// <summary>Visits every offset with the stack of the first path that reaches it, and again where another path makes it a wider one.</summary>
     private static Flow Follow(ProgramImage image, ProgramMethod method)
     {
         var code = method.Code.Instructions.ToDictionary(i => i.Offset);
         var shapes = new Dictionary<int, Slot[]>();
-        var successors = new Dictionary<int, IReadOnlyList<int>>();
-        var work = new Stack<(int Offset, Slot[] Stack)>([.. method.Code.Regions.Select(r => (r.Handler, Array.Empty<Slot>())), (0, [])]);
-        var empty = method.Code.Regions.SelectMany(r => new[] { r.Start, r.Handler }).ToHashSet();
+        var work = new Stack<(int Offset, Slot[] Stack)>([.. method.Code.Regions.Select(r => (r.Handler, r.Catches is null ? Array.Empty<Slot>() : [Slot.Ref])), (0, [])]);
+        var empty = method.Code.Regions.Select(r => r.Start).ToHashSet();
         while (work.TryPop(out var at))
         {
             Stop Invalid(string what) => new($"The method {method.Name} has an invalid path: {what} (IL offset {Text(at.Offset)}).", null);
             if (shapes.TryGetValue(at.Offset, out var known))
             {
-                if (!known.AsSpan().SequenceEqual(at.Stack))
+                if (Join(known, at.Stack) is not { } wider)
                 {
                     throw Invalid("paths meet here with different values on the stack");
                 }
 
-                continue;
+                if (wider.AsSpan().SequenceEqual(known))
+                {
+                    continue;
+                }
+
+                at.Stack = wider;
             }
 
             if (at.Stack.Length > 0 && empty.Contains(at.Offset))
             {
-                throw Invalid("a try or a finally starts with values on the stack");
+                throw Invalid("a try starts with values on the stack");
             }
 
             if (!code.TryGetValue(at.Offset, out var instruction))
@@ -123,20 +134,19 @@ public static class ProgramPaths
                 throw Invalid("the stack is deeper than the method header allows");
             }
 
-            shapes.Add(at.Offset, at.Stack);
+            shapes[at.Offset] = at.Stack;
             if (After(image, method, instruction, at.Stack) is not { } after)
             {
                 throw Invalid("the instruction finds other values than it needs, or one of a type outside the profile");
             }
 
-            successors[at.Offset] = after.Select(a => a.Offset).Distinct().ToList();
             foreach (var next in after)
             {
                 work.Push(next);
             }
         }
 
-        return new Flow(method, code, successors);
+        return new Flow(method, code, ProgramRegions.Runs(method.Code, shapes.Keys.ToHashSet()));
     }
 
     private static Slot? Shape(ProgramImage image, ProgramKind kind) => kind.Shape switch
@@ -261,6 +271,10 @@ public static class ProgramPaths
                 return Top(Slot.Ref) ? Next(0) : null;
             case ProgramOp.Ldftn:
                 return called is null || NoText(called.Returns is { } made ? [.. called.Parameters, made] : called.Parameters) ? Next(0, Slot.Code) : null;
+            case ProgramOp.Leave:
+                return [((int)i.Operand, [])];
+            case ProgramOp.Endfinally or ProgramOp.Rethrow or ProgramOp.ThrowNull:
+                return [];
             case ProgramOp.Throw:
                 return Top(Slot.Ref) ? [] : null;
             case ProgramOp.AsThis:
@@ -319,6 +333,12 @@ public static class ProgramPaths
             foreach (var next in flow.Successors[at.Offset])
             {
                 work.Push((next, i.Op == ProgramOp.Stloc ? [.. at.Set, i.Operand] : [.. at.Set]));
+            }
+
+            // An exception comes before the instruction has stored anything.
+            foreach (var handler in ProgramRegions.Handlers(flow.Method.Code, at.Offset))
+            {
+                work.Push((handler, [.. at.Set]));
             }
         }
     }
@@ -384,7 +404,7 @@ public static class ProgramPaths
         {
             var i = flow.Code[offset];
             // After a jump back the next pass starts; the proof looks at one.
-            var after = flow.Successors[offset].Sum(o => paths.GetValueOrDefault(o, 1));
+            var after = After(flow, i).Sum(o => paths.GetValueOrDefault(o, 1));
             paths[offset] = Math.Min(MaxPaths + 1, Math.Max(after, 1) * Called(image, i).Select(c =>
                 !running.Contains(c.Method) ? Count(image, flows, c.Method, known, running, counts, counts)
                     : c.Open ? 1
@@ -418,6 +438,28 @@ public static class ProgramPaths
             : [];
     }
 
+    /// <summary>What can follow an instruction, with the handlers an exception it raises can come to.</summary>
+    private static IEnumerable<int> After(Flow flow, ProgramInstruction i)
+        => CanRaise(i) ? flow.Successors[i.Offset].Concat(ProgramRegions.Handlers(flow.Method.Code, i.Offset)).Distinct() : flow.Successors[i.Offset];
+
+    [Verify]
+    private static bool CanRaise(ProgramInstruction i)
+    {
+        Spec.Requires(i != null);
+        // Not named here is what never throws.
+        Spec.Ensures((bool r) => !r || (i.Op != ProgramOp.Starg && i.Op != ProgramOp.Ldloc && i.Op != ProgramOp.Stloc && i.Op != ProgramOp.Ldnull && i.Op != ProgramOp.Conv && i.Op != ProgramOp.Isinst && i.Op != ProgramOp.Leave));
+        Spec.Ensures((bool r) => r || (i.Op != ProgramOp.Call && i.Op != ProgramOp.Newobj && i.Op != ProgramOp.Throw && i.Op != ProgramOp.Rethrow && i.Op != ProgramOp.Endfinally));
+        Spec.Ensures((bool r) => i.Op != ProgramOp.Core || r == (i.Core == CilOp.AddOvf || i.Core == CilOp.SubOvf || i.Core == CilOp.MulOvf));
+
+        return i.Op switch
+        {
+            ProgramOp.Core => i.Core is CilOp.AddOvf or CilOp.SubOvf or CilOp.MulOvf,
+            ProgramOp.Num or ProgramOp.NumOvf or ProgramOp.ConvOvf or ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Newobj or ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Throw or ProgramOp.ThrowNull
+                or ProgramOp.Rethrow or ProgramOp.Endfinally or ProgramOp.Ldlen or ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef or ProgramOp.Castclass => true,
+            _ => false,
+        };
+    }
+
     /// <summary>The reachable offsets, every one after all that can follow it. A branch back to an offset on the way is a loop.</summary>
     private static List<int> InOrder(Flow flow, bool loops)
     {
@@ -445,7 +487,7 @@ public static class ProgramPaths
 
             done[at.Offset] = false;
             work.Push((at.Offset, true));
-            foreach (var next in flow.Successors[at.Offset])
+            foreach (var next in After(flow, flow.Code[at.Offset]))
             {
                 work.Push((next, false));
             }

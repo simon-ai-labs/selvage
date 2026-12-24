@@ -30,7 +30,7 @@ def outcome (env : List Val) : Asked → Option Exn → Option (Option Exn)
 def EndsAs (c : Contract) (p : Program) (args : List Value) (w : World) (frame : Frame) : Option (Option Exn) → Prop
   | some none => ∃ v w', Ends p frame w (.returned v w') ∧
       Selvage.Holds (c.read p.image ⟨args, w.heap, w'.heap, v⟩) (resultVal c.returns v) c.ensures
-  | some (some e) => Ends p frame w (.threw e)
+  | some (some e) => ∃ w', Ends p frame w (.threw e w')
   | none => False
 
 def HoldsT (c : Contract) (asked : Asked) (p : Program) : Prop :=
@@ -104,6 +104,9 @@ def closing (c : Contract) (p : Program) (kinds : List Kind) (args : List SVal) 
       | _ => .fail
     | none => .fail
 
+/-- An exception is an end only if the rule asks for it. -/
+def raising (expect : Option Exn) (e : Exn) (_ : SWorld) : VC := if expect = some e then .done .tt else .fail
+
 def loopAt (pc : Nat) : List Invariant → Nat → Option (Nat × Invariant)
   | [], _ => none
   | l :: ls, n => if l.head = pc then some (n, l) else loopAt pc ls (n + 1)
@@ -137,7 +140,7 @@ def firstVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program
   match start c.params 0, p.image.method p.image.entry, assoc p.codes p.image.entry with
   | some (args, known), some m, some code => opening c asked p m c.params args known fun e w =>
       enterVC p p.image.entry args fun f =>
-        runX c.params p e (fun pc => loops.any (·.head == pc)) (arriving loops p m code c.params args none) false fuel f w (closing c p c.params args e)
+        runX c.params p (fun x => e == some x) (raising e) (fun pc => loops.any (·.head == pc)) (arriving loops p m code c.params args none) false fuel f w (closing c p c.params args e)
   | _, _, _ => .fail
 
 /-- One round of the `n`-th loop. -/
@@ -153,7 +156,7 @@ def roundVC (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program
         observeAll kinds p all none l.observe w fun env w => match annotation l env with
           | some (d, v, t) =>
             let holds := d.mkAnd (v.mkAnd (Term.mkLe (.lit 0) t))
-            .assume holds (runX kinds p e (fun pc => loops.any (·.head == pc)) (arriving loops p m code kinds args (some (n, t))) true fuel
+            .assume holds (runX kinds p (fun x => e == some x) (raising e) (fun pc => loops.any (·.head == pc)) (arriving loops p m code kinds args (some (n, t))) true fuel
               ⟨m, code, current code 0 args (state.take m.params.length), state.drop m.params.length, [], l.head⟩
               { w with path := learn w.path holds true } (closing c p kinds args e))
           | none => .fail
@@ -498,7 +501,7 @@ def Goes (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (
 theorem ran_goes {E : Env} {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image) {c : Contract} {asked : Asked} {loops : List Invariant} {m : Method} {code : Code}
     {args : List SVal} (hok : ∀ n, AllOk E n args) {last : Option (Nat × Term)} {e : Option Exn} {n : Nat} {g : Frame}
     (he : outcome (c.read E.image ⟨args.map (SVal.den E), E.world.heap, E.world.heap, none⟩) asked none = some e)
-    (h : Ran E p e (arriving loops p m code E.params args last) (closing c p E.params args e) n g E.world) :
+    (h : Ran E p (raising e) (arriving loops p m code E.params args last) (closing c p E.params args e) n g E.world) :
     Goes c asked loops p m code (args.map (SVal.den E)) E.world g fun j n => ∀ i t, last = some (i, t) → i ≤ j ∧ (i = j → n < E.int t) := by
   unfold Goes
   rw [hi, he]
@@ -506,7 +509,11 @@ theorem ran_goes {E : Env} {p : Program} (hi : p.image = E.image) (hE : E.world.
   | returned v w' W' h1 h2 h3 h4 h5 =>
     obtain ⟨rfl, h⟩ := closing_sound hi hE hok h2 h3 h5
     exact .inl ⟨_, W', h1, by rw [hi]; exact h⟩
-  | threw x h1 h2 => subst h1; exact .inl h2
+  | threw x w' W' h1 _ _ h =>
+    unfold raising at h
+    split at h
+    · rename_i hx; subst hx; exact .inl ⟨W', h1⟩
+    · exact h.elim
   | cut f' w' W' h1 h2 h3 h4 h5 =>
     obtain ⟨hW, j, l, n, h6, h7, h8⟩ := arriving_sound hi hE h2 (hok _) h3 h5
     subst hW
@@ -615,7 +622,7 @@ theorem EndsAs.before {c : Contract} {p : Program} {args : List Value} {W : Worl
     (h : ∀ r, Ends p g' W r → Ends p g W r) (he : EndsAs c p args W g' o) : EndsAs c p args W g o := by
   match o, he with
   | some none, ⟨v, w', h1, h2⟩ => exact ⟨v, w', h _ h1, h2⟩
-  | some (some e), he => exact h _ he
+  | some (some e), ⟨w', he⟩ => exact ⟨w', h _ he⟩
 
 /-- Every round makes the measure smaller or goes on to a later loop, so the run ends. -/
 theorem loop_ends {c : Contract} {asked : Asked} {loops : List Invariant} {p : Program} {fuel : Nat} {args : List Value} {W : World} (s : Begun c p args W)
@@ -660,9 +667,7 @@ theorem load_image {body : Image} {p : Program} (h : load body = some p) : p.ima
   | none => rw [hl] at h; cases h
   | some codes =>
     simp only [hl, Option.bind_some] at h
-    split at h
-    · cases h
-    · cases h; rfl
+    cases h; rfl
 
 /-- The conditions of a rule with exceptions, loops or both give the rule. -/
 theorem throwing {c : Contract} {asked : Asked} {loops : List Invariant} {body : Image} {p : Program} {fuel : Nat} (hload : load body = some p)

@@ -1,0 +1,46 @@
+using Selvage;
+
+namespace Programs;
+
+/// <summary>Deliveries of a shop. Their codes are measured and sorted by many texts.</summary>
+public static class Deliveries
+{
+    // 32 · A switch over many strings: the compiler sorts them by their length and by single characters.
+    [Verify]
+    public static int Days(string? service)
+    {
+        Spec.Ensures((int days) => days == (service == "now" ? 0 : service == "express" ? 1 : service == "standard" || service == "regular" ? 3
+            : service == "economy" || service == "freight" ? 7 : service == "island" ? 10 : 5));
+
+        return service switch
+        {
+            "now" => 0,
+            "express" => 1,
+            "standard" => 3,
+            "regular" => 3,
+            "economy" => 7,
+#if REFUTED
+            // Broken variant: a typing error in one of many texts.
+            "frieght" => 7,
+#else
+            "freight" => 7,
+#endif
+            "island" => 10,
+            _ => 5,
+        };
+    }
+
+    // 33 · A string that is measured: a code has eight characters and starts with a P.
+    [Verify]
+    public static bool IsCode(string? code)
+    {
+        Spec.Ensures((bool good) => !good || (code != null && code.Length == 8));
+
+#if REFUTED
+        // Broken variant: the length is only bounded.
+        return code != null && code.Length >= 8 && code[0] == 'P';
+#else
+        return code != null && code.Length == 8 && code[0] == 'P';
+#endif
+    }
+}

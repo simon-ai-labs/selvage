@@ -14,7 +14,7 @@ public static class LoopPlaces
     {
         ArgumentNullException.ThrowIfNull(method);
         var code = method.Code.Instructions;
-        var back = code.SelectMany(i => Hints.Successors(i).Where(t => t <= i.Offset).Select(t => (Start: t, End: i.Offset))).GroupBy(e => e.Start, e => e.End);
+        var back = code.SelectMany(i => ProgramRegions.Successors(i).Where(t => t <= i.Offset).Select(t => (Start: t, End: i.Offset))).GroupBy(e => e.Start, e => e.End);
         return back.OrderBy(b => b.Key).Select(b => code.FirstOrDefault(i => i.Next == b.Key) is { Op: ProgramOp.Core, Core: CilOp.Br } entry && entry.Operand > b.Key && entry.Operand <= b.Max()
             ? (int)entry.Operand : b.Key).ToList();
     }

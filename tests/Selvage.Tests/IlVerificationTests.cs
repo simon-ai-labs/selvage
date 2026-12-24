@@ -29,6 +29,8 @@ public sealed class IlVerificationTests
         "DelegateTests/AssignIntFuncToByteFunc_Invalid_StackUnexpected",
         // Any object can be thrown; the runtime wraps it.
         "ExceptionRegionTests/Throw.NonExceptionDerivedType_Invalid_ThrowOrCatchOnlyExceptionType",
+        // A catch for System.Object: in the runtime and in the model it catches every exception.
+        "ExceptionRegionTests/Catch.NonExceptionDerivedType_Invalid_ThrowOrCatchOnlyExceptionType",
         "ThisStateTests/special.ThrowThisUninit..ctor_Invalid_UninitStack.ThrowOrCatchOnlyExceptionType",
         // The runtime stores to a readonly field of an object like to any other (A14). It does not load these three, because of another
         // type in the file; a method of its own with such a store ran.

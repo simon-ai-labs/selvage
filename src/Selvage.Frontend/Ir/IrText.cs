@@ -1,13 +1,19 @@
 namespace Selvage.Frontend.Ir
 {
     /// <summary>
-    /// The number that stands for a text in a rule and in the model (ADR-21): the first eight bytes of the SHA-256 of its UTF-16 code units. Whoever
-    /// uses it for a proof has to check with <see cref="Collide"/> that the texts of the proof have different numbers.
+    /// The number that stands for a text in a rule and in the model (ADR-21): its first character in the upper 16 bits, 0 for the empty text, and below it the first six bytes of the
+    /// SHA-256 of its UTF-16 code units. Whoever uses it for a proof has to check with <see cref="Collide"/> that the texts of the proof have different numbers.
     /// </summary>
     public static class IrText
     {
         /// <summary>The class and the field that hold the number.</summary>
         public static readonly IrField Field = new IrField("System.String", "value");
+
+        /// <summary>The field that holds the length. Only the lower 31 bits count, so that a proof about every content of the field is one about every length.</summary>
+        public static readonly IrField Length = new IrField("System.String", "length");
+
+        /// <summary>The bits of <see cref="Length"/> that count.</summary>
+        public const int LengthMask = int.MaxValue;
 
         public static long Number(string text)
         {
@@ -20,8 +26,8 @@ namespace Selvage.Frontend.Ir
             }
 
             var digest = hash.ComputeHash(bytes);
-            var number = 0L;
-            for (var i = 7; i >= 0; i--)
+            var number = text.Length == 0 ? 0L : text[0];
+            for (var i = 5; i >= 0; i--)
             {
                 number = (number << 8) | digest[i];
             }

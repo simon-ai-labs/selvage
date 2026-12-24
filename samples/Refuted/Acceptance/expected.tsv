@@ -89,6 +89,11 @@ Programs	System.Int32 Programs.Quota::Allowed(System.Int32,System.Boolean)	prove
 Programs	System.Int64 Programs.Meter::Add(System.Int32)	proven	-	-
 Programs	Programs.Amount Programs.Amounts::Total(Programs.Amount,Programs.Amount,Programs.Amount)	proven	-	-
 Programs	Programs.Amount Programs.Amounts::Lower(Programs.Amount,Programs.Amount,System.Boolean)	proven	-	-
+Programs	System.Boolean Programs.Hall::Book(System.Int32)	proven	-	-
+Programs	System.Int32 Programs.Hall::Release(System.Int32)	proven	-	-
+Programs	System.Int32 Programs.Fees::Capped(System.Int32)	proven	-	-
+Programs	System.Int32 Programs.Deliveries::Days(System.String)	proven	-	-
+Programs	System.Boolean Programs.Deliveries::IsCode(System.String)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -190,3 +195,8 @@ Refuted	System.Int32 Programs.Quota::Allowed(System.Int32,System.Boolean)	refute
 Refuted	System.Int64 Programs.Meter::Add(System.Int32)	refuted	Meter.cs:41	this = new, this._busy = false, this._total = 0, units = 1
 Refuted	Programs.Amount Programs.Amounts::Total(Programs.Amount,Programs.Amount,Programs.Amount)	refuted	Amounts.cs:25	goods = new, goods.Cents = 999999, goods.Net = false, shipping = new, shipping.Cents = 0, shipping.Net = true, tip = new, tip.Cents = 1000000, tip.Net = false
 Refuted	Programs.Amount Programs.Amounts::Lower(Programs.Amount,Programs.Amount,System.Boolean)	refuted	Amounts.cs:48	offer = new, offer.Cents = 0, list = new, list.Cents = 1, free = false
+Refuted	System.Boolean Programs.Hall::Book(System.Int32)	refuted	Seats.cs:37	this = new, this._held = false, this._free = 0, seats = 1
+Refuted	System.Int32 Programs.Hall::Release(System.Int32)	refuted	Seats.cs:70	this = new, this._gate = new, this._free = 0, seats = 1
+Refuted	System.Int32 Programs.Fees::Capped(System.Int32)	refuted	Fees.cs:21	units = 1073741823
+Refuted	System.Int32 Programs.Deliveries::Days(System.String)	refuted	Deliveries.cs:15	service = "freight"
+Refuted	System.Boolean Programs.Deliveries::IsCode(System.String)	refuted	Deliveries.cs:41	code = "PPPPPPPPP"

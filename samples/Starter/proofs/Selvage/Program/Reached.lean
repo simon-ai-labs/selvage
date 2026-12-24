@@ -60,9 +60,16 @@ private def visit (p : Program) (method : Nat) : Nat → Frame → World → Sta
     | .next f' w' => visit p method fuel f' w'
     | .call callee w' resume made => match ← visit p method fuel callee w' with
       | .returned v w'' => visit p method fuel (resume.push (made.or v)) w''
-      | r => return r
+      | r => handled f fuel r
     | .all _ _ _ => return .stuck
-    | .done r => return r
+    | .done r => handled f fuel r
+where
+  handled (f : Frame) (fuel : Nat) : Res → StateM (List Nat) Res
+    | .threw e w => match f.code.land p.image f.pc e with
+      | .handler code pc exception => visit p method fuel { f with code := code, pc := pc, stack := if exception then [.code 0] else [] } w
+      | .out => return .threw e w
+      | .unknown => return .stuck
+    | r => return r
 
 /-- An argument as the search writes it. -/
 private def argument (k : Kind) (text : String) : Option Value := do

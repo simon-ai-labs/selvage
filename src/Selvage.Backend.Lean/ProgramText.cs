@@ -41,6 +41,8 @@ public static class ProgramText
             ExternalKind.ComparerNew => ".comparerNew",
             ExternalKind.ReverseInts => ".reverseInts",
             ExternalKind.IteratorEqual => ".iteratorEqual",
+            ExternalKind.MonitorEnter => ".monitorEnter",
+            ExternalKind.MonitorExit => ".monitorExit",
             ExternalKind.SequenceEqual => ".sequenceEqual",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
@@ -62,6 +64,11 @@ public static class ProgramText
         if (image.Structs.Count > 0)
         {
             sb.Append("  structs := [").Append(string.Join(", ", image.Structs.Select(Token))).Append("]\n");
+        }
+
+        if (image.HasCatch)
+        {
+            sb.Append("  caught := [").Append(string.Join(", ", image.Caught.OrderBy(c => c.Key).Select(c => $"({Token(c.Key)}, [{string.Join(", ", c.Value.Select(e => "." + e))}])"))).Append("]\n");
         }
 
         sb.Append("\nend Extracted\n");

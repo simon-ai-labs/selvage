@@ -1,6 +1,6 @@
 # ADR-24 - `try` with `finally`
 
-**Status:** accepted and implemented (2026-12-24). **The trusted model changes:** Lean reads the table of exception handlers and puts a `finally` into the ordinary
+**Status:** replaced by [ADR-26](ADR-26-protected-regions.md) on 2026-12-24, before any version with it was published. What follows describes the earlier state. **The trusted model changes:** Lean reads the table of exception handlers and puts a `finally` into the ordinary
 code. The axioms, the lock and the meaning of every instruction are unchanged.
 
 ## Context
