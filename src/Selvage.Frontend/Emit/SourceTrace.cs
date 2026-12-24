@@ -49,6 +49,8 @@ namespace Selvage.Frontend.Emit
         {
         }
 
+        private const string Optional = "System.Nullable`1<";
+
         /// <summary>The null reference; the environment holds no null.</summary>
         private static readonly object Null = new object();
 
@@ -178,7 +180,8 @@ namespace Selvage.Frontend.Emit
         /// <summary>The value of an enum member as 64 bits; one of a <c>ulong</c> enum beyond <c>long.MaxValue</c> is negative here, as in the metadata reader.</summary>
         private static long Member(IFieldSymbol member) => member.ConstantValue is ulong large ? unchecked((long)large) : Convert.ToInt64(member.ConstantValue, CultureInfo.InvariantCulture);
 
-        private static object FromHeap(object? value) => value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : Ir.IrNumber.Int64.Contains(scalar.Number) ? (long)scalar.Number : throw new Stop() : value ?? Null;
+        // A Nullable with a value is this value here, one without is null.
+        private static object FromHeap(object? value) => value is Ir.IrObject at && at.Type.StartsWith(Optional, StringComparison.Ordinal) ? FromHeap(at.Fields.Values.Single()) : value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : Ir.IrNumber.Int64.Contains(scalar.Number) ? (long)scalar.Number : throw new Stop() : value ?? Null;
 
         private static object? ToHeap(object value)
             => value is bool flag ? Ir.IrValue.Of(flag) : value is long number ? Ir.IrValue.Of(number) : ReferenceEquals(value, Null) ? null : value;
@@ -524,6 +527,12 @@ namespace Selvage.Frontend.Emit
                 return false;
             }
 
+            if (value is long or bool)
+            {
+                // What a pattern takes out of a Nullable; the compiler admits no other type of a value.
+                return true;
+            }
+
             if (value is not Ir.IrObject at || compilation.GetTypeByMetadataName(at.Type.Replace('/', '+')) is not { } made)
             {
                 throw new Stop();
@@ -634,6 +643,15 @@ namespace Selvage.Frontend.Emit
                     var before = Evaluate(step.Target, environment, depth);
                     var after = Assign(step.Target, Operate(step.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract, before, 1L, step.Type, step.IsChecked), environment, depth);
                     return step.IsPostfix ? before : after;
+                case IPropertyReferenceOperation { Property: { Name: "HasValue" }, Instance: { } asked } when Binding.ContractBinder.OptionalValue(asked.Type) != null:
+                    return !ReferenceEquals(Evaluate(asked, environment, depth), Null);
+                case IPropertyReferenceOperation { Property: { Name: "Value" }, Instance: { } taken } when Binding.ContractBinder.OptionalValue(taken.Type) != null:
+                    return Evaluate(taken, environment, depth) is var there && ReferenceEquals(there, Null) ? throw new Stop() : there;
+                case IInvocationOperation { TargetMethod: { Name: "GetValueOrDefault" }, Instance: { } read } call when Binding.ContractBinder.OptionalValue(read.Type) is { } type:
+                    return Evaluate(read, environment, depth) is var some && !ReferenceEquals(some, Null) ? some
+                        : call.Arguments.Length == 1 ? Evaluate(call.Arguments[0].Value, environment, depth) : Binding.ContractBinder.MapNumber(type) is null ? false : (object)0L;
+                case ICoalesceOperation choice when Binding.ContractBinder.OptionalValue(choice.Value.Type) != null:
+                    return Evaluate(choice.Value, environment, depth) is var first && !ReferenceEquals(first, Null) ? first : Evaluate(choice.WhenNull, environment, depth);
                 case IInvocationOperation call:
                     return Call(call, environment, depth);
                 case IIsTypeOperation test:
@@ -652,9 +670,16 @@ namespace Selvage.Frontend.Emit
                 case IConversionOperation conversion:
                     // Only what keeps the value; a narrowed or foreign value would lead to the wrong return.
                     var converted = Evaluate(conversion.Operand, environment, depth);
-                    return Binding.ContractBinder.MapNumber(conversion.Type) is { } into
+                    var target = Binding.ContractBinder.OptionalValue(conversion.Type);
+                    if (target != null && ReferenceEquals(converted, Null))
+                    {
+                        return Null;
+                    }
+
+                    target ??= conversion.Type;
+                    return Binding.ContractBinder.MapNumber(target) is { } into
                         ? converted is long number && into.Contains(number) ? converted : throw new Stop()
-                        : converted is bool && Binding.ContractBinder.MapType(conversion.Type) == Ir.IrType.Bool ? converted : throw new Stop();
+                        : converted is bool && Binding.ContractBinder.MapType(target) == Ir.IrType.Bool ? converted : throw new Stop();
                 case IUnaryOperation not when not.OperatorKind == UnaryOperatorKind.Not:
                     return !(bool)Evaluate(not.Operand, environment, depth);
                 case IUnaryOperation minus when minus.OperatorKind == UnaryOperatorKind.Minus:
@@ -675,7 +700,11 @@ namespace Selvage.Frontend.Emit
                         return (bool)Evaluate(binary.LeftOperand, environment, depth) || (bool)Evaluate(binary.RightOperand, environment, depth);
                     }
 
-                    return Operate(binary.OperatorKind, Evaluate(binary.LeftOperand, environment, depth), Evaluate(binary.RightOperand, environment, depth), binary.Type, binary.IsChecked);
+                    var (one, other) = (Evaluate(binary.LeftOperand, environment, depth), Evaluate(binary.RightOperand, environment, depth));
+                    return !binary.IsLifted || !(ReferenceEquals(one, Null) || ReferenceEquals(other, Null)) ? Operate(binary.OperatorKind, one, other, Binding.ContractBinder.OptionalValue(binary.Type) ?? binary.Type, binary.IsChecked)
+                        : binary.OperatorKind == BinaryOperatorKind.Equals ? ReferenceEquals(one, other)
+                        : binary.OperatorKind == BinaryOperatorKind.NotEquals ? !ReferenceEquals(one, other)
+                        : Binding.ContractBinder.OptionalValue(binary.Type) is null ? false : Null;
                 default:
                     throw new Stop();
             }
@@ -785,6 +814,7 @@ namespace Selvage.Frontend.Emit
 
         private static string Display(ITypeSymbol type, string value)
         {
+            type = Binding.ContractBinder.OptionalValue(type) ?? type;
             if (type.TypeKind != TypeKind.Enum || !long.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number))
             {
                 return value;

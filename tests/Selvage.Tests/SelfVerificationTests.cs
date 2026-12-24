@@ -17,6 +17,8 @@ public sealed class SelfVerificationTests
     /// <summary>Methods whose IL is accepted but whose signature or kind no rule can describe.</summary>
     private static readonly Dictionary<string, string> WithoutRule = new(StringComparer.Ordinal)
     {
+        ["IrNumbers.Of/1"] = "returns a Nullable, which the published version does not describe",
+        ["IrSlot.Class/1"] = "takes a string",
         ["IrCall.Entered/1"] = "takes a list of any objects",
         ["IrCall.Returned/3"] = "takes lists of any objects",
         ["NameProvider.GetPinnedType/1"] = "takes and returns a string",

@@ -74,6 +74,15 @@ inductive Kind where
   | other
   deriving DecidableEq, Repr
 
+/-- What an instruction with an address names, before `markAddresses` (ADR-19). -/
+inductive Address where
+  | arg (index : Nat)
+  | loc (index : Nat)
+  | field (token : Nat)
+  /-- `initobj`: the address lies on the stack. -/
+  | init
+  deriving DecidableEq, Repr
+
 /-- Operations on two integers beyond those of ADR-04. -/
 inductive NumOp where
   | addOvfUn | subOvfUn | mulOvfUn | div | divUn | rem | remUn
@@ -146,6 +155,13 @@ inductive Instr where
   | isinst (cls : Nat)
   /-- A cast to a class of the assembly. -/
   | castclass (cls : Nat)
+  /-- An instruction with an address that `markAddresses` did not resolve. It is no valid code of the profile and has no meaning. -/
+  | address (of : Address)
+  /-- What `markAddresses` puts in place of addresses: an empty `Nullable`, null where the address of a variable about to be set stood, and the
+      end of that place. Apart from what counts as valid code they are `ldnull` and `pop`. -/
+  | noValue
+  | target
+  | dropTarget
   deriving DecidableEq, Repr
 
 /-- An instance field: its class and its type. -/
@@ -219,6 +235,8 @@ structure Image where
   /-- Object class, called virtual method, method that runs. -/
   overrides : List (Nat × Nat × Nat)
   statics : List (Nat × Static)
+  /-- The classes that stand for a `Nullable<T>` (ADR-19). IL calls their methods on the address of the value; one without a result is a constructor. -/
+  optionals : List Nat := []
   deriving DecidableEq, Repr
 
 /-- A decoded body. -/
@@ -628,6 +646,11 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
       | some (.inst _ types _) => if types.contains t then go next (.ref (some a) :: s) else stuck
       | _ => stuck
     | _, _ => stuck
+  | .address _ => stuck
+  | .noValue | .target => go next (.ref none :: f.stack)
+  | .dropTarget => match f.stack with
+    | _ :: s => go next s
+    | [] => stuck
   | .newobj t => match p.image.method t with
     | some m => match p.image.cls m.owner, popArgs (m.params.length - 1) f.stack with
       | some c, some (args, rest) =>

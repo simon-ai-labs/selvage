@@ -13,6 +13,10 @@ namespace Selvage.Program
 /-- What the runtime distinguishes on the stack. -/
 inductive Shape where
   | i32 | i64 | ref | code | size
+  /-- A `Nullable<T>`. It is a reference in the model, and code that uses it as one is not valid. -/
+  | optional
+  /-- The address of a variable about to be set. -/
+  | address
   deriving DecidableEq, Repr
 
 def Kind.shape : Kind → Option Shape
@@ -22,48 +26,55 @@ def Kind.shape : Kind → Option Shape
   | .ref _ | .items _ _ => some .ref
   | .other => none
 
+/-- Only the described methods of `Nullable<T>` themselves (`inside`) look into the object that stands for the value. -/
+def Image.shapeOf (i : Image) (inside : Bool) : Kind → Option Shape
+  | .ref (some c) => some (if !inside && i.optionals.contains c then .optional else .ref)
+  | k => k.shape
+
 /-- Takes the arguments of a call from the stack; the last parameter lies on top. -/
-def takeKinds (params : List Kind) (stack : List Shape) : Option (List Shape) :=
+def takeKinds (shape : Kind → Option Shape) (params : List Kind) (stack : List Shape) : Option (List Shape) :=
   go params.reverse stack
 where
   go : List Kind → List Shape → Option (List Shape)
     | [], s => some s
-    | k :: ks, v :: s => if k.shape = some v then go ks s else none
+    | k :: ks, v :: s => if shape k = some v then go ks s else none
     | _ :: _, [] => none
 
-def afterCall (params : List Kind) (returns : Option Kind) (next : Nat) (stack : List Shape) : Option (List (Nat × List Shape)) :=
-  match takeKinds params stack, returns with
+def afterCall (shape : Kind → Option Shape) (params : List Kind) (returns : Option Kind) (next : Nat) (stack : List Shape) : Option (List (Nat × List Shape)) :=
+  match takeKinds shape params stack, returns with
   | some rest, none => some [(next, rest)]
-  | some rest, some k => k.shape.map fun s => [(next, s :: rest)]
+  | some rest, some k => (shape k).map fun s => [(next, s :: rest)]
   | none, _ => none
 
-def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr → Option (List (Nat × List Shape))
+def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr → Option (List (Nat × List Shape)) :=
+  let shape := i.shapeOf (i.optionals.contains m.owner)
+  fun
   | .core c => match c, stack with
     | .nop, s => some [(next, s)]
-    | .ldarg n, s => ((m.params[n]?).bind Kind.shape).map fun k => [(next, k :: s)]
+    | .ldarg n, s => ((m.params[n]?).bind shape).map fun k => [(next, k :: s)]
     | .ldcI4 _, s => some [(next, .i32 :: s)]
     | .ldcI8 _, s => some [(next, .i64 :: s)]
-    | .dup, v :: s => some [(next, v :: v :: s)]
-    | .pop, _ :: s => some [(next, s)]
+    | .dup, v :: s => if v = .address then none else some [(next, v :: v :: s)]
+    | .pop, v :: s => if v = .address then none else some [(next, s)]
     | .convI8, .i32 :: s | .convI8, .i64 :: s => some [(next, .i64 :: s)]
     | .binop .ceq, .ref :: .ref :: s => some [(next, .i32 :: s)]
     | .binop op, .i32 :: .i32 :: s => some [(next, if op.width .w32 = .w32 then .i32 :: s else .i64 :: s)]
     | .binop op, .i64 :: .i64 :: s => some [(next, if op.width .w64 = .w32 then .i32 :: s else .i64 :: s)]
     | .br t, s => some [(t, s)]
-    | .brfalse t, v :: s | .brtrue t, v :: s => if v = .code ∨ v = .size then none else some [(t, s), (next, s)]
+    | .brfalse t, v :: s | .brtrue t, v :: s => if v = .i32 ∨ v = .i64 ∨ v = .ref then some [(t, s), (next, s)] else none
     | .bcmp c t, .ref :: .ref :: s => if c = .eq ∨ c = .ne then some [(t, s), (next, s)] else none
     | .bcmp _ t, .i32 :: .i32 :: s | .bcmp _ t, .i64 :: .i64 :: s => some [(t, s), (next, s)]
     | .ret, s => match m.returns, s with
       | none, [] => some []
-      | some k, [v] => if k.shape = some v then some [] else none
+      | some k, [v] => if shape k = some v then some [] else none
       | _, _ => none
     | _, _ => none
   | .starg n => match m.params[n]?, stack with
-    | some k, v :: s => if k.shape = some v then some [(next, s)] else none
+    | some k, v :: s => if shape k = some v then some [(next, s)] else none
     | _, _ => none
-  | .ldloc n => ((m.locals[n]?).bind Kind.shape).map fun k => [(next, k :: stack)]
+  | .ldloc n => ((m.locals[n]?).bind shape).map fun k => [(next, k :: stack)]
   | .stloc n => match m.locals[n]?, stack with
-    | some k, v :: s => if k.shape = some v then some [(next, s)] else none
+    | some k, v :: s => if shape k = some v then some [(next, s)] else none
     | _, _ => none
   | .ldnull | .ldstr => some [(next, .ref :: stack)]
   | .neg | .not => match stack with
@@ -97,10 +108,10 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
     | .i32 :: s => some ((next, s) :: ts.map fun t => (t, s))
     | _ => none
   | .ldfld t => match i.field t, stack with
-    | some f, .ref :: s => f.kind.shape.map fun k => [(next, k :: s)]
+    | some f, .ref :: s => (shape f.kind).map fun k => [(next, k :: s)]
     | _, _ => none
   | .stfld t => match i.field t, stack with
-    | some f, v :: .ref :: s => if f.kind.shape = some v then some [(next, s)] else none
+    | some f, v :: .ref :: s => if shape f.kind = some v then some [(next, s)] else none
     | _, _ => none
   | .ldsfld t => (assoc i.statics t).map fun _ => [(next, .ref :: stack)]
   | .stsfld t => match assoc i.statics t, stack with
@@ -126,30 +137,36 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
   | .isinst t | .castclass t => match i.cls t, stack with
     | some _, .ref :: s => some [(next, .ref :: s)]
     | _, _ => none
+  | .address _ => none
+  | .noValue => some [(next, .optional :: stack)]
+  | .target => some [(next, .address :: stack)]
+  | .dropTarget => match stack with
+    | .address :: s => some [(next, s)]
+    | _ => none
   | .newobj t => match i.method t with
-    | some m => if m.isStatic ∨ m.returns.isSome then none else afterCall m.params.tail (some (.ref none)) next stack
+    | some m => if m.isStatic ∨ m.returns.isSome then none else afterCall shape m.params.tail (some (.ref (some m.owner))) next stack
     | none => match assoc i.externals t, stack with
       | some .delegateNew, .code :: .ref :: s => some [(next, .ref :: s)]
-      | some (.opaque params none), s => afterCall params (some (.ref none)) next s
-      | some (.exception _ params), s => afterCall (List.replicate params (.ref none)) (some (.ref none)) next s
+      | some (.opaque params none), s => afterCall shape params (some (.ref none)) next s
+      | some (.exception _ params), s => afterCall shape (List.replicate params (.ref none)) (some (.ref none)) next s
       | _, _ => none
   | .call t => match i.method t with
-    | some m => afterCall m.params m.returns next stack
+    | some m => afterCall shape m.params m.returns next stack
     | none => match assoc i.externals t with
-      | some .objectInit => afterCall [.ref none] none next stack
-      | some .comparerNew => afterCall [.ref none, .ref none] (some (.ref none)) next stack
-      | some .reverseInts => afterCall [.array .int32] (some (.ref none)) next stack
-      | some .iteratorEqual => afterCall [.ref none, .ref none] (some .bool) next stack
-      | some .sequenceEqual => afterCall [.ref none, .ref none, .ref none] (some .bool) next stack
-      | some (.opaque params returns) => afterCall params returns next stack
+      | some .objectInit => afterCall shape [.ref none] none next stack
+      | some .comparerNew => afterCall shape [.ref none, .ref none] (some (.ref none)) next stack
+      | some .reverseInts => afterCall shape [.array .int32] (some (.ref none)) next stack
+      | some .iteratorEqual => afterCall shape [.ref none, .ref none] (some .bool) next stack
+      | some .sequenceEqual => afterCall shape [.ref none, .ref none, .ref none] (some .bool) next stack
+      | some (.opaque params returns) => afterCall shape params returns next stack
       | _ => none
   | .callvirt t => match i.method t with
-    | some m => if m.isStatic then none else afterCall m.params m.returns next stack
+    | some m => if m.isStatic then none else afterCall shape m.params m.returns next stack
     | none => match assoc i.externals t with
-      | some (.delegateInvoke params returns) => afterCall (.ref none :: params) returns next stack
-      | some .listCount => afterCall [.ref none] (some .int32) next stack
-      | some (.listItem elem) => afterCall [.ref none, .int32] (some elem) next stack
-      | some (.opaque params returns) => afterCall params returns next stack
+      | some (.delegateInvoke params returns) => afterCall shape (.ref none :: params) returns next stack
+      | some .listCount => afterCall shape [.ref none] (some .int32) next stack
+      | some (.listItem elem) => afterCall shape [.ref none, .int32] (some elem) next stack
+      | some (.opaque params returns) => afterCall shape params returns next stack
       | _ => none
 
 abbrev Shapes := List (Nat × List Shape)
@@ -180,9 +197,10 @@ def successors : List (Nat × Instr × Nat) → Nat
   | (_, .switch ts, _) :: rest => ts.length + 1 + successors rest
   | _ :: rest => 2 + successors rest
 
-/-- Every path through every method of the image that has a body is valid code. Read from the bodies as they are, without `markThrows`. -/
+/-- Every path through every method of the image that has a body is valid code. Read from the bodies as they are, without `markThrows`;
+    `markAddresses` has resolved the addresses, and what it left is not valid. -/
 def Program.valid (p : Program) : Bool :=
-  let codes := (loadAll p.image.methods).getD []
+  let codes := (loadAll p.image p.image.methods).getD []
   p.image.methods.all fun m => m.body == [] || match assoc codes m.token with
     | some c => consistent p.image m c (shapes p.image m c (successors c.instrs) [(0, [])] [])
     | none => false

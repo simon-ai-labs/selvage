@@ -27,6 +27,12 @@ public static class ProgramPaths
         Ref,
         Code,
         Size,
+
+        /// <summary>A <c>Nullable</c>. The model knows it as a reference; code that uses it as one is no valid code.</summary>
+        Optional,
+
+        /// <summary>The address of a variable about to be set.</summary>
+        Address,
     }
 
     private sealed record Flow(ProgramMethod Method, IReadOnlyDictionary<int, ProgramInstruction> Code, IReadOnlyDictionary<int, IReadOnlyList<int>> Successors);
@@ -114,15 +120,17 @@ public static class ProgramPaths
     private static Slot? Shape(ProgramKind kind) => kind.Shape switch
     {
         ProgramShape.Bool => Slot.I32,
+        ProgramShape.Reference when ProgramOptional.IsClass(kind.Class) => Slot.Optional,
         ProgramShape.Reference or ProgramShape.Array or ProgramShape.List => Slot.Ref,
         _ => kind.IsInteger ? kind.IsWide ? Slot.I64 : Slot.I32 : null,
     };
 
-    private static Slot? Shape(IReadOnlyList<ProgramKind> kinds, long index) => index < kinds.Count ? Shape(kinds[(int)index]) : null;
-
     /// <summary>Where the instruction continues and with which stack (the last value is on top); <c>null</c> if it is invalid here.</summary>
     private static List<(int Offset, Slot[] Stack)>? After(ProgramImage image, ProgramMethod method, ProgramInstruction i, Slot[] stack)
     {
+        // Only the described methods of Nullable itself look into the object that stands for the value.
+        Slot? Shape(ProgramKind kind) => ProgramPaths.Shape(kind) is var slot && slot == Slot.Optional && ProgramOptional.IsClass(method.Owner) ? Slot.Ref : slot;
+        Slot? At(IReadOnlyList<ProgramKind> kinds, long index) => index < kinds.Count ? Shape(kinds[(int)index]) : null;
         List<(int, Slot[])> Next(int taken, params Slot[] results) => [(i.Next, [.. stack[..^taken], .. results])];
         List<(int, Slot[])>? Push(Slot? slot) => slot is { } s ? Next(0, s) : null;
         List<(int, Slot[])> Branch(int taken) => [((int)i.Operand, stack[..^taken]), (i.Next, stack[..^taken])];
@@ -153,14 +161,14 @@ public static class ProgramPaths
                 return i.Core switch
                 {
                     CilOp.Nop => Next(0),
-                    CilOp.Ldarg => Push(Shape(method.Parameters, i.Operand)),
+                    CilOp.Ldarg => Push(At(method.Parameters, i.Operand)),
                     CilOp.LdcI4 => Next(0, Slot.I32),
                     CilOp.LdcI8 => Next(0, Slot.I64),
-                    CilOp.Dup => stack.Length > 0 ? Next(0, stack[^1]) : null,
-                    CilOp.Pop => stack.Length > 0 ? Next(1) : null,
+                    CilOp.Dup => stack.Length > 0 && !Top(Slot.Address) ? Next(0, stack[^1]) : null,
+                    CilOp.Pop => stack.Length > 0 && Top(Slot.Address) == (i.Operand == ProgramAddresses.Target) ? Next(1) : null,
                     CilOp.ConvI8 => Top(Slot.I32) || Top(Slot.I64) ? Next(1, Slot.I64) : null,
                     CilOp.Br => [((int)i.Operand, stack)],
-                    CilOp.Brfalse or CilOp.Brtrue => stack.Length > 0 && !Top(Slot.Code) && !Top(Slot.Size) ? Branch(1) : null,
+                    CilOp.Brfalse or CilOp.Brtrue => Top(Slot.I32) || Top(Slot.I64) || Top(Slot.Ref) ? Branch(1) : null,
                     CilOp.Beq or CilOp.Bne => numbers || pair == Slot.Ref ? Branch(2) : null,
                     CilOp.Bge or CilOp.Bgt or CilOp.Ble or CilOp.Blt => numbers ? Branch(2) : null,
                     CilOp.Ret => method.Returns is null ? (stack.Length == 0 ? [] : null) : stack.Length == 1 && Store(Shape(method.Returns.Value)) ? [] : null,
@@ -169,12 +177,14 @@ public static class ProgramPaths
                     _ => numbers ? Next(2, pair!.Value) : null,
                 };
             case ProgramOp.Starg:
-                return Store(Shape(method.Parameters, i.Operand)) ? Next(1) : null;
+                return Store(At(method.Parameters, i.Operand)) ? Next(1) : null;
             case ProgramOp.Ldloc:
-                return Push(Shape(method.Locals, i.Operand));
+                return Push(At(method.Locals, i.Operand));
             case ProgramOp.Stloc:
-                return Store(Shape(method.Locals, i.Operand)) ? Next(1) : null;
-            case ProgramOp.Ldnull or ProgramOp.Ldstr:
+                return Store(At(method.Locals, i.Operand)) ? Next(1) : null;
+            case ProgramOp.Ldnull:
+                return Next(0, i.Operand switch { ProgramAddresses.NoValue => Slot.Optional, ProgramAddresses.Target => Slot.Address, _ => Slot.Ref });
+            case ProgramOp.Ldstr:
                 return Next(0, Slot.Ref);
             case ProgramOp.Neg or ProgramOp.Not:
                 return Top(Slot.I32) || Top(Slot.I64) ? Next(0) : null;
@@ -211,7 +221,7 @@ public static class ProgramPaths
             case ProgramOp.Throw:
                 return Top(Slot.Ref) ? [] : null;
             case ProgramOp.Newobj:
-                return called is not null ? Call(called.Parameters.Skip(1).ToList(), ProgramKind.Object)
+                return called is not null ? Call(called.Parameters.Skip(1).ToList(), ProgramOptional.IsClass(called.Owner) ? ProgramKind.Of(called.Owner) : ProgramKind.Object)
                     : opaque ? Call(external!.Parameters, ProgramKind.Object)
                     : external is { Kind: ExternalKind.DelegateNew } && Top(Slot.Ref, Slot.Code) ? Next(2, Slot.Ref) : null;
             default:

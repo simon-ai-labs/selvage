@@ -59,6 +59,98 @@ public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, Pro
     public ProgramKind Element => new(Entries, Class);
 }
 
+/// <summary>
+/// The classes that stand for <c>Nullable</c> in the model (ADR-19), one for every type of the value. They are not in the assembly; their tokens
+/// are of tables that metadata does not have.
+/// </summary>
+public static class ProgramOptional
+{
+    /// <summary>The name of the type up to its argument, as a signature writes it.</summary>
+    public const string Prefix = "System.Nullable`1<";
+
+    /// <summary>The field that holds the value. A contract names it with the integer behind an enum.</summary>
+    public const string ValueField = "value";
+
+    /// <summary>The constructor of <c>InvalidOperationException</c> that <c>Nullable.Value</c> calls.</summary>
+    public const int NoValue = 0x7C000001;
+    private const int Classes = 0x7E000000;
+    private const int Fields = 0x7D000000;
+
+    [Verify]
+    public static int Class(ProgramShape value)
+    {
+        Spec.Requires(value >= ProgramShape.Bool && value <= ProgramShape.UInt64);
+        Spec.Ensures((int r) => r == 0x7E000000 + (int)value);
+
+        return Classes + (int)value;
+    }
+
+    /// <summary>No table of metadata has a number as high as this one.</summary>
+    [Verify]
+    public static bool IsClass(int token)
+    {
+        Spec.Ensures((bool r) => r == (token >= 0x7E000000));
+
+        return token >= Classes;
+    }
+
+    /// <summary>The shape of the value a class stands for.</summary>
+    [Verify]
+    public static ProgramShape Value(int type)
+    {
+        Spec.Requires(type >= 0x7E000000);
+        Spec.Ensures((ProgramShape r) => (int)r == type - 0x7E000000);
+
+        return (ProgramShape)(type - Classes);
+    }
+
+    public static string Name(ProgramShape value) => $"{Prefix}System.{(value == ProgramShape.Bool ? "Boolean" : value.ToString())}>";
+
+    /// <summary>The class of the value a type name stands for, or null.</summary>
+    public static int? Named(string name) => Enum.GetValues<ProgramShape>().Where(HasValue).Where(s => Name(s) == name).Select(s => (int?)Class(s)).FirstOrDefault();
+
+    /// <summary>Whether the model describes a <c>Nullable</c> of the shape.</summary>
+    [Verify]
+    public static bool HasValue(ProgramShape value)
+    {
+        Spec.Requires(value >= ProgramShape.Bool);
+        Spec.Ensures((bool r) => r == (value <= ProgramShape.UInt64));
+
+        return value == ProgramShape.Bool || MethodFormat.IsInteger(value);
+    }
+
+    public static ProgramField Field(int type) => new(Fields + (int)Value(type), type, new ProgramKind(Value(type)), $"{Name(Value(type))}::{ValueField}");
+
+    /// <summary>
+    /// What a method of <c>Nullable</c> does, as IL on the object that stands for the value (sources of the runtime, Nullable.cs); null for one that is not described.
+    /// </summary>
+    public static ProgramMethod? Method(int token, int type, string name, int parameters)
+    {
+        var value = new ProgramKind(Value(type));
+        var field = BitConverter.GetBytes(Field(type).Token);
+        byte[] zero = value.IsWide ? [0x16, 0x6A] : [0x16];
+        ProgramMethod Described(IReadOnlyList<ProgramKind> more, ProgramKind? returns, params byte[] il)
+        {
+            byte[] body = [(byte)(il.Length << 2 | 2), .. il];
+            return new(token, type, false, false, [ProgramKind.Of(type), .. more], returns, 0, [], body, ProgramDecoder.Decode(body, false).Code!, $"{Name(value.Shape)}::{name}");
+        }
+
+        return (name, parameters) switch
+        {
+            // ldarg.0, ldnull, cgt.un, ret
+            ("get_HasValue", 0) => Described([], ProgramKind.Bool, 0x02, 0x14, 0xFE, 0x03, 0x2A),
+            // ldarg.0, brtrue.s over (zero, ret), ldarg.0, ldfld, ret
+            ("GetValueOrDefault", 0) => Described([], value, [0x02, 0x2D, (byte)(zero.Length + 1), .. zero, 0x2A, 0x02, 0x7B, .. field, 0x2A]),
+            ("GetValueOrDefault", 1) => Described([value], value, [0x02, 0x2D, 0x02, 0x03, 0x2A, 0x02, 0x7B, .. field, 0x2A]),
+            // The same with newobj InvalidOperationException and throw in the first branch
+            ("get_Value", 0) => Described([], value, [0x02, 0x2D, 0x06, 0x73, .. BitConverter.GetBytes(NoValue), 0x7A, 0x02, 0x7B, .. field, 0x2A]),
+            // ldarg.0, ldarg.1, stfld, ret
+            (".ctor", 1) => Described([value], null, [0x02, 0x03, 0x7D, .. field, 0x2A]),
+            _ => null,
+        };
+    }
+}
+
 /// <summary>An instance field that the program or its contract uses.</summary>
 public sealed record ProgramField(int Token, int Owner, ProgramKind Kind, string Name);
 
@@ -117,7 +209,11 @@ public sealed record ProgramOverride(int Class, int Method, int Target);
 
 /// <summary>A method together with everything it can reach, as <c>Selvage.Program.Image</c> describes it.</summary>
 public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Methods, IReadOnlyList<ProgramExternal> Externals, IReadOnlyList<ProgramField> Fields,
-    IReadOnlyList<ProgramClass> Classes, IReadOnlyList<ProgramOverride> Overrides, IReadOnlyList<ProgramStatic> Statics);
+    IReadOnlyList<ProgramClass> Classes, IReadOnlyList<ProgramOverride> Overrides, IReadOnlyList<ProgramStatic> Statics)
+{
+    /// <summary>The classes that stand for a <c>Nullable</c>. IL calls their methods on an address.</summary>
+    public IReadOnlyList<int> Optionals { get; } = [.. Classes.Where(c => ProgramOptional.IsClass(c.Token)).Select(c => c.Token)];
+}
 
 /// <summary>The instructions that only the model of programs has; <see cref="Core"/> stands for one of <see cref="CilOp"/>.</summary>
 public enum ProgramOp
@@ -170,6 +266,12 @@ public enum ProgramOp
     LdelemRef,
     Isinst,
     Castclass,
+
+    /// <summary>The address of a parameter, a local variable or a field, and <c>initobj</c>. <see cref="ProgramAddresses"/> replaces them; none is left in a program.</summary>
+    Ldarga,
+    Ldloca,
+    Ldflda,
+    Initobj,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>

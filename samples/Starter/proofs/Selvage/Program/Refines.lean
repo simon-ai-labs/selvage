@@ -342,7 +342,7 @@ theorem refines_of {new old : Contract} {vcs : List VC} (hc : comparable new old
   refine ⟨⟨hp, hr, ho, hni, hoi, before⟩, fun vals res hlen htyped hres hreq => ?_⟩
   have lifted := fun e he => eval_lift (vals := vals) (r := scalarTy old.returns) (res := res) hres e (by rw [hlen]; exact bounded e he)
   let all := withResult vals (scalarTy old.returns) res
-  let E : Env := { image := ⟨0, [], [], [], [], [], []⟩, params := [], args := all.map toValue, world := ⟨[], fun _ => .ref none⟩ }
+  let E : Env := { image := ⟨0, [], [], [], [], [], [], []⟩, params := [], args := all.map toValue, world := ⟨[], fun _ => .ref none⟩ }
   have hall : all.length = (types old).length := by
     simp only [all, withResult, types, List.length_append, List.length_map, hlen]; cases scalarTy old.returns <;> rfl
   obtain ⟨mask, hm, hrep, hknown⟩ := symbols_sound (E := E) (types old) all 0 hall (by

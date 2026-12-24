@@ -913,6 +913,13 @@ theorem exec_sound (instr : Instr)
         have := same h1 h2 (AllOk.cons hu hs.tail) h
         simpa only [SFrame.den, List.map_cons, e3] using this
     · exact h.elim
+  | address _ => exact h.elim
+  | noValue | target => exact go (AllOk.cons (v := .null) trivial hs) h
+  | dropTarget =>
+    simp only [execVC] at h
+    split at h
+    · exact go hs.tail h
+    · exact h.elim
   | castclass t =>
     simp only [execVC] at h
     split at h

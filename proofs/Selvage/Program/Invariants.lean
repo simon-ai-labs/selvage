@@ -656,7 +656,7 @@ theorem allVC_sound {c : Contract} {asked : Asked} {loops : List Invariant} {p :
 
 theorem load_image {body : Image} {p : Program} (h : load body = some p) : p.image = body := by
   unfold load at h
-  cases hl : loadAll body.methods with
+  cases hl : loadAll body body.methods with
   | none => rw [hl] at h; cases h
   | some codes => rw [hl] at h; cases h; rfl
 

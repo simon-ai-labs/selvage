@@ -42,6 +42,7 @@ public sealed class ProgramModelTests
         public sealed class Square : Shape { public override long Area(int n) => checked((long)n + n); }
         public sealed class Bar(long width) : Shape { public override long Area(int n) => checked(width - n); }
         public delegate int Pick(int a, bool b);
+        public sealed class Slot { public int? N; public Tone? T; public long? Wide { get; set; } public byte? Small; public bool? Flag; }
         """;
 
     private const string Methods = """
@@ -66,6 +67,21 @@ public sealed class ProgramModelTests
             public static int Virtual(int a) { Cell c = a switch { 0 => new Cell(), 1 => new Sub(), 2 => new Last(), 3 => new Hides(), _ => new Deep() }; return checked(c.Kind() * 1000 + c.Mixed(a) + c.Sum()); }
             public static int Hidden(bool b) { Hides h = b ? new Deep() : new Hides(); return h.Kind() - ((Cell)h).Kind(); }
             public static long Shapes(int a, bool b) { Shape s = b ? new Square() : new Bar(50L); return s.Double(a); }
+            static int? Maybe(int a, bool b) => b ? a : null;
+            public static int MaybeOr(int a, bool b) => Maybe(a, b) ?? 7;
+            public static long MaybeOrWide(long a, bool b) { long? x = b ? a : null; return x ?? 7L; }
+            public static int MaybeZero(int a, bool b) => Maybe(a, b).GetValueOrDefault();
+            public static int MaybeValue(int a, bool b) => Maybe(a, b).Value;
+            public static bool MaybeAsked(int a, bool b) { var x = Maybe(a, b); if (x.HasValue) x = null; else x = 3; return x.HasValue; }
+            public static int MaybeSum(int a, bool b) { var x = Maybe(a, b); x = unchecked(x + 1); return x ?? -8; }
+            public static int MaybeChecked(int a, bool b) => checked(Maybe(a, b) * 2) ?? 1;
+            public static bool MaybeLess(int a, bool b) => Maybe(a, b) < 5;
+            public static bool MaybeEqual(int a, bool b) => Maybe(a, b) == Maybe(3, a > 0);
+            public static int MaybePattern(int a, bool b) => Maybe(a, b) switch { null => 1, > 10 => 2, int x => x };
+            public static int MaybeFields(int a, bool b) { var s = new Slot { N = a, T = b ? Tone.High : null, Small = 200, Flag = b }; if (b) s.N = null; s.Wide = unchecked(s.N * 2L); return unchecked((s.N ?? 4) + (int)(s.T ?? Tone.Mid) + (int)(s.Wide ?? 9L) + s.Small.Value + (s.Flag == true ? 1000 : 0)); }
+            public static int MaybeOfNull(bool b) { Slot s = b ? new Slot() : null; return s.N.HasValue ? 1 : 2; }
+            static int Clear(int? x) { x = null; return x ?? 6; }
+            public static int MaybeArgument(int a) => Clear(a);
             public static int Chain(int a) => new Cell(2, new Cell(5, null)).Add(a).Add(1).Sum();
             public static long Property(int a) { var c = new Cell { Twice = a }; c.Twice += 3; return c.Twice; }
             public static long Record(long a) { var c = new Coin(a); var d = c.Half(); return d.Cents == c.Cents ? 1 : unchecked(c.Cents - d.Cents); }

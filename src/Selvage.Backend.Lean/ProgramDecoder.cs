@@ -18,8 +18,10 @@ public static class ProgramDecoder
         (0x0B, "stloc.1", ProgramOp.Stloc, 1, CilOperand.None),
         (0x0C, "stloc.2", ProgramOp.Stloc, 2, CilOperand.None),
         (0x0D, "stloc.3", ProgramOp.Stloc, 3, CilOperand.None),
+        (0x0F, "ldarga.s", ProgramOp.Ldarga, 0, CilOperand.UInt8),
         (0x10, "starg.s", ProgramOp.Starg, 0, CilOperand.UInt8),
         (0x11, "ldloc.s", ProgramOp.Ldloc, 0, CilOperand.UInt8),
+        (0x12, "ldloca.s", ProgramOp.Ldloca, 0, CilOperand.UInt8),
         (0x13, "stloc.s", ProgramOp.Stloc, 0, CilOperand.UInt8),
         (0x14, "ldnull", ProgramOp.Ldnull, 0, CilOperand.None),
         (0x28, "call", ProgramOp.Call, 0, CilOperand.Int32),
@@ -53,6 +55,7 @@ public static class ProgramDecoder
         (0x75, "isinst", ProgramOp.Isinst, 0, CilOperand.Int32),
         (0x7A, "throw", ProgramOp.Throw, 0, CilOperand.None),
         (0x7B, "ldfld", ProgramOp.Ldfld, 0, CilOperand.Int32),
+        (0x7C, "ldflda", ProgramOp.Ldflda, 0, CilOperand.Int32),
         (0x7D, "stfld", ProgramOp.Stfld, 0, CilOperand.Int32),
         (0x7E, "ldsfld", ProgramOp.Ldsfld, 0, CilOperand.Int32),
         (0x80, "stsfld", ProgramOp.Stsfld, 0, CilOperand.Int32),
@@ -84,6 +87,7 @@ public static class ProgramDecoder
         (0xFE03, "cgt.un", ProgramOp.CgtUn, 0, CilOperand.None),
         (0xFE05, "clt.un", ProgramOp.CltUn, 0, CilOperand.None),
         (0xFE06, "ldftn", ProgramOp.Ldftn, 0, CilOperand.Int32),
+        (0xFE15, "initobj", ProgramOp.Initobj, 0, CilOperand.Int32),
     ];
 
     private sealed record Entry(string Name, ProgramOp Op, CilOp Core, long Fixed, CilOperand Operand);

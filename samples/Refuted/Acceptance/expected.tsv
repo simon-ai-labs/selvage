@@ -73,6 +73,8 @@ Programs	System.Boolean Programs.Account::MayWithdraw(System.Int64)	proven	-	-
 Programs	System.Void Programs.Account::MoveTo(Programs.Account,System.Int64)	proven	-	-
 Programs	Programs.Step Programs.Locals::Next(Programs.Step,System.Boolean)	proven	-	-
 Programs	Programs.Money Programs.Money::Plus(Programs.Money)	proven	-	-
+Programs	System.Int64 Programs.Offer::Price(System.Int64,System.Nullable`1<System.Int64>)	proven	-	-
+Programs	System.Void Programs.Offer::SetFloor(System.Int64)	proven	-	-
 Programs	System.Int64 Programs.Prices::Shipping(System.Int64,System.Boolean)	proven	-	-
 Programs	System.Int64 Programs.Locals::Total(System.Int64,System.Int64,System.Boolean)	proven	-	-
 Programs	System.Boolean Programs.Account::TryWithdraw(System.Int64)	proven	-	-
@@ -132,9 +134,11 @@ Refuted	System.Int32 Objects.Types.ByScore::Order(System.Int32,System.Int32)	ref
 Refuted	System.Int64 Starter.Amounts::Outstanding(System.Int64,System.Int64)	refuted	Amounts.cs:22	total = 0, paid = 1
 Refuted	System.Int64 Amounts::Outstanding(System.Int64,System.Int64)	refuted	Amounts.cs:15	total = 0, paid = 1
 Refuted	System.Int64 Examples.Checks::Pick(System.Boolean,System.Int64,System.Int64)	refuted	Checks.cs:45	first = false, a = -9223372036854775808, b = -9223372036854775807
+Refuted	System.Int64 Programs.Offer::Price(System.Int64,System.Nullable`1<System.Int64>)	refuted	Offers.cs:21	this = new, this.Floor = 1, list = 1, discount = 1
 Refuted	System.Int32 Enums.Rules::Priority(Enums.Role)	refuted	Rules.cs:101	role = Editor (2)
 Refuted	System.Int32 Examples.Checks::Remaining(System.Int32,System.Int32)	refuted	Checks.cs:61	capacity = 0, used = 1
 Refuted	System.Boolean Enums.Rules::Retry(Enums.HttpStatus,System.Int32,System.Int32)	refuted	Rules.cs:84	status = TooManyRequests (429), attempt = 0, maximum = 0
+Refuted	System.Void Programs.Offer::SetFloor(System.Int64)	refuted	Offers.cs:29	this = new, this.Floor = 0, amount = 0
 Refuted	System.Int64 Enums.Rules::Shipping(Enums.Region,System.Int64)	refuted	Rules.cs:52	region = -9223372036854775808 (no name in Region), weight = 0
 Refuted	System.Int32 Examples.Checks::Sign(System.Int64)	refuted	Checks.cs:29	value = 0
 Refuted	System.Int32 Objects.Collections.Text::Start(System.Int32,System.Int32)	refuted	Text.cs:20	count = -2147483648, length = 0

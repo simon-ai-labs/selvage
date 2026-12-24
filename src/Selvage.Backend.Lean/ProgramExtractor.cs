@@ -149,8 +149,9 @@ public static class ProgramExtractor
             }
 
             var isVirtual = !isStatic && (definition.Attributes & (MethodAttributes.Virtual | MethodAttributes.Final)) == MethodAttributes.Virtual && !type.IsSealed;
-            methods.Add(token, new ProgramMethod(token, owner, isStatic, isVirtual, isStatic ? signature.ParameterTypes : [ProgramKind.Of(owner), .. signature.ParameterTypes],
-                Returned(signature), localsToken, locals, body, code, name));
+            var method = new ProgramMethod(token, owner, isStatic, isVirtual, isStatic ? signature.ParameterTypes : [ProgramKind.Of(owner), .. signature.ParameterTypes],
+                Returned(signature), localsToken, locals, body, code, name);
+            methods.Add(token, method);
             foreach (var i in code.Instructions)
             {
                 RequireAccess(i, definition.GetDeclaringType(), name);
@@ -159,7 +160,7 @@ public static class ProgramExtractor
                     case ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj or ProgramOp.Ldftn:
                         Reference(i, name);
                         break;
-                    case ProgramOp.Ldfld or ProgramOp.Stfld:
+                    case ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldflda:
                         Field((int)i.Operand, name);
                         break;
                     case ProgramOp.Ldsfld or ProgramOp.Stsfld:
@@ -170,6 +171,15 @@ public static class ProgramExtractor
                         break;
                 }
             }
+
+            var described = methods.Values.Where(m => ProgramOptional.IsClass(m.Owner)).ToLookup(m => m.Returns is null, m => m.Token);
+            var (resolved, left) = ProgramAddresses.Resolve(code, described[false].ToHashSet(), described[true].ToHashSet());
+            if (left is not null)
+            {
+                throw new Refused($"{name} uses the address of a variable or a field for something else than a Nullable<T> of an integer type, bool or an enum (IL offset {left.Offset}); that is outside the profile.");
+            }
+
+            methods[token] = method with { Code = resolved };
         }
 
         /// <summary>The class an object is tested for or cast to. An object knows its classes of this assembly, no interfaces and no type arguments.</summary>
@@ -265,6 +275,20 @@ public static class ProgramExtractor
             if (Known(member, type, name, arguments) is { } described)
             {
                 externals[token] = described with { Token = token };
+                return;
+            }
+
+            if (type == "System.Nullable`1" && kinds.IsCollections(member.Parent) && arguments is [var held] && kinds.Optional(held) is { } optional
+                && i.Op == (name == ".ctor" && i.Op == ProgramOp.Newobj ? ProgramOp.Newobj : ProgramOp.Call)
+                && ProgramOptional.Method(token, optional.Class, name, signature.ParameterTypes.Length) is { } method)
+            {
+                Class(optional.Class);
+                methods[token] = method;
+                if (name == "get_Value")
+                {
+                    externals[ProgramOptional.NoValue] = new ProgramExternal(ProgramOptional.NoValue, ExternalKind.Exception, [], null, "System.InvalidOperationException::.ctor") { Exception = "invalidOperation" };
+                }
+
                 return;
             }
 
@@ -397,7 +421,7 @@ public static class ProgramExtractor
         /// </summary>
         private void RequireAccess(ProgramInstruction i, TypeDefinitionHandle from, string name)
         {
-            if (i.Op is not (ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj or ProgramOp.Ldftn or ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Ldsfld or ProgramOp.Stsfld))
+            if (i.Op is not (ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj or ProgramOp.Ldftn or ProgramOp.Ldfld or ProgramOp.Ldflda or ProgramOp.Stfld or ProgramOp.Ldsfld or ProgramOp.Stsfld))
             {
                 return;
             }
@@ -513,6 +537,13 @@ public static class ProgramExtractor
             if (classes.TryGetValue(token, out var known))
             {
                 return known;
+            }
+
+            if (ProgramOptional.IsClass(token))
+            {
+                var value = ProgramOptional.Field(token);
+                fields[value.Token] = value;
+                return classes[token] = new ProgramClass(token, [token], true, ProgramOptional.Name(ProgramOptional.Value(token)));
             }
 
             var handle = (TypeDefinitionHandle)MetadataTokens.EntityHandle(token);
@@ -636,6 +667,12 @@ public static class ProgramExtractor
 
         private int Field(FieldName name)
         {
+            if (name.Name == ProgramOptional.ValueField && ProgramOptional.Named(name.Class) is { } optional)
+            {
+                Class(optional);
+                return ProgramOptional.Field(optional).Token;
+            }
+
             foreach (var type in md.TypeDefinitions.Where(t => kinds.NameOf(t) == name.Class))
             {
                 foreach (var field in md.GetTypeDefinition(type).GetFields().Where(f => md.StringComparer.Equals(md.GetFieldDefinition(f).Name, name.Name)
@@ -788,6 +825,12 @@ public static class ProgramExtractor
         /// <summary><c>List</c> before its type argument; no slot has this kind.</summary>
         private static ProgramKind OpenList => new(ProgramShape.List, -1);
 
+        /// <summary><c>Nullable</c> before its type argument; no slot has this kind.</summary>
+        private static ProgramKind OpenNullable => new(ProgramShape.Other, -2);
+
+        /// <summary>The kind of a <c>Nullable</c> whose value the model describes; null for another one.</summary>
+        public ProgramKind? Optional(ProgramKind value) => ProgramOptional.HasValue(value.Shape) ? ProgramKind.Of(ProgramOptional.Class(value.Shape)) : null;
+
         public ProgramKind GetPrimitiveType(PrimitiveTypeCode typeCode) => typeCode switch
         {
             PrimitiveTypeCode.Void => Void,
@@ -822,6 +865,11 @@ public static class ProgramExtractor
             }
 
             var name = NameOf(handle);
+            if (name == "System.Nullable`1" && IsCollections(handle))
+            {
+                return OpenNullable;
+            }
+
             if (!foreign.TryGetValue(name, out var kind))
             {
                 return ProgramKind.Other;
@@ -844,7 +892,7 @@ public static class ProgramExtractor
         public ProgramKind ListOf(ProgramKind elementType) => IsEntry(elementType) ? ProgramKind.ListOf(elementType) : ProgramKind.Object;
 
         private bool IsEntry(ProgramKind type) => type.Shape is ProgramShape.Int32 or ProgramShape.Int64
-            || (type is { Shape: ProgramShape.Reference, Class: not 0 }
+            || (type is { Shape: ProgramShape.Reference, Class: not 0 } && !ProgramOptional.IsClass(type.Class)
                 && (md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(type.Class)).Attributes & TypeAttributes.Sealed) != 0);
 
         public ProgramKind GetArrayType(ProgramKind elementType, ArrayShape shape) => ProgramKind.Object;
@@ -857,7 +905,7 @@ public static class ProgramExtractor
 
         // A generic class of the assembly has no token of its own here, so its objects are of an unknown class.
         public ProgramKind GetGenericInstantiation(ProgramKind genericType, ImmutableArray<ProgramKind> typeArguments)
-            => genericType == OpenList ? ListOf(typeArguments[0]) : genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other;
+            => genericType == OpenList ? ListOf(typeArguments[0]) : genericType == OpenNullable ? Optional(typeArguments[0]) ?? ProgramKind.Other : genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other;
 
         // The marker of an init accessor stands on its result; the calling code is the same.
         public ProgramKind GetModifiedType(ProgramKind modifier, ProgramKind unmodifiedType, bool isRequired) => unmodifiedType;
@@ -903,7 +951,7 @@ public static class ProgramExtractor
         private TypeReferenceHandle? Generic(EntityHandle parent)
         {
             var blob = md.GetBlobReader(md.GetTypeSpecification((TypeSpecificationHandle)parent).Signature);
-            return blob.ReadSignatureTypeCode() == SignatureTypeCode.GenericTypeInstance && blob.ReadByte() == (byte)SignatureTypeKind.Class
+            return blob.ReadSignatureTypeCode() == SignatureTypeCode.GenericTypeInstance && (SignatureTypeKind)blob.ReadByte() is SignatureTypeKind.Class or SignatureTypeKind.ValueType
                 && blob.ReadTypeHandle() is { Kind: HandleKind.TypeReference } type ? (TypeReferenceHandle)type : null;
         }
 

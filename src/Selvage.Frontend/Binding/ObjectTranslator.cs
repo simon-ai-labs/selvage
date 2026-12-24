@@ -91,6 +91,24 @@ namespace Selvage.Frontend.Binding
                 case IInvocationOperation { TargetMethod: { Name: "ReferenceEquals", ContainingType: { SpecialType: SpecialType.System_Object } } } call:
                     return Compare(call.Arguments[0].Value, call.Arguments[1].Value, false);
 
+                case IPropertyReferenceOperation { Property: { Name: "HasValue" }, Instance: { } asked } when ContractBinder.OptionalValue(asked.Type) != null:
+                    return Optional(asked) is { } known ? Not(known.IsNull) : null;
+
+                case IPropertyReferenceOperation { Property: { Name: "Value" }, Instance: { } taken } when ContractBinder.OptionalValue(taken.Type) != null:
+                    return Optional(taken) is { } existing ? existing.Value : null;
+
+                case IInvocationOperation { TargetMethod: { Name: "GetValueOrDefault" }, Instance: { } read } call when ContractBinder.OptionalValue(read.Type) is { } content:
+                    return Optional(read) is not { } maybe || (call.Arguments.Length == 0 ? Zero(content) : Translate(call.Arguments[0].Value)) is not { } otherwise
+                        ? null : IrExpr.Cond(maybe.Value.Type, maybe.IsNull, otherwise, maybe.Value);
+
+                case ICoalesceOperation choice when ContractBinder.OptionalValue(choice.Value.Type) != null && ContractBinder.MapType(choice.Type) != null:
+                    return Optional(choice.Value) is not { } first || Translate(choice.WhenNull) is not { } second ? null
+                        : first.Value.Type == second.Type ? IrExpr.Cond(second.Type, first.IsNull, second, first.Value)
+                        : Refuse(op);
+
+                case IBinaryOperation { OperatorMethod: null, IsLifted: true } lifted when ContractBinder.MapType(lifted.Type) != null && !IsNull(lifted.LeftOperand) && !IsNull(lifted.RightOperand):
+                    return Lifted(lifted);
+
                 case IIsPatternOperation { Pattern: IConstantPatternOperation pattern } test when IsNull(pattern.Value):
                     return Compare(test.Value, pattern.Value, false);
 
@@ -137,6 +155,106 @@ namespace Selvage.Frontend.Binding
                 default:
                     return base.Translate(op);
             }
+        }
+
+        /* Nullable (ADR-19) */
+
+        /// <summary>A <c>Nullable</c> in a clause: whether it is null, and its value, which exists only if it is not.</summary>
+        private readonly struct OptionalExpr
+        {
+            public OptionalExpr(IrExpr isNull, IrExpr value)
+            {
+                IsNull = isNull; Value = value;
+            }
+
+            public IrExpr IsNull { get; }
+            public IrExpr Value { get; }
+        }
+
+        private static IrExpr Not(IrExpr condition) => IrExpr.Unary(IrOp.Not, IrType.Bool, false, condition);
+
+        private static IrExpr Zero(ITypeSymbol type) => ContractBinder.MapType(type) is { } scalar && scalar != IrType.Bool ? IrExpr.Const(scalar, "0") : IrExpr.Bool(false);
+
+        private IrExpr? Refuse(IOperation op)
+        {
+            Unsupported(op.Syntax, Describe(op));
+            return null;
+        }
+
+        private OptionalExpr? Optional(IOperation op)
+        {
+            var value = ContractBinder.OptionalValue(op.Type)!;
+            switch (op)
+            {
+                case IParenthesizedOperation parenthesized:
+                    return Optional(parenthesized.Operand);
+
+                case IConversionOperation { OperatorMethod: null } nothing when IsNull(nothing):
+                    return new OptionalExpr(IrExpr.Bool(true), Zero(value));
+
+                case IConversionOperation { OperatorMethod: null } conversion:
+                    var from = ContractBinder.OptionalValue(conversion.Operand.Type);
+                    var inner = from != null ? Optional(conversion.Operand)
+                        : Translate(conversion.Operand) is { } content ? new OptionalExpr(IrExpr.Bool(false), content) : (OptionalExpr?)null;
+                    if (inner is not { } known)
+                    {
+                        return null;
+                    }
+
+                    if (Converted(known.Value, from ?? conversion.Operand.Type, value) is { } converted)
+                    {
+                        return new OptionalExpr(known.IsNull, converted);
+                    }
+
+                    Refuse(op);
+                    return null;
+
+                case IConditionalOperation { WhenFalse: { } no } choice:
+                    return Translate(choice.Condition) is { } condition && Optional(choice.WhenTrue) is { } first && Optional(no) is { } second
+                        ? new OptionalExpr(IrExpr.Cond(IrType.Bool, condition, first.IsNull, second.IsNull), IrExpr.Cond(first.Value.Type, condition, first.Value, second.Value)) : null;
+
+                case IBinaryOperation { OperatorMethod: null, IsLifted: true } binary when OperatorOf(binary, value) is { } arithmetic && value.SpecialType != SpecialType.System_Boolean:
+                    return Optional(binary.LeftOperand) is { } left && Optional(binary.RightOperand) is { } right && Combine(binary, arithmetic, left.Value, right.Value) is { } sum
+                        ? new OptionalExpr(IrExpr.Binary(IrOp.Or, IrType.Bool, false, left.IsNull, right.IsNull), sum) : null;
+
+                default:
+                    return PlaceOf(op) is { } place ? new OptionalExpr(Observe(IrObservation.IsNull(place)),
+                        Observe(IrObservation.Value(place.Then(ContractBinder.OptionalField(value)), ContractBinder.MapType(value)!.Value))) : null;
+            }
+        }
+
+        /// <summary>The value in the type of another <c>Nullable</c>, if that keeps every value.</summary>
+        private static IrExpr? Converted(IrExpr value, ITypeSymbol? from, ITypeSymbol to)
+        {
+            var target = ContractBinder.MapType(to)!.Value;
+            if (ContractBinder.MapNumber(to) is not { } wide || ContractBinder.MapNumber(from) is not { } narrow)
+            {
+                return value.Type == target ? value : null;
+            }
+
+            // The compiler has checked that a constant fits.
+            return value.Kind == IrKind.Const ? wide.Contains(System.Numerics.BigInteger.Parse(value.Value!, System.Globalization.CultureInfo.InvariantCulture)) ? IrExpr.Const(target, value.Value!) : null
+                : !IrTyping.Keeps(narrow, wide) ? null
+                : value.Type == target ? value
+                : target == IrType.Int64 ? IrExpr.Widen(value)
+                : value.Type == IrType.UInt32 && target == IrType.UInt64 ? IrExpr.WidenUn(value) : null;
+        }
+
+        /// <summary>A comparison of two <c>Nullable</c>: equal are two without a value and two with the same; every order is false without a value.</summary>
+        private IrExpr? Lifted(IBinaryOperation binary)
+        {
+            if (OperatorOf(binary, binary.LeftOperand.Type) is not { } op || !(op is IrOp.Eq or IrOp.Ne or IrOp.Lt or IrOp.Le or IrOp.Gt or IrOp.Ge))
+            {
+                return Refuse(binary);
+            }
+
+            if (Optional(binary.LeftOperand) is not { } left || Optional(binary.RightOperand) is not { } right || Combine(binary, op, left.Value, right.Value) is not { } values)
+            {
+                return null;
+            }
+
+            var otherwise = op == IrOp.Eq ? right.IsNull : op == IrOp.Ne ? Not(right.IsNull) : IrExpr.Bool(false);
+            return IrExpr.Cond(IrType.Bool, left.IsNull, otherwise, IrExpr.Cond(IrType.Bool, right.IsNull, IrExpr.Bool(op == IrOp.Ne), values));
         }
 
         private static bool IsOld(IInvocationOperation call) => IsMarker(call, "Old");
@@ -277,7 +395,7 @@ namespace Selvage.Frontend.Binding
         private IrPlace? Root(IOperation op, int root)
         {
             var slot = root == IrPlace.ResultRoot ? _target.Result : _target.Arguments[root];
-            if (slot.Scalar is null && slot.Element is null && !ContractBinder.IsObjectClass(op.Type, _method.ContainingAssembly))
+            if (slot.Scalar is null && slot.Element is null && ContractBinder.OptionalValue(op.Type) is null && !ContractBinder.IsObjectClass(op.Type, _method.ContainingAssembly))
             {
                 Unsupported(op.Syntax, Describe(op));
                 return null;

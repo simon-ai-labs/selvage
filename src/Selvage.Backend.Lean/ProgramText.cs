@@ -16,7 +16,7 @@ public static class ProgramText
         sb.Append("def assemblySha256 : String := \"").Append(extraction.AssemblySha256).Append("\"\n");
         // Regenerating the hull during reuse and release binds the BCL binaries used for the runtime checks.
         if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ComparerNew
-            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual))
+            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual) || image.Optionals.Count > 0)
         {
             foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
             {
@@ -51,6 +51,11 @@ public static class ProgramText
         Table(sb, "classes", image.Classes, c => c.Name, c => $"⟨{Token(c.Token)}, [{string.Join(", ", c.Bases.Select(Token))}], {Flag(c.IsSealed)}⟩");
         Table(sb, "overrides", image.Overrides, _ => null, o => $"({Token(o.Class)}, {Token(o.Method)}, {Token(o.Target)})");
         Table(sb, "statics", image.Statics, s => s.Name, s => $"({Token(s.Token)}, {(s.Class != 0 ? ".instance " + Token(s.Class) : $".cache {Token(s.Method)} {Flag(s.Bound)}")})");
+        if (image.Optionals.Count > 0)
+        {
+            sb.Append("  optionals := [").Append(string.Join(", ", image.Optionals.Select(Token))).Append("]\n");
+        }
+
         sb.Append("\nend Extracted\n");
         return sb.ToString();
     }
