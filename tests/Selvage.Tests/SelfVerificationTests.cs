@@ -9,24 +9,24 @@ namespace Selvage.Tests;
 
 /// <summary>
 /// Selvage verifies itself with its last published version (docs/adr/ADR-16-self-verification.md). Every named method whose IL the
-/// extraction accepts carries a rule or stands here with the reason why it cannot.
+/// extraction accepts carries a rule or stands here with the reason why it has none.
 /// </summary>
 [TestClass]
 public sealed class SelfVerificationTests
 {
-    /// <summary>Methods whose IL is accepted but whose signature or kind no rule can describe.</summary>
+    /// <summary>Methods whose IL is accepted but that have no rule: none can describe the signature or kind, or it is not written yet.</summary>
     private static readonly Dictionary<string, string> WithoutRule = new(StringComparer.Ordinal)
     {
-        ["IrNumbers.Of/1"] = "returns a Nullable, which the published version does not describe",
-        ["IrField.Equals/1"] = "compares strings, which the published version does not describe",
-        ["LeanEmitter.Ty/1"] = "returns a string, which the published version does not describe",
-        ["LoopTranslator.IsLoopClause/1"] = "compares strings, which the published version does not describe",
-        ["ProgramText.Flag/1"] = "returns a string, which the published version does not describe",
-        ["IrSlot.Class/1"] = "takes a string",
+        ["IrNumbers.Of/1"] = "returns a Nullable; the rule is not written yet",
+        ["IrField.Equals/1"] = "compares strings; the rule is not written yet",
+        ["LeanEmitter.Ty/1"] = "returns a string; the rule is not written yet",
+        ["LoopTranslator.IsLoopClause/1"] = "compares strings; the rule is not written yet",
+        ["ProgramText.Flag/1"] = "returns a string; the rule is not written yet",
+        ["IrSlot.Class/1"] = "takes a string; the rule is not written yet",
         ["IrCall.Entered/1"] = "takes a list of any objects",
         ["IrCall.Returned/3"] = "takes lists of any objects",
-        ["NameProvider.GetPinnedType/1"] = "takes and returns a string",
-        ["NameProvider.GetModifiedType/3"] = "takes and returns a string",
+        ["NameProvider.GetPinnedType/1"] = "takes and returns a string; the rule is not written yet",
+        ["NameProvider.GetModifiedType/3"] = "takes and returns a string; the rule is not written yet",
     };
 
     private static readonly string[] Assemblies = ["Selvage.Frontend", "Selvage.Evidence", "Selvage.Backend.Lean", "Selvage.Reporting", "Selvage.Cli"];
@@ -46,14 +46,14 @@ public sealed class SelfVerificationTests
             var method = md.GetMethodDefinition(handle);
             var name = md.GetString(method.Name);
             var type = md.GetString(md.GetTypeDefinition(method.GetDeclaringType()).Name);
-            // Constructors, accessors and operators cannot carry a rule; names with '<' come from the compiler.
+            // Constructors and operators cannot carry a rule, and rules for accessors are not written yet (ADR-16); names with '<' come from the compiler.
             if (method.RelativeVirtualAddress == 0 || (method.Attributes & System.Reflection.MethodAttributes.SpecialName) != 0 || name.Contains('<') || type.Contains('<'))
             {
                 continue;
             }
 
             var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(handle), [], texts: Selvage.Frontend.Ir.IrText.Number);
-            // The published version, which proves the rules here, does not describe structs of the assembly yet.
+            // Rules for methods with structs of the assembly are not written yet (ADR-16); 1.0.1, the verifier before, did not describe structs.
             if (extraction is { Unsupported: null, Uncovered: null, Image.Structs.Count: 0 })
             {
                 accepted.Add(Key(type, name, method.GetParameters().Count(p => md.GetParameter(p).SequenceNumber > 0)));
