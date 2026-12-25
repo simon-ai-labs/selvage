@@ -187,7 +187,7 @@ public static partial class ProgramExtractor
             }
 
             var signature = definition.DecodeSignature(kinds, []);
-            if (definition.GetGenericParameters().Count > 0 || signature.Header.CallingConvention != SignatureCallingConvention.Default || !CilExtractor.RunsOnlyItsIl(definition))
+            if (definition.GetGenericParameters().Count > 0 || signature.Header.CallingConvention != SignatureCallingConvention.Default || !CilExtractor.RunsOnlyItsIl(md, definition))
             {
                 throw new Refused($"{name} is generic, synchronized or has another special form; that is outside the profile.");
             }
@@ -1229,18 +1229,6 @@ public static partial class ProgramExtractor
         }
 
         public bool IsValueType(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) is "System.ValueType" or "System.Enum";
-
-        /// <summary>Whether every thread has the field for itself; only one of them runs the initializer.</summary>
-        public bool IsThreadStatic(CustomAttribute attribute)
-            => IsNamed(attribute, "System.ThreadStaticAttribute");
-
-        /// <summary>Whether the attribute has the name. The runtime goes by the name alone, also for an attribute the assembly declares itself.</summary>
-        public bool IsNamed(CustomAttribute attribute, string name)
-        {
-            var type = attribute.Constructor.Kind == HandleKind.MethodDefinition ? md.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType()
-                : md.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Parent;
-            return (type.Kind == HandleKind.TypeDefinition ? NameOf((TypeDefinitionHandle)type) : Parent(type).Name) == name;
-        }
 
         public bool IsEnum(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) == "System.Enum";
 

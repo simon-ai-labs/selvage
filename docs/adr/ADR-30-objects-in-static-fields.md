@@ -27,14 +27,14 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
    ordinary one. The first use of one throws, and the reasons for that are too many to list. So an initializer may name only numbers, `bool`, `char`, `string`, `object`, reference types of .NET, one-dimensional arrays
    and, of the assembly, enums, delegate types and **simple classes**: not generic, without interfaces, with the layout C# gives a class by default, derived from `object` or another simple class, with fields of the types
    in this list only, no generic, imported or specially marked method, and no override with another result type. What a type on the list names, and the type around a nested one, has to be on it as well; at most 100 types
-   and 10 000 members. A constant in an enum, also one of .NET or of a library, passes anywhere.
+   and 10 000 members. A constant in an enum, also one of .NET or of a library, passes anywhere; only an enum of the assembly with the mark of a `ref struct` does not.
    **The type that holds the field** can be any class, struct or interface, as before. It is checked for the causes known by now: an explicit or extended layout, inline arrays, size, constraints of generic methods, results
    of covariant overrides, method flags, and types of the assembly that are generic or of a library in its base classes, interfaces and struct fields. That this finds every cause is not claimed (A28).
 4. **References are compared by class.** A parameter or a field of a class of the assembly takes only an object of that class or a derived one, because the model believes the declared class of what it reads there. A `bool` takes only 0, 1 or another `bool`.
 5. **A field that gets one of these new objects always holds the same object and is never `null`.** This is the `Static.instance` that the model already has for the object of a lambda. The field is `readonly`, not
    `[ThreadStatic]`, and the store in the initializer is the only instruction of the assembly that stores to it or takes its address or token. No other member reference names such a field, and no
-   `UnsafeAccessor` of the assembly, with which .NET hands out private members, reaches a static member. The same holds for a constant and for the fields in which C# keeps delegates (ADR-05), whose class has to load as well; the runtime and so the extractor know `ThreadStatic` and `UnsafeAccessor` by their names, also when the
-   assembly declares them itself.
+   `UnsafeAccessor` of the assembly, with which .NET hands out private members, reaches a static member. The same holds for a constant and for the fields in which C# keeps delegates (ADR-05), whose class has to load as well; the runtime and so the extractor know the attributes
+   `ThreadStatic`, `UnsafeAccessor`, `IsByRefLike` and `UnmanagedCallersOnly` by their names, also when the assembly declares them itself, with any constructor.
 6. **The load is not a method that creates the object.** Then every load would give another one, and "always the same" would be false.
 
 ## What the model claims, and what not
@@ -44,6 +44,9 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
   call on an object of another class stays outside. Of an `object`, a `Lock` and a collection nothing but the two facts of decision 5 is known.
 - **Whether two fields hold the same object is not claimed.**
 - A `static readonly` field with a delegate and one that takes over the object of another field are harmless next to a constant, but reading them stays outside.
+
+**This also changes what counts as the code of a method anywhere, not only here:** a method, constructor or lambda with an attribute of the name `UnmanagedCallersOnly` is outside the model (`SEL1101`). The runtime throws when managed
+code calls it. C# refuses such a call itself, but not if the assembly declares the attribute with another constructor.
 
 ## Limits
 
@@ -67,6 +70,6 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
 - `ProgramModelTests` runs methods that use such fields in the model and on the .NET runtime, compiled with and without optimization: a constant next to objects, that an object is never null, the same on every load
   and another one than a new one, its class, a write to it, a virtual call and a `lock`.
 - `ProgramExtractorTests` has every case of the list, every neighbour that is refused, with its message, and initializers no compiler writes.
-- Six rounds of an independent attempt to get false rules proven found that a first version accepted types that do not load, in each round for other reasons, a `ThreadStatic` declared in the source, `UnsafeAccessor` and, in IL no compiler writes, objects of a wrong
+- Seven rounds of an independent attempt to get false rules proven found that a first version accepted types that do not load, in each round for other reasons, a `ThreadStatic` declared in the source, `UnsafeAccessor` and, in IL no compiler writes, objects of a wrong
   class. Decisions 3 to 5 are the answer; `ProgramExtractorTests` has these cases.
 - `samples/Programs/Levels.cs` has three methods, proven, and with one defect each refuted.

@@ -62,6 +62,9 @@ public static partial class ProgramExtractor
 
     private sealed partial class Reader
     {
+        /// <summary>The namespace of the attributes the runtime reads.</summary>
+        private const string Services = "System.Runtime.CompilerServices";
+
         private MentionProvider? mentions;
 
         private MentionProvider Mentions => mentions ??= new(Known);
@@ -101,6 +104,11 @@ public static partial class ProgramExtractor
                 foreach (var part in mention.Parts)
                 {
                     open.Enqueue(part);
+                }
+
+                if (!mention.Own.IsNil && IsByRefLike(mention.Own))
+                {
+                    return $"{kinds.NameOf(mention.Own)}, a type that is not simple";
                 }
 
                 if (mention.Own.IsNil || mention.Own == owner || !seen.Add(mention.Own))
@@ -177,7 +185,7 @@ public static partial class ProgramExtractor
             const MethodImplAttributes harmless = MethodImplAttributes.NoInlining | MethodImplAttributes.NoOptimization | MethodImplAttributes.AggressiveInlining | MethodImplAttributes.AggressiveOptimization;
             return (method.ImplAttributes & ~harmless) == 0 && (method.Attributes & MethodAttributes.PinvokeImpl) == 0 && method.GetGenericParameters().Count == 0
                 && (method.RelativeVirtualAddress != 0) == ((method.Attributes & MethodAttributes.Abstract) == 0)
-                && !method.GetCustomAttributes().Any(a => kinds.IsNamed(md.GetCustomAttribute(a), "System.Runtime.CompilerServices.PreserveBaseOverridesAttribute"));
+                && !CilExtractor.HasAttribute(md, method.GetCustomAttributes(), Services, "PreserveBaseOverridesAttribute");
         }
 
         /// <summary>Why the type may not load; null if it does. That holds for all types it needs: its base classes, its interfaces, and the types of the values it holds.</summary>
@@ -273,7 +281,7 @@ public static partial class ProgramExtractor
                     open.Enqueue(Mentioned(constraint));
                 }
 
-                if (method.GetCustomAttributes().Any(a => kinds.IsNamed(md.GetCustomAttribute(a), "System.Runtime.CompilerServices.PreserveBaseOverridesAttribute")))
+                if (CilExtractor.HasAttribute(md, method.GetCustomAttributes(), Services, "PreserveBaseOverridesAttribute"))
                 {
                     // It compares the result with those of the methods it overrides.
                     foreach (var compared in ancestors.SelectMany(a => md.GetTypeDefinition(a).GetMethods()).Select(md.GetMethodDefinition).Where(m => md.GetString(m.Name) == md.GetString(method.Name)))
@@ -284,13 +292,26 @@ public static partial class ProgramExtractor
             }
 
             // The class of an object in a field is loaded when somebody makes one, the type of a value together with the type that holds it.
-            foreach (var field in type.GetFields().Select(f => md.GetFieldDefinition(f).DecodeSignature(Mentions, null)).Where(f => f.IsValue))
+            foreach (var field in type.GetFields().Select(md.GetFieldDefinition))
             {
-                open.Enqueue(field);
+                var held = field.DecodeSignature(Mentions, null);
+                if (held.IsValue)
+                {
+                    // A ref struct can stand only in an object of another one.
+                    if (!held.Own.IsNil && IsByRefLike(held.Own) && ((field.Attributes & FieldAttributes.Static) != 0 || !IsByRefLike(handle)))
+                    {
+                        return false;
+                    }
+
+                    open.Enqueue(held);
+                }
             }
 
             return true;
         }
+
+        /// <summary>Whether the type has the mark of a ref struct, which the runtime also reads on an enum or a class.</summary>
+        private bool IsByRefLike(TypeDefinitionHandle type) => CilExtractor.HasAttribute(md, md.GetTypeDefinition(type).GetCustomAttributes(), Services, "IsByRefLikeAttribute");
 
         private Mention Mentioned(EntityHandle type) => type.Kind switch
         {
@@ -346,7 +367,7 @@ public static partial class ProgramExtractor
         {
             var type = md.GetTypeDefinition(handle);
             var size = type.GetLayout().Size;
-            if (depth > 20 || size > MostBytes || !MetadataFlags.HasPlainLayout((int)type.Attributes) || type.GetCustomAttributes().Any(a => kinds.IsNamed(md.GetCustomAttribute(a), "System.Runtime.CompilerServices.InlineArrayAttribute")))
+            if (depth > 20 || size > MostBytes || !MetadataFlags.HasPlainLayout((int)type.Attributes) || CilExtractor.HasAttribute(md, type.GetCustomAttributes(), Services, "InlineArrayAttribute"))
             {
                 return MostBytes + 1;
             }
@@ -388,8 +409,8 @@ public static partial class ProgramExtractor
         /// because the runtime finds the member in ways of its own, for example up to the first zero character of the name.
         /// </summary>
         private bool HasStaticAccessor()
-            => hasStaticAccessor ??= md.MethodDefinitions.SelectMany(m => md.GetMethodDefinition(m).GetCustomAttributes()).Select(md.GetCustomAttribute)
-                .Any(a => kinds.IsNamed(a, "System.Runtime.CompilerServices.UnsafeAccessorAttribute") && !ReachesAnObject(md.GetBlobReader(a.Value)));
+            => hasStaticAccessor ??= md.MethodDefinitions.SelectMany(m => md.GetMethodDefinition(m).GetCustomAttributes())
+                .Any(a => CilExtractor.IsNamed(md, a, Services, "UnsafeAccessorAttribute") && !ReachesAnObject(md.GetBlobReader(md.GetCustomAttribute(a).Value)));
 
         /// <summary>The prolog and the kind of the member (ECMA-335 II.23.3): a constructor, a method or a field of an object. Everything else counts as static.</summary>
         private static bool ReachesAnObject(BlobReader value) => value.Length >= 6 && value.ReadUInt16() == 1 && value.ReadInt32() is 0 or 1 or 3;

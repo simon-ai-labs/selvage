@@ -111,7 +111,7 @@ public static partial class ProgramExtractor
             return "it gets neither a constant nor a new object";
         }
 
-        private bool IsOfOneThread(FieldDefinition field) => field.GetCustomAttributes().Any(a => kinds.IsThreadStatic(md.GetCustomAttribute(a)));
+        private bool IsOfOneThread(FieldDefinition field) => CilExtractor.HasAttribute(md, field.GetCustomAttributes(), "System", "ThreadStaticAttribute");
 
         private void Constant(int token, FieldDefinition field, string name, ReadOnlySpan<byte> il)
         {
@@ -132,7 +132,7 @@ public static partial class ProgramExtractor
             var method = md.GetMethodDefinition(handle);
             // The runtime runs a constructor only if it is marked as one (ECMA-335 II.10.5).
             const MethodAttributes marked = MethodAttributes.SpecialName | MethodAttributes.RTSpecialName;
-            if (method.RelativeVirtualAddress == 0 || (method.Attributes & marked) != marked || !CilExtractor.RunsOnlyItsIl(method)
+            if (method.RelativeVirtualAddress == 0 || (method.Attributes & marked) != marked || !CilExtractor.RunsOnlyItsIl(md, method)
                 || method.DecodeSignature(kinds, []) is not { Header.CallingConvention: SignatureCallingConvention.Default, GenericParameterCount: 0, ParameterTypes.Length: <= MostParameters } signature || Returned(signature) is not null)
             {
                 return null;
@@ -326,7 +326,7 @@ public static partial class ProgramExtractor
             RequireAccess(new ProgramInstruction(code[at].Offset, ProgramOp.Ldsfld, default, code[at].Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
             RequireAccess(new ProgramInstruction(code[at + 1].Offset, ProgramOp.Ldftn, default, code[at + 1].Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
             RequireAccess(new ProgramInstruction(code[at + 2].Offset, ProgramOp.Newobj, default, code[at + 2].Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
-            return body.GetGenericParameters().Count == 0 && signature.GenericParameterCount == 0 && signature.Header.IsInstance && (body.Attributes & (MethodAttributes.Static | MethodAttributes.Abstract)) == 0 && Simple([.. signature.ParameterTypes, signature.ReturnType], owner) is null && Loads(closure) is null
+            return CilExtractor.RunsOnlyItsIl(md, body) && body.GetGenericParameters().Count == 0 && signature.GenericParameterCount == 0 && signature.Header.IsInstance && (body.Attributes & (MethodAttributes.Static | MethodAttributes.Abstract)) == 0 && Simple([.. signature.ParameterTypes, signature.ReturnType], owner) is null && Loads(closure) is null
                 && type.GetDeclaringType() == owner && md.GetMethodDefinition((MethodDefinitionHandle)method).GetDeclaringType() == closure
                 && !MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) && Initializer(type) is { } initializer && Straight(initializer) is not null
                 && Instance(initializer, closure) == code[at].Operand && Stores(code[at].Operand) is [_];
@@ -545,6 +545,7 @@ public static partial class ProgramExtractor
         private bool IsSimple(int token, Made value, TypeDefinitionHandle owner)
         {
             var type = md.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(token)).DecodeSignature(Mentions, null);
+            // That one with the mark of a ref struct cannot stand in a static field was checked with the type that holds it.
             return (type.IsValue && value.Constant is not null) || Simple([type], owner) is null;
         }
 

@@ -11,10 +11,11 @@ refuses everything else (`SEL1101`). The proof library, the axioms and the lock 
 Linux x64 with Lean 4.37.1: the Release build with 88 of 88 rules about Selvage itself, the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`), the end-to-end test
 with that rule, and the comparison of the model with the .NET runtime. The other end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
-**`1.1.0` can prove a false rule about a method with a lambda or a constant in a static field (found with issue 113, 2026-12-24).** Two cases, both reproduced with the package from nuget.org on
+**`1.1.0` can prove a false rule in three more cases (found with issue 113, 2026-12-24).** All were reproduced with the package from nuget.org on
 Linux x64 with the SDK 11.0.101. An `UnsafeAccessor` of the same assembly that names the field in which C# keeps a delegate can put another one there: `r == 5` was proven, and the DLL returned 6 after such
 a write. And an attribute `System.ThreadStaticAttribute` that the assembly declares itself was not recognised: `r == 5` was proven for a `static readonly` constant, and the DLL returned 0 on a second
-thread. Assemblies with neither are not affected. **In no published version yet:** both are refused (`SEL1101`).
+thread. Third, a method with an attribute `System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute` that the assembly declares itself, with another constructor than that of .NET: the runtime throws when
+such a method is called, and a rule about a caller was proven where the search did not reach the call. Assemblies with none of the three are not affected. **In no published version yet:** all three are refused (`SEL1101`).
 
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).

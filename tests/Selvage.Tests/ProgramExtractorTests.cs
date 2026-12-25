@@ -1099,6 +1099,50 @@ public sealed class ProgramExtractorTests
         }
     }
 
+    private const string Declared = """
+        namespace System.Runtime.InteropServices { [AttributeUsage(AttributeTargets.All)] class UnmanagedCallersOnlyAttribute(string s) : Attribute { public string S => s; } }
+        namespace System.Runtime.CompilerServices { [AttributeUsage(AttributeTargets.All)] class IsByRefLikeAttribute(string s) : Attribute { public string S => s; } }
+        namespace Other { [AttributeUsage(AttributeTargets.All)] class UnmanagedCallersOnlyAttribute : Attribute { } [AttributeUsage(AttributeTargets.All)] class IsByRefLikeAttribute : Attribute { } }
+        public class Outside { [AttributeUsage(AttributeTargets.All)] public class UnmanagedCallersOnlyAttribute : Attribute { } }
+        [IsByRefLike("x")] public enum Marked { A, B } [Other.IsByRefLike] public enum Plain { A, B }
+        """;
+
+    /// <summary>C# refuses to call a method marked for native callers, but only if the attribute is the one of .NET. The runtime throws for every one of that name.</summary>
+    [TestMethod]
+    [DataRow("[UnmanagedCallersOnly(\"x\")] static int S() => 1; public static int M(int a) => S();", false, DisplayName = "a call")]
+    [DataRow("[UnmanagedCallersOnly(\"x\")] public static int M(int a) => a;", false, DisplayName = "the method itself")]
+    [DataRow("class C { public int V; [UnmanagedCallersOnly(\"x\")] public C() { V = 1; } } public static int M(int a) => new C().V;", false, DisplayName = "a constructor")]
+    [DataRow("public static int M(int a) { Func<int> f = [UnmanagedCallersOnly(\"x\")] () => 5; return f(); }", false, DisplayName = "a lambda")]
+    [DataRow("[UnmanagedCallersOnly(\"x\")] static int S() => 1; public static int M(int a) { Func<int> f = S; return f(); }", false, DisplayName = "a method group")]
+    [DataRow("class C { [UnmanagedCallersOnly(\"x\")] public C() { } } class O { public static readonly int F = 5; static readonly C G = new C(); } public static int M(int a) => O.F;", false, DisplayName = "a constructor in an initializer")]
+    [DataRow("[UnmanagedCallersOnly(\"x\")] static int S() => 1; public static int M(int a) => a;", true, DisplayName = "a method nobody calls")]
+    [DataRow("[Other.UnmanagedCallersOnly] static int S() => 1; public static int M(int a) => S();", true, DisplayName = "the name in another namespace")]
+    [DataRow("[Outside.UnmanagedCallersOnly] static int S() => 1; public static int M(int a) => S();", true, DisplayName = "the name in another class")]
+    [DataRow("class O { public static readonly int F = 5; static readonly Marked G = Marked.B; } public static int M(int a) => O.F;", false, DisplayName = "an enum marked as a ref struct")]
+    [DataRow("class O { public static readonly int F = 5; static Marked G; } public static int M(int a) => O.F;", false, DisplayName = "the same, never set")]
+    [DataRow("class O { public static readonly int F = 5; static readonly Marked[] G = null; } public static int M(int a) => O.F;", false, DisplayName = "an array of it")]
+    [DataRow("class O { public static readonly int F = 5; static readonly object G = new Dictionary<Marked, int>(); } public static int M(int a) => O.F;", false, DisplayName = "a dictionary of it")]
+    [DataRow("class O { public static readonly int F = 5; Marked G; } public static int M(int a) => O.F;", false, DisplayName = "in an object")]
+    [DataRow("[IsByRefLike(\"x\")] struct O { public static readonly int F = 5; static readonly O[] G = null; } public static int M(int a) => O.F;", false, DisplayName = "the type of the field in its own initializer")]
+    [DataRow("class O { public static readonly int F = 5; static readonly Plain G = Plain.B; static readonly Plain[] H = null; } public static int M(int a) => O.F;", true, DisplayName = "an enum marked in another namespace")]
+    public void AttributeThatTheRuntimeReadsCountsWhoeverDeclaresIt(string members, bool accepted)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var image = Compile(members, "using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Runtime.CompilerServices;\n" + Declared, optimization);
+            var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+            Assert.AreEqual(accepted, unsupported is null, unsupported);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("ref struct Inner { public int V; } public ref struct O { Inner I; Span<int> S; public static readonly int F = 5; }", DisplayName = "a ref struct in a ref struct")]
+    public void RefStructMayHoldAConstant(string types)
+    {
+        var image = Compile("public static int M(int a) => O.F;", "using System;\n" + types);
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+    }
+
     /// <summary>What a simple class is: the classes an initializer may create.</summary>
     [TestMethod]
     [DataRow("public class C { public int A; public string S; public object O; public C Next; public D Other; public Level L; public int P { get; set; } public virtual int V() => 1; public C(int a) { A = a; } } public class D : E { public override int V() => 3; } public abstract class E { public abstract int V(); } public class F : E { public override int V() => 2; }", "new C(1)", true)]

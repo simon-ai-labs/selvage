@@ -341,4 +341,17 @@ public sealed partial class CilExtractorTests
         Assert.AreEqual(codes.Count, codes.Distinct().Count(), "The Lean decoder lists an opcode twice.");
         CollectionAssert.AreEquivalent(CilDecoder.Opcodes.Select(o => o.Code).ToList(), codes);
     }
+
+    /// <summary>The runtime goes by the name of the attribute; one that the assembly declares itself counts as well.</summary>
+    [TestMethod]
+    [DataRow("System.Runtime.InteropServices", false)]
+    [DataRow("Other", true)]
+    public void MethodForCallersFromNativeCodeIsRefused(string space, bool inside)
+    {
+        var image = TestAssemblies.Compile("Native", $"namespace {space} {{ class UnmanagedCallersOnlyAttribute(string s) : System.Attribute {{ public string S => s; }} }} public static class T {{ [{space}.UnmanagedCallersOnly(\"x\")] public static int M(int a) => a; }}");
+        using var pe = new PEReader(new MemoryStream(image));
+        var md = pe.GetMetadataReader();
+        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "M")));
+        Assert.AreEqual(inside ? null : "The method is synchronized or has another special form; the runtime does more than its IL says.", CilExtractor.Extract(image, token).Extraction!.Decoding.Reason);
+    }
 }

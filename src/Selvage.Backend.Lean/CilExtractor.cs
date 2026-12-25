@@ -54,7 +54,7 @@ public static class CilExtractor
                 return (null, "The method body does not fit into its section.");
             }
 
-            var reason = RunsOnlyItsIl(method) ? CodeBefore(md, method) : "The method is synchronized or has another special form; the runtime does more than its IL says.";
+            var reason = RunsOnlyItsIl(md, method) ? CodeBefore(md, method) : "The method is synchronized or has another special form; the runtime does more than its IL says.";
             var decoding = reason is null ? CilDecoder.Decode(body) : new CilDecoding(null, reason);
             return (new CilExtraction(sha, methodToken, body, decoding), null);
         }
@@ -68,10 +68,31 @@ public static class CilExtractor
     /// True if a call of the method runs its IL and nothing else. The flags let through only tell the JIT how to compile
     /// it. With any other one the runtime adds code of its own, such as the lock around a synchronized method, which can
     /// block and throw, or does not run the IL at all (ECMA-335 II.23.1.10 and II.23.1.11). Unknown flags count as such.
+    /// A method marked for callers from native code throws when a managed one calls it.
     /// </summary>
-    internal static bool RunsOnlyItsIl(MethodDefinition method)
+    internal static bool RunsOnlyItsIl(MetadataReader md, MethodDefinition method)
     {
-        return MethodFormat.RunsOnlyItsIl((int)method.ImplAttributes, (int)method.Attributes);
+        return MethodFormat.RunsOnlyItsIl((int)method.ImplAttributes, (int)method.Attributes)
+            && !HasAttribute(md, method.GetCustomAttributes(), "System.Runtime.InteropServices", "UnmanagedCallersOnlyAttribute");
+    }
+
+    /// <summary>
+    /// Whether one of the attributes has the name. The runtime goes by the name alone, also for an attribute that the assembly declares itself, with any constructor; C# then applies none of its rules.
+    /// </summary>
+    internal static bool HasAttribute(MetadataReader md, CustomAttributeHandleCollection attributes, string space, string name) => attributes.Any(a => IsNamed(md, a, space, name));
+
+    internal static bool IsNamed(MetadataReader md, CustomAttributeHandle attribute, string space, string name)
+    {
+        var constructor = md.GetCustomAttribute(attribute).Constructor;
+        var type = constructor.Kind == HandleKind.MethodDefinition ? md.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType() : md.GetMemberReference((MemberReferenceHandle)constructor).Parent;
+        var (found, within) = type.Kind switch
+        {
+            HandleKind.TypeDefinition when md.GetTypeDefinition((TypeDefinitionHandle)type) is var own => (own.Name, own.Namespace),
+            HandleKind.TypeReference when md.GetTypeReference((TypeReferenceHandle)type) is var other => (other.Name, other.Namespace),
+            // A generic attribute; the runtime looks for none.
+            _ => default,
+        };
+        return md.StringComparer.Equals(found, name) && md.StringComparer.Equals(within, space);
     }
 
     /// <summary>
