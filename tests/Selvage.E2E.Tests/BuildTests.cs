@@ -286,7 +286,7 @@ public sealed class BuildTests
                     return {{(holds ? "x" : "0")}};
                 }
             }
-            """, name);
+            """, name: name);
         var proofs = Path.Combine(fixture.Directory, "proofs");
         AsPackage(fixture, proofs);
 
