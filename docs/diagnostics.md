@@ -27,7 +27,8 @@ Every diagnostic blocks the build, except the warning SEL1102 and the informatio
 
 A name in a clause means what it means at that place in the source. A constant (`const`, enum member,
 `nameof`) of any type and visibility stands for its value, as long as the expression around it is a `bool`, `int`,
-`long` or enum value. An enum that is `private` or `file` local cannot be converted to in a clause (SEL1001). A clause that
+`long` or enum value. An enum that is `private` or `file` local cannot be converted to in a clause (SEL1001), and neither can one of a library that no name
+leads to, because the project declares a type with the same full name and the reference has no alias. A clause that
 does not compile, for example because of an unknown name, is blocked by the error of the C# compiler (`CS...`); no
 second diagnostic is added.
 
