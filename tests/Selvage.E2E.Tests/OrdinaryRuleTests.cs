@@ -301,6 +301,60 @@ public sealed class OrdinaryRuleTests
         StringAssert.Contains(refuted.All, "error SEL2001: Method Larger is refuted. Input (a = new, a._count = 0, b = new, b._count = 1)");
     }
 
+    /// <summary>A literal and <c>default</c> of a struct in one method, with the struct as the second type of the assembly: until 1.1.0 the constructor of a string had the same token there (issue 229).</summary>
+    [TestMethod]
+    public async Task LiteralAndDefaultOfAStructAreProvenWhereverTheStructStands()
+    {
+        const string Shop = """
+            public static class Shop
+            {
+                [Verify]
+                public static Price Of(string code, int cents)
+                {
+                    Spec.Ensures((Price r) => code != "free" || r.Cents == 0);
+
+                    if (code == "free")
+                    {
+                        return default;
+                    }
+
+                    return new Price(cents);
+                }
+
+                [Verify]
+                public static Price Only(string code, int cents)
+                {
+                    Spec.Ensures((Price r) => r.Cents == (code == "free" ? cents : 0));
+
+                    Price price = default;
+                    if (code == "free")
+                    {
+                        price = new Price(cents);
+                    }
+
+                    return price;
+                }
+            }
+
+            """;
+        const string Price = "public readonly struct Price { public readonly int Cents; public Price(int cents) { Cents = cents; } }\n";
+        foreach (var source in new[] { Shop + Price, Price + Shop })
+        {
+            var fixture = Fixture.Create("Shop", "using Selvage;\n\n" + source);
+            var outDir = fixture.NewOut();
+            var proven = await fixture.RunAsync("verify", outDir);
+            Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+            CollectionAssert.AreEquivalent(new[] { "Of", "Only" }, E2E.ReadResult(outDir).Results.Select(r => r.Title).ToArray());
+        }
+
+        var wrong = Fixture.Create("Shop", "using Selvage;\n\n" + (Shop + Price).Replace("r.Cents == 0", "r.Cents == 1", StringComparison.Ordinal));
+        var wrongOut = wrong.NewOut();
+        var refuted = await wrong.RunAsync("verify", wrongOut, "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        StringAssert.Contains(refuted.All, $"{wrong.SourcePath}(12,13): error SEL2001: Method Of is refuted. Input (code = \"free\", cents = 0)");
+        Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(wrongOut).Results.Single(r => r.Title == "Only").Status);
+    }
+
     [TestMethod]
     [DataRow("public struct S { public int A; [Verify] public static S M(S a) { Spec.Ensures((S r) => r.A == 1); a.A = 1; return a; } }", "has an invalid path", DisplayName = "changes a struct in place")]
     [DataRow("public struct S { public static int Made; static S() { Made = 1; } [Verify] public static int M(int a) { Spec.Ensures((int r) => r == a); return a; } }", "has a static constructor", DisplayName = "static constructor")]
