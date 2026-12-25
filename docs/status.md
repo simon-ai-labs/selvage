@@ -29,12 +29,38 @@ What such a rule says about inputs for which its clause does not throw was not f
 **In no published version yet:** such a clause is refuted, and a precondition that throws admits no input. **Approved rules:** the digest of a contract changes if a clause makes a `Nullable<T>` of a quotient, checked arithmetic or a field, or
 asks for `Length` or `Value` of a null it writes itself. Such a rule has to be approved again with `selvage approve`, also if it was right.
 
-**Strings joined from two to four strings (issue 114, first part, 2026-12-24), in no published version yet:** `a + b`, `$"{a}: {b}"` and `string.Concat` with two to four strings are proven, and a clause may join strings the same way
+**Strings joined from two to four strings (issue 114, first part, 2026-12-25), in no published version yet:** `a + b`, `$"{a}: {b}"` and `string.Concat` with two to four strings are proven, and a clause may join strings the same way
 ([ADR-31](adr/ADR-31-joined-texts.md)). **This changes the trusted part of the proof library:** the model gives `string.Concat` a meaning; a world has two functions that say what a joined text is and which characters a text has behind the first one, about which nothing is
 assumed; the image of a program names the texts of the program and the rule, and Lean refuses it if two of them have the same number; and a rule can read a joined text (assumption A29). The extractor describes the three methods of .NET, and the frontend says how `+` and interpolation in a
-clause become this call. The axioms and the lock are unchanged. A clause that throws in C# is violated, see above, and an operator or a conversion of the user on a string is refused in a clause (`SEL1001`). The four ways to make and ask for a text of a rule are proven, so 116 rules about Selvage itself.
+clause become this call. The axioms and the lock are unchanged. A clause that throws in C# is violated, see above, and an operator or a conversion of the user on a string is refused in a clause (`SEL1001`). The four ways to make and ask for a text of a rule are proven, so 118 rules about Selvage itself.
 @@RUN@@
 Not covered: five and more parts, `string.Concat` of an array, numbers, characters and formats in a joined text, the same text joined in two ways, and its characters behind the first one.
+
+**`1.1.0` can prove a false rule in three more cases (found with issue 113, 2026-12-24).** All were reproduced with the package from nuget.org on
+Linux x64 with the SDK 11.0.101. An `UnsafeAccessor` of the same assembly that names the field in which C# keeps a delegate can put another one there: `r == 5` was proven, and the DLL returned 6 after such
+a write. And an attribute `System.ThreadStaticAttribute` that the assembly declares itself was not recognised: `r == 5` was proven for a `static readonly` constant, and the DLL returned 0 on a second
+thread. Third, a method with an attribute `System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute` that the assembly declares itself, with another constructor than that of .NET: the runtime throws when
+such a method is called, and a rule about a caller was proven where the search did not reach the call. Assemblies with none of the three are not affected. **In no published version yet:** all three are refused (`SEL1101`).
+
+**A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
+be proven although a call throws a `TypeLoadException` (assumption A28).
+
+**Objects in static fields (issue 113, 2026-12-24), in no published version yet:** a `static readonly` constant counts also next to fields that get objects, if every initializer of the type is on a list
+of harmless ones, and a field with a new object is known to be never `null` and always the same object ([ADR-30](adr/ADR-30-objects-in-static-fields.md)). What is in the object stays unknown. **This
+changes the trusted extractor:** it accepts more static constructors and checks that the types they need load; assumption A23 says more, and A28 is new. No definition of the proof library changed, only
+two comments; the axioms and the lock are unchanged. Methods marked `UnmanagedCallersOnly` are outside the model now. Seven rounds of an independent review tried to get false rules proven, and each found some. Their
+causes are closed for the types an initializer names; for the type that holds the field and the types in a method body A28 stays. After the last fix, 453 random programs showed no difference between extractor and runtime.
+Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build Selvage` and both conformance libraries, the Release build with 114 of 114 rules about Selvage itself, all acceptance scripts, among them
+`samples/Programs` (37 of 37 proven) and `samples/Refuted` (103 of 103 refuted), and the unit tests (1316 of 1316 in `Selvage.Tests`, 597 of 597 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`). Of the
+end-to-end tests, all 254 ran before issue 110 was merged in, with a coverage of 97.3 % of the lines and 91.4 % of the branches together with the unit tests; after it `ProgramRuleTests` and `ProgramModelTests` ran again.
+Not run: Windows, macOS and the container images.
+
+**Questions in a called method ([issue 110](https://github.com/simon-ai-labs/selvage/issues/110), 2026-12-24), in no published version yet:** a called method that returns `bool` and only reads no longer multiplies the
+paths of its caller ([ADR-38](adr/ADR-38-joined-calls.md)), so a chain of string comparisons, also through a called method, is proven. The limit of 512 paths and its message stay. The trusted part of the proof library, the axioms and the
+lock are unchanged; the digest of the library is new. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build`, the Release build of the
+command-line tool and what it needs, the acceptance of every sample (`samples/Programs` with 34 of 34 proven, `samples/Refuted` with 100 of 100 refuted), the unit tests (1105 of 1105 in `Selvage.Tests`, 597 of 597 in `Selvage.Frontend.Tests`),
+and the end-to-end tests of `ProgramRuleTests`, `ExceptionRuleTests`, `HintTests` and `LoopRuleTests`.
+The other end-to-end tests and the coverage were left to the CI. `AttributeContracts.IsClauseName` gets its rule when a published package can prove it.
 
 **Rules at the static members of a struct (issue 111, 2026-12-24), in no published version yet:** a static getter can carry `[Verify]`, in a struct, a class or an interface; its counterexample is the one
 run it has. Instance members of a struct stay `SEL1009`, and the message now says why: in a struct no lambda can read `this` ([ADR-23](adr/ADR-23-structs.md)). Every member of a `ref struct` and of an
@@ -341,7 +367,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 36 of 36 methods proven |
+| `samples/Programs` | 40 of 40 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

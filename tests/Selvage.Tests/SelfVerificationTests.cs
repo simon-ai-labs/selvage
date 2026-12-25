@@ -26,6 +26,7 @@ public sealed class SelfVerificationTests
     {
         ["IrCall.Entered/1"] = "takes a list of any objects",
         ["IrCall.Returned/3"] = "takes lists of any objects",
+        ["AttributeContracts.IsClauseName/1"] = "has too many paths for the published package that verifies this project; the next one joins them (ADR-38)",
         ["IrField.Equals/1"] = "compares strings; the proof becomes too large for the prover",
         ["IrTarget.get_Returns/0"] = "throws where there is no value; the proof stays open",
         ["Lowering.get_Tree/0"] = "returns a field, so a rule would repeat the body",

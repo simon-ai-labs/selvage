@@ -488,7 +488,7 @@ theorem sequenceVC_sound {stack : List SVal} {each : SFrame → SWorld → (Opti
     obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp he
     obtain ⟨hx, hy⟩ := List.getElem?_zip_eq_some.mp hn
     let E' := E.at n fun _ => .code 0
-    have hrep' : Rep E' { w2 with path := [] } W1 := rep_at hst2 hrep n _
+    have hrep' : Rep E' { w2 with path := [], reads := [] } W1 := rep_at hst2 hrep n _
     have hall := hall n fun _ => .code 0
     obtain ⟨x, y, t, w3, gx, gy, okx, oky, ht, hsame3, hr3, hbody⟩ := entriesVC_sound (E := E') hi hE hrep' hka hkb
       (by show n < (E.items (E.loc (.arg r.left))).length; rw [items_eq hla hxs]; exact (List.getElem?_eq_some_iff.mp hx).1)
@@ -550,9 +550,9 @@ theorem sequenceVC_sound {stack : List SVal} {each : SFrame → SWorld → (Opti
           rw [this]; simp only [SVal.den, h2]; rfl
       rw [Option.map_some]; exact congrArg (fun v => Res.returned (some v) W2) this
     · obtain ⟨e1, e2, e3⟩ := hsameWorld
-      have back : Rep E' { w2 with path := [] } W2 := hr4.again (by exact e1.symm) (by exact e2.symm) (by exact e3.symm)
+      have back : Rep E' { w2 with path := [], reads := [] } W2 := hr4.again (by exact e1.symm) (by exact e2.symm) (by exact e3.symm)
         (by intro e he; cases he) hr2.rule
-      have := rep_at (E := E') (w := { w2 with path := [] }) hst2 back E.index E.junk
+      have := rep_at (E := E') (w := { w2 with path := [], reads := [] }) hst2 back E.index E.junk
       exact this.again rfl rfl rfl hr2.path hr2.rule
 end
 
@@ -1169,7 +1169,7 @@ theorem exec_sound (instr : Instr)
         rename_i as rest c number length hpop hc hf
         obtain ⟨h1, h2, h3⟩ := spop_sound hs hpop
         rw [hi] at h
-        obtain ⟨t, w', xs, hsame, hr', h, hts, hrep⟩ := joinVC_sound hE hr h2 zero_text h
+        obtain ⟨t, w', xs, hsame, hr', h, hts, hrep⟩ := textsVC_sound hE hr h2 zero_text h
         have hn := hsame.news
         obtain ⟨o, ho, hor⟩ := textObj_sound hi hf (c := c) hrep
         have hnew : (SVal.new w'.news.length).den E = .ref (some W.heap.length) := by simp [SVal.den, hr'.size]
@@ -1279,6 +1279,159 @@ theorem push_den (f : SFrame) (v : Option SVal) : (f.push v).den E = (f.den E).p
   cases v <;> rfl
 end
 
+/-! ### One value for all paths of a call -/
+
+theorem prop_pick (c p q : Term) : E.prop (Term.mkPick.pick c p q) ↔ (E.prop c ∧ E.prop p) ∨ (¬ E.prop c ∧ E.prop q) := by
+  unfold Term.mkPick.pick
+  by_cases hc : E.prop c <;> split <;> simp_all [Env.prop]
+
+theorem prop_mkPick (c p q : Term) : E.prop (Term.mkPick c p q) ↔ (E.prop c ∧ E.prop p) ∨ (¬ E.prop c ∧ E.prop q) := by
+  unfold Term.mkPick
+  by_cases hc : E.prop c <;> (repeat' split) <;> simp_all [Env.prop, prop_pick]
+
+/-- If the call returns and the paths know what is true here, one of the two conditions holds, by the answer. If they know something else, both do. -/
+theorem answer_sound : ∀ {a b : VC} {returns known t : Term}, answer a b = some (returns, known, t) → E.prop returns →
+    (E.prop known → (E.prop t → a.holds E) ∧ (¬ E.prop t → b.holds E)) ∧ (¬ E.prop known → a.holds E ∧ b.holds E) := by
+  intro a
+  induction a with
+  | done p =>
+    intro b returns known t h _
+    unfold answer at h
+    split at h <;> simp_all
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+    simp [VC.holds, Env.prop]
+  | fail =>
+    intro b returns known t h hr
+    cases b <;> simp only [answer, reduceCtorEq] at h
+    cases h
+    exact hr.elim
+  | need p a ih =>
+    intro b returns known t h hr
+    cases b <;> simp only [answer, reduceCtorEq] at h
+    rename_i p' b
+    split at h
+    · rename_i hp; subst hp
+      split at h
+      · rename_i hab
+        cases h
+        rw [prop_mkAnd] at hr
+        have := ih hab hr.2
+        simp only [VC.holds]
+        by_cases hk : E.prop known <;> simp_all
+      · cases h
+    · cases h
+  | assume p a ih =>
+    intro b returns known t h hr
+    cases b <;> simp only [answer, reduceCtorEq] at h
+    rename_i p' b
+    split at h
+    · rename_i hp; subst hp
+      split at h
+      · rename_i returns' known' t' hab
+        cases h
+        have hr : E.prop p → E.prop returns' := by
+          split at hr
+          · simp_all
+          · simp only [prop_mkOr, prop_mkNot] at hr; exact fun h => hr.resolve_left (fun h' => h' h)
+        simp only [VC.holds, prop_mkAnd]
+        by_cases hp : E.prop p
+        · have := ih hab (hr hp)
+          by_cases hk : E.prop known' <;> simp_all
+        · simp [hp]
+      · cases h
+    · cases h
+  | fork c a a' iha iha' =>
+    intro b returns known t h hr
+    cases b <;> simp only [answer, reduceCtorEq] at h
+    rename_i c' b b'
+    split at h
+    · rename_i hc; subst hc
+      split at h
+      · rename_i r1 k1 t1 r2 k2 t2 h1 h2
+        have h1 := iha h1
+        have h2 := iha' h2
+        split at h
+        · cases h
+          simp only [prop_mkAnd, prop_mkNot] at hr
+          simpa [VC.holds, hr.1] using h2 hr.2
+        · split at h
+          · cases h
+            rw [prop_mkAnd] at hr
+            simpa [VC.holds, hr.1] using h1 hr.2
+          · cases h
+            simp only [prop_mkPick] at hr
+            simp only [VC.holds, prop_mkPick]
+            by_cases hc : E.prop c <;> simp_all
+      · cases h
+    · cases h
+  | _ => intro b returns known t h; cases b <;> simp [answer] at h
+
+theorem answerVC_sound {w w' : SWorld} {W : World} {yes : Bool} {r : Option SVal} (hr : Rep E w W) {W' : World} (hr' : Rep E w' W')
+    (h : (answerVC w yes r w').holds E) :
+    Rep E w W' ∧ ∃ b : Bool, r.map (SVal.den E) = some (.num (Cil.flag b)) ∧ b = yes := by
+  unfold answerVC at h
+  split at h
+  case isFalse => exact h.elim
+  rename_i hs
+  refine ⟨hr'.again hs.1.symm hs.2.1.symm hs.2.2.symm hr.path hr.rule, ?_⟩
+  split at h
+  · rename_i u
+    split at h
+    · rename_i q hq
+      have hv : (SVal.i32 u).den E = .num (Cil.flag yes) := by
+        rcases asFlag_int (E := E) hq with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> cases yes <;>
+          simp_all [VC.holds, SVal.den, Cil.flag]
+      exact ⟨yes, by simp [hv], rfl⟩
+    · have hv : (SVal.i32 u).den E = .num (Cil.flag yes) := by
+        obtain ⟨h1, h2⟩ := h
+        have h2 := h2 h1
+        simp only [Env.prop, Env.int] at h1
+        rcases h1 with h1 | h1 <;> cases yes <;> simp_all [VC.holds, SVal.den, Cil.flag, Env.prop, Env.int]
+      exact ⟨yes, by simp [hv], rfl⟩
+  · exact h.elim
+
+/-- The paths stay apart, or the call does not return, or it returns the one value with which the run goes on. -/
+theorem joinVC_sound {p : Program} {c : SFrame} {w : SWorld} {W : World} {run : (Option SVal → SWorld → VC) → VC} {never : SWorld → VC} {split : Unit → VC}
+    {k : Option SVal → SWorld → VC} (hr : Rep E w W)
+    (sound : ∀ k, (run k).holds E → ∃ n v w' W', Program.run p n (c.den E) W = .returned (v.map (SVal.den E)) W' ∧ Rep E w' W' ∧
+      OptOk E w'.news.length v ∧ w.news.length ≤ w'.news.length ∧ (k v w').holds E)
+    (h : (joinVC p c w run never split k).holds E) :
+    (split ()).holds E ∨ (∃ w', w.Same w' ∧ Rep E w' W ∧ (never w').holds E) ∨
+      ∃ n v w' W', Program.run p n (c.den E) W = .returned (v.map (SVal.den E)) W' ∧ Rep E w' W' ∧ OptOk E w'.news.length v ∧
+        w.news.length ≤ w'.news.length ∧ (k v w').holds E := by
+  unfold joinVC at h
+  split at h
+  case isFalse => exact .inl h
+  split at h
+  case h_2 => exact .inl h
+  rename_i returns known t ha
+  obtain ⟨b, w1, hs, hp, hb, h⟩ := branch_sound hr.path h
+  split at h
+  case isFalse => exact .inr (.inl ⟨w1, hs, hr.same hs hp, h⟩)
+  rename_i hb'
+  obtain ⟨h1, h2⟩ := answer_sound (E := E) ha (hb.mp hb')
+  have value : ∀ yes, (run (answerVC w yes)).holds E → ∃ n W', Program.run p n (c.den E) W = .returned (some (.num (Cil.flag yes))) W' ∧ Rep E w1 W' := by
+    intro yes h
+    obtain ⟨n, v, w', W', h3, h4, _, _, h5⟩ := sound _ h
+    obtain ⟨h6, b, h7, rfl⟩ := answerVC_sound hr h4 h5
+    exact ⟨n, W', by rw [h3, h7], h6.same hs hp⟩
+  -- If a path knew something false, the call would return both truth values.
+  have hk : E.prop known := Classical.byContradiction fun hk => by
+    obtain ⟨n, W1, h3, _⟩ := value true (h2 hk).1
+    obtain ⟨m, W2, h4, _⟩ := value false (h2 hk).2
+    have h3 := run_more h3 m
+    have h4 := run_more h4 n
+    rw [Nat.add_comm, h3] at h4
+    simp [Cil.flag] at h4
+  obtain ⟨h1, h2⟩ := h1 hk
+  have ok : OptOk E w1.news.length (some (.i32 t.mkFlag)) := by intro u hu; cases hu; exact in32_flag t
+  have hn : w.news.length ≤ w1.news.length := by rw [hs.news]; exact Nat.le_refl _
+  by_cases ht : E.prop t
+  · obtain ⟨n, W', h3, h4⟩ := value true (h1 ht)
+    exact .inr (.inr ⟨n, _, w1, W', by rw [h3, Option.map_some, den_flag t true (by simp [ht])], h4, ok, hn, h hk⟩)
+  · obtain ⟨n, W', h3, h4⟩ := value false (h2 ht)
+    exact .inr (.inr ⟨n, _, w1, W', by rw [h3, Option.map_some, den_flag t false (by simp [ht])], h4, ok, hn, h hk⟩)
+
 theorem run_sound {p : Program} (fuel : Nat) : ∀ {E : Env}, p.image = E.image → E.world.Ok E.image → E.RuleOk p →
     ∀ {f : SFrame} {w : SWorld} {W : World} {k : Option SVal → SWorld → VC}, Rep E w W → f.Ok E w.news.length →
     (runVC E.params p fuel f w k).holds E →
@@ -1304,7 +1457,12 @@ theorem run_sound {p : Program} (fuel : Nat) : ∀ {E : Env}, p.image = E.image 
       obtain ⟨n, v, w2, W2, h1, h2, h3, h4, h5⟩ := ih hi hE hR hr' hf' hk
       exact ⟨n + 1, v, w2, W2, by simp only [run, hstep]; exact h1, h2, h3, by omega, h5⟩
     | call c w' r made W' hr' hc hres hmade hn hk =>
-      obtain ⟨n, v, w2, W2, h1, h2, h3, h4, h5⟩ := ih hi hE hR hr' hc hk
+      obtain ⟨n, v, w2, W2, h1, h2, h3, h4, h5⟩ : ∃ n v w2 W2, run p n (c.den E) W' = .returned (v.map (SVal.den E)) W2 ∧ Rep E w2 W2 ∧
+          OptOk E w2.news.length v ∧ w'.news.length ≤ w2.news.length ∧ (runVC E.params p fuel (r.push (made.or v)) w2 k).holds E := by
+        rcases joinVC_sound hr' (fun k h => ih hi hE hR hr' hc h) hk with hk | ⟨_, _, _, hk⟩ | h
+        · exact ih hi hE hR hr' hc hk
+        · exact hk.elim
+        · exact h
       have hok : (r.push (made.or v)).Ok E w2.news.length := by
         have hr2 := hres.mono h4
         cases made with

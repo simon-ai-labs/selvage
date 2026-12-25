@@ -236,11 +236,11 @@ inductive External where
   deriving DecidableEq, Repr
 
 /-- What is known about a static field at every point of the program. Only for the fields in which the C# compiler
-    keeps delegates; the extractor checks every store to them in the assembly. -/
+    keeps delegates and for `static readonly` fields with a new object (ADR-30); the extractor checks every store to them in the assembly. -/
 inductive Static where
   /-- Null, or a delegate to this method, with an object to call it on (`bound`) or without. -/
   | cache (method : Nat) (bound : Bool)
-  /-- An object of this class, never null. -/
+  /-- An object of this class or of a derived one, never null. Of a class that is not in the table nothing is known. -/
   | instance (cls : Nat)
   deriving DecidableEq, Repr
 

@@ -3,7 +3,7 @@ import Selvage.Program.Sound
 /-!
 # Soundness: joined texts (ADR-31)
 
-What `textVC`, `joinTerm` and `joinVC` compute is what the model reads and joins. Proven, not trusted.
+What `textVC`, `joinTerm` and `textsVC` compute is what the model reads and joins. Proven, not trusted.
 -/
 
 namespace Selvage.Program
@@ -154,7 +154,7 @@ theorem textVC_sound {v : SVal} {old : Bool} {w : SWorld} {W : World} {k : Term 
       split at h
       · rename_i hc
         obtain ⟨hc1, hc2, hk1, hk2, hwr⟩ := hc
-        have cong (f : Nat) : E.prop (congruence (priorReads w l f) l f (.field · f)) := congruence_holds fun l' e => by simp only [Env.int, e]
+        have cong (f : Nat) : E.prop (congruence w.reads l f (.field · f)) := congruence_holds fun l' e => by simp only [Env.int, e]
         have known {rest : VC} (h : (textKnown w l number length rest).holds E) (h1 : In64 (E.int (.field l number))) (h2 : In32 (E.int (.field l length)))
             (h3 : E.loc l = none → E.int (.field l length) = 0) : rest.holds E := by
           unfold textKnown at h
@@ -210,14 +210,14 @@ theorem textVC_sound {v : SVal} {old : Bool} {w : SWorld} {W : World} {k : Term 
   · exact h.elim
 
 include hE in
-theorem joinVC_sound {vs : List SVal} : ∀ {sofar : Term × Term} {x : BitVec 64 × BitVec 32} {w : SWorld} {W : World} {k : Term × Term → SWorld → VC}, Rep E w W →
-    (∀ v ∈ vs, v.Ok E w.news.length) → TextRep E sofar x → (joinVC E.image E.params sofar vs w k).holds E →
+theorem textsVC_sound {vs : List SVal} : ∀ {sofar : Term × Term} {x : BitVec 64 × BitVec 32} {w : SWorld} {W : World} {k : Term × Term → SWorld → VC}, Rep E w W →
+    (∀ v ∈ vs, v.Ok E w.news.length) → TextRep E sofar x → (textsVC E.image E.params sofar vs w k).holds E →
     ∃ t w' xs, w.Same w' ∧ Rep E w' W ∧ (k t w').holds E ∧ E.image.textsOf W.heap (vs.map (SVal.den E)) = some xs ∧ TextRep E t (xs.foldl E.world.texts.joined x) := by
   induction vs with
   | nil => intro sofar x w W k hr _ hx h; exact ⟨sofar, w, [], .refl w, hr, h, rfl, hx⟩
   | cons v vs ih =>
     intro sofar x w W k hr hv hx h
-    simp only [joinVC] at h
+    simp only [textsVC] at h
     obtain ⟨t, w1, y, h1, h2, h, h3, h4⟩ := textVC_sound hE hr (hv v (List.mem_cons_self ..)) h
     obtain ⟨t', w2, ys, h1', h2', h, h3', h4'⟩ := ih h2 (fun u hu => by rw [h1.news]; exact hv u (List.mem_cons_of_mem _ hu)) (joinTerm_sound hx h4) h
     simp only [Bool.false_eq_true, ite_false] at h3

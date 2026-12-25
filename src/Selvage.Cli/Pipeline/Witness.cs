@@ -31,14 +31,14 @@ internal static class Witness
         // No class has this number: an object about which nothing else is known.
         classes[ObjectProber.Plain] = 0;
         // Lean keeps the arrays and lists behind the objects.
-        var held = program.Statics.Where(s => s.Class != 0).ToList();
+        var held = program.Statics.Where(s => s.Method == 0).ToList();
         var arrays = input.Objects.Where(o => ObjectProber.IsArray(o.Type)).ToList();
         var others = input.Objects.Except(arrays).ToList();
         string Place(string text) => text[0] != '#' ? text : "#" + At(input.Objects[int.Parse(text.AsSpan(1), CultureInfo.InvariantCulture)]).ToString(CultureInfo.InvariantCulture);
         int At(ObjectProber.Cell cell) => ObjectProber.IsArray(cell.Type) ? others.Count + held.Count + arrays.IndexOf(cell) : others.IndexOf(cell);
         var objects = others.Select(o => $"({ProgramText.Token(classes[o.Type])}, [{string.Join(", ", o.Fields.Select(f => $"({ProgramText.Token(fields[f.Key].Token)}, {Value(fields[f.Key].Kind, Place(f.Value))})"))}])").ToList();
 
-        // The object on which the compiler calls the methods of lambdas exists; a delegate it keeps may not be there yet.
+        // The object of a readonly field and the one on which the compiler calls the methods of lambdas exist; a delegate the compiler keeps may not be there yet.
         var statics = new List<string>();
         foreach (var kept in held)
         {

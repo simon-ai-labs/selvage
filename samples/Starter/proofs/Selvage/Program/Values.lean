@@ -441,6 +441,15 @@ theorem ok_szero (k : Kind) (n : Nat) : (szero k).Ok E n := by
 
 def PathOk (E : Env) (path : List (Term × Bool)) : Prop := ∀ e ∈ path, (e.2 = true ↔ E.prop e.1)
 
+theorem excludes_sound {p q : Term} (h : p.excludes q = true) (hp : E.prop p) : ¬ E.prop q := by
+  unfold Term.excludes at h
+  split at h
+  · simp only [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at h
+    obtain ⟨hne, rfl⟩ := h
+    simp only [Env.prop, Env.int] at hp ⊢
+    omega
+  · cases h
+
 theorem lookup_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term} {b : Bool} (h : lookup path q = some b) :
     b = true ↔ E.prop q := by
   induction path with
@@ -450,7 +459,13 @@ theorem lookup_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term
     simp only [lookup] at h
     split at h
     · cases h; subst_vars; exact hp _ (List.mem_cons_self ..)
-    · exact ih (fun e he => hp e (List.mem_cons_of_mem _ he)) h
+    · split at h
+      · rename_i hx
+        cases h
+        simp only [Bool.and_eq_true] at hx
+        have := (hp _ (List.mem_cons_self ..)).mp hx.1
+        simp [excludes_sound hx.2 this]
+      · exact ih (fun e he => hp e (List.mem_cons_of_mem _ he)) h
 
 theorem learn_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term} {b : Bool} (h : b = true ↔ E.prop q) :
     PathOk E (learn path q b) := by
@@ -477,5 +492,47 @@ where
     rcases List.mem_cons.mp he with rfl | he
     · exact h
     · exact hp e he
+
+theorem decided_sound {path : List (Term × Bool)} (hp : PathOk E path) {q : Term} {b : Bool} (h : q.decided path = some b) : b = true ↔ E.prop q := by
+  induction q generalizing b with
+  | tt | ff => simp only [Term.decided] at h; cases h; simp [Env.prop]
+  | not p ih =>
+    simp only [Term.decided, Option.map_eq_some_iff] at h
+    obtain ⟨a, ha, rfl⟩ := h
+    have := ih ha
+    cases a <;> simp_all [Env.prop]
+  | and p q ih1 ih2 | or p q ih1 ih2 =>
+    simp only [Term.decided] at h
+    rcases hx : p.decided path with _ | _ | _ <;> rcases hy : q.decided path with _ | _ | _ <;> simp_all [Env.prop]
+  | _ => exact lookup_sound hp h
+
+theorem given_sound {w : SWorld} (hw : PathOk E w.path) {p : Term} {rest : Unit → VC} (h : (given w p rest).holds E) (hp : E.prop p) : (rest ()).holds E := by
+  unfold given at h
+  split at h
+  · rename_i hf
+    exact (Bool.false_ne_true ((decided_sound hw hf).mpr hp)).elim
+  · exact h hp
+
+theorem prune_sound : ∀ {v : VC} {E : Env}, v.prune.holds E → v.holds E := by
+  intro v
+  induction v with
+  | done | fail => intro E h; exact h
+  | need p v ih => intro E h; exact ⟨h.1, fun hp => ih (h.2 hp)⟩
+  | assume p v ih =>
+    intro E h hp
+    refine ih ?_
+    simp only [VC.prune] at h
+    split at h
+    · rename_i hv; rw [hv]; exact h
+    · exact h hp
+  | fork p a b iha ihb =>
+    intro E h
+    simp only [VC.prune] at h
+    split at h
+    · rename_i ha hb; exact ⟨fun _ => iha (by rw [ha]; exact h), fun _ => ihb (by rw [hb]; exact h)⟩
+    · rename_i ha _; exact ⟨fun _ => iha (by rw [ha]; trivial), fun hp => ihb (h ((prop_mkNot ..).mpr hp))⟩
+    · rename_i hb _; exact ⟨fun hp => iha (h hp), fun _ => ihb (by rw [hb]; trivial)⟩
+    · exact ⟨fun hp => iha (h.1 hp), fun hp => ihb (h.2 hp)⟩
+  | all b v _ ih => intro E h; exact ⟨h.1, ih h.2⟩
 
 end Selvage.Program

@@ -83,7 +83,8 @@ with every method, constructor, override and lambda it can reach in the same ass
   (`Selvage.Program.byCases`). Lean computes the ranges from the precondition itself (`span`), and `run_free` shows that a program without
   access to objects runs the same on every heap. Measured with Lean 4.37.1: 11 ms and 2 MB for a case of 15 instructions, hence
   the limit; where the paths could be followed as well, cases times instructions stay below 16384. Everything else gets the
-  strategy `program`, chosen by signature and body. It follows at most 512 paths. The third strategy of ADR-04, `paths`, was
+  strategy `program`, chosen by signature and body. It follows at most 512 paths; since
+  [ADR-38](ADR-38-joined-calls.md) those of a called method that answers yes or no and only reads meet again after the call. The third strategy of ADR-04, `paths`, was
   removed after 1.0.0: it left rules with negative constants open, reached the limit of Lean depending on the order of
   conditions, and its memory grew with the value of a constant. `program` proves these rules.
 - **Enums of other assemblies.** Added after 1.0.0. The metadata of the verified DLL names such an enum but not its
@@ -93,7 +94,7 @@ with every method, constructor, override and lambda it can reach in the same ass
 - **Multiplication.** `*` is allowed in a clause since then. Multiplication by a constant is linear arithmetic. A product of two
   variables is one unknown number to the proof: it can be compared with the same product, and nothing else is known about it.
 - **Cached lambdas.** The compiler keeps a lambda that captures nothing in a static field. The model accepts such a field
-  because every store in the whole assembly puts the same delegate there; the extractor checks this. The only other static fields that are read are constants ([ADR-22](ADR-22-constants-in-static-fields.md)).
+  because every store in the whole assembly puts the same delegate there; the extractor checks this. The only other static fields that are read are `static readonly` ones with a constant ([ADR-22](ADR-22-constants-in-static-fields.md)) or a new object ([ADR-30](ADR-30-objects-in-static-fields.md)).
 - **Counterexamples.** The search makes objects without running a constructor, sets their fields, and tries `null`,
   new and shared references, two objects deep.
 - **Order of the steps.** The plan was to measure proof times after step 4. All steps were built on one symbolic run, so
@@ -172,5 +173,5 @@ reproduced with Selvage.
   - patterns: `is`, `as` and casts with anything but an ordinary class of the assembly ([ADR-18](ADR-18-classes-of-objects.md)), equality of two records;
   - numbers: about a product of two variables, a quotient by a variable and `&`, `|`, `^` only what follows from the facts below; a quotient whose
     dividend can be negative or whose divisor can be below 1; floating point, `char`, `decimal`;
-  - state: static fields other than those of [ADR-22](ADR-22-constants-in-static-fields.md), static constructors, a module initialiser, explicit field layout, `SkipLocalsInit`.
+  - state: static fields other than those of [ADR-22](ADR-22-constants-in-static-fields.md) and [ADR-30](ADR-30-objects-in-static-fields.md), static constructors, a module initialiser, explicit field layout, `SkipLocalsInit`.
 - **Overrides.** A rule at a virtual method is about its own body, not about an override in a subclass.

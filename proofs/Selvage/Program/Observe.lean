@@ -697,7 +697,7 @@ theorem sval_steady {v : SVal} (h : v.steady = true) (i : Nat) (junk : Nat → V
   | _ => exact sval_fixed E i junk (by simpa only [SVal.steady] using h) n n
 
 theorem rep_at {w : SWorld} {W : World} (hs : w.steady = true) (hr : Rep E w W) (i : Nat) (junk : Nat → Value) :
-    Rep (E.at i junk) { w with path := [] } W := by
+    Rep (E.at i junk) { w with path := [], reads := [] } W := by
   simp only [SWorld.steady, Bool.and_eq_true, List.isEmpty_iff, List.all_eq_true] at hs
   obtain ⟨⟨h1, h2⟩, h3⟩ := hs
   exact {

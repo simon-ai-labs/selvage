@@ -150,4 +150,193 @@ public sealed class ProgramRuleTests
         StringAssert.Contains(emitted.Out, "«Book.Ledger::_total»");
         StringAssert.Contains(emitted.Out, "returns := none");
     }
+
+    /// <summary>What the model does not claim of an object in a static field (ADR-30), although every run would confirm it.</summary>
+    [TestMethod]
+    public async Task ContentAndDifferenceOfObjectsInStaticFieldsStayOpen()
+    {
+        const string source = """
+            using Selvage;
+
+            namespace Kept;
+
+            public class Node { public readonly int Level; public Node(int level) { Level = level; } public virtual int Kind() => 1; }
+
+            public static class Tree
+            {
+                public static readonly int Limit = 5;
+                public static readonly Node Root = new Node(1), Other = new Node(2);
+
+                [Verify]
+                public static int Known(int a) { Spec.Ensures((int r) => r == (a < 5 ? a : 5)); return Root == Root && a < Limit ? a : Limit; }
+
+                [Verify]
+                public static int Level(int a) { Spec.Ensures((int r) => r == 1); return Root.Level; }
+
+                [Verify]
+                public static bool Differ(int a) { Spec.Ensures((bool r) => r); return Root != Other; }
+            }
+            """;
+        var fixture = Fixture.Create("Kept", source);
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        Assert.AreEqual(ResultStatus.Proven, Result(outDir, "Known").Status);
+        foreach (var open in new[] { "Level", "Differ" })
+        {
+            Assert.AreEqual((ResultStatus.Unknown, Codes.ProofOpen), (Result(outDir, open).Status, Result(outDir, open).Code), open);
+        }
+    }
+
+    /// <summary>
+    /// Eight questions, three of them in a method of its own (ADR-38): without joining the paths of a comparison they are more than the prover follows. The
+    /// same chain is the answer and the condition of an exception, and one of numbers stands in a loop. The missing text is refuted at the line that forgets it.
+    /// </summary>
+    [TestMethod]
+    public async Task ChainOfComparedTextsIsFollowedAlsoThroughACalledMethod()
+    {
+        const string Asked = """name == "Requires" || name == "Ensures" || name == "Throws" || name == "State" || name == "Step" || name == "Invariant" || name == "Decreases" || name == "Modifies" """;
+        var fixture = Fixture.Create("Book", $$"""
+            using System;
+            using Selvage;
+
+            namespace Book;
+
+            public static class Clauses
+            {
+                private static bool IsLoop(string? name) => name == "Invariant" || name == "Decreases" || name == "Modifies";
+
+                private static bool Is(string? name) => name == "Requires" || name == "Ensures" || name == "Throws" || name == "State" || name == "Step" || IsLoop(name);
+
+                [Verify]
+                public static bool Answered(string? name)
+                {
+                    Spec.Ensures((bool r) => r == ({{Asked}}));
+                    return name == "Requires" || name == "Ensures" || name == "Throws" || name == "State" || name == "Step" || IsLoop(name);
+                }
+
+                [Verify]
+                public static int Thrown(string? name)
+                {
+                    Spec.Throws<ArgumentException>({{Asked}});
+                    Spec.Ensures((int r) => r == 1);
+                    if (Is(name)) throw new ArgumentException("a clause");
+                    return 1;
+                }
+
+                private static bool IsFree(int day) => day == 6 || day == 7 || day == 13 || day == 14 || day == 20 || day == 21 || day == 27 || day == 28;
+
+                [Verify]
+                public static int Counted(int times)
+                {
+                    Spec.Requires(times >= 0 && times < 100);
+                    Spec.Ensures((int r) => r >= 0 && r <= times);
+                    int count = 0;
+                    for (int i = 0; i < times; i++)
+                    {
+                        Spec.Invariant(() => i >= 0 && i <= times && count >= 0 && count <= i);
+                        Spec.Decreases(() => times - i);
+                        if (IsFree(i) || IsFree(times)) count++;
+                    }
+
+                    return count;
+                }
+
+                [Verify]
+                public static bool Forgotten(string? name)
+                {
+                    Spec.Ensures((bool r) => r == ({{Asked}}));
+                    return name == "Requires" || name == "Ensures" || name == "Throws" || name == "Step" || IsLoop(name);
+                }
+            }
+            """);
+
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        foreach (var title in new[] { "Answered", "Thrown", "Counted" })
+        {
+            var result = Result(outDir, title);
+            Assert.AreEqual(ResultStatus.Proven, result.Status, title + ": " + result.Reason);
+        }
+
+        Assert.AreEqual(ResultStatus.Refuted, Result(outDir, "Forgotten").Status);
+        var line = run.Out.Split('\n').Single(l => l.Contains("SEL2001", StringComparison.Ordinal));
+        StringAssert.Contains(line, "name = \"State\"");
+        StringAssert.Contains(line, fixture.SourcePath + "(50,");
+    }
+
+    /// <summary>
+    /// Six questions about objects, each of which could be null (ADR-38): the proof goes on once after each and shows there that its reference is not null. An
+    /// exception that the rule names, or that the method handles, is followed from the question that ends in it, and one that is not named keeps the rule from holding.
+    /// </summary>
+    [TestMethod]
+    public async Task ChainOfQuestionsAboutObjectsIsFollowedWithTheNullReferenceOfEach()
+    {
+        const string Asked = "Is(b.F1, 1) || Is(b.F2, 2) || Is(b.F3, 3) || Is(b.F4, 4) || Is(b.F5, 5) || Is(b.F6, 6)";
+        var fixture = Fixture.Create("Book", $$"""
+            using System;
+            using Selvage;
+
+            namespace Book;
+
+            public sealed class Item { public int Size; }
+
+            public sealed class Box { public Item F1, F2, F3, F4, F5, F6; }
+
+            public static class Boxes
+            {
+                private static bool Is(Item o, int k) => o.Size > k && o.Size < k + 5;
+
+                private static bool Alike(Item o, Item p) => o.Size == p.Size || o.Size == 5;
+
+                [Verify]
+                public static bool Six(Box b)
+                {
+                    Spec.Requires(b != null && b.F1 != null && b.F2 != null && b.F3 != null && b.F4 != null && b.F5 != null && b.F6 != null);
+                    Spec.Ensures((bool r) => !r || b.F1.Size > 0 || b.F2.Size > 0 || b.F3.Size > 0 || b.F4.Size > 0 || b.F5.Size > 0 || b.F6.Size > 0);
+                    return {{Asked}};
+                }
+
+                [Verify]
+                public static bool Raised(Item o, Item p)
+                {
+                    Spec.Throws<NullReferenceException>(o == null || p == null);
+                    Spec.Ensures((bool r) => r || o.Size != p.Size);
+                    return Alike(o, p) || Alike(p, o);
+                }
+
+                [Verify]
+                public static bool Handled(Item o)
+                {
+                    Spec.Ensures((bool r) => r == (o != null && ((o.Size > 1 && o.Size < 6) || (o.Size > 5 && o.Size < 10))));
+                    try { return Is(o, 1) || Is(o, 5); }
+                    catch (NullReferenceException) { return false; }
+                }
+
+                [Verify]
+                public static bool Unsaid(Item o)
+                {
+                    Spec.Ensures((bool r) => !r || o.Size > 0);
+                    return Is(o, 1) || Is(o, 3);
+                }
+            }
+            """);
+
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        foreach (var title in new[] { "Six", "Raised", "Handled" })
+        {
+            var result = Result(outDir, title);
+            Assert.AreEqual(ResultStatus.Proven, result.Status, title + ": " + result.Reason);
+        }
+
+        Assert.AreEqual(ResultStatus.Refuted, Result(outDir, "Unsaid").Status);
+        StringAssert.Contains(run.Out.Split('\n').Single(l => l.Contains("SEL2001", StringComparison.Ordinal)), "o = null");
+    }
 }

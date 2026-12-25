@@ -622,6 +622,42 @@ macro "sel_split" : tactic => `(tactic| (
   try sel_unknowns
   sel_paths))
 
+/-- Puts what the path knows into a goal: the answers of joined calls (ADR-38) stand there in the same words as in the rule. `omega` alone would go through
+    every way in which each of these answers can be no. The same for what says when a joined call returns. Fails if the path knows nothing of the kind. -/
+elab "sel_answers_in_goal" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let mut facts : SimpTheorems := {}
+  for law in [``ite_true, ``ite_false, ``true_and, ``and_true, ``false_and, ``and_false, ``true_or, ``or_true, ``false_or, ``or_false,
+      ``not_true_eq_false, ``not_false_eq_true, ``eq_self, ``iff_self, ``true_iff, ``iff_true, ``false_iff, ``iff_false] do
+    facts ← facts.addConst law
+  let mut answers := false
+  for h in ← getLCtx do
+    unless h.isImplementationDetail do
+      let type ← instantiateMVars h.type
+      if ← isProp type then
+        facts ← facts.add (.fvar h.fvarId) #[] h.toExpr
+        answers := answers || (type.find? fun e => e.not?.any fun p => p.isAppOf ``And || p.isAppOf ``Or).isSome
+  unless answers do throwError "no answer"
+  if (← instantiateMVars (← goal.getType)).isConstOf ``False then return
+  let context ← Simp.mkContext (simpTheorems := #[facts]) (congrTheorems := ← getSimpCongrTheorems)
+  let (left, _) ← simpTarget goal context
+  replaceMainGoal left.toList
+
+/-- Runs a step that rewrites with what the path knows and may not come to an end: on a path that cannot be taken a fact can be `x = x + 1`. `try` does not
+    catch that Lean gives up on such a step because it goes too deep, so the whole proof would end there. Here it is a step that failed, as any other. -/
+elab "sel_or_fail " step:tacticSeq : tactic => do
+  let start ← saveState
+  tryCatchRuntimeEx (evalTactic step) fun e => do
+    unless e.isMaxRecDepth do throw e
+    start.restore
+    throwError "the step does not come to an end"
+
+/-- The same, and then among the facts themselves. -/
+macro "sel_answers" : tactic => `(tactic| sel_or_fail (
+  sel_answers_in_goal
+  all_goals try simp_all only [ite_true, ite_false, true_and, and_true, false_and, and_false, true_or, or_true, false_or, or_false, not_true_eq_false, not_false_eq_true,
+    iff_self, true_iff, iff_true, false_iff, iff_false]))
+
 /-- Fewer comparisons than this in one goal are left to `omega` together. -/
 private def manyComparisons := 6
 
@@ -709,6 +745,7 @@ macro "sel_harder" : tactic => `(tactic| (
 macro "sel_terms" : tactic => `(tactic| (
   sel_split
   all_goals try sel_texts
+  all_goals try sel_answers
   all_goals try sel_decided
   all_goals try omega
   all_goals first
@@ -719,6 +756,7 @@ macro "sel_terms" : tactic => `(tactic| (
 macro "sel_all_terms" : tactic => `(tactic| (
   sel_split
   all_goals try sel_texts
+  all_goals try sel_answers
   all_goals try sel_decided
   first
     | (all_goals first

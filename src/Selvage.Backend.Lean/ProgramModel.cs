@@ -253,7 +253,10 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
     }
 }
 
-/// <summary>A static field in which the C# compiler keeps a delegate (<see cref="Method"/>) or the object it is called on (<see cref="Class"/>).</summary>
+/// <summary>
+/// A static field in which the C# compiler keeps a delegate (<see cref="Method"/>), or one that always holds the same object: the one such a delegate is called on, or that of a
+/// <c>static readonly</c> field (ADR-30). There <see cref="Method"/> is 0, and <see cref="Class"/> the class of the object, or 0 if nothing is known about it.
+/// </summary>
 public sealed record ProgramStatic(int Token, int Method, bool Bound, int Class, string Name);
 
 /// <summary>For objects of the class, a call of the virtual method runs the target.</summary>

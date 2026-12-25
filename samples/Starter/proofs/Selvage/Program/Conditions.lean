@@ -147,7 +147,7 @@ theorem conditions_sound {c : Contract} {p : Program} (fuel : Nat)
         rw [hargs, ← hden] at this
         simp [SVal.den, hl] at this
     · simp [Env.prop]
-  replace h := h htrue
+  replace h := prune_sound (h htrue)
   have hp0 : PathOk E (learn [] (thisTerm m.isStatic vs) true) :=
     learn_sound (by intro e he; cases he) (by simpa using htrue)
   have hE : E.world.Ok E.image := by rw [← hEdef]; exact hW
@@ -171,7 +171,7 @@ theorem conditions_sound {c : Contract} {p : Program} (fuel : Nat)
       unfold Selvage.Holds at hreq
       simp only [Option.map_none] at he
       rw [hreq] at he; cases he
-  replace h := h hdv
+  replace h := given_sound hr1.path h hdv
   obtain ⟨f, hf, hfok, h⟩ := enterVC_sound (hok w1.news.length) h
   have hs2 : w1.Same { w1 with path := learn w1.path (d.mkAnd v) true } := ⟨rfl, rfl, rfl, rfl⟩
   have hr2 := hr1.same hs2 (learn_sound hr1.path (by simpa using hdv))

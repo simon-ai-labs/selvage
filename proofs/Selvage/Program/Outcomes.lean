@@ -339,8 +339,11 @@ def runX (params : List Kind) (p : Program) : (wanted : Exn → Bool) → (throw
         | .unknown => .fail
       let go (w : SWorld) : VC := execVC params p f w next instr
         (fun f w => runX params p wanted thrown head cut false fuel f w k)
-        (fun callee w resume made => runX params p wants caught (fun _ => false) (fun _ _ => .fail) false fuel callee w fun v w =>
-          runX params p wanted thrown head cut false fuel (resume.push (made.or v)) w k)
+        (fun callee w resume made =>
+          let goOn := fun v w => runX params p wanted thrown head cut false fuel (resume.push (made.or v)) w k
+          let inside := fun w k => runX params p wants caught (fun _ => false) (fun _ _ => .fail) false fuel callee w k
+          -- Where a joined call does not return, only the exception it ends in is left.
+          joinVC p callee w (runVC params p fuel callee w) (fun w => inside w fun _ _ => .fail) (fun _ => inside w goOn) goOn)
         k (fun _ _ _ => .fail)
       let rs := raises p f.code.pending f.stack instr
       if rs.any (wants ·.exn) then raisesVC caught rs w go else go w
@@ -396,10 +399,16 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
       · exact h.elim
     have main : ∀ (wants : Exn → Bool) w1, w.Same w1 → Rep E w1 W → (execVC E.params p f w1 next instr
         (fun f w => runX E.params p wanted thrown head cut false fuel f w k)
-        (fun callee w resume made => runX E.params p wants (fun e w => match f.code.land p.image f.pc e with
+        (fun callee w resume made => joinVC p callee w (runVC E.params p fuel callee w)
+          (fun w => runX E.params p wants (fun e w => match f.code.land p.image f.pc e with
+            | .out => thrown e w
+            | .handler code pc x => runX E.params p wanted thrown head cut false fuel { f with code := code, pc := pc, stack := if x then [.code 0] else [] } w k
+            | .unknown => .fail) (fun _ => false) (fun _ _ => .fail) false fuel callee w fun _ _ => .fail)
+          (fun _ => runX E.params p wants (fun e w => match f.code.land p.image f.pc e with
             | .out => thrown e w
             | .handler code pc x => runX E.params p wanted thrown head cut false fuel { f with code := code, pc := pc, stack := if x then [.code 0] else [] } w k
             | .unknown => .fail) (fun _ => false) (fun _ _ => .fail) false fuel callee w fun v w =>
+          runX E.params p wanted thrown head cut false fuel (resume.push (made.or v)) w k) fun v w =>
           runX E.params p wanted thrown head cut false fuel (resume.push (made.or v)) w k) k (fun _ _ _ => .fail)).holds E →
         Ran E p thrown cut k w.news.length (f.den E) W := by
       intro wants w1 hs1 hr1 h
@@ -421,10 +430,10 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
         rw [push_den] at he; exact he
       | done v w' W' hr' hv hn hk => exact .returned v w' W' (.returned hst) hr' hv hn hk
       | call c w' r made W' hr' hc hres hmade hn hk =>
-        cases ih hr' hc hk with
-        | threw e w2 W2 h1 h2 h3 h4 => exact land e w2 W2 (.call hst h1) h2 (by omega) h4
-        | cut _ _ _ _ _ _ _ h => exact h.elim
-        | returned v w2 W2 h1 h2 h3 h4 h5 =>
+        have goOn : ∀ (v : Option SVal) w2 W2, Ends p (c.den E) W' (.returned (v.map (SVal.den E)) W2) → Rep E w2 W2 → OptOk E w2.news.length v →
+            w'.news.length ≤ w2.news.length → (runX E.params p wanted thrown head cut false fuel (r.push (made.or v)) w2 k).holds E →
+            Ran E p thrown cut k w1.news.length (f.den E) W := by
+          intro v w2 W2 h1 h2 h3 h4 h5
           have hok : (r.push (made.or v)).Ok E w2.news.length := by
             have hr2 := hres.mono h4
             cases made with
@@ -435,6 +444,17 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
           refine (ih h2 hok h5).before (by omega) fun q he => h1.call hst (r := q) ?_
           rw [push_den] at he
           cases made <;> cases v <;> exact he
+        rcases joinVC_sound hr' (fun k h => run_sound fuel hi hE hR hr' hc h) hk with hk | ⟨w3, h5, h6, hk⟩ | ⟨n, v, w2, W2, h1, h2, h3, h4, h5⟩
+        · cases ih hr' hc hk with
+          | threw e w2 W2 h1 h2 h3 h4 => exact land e w2 W2 (.call hst h1) h2 (by omega) h4
+          | cut _ _ _ _ _ _ _ h => exact h.elim
+          | returned v w2 W2 h1 h2 h3 h4 h5 => exact goOn v w2 W2 h1 h2 h3 h4 h5
+        · rw [← h5.news] at hc hn
+          cases ih h6 hc hk with
+          | threw e w2 W2 h1 h2 h3 h4 => exact land e w2 W2 (.call hst h1) h2 (by omega) h4
+          | cut _ _ _ _ _ _ _ h => exact h.elim
+          | returned _ _ _ _ _ _ _ h => exact h.elim
+        · exact goOn v w2 W2 ⟨by simp, n, h1⟩ h2 h3 h4 h5
     split at h
     · rcases raisesVC_sound _ hr h with ⟨e, w1, h1, h2, h3, h4⟩ | ⟨w1, h1, h2, h3⟩
       · refine land e w1 W (.here ?_) h3 (by rw [h2.news]; exact Nat.le_refl _) h4

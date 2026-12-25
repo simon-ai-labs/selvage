@@ -48,6 +48,14 @@ public sealed class ProgramModelTests
         public class Res : IDisposable { public Cell Log; public int Id; public Res(Cell log, int id) { if (id < 0) throw new ArgumentException("id"); Log = log; Id = id; } public virtual void Dispose() { Log.A = unchecked(Log.A * 10 + Id); if (Id == 100) throw new InvalidOperationException(); } }
         public sealed class Quiet : Res { public Quiet(Cell log) : base(log, 1) { } public override void Dispose() { Log.B = 5; } }
         public class Oops : OverflowException { }
+        public sealed class Pole : Shape { public static readonly Pole North = new Pole(); public static readonly Shape South = new Pole(); public override long Area(int n) => checked(n * 3L); }
+        public static class Table
+        {
+            public static readonly int Limit = 5; public static readonly Cell Root = new Sub(); public static readonly Cell Other = new Cell(1, Root); public static readonly object Gate = new object(), Thing = new Sub();
+            public static readonly System.Collections.Generic.Dictionary<string, Func<int, int>> Rules = new(StringComparer.Ordinal) { ["a"] = x => x + 1, ["a"] = x => int.Parse("1"), [""] = null };
+            public static readonly System.Collections.Generic.Dictionary<Tone, Cell> Cells = new() { [Tone.High] = new Cell(Limit, Other), [Tone.High] = null }; public static readonly System.Collections.Generic.HashSet<string> Names = new(StringComparer.Ordinal);
+            public static readonly System.Collections.Generic.List<Cell> Row = new(); public static readonly System.Threading.Lock Lock = new(); public static readonly Func<int, int> Less = x => x - 1; public static readonly long After = -6;
+        }
         public struct Open { public int A; public int? N; public Open(int a) { A = a; N = a > 3 ? a : null; } public int Sum() => unchecked(A + (N ?? 1)); }
         """;
 
@@ -78,6 +86,17 @@ public sealed class ProgramModelTests
             static int Cleans(int a) { int x = 0; try { x = 7 / a; } finally { x = x << 1; } return x; }
             public static int FinallyCalled(int a) => unchecked(Cleans(a) + 1);
             static readonly int Seven = 7; static readonly long Minus = -5; static readonly ulong Huge = 18446744073709551615; static readonly bool Yes = true; static readonly Tone Low = Tone.High; static readonly byte Small = 200; static readonly string Two = "two";
+            public static long NextToObjects(int a) => a > Table.Limit ? Table.After : a;
+            public static bool KeptNever(int a) => Table.Root == null || Table.Other == null || Table.Gate == null || Table.Rules == null || Table.Cells == null || Table.Names == null || Table.Row == null || Table.Lock == null;
+            static Cell Kept(int a) => a > 3 ? Table.Root : a > 1 ? null : new Cell();
+            public static bool KeptSame(int a) => Kept(a) == Kept(a);
+            public static bool KeptIsNull(int a) => Kept(a) is null;
+            public static bool KeptIsRoot(int a) => Kept(a) == Table.Root;
+            public static bool KeptIsFresh(int a) => Table.Root == new Cell();
+            public static bool KeptClass(int a) => Table.Root is Sub && Table.Thing is Cell && Pole.South is Pole;
+            public static int KeptWritten(int a) { Table.Root.A = a; Table.Other.A = 9; return Table.Root == Table.Other ? 1 : Table.Root.A; }
+            public static long KeptVirtual(int a) => checked(Pole.North.Double(a) + Pole.North.Area(a));
+            public static int KeptLock(int a) { lock (Table.Gate) { a = unchecked(a + 1); } return a; }
             public static int FixedInt(int a) => unchecked(a + Seven + Small);
             public static long FixedLong(long a) => Yes ? unchecked(a * Minus) : 0L;
             public static bool FixedHuge(long a) => unchecked((ulong)a) < Huge;
@@ -296,11 +315,12 @@ public sealed class ProgramModelTests
 
         def Selvage.Program.Exn.label (e : Exn) : String := ((toString (repr e)).splitOn ".").getLast!
 
-        /-- The static fields before the first use of a lambda: no delegate yet, and the one object of its class. -/
+        /-- The static fields before the first use of a lambda: no delegate yet, the one object of its class, and those of readonly fields. -/
         def startWorld (i : Image) : World := i.statics.foldl (fun w s => match s.2 with
           | .instance c => match i.cls c with
             | some k => ⟨w.heap ++ [i.blank k], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t, .base⟩
-            | none => w
+            -- An object of which nothing is known.
+            | none => ⟨w.heap ++ [.inst none [] fun _ => .ref none], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t, .base⟩
           | _ => w) ⟨[], fun _ => .ref none, .base⟩
 
         def outcome (p : Program) (args : List Value) : String := match enter p p.image.entry args with
