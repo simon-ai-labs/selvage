@@ -152,7 +152,7 @@ Das veroeffentlichte Paket enthaelt diese Erweiterung ab `1.0.1`.
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples)
 (zehn Methoden), [samples/Objects](samples/Objects) (dreissig bewiesene Entscheidungen in Klassen, Records,
-Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Programs](samples/Programs) (33 Methoden mit lokalen Variablen, `switch`, Objekten, `Spec.Old`, Aufrufen, `new` und Lambdas),
+Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Programs](samples/Programs) (34 Methoden mit lokalen Variablen, `switch`, Objekten, `Spec.Old`, Aufrufen, `new` und Lambdas),
 [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
 [samples/Payments](samples/Payments) (ein Zahlungseingang wird auf eine Liste offener Rechnungen verteilt; bewiesen sind
 die drei Regeln ueber die Betraege, nicht der Code, der die Liste filtert, sortiert und durchlaeuft),

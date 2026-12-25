@@ -89,9 +89,14 @@ structure SFrame where
   stack : List SVal
   pc : Nat
 
+/-- A number that is one constant is no other one. -/
+def Term.excludes : Term → Term → Bool
+  | .eq a (.lit m), .eq b (.lit n) => m != n && a == b
+  | _, _ => false
+
 def lookup : List (Term × Bool) → Term → Option Bool
   | [], _ => none
-  | (p, b) :: rest, q => if p = q then some b else lookup rest q
+  | (p, b) :: rest, q => if p = q then some b else if b && p.excludes q then some false else lookup rest q
 
 /-- Enters what follows from `p` having this truth value. -/
 def learn (path : List (Term × Bool)) : Term → Bool → List (Term × Bool)
@@ -99,6 +104,39 @@ def learn (path : List (Term × Bool)) : Term → Bool → List (Term × Bool)
   | .and p q, true => learn (learn path p true) q true
   | .or p q, false => learn (learn path p false) q false
   | p, b => (p, b) :: path
+
+/-- What the path says about a condition with several parts. -/
+def Term.decided (path : List (Term × Bool)) : Term → Option Bool
+  | .tt => some true
+  | .ff => some false
+  | .not p => (p.decided path).map (!·)
+  | .and p q => match p.decided path, q.decided path with
+    | some false, _ | _, some false => some false
+    | some true, some true => some true
+    | _, _ => none
+  | .or p q => match p.decided path, q.decided path with
+    | some true, _ | _, some true => some true
+    | some false, some false => some false
+    | _, _ => none
+  | p => lookup path p
+
+/-- Goes on where the precondition holds. On a path that already excludes it nothing is left to show: a precondition that says of ten references
+    that they are not null comes after a thousand ways in which some of them are. -/
+def given (w : SWorld) (p : Term) (rest : Unit → VC) : VC := if p.decided w.path = some false then .done .tt else .assume p (rest ())
+
+/-- Without the paths on which nothing is left to show. -/
+def VC.prune : VC → VC
+  | .need p v => .need p v.prune
+  | .assume p v => match v.prune with
+    | .done .tt => .done .tt
+    | v => .assume p v
+  | .fork p a b => match a.prune, b.prune with
+    | .done .tt, .done .tt => .done .tt
+    | .done .tt, b => .assume p.mkNot b
+    | a, .done .tt => .assume p a
+    | a, b => .fork p a b
+  | .all b v => .all b v.prune
+  | v => v
 
 /-- Goes on with the truth value of `p`, on both paths if it is not known. -/
 def branch (p : Term) (w : SWorld) (k : Bool → SWorld → VC) : VC :=
@@ -321,23 +359,23 @@ def congruence (reads : List (Loc × Nat)) (l : Loc) (f : Nat) (x : Loc → Term
     if f' = f ∧ l' ≠ l then ((Term.eq (.addr l) (.addr l')).mkNot.mkOr (.eq (x l) (x l'))).mkAnd (congruence rest l f x)
     else congruence rest l f x
 
-/-- Emit each pair of alias conditions once, when the second location is first read.
-Only entry-heap reads are recorded here. Writes are still resolved by readOld. -/
-def priorReads (w : SWorld) (l : Loc) (f : Nat) : List (Loc × Nat) :=
-  if w.reads.contains (l, f) then [] else w.reads
+/-- What the first read of this field on the path says; every later one says the same. -/
+def firstRead (w : SWorld) (l : Loc) (f : Nat) (p : Term) (rest : VC) : VC :=
+  if w.reads.contains (l, f) then rest else .assume p rest
 
 /-- The value a field had before the call. -/
 def readBase (l : Loc) (f : Field) (w : SWorld) (k : SVal → SWorld → VC) : VC :=
   let w' := if w.reads.contains (l, f.token) then w else { w with reads := (l, f.token) :: w.reads }
-  let same := congruence (priorReads w l f.token) l f.token
+  let same := congruence w.reads l f.token
+  let knows := firstRead w l f.token
   match f.kind with
-  | .bool => .assume (same (.field · f.token)) (.assume (.and (.le (.lit 0) (.field l f.token)) (.le (.field l f.token) (.lit 1)))
+  | .bool => knows (same (.field · f.token)) (knows (.and (.le (.lit 0) (.field l f.token)) (.le (.field l f.token) (.lit 1)))
       (k (.i32 (.flag (.eq (.field l f.token) (.lit 1)))) w'))
-  | .int32 => .assume (same (.field · f.token)) (.assume (Term.fits32 (.field l f.token)) (k (.i32 (.field l f.token)) w'))
-  | .int64 => .assume (same (.field · f.token)) (.assume (Term.fits64 (.field l f.token)) (k (.i64 (.field l f.token)) w'))
-  | .num t => .assume (same (.field · f.token)) (.assume (Term.between (.field l f.token) t.slot)
+  | .int32 => knows (same (.field · f.token)) (knows (Term.fits32 (.field l f.token)) (k (.i32 (.field l f.token)) w'))
+  | .int64 => knows (same (.field · f.token)) (knows (Term.fits64 (.field l f.token)) (k (.i64 (.field l f.token)) w'))
+  | .num t => knows (same (.field · f.token)) (knows (Term.between (.field l f.token) t.slot)
       (k (if t.wide then .i64 (.field l f.token) else .i32 (.field l f.token)) w'))
-  | .ref _ | .items _ _ => .assume (same fun l => .addr (.field l f.token)) (.assume (.le (.lit (-1)) (.addr (.field l f.token))) (k (.loc (.field l f.token)) w'))
+  | .ref _ | .items _ _ => knows (same fun l => .addr (.field l f.token)) (knows (.le (.lit (-1)) (.addr (.field l f.token))) (k (.loc (.field l f.token)) w'))
   | .other => .fail
 
 /-- The value after these stores. -/
@@ -648,7 +686,7 @@ def sequenceVC (stack : List SVal) (w : SWorld) (each : SFrame → SWorld → (O
       if la = .arg r.left ∧ lb = .arg r.right ∧ r.items.anyOrder = false ∧ r.items.plain p.image = true ∧ w.steady = true ∧
           (target.all (·.steady)) = true ∧ (p.image.method m).any (·.returns == some .bool) = true then
         nonNull (.loc la) w fun w => nonNull (.loc lb) w fun w =>
-          .all (entriesVC params p r.items la lb { w with path := [] } fun x y t w' =>
+          .all (entriesVC params p r.items la lb { w with path := [], reads := [] } fun x y t w' =>
             enterVC p m (target.toList ++ [x, y]) fun f => each f w' fun v w'' =>
               if w''.news = w.news ∧ w''.writes = w.writes ∧ w''.statics = w.statics then match v with
                 | some (.i32 u) => match u.asFlag with
@@ -890,13 +928,101 @@ def SFrame.push (f : SFrame) : Option SVal → SFrame
   | some v => { f with stack := v :: f.stack }
   | none => f
 
+/-! ### One value for all paths of a call (ADR-38)
+
+A method that only reads and answers yes or no leaves the same world on all of its paths. Then the caller goes on once, with a truth value that says what
+every path returns. The paths are read off the conditions of the call themselves: they are computed for the answer and for its opposite. Where a path cannot
+return, for example because a reference is null, the caller goes on only with what excludes that path. -/
+
+/-- One way out of the call, for the question whether the answer is this truth value. It fails where the call made or changed something. -/
+def answerVC (w : SWorld) (yes : Bool) (r : Option SVal) (w' : SWorld) : VC :=
+  if w'.news = w.news ∧ w'.writes = w.writes ∧ w'.statics = w.statics then match r with
+    | some (.i32 u) => match u.asFlag with
+      | some q => .done (if yes then q else q.mkNot)
+      | none => .need (.or (.eq u (.lit 0)) (.eq u (.lit 1))) (.done (if yes then .eq u (.lit 1) else (Term.eq u (.lit 1)).mkNot))
+    | _ => .fail
+  else .fail
+
+/-- `p` where `c` holds and `q` elsewhere, without repeating `c` where a constant makes that needless. If both say that something is not so, the result does as
+    well: then `!=` leaves the opposite of what `==` leaves, and the proof finds the one in the other. -/
+def Term.mkPick (c p q : Term) : Term :=
+  if p = q then p else
+  match p, q with
+  | .not p, .not q => .not (pick c p q)
+  | .not p, .tt => .not (pick c p .ff)
+  | .tt, .not q => .not (pick c .ff q)
+  | p, q => pick c p q
+where
+  pick (c p q : Term) : Term :=
+    match p, q with
+    | .tt, q => c.mkOr q
+    | .ff, q => c.mkNot.mkAnd q
+    | p, .tt => c.mkNot.mkOr p
+    | p, .ff => c.mkAnd p
+    | p, q => Term.mkChoice c p q
+
+/-- When the call returns, what all paths then know, and the answer. The conditions are those for the answer and for its opposite. A path that fails returns
+    never; what is left to show on a path is part of the first term. Only a comparison of entries in between gives none. -/
+def answer : VC → VC → Option (Term × Term × Term)
+  | .done p, .done q => if q = p.mkNot then some (.tt, .tt, p) else none
+  | .fail, .fail => some (.ff, .tt, .tt)
+  | .need p a, .need p' b => if p = p' then match answer a b with
+      | some (returns, known, t) => some (p.mkAnd returns, known, t)
+      | none => none
+    else none
+  | .assume h a, .assume h' b => if h = h' then match answer a b with
+      | some (returns, known, t) => some (if returns = .tt then .tt else h.mkNot.mkOr returns, h.mkAnd known, t)
+      | none => none
+    else none
+  | .fork c a a', .fork c' b b' => if c = c' then match answer a b, answer a' b' with
+      | some (returns, known, t), some (returns', known', t') =>
+        if returns = .ff then some (c.mkNot.mkAnd returns', known', t')
+        else if returns' = .ff then some (c.mkAnd returns, known, t)
+        else some (Term.mkPick c returns returns', Term.mkPick c known known', Term.mkPick c t t')
+      | _, _ => none
+    else none
+  | _, _ => none
+
+/-- The instruction takes one of several ways. -/
+def Instr.forks : Instr → Bool
+  | .core (.brfalse _) | .core (.brtrue _) | .core (.bcmp _ _) | .bcmpUn _ _ | .switch _ => true
+  | _ => false
+
+/-- The method, and what it calls up to this depth, makes and changes no object, handles no exception, and none of its instructions computes with a check. -/
+def quiet : Nat → Nat → Bool
+  | 0, _ => false
+  | depth + 1, t => (assoc p.codes t).any fun c => c.regions.isEmpty && c.instrs.all fun (_, i, _) => match i with
+    | .call u => quiet depth u
+    | .callvirt u => (p.image.method u).any (!·.isVirtual) && quiet depth u
+    | .core (.binop .addOvf) | .core (.binop .subOvf) | .core (.binop .mulOvf) | .num _ | .convOvfI4 | .convOvf _ _
+    | .stfld _ | .stsfld _ | .newobj _ | .castclass _ | .ldlen | .ldelemI4 | .ldelemI8 | .ldelemRef => false
+    | _ => true
+
+/-- How many calls inside each other `quiet` follows. The conditions of each are computed twice. -/
+def quietDepth : Nat := 3
+
+/-- Whether the paths of this call are joined. `ProgramPaths.cs` counts no other call as joined. -/
+def SFrame.joins (f : SFrame) : Bool :=
+  f.method.returns == some .bool && f.code.instrs.any (·.2.1.forks) && quiet p quietDepth f.method.token
+
+/-- A call: if its paths can be joined, it goes on with `k` once where the call returns, and with `never` where it does not. Otherwise it goes on with `split`,
+    once for each path. That is a function so that it is not computed for nothing. -/
+def joinVC (callee : SFrame) (w : SWorld) (run : (Option SVal → SWorld → VC) → VC) (never : SWorld → VC) (split : Unit → VC)
+    (k : Option SVal → SWorld → VC) : VC :=
+  if callee.joins p then match answer (run (answerVC w true)) (run (answerVC w false)) with
+    | some (returns, known, t) => branch returns w fun b w => if b then .assume known (k (some (.i32 t.mkFlag)) w) else never w
+    | none => split ()
+  else split ()
+
 def runVC : Nat → SFrame → SWorld → (Option SVal → SWorld → VC) → VC
   | 0, _, _, _ => .fail
   | fuel + 1, f, w, k => match fetch f.code.instrs f.pc with
     | none => .fail
     | some (instr, next) => execVC params p f w next instr
         (fun f w => runVC fuel f w k)
-        (fun callee w resume made => runVC fuel callee w fun v w => runVC fuel (resume.push (made.or v)) w k)
+        (fun callee w resume made =>
+          let goOn := fun v w => runVC fuel (resume.push (made.or v)) w k
+          joinVC p callee w (runVC fuel callee w) (fun _ => .fail) (fun _ => runVC fuel callee w goOn) goOn)
         k (runVC fuel)
 end
 
@@ -931,10 +1057,10 @@ def thisTerm (isStatic : Bool) : List SVal → Term
 def conditions (c : Contract) (p : Program) (fuel : Nat) : VC :=
   match start c.params 0, p.image.method p.image.entry with
   | some (args, known), some m => if c.items.isEmpty = false then .fail else
-    .assume known (.assume (thisTerm m.isStatic args) (
+    .assume known (.assume (thisTerm m.isStatic args) (VC.prune (
       observeAll c.params p args none c.observe ⟨[], [], [], learn [] (thisTerm m.isStatic args) true, [], none⟩ fun env w =>
         match translate env none c.requires with
-        | some (.bool, d, v) => .assume (d.mkAnd v) (
+        | some (.bool, d, v) => given w (d.mkAnd v) fun _ => (
           enterVC p p.image.entry args fun f =>
             runVC c.params p fuel f { w with path := learn w.path (d.mkAnd v) true } fun r w =>
               observeAll c.params p args r c.observe w fun env _ => match scalarResult c.returns r with
@@ -942,7 +1068,7 @@ def conditions (c : Contract) (p : Program) (fuel : Nat) : VC :=
                   | some (.bool, d, v) => .done (d.mkAnd v)
                   | _ => .fail
                 | none => .fail)
-        | _ => .fail))
+        | _ => .fail)))
   | _, _ => .fail
 
 end Selvage.Program

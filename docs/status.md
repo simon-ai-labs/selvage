@@ -11,6 +11,13 @@ refuses everything else (`SEL1101`). The proof library, the axioms and the lock 
 Linux x64 with Lean 4.37.1: the Release build with 88 of 88 rules about Selvage itself, the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`), the end-to-end test
 with that rule, and the comparison of the model with the .NET runtime. The other end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
+**Questions in a called method ([issue 110](https://github.com/simon-ai-labs/selvage/issues/110), 2026-12-24), in no published version yet:** a called method that returns `bool` and only reads no longer multiplies the
+paths of its caller ([ADR-38](adr/ADR-38-joined-calls.md)), so a chain of string comparisons, also through a called method, is proven. The limit of 512 paths and its message stay. The trusted part of the proof library, the axioms and the
+lock are unchanged; the digest of the library is new. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build`, the Release build of the
+command-line tool and what it needs, the acceptance of every sample (`samples/Programs` with 34 of 34 proven, `samples/Refuted` with 100 of 100 refuted), the unit tests (1105 of 1105 in `Selvage.Tests`, 597 of 597 in `Selvage.Frontend.Tests`),
+and the end-to-end tests of `ProgramRuleTests`, `ExceptionRuleTests`, `HintTests` and `LoopRuleTests`.
+The other end-to-end tests and the coverage were left to the CI. `AttributeContracts.IsClauseName` gets its rule when a published package can prove it.
+
 **Rules at the static members of a struct (issue 111, 2026-12-24), in no published version yet:** a static getter can carry `[Verify]`, in a struct, a class or an interface; its counterexample is the one
 run it has. Instance members of a struct stay `SEL1009`, and the message now says why: in a struct no lambda can read `this` ([ADR-23](adr/ADR-23-structs.md)). Every member of a `ref struct` and of an
 extension block is `SEL1009` at its name. Static methods with parameters in a struct were possible in `1.1.0` already, although its documentation said otherwise. The extractor, the proof library and the
@@ -316,7 +323,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 33 of 33 methods proven |
+| `samples/Programs` | 34 of 34 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

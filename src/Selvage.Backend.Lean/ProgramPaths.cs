@@ -404,16 +404,49 @@ public static class ProgramPaths
         {
             var i = flow.Code[offset];
             // After a jump back the next pass starts; the proof looks at one.
-            var after = After(flow, i).Sum(o => paths.GetValueOrDefault(o, 1));
-            paths[offset] = Math.Min(MaxPaths + 1, Math.Max(after, 1) * Called(image, i).Select(c =>
+            var after = Math.Max(After(flow, i).Sum(o => paths.GetValueOrDefault(o, 1)), 1);
+            var called = Called(image, i).Select(c =>
                 !running.Contains(c.Method) ? Count(image, flows, c.Method, known, running, counts, counts)
                     : c.Open ? 1
-                    : throw new Stop(null, $"{flow.Method.Name} calls {flows[c.Method].Method.Name} again before that ends; recursion is not covered")).DefaultIfEmpty(1).Sum());
+                    : throw new Stop(null, $"{flow.Method.Name} calls {flows[c.Method].Method.Name} again before that ends; recursion is not covered")).DefaultIfEmpty(1).Sum();
+            if (i.Op is ProgramOp.Call or ProgramOp.Callvirt && Joined(image, (int)i.Operand))
+            {
+                // One path goes on after a joined call. The others end inside it, or in the exception it ends in, which each of them can take to a handler.
+                var handled = after - flow.Successors[offset].Sum(o => paths.GetValueOrDefault(o, 1));
+                paths[offset] = Math.Min(MaxPaths + 1, after - handled + Math.Max(called * handled, called - 1));
+                continue;
+            }
+
+            paths[offset] = Math.Min(MaxPaths + 1, after * called);
         }
 
         running.Remove(method);
         return known[method] = paths[0];
     }
+
+    /// <summary>
+    /// Whether the proof goes on once after this call: the method answers yes or no and only reads (ADR-38). <c>SFrame.joins</c> in
+    /// <c>proofs/Selvage/Program/Symbolic.lean</c> holds for each such call.
+    /// </summary>
+    private static bool Joined(ProgramImage image, int token)
+        => image.Methods.FirstOrDefault(m => m.Token == token) is { IsVirtual: false, Returns: { Shape: ProgramShape.Bool } } called
+            && called.Code.Instructions.Any(i => i is { Op: ProgramOp.BgeUn or ProgramOp.BgtUn or ProgramOp.BleUn or ProgramOp.BltUn or ProgramOp.Switch }
+                or { Op: ProgramOp.Core, Core: CilOp.Brfalse or CilOp.Brtrue or CilOp.Beq or CilOp.Bne or CilOp.Bge or CilOp.Bgt or CilOp.Ble or CilOp.Blt })
+            && Quiet(image, token, 3);
+
+    /// <summary>
+    /// The method, and what it calls up to this depth, makes and changes no object, handles no exception, and none of its instructions can throw because of a
+    /// number, an index or a cast. It can still meet a null reference: that is one more thing to show where the call is, not one more way to go on.
+    /// </summary>
+    private static bool Quiet(ProgramImage image, int token, int depth)
+        => depth > 0 && image.Methods.FirstOrDefault(m => m.Token == token) is { IsVirtual: false } method && method.Code.Regions.Count == 0 && method.Code.Instructions.All(i => i.Op switch
+        {
+            ProgramOp.Call or ProgramOp.Callvirt => Quiet(image, (int)i.Operand, depth - 1),
+            ProgramOp.Core => i.Core is not (CilOp.AddOvf or CilOp.SubOvf or CilOp.MulOvf),
+            ProgramOp.Num or ProgramOp.NumOvf or ProgramOp.ConvOvf or ProgramOp.Stfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Castclass
+                or ProgramOp.Ldlen or ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef => false,
+            _ => true,
+        });
 
     /// <summary>
     /// The methods an instruction can run. A delegate can hold every method the program makes a delegate of. With several candidates

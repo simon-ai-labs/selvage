@@ -61,8 +61,9 @@ def runToVC (head : Nat) : Nat → SFrame → SWorld → (SFrame → SWorld → 
     | none => .fail
     | some (instr, next) => execVC params p f w next instr
         (fun f w => if f.pc = head then arrive f w else runToVC head fuel f w arrive k)
-        (fun callee w resume made => runVC params p fuel callee w fun v w =>
-          if resume.pc = head then arrive (resume.push (made.or v)) w else runToVC head fuel (resume.push (made.or v)) w arrive k)
+        (fun callee w resume made =>
+          let goOn := fun v w => if resume.pc = head then arrive (resume.push (made.or v)) w else runToVC head fuel (resume.push (made.or v)) w arrive k
+          joinVC p callee w (runVC params p fuel callee w) (fun _ => .fail) (fun _ => runVC params p fuel callee w goOn) goOn)
         k (runVC params p fuel)
 end
 
@@ -295,7 +296,13 @@ theorem runTo_sound (head fuel : Nat) {f : SFrame} {w : SWorld} {W : World} {arr
         · exact .inl (.of_reaches (.next hstep .refl) h)
         · exact .inr ⟨g, w2, W2, .next hstep h1, h2, h3, h4⟩
     | call c w' r made W' hr' hc hres hmade hn hk =>
-      obtain ⟨n, v, w2, W2, h1, h2, h3, h4, h5⟩ := run_sound fuel hi hE hR hr' hc hk
+      obtain ⟨n, v, w2, W2, h1, h2, h3, h4, h5⟩ : ∃ n v w2 W2, run p n (c.den E) W' = .returned (v.map (SVal.den E)) W2 ∧ Rep E w2 W2 ∧
+          OptOk E w2.news.length v ∧ w'.news.length ≤ w2.news.length ∧
+          (if r.pc = head then arrive (r.push (made.or v)) w2 else runToVC E.params p head fuel (r.push (made.or v)) w2 arrive k).holds E := by
+        rcases joinVC_sound hr' (fun k h => run_sound fuel hi hE hR hr' hc h) hk with hk | ⟨_, _, _, hk⟩ | ⟨n, v, w2, W2, h1, h2, h3, h4, h5⟩
+        · exact run_sound fuel hi hE hR hr' hc hk
+        · exact hk.elim
+        · exact ⟨n, v, w2, W2, h1, h2, h3, h4, h5⟩
       have hok : (r.push (made.or v)).Ok E w2.news.length := by
         have hr2 := hres.mono h4
         cases made with
