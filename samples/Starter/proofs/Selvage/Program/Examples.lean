@@ -16,11 +16,22 @@ open Selvage Selvage.Program
 private def aliasCondition (reads : List (Loc × Nat)) : Term :=
   match readBase (.arg 1) ⟨10, 1, .int64⟩ ⟨[], [], [], [], reads, none⟩ (fun _ _ => .done .tt) with
   | .assume p _ => p
+  | .done t => t
   | _ => .ff
 
 example : aliasCondition [(.arg 0, 10), (.arg 1, 11)] =
     .or (.not (.eq (.addr (.arg 1)) (.addr (.arg 0)))) (.eq (.field (.arg 1) 10) (.field (.arg 0) 10)) := by decide +kernel
 example : aliasCondition [(.arg 0, 10), (.arg 1, 10)] = .tt := by decide +kernel
+
+-- Joining a call (ADR-38): a path that fails is excluded, what is left to show stands under what the path knows, and otherwise the two answers become one.
+private def conditionsOf (yes : Bool) (last : Term → VC) : VC :=
+  .fork (.eq (.addr (.arg 0)) (.lit (-1))) .fail (.assume (.le (.lit 0) (.arg 1)) (.fork (.eq (.arg 1) (.lit 3)) (.done (if yes then .tt else .ff)) (last (.eq (.arg 1) (.lit 5)))))
+
+example : answer (conditionsOf true .done) (conditionsOf false fun t => .done t.mkNot) =
+    some (.not (.eq (.addr (.arg 0)) (.lit (-1))), .le (.lit 0) (.arg 1), .or (.eq (.arg 1) (.lit 3)) (.eq (.arg 1) (.lit 5))) := by decide +kernel
+example : answer (.assume (.eq (.arg 0) (.lit 1)) (.need (.eq (.arg 1) (.lit 1)) (.done .tt))) (.assume (.eq (.arg 0) (.lit 1)) (.need (.eq (.arg 1) (.lit 1)) (.done .ff))) =
+    some (.or (.not (.eq (.arg 0) (.lit 1))) (.eq (.arg 1) (.lit 1)), .eq (.arg 0) (.lit 1), .tt) := by decide +kernel
+example : answer .fail (.done .tt) = none := by decide +kernel
 
 def cell : Kind := .ref (some 1)
 

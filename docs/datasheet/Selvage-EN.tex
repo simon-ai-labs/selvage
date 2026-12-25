@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{24\,Dec\,2026, revision 14}
+\docdate{25\,Dec\,2026, revision 15}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -44,7 +44,7 @@
    assembly for all inputs, and a refuted, open or missing proof is a build error at the
    source line. The project contains no proof file, and there is no handwritten proof as a
    fallback.}
-  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.1.0}{Date}{24 December 2026}
+  {\covermeta{Document version}{0.1 \textperiodcentered\ Toolchain 1.1.0}{Date}{25 December 2026}
    \covermeta{Repository}{\coverurl{github.com/simon-ai-labs/selvage}}{Classification}{Public}}
 
 % -----------------------------------------------------------------------------
@@ -58,7 +58,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-This document describes the current state, which is ahead of the published version \code{1.1.0}. New after it is a rule at a static getter. Corrected after it is an error: \code{1.1.0} can report a false rule as proven if the method uses a struct with \code{[ExtendedLayout]} (see \repodoc{status.md}). Selvage has no \term{review by an outside party}. The document states what is
+This document describes the current state, which is ahead of the published version \code{1.1.0}. New after it are a rule at a static getter and long chains of questions such as string comparisons. Corrected after it is an error: \code{1.1.0} can report a false rule as proven if the method uses a struct with \code{[ExtendedLayout]} (see \repodoc{status.md}). Selvage has no \term{review by an outside party}. The document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
@@ -432,7 +432,7 @@ the build exactly like a refuted one.
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (33), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+(six), \code{samples/Programs} (34), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -775,8 +775,8 @@ public static long ApplyDiscount(long amount, long discount)
 \subsection{Practical notes}
 
 \begin{itemize}
-  \item Keep verified methods small, and give every loop \code{Spec.Invariant} and \code{Spec.Decreases} unless it compares two arrays or lists, or the precondition leaves only a small range. Every branch, also in a called method,
-        multiplies the paths of the proof.
+  \item Keep verified methods small, and give every loop \code{Spec.Invariant} and \code{Spec.Decreases} unless it compares two arrays or lists, or the precondition leaves only a small range. Every branch multiplies the paths of the proof, also in a called
+        method, unless that method returns \code{bool} and only reads: the paths of such a question meet again after the call (versions after 1.1.0).
   \item Say with \code{Spec.Old} which fields stay as they are. A field that no clause mentions may change.
   \item Use \code{checked} arithmetic. The range proof is part of the strategy, and overflow is
         then a case the proof has to exclude instead of a silent wrap-around.
