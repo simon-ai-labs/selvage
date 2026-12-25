@@ -42,7 +42,10 @@ understands for the second notation, and maps every diagnostic back to the posit
 expression. A clause of a rule about values is judged where it is written and then copied as text into
 that chain, where a name can mean something else, so a constant is written there as its value *and* its type:
 C# computes `uint - short` in `long` and `uint - 1` in `uint`. In `1.0.1` and `1.1.0` a constant of type `short`
-or `sbyte` lost its type there, and a false rule about a `uint` could be proven (issue 131). A rule about objects
+or `sbyte` lost its type there, and a false rule about a `uint` could be proven (issue 131). Only the tokens that
+the compiler has chosen are copied, not the directives between them: a `#define` or `#undef` holds only in the file it stands in,
+so an `#if` in the copy could choose others. In `1.0.0`, `1.0.1` and `1.1.0` the copy kept the `#if`, a condition could disappear
+from a clause or come into it, and a false rule could be proven (issue 132). A rule about objects
 or with `Spec.Throws` is bound where it is written and is not copied. The build explicitly passes the
 verification the DLL that it produced itself.
 

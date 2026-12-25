@@ -60,6 +60,12 @@ packages from nuget.org; `1.0.0` refuses `uint` parameters. **In no published ve
 constant, and in rare cases one that chooses between constants narrower than `int`, needs a new approval (`SEL4004`). The message for it no longer claims that a constant has another value. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release
 build of the command-line tool and what it needs, the unit tests (1561 of 1561 in `Selvage.Tests`, 949 of 949 in `Selvage.Frontend.Tests`), and the end-to-end tests with such rules. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
+**All published versions can prove a false rule with `#if` inside a clause ([issue 132](https://github.com/simon-ai-labs/selvage/issues/132), 2026-12-25).** Look for an `#if` between the parentheses of `Spec.Requires`, `Spec.Ensures`, `Spec.State` or `Spec.Step` whose symbol the file itself sets
+with `#define` or `#undef`: the rule did not know the symbol, so a condition could disappear from it. Symbols of the project, an `#if` around whole clauses, rules about objects and rules with `Spec.Throws` are not affected. `1.1.0`, `1.0.1` and `1.0.0` were run with the
+packages from nuget.org. **In no published version yet:** the rule consists of what the compiler chose ([ADR-01](adr/ADR-01-contract-language.md)). The proof library, the axioms and the lock are unchanged. An approved rule of this kind needs a new approval (`SEL4004`). Run on Linux x64 with the
+SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1561 of 1561 in `Selvage.Tests`, 977 of 977 in `Selvage.Frontend.Tests`), and the end-to-end tests with such rules. The other end-to-end tests, the acceptance of
+the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 
