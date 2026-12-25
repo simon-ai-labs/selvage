@@ -286,7 +286,7 @@ namespace Selvage.Frontend.Binding
             var parameters = new List<IrSlot>();
             foreach (var p in problem is null ? method.Parameters : ImmutableArray<IParameterSymbol>.Empty)
             {
-                problem = objects && IsComparedArray(p.Type, method) ? null : Outside("parameter type ", p.Type, method, objects);
+                problem = objects && (IsComparedArray(p.Type, method) || IsArray(p.Type, method)) ? null : Outside("parameter type ", p.Type, method, objects);
                 if (problem != null)
                 {
                     break;
@@ -295,7 +295,7 @@ namespace Selvage.Frontend.Binding
                 parameters.Add(Slot(p.Type));
             }
 
-            problem ??= objects && method.ReturnsVoid ? null : Outside("return type ", method.ReturnType, method, objects);
+            problem ??= objects && (method.ReturnsVoid || IsArray(method.ReturnType, method)) ? null : Outside("return type ", method.ReturnType, method, objects);
             if (problem != null)
             {
                 report(Diagnostic.Create(SelDiagnostics.UnsupportedTarget, location, id, problem));
@@ -406,6 +406,15 @@ namespace Selvage.Frontend.Binding
                 && (MapType(element) is not null ? MapNumber(element) is IrNumber.Int32 or IrNumber.Int64 && Outside("", element, method) is null : element.IsSealed && IsObjectClass(element, method.ContainingAssembly));
 
         /// <summary>
+        /// An array whose length and entries a clause can name (ADR-29): of bool, an integer type, an enum over one, string or a sealed class of the assembly. An array of
+        /// <c>sbyte</c> or <c>short</c> is not described, because it can be one of <c>byte</c> or <c>ushort</c>.
+        /// </summary>
+        internal static bool IsArray(ITypeSymbol? type, IMethodSymbol method)
+            => type is IArrayTypeSymbol { IsSZArray: true, ElementType: var element }
+                && !IsBigInteger(element) && (IsText(element) || (MapType(element) is not null ? MapNumber(element) is not (IrNumber.SByte or IrNumber.Int16) && Outside("", element, method) is null
+                    : element.IsSealed && IsObjectClass(element, method.ContainingAssembly)));
+
+        /// <summary>
         /// Binds a rule about objects. Its clauses are read where they stand in the method, because only there the private fields
         /// they may name are accessible.
         /// </summary>
@@ -478,7 +487,7 @@ namespace Selvage.Frontend.Binding
 
             if (MapType(type) is null)
             {
-                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; as a parameter also an array or a List<T> of int, long, an enum over them or a sealed class of the same assembly)" : ")");
+                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter a List<T> of int, long, an enum over them or a sealed class of the same assembly)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)

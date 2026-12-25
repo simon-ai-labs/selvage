@@ -29,6 +29,8 @@ public static class ObjectProber
     {
         var method = (MethodInfo)assembly.ManifestModule.ResolveMethod(token)!;
         var fields = JsonSerializer.Deserialize<List<string>>(lines[0])!.Where(n => !IsValue(n)).ToDictionary(n => n, n => FieldOf(assembly, n));
+        // An array in a field has the name of the field in place of that of its type.
+        Type? Held(string cell) => fields.GetValueOrDefault(cell[..^2])?.FieldType;
         var types = method.GetParameters().Select(p => p.ParameterType).ToList();
         foreach (var line in lines.Skip(1))
         {
@@ -40,7 +42,7 @@ public static class ObjectProber
                 continue;
             }
 
-            // An array or a list is only ever an argument, and the parameter says of what type.
+            // An array or a list is an argument or stands in a field, and that says of what type.
             object Create(int index)
             {
                 if (made[index] is { } type)
@@ -59,7 +61,7 @@ public static class ObjectProber
                     return input.Objects[index];
                 }
 
-                var declared = types[input.Arguments.IndexOf(Reference(index)) - (method.IsStatic ? 0 : 1)];
+                var declared = Held(input.Objects[index].Type) ?? types[input.Arguments.IndexOf(Reference(index)) - (method.IsStatic ? 0 : 1)];
                 var array = Array.CreateInstance(declared.IsArray ? declared.GetElementType()! : declared.GetGenericArguments()[0], input.Objects[index].Fields.Count);
                 return declared.IsArray ? array : Activator.CreateInstance(declared, array)!;
             }
@@ -148,10 +150,10 @@ public static class ObjectProber
                     continue;
                 }
 
-                // Entries only of the arrays and lists that were passed: the contract reads no others.
-                if (i < made.Count && objects[i] is IList list)
+                // Of the lists the contract reads only those that were passed, of the arrays also new ones.
+                if (objects[i] is IList list && (i < made.Count || objects[i] is Array { Rank: 1 }))
                 {
-                    after.Add(new Cell(input.Objects[i].Type, Enumerable.Range(0, list.Count).ToDictionary(Index, at => Text(list[at]))));
+                    after.Add(new Cell(i < made.Count ? input.Objects[i].Type : objects[i].GetType().GetElementType()!.FullName + "[]", Enumerable.Range(0, list.Count).ToDictionary(Index, at => Text(list[at]))));
                     continue;
                 }
 
@@ -254,7 +256,8 @@ public static class ObjectProber
         => IsValue(field.DeclaringType) ? "Value" : field.Name.StartsWith('<') && field.Name.IndexOf('>') is var end and > 0 ? field.Name[1..end] : field.Name;
 
     public static string Display(IrPlace place, IReadOnlyList<string> names)
-        => string.Join('.', new[] { place.Root == IrPlace.ResultRoot ? "result" : names[place.Root] }.Concat(place.Fields.Where((f, i) => i == 0 && place.Root == IrPlace.ResultRoot || !IsValue(f.DeclaringType)).Select(Display)));
+        => (place.Root == IrPlace.ResultRoot ? "result" : names[place.Root])
+            + string.Concat(place.Fields.Where((f, i) => (i == 0 && place.Root == IrPlace.ResultRoot) || !IsValue(f.DeclaringType)).Select(f => IrArray.IsStep(f) && !f.Equals(IrArray.Length) ? $"[{f.Name}]" : "." + Display(f)));
 
     /// <summary>The places an input fills, objects before their fields. Below a parameter two objects deep, and as deep as the contract reads.</summary>
     private static (List<Slot> Roots, List<Slot> All) Slots(IrRule rule, ProgramImage image, IReadOnlyList<string> names, SortedSet<BigInteger> constants, IReadOnlyCollection<string> texts)
@@ -283,7 +286,7 @@ public static class ObjectProber
                 case ProgramShape.BigInteger:
                     slot.Choices.AddRange(Prober.Exact(constants));
                     break;
-                case ProgramShape.Reference when classes.TryGetValue(kind.Class, out var type) && (depth < 2 || below.Exists(p => p.Fields.Count > depth)):
+                case ProgramShape.Reference when classes.TryGetValue(kind.Class, out var type) && (depth < 2 || (field is null && kind.Class == ProgramStrings.Class) || below.Exists(p => p.Fields.Count > depth)):
                     var derived = image.Classes.Where(c => c != type && c.Bases.Contains(kind.Class)).ToList();
                     slot.Choices.Add(New);
                     slot.Choices.AddRange(derived.Select(NewOf));
@@ -301,6 +304,19 @@ public static class ObjectProber
                     }
 
                     break;
+                case ProgramShape.Array when field is not null && below.Exists(p => p.Fields.Count > depth):
+                    slot = new Slot { Path = path, Kind = kind, Field = field, Owner = owner, Array = field + "[]" };
+                    all[^1] = slot;
+                    slot.Choices.AddRange(Enumerable.Range(0, MaxLength + 1).Select(NewArray).Reverse());
+                    slot.Choices.Add(Null);
+                    for (var i = 0; i < MaxLength; i++)
+                    {
+                        slot.Fields.Add(Add($"{path}[{Index(i)}]", kind.Element, null, 0, depth + 1, Under(below, IrArray.Entry(i), depth)));
+                        // The kind does not say whether the entries have a sign.
+                        slot.Fields[^1].Choices.RemoveAll(c => c.StartsWith('-'));
+                    }
+
+                    break;
                 case ProgramShape.Reference when kind.Class == 0 && below.Exists(p => p.Fields.Count == depth):
                     slot.Choices.AddRange([New, Null]);
                     break;
@@ -312,6 +328,8 @@ public static class ObjectProber
             return slot;
         }
 
+        static List<IrPlace> Under(List<IrPlace> places, IrField step, int depth) => places.Where(p => p.Fields.Count > depth && p.Fields[depth].Equals(step)).ToList();
+
         // The entries of both arrays are filled as deep as their comparison reads.
         Slot Entries(string path, ProgramKind kind, string type, int root)
         {
@@ -320,11 +338,14 @@ public static class ObjectProber
             slot.Choices.Add(Null);
             slot.Choices.AddRange(all.Where(s => s.Array == type).Select(s => s.Path));
             all.Add(slot);
+            var entry = kind.Shape == ProgramShape.Array && rule.Target.Arguments[root].Element?.Number is { } number ? ProgramKind.Integer(number.ClrName())!.Value : kind.Element;
             var below = rule.Observed.Where(o => o.Kind == IrObservationKind.Items)
                 .SelectMany(o => o.Entries.SelectMany(e => e.Places).Where(p => o.Places.ElementAt(p.Root).Root == root)).ToList();
             for (var i = 0; i < MaxLength; i++)
             {
-                slot.Fields.Add(Add($"{path}[{Index(i)}]", kind.Element, null, 0, 0, below));
+                // What a clause reads from the entry itself starts behind the step to it.
+                var own = Under(read.Where(p => p.Root == root).ToList(), IrArray.Entry(i), 0).Select(p => new IrPlace(root, p.Fields.Skip(1).ToList(), p.Old));
+                slot.Fields.Add(Add($"{path}[{Index(i)}]", entry, null, 0, 0, [.. below, .. own]));
             }
 
             return slot;
@@ -609,7 +630,7 @@ public static class ObjectProber
     {
         var made = output.Result[0] == '#' ? output.Objects[int.Parse(output.Result.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture)] : null;
         var value = made is null ? output.Result : IsText(made.Type) ? Quoted(output.Texts![made.Fields[ProgramStrings.Content.Name]]) : IsOptional(made.Type) ? made.Fields.Values.Single() : null;
-        var result = value is null ? "an object of " + made!.Type : trace?.DisplayResult(value) ?? value;
+        var result = value is null ? made!.Type.EndsWith("[]", StringComparison.Ordinal) ? "an array" : "an object of " + made.Type : trace?.DisplayResult(value) ?? value;
         var fields = rule.Observed.Where(o => o.Kind == IrObservationKind.Value && !o.Place.Old && o.Place.Fields.Count > (o.Place.Root == IrPlace.ResultRoot && IsValue(o.Place.Fields.FirstOrDefault()?.DeclaringType ?? "") ? 1 : 0)).Distinct()
             .Where(o => !IrText.Length.Equals(o.Place.Fields.LastOrDefault())).Select(o => (o.Place, Value: call.Read(o))).Where(o => !o.Value.IsOverflow
                 && (o.Place.Root == IrPlace.ResultRoot || !o.Value.Equals(call.Read(IrObservation.Value(new IrPlace(o.Place.Root, o.Place.Fields, true), o.Value.Type)))))

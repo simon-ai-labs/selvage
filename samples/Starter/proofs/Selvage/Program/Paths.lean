@@ -28,6 +28,8 @@ inductive Shape where
   | this (slot : Nat)
   /-- A `BigInteger` (ADR-36): only its members compute with it. -/
   | big
+  /-- An array of strings (ADR-29). An entry of it is a string and never a mere reference; the array itself is no object of an unknown type either. -/
+  | texts
   deriving DecidableEq, Repr
 
 def Kind.shape : Kind → Option Shape
@@ -41,13 +43,17 @@ def Kind.shape : Kind → Option Shape
 /-- Only the described methods of `Nullable<T>` and `string` themselves (`inside`) look into the object that stands for the value. -/
 def Image.shapeOf (i : Image) (inside : Bool) : Kind → Option Shape
   | .ref (some c) => some (if i.structs.contains c then .value else if inside then .ref else if i.optionals.contains c then .optional else if i.text = some c then .text else .ref)
+  | .items false (.ref (some c)) => some (if i.text = some c then .texts else .ref)
   | k => k.shape
 
-/-- Whether a value goes where a type is asked for. Null is a string as well. -/
-def fits (want : Option Shape) (v : Shape) : Bool := want == some v || want == some .text && v == .ref
+/-- Whether a value goes where a type is asked for. Null is a string as well, and an array of strings. -/
+def fits (want : Option Shape) (v : Shape) : Bool := want == some v || (want == some .text || want == some .texts) && v == .ref
 
-/-- For a method outside the assembly, which the model does not run or which has no use for a string, a string is an object. -/
-def fitsOutside (want : Option Shape) (v : Shape) : Bool := fits want v || want == some .ref && v == .text
+/-- Where a program hands arrays of strings on (`follow`), such an array is also an object nothing is known about. -/
+def fitsHanded (want : Option Shape) (v : Shape) : Bool := fits want v || want == some .ref && v == .texts
+
+/-- For a method outside the assembly, which the model does not run or which has no use for a string, a string is an object, and so is an array of strings. -/
+def fitsOutside (want : Option Shape) (v : Shape) : Bool := fits want v || want == some .ref && (v == .text || v == .texts)
 
 /-- Takes the arguments of a call from the stack; the last parameter lies on top. -/
 def takeKinds (fits : Option Shape → Shape → Bool) (shape : Kind → Option Shape) (params : List Kind) (stack : List Shape) : Option (List Shape) :=
@@ -58,8 +64,9 @@ where
     | k :: ks, v :: s => if fits (shape k) v then go ks s else none
     | _ :: _, [] => none
 
-/-- A delegate may take or give an object where its method takes or gives a string, so no string goes through one. -/
-def noText (shape : Kind → Option Shape) (kinds : List Kind) : Bool := kinds.all fun k => shape k != some .text
+/-- A delegate may take or give an object where its method takes or gives a string, so no string goes through one. An array of strings does where the program
+    hands them on. -/
+def noText (handed : Bool) (shape : Kind → Option Shape) (kinds : List Kind) : Bool := kinds.all fun k => shape k != some .text && (handed || shape k != some .texts)
 
 def afterCall (fits : Option Shape → Shape → Bool) (shape : Kind → Option Shape) (params : List Kind) (returns : Option Kind) (next : Nat) (stack : List Shape) : Option (List (Nat × List Shape)) :=
   match takeKinds fits shape params stack, returns with
@@ -77,8 +84,12 @@ def Image.holds (i : Image) (f : Field) (v : Shape) : Bool :=
   | .ref => !i.structs.contains f.owner
   | _ => false
 
-def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr → Option (List (Nat × List Shape)) :=
+/-- The instruction on this stack. With `handed` an array of strings may go on as a mere object, for example as `IReadOnlyList<string>`. Any object may then be one,
+    so `ldelem.ref` reads only from what is known to be an array of strings: otherwise a string would come back as a reference that can be compared. -/
+def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr → Option (List (Nat × List Shape)) :=
   let shape := i.shapeOf (i.optionals.contains m.owner || i.text == some m.owner)
+  let fits := if handed then fitsHanded else fits
+  let noText := noText handed shape
   -- An address on the stack would show what is stored to its variable.
   let store (k : Option Kind) (to : Address) := match k, stack with
     | some k, v :: s => if fits (shape k) v ∧ ¬ s.contains (.this to.slot) then some [(next, s)] else none
@@ -92,12 +103,14 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
     | .dup, v :: s => if v = .address then none else some [(next, v :: v :: s)]
     | .pop, v :: s => if v = .address then none else some [(next, s)]
     | .convI8, .i32 :: s | .convI8, .i64 :: s => some [(next, .i64 :: s)]
-    | .binop .ceq, .ref :: .ref :: s | .binop .ceq, .nothing :: .ref :: s | .binop .ceq, .nothing :: .text :: s => some [(next, .i32 :: s)]
+    | .binop .ceq, .ref :: .ref :: s | .binop .ceq, .nothing :: .ref :: s | .binop .ceq, .nothing :: .text :: s | .binop .ceq, .nothing :: .texts :: s => some [(next, .i32 :: s)]
+    -- Whether two arrays of strings are one object says nothing about the strings in them.
+    | .binop .ceq, .texts :: .texts :: s | .binop .ceq, .texts :: .ref :: s | .binop .ceq, .ref :: .texts :: s => some [(next, .i32 :: s)]
     | .binop op, .i32 :: .i32 :: s => some [(next, if op.width .w32 = .w32 then .i32 :: s else .i64 :: s)]
     | .binop op, .i64 :: .i64 :: s => some [(next, if op.width .w64 = .w32 then .i32 :: s else .i64 :: s)]
     | .br t, s => some [(t, s)]
-    | .brfalse t, v :: s | .brtrue t, v :: s => if v = .i32 ∨ v = .i64 ∨ v = .ref ∨ v = .text then some [(t, s), (next, s)] else none
-    | .bcmp c t, .ref :: .ref :: s => if c = .eq ∨ c = .ne then some [(t, s), (next, s)] else none
+    | .brfalse t, v :: s | .brtrue t, v :: s => if v = .i32 ∨ v = .i64 ∨ v = .ref ∨ v = .text ∨ v = .texts then some [(t, s), (next, s)] else none
+    | .bcmp c t, .ref :: .ref :: s | .bcmp c t, .texts :: .texts :: s | .bcmp c t, .texts :: .ref :: s | .bcmp c t, .ref :: .texts :: s => if c = .eq ∨ c = .ne then some [(t, s), (next, s)] else none
     | .bcmp _ t, .i32 :: .i32 :: s | .bcmp _ t, .i64 :: .i64 :: s => some [(t, s), (next, s)]
     | .ret, s => match m.returns, s with
       | none, [] => some []
@@ -131,7 +144,7 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
     | _ => none
   | .flagUn c => match stack with
     | .i32 :: .i32 :: s | .i64 :: .i64 :: s => some [(next, .i32 :: s)]
-    | .ref :: .ref :: s | .nothing :: .ref :: s | .nothing :: .text :: s => if c = .gt then some [(next, .i32 :: s)] else none
+    | .ref :: .ref :: s | .nothing :: .ref :: s | .nothing :: .text :: s | .nothing :: .texts :: s => if c = .gt then some [(next, .i32 :: s)] else none
     | _ => none
   | .bcmpUn _ t => match stack with
     | .i32 :: .i32 :: s | .i64 :: .i64 :: s => some [(t, s), (next, s)]
@@ -150,17 +163,19 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
     | _, _ => none
   | .ldsfld t => (assoc i.statics t).map fun _ => [(next, .ref :: stack)]
   | .stsfld t => match assoc i.statics t, stack with
+    -- No field holds what `Array.Empty` returns.
+    | some (.emptyArray _), _ => none
     | some _, .ref :: s => some [(next, s)]
     | _, _ => none
   | .ldftn t => match i.method t with
-    | some m => if noText shape (m.params ++ m.returns.toList) then some [(next, .code :: stack)] else none
+    | some m => if noText (m.params ++ m.returns.toList) then some [(next, .code :: stack)] else none
     | none => none
   | .throwNew _ => some []
   | .throw => match stack with
     | .ref :: _ => some []
     | _ => none
   | .ldlen => match stack with
-    | .ref :: s => some [(next, .size :: s)]
+    | .ref :: s | .texts :: s => some [(next, .size :: s)]
     | _ => none
   | .ldelemI4 => match stack with
     | .i32 :: .ref :: s => some [(next, .i32 :: s)]
@@ -169,7 +184,21 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
     | .i32 :: .ref :: s => some [(next, .i64 :: s)]
     | _ => none
   | .ldelemRef => match stack with
-    | .i32 :: .ref :: s => some [(next, .ref :: s)]
+    | .i32 :: .ref :: s => if handed then none else some [(next, .ref :: s)]
+    | .i32 :: .texts :: s => some [(next, .text :: s)]
+    | _ => none
+  | .ldelem t => match stack with
+    | .i32 :: .ref :: s => some [(next, (if t.wide then .i64 else .i32) :: s)]
+    | _ => none
+  | .newarr t => match assoc i.entries t, stack with
+    | some elem, .i32 :: s => (shape (.array elem)).map fun k => [(next, k :: s)]
+    | _, _ => none
+  | .stelem t => match stack with
+    | v :: .i32 :: .ref :: s => if v = (if t.wide then .i64 else .i32) then some [(next, s)] else none
+    | _ => none
+  -- A string goes only into an array of strings, so that no other load brings it back as a reference.
+  | .stelemRef => match stack with
+    | .ref :: .i32 :: .ref :: s | .ref :: .i32 :: .texts :: s | .text :: .i32 :: .texts :: s => some [(next, s)]
     | _ => none
   | .isinst t | .castclass t => match i.cls t, stack with
     | some _, .ref :: s => some [(next, .ref :: s)]
@@ -216,7 +245,7 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
   | .callvirt t => match i.method t with
     | some m => if m.isStatic ∨ i.onStruct m then none else afterCall fits shape m.params m.returns next stack
     | none => match assoc i.externals t with
-      | some (.delegateInvoke params returns) => if noText shape (params ++ returns.toList) then afterCall fits shape (.ref none :: params) returns next stack else none
+      | some (.delegateInvoke params returns) => if noText (params ++ returns.toList) then afterCall fits shape (.ref none :: params) returns next stack else none
       | some .listCount => afterCall fitsOutside shape [.ref none] (some .int32) next stack
       | some (.listItem elem) => afterCall fitsOutside shape [.ref none, .int32] (some elem) next stack
       | some (.opaque params returns) => afterCall fitsOutside shape params returns next stack
@@ -224,14 +253,15 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
 
 abbrev Shapes := List (Nat × List Shape)
 
-def followAt (i : Image) (m : Method) (c : Code) (pc : Nat) (stack : List Shape) : Option (List (Nat × List Shape)) :=
+def followAt (handed : Bool) (i : Image) (m : Method) (c : Code) (pc : Nat) (stack : List Shape) : Option (List (Nat × List Shape)) :=
   match fetch c.instrs pc with
   | none => none
-  | some (instr, next) => follow i m next stack instr
+  | some (instr, next) => follow handed i m next stack instr
 
-/-- What a value is where two paths meet: a string, if one of them brings a string and the other null (ADR-25). -/
+/-- What a value is where two paths meet: a string or an array of strings, if one of them brings it and the other null (ADR-25). -/
 def Shape.join (a b : Shape) : Option Shape :=
-  if a = b then some a else if (a = .text ∧ b = .ref) ∨ (a = .ref ∧ b = .text) then some .text else none
+  if a = b then some a else if (a = .text ∧ b = .ref) ∨ (a = .ref ∧ b = .text) then some .text
+  else if (a = .texts ∧ b = .ref) ∨ (a = .ref ∧ b = .texts) then some .texts else none
 
 def joinAll : List Shape → List Shape → Option (List Shape)
   | [], [] => some []
@@ -244,16 +274,16 @@ def joinAll : List Shape → List Shape → Option (List Shape)
 def covers (want stack : List Shape) : Bool := joinAll want stack == some want
 
 /-- Visits every offset with the shape of the first path that reaches it, and again where another path makes it a wider one. -/
-def shapes (i : Image) (m : Method) (c : Code) : Nat → List (Nat × List Shape) → Shapes → Shapes
+def shapes (handed : Bool) (i : Image) (m : Method) (c : Code) : Nat → List (Nat × List Shape) → Shapes → Shapes
   | 0, _, table => table
   | _, [], table => table
   | fuel + 1, (pc, stack) :: work, table =>
-    let visit (stack : List Shape) := shapes i m c fuel ((followAt i m c pc stack).getD [] ++ work) ((pc, stack) :: table.filter (·.1 != pc))
+    let visit (stack : List Shape) := shapes handed i m c fuel ((followAt handed i m c pc stack).getD [] ++ work) ((pc, stack) :: table.filter (·.1 != pc))
     match assoc table pc with
     | none => visit stack
     | some known => match joinAll known stack with
-      | some wider => if wider = known then shapes i m c fuel work table else visit wider
-      | none => shapes i m c fuel work table
+      | some wider => if wider = known then shapes handed i m c fuel work table else visit wider
+      | none => shapes handed i m c fuel work table
 
 /-- The stack a handler starts with. -/
 def Region.shape (r : Region) : List Shape := if r.catches.isSome then [.ref] else []
@@ -262,11 +292,11 @@ def Region.shape (r : Region) : List Shape := if r.catches.isSome then [.ref] el
 def Region.entries (r : Region) : List (Nat × List Shape) := (r.handler, r.shape) :: match r.filter with | some f => [(f.2, [.ref])] | none => []
 
 /-- As in `Selvage.Cil.consistent`: a wrong table makes a valid method fail, never an invalid one pass. -/
-def consistent (i : Image) (m : Method) (c : Code) (table : Shapes) : Bool :=
+def consistent (handed : Bool) (i : Image) (m : Method) (c : Code) (table : Shapes) : Bool :=
   assoc table 0 == some [] &&
   -- A `try` is entered, and its `finally` started, with nothing on the stack, a `catch` with the exception (ECMA-335 III.1.7.5 and I.12.4.2.8).
   c.regions.all (fun r => (assoc table r.start).all (· == []) && r.entries.all (fun e => assoc table e.1 == some e.2) && r.filter.all (fun f => f.1 == f.2 || decide (2 ≤ c.maxStack))) &&
-  table.all fun (pc, stack) => match followAt i m c pc stack with
+  table.all fun (pc, stack) => match followAt handed i m c pc stack with
     | none => false
     | some after => after.all fun (pc', stack') => decide (stack'.length ≤ c.maxStack) && (assoc table pc').any (covers · stack')
 
@@ -276,12 +306,19 @@ def successors : List (Nat × Instr × Nat) → Nat
   | (_, .switch ts, _) :: rest => ts.length + 1 + successors rest
   | _ :: rest => 2 + successors rest
 
+def distinct : List Nat → Bool
+  | [] => true
+  | t :: rest => !rest.contains t && distinct rest
+
+/-- Whether no two methods, fields or classes share a token. Some of the tokens are of no table of metadata; see `SyntheticTokens.cs`. -/
+def Image.named (i : Image) : Bool := distinct (i.methods.map (·.token)) && distinct (i.fields.map (·.token)) && distinct (i.classes.map (·.token))
+
 /-- Every path through every method of the image that has a body is valid code. Read from the bodies as they are, without `markThrows`;
-    `markAddresses` has resolved the addresses, and what it left is not valid. -/
+    `markAddresses` has resolved the addresses, and what it left is not valid. All methods follow the same reading of arrays of strings, see `follow`. -/
 def Program.valid (p : Program) : Bool :=
   let codes := (loadAll p.image p.image.methods).getD []
-  p.image.methods.all fun m => m.body == [] || match assoc codes m.token with
-    | some c => consistent p.image m c (shapes p.image m c ((successors c.instrs + 2 * c.regions.length) * (c.maxStack + 1)) ((0, []) :: c.regions.flatMap Region.entries) [])
+  p.image.named && [false, true].any fun handed => p.image.methods.all fun m => m.body == [] || match assoc codes m.token with
+    | some c => consistent handed p.image m c (shapes handed p.image m c ((successors c.instrs + 2 * c.regions.length) * (c.maxStack + 1)) ((0, []) :: c.regions.flatMap Region.entries) [])
     | none => false
 
 end Selvage.Program

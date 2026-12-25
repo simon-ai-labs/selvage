@@ -112,11 +112,12 @@ def Value.address : Value → Option Nat
   | .ref r => r
   | _ => none
 
-/-- The value of a field. For a token that is no field: 1 if the object is of this class, otherwise 0 (`isinst`). -/
+/-- The value of a field, or the entry of an array at a step of a place. For a token that is no field: 1 if the object is of this class, otherwise 0 (`isinst`). -/
 def Env.slot (E : Env) (r : Option Nat) (f : Nat) : Value :=
   match r with
   | some a => match E.world.heap[a]? with
     | some (.inst _ types fields) => if (E.image.field f).isSome then fields f else .num (.i32 (if types.contains f then 1 else 0))
+    | some (.items false _ items) => ((entryOf f).bind (items[·]?)).getD (.code 0)
     | _ => .code 0
   | none => .code 0
 

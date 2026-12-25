@@ -21,6 +21,12 @@ inductive Root where
   | result
   deriving DecidableEq, Repr
 
+/-- The steps of a place into an array (ADR-29): its length, and the entry at a constant index below 256. They are of tables that metadata does not have,
+    see `SyntheticTokens.cs`. -/
+def lengthStep : Nat := 0x79000000
+def entryStep (index : Nat) : Nat := 0x79010000 + index
+def entryOf (step : Nat) : Option Nat := if 0x79010000 ≤ step ∧ step < 0x79010100 then some (step - 0x79010000) else none
+
 /-- A place: from a parameter, as passed, or the result, along these fields. `old` reads the fields as they
     were before the call, otherwise as they are after it. -/
 structure Place where
@@ -55,9 +61,15 @@ structure Contract where
   requires : Expr
   ensures : Expr
 
+/-- One step of a place: a field of an object, or the length or an entry of an array. An entry beyond the end has no value. -/
+def Image.step (i : Image) (heap : List Obj) (address step : Nat) : Option Value :=
+  match heap[address]? with
+  | some (.items false _ items) => if step = lengthStep then some (.num (.i32 (.ofNat 32 items.length))) else (entryOf step).bind (items[·]?)
+  | _ => i.load heap address step
+
 def deref (i : Image) (heap : List Obj) : Value → List Nat → Option Value
   | v, [] => some v
-  | .ref (some a), f :: fs => match i.load heap a f with
+  | .ref (some a), f :: fs => match i.step heap a f with
     | some v => deref i heap v fs
     | none => none
   | _, _ :: _ => none
@@ -162,6 +174,7 @@ def Static.Ok (i : Image) (heap : List Obj) : Static → Value → Prop
   | .cache m bound, v => ∃ r, v = .ref r ∧ ∀ a, r = some a → ∃ t, heap[a]? = some (.delegate t m) ∧
       t.isSome = bound ∧ Refers i heap none t
   | .instance cls, v => ∃ a, v = .ref (some a) ∧ Refers i heap (some cls) (some a)
+  | .emptyArray elem, v => ∃ a, v = .ref (some a) ∧ heap[a]? = some (.items false elem [])
 
 /-- What holds for every heap of a running program. An object has a value for every field of the table; for a field its class
     does not have, the value means nothing and is never read. -/

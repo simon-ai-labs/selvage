@@ -39,6 +39,12 @@ namespace Selvage.Frontend.Binding
             // Two entries are compared like two arguments of a rule of their own.
             IrExpr? Entries(ITypeSymbol type)
             {
+                if (!ContractBinder.IsComparedArray(call.TargetMethod.TypeArguments[0], _method) && ContractBinder.IsArray(call.TargetMethod.TypeArguments[0], _method))
+                {
+                    Unsupported(call.Syntax, "Spec." + call.TargetMethod.Name + " on arrays of " + type.ToDisplayString() + "; it compares entries of int, long, an enum over them or a sealed class of the same assembly");
+                    return null;
+                }
+
                 if (IsArray(left) && IsArray(right))
                 {
                     var (observations, indices) = (_observations, _indices);

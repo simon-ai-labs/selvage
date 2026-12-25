@@ -18,6 +18,7 @@ public sealed class SelfVerificationTests
     private const string OfAStruct = "an instance member of a struct cannot carry a rule";
     private const string GetterOfAStruct = "a static getter; version 1.1.0, which checks this build, still refuses it (issue 111)";
     private const string StaticOfAStruct = "static in a struct and possible now; follows together with the static getters of ProgramKind (issue 111)";
+    private const string MakesAnArray = "makes an array (ADR-29), which the published verifier does not prove yet";
 
     /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
     private static readonly Dictionary<string, string> WithoutRule = new(StringComparer.Ordinal)
@@ -25,6 +26,24 @@ public sealed class SelfVerificationTests
         ["IrCall.Entered/1"] = "takes a list of any objects",
         ["IrCall.Returned/3"] = "takes lists of any objects",
         ["AttributeContracts.IsClauseName/1"] = "has too many paths for the published package that verifies this project; the next one joins them (ADR-38)",
+        ["IrArray.IsStep/1"] = "a rule would repeat the body",
+        ["IrExpr.Unary/4"] = MakesAnArray,
+        ["IrExpr.Binary/5"] = MakesAnArray,
+        ["IrExpr.Cond/4"] = MakesAnArray,
+        ["IrExpr.Widen/1"] = MakesAnArray,
+        ["IrExpr.WidenUn/1"] = MakesAnArray,
+        ["IrExpr.WidenBig/1"] = MakesAnArray,
+        ["IrObservation.get_Places/0"] = MakesAnArray,
+        ["IrObservation.Value/2"] = MakesAnArray,
+        ["IrObservation.IsNull/1"] = MakesAnArray,
+        ["IrObservation.Same/2"] = MakesAnArray,
+        ["IrObservation.Items/5"] = MakesAnArray,
+        ["SourcePath.Restrict/2"] = MakesAnArray,
+        ["SourcePath.Not/1"] = MakesAnArray,
+        ["SourcePath.And/2"] = MakesAnArray,
+        ["SourcePath.Or/2"] = MakesAnArray,
+        ["ObjectTranslator.Not/1"] = MakesAnArray,
+        ["ObjectTranslator.Either/3"] = MakesAnArray,
         ["IrField.Equals/1"] = "compares strings; the proof becomes too large for the prover",
         ["IrTarget.get_Returns/0"] = "throws where there is no value; the proof stays open",
         ["IrValue.Of/1"] = OfAStruct,

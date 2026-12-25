@@ -121,7 +121,7 @@ namespace Selvage.Frontend.Emit
         /// </summary>
         public static string ProgramContract(IrRule rule, Func<string, string> classToken, Func<IrField, string> fieldToken, IReadOnlyList<(IrLoop Loop, int Head, IReadOnlyList<int> Slots)>? loops = null)
         {
-            string Kind(IrSlot slot) => slot.Element is { } element ? (slot.IsList ? ".list (" : ".array (") + Kind(element) + ")" : slot.Scalar is { } scalar ? Number(slot.Number, scalar) : ".ref (some " + classToken(slot.Name) + ")";
+            string Kind(IrSlot slot) => slot.Element is { } element ? (slot.IsList ? ".list (" + Kind(element) : ".array (" + (element.Number is { } entry ? Number(IrArray.Stored(entry), IrArray.Stored(entry).Type()) : Kind(element))) + ")" : slot.Scalar is { } scalar ? Number(slot.Number, scalar) : ".ref (some " + classToken(slot.Name) + ")";
             string Number(IrNumber? number, IrType scalar)
                 => scalar == IrType.BigInteger ? ".big" : number is { } n && n != IrNumber.Int32 && n != IrNumber.Int64
                     ? ".num ." + (n.IsSigned() ? "i" : "u") + n.Bits().ToString(System.Globalization.CultureInfo.InvariantCulture)

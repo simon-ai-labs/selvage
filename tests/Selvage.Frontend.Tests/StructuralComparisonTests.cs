@@ -218,10 +218,11 @@ public sealed class StructuralComparisonTests
 
     [TestMethod]
     [DataRow("Open[]", "Open[]", DisplayName = "class that can have derived ones")]
-    [DataRow("bool[]", "bool[]")]
-    [DataRow("byte[]", "byte[]")]
-    [DataRow("uint[]", "uint[]")]
-    [DataRow("string[]", "string[]")]
+    [DataRow("sbyte[]", "sbyte[]")]
+    [DataRow("short[]", "short[]")]
+    [DataRow("char[]", "char[]")]
+    [DataRow("double[]", "double[]")]
+    [DataRow("object[]", "object[]")]
     [DataRow("int[][]", "int[][]")]
     [DataRow("int[,]", "int[*,*]")]
     [DataRow("System.DayOfWeek[]", "System.DayOfWeek[]")]
@@ -238,7 +239,7 @@ public sealed class StructuralComparisonTests
         var diagnostic = ContractBinder.Bind(TestSources.Compile(Arrays(type, "Spec.Ensures((bool r) => r);"))).Diagnostics.Single();
         Assert.AreEqual("SEL1009", diagnostic.Id);
         StringAssert.Contains(diagnostic.GetMessage(), "parameter type " + shown);
-        StringAssert.Contains(diagnostic.GetMessage(), "as a parameter also an array or a List<T> of int, long, an enum over them or a sealed class of the same assembly");
+        StringAssert.Contains(diagnostic.GetMessage(), "also an array of bool, byte, ushort, int, uint, long, ulong, an enum over them, string or a sealed class of the same assembly, and as a parameter a List<T> of int, long, an enum over them or a sealed class of the same assembly");
     }
 
     [TestMethod]
@@ -247,7 +248,7 @@ public sealed class StructuralComparisonTests
         const string both = "Spec.Ensures((bool r) => Spec.SameValues(a, b) && Spec.SameValues(a, b));";
         Assert.HasCount(1, Bind(Arrays("int[]", both)).Observed, "The same comparison twice is one.");
         Reject(Arrays("int[]", "Spec.Ensures((bool r) => Spec.SameValues(a, b) && Spec.SameValues(b, a));"), "SEL1001", "Spec.SameValues(b, a)");
-        Reject(Arrays("Box", "Spec.Ensures((bool r) => Spec.SameValues(a.Lines, b.Lines));"), "SEL1001", "a.Lines");
+        Reject(Arrays("Box", "Spec.Ensures((bool r) => Spec.SameValues(a.Lines, b.Lines));"), "SEL1001", "Spec.SameValues(a.Lines, b.Lines)");
     }
 
     private static bool Holds(IrRule rule, IrObject? a, IrObject? b) => IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned([a, b], [a, b], IrValue.Of(true)).Read(rule), IrValue.Of(true)).IsTrue;

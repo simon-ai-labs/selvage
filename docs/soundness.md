@@ -74,6 +74,9 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   defined in `Rule.lean`, and arrays, lists and their instructions in `Model.lean`; both are trusted ([ADR-10](adr/ADR-10-arrays-and-loops.md),
   [ADR-14](adr/ADR-14-lists-comparers-any-order.md)). The theorems in `Loop.lean` and `Count.lean` are proven, and where a loop starts and which method
   counts is only a guess that Lean checks. That equal numbers mean "the same in some order" is proven as well (`anyOrder_iff`).
+- **The model decides what an array is.** What creating an array, storing into it and reading it do, which arrays the runtime takes for one another, and what a clause about
+  the length or an entry means is said in `Model.lean`, `Paths.lean` and `Rule.lean`; all of it is trusted ([ADR-29](adr/ADR-29-new-arrays.md)). A store that .NET may refuse
+  with `ArrayTypeMismatchException` has no next step in the model, so nothing is proven about it. `Array.Empty<T>()` counts as an array that is there before the call (A27).
 - **Framework behavior is assumed.** `List<T>.Count`, its indexer, `EqualityComparer<T>.Create`, `Enumerable.SequenceEqual` and `Enumerable.Reverse<int>(int[])` are
   in the model as their sources say (A20). Lean executes the supplied comparer. The [finite traversal](adr/ADR-13-finite-traversal.md)
   uses an integer array on each side and a checked instruction pattern. Its loop, termination and disposal are

@@ -124,7 +124,8 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
     {
         IrType.Bool => kind.Shape == ProgramShape.Bool,
         IrType.BigInteger => kind.Shape == ProgramShape.BigInteger,
-        null => RunDecisions.Fits(slot.Element is not null, slot.IsList, kind.Shape, kind.Class) && (slot.Element is not { } element || Fits(element, kind.Element)),
+        null => RunDecisions.Fits(slot.Element is not null, slot.IsList, kind.Shape, kind.Class) && (slot.Element is not { } element
+            || (!slot.IsList && element.Number is { } entry ? RunDecisions.Fits(IrArray.Stored(entry), kind.Entries) : Fits(element, kind.Element))),
         _ => slot.Number is { } number && RunDecisions.Fits(number, kind.Shape),
     };
 }

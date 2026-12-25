@@ -15,6 +15,7 @@ signature, validity, six instructions and resolved tokens. The first call uses a
 The only use of both results is the final comparison. Neither identity nor elapsed time is observable.
 Debug builds with extra locals or jumps can leave this proof open. Null inputs to Reverse throw.
 The methods must operate on valid arrays that nobody modifies during the call, including through aliases.
+Since [ADR-29](ADR-29-new-arrays.md) the model lets a method store into an array, and its iterator reads the array when it is asked, as the source below does.
 
 ## Traversal and cleanup
 

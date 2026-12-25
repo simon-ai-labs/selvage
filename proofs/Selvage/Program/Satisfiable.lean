@@ -81,6 +81,9 @@ def argsOk (i : Image) (heap : List Obj) : List Kind → List Value → Bool
 def staticOk (i : Image) (heap : List Obj) : Static → Value → Bool
   | .cache _ _, .ref none => true
   | .instance cls, .ref (some a) => refers i heap (some cls) (some a)
+  | .emptyArray elem, .ref (some a) => match heap[a]? with
+    | some (.items false k []) => k == elem
+    | _ => false
   | _, _ => false
 
 def Start.check (s : Start) (c : Contract) (i : Image) : Bool :=
@@ -150,6 +153,10 @@ theorem staticOk_sound {i heap s v} (h : staticOk i heap s v = true) : s.Ok i he
   split at h
   · exact ⟨none, rfl, fun _ h => by cases h⟩
   · exact ⟨_, rfl, refers_sound h⟩
+  · refine ⟨_, rfl, ?_⟩
+    split at h
+    · rename_i k at'; rw [beq_iff_eq] at h; exact h ▸ at'
+    · cases h
   · cases h
 
 theorem assoc_mem {α : Type} : ∀ {l : List (Nat × α)} {k v}, assoc l k = some v → (k, v) ∈ l
