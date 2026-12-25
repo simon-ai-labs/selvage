@@ -376,8 +376,10 @@ public static class AssemblyInspector
                 var definitions = owners[layout.Owner].ToList();
                 if (definitions.Count != 1) return $"Spec.SameValues needs one definition of {layout.Owner} in the DLL.";
                 var owner = md.GetTypeDefinition(definitions[0]);
+                // A class with this name in another library can have fields of its own.
                 if ((owner.Attributes & TypeAttributes.Sealed) == 0 || owner.BaseType.Kind != HandleKind.TypeReference ||
-                    names.GetTypeFromReference(md, (TypeReferenceHandle)owner.BaseType, 0) != "System.Object")
+                    names.GetTypeFromReference(md, (TypeReferenceHandle)owner.BaseType, 0) != "System.Object" ||
+                    !ProgramExtractor.IsOfCoreLibrary(md, (TypeReferenceHandle)owner.BaseType))
                 {
                     return $"Spec.SameValues needs a sealed {layout.Owner} derived directly from object in the DLL.";
                 }

@@ -15,7 +15,8 @@ exception, and `using` calls a method in its `finally` ([issue 99](https://githu
    `endfinally` stands only in a `finally` itself, and `throw;` only in a `catch`. Everything else is refused.
 3. **Which exceptions a type catches is part of the image** (`caught`): the exceptions of [ADR-12](ADR-12-exceptions-and-loops.md) that are of the type or derive from it, by the sources of .NET 11.0.0. All others are one exception, `other`.
    A `catch` for `Exception` or `object` catches it too. Where a `catch` for another type meets it, the model stops, so the rule stays open.
-4. **The type of `catch` must be one of the core library or of the assembly itself.** A method that throws an exception of its own throws `other`.
+4. **The type of `catch` must be one of the core library or of the assembly itself.** One of the core library is recognised by the name, the version and the key of the assembly the DLL refers to, not by its name
+   alone: a library called `mscorlib` can declare a `System.OverflowException` of its own, and the runtime then catches that one ([A13](../assumptions.md)). A method that throws an exception of its own throws `other`.
 5. **`using` calls `Dispose` of a class of the assembly.** The call through `IDisposable` is a virtual call: the class must be sealed or made in the method, and implement `Dispose` as a public method. An explicit implementation is refused.
 6. **Methods with a `catch` are proven like those that name exceptions** (`sel_outcomes`), because there an exception is a result and not the end of the search.
 

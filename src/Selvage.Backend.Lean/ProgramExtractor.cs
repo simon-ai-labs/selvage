@@ -80,6 +80,13 @@ public static partial class ProgramExtractor
         }
     }
 
+    /// <summary>Whether the reference names a type of the core library of .NET, and not one that another library declares under the same name.</summary>
+    public static bool IsOfCoreLibrary(MetadataReader md, TypeReferenceHandle type)
+    {
+        ArgumentNullException.ThrowIfNull(md);
+        return new KindProvider(md, new Dictionary<string, ProgramKind>(), false).IsCore(type);
+    }
+
     /// <summary>
     /// Whether a string literal stands before something else than literals and a <c>newobj</c>, as in <c>throw new ArgumentException("none", name)</c>. Lean skips
     /// the literals at the end of the arguments of an exception; any other one it can only run where strings are described.
@@ -1361,7 +1368,7 @@ public static partial class ProgramExtractor
             }
 
             // An enum is the integer behind it: the type of its one instance field (ECMA-335 II.14.3).
-            return BaseName(type) == "System.Enum"
+            return BaseName(handle) == "System.Enum"
                 ? type.GetFields().Select(reader.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) == 0).ToList() is [var value] ? value.DecodeSignature(this, []) : ProgramKind.Other
                 : IsStruct(MetadataTokens.GetToken(handle)) ? ProgramKind.Of(MetadataTokens.GetToken(handle)) : ProgramKind.Other;
         }
@@ -1378,8 +1385,9 @@ public static partial class ProgramExtractor
                 return false;
             }
 
-            var type = md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(token));
-            return BaseName(type) == "System.ValueType" && type.GetGenericParameters().Count == 0 && MetadataFlags.HasPlainLayout((int)type.Attributes)
+            var handle = (TypeDefinitionHandle)MetadataTokens.EntityHandle(token);
+            var type = md.GetTypeDefinition(handle);
+            return BaseName(handle) == "System.ValueType" && type.GetGenericParameters().Count == 0 && MetadataFlags.HasPlainLayout((int)type.Attributes)
                 && !type.GetMethods().Any(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, ".cctor"));
         }
 
@@ -1496,13 +1504,27 @@ public static partial class ProgramExtractor
             return unmodifiedType;
         }
 
-        public bool IsValueType(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) is "System.ValueType" or "System.Enum";
+        public bool IsValueType(TypeDefinitionHandle handle) => BaseName(handle) is "System.ValueType" or "System.Enum";
 
-        public bool IsEnum(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) == "System.Enum";
+        public bool IsEnum(TypeDefinitionHandle handle) => BaseName(handle) == "System.Enum";
 
-        public bool IsDelegate(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) == "System.MulticastDelegate";
+        public bool IsDelegate(TypeDefinitionHandle handle) => BaseName(handle) == "System.MulticastDelegate";
 
-        private string? BaseName(TypeDefinition type) => type.BaseType.Kind == HandleKind.TypeReference ? NameOf((TypeReferenceHandle)type.BaseType) : null;
+        /// <summary>
+        /// The base if another assembly declares it. Three bases of .NET decide what the type itself is. One that only has the name is refused and does not
+        /// count as an ordinary base: which type the runtime takes for it is not known here, and the type is a struct, an enum or a delegate or it is none.
+        /// </summary>
+        private string? BaseName(TypeDefinitionHandle handle)
+        {
+            if (md.GetTypeDefinition(handle).BaseType is not { Kind: HandleKind.TypeReference } parent)
+            {
+                return null;
+            }
+
+            var name = NameOf((TypeReferenceHandle)parent);
+            return name is not ("System.ValueType" or "System.Enum" or "System.MulticastDelegate") || IsCore(parent) ? name
+                : throw new Refused($"{NameOf(handle)} derives from {name}, which is not that of the core library; that is outside the profile.");
+        }
 
         public string NameOf(TypeDefinitionHandle handle)
         {
@@ -1543,8 +1565,11 @@ public static partial class ProgramExtractor
                 && blob.ReadTypeHandle() is { Kind: HandleKind.TypeReference } type ? (TypeReferenceHandle)type : null;
         }
 
-        /// <summary>Whether the type comes from the core library, under one of the names through which an assembly refers to it.</summary>
-        public bool IsCore(EntityHandle parent) => Scope(parent) is "System.Runtime" or "System.Private.CoreLib" or "netstandard" or "mscorlib";
+        /// <summary>
+        /// Whether the type comes from the core library. An assembly for the frameworks of <see cref="RuntimeScope"/> refers to it through these two names;
+        /// <c>mscorlib</c> and <c>netstandard</c> are for older ones.
+        /// </summary>
+        public bool IsCore(EntityHandle parent) => RuntimeScope(parent) is "System.Runtime" or "System.Private.CoreLib";
 
         /// <summary>The same for the collections, to which an assembly mostly refers through another name.</summary>
         public bool IsCollections(EntityHandle parent) => RuntimeScope(parent) is "System.Private.CoreLib" or "System.Runtime" or "System.Collections";
@@ -1577,6 +1602,10 @@ public static partial class ProgramExtractor
         /// <summary>Whether the token names the <c>BigInteger</c> of .NET.</summary>
         public bool IsBigInteger(EntityHandle type) => type.Kind == HandleKind.TypeReference && RuntimeScope(type) == "System.Runtime.Numerics" && NameOf((TypeReferenceHandle)type) == ProgramBigInteger.Name;
 
+        /// <summary>
+        /// The assembly of .NET the reference names. The name alone says nothing: any library can have it, and the runtime loads the one with the version and the
+        /// key of the reference. That the assembly it then loads is the one of .NET stays an assumption (A13); a key in a reference is no signature check.
+        /// </summary>
         private string? RuntimeScope(EntityHandle parent)
         {
             var type = parent.Kind == HandleKind.TypeSpecification ? Generic(parent) : parent.Kind == HandleKind.TypeReference ? (TypeReferenceHandle)parent : null;
@@ -1590,13 +1619,6 @@ public static partial class ProgramExtractor
             var token = name == "System.Private.CoreLib" ? "7CEC85D7BEA7798E" : "B03F5F7F11D50A3A";
             return reference.Version is { Major: 10 or 11, Minor: 0, Build: 0, Revision: 0 } && reference.Culture.IsNil
                 && reference.Flags == 0 && Convert.ToHexString(md.GetBlobBytes(reference.PublicKeyOrToken)) == token ? name : null;
-        }
-
-        private string? Scope(EntityHandle parent)
-        {
-            var reference = parent.Kind == HandleKind.TypeReference ? (TypeReferenceHandle)parent : parent.Kind == HandleKind.TypeSpecification ? Generic(parent) : null;
-            return reference is { } type && md.GetTypeReference(type).ResolutionScope is { Kind: HandleKind.AssemblyReference } scope
-                ? md.GetString(md.GetAssemblyReference((AssemblyReferenceHandle)scope).Name) : null;
         }
 
         /// <summary>A type together with the type arguments it was written with.</summary>

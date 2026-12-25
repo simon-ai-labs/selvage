@@ -22,6 +22,18 @@ public sealed class StorageTests
         Assert.IsNull(AssemblyInspector.StorageMismatch(dll, []), "A projection has no layout requirement.");
     }
 
+    /// <summary>A class called System.Object in another library can have fields no rule compares.</summary>
+    [TestMethod]
+    [DataRow("99.0.0.0", null)]
+    [DataRow(null, "7CEC85D7BEA7798F")]
+    public void BaseMustBeObjectOfTheCoreLibrary(string? version, string? key)
+    {
+        var dll = TestAssemblies.Compile("Data", "public sealed class Entry { public int Units; }");
+        var record = new IrStorage("Entry", new Dictionary<string, string> { ["Units"] = "System.Int32" });
+        Assert.IsNull(AssemblyInspector.StorageMismatch(dll, [record]));
+        Assert.Contains("derived directly from object", AssemblyInspector.StorageMismatch(TestAssemblies.WithReference(dll, "System.Private.CoreLib", version, key), [record])!);
+    }
+
     [TestMethod]
     public void StorageIncludesEmptyTypesAndNestedTypesButExcludesStatics()
     {

@@ -56,12 +56,13 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   References, fields, arrays, lists, calls, `new`, virtual calls and delegates are new. `ProgramModelTests` compiles generated and handwritten
   C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results and the kind of every exception;
   `Program/Examples.lean` holds self-tests and refused programs. The IL tests of ILVerify (513 methods in 40 files of
-  `dotnet/runtime`, imported by `eng/conformance/ilverify.py`) go through the extractor: of the 310 called invalid, 280 are refused, and
+  `dotnet/runtime`, imported by `eng/conformance/ilverify.py`, which adds the version and the key of .NET to their references) go through the extractor: of the 310 called invalid, 280 are refused, and
   `IlVerificationTests` gives a reason for each of the other 30. ILVerify asks for type safety, which is more than the runtime asks. Lean refuses what the C# path check refuses,
   and an accepted method without a loop that the runtime can load ends in the model as on the runtime, or gets stuck. There are no laws for this model as there are for
   the CIL model, and these runs are samples, not a proof.
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
+  A type of .NET is recognised by the name, the version and the key of the assembly the DLL refers to (A13).
   Two things only the extractor checks, because the tables do not say them: that a method has access to the members it uses, and that `newobj` names
   a constructor of a class that is not abstract.
 - **Structural comparison depends on field discovery.** For [`Spec.SameValues`](structural-comparison.md),
