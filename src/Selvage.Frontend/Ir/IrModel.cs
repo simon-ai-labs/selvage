@@ -8,6 +8,9 @@ namespace Selvage.Frontend.Ir
         Int64,
         UInt32,
         UInt64,
+
+        /// <summary><c>System.Numerics.BigInteger</c>: every integer, without a width (ADR-36).</summary>
+        BigInteger,
     }
 
     /// <summary>The integer type of a slot. A contract computes with one narrower than 32 bits as Int32, as C# does.</summary>
@@ -107,6 +110,7 @@ namespace Selvage.Frontend.Ir
         Cond,
         Widen,
         WidenUn,
+        WidenBig,
     }
 
     public enum IrOp
@@ -180,6 +184,12 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>The same number as a UInt64, from UInt32.</summary>
         public static IrExpr WidenUn(IrExpr operand) => new IrExpr(IrKind.WidenUn, IrType.UInt64, IrOp.None, false, null, -1, new[] { operand });
+
+        /// <summary>The same number as a BigInteger, from Int32 or Int64.</summary>
+        public static IrExpr WidenBig(IrExpr operand) => new IrExpr(IrKind.WidenBig, IrType.BigInteger, IrOp.None, false, null, -1, new[] { operand });
+
+        /// <summary>Whether a value without a width takes part in it. The model of a single method (ADR-04) has none.</summary>
+        public bool HasBigInteger => Type == IrType.BigInteger || Children.Any(c => c.HasBigInteger);
     }
 
     /// <summary>Canonical target method of a rule.</summary>
@@ -223,7 +233,7 @@ namespace Selvage.Frontend.Ir
         /// <summary>Canonical signature, for example <c>System.Int64 N.T::M(System.Int64)</c>.</summary>
         public string Signature => Result.Name + " " + DeclaringType + "::" + Method + "(" + string.Join(",", Declared.Select(p => p.Name)) + ")";
 
-        public static string ClrName(IrType type) => IrNumbers.Of(type)?.ClrName() ?? "System.Boolean";
+        public static string ClrName(IrType type) => type == IrType.BigInteger ? "System.Numerics.BigInteger" : IrNumbers.Of(type)?.ClrName() ?? "System.Boolean";
     }
 
     /// <summary>One <c>Spec.Throws</c>: the exact type, and when it is thrown, in terms of the values before the call.</summary>
@@ -277,6 +287,10 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>For a rule about objects: what its parameter nodes read. Null for a rule on values alone, where they are the parameters.</summary>
         public IReadOnlyList<IrObservation>? Observations { get; }
+
+        /// <summary>Whether the method or a clause calculates with <c>BigInteger</c>, which only the model of programs has (ADR-36).</summary>
+        public bool HasBigInteger => Target.Declared.Append(Target.Result).Any(s => s.Scalar == IrType.BigInteger)
+            || Throws.Select(t => t.Condition).Append(Ensures).Append(Requires ?? Ensures).Any(e => e.HasBigInteger);
 
         /// <summary>The types of the parameter nodes.</summary>
         public IReadOnlyList<IrType> Inputs => Observations?.Select(o => o.Type).ToList() ?? Target.Parameters;

@@ -72,7 +72,7 @@ namespace Selvage.Frontend.Ir
                     var root = place.Root == IrPlace.ResultRoot ? rule.Target.Result
                         : place.Root >= 0 && place.Root < rule.Target.Arguments.Count ? rule.Target.Arguments[place.Root] : null;
                     var path = "observe/" + i;
-                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : root.IsReference && (root.Element is null || place.Fields.Count == 0)),
+                    Require(root != null && (place.Fields.Count == 0 && observation.Kind == IrObservationKind.Value ? root.Scalar == observation.Type : root.IsReference && (place.Fields.Count == 0 || (root.Element != null && !root.IsList) == IrArray.IsStep(place.Fields[0]))),
                         path, "the place does not fit the signature.", errors);
                     Require(place.Root != IrPlace.ResultRoot || (!place.Old && !used.Contains(i)), path, "the result does not exist before the call.", errors);
                     Require(place.Old || (place.Fields.Count == 0 && observation.Kind != IrObservationKind.Items) || !used.Contains(i), path, "the precondition reads fields as they are before the call.", errors);
@@ -164,7 +164,7 @@ namespace Selvage.Frontend.Ir
                     }
                     else if (e.Op == IrOp.Neg)
                     {
-                        Require(IrTyping.Minus(e.Type, e.Children[0].Type), path, "neg expects a signed integer operand of the same type.", errors);
+                        Require(IrTyping.Minus(e.Type, e.Children[0].Type) || Exact(e, e.Type), path, "neg expects a signed integer operand of the same type.", errors);
                     }
                     else
                     {
@@ -186,7 +186,7 @@ namespace Selvage.Frontend.Ir
                         case IrOp.Add:
                         case IrOp.Sub:
                         case IrOp.Mul:
-                            Require(IrTyping.Arithmetic(e.Type, l, r), path, e.Op + " expects two integers of the result type.", errors);
+                            Require(IrTyping.Arithmetic(e.Type, l, r) || Exact(e, e.Type), path, e.Op + " expects two integers of the result type.", errors);
                             break;
                         case IrOp.Div:
                         case IrOp.Rem:
@@ -199,7 +199,7 @@ namespace Selvage.Frontend.Ir
                         case IrOp.Le:
                         case IrOp.Gt:
                         case IrOp.Ge:
-                            Require(IrTyping.Ordering(e.Type, l, r, e.Checked), path, e.Op + " expects two integers of the same type.", errors);
+                            Require(IrTyping.Ordering(e.Type, l, r, e.Checked) || (e.Type == IrType.Bool && Exact(e, IrType.BigInteger)), path, e.Op + " expects two integers of the same type.", errors);
                             break;
                         case IrOp.Eq:
                         case IrOp.Ne:
@@ -232,11 +232,17 @@ namespace Selvage.Frontend.Ir
                 case IrKind.WidenUn:
                     Require(e.Children.Count == 1 && IrTyping.UnsignedWidening(e.Type, e.Children[0].Type), path, "widenun widens exactly UInt32 to UInt64.", errors);
                     break;
+                case IrKind.WidenBig:
+                    Require(e.Type == IrType.BigInteger && e.Children.Count == 1 && e.Children[0].Type is IrType.Int32 or IrType.Int64, path, "widenbig widens exactly Int32 or Int64 to BigInteger.", errors);
+                    break;
                 default:
                     errors.Add(path + ": unknown node.");
                     break;
             }
         }
+
+        /// <summary>An operator over BigInteger, whose operands all have this type. Nothing overflows there, so it has no overflow mode.</summary>
+        private static bool Exact(IrExpr e, IrType operands) => operands == IrType.BigInteger && !e.Checked && e.Children.All(c => c.Type == operands);
 
         private static void Require(bool ok, string path, string message, List<string> errors)
         {
@@ -294,7 +300,7 @@ namespace Selvage.Frontend.Ir
                 return false;
             }
 
-            return IrNumbers.Of(type)!.Value.Contains(n);
+            return type == IrType.BigInteger || IrNumbers.Of(type)!.Value.Contains(n);
         }
     }
 }

@@ -93,10 +93,21 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0x87 :: r => some (.convOvf .u16 true, off + 1, r)
   | 0x88 :: r => some (.convOvf .u32 true, off + 1, r)
   | 0x89 :: r => some (.convOvf .u64 true, off + 1, r)
+  | 0x8D :: b0 :: b1 :: b2 :: b3 :: r => withToken .newarr (off + 5) b0 b1 b2 b3 r
   | 0x8E :: r => some (.ldlen, off + 1, r)
+  | 0x90 :: r => some (.ldelem .i8, off + 1, r)
+  | 0x91 :: r => some (.ldelem .u8, off + 1, r)
+  | 0x92 :: r => some (.ldelem .i16, off + 1, r)
+  | 0x93 :: r => some (.ldelem .u16, off + 1, r)
   | 0x94 :: r => some (.ldelemI4, off + 1, r)
+  | 0x95 :: r => some (.ldelem .u32, off + 1, r)
   | 0x96 :: r => some (.ldelemI8, off + 1, r)
   | 0x9A :: r => some (.ldelemRef, off + 1, r)
+  | 0x9C :: r => some (.stelem .i8, off + 1, r)
+  | 0x9D :: r => some (.stelem .i16, off + 1, r)
+  | 0x9E :: r => some (.stelem .i32, off + 1, r)
+  | 0x9F :: r => some (.stelem .i64, off + 1, r)
+  | 0xA2 :: r => some (.stelemRef, off + 1, r)
   | 0xB3 :: r => some (.convOvf .i8 false, off + 1, r)
   | 0xB4 :: r => some (.convOvf .u8 false, off + 1, r)
   | 0xB5 :: r => some (.convOvf .i16 false, off + 1, r)
@@ -116,6 +127,7 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0xFE :: 0x03 :: r => some (.flagUn .gt, off + 2, r)
   | 0xFE :: 0x05 :: r => some (.flagUn .lt, off + 2, r)
   | 0xFE :: 0x06 :: b0 :: b1 :: b2 :: b3 :: r => withToken .ldftn (off + 6) b0 b1 b2 b3 r
+  | 0xFE :: 0x11 :: r => some (.endfilter, off + 2, r)
   | 0xFE :: 0x1A :: r => some (.rethrow, off + 2, r)
   | 0xFE :: 0x15 :: b0 :: b1 :: b2 :: b3 :: r => withToken (.address ∘ .init) (off + 6) b0 b1 b2 b3 r
   | bytes => (Cil.decodeOne off bytes).map fun (i, next, rest) => (.core i, next, rest)
@@ -128,10 +140,12 @@ def decodeCode : Nat → Nat → List Nat → Option (List (Nat × Instr × Nat)
     let tail ← decodeCode fuel next rest
     pure ((off, i, next) :: tail)
 
-/-- One clause of the table of protected regions (ECMA-335 II.25.4.6): a `catch` or a `finally`; a filter and a fault handler are outside the profile. -/
+/-- One clause of the table of protected regions (ECMA-335 II.25.4.6): a `catch`, a `finally`, or a `catch` with a filter, whose offset stands in
+    place of the type; `readFilter` finds the type. A fault handler is outside the profile. -/
 def region (flags start size handler length type : Nat) : Option Region :=
-  if flags = 0 then some ⟨start, start + size, handler, handler + length, some type⟩
-  else if flags = 2 then some ⟨start, start + size, handler, handler + length, none⟩ else none
+  if flags = 0 then if type = 0 then none else some ⟨start, start + size, handler, handler + length, some type, none⟩
+  else if flags = 1 then some ⟨start, start + size, handler, handler + length, some 0, some (type, type)⟩
+  else if flags = 2 then some ⟨start, start + size, handler, handler + length, none, none⟩ else none
 
 def smallClauses : List Nat → Option (List Region)
   | [] => some []
@@ -186,7 +200,10 @@ The model has no addresses. A `Nullable<T>` that has a value is a reference to a
 its methods on the address of the variable; where the call directly follows, that is the same as passing the value.
 
 A struct of the assembly is a reference as well, to an object that only its constructor writes to. The address of a variable that holds one is the
-value in it as long as nothing is stored: `Program.valid` refuses a store to the variable while its address is on the stack, and a write through it. -/
+value in it as long as nothing is stored: `Program.valid` refuses a store to the variable while its address is on the stack, and a write through it.
+
+A `BigInteger` is a value of its own (ADR-36). `IsZero` and `IsOne` are called on its address like the methods of a `Nullable<T>`, and `initobj` for its
+type makes the zero the table states for the token of the type. -/
 
 /-- The offsets to which an instruction jumps. -/
 def Instr.targets : Instr → List Nat
@@ -196,7 +213,7 @@ def Instr.targets : Instr → List Nat
 
 /-- What can stand between the address of a new value and the call of its constructor: no jump, no end and no other new value. -/
 def Instr.goesOn : Instr → Bool
-  | .core .ret | .throw | .endfinally | .rethrow | .address (.loc _) | .address (.init _) => false
+  | .core .ret | .throw | .endfinally | .rethrow | .endfilter | .address (.loc _) | .address (.init _) => false
   | i => i.targets == []
 
 /-- The value the variable has where the address was asked for. -/
@@ -246,17 +263,17 @@ def readsNext (readers jumped : List Nat) : List (Nat × Instr × Nat) → Bool
     | _ => false
 
 /-- `x = null` in place: `initobj` directly behind the address. For a field its object stays on the stack, and the six bytes of `initobj` are two
-    instructions then. For a struct it makes a new one with zeros. -/
-def markEmpty (structs jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+    instructions then. For a struct it makes a new one with zeros, for a type in `zeros` the member with its token does. -/
+def markEmpty (structs zeros jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
   | (o, .address a, n) :: (o', .address (.init t), n') :: rest =>
-    if jumped.contains o' then (o, .address a, n) :: (o', .address (.init t), n') :: markEmpty structs jumped rest else
-    let value := if structs.contains t then .newobj (zeroOf t) else .noValue
+    if jumped.contains o' then (o, .address a, n) :: (o', .address (.init t), n') :: markEmpty structs zeros jumped rest else
+    let value := if structs.contains t then .newobj (zeroOf t) else if zeros.contains t then .call t else .noValue
     match a with
-    | .arg i => (o, value, n) :: (o', .starg i, n') :: markEmpty structs jumped rest
-    | .loc i => (o, value, n) :: (o', .stloc i, n') :: markEmpty structs jumped rest
-    | .field f => (o, .core .nop, n) :: (o', value, o' + 1) :: (o' + 1, .stfld f, n') :: markEmpty structs jumped rest
-    | a => (o, .address a, n) :: (o', .address (.init t), n') :: markEmpty structs jumped rest
-  | e :: rest => e :: markEmpty structs jumped rest
+    | .arg i => (o, value, n) :: (o', .starg i, n') :: markEmpty structs zeros jumped rest
+    | .loc i => (o, value, n) :: (o', .stloc i, n') :: markEmpty structs zeros jumped rest
+    | .field f => (o, .core .nop, n) :: (o', value, o' + 1) :: (o' + 1, .stfld f, n') :: markEmpty structs zeros jumped rest
+    | a => (o, .address a, n) :: (o', .address (.init t), n') :: markEmpty structs zeros jumped rest
+  | e :: rest => e :: markEmpty structs zeros jumped rest
   | [] => []
 
 /-- Whether the kind is a struct of the assembly. -/
@@ -304,13 +321,20 @@ def Image.methodsOf (i : Image) (types : List Nat) : List Nat × List Nat :=
   let (constructors, readers) := (i.methods.filter fun m => !m.isStatic && types.contains m.owner).partition (·.returns.isNone)
   (constructors.map (·.token), readers.map (·.token))
 
+/-- The members of `BigInteger` in the table of this kind. -/
+def Image.bigs (i : Image) (kind : BigOp → Bool) : List Nat := i.externals.filterMap fun
+  | (t, .big op) => if kind op then some t else none
+  | _ => none
+
 def markAddresses (i : Image) (m : Method) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
-  if i.optionals.isEmpty && i.structs.isEmpty then code else
+  let zeros := i.bigs (· == .const 0)
+  let asked := i.bigs fun op => op matches .is _
+  if i.optionals.isEmpty && i.structs.isEmpty && zeros.isEmpty && asked.isEmpty then code else
   let (constructors, readers) := i.methodsOf i.optionals
   let (structConstructors, structReaders) := i.methodsOf i.structs
   let jumped := code.flatMap (·.2.1.targets)
-  let stored := markNew (constructors ++ structConstructors) jumped (fun n => m.params[n]?.any (·.isStruct i.structs)) (markThis i m structReaders true (markEmpty i.structs jumped code))
-  markReads readers constructors jumped false (markThis i m structReaders false stored)
+  let stored := markNew (constructors ++ structConstructors) jumped (fun n => m.params[n]?.any (·.isStruct i.structs)) (markThis i m structReaders true (markEmpty i.structs zeros jumped code))
+  markReads (readers ++ asked) constructors jumped false (markThis i m structReaders false stored)
 
 /-! ## Strings (ADR-21)
 
@@ -339,6 +363,13 @@ def markConstants (i : Image) (code : List (Nat × Instr × Nat)) : List (Nat ×
     | (o, .ldsfld t, n) => (o, if (i.method t).isSome then .call t else .ldsfld t, n)
     | e => e
 
+/-- A call that returns the same object every time (ADR-29): the image has a static with its token, and the call is the load of it. No static field has the
+token of a call. -/
+def markStatics (i : Image) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
+  code.map fun
+    | (o, .call t, n) => (o, if (assoc i.statics t).isSome && (i.method t).isNone then .ldsfld t else .call t, n)
+    | e => e
+
 /-! ## Protected regions (ADR-26)
 
 `run` follows an exception to its handler and `leave` through every `finally`. That is what the runtime does if the regions are as ECMA-335 III.1.7.5 and
@@ -346,7 +377,7 @@ I.12.4.2 ask for; `tidy` checks what the model relies on. -/
 
 /-- Whether the instruction never goes on with the next one. -/
 def endsBlock : Instr → Bool
-  | .core (.br _) | .throw | .leave _ | .endfinally | .rethrow => true
+  | .core (.br _) | .throw | .leave _ | .endfinally | .rethrow | .endfilter => true
   | _ => false
 
 /-- A piece of the code is entered only at `entry`, and left only by an exception, by `leave` if that is allowed, or by its last instruction. -/
@@ -360,27 +391,142 @@ def closed (code : List (Nat × Instr × Nat)) (start stop : Nat) (entry : Optio
 /-- Whether two pieces are apart, or one lies in the other. -/
 def nested (a b : Nat × Nat) : Bool := decide (a.2 ≤ b.1 ∨ b.2 ≤ a.1 ∨ (a.1 ≤ b.1 ∧ b.2 ≤ a.2) ∨ (b.1 ≤ a.1 ∧ a.2 ≤ b.2))
 
+/-- The whole handler of a clause, with the filter in front of it. -/
+def Region.own (r : Region) : Nat × Nat := (match r.filter with | some f => f.1 | none => r.handler, r.last)
+
 def tidy (code : List (Nat × Instr × Nat)) : List Region → Bool
   | [] => true
   | r :: rest =>
     closed code r.start r.stop (some r.start) true && closed code r.handler r.last none r.catches.isSome &&
-    decide (r.start < r.stop ∧ 0 < r.handler ∧ r.handler < r.last ∧ (r.stop ≤ r.handler ∨ r.last ≤ r.start)) &&
+    decide (r.start < r.stop ∧ 0 < r.own.1 ∧ r.handler < r.last ∧ (r.stop ≤ r.own.1 ∨ r.last ≤ r.start)) &&
     rest.all (fun s =>
-      nested (r.start, r.stop) (s.start, s.stop) && nested (r.start, r.stop) (s.handler, s.last) &&
-      nested (r.handler, r.last) (s.start, s.stop) && nested (r.handler, r.last) (s.handler, s.last) &&
+      nested (r.start, r.stop) (s.start, s.stop) && nested (r.start, r.stop) s.own &&
+      nested r.own (s.start, s.stop) && nested r.own s.own &&
       -- An inner `try` comes first.
       ((r.start, r.stop) == (s.start, s.stop) || !decide (r.start ≤ s.start ∧ s.stop ≤ r.stop))) &&
     tidy code rest
 
-/-- Whether `endfinally` stands only in a `finally` itself, not in a region inside of it, and `rethrow` only in a `catch` and in no other handler inside of it. -/
-def placed (code : List (Nat × Instr × Nat)) (regions : List Region) : Bool := code.all fun (o, i, _) =>
+/-- Whether `endfinally` stands only in a `finally` itself, not in a region inside of it, and `rethrow` only in a `catch` and in no other handler inside of it.
+    `endfilter` is the last instruction of a filter. -/
+def placed (code : List (Nat × Instr × Nat)) (regions : List Region) : Bool := code.all fun (o, i, next) =>
   let within (a b : Nat) : Bool := decide (a ≤ o ∧ o < b)
   let covers (r : Region) (a b : Nat) : Bool := decide (a ≤ r.handler ∧ r.last ≤ b)
   match i with
   | .endfinally => regions.any fun r => r.catches.isNone && within r.handler r.last &&
       regions.all fun s => (!within s.start s.stop || covers r s.start s.stop) && (!within s.handler s.last || covers r s.handler s.last)
   | .rethrow => regions.any fun r => r.catches.isSome && within r.handler r.last && regions.all fun s => !within s.handler s.last || covers r s.handler s.last
+  | .endfilter => regions.any fun r => r.filters o && next == r.handler
   | _ => true
+
+/-! ## Exception filters (ADR-37)
+
+The runtime runs the filters in a first pass, before any `finally` between the exception and the handler (ECMA-335 I.12.4.2.5). The model runs a filter when the
+search comes to it, behind those `finally` blocks, and it runs it once where the runtime may run it again. Nobody can tell the two apart if the filter
+only reads what no such `finally` stores to, and stores to nothing that is read elsewhere. So it may contain only what `Instr.quiet` allows: no heap, no static field
+and no call. -/
+
+/-- What the filter reads of the frame, and what an instruction stores to, by `Address.slot`. The address of a variable counts as both. -/
+def Instr.asks : Instr → Option Nat
+  | .core (.ldarg n) => some (Address.arg n).slot
+  | .ldloc n => some (Address.loc n).slot
+  | .address (.arg n) => some (Address.arg n).slot
+  | .address (.loc n) => some (Address.loc n).slot
+  | _ => none
+
+def Instr.sets : Instr → Option Nat
+  | .starg n => some (Address.arg n).slot
+  | .stloc n => some (Address.loc n).slot
+  | .address (.arg n) => some (Address.arg n).slot
+  | .address (.loc n) => some (Address.loc n).slot
+  | _ => none
+
+def Instr.quiet : Instr → Bool
+  | .core .ret => false
+  | .core _ | .ldloc _ | .stloc _ | .ldnull | .neg | .not | .convI4 | .convOvfI4 | .num _ | .shift _ | .conv _ | .convOvf _ _ | .flagUn _ | .bcmpUn _ _ | .switch _ | .endfilter => true
+  | _ => false
+
+def between (code : List (Nat × Instr × Nat)) (start stop : Nat) : List (Nat × Instr × Nat) := code.filter fun e => decide (start ≤ e.1 ∧ e.1 < stop)
+
+/-- Finds the type of a filter: C# starts it with `isinst T; dup; brtrue body; pop; ldc.i4.0; br end`, and `end` is the `endfilter`. A `catch when` without a type
+    starts with `pop`; it has the type 0, which no table of metadata has and which every exception is of. -/
+def readFilter (code : List (Nat × Instr × Nat)) (r : Region) : Option Region := match r.filter with
+  | none => some r
+  | some (block, _) => match between code block r.handler with
+    | (_, .isinst t, _) :: (_, .core .dup, _) :: (_, .core (.brtrue body), _) :: (_, .core .pop, _) :: (_, .core (.ldcI4 z), _) :: (_, .core (.br e), next) :: _ =>
+      if t ≠ 0 ∧ z = 0 ∧ body = next ∧ code.contains (e, .endfilter, r.handler) then some { r with catches := some t, filter := some (block, body) } else none
+    | (_, .core .pop, _) :: _ => some { r with catches := some 0, filter := some (block, block) }
+    | _ => none
+
+/-- Whether every path through these instructions stores to the local variable before it reads it. `at` are the offsets a path has come to without a store;
+    all jumps lead forward. -/
+def setFirst (n : Nat) : List Nat → List (Nat × Instr × Nat) → Bool
+  | _, [] => true
+  | at', (o, i, next) :: rest =>
+    if at'.contains o then
+      if i = .ldloc n then false else if i = .stloc n then setFirst n at' rest
+      else setFirst n (i.targets ++ (if endsBlock i then at' else next :: at')) rest
+    else setFirst n at' rest
+
+/-- Whether nothing but this filter can tell whether it has stored to the local variable: any other load of it, in this or in another filter, comes after a store
+    there, and one outside of the filters directly behind a store. -/
+def unseen (code : List (Nat × Instr × Nat)) (regions : List Region) (jumped : List Nat) (n : Nat) : Bool :=
+  regions.all (fun r => r.filter.all fun f => setFirst n [f.2] (between code f.2 r.handler)) &&
+  code.all (fun (o, i, _) => i != .address (.loc n) &&
+    (i != .ldloc n || regions.any (·.filters o) || (!jumped.contains o && code.any fun (_, j, next) => j == .stloc n && next == o)))
+
+/-- Whether the runs of a `finally` between an exception in the `try` and the handler leave alone what the filter reads. -/
+def undisturbed (code : List (Nat × Instr × Nat)) (regions : List Region) (r : Region) (body : List (Nat × Instr × Nat)) : Bool :=
+  let inside (n : Nat) : Bool := decide (r.start ≤ n ∧ n < r.stop)
+  regions.all fun s => s.catches.isSome || !(decide (r.start ≤ s.start ∧ s.stop ≤ r.stop) || inside s.handler) ||
+    (between code s.handler s.last).all fun (_, i, _) => i.sets.all fun v => body.all fun (_, j, _) => j.asks != some v
+
+/-- What lies on the stack between the instructions of a type test. -/
+inductive OnTop where
+  | nothing | exception | answer | null
+  deriving DecidableEq
+
+/-- Puts `caughtIs` in place of a type test of the exception, which `name` holds. Its answer is 0 where IL has null and 1 elsewhere; so it may only be asked for null,
+    at once, and that null becomes 0. Everything else that a filter may not contain is `none`. -/
+def markTests (jumped : List Nat) (name : Option Nat) : OnTop → List (Nat × Instr × Nat) → Option (List (Nat × Instr × Nat))
+  | .nothing, [] => some []
+  | _, [] => none
+  | asked, (o, i, next) :: rest =>
+    let to (i : Instr) (asked : OnTop) := (markTests jumped name asked rest).map ((o, i, next) :: ·)
+    if asked ≠ .nothing ∧ jumped.contains o then none else
+    match asked, i with
+    | .exception, .isinst t => if t = 0 then none else to (.caughtIs t) .answer
+    | .answer, .ldnull => to (.core (.ldcI4 0)) .null
+    | .answer, .core (.brtrue t) => to (.core (.brtrue t)) .nothing
+    | .answer, .core (.brfalse t) => to (.core (.brfalse t)) .nothing
+    | .null, .flagUn .gt => to (.flagUn .gt) .nothing
+    | .null, .core (.binop .ceq) => to (.core (.binop .ceq)) .nothing
+    | .nothing, .ldloc n => if name = some n then to .ldnull .exception else to (.ldloc n) .nothing
+    | .nothing, i => if i.quiet && (i.sets.isNone || i.sets != name.map (2 * ·)) then to i .nothing else none
+    | _, _ => none
+
+/-- The filter as the model runs it. The exception lies on the stack; it is dropped, kept in a local variable for type tests, or tested at once. -/
+def markBody (jumped : List Nat) : List (Nat × Instr × Nat) → Option (List (Nat × Instr × Nat))
+  | (o, .core .pop, next) :: rest => (markTests jumped none .nothing rest).map ((o, .core .pop, next) :: ·)
+  | (o, .stloc n, next) :: rest => (markTests jumped (some n) .nothing rest).map ((o, .core .pop, next) :: ·)
+  | (o, .isinst t, next) :: rest => if t = 0 then none else (markTests jumped none .answer rest).map ((o, .caughtIs t, next) :: ·)
+  | _ => none
+
+/-- The code with every filter as the model runs it, or `none` if one of them is not what it describes. -/
+def markFilters (code : List (Nat × Instr × Nat)) (regions : List Region) : Option (List (Nat × Instr × Nat)) :=
+  let jumped := code.flatMap (·.2.1.targets)
+  regions.foldlM (init := code) fun done r => match r.filter with
+    | none => some done
+    | some (block, start) => do
+      let body := between code start r.handler
+      let within (n : Nat) : Bool := decide (block ≤ n ∧ n < r.handler)
+      if closed code block r.handler none false
+          && regions.all (fun s => s == r || !(within s.start || within s.own.1 || within s.handler))
+          && body.all (fun (o, i, _) => i.targets.all (decide <| o < ·))
+          && body.all (fun (_, i, _) => match i with | .stloc n => unseen code regions jumped n | _ => true)
+          && undisturbed code regions r body then
+        let marked ← markBody jumped body
+        some (done.filter (fun e => decide (e.1 < start)) ++ marked ++ done.filter fun e => decide (r.handler ≤ e.1))
+      else none
 
 /-! ## `lock` (ADR-27)
 
@@ -419,9 +565,11 @@ def loadAll (i : Image) : List Method → Option (List (Nat × Code))
   | [] => some []
   | m :: rest => if m.body = [] then loadAll i rest else do
     let c ← decode m.localsToken m.locals m.body
+    let c := { c with regions := ← c.regions.mapM (readFilter c.instrs) }
     if tidy c.instrs c.regions && placed c.instrs c.regions then
+      let c := { c with instrs := ← markFilters c.instrs c.regions }
       let cs ← loadAll i rest
-      pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markLocks i c))) }) :: cs)
+      pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markStatics i (markLocks i c)))) }) :: cs)
     else none
 
 /-- The exception of `throw new E(…)` if the code starts with it: `n` literals have been pushed. -/

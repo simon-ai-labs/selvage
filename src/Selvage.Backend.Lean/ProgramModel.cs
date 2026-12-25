@@ -24,6 +24,9 @@ public enum ProgramShape
 
     /// <summary>A type the model does not describe. Such a value is never read or written.</summary>
     Other,
+
+    /// <summary><c>System.Numerics.BigInteger</c> (ADR-36).</summary>
+    BigInteger,
 }
 
 /// <summary>The type of a parameter, local variable, field or result.</summary>
@@ -42,6 +45,12 @@ public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, Pro
     /// <summary>Whether the value takes 64 bits.</summary>
     public bool IsWide => MethodFormat.IsWide(Shape);
     public static ProgramKind Other => new(ProgramShape.Other);
+
+    /// <summary>
+    /// The type of the entries of an array with this one: the runtime treats <c>uint[]</c> as <c>int[]</c> and <c>ulong[]</c> as <c>long[]</c> (ECMA-335 I.8.7.1), and the
+    /// model has one kind of entry for both.
+    /// </summary>
+    public ProgramKind ToEntry() => Shape switch { ProgramShape.UInt32 => Int32, ProgramShape.UInt64 => Int64, _ => this };
 
     /// <summary>A reference to an object of any class.</summary>
     public static ProgramKind Object => new(ProgramShape.Reference);
@@ -230,6 +239,9 @@ public enum ExternalKind
 
     /// <summary>The character of a text at the index <see cref="ProgramExternal.Index"/>, from 1 on. It is in no assembly; the described <c>get_Chars</c> calls it.</summary>
     Character,
+
+    /// <summary>A member of <c>BigInteger</c> the model computes itself (ADR-36); <see cref="ProgramExternal.Operation"/> says which one.</summary>
+    BigInteger,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
@@ -239,6 +251,9 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
 
     /// <summary>For <see cref="ExternalKind.Character"/> the index in the text.</summary>
     public int Index { get; init; }
+
+    /// <summary>For <see cref="ExternalKind.BigInteger"/> the member as <c>Selvage.Program.BigOp</c>.</summary>
+    public string? Operation { get; init; }
 
     /// <summary>Whether the method is known by its types alone. It is admitted only where nothing but a throw can follow.</summary>
     public bool OnlyBeforeThrow
@@ -257,7 +272,11 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
 /// A static field in which the C# compiler keeps a delegate (<see cref="Method"/>), or one that always holds the same object: the one such a delegate is called on, or that of a
 /// <c>static readonly</c> field (ADR-30). There <see cref="Method"/> is 0, and <see cref="Class"/> the class of the object, or 0 if nothing is known about it.
 /// </summary>
-public sealed record ProgramStatic(int Token, int Method, bool Bound, int Class, string Name);
+public sealed record ProgramStatic(int Token, int Method, bool Bound, int Class, string Name)
+{
+    /// <summary>For the call of <c>Array.Empty</c> with the token (ADR-29) the type of the entries. It returns the same array every time, as a field would.</summary>
+    public ProgramKind? Empty { get; init; }
+}
 
 /// <summary>For objects of the class, a call of the virtual method runs the target.</summary>
 public sealed record ProgramOverride(int Class, int Method, int Target);
@@ -272,8 +291,11 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
     /// <summary>The texts the rule names, in the same way. Lean gets both and checks that different ones have different numbers (ADR-31).</summary>
     public IReadOnlyDictionary<long, string> RuleTexts { get; init; } = new Dictionary<long, string>();
 
-    /// <summary>The types a <c>catch</c> names, and the exceptions of the model each of them catches (ADR-26).</summary>
+    /// <summary>The types a <c>catch</c> or a type test in an exception filter names, and the exceptions of the model that are of each (ADR-26, ADR-37).</summary>
     public IReadOnlyDictionary<int, IReadOnlyList<string>> Caught { get; init; } = new Dictionary<int, IReadOnlyList<string>>();
+
+    /// <summary>The types <c>newarr</c> names, and what the entries of such an array are (ADR-29).</summary>
+    public IReadOnlyDictionary<int, ProgramKind> Entries { get; init; } = new Dictionary<int, ProgramKind>();
 
     /// <summary>Whether a method of the program has a <c>catch</c>.</summary>
     public bool HasCatch => Caught.Count > 0;
@@ -358,6 +380,22 @@ public enum ProgramOp
 
     /// <summary>Throws the exception for an argument that is null. It is in no assembly; <see cref="ProgramRegions.Locks"/> puts it there.</summary>
     ThrowNull,
+
+    /// <summary>The end of an exception filter.</summary>
+    Endfilter,
+
+    /// <summary>A type test of the exception in a filter. It is in no assembly; <see cref="ProgramFilters"/> puts it in place of <c>isinst</c>.</summary>
+    CaughtIs,
+
+    /// <summary>Creates an array (ADR-29); the operand names the type of its entries.</summary>
+    Newarr,
+
+    /// <summary>Reads an entry of another width or sign than <see cref="LdelemI4"/> and <see cref="LdelemI8"/>. The result takes 32 bits.</summary>
+    Ldelem,
+
+    /// <summary>Stores a number; the fixed operand says whether it takes 64 bits.</summary>
+    Stelem,
+    StelemRef,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>

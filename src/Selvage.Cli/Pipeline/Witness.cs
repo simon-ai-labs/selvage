@@ -31,7 +31,7 @@ internal static class Witness
         // No class has this number: an object about which nothing else is known.
         classes[ObjectProber.Plain] = 0;
         // Lean keeps the arrays and lists behind the objects.
-        var held = program.Statics.Where(s => s.Method == 0).ToList();
+        var held = program.Statics.Where(s => s.Method == 0 && s.Empty is null).ToList();
         var arrays = input.Objects.Where(o => ObjectProber.IsArray(o.Type)).ToList();
         var others = input.Objects.Except(arrays).ToList();
         string Place(string text) => text[0] != '#' ? text : "#" + At(input.Objects[int.Parse(text.AsSpan(1), CultureInfo.InvariantCulture)]).ToString(CultureInfo.InvariantCulture);
@@ -47,8 +47,12 @@ internal static class Witness
         }
 
         var parameters = program.Methods.First(m => m.Token == program.Entry).Parameters;
-        ProgramKind Declared(ObjectProber.Cell array) => parameters[bound.Target.Arguments.ToList().FindIndex(a => a.Name == array.Type)];
+        ProgramKind Declared(ObjectProber.Cell array) => fields.TryGetValue(array.Type[..^2], out var field) ? field.Kind : parameters[bound.Target.Arguments.ToList().FindIndex(a => a.Name == array.Type)];
         var entries = arrays.Select(a => $"({(Declared(a).Shape == ProgramShape.List ? "true" : "false")}, {ProgramText.Kind(Declared(a).Element)}, [{string.Join(", ", a.Fields.Values.Select(v => Value(Declared(a).Element, Place(v))))}])");
+        // Array.Empty returns an array that exists before the call as well.
+        var empty = program.Statics.Where(s => s.Empty is not null).ToList();
+        statics.AddRange(empty.Select((s, i) => $"({ProgramText.Token(s.Token)}, .ref (some {(objects.Count + arrays.Count + i).ToString(CultureInfo.InvariantCulture)}))"));
+        entries = entries.Concat(empty.Select(s => $"(false, {ProgramText.Kind(s.Empty!.Value)}, [])"));
         var arguments = input.Arguments.Zip(parameters, (a, k) => Value(k, Place(a)));
         // The texts that occur: those of the objects, those the program and the rule name, and those the rule joins.
         var call = IrCall.Entered(ObjectProber.Heap(input.Objects, input.Arguments, input.Texts));
@@ -60,6 +64,7 @@ internal static class Witness
     private static string Value(ProgramKind kind, string text) => kind.Shape switch
     {
         ProgramShape.Bool => text == "true" ? ".num (.i32 1)" : ".num (.i32 0)",
+        ProgramShape.BigInteger => $".big ({text})",
         _ when kind.IsInteger => $".num (.{(kind.IsWide ? "i64" : "i32")} ({text}))",
         _ => text[0] == '#' ? $".ref (some {text[1..]})" : ".ref none",
     };

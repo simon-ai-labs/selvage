@@ -51,7 +51,7 @@ public sealed class SmallRangesTests
     public void AMethodOfDotNetThatUsesTheHeapIsNoSmallRange()
     {
         ProgramImage Calls(ExternalKind kind) => new(1, [], [new ProgramExternal(2, kind, [], null, "N")], [], [], [], []);
-        ExternalKind[] free = [ExternalKind.ObjectInit, ExternalKind.DelegateNew, ExternalKind.DelegateInvoke, ExternalKind.Opaque];
+        ExternalKind[] free = [ExternalKind.ObjectInit, ExternalKind.DelegateNew, ExternalKind.DelegateInvoke, ExternalKind.Opaque, ExternalKind.BigInteger];
         foreach (var kind in Enum.GetValues<ExternalKind>())
         {
             Assert.AreEqual(free.Contains(kind), SmallRanges.IsFree(Calls(kind)), kind.ToString());

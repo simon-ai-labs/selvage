@@ -14,14 +14,17 @@ public static class ProgramText
         sb.Append("namespace Extracted\nopen Selvage.Program\n\n");
         // Regenerating the hull during reuse and release binds the BCL binaries used for the runtime checks.
         if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ComparerNew
-            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual) || image.Optionals.Count > 0 || image.HasTexts)
+            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual) || image.Optionals.Count > 0 || image.HasTexts || image.Statics.Any(s => s.Empty is not null))
         {
             foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
             {
-                using var stream = File.OpenRead(library.Location);
-                var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
-                sb.Append("-- ").Append(library.FullName).Append(" SHA-256 ").Append(digest).Append('\n');
+                Library(sb, library);
             }
+        }
+
+        if (image.Externals.Any(e => e.Kind == ExternalKind.BigInteger))
+        {
+            Library(sb, typeof(System.Numerics.BigInteger).Assembly);
         }
 
         sb.Append("/-- The method in the assembly, as the inspector names it. -/\n");
@@ -46,13 +49,14 @@ public static class ProgramText
             ExternalKind.SequenceEqual => ".sequenceEqual",
             ExternalKind.Join => $".join {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             ExternalKind.Character => $".character {e.Index.ToString(CultureInfo.InvariantCulture)}",
+            ExternalKind.BigInteger => $".big ({e.Operation})",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
         }})");
         Table(sb, "fields", image.Fields, f => f.Name, f => $"⟨{Token(f.Token)}, {Token(f.Owner)}, {Kind(f.Kind)}⟩");
         Table(sb, "classes", image.Classes, c => c.Name, c => $"⟨{Token(c.Token)}, [{string.Join(", ", c.Bases.Select(Token))}], {Flag(c.IsSealed)}⟩");
         Table(sb, "overrides", image.Overrides, _ => null, o => $"({Token(o.Class)}, {Token(o.Method)}, {Token(o.Target)})");
-        Table(sb, "statics", image.Statics, s => s.Name, s => $"({Token(s.Token)}, {(s.Method == 0 ? ".instance " + Token(s.Class) : $".cache {Token(s.Method)} {Flag(s.Bound)}")})");
+        Table(sb, "statics", image.Statics, s => s.Name, s => $"({Token(s.Token)}, {(s.Empty is { } entry ? $".emptyArray ({Kind(entry)})" : s.Method == 0 ? ".instance " + Token(s.Class) : $".cache {Token(s.Method)} {Flag(s.Bound)}")})");
         if (image.Optionals.Count > 0)
         {
             sb.Append("  optionals := [").Append(string.Join(", ", image.Optionals.Select(Token))).Append("]\n");
@@ -79,6 +83,11 @@ public static class ProgramText
             sb.Append("  literals := ").Append(Texts(image.Texts.Concat(image.RuleTexts))).Append('\n');
         }
 
+        if (image.Entries.Count > 0)
+        {
+            sb.Append("  entries := [").Append(string.Join(", ", image.Entries.OrderBy(e => e.Key).Select(e => $"({Token(e.Key)}, {Kind(e.Value)})"))).Append("]\n");
+        }
+
         sb.Append("\nend Extracted\n");
         return sb.ToString();
     }
@@ -87,6 +96,13 @@ public static class ProgramText
     public static string Texts(IEnumerable<KeyValuePair<long, string>> texts)
         => "[" + string.Join(",\n    ", texts.Distinct().OrderBy(t => unchecked((ulong)t.Key)).ThenBy(t => t.Value, StringComparer.Ordinal)
             .Select(t => $"(0x{t.Key.ToString("X16", CultureInfo.InvariantCulture)}, [{string.Join(", ", t.Value.Select(c => ((int)c).ToString(CultureInfo.InvariantCulture)))}])")) + "]";
+
+    private static void Library(StringBuilder sb, System.Reflection.Assembly library)
+    {
+        using var stream = File.OpenRead(library.Location);
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
+        sb.Append("-- ").Append(library.FullName).Append(" SHA-256 ").Append(digest).Append('\n');
+    }
 
     /// <summary>One entry per line, after a comment with its name in the assembly.</summary>
     private static void Table<T>(StringBuilder sb, string field, IReadOnlyList<T> entries, Func<T, string?> name, Func<T, string> text)
@@ -122,6 +138,7 @@ public static class ProgramText
         ProgramShape.Reference => kind.Class == 0 ? ".ref none" : $".ref (some {Token(kind.Class)})",
         ProgramShape.Array => $".array ({Kind(kind.Element)})",
         ProgramShape.List => $".list ({Kind(kind.Element)})",
+        ProgramShape.BigInteger => ".big",
         _ => ".other",
     };
 

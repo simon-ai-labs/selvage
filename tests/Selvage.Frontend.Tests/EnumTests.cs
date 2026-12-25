@@ -51,7 +51,7 @@ public sealed class EnumTests
     [TestMethod]
     [DataRow("public static bool M(char c) { Spec.Ensures((bool r) => r); return true; }", "parameter type char is outside the profile")]
     [DataRow("public static bool M(System.DayOfWeek d) { Spec.Ensures((bool r) => r); return true; }", "parameter type System.DayOfWeek is an enum of .NET itself; only enums of the same assembly and of the DLLs delivered with it are in the profile")]
-    [DataRow("public static bool M(decimal d) { Spec.Ensures((bool r) => r); return true; }", "parameter type decimal is outside the profile (bool, an integer type, enum)")]
+    [DataRow("public static bool M(decimal d) { Spec.Ensures((bool r) => r); return true; }", "parameter type decimal is outside the profile (bool, an integer type, BigInteger, enum)")]
     public void OtherTypesAreRefusedWithTheirReason(string member, string reason)
     {
         var result = Bind("[Verify] " + member);

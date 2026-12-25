@@ -110,17 +110,19 @@ structure Env where
 def Value.int : Value → Int
   | .num (.i32 b) => b.toInt
   | .num (.i64 b) => b.toInt
+  | .big n => n
   | _ => 0
 
 def Value.address : Value → Option Nat
   | .ref r => r
   | _ => none
 
-/-- The value of a field. For a token that is no field: 1 if the object is of this class, otherwise 0 (`isinst`). -/
+/-- The value of a field, or the entry of an array at a step of a place. For a token that is no field: 1 if the object is of this class, otherwise 0 (`isinst`). -/
 def Env.slot (E : Env) (r : Option Nat) (f : Nat) : Value :=
   match r with
   | some a => match E.world.heap[a]? with
     | some (.inst _ types fields) => if (E.image.field f).isSome then fields f else .num (.i32 (if types.contains f then 1 else 0))
+    | some (.items false _ items) => ((entryOf f).bind (items[·]?)).getD (.code 0)
     | _ => .code 0
   | none => .code 0
 
@@ -242,6 +244,8 @@ def Term.mkEq (a b : Term) : Term :=
 
 def Term.mkLt : Term → Term → Term
   | .lit m, .lit n => if m < n then .tt else .ff
+  -- `cgt.un` against zero, with which C# ends every exception filter.
+  | .lit 0, .flag p => p
   | a, b => .lt a b
 
 def Term.mkLe : Term → Term → Term
@@ -445,6 +449,7 @@ open Classical in
 @[simp] theorem prop_mkLt (a b : Term) : E.prop (a.mkLt b) ↔ E.int a < E.int b := by
   unfold Term.mkLt; split
   · split <;> simp_all [Env.int, Env.prop]
+  · rename_i p; by_cases h : E.prop p <;> simp [h, Env.int]
   · simp [Env.prop]
 @[simp] theorem prop_mkLe (a b : Term) : E.prop (a.mkLe b) ↔ E.int a ≤ E.int b := by
   unfold Term.mkLe; split

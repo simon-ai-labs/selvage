@@ -39,7 +39,7 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
         }
 
         var values = bound.Target.IsScalar ? Witness.Values(bound, examples ?? [], image, methodToken, enums) : null;
-        if (bound.Throws.Count == 0 && source.Loops.Count == 0 && bound.Target.IsScalar && source.AutoProof is { } proof && Cil(bound.Target) && CilExtractor.Extract(image, methodToken).Extraction is { Decoding.Method: { } method } single
+        if (bound.Throws.Count == 0 && source.Loops.Count == 0 && bound.Target.IsScalar && source.AutoProof is { } proof && !bound.HasBigInteger && Cil(bound.Target) && CilExtractor.Extract(image, methodToken).Extraction is { Decoding.Method: { } method } single
             && CilPaths.Invalid(method, bound.Target.Parameters.Select(RunDecisions.Width).ToList(), RunDecisions.Width(bound.Target.Returns)) is null)
         {
             return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble, Witness.Scalar(bound, values)), proof.Strategy, null, null);
@@ -129,7 +129,9 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
     private static bool Fits(IrSlot slot, ProgramKind kind) => slot.Scalar switch
     {
         IrType.Bool => kind.Shape == ProgramShape.Bool,
-        null => RunDecisions.Fits(slot.Element is not null, slot.IsList, kind.Shape, kind.Class) && (slot.Element is not { } element || Fits(element, kind.Element)),
+        IrType.BigInteger => kind.Shape == ProgramShape.BigInteger,
+        null => RunDecisions.Fits(slot.Element is not null, slot.IsList, kind.Shape, kind.Class) && (slot.Element is not { } element
+            || (!slot.IsList && element.Number is { } entry ? RunDecisions.Fits(IrArray.Stored(entry), kind.Entries) : Fits(element, kind.Element))),
         _ => slot.Number is { } number && RunDecisions.Fits(number, kind.Shape),
     };
 }

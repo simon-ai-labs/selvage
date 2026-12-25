@@ -176,6 +176,31 @@ public sealed class ProgramModelTests
             public static int CatchNested(int a, int b) { int x = 0; try { try { x = Div(a, b); } catch (OverflowException) { x = 5; throw; } finally { x = unchecked(x * 3 + 1); } } catch (ArithmeticException) { x = unchecked(x + 1000); } return x; }
             public static int CatchThenThrow(int a) { int x = 0; try { try { x = checked(a + 1); } catch (OverflowException) { x = 9; throw new InvalidOperationException(); } } catch (InvalidOperationException) { x++; } return x; }
             public static int CatchLoop(int a) { int n = 0; for (int i = 0; i < 4; i++) { try { if (i == 2) continue; if (i == a) break; n = checked(n + a); } catch (OverflowException) { n = -1; } finally { n = unchecked(n + 10); } } return n; }
+            public static int WhenType(int a, int b) { try { return Div(a, b); } catch (Exception e) when (e is DivideByZeroException or FormatException) { return -1; } }
+            public static int WhenValue(int a, int b) { try { return Div(a, b); } catch (ArithmeticException) when (a > 2) { return -1; } }
+            public static int WhenAny(int a, int b) { try { return Div(a, b); } catch when (b == 0 && a != 3) { return -1; } }
+            public static int WhenNot(int a, int b, bool c) { try { return Div(a, b); } catch (Exception e) when (e is not (ArgumentException or OverflowException) && c) { return -1; } }
+            public static int WhenOrder(int a, int b) { try { return Div(a, b); } catch (Exception) when (a == 3) { return -1; } catch (ArithmeticException e) when (a > 5 || e is OverflowException) { return -2; } catch (OverflowException) { return -3; } catch (Exception) when (a < 0) { return -4; } }
+            public static int WhenThrown(int a) { try { if (a > 3) throw new ArgumentOutOfRangeException(nameof(a)); if (a < 0) throw new InvalidOperationException("less"); if (a == 2) throw new FormatException(); return a; } catch (ArgumentException e) when (e is ArgumentNullException || a == 7) { return 50; } catch (Exception) when (a != 100 && a > 1) { return 60; } }
+            public static int WhenOwn(int a, int b) { try { return Div(a, b); } catch (Exception e) when (e is Oops) { return -1; } catch (SystemException e) when (e is ArithmeticException == a > 5) { return -2; } }
+            public static int WhenRaises(int a, int b) { try { return Div(a, b); } catch (OverflowException) when (checked(a + b) > 5) { return -1; } catch (Exception) when (100 / b < 9) { return -2; } catch (DivideByZeroException) when (unchecked((byte)a) == 0) { return -3; } }
+            static int Raises(int a, int b) { if (a < 0) throw new FormatException(); return checked(a + b); }
+            public static int WhenRaisesOther(int a, int b) { try { return Raises(a, b); } catch (Exception) when (100 / (b - 7) > 3 || checked(b + 5) < 0) { return -1; } catch (OverflowException) when (a / (b - 7) == 2) { return -2; } }
+            public static int WhenRaisesCaught(int a, int b) { try { return WhenRaisesOther(a, b); } catch (FormatException) { return -3; } catch (DivideByZeroException) { return -4; } catch (OverflowException) { return -5; } }
+            public static int WhenRaisesNested(int a, int b) { int x = 1; try { try { x = Raises(a, b); } catch (FormatException) when (1 / (b - 7) == 3) { x = 5; } finally { x = unchecked(x * 3); } } catch (DivideByZeroException) { return -6; } catch (Exception e) when (e is FormatException && checked(a - 5) < 0) { return x; } return x; }
+            public static int WhenSwitch(int a, int b) { try { return Div(a, b); } catch (Exception) when (a switch { 0 => true, 1 => false, 2 => b > 0, 3 => true, _ => a > 100 }) { return -1; } }
+            public static int WhenRange(int a, long b) { try { return checked((int)b + a); } catch (Exception e) when (a is > -2 and < 50 or int.MinValue) { return -1; } }
+            public static int WhenLocal(int a, int b) { int x = 1; try { x = 2; Div(a, b); x = 3; Div(b, a); x = 4; Div(a, 0); return 0; } catch (Exception) when (x >= 3) { return x; } }
+            public static int WhenFinally(int a, int b) { int x = 1, y = 0; try { x = 2; try { x = a; return Div(a, b); } finally { y = unchecked(x * 3); } } catch (ArithmeticException) when (x > 1) { return unchecked(x + y); } finally { y++; } }
+            public static int WhenFinallyThrows(int a, int b) { int x = 1; try { try { x = Div(a, b); } finally { x = 5; if (a > 2) throw new ArgumentException("late"); } } catch (Exception e) when (e is ArgumentException) { return -1; } catch (Exception e) when (e is OverflowException) { return -2; } return x; }
+            static int Late(int a, int b) { try { return Div(a, b); } finally { if (a > 2) throw new ArgumentException("late"); } }
+            public static int WhenCalled(int a, int b) { int n = 0; try { n = 1; return Late(a, b); } catch (Exception e) when (n == 1 && e is ArgumentException) { return -1; } catch when (a < 0) { return -2; } }
+            public static int WhenNested(int a, int b) { int x = 0; try { try { x = Div(a, b); } catch (OverflowException) when (a > 5) { x = 5; throw; } catch (DivideByZeroException) when (a > 0) { x = 6; throw new InvalidOperationException(); } finally { x = unchecked(x * 3 + 1); } } catch (Exception e) when (e is ArithmeticException && b < 100) { x = unchecked(x + 1000); } catch (InvalidOperationException) when (a < 7) { x = unchecked(x + 2000); } return x; }
+            public static int WhenHandlerThrows(int a, int b) { try { try { return Div(a, b); } catch (Exception) when (a > 0) { return Div(b, a); } } catch (OverflowException) when (a < 7) { return -9; } }
+            public static int WhenInHandler(int a, int b) { int x = 0; try { x = Div(a, b); } catch (ArithmeticException) { try { x = Div(b, a); } catch (Exception) when (a > 1 || b == 0) { x = -1; } } return x; }
+            public static int WhenRetried(int a) { int n = 0; for (int i = 0; i < 4; i++) { try { n = checked(n + a); } catch (OverflowException) when (i < 3) { n = i; } } return n; }
+            public static int WhenHeap(int a, bool b) { var c = new Cell(a, null); try { c.Add(5); c.B = 7; c.Add(int.MaxValue); } catch (Exception e) when (e is OverflowException && b) { return unchecked(c.A + (int)c.B); } return c.A; }
+            public static int WhenNull(int a, bool b) { Cell c = a > 3 ? null : new Cell(a, null); string s = b ? "x" : null; try { return c.Add(int.MaxValue).A; } catch (Exception) when (c == null && s != null) { return -1; } catch (NullReferenceException) when (s is null) { return -2; } }
             public static int FinallyReturn(int a) { var c = new Cell(a, null); int r = FinallyReturn(c); return unchecked(r + c.A); }
             static int FinallyReturn(Cell c) { try { if (c.A > 5) return c.A; c.A = 3; } finally { c.A = unchecked(c.A + 1); } return 9; }
             public static int FinallyThrows(int a) { int x = 0; try { x = checked(a + 1); } finally { x = 7 / a; } return x; }
@@ -246,7 +271,7 @@ public sealed class ProgramModelTests
     private static byte[] Compile(string source, OptimizationLevel optimization)
     {
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "System.Linq.dll" or "System.Threading.dll").Select(p => MetadataReference.CreateFromFile(p));
+            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "System.Linq.dll" or "System.Threading.dll" or "System.Runtime.Numerics.dll").Select(p => MetadataReference.CreateFromFile(p));
         using var image = new MemoryStream();
         var result = CSharpCompilation.Create("Model" + optimization, [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization)).Emit(image);
@@ -268,6 +293,7 @@ public sealed class ProgramModelTests
     private static string Lean(object value) => value switch
     {
         bool b => b ? ".num (.i32 1)" : ".num (.i32 0)",
+        BigInteger n => $".big ({n.ToString(CultureInfo.InvariantCulture)})",
         long l => $".num (.i64 (BitVec.ofInt 64 ({l.ToString(CultureInfo.InvariantCulture)})))",
         _ => $".num (.i32 (BitVec.ofInt 32 ({Convert.ToInt64(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)})))",
     };
@@ -315,12 +341,13 @@ public sealed class ProgramModelTests
 
         def Selvage.Program.Exn.label (e : Exn) : String := ((toString (repr e)).splitOn ".").getLast!
 
-        /-- The static fields before the first use of a lambda: no delegate yet, the one object of its class, and those of readonly fields. -/
+        /-- The static fields before the first use of a lambda: no delegate yet, the one object of its class, those of readonly fields, and what `Array.Empty` returns. -/
         def startWorld (i : Image) : World := i.statics.foldl (fun w s => match s.2 with
           | .instance c => match i.cls c with
             | some k => ⟨w.heap ++ [i.blank k], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t, .base⟩
             -- An object of which nothing is known.
             | none => ⟨w.heap ++ [.inst none [] fun _ => .ref none], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t, .base⟩
+          | .emptyArray k => ⟨w.heap ++ [.array k []], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t, .base⟩
           | _ => w) ⟨[], fun _ => .ref none, .base⟩
 
         def outcome (p : Program) (args : List Value) : String := match enter p p.image.entry args with
@@ -329,6 +356,7 @@ public sealed class ProgramModelTests
             | .returned none _ => "void"
             | .returned (some (.num (.i32 b))) _ => toString b.toInt
             | .returned (some (.num (.i64 b))) _ => toString b.toInt
+            | .returned (some (.big n)) _ => toString n
             | .returned _ _ => "reference"
             | .threw e _ => s!"threw {e.label}"
             | .stuck => "stuck"
@@ -365,6 +393,9 @@ public sealed class ProgramModelTests
         await AgreeAsync(lean.ToString(), expected);
         Assert.Contains(l => l.Contains(": threw ", StringComparison.Ordinal), expected);
         Assert.Contains(l => l.StartsWith('G') && !l.Contains(": threw ", StringComparison.Ordinal), expected);
+        // The filter raises a DivideByZeroException, and the FormatException it was asked about goes on.
+        Assert.Contains("WhenRaisesOther: threw format", expected);
+        Assert.Contains("WhenRaisesCaught: -3", expected);
     }
 
     /// <summary>
@@ -707,6 +738,132 @@ public sealed class ProgramModelTests
         }
     }
 
+    private const string NewArrayMethods = """
+        using System; using System.Linq; using System.Collections.Generic;
+        public enum Tone { Low, Mid = 5, High = -3 }
+        public enum Small : byte { None, Some = 200 }
+        public enum Wide : long { A, B = 5000000000 }
+        public class Cell { public int A; public Cell[] Below; public string[] Names; public virtual int Kind() => 10; }
+        public class Sub : Cell { public override int Kind() => 20; }
+        public sealed class Last : Sub { }
+        public static class T
+        {
+            static int Fault(int a) => throw new InvalidOperationException();
+            static bool Alike(int a, int b) => a == b;
+            static int[] Row(int a, int b) => new[] { a, b };
+            public static long OfSbyte(long v) { var x = new sbyte[3]; x[1] = unchecked((sbyte)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfByte(long v) { var x = new byte[3]; x[1] = unchecked((byte)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfShort(long v) { var x = new short[3]; x[1] = unchecked((short)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfUshort(long v) { var x = new ushort[3]; x[1] = unchecked((ushort)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfChar(long v) { var x = new char[3]; x[1] = unchecked((char)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfInt(long v) { var x = new int[3]; x[1] = unchecked((int)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfUint(long v) { var x = new uint[3]; x[1] = unchecked((uint)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfLong(long v) { var x = new long[3]; x[1] = unchecked((long)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfUlong(long v) { var x = new ulong[3]; x[1] = unchecked((ulong)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfTone(long v) { var x = new Tone[3]; x[1] = unchecked((Tone)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfSmall(long v) { var x = new Small[3]; x[1] = unchecked((Small)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfWide(long v) { var x = new Wide[3]; x[1] = unchecked((Wide)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static bool OfBool(bool a, bool b) { var x = new[] { a, false, b }; x[1] = !a; return x[0] ? x[2] : x[1] != b; }
+            public static int Zeros(int a) { var x = new[] { 0, a, 2 }; return unchecked(x[0] * 100 + x[1] * 10 + x[2]); }
+            public static int Length(int a) => unchecked(new int[3].Length + a + new long[0].Length);
+            public static int Negative(bool a) => new int[a ? 2 : -1].Length;
+            public static int Store(int i, int v) { var x = new int[3]; x[i] = v; return unchecked(x[0] + 10 * x[1] + 100 * x[2]); }
+            public static int Load(int i) { var x = new[] { 4, 5 }; return x[i]; }
+            public static int NullStore(int v) { int[] x = null; x[v] = v; return 1; }
+            public static int NullLength(int v) { Cell[] x = null; return x.Length; }
+            public static int SecondThrows(int a, int b) { var x = new[] { a, checked(a + b) }; return x[1]; }
+            public static int ValueBeforeIndex(int i) { var x = new int[2]; x[i] = Fault(i); return x[0]; }
+            public static int ValueBeforeNull(int i) { int[] x = null; x[i] = Fault(i); return 1; }
+            public static int Written(int a) { var x = new int[2]; try { x[0] = a; x[a] = 3; x[1] = checked(a + 5); } catch (IndexOutOfRangeException) { return unchecked(x[0] + 1); } return x[1]; }
+            public static int Virtual(bool a) { var x = new Cell[2]; x[0] = new Sub(); x[1] = a ? x[0] : new Cell(); return x[1].Kind(); }
+            public static int Missing(int i) { var x = new Cell[2]; x[1] = new Last(); x[0] = null; return x[i] == null ? 1 : x[i] is Last ? 2 : 3; }
+            public static bool Alias(bool a) { var x = new Cell[1]; var y = a ? x : new Cell[1]; y[0] = new Cell(); return x[0] == null; }
+            public static int Nested(int a) { var c = new Cell { Below = new[] { new Cell { A = a }, null } }; c.Below[1] = c; return unchecked(c.Below[1].Below[0].A + c.Below.Length); }
+            public static int Called(int a, int b) { var x = Row(a, b); var y = Row(b, a); x[0] = 7; return unchecked(x[0] + x[1] - y[0]); }
+            public static bool Texts(bool a) { var x = new[] { a ? "a" : null, "b" }; return x[0] == "a" ? x[1] == "b" : x[0] == null; }
+            public static bool TextStored(bool a) { var c = new Cell { Names = new string[2] }; c.Names[a ? 1 : 0] = "n"; return c.Names[1] == "n" && c.Names[0] == null; }
+            static bool Same(object x, object y) => x == y;
+            public static bool TextsAreOne(bool a) { var x = new[] { "a" }; var y = a ? x : new[] { "a" }; return ReferenceEquals(x, y); }
+            public static bool TextsHandedOn(bool a) { var x = new[] { "a" }; return Same(x, a ? x : new[] { "a" }); }
+            public static bool SameEmpty(bool a) => (object)Array.Empty<int>() == (object)(a ? Array.Empty<int>() : new int[0]);
+            public static bool OtherEmpty(bool a) => (object)Array.Empty<int>() == (object)Array.Empty<long>();
+            public static int EmptyText(bool a) { var x = a ? Array.Empty<string>() : new string[1]; return x == null ? -1 : x.Length; }
+            public static int EmptyLoad(int i) => Array.Empty<long>().Length + (Array.Empty<long>()[i] > 3 ? 1 : 0);
+            // Reverse copies the entries when it is read, not when it is called.
+            public static bool LazyReverse(int a) { var x = new[] { a, 2 }; var y = new[] { 1, 2 }; var z = Enumerable.Reverse(x); x[0] = 1; return Enumerable.SequenceEqual(z, Enumerable.Reverse(y)); }
+            public static bool Compared(bool a, int b) => Enumerable.SequenceEqual(new[] { b, a ? 2 : 3 }, new[] { b, 2 }, EqualityComparer<int>.Create(Alike));
+            // The comparer sees references: .NET shares the literal, and the model says nothing.
+            public static bool TextsCompared(bool a) => Enumerable.SequenceEqual(new[] { "a" }, new[] { "a" }, EqualityComparer<object>.Create((x, y) => ReferenceEquals(x, y)));
+            // The comparer stores into an array it has not read yet.
+            public static bool StoringComparer(bool a) { var x = new[] { 1, 2 }; var y = new[] { 1, 2 }; return Enumerable.SequenceEqual(x, y, EqualityComparer<int>.Create((p, q) => { if (a) x[1] = 3; return p == q; })); }
+            // Entries of a class derived from that of the variable: the runtime refuses the store.
+            public static int WrongClass(bool a) { Cell[] x = new Sub[1]; x[0] = a ? new Sub() : new Cell(); return 1; }
+        }
+        """;
+
+    /// <summary>
+    /// New arrays (ADR-29): every width of an entry with the ends of its range, a length below zero, an index before and beyond, the order of value, null and index, an entry
+    /// of a derived class, <c>Array.Empty</c>, and what is read later than it is written.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task NewArraysBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+    {
+        var image = Compile(NewArrayMethods, optimization);
+        var lean = new StringBuilder(Prelude);
+        var expected = new List<string>();
+        foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: Selvage.Frontend.Ir.IrText.Number);
+            Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
+            var inputs = Inputs(method).ToList();
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval report \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(Lean)) + "]"))}]\nend {method.Name}\n\n");
+            // Where the model says nothing, nothing is proven: what the runtime does there stands in the table.
+            expected.AddRange(inputs.Select(i => $"{method.Name}: {Run(method, i)}").Select(l => l is "WrongClass: threw other" or "TextsCompared: 1" or "StoringComparer: 0" ? method.Name + ": stuck" : l));
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+        foreach (var line in new[]
+        {
+            "Negative: threw overflow", "Store: threw indexOutOfRange", "NullStore: threw nullReference", "SecondThrows: threw overflow", "ValueBeforeIndex: threw invalidOperation", "ValueBeforeNull: threw invalidOperation",
+            "Virtual: 20", "SameEmpty: 1", "SameEmpty: 0", "TextsAreOne: 1", "TextsAreOne: 0", "TextsHandedOn: 1", "TextsHandedOn: 0", "OtherEmpty: 0", "EmptyText: 0", "LazyReverse: 1", "Compared: 1", "WrongClass: 1", "WrongClass: stuck", "TextsCompared: stuck", "StoringComparer: 1", "StoringComparer: stuck",
+        })
+        {
+            Assert.Contains(line, expected, line);
+        }
+    }
+
+    /// <summary>
+    /// The facts about arrays the kinds of the model rest on (ECMA-335 I.8.7.1): an <c>int[]</c> can be a <c>uint[]</c> and one of an enum, a <c>byte[]</c> no <c>bool[]</c> and a
+    /// <c>ushort[]</c> no <c>char[]</c>, an array of a class one of a class derived from it, and <c>Array.Empty</c> returns one object for each type.
+    /// </summary>
+    [TestMethod]
+    public void TheRuntimeTreatsTheseArraysAsOneAnother()
+    {
+        foreach (var (made, others) in new (Array, Type[])[]
+        {
+            (new int[1], [typeof(uint[]), typeof(DayOfWeek[])]), (new long[1], [typeof(ulong[])]), (new sbyte[1], [typeof(byte[])]), (new short[1], [typeof(ushort[])]), (new string[1], [typeof(object[])]),
+        })
+        {
+            foreach (var other in others)
+            {
+                Assert.IsTrue(other.IsInstanceOfType(made), $"{made.GetType()} as {other}");
+            }
+        }
+
+        Assert.IsFalse(typeof(bool[]).IsInstanceOfType(new byte[1]));
+        Assert.IsFalse(typeof(bool[]).IsInstanceOfType(new sbyte[1]));
+        Assert.IsFalse(typeof(char[]).IsInstanceOfType(new ushort[1]));
+        Assert.IsFalse(typeof(char[]).IsInstanceOfType(new short[1]));
+        Assert.IsFalse(typeof(byte[]).IsInstanceOfType(new bool[1]));
+        Assert.IsFalse(typeof(ushort[]).IsInstanceOfType(new char[1]));
+        Assert.IsFalse(typeof(int[]).IsInstanceOfType(new long[1]));
+        Assert.AreSame(Array.Empty<Version>(), Array.Empty<Version>());
+        Assert.AreNotSame(Array.Empty<int>(), new int[0]);
+        Assert.AreNotSame((object)Array.Empty<int>(), Array.Empty<uint>());
+    }
+
     private const string ListMethods = """
         using System.Collections.Generic; using System.Linq;
         public enum Tone { Low, Mid = 5, High = -3 }
@@ -756,6 +913,126 @@ public sealed class ProgramModelTests
         Assert.Contains("SequenceThrows: threw nullReference", expected);
         Assert.Contains("At: threw nullReference", expected);
         Assert.Contains("At: threw argumentOutOfRange", expected);
+    }
+
+    /// <summary>
+    /// What ADR-37 rests on: the runtime runs a filter before the <c>finally</c> further in, and again if that <c>finally</c> ends in an exception. The extractor refuses both methods;
+    /// the model, which runs the filter once and afterwards, would return something else.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public void TheRuntimeRunsAFilterBeforeTheFinallyAndTwice(OptimizationLevel optimization)
+    {
+        var image = Compile("""
+            using System;
+            public static class T
+            {
+                public static int Before(int a) { int x = 1; try { try { throw new ArgumentException(); } finally { x = 2; } } catch (Exception) when (x == 1) { return x; } }
+                public static int Twice(int a) { int n = 0; try { try { throw new ArgumentException(); } finally { if (a > 0) throw new InvalidOperationException(); } } catch (Exception) when (++n > 0) { return n; } }
+            }
+            """, optimization);
+        var type = Assembly.Load(image).GetType("T")!;
+        Assert.AreEqual(2, type.GetMethod("Before")!.Invoke(null, [1]), "The filter still saw 1, the handler sees 2.");
+        Assert.AreEqual(1, type.GetMethod("Twice")!.Invoke(null, [0]));
+        Assert.AreEqual(2, type.GetMethod("Twice")!.Invoke(null, [1]), "Once for each exception.");
+        StringAssert.Contains(ProgramExtractor.Extract(image, type.GetMethod("Before")!.MetadataToken, []).Unsupported, "reads a variable that a finally inside of the try changes");
+        StringAssert.Contains(ProgramExtractor.Extract(image, type.GetMethod("Twice")!.MetadataToken, []).Unsupported, "stores to a variable that is read elsewhere");
+    }
+
+    private const string BigIntegerMethods = """
+        using System; using System.Numerics;
+        public class Cell { public BigInteger N; public long L; public Cell() { } public Cell(BigInteger n) { N = n; } public BigInteger Twice => N + N; }
+        public static class T
+        {
+            static BigInteger Square(BigInteger x) => x * x;
+            static void Wipe(Cell c) { c.N = default; }
+            static BigInteger Clear(BigInteger x) { x = default; return x; }
+            public static BigInteger Zero() => BigInteger.Zero;
+            public static BigInteger One() => BigInteger.One;
+            public static BigInteger Nothing() => default;
+            public static BigInteger Made() => new BigInteger();
+            public static BigInteger Distant() => 5000000000L * (BigInteger)int.MinValue;
+            public static BigInteger Same(BigInteger a) => a;
+            public static BigInteger Negative(BigInteger a) => -a;
+            public static bool IsZero(BigInteger a) => a.IsZero;
+            public static bool IsOne(BigInteger a) => a.IsOne;
+            public static bool IsZeroOfLocal(BigInteger a) { var b = a - 1; return b.IsZero; }
+            public static bool IsOneOfField(BigInteger a) => new Cell(a).N.IsOne;
+            public static bool IsZeroOfProperty(BigInteger a) => new Cell(a).Twice.IsZero;
+            public static int ToInt(BigInteger a) => (int)a;
+            public static int ToIntUnchecked(BigInteger a) => unchecked((int)a);
+            public static long ToLong(BigInteger a) => (long)a;
+            public static long ToLongUnchecked(BigInteger a) => unchecked((long)a);
+            public static int ToIntOrLess(BigInteger a) { try { return (int)a; } catch (OverflowException) { return -1; } }
+            public static long ToLongThroughInt(BigInteger a) => (int)a;
+            public static BigInteger FromInt(int a) => a;
+            public static BigInteger FromLong(long a) => a;
+            public static BigInteger Reset(BigInteger a) { var b = a; a = default; return a - b; }
+            public static BigInteger ResetLocal(BigInteger a) { var b = a; b = default; return b - a; }
+            public static BigInteger ResetField(BigInteger a) { var c = new Cell(a); Wipe(c); return c.N - a; }
+            public static BigInteger ResetArgument(BigInteger a) => Clear(a) - a;
+            public static bool FreshField() => new Cell().N.IsZero;
+            public static BigInteger Count(BigInteger a) { var c = new Cell(a); c.N += 7; c.N -= 9L; c.N *= c.N; return c.N; }
+            public static BigInteger Mapped(BigInteger a) { Func<BigInteger, BigInteger> f = x => x * 3 - 1; return f(a); }
+            public static BigInteger Magnitude(BigInteger a) => a < 0 ? -a : a;
+            public static BigInteger Add(BigInteger a, BigInteger b) => a + b;
+            public static BigInteger Subtract(BigInteger a, BigInteger b) => a - b;
+            public static BigInteger Multiply(BigInteger a, BigInteger b) => a * b;
+            public static BigInteger Deep(BigInteger a, BigInteger b) => Square(Square(a - b)) * a;
+            public static bool Eq(BigInteger a, BigInteger b) => a == b;
+            public static bool Ne(BigInteger a, BigInteger b) => a != b;
+            public static bool Lt(BigInteger a, BigInteger b) => a < b;
+            public static bool Le(BigInteger a, BigInteger b) => a <= b;
+            public static bool Gt(BigInteger a, BigInteger b) => a > b;
+            public static bool Ge(BigInteger a, BigInteger b) => a >= b;
+            public static bool EqLong(BigInteger a, long b) => a == b;
+            public static bool NeLong(BigInteger a, long b) => a != b;
+            public static bool LtLong(BigInteger a, long b) => a < b;
+            public static bool LeLong(BigInteger a, long b) => a <= b;
+            public static bool GtLong(BigInteger a, long b) => a > b;
+            public static bool GeLong(BigInteger a, long b) => a >= b;
+            public static bool LongEq(long a, BigInteger b) => a == b;
+            public static bool LongNe(long a, BigInteger b) => a != b;
+            public static bool LongLt(long a, BigInteger b) => a < b;
+            public static bool LongLe(long a, BigInteger b) => a <= b;
+            public static bool LongGt(long a, BigInteger b) => a > b;
+            public static bool LongGe(long a, BigInteger b) => a >= b;
+            public static BigInteger Larger(BigInteger a, BigInteger b, bool c) => c ? default : a > b ? a : b;
+        }
+        """;
+
+    /// <summary>
+    /// <c>BigInteger</c> (ADR-36): every described member on every pair of numbers around 0, 1 and the limits of <c>int</c> and <c>long</c> and beyond 64 bits.
+    /// The runtime decides whether the members are stated right, among them the operators with a <c>long</c> on either side, <c>initobj</c> on a parameter, a
+    /// local variable and a field, and the conversions back, which throw in an unchecked context as well.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task BigIntegersBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+    {
+        var far = BigInteger.One << 100;
+        BigInteger[] numbers = [0, 1, -1, 2, -7, int.MaxValue, int.MaxValue + 1L, int.MinValue, int.MinValue - 1L, long.MaxValue, long.MaxValue + BigInteger.One, long.MinValue, long.MinValue - BigInteger.One, far, -far];
+        object[] Values(Type type) => type == typeof(BigInteger) ? [.. numbers] : type == typeof(long) ? [0L, 1L, -1L, int.MinValue - 1L, long.MaxValue, long.MinValue]
+            : type == typeof(int) ? [0, 1, -1, int.MaxValue, int.MinValue] : [false, true];
+
+        var image = Compile(BigIntegerMethods, optimization);
+        var lean = new StringBuilder(Prelude);
+        var expected = new List<string>();
+        foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, []);
+            Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
+            var inputs = method.GetParameters().Aggregate((IEnumerable<object[]>)[[]], (rows, p) => rows.SelectMany(r => Values(p.ParameterType).Select(v => (object[])[.. r, v]))).ToList();
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval report \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(Lean)) + "]"))}]\nend {method.Name}\n\n");
+            expected.AddRange(inputs.Select(i => $"{method.Name}: {Run(method, i)}"));
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+        Assert.AreEqual(numbers.Count(n => n < int.MinValue || n > int.MaxValue), expected.Count(l => l == "ToIntUnchecked: threw overflow"));
+        Assert.AreEqual(numbers.Count(n => n < long.MinValue || n > long.MaxValue), expected.Count(l => l == "ToLongUnchecked: threw overflow"));
+        Assert.Contains($"Multiply: {-far * far}", expected);
     }
 
     private static async Task<List<string>> ItemsAgreeAsync(string source, OptimizationLevel optimization, ProgramShape shape)

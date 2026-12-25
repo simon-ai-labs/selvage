@@ -151,6 +151,7 @@ namespace Selvage.Frontend.Ir
                 case IrKind.Cond:
                 case IrKind.Widen:
                 case IrKind.WidenUn:
+                case IrKind.WidenBig:
                     WriteChildren(sb, e);
                     break;
             }

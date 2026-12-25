@@ -278,6 +278,10 @@ class FromData (α : Type) where
 export FromData (get)
 
 instance : FromData Nat := ⟨fun | .nat n => some n | _ => none⟩
+instance : FromData Int := ⟨fun
+  | .node ``Int.ofNat [.nat n] => some n
+  | .node ``Int.negSucc [.nat n] => some (.negSucc n)
+  | _ => none⟩
 instance {n : Nat} : FromData (BitVec n) := ⟨fun | .nat b => some (BitVec.ofNat n b) | _ => none⟩
 instance : FromData Bool := ⟨fun | .node ``Bool.true _ => some true | .node ``Bool.false _ => some false | _ => none⟩
 instance {α : Type} [FromData α] : FromData (Option α) := ⟨fun
@@ -305,6 +309,7 @@ partial def getKind : Data → Option Kind
   | .node ``Kind.ref [c] => (get c).map .ref
   | .node ``Kind.items [l, k] => return .items (← get l) (← getKind k)
   | .node ``Kind.other _ => some .other
+  | .node ``Kind.big _ => some .big
   | _ => none
 instance : FromData Kind := ⟨getKind⟩
 instance : FromData Field := ⟨fun
@@ -323,6 +328,20 @@ instance : FromData Exn := ⟨fun
       (``Exn.invalidOperation, .invalidOperation), (``Exn.notSupported, .notSupported), (``Exn.notImplemented, .notImplemented),
       (``Exn.arithmetic, .arithmetic), (``Exn.format, .format), (``Exn.indexOutOfRange, .indexOutOfRange), (``Exn.other, .other)].lookup n
   | _ => none⟩
+instance : FromData Cil.Cond := ⟨fun
+  | .node n _ => [(``Cil.Cond.eq, Cil.Cond.eq), (``Cil.Cond.ne, .ne), (``Cil.Cond.lt, .lt), (``Cil.Cond.le, .le), (``Cil.Cond.gt, .gt), (``Cil.Cond.ge, .ge)].lookup n
+  | _ => none⟩
+instance : FromData BigOp := ⟨fun
+  | .node ``BigOp.const [n] => return .const (← get n)
+  | .node ``BigOp.ofInt [w] => return .ofInt (← get w)
+  | .node ``BigOp.toInt [w] => return .toInt (← get w)
+  | .node ``BigOp.neg _ => some .neg
+  | .node ``BigOp.add _ => some .add
+  | .node ``BigOp.sub _ => some .sub
+  | .node ``BigOp.mul _ => some .mul
+  | .node ``BigOp.compare [c, l, r] => return .compare (← get c) (← get l) (← get r)
+  | .node ``BigOp.is [n] => return .is (← get n)
+  | _ => none⟩
 instance : FromData External := ⟨fun
   | .node ``External.objectInit _ => some .objectInit
   | .node ``External.delegateNew _ => some .delegateNew
@@ -338,14 +357,16 @@ instance : FromData External := ⟨fun
   | .node ``External.monitorExit _ => some .monitorExit
   | .node ``External.join [n] => return .join (← get n)
   | .node ``External.character [n] => return .character (← get n)
+  | .node ``External.big [op] => return .big (← get op)
   | .node ``External.opaque [p, r] => return .opaque (← get p) (← get r)
   | _ => none⟩
 instance : FromData Static := ⟨fun
   | .node ``Static.cache [m, b] => return .cache (← get m) (← get b)
   | .node ``Static.instance [c] => return .instance (← get c)
+  | .node ``Static.emptyArray [k] => return .emptyArray (← get k)
   | _ => none⟩
 instance : FromData Image := ⟨fun
-  | .node ``Image.mk [e, m, x, f, c, o, s, a, t, v, h, l] => return ⟨← get e, ← get m, ← get x, ← get f, ← get c, ← get o, ← get s, ← get a, ← get t, ← get v, ← get h, ← get l⟩
+  | .node ``Image.mk [e, m, x, f, c, o, s, a, t, v, h, l, n] => return ⟨← get e, ← get m, ← get x, ← get f, ← get c, ← get o, ← get s, ← get a, ← get t, ← get v, ← get h, ← get l, ← get n⟩
   | _ => none⟩
 
 instance : FromData Ty := ⟨fun
@@ -354,6 +375,7 @@ instance : FromData Ty := ⟨fun
   | .node ``Ty.int64 _ => some .int64
   | .node ``Ty.uint32 _ => some .uint32
   | .node ``Ty.uint64 _ => some .uint64
+  | .node ``Ty.big _ => some .big
   | _ => none⟩
 instance : FromData Val := ⟨fun
   | .node ``Val.bool [b] => (get b).map .bool
@@ -361,6 +383,7 @@ instance : FromData Val := ⟨fun
   | .node ``Val.int64 [b] => (get b).map .int64
   | .node ``Val.uint32 [b] => (get b).map .uint32
   | .node ``Val.uint64 [b] => (get b).map .uint64
+  | .node ``Val.big [n] => (get n).map .big
   | _ => none⟩
 instance : FromData Op1 := ⟨fun
   | .node ``Op1.not _ => some .not
@@ -380,6 +403,7 @@ partial def getExpr : Data → Option Selvage.Expr
   | .node ``Selvage.Expr.cond [c, a, b] => return .cond (← getExpr c) (← getExpr a) (← getExpr b)
   | .node ``Selvage.Expr.widen [a] => return .widen (← getExpr a)
   | .node ``Selvage.Expr.widenUn [a] => return .widenUn (← getExpr a)
+  | .node ``Selvage.Expr.widenBig [a] => return .widenBig (← getExpr a)
   | _ => none
 instance : FromData Selvage.Expr := ⟨getExpr⟩
 instance : FromData Root := ⟨fun
@@ -433,6 +457,7 @@ deriving instance ToExpr for Instr
 deriving instance ToExpr for Field
 deriving instance ToExpr for Class
 deriving instance ToExpr for Method
+deriving instance ToExpr for BigOp
 deriving instance ToExpr for External
 deriving instance ToExpr for Static
 deriving instance ToExpr for Image

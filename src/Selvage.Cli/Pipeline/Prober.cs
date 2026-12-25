@@ -104,6 +104,7 @@ public static class Prober
     private static Type ClrType(string name, Assembly assembly) => name switch
     {
         "Bool" => typeof(bool),
+        "Numerics.BigInteger" => typeof(BigInteger),
         _ when IrNumbers.Parse("System." + name) is { } number => typeof(int).Assembly.GetType(number.ClrName())!,
         _ => Enumerable.Repeat(assembly, 1).Concat(Neighbours(assembly)).Select(a => a.GetType(name.Replace('/', '+'))).FirstOrDefault(t => t is { IsEnum: true })
             ?? throw new FormatException("Unknown type " + name),
@@ -129,6 +130,11 @@ public static class Prober
         if (type == typeof(char))
         {
             return (char)ushort.Parse(text, CultureInfo.InvariantCulture);
+        }
+
+        if (type == typeof(BigInteger))
+        {
+            return BigInteger.Parse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
         }
 
         // For an integer type this reads the text and refuses a number out of range.
@@ -272,6 +278,12 @@ public static class Prober
         var small = SmallRanges.Of(rule);
         foreach (var (slot, index) in rule.Target.Declared.Select((s, i) => (s.Number, i)))
         {
+            if (rule.Target.Declared[index].Scalar == IrType.BigInteger)
+            {
+                perParameter.Add(Exact(constants).ToList());
+                continue;
+            }
+
             if (slot is not { } number)
             {
                 perParameter.Add(["false", "true"]);
@@ -353,6 +365,18 @@ public static class Prober
         return result;
     }
 
+    /// <summary>
+    /// Values of a <c>BigInteger</c>: small numbers, the limits of <c>int</c> and <c>long</c> with the first number behind them, one of more than 64 bits,
+    /// and the constants, the smallest amount first.
+    /// </summary>
+    internal static IEnumerable<string> Exact(IEnumerable<BigInteger> constants)
+    {
+        var far = BigInteger.One << 100;
+        return constants.Concat([0, 1, 2, 3, 7, 100, -1, -2, -100, int.MaxValue, int.MaxValue + BigInteger.One, int.MinValue, int.MinValue - BigInteger.One,
+            long.MaxValue, long.MaxValue + BigInteger.One, long.MinValue, long.MinValue - BigInteger.One, far, -far]).Distinct()
+            .OrderBy(BigInteger.Abs).ThenBy(v => v.Sign < 0).Select(v => v.ToString(CultureInfo.InvariantCulture));
+    }
+
     /// <summary>The constants of the contract and those of the code, each with its neighbours.</summary>
     internal static SortedSet<BigInteger> Constants(IrRule rule, IEnumerable<long> code)
     {
@@ -406,8 +430,8 @@ public static class Prober
     /// <summary>The message for an example with a value that its type does not write this way, otherwise null. A wrong number of values is reported by <see cref="Judge"/>.</summary>
     public static string? UnreadableExample(IrTarget target, IEnumerable<CatalogExample> examples)
     {
-        static bool Readable(IrSlot slot, string text) => slot.Number is not { } number ? text is "true" or "false"
-            : BigInteger.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) && n.ToString(CultureInfo.InvariantCulture) == text && number.Contains(n);
+        static bool Readable(IrSlot slot, string text) => slot.Scalar == IrType.Bool ? text is "true" or "false"
+            : BigInteger.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n) && n.ToString(CultureInfo.InvariantCulture) == text && slot.Number?.Contains(n) != false;
         return examples.Where(e => e.Args.Count == target.Parameters.Count)
             .FirstOrDefault(e => !e.Args.Zip(target.Declared).All(a => Readable(a.Second, a.First)) || (e.Expect is not null && !Readable(target.Result, e.Expect))) is { } example
                 ? $"Example ({string.Join(", ", example.Args)}){(example.Expect is null ? "" : " with the expected value " + example.Expect)} contains a value that is not one of its type (true, false or a plain number in range)."
@@ -434,9 +458,10 @@ public static class Prober
         // The model holds a number of 32 or 64 bits with a sign; the unsigned types read the same bits without one.
         static BigInteger Read(IrNumber? number, long held)
             => held < 0 && number is (IrNumber.UInt32 or IrNumber.UInt64) ? held + (BigInteger.One << number!.Value.Bits()) : held;
-        var values = parameters.Select((slot, i) => (slot.Number, Value: Read(slot.Number, unchecked((long)answer.GetValueOrDefault(i))))).ToList();
-        return values.Exists(v => v.Number is { } number ? !number.Contains(v.Value) : v.Value != 0 && v.Value != 1) ? null
-            : values.Select(v => v.Number is null ? (v.Value.IsOne ? "true" : "false") : v.Value.ToString(CultureInfo.InvariantCulture)).ToList();
+        // A BigInteger is no number of the solver; its place holds 0 then.
+        var values = parameters.Select((slot, i) => (slot.Number, IsBool: slot.Scalar == IrType.Bool, Value: Read(slot.Number, unchecked((long)answer.GetValueOrDefault(i))))).ToList();
+        return values.Exists(v => v.IsBool ? v.Value != 0 && v.Value != 1 : v.Number?.Contains(v.Value) == false) ? null
+            : values.Select(v => v.IsBool ? (v.Value.IsOne ? "true" : "false") : v.Value.ToString(CultureInfo.InvariantCulture)).ToList();
     }
 
     /// <summary>Whether an execution ends as the rule asks: in the named exception, or with a return that satisfies the postcondition.</summary>

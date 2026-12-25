@@ -102,6 +102,18 @@ Programs	Programs.Folder Programs.Levels::Home(Programs.Folder,System.Boolean)	p
 Programs	System.Boolean Programs.Levels::SameHome(System.Boolean)	proven	-	-
 Programs	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	proven	-	-
 Programs	System.Boolean Programs.Deliveries::CanTrack(System.String)	proven	-	-
+Programs	System.Int32 Programs.Retries::Price(System.Int32,System.Int32)	proven	-	-
+Programs	System.Int32 Programs.Retries::Attempt(System.Int32,System.Int32,System.Int32)	proven	-	-
+Programs	System.Boolean Programs.Ledger::Fits(System.Numerics.BigInteger,System.Numerics.BigInteger,System.Numerics.BigInteger)	proven	-	-
+Programs	System.Numerics.BigInteger Programs.Ledger::Settled(System.Int64,System.Int64,System.Boolean)	proven	-	-
+Programs	System.Int32 Programs.Ledger::Cents(System.Numerics.BigInteger)	proven	-	-
+Programs	System.Boolean Programs.Ledger::Book(System.Int64)	proven	-	-
+Programs	Programs.Route Programs.Route::Between(Programs.Way,Programs.Stop,Programs.Stop)	proven	-	-
+Programs	Programs.Route Programs.Route::Over(Programs.Way,Programs.Stop,Programs.Stop,Programs.Stop)	proven	-	-
+Programs	System.Int64[] Programs.Rows::Split(System.Int64,System.Int64)	proven	-	-
+Programs	System.Int32[] Programs.Rows::Fill(System.Int32,System.Int32)	proven	-	-
+Programs	System.String[] Programs.Rows::Label(System.String)	proven	-	-
+Programs	System.UInt32 Programs.Rows::Total(System.Byte,System.UInt32,System.Boolean)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -216,3 +228,15 @@ Refuted	Programs.Folder Programs.Levels::Home(Programs.Folder,System.Boolean)	re
 Refuted	System.Boolean Programs.Levels::SameHome(System.Boolean)	refuted	Levels.cs:65	reset = true
 Refuted	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	refuted	Weights.cs:17	goods = new, goods.Grams = 0, goods.Fragile = false, boxes = 2
 Refuted	System.Boolean Programs.Deliveries::CanTrack(System.String)	refuted	Deliveries.cs:56	carrier = "gls"
+Refuted	System.Int32 Programs.Retries::Price(System.Int32,System.Int32)	refuted	Retries.cs:27	seats = 1073741823, free = 1073741823
+Refuted	System.Int32 Programs.Retries::Attempt(System.Int32,System.Int32,System.Int32)	refuted	Retries.cs:49	seats = 251, free = 0, attempt = 3
+Refuted	System.Boolean Programs.Ledger::Fits(System.Numerics.BigInteger,System.Numerics.BigInteger,System.Numerics.BigInteger)	refuted	Ledger.cs:22	amount = 0, lowest = 0, highest = 0
+Refuted	System.Numerics.BigInteger Programs.Ledger::Settled(System.Int64,System.Int64,System.Boolean)	refuted	Ledger.cs:39	price = -9223372036854775808, count = -9223372036854775808, refund = false
+Refuted	System.Int32 Programs.Ledger::Cents(System.Numerics.BigInteger)	refuted	Ledger.cs:53	amount = 2147483648
+Refuted	System.Boolean Programs.Ledger::Book(System.Int64)	refuted	Ledger.cs:70	this = new, this._balance = 0, cents = 1
+Refuted	Programs.Route Programs.Route::Between(Programs.Way,Programs.Stop,Programs.Stop)	refuted	Routes.cs:46	way = Road (0), from = new, to = new
+Refuted	Programs.Route Programs.Route::Over(Programs.Way,Programs.Stop,Programs.Stop,Programs.Stop)	refuted	Routes.cs:60	way = Road (0), from = new, over = null, to = new
+Refuted	System.Int64[] Programs.Rows::Split(System.Int64,System.Int64)	refuted	Routes.cs:79	total = 1, deposit = 1
+Refuted	System.Int32[] Programs.Rows::Fill(System.Int32,System.Int32)	refuted	Routes.cs:87	first = 0, last = 0
+Refuted	System.String[] Programs.Rows::Label(System.String)	refuted	Routes.cs:111	name = ""
+Refuted	System.UInt32 Programs.Rows::Total(System.Byte,System.UInt32,System.Boolean)	refuted	Routes.cs:130	weight = 1, price = 0, rail = true

@@ -20,6 +20,7 @@ noncomputable def SVal.den (E : Env) : SVal → Value
   | .code m => .code m
   | .size t => .size (E.int t).toNat
   | .junk n => E.junk n
+  | .big t => .big (E.int t)
 
 /-- The reference names nothing, or an object from before the call that fits its class, or an array or a list of its type. -/
 def Env.Knows (E : Env) (l : Loc) : Prop := Refers E.image E.world.heap (locClass E.image E.params l) (E.loc l) ∧
@@ -436,6 +437,71 @@ theorem den_szero (k : Kind) : (szero k).den E = k.zero := by
 theorem ok_szero (k : Kind) (n : Nat) : (szero k).Ok E n := by
   cases k <;> simp only [szero] <;> try split
   all_goals simp [SVal.Ok, Env.int, In32, In64]
+
+/-! ## BigInteger -/
+
+theorem AllOk.rest {n : Nat} {v : SVal} {vs : List SVal} (h : AllOk E n (v :: vs)) : AllOk E n vs := fun u hu => h u (List.mem_cons_of_mem _ hu)
+
+theorem operand_sound {n : Nat} {b : Bool} {v : SVal} {t : Term} (hv : v.Ok E n) (h : v.operand b = some t) :
+    (long b).accepts (v.den E) = true ∧ (v.den E).number = E.int t := by
+  unfold SVal.operand at h
+  split at h
+  · split at h <;> cases h
+    rename_i hb; subst hb
+    exact ⟨rfl, toInt_ofInt64 hv⟩
+  · split at h <;> cases h
+    rename_i hb; simp only [Bool.not_eq_true] at hb; subst hb
+    exact ⟨rfl, rfl⟩
+  · cases h
+
+/-- The members compute what the terms say. -/
+theorem bigVC_sound {n : Nat} {op : BigOp} {stack : List SVal} {k : SVal → List SVal → VC} (hs : AllOk E n stack) (h : (bigVC op stack k).holds E) :
+    ∃ v s, op.run (stack.map (SVal.den E)) = some (some (v.den E), s.map (SVal.den E)) ∧ v.Ok E n ∧ AllOk E n s ∧ (k v s).holds E := by
+  have pop1 (x : Value) (s : List Value) : popArgs 1 (x :: s) = some ([x], s) := by simp [popArgs]
+  have pop2 (x y : Value) (s : List Value) : popArgs 2 (y :: x :: s) = some ([x, y], s) := by simp [popArgs]
+  unfold bigVC at h
+  split at h
+  · refine ⟨_, _, ?_, ?_, hs, h⟩ <;> simp [BigOp.run, BigOp.params, popArgs, acceptAll, BigOp.apply, SVal.den, SVal.Ok, Env.int]
+  · have ha : In32 _ := hs _ (List.mem_cons_self ..)
+    refine ⟨_, _, ?_, ?_, hs.rest, h⟩ <;>
+      simp [BigOp.run, BigOp.params, pop1, acceptAll, Kind.accepts, BigOp.apply, SVal.den, SVal.Ok, Value.number, signed, toInt_ofInt32 ha]
+  · have ha : In64 _ := hs _ (List.mem_cons_self ..)
+    refine ⟨_, _, ?_, ?_, hs.rest, h⟩ <;>
+      simp [BigOp.run, BigOp.params, pop1, acceptAll, Kind.accepts, BigOp.apply, SVal.den, SVal.Ok, Value.number, signed, toInt_ofInt64 ha]
+  · rename_i wide a s
+    obtain ⟨hf, h⟩ := need_sound h
+    have hr := (fits_sound wide a).mp hf
+    refine ⟨_, _, ?_, ?_, hs.rest, h⟩
+    · cases wide <;> simp [BigOp.run, BigOp.params, pop1, acceptAll, Kind.accepts, BigOp.apply, SVal.den, Value.number, hr, bits]
+    · cases wide <;> simpa [Term.fits, SVal.Ok] using hf
+  · refine ⟨_, _, ?_, ?_, hs.rest, h⟩ <;>
+      simp [BigOp.run, BigOp.params, pop1, acceptAll, Kind.accepts, BigOp.apply, SVal.den, SVal.Ok, Value.number, Env.int]
+  · refine ⟨_, _, ?_, ?_, hs.rest.rest, h⟩ <;> simp [BigOp.run, BigOp.params, pop2, acceptAll, Kind.accepts, BigOp.apply, SVal.den, SVal.Ok, Value.number]
+  · refine ⟨_, _, ?_, ?_, hs.rest.rest, h⟩ <;> simp [BigOp.run, BigOp.params, pop2, acceptAll, Kind.accepts, BigOp.apply, SVal.den, SVal.Ok, Value.number]
+  · refine ⟨_, _, ?_, ?_, hs.rest.rest, h⟩ <;> simp [BigOp.run, BigOp.params, pop2, acceptAll, Kind.accepts, BigOp.apply, SVal.den, SVal.Ok, Value.number]
+  · rename_i c left right b a s
+    split at h
+    · rename_i ta tb ha hb
+      obtain ⟨a1, a2⟩ := operand_sound (hs a (by simp)) ha
+      obtain ⟨b1, b2⟩ := operand_sound (hs b (by simp)) hb
+      refine ⟨_, _, ?_, ?_, hs.rest.rest, h⟩
+      rotate_left
+      · exact in32_flag (orderTerm c ta tb)
+      rw [den_flag (orderTerm c ta tb) (match c with
+        | .eq => decide (E.int ta = E.int tb) | .ne => decide (E.int ta ≠ E.int tb) | .lt => decide (E.int ta < E.int tb)
+        | .le => decide (E.int ta ≤ E.int tb) | .gt => decide (E.int ta > E.int tb) | .ge => decide (E.int ta ≥ E.int tb))
+        (by cases c <;> simp [orderTerm])]
+      simp only [BigOp.run, BigOp.params, List.length_cons, List.length_nil, List.map_cons, pop2, acceptAll, a1, b1, Bool.and_self, ite_true, BigOp.apply, a2, b2,
+        List.map_nil, Nat.zero_add]
+      cases c <;> rfl
+    · exact h.elim
+  · rename_i m a s
+    refine ⟨_, _, ?_, ?_, hs.rest, h⟩
+    rotate_left
+    · exact in32_flag (a.mkEq (.lit m))
+    rw [den_flag _ (decide (E.int a = m)) (by simp [Env.int])]
+    simp [BigOp.run, BigOp.params, pop1, acceptAll, Kind.accepts, BigOp.apply, SVal.den, Value.number]
+  · exact h.elim
 
 /-! ## The path -/
 

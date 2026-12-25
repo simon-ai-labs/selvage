@@ -18,6 +18,7 @@ public sealed class SelfVerificationTests
     private const string OfAStruct = "an instance member of a struct cannot carry a rule";
     private const string GetterOfAStruct = "a static getter; version 1.1.0, which checks this build, still refuses it (issue 111)";
     private const string StaticOfAStruct = "static in a struct and possible now; follows together with the static getters of ProgramKind (issue 111)";
+    private const string MakesAnArray = "makes an array (ADR-29), which the published verifier does not prove yet";
 
     private const string JoinsStrings = "joins strings; version 1.1.0, which checks this build, does not describe that (ADR-31)";
 
@@ -27,9 +28,34 @@ public sealed class SelfVerificationTests
         ["IrCall.Entered/1"] = "takes a list of any objects",
         ["IrCall.Returned/3"] = "takes lists of any objects",
         ["AttributeContracts.IsClauseName/1"] = "has too many paths for the published package that verifies this project; the next one joins them (ADR-38)",
+        ["IrArray.IsStep/1"] = "a rule would repeat the body",
+        ["IrExpr.Unary/4"] = MakesAnArray,
+        ["IrExpr.Binary/5"] = MakesAnArray,
+        ["IrExpr.Cond/4"] = MakesAnArray,
+        ["IrExpr.Widen/1"] = MakesAnArray,
+        ["IrExpr.WidenUn/1"] = MakesAnArray,
+        ["IrExpr.WidenBig/1"] = MakesAnArray,
+        ["IrObservation.Value/2"] = MakesAnArray,
+        ["IrObservation.IsNull/1"] = MakesAnArray,
+        ["IrObservation.Same/2"] = MakesAnArray,
+        ["IrObservation.Items/5"] = MakesAnArray,
+        ["SourcePath.Restrict/2"] = MakesAnArray,
+        ["SourcePath.Not/1"] = MakesAnArray,
+        ["SourcePath.And/2"] = MakesAnArray,
+        ["SourcePath.Or/2"] = MakesAnArray,
+        ["ObjectTranslator.Not/1"] = MakesAnArray,
+        ["ObjectTranslator.NotNull/1"] = MakesAnArray,
+        ["ObjectTranslator.Either/3"] = MakesAnArray,
         ["IrField.Equals/1"] = "compares strings; the proof becomes too large for the prover",
         ["IrTarget.get_Returns/0"] = "throws where there is no value; the proof stays open",
+        ["IrValue.Of/1"] = OfAStruct,
+        ["IrValue.Of/2"] = OfAStruct,
+        ["IrValue.Equals/1"] = OfAStruct,
+        ["IrValue.get_IsTrue/0"] = OfAStruct,
+        ["IrValue.get_Overflow/0"] = OfAStruct,
+        ["LeanEmitter.Read/1"] = "returns a literal or what a method with a rule returns, so a rule would repeat the body",
         ["Lowering.get_Tree/0"] = "returns a field, so a rule would repeat the body",
+        ["ProgramBigInteger.Comparison/1"] = "a table from one name to another, so a rule would repeat the body",
         ["ObjectTranslator.get_Observations/0"] = "returns a field, so a rule would repeat the body",
         ["ObjectTranslator.get_ReadsOld/0"] = "returns a field, so a rule would repeat the body",
         ["Reader.get_ForeignEnums/0"] = "returns a field, so a rule would repeat the body",
@@ -151,7 +177,7 @@ public sealed class SelfVerificationTests
     public void WhatOnlyThePublishedVersionRefusesIsExcusedForThatVersionAlone()
     {
         var packages = File.ReadAllText(Path.Combine(Repo.Root, "Directory.Packages.props"));
-        var waiting = WithoutRule.Where(m => m.Value is JoinsStrings or GetterOfAStruct or StaticOfAStruct).Select(m => m.Key).ToList();
+        var waiting = WithoutRule.Where(m => m.Value is JoinsStrings or MakesAnArray or GetterOfAStruct or StaticOfAStruct).Select(m => m.Key).ToList();
 
         Assert.IsTrue(waiting.Count == 0 || packages.Contains("Include=\"Selvage.Build\" Version=\"1.1.0\"", StringComparison.Ordinal),
             "Selvage.Build is no longer 1.1.0. Give these a rule or another reason: " + string.Join(", ", waiting));

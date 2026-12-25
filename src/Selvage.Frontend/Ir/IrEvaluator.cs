@@ -74,6 +74,7 @@ namespace Selvage.Frontend.Ir
                     return result ?? throw new InvalidOperationException("No result bound.");
                 case IrKind.Widen:
                 case IrKind.WidenUn:
+                case IrKind.WidenBig:
                 {
                     var v = Evaluate(e.Children[0], parameters, result);
                     return v.IsOverflow ? v : IrValue.Of(e.Type, v.Number);
@@ -184,9 +185,14 @@ namespace Selvage.Frontend.Ir
             return new IrOutcome(true, expected, decided, false);
         }
 
-        /// <summary>Checked: error state outside the range. Unchecked: modulo 2^width, brought into the range of the type.</summary>
+        /// <summary>Checked: error state outside the range. Unchecked: modulo 2^width, brought into the range of the type. A BigInteger has no range.</summary>
         private static IrValue Fit(IrType type, BigInteger exact, bool isChecked)
         {
+            if (type == IrType.BigInteger)
+            {
+                return IrValue.Of(type, exact);
+            }
+
             var number = IrNumbers.Of(type)!.Value;
             if (number.Contains(exact))
             {

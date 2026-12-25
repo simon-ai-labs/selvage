@@ -24,7 +24,7 @@ the DLLs of its packages into its output directory (`CopyLocalLockFileAssemblies
 
 ## What is proven
 
-118 rules: 36 in the frontend, 10 in the evidence, 53 in the backend, 2 in the reports and 17 in the command-line tool.
+124 rules: 37 in the frontend, 10 in the evidence, 56 in the backend, 2 in the reports and 17 in the command-line tool.
 
 | Class | Decisions |
 |---|---|
@@ -33,7 +33,9 @@ the DLLs of its packages into its output directory (`CopyLocalLockFileAssemblies
 | `BindingDecisions` | the integer type and the contract type behind a type of .NET, the contract operator for one of C#, which methods can carry a rule, which conversions concern an enum, which arithmetic a contract can say |
 | `ReleaseDecisions` | exit codes and their precedence, when a delivery may be released, whether a proven level suffices, which other SDK counts |
 | `MethodFormat`, `ToolRun` | the header and operands of a method body, which flags leave a call to its IL; what the end of a tool run means |
+| `ProgramArrays`, `IrArray`, `ProgramDecoder` | the token of an entry of an array, the type its bits have, for which opcodes a message says more about arrays ([ADR-29](ADR-29-new-arrays.md)) |
 | `MetadataFlags` | which access a type, field or method gives and from where it can be used, whether an initializer can run before a method, and what single flags of types, methods and fields say |
+| `ProgramFilters` | whether an instruction belongs to an exception filter, whether it leaves the heap alone, which local variable or parameter it reads or stores |
 | `RunDecisions` | the exit code of `accept`, the limits of `--timeout`, native code in a DLL, the status of a rule without an answer of the prover, whether a type of the contract is the one of the DLL, whether a method is of the kind the contract names and has a body, which proof a release run counts |
 | `Toolchain` | how many rules are checked at the same time, from the setting, the cores and the memory |
 
@@ -48,7 +50,7 @@ static fields, generic methods, interfaces, and calls into other assemblies such
 
 **What the extraction accepts and still has no rule** stands in `SelfVerificationTests` with the reason. Instance members of a struct and constructors cannot carry one; the static getters of `ProgramKind` get theirs after the next release ([issue 111](https://github.com/simon-ai-labs/selvage/issues/111)), because the published `1.1.0` still refuses them, and its three static methods get theirs together with them. Ten methods join two to four strings, which this checkout describes and `1.1.0` does not
 ([ADR-31](ADR-31-joined-texts.md)). As soon as a later version is referenced, a test fails until all of these have a rule or another reason. Some take lists of any
-objects or structs of .NET. Some only return a field or a constant, so a rule would repeat the body. Two were tried with `1.1.0` and are not proven: `IrField.Equals`, whose proof becomes too large
+objects or structs of .NET. Some only return a field or a constant, so a rule would repeat the body. Some make an array, which the extraction of this checkout accepts since [ADR-29](ADR-29-new-arrays.md) and the published `1.1.0` does not. Two were tried with `1.1.0` and are not proven: `IrField.Equals`, whose proof becomes too large
 for the prover, and `IrTarget.Returns`, whose proof about the exception stays open.
 
 `SelfVerificationTests` fails when any other method or getter that the extraction accepts has neither a rule nor an entry with a reason there, so a new one

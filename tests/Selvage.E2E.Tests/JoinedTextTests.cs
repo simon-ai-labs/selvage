@@ -139,7 +139,7 @@ public sealed class JoinedTextTests
         ]);
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-        foreach (var (name, reason) in new[] { ("Character", "the address of a variable"), ("Number", "a generic method"), ("Aligned", "a generic method"), ("Separated", "The opcode 0x51"), ("Five", "The opcode 0x8D") })
+        foreach (var (name, reason) in new[] { ("Character", "the address of a variable"), ("Number", "a generic method"), ("Aligned", "a generic method"), ("Separated", "The opcode 0x51"), ("Five", "uses System.String::Concat, which is not part of the assembly") })
         {
             Assert.AreEqual(ResultStatus.Unsupported, results[name].Status, name);
             Assert.AreEqual(Codes.UnsupportedExtraction, results[name].Code, name);

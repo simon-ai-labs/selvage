@@ -486,6 +486,36 @@ def emptied : Image := optional [.ref (some 5)]
 example : start made [] [.ref none, .num (.i32 8)] = .inr 8 := by decide +kernel
 example : start emptied [] [.ref none, .num (.i32 8)] = .inr 5 := by decide +kernel
 
+/-! ## BigInteger (ADR-36) -/
+
+/-- 50 `IsZero`, 51 `+`, 52 the conversion to `int`, 53 `<` with a `long` on the right, the type under its token, and one method that uses them. -/
+def whole (locals : List Kind) (body : List Nat) : Image where
+  entry := 1
+  methods := [⟨1, 9, true, false, [.big, .int64], some .int32, if locals.isEmpty then 0 else 0x11000001, locals, body⟩]
+  externals := [(50, .big (.is 0)), (51, .big .add), (52, .big (.toInt false)), (53, .big (.compare .lt false true)), (0x1B000001, .big (.const 0))]
+  fields := []
+  classes := []
+  overrides := []
+  statics := []
+/-- `ldarga.s 0; call IsZero`, with `nop` between, and on the value itself: only the first is valid code. -/
+def isZero : Image := whole [] [0x22, 0x0F, 0x00, 0x28, 50, 0, 0, 0, 0x2A]
+example : start isZero [] [.big 0, .num (.i64 1)] = .inr 1 := by decide +kernel
+example : start isZero [] [.big (2 ^ 64), .num (.i64 1)] = .inr 0 := by decide +kernel
+example : (load isZero).any (·.valid) = true := by decide +kernel
+example : (load (whole [] [0x26, 0x0F, 0x00, 0x00, 0x28, 50, 0, 0, 0, 0x2A])).any (·.valid) = false := by decide +kernel
+example : (load (whole [] [0x1E, 0x02, 0x28, 50, 0, 0, 0, 0x2A])).any (·.valid) = false := by decide +kernel
+/-- `ldarg.0; ldarg.0; call +; call (int)`: the sum has no width, and the conversion ends in an exception where it does not fit. -/
+def doubled : Image := whole [] [0x36, 0x02, 0x02, 0x28, 51, 0, 0, 0, 0x28, 52, 0, 0, 0, 0x2A]
+example : start doubled [] [.big (-2 ^ 30), .num (.i64 0)] = .inr (-2 ^ 31) := by decide +kernel
+example : start doubled [] [.big (2 ^ 30), .num (.i64 0)] = .inl "threw" := by decide +kernel
+/-- `ldarg.0; ldarg.1; call <`. -/
+example : start (whole [] [0x22, 0x02, 0x03, 0x28, 53, 0, 0, 0, 0x2A]) [] [.big (2 ^ 63 - 1), .num (.i64 0x7FFFFFFFFFFFFFFF)] = .inr 0 := by decide +kernel
+/-- `ldarg.1; ldarg.0; call <` and `ldarg.0; ldarg.0; ceq`: the types do not fit, and no instruction compares two of them. -/
+example : (load (whole [] [0x22, 0x03, 0x02, 0x28, 53, 0, 0, 0, 0x2A])).any (·.valid) = false := by decide +kernel
+example : (load (whole [] [0x16, 0x02, 0x02, 0xFE, 0x01, 0x2A])).any (·.valid) = false := by decide +kernel
+/-- `ldarga.s 0; initobj BigInteger; ldarga.s 0; call IsZero`. -/
+example : start (whole [] [0x42, 0x0F, 0x00, 0xFE, 0x15, 1, 0, 0, 0x1B, 0x0F, 0x00, 0x28, 50, 0, 0, 0, 0x2A]) [] [.big 7, .num (.i64 0)] = .inr 1 := by decide +kernel
+
 /-! ## Structs of the assembly (ADR-23) -/
 
 /-- The struct 5 with the field 6: 40 `X`, 42 `.ctor`, what stands for `initobj`, and one method that uses them. -/
@@ -727,5 +757,127 @@ example (n a b : Int) (_answer : ¬(a = b ∧ 0 ≤ n)) (_never : n = n + 1) : a
   first
     | sel_answers
     | omega
+
+/-! ## Exception filters (ADR-37) -/
+
+/-- `try { x = checked(a + 1); } catch when (<filter>) { x = 9; } return x;`. The filter is code that starts with the exception on the stack. -/
+def filtering (filter : List Nat) : Image := { numbers [.int32] .int32 [] with
+  methods := [⟨1, 9, true, false, [.int32], some .int32, 0x11000001, [.int32],
+    [0x1B, 0x30, 2, 0, 14 + filter.length, 0, 0, 0, 1, 0, 0, 0x11, 0x02, 0x17, 0xD6, 0x0A, 0xDE, 6 + filter.length] ++ filter ++ [0x26, 0x1F, 0x09, 0x0A, 0xDE, 0x00, 0x06, 0x2A] ++
+      List.replicate ((4 - (14 + filter.length) % 4) % 4) 0 ++ [0x01, 0x10, 0, 0, 1, 0, 0, 0, 6, 6 + filter.length, 0, 6, 6, 0, 0, 0]⟩]
+  caught := [(0, [.overflow, .other]), (1, [.overflow, .other]), (2, [.overflow]), (3, [.divideByZero])] }
+/-- The test of a type in front of a filter, as C# writes it. -/
+def typed (type : Nat) (filter : List Nat) : List Nat := [0x75, type, 0, 0, 0, 0x25, 0x2D, 0x04, 0x26, 0x16, 0x2B, filter.length] ++ filter ++ [0xFE, 0x11]
+/-- `a > 0` and `a < 0`, behind the `pop` of the exception. -/
+def aboveZero : List Nat := [0x26, 0x02, 0x16, 0xFE, 0x02]
+def belowZero : List Nat := [0x26, 0x02, 0x16, 0xFE, 0x04]
+example : reads (filtering (aboveZero ++ [0xFE, 0x11])) = true := by decide +kernel
+example : reads (filtering (typed 2 aboveZero)) = true := by decide +kernel
+example : start (filtering (aboveZero ++ [0xFE, 0x11])) [] [.num (.i32 2)] = .inr 3 := by decide +kernel
+example : start (filtering (aboveZero ++ [0xFE, 0x11])) [] [.num (.i32 2147483647)] = .inr 9 := by decide +kernel
+example : start (filtering (belowZero ++ [0xFE, 0x11])) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+example : start (filtering (typed 2 aboveZero)) [] [.num (.i32 2147483647)] = .inr 9 := by decide +kernel
+example : start (filtering (typed 2 belowZero)) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+example : start (filtering (typed 3 aboveZero)) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+/-- `e is T`: the exception that is raised, and another one. A type nothing is said about has no meaning. -/
+def whenOf (type : Nat) : List Nat := typed 1 [0x75, type, 0, 0, 0, 0x14, 0xFE, 0x03]
+example : start (filtering (whenOf 2)) [] [.num (.i32 2147483647)] = .inr 9 := by decide +kernel
+example : start (filtering (whenOf 3)) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+example : reads (filtering (whenOf 2)) = true := by decide +kernel
+example : reads (filtering (whenOf 4)) = false := by decide +kernel
+example : start (filtering (typed 4 aboveZero)) [] [.num (.i32 2147483647)] = .inl "stuck" := by decide +kernel
+/-- An exception in the filter, here `1 / 0`, is the answer no. -/
+example : start (filtering [0x26, 0x17, 0x16, 0x5B, 0xFE, 0x11]) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+/-- What goes on then is the exception the filter was asked about, not the one of the filter. -/
+def raised (i : Image) (args : List Value) : Option Exn :=
+  match (load i).bind fun p => (enter p i.entry args).map fun f => run p 40 f ⟨[], fun _ => .ref none, .base⟩ with
+  | some (.threw e _) => some e
+  | _ => none
+example : raised (filtering [0x26, 0x17, 0x16, 0x5B, 0xFE, 0x11]) [.num (.i32 2147483647)] = some .overflow := by decide +kernel
+example : raised (filtering (belowZero ++ [0xFE, 0x11])) [.num (.i32 2147483647)] = some .overflow := by decide +kernel
+example : reads { guarding 0 0 catches 1 with caught := [(0, [.overflow, .other])] } = true := by decide +kernel
+/-- The type 0 stands for a `catch when` without a type. In the metadata it names nothing: neither a clause nor a type test can have it. -/
+example : reads (filtering (typed 0 aboveZero)) = false := by decide +kernel
+example : reads (filtering (whenOf 0)) = false := by decide +kernel
+example : reads { guarding 0 0 catches 0 with caught := [(0, [.overflow, .other])] } = false := by decide +kernel
+/-- The exception compared with null, `x++` in the filter, and a filter that ends in another way are not read. -/
+example : reads (filtering [0x14, 0xFE, 0x03, 0xFE, 0x11]) = false := by decide +kernel
+example : reads (filtering [0x26, 0x06, 0x17, 0x58, 0x0A, 0x17, 0xFE, 0x11]) = false := by decide +kernel
+example : reads (filtering [0x26, 0x17, 0x26, 0x2B, 0xFD]) = false := by decide +kernel
+
+/-! ## New arrays (ADR-29) -/
+
+/-- A small body with its header. -/
+def tiny (code : List Nat) : List Nat := (4 * code.length + 2) :: code
+/-- A method on numbers that makes arrays of the types 21 to 24, and the static 7 that `Array.Empty<int>()` returns. -/
+def making (params : List Kind) (returns : Kind) (code : List Nat) : Image := { numbers params returns (tiny code) with
+  statics := [(7, .emptyArray .int32)]
+  entries := [(21, .int32), (22, .bool), (23, .num .i8), (24, .ref none)] }
+private def valid (i : Image) : Bool := match load i with | some p => p.valid | none => false
+/-- `new[] { a, b }` as the compiler writes it: 2 entries, `a` at `first` and `b` at `second`. -/
+def two (first second : Nat) : Image := making [.int32, .int32] (.array .int32)
+  [0x18, 0x8D, 21, 0, 0, 0, 0x25, 0x16 + first, 0x02, 0x9E, 0x25, 0x16 + second, 0x03, 0x9E, 0x2A]
+def twoRule (length : Int) : Contract := ⟨[.int32, .int32], some (.array .int32), both ++
+  [.value ⟨.result, [lengthStep], false⟩ .int32, .value ⟨.result, [entryStep 0], false⟩ .int32, .value ⟨.result, [entryStep 1], false⟩ .int32], [], .const (.bool true),
+  bin .and (bin .eq (.param 2 .int32) (i32 length)) (bin .and (bin .eq (.param 3 .int32) (.param 0 .int32)) (bin .eq (.param 4 .int32) (.param 1 .int32)))⟩
+example : (twoRule 2).Obligation (two 0 1) := by sel_outcomes 20 []
+/-- Entries in the wrong order, the length one off, and one entry stored twice: no proof. -/
+example : True := by fail_if_success (refine refused ((twoRule 2).Obligation (two 1 0)) ?_; sel_outcomes 20 []; done)
+                     trivial
+example : True := by fail_if_success (refine refused ((twoRule 3).Obligation (two 0 1)) ?_; sel_outcomes 20 []; done)
+                     trivial
+example : True := by fail_if_success (refine refused ((twoRule 2).Obligation (two 0 0)) ?_; sel_outcomes 20 []; done)
+                     trivial
+/-- A store beyond the end, a negative length and a store into null end in an exception. -/
+example : start (two 0 2) [] [.num (.i32 3), .num (.i32 4)] = .inl "threw" := by decide +kernel
+example : start (making [.int32] .int32 [0x02, 0x8D, 21, 0, 0, 0, 0x26, 0x17, 0x2A]) [] [.num (.i32 (-1))] = .inl "threw" := by decide +kernel
+example : start (making [.array .int32] .int32 [0x02, 0x16, 0x17, 0x9E, 0x17, 0x2A]) [] [.ref none] = .inl "threw" := by decide +kernel
+/-- `new sbyte[1]`: a store keeps the low bits, and the load extends the sign. `ldelem.u1` of the same entry would not, and the model gives no answer. -/
+def narrow (load : Nat) : Image := making [.int32] .int32 [0x17, 0x8D, 23, 0, 0, 0, 0x25, 0x16, 0x02, 0x67, 0x9C, 0x16, load, 0x2A]
+example : start (narrow 0x90) [] [.num (.i32 255)] = .inr (-1) := by decide +kernel
+example : start (narrow 0x91) [] [.num (.i32 255)] = .inl "stuck" := by decide +kernel
+/-- `stelem.i1` of 2 into `bool[]`: that is no `bool`. An `int` does not go into `bool[]` with `stelem.i4`. -/
+def flag (value store : Nat) : Image := making [] .bool [0x17, 0x8D, 22, 0, 0, 0, 0x25, 0x16, value, store, 0x16, 0x91, 0x2A]
+example : start (flag 0x17 0x9C) [] [] = .inr 1 := by decide +kernel
+example : start (flag 0x18 0x9C) [] [] = .inl "stuck" := by decide +kernel
+example : start (flag 0x17 0x9E) [] [] = .inl "stuck" := by decide +kernel
+/-- `Array.Empty<int>()` is the same array every time, and a new empty one is another. -/
+def again (second : List Nat) : Image := making [] .bool ([0x28, 7, 0, 0, 0] ++ second ++ [0xFE, 0x01, 0x2A])
+def same7 : List Nat := [0x28, 7, 0, 0, 0]
+def fresh : List Nat := [0x16, 0x8D, 21, 0, 0, 0]
+def isResult (b : Bool) : Contract := ⟨[], some .bool, [], [], .const (.bool true), bin .eq (.result .bool) (.const (.bool b))⟩
+example : (isResult true).Obligation (again same7) := by sel_outcomes 20 []
+example : (isResult false).Obligation (again fresh) := by sel_outcomes 20 []
+example : True := by fail_if_success (refine refused ((isResult true).Obligation (again fresh)) ?_; sel_outcomes 20 []; done)
+                     trivial
+/-- Nothing is stored into what `Array.Empty` returns: `stsfld` on its token is no valid code. -/
+def storing (s : Static) : Image := { making [] .int32 [0x14, 0x80, 7, 0, 0, 0, 0x17, 0x2A] with statics := [(7, s)] }
+example : valid (storing (.instance 1)) = true := by decide +kernel
+example : valid (storing (.emptyArray .int32)) = false := by decide +kernel
+/-- An array of strings: an entry is a string, not a reference, and a string goes into no other array. `ldelem.ref; ldarg.1; ceq` compares two strings. -/
+def held (body : List Nat) : Image := { texts [.array (.ref (some 5)), .ref (some 5)] .bool (tiny body) with
+  entries := [(24, .ref none), (25, .ref (some 5)), (26, .int32)] }
+example : acceptedText (held [0x02, 0x16, 0x9A, 0x14, 0xFE, 0x01, 0x2A]) = true := by decide +kernel
+example : acceptedText (held [0x02, 0x16, 0x9A, 0x03, 0xFE, 0x01, 0x2A]) = false := by decide +kernel
+private def store (type : Nat) : List Nat := [0x17, 0x8D, type, 0, 0, 0, 0x25, 0x16, 0x03, 0xA2, 0x16, 0x9A, 0x14, 0xFE, 0x01, 0x2A]
+example : acceptedText (held (store 25)) = true := by decide +kernel
+example : acceptedText (held (store 24)) = false := by decide +kernel
+/-- Two arrays of strings may be compared, and one may go on as an object nothing is known about: `ldarg.0; ret`. Then no method of the program reads an entry of such
+    an object (`ldarg.2; ldc.i4.0; ldelem.ref`): it could be that array, and the string a mere reference. Each of the two alone is valid. -/
+def row : Kind := .array (.ref (some 5))
+def handing (returns : Kind) (body : List Nat) : Image := texts [row, row, .ref none] returns (tiny body)
+def readsObject : List Nat := [0x04, 0x16, 0x9A, 0x14, 0xFE, 0x01]
+example : acceptedText (handing .bool [0x02, 0x03, 0xFE, 0x01, 0x2A]) = true := by decide +kernel
+example : acceptedText (handing .bool [0x02, 0x04, 0xFE, 0x01, 0x2A]) = true := by decide +kernel
+example : acceptedText (handing (.ref none) [0x02, 0x2A]) = true := by decide +kernel
+example : acceptedText (handing .bool (readsObject ++ [0x2A])) = true := by decide +kernel
+example : acceptedText (handing (.ref none) (readsObject ++ [0x26, 0x02, 0x2A])) = false := by decide +kernel
+example : acceptedText { handing (.ref none) [0x02, 0x2A] with methods := (handing (.ref none) [0x02, 0x2A]).methods ++
+  [⟨2, 9, true, false, [row, row, .ref none], some .bool, 0, [], tiny (readsObject ++ [0x2A])⟩] } = false := by decide +kernel
+/-- A string itself does not go on, and neither does it come out of an array that did: `ldarg.0; ldc.i4.0; ldelem.ref; ret`. -/
+example : acceptedText (handing row [0x02, 0x2A]) = true := by decide +kernel
+example : acceptedText (handing (.ref none) [0x02, 0x16, 0x9A, 0x2A]) = false := by decide +kernel
+/-- Two methods with one token: the image is not valid, because the first would hide the second. -/
+example : valid { numbers [.int32] .int32 [0x0A, 0x02, 0x2A] with methods := (numbers [.int32] .int32 [0x0A, 0x02, 0x2A]).methods ++ (numbers [.int32] .int32 [0x0A, 0x17, 0x2A]).methods } = false := by decide +kernel
 
 end Selvage.Program.Examples

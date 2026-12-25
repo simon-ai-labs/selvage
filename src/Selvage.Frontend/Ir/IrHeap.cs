@@ -127,6 +127,16 @@ namespace Selvage.Frontend.Ir
 
             foreach (var field in place.Fields)
             {
+                if (IrArray.IsStep(field) && value is IrObject { Items: { } items })
+                {
+                    if (!IrArray.TryRead(field, items, out value))
+                    {
+                        return false;
+                    }
+
+                    continue;
+                }
+
                 if (!(value is IrObject at) || !at.Fields.TryGetValue(field, out value))
                 {
                     return false;

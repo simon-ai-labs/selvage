@@ -67,10 +67,21 @@ public static class ProgramDecoder
         (0x87, "conv.ovf.u2.un", ProgramOp.ConvOvf, 0, CilOperand.None),
         (0x88, "conv.ovf.u4.un", ProgramOp.ConvOvf, 0, CilOperand.None),
         (0x89, "conv.ovf.u8.un", ProgramOp.ConvOvf, 1, CilOperand.None),
+        (0x8D, "newarr", ProgramOp.Newarr, 0, CilOperand.Int32),
         (0x8E, "ldlen", ProgramOp.Ldlen, 0, CilOperand.None),
+        (0x90, "ldelem.i1", ProgramOp.Ldelem, 0, CilOperand.None),
+        (0x91, "ldelem.u1", ProgramOp.Ldelem, 0, CilOperand.None),
+        (0x92, "ldelem.i2", ProgramOp.Ldelem, 0, CilOperand.None),
+        (0x93, "ldelem.u2", ProgramOp.Ldelem, 0, CilOperand.None),
         (0x94, "ldelem.i4", ProgramOp.LdelemI4, 0, CilOperand.None),
+        (0x95, "ldelem.u4", ProgramOp.Ldelem, 0, CilOperand.None),
         (0x96, "ldelem.i8", ProgramOp.LdelemI8, 0, CilOperand.None),
         (0x9A, "ldelem.ref", ProgramOp.LdelemRef, 0, CilOperand.None),
+        (0x9C, "stelem.i1", ProgramOp.Stelem, 0, CilOperand.None),
+        (0x9D, "stelem.i2", ProgramOp.Stelem, 0, CilOperand.None),
+        (0x9E, "stelem.i4", ProgramOp.Stelem, 0, CilOperand.None),
+        (0x9F, "stelem.i8", ProgramOp.Stelem, 1, CilOperand.None),
+        (0xA2, "stelem.ref", ProgramOp.StelemRef, 0, CilOperand.None),
         (0xB3, "conv.ovf.i1", ProgramOp.ConvOvf, 0, CilOperand.None),
         (0xB4, "conv.ovf.u1", ProgramOp.ConvOvf, 0, CilOperand.None),
         (0xB5, "conv.ovf.i2", ProgramOp.ConvOvf, 0, CilOperand.None),
@@ -90,6 +101,7 @@ public static class ProgramDecoder
         (0xFE03, "cgt.un", ProgramOp.CgtUn, 0, CilOperand.None),
         (0xFE05, "clt.un", ProgramOp.CltUn, 0, CilOperand.None),
         (0xFE06, "ldftn", ProgramOp.Ldftn, 0, CilOperand.Int32),
+        (0xFE11, "endfilter", ProgramOp.Endfilter, 0, CilOperand.None),
         (0xFE1A, "rethrow", ProgramOp.Rethrow, 0, CilOperand.None),
         (0xFE15, "initobj", ProgramOp.Initobj, 0, CilOperand.Int32),
     ];
@@ -104,6 +116,21 @@ public static class ProgramDecoder
     /// <summary>The token of the signature that describes the local variables; 0 if there are none or the header does not name one.</summary>
     public static int LocalsToken(ReadOnlySpan<byte> body)
         => body.Length >= MethodFormat.FatHeader && MethodFormat.IsFat(body[0]) ? BinaryPrimitives.ReadInt32LittleEndian(body[8..12]) : 0;
+
+    /// <summary>What an instruction for arrays means to the reader (ADR-29).</summary>
+    [Verify]
+    private static string Arrays(int opcode)
+    {
+        Spec.Ensures((string r) => (r != "") == (opcode == 0x8F || opcode == 0xA3 || opcode == 0xA4 || opcode == 0xD0));
+
+        return opcode switch
+        {
+            0x8F => " It takes the address of an entry of an array, as x[i]++ and x[i].F = … do.",
+            0xA3 or 0xA4 => " It reads or stores an entry of an array whose type is a struct.",
+            0xD0 => " It stands for typeof or for a new array with three or more constants other than 0, false and null.",
+            _ => "",
+        };
+    }
 
     /// <summary>Decodes header and IL, or says why the body lies outside the profile.</summary>
     /// <param name="hasLocals">Whether the signature of the local variables names any.</param>
@@ -159,8 +186,7 @@ public static class ProgramDecoder
             var value = il[offset] == 0xFE && offset + 1 < il.Length ? 0xFE00 | il[offset + 1] : il[offset];
             if (!ByCode.TryGetValue(value, out var entry))
             {
-                // endfilter: the table of the handlers behind the code would say the same.
-                return value == 0xFE11 ? (null, ProgramRegions.Filter) : (null, $"The opcode 0x{value.ToString("X2", CultureInfo.InvariantCulture)} at IL offset {Text(offset)} is outside the profile.");
+                return (null, $"The opcode 0x{value.ToString("X2", CultureInfo.InvariantCulture)} at IL offset {Text(offset)} is outside the profile.{Arrays(value)}");
             }
 
             var start = offset + MethodFormat.OpcodeSize(value);

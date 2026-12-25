@@ -80,13 +80,13 @@ def Joined.real (known : List (Nat × List Nat)) (i : Image) (v : View) : Joined
     | _, _ => none
 
 /-- No text stands there twice. -/
-def distinct : List (Nat × List Nat) → Bool
+def distinctTexts : List (Nat × List Nat) → Bool
   | [] => true
-  | (_, u) :: rest => rest.all (·.2 != u) && distinct rest
+  | (_, u) :: rest => rest.all (·.2 != u) && distinctTexts rest
 
 /-- The texts of a start are texts: each has one number, the objects and the image have them right, and the rule joins no other ones. -/
 def namesReal (known : List (Nat × List Nat)) (i : Image) (heap : List Obj) (v : View) (observe : List Observation) : Bool :=
-  ordered known && distinct known && i.literals.all known.contains &&
+  ordered known && distinctTexts known && i.literals.all known.contains &&
   (List.range heap.length).all (fun a => match i.text, heap[a]? with
     | some c, some (.inst (some exact) _ _) => exact != c || match i.textOf heap (.ref (some a)) with
       | some x => (named known x).isSome
@@ -123,6 +123,7 @@ def hasKind (i : Image) (heap : List Obj) : Kind → Value → Bool
     | some (.items l k _) => l == list && k == elem
     | _ => false
   | .other, _ => true
+  | .big, .big _ => true
   | _, _ => false
 
 def argsOk (i : Image) (heap : List Obj) : List Kind → List Value → Bool
@@ -133,6 +134,9 @@ def argsOk (i : Image) (heap : List Obj) : List Kind → List Value → Bool
 def staticOk (i : Image) (heap : List Obj) : Static → Value → Bool
   | .cache _ _, .ref none => true
   | .instance cls, .ref (some a) => refers i heap (some cls) (some a)
+  | .emptyArray elem, .ref (some a) => match heap[a]? with
+    | some (.items false k []) => k == elem
+    | _ => false
   | _, _ => false
 
 def Start.check (s : Start) (c : Contract) (i : Image) : Bool :=
@@ -186,6 +190,7 @@ theorem hasKind_sound {i heap k v} (h : hasKind i heap k v = true) : HasKind i h
       exact ⟨items, at'⟩
     · cases h
   · trivial
+  · exact ⟨_, rfl⟩
   · cases h
 
 theorem argsOk_sound {i heap ks vs} (h : argsOk i heap ks vs = true) : ArgsOk i heap ks vs := by
@@ -202,6 +207,10 @@ theorem staticOk_sound {i heap s v} (h : staticOk i heap s v = true) : s.Ok i he
   split at h
   · exact ⟨none, rfl, fun _ h => by cases h⟩
   · exact ⟨_, rfl, refers_sound h⟩
+  · refine ⟨_, rfl, ?_⟩
+    split at h
+    · rename_i k at'; rw [beq_iff_eq] at h; exact h ▸ at'
+    · cases h
   · cases h
 
 theorem assoc_mem {α : Type} : ∀ {l : List (Nat × α)} {k v}, assoc l k = some v → (k, v) ∈ l

@@ -5,6 +5,7 @@ namespace Selvage.Backend.Lean;
 /// addresses: a value is a reference to an object nothing changes, no value is null. Here every address whose use follows at once is replaced,
 /// as <c>markAddresses</c> in <c>proofs/Selvage/Program/Decode.lean</c> does it. Lean does the same again and trusts none of this.
 /// The address of a variable that holds a struct of the assembly (ADR-23) is the value in it; <see cref="ProgramPaths"/> refuses a store while it is in use.
+/// <c>BigInteger</c> is a value of its own (ADR-36), whose <c>IsZero</c> and <c>IsOne</c> are read like the members of a <c>Nullable</c>.
 /// </summary>
 public static class ProgramAddresses
 {
@@ -52,8 +53,9 @@ public static class ProgramAddresses
 
     /// <param name="readers">The described methods that read a value.</param>
     /// <param name="constructors">The described constructors.</param>
+    /// <param name="zeros">The types for which <c>initobj</c> makes the zero the table states for the token.</param>
     /// <returns>The code without addresses, or the instruction that keeps one.</returns>
-    public static (ProgramCode Code, ProgramInstruction? Left) Resolve(ProgramCode code, IReadOnlySet<int> readers, IReadOnlySet<int> constructors, Structs? structs = null)
+    public static (ProgramCode Code, ProgramInstruction? Left) Resolve(ProgramCode code, IReadOnlySet<int> readers, IReadOnlySet<int> constructors, Structs? structs = null, IReadOnlySet<int>? zeros = null)
     {
         structs ??= Structs.None;
         if (!code.Instructions.Any(i => IsAddress(i.Op) || IsCall(i, readers) || IsCall(i, constructors)))
@@ -65,7 +67,7 @@ public static class ProgramAddresses
         var result = code.Instructions.ToList();
         for (var at = 0; at + 1 < result.Count; at++)
         {
-            Empty(result, at, structs.Types, jumped);
+            Empty(result, at, structs.Types, zeros ?? Structs.None.Types, jumped);
         }
 
         // What is read at once cannot be the place of a new value.
@@ -140,7 +142,7 @@ public static class ProgramAddresses
     }
 
     /// <summary><c>initobj</c> directly behind the address. For a field its object stays on the stack, and the six bytes of <c>initobj</c> are two instructions then.</summary>
-    private static void Empty(List<ProgramInstruction> code, int at, IReadOnlySet<int> structs, HashSet<long> jumped)
+    private static void Empty(List<ProgramInstruction> code, int at, IReadOnlySet<int> structs, IReadOnlySet<int> zeros, HashSet<long> jumped)
     {
         var (address, init) = (code[at], code[at + 1]);
         if (!IsAddress(address.Op) || address.Op == ProgramOp.Initobj || init.Op != ProgramOp.Initobj || jumped.Contains(init.Offset))
@@ -148,9 +150,9 @@ public static class ProgramAddresses
             return;
         }
 
-        // A Nullable without a value, or a new struct with zeros.
+        // A Nullable without a value, a new struct with zeros, or the zero of BigInteger.
         var type = (int)init.Operand;
-        var (make, operand) = structs.Contains(type) ? (ProgramOp.Newobj, ProgramStruct.Zero(type)) : (ProgramOp.Ldnull, NoValue);
+        var (make, operand) = structs.Contains(type) ? (ProgramOp.Newobj, ProgramStruct.Zero(type)) : zeros.Contains(type) ? (ProgramOp.Call, type) : (ProgramOp.Ldnull, NoValue);
         if (address.Op == ProgramOp.Ldflda)
         {
             code[at] = address with { Op = ProgramOp.Core, Core = CilOp.Nop };
@@ -190,7 +192,7 @@ public static class ProgramAddresses
                 return;
             }
 
-            if (IsBranch(i.Op, i.Core) || i.Op is ProgramOp.Switch or ProgramOp.Throw or ProgramOp.Leave or ProgramOp.Endfinally or ProgramOp.Rethrow or ProgramOp.Ldloca or ProgramOp.Initobj || i is { Op: ProgramOp.Core, Core: CilOp.Ret })
+            if (IsBranch(i.Op, i.Core) || i.Op is ProgramOp.Switch or ProgramOp.Throw or ProgramOp.Leave or ProgramOp.Endfinally or ProgramOp.Rethrow or ProgramOp.Endfilter or ProgramOp.Ldloca or ProgramOp.Initobj || i is { Op: ProgramOp.Core, Core: CilOp.Ret })
             {
                 return;
             }

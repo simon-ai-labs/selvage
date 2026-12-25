@@ -21,7 +21,7 @@ exception, and `using` calls a method in its `finally` ([issue 99](https://githu
 
 ## Limits
 
-- An exception filter (`when`) and a `fault` block stay outside (`SEL1101`), and so does everything that asks the caught exception for something, such as `e.Message`.
+- A `fault` block stays outside (`SEL1101`), and so does everything that asks the caught exception for something, such as `e.Message`. Exception filters (`when`) are described in [ADR-37](ADR-37-exception-filters.md).
 - `using` with a variable of an interface type, `await using`, and `foreach` over a list stay outside.
 - After an exception that leaves the method a rule still says nothing about the state.
 - That the runtime itself fails, for example for want of memory or stack, is not described, also not for a `catch` that would catch it (A25).
