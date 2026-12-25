@@ -3,23 +3,29 @@ namespace Selvage.Cli.Pipeline;
 public sealed record PolicyViolation(string File, int Line, string Message);
 
 /// <summary>
-/// Source rules for proof modules (LS-21). The hull theorem is checked in a file that
-/// imports the candidate module. A module that redefines syntax, notation or instances for
-/// literals there could reinterpret the required type before the kernel sees it. Such declarations
-/// are therefore forbidden outside the reviewed library <c>Selvage/</c>; axioms,
-/// <c>sorry</c> and unsafe evaluation are forbidden everywhere. The axiom check of the
-/// release decision remains in place independently of this.
+/// Source rules for the Lean files in the directory of the proofs (LS-21). Each violation ends the run before anything is proven.
+/// Axioms, <c>sorry</c>, unsafe evaluation and the options of Lean below <c>debug.</c>, one of which adds a theorem without asking the
+/// kernel, are forbidden everywhere, also in the library <c>Selvage/</c>. New syntax and instances for literals could reinterpret a
+/// required type before the kernel sees it, so they are forbidden outside the library, whose tactics need them.
+/// The axiom check of the release decision remains in place independently of this.
 /// </summary>
 public static partial class ProofPolicy
 {
-    [GeneratedRegex(@"^\s*(?:@\[[^\]]*\]\s*)*(?:private\s+|protected\s+|local\s+|scoped\s+|noncomputable\s+|partial\s+)*(axiom|unsafe|macro|macro_rules|syntax|elab|elab_rules|notation|infix|infixl|infixr|prefix|postfix|declare_syntax_cat|binder_predicate|initialize|builtin_initialize)\b")]
+    [GeneratedRegex(@"^\s*(?:@\[[^\]]*\]\s*)*(?:private\s+|protected\s+|local\s+|scoped\s+|noncomputable\s+|partial\s+)*(macro|macro_rules|syntax|elab|elab_rules|notation|infix|infixl|infixr|prefix|postfix|declare_syntax_cat|binder_predicate)\b")]
     private static partial Regex ForbiddenDeclaration();
 
-    [GeneratedRegex(@"\b(sorry|native_decide|implemented_by|extern|unsafeCast|ofReduceBool|reduceBool|run_cmd|run_elab|run_meta)\b|#eval\b|#reduce\b|#exit\b|@\[\s*(?:macro|term_elab|command_elab|tactic|default_instance|app_unexpander|csimp|export)\b")]
+    /// <summary>
+    /// Asked about the whole file: Lean reads a command on two lines like one on a single line, and two commands may share a line. A word
+    /// also begins right after a number, and a quoted name right after a word.
+    /// </summary>
+    [GeneratedRegex(@"(?:\b|(?<=\b[0-9]\w*))(?:(?<declaration>axiom|unsafe|initialize|builtin_initialize)\b|(sorry|native_decide|implemented_by|extern|unsafeCast|ofReduceBool|reduceBool|run_cmd|run_elab|run_meta)\b|set_option(?:\s+«?|«)debug\b)|#eval\b|#reduce\b|#exit\b|@\[\s*(?:macro|term_elab|command_elab|tactic|default_instance|app_unexpander|csimp|export)\b")]
     private static partial Regex ForbiddenAnywhere();
 
     [GeneratedRegex(@"\b(?:instance|deriving\s+instance)\b[^\n]*\b(OfNat|OfScientific|Coe|CoeFun|CoeSort|CoeDep|CoeTail|CoeHead|NatCast|IntCast)\b")]
     private static partial Regex ForbiddenInstance();
+
+    [GeneratedRegex(@"\s+")]
+    private static partial Regex Blanks();
 
     /// <summary>Syntax extensions are allowed only in the reviewed core library.</summary>
     public static bool IsReviewedLibrary(string relativePath)
@@ -29,46 +35,6 @@ public static partial class ProofPolicy
         => !relativePath.StartsWith(".lake/", StringComparison.Ordinal)
             && !relativePath.StartsWith("SelvageGenerated/", StringComparison.Ordinal)
             && (relativePath.EndsWith(".lean", StringComparison.Ordinal) || relativePath is "lakefile.toml" or "lean-toolchain" or "lake-manifest.json");
-
-    /// <summary>
-    /// The violations in the files that are reachable from the given modules via <c>import</c>.
-    /// A file that the proof of a rule does not import cannot influence it.
-    /// </summary>
-    public static IReadOnlyList<PolicyViolation> Relevant(IReadOnlyList<PolicyViolation> violations, string proofRoot, IEnumerable<string?> modules)
-    {
-        if (violations.Count == 0)
-        {
-            return violations;
-        }
-
-        var reached = new HashSet<string>(StringComparer.Ordinal);
-        var queue = new Queue<string>(modules.Where(m => !string.IsNullOrEmpty(m))!);
-        while (queue.Count > 0)
-        {
-            var module = queue.Dequeue();
-            var relative = module.Replace('.', '/') + ".lean";
-            var path = Path.Combine(proofRoot, relative);
-            if (!reached.Add(relative) || !File.Exists(path))
-            {
-                continue;
-            }
-
-            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - dots become separators, so no parent directory; only read
-            foreach (var line in File.ReadLines(path))
-            {
-                var trimmed = line.Trim();
-                if (trimmed.StartsWith("import ", StringComparison.Ordinal))
-                {
-                    foreach (var imported in trimmed[7..].Split(' ', StringSplitOptions.RemoveEmptyEntries))
-                    {
-                        queue.Enqueue(imported);
-                    }
-                }
-            }
-        }
-
-        return violations.Where(v => reached.Contains(v.File.Replace('\\', '/'))).ToList();
-    }
 
     public static IReadOnlyList<PolicyViolation> Check(string proofRoot)
     {
@@ -89,38 +55,37 @@ public static partial class ProofPolicy
 
     public static IReadOnlyList<PolicyViolation> CheckSource(string relativePath, string source)
     {
-        var violations = new List<PolicyViolation>();
-        var reviewed = IsReviewedLibrary(relativePath);
-        var lines = StripCommentsAndStrings(source).Split('\n');
+        var code = StripCommentsAndStrings(source);
+        var violations = ForbiddenAnywhere().Matches(code).Select(m => new PolicyViolation(relativePath, code.AsSpan(0, m.Index).Count('\n') + 1,
+            m.Groups["declaration"].Success ? $"The declaration '{m.Value}' is not allowed in proof modules." : $"'{Blanks().Replace(m.Value, " ")}' is not allowed in proof modules.")).ToList();
+        if (IsReviewedLibrary(relativePath))
+        {
+            return violations;
+        }
+
+        var lines = code.Split('\n');
         for (var i = 0; i < lines.Length; i++)
         {
-            var line = lines[i];
-            var anywhere = ForbiddenAnywhere().Match(line);
-            if (anywhere.Success)
-            {
-                violations.Add(new PolicyViolation(relativePath, i + 1, $"'{anywhere.Value.Trim()}' is not allowed in proof modules."));
-            }
-
-            var declaration = ForbiddenDeclaration().Match(line);
+            var declaration = ForbiddenDeclaration().Match(lines[i]);
             if (declaration.Success)
             {
-                var word = declaration.Groups[1].Value;
-                if (word is "axiom" or "unsafe" or "initialize" or "builtin_initialize" || !reviewed)
-                {
-                    violations.Add(new PolicyViolation(relativePath, i + 1, $"The declaration '{word}' is not allowed in proof modules."));
-                }
+                violations.Add(new PolicyViolation(relativePath, i + 1, $"The declaration '{declaration.Groups[1].Value}' is not allowed in proof modules."));
             }
 
-            if (!reviewed && ForbiddenInstance().IsMatch(line))
+            if (ForbiddenInstance().IsMatch(lines[i]))
             {
                 violations.Add(new PolicyViolation(relativePath, i + 1, "Instances for literals or coercions are not allowed in proof modules."));
             }
         }
 
-        return violations;
+        return violations.OrderBy(v => v.Line).ToList();
     }
 
-    /// <summary>Replaces comments and strings with spaces; line breaks are preserved.</summary>
+    /// <summary>
+    /// Replaces comments, strings and characters with spaces; line breaks are preserved. A quotation mark that opens no string, as in
+    /// <c>'"'</c>, at the end of <c>r"\"</c> or in the quoted name <c>«"»</c>, must not be taken for one: it would hide the code after it.
+    /// A quoted name stays as it is, because it can name what is forbidden.
+    /// </summary>
     public static string StripCommentsAndStrings(string source)
     {
         var sb = new StringBuilder(source.Length);
@@ -153,9 +118,11 @@ public static partial class ProofPolicy
 
             if (c == '/' && next == '-')
             {
+                // For Lean "/--" is one word that opens a comment, so "/--/" is not a complete one. Inside a comment it is.
+                var opening = source.AsSpan(i).StartsWith("/--") ? 3 : 2;
                 depth = 1;
-                sb.Append("  ");
-                i++;
+                sb.Append(' ', opening);
+                i += opening - 1;
             }
             else if (c == '-' && next == '-')
             {
@@ -169,6 +136,20 @@ public static partial class ProofPolicy
                 {
                     sb.Append('\n');
                 }
+            }
+            else if (c == '«' && source.IndexOf('»', i) is var close and > 0)
+            {
+                sb.Append(source, i, close + 1 - i);
+                i = close;
+            }
+            else if (c is '\'' or 'r' && !AfterName(sb) && LiteralEnd(source, i) is var end and > 0)
+            {
+                foreach (var hidden in source.AsSpan(i, end - i))
+                {
+                    sb.Append(hidden == '\n' ? '\n' : ' ');
+                }
+
+                i = end - 1;
             }
             else if (c == '"')
             {
@@ -198,5 +179,34 @@ public static partial class ProofPolicy
         }
 
         return sb.ToString();
+    }
+
+    /// <summary>Whether the next character belongs to a name, as the one in <c>h'</c> does.</summary>
+    private static bool AfterName(StringBuilder code)
+        => code.Length > 0 && (char.IsLetter(code[^1]) || char.IsNumber(code[^1]) || code[^1] is '_' or '\'' or '!' or '?');
+
+    /// <summary>The position after the character or raw string that begins here, or 0 if none does.</summary>
+    private static int LiteralEnd(string source, int start)
+    {
+        if (source[start] == '\'')
+        {
+            var last = start + (source.AsSpan(start + 1).StartsWith("\\") ? 3 : 2);
+            return last < source.Length && source[last] == '\'' ? last + 1 : 0;
+        }
+
+        var quote = start + 1;
+        while (quote < source.Length && source[quote] == '#')
+        {
+            quote++;
+        }
+
+        if (quote == source.Length || source[quote] != '"')
+        {
+            return 0;
+        }
+
+        var close = "\"" + source[(start + 1)..quote];
+        var end = source.IndexOf(close, quote + 1, StringComparison.Ordinal);
+        return end < 0 ? source.Length : end + close.Length;
     }
 }

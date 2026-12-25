@@ -1105,7 +1105,7 @@ public sealed class DoctorTests
         var lines = Lines(run.Out);
         StringAssert.StartsWith(lines[0], "  MISSING  Toolchain lock is not readable: ");
         StringAssert.StartsWith(lines[1], "  MISSING  Lean was not found: ");
-        Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009, SEL4010 or SEL4029.", lines[^1]);
+        Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009, SEL4010, SEL4011 or SEL4029.", lines[^1]);
         Assert.AreEqual(3, lines.Length, "Without a lock there is nothing to compare.");
     }
 
@@ -1174,7 +1174,7 @@ public sealed class DoctorTests
         // Whether the pinned SDK is selected depends on the machine; the last line follows exactly from that.
         var sdkPresent = lines[2].StartsWith("  ok       ", StringComparison.Ordinal);
         Assert.AreEqual(sdkPresent ? 0 : ExitCodes.TechnicalError, exit);
-        Assert.AreEqual(sdkPresent ? "Environment complete." : "Environment incomplete; verification runs would end with SEL4009, SEL4010 or SEL4029.", lines[3]);
+        Assert.AreEqual(sdkPresent ? "Environment complete." : "Environment incomplete; verification runs would end with SEL4009, SEL4010, SEL4011 or SEL4029.", lines[3]);
         Assert.AreEqual("env lean --version", tool.Arguments);
     }
 
@@ -1185,7 +1185,7 @@ public sealed class DoctorTests
         var (exit, lines) = Doctor(tool, throughEnvironment: false);
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
         Assert.AreEqual($"  MISSING  Lean toolchain leanprover/lean4:v4.36.0 (pinned {Lock.LeanToolchain})", lines[1]);
-        Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009, SEL4010 or SEL4029.", lines[^1]);
+        Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009, SEL4010, SEL4011 or SEL4029.", lines[^1]);
     }
 
     [TestMethod]
@@ -1223,6 +1223,12 @@ public sealed class DoctorTests
             CollectionAssert.Contains(complete, "  ok       proofs/lakefile.toml present");
             CollectionAssert.Contains(complete, "  ok       Selvage library present; not compared, because this tool brings none");
             CollectionAssert.Contains(complete, "  ok       Source rules of the proof modules observed");
+
+            using var held = new FileStream(Path.Combine(proofs, "Selvage", "Program.lean"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            var (unreadable, said) = Doctor(tool, throughEnvironment: false, "--proofs", proofs);
+            Assert.AreEqual(ExitCodes.TechnicalError, unreadable);
+            Assert.IsTrue(said.Any(l => l.StartsWith($"  MISSING  A file in the proof directory '{proofs}' cannot be read: ", StringComparison.Ordinal) && l.Contains("Program.lean", StringComparison.Ordinal)), string.Join('\n', said));
+            Assert.IsFalse(said.Any(l => l.Contains("Source rules", StringComparison.Ordinal)), "Nothing is said about what was not read.");
         }
         finally
         {
@@ -1245,7 +1251,7 @@ public sealed class DoctorTests
         Assert.AreEqual(5, lines.Length, string.Join('\n', lines));
         Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} (pinned {Lock.LeanToolchain})", lines[1]);
         Assert.AreEqual("  MISSING  proof directory present (otherwise: 'selvage init')", lines[3]);
-        Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009, SEL4010 or SEL4029.", lines[4]);
+        Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009, SEL4010, SEL4011 or SEL4029.", lines[4]);
     }
 
     [TestMethod]
@@ -1507,33 +1513,74 @@ public sealed class ProofPolicyDetailTests
         }, violations.ToArray());
     }
 
+    /// <summary>The position is the one of the word, however Lean lets the command be written. Each of these was accepted by Lean 4.37.1.</summary>
     [TestMethod]
-    public void WithoutViolationsNoImportIsFollowed()
+    [DataRow("theorem w : True := trivial axiom x : False", 1, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "second command of a line")]
+    [DataRow("\n@[simp,\n implemented_by g] def f := 1", 3, "'implemented_by' is not allowed in proof modules.", DisplayName = "attribute on its own line")]
+    [DataRow("\nset_option\n  debug.skipKernelTC true in", 2, "'set_option debug' is not allowed in proof modules.", DisplayName = "option on its own line")]
+    [DataRow("set_option /- why -/ debug.byAsSorry true in", 1, "'set_option debug' is not allowed in proof modules.", DisplayName = "comment before the option")]
+    [DataRow("set_option \u00abdebug\u00bb.skipKernelTC true in", 1, "'set_option \u00abdebug' is not allowed in proof modules.", DisplayName = "quoted option")]
+    [DataRow("set_option\u00abdebug\u00bb.skipKernelTC true in", 1, "'set_option\u00abdebug' is not allowed in proof modules.", DisplayName = "quoted option without a blank before it")]
+    [DataRow("def x := 1set_option debug.skipKernelTC true in", 1, "'set_option debug' is not allowed in proof modules.", DisplayName = "option right after a number")]
+    [DataRow("def x := 1.5e3axiom x : False", 1, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "declaration right after a number with an exponent")]
+    [DataRow("def x := 0b1unsafe def y := 1", 1, "The declaration 'unsafe' is not allowed in proof modules.", DisplayName = "declaration right after a binary number")]
+    [DataRow("def \u00ab\"\u00bb := 1\naxiom x : False\ndef \u00ab\"\"\u00bb := 1", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "quotation mark in a quoted name")]
+    [DataRow("def \u00ab/-\u00bb := 1\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "comment mark in a quoted name")]
+    [DataRow("/--/ \" -/ axiom x : False /- \" -/", 1, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "comment that begins like a complete one")]
+    [DataRow("/- /--/ -/ axiom x : False", 1, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "complete comment inside a comment")]
+    [DataRow("def q : Char := '\"'\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "quotation mark as a character")]
+    [DataRow("def q : Char := '\\\"'\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "escaped quotation mark as a character")]
+    [DataRow("def s := r\"\\\"\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "raw string that ends with a backslash")]
+    [DataRow("def s := r#\"a\n\"b\"#\naxiom x : False", 3, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "raw string over two lines")]
+    [DataRow("def p (h' h'' h₁' h_' h!' h?' : Char) := h'='\"' ∧ h''='\"' ∧ h₁'='\"' ∧ h_'='\"' ∧ h!'='\"' ∧ h?'='\"'\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "names that end with a prime")]
+    [DataRow("def bar := s!\"\\\"\"\naxiom x : False", 2, "The declaration 'axiom' is not allowed in proof modules.", DisplayName = "string with a prefix that is not r")]
+    public void ConstructIsFoundInTheLibraryHoweverItIsWritten(string source, int line, string message)
+        => CollectionAssert.AreEqual(new[] { new PolicyViolation("Selvage/X.lean", line, message) }, ProofPolicy.CheckSource("Selvage/X.lean", source).ToArray());
+
+    /// <summary>The neighbours: names and options that only look alike, and text that is no code.</summary>
+    [TestMethod]
+    [DataRow("set_option maxHeartbeats 400000 in\nmacro \"x\" : tactic => `(tactic| omega)")]
+    [DataRow("set_option pp.debug true")]
+    [DataRow("#print axioms t")]
+    [DataRow("def s := bar\"axiom\" ++ r")]
+    [DataRow("def s := r\"sorry\" ++ r##\"a\"# sorry\"##")]
+    [DataRow("def s := r\"sorry")]
+    [DataRow("def r := r#x")]
+    [DataRow("def r := r#")]
+    [DataRow("def c := 'a' '")]
+    [DataRow("def x1axiom := 1 -- \u00ab\naxiomatic")]
+    [DataRow("def s := \"\u00ab\" ++ \"sorry \u00bb\"")]
+    [DataRow("/--/ axiom -/ def x := 1")]
+    [DataRow("def \u00abx := \"axiom\"")]
+    public void HarmlessNeighbourInTheLibraryIsNoViolation(string source)
+        => Assert.IsEmpty(ProofPolicy.CheckSource("Selvage/X.lean", source));
+
+    /// <summary>It does not matter whether a proof imports a file. Only what no proof can rest on, build output and proofs of earlier versions, is left out.</summary>
+    [TestMethod]
+    public void EveryLeanFileOfTheDirectoryIsChecked()
     {
-        IReadOnlyList<PolicyViolation> none = [];
-        Assert.AreSame(none, ProofPolicy.Relevant(none, Path.Combine(Path.GetTempPath(), "selvage-gibt-es-nicht"), ["App.Done"]));
+        using var directory = new TempDirectory();
+        foreach (var file in new[] { "Selvage.lean", "Selvage/Deep/A.lean", "App/B.lean", ".lake/packages/x/C.lean", "SelvageGenerated/D.lean", "Selvage/notes.txt" })
+        {
+            var path = Path.Combine(directory.Path, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "axiom a : False\n");
+        }
+
+        CollectionAssert.AreEqual(new[] { "App/B.lean", "Selvage.lean", "Selvage/Deep/A.lean" }, ProofPolicy.Check(directory.Path).Select(v => v.File).ToArray());
     }
 
     [TestMethod]
-    public void ImportCyclesAndMissingModulesEndTheSearch()
+    public void ViolationsOfAFileAreInTheOrderOfItsLines()
     {
-        var root = Directory.CreateTempSubdirectory("selvage-policy").FullName;
-        try
+        var violations = ProofPolicy.CheckSource("App/X.lean", "macro \"x\" : term => `(True)\n\ninstance : OfNat Nat 0 := by sorry\nsyntax \"y\" : tactic\n");
+        CollectionAssert.AreEqual(new[]
         {
-            Directory.CreateDirectory(Path.Combine(root, "App"));
-            File.WriteAllText(Path.Combine(root, "App", "A.lean"), "import App.B Missing.Module\ntheorem a : True := trivial\n");
-            File.WriteAllText(Path.Combine(root, "App", "B.lean"), "  import App.A\ntheorem b : True := by\n  sorry\n");
-            File.WriteAllText(Path.Combine(root, "App", "C.lean"), "axiom c : False\n");
-            var all = ProofPolicy.Check(root);
-            Assert.AreEqual(2, all.Count);
-            var relevant = ProofPolicy.Relevant(all, root, ["App.A", "", null]);
-            CollectionAssert.AreEqual(new[] { new PolicyViolation("App/B.lean", 3, "'sorry' is not allowed in proof modules.") }, relevant.ToArray());
-            Assert.AreEqual(0, ProofPolicy.Relevant(all, root, ["Missing.Module"]).Count);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
+            new PolicyViolation("App/X.lean", 1, "The declaration 'macro' is not allowed in proof modules."),
+            new PolicyViolation("App/X.lean", 3, "'sorry' is not allowed in proof modules."),
+            new PolicyViolation("App/X.lean", 3, "Instances for literals or coercions are not allowed in proof modules."),
+            new PolicyViolation("App/X.lean", 4, "The declaration 'syntax' is not allowed in proof modules."),
+        }, violations.ToArray());
     }
 }
 

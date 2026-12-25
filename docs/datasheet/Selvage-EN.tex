@@ -671,9 +671,10 @@ the containers under \code{eng/docker/} are intended.
 \begin{itemize}
   \item Generated proofs may use only the three allowed axioms; the comparison checks the
         axioms Lean reports (\code{SEL4008}).
-  \item Proof files outside the Lean library are subject to a source rule (\code{SEL4011}): no
-        \code{axiom}, \code{sorry}, \code{native_decide}, no new syntax, macros or elaborators,
-        no \code{unsafe} or \code{extern}.
+  \item Every Lean file in the proof directory, the library included, is subject to a source rule: no
+        \code{axiom}, \code{sorry}, \code{native_decide}, \code{unsafe}, \code{implemented_by} or
+        \code{extern}, and no \code{set_option debug.}; outside the library also no new syntax, macros or
+        elaborators. A violation ends the run before anything is proven (\code{SEL4011}).
   \item The checked statement is compared with the required one (\code{SEL4012}), the DLL hash
         with the evidence (\code{SEL4002}), and altered evidence is rejected (\code{SEL4017}).
 \end{itemize}
