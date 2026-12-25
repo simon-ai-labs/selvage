@@ -29,6 +29,7 @@ def scalarTy : Option Kind → Option Ty
   | some .int32 => some .int32
   | some .int64 => some .int64
   | some (.num t) => some t.ty
+  | some .big => some .big
   | _ => none
 
 /-- Every parameter the expression reads satisfies `f`, and it reads the result only with the type `r`. -/
@@ -36,7 +37,7 @@ def reads (f : Nat → Bool) (r : Option Ty) : Expr → Bool
   | .const _ => true
   | .param i _ => f i
   | .result ty => r == some ty
-  | .unary _ _ a | .widen a | .widenUn a => reads f r a
+  | .unary _ _ a | .widen a | .widenUn a | .widenBig a => reads f r a
   | .binary _ _ a b => reads f r a && reads f r b
   | .cond a b c => reads f r a && reads f r b && reads f r c
 
@@ -64,6 +65,7 @@ theorem eval_congr {f : Nat → Bool} {ps qs : List Val} {r : Option Val} {t : O
   | .unary _ _ a, e => by simp only [eval, eval_congr h a e]
   | .widen a, e => by simp only [eval, eval_congr h a e]
   | .widenUn a, e => by simp only [eval, eval_congr h a e]
+  | .widenBig a, e => by simp only [eval, eval_congr h a e]
   | .binary op _ a b, e => by
     simp only [reads, Bool.and_eq_true] at e
     cases op <;> simp only [eval, eval_congr h a e.1, eval_congr h b e.2]
@@ -78,6 +80,7 @@ theorem eval_noResult {f : Nat → Bool} {r : Option Val} (ps : List Val) : ∀ 
   | .unary _ _ a, e => by simp only [eval, eval_noResult ps a e]
   | .widen a, e => by simp only [eval, eval_noResult ps a e]
   | .widenUn a, e => by simp only [eval, eval_noResult ps a e]
+  | .widenBig a, e => by simp only [eval, eval_noResult ps a e]
   | .binary op _ a b, e => by
     simp only [reads, Bool.and_eq_true] at e
     cases op <;> simp only [eval, eval_noResult ps a e.1, eval_noResult ps b e.2]
@@ -102,6 +105,7 @@ theorem toVal_ty {ty : Ty} {v : Value} {x : Val} (h : toVal ty v = some x) : x.t
   · split at h
     · cases h; rfl
     · split at h <;> cases h; rfl
+  · cases h; rfl
   · cases h; rfl
   · cases h; rfl
   · cases h; rfl
@@ -131,6 +135,7 @@ theorem sure_reads {i : Image} {v : View} {heap : List Obj} {params : List Kind}
     · rename_i t
       obtain ⟨b, rfl, hw, _⟩ := hv
       cases b <;> cases t <;> simp only [wide, NumTy.wide, reduceCtorEq] at hw <;> simp [NumTy.ty, toVal]
+    · obtain ⟨b, rfl⟩ := hv; simp [toVal]
 
 theorem read_observed (i : Image) (v : View) {heap : List Obj} {params : List Kind} (ha : ArgsOk i heap params v.args) (o : Observation) :
     Observed (o.about params) (o.read i v) := by
@@ -154,6 +159,7 @@ theorem read_observed (i : Image) (v : View) {heap : List Obj} {params : List Ki
 theorem resultVal_ty {k : Option Kind} {r : Option Value} {v : Val} (h : resultVal k r = some v) : scalarTy k = some v.ty := by
   unfold resultVal at h
   split at h
+  · rw [toVal_ty h]; rfl
   · rw [toVal_ty h]; rfl
   · rw [toVal_ty h]; rfl
   · rw [toVal_ty h]; rfl
@@ -195,6 +201,7 @@ def lift (n : Nat) : Expr → Expr
   | .unary o c a => .unary o c (lift n a)
   | .widen a => .widen (lift n a)
   | .widenUn a => .widenUn (lift n a)
+  | .widenBig a => .widenBig (lift n a)
   | .binary o c a b => .binary o c (lift n a) (lift n b)
   | .cond a b c => .cond (lift n a) (lift n b) (lift n c)
   | e => e
@@ -222,6 +229,7 @@ theorem eval_lift {vals : List Val} {r : Option Ty} {res : Option Val} (hres : �
   | .unary _ _ a, e => by simp only [lift, eval, eval_lift hres a e]
   | .widen a, e => by simp only [lift, eval, eval_lift hres a e]
   | .widenUn a, e => by simp only [lift, eval, eval_lift hres a e]
+  | .widenBig a, e => by simp only [lift, eval, eval_lift hres a e]
   | .binary op _ a b, e => by
     simp only [reads, Bool.and_eq_true] at e
     cases op <;> simp only [lift, eval, eval_lift hres a e.1, eval_lift hres b e.2]
@@ -244,6 +252,7 @@ def symbols : List (Ty × Bool) → Nat → List (Ty × Option Term) × Term
       | .int64 => ((ty, some (.arg n)) :: env, (Term.fits64 (.arg n)).mkAnd known)
       | .uint32 => ((ty, some (.uns32 (.arg n))) :: env, known)
       | .uint64 => ((ty, some (.uns64 (.arg n))) :: env, known)
+      | .big => ((ty, some (.arg n)) :: env, known)
     else ((ty, none) :: env, known)
 
 def holdsTerm (env : List (Ty × Option Term)) (e : Expr) : Option Term :=
@@ -278,6 +287,7 @@ def toValue : Val → Value
   | .int64 b => .num (.i64 b)
   | .uint32 b => .num (.i32 b)
   | .uint64 b => .num (.i64 b)
+  | .big n => .big n
 
 theorem holdAll_mem {E : Env} : ∀ {l : List VC}, VC.holdAll E l → ∀ v ∈ l, v.holds E
   | _ :: _, h, _, .head _ => h.1
@@ -311,6 +321,8 @@ theorem symbols_sound {E : Env} : ∀ (tys : List (Ty × Bool)) (vals : List Val
         refine ⟨.cons ⟨b, rfl, ?_⟩ hrep, hk⟩
         have := toNat_ofInt64 b.toInt; rw [BitVec.ofInt_toInt] at this
         rw [show E.int (.uns64 (.arg n)) = E.int (.arg n) % 18446744073709551616 by simp only [Env.int], hint, this]; rfl
+      · rename_i b
+        exact ⟨.cons ⟨b, rfl, hint⟩ hrep, hk⟩
     · refine ⟨(ty, false) :: mask, List.mem_flatMap.mpr ⟨mask, hm, by simp only at hs; subst hs; exact .tail _ (.head _)⟩, ?_⟩
       simp only [symbols]
       exact ⟨.cons (by subst h; exact missing_ne ty) hrep, hk⟩

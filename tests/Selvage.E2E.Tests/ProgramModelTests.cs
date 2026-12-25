@@ -271,7 +271,7 @@ public sealed class ProgramModelTests
     private static byte[] Compile(string source, OptimizationLevel optimization)
     {
         var references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "System.Linq.dll" or "System.Threading.dll").Select(p => MetadataReference.CreateFromFile(p));
+            .Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Collections.dll" or "System.Linq.dll" or "System.Threading.dll" or "System.Runtime.Numerics.dll").Select(p => MetadataReference.CreateFromFile(p));
         using var image = new MemoryStream();
         var result = CSharpCompilation.Create("Model" + optimization, [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: optimization)).Emit(image);
@@ -293,6 +293,7 @@ public sealed class ProgramModelTests
     private static string Lean(object value) => value switch
     {
         bool b => b ? ".num (.i32 1)" : ".num (.i32 0)",
+        BigInteger n => $".big ({n.ToString(CultureInfo.InvariantCulture)})",
         long l => $".num (.i64 (BitVec.ofInt 64 ({l.ToString(CultureInfo.InvariantCulture)})))",
         _ => $".num (.i32 (BitVec.ofInt 32 ({Convert.ToInt64(value, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture)})))",
     };
@@ -354,6 +355,7 @@ public sealed class ProgramModelTests
             | .returned none _ => "void"
             | .returned (some (.num (.i32 b))) _ => toString b.toInt
             | .returned (some (.num (.i64 b))) _ => toString b.toInt
+            | .returned (some (.big n)) _ => toString n
             | .returned _ _ => "reference"
             | .threw e _ => s!"threw {e.label}"
             | .stuck => "stuck"
@@ -712,6 +714,101 @@ public sealed class ProgramModelTests
         Assert.AreEqual(2, type.GetMethod("Twice")!.Invoke(null, [1]), "Once for each exception.");
         StringAssert.Contains(ProgramExtractor.Extract(image, type.GetMethod("Before")!.MetadataToken, []).Unsupported, "reads a variable that a finally inside of the try changes");
         StringAssert.Contains(ProgramExtractor.Extract(image, type.GetMethod("Twice")!.MetadataToken, []).Unsupported, "stores to a variable that is read elsewhere");
+    }
+
+    private const string BigIntegerMethods = """
+        using System; using System.Numerics;
+        public class Cell { public BigInteger N; public long L; public Cell() { } public Cell(BigInteger n) { N = n; } public BigInteger Twice => N + N; }
+        public static class T
+        {
+            static BigInteger Square(BigInteger x) => x * x;
+            static void Wipe(Cell c) { c.N = default; }
+            static BigInteger Clear(BigInteger x) { x = default; return x; }
+            public static BigInteger Zero() => BigInteger.Zero;
+            public static BigInteger One() => BigInteger.One;
+            public static BigInteger Nothing() => default;
+            public static BigInteger Made() => new BigInteger();
+            public static BigInteger Distant() => 5000000000L * (BigInteger)int.MinValue;
+            public static BigInteger Same(BigInteger a) => a;
+            public static BigInteger Negative(BigInteger a) => -a;
+            public static bool IsZero(BigInteger a) => a.IsZero;
+            public static bool IsOne(BigInteger a) => a.IsOne;
+            public static bool IsZeroOfLocal(BigInteger a) { var b = a - 1; return b.IsZero; }
+            public static bool IsOneOfField(BigInteger a) => new Cell(a).N.IsOne;
+            public static bool IsZeroOfProperty(BigInteger a) => new Cell(a).Twice.IsZero;
+            public static int ToInt(BigInteger a) => (int)a;
+            public static int ToIntUnchecked(BigInteger a) => unchecked((int)a);
+            public static long ToLong(BigInteger a) => (long)a;
+            public static long ToLongUnchecked(BigInteger a) => unchecked((long)a);
+            public static int ToIntOrLess(BigInteger a) { try { return (int)a; } catch (OverflowException) { return -1; } }
+            public static long ToLongThroughInt(BigInteger a) => (int)a;
+            public static BigInteger FromInt(int a) => a;
+            public static BigInteger FromLong(long a) => a;
+            public static BigInteger Reset(BigInteger a) { var b = a; a = default; return a - b; }
+            public static BigInteger ResetLocal(BigInteger a) { var b = a; b = default; return b - a; }
+            public static BigInteger ResetField(BigInteger a) { var c = new Cell(a); Wipe(c); return c.N - a; }
+            public static BigInteger ResetArgument(BigInteger a) => Clear(a) - a;
+            public static bool FreshField() => new Cell().N.IsZero;
+            public static BigInteger Count(BigInteger a) { var c = new Cell(a); c.N += 7; c.N -= 9L; c.N *= c.N; return c.N; }
+            public static BigInteger Mapped(BigInteger a) { Func<BigInteger, BigInteger> f = x => x * 3 - 1; return f(a); }
+            public static BigInteger Magnitude(BigInteger a) => a < 0 ? -a : a;
+            public static BigInteger Add(BigInteger a, BigInteger b) => a + b;
+            public static BigInteger Subtract(BigInteger a, BigInteger b) => a - b;
+            public static BigInteger Multiply(BigInteger a, BigInteger b) => a * b;
+            public static BigInteger Deep(BigInteger a, BigInteger b) => Square(Square(a - b)) * a;
+            public static bool Eq(BigInteger a, BigInteger b) => a == b;
+            public static bool Ne(BigInteger a, BigInteger b) => a != b;
+            public static bool Lt(BigInteger a, BigInteger b) => a < b;
+            public static bool Le(BigInteger a, BigInteger b) => a <= b;
+            public static bool Gt(BigInteger a, BigInteger b) => a > b;
+            public static bool Ge(BigInteger a, BigInteger b) => a >= b;
+            public static bool EqLong(BigInteger a, long b) => a == b;
+            public static bool NeLong(BigInteger a, long b) => a != b;
+            public static bool LtLong(BigInteger a, long b) => a < b;
+            public static bool LeLong(BigInteger a, long b) => a <= b;
+            public static bool GtLong(BigInteger a, long b) => a > b;
+            public static bool GeLong(BigInteger a, long b) => a >= b;
+            public static bool LongEq(long a, BigInteger b) => a == b;
+            public static bool LongNe(long a, BigInteger b) => a != b;
+            public static bool LongLt(long a, BigInteger b) => a < b;
+            public static bool LongLe(long a, BigInteger b) => a <= b;
+            public static bool LongGt(long a, BigInteger b) => a > b;
+            public static bool LongGe(long a, BigInteger b) => a >= b;
+            public static BigInteger Larger(BigInteger a, BigInteger b, bool c) => c ? default : a > b ? a : b;
+        }
+        """;
+
+    /// <summary>
+    /// <c>BigInteger</c> (ADR-36): every described member on every pair of numbers around 0, 1 and the limits of <c>int</c> and <c>long</c> and beyond 64 bits.
+    /// The runtime decides whether the members are stated right, among them the operators with a <c>long</c> on either side, <c>initobj</c> on a parameter, a
+    /// local variable and a field, and the conversions back, which throw in an unchecked context as well.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task BigIntegersBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+    {
+        var far = BigInteger.One << 100;
+        BigInteger[] numbers = [0, 1, -1, 2, -7, int.MaxValue, int.MaxValue + 1L, int.MinValue, int.MinValue - 1L, long.MaxValue, long.MaxValue + BigInteger.One, long.MinValue, long.MinValue - BigInteger.One, far, -far];
+        object[] Values(Type type) => type == typeof(BigInteger) ? [.. numbers] : type == typeof(long) ? [0L, 1L, -1L, int.MinValue - 1L, long.MaxValue, long.MinValue]
+            : type == typeof(int) ? [0, 1, -1, int.MaxValue, int.MinValue] : [false, true];
+
+        var image = Compile(BigIntegerMethods, optimization);
+        var lean = new StringBuilder(Prelude);
+        var expected = new List<string>();
+        foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, []);
+            Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
+            var inputs = method.GetParameters().Aggregate((IEnumerable<object[]>)[[]], (rows, p) => rows.SelectMany(r => Values(p.ParameterType).Select(v => (object[])[.. r, v]))).ToList();
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval report \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(Lean)) + "]"))}]\nend {method.Name}\n\n");
+            expected.AddRange(inputs.Select(i => $"{method.Name}: {Run(method, i)}"));
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+        Assert.AreEqual(numbers.Count(n => n < int.MinValue || n > int.MaxValue), expected.Count(l => l == "ToIntUnchecked: threw overflow"));
+        Assert.AreEqual(numbers.Count(n => n < long.MinValue || n > long.MaxValue), expected.Count(l => l == "ToLongUnchecked: threw overflow"));
+        Assert.Contains($"Multiply: {-far * far}", expected);
     }
 
     private static async Task<List<string>> ItemsAgreeAsync(string source, OptimizationLevel optimization, ProgramShape shape)

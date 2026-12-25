@@ -70,6 +70,7 @@ def hasKind (i : Image) (heap : List Obj) : Kind → Value → Bool
     | some (.items l k _) => l == list && k == elem
     | _ => false
   | .other, _ => true
+  | .big, .big _ => true
   | _, _ => false
 
 def argsOk (i : Image) (heap : List Obj) : List Kind → List Value → Bool
@@ -132,6 +133,7 @@ theorem hasKind_sound {i heap k v} (h : hasKind i heap k v = true) : HasKind i h
       exact ⟨items, at'⟩
     · cases h
   · trivial
+  · exact ⟨_, rfl⟩
   · cases h
 
 theorem argsOk_sound {i heap ks vs} (h : argsOk i heap ks vs = true) : ArgsOk i heap ks vs := by

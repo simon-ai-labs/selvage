@@ -29,6 +29,8 @@ inductive Ty where
   | int64
   | uint32
   | uint64
+  /-- `System.Numerics.BigInteger` (ADR-36). -/
+  | big
   deriving DecidableEq, Repr, Inhabited
 
 /-- A machine value with its width. -/
@@ -38,6 +40,8 @@ inductive Val where
   | int64 (bits : BitVec 64)
   | uint32 (bits : BitVec 32)
   | uint64 (bits : BitVec 64)
+  /-- An integer without a width. -/
+  | big (value : Int)
   deriving DecidableEq, Repr, Inhabited
 
 /-- The type of a value. -/
@@ -47,6 +51,7 @@ inductive Val where
   | .int64 _ => .int64
   | .uint32 _ => .uint32
   | .uint64 _ => .uint64
+  | .big _ => .big
 
 inductive Op1 where
   | not
@@ -83,6 +88,8 @@ inductive Expr where
   /-- The same number in a wider type: to `int64`, and with `widenUn` from `uint32` to `uint64`. -/
   | widen (operand : Expr)
   | widenUn (operand : Expr)
+  /-- The same number as a `BigInteger`, from `int32` and `int64`. -/
+  | widenBig (operand : Expr)
   deriving Repr, Inhabited
 
 /-- Error states of evaluation. -/
@@ -131,6 +138,9 @@ def unop (op : Op1) (checked : Bool) : Val → Except Err Val
     | .neg => fit64 checked (-a.toInt)
     | .not => .error .illTyped
   | .uint32 _ | .uint64 _ => .error .illTyped
+  | .big a => match op with
+    | .neg => .ok (.big (-a))
+    | .not => .error .illTyped
 
 /-- Bitwise operations on numbers in two's complement. 65 bits hold every signed and every unsigned 64-bit number, so the result is the
     one of the narrower type. -/
@@ -159,12 +169,20 @@ def numeric (op : Op2) (checked : Bool) (fit : Bool → Int → Except Err Val) 
   | .ge => .ok (.bool (decide (a ≥ b)))
   | .and | .or => .error .illTyped
 
+/-- Operators on two integers without a width: there is no overflow, and `checked` has no meaning. Division and bitwise operations are outside the
+    profile (ADR-36). -/
+def bigOp (op : Op2) (a b : Int) : Except Err Val :=
+  match op with
+  | .div | .rem | .bitAnd | .bitOr | .bitXor => .error .illTyped
+  | op => numeric op false (fun _ n => .ok (.big n)) a b
+
 /-- Strict binary operators on evaluated operands. `and` and `or` are handled by `eval`. -/
 def binop (op : Op2) (checked : Bool) : Val → Val → Except Err Val
   | .int64 a, .int64 b => numeric op checked fit64 a.toInt b.toInt
   | .int32 a, .int32 b => numeric op checked fit32 a.toInt b.toInt
   | .uint64 a, .uint64 b => numeric op checked fitU64 a.toNat b.toNat
   | .uint32 a, .uint32 b => numeric op checked fitU32 a.toNat b.toNat
+  | .big a, .big b => bigOp op a b
   | .bool a, .bool b => match op with
     | .eq => .ok (.bool (a == b))
     | .ne => .ok (.bool (a != b))
@@ -191,6 +209,12 @@ def eval (params : List Val) (result : Option Val) : Expr → Except Err Val
   | .widenUn operand =>
     match eval params result operand with
     | .ok (.uint32 a) => .ok (.uint64 (BitVec.ofInt 64 a.toNat))
+    | .ok _ => .error .illTyped
+    | .error e => .error e
+  | .widenBig operand =>
+    match eval params result operand with
+    | .ok (.int32 a) => .ok (.big a.toInt)
+    | .ok (.int64 a) => .ok (.big a.toInt)
     | .ok _ => .error .illTyped
     | .error e => .error e
   | .unary op checked operand =>

@@ -18,10 +18,13 @@ public static class ProgramText
         {
             foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
             {
-                using var stream = File.OpenRead(library.Location);
-                var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
-                sb.Append("-- ").Append(library.FullName).Append(" SHA-256 ").Append(digest).Append('\n');
+                Library(sb, library);
             }
+        }
+
+        if (image.Externals.Any(e => e.Kind == ExternalKind.BigInteger))
+        {
+            Library(sb, typeof(System.Numerics.BigInteger).Assembly);
         }
 
         sb.Append("/-- The method in the assembly, as the inspector names it. -/\n");
@@ -44,6 +47,7 @@ public static class ProgramText
             ExternalKind.MonitorEnter => ".monitorEnter",
             ExternalKind.MonitorExit => ".monitorExit",
             ExternalKind.SequenceEqual => ".sequenceEqual",
+            ExternalKind.BigInteger => $".big ({e.Operation})",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
         }})");
@@ -73,6 +77,13 @@ public static class ProgramText
 
         sb.Append("\nend Extracted\n");
         return sb.ToString();
+    }
+
+    private static void Library(StringBuilder sb, System.Reflection.Assembly library)
+    {
+        using var stream = File.OpenRead(library.Location);
+        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
+        sb.Append("-- ").Append(library.FullName).Append(" SHA-256 ").Append(digest).Append('\n');
     }
 
     /// <summary>One entry per line, after a comment with its name in the assembly.</summary>
@@ -109,6 +120,7 @@ public static class ProgramText
         ProgramShape.Reference => kind.Class == 0 ? ".ref none" : $".ref (some {Token(kind.Class)})",
         ProgramShape.Array => $".array ({Kind(kind.Element)})",
         ProgramShape.List => $".list ({Kind(kind.Element)})",
+        ProgramShape.BigInteger => ".big",
         _ => ".other",
     };
 

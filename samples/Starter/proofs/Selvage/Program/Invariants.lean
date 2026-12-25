@@ -63,7 +63,7 @@ structure Invariant where
 
 /-- A slot whose every value is a number of its type. -/
 def Kind.isNumber : Kind → Bool
-  | .bool | .int32 | .int64 | .num _ => true
+  | .bool | .int32 | .int64 | .num _ | .big => true
   | _ => false
 
 def Code.assigns (c : Code) (n : Nat) : Bool := c.instrs.any fun (_, i, _) => i == .starg n
@@ -394,7 +394,7 @@ theorem annotation_sound {l : Invariant} {env : List (Ty × Option Term)} {vs : 
     rw [prop_mkAnd] at hd
     refine ⟨m1.trans ⟨fun h => h.2, fun h => ⟨hd.1, h⟩⟩, ?_⟩
     obtain ⟨x, hx, hrep⟩ := m2.1 hd.2
-    exact ⟨x, hx, by rw [hrep.ty]; exact (hrep.number hty).1⟩
+    exact ⟨x, hx, by rw [hrep.ty]; exact hrep.numberOf hty⟩
   · intro x hinv hx
     rw [prop_mkAnd]
     refine ⟨(m1.mp hinv).1, ?_⟩

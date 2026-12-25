@@ -105,6 +105,7 @@ structure Env where
 def Value.int : Value → Int
   | .num (.i32 b) => b.toInt
   | .num (.i64 b) => b.toInt
+  | .big n => n
   | _ => 0
 
 def Value.address : Value → Option Nat

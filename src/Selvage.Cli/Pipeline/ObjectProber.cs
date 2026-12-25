@@ -280,6 +280,9 @@ public static class ObjectProber
                     slot.Choices.AddRange(constants.Concat([0, 1, 2, 3, 7, 100, -1, -2, min, min + 1, max / 2, max / 2 + 1, max - 1, max]).Where(v => v >= min && v <= max).Distinct()
                         .OrderBy(BigInteger.Abs).ThenBy(v => v.Sign < 0).Select(v => v.ToString(System.Globalization.CultureInfo.InvariantCulture)));
                     break;
+                case ProgramShape.BigInteger:
+                    slot.Choices.AddRange(Prober.Exact(constants));
+                    break;
                 case ProgramShape.Reference when classes.TryGetValue(kind.Class, out var type) && (depth < 2 || below.Exists(p => p.Fields.Count > depth)):
                     var derived = image.Classes.Where(c => c != type && c.Bases.Contains(kind.Class)).ToList();
                     slot.Choices.Add(New);

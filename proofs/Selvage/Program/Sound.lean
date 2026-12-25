@@ -212,6 +212,8 @@ theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Fie
       · simp only [locItems, hf, hloc, Option.some.injEq, Prod.mk.injEq]; rintro b k ⟨rfl, rfl⟩; exact harr
     · simp only [Env.prop, Env.int]; cases E.loc (.field l f) <;> simp [number] <;> omega
   · exact h.elim
+  · rename_i hkind; rw [hkind] at hk; obtain ⟨n, hn⟩ := hk
+    exact ⟨.big (.field l f), w', same.1, same.2, by simp only [SVal.den, Env.int, hs, hn, Value.int], fun _ => trivial, h cong1⟩
 
 theorem readOld_sound (hE : E.world.Ok E.image) {l : Loc} {a f n : Nat} {fd : Field} {exact : Option Nat} {types : List Nat}
     {values : Nat → Value} (hf : E.image.field f = some fd) (hl : E.loc l = some a)

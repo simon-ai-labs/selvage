@@ -145,6 +145,9 @@ namespace Selvage.Frontend.Binding
                 case IBinaryOperation { OperatorMethod: { } comparison } binary when IsRecordComparison(comparison) && (IsNull(binary.LeftOperand) || IsNull(binary.RightOperand)):
                     return Compare(binary.LeftOperand, binary.RightOperand, binary.OperatorKind == BinaryOperatorKind.NotEquals);
 
+                case IPropertyReferenceOperation { Property: { ContainingType: var owner } } when ContractBinder.IsBigInteger(owner):
+                    return base.Translate(op);
+
                 case IParameterReferenceOperation _:
                 case IFieldReferenceOperation { ConstantValue: { HasValue: false } }:
                 case IPropertyReferenceOperation { ConstantValue: { HasValue: false } }:
