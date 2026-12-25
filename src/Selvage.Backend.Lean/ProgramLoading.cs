@@ -794,20 +794,20 @@ public static partial class ProgramExtractor
 
         /// <summary>
         /// Whether something else than an instruction that names the field by its own token can write it: a method that .NET connects with a private member by its name
-        /// (<c>UnsafeAccessor</c>), or a reference to a member of that name in this assembly.
+        /// (<c>UnsafeAccessor</c>), or a reference to a member that can be the field.
         /// </summary>
         private bool IsReachedOtherwise(FieldDefinition field)
         {
-            var own = md.GetString(md.GetAssemblyDefinition().Name);
-            bool Here(EntityHandle type) => type.Kind switch
+            var owner = kinds.NameOf(field.GetDeclaringType());
+            // The assembly a reference names does not rule it out: it can be this one, or another one that forwards the type to this one. The runtime looks for a field only in the type itself.
+            bool CanBeOwner(EntityHandle type) => type.Kind switch
             {
-                HandleKind.TypeReference => Here(md.GetTypeReference((TypeReferenceHandle)type).ResolutionScope),
-                HandleKind.AssemblyReference => string.Equals(md.GetString(md.GetAssemblyReference((AssemblyReferenceHandle)type).Name), own, StringComparison.OrdinalIgnoreCase),
+                HandleKind.TypeReference => kinds.Parent(type).Name == owner,
                 // The type of the field is not generic.
                 HandleKind.TypeSpecification => md.GetBlobReader(md.GetTypeSpecification((TypeSpecificationHandle)type).Signature).ReadSignatureTypeCode() != SignatureTypeCode.GenericTypeInstance,
                 _ => true,
             };
-            return md.MemberReferences.Select(md.GetMemberReference).Any(m => m.GetKind() == MemberReferenceKind.Field && md.GetString(m.Name) == md.GetString(field.Name) && Here(m.Parent))
+            return md.MemberReferences.Select(md.GetMemberReference).Any(m => m.GetKind() == MemberReferenceKind.Field && md.GetString(m.Name) == md.GetString(field.Name) && CanBeOwner(m.Parent))
                 || HasStaticAccessor();
         }
 

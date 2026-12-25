@@ -21,6 +21,12 @@ public static class CatalogCommand
             Console.Error.WriteLine("Error: " + error);
         }
 
+        // Standard output is the catalog itself.
+        foreach (var note in result.Notes)
+        {
+            Console.Error.WriteLine("Selvage: " + note);
+        }
+
         if (result.Catalog is null)
         {
             return ExitCodes.TechnicalError;

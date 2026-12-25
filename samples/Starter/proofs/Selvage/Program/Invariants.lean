@@ -29,16 +29,16 @@ def outcome (env : List Val) : Asked → Option Exn → Option (Option Exn)
 
 def EndsAs (c : Contract) (p : Program) (args : List Value) (w : World) (frame : Frame) : Option (Option Exn) → Prop
   | some none => ∃ v w', Ends p frame w (.returned v w') ∧
-      Selvage.Holds (c.read p.image ⟨args, w.heap, w'.heap, v⟩) (resultVal c.returns v) c.ensures
+      Selvage.Holds (c.read p.image ⟨args, w.heap, w'.heap, v, w.texts⟩) (resultVal c.returns v) c.ensures
   | some (some e) => ∃ w', Ends p frame w (.threw e w')
   | none => False
 
 def HoldsT (c : Contract) (asked : Asked) (p : Program) : Prop :=
   ∀ (args : List Value) (w : World), w.Ok p.image → ArgsOk p.image w.heap c.params args →
     ((p.image.method p.image.entry).any (!·.isStatic) = true → args.head? ≠ some (.ref none)) →
-    Selvage.Holds (c.read p.image ⟨args, w.heap, w.heap, none⟩) none c.requires →
+    Selvage.Holds (c.read p.image ⟨args, w.heap, w.heap, none, w.texts⟩) none c.requires →
     ∃ frame, enter p p.image.entry args = some frame ∧
-      EndsAs c p args w frame (outcome (c.read p.image ⟨args, w.heap, w.heap, none⟩) asked none)
+      EndsAs c p args w frame (outcome (c.read p.image ⟨args, w.heap, w.heap, none, w.texts⟩) asked none)
 
 /-- The required type of a rule with `Spec.Throws`. -/
 def Contract.Throwing (c : Contract) (asked : Asked) (body : Image) : Prop :=
@@ -225,9 +225,9 @@ theorem outcomeVC_sound {env : List (Ty × Option Term)} {vs : List Val} (he : E
 theorem opening_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {c : Contract} {asked : Asked} {m : Method} {args : List SVal} {known : Term}
     {k : Option Exn → SWorld → VC} (hknown : E.prop known) (hok : ∀ n, AllOk E n args)
     (hthis : m.isStatic = false → (args.map (SVal.den E)).head? ≠ some (.ref none))
-    (hreq : Selvage.Holds (c.read E.image ⟨args.map (SVal.den E), E.world.heap, E.world.heap, none⟩) none c.requires)
+    (hreq : Selvage.Holds (c.read E.image ⟨args.map (SVal.den E), E.world.heap, E.world.heap, none, E.world.texts⟩) none c.requires)
     (h : (opening c asked p m E.params args known k).holds E) :
-    ∃ e w, outcome (c.read E.image ⟨args.map (SVal.den E), E.world.heap, E.world.heap, none⟩) asked none = some e ∧
+    ∃ e w, outcome (c.read E.image ⟨args.map (SVal.den E), E.world.heap, E.world.heap, none, E.world.texts⟩) asked none = some e ∧
       Rep E w E.world ∧ w.news = [] ∧ (k e w).holds E := by
   have htrue : E.prop (thisTerm m.isStatic args) := by
     unfold thisTerm
@@ -260,7 +260,7 @@ theorem opening_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {c : Co
 
 theorem closing_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {c : Contract} {args : List SVal} {e : Option Exn} (hok : ∀ n, AllOk E n args)
     {r : Option SVal} {w : SWorld} {W : World} (hr : Rep E w W) (hrok : OptOk E w.news.length r) (h : (closing c p E.params args e r w).holds E) :
-    e = none ∧ Selvage.Holds (c.read E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r.map (SVal.den E)⟩)
+    e = none ∧ Selvage.Holds (c.read E.image ⟨args.map (SVal.den E), E.world.heap, W.heap, r.map (SVal.den E), E.world.texts⟩)
       (resultVal c.returns (r.map (SVal.den E))) c.ensures := by
   unfold closing at h
   split at h
@@ -293,8 +293,8 @@ structure AtLoop (p : Program) (m : Method) (code : Code) (l : Invariant) (args 
   localsFit : acceptAll m.locals g.locals = true
   kept : Kept code 0 m.params args g.args
   numbers : m.locals.all (·.isNumber) = true
-  invariant : Selvage.Holds (l.observe.map (·.read p.image ⟨args ++ (g.args ++ g.locals), W.heap, W.heap, none⟩)) none l.invariant
-  measure : ∃ v, eval (l.observe.map (·.read p.image ⟨args ++ (g.args ++ g.locals), W.heap, W.heap, none⟩)) none l.measure = .ok v ∧ numberOf v.ty v = some n
+  invariant : Selvage.Holds (l.observe.map (·.read p.image ⟨args ++ (g.args ++ g.locals), W.heap, W.heap, none, W.texts⟩)) none l.invariant
+  measure : ∃ v, eval (l.observe.map (·.read p.image ⟨args ++ (g.args ++ g.locals), W.heap, W.heap, none, W.texts⟩)) none l.measure = .ok v ∧ numberOf v.ty v = some n
   low : 0 ≤ n
 
 theorem kept_sound {c : Code} : ∀ {ks : List Kind} {n : Nat} {as bs : List SVal}, kept c n ks as bs = true →
@@ -432,6 +432,7 @@ theorem unchanged {w : SWorld} {W : World} (hr : Rep E w W) (hn : w.news.length 
         obtain ⟨values', h1, h2⟩ := hr.old a exact types values ho
         rw [h1]; congr 2; funext f; rw [h2 f, hw]; rfl
   have hstat : W.statics = E.world.statics := by funext t; rw [hr.statics t, hs]; rfl
+  have htexts := hr.texts
   cases W; cases hE : E.world; simp_all
 
 theorem arriving_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) {loops : List Invariant} {m : Method} {code : Code} {args : List SVal}
@@ -490,17 +491,17 @@ structure Begun (c : Contract) (p : Program) (args : List Value) (W : World) : P
   world : W.Ok p.image
   fits : ArgsOk p.image W.heap c.params args
   this : (p.image.method p.image.entry).any (!·.isStatic) = true → args.head? ≠ some (.ref none)
-  requires : Selvage.Holds (c.read p.image ⟨args, W.heap, W.heap, none⟩) none c.requires
+  requires : Selvage.Holds (c.read p.image ⟨args, W.heap, W.heap, none, W.texts⟩) none c.requires
 
 /-- The run from here ends as asked, or it comes to a head. -/
 def Goes (c : Contract) (asked : Asked) (loops : List Invariant) (p : Program) (m : Method) (code : Code) (args : List Value) (W : World) (g : Frame)
     (next : Nat → Int → Prop) : Prop :=
-  EndsAs c p args W g (outcome (c.read p.image ⟨args, W.heap, W.heap, none⟩) asked none) ∨
+  EndsAs c p args W g (outcome (c.read p.image ⟨args, W.heap, W.heap, none, W.texts⟩) asked none) ∨
   ∃ (j : Nat) (l : Invariant) (n : Int) (g' : Frame), loops[j]? = some l ∧ AtLoop p m code l args W g' n ∧ next j n ∧ ∀ r, Ends p g' W r → Ends p g W r
 
 theorem ran_goes {E : Env} {p : Program} (hi : p.image = E.image) (hE : E.world.Ok E.image) {c : Contract} {asked : Asked} {loops : List Invariant} {m : Method} {code : Code}
     {args : List SVal} (hok : ∀ n, AllOk E n args) {last : Option (Nat × Term)} {e : Option Exn} {n : Nat} {g : Frame}
-    (he : outcome (c.read E.image ⟨args.map (SVal.den E), E.world.heap, E.world.heap, none⟩) asked none = some e)
+    (he : outcome (c.read E.image ⟨args.map (SVal.den E), E.world.heap, E.world.heap, none, E.world.texts⟩) asked none = some e)
     (h : Ran E p (raising e) (arriving loops p m code E.params args last) (closing c p E.params args e) n g E.world) :
     Goes c asked loops p m code (args.map (SVal.den E)) E.world g fun j n => ∀ i t, last = some (i, t) → i ≤ j ∧ (i = j → n < E.int t) := by
   unfold Goes
@@ -629,7 +630,7 @@ theorem loop_ends {c : Contract} {asked : Asked} {loops : List Invariant} {p : P
     {m : Method} {code : Code} (hm : p.image.method p.image.entry = some m) (hcode : assoc p.codes p.image.entry = some code) (hsame : m.params = c.params)
     (h : ∀ i, i < loops.length → ∀ E, (roundVC c asked loops p fuel i).holds E) (i : Nat) (l : Invariant) (hl : loops[i]? = some l) (n : Int) (g : Frame)
     (hg : AtLoop p m code l args W g n) :
-    EndsAs c p args W g (outcome (c.read p.image ⟨args, W.heap, W.heap, none⟩) asked none) := by
+    EndsAs c p args W g (outcome (c.read p.image ⟨args, W.heap, W.heap, none, W.texts⟩) asked none) := by
   have hlt : i < loops.length := by
     rcases Nat.lt_or_ge i loops.length with h | h
     · exact h
@@ -663,6 +664,8 @@ theorem allVC_sound {c : Contract} {asked : Asked} {loops : List Invariant} {p :
 
 theorem load_image {body : Image} {p : Program} (h : load body = some p) : p.image = body := by
   unfold load at h
+  split at h
+  · cases h
   cases hl : loadAll body body.methods with
   | none => rw [hl] at h; cases h
   | some codes =>

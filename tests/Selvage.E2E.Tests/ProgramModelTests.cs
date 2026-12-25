@@ -56,6 +56,7 @@ public sealed class ProgramModelTests
             public static readonly System.Collections.Generic.Dictionary<Tone, Cell> Cells = new() { [Tone.High] = new Cell(Limit, Other), [Tone.High] = null }; public static readonly System.Collections.Generic.HashSet<string> Names = new(StringComparer.Ordinal);
             public static readonly System.Collections.Generic.List<Cell> Row = new(); public static readonly System.Threading.Lock Lock = new(); public static readonly Func<int, int> Less = x => x - 1; public static readonly long After = -6;
         }
+        public readonly struct Half { public readonly int A; public readonly int B; public Half(int a) { A = 1; B = checked(a + a); } }
         public struct Open { public int A; public int? N; public Open(int a) { A = a; N = a > 3 ? a : null; } public int Sum() => unchecked(A + (N ?? 1)); }
         """;
 
@@ -147,6 +148,12 @@ public sealed class ProgramModelTests
             public static int OpenSum(int a) { var o = new Open(a); var p = o; o = new Open(unchecked(a + 1)); return unchecked(o.Sum() - p.Sum()); }
             public static int LabelText(int a, bool b) { var l = new Label(b ? "x" : "y", a).Up(); Label none = default; return l.Is("x") ? l.Rank : none.Is(l.Name) ? 1 : 2; }
             public static int LabelFinally(int a, bool b) { var l = new Label("x", a); var n = 0; try { n = l.Up().Rank; } finally { n = unchecked(n + 1); } return b ? n : l.Rank; }
+            public static int HalfCaught(int a) { try { var s = new Half(a); return s.A; } catch (OverflowException) { return -1; } }
+            public static int HalfInPlace(int a) { try { var s = new Half(a); return unchecked(s.A + s.B); } catch (OverflowException) { return -1; } }
+            public static int HalfBefore(int a) { Half s = default; try { s = new Half(a); return s.A; } catch (OverflowException) { return unchecked(s.A - 1); } }
+            public static int HalfArgument(int a) { return Renewed(new Half(3), a); }
+            static int Renewed(Half s, int a) { try { s = new Half(unchecked(s.B + a)); } catch (OverflowException) { return unchecked(s.B + 1); } s = new Half(unchecked(s.B + 2)); return unchecked(s.A + s.B); }
+            public static int HalfLoop(int a) { int n = 0; for (int i = 0; i < 4; i++) { try { var s = new Half(unchecked(a + i)); n = unchecked(n + s.A + s.B); } catch (OverflowException) { n = unchecked(n - 1); } } return n; }
             public static int OpenZero(bool b) { var o = b ? new Open(9) : new Open(); return o.N.HasValue ? o.Sum() : o.A; }
             public static int Chain(int a) => new Cell(2, new Cell(5, null)).Add(a).Add(1).Sum();
             public static long Property(int a) { var c = new Cell { Twice = a }; c.Twice += 3; return c.Twice; }
@@ -348,11 +355,11 @@ public sealed class ProgramModelTests
         /-- The static fields before the first use of a lambda: no delegate yet, the one object of its class, those of readonly fields, and what `Array.Empty` returns. -/
         def startWorld (i : Image) : World := i.statics.foldl (fun w s => match s.2 with
           | .instance c => match i.cls c with
-            | some k => ⟨w.heap ++ [i.blank k], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t⟩
+            | some k => ⟨w.heap ++ [i.blank k], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t, .base⟩
             -- An object of which nothing is known.
-            | none => ⟨w.heap ++ [.inst none [] fun _ => .ref none], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t⟩
-          | .emptyArray k => ⟨w.heap ++ [.array k []], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t⟩
-          | _ => w) ⟨[], fun _ => .ref none⟩
+            | none => ⟨w.heap ++ [.inst none [] fun _ => .ref none], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t, .base⟩
+          | .emptyArray k => ⟨w.heap ++ [.array k []], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t, .base⟩
+          | _ => w) ⟨[], fun _ => .ref none, .base⟩
 
         def outcome (p : Program) (args : List Value) : String := match enter p p.image.entry args with
           | none => "no entry"
@@ -387,7 +394,7 @@ public sealed class ProgramModelTests
         var expected = new List<string>();
         foreach (var method in methods)
         {
-            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: Selvage.Frontend.Ir.IrText.Number, throws: true);
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: IrText.Number, throws: true);
             Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
             var inputs = Inputs(method).ToList();
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval report \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(Lean)) + "]"))}]\nend {method.Name}\n\n");
@@ -403,7 +410,7 @@ public sealed class ProgramModelTests
     }
 
     /// <summary>
-    /// The IL tests of ILVerify. Lean refuses every program the path check in C# refuses, so that nothing rests on that one, and accepts the
+    /// The IL tests of ILVerify. Lean refuses every program in which the path check in C# finds an invalid path, so that nothing rests on that one, and accepts the
     /// others. Those run on the runtime and in the model, with null and zero as arguments and a new object as <c>this</c>.
     /// A method with a loop does not run: some of them never end.
     /// </summary>
@@ -440,7 +447,7 @@ public sealed class ProgramModelTests
         var expected = new List<string>();
         foreach (var subject in IlVerification.Read(E2E.RepoRoot))
         {
-            var extraction = ProgramExtractor.Extract(subject.Assembly, subject.Token, [], texts: Selvage.Frontend.Ir.IrText.Number);
+            var extraction = ProgramExtractor.Extract(subject.Assembly, subject.Token, [], texts: IrText.Number);
             var refused = extraction.Unsupported?.Contains("has an invalid path", StringComparison.Ordinal) == true;
             if (extraction.Image is null && !refused)
             {
@@ -604,6 +611,103 @@ public sealed class ProgramModelTests
         }
 
         await AgreeAsync(lean.ToString(), expected);
+    }
+
+    /// <summary>Methods that join their parameters, with the texts each one makes on the way from the left.</summary>
+    private const string JoinMethods = """
+        public static string Two(string a, string b) => a + b;
+        public static string Called(string a, string b) => string.Concat(a, b);
+        public static string Three(string a, string b, string c) => a + b + c;
+        public static string Four(string a, string b, string c, string d) => string.Concat(a, b, c, d);
+        public static string Right(string a, string b, string c) => string.Concat(a, string.Concat(b, c));
+        public static string Holes(string a, string b) => $"{a}: {b}";
+        public static string Around(string a) => ": " + a + ": ";
+        public static string Empty(string a) => string.Concat(a, null, "");
+        public static string Alone(string a) => $"{a}";
+        public static int Length(string a, string b) => (a + b).Length;
+        public static int First(string a, string b) => (a + b)[0];
+        public static int Second(string a, string b) => (a + b)[1];
+        public static int Same(string a, string b, string c) => a + b == b + c ? 1 : 0;
+        """;
+
+    /// <summary>
+    /// Joined texts (ADR-31), for all combinations of null, the empty text, one character and a surrogate pair as two, three and four parts. The model knows the number of a joined
+    /// text only from the functions of its world. With those of the texts that occur, as a start of a proof has them, the text has to be the one of the runtime. The length and the
+    /// first character do not depend on them, so they have to be right with the functions that say nothing.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task JoinedTextsAreThoseOfTheRuntime(OptimizationLevel optimization)
+    {
+        var image = Compile($"public static class T\n{{\n{JoinMethods}\n}}\n", optimization);
+        string?[] parts = [null, "", "x", "\ud83d\ude00"];
+        string?[][] Combinations(int count) => count == 0 ? [[]] : [.. Combinations(count - 1).SelectMany(c => parts.Select(p => (string?[])[.. c, p]))];
+        var made = Combinations(4).Select(c => string.Concat(c)).SelectMany(t => new[] { t, t + ": ", ": " + t }).Concat(Combinations(2).SelectMany(c => new[] { c[0] + ": " + c[1], ": " + c[0] + ": " }));
+        var known = ProgramText.Texts(made.Distinct(StringComparer.Ordinal).Select(t => KeyValuePair.Create(IrText.Number(t), t)));
+        var lean = new StringBuilder(Prelude).Append(CultureInfo.InvariantCulture, $$"""
+            def known : List (Nat × List Nat) := {{known}}
+
+            /-- The arguments are the positions of their texts in the list, or null. -/
+            def joined (name : String) (i : Image) (inputs : List (List (Option Nat))) : IO Unit := match load i, i.text, i.textFields with
+              | some p, some c, some (number, length) => do
+                if !p.valid then IO.println s!"{name}: invalid"
+                let heap := known.map fun (n, u) => Obj.inst (some c) [c] fun f => if f = length then .num (.i32 (.ofNat 32 u.length)) else if f = number then .num (.i64 (.ofNat 64 n)) else .code 0
+                for args in inputs do
+                  let ends (texts : Texts) (shown : BitVec 64 × BitVec 32 → String) : String := match enter p i.entry (args.map .ref) with
+                    | none => "no entry"
+                    | some f => match run p 2000 f ⟨heap, fun _ => .ref none, texts⟩ with
+                      | .returned (some (.num (.i32 b))) _ => toString b.toInt
+                      | .returned (some (.ref none)) _ => "null"
+                      | .returned (some v) w => ((i.textOf w.heap v).map shown).getD "no text"
+                      | .threw e _ => s!"threw {e.label}"
+                      | _ => "stuck"
+                  IO.println s!"{name}: {ends (.of known) fun t => toString ((named known t).getD [0, 0, 0])}"
+                  -- A character behind the first one, and whether two texts are the same, is what the functions say.
+                  if !["Second", "Same"].contains name then
+                    IO.println s!"{name}: {ends .base fun t => s!"{t.2.toNat} {if t.2 = 0 then 0 else t.1.toNat / 2 ^ 48}"}"
+              | _, _, _ => IO.println s!"{name}: does not decode"
+
+
+            """);
+        var order = made.Distinct(StringComparer.Ordinal).OrderBy(t => unchecked((ulong)IrText.Number(t))).ToList();
+        var expected = new List<string>();
+        foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: IrText.Number);
+            Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
+            Assert.AreEqual(method.Name != "Alone", extraction.Image.Externals.Any(e => e.Kind == ExternalKind.Join), method.Name);
+            var inputs = Combinations(method.GetParameters().Length);
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval joined \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(t => t is null ? "none" : $"some {order.IndexOf(t)}")) + "]"))}]\nend {method.Name}\n\n");
+            foreach (var input in inputs)
+            {
+                object? result;
+                try
+                {
+                    result = method.Invoke(null, input);
+                }
+                catch (TargetInvocationException e)
+                {
+                    result = e.InnerException;
+                }
+
+                var whole = result switch
+                {
+                    string text => "[" + string.Join(", ", text.Select(c => (int)c)) + "]",
+                    Exception exception => Threw(exception),
+                    _ => Convert.ToString(result, CultureInfo.InvariantCulture),
+                };
+                expected.Add($"{method.Name}: {whole}");
+                if (method.Name is not ("Second" or "Same"))
+                {
+                    expected.Add($"{method.Name}: {(result is string joinedText ? $"{joinedText.Length} {(joinedText.Length == 0 ? 0 : (int)joinedText[0])}" : whole)}");
+                }
+            }
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+        Assert.Contains("Four: [120, 55357, 56832, 120]", expected);
+        Assert.Contains("Second: threw indexOutOfRange", expected);
     }
 
     private const string ArrayMethods = """
@@ -959,7 +1063,7 @@ public sealed class ProgramModelTests
               | none => IO.println s!"{name}: does not decode"
               | some p => for (heap, args) in inputs do match enter p p.image.entry args with
                 | none => IO.println s!"{name}: no entry"
-                | some f => IO.println <| s!"{name}: " ++ match run p 2000 f ⟨heap, fun _ => .ref none⟩ with
+                | some f => IO.println <| s!"{name}: " ++ match run p 2000 f ⟨heap, fun _ => .ref none, .base⟩ with
                   | .returned (some (.num (.i32 b))) _ => toString b.toInt
                   | .returned (some (.num (.i64 b))) _ => toString b.toInt
                   | .returned _ _ => "reference"

@@ -114,12 +114,17 @@ public static class ApprovedContracts
             { } missing => $", {proven - missing} of them approved in {file}.",
         };
 
+    /// <summary>
+    /// The clauses that are missing or new. If they read the same, the reason is not known: the approval records what a clause means,
+    /// not what gave it this meaning, and another version of Selvage can read a clause in another way. So no single reason is named.
+    /// </summary>
     private static string Difference(IReadOnlyList<string> approved, IReadOnlyList<string> current)
     {
         var removed = approved.Except(current, StringComparer.Ordinal).ToList();
         var added = current.Except(approved, StringComparer.Ordinal).ToList();
         return removed.Count + added.Count == 0
-            ? "The clauses read the same; a constant they use has another value."
+            ? "The clauses read the same. What changed is their order, something they use, for example the value or type of a constant or the overflow check of the project, "
+                + "or the way this version of Selvage reads them."
             : string.Join(" ", new[] { ("Approved and now missing", removed), ("Not approved", added) }
                 .Where(p => p.Item2.Count > 0).Select(p => p.Item1 + ": " + string.Join(" ", p.Item2)));
     }

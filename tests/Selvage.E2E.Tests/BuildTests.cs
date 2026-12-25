@@ -26,7 +26,7 @@ public sealed class BuildTests
         """;
 
     /// <summary>A project on the layout of the SDK package, with the command-line tool of this test run.</summary>
-    private static Fixture Create(string source)
+    internal static Fixture Create(string source)
     {
         var sdk = E2E.NewDirectory("sdk");
         E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "Selvage.Sdk", "Sdk"), Path.Combine(sdk, "Sdk"), _ => true);
@@ -58,7 +58,7 @@ public sealed class BuildTests
         return fixture;
     }
 
-    private static Task<ProcessResult> BuildAsync(Fixture fixture, params string[] extra) => DotnetAsync("build", fixture, extra);
+    internal static Task<ProcessResult> BuildAsync(Fixture fixture, params string[] extra) => DotnetAsync("build", fixture, extra);
 
     /// <summary>
     /// Without node reuse: a build of several frameworks starts a worker process of MSBuild that otherwise outlives
@@ -68,7 +68,7 @@ public sealed class BuildTests
         => Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", [command, fixture.ProjectPath, "-nologo", "-v:m", .. extra], fixture.Directory, TimeSpan.FromMinutes(10),
             new Dictionary<string, string?> { ["MSBUILDDISABLENODEREUSE"] = "1" }));
 
-    private static string OutDir(Fixture fixture) => Path.Combine(fixture.Directory, "obj", "selvage");
+    internal static string OutDir(Fixture fixture) => Path.Combine(fixture.Directory, "obj", "selvage");
 
     [TestMethod]
     public async Task ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild()
@@ -103,7 +103,7 @@ public sealed class BuildTests
     }
 
     /// <summary>Adds properties at the end of the project file, so that they see what the SDK has set.</summary>
-    private static void AddProperties(Fixture fixture, string properties, string items = "")
+    internal static void AddProperties(Fixture fixture, string properties, string items = "")
         => File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath)
             .Replace("</Project>", $"<PropertyGroup>{properties}</PropertyGroup><ItemGroup>{items}</ItemGroup></Project>", StringComparison.Ordinal));
 
@@ -121,6 +121,10 @@ public sealed class BuildTests
     [DataRow("@(Symbol)", "X_A X_B", true)]
     [DataRow("@(Symbol->'%(Identity)_1');@(Nothing)", "X_A_1 X_B_1", true)]
     [DataRow("X_A;@(Text)", "X_A", true)]
+    [DataRow(";X_A;, X_B ", "X_A X_B")]
+    [DataRow("1X_A;X_B", "X_B")]
+    [DataRow("\"X_A\";X_B", "X_B")]
+    [DataRow("", "")]
     public async Task SymbolsAreReadAsTheCompilerGotThem(string value, string expected, bool untouched = false)
     {
         var fixture = Create("public static class Empty { }\n");
@@ -286,21 +290,27 @@ public sealed class BuildTests
                 }
             }
             """.ReplaceLineEndings("\n");
+        return Generator("Second.g.cs", SymbolDisplay.FormatLiteral(generated, quote: true));
+    }
+
+    /// <summary>A generator that adds one file. The text is an expression: a string, which becomes UTF-8 with a byte order mark, or a SourceText with another encoding.</summary>
+    internal static string Generator(string file, string text)
+    {
         var source = $$"""
             [Microsoft.CodeAnalysis.Generator]
             public sealed class Rules : Microsoft.CodeAnalysis.IIncrementalGenerator
             {
                 public void Initialize(Microsoft.CodeAnalysis.IncrementalGeneratorInitializationContext context)
-                    => context.RegisterPostInitializationOutput(c => c.AddSource("Second.g.cs", {{SymbolDisplay.FormatLiteral(generated, quote: true)}}));
+                    => context.RegisterPostInitializationOutput(c => c.AddSource("{{file}}", {{text}}));
             }
             """;
         var runtime = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         var references = new[] { typeof(object).Assembly.Location, Path.Combine(runtime, "System.Runtime.dll"), Path.Combine(runtime, "netstandard.dll"), typeof(ISymbol).Assembly.Location };
-        var file = Path.Combine(E2E.NewDirectory("generator"), "Rules.dll");
+        var library = Path.Combine(E2E.NewDirectory("generator"), "Rules.dll");
         var emit = CSharpCompilation.Create("Rules", [CSharpSyntaxTree.ParseText(source)], references.Select(r => MetadataReference.CreateFromFile(r)),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).Emit(file);
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).Emit(library);
         Assert.IsTrue(emit.Success, string.Join("\n", emit.Diagnostics));
-        return file;
+        return library;
     }
 
     private static Fixture WithGenerator(string returns)
@@ -310,12 +320,14 @@ public sealed class BuildTests
         return fixture;
     }
 
-    private static void SetGenerator(Fixture fixture, string returns)
+    internal static void SetGenerator(Fixture fixture, string returns) => UseGenerator(fixture, Generator(returns));
+
+    internal static void UseGenerator(Fixture fixture, string library)
     {
         var project = File.ReadAllText(fixture.ProjectPath);
         var start = project.IndexOf("<ItemGroup Label=\"generator\">", StringComparison.Ordinal);
         project = start < 0 ? project[..project.LastIndexOf("</Project>", StringComparison.Ordinal)] : project[..start];
-        File.WriteAllText(fixture.ProjectPath, project + $"<ItemGroup Label=\"generator\"><Analyzer Include=\"{Generator(returns)}\" /></ItemGroup></Project>");
+        File.WriteAllText(fixture.ProjectPath, project + $"<ItemGroup Label=\"generator\"><Analyzer Include=\"{library}\" /></ItemGroup></Project>");
     }
 
     [TestMethod]
@@ -341,6 +353,60 @@ public sealed class BuildTests
         results = E2E.ReadResult(OutDir(fixture)).Results;
         Assert.HasCount(2, results);
         Assert.IsTrue(results.All(r => r.Status == ResultStatus.Proven && r.Subject!.AssemblySha256 == Hashing.Sha256File(fixture.AssemblyPath)));
+    }
+
+    /// <summary>
+    /// The compiler has the text of a generator and writes the file in the encoding the generator chose (issue 240). In every row the DLL returns
+    /// exactly the constant that the rule forbids. ASCII writes the question mark for it, so the file does not show that anything is missing.
+    /// </summary>
+    [TestMethod]
+    [DataRow("GetEncoding(28591)", "§", "without a byte order mark")]
+    [DataRow("GetEncoding(28591)", "Â§", "without a byte order mark")]
+    [DataRow("ASCII", "§", "without a byte order mark")]
+    [DataRow("UTF8", "\\uD800", "has the character U+FFFD (line 1, column 62)")]
+    [DataRow("UTF8", "§", null)]
+    [DataRow("Unicode", "§", null)]
+    public async Task ConstantOfASourceGeneratorIsReadAsItWasCompiled(string encoding, string value, string? unknown)
+    {
+        var fixture = Create($$"""
+            using Selvage;
+
+            public static class Text
+            {
+                [Verify]
+                public static string Separator(bool wide)
+                {
+                    Spec.Ensures((string r) => r != Signs.Paragraph);
+
+                    return wide ? "{{value}}" : ";";
+                }
+            }
+            """);
+        // The generator has the character itself in its text, also where C# would need an escape sequence to keep it in a file.
+        var text = $"\"public static class Signs {{ public const string Paragraph = \\\"{value}\\\"; }}\"";
+        UseGenerator(fixture, Generator("Signs.cs", $"Microsoft.CodeAnalysis.Text.SourceText.From({text}, System.Text.Encoding.{encoding})"));
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+        var run = await fixture.RunAsync("verify", fixture.NewOut());
+
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.AreEqual(unknown is null ? ExitCodes.Refuted : ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        foreach (var output in new[] { build.StandardOutput, run.All })
+        {
+            if (unknown is null)
+            {
+                StringAssert.Contains(output, Codes.Refuted);
+                Assert.DoesNotContain(Codes.CatalogInvalid, output);
+            }
+            else
+            {
+                StringAssert.Contains(output, $"{Codes.CatalogInvalid}: '");
+                StringAssert.Contains(output, $"Signs.cs' was written by a source generator");
+                StringAssert.Contains(output, unknown);
+            }
+        }
+
+        Assert.AreEqual(unknown is null, build.StandardOutput.Contains($"{fixture.SourcePath}(10,", StringComparison.Ordinal), "The place is that of the return.");
     }
 
     [TestMethod]
@@ -390,6 +456,26 @@ public sealed class BuildTests
         Assert.AreEqual(ExitCodes.TechnicalError, incomplete.ExitCode, incomplete.ToString());
         StringAssert.Contains(incomplete.Out, Codes.CatalogInvalid);
         StringAssert.Contains(incomplete.Out, "Flip");
+    }
+
+    [TestMethod]
+    public async Task RuleWrittenAsAChainStopsTheBuildAtItsLine()
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal) + """
+
+
+            public static class Rules
+            {
+                public static readonly Selvage.Contracts.IRule Wrong = Selvage.Contracts.Verify.For<long, long>(Delivery.Value).Rule("W01").Ensures((x, r) => r == x);
+            }
+            """);
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}(19,60): error SEL1017");
+        Assert.DoesNotContain(Codes.ToolFailure, build.StandardOutput, "The diagnostic keeps its own code and place.");
+        Assert.DoesNotContain("are proven", build.StandardOutput);
     }
 
     [TestMethod]

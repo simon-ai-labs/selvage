@@ -41,7 +41,7 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>The texts a rule names.</summary>
         public static IEnumerable<string> In(IrRule rule)
-            => new[] { rule.Requires, rule.Ensures }.Concat(rule.Throws.Select(t => t.Condition)).OfType<IrExpr>().SelectMany(In);
+            => new[] { rule.Requires, rule.Ensures }.Concat(rule.Throws.Select(t => t.Condition)).OfType<IrExpr>().SelectMany(In).Concat(rule.Observed.SelectMany(o => o.Text is null ? new string[0] : o.Text.Texts));
 
         public static IEnumerable<string> In(IrExpr e) => e.Children.SelectMany(In).Concat(e.Text is { } text ? new[] { text } : new string[0]);
     }

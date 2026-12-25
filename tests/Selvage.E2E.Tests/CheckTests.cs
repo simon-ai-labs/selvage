@@ -389,8 +389,9 @@ public sealed class CheckTests
         var sample = await Shared.SampleAsync();
         var outDir = sample.CopyEvidence("inputs");
         var file = Path.Combine(outDir, "compilation.txt");
-        File.WriteAllLines(file, ["project=" + sample.Fixture.ProjectPath + ".other", "assemblyName=Sample", "targetPath=", "langVersion=", "checked=", "sdk=11.0.100",
-            "compile=" + sample.Fixture.SourcePath, "reference=" + E2E.ContractsDll]);
+        File.WriteAllLines(file, ["project=" + sample.Fixture.ProjectPath + ".other", "assemblyName=Sample", "targetPath=", "sdk=11.0.100", "output=" + Path.Combine(outDir, "Sample.dll"),
+            "generatedDirectory=" + outDir, "argument=/target:library", "argument=/out:" + Path.Combine(outDir, "Sample.dll"), "argument=/generatedfilesout:" + outDir,
+            "argument=/reference:" + E2E.ContractsDll, "argument=" + sample.Fixture.SourcePath]);
 
         var foreign = await sample.Fixture.RunAsync("check", outDir, "--compilation", file);
         var absent = await sample.Fixture.RunAsync("check", outDir, "--compilation", file + ".gone");

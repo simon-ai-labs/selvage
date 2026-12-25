@@ -508,7 +508,7 @@ namespace Selvage.Frontend.Emit
                         ? Matches(value, both.LeftPattern, environment, depth) && Matches(value, both.RightPattern, environment, depth)
                         : Matches(value, both.LeftPattern, environment, depth) || Matches(value, both.RightPattern, environment, depth);
                 case IRelationalPatternOperation relation:
-                    return Operate(relation.OperatorKind, value, Evaluate(relation.Value, environment, depth), relation.Value.Type, false) is bool holds && holds;
+                    return !ReferenceEquals(value, Null) && Operate(relation.OperatorKind, value, Evaluate(relation.Value, environment, depth), relation.Value.Type, false) is bool holds && holds;
                 case IDeclarationPatternOperation { MatchesNull: true, DeclaredSymbol: { } variable }:
                     environment[variable] = value;
                     return true;
@@ -518,7 +518,7 @@ namespace Selvage.Frontend.Emit
                     return IsA(value, named.MatchedType);
                 case IRecursivePatternOperation { MatchedType: { } type, DeconstructionSubpatterns.IsEmpty: true } parts:
                     return IsA(value, type)
-                        && parts.PropertySubpatterns.All(p => Matches(p.Member is IMemberReferenceOperation member ? Read((Ir.IrObject)value, member) : throw new Stop(), p.Pattern, environment, depth))
+                        && parts.PropertySubpatterns.All(p => Matches(p.Member is IMemberReferenceOperation member && value is Ir.IrObject at ? Read(at, member) : throw new Stop(), p.Pattern, environment, depth))
                         && Bind(parts.DeclaredSymbol, value, environment);
                 default:
                     throw new Stop();
@@ -657,6 +657,8 @@ namespace Selvage.Frontend.Emit
             {
                 case IParameterReferenceOperation parameter when environment.TryGetValue(parameter.Parameter, out var value):
                     return value;
+                case IObjectCreationOperation { Type.OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } optional:
+                    return optional.Arguments.IsEmpty ? Null : Evaluate(optional.Arguments[0].Value, environment, depth);
                 // A new object or delegate (unwrapped to its target) is not null; more is not known about it. Made from values alone it cannot have changed another one.
                 case IObjectCreationOperation creation when creation.Arguments.All(a => Binding.ContractBinder.MapType(a.Value.Type) != null) && creation.Initializer is null:
                 case IAnonymousFunctionOperation _:
@@ -673,18 +675,20 @@ namespace Selvage.Frontend.Emit
                 case ISimpleAssignmentOperation assignment:
                     return Assign(assignment.Target, Evaluate(assignment.Value, environment, depth), environment, depth);
                 case ICompoundAssignmentOperation { OperatorMethod: null } compound when !Binding.ContractBinder.IsText(compound.Type):
-                    return Assign(compound.Target, Operate(compound.OperatorKind, Evaluate(compound.Target, environment, depth), Evaluate(compound.Value, environment, depth), compound.Type, compound.IsChecked), environment, depth);
+                    return Assign(compound.Target, Lifted(compound.IsLifted, compound.OperatorKind, Evaluate(compound.Target, environment, depth), Evaluate(compound.Value, environment, depth), compound.Type, compound.IsChecked), environment, depth);
                 case IIncrementOrDecrementOperation { OperatorMethod: null } step:
                     var before = Evaluate(step.Target, environment, depth);
-                    var after = Assign(step.Target, Operate(step.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract, before, 1L, step.Type, step.IsChecked), environment, depth);
+                    var after = Assign(step.Target, Lifted(step.IsLifted, step.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract, before, 1L, step.Type, step.IsChecked), environment, depth);
                     return step.IsPostfix ? before : after;
-                case IPropertyReferenceOperation { Property: { Name: "HasValue" }, Instance: { } asked } when Binding.ContractBinder.OptionalValue(asked.Type) != null:
+                case IPropertyReferenceOperation { Instance: { } asked } has when Binding.ObjectTranslator.IsOptional(has.Property, "HasValue"):
                     return !ReferenceEquals(Evaluate(asked, environment, depth), Null);
-                case IPropertyReferenceOperation { Property: { Name: "Value" }, Instance: { } taken } when Binding.ContractBinder.OptionalValue(taken.Type) != null:
+                case IPropertyReferenceOperation { Instance: { } taken } value when Binding.ObjectTranslator.IsOptional(value.Property, "Value"):
                     return Evaluate(taken, environment, depth) is var there && ReferenceEquals(there, Null) ? throw new Stop() : there;
-                case IInvocationOperation { TargetMethod: { Name: "GetValueOrDefault" }, Instance: { } read } call when Binding.ContractBinder.OptionalValue(read.Type) is { } type:
-                    return Evaluate(read, environment, depth) is var some && !ReferenceEquals(some, Null) ? some
-                        : call.Arguments.Length == 1 ? Evaluate(call.Arguments[0].Value, environment, depth) : Binding.ContractBinder.MapNumber(type) is null ? false : (object)0L;
+                case IInvocationOperation { Instance: { } read } call when Binding.ObjectTranslator.IsOptional(call.TargetMethod, "GetValueOrDefault"):
+                    // The argument is evaluated before the call, also where the value is there.
+                    var (some, otherwise) = (Evaluate(read, environment, depth),
+                        call.Arguments.Length == 1 ? Evaluate(call.Arguments[0].Value, environment, depth) : Binding.ContractBinder.MapNumber(Binding.ContractBinder.OptionalValue(read.Type)) is null ? false : (object)0L);
+                    return ReferenceEquals(some, Null) ? otherwise : some;
                 case IInvocationOperation { TargetMethod: { Name: "Equals", ContainingType.SpecialType: SpecialType.System_String } } same when Binding.ObjectTranslator.IsOrdinal(same):
                     var texts = (same.Instance is { } text ? new[] { text } : new IOperation[0]).Concat(same.Arguments.Select(a => a.Value)).Select(o => Evaluate(o, environment, depth)).ToList();
                     return same.Instance != null && ReferenceEquals(texts[0], Null) ? throw new Stop() : texts[0].Equals(texts[1]);
@@ -707,7 +711,7 @@ namespace Selvage.Frontend.Emit
                 case IConversionOperation { OperatorMethod: null, Conversion.IsReference: true, Type: { } cast, IsTryCast: var quiet } narrowing:
                     var whole = Evaluate(narrowing.Operand, environment, depth);
                     return ReferenceEquals(whole, Null) || IsA(whole, cast) ? whole : quiet ? Null : throw new Stop();
-                case IConversionOperation conversion:
+                case IConversionOperation { OperatorMethod: null } conversion:
                     // Only what keeps the value; a narrowed or foreign value would lead to the wrong return.
                     var converted = Evaluate(conversion.Operand, environment, depth);
                     var target = Binding.ContractBinder.OptionalValue(conversion.Type);
@@ -720,17 +724,26 @@ namespace Selvage.Frontend.Emit
                     return Binding.ContractBinder.MapNumber(target) is { } into
                         ? converted is long number && into.Contains(number) ? converted : throw new Stop()
                         : converted is bool && Binding.ContractBinder.MapType(target) == Ir.IrType.Bool ? converted : throw new Stop();
+                case IUnaryOperation { OperatorMethod: { } }:
+                    // What an operator of the user does is not followed.
+                    throw new Stop();
                 case IUnaryOperation not when not.OperatorKind == UnaryOperatorKind.Not:
-                    return !(bool)Evaluate(not.Operand, environment, depth);
+                    return Evaluate(not.Operand, environment, depth) is var denied && ReferenceEquals(denied, Null) ? Null : !(bool)denied;
                 case IUnaryOperation minus when minus.OperatorKind == UnaryOperatorKind.Minus:
                     // Outside the range the DLL throws or wraps.
-                    var operand = (long)Evaluate(minus.Operand, environment, depth);
-                    var least = Binding.ContractBinder.Underlying(minus.Type) == SpecialType.System_Int32 ? int.MinValue : long.MinValue;
-                    return operand == least ? throw Outside(minus.IsChecked) : -operand;
+                    var operand = Evaluate(minus.Operand, environment, depth);
+                    if (ReferenceEquals(operand, Null))
+                    {
+                        return Null;
+                    }
+
+                    var least = Binding.ContractBinder.Underlying(Binding.ContractBinder.OptionalValue(minus.Type) ?? minus.Type) == SpecialType.System_Int32 ? int.MinValue : long.MinValue;
+                    return operand is not long present ? throw new Stop() : present == least ? throw Outside(minus.IsChecked) : -present;
                 case IConditionalOperation choice when choice.WhenFalse != null:
-                    return Evaluate((bool)Evaluate(choice.Condition, environment) ? choice.WhenTrue : choice.WhenFalse, environment, depth);
-                case IBinaryOperation { OperatorMethod.ContainingType.TypeKind: TypeKind.Struct } operators when Binding.ContractBinder.IsStruct(operators.OperatorMethod.ContainingType, method.ContainingAssembly):
-                    // Two structs with the same content are two objects here.
+                    return Evaluate((bool)Evaluate(choice.Condition, environment, depth) ? choice.WhenTrue : choice.WhenFalse, environment, depth);
+                case IBinaryOperation { OperatorMethod: { } written } operators when operators.OperatorKind is BinaryOperatorKind.ConditionalAnd or BinaryOperatorKind.ConditionalOr
+                    || (SymbolEqualityComparer.Default.Equals(written.ContainingAssembly, method.ContainingAssembly) && !Binding.ObjectTranslator.AsksForNull(operators)):
+                    // Nor is what this one does, and whether two objects are the same does not answer it. A && on another type than bool is such an operator.
                     throw new Stop();
                 case IBinaryOperation binary:
                     if (binary.OperatorKind == BinaryOperatorKind.ConditionalAnd)
@@ -749,11 +762,7 @@ namespace Selvage.Frontend.Emit
                         throw new Stop();
                     }
 
-                    var (one, other) = (Evaluate(binary.LeftOperand, environment, depth), Evaluate(binary.RightOperand, environment, depth));
-                    return !binary.IsLifted || !(ReferenceEquals(one, Null) || ReferenceEquals(other, Null)) ? Operate(binary.OperatorKind, one, other, Binding.ContractBinder.OptionalValue(binary.Type) ?? binary.Type, binary.IsChecked)
-                        : binary.OperatorKind == BinaryOperatorKind.Equals ? ReferenceEquals(one, other)
-                        : binary.OperatorKind == BinaryOperatorKind.NotEquals ? !ReferenceEquals(one, other)
-                        : Binding.ContractBinder.OptionalValue(binary.Type) is null ? false : Null;
+                    return Lifted(binary.IsLifted, binary.OperatorKind, Evaluate(binary.LeftOperand, environment, depth), Evaluate(binary.RightOperand, environment, depth), binary.Type, binary.IsChecked);
                 default:
                     throw new Stop();
             }
@@ -813,6 +822,25 @@ namespace Selvage.Frontend.Emit
 
         /// <summary>A checked operation overflows; an unchecked one wraps around, which is not computed here.</summary>
         private static Stop Outside(bool isChecked) => isChecked ? new Overflow() : new Stop();
+
+        /// <summary>An operator whose operands may be missing. Then a comparison gives false, <c>false &amp; null</c> is false, <c>true | null</c> is true, and any other operator gives no value.</summary>
+        private static object Lifted(bool isLifted, BinaryOperatorKind kind, object left, object right, ITypeSymbol? type, bool isChecked)
+        {
+            if (!isLifted || !(ReferenceEquals(left, Null) || ReferenceEquals(right, Null)))
+            {
+                return Operate(kind, left, right, Binding.ContractBinder.OptionalValue(type) ?? type, isChecked);
+            }
+
+            if (kind is BinaryOperatorKind.And or BinaryOperatorKind.Or)
+            {
+                var decides = kind == BinaryOperatorKind.Or;
+                return Equals(left, decides) || Equals(right, decides) ? decides : Null;
+            }
+
+            return kind == BinaryOperatorKind.Equals ? ReferenceEquals(left, right)
+                : kind == BinaryOperatorKind.NotEquals ? !ReferenceEquals(left, right)
+                : type!.SpecialType == SpecialType.System_Boolean ? false : Null;
+        }
 
         private static object Operate(BinaryOperatorKind kind, object left, object right, ITypeSymbol? type, bool isChecked)
         {

@@ -45,6 +45,7 @@ structure Rep (E : Env) (w : SWorld) (W : World) : Prop where
   staticsOk : ∀ e ∈ w.statics, e.2.Ok E w.news.length
   path : PathOk E w.path
   rule : ∀ r, w.rule = some r → E.rule = some r
+  texts : W.texts = E.world.texts
 
 theorem assoc_mem {α : Type} {l : List (Nat × α)} {k : Nat} {v : α} (h : assoc l k = some v) : (k, v) ∈ l := by
   induction l with
@@ -82,6 +83,7 @@ theorem Rep.again {w w' : SWorld} {W : World} (h : Rep E w W) (hn : w'.news = w.
   staticsOk := by rw [hn, ht]; exact h.staticsOk
   path := hp
   rule := hu
+  texts := h.texts
 
 theorem Rep.same {w w' : SWorld} {W : World} (h : Rep E w W) (hs : w.Same w') (hp : PathOk E w'.path) : Rep E w' W :=
   h.again hs.news hs.writes hs.statics hp (by rw [hs.rule]; exact h.rule)
@@ -677,7 +679,8 @@ theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorl
           writesOk := by simp only [List.length_set]; exact hr.writesOk
           staticsOk := by simp only [List.length_set]; exact hr.staticsOk
           path := hr.path
-          rule := hr.rule }
+          rule := hr.rule
+          texts := hr.texts }
       · exact h.elim
     · exact h.elim
   · rename_i l
@@ -747,7 +750,8 @@ theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorl
               · exact hr1.writesOk e he
             staticsOk := hr1.staticsOk
             path := hr1.path
-            rule := hr1.rule }
+            rule := hr1.rule
+            texts := hr1.texts }
         · exact h.elim
       · exact h.elim
     · exact h.elim
@@ -758,6 +762,7 @@ theorem Rep.replace {w : SWorld} {W : World} (hr : Rep E w W) {n : Nat} {o : SOb
     (hn : n < w.news.length) (hO : W.heap[E.world.heap.length + n]? = some O) (ho : o.Rep E E.image (g O)) (hok : o.Ok E w.news.length) :
     Rep E { w with news := w.news.set n o } { W with heap := W.heap.modify (E.world.heap.length + n) g } where
   size := by simp [hr.size]
+  texts := hr.texts
   old := fun a exact types vs ha => by
     have : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
     obtain ⟨vs', h1, h2⟩ := hr.old a _ _ _ ha
@@ -894,5 +899,6 @@ theorem Rep.new {w : SWorld} {W : World} (hr : Rep E w W) {o : SObj} {O : Obj} (
   staticsOk := fun e he => (hr.staticsOk e he).mono (by simp)
   path := hr.path
   rule := hr.rule
+  texts := hr.texts
 
 end Selvage.Program

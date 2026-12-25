@@ -1,3 +1,5 @@
+extern alias analyzers;
+
 namespace Selvage.Frontend.Tests;
 
 /// <summary>[Verify] with Spec calls: what is lowered, what is rejected and where the diagnostics appear.</summary>
@@ -537,6 +539,84 @@ public sealed class VerifyLoweringTests
             }
             """, "SEL1005");
         TestSources.AssertAt(foreignSpec, "Half");
+    }
+
+    /// <summary>A library with a type of its own named <c>Selvage.VerifyAttribute</c>, as it is referenced: compiled, and under an alias if one is given.</summary>
+    private static MetadataReference Library(string name, string visibility, string? alias = null)
+    {
+        var source = $"namespace Selvage {{ {visibility} sealed class VerifyAttribute : System.Attribute {{ }} }}";
+        using var image = new MemoryStream();
+        Assert.IsTrue(TestSources.Compile(source, contracts: false).WithAssemblyName(name).Emit(image).Success);
+        return MetadataReference.CreateFromImage(image.ToArray(), new MetadataReferenceProperties(aliases: alias is null ? [] : [alias]));
+    }
+
+    private static ImmutableArray<Diagnostic> Analyze(Compilation compilation)
+        => compilation.WithAnalyzers([new analyzers::Selvage.Analyzers.ContractAnalyzer()]).GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
+
+    private const string RuleAndOrphan = """
+        using Selvage;
+        public static class Sample
+        {
+            [Verify]
+            public static int Id(int x) { Spec.Ensures((int r) => r == x); return x + 1; }
+            public static int Unmarked(int x) { Spec.Ensures((int s) => s == x); return x; }
+        }
+        """;
+
+    [TestMethod]
+    [DataRow(1, "internal", null, DisplayName = "an internal type in a library")]
+    [DataRow(2, "internal", null, DisplayName = "an internal type in two libraries")]
+    [DataRow(1, "public", "dep", DisplayName = "a public type under an alias")]
+    public void RuleIsBoundAlthoughAReferencedLibraryHasATypeOfTheSameName(int libraries, string visibility, string? alias)
+    {
+        var references = Enumerable.Range(1, libraries).Select(i => Library("Dep" + i, visibility, alias)).ToArray();
+        var compilation = TestSources.Compile((alias is null ? "" : $"extern alias {alias};\n") + RuleAndOrphan, references: references);
+
+        var result = ContractBinder.Bind(compilation);
+
+        var rule = result.Rules.Single();
+        Assert.AreEqual("Id", rule.TargetSymbol!.Name);
+        TestSources.AssertAt(rule.Location, "Id");
+        Assert.AreEqual(rule.Rule.Id, result.Declared.Single().Id);
+        foreach (var reported in new[] { result.Diagnostics, Analyze(compilation) })
+        {
+            var orphan = reported.Single();
+            Assert.AreEqual("SEL1013", orphan.Id);
+            TestSources.AssertAt(orphan, "Spec.Ensures((int s) => s == x)");
+        }
+    }
+
+    [TestMethod]
+    public void TypeOfTheSameNameInALibraryIsNotTheAttribute()
+    {
+        // Only the library, without Selvage.Contracts: one type of the name, then two.
+        foreach (var references in new MetadataReference[][] { [Library("Dep1", "public")], [Library("Dep1", "public"), Library("Dep2", "internal")] })
+        {
+            var foreign = TestSources.Compile("public static class Sample { [Selvage.Verify] public static int Id(int x) => x; }", contracts: false, references: references);
+            var reported = new List<Diagnostic>();
+            var none = AttributeContracts.Lower(foreign, reported.Add);
+            Assert.IsNull(none.Tree);
+            Assert.AreSame(foreign, none.Compilation);
+            Assert.IsEmpty(none.Declared);
+            Assert.IsEmpty(reported);
+            Assert.IsEmpty(Analyze(foreign));
+        }
+
+        // Next to Selvage.Contracts the attribute of the library still marks no rule, so the clause belongs to none.
+        var both = TestSources.Compile("""
+            extern alias dep;
+            public static class Sample
+            {
+                [dep::Selvage.Verify]
+                public static int Id(int x) { Selvage.Spec.Ensures((int r) => r == x); return x; }
+            }
+            """, references: Library("Dep1", "public", "dep"));
+        var result = ContractBinder.Bind(both);
+        Assert.IsEmpty(result.Declared);
+        Assert.IsEmpty(result.Rules);
+        var orphan = result.Diagnostics.Single();
+        Assert.AreEqual("SEL1013", orphan.Id);
+        TestSources.AssertAt(orphan, "Selvage.Spec.Ensures((int r) => r == x)");
     }
 
     [TestMethod]

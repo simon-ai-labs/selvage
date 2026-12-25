@@ -20,6 +20,8 @@ public sealed class SelfVerificationTests
     private const string StaticOfAStruct = "static in a struct and possible now; follows together with the static getters of ProgramKind (issue 111)";
     private const string MakesAnArray = "makes an array (ADR-29), which the published verifier does not prove yet";
 
+    private const string JoinsStrings = "joins strings; version 1.1.0, which checks this build, does not describe that (ADR-31)";
+
     /// <summary>Methods and accessors whose IL is accepted but that have no rule: none can describe or prove them, or it would say nothing.</summary>
     private static readonly Dictionary<string, string> WithoutRule = new(StringComparer.Ordinal)
     {
@@ -33,7 +35,6 @@ public sealed class SelfVerificationTests
         ["IrExpr.Widen/1"] = MakesAnArray,
         ["IrExpr.WidenUn/1"] = MakesAnArray,
         ["IrExpr.WidenBig/1"] = MakesAnArray,
-        ["IrObservation.get_Places/0"] = MakesAnArray,
         ["IrObservation.Value/2"] = MakesAnArray,
         ["IrObservation.IsNull/1"] = MakesAnArray,
         ["IrObservation.Same/2"] = MakesAnArray,
@@ -65,17 +66,33 @@ public sealed class SelfVerificationTests
         ["KindProvider.GetFunctionPointerType/1"] = "takes a struct of .NET",
         ["KindProvider.GetGenericMethodParameter/2"] = "takes a struct of .NET",
         ["ArgumentProvider.GetModifiedType/3"] = "takes a struct with a struct of .NET in it",
+        ["ProgramPaths.Plain/1"] = "a table from one number to another, so a rule would repeat the body",
         ["ProgramKind.Of/1"] = StaticOfAStruct,
         ["ProgramKind.ArrayOf/1"] = StaticOfAStruct,
         ["ProgramKind.ListOf/1"] = StaticOfAStruct,
         ["ProgramKind.get_Bool/0"] = GetterOfAStruct,
         ["ProgramKind.get_Int32/0"] = GetterOfAStruct,
         ["ProgramKind.get_Int64/0"] = GetterOfAStruct,
+        ["ProgramKind.Equals/1"] = OfAStruct,
         ["ProgramKind.get_IsInteger/0"] = OfAStruct,
         ["ProgramKind.get_IsWide/0"] = OfAStruct,
         ["ProgramKind.get_Other/0"] = GetterOfAStruct,
         ["ProgramKind.get_Object/0"] = GetterOfAStruct,
         ["ProgramKind.get_Element/0"] = OfAStruct,
+        ["IrSlot.Array/1"] = JoinsStrings,
+        ["IrSlot.List/1"] = JoinsStrings,
+        ["IrField.ToString/0"] = JoinsStrings,
+        ["LeanEmitter.HullTheorem/1"] = JoinsStrings,
+        ["KindProvider.Qualified/2"] = JoinsStrings,
+        ["Hints.Space/1"] = JoinsStrings,
+        ["ToolchainLockFile.get_Message/0"] = JoinsStrings,
+        ["NameProvider.GetSZArrayType/1"] = JoinsStrings,
+        ["NameProvider.GetByReferenceType/1"] = JoinsStrings,
+        ["NameProvider.GetPointerType/1"] = JoinsStrings,
+        ["TypeTexts.GetSZArrayType/1"] = JoinsStrings,
+        ["TypeTexts.GetByReferenceType/1"] = JoinsStrings,
+        ["TypeTexts.GetPointerType/1"] = JoinsStrings,
+        ["TypeTexts.GetPinnedType/1"] = JoinsStrings,
     };
 
     private static readonly string[] Assemblies = ["Selvage.Frontend", "Selvage.Evidence", "Selvage.Backend.Lean", "Selvage.Reporting", "Selvage.Cli"];
@@ -156,6 +173,19 @@ public sealed class SelfVerificationTests
         Assert.IsGreaterThan(40, rules, "The search found the rules.");
         Assert.IsEmpty(missing, "Accepted, but without [Verify]: " + string.Join(", ", missing));
         CollectionAssert.AreEquivalent(WithoutRule.Keys.ToList(), excused.ToList(), "Every exception is still needed.");
+    }
+
+    /// <summary>
+    /// The extraction asked above is the one of this checkout. What only the published version refuses gets a rule as soon as a later one is referenced.
+    /// </summary>
+    [TestMethod]
+    public void WhatOnlyThePublishedVersionRefusesIsExcusedForThatVersionAlone()
+    {
+        var packages = File.ReadAllText(Path.Combine(Repo.Root, "Directory.Packages.props"));
+        var waiting = WithoutRule.Where(m => m.Value is JoinsStrings or MakesAnArray or GetterOfAStruct or StaticOfAStruct).Select(m => m.Key).ToList();
+
+        Assert.IsTrue(waiting.Count == 0 || packages.Contains("Include=\"Selvage.Build\" Version=\"1.1.0\"", StringComparison.Ordinal),
+            "Selvage.Build is no longer 1.1.0. Give these a rule or another reason: " + string.Join(", ", waiting));
     }
 
     [TestMethod]

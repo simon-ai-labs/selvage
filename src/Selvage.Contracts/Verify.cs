@@ -1,7 +1,9 @@
 namespace Selvage.Contracts
 {
     /// <summary>
-    /// Entry point of the contract surface (LS-11).
+    /// Entry point of the contract surface (LS-11), for a contract project of its own. A rule written this way can be bound
+    /// and searched for a counterexample, but it is never proven: a rule to be proven belongs in the method, with <c>[Verify]</c>.
+    /// In a project whose methods carry <c>[Verify]</c>, and in one that the build verifies, it is an error (SEL1017).
     /// <code>
     /// Verify.For&lt;long, long, long&gt;(Amounts.Outstanding)
     ///     .Rule("I01")

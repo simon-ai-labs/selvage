@@ -232,25 +232,26 @@ def Address.slot : Address → Nat
 /-- The token of the constructor that stands for `initobj`: the same row in a table that metadata does not have. Its body does nothing. -/
 def zeroOf (type : Nat) : Nat := type + 0x78000000
 
-/-- `new T?(v)` in place, behind the address of a variable: makes the value and stores it with `store`. Null has stood on the stack for the
-    address. The five bytes of the call are three instructions then. -/
-def storeNew (constructors jumped : List Nat) (store : Instr) : List (Nat × Instr × Nat) → Option (List (Nat × Instr × Nat))
+/-- `new T?(v)` in place, behind the address of the variable `place`: makes the value and stores it with `store`. Null has stood on the stack for the
+    address. The five bytes of the call are four instructions then. The variable loses its value first: if the constructor of a struct throws, IL leaves there
+    what it has written so far, and the model does not say what that is. The arguments lie on the stack before, so they still see the old value. -/
+def storeNew (constructors jumped : List Nat) (place : Address) (store : Instr) : List (Nat × Instr × Nat) → Option (List (Nat × Instr × Nat))
   | [] => none
   | (o, i, next) :: rest => if jumped.contains o then none else match i with
-    | .call t => if constructors.contains t then some ((o, .newobj t, o + 1) :: (o + 1, store, o + 2) :: (o + 2, .dropTarget, next) :: rest)
-      else (storeNew constructors jumped store rest).map ((o, i, next) :: ·)
-    | i => if i.goesOn then (storeNew constructors jumped store rest).map ((o, i, next) :: ·) else none
+    | .call t => if constructors.contains t then some ((o, .unset place, o + 1) :: (o + 1, .newobj t, o + 2) :: (o + 2, store, o + 3) :: (o + 3, .dropTarget, next) :: rest)
+      else (storeNew constructors jumped place store rest).map ((o, i, next) :: ·)
+    | i => if i.goesOn then (storeNew constructors jumped place store rest).map ((o, i, next) :: ·) else none
 
 /-- `structs` says which parameters hold a struct; only those are set in place, so that the address of another one is still read. -/
 def markNew (constructors jumped : List Nat) (structs : Nat → Bool) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
   | [] => []
   | (o, i, next) :: rest =>
     let rest := markNew constructors jumped structs rest
-    let store : Option Instr := match i with
-      | .address (.loc n) => some (.stloc n)
-      | .address (.arg n) => if structs n then some (.starg n) else none
+    let made := match i with
+      | .address (.loc n) => storeNew constructors jumped (.loc n) (.stloc n) rest
+      | .address (.arg n) => if structs n then storeNew constructors jumped (.arg n) (.starg n) rest else none
       | _ => none
-    match store.bind (storeNew constructors jumped · rest) with
+    match made with
     | some stored => (o, .target, next) :: stored
     | none => (o, i, next) :: rest
 
@@ -590,8 +591,26 @@ def markThrows (externals : List (Nat × External)) : List (Nat × Instr × Nat)
       | some e => (o, .throwNew e, n)
       | none => (o, i, n)) :: markThrows externals rest
 
+/-! ## The texts of the program and its rule (ADR-31) -/
+
+/-- The bytes of a number, the lowest first. -/
+def bytesOf : Nat → Nat → List Nat
+  | 0, _ => []
+  | k + 1, n => n % 256 :: bytesOf k (n / 256)
+
+/-- Every text has a number of 64 bits with its first character on top, and each number is higher than the one before. So no two texts have the same. -/
+def ordered : List (Nat × List Nat) → Bool
+  | [] => true
+  | (n, units) :: rest => decide (n < 2 ^ 64) && n / 2 ^ 48 == units.headD 0 && decide (units.length < 2 ^ 31) && units.all (· < 65536) &&
+      (match rest with | [] => true | (m, _) :: _ => decide (n < m)) && ordered rest
+
+/-- The method that stands for a literal begins with the number and the length of a text of the table: `ldc.i8` and `ldc.i4` behind a header of one byte. -/
+def namesTexts (i : Image) : Bool :=
+  ordered i.literals && i.methods.all fun m => !isText m.token || i.literals.any fun (n, units) =>
+    m.body.tail.take 14 == 0x21 :: bytesOf 8 n ++ 0x20 :: bytesOf 4 units.length
+
 /-- The program of an image, if every body lies within the profile. -/
-def load (image : Image) : Option Program := (loadAll image image.methods).bind fun codes =>
+def load (image : Image) : Option Program := if !namesTexts image then none else (loadAll image image.methods).bind fun codes =>
   some ⟨image, codes.map fun (t, c) => (t, { c with instrs := markThrows image.externals c.instrs })⟩
 
 end Selvage.Program

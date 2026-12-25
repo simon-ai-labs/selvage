@@ -193,6 +193,9 @@ inductive Instr where
   | noValue
   | target
   | dropTarget
+  /-- What `markAddresses` puts directly before the constructor of a new value that is made in place (ADR-23): the variable has no value until the store behind it.
+      IL writes the fields one after the other, and an exception of the constructor leaves what it has written so far. -/
+  | unset (place : Address)
   /-- `ldnull` directly before a comparison, where the image describes strings. Apart from what counts as valid code it is `ldnull`. -/
   | nothing
   /-- Makes a struct on the stack the address of its variable, on which its method is called (ADR-23). Apart from what counts as valid code it is
@@ -273,6 +276,10 @@ inductive External where
   /-- `Monitor.Enter(object, ref bool)` and `Monitor.Exit(object)`. They have a meaning only as C# uses them for `lock`; see `markLocks` in `Decode.lean`. -/
   | monitorEnter
   | monitorExit
+  /-- `string.Concat` with this many strings (ADR-31). -/
+  | join (parts : Nat)
+  /-- The character at this index of the text with the number on the stack, for an index from 1 on (ADR-31). It is not in the assembly; `get_Chars` calls it. -/
+  | character (index : Nat)
   | big (op : BigOp)
   /-- Any other method. Only its signature is known; for `newobj` without the new object. -/
   | opaque (params : List Kind) (returns : Option Kind)
@@ -308,6 +315,8 @@ structure Image where
   /-- The types a `catch` or a type test in an exception filter names, and the exceptions of each. One that has `other` has them all (ADR-26). For a type a filter
       names it says which exceptions are of the type, so the type is known to be a class (ADR-37). -/
   caught : List (Nat × List Exn) := []
+  /-- The texts the program and its rule name, each with its number and its UTF-16 code units (ADR-31); `load` checks `namesTexts`. -/
+  literals : List (Nat × List Nat) := []
   /-- What the operand of a `newarr` names: the type of the entries (ADR-29). -/
   entries : List (Nat × Kind) := []
   deriving DecidableEq, Repr
@@ -427,9 +436,20 @@ inductive Obj where
 @[match_pattern] abbrev Obj.array (elem : Kind) (items : List Value) : Obj := .items false elem items
 @[match_pattern] abbrev Obj.list (elem : Kind) (items : List Value) : Obj := .items true elem items
 
+/-- What the model does not say about texts, as functions of their numbers (ADR-31). A statement holds for all of them, and no instruction changes them. -/
+structure Texts where
+  /-- The lower 48 bits of the number of two joined texts. The upper 16 bits are the first character. -/
+  join : BitVec 64 → BitVec 64 → BitVec 48
+  /-- The character at an index from 1 on. -/
+  char : BitVec 64 → Nat → BitVec 16
+
+/-- Two such functions, where nothing depends on them. -/
+def Texts.base : Texts := ⟨fun _ _ => 0, fun _ _ => 0⟩
+
 structure World where
   heap : List Obj
   statics : Nat → Value
+  texts : Texts
 
 structure Frame where
   method : Method
@@ -687,6 +707,53 @@ def element (heap : List Obj) (list : Bool) (k : Kind) (address : Nat) (index : 
     else none
   | _ => none
 
+/-! ### Joined texts (ADR-31) -/
+
+/-- The fields of the class that stands for `string`: the one for the number and the one for the length. -/
+def Image.textFields (i : Image) : Option (Nat × Nat) :=
+  match i.text with
+  | none => none
+  | some c => match i.fields.find? (fun f => f.owner == c && f.kind == .int64), i.fields.find? (fun f => f.owner == c && f.kind == .int32) with
+    | some number, some length => some (number.token, length.token)
+    | _, _ => none
+
+/-- The class that stands for `string`. -/
+def Image.textClass (i : Image) : Option Class := i.text.bind i.cls
+
+/-- The number and the length of a text: null counts as the empty text, and of the field for the length only the lower 31 bits count. -/
+def Image.textOf (i : Image) (heap : List Obj) : Value → Option (BitVec 64 × BitVec 32)
+  | .ref none => some (0, 0)
+  | .ref (some a) => match i.textFields with
+    | some (number, length) => match i.load heap a number, i.load heap a length with
+      | some (.num (.i64 n)), some (.num (.i32 l)) => some (n, l &&& 0x7FFFFFFF)
+      | _, _ => none
+    | none => none
+  | _ => none
+
+/-- The length of two joined texts. A sum no `int` can hold becomes the largest one: `string.Concat` makes no such text, it throws `OutOfMemoryException`. -/
+def joinedLength (a b : BitVec 32) : BitVec 32 := .ofNat 32 (min (a.toNat + b.toNat) 0x7FFFFFFF)
+
+/-- Two joined texts. An empty one leaves the other as it is. Otherwise the first character is that of the first text, the lengths add up, and nothing else
+    is said than that the number depends on the two numbers. -/
+def Texts.joined (t : Texts) (a b : BitVec 64 × BitVec 32) : BitVec 64 × BitVec 32 :=
+  if a.2 = 0 then b else if b.2 = 0 then a else (a.1.extractLsb' 48 16 ++ t.join a.1 b.1, joinedLength a.2 b.2)
+
+/-- Joins from left to right. -/
+def Texts.all (t : Texts) (parts : List (BitVec 64 × BitVec 32)) : BitVec 64 × BitVec 32 := parts.foldl t.joined (0, 0)
+
+/-- The texts of these values. -/
+def Image.textsOf (i : Image) (heap : List Obj) : List Value → Option (List (BitVec 64 × BitVec 32))
+  | [] => some []
+  | v :: vs => match i.textOf heap v, i.textsOf heap vs with
+    | some t, some ts => some (t :: ts)
+    | _, _ => none
+
+/-- The object of a text, as the constructor for the literals makes it. -/
+def Image.textObj (i : Image) (c : Class) (t : BitVec 64 × BitVec 32) : Option Obj :=
+  match i.textFields with
+  | some (number, length) => some (setField (setField (i.blank c) number (.num (.i64 t.1))) length (.num (.i32 t.2)))
+  | none => none
+
 /-- The method a virtual call runs. It is fixed if no class can override it, or by the class of the object. -/
 def Image.dispatch (i : Image) (heap : List Obj) (m : Method) (address : Nat) : Option Nat :=
   if m.isVirtual then
@@ -926,6 +993,10 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .dropTarget => match f.stack with
     | _ :: s => go next s
     | [] => stuck
+  -- No slot takes this value and no instruction computes with it (`Kind.accepts`): whoever reads the variable now and uses what is in it is `stuck`.
+  | .unset (.arg n) => .next { f with pc := next, args := f.args.set n (.code 0) } w
+  | .unset (.loc n) => .next { f with pc := next, locals := f.locals.set n (.code 0) } w
+  | .unset _ => stuck
   | .asThis _ => go next f.stack
   | .newobj t => match p.image.method t with
     | some m => match p.image.cls m.owner, popArgs (m.params.length - 1) f.stack with
@@ -945,6 +1016,14 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
       | none => stuck
     | none => match assoc p.image.externals t, f.stack with
       | some .objectInit, .ref _ :: s => go next s
+      | some (.join n), s => match popArgs n s, p.image.textClass with
+        | some (args, rest), some c => match p.image.textsOf w.heap args with
+          | some parts => match p.image.textObj c (w.texts.all parts) with
+            | some o => .next { f with pc := next, stack := .ref (some w.heap.length) :: rest } { w with heap := w.heap ++ [o] }
+            | none => stuck
+          | none => stuck
+        | _, _ => stuck
+      | some (.character index), .num (.i64 n) :: s => go next (.num (.i32 ((w.texts.char n index).setWidth 32)) :: s)
       | some .comparerNew, .ref _ :: .ref none :: _ => .done (.threw .argumentNull w)
       | some .comparerNew, .ref _ :: .ref (some d) :: s => match w.heap[d]? with
         | some (.delegate target m) =>

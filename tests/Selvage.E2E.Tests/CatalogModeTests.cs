@@ -74,7 +74,7 @@ public sealed class CatalogModeTests
         AssertRule(outDir, "N03", ResultStatus.Unsupported, Codes.UnsupportedExtraction);
         AssertRule(outDir, "N04", ResultStatus.Unknown, Codes.ProofOpen);
         AssertRule(outDir, "N05", ResultStatus.Error, Codes.TargetNotFound);
-        StringAssert.Contains(Result(outDir, "N02").Reason, "uses System.String::Concat, which is not part of the assembly");
+        StringAssert.Contains(Result(outDir, "N02").Reason, "uses System.String::Trim, which is not part of the assembly");
         StringAssert.Contains(Result(outDir, "N03").Reason, "opcode 0x23");
 
         // What is missing is the rule at the method or a contract, not a strategy of the automation.
@@ -232,6 +232,15 @@ public sealed class CatalogModeTests
         var fewer = Write(EvidenceJson.Write(EvidenceJson.Read<Catalog>(text) with { Rules = [first] }));
         await AssertRejectedAsync(fewer, $"{Codes.CatalogInvalid}: The method '{second.Target.Signature}' carries [Verify]", Subject(sample));
         await AssertRejectedAsync(Write(text.Replace("\"net11.0\"", "\"net10.0\"", StringComparison.Ordinal)), $"{Codes.CatalogInvalid}: The catalog describes the profile", Subject(sample));
+    }
+
+    [TestMethod]
+    public async Task RuleOfTheContractProjectThatTheCatalogDoesNotNameIsRejected()
+    {
+        // With L01 in the catalog the same project is read and the rule stays open (EachCatalogRuleGetsItsOwnVerdict).
+        var legacy = await Shared.LegacyAsync();
+
+        await AssertRejectedAsync(Write(Catalog(Named("N04", Twice))), $"{Codes.CatalogInvalid}: The contract project declares the rule L01 with Verify.For, but the catalog does not name it.", Subject(legacy.Fixture));
     }
 
     [TestMethod]

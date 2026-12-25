@@ -52,6 +52,16 @@ public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, Pro
     /// </summary>
     public ProgramKind ToEntry() => Shape switch { ProgramShape.UInt32 => Int32, ProgramShape.UInt64 => Int64, _ => this };
 
+    /// <summary>
+    /// The delegate type of a reference: the token of one of the assembly, a smaller number for an <c>Action</c> or a <c>Func</c>, and otherwise 0. The model does not
+    /// know it, so two kinds are equal without it. Only the third pass of <see cref="ProgramPaths"/> asks for it.
+    /// </summary>
+    public int Delegate { get; init; }
+
+    public bool Equals(ProgramKind other) => Shape == other.Shape && Class == other.Class && Entries == other.Entries;
+
+    public override int GetHashCode() => HashCode.Combine(Shape, Class, Entries);
+
     /// <summary>A reference to an object of any class.</summary>
     public static ProgramKind Object => new(ProgramShape.Reference);
 
@@ -234,6 +244,12 @@ public enum ExternalKind
     MonitorEnter,
     MonitorExit,
 
+    /// <summary><c>string.Concat</c> with as many strings as it has parameters (ADR-31).</summary>
+    Join,
+
+    /// <summary>The character of a text at the index <see cref="ProgramExternal.Index"/>, from 1 on. It is in no assembly; the described <c>get_Chars</c> calls it.</summary>
+    Character,
+
     /// <summary>A member of <c>BigInteger</c> the model computes itself (ADR-36); <see cref="ProgramExternal.Operation"/> says which one.</summary>
     BigInteger,
 }
@@ -242,6 +258,15 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
 {
     /// <summary>For <see cref="ExternalKind.Exception"/> the name in <c>Selvage.Program.Exn</c>.</summary>
     public string? Exception { get; init; }
+
+    /// <summary>For <see cref="ExternalKind.Character"/> the index in the text.</summary>
+    public int Index { get; init; }
+
+    /// <summary>
+    /// For <see cref="ExternalKind.DelegateNew"/> and <see cref="ExternalKind.DelegateInvoke"/> the delegate type, as in <see cref="ProgramKind.Delegate"/>. The parameters and the
+    /// result are those of its <c>Invoke</c>, for the constructor as well.
+    /// </summary>
+    public int Delegate { get; init; }
 
     /// <summary>For <see cref="ExternalKind.BigInteger"/> the member as <c>Selvage.Program.BigOp</c>.</summary>
     public string? Operation { get; init; }
@@ -267,6 +292,9 @@ public sealed record ProgramStatic(int Token, int Method, bool Bound, int Class,
 {
     /// <summary>For the call of <c>Array.Empty</c> with the token (ADR-29) the type of the entries. It returns the same array every time, as a field would.</summary>
     public ProgramKind? Empty { get; init; }
+
+    /// <summary>For a cached delegate its type, as in <see cref="ProgramKind.Delegate"/>.</summary>
+    public int Delegate { get; init; }
 }
 
 /// <summary>For objects of the class, a call of the virtual method runs the target.</summary>
@@ -279,6 +307,8 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
     /// <summary>The strings the program names, under the numbers that stand for them (ADR-21).</summary>
     public IReadOnlyDictionary<long, string> Texts { get; init; } = new Dictionary<long, string>();
 
+    /// <summary>The texts the rule names, in the same way. Lean gets both and checks that different ones have different numbers (ADR-31).</summary>
+    public IReadOnlyDictionary<long, string> RuleTexts { get; init; } = new Dictionary<long, string>();
     /// <summary>
     /// What the program does before a throw and the model has no meaning for: calls of .NET that are known by their types alone, exceptions that are not thrown
     /// at once, and the use of a caught exception (ADR-12). It is about the whole program, so an open path need not come to any of it.
@@ -407,6 +437,11 @@ public enum ProgramOp
     /// <summary>Stores a number; the fixed operand says whether it takes 64 bits.</summary>
     Stelem,
     StelemRef,
+
+    /// <summary>
+    /// Takes the value from a variable whose new one a constructor is about to write in place. It is in no assembly; <see cref="ProgramAddresses"/> puts it there.
+    /// </summary>
+    Unset,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>

@@ -406,6 +406,28 @@ public sealed class ObjectProberTests
     }
 
     [TestMethod]
+    public void TextsReachTheOtherProcessUnchanged()
+    {
+        var texts = new Dictionary<string, string> { ["1"] = "", ["2"] = "\ud800", ["3"] = "a\udc00\ud800", ["4"] = "\ud83d\ude00\"\0" };
+        var input = JsonSerializer.Deserialize<ObjectProber.Input>(JsonSerializer.Serialize(new ObjectProber.Input([], [], null, texts)))!;
+        CollectionAssert.AreEqual(texts.ToList(), input.Texts!.ToList(), "Also with a surrogate that stands alone.");
+        var output = JsonSerializer.Deserialize<ObjectProber.Output>(JsonSerializer.Serialize(new ObjectProber.Output(true, null, "", [], texts)))!;
+        CollectionAssert.AreEqual(texts.ToList(), output.Texts!.ToList());
+        Assert.IsNull(JsonSerializer.Deserialize<ObjectProber.Input>(JsonSerializer.Serialize(new ObjectProber.Input([], [])))!.Texts);
+    }
+
+    [TestMethod]
+    public void JoinedTextsAreTriedWithThePiecesOfTheTextsOfTheRule()
+    {
+        // Requires(text + "-" + text == "ab-ab"); the texts of the rule alone do not meet it.
+        var text = IrJoined.At(At(0, true));
+        var twice = IrObservation.Joined(IrJoined.Join(IrJoined.Join(text, IrJoined.Of("-")), text), false);
+        var requires = IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(1, IrType.Int64), IrExpr.Literal("ab-ab"));
+        var rule = Rule("Note", "Rank", requires, IrExpr.Binary(IrOp.Ne, IrType.Bool, false, IrExpr.Result(IrType.Int32), IrExpr.Int32(1)), IrObservation.IsNull(At(0, true)), twice);
+        CollectionAssert.AreEqual(new[] { "text = \"ab\"" }, Judge("Note", "Rank", rule, "text").Counterexample!.Args.ToArray());
+    }
+
+    [TestMethod]
     public void TextsAreAsLongAsTheCodeSaysAndMadeOfItsCharacters()
     {
         var length = IrExpr.Binary(IrOp.BitAnd, IrType.Int32, false, IrExpr.Param(1, IrType.Int32), IrExpr.Int32(IrText.LengthMask));

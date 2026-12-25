@@ -11,11 +11,14 @@ internal static class TestSources
             .Append(MetadataReference.CreateFromFile(typeof(Selvage.Spec).Assembly.Location))
             .ToArray());
 
-    /// <summary>With <paramref name="valid"/> the source must compile without errors; otherwise it stands for code that is still being typed.</summary>
-    public static CSharpCompilation Compile(string source, string path = "Code.cs", bool valid = true, bool contracts = true, params MetadataReference[] references)
+    /// <summary>
+    /// With <paramref name="valid"/> the source must compile without errors; otherwise it stands for code that is still being typed.
+    /// The <paramref name="symbols"/> are the preprocessor symbols of the project.
+    /// </summary>
+    public static CSharpCompilation Compile(string source, string path = "Code.cs", bool valid = true, bool contracts = true, string[]? symbols = null, params MetadataReference[] references)
     {
         var platform = contracts ? Platform.Value : Platform.Value.Take(Platform.Value.Length - 1);
-        var compilation = CSharpCompilation.Create("Sample", [CSharpSyntaxTree.ParseText(source, path: path)], platform.Concat(references),
+        var compilation = CSharpCompilation.Create("Sample", [CSharpSyntaxTree.ParseText(source, CSharpParseOptions.Default.WithPreprocessorSymbols(symbols ?? []), path)], platform.Concat(references),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         if (valid)
         {

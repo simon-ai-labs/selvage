@@ -14,12 +14,13 @@ internal static class TestAssemblies
         MetadataReference.CreateFromFile(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "System.Runtime.dll")),
     ];
 
+    /// <param name="references">Libraries; a source can also name them through the alias <c>Lib</c>, which tells their types from its own.</param>
     public static byte[] Compile(string name, string source, OutputKind kind = OutputKind.DynamicallyLinkedLibrary,
         OptimizationLevel optimization = OptimizationLevel.Release, params byte[][] references)
     {
         var compilation = CSharpCompilation.Create(name,
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))],
-            [.. Runtime, .. references.Select(r => MetadataReference.CreateFromImage(r))],
+            [.. Runtime, .. references.Select(r => MetadataReference.CreateFromImage(r).WithAliases(["global", "Lib"]))],
             new CSharpCompilationOptions(kind, optimizationLevel: optimization, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
@@ -58,6 +59,49 @@ internal static class TestAssemblies
         return changed;
     }
 
+    /// <summary>The image with another token as the operand of the first such instruction of a method. The new one is made from the old one.</summary>
+    public static byte[] WithToken(byte[] image, int methodToken, ProgramOp op, Func<int, int> token)
+        => WithBytes(image, methodToken, body => 12 - (body[0] % 4 == 2 ? 11 : 0) - 4 + ProgramDecoder.Decode(body, true).Code!.Instructions.First(i => i.Op == op).Next, token);
+
+    /// <summary>The image with another token for the local variables in the header of a method (ECMA-335 II.25.4.3).</summary>
+    public static byte[] WithLocals(byte[] image, int methodToken, int token) => WithBytes(image, methodToken, _ => 8, _ => token);
+
+    /// <summary>The image with other bytes in the place of every such sequence in the body of a method.</summary>
+    public static byte[] WithCode(byte[] image, int methodToken, string from, string to)
+    {
+        var (at, size) = Body(image, methodToken);
+        var (old, replacement) = (Convert.FromHexString(from), Convert.FromHexString(to));
+        var changed = (byte[])image.Clone();
+        var body = changed.AsSpan(at, size);
+        var count = 0;
+        for (var next = body.IndexOf(old); next >= 0; next = body.IndexOf(old))
+        {
+            replacement.CopyTo(body[next..]);
+            body = body[(next + old.Length)..];
+            count++;
+        }
+
+        return count > 0 && old.Length == replacement.Length ? changed : throw new InvalidOperationException($"The body has no {from}.");
+    }
+
+    private static byte[] WithBytes(byte[] image, int methodToken, Func<byte[], int> place, Func<int, int> token)
+    {
+        var (at, size) = Body(image, methodToken);
+        var changed = (byte[])image.Clone();
+        var operand = changed.AsSpan(at + place(image[at..(at + size)]), 4);
+        BinaryPrimitives.WriteInt32LittleEndian(operand, token(BinaryPrimitives.ReadInt32LittleEndian(operand)));
+        return changed;
+    }
+
+    /// <summary>Where the body of a method stands in the file, with its header.</summary>
+    private static (int At, int Size) Body(byte[] image, int methodToken)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var address = pe.GetMetadataReader().GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(methodToken & 0xFFFFFF)).RelativeVirtualAddress;
+        var size = pe.GetMethodBody(address).Size;
+        return pe.PEHeaders.TryGetDirectoryOffset(new DirectoryEntry(address, size), out var at) ? (at, size) : throw new InvalidOperationException("The body is not in the file.");
+    }
+
     /// <summary>The image with a further flag at one type (ECMA-335 II.22.37).</summary>
     public static byte[] WithTypeFlag(byte[] image, string type, TypeAttributes added)
     {
@@ -67,6 +111,17 @@ internal static class TestAssemblies
         var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.TypeDef) + (number - 1) * md.GetTableRowSize(TableIndex.TypeDef);
         var changed = (byte[])image.Clone();
         BitConverter.GetBytes(BitConverter.ToUInt32(image, row) | (uint)added).CopyTo(changed, row);
+        return changed;
+    }
+
+    /// <summary>The image with one flag of a field (ECMA-335 II.22.15) turned round, also as no compiler writes it.</summary>
+    public static byte[] WithFieldFlag(byte[] image, int fieldToken, FieldAttributes turned)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.Field) + ((fieldToken & 0xFFFFFF) - 1) * md.GetTableRowSize(TableIndex.Field);
+        var changed = (byte[])image.Clone();
+        BitConverter.GetBytes((ushort)(BitConverter.ToUInt16(image, row) ^ (ushort)turned)).CopyTo(changed, row);
         return changed;
     }
 
@@ -104,6 +159,56 @@ internal static class TestAssemblies
             BitConverter.GetBytes(checked((ushort)other)).CopyTo(changed, row + 14);
         }
 
+        return changed;
+    }
+
+    /// <summary>
+    /// The image in which the only instruction <paramref name="from"/> of a method is another one or names another member, also as no compiler writes it.
+    /// Both opcodes have one byte and a token.
+    /// </summary>
+    public static byte[] WithInstruction(byte[] image, int methodToken, ILOpCode from, ILOpCode to, int? operand = null)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var address = pe.GetMetadataReader().GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(methodToken)).RelativeVirtualAddress;
+        var section = pe.PEHeaders.SectionHeaders[pe.PEHeaders.GetContainingSectionIndex(address)];
+        // Small bodies have a header of one byte, all others one of twelve (ECMA-335 II.25.4).
+        var body = address - section.VirtualAddress + section.PointerToRawData;
+        var code = body + ((image[body] & 3) == 2 ? 1 : 12);
+        // Behind the opcode stands the token of a type, a field, a method or a reference.
+        var at = Enumerable.Range(code, pe.GetMethodBody(address).GetILReader().Length - 4).Single(i => image[i] == (byte)from && image[i + 4] is (0x02 or 0x04 or 0x06 or 0x0A));
+        var changed = (byte[])image.Clone();
+        changed[at] = checked((byte)to);
+        BitConverter.GetBytes(operand ?? BitConverter.ToInt32(image, at + 1)).CopyTo(changed, at + 1);
+        return changed;
+    }
+
+    /// <summary>The image in which the only reference to a member of this name (ECMA-335 II.22.25) names the member of another type.</summary>
+    public static byte[] WithParent(byte[] image, string member, EntityHandle parent)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        var number = MetadataTokens.GetRowNumber(md.MemberReferences.Single(m => md.StringComparer.Equals(md.GetMemberReference(m).Name, member)));
+        var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MemberRef) + (number - 1) * md.GetTableRowSize(TableIndex.MemberRef);
+        var changed = (byte[])image.Clone();
+        // The parent comes first; every index in these images has two bytes.
+        BitConverter.GetBytes(checked((ushort)CodedIndex.MemberRefParent(parent))).CopyTo(changed, row);
+        return changed;
+    }
+
+    /// <summary>
+    /// The image in which the only row of a class in the table MethodImpl (ECMA-335 II.22.27) puts its method in the place of another one, as <c>.override</c> in IL can and C# does not.
+    /// </summary>
+    /// <param name="body">Another method for the place than the one the row has.</param>
+    public static byte[] WithOverride(byte[] image, string type, EntityHandle declaration, EntityHandle? body = null)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        var number = MetadataTokens.GetRowNumber(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.StringComparer.Equals(t.Name, type)).GetMethodImplementations().Single());
+        var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MethodImpl) + (number - 1) * md.GetTableRowSize(TableIndex.MethodImpl);
+        var changed = (byte[])image.Clone();
+        // The class, the body and the declaration; every index in these images has two bytes.
+        BitConverter.GetBytes(checked((ushort)CodedIndex.MethodDefOrRef(body ?? md.GetMethodImplementation(MetadataTokens.MethodImplementationHandle(number)).MethodBody))).CopyTo(changed, row + 2);
+        BitConverter.GetBytes(checked((ushort)CodedIndex.MethodDefOrRef(declaration))).CopyTo(changed, row + 4);
         return changed;
     }
 

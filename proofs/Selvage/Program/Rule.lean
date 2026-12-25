@@ -35,10 +35,19 @@ structure Place where
   old : Bool
   deriving DecidableEq, Repr
 
+/-- A text in a rule: that at a place, one the rule names, or two joined ones (ADR-31). -/
+inductive Joined where
+  | place (place : Place)
+  | literal (number : BitVec 64) (length : BitVec 32)
+  | join (left right : Joined)
+  deriving DecidableEq, Repr
+
 inductive Observation where
   | value (place : Place) (ty : Ty)
   | isNull (place : Place)
   | same (left right : Place)
+  /-- The number of a joined text, or its length. -/
+  | joined (text : Joined) (length : Bool)
   deriving DecidableEq, Repr
 
 /-- The comparison of two arrays or lists entry by entry. `observe` and `same` say when two entries are the same: there, argument 0
@@ -80,6 +89,7 @@ structure View where
   before : List Obj
   after : List Obj
   result : Option Value
+  texts : Texts
 
 def Place.at (i : Image) (v : View) (p : Place) : Option Value :=
   match (match p.root with | .arg n => v.args[n]? | .result => v.result) with
@@ -100,6 +110,14 @@ def missing : Ty → Val
   | .bool => .int32 0
   | _ => .bool false
 
+/-- The number and the length, with the functions the code joins with. Null counts as the empty text. -/
+def Joined.read (i : Image) (v : View) : Joined → Option (BitVec 64 × BitVec 32)
+  | .place p => (p.at i v).bind (i.textOf (if p.old then v.before else v.after))
+  | .literal n l => some (n, l &&& 0x7FFFFFFF)
+  | .join a b => match a.read i v, b.read i v with
+    | some x, some y => some (v.texts.joined x y)
+    | _, _ => none
+
 def Observation.read (i : Image) (v : View) : Observation → Val
   | .value p ty => ((p.at i v).bind (toVal ty)).getD (missing ty)
   | .isNull p => match p.at i v with
@@ -108,6 +126,9 @@ def Observation.read (i : Image) (v : View) : Observation → Val
   | .same p q => match p.at i v, q.at i v with
     | some (.ref a), some (.ref b) => .bool (decide (a = b))
     | _, _ => missing .bool
+  | .joined t length => match t.read i v with
+    | some x => if length then .int32 x.2 else .int64 x.1
+    | none => missing (if length then .int32 else .int64)
 
 /-- Two entries are the same if the expression has a value, and that value is `true`. -/
 def Items.entries (i : Image) (v : View) (c : Items) (x y : Value) : Bool :=
@@ -194,9 +215,9 @@ inductive ArgsOk (i : Image) (heap : List Obj) : List Kind → List Value → Pr
 def Holds (c : Contract) (p : Program) : Prop :=
   ∀ (args : List Value) (w : World), w.Ok p.image → ArgsOk p.image w.heap c.params args →
     ((p.image.method p.image.entry).any (!·.isStatic) = true → args.head? ≠ some (.ref none)) →
-    Selvage.Holds (c.read p.image ⟨args, w.heap, w.heap, none⟩) none c.requires →
+    Selvage.Holds (c.read p.image ⟨args, w.heap, w.heap, none, w.texts⟩) none c.requires →
     ∃ frame fuel v w', enter p p.image.entry args = some frame ∧ run p fuel frame w = .returned v w' ∧
-      Selvage.Holds (c.read p.image ⟨args, w.heap, w'.heap, v⟩) (resultVal c.returns v) c.ensures
+      Selvage.Holds (c.read p.image ⟨args, w.heap, w'.heap, v, w.texts⟩) (resultVal c.returns v) c.ensures
 
 /-- The required type of a rule about a program: the bodies decode within the profile, every path of every method is valid
     code, the method has the types of the contract, and it satisfies the contract. -/

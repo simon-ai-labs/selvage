@@ -28,7 +28,7 @@ Small arrays are everywhere: `new[] { a, b }` as an argument or a result, `[]` f
 8. **A clause names the length and entries at constant indices:** `r.Length`, `r[0]`, `a.Items[1].Name`, of a parameter, a field or the result, for the indices 0 to 255. Each is a step of a place like a field. An entry behind the end has no value, so a clause that reads
    it is not met. Reading does not say how long the array is: write `r.Length == 2 && r[0] == a`.
 9. **Tokens that no assembly has come from one table** (`SyntheticTokens.cs`). Strings and the zeros of structs shared the range `0x7A` before; now every use has its own first byte, and Lean refuses an image in which two methods, two fields or two
-   classes share a token.
+   classes share a token. An instruction of the assembly cannot use one: the extractor refuses every token that names no string, type or member of the assembly.
 
 | First byte | For |
 |---|---|

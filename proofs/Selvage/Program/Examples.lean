@@ -68,7 +68,7 @@ def outcome : Res → String ⊕ Int
   | .outOfFuel => .inl "out of fuel"
 
 def start (i : Image) (heap : List Obj) (args : List Value) : String ⊕ Int :=
-  match (load i).bind fun p => (enter p i.entry args).map fun f => run p 40 f ⟨heap, fun _ => .ref none⟩ with
+  match (load i).bind fun p => (enter p i.entry args).map fun f => run p 40 f ⟨heap, fun _ => .ref none, .base⟩ with
   | some r => outcome r
   | none => .inl "no program"
 
@@ -251,7 +251,7 @@ def lists : List Obj := [.list .int32 [int32 1, int32 2, int32 2], .list .int32 
 def answers (i : Image) (pairs : List (Option Nat × Option Nat)) : List (String ⊕ Int) :=
   match load i with
   | some p => pairs.map fun (a, b) => match enter p i.entry [.ref a, .ref b] with
-    | some f => outcome (run p 400 f ⟨lists, fun _ => .ref none⟩)
+    | some f => outcome (run p 400 f ⟨lists, fun _ => .ref none, .base⟩)
     | none => .inl "no program"
   | none => []
 
@@ -304,31 +304,31 @@ private def anyCell : Contract := ⟨[cell], none, [], [], .const (.bool true), 
 private def withStatics : Image := { image 20 with statics := [(40, .instance 1), (41, .cache 25 true)] }
 private def meets (s : Start) (c : Contract := above ⟨.arg 0, [10], true⟩) (i : Image := image 20) : Bool := s.check c i
 
-example : (above ⟨.arg 0, [10], true⟩).Satisfiable (image 20) := Start.satisfies ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6))])], [], []⟩ (by decide +kernel)
+example : (above ⟨.arg 0, [10], true⟩).Satisfiable (image 20) := Start.satisfies ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6))])], [], [], []⟩ (by decide +kernel)
 -- The value does not satisfy the clause; null has no field; a derived class will do.
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 5))])], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref none, .num (.i32 1)], [], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(2, [(10, .num (.i64 6))])], [], []⟩ = true := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 5))])], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref none, .num (.i32 1)], [], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(2, [(10, .num (.i64 6))])], [], [], []⟩ = true := by decide +kernel
 -- Wrong types: of an argument, of a field, a reference to nothing, too few arguments, an unknown class.
-example : meets ⟨[.ref (some 0), .num (.i32 2)], [(1, [(10, .num (.i64 6))])], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .num (.i32 0))])], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .ref (some 1))])], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0)], [(1, [(10, .num (.i64 6))])], [], []⟩ = false := by decide +kernel
-example : meets ⟨[.ref (some 0), .num (.i32 1)], [(3, [(10, .num (.i64 6))])], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 2)], [(1, [(10, .num (.i64 6))])], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .num (.i32 0))])], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(1, [(10, .num (.i64 6)), (11, .ref (some 1))])], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0)], [(1, [(10, .num (.i64 6))])], [], [], []⟩ = false := by decide +kernel
+example : meets ⟨[.ref (some 0), .num (.i32 1)], [(3, [(10, .num (.i64 6))])], [], [], []⟩ = false := by decide +kernel
 -- `this` is never null, and a static field that always holds an object is not null either.
-example : meets ⟨[.ref none], [], [], []⟩ anyCell (image 22) = false := by decide +kernel
-example : meets ⟨[.ref none], [], [], []⟩ anyCell (image 20) = true := by decide +kernel
-example : meets ⟨[.ref none], [], [], []⟩ anyCell withStatics = false := by decide +kernel
-example : meets ⟨[.ref none], [(1, [])], [(40, .ref (some 0))], []⟩ anyCell withStatics = true := by decide +kernel
+example : meets ⟨[.ref none], [], [], [], []⟩ anyCell (image 22) = false := by decide +kernel
+example : meets ⟨[.ref none], [], [], [], []⟩ anyCell (image 20) = true := by decide +kernel
+example : meets ⟨[.ref none], [], [], [], []⟩ anyCell withStatics = false := by decide +kernel
+example : meets ⟨[.ref none], [(1, [])], [(40, .ref (some 0))], [], []⟩ anyCell withStatics = true := by decide +kernel
 
 -- Arrays lie behind the objects: a precondition about the entries, entries of the wrong type, another type of entry, a missing array.
 private def sameNumbers : Contract := { numbersRule equalNumbers with requires := .param 0 .bool }
 private def arrays (args : List Value) (made : List (Bool × Kind × List Value)) (c : Contract := sameNumbers) : Bool :=
-  Start.check ⟨args, [], [], made⟩ c (numbersImage 0x16 0x17)
+  Start.check ⟨args, [], [], made, []⟩ c (numbersImage 0x16 0x17)
 private def seven : List Value := [.num (.i32 7)]
 
 example : sameNumbers.Satisfiable (numbersImage 0x16 0x17) :=
-  Start.satisfies ⟨[.ref (some 0), .ref (some 1)], [], [], [(false, .int32, [.num (.i32 7)]), (false, .int32, [.num (.i32 7)])]⟩ (by decide +kernel)
+  Start.satisfies ⟨[.ref (some 0), .ref (some 1)], [], [], [(false, .int32, [.num (.i32 7)]), (false, .int32, [.num (.i32 7)])], []⟩ (by decide +kernel)
 example : arrays [.ref none, .ref none] [] = true := by decide +kernel
 example : arrays [.ref (some 0), .ref none] [(false, .int32, seven)] = false := by decide +kernel
 example : arrays [.ref (some 0), .ref (some 1)] [(false, .int32, seven), (false, .int32, [])] = false := by decide +kernel
@@ -338,7 +338,7 @@ example : arrays [.ref (some 0), .ref (some 0)] [] = false := by decide +kernel
 
 -- A list is no array, and the other way round.
 private def someLists (list : Bool) : Bool :=
-  Start.check ⟨[.ref (some 0), .ref (some 0)], [], [], [(list, .int32, seven)]⟩ (listsRule equalNumbers false) (sequenceImage 1)
+  Start.check ⟨[.ref (some 0), .ref (some 0)], [], [], [(list, .int32, seven)], []⟩ (listsRule equalNumbers false) (sequenceImage 1)
 example : someLists true = true := by decide +kernel
 example : someLists false = false := by decide +kernel
 example : arrays [.ref (some 0), .ref (some 0)] [(true, .int32, seven)] = false := by decide +kernel
@@ -558,6 +558,25 @@ example : start zeroed one [.ref (some 0), .num (.i32 8)] = .inr 0 := by decide 
 example : (load built).any (·.valid) && (load zeroed).any (·.valid) = true := by decide +kernel
 /-- `ldarga.s 0; ldarg.1; call .ctor; ldarga.s 0; call X`: a new value in a parameter. -/
 example : start (struct [] [0x42, 0x0F, 0, 0x03, 0x28, 42, 0, 0, 0, 0x0F, 0, 0x28, 40, 0, 0, 0, 0x2A]) one [.ref (some 0), .num (.i32 8)] = .inr 8 := by decide +kernel
+/-- `ldarga.s 0; ldarga.s 0; ldfld X; call .ctor; ldarga.s 0; call X`: the argument still sees the old value of the variable the new one goes to. -/
+example : start (struct [] [0x5A, 0x0F, 0, 0x0F, 0, 0x7B, 6, 0, 0, 0, 0x28, 42, 0, 0, 0, 0x0F, 0, 0x28, 40, 0, 0, 0, 0x2A]) one [.ref (some 0), .num (.i32 8)] = .inr 3 := by decide +kernel
+/-- `try { <address>; ldarg.1; call .ctor } catch (OverflowException) { } return <value>.X;`, where the constructor stores 1 in `X` and then `checked(a + a)` in the
+    field 7. IL finds the 1 in the variable after the exception and not what stood there before (issue 140). The model does not say what stands there. -/
+def halfway (before address value : List Nat) : Image := { struct [] [] with
+  methods := [⟨1, 9, true, false, [.ref (some 5), .int32], some .int32, 0x11000001, [.ref (some 5)],
+      [0x1B, 0x30, 2, 0, 28, 0, 0, 0, 1, 0, 0, 0x11] ++ before ++ address ++ [0x03, 0x28, 42, 0, 0, 0, 0xDE, 0x03, 0x26, 0xDE, 0x00] ++ value ++ [0x7B, 6, 0, 0, 0, 0x2A,
+        0x01, 0x10, 0, 0, 0, 0, 8, 0, 10, 18, 0, 3, 2, 0, 0, 0]⟩,
+    ⟨42, 5, false, false, [.ref (some 5), .int32], none, 0, [], [0x46, 0x02, 0x17, 0x7D, 6, 0, 0, 0, 0x02, 0x03, 0x03, 0xD6, 0x7D, 7, 0, 0, 0, 0x2A]⟩,
+    ⟨zeroOf 5, 5, false, false, [.ref (some 5)], none, 0, [], [0x06, 0x2A]⟩]
+  fields := [⟨6, 5, .int32⟩, ⟨7, 5, .int32⟩]
+  caught := [(2, [.overflow])] }
+/-- The variable is a local one that `initobj` has set, one that nothing has set, and a parameter. -/
+def halfways : List Image := [halfway [0x12, 0, 0xFE, 0x15, 5, 0, 0, 0] [0x12, 0] [0x06], halfway (List.replicate 8 0) [0x12, 0] [0x06], halfway (List.replicate 8 0) [0x0F, 0] [0x02]]
+example : halfways.all (fun i => (load i).any (·.valid)) = true := by decide +kernel
+example : halfways.map (start · one [.ref (some 0), .num (.i32 8)]) = [.inr 1, .inr 1, .inr 1] := by decide +kernel
+example : halfways.map (start · one [.ref (some 0), .num (.i32 0x7FFFFFFF)]) = [.inl "stuck", .inl "stuck", .inl "stuck"] := by decide +kernel
+/-- What `unset` leaves in the variable goes into no slot. -/
+example (k : Kind) : k.accepts (.code 0) = false := by cases k <;> rfl
 /-- The method called on the value itself, a write through the address, one of a method that is no constructor, a constructor called on a
     struct that exists already, and a test of the reference: no valid code. -/
 example : (load (struct [] [0x1E, 0x02, 0x28, 40, 0, 0, 0, 0x2A])).any (·.valid) = false := by decide +kernel
@@ -607,21 +626,24 @@ example : True := by fail_if_success (refine refused (countingRule.Obligation (c
 
 /-! ## Strings (ADR-21) -/
 
-/-- A method on two strings with the described ones: 40 `op_Equality`, 41 the constructor, and the literal `0x70000001` with the number 7. -/
+/-- A method on two strings with the described ones: 40 `op_Equality`, 41 the constructor, 42 the second character, and the literal `0x70000001` with the number 7, which is the
+    character 0. -/
 def texts (params : List Kind) (returns : Kind) (body : List Nat) : Image where
   entry := 1
   methods := [⟨1, 9, true, false, params, some returns, 0, [], body⟩,
     ⟨40, 5, true, false, [.ref (some 5), .ref (some 5)], some .bool, 0, [], [0x72, 0x02, 0x2D, 0x05, 0x03, 0x14, 0xFE, 0x01, 0x2A, 0x03, 0x2D, 0x02, 0x16, 0x2A,
       0x02, 0x7B, 0x06, 0, 0, 0, 0x03, 0x7B, 0x06, 0, 0, 0, 0xFE, 0x01, 0x2A]⟩,
-    ⟨41, 5, false, false, [.ref (some 5), .int64], none, 0, [], [0x22, 0x02, 0x03, 0x7D, 0x06, 0, 0, 0, 0x2A]⟩,
-    ⟨0x70000001, 5, true, false, [], some (.ref (some 5)), 0, [], [0x3E, 0x21, 7, 0, 0, 0, 0, 0, 0, 0, 0x73, 41, 0, 0, 0, 0x2A]⟩]
-  externals := []
-  fields := [⟨6, 5, .int64⟩]
+    ⟨41, 5, false, false, [.ref (some 5), .int64, .int32], none, 0, [], [0x3E, 0x02, 0x03, 0x7D, 0x06, 0, 0, 0, 0x02, 0x04, 0x7D, 0x08, 0, 0, 0, 0x2A]⟩,
+    ⟨42, 5, true, false, [.ref (some 5)], some (.num .u16), 0, [], [0x32, 0x02, 0x7B, 6, 0, 0, 0, 0x28, 52, 0, 0, 0, 0x2A]⟩,
+    ⟨0x70000001, 5, true, false, [], some (.ref (some 5)), 0, [], [0x52, 0x21, 7, 0, 0, 0, 0, 0, 0, 0, 0x20, 1, 0, 0, 0, 0x73, 41, 0, 0, 0, 0x2A]⟩]
+  externals := [(50, .join 2), (51, .join 3), (52, .character 1)]
+  fields := [⟨6, 5, .int64⟩, ⟨8, 5, .int32⟩]
   classes := [⟨5, [5], true⟩]
   overrides := []
   statics := []
   text := some 5
-private def string (n : Int) : Obj := .inst (some 5) [5] fun _ => .num (.i64 (BitVec.ofInt 64 n))
+  literals := [(7, [0])]
+private def string (n : Int) (length : Int := 1) : Obj := .inst (some 5) [5] fun f => if f = 8 then .num (.i32 (BitVec.ofInt 32 length)) else .num (.i64 (BitVec.ofInt 64 n))
 /-- `a == "..."` compares what the strings hold: another object with the same number is equal, one with another number and null are not. -/
 def isSeven : Image := texts [.ref (some 5)] .bool [0x32, 0x02, 0x72, 1, 0, 0, 0x70, 0x28, 40, 0, 0, 0, 0x2A]
 example : start isSeven [string 7] [.ref (some 0)] = .inr 1 := by decide +kernel
@@ -636,6 +658,86 @@ example : acceptedText (texts pair .bool [0x16, 0x02, 0x03, 0xFE, 0x01, 0x2A]) =
 example : acceptedText (texts pair (.ref none) [0x0A, 0x02, 0x2A]) = false := by decide +kernel
 example : acceptedText (texts pair (.ref (some 5)) [0x0A, 0x14, 0x2A]) = true := by decide +kernel
 example : acceptedText (texts pair .bool [0x26, 0xFE, 0x06, 1, 0, 0, 0, 0x26, 0x16, 0x2A]) = false := by decide +kernel
+
+/-! ## Joined texts (ADR-31) -/
+
+/-- The table of literals: a first character that is not that of the number, two texts with one number, a text that is not the one its method makes, and no text for the method. -/
+private def named (literals : List (Nat × List Nat)) : Bool := (load { isSeven with literals }).isSome
+example : named [(7, [0]), (0x0041000000000001, [65, 66])] = true := by decide +kernel
+example : named [(7, [1])] = false := by decide +kernel
+example : named [(7, [0]), (7, [0, 1])] = false := by decide +kernel
+example : named [(7, [0, 1])] = false := by decide +kernel
+example : named [] = false := by decide +kernel
+
+/-- `a + b`, `a + b + a`, the length and the first character of `a + b`. -/
+def joins (parts : Nat) : Image := texts pair (.ref (some 5)) (if parts = 2 then [0x22, 0x02, 0x03, 0x28, 50, 0, 0, 0, 0x2A] else [0x26, 0x02, 0x03, 0x02, 0x28, 51, 0, 0, 0, 0x2A])
+def joinedLength : Image := texts pair .int32 [0x36, 0x02, 0x03, 0x28, 50, 0, 0, 0, 0x7B, 8, 0, 0, 0, 0x2A]
+example : start joinedLength [string 7 2, string 8 3] [.ref (some 0), .ref (some 1)] = .inr 5 := by decide +kernel
+example : start joinedLength [string 7 2] [.ref (some 0), .ref none] = .inr 2 := by decide +kernel
+example : start joinedLength [] [.ref none, .ref none] = .inr 0 := by decide +kernel
+/-- Of the field for the length only the lower 31 bits count, and a sum no `int` can hold becomes the largest one. -/
+example : start joinedLength [string 7 (-2147483646), string 8 3] [.ref (some 0), .ref (some 1)] = .inr 5 := by decide +kernel
+example : start joinedLength [string 7 (-1), string 8 2] [.ref (some 0), .ref (some 1)] = .inr 2147483647 := by decide +kernel
+/-- The upper 16 bits of the number are those of the first text, unless that is empty. -/
+def joinedNumber : Image := texts pair .int64 [0x36, 0x02, 0x03, 0x28, 50, 0, 0, 0, 0x7B, 6, 0, 0, 0, 0x2A]
+example : start joinedNumber [string 0x0041000000000005, string 0x0042000000000006] [.ref (some 0), .ref (some 1)] = .inr 0x0041000000000000 := by decide +kernel
+example : start joinedNumber [string 0x0041000000000005 0, string 0x0042000000000006] [.ref (some 0), .ref (some 1)] = .inr 0x0042000000000006 := by decide +kernel
+example : acceptedText (joins 2) = true := by decide +kernel
+example : acceptedText (joins 3) = true := by decide +kernel
+/-- Only strings are joined, and what comes out is one: it is not compared with another. -/
+example : acceptedText (texts [.int32, .int32] (.ref (some 5)) [0x22, 0x02, 0x03, 0x28, 50, 0, 0, 0, 0x2A]) = false := by decide +kernel
+example : acceptedText (texts pair .bool [0x2E, 0x02, 0x03, 0x28, 50, 0, 0, 0, 0x02, 0xFE, 0x01, 0x2A]) = false := by decide +kernel
+example : acceptedText { joins 2 with text := none } = false := by decide +kernel
+
+private def textA : Joined := .place ⟨.arg 0, [], true⟩
+private def textB : Joined := .place ⟨.arg 1, [], true⟩
+/-- `Ensures((string r) => r == <text>)`, where the text is a joined one and so never null. -/
+def joinRule (text : Joined) : Contract where
+  params := pair
+  returns := some (.ref (some 5))
+  observe := [.value ⟨.result, [6], false⟩ .int64, .value ⟨.result, [8], false⟩ .int32, .joined text false, .joined text true, .isNull ⟨.result, [], false⟩]
+  requires := .const (.bool true)
+  ensures := .cond (.param 4 .bool) (.const (.bool false)) (.cond (bin .eq (.param 1 .int32) (.param 3 .int32))
+    (.cond (bin .eq (.param 3 .int32) (i32 0)) (.const (.bool true)) (bin .eq (.param 0 .int64) (.param 2 .int64))) (.const (.bool false)))
+example : (joinRule (.join textA textB)).Obligation (joins 2) := by sel_program 20
+example : (joinRule (.join (.join textA textB) textA)).Obligation (joins 3) := by sel_program 20
+/-- Null and an empty text more change nothing. -/
+example : (joinRule (.join (.join (.literal 9 0) textA) textB)).Obligation (joins 2) := by sel_program 20
+/-- The other order, and the other way to join the same texts: the first is false, the second true in .NET, and both stay open. -/
+example : True := by fail_if_success (refine refused ((joinRule (.join textB textA)).Obligation (joins 2)) ?_; sel_program 20; done)
+                     trivial
+example : True := by fail_if_success (refine refused ((joinRule (.join textA (.join textB textA))).Obligation (joins 3)) ?_; sel_program 20; done)
+                     trivial
+
+/-- The second character of `a + b`. The model says nothing about it, so neither that it is the character 0 nor that it is not can be shown. -/
+def second : Image := texts pair (.num .u16) [0x36, 0x02, 0x03, 0x28, 50, 0, 0, 0, 0x28, 42, 0, 0, 0, 0x2A]
+def secondRule (op : Op2) : Contract := ⟨pair, some (.num .u16), [], [], .const (.bool true), bin op (.result .int32) (i32 0)⟩
+example : acceptedText second = true := by decide +kernel
+example : (secondRule .ge).Obligation second := by sel_program 20
+example : True := by fail_if_success (refine refused ((secondRule .eq).Obligation second) ?_; sel_program 20; done)
+                     trivial
+example : True := by fail_if_success (refine refused ((secondRule .ne).Obligation second) ?_; sel_program 20; done)
+                     trivial
+
+/-- `Requires(a + b == "xy")`. A start meets it only with texts that are joined as .NET joins them: here `x` and `y`. -/
+def meetsRule : Contract where
+  params := pair
+  returns := some (.ref (some 5))
+  observe := [.joined (.join textA textB) false, .joined (.join textA textB) true]
+  requires := bin .and (bin .eq (.param 1 .int32) (i32 2)) (bin .eq (.param 0 .int64) (.const (.int64 0x0078000000000003)))
+  ensures := .const (.bool true)
+private def meetsWith (b : Int) (known : List (Nat × List Nat)) : Bool :=
+  Start.check ⟨[.ref (some 0), .ref (some 1)], [(5, [(6, .num (.i64 0x0078000000000001)), (8, .num (.i32 1))]), (5, [(6, .num (.i64 (BitVec.ofInt 64 b))), (8, .num (.i32 1))])], [], [], known⟩ meetsRule (joins 2)
+example : meetsRule.Satisfiable (joins 2) :=
+  Start.satisfies ⟨[.ref (some 0), .ref (some 1)], [(5, [(6, .num (.i64 0x0078000000000001)), (8, .num (.i32 1))]), (5, [(6, .num (.i64 0x0079000000000002)), (8, .num (.i32 1))])], [], [],
+    [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])]⟩ (by decide +kernel)
+example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])] = true := by decide +kernel
+/-- The text that is joined is missing; it has the number of another one; the text of an object is missing; one text has two numbers; a literal of the program is missing. -/
+example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (0x0079000000000002, [121])] = false := by decide +kernel
+example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 122]), (0x0078000000000004, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
+example : meetsWith 0x0079000000000009 [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
+example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0078000000000004, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
+example : meetsWith 0x0079000000000002 [(0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
 
 /-! ## Constants in static fields (ADR-22) -/
 
@@ -711,7 +813,7 @@ example : start (filtering (typed 4 aboveZero)) [] [.num (.i32 2147483647)] = .i
 example : start (filtering [0x26, 0x17, 0x16, 0x5B, 0xFE, 0x11]) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
 /-- What goes on then is the exception the filter was asked about, not the one of the filter. -/
 def raised (i : Image) (args : List Value) : Option Exn :=
-  match (load i).bind fun p => (enter p i.entry args).map fun f => run p 40 f ⟨[], fun _ => .ref none⟩ with
+  match (load i).bind fun p => (enter p i.entry args).map fun f => run p 40 f ⟨[], fun _ => .ref none, .base⟩ with
   | some (.threw e _) => some e
   | _ => none
 example : raised (filtering [0x26, 0x17, 0x16, 0x5B, 0xFE, 0x11]) [.num (.i32 2147483647)] = some .overflow := by decide +kernel

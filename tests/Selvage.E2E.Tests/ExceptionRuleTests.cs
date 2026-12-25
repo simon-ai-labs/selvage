@@ -116,7 +116,7 @@ public sealed class ExceptionRuleTests
 
     /// <summary>What the arguments of an exception are does not matter, but the method has to come to have them (issue 109).</summary>
     [TestMethod]
-    public async Task AnExceptionWithATextOfTheInputIsProvenAndOneWithAJoinedTextIsOpenAndSaysWhy()
+    public async Task AnExceptionWithATextOfTheInputOrAJoinedOneIsProvenAndOneWithAnotherTextIsOpenAndSaysWhy()
     {
         const string Asks = "Spec.Requires(slot != null); Spec.Throws<InvalidOperationException>(slot.Number == null); Spec.Ensures((int r) => r == slot.Number);";
         var (run, results, _, _) = await VerifyAsync($$"""
@@ -126,6 +126,9 @@ public sealed class ExceptionRuleTests
                 [Verify] public static int Named(Slot slot) { {{Asks}} return slot.Number ?? throw new InvalidOperationException(slot.Name); }
                 [Verify] public static int Wrong(Slot slot) { {{Asks}} return slot.Number is { } n && n != 0 ? n : throw new InvalidOperationException(slot.Name); }
                 [Verify] public static int Joined(Slot slot) { {{Asks}} return slot.Number ?? throw new InvalidOperationException(slot.Name + " has no number."); }
+                [Verify] public static int Pure(Slot slot, string other) { {{Asks}} return slot.Number ?? throw new InvalidOperationException(slot.Name + other); }
+                [Verify] public static int WrongPure(Slot slot, string other) { {{Asks}} return slot.Number is { } n && n != 0 ? n : throw new InvalidOperationException(slot.Name + other); }
+                [Verify] public static int Trimmed(Slot slot) { Spec.Requires(slot != null); Spec.Requires(slot.Name != null); {{Asks}} return slot.Number ?? throw new InvalidOperationException(slot.Name.Trim()); }
 
                 [Verify] public static int Before(Slot slot, int a)
                 {
@@ -145,16 +148,18 @@ public sealed class ExceptionRuleTests
             """);
 
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
-        foreach (var name in new[] { "Constant", "Named", "Before", "Behind" })
+        foreach (var name in new[] { "Constant", "Named", "Joined", "Pure", "Before", "Behind" })
         {
             Assert.AreEqual(ResultStatus.Proven, results[name].Status, name + run);
         }
 
+        Assert.AreEqual(Codes.Refuted, results["WrongPure"].Code, run.ToString());
+        StringAssert.Contains(results["WrongPure"].Reason, "slot.Number = 0");
         Assert.AreEqual(Codes.Refuted, results["Wrong"].Code, run.ToString());
         StringAssert.Contains(results["Wrong"].Reason, "slot.Number = 0");
         StringAssert.Contains(results["Wrong"].Reason, "the DLL throws System.InvalidOperationException");
-        Assert.AreEqual(Codes.ProofOpen, results["Joined"].Code, run.ToString());
-        StringAssert.Contains(results["Joined"].Reason, "The model does not describe System.String::Concat: an input for which the code comes to it leaves the rule open.");
+        Assert.AreEqual(Codes.ProofOpen, results["Trimmed"].Code, run.ToString());
+        StringAssert.Contains(results["Trimmed"].Reason, "The model does not describe System.String::Trim: an input for which the code comes to it leaves the rule open.");
     }
 
     /// <summary>The model has no meaning for an exception the method has made or caught, unless it is thrown at once.</summary>

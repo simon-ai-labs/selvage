@@ -127,7 +127,7 @@ public static class VerifyPipeline
             return ExitCodes.TechnicalError;
         }
 
-        var (inputs, errors) = await LoadAsync(o with { RequiredPath = null }, mayBuild: true, ct).ConfigureAwait(false);
+        var (inputs, errors) = await LoadAsync(o with { RequiredPath = null }, mayBuild: true, needsProofs: false, ct).ConfigureAwait(false);
         if (inputs is null)
         {
             WriteLoadErrors(o, errors);
@@ -278,8 +278,11 @@ public static class VerifyPipeline
         {
             var colon = error.IndexOf(": ", StringComparison.Ordinal);
             var coded = colon > 0 && error.StartsWith("SEL", StringComparison.Ordinal);
+
+            // A diagnostic of the binder or of the compiler starts with its file and has a code; with another one before it the build would lose both.
+            var located = Path.IsPathRooted(error) && error.Contains("): error ", StringComparison.Ordinal);
             o.Out.WriteLine(o.Format == Formats.MsBuild
-                ? $"Selvage: error {(coded ? error[..colon] : Codes.ToolFailure)}: {(coded ? error[(colon + 2)..] : error).ReplaceLineEndings(" ")}"
+                ? located ? error.ReplaceLineEndings(" ") : $"Selvage: error {(coded ? error[..colon] : Codes.ToolFailure)}: {(coded ? error[(colon + 2)..] : error).ReplaceLineEndings(" ")}"
                 : "Error: " + error);
         }
     }
@@ -322,7 +325,8 @@ public static class VerifyPipeline
     }
 
     /// <param name="mayBuild">False for a decision about an existing delivery: then no project is built.</param>
-    private static async Task<(Inputs? Inputs, List<string> Errors)> LoadAsync(VerifyOptions o, bool mayBuild, CancellationToken ct)
+    /// <param name="needsProofs">False for a command that proves no rule and therefore works without the proof directory.</param>
+    private static async Task<(Inputs? Inputs, List<string> Errors)> LoadAsync(VerifyOptions o, bool mayBuild, bool needsProofs, CancellationToken ct)
     {
         var errors = new List<string>();
         var supplied = new Dictionary<string, string>(o.Assemblies, StringComparer.Ordinal);
@@ -336,6 +340,11 @@ public static class VerifyPipeline
             code = await CodeCatalog.BuildAsync(o.Projects, o.Profile, access, ct).ConfigureAwait(false);
             errors.AddRange(code.Errors);
             catalog = code.Catalog;
+            foreach (var note in code.Notes)
+            {
+                o.Out.WriteLine("Selvage: " + note);
+            }
+
             foreach (var (name, path) in code.Assemblies)
             {
                 o.Assemblies.TryAdd(name, path);
@@ -370,6 +379,13 @@ public static class VerifyPipeline
         if (o.RequiredPath is not null && !File.Exists(o.RequiredPath))
         {
             errors.Add($"{Codes.CatalogInvalid}: The required set '{o.RequiredPath}' was not found.");
+        }
+
+        if (needsProofs && !Directory.Exists(o.ProofRoot))
+        {
+            errors.Add(File.Exists(o.ProofRoot)
+                ? $"{Codes.ToolFailure}: --proofs names the file '{o.ProofRoot}', not a directory. Name the directory that 'selvage init' created."
+                : $"{Codes.ToolFailure}: The proof directory '{o.ProofRoot}' was not found. Create it with 'selvage init --proofs \"{o.ProofRoot}\" --name <Assembly>'; a Release build with Selvage.Build creates the one of its project.");
         }
 
         var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
@@ -462,7 +478,7 @@ public static class VerifyPipeline
         }
 
         DeleteDecision(o);
-        var (inputs, errors) = await LoadAsync(o, mayBuild: true, ct).ConfigureAwait(false);
+        var (inputs, errors) = await LoadAsync(o, mayBuild: true, needsProofs: true, ct).ConfigureAwait(false);
         if (inputs is not null && o.OnlyRules is not null)
         {
             var known = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
@@ -1113,7 +1129,7 @@ public static class VerifyPipeline
         }
 
         DeleteDecision(o);
-        var (inputs, errors) = await LoadAsync(o, mayBuild: false, ct).ConfigureAwait(false);
+        var (inputs, errors) = await LoadAsync(o, mayBuild: false, needsProofs: true, ct).ConfigureAwait(false);
         if (inputs is null)
         {
             WriteLoadErrors(o, errors);

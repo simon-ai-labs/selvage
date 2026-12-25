@@ -1,3 +1,6 @@
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+
 namespace Selvage.E2E.Tests;
 
 /// <summary>verify against the real prover: proven, refuted and open rules, and what the run leaves on disk.</summary>
@@ -452,6 +455,200 @@ public sealed class VerifyTests
         Assert.AreEqual(ResultStatus.Unsupported, E2E.ReadResult(outDir).Results.Single().Status);
     }
 
+    /// <summary>
+    /// Selvage once proved this rule about the second DLL too, although Next returns 9 after a call of Set: the type was in a library before, which forwards it to the DLL today,
+    /// and Set still writes the field through the library (issue 139). The compiler writes that only with an alias, so the DLL is compiled here from another source than the project.
+    /// </summary>
+    [TestMethod]
+    public async Task ReadonlyFieldWrittenThroughAForwarderIsUnsupportedAndNeverProven()
+    {
+        static string Source(string alias, string rule, string set) => $$"""
+            {{alias}}
+            namespace Moved;
+            public static class Limits
+            {
+                {{rule}}
+                public static int Next(int a)
+                {
+                    {{(rule.Length > 0 ? "Selvage.Spec.Ensures((int r) => r == 7);" : "")}}
+                    return Most;
+                }
+                public static readonly int Most = 7;
+                public static void Set() { {{set}} }
+            }
+            """;
+        var fixture = Fixture.Create("Moved", Source("", "[Selvage.Verify]", ""));
+        var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, nothing writes the field: " + proven);
+
+        var core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+        byte[] Compile(string name, string source, params MetadataReference[] references)
+        {
+            using var image = new MemoryStream();
+            var result = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(source)], [core, .. references],
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)).Emit(image);
+            Assert.IsTrue(result.Success, string.Join("\n", result.Diagnostics));
+            return image.ToArray();
+        }
+
+        var before = Compile("Library", "namespace Moved { public static class Limits { public static int Most; } }");
+        const string framework = "[assembly: System.Runtime.Versioning.TargetFramework(\".NETCoreApp,Version=v11.0\")]";
+        var subject = Compile("Moved", Source("extern alias Old; " + framework, "", "Old::Moved.Limits.Most = 9;"), MetadataReference.CreateFromImage(before).WithAliases(["Old"]));
+        var today = Compile("Library", "[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Moved.Limits))]", MetadataReference.CreateFromImage(subject));
+
+        // The search does not find that, because it calls only Next.
+        var context = new AssemblyLoadContext("Moved", isCollectible: true);
+        var moved = context.LoadFromStream(new MemoryStream(subject));
+        context.Resolving += (at, name) => name.Name == "Library" ? at.LoadFromStream(new MemoryStream(today)) : name.Name == "Moved" ? moved : null;
+        var limits = moved.GetType("Moved.Limits")!;
+        Assert.AreEqual(7, limits.GetMethod("Next")!.Invoke(null, [0]));
+        limits.GetMethod("Set")!.Invoke(null, null);
+        Assert.AreEqual(9, limits.GetMethod("Next")!.Invoke(null, [0]));
+        context.Unload();
+
+        var dll = Path.Combine(E2E.NewDirectory("moved"), "Moved.dll");
+        await File.WriteAllBytesAsync(dll, subject);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Moved=" + dll);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SEL1101");
+        StringAssert.StartsWith(line, fixture.SourcePath + "(6,23)", "The diagnostic points at the method.");
+        StringAssert.Contains(line, "Moved.Limits::Next uses the static field Moved.Limits::Most; outside the profile is every static field but a readonly one with a constant or a new object: "
+            + "not exactly one instruction of the assembly stores to it, or something can take its address.");
+        Assert.AreEqual(ResultStatus.Unsupported, E2E.ReadResult(outDir).Results.Single().Status);
+    }
+
+    /// <summary>
+    /// Selvage once proved both rules about the second DLL too (issue 138). There the field is static, so all objects share it, and the instructions for a field of an object ignore the object.
+    /// No compiler writes that; the DLL differs from the built one in the one flag of the field.
+    /// </summary>
+    [TestMethod]
+    public async Task StaticFieldUsedAsAFieldOfAnObjectIsUnsupportedAndNeverProven()
+    {
+        var fixture = Fixture.Create("Shared", """
+            using Selvage;
+            namespace Shared;
+            public class Box { public int Held; }
+            public static class Boxes
+            {
+                [Verify]
+                public static int Fresh(int a)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    return new Box().Held;
+                }
+
+                [Verify]
+                public static int Next(int a)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    return Inner(a);
+                }
+
+                public static int Inner(int a) => new Box().Held;
+                public static void Set(int a) => new Box().Held = a;
+            }
+            """);
+        var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, every object has the field: " + proven);
+
+        var image = await File.ReadAllBytesAsync(fixture.AssemblyPath);
+        using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image, writable: false)))
+        {
+            // The assembly has one field, and the flags are the first two bytes of its row (ECMA-335 II.22.15).
+            var md = pe.GetMetadataReader();
+            var field = md.GetFieldDefinition(md.FieldDefinitions.Single());
+            var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.Field);
+            BitConverter.GetBytes((ushort)(field.Attributes | FieldAttributes.Static)).CopyTo(image, row);
+        }
+
+        // The search does not find that, because it never calls Set.
+        var context = new AssemblyLoadContext("Shared", isCollectible: true);
+        var boxes = context.LoadFromStream(new MemoryStream(image)).GetType("Shared.Boxes")!;
+        boxes.GetMethod("Set")!.Invoke(null, [5]);
+        Assert.AreEqual(5, boxes.GetMethod("Fresh")!.Invoke(null, [0]));
+        Assert.AreEqual(5, boxes.GetMethod("Next")!.Invoke(null, [0]));
+        context.Unload();
+
+        var dll = Path.Combine(E2E.NewDirectory("shared"), "Shared.dll");
+        await File.WriteAllBytesAsync(dll, image);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Shared=" + dll);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        foreach (var (place, method) in new[] { ("(7,23)", "Fresh"), ("(14,23)", "Inner") })
+        {
+            var line = run.Out.Split('\n').Single(l => l.StartsWith(fixture.SourcePath + place, StringComparison.Ordinal));
+            StringAssert.Contains(line, "SEL1101");
+            StringAssert.Contains(line, $"Shared.Boxes::{method} uses the static field Shared.Box::Held as a field of an object; that is outside the profile.");
+        }
+
+        Assert.IsTrue(E2E.ReadResult(outDir).Results is [{ Status: ResultStatus.Unsupported }, { Status: ResultStatus.Unsupported }]);
+    }
+
+    /// <summary>
+    /// Selvage once proved this rule about the second DLL too (issue 141). There three rows of the table MethodImpl (ECMA-335 II.22.27) name other methods than the ones of I, for which the compiler wrote them;
+    /// <c>.override</c> in IL does that. The row of the generic class G ties K and L, that of A puts X into the place of K, and what B puts into the place of L also comes into that of X.
+    /// </summary>
+    [TestMethod]
+    public async Task ExplicitOverrideBehindAGenericClassIsUnsupportedAndNeverProven()
+    {
+        var fixture = Fixture.Create("Tied", """
+            using System.Runtime.CompilerServices;
+            using Selvage;
+            namespace Tied;
+            public interface I { int Go(); }
+            public class Z { public virtual int K() => 8; public virtual int L() => 8; public virtual int Go() => 0; }
+            public class G<T> : Z, I { public override int K() => 7; int I.Go() => 0; }
+            public class A : G<int>, I { public virtual int M() => 0; public virtual int X() => 1; int I.Go() => 0; }
+            public sealed class B : A, I { [PreserveBaseOverrides] public override int L() => 2; int I.Go() => 0; }
+            public static class Calls
+            {
+                [Verify]
+                public static int Above(B b, int x)
+                {
+                    Spec.Requires(b != null);
+                    Spec.Ensures((int r) => r == 1);
+                    return (x ^ (x >> 7)) * 16777619 == 445640477 ? b.X() : 1;
+                }
+            }
+            """);
+        var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, every row is for the interface: " + proven);
+
+        var image = await File.ReadAllBytesAsync(fixture.AssemblyPath);
+        using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image, writable: false)))
+        {
+            var md = pe.GetMetadataReader();
+            TypeDefinition Type(string name) => md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == name);
+            MethodDefinitionHandle Method(string type, string name) => Type(type).GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == name);
+            foreach (var (type, body, of, replaced) in new[] { ("G`1", "K", "Z", "L"), ("A", "X", "Z", "K"), ("B", "L", "A", "M") })
+            {
+                // A row has the class, the method that takes the place and the one that had it, each in two bytes.
+                var number = MetadataTokens.GetRowNumber(Type(type).GetMethodImplementations().Single());
+                var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MethodImpl) + (number - 1) * md.GetTableRowSize(TableIndex.MethodImpl);
+                BitConverter.GetBytes(checked((ushort)CodedIndex.MethodDefOrRef(Method(type, body)))).CopyTo(image, row + 2);
+                BitConverter.GetBytes(checked((ushort)CodedIndex.MethodDefOrRef(Method(of, replaced)))).CopyTo(image, row + 4);
+            }
+        }
+
+        // The search does not find the number.
+        var context = new AssemblyLoadContext("Tied", isCollectible: true);
+        var tied = context.LoadFromStream(new MemoryStream(image));
+        Assert.AreEqual(2, tied.GetType("Tied.Calls")!.GetMethod("Above")!.Invoke(null, [Activator.CreateInstance(tied.GetType("Tied.B")!), 123456789]));
+        context.Unload();
+
+        var dll = Path.Combine(E2E.NewDirectory("tied"), "Tied.dll");
+        await File.WriteAllBytesAsync(dll, image);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Tied=" + dll);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        StringAssert.Contains(DiagnosticLine(run, "SEL1101"), "Tied.A::X is overridden explicitly in Tied.B; that is outside the profile.");
+        Assert.AreEqual(ResultStatus.Unsupported, E2E.ReadResult(outDir).Results.Single().Status);
+    }
+
     [TestMethod]
     public async Task MethodTheRuntimeLocksIsUnsupportedWhateverProvesIt()
     {
@@ -531,6 +728,314 @@ public sealed class VerifyTests
         StringAssert.Contains(probed.All, "InvalidProgramException");
     }
 
+    /// <summary>
+    /// The operands of three instructions are changed in the DLL. The literal on the path that the precondition of <c>Check</c> excludes gets the token of the method <c>Name</c>:
+    /// that one was replaced in the model, and <c>Check</c> was proven although it returns false for 123456789. The other two tokens name nothing, and the run ended at them without a result
+    /// for any rule. Without a program the search does not make objects, so nothing hides the refusal of the first two methods; the third one it runs.
+    /// </summary>
+    [TestMethod]
+    public async Task TokensThatNameSomethingElseAreRefusedAndTheOtherRulesGetTheirResults()
+    {
+        var fixture = Fixture.Create("Tokens", """
+            using System;
+            using Selvage;
+
+            public static class Shop
+            {
+                public static string Empty() => "";
+                public static string Free() => "free";
+                public static string Name() => "paid";
+                public static int Two(int a) => a > 3 ? 2 : 2;
+
+                [Verify]
+                public static bool Check(Box? b, int x)
+                {
+                    Spec.Requires(x >= 0);
+                    Spec.Ensures((bool r) => r);
+
+                    if (x < 0) throw new ArgumentException("MARK");
+                    return x * 7 != 864197523 || Name() == "free";
+                }
+
+                [Verify]
+                public static int Read(Box b)
+                {
+                    Spec.Requires(b != null);
+                    Spec.Ensures((int r) => r == b.A);
+
+                    return b.A;
+                }
+
+                [Verify]
+                public static int Call(int x)
+                {
+                    Spec.Ensures((int r) => r == 2);
+
+                    return Two(x);
+                }
+
+                [Verify]
+                public static int Same(int x)
+                {
+                    Spec.Ensures((int r) => r == x);
+
+                    return x;
+                }
+            }
+
+            public sealed class Box { public int A; }
+            """);
+        string[] Statuses(string outDir) => E2E.ReadResult(outDir).Results.Select(r => $"{r.Title} {r.Status}").ToArray();
+        var (compiledOut, changedOut) = (fixture.NewOut("compiled"), fixture.NewOut("changed"));
+        var compiled = await fixture.RunAsync("verify", compiledOut);
+        CollectionAssert.AreEquivalent(new[] { "Check Unknown", "Read Proven", "Call Proven", "Same Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        void Replace(int token, int at, params byte[] il)
+        {
+            var found = image.AsSpan().IndexOf(il);
+            Assert.IsGreaterThan(0, found, "The compiler wrote the expected code.");
+            BitConverter.GetBytes(token).CopyTo(image, found + at);
+        }
+
+        Replace(0x06000003, 5, 0x03, 0x16, 0x2F, 0x0B, 0x72); // ldarg.1; ldc.i4.0; bge.s; ldstr
+        Replace(0x7A000004, 2, 0x02, 0x7B, 0x01, 0x00, 0x00, 0x04, 0x2A); // ldarg.0; ldfld Box::A; ret
+        Replace(0x7A000004, 2, 0x02, 0x28, 0x04, 0x00, 0x00, 0x06, 0x2A); // ldarg.0; call Two; ret
+        var changed = Path.Combine(E2E.NewDirectory("tokens"), "Tokens.dll");
+        File.WriteAllBytes(changed, image);
+
+        var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "Tokens=" + changed);
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Check Unsupported", "Read Unsupported", "Call Refuted", "Same Proven" }, Statuses(changedOut), run.ToString());
+        var lines = run.Out.Split('\n').Where(l => l.Contains("SEL1101", StringComparison.Ordinal)).ToList();
+        Assert.HasCount(2, lines);
+        foreach (var (place, reason) in new[]
+        {
+            ("(12,24)", "Shop::Check loads a string with the token 0x06000003, which names no string; that is not valid code."),
+            ("(22,23)", "Shop::Read uses the token 0x7A000004 (IL offset 1), which names nothing in the assembly; that is not valid code."),
+        })
+        {
+            Assert.IsTrue(lines.Exists(l => l.StartsWith(fixture.SourcePath + place, StringComparison.Ordinal) && l.Contains(reason, StringComparison.Ordinal)), place + " " + run);
+        }
+
+        StringAssert.Contains(DiagnosticLine(run, "SEL2001"), "BadImageFormatException");
+    }
+
+    /// <summary>
+    /// In the DLL one token of each method is replaced by that of another method, so that it takes a <c>Nullable</c> or a struct for one of another type. Lean does not tell them apart: every rule was
+    /// proven, and for 123456789 each of the methods returns something else on .NET. The search does not come to that input.
+    /// </summary>
+    [TestMethod]
+    public async Task NullableAndStructInThePlaceOfAnotherAreRefused()
+    {
+        var fixture = Fixture.Create("Lengths", """
+            using System; using System.Runtime.CompilerServices;
+            using Selvage;
+
+            public struct Small { public int X; public Small(int x) { X = x; } public int Get() => X; }
+            public struct Big { public int A; public int B; public int C; public Big(int a) { A = a; B = a; C = a; } public int Last() => C; }
+            public delegate long OfInt(int? x, long y);
+            public delegate long OfLong(long? x, long y);
+
+            public static class Shop
+            {
+                [Verify]
+                public static int Reset(int a)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    if (a * 7 != 864197523) return 0;
+                    int? n = a;
+                    n = null;
+                    return n.GetValueOrDefault();
+                }
+
+                [Verify]
+                public static long Read(int a)
+                {
+                    Spec.Ensures((long r) => r == 0);
+                    if (a * 7 != 864197523) return 0;
+                    int? n = null;
+                    return n.GetValueOrDefault();
+                }
+
+                [Verify]
+                public static int Store(int a)
+                {
+                    Spec.Ensures((int r) => r == 5);
+                    if (a * 7 != 864197523) return 5;
+                    var s = NewSmall();
+                    return s.Get();
+                }
+
+                [Verify]
+                public static long Call(int a)
+                {
+                    Spec.Ensures((long r) => r == 0);
+                    if (a * 7 != 864197523) return 0;
+                    return RunLong(new OfLong(First), 77);
+                }
+
+                [Verify]
+                public static long Give(int a)
+                {
+                    Spec.Ensures((long r) => r == 0);
+                    if (a * 7 != 864197523) return 0;
+                    return RunRow(new OfRow(Second), 77);
+                }
+
+                [Verify]
+                public static bool Both(int a)
+                {
+                    Spec.Ensures((bool r) => r);
+                    Func<int?, bool> f = x => x.HasValue;
+                    Func<long?, bool> g = x => x.HasValue;
+                    return f(a) && g(a);
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)] public static Small NewSmall() => new Small(5);
+                [MethodImpl(MethodImplOptions.NoInlining)] public static Big NewBig() => new Big(5);
+                [MethodImpl(MethodImplOptions.NoInlining)] public static long First(long? x, long y) => x.GetValueOrDefault();
+                [MethodImpl(MethodImplOptions.NoInlining)] public static long RunLong(OfLong f, long y) => f(null, y);
+                [MethodImpl(MethodImplOptions.NoInlining)] public static long RunInt(OfInt f, long y) => f(null, y);
+                [MethodImpl(MethodImplOptions.NoInlining)] public static long Second(Row x, long y) => x == null ? 0 : 1;
+                [MethodImpl(MethodImplOptions.NoInlining)] public static long RunRow(OfRow f, long y) => f(null, y);
+
+                public static void OtherReset(byte? n) { n = null; }
+                public static long OtherRead(long? n) => n.GetValueOrDefault();
+                public static int OtherStore() { var b = NewBig(); return b.Last(); }
+                public static long OtherCall(OfInt f) => RunInt(f, 1);
+                public static long OtherRunRow(OfOnly f, long y) => f(default, y);
+            }
+
+            public sealed class Row { }
+            public struct Only { public long A; public long B; public long C; }
+            public delegate long OfRow(Row x, long y);
+            public delegate long OfOnly(Only x, long y);
+            """);
+        string[] Statuses(string outDir) => E2E.ReadResult(outDir).Results.Select(r => $"{r.Title} {r.Status}").ToArray();
+        var (compiledOut, changedOut) = (fixture.NewOut("compiled"), fixture.NewOut("changed"));
+        var compiled = await fixture.RunAsync("verify", compiledOut);
+        CollectionAssert.AreEquivalent(new[] { "Reset Proven", "Read Proven", "Store Proven", "Call Proven", "Give Proven", "Both Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        var shop = System.Reflection.Assembly.Load(image).GetType("Shop")!;
+        // Every operand behind the opcode, in their order.
+        void Replace(string method, params byte[] opcode)
+        {
+            byte[] Code(string name) => shop.GetMethod(name)!.GetMethodBody()!.GetILAsByteArray()!;
+            foreach (var (to, from) in Places(Code(method), opcode).Zip(Places(Code("Other" + method), opcode)))
+            {
+                Code("Other" + method).AsSpan(from, 4).CopyTo(image.AsSpan(image.AsSpan().IndexOf(Code(method)) + to));
+            }
+        }
+
+        static IEnumerable<int> Places(byte[] il, byte[] opcode) => Enumerable.Range(0, il.Length - 4 - opcode.Length).Where(at => il.AsSpan(at, opcode.Length).SequenceEqual(opcode)).Select(at => at + opcode.Length);
+
+        Replace("Reset", 0xFE, 0x15);
+        Replace("Read", 0x28);
+        Replace("Store", 0x28);
+        Replace("Call", 0x28);
+        // Of the struct this delegate takes nothing else in the program says what it is.
+        Replace("RunRow", 0x6F);
+        var changed = Path.Combine(E2E.NewDirectory("lengths"), "Lengths.dll");
+        File.WriteAllBytes(changed, image);
+        Assert.AreEqual(123456789, System.Reflection.Assembly.Load(image).GetType("Shop")!.GetMethod("Reset")!.Invoke(null, [123456789]), "The rule is false for the changed DLL.");
+
+        var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "Lengths=" + changed);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Reset Unsupported", "Read Unsupported", "Store Unsupported", "Call Unsupported", "Give Unsupported", "Both Proven" }, Statuses(changedOut), run.ToString());
+        var lines = run.Out.Split('\n').Where(l => l.Contains("SEL1101", StringComparison.Ordinal)).ToList();
+        foreach (var (place, reason) in new[]
+        {
+            ("(12,23)", "Shop::Reset clears a variable with an initobj for another type (IL offset 22); that is outside the profile."),
+            ("(22,24)", "The method Shop::Read uses a Nullable or a struct as one of another type (IL offset "),
+            ("(31,23)", "The method Shop::Store uses a Nullable or a struct as one of another type (IL offset "),
+            ("(40,24)", "The method Shop::RunInt calls a delegate, and the program makes one of Shop::First, which takes another Nullable or struct (IL offset "),
+            ("(48,24)", "The method Shop::RunRow has an invalid path: the instruction finds other values than it needs"),
+        })
+        {
+            Assert.IsTrue(lines.Exists(l => l.StartsWith(fixture.SourcePath + place, StringComparison.Ordinal) && l.Contains(reason, StringComparison.Ordinal)), place + " " + run);
+        }
+    }
+
+    /// <summary>
+    /// In the DLL the constructor in the <c>try</c> writes to the variable the handler reads. It stores 1 in <c>A</c> and then throws. The model said that the old value stays: both rules were proven, and
+    /// for 1234003719 the methods return 1 on .NET. The search does not come to that input.
+    /// </summary>
+    [TestMethod]
+    public async Task VariableAConstructorHasLeftHalfWrittenIsRefused()
+    {
+        var fixture = Fixture.Create("Halves", """
+            using System;
+            using Selvage;
+
+            public readonly struct Half { public readonly int A; public readonly int B; public Half(int a) { A = 1; B = checked(a + a); } }
+
+            public static class Shop
+            {
+                [Verify]
+                public static int Local(int a)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    if (a % 1000003 != 17 || a / 1000003 != 1234) return 0;
+                    Half t = default;
+                    try { var s = new Half(int.MaxValue); return s.A - s.B; } catch (OverflowException) { return t.A; }
+                }
+
+                [Verify]
+                public static int Parameter(Half p, int a)
+                {
+                    Spec.Ensures((int r) => r == 0 || r == p.A);
+                    if (a % 1000003 != 17 || a / 1000003 != 1234) return 0;
+                    try { var s = new Half(int.MaxValue); return s.A - s.B; } catch (OverflowException) { return p.A; }
+                }
+            }
+            """);
+        string[] Statuses(string outDir) => E2E.ReadResult(outDir).Results.Select(r => $"{r.Title} {r.Status}").ToArray();
+        var (compiledOut, changedOut) = (fixture.NewOut("compiled"), fixture.NewOut("changed"));
+        var compiled = await fixture.RunAsync("verify", compiledOut);
+        CollectionAssert.AreEquivalent(new[] { "Local Proven", "Parameter Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        var shop = System.Reflection.Assembly.Load(image).GetType("Shop")!;
+        // The address in front of the constructor, and the loads in front of the two fields.
+        void Replace(string method, byte[] address, byte load, byte[] otherAddress, byte otherLoad)
+        {
+            var code = shop.GetMethod(method)!.GetMethodBody()!.GetILAsByteArray()!;
+            var body = image.AsSpan(image.AsSpan().IndexOf(code), code.Length);
+            byte[] call = [.. address, 0x20, 0xFF, 0xFF, 0xFF, 0x7F], field = [load, 0x7B];
+            otherAddress.CopyTo(body[body.IndexOf(call)..]);
+            for (var next = body.IndexOf(field); next >= 0; next = body.IndexOf(field))
+            {
+                body[next] = otherLoad;
+            }
+        }
+
+        Replace("Local", [0x12, 1], 0x07, [0x12, 0], 0x06);
+        Replace("Parameter", [0x12, 0], 0x06, [0x0F, 0], 0x02);
+        var changed = Path.Combine(E2E.NewDirectory("halves"), "Halves.dll");
+        File.WriteAllBytes(changed, image);
+        var other = System.Reflection.Assembly.Load(image).GetType("Shop")!;
+        Assert.AreEqual(1, other.GetMethod("Local")!.Invoke(null, [1234003719]), "The rule is false for the changed DLL.");
+        Assert.AreEqual(1, other.GetMethod("Parameter")!.Invoke(null, [null, 1234003719]), "The rule is false for the changed DLL.");
+
+        var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "Halves=" + changed);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Local Unsupported", "Parameter Unsupported" }, Statuses(changedOut), run.ToString());
+        var lines = run.Out.Split('\n').Where(l => l.Contains("SEL1101", StringComparison.Ordinal)).ToList();
+        foreach (var (place, reason) in new[]
+        {
+            ("(9,23)", "The method Shop::Local reads a struct in a local variable that it has not set on every path (IL offset 64)."),
+            ("(18,23)", "The method Shop::Parameter reads a struct in a parameter that a constructor may have left half written (IL offset 57)."),
+        })
+        {
+            Assert.IsTrue(lines.Exists(l => l.StartsWith(fixture.SourcePath + place, StringComparison.Ordinal) && l.Contains(reason, StringComparison.Ordinal)), place + " " + run);
+        }
+    }
+
     [TestMethod]
     public async Task ProjectInTheNewestLanguageWithMethodsOfTheSameNameIsProven()
     {
@@ -551,15 +1056,15 @@ public sealed class VerifyTests
     public async Task LanguageVersionSelvageCannotReadStopsTheRun()
     {
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
-        // The compiler ran with a known version; afterwards the project reports one from the future.
-        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>",
-            "<Target Name=\"Future\" AfterTargets=\"CoreBuild\"><PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup></Target></Project>"));
-        var outDir = fixture.NewOut();
+        Assert.AreEqual(0, (await fixture.RunAsync("verify", fixture.NewOut())).ExitCode);
+        // The DLL is there; now the project asks for a version from the future. It is read without being built.
+        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>", "<PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup></Project>"));
 
-        var run = await fixture.RunAsync("verify", outDir);
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Ledger=" + fixture.AssemblyPath);
 
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
-        StringAssert.Contains(run.All, "The project uses C# 99.0, which this version of Selvage cannot read; it supports up to C# 15.0.");
+        StringAssert.Contains(run.All, $"{Codes.CatalogInvalid}: The compiler inputs of '{fixture.ProjectPath}' cannot be read as the compiler reads them: error CS1617");
+        StringAssert.Contains(run.All, "This version of Selvage reads up to C# 15.0.");
     }
 
     [TestMethod]
@@ -1059,5 +1564,226 @@ public sealed class VerifyTests
         StringAssert.Contains(foreignLock.Out, "selvage.toolchain-lock/0");
         StringAssert.Contains(nothing.Out, Codes.CatalogInvalid);
         Assert.IsFalse(Directory.Exists(outDir), "Without loadable inputs nothing is written.");
+    }
+
+    /// <summary>A rule whose clause has a condition under a symbol that only the file defines; the return statement is line 16.</summary>
+    private static string Defines(string requires, string body) => $$"""
+        #define STRICT
+        using Selvage;
+
+        public static class Defines
+        {
+            [Verify]
+            public static int F(int x)
+            {
+                {{requires}}
+                Spec.Ensures((int r) => r >= 0
+        #if STRICT
+                    && r == x
+        #endif
+                    && r <= 100);
+
+                {{body}}
+            }
+        }
+        """;
+
+    [TestMethod]
+    public async Task ConditionUnderASymbolOfTheFileIsPartOfTheRule()
+    {
+        // Without "r == x" the constant 7 would satisfy the rule (issue 132).
+        var fixture = Fixture.Create("Defines", Defines("", "return 7;"));
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Refuted, rule.Status);
+        var input = int.Parse(rule.Counterexample!.Args.Single(), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.AreNotEqual(7, input);
+        var line = DiagnosticLine(run, "SEL2001");
+        StringAssert.StartsWith(line, $"{fixture.SourcePath}(16,9)");
+        StringAssert.Contains(line, $"Input (x = {input})");
+    }
+
+    [TestMethod]
+    public async Task RuleWithAConditionUnderASymbolOfTheFileIsProvenWhereItHolds()
+    {
+        var fixture = Fixture.Create("DefinesKept", Defines("Spec.Requires(x >= 0 && x <= 100);", "return x;"));
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir);
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(outDir).Results.Single().Status);
+    }
+
+    [TestMethod]
+    public async Task ApprovalWithoutTheConditionUnderASymbolIsRejectedAndNamesNoWrongReason()
+    {
+        // 1.1.0 did not see the #define of the file: its approval has the clauses of the file and the contract that the file has here without the #define (issue 132).
+        var strict = Defines("Spec.Requires(x >= 0 && x <= 100);", "return x;");
+        var fixture = Fixture.Create("DefinesApproved", strict);
+        async Task<RequiredSet> ApprovedAsync(string source, string name)
+        {
+            fixture.WriteSource(source);
+            var file = Path.Combine(fixture.Directory, name);
+            var approve = await fixture.RunAsync("approve", fixture.NewOut(name), "--required", file);
+            Assert.AreEqual(0, approve.ExitCode, approve.ToString());
+            return EvidenceJson.Read<RequiredSet>(File.ReadAllText(file));
+        }
+
+        var without = await ApprovedAsync(strict.Replace("#define STRICT", "", StringComparison.Ordinal), "without.json");
+        var kept = await ApprovedAsync(strict, "with.json");
+        Assert.AreNotEqual(kept.Rules.Single().ContractSha256, without.Rules.Single().ContractSha256);
+        var old = Path.Combine(fixture.Directory, "selvage.required.json");
+        File.WriteAllText(old, EvidenceJson.Write(without with { Rules = [without.Rules.Single() with { Clauses = kept.Rules.Single().Clauses }] }));
+
+        var changed = await fixture.RunAsync("check", fixture.NewOut("changed"), "--required", old);
+        Assert.AreEqual(ExitCodes.TechnicalError, changed.ExitCode, changed.ToString());
+        StringAssert.Contains(changed.Out, Codes.ContractMismatch + ": The contract of F");
+        StringAssert.Contains(changed.Out, "or the way this version of Selvage reads them. It is at least as strong: Lean proved");
+    }
+
+    /// <summary>One rule about the identity, in a class named like its project.</summary>
+    private static string Identity(string name, string result) => $$"""
+        using Selvage;
+
+        public static class {{name}}
+        {
+            [Verify]
+            public static int Id(int x)
+            {
+                Spec.Ensures((int r) => r == x);
+
+                return {{result}};
+            }
+        }
+        """;
+
+    [TestMethod]
+    public async Task RuleNextToALibraryWithItsOwnVerifyAttributeIsChecked()
+    {
+        // The library carries a merged, internal copy of the attribute (issue 137).
+        var library = Fixture.Create("Dep", "namespace Selvage { [System.AttributeUsage(System.AttributeTargets.Method)] internal sealed class VerifyAttribute : System.Attribute { } }");
+        var app = Fixture.Create("App", Identity("App", "x + 1"));
+        File.WriteAllText(app.ProjectPath, File.ReadAllText(app.ProjectPath).Replace("<ItemGroup>", $"<ItemGroup><ProjectReference Include=\"{library.ProjectPath}\" />", StringComparison.Ordinal));
+        var other = Fixture.Create("Ext", Identity("Ext", "x"));
+        var outDir = app.NewOut();
+
+        var run = await app.RunAsync("verify", outDir, "--project", other.ProjectPath, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SEL2001");
+        StringAssert.StartsWith(line, $"{app.SourcePath}(10,9)");
+        StringAssert.Contains(line, "Method Id is refuted. Input (x = ");
+        Assert.DoesNotContain("carries [Verify]", run.Out, "Both projects have a rule.");
+        var results = E2E.ReadResult(outDir).Results;
+        Assert.AreEqual(ResultStatus.Refuted, results.Single(r => r.Subject!.AssemblyName == "App").Status);
+        Assert.AreEqual(ResultStatus.Proven, results.Single(r => r.Subject!.AssemblyName == "Ext").Status);
+    }
+
+    /// <summary>A rule of the second notation that is false: nothing but SEL1017 says that it was not checked.</summary>
+    private static string FalseChain(string name) => $$"""
+
+        public static class {{name}}Rules
+        {
+            private static int Next(int x) => x == int.MaxValue ? x : x + 1;
+
+            public static readonly Selvage.Contracts.IRule Wrong = Selvage.Contracts.Verify.For<int, int>(Next)
+                .Rule("W01")
+                .Ensures((x, r) => r == x);
+        }
+        """;
+
+    [TestMethod]
+    public async Task RuleWrittenAsAChainNeverStandsBesideAGreenRun()
+    {
+        // Issue 250: the false rule of the chain was bound and then dropped, and the run ended with "1 rule proven".
+        var fixture = Fixture.Create("Mixed", Identity("Mixed", "x"));
+        var outDir = fixture.NewOut();
+        var alone = await fixture.RunAsync("verify", outDir);
+        Assert.AreEqual(0, alone.ExitCode, alone.ToString());
+        var catalog = Path.Combine(E2E.NewDirectory("mixed"), "catalog.json");
+        Assert.AreEqual(0, (await Cli.RunAsync("catalog", "--project", fixture.ProjectPath, "--out", catalog)).ExitCode);
+        fixture.WriteSource(Identity("Mixed", "x") + FalseChain("Mixed"));
+        var place = $"{fixture.SourcePath}(17,60): error SEL1017: Verify.For has no effect here";
+
+        foreach (var command in new[] { "verify", "check", "accept" })
+        {
+            var run = await fixture.RunAsync(command, fixture.NewOut(command), "--format", "msbuild");
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            // The build takes file, line and code from the start of the line. accept makes two runs, and each of them says it.
+            var said = run.Out.Split('\n').Where(l => l.Contains("SEL1017", StringComparison.Ordinal)).ToList();
+            Assert.HasCount(command == "accept" ? 2 : 1, said, run.Out);
+            Assert.IsTrue(said.TrueForAll(l => l.StartsWith(place, StringComparison.Ordinal)), run.Out);
+            Assert.DoesNotContain("proven.", run.Out);
+        }
+
+        // The other ways to read the same project say it as well: its catalog names no rule for the chain.
+        var derived = await Cli.RunAsync("catalog", "--project", fixture.ProjectPath);
+        var bound = await Cli.RunAsync("bind", "--contracts", fixture.ProjectPath);
+        var protectedRun = await Cli.RunAsync("verify", "--catalog", catalog, "--contracts", fixture.ProjectPath, "--assembly", "Mixed=" + fixture.AssemblyPath,
+            "--lock", E2E.LockPath, "--proofs", E2E.ProofRoot, "--out", fixture.NewOut("catalog"));
+        foreach (var run in new[] { derived, bound, protectedRun })
+        {
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            Assert.Contains(place, run.All);
+        }
+    }
+
+    [TestMethod]
+    public async Task ContractProjectIsRefusedAmongTheProjectsWhoseMethodsAreVerified()
+    {
+        var chain = Fixture.Create("Chain", FalseChain("Chain"));
+        var marked = Fixture.Create("Beside", Identity("Beside", "x"));
+
+        // Read as a contract project it is bound as before; read with --project its rule would only be noted as "no method carries [Verify]".
+        var bound = await Cli.RunAsync("bind", "--contracts", chain.ProjectPath);
+        var run = await marked.RunAsync("verify", marked.NewOut(), "--project", chain.ProjectPath, "--format", "msbuild");
+
+        Assert.AreEqual(0, bound.ExitCode, bound.ToString());
+        StringAssert.StartsWith(bound.Out, "W01  ");
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        StringAssert.StartsWith(DiagnosticLine(run, "SEL1017"), chain.SourcePath + "(6,60): error SEL1017");
+    }
+
+    [TestMethod]
+    public async Task ContractProjectBesideTheProjectsIsRefusedAndNotDropped()
+    {
+        // The false rule of the contract project was not read at all, and the run ended with "1 rule proven".
+        var chain = Fixture.Create("Aside", FalseChain("Aside"));
+        var marked = Fixture.Create("Judged", Identity("Judged", "x"));
+
+        foreach (var command in new[] { "verify", "check", "accept" })
+        {
+            var run = await marked.RunAsync(command, marked.NewOut(command), "--contracts", chain.ProjectPath, "--format", "msbuild");
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            StringAssert.StartsWith(run.Error, $"Error: {Codes.InvalidArguments}: --contracts cannot stand beside --project");
+            Assert.DoesNotContain("proven", run.Out);
+        }
+    }
+
+    [TestMethod]
+    public async Task ProjectWithoutARuleIsNamedAndDecidesNothing()
+    {
+        var unmarked = Fixture.Create("Unmarked", Sources.Unmarked);
+        var marked = Fixture.Create("Marked", Identity("Marked", "x"));
+        var outDir = marked.NewOut();
+        const string note = "Selvage: no method in Unmarked.csproj carries [Verify].";
+
+        var run = await marked.RunAsync("verify", outDir, "--project", unmarked.ProjectPath);
+        var catalog = await Cli.RunAsync("catalog", "--project", unmarked.ProjectPath, "--project", marked.ProjectPath);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual(1, run.Out.Split('\n').Count(l => l.TrimEnd() == note), run.Out);
+        Assert.DoesNotContain("Marked.csproj carries", run.Out);
+        var result = E2E.ReadResult(outDir);
+        Assert.IsTrue(result.Released);
+        Assert.AreEqual("Id", result.Results.Single().Title);
+        Assert.IsEmpty(result.Problems);
+        Assert.IsFalse(result.Notes.Any(n => n.Contains("Unmarked", StringComparison.Ordinal)), "The note is no part of the decision.");
+
+        // Standard output is the catalog alone, so the note stands on standard error.
+        Assert.AreEqual(0, catalog.ExitCode, catalog.ToString());
+        Assert.HasCount(1, CatalogLoader.Load(catalog.Out).Catalog!.Rules);
+        Assert.AreEqual(note, catalog.Error.Trim());
     }
 }

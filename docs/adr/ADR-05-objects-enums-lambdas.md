@@ -27,7 +27,8 @@ The compiled form is simpler than the C# suggests. Measured on a Release build f
 1. **Program instead of method.** The proof file contains the bytes of the method and of every
    method it can call in the same assembly, and a table that resolves the tokens it uses: called
    method, field with type and flags, type with its base. The obligation names this table; reading
-   it out of the metadata becomes part of the trust base.
+   it out of the metadata becomes part of the trust base. Before a token gets a line in it, the extractor asks
+   whether the metadata has what it names, and whether that is what the instruction needs.
 2. **Heap.** The model gets references (`null` or an address) and a heap of objects with typed
    fields. `ldfld`, `stfld`, `newobj` and calls work on it; a null reference ends in `threw`.
 3. **Object parameters are arbitrary.** The theorem quantifies over `null`, over every value of the
@@ -58,8 +59,10 @@ with every method, constructor, override and lambda it can reach in the same ass
 
 - **Contract.** A clause reads *places*: a parameter, `this` or the result, and from there fields. It can compare a
   reference with `null` and two references with each other (`ReferenceEquals`, or `==` where the class has no operator of
-  its own). A property counts as its field if it is an auto-property or only returns a field of the same type;
-  what a partial property does stands in its implementing part.
+  its own). For a record `== null` is that question only if the record is sealed and neither it nor a base record has an `Equals` written by hand: the `==` of
+  the compiler asks the virtual `Equals` of the object, which can say that an object equals `null`. `is null` asks it about every record. `null` is also `null` behind a conversion of the language that leaves it so, such as `(Money?)null`; a user-defined
+  conversion runs code, which can make an object of `null`, and is refused like every call. A property counts as its field if it is an auto-property or only returns a field of the
+  same type; what a partial property does stands in its implementing part.
   `Spec.Old(place)` reads the fields before the call. `Spec.SameValues(a, b)` is expanded by the frontend into these reads,
   for all stored fields of a sealed class ([structural comparison](../structural-comparison.md)). `Spec.Ensures(() => ...)` is for methods without a result.
 - **Start.** The theorem quantifies over every heap of the right types: any field values, `null` wherever a reference is,
@@ -155,7 +158,24 @@ reproduced with Selvage.
   That no other code changes the objects during the call becomes an assumption.
 - A closure captures the variable, not its value at the time of creation.
 - `callvirt` throws for `null` also on a non-virtual method; `call` does not check.
-- `ldfld` on a static field is legal and performs no null check: outside the profile.
+- `ldfld`, `ldflda` and `stfld` on a static field are legal, ignore the object and perform no null check: outside the profile. The model knows only fields that every
+  object has for itself, so the extractor asks for the flag `Static` of the field and refuses such an instruction. The other way round, `ldsfld` and `stsfld` on a field of an
+  object, the runtime does not run the method; that is refused too ([issue 138](https://github.com/simon-ai-labs/selvage/issues/138)).
+- An explicit override (`.override` in IL, a row of the table `MethodImpl`) puts a method in the place of another one, whatever their names are. C# writes one for an override with another
+  result type and for an explicit implementation of an interface; other compilers and IL rewriters can write any. The model does not know them, and following overrides by name is not enough
+  to see them ([issue 141](https://github.com/simon-ai-labs/selvage/issues/141)): the row can stand below a method that starts a new slot of the same name, name a method that the called one
+  overrides itself, or stand in the class of the method. In its own class the runtime runs the replacement for every use, also for `call`, `ldftn` and a sealed class. And a row
+  ties two places: its body stands in both, and what a class below puts into one of them, the runtime can put into the other too. `PreserveBaseOverridesAttribute` asks for that, but on
+  .NET 11.0.1 it also happened for an override by name whose method a row puts somewhere else, and even for the objects of the base class once the derived one was loaded.
+  The extractor therefore looks at the rows of all classes of the assembly from that of the method to that of the object and above them, also of generic ones, whose type arguments it
+  puts in; for a tied place also at the classes of the assembly derived from it. It follows the ties whether the attribute is there or not, and refuses the method if another one can take
+  its place. A row that only gives the method itself a further place, that is for an interface, or whose method has other parameters or another number as the result does not count.
+- The rows of a base class in another assembly are not read, and it can tie any of its methods to each other. A method that overrides one of them (or stands in such a place through a row) is
+  refused if a class below it puts another method with a row somewhere, that one also goes into a place of the base class, and the class does not override the first one itself. That is how
+  the runtime of .NET 11.0.1 carries a method over (`PropagateCovariantReturnMethodImplSlots` in its sources). `Object` has no rows. A class of another assembly derived from one of the
+  assembly with such a tie is not seen.
+- A reference can lead back to the assembly, if the other one forwards the type (as in [ADR-22](ADR-22-constants-in-static-fields.md)). Where an override depends on that, because the
+  signatures, the base class or the class a row names differ only in the assembly of a type of the same name, the extractor does not guess and refuses. This also holds for overrides by name.
 - Fields smaller than 32 bits are extended when read and truncated when written.
 - Record equality compares the runtime type and goes through `EqualityContract` and `EqualityComparer`; it stays outside.
 

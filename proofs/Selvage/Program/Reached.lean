@@ -91,7 +91,7 @@ elab "sel_never " method:num ppSpace fuel:num ppSpace inputs:str each:(" cases")
     let words := (input.splitOn " ").filter (· ≠ "")
     let some args := (kinds.zip words).mapM fun (k, word) => argument k word | break
     let some frame := enter p p.image.entry args | break
-    let (_, seen) := (visit p method.getNat fuel.getNat frame ⟨[], fun _ => .ref none⟩).run []
+    let (_, seen) := (visit p method.getNat fuel.getNat frame ⟨[], fun _ => .ref none, .base⟩).run []
     left := left.filter fun o => !seen.contains o.getNat
   for offset in left do
     let name := mkIdent (.mkSimple s!"unreached{offset.getNat}")

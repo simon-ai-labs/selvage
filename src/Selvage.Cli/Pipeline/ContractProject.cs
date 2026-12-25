@@ -5,6 +5,9 @@ public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, I
     /// <summary>Rules that are declared by attribute on methods of the project.</summary>
     public IReadOnlyList<CodeRule> CodeRules { get; init; } = [];
 
+    /// <summary>SEL1017 for every <c>Verify.For</c>: right in a contract project, an error in a project whose marked methods are the required set.</summary>
+    public IReadOnlyList<string> Chains { get; init; } = [];
+
     /// <summary>The assembly built by the project, if MSBuild names it.</summary>
     public string? TargetPath { get; init; }
 
@@ -15,6 +18,12 @@ public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, I
 
     /// <summary>What was bound; compared with the methods of the DLL.</summary>
     public Compilation? Compilation { get; init; }
+
+    /// <summary>The code page the project names for its source files, or null.</summary>
+    public Encoding? CodePage { get; init; }
+
+    /// <summary>Whether the DLL is known to come from the compilation that was read, or nothing is proven about it (a check).</summary>
+    public bool OwnCompilation { get; init; }
 }
 
 /// <summary>A rule from the source code together with its location for build messages.</summary>
@@ -70,43 +79,49 @@ public sealed record ProjectAccess(bool MayBuild, IReadOnlyDictionary<string, st
 }
 
 /// <summary>
-/// What the compiler received: sources, references and the options that decide what the text means. Taken
-/// from the build itself (<see cref="Read"/>) or asked of MSBuild.
+/// What the compiler received: its command line, read by the parser of the compiler itself, and the files its source generators
+/// added. Taken from the build (<see cref="Read"/>) or asked of MSBuild; both hand over the same lines.
 /// </summary>
 public sealed record CompilationInputs
 {
+    private static readonly string[] Single = ["project", "assemblyName", "targetPath", "sdk", "output", "generatedDirectory"];
+    private static readonly string[] Several = ["argument", "responseFile", "generated", "ambiguous"];
+
     public required string Project { get; init; }
     public required string AssemblyName { get; init; }
     public required string TargetPath { get; init; }
-    public required string LangVersion { get; init; }
-    public required string CheckedArithmetic { get; init; }
 
     /// <summary>Version of the .NET SDK whose compiler received these inputs.</summary>
     public required string SdkVersion { get; init; }
 
-    /// <summary>Namespaces in which the project allows interceptors, separated by semicolons.</summary>
-    public string Interceptors { get; init; } = "";
-    public required IReadOnlyList<string> Defines { get; init; }
+    /// <summary>The options as the compiler understands them, with those of response files.</summary>
+    public required CSharpCommandLineArguments Compiler { get; init; }
+
+    /// <summary>The source files of the command line, each once: the compiler leaves out a path it has read, without regard to case.</summary>
     public required IReadOnlyList<string> Sources { get; init; }
-    public required IReadOnlyList<string> References { get; init; }
 
-    /// <summary>
-    /// The symbols the compiler gets for a value of <c>DefineConstants</c>, taken apart as the Csc task of MSBuild does it: split at comma,
-    /// semicolon and space, without what is no identifier. Nothing is trimmed: a name with a line break or tab at it is not defined.
-    /// </summary>
-    public static IEnumerable<string> Symbols(string constants) => constants.Split([',', ';', ' ']).Where(SyntaxFacts.IsValidIdentifier);
+    /// <summary>The files the source generators of this compilation added.</summary>
+    public required IReadOnlyList<string> Generated { get; init; }
 
-    /// <summary>
-    /// Whether MSBuild hands the value of a property to a switch of the Csc task as <c>true</c>. It knows six spellings, and the task fails
-    /// for a value that is no truth value at all, so there is no DLL of such a build.
-    /// </summary>
-    public static bool IsTrue(string value) => new[] { "true", "on", "yes", "!false", "!off", "!no" }.Contains(value, StringComparer.OrdinalIgnoreCase);
+    /// <summary>The references with their aliases, and whether each is an assembly or a module.</summary>
+    public required IReadOnlyList<(string Path, MetadataReferenceProperties Properties)> References { get; init; }
 
-    /// <summary>
-    /// Reads the file that the build target writes after the compilation, one <c>key=value</c> per line.
-    /// A missing key or a listed file that does not exist is an error: the contract would be bound
-    /// against something else than the build compiled.
-    /// </summary>
+    /// <summary>The file with the key of a signed assembly. Nothing is signed here, but the key decides which internal members of other assemblies are visible.</summary>
+    public required string? KeyFile { get; init; }
+
+    /// <summary>The file the compiler wrote, from which the build makes the DLL of the project.</summary>
+    public string Output => Path.GetFullPath(Path.Combine(Compiler.OutputDirectory, Compiler.OutputFileName!));
+
+    /// <summary>Every file that has to exist for the contract to be read.</summary>
+    public IEnumerable<string> Files => [.. Sources, .. Generated, .. References.Select(r => r.Path), .. new[] { Compiler.AppConfigPath, KeyFile }.OfType<string>()];
+
+    /// <summary>The first of them that does not exist, with what to know about it; null if all are there.</summary>
+    public string? Missing => Files.FirstOrDefault(p => !File.Exists(p)) is not { } file ? null
+        : $"'{file}', which does not exist. " + (file == KeyFile
+            ? "The project is signed with this key. Selvage signs nothing, but the key decides which internal members of other assemblies a clause can name"
+            : "Build the project first");
+
+    /// <summary>Reads the file that the build target writes after the compilation.</summary>
     public static (CompilationInputs? Inputs, string? Problem) Read(string file)
     {
         if (!File.Exists(file))
@@ -114,39 +129,116 @@ public sealed record CompilationInputs
             return (null, $"The compiler inputs '{file}' were not found.");
         }
 
-        var values = File.ReadAllLines(file).Where(l => l.Length > 0).Select(l => l.Split('=', 2)).ToLookup(p => p[0], p => p.Length == 2 ? p[1] : "", StringComparer.Ordinal);
-        string[] single = ["project", "assemblyName", "targetPath", "langVersion", "checked", "sdk"];
-        if (single.FirstOrDefault(k => values[k].Count() != 1) is { } key)
+        var (inputs, problem) = From(File.ReadAllLines(file).Where(l => l.Length > 0), $"The compiler inputs '{file}'");
+        return inputs?.Missing is { } missing
+            ? (null, $"The compiler inputs '{file}' name {missing}.")
+            : (inputs, problem);
+    }
+
+    /// <summary>
+    /// Reads the lines <c>key=value</c> of the target <c>_SelvageCollectInputs</c>. Whatever is missing, unknown or not as the compiler
+    /// had it is an error: the contract would be bound against something else than the build compiled.
+    /// </summary>
+    /// <param name="lines">The lines as the target made them.</param>
+    /// <param name="origin">What the lines are, as the subject of a message.</param>
+    public static (CompilationInputs? Inputs, string? Problem) From(IEnumerable<string> lines, string origin)
+    {
+        var pairs = lines.Select(l => l.Split('=', 2)).ToList();
+        if (pairs.FirstOrDefault(p => p.Length != 2 || !Single.Concat(Several).Contains(p[0], StringComparer.Ordinal)) is { } unknown)
         {
-            return (null, $"The compiler inputs '{file}' name '{key}' {values[key].Count()} times instead of once.");
+            return (null, $"{origin} have the unknown entry '{unknown[0]}'. They come from another version of Selvage; build the project anew.");
+        }
+
+        var values = pairs.ToLookup(p => p[0], p => p[1], StringComparer.Ordinal);
+        if (Single.FirstOrDefault(k => values[k].Count() != 1) is { } key)
+        {
+            return (null, $"{origin} name '{key}' {values[key].Count()} times instead of once.");
         }
 
         string One(string name) => values[name].Single();
-        if (One("project").Length == 0 || One("assemblyName").Length == 0 || One("sdk").Length == 0 || !values["compile"].Any() || !values["reference"].Any())
+        if (Single.FirstOrDefault(k => k != "targetPath" && One(k).Length == 0) is { } empty)
         {
-            return (null, $"The compiler inputs '{file}' are incomplete.");
+            return (null, $"{origin} are incomplete: '{empty}' is empty.");
         }
 
-        return values["compile"].Concat(values["reference"]).FirstOrDefault(p => !File.Exists(p)) is { } missing
-            ? (null, $"The compiler inputs '{file}' name '{missing}', which does not exist.")
-            : (new CompilationInputs
-            {
-                Project = Path.GetFullPath(One("project")),
-                AssemblyName = One("assemblyName"),
-                TargetPath = One("targetPath"),
-                LangVersion = One("langVersion"),
-                CheckedArithmetic = One("checked"),
-                SdkVersion = One("sdk"),
-                Interceptors = string.Join(';', values["interceptors"]),
-                Defines = values["define"].SelectMany(Symbols).ToList(),
-                Sources = values["compile"].ToList(),
-                References = values["reference"].ToList(),
-            }, null);
+        if (values["ambiguous"].FirstOrDefault() is { } ambiguous)
+        {
+            return (null, $"{origin} name '{ambiguous}'. MSBuild reads the percent sign and the two digits after it as another character when it hands over the command line. Rename it.");
+        }
+
+        var arguments = values["argument"].ToList();
+        if (arguments.Count == 0)
+        {
+            return (null, $"{origin} have no command line of the compiler: it did not run in this build.");
+        }
+
+        if (!IsOneCommandLine(arguments, values["responseFile"].Count()))
+        {
+            return (null, $"{origin} do not have exactly one command line of the compiler. A target of the project may call the compiler a second time.");
+        }
+
+        var project = Path.GetFullPath(One("project"));
+        var directory = Path.GetDirectoryName(project)!;
+
+        // Without the directories of the variable LIB, which the compiler searches last: what is only there is missing, and never another file.
+        var compiler = CSharpCommandLineParser.Default.Parse(arguments, directory, sdkDirectory: null);
+        if (compiler.Errors.FirstOrDefault(e => e.Severity == DiagnosticSeverity.Error) is { } error)
+        {
+            return (null, $"{origin} cannot be read as the compiler reads them: {error}. This version of Selvage reads up to C# {LanguageVersion.Latest.MapSpecifiedToEffectiveVersion().ToDisplayString()}.");
+        }
+
+        if (!SamePath(Path.Combine(compiler.OutputDirectory, compiler.OutputFileName!), One("output")))
+        {
+            return (null, $"{origin} are not those of '{One("output")}': the compiler writes '{compiler.OutputFileName}' to '{compiler.OutputDirectory}'.");
+        }
+
+        if (compiler.GeneratedFilesOutputDirectory is not { } generated || !SamePath(generated, One("generatedDirectory")))
+        {
+            return (null, $"{origin} send the files of source generators to '{compiler.GeneratedFilesOutputDirectory}' instead of '{One("generatedDirectory")}', so they are not known. Remove /generatedfilesout from the options of the compiler.");
+        }
+
+        return (new CompilationInputs
+        {
+            Project = project,
+            AssemblyName = One("assemblyName"),
+            TargetPath = One("targetPath"),
+            SdkVersion = One("sdk"),
+            Compiler = compiler,
+            Sources = compiler.SourceFiles.Select(f => Path.GetFullPath(f.Path)).Distinct(StringComparer.OrdinalIgnoreCase).Except(values["generated"], StringComparer.Ordinal).ToList(),
+            Generated = values["generated"].ToList(),
+            KeyFile = compiler.CompilationOptions.CryptoKeyFile is { } keyFile ? Locate(keyFile, directory, compiler.KeyFileSearchPaths) : null,
+            References = compiler.MetadataReferences.Select(r => (Locate(r.Reference, directory, compiler.ReferencePaths), r.Properties)).ToList(),
+        }, null);
     }
+
+    /// <summary>
+    /// Whether the arguments are those of one call of the Csc task. It names the output once and keeps an order: options, sources, warnings
+    /// that are errors, and as many response files as the project gave it. The parser would take two calls in one list for a single one
+    /// with the options of both.
+    /// </summary>
+    private static bool IsOneCommandLine(IReadOnlyList<string> arguments, int responseFiles)
+        => arguments.Count(a => a.StartsWith("/out:", StringComparison.Ordinal)) == 1 && arguments.Count(a => a.StartsWith('@')) == responseFiles
+            && !arguments.SkipWhile(a => !IsSource(a) && !a.StartsWith('@')).SkipWhile(IsSource)
+                .SkipWhile(a => a.StartsWith("/warnaserror", StringComparison.Ordinal)).SkipWhile(a => a.StartsWith('@')).Any();
+
+    /// <summary>A path may start with a slash like an option, but then it has a second one before any colon. The task takes care of that.</summary>
+    private static bool IsSource(string argument) => !argument.StartsWith('@') && (!argument.StartsWith('/') || argument.IndexOfAny(['/', ':'], 1) is > 0 and var next && argument[next] == '/');
+
+    /// <summary>
+    /// Where the compiler looks for a file: in the directory of the project, then in further ones, those of <c>/lib</c> for a reference and that of
+    /// the output for the key. The first place if it is nowhere.
+    /// </summary>
+    private static string Locate(string name, string directory, IEnumerable<string> further)
+    {
+        var places = further.Prepend(directory).Select(d => Path.GetFullPath(Path.Combine(d, name))).ToList();
+        return places.Find(File.Exists) ?? places[0];
+    }
+
+    private static bool SamePath(string left, string right) => string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.Ordinal);
 }
 
 /// <summary>
-/// Binds a contract project (LS-14): MSBuild supplies sources, references and options of the
+/// Binds a contract project (LS-14): MSBuild supplies the command line of the compiler for the
 /// built project, Roslyn resolves all symbols, the binder translates only recognised
 /// operations. Contract lambdas are never executed in the process.
 /// </summary>
@@ -168,11 +260,11 @@ public static class ContractProject
         }
 
         var inputs = captured;
+        var build = access.MayBuild;
         if (inputs is null)
         {
             // A project whose DLL was supplied is only read: building it would replace that DLL.
             string? problem;
-            var build = access.MayBuild;
             if (build && access.Supplied.Count > 0)
             {
                 (inputs, problem) = await AskAsync(projectPath, configuration, targetFramework, build: false, ct).ConfigureAwait(false);
@@ -196,30 +288,26 @@ public static class ContractProject
         }
 
         // Without a build a referenced project may never have been built.
-        if (inputs.Sources.Concat(inputs.References).FirstOrDefault(p => !File.Exists(p)) is { } absent)
+        if (inputs.Missing is { } absent)
         {
-            return Failed($"{Codes.CatalogInvalid}: The project '{projectPath}' needs '{absent}', which does not exist. Build it first.");
+            return Failed($"{Codes.CatalogInvalid}: The project '{projectPath}' needs {absent}.");
         }
 
-        var (sources, references, assemblyName, langVersion, checkedArithmetic, targetPath) =
-            (inputs.Sources, inputs.References, inputs.AssemblyName, inputs.LangVersion, inputs.CheckedArithmetic, inputs.TargetPath);
-        if (!LanguageVersionFacts.TryParse(langVersion, out var language))
+        var sources = inputs.Sources.Select(s => (Path: s, Generated: false)).Concat(inputs.Generated.Select(g => (Path: g, Generated: true)))
+            .OrderBy(s => s.Path, StringComparer.Ordinal).Select(s => new SourceFile(s.Path, File.ReadAllBytes(s.Path), s.Generated)).ToList();
+
+        // A check proves nothing. It accepts only evidence for the contract it reads, and another text of a clause is another contract.
+        var ownCompilation = !access.MayBuild || (captured is null ? build : IsOutput(inputs, access));
+        if (sources.Select(s => s.Unknown(inputs.Compiler.Encoding, ownCompilation)).FirstOrDefault(p => p is not null) is { } unknown)
         {
-            // No guess: another version could read the contract differently than the compiler did.
-            return Failed($"The project uses C# {langVersion}, which this version of Selvage cannot read; it supports up to C# {LanguageVersion.Latest.MapSpecifiedToEffectiveVersion().ToDisplayString()}.");
+            return Failed($"{Codes.CatalogInvalid}: {unknown}");
         }
 
-        var parse = new CSharpParseOptions(language, preprocessorSymbols: inputs.Defines)
-            .WithFeatures([new("InterceptorsNamespaces", inputs.Interceptors)]);
-        var trees = sources.Order(StringComparer.Ordinal).Select(s => CSharpSyntaxTree.ParseText(File.ReadAllText(s), parse, s, cancellationToken: ct)).ToList();
+        if (Compile(inputs, sources, ct) is not { } compilation)
+        {
+            return Failed($"{Codes.CatalogInvalid}: The project '{projectPath}' hands the compiler '{inputs.Compiler.AppConfigPath}', which is no readable application configuration.");
+        }
 
-        // The kind of output has no influence on a contract, but only an executable may have top-level statements.
-        var program = trees.Any(t => t.GetCompilationUnitRoot(ct).Members.Any(m => m is Microsoft.CodeAnalysis.CSharp.Syntax.GlobalStatementSyntax));
-        var options = new CSharpCompilationOptions(program ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary,
-            checkOverflow: CompilationInputs.IsTrue(checkedArithmetic),
-            allowUnsafe: true, // The compiler of the build decided about it; generated code may need it.
-            nullableContextOptions: NullableContextOptions.Enable);
-        var compilation = CSharpCompilation.Create(assemblyName, trees, references.Select(r => MetadataReference.CreateFromFile(r)), options);
         foreach (var diagnostic in compilation.GetDiagnostics(ct).Where(d => d.Severity == DiagnosticSeverity.Error))
         {
             errors.Add(diagnostic.ToString());
@@ -230,7 +318,47 @@ public static class ContractProject
             return new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), errors, "");
         }
 
-        return FromCompilation(compilation, ct) with { TargetPath = targetPath.Length == 0 ? null : targetPath, AssemblyName = assemblyName, SdkVersion = inputs.SdkVersion, Compilation = compilation };
+        return FromCompilation(compilation, ct) with { TargetPath = inputs.TargetPath.Length == 0 ? null : inputs.TargetPath, AssemblyName = inputs.AssemblyName, SdkVersion = inputs.SdkVersion, Compilation = compilation, CodePage = inputs.Compiler.Encoding, OwnCompilation = ownCompilation };
+    }
+
+    /// <summary>
+    /// Whether the DLL to verify is the very one that the build wrote whose compiler inputs were captured. That build ran on this system.
+    /// Another DLL can be handed over together with the inputs, and where that one was compiled nobody knows.
+    /// </summary>
+    private static bool IsOutput(CompilationInputs inputs, ProjectAccess access)
+        => (access.Supplied.GetValueOrDefault(inputs.AssemblyName) ?? inputs.TargetPath) is var dll
+            && File.Exists(dll) && File.Exists(inputs.Output) && Hashing.Sha256File(dll) == Hashing.Sha256File(inputs.Output);
+
+    /// <summary>The compilation of the build, made from the same command line as by the compiler (CSharpCompiler.CreateCompilation). Null if its application configuration is not readable.</summary>
+    private static CSharpCompilation? Compile(CompilationInputs inputs, IReadOnlyList<SourceFile> sources, CancellationToken ct)
+    {
+        var compiler = inputs.Compiler;
+        var comparer = DesktopAssemblyIdentityComparer.Default;
+        if (compiler.AppConfigPath is { } configuration)
+        {
+            try
+            {
+                using var stream = File.OpenRead(configuration);
+                comparer = DesktopAssemblyIdentityComparer.LoadFromXml(stream);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or System.Xml.XmlException)
+            {
+                return null;
+            }
+        }
+
+        var system = SourceFile.SystemCodePage();
+        var trees = sources.Select(s => CSharpSyntaxTree.ParseText(s.Text(compiler.Encoding, system, compiler.ChecksumAlgorithm), compiler.ParseOptions, s.Path, ct));
+
+        // What the build made of a warning says nothing about the contract, but an error it switched off (for example [Experimental]) is none here either.
+        var options = compiler.CompilationOptions
+            .WithGeneralDiagnosticOption(ReportDiagnostic.Default)
+            .WithSpecificDiagnosticOptions(compiler.CompilationOptions.SpecificDiagnosticOptions.Where(o => o.Value == ReportDiagnostic.Suppress))
+            .WithNullableContextOptions(NullableContextOptions.Enable)
+            .WithAssemblyIdentityComparer(comparer)
+            .WithSourceReferenceResolver(new SourceFileResolver([], compiler.BaseDirectory, compiler.PathMap))
+            .WithStrongNameProvider(new DesktopStrongNameProvider(compiler.KeyFileSearchPaths));
+        return CSharpCompilation.Create(compiler.CompilationName, trees, inputs.References.Select(r => MetadataReference.CreateFromFile(r.Path, r.Properties)), options);
     }
 
     /// <summary>
@@ -341,8 +469,17 @@ public static class ContractProject
             });
         }
 
-        return new BoundContracts(rules, digests, errors, IrJsonWriter.Write(result.Rules.Select(r => r.Rule).ToList())) { CodeRules = code };
+        return new BoundContracts(rules, digests, errors, IrJsonWriter.Write(result.Rules.Select(r => r.Rule).ToList())) { CodeRules = code, Chains = result.Chains.Select(d => d.ToString()).ToList() };
     }
+
+    /// <summary>A path as the value of a property on the command line of MSBuild, which would end it at a semicolon or a comma.</summary>
+    private static string Escaped(string path) => path.Replace("%", "%25", StringComparison.Ordinal).Replace(";", "%3B", StringComparison.Ordinal).Replace(",", "%2C", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The worker processes of MSBuild end with the build. Otherwise they wait 15 minutes for the next one, and below <c>dotnet test</c>, which sets
+    /// MSBUILDENSURESTDOUTFORTASKPROCESSES, they keep the output of the build open, so that the tool waits as long.
+    /// </summary>
+    private static readonly Dictionary<string, string?> WithoutWorkers = new(StringComparer.Ordinal) { ["MSBUILDDISABLENODEREUSE"] = "1" };
 
     /// <summary>
     /// Asks MSBuild for the compiler inputs of the project. With <paramref name="build"/> the project is
@@ -354,26 +491,22 @@ public static class ContractProject
         var arguments = new List<string>
         {
             "msbuild", Path.GetFullPath(projectPath), "-restore", "-nologo", "-v:q", "-p:Configuration=" + configuration,
-            "-getItem:Compile", "-getItem:ReferencePath",
-            "-getProperty:AssemblyName", "-getProperty:_SelvageDefineConstants", "-getProperty:LangVersion",
-            "-getProperty:_SelvageCheckedArithmetic", "-getProperty:Nullable", "-getProperty:TargetPath",
-            "-getItem:_SelvageGenerated", "-getProperty:NETCoreSdkVersion", "-getProperty:InterceptorsNamespaces", "-getProperty:InterceptorsPreviewNamespaces",
-            "-p:CustomAfterMicrosoftCSharpTargets=" + Path.Combine(AppContext.BaseDirectory, "Selvage.Capture.targets"),
-            "-p:_SelvageCaptureProject=" + Path.GetFullPath(projectPath),
+            "-getItem:_SelvageInput",
+            "-p:CustomAfterMicrosoftCSharpTargets=" + Escaped(Path.Combine(AppContext.BaseDirectory, "Selvage.Capture.targets")),
+            "-p:_SelvageCaptureProject=" + Escaped(Path.GetFullPath(projectPath)),
         };
 
         // The steps of Build without Build itself: the verification hangs on Build and is what is running here.
-        // _SelvageCompilerOptions is named although it follows the compiler anyway: without it MSBuild fails instead of returning empty values.
         arguments.AddRange(build
-            ? ["-t:BeforeBuild;CoreBuild;AfterBuild;_SelvageCollectGenerated;_SelvageCompilerOptions"]
-            : ["-t:Compile;_SelvageCollectGenerated;_SelvageCompilerOptions", "-p:SkipCompilerExecution=true", "-p:ProvideCommandLineArgs=true", "-p:BuildProjectReferences=false"]);
+            ? ["-t:BeforeBuild;CoreBuild;AfterBuild;_SelvageCollectInputs"]
+            : ["-t:Compile;_SelvageCollectInputs", "-p:SkipCompilerExecution=true", "-p:BuildProjectReferences=false"]);
         var workingDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath));
         if (targetFramework is not null)
         {
             // Restore without a target framework first: as a global property it would also be passed
             // on to referenced projects (netstandard2.0) and corrupt their restore.
             var restore = await ProcessRunner.RunAsync(Tools.Dotnet, ["restore", Path.GetFullPath(projectPath), "-nologo", "-v:q"], workingDirectory,
-                TimeSpan.FromMinutes(10), null, ct).ConfigureAwait(false);
+                TimeSpan.FromMinutes(10), WithoutWorkers, ct).ConfigureAwait(false);
             if (!restore.Started || restore.TimedOut || restore.ExitCode != 0)
             {
                 return (null, "The project cannot be restored: " + Tail(restore.StandardOutput + restore.StandardError));
@@ -383,7 +516,7 @@ public static class ContractProject
             arguments.Add("-p:TargetFramework=" + targetFramework);
         }
 
-        var run = await ProcessRunner.RunAsync(Tools.Dotnet, arguments, workingDirectory, TimeSpan.FromMinutes(10), null, ct).ConfigureAwait(false);
+        var run = await ProcessRunner.RunAsync(Tools.Dotnet, arguments, workingDirectory, TimeSpan.FromMinutes(10), WithoutWorkers, ct).ConfigureAwait(false);
         if (!run.Started || run.TimedOut || run.ExitCode != 0)
         {
             return (null, "The contract project cannot be built: " + Tail(run.StandardOutput + run.StandardError));
@@ -393,22 +526,9 @@ public static class ContractProject
         {
             var start = run.StandardOutput.IndexOf('{');
             using var document = JsonDocument.Parse(run.StandardOutput[start..]);
-            var items = document.RootElement.GetProperty("Items");
-            var properties = document.RootElement.GetProperty("Properties");
-            List<string> Paths(string item) => items.GetProperty(item).EnumerateArray().Select(i => i.GetProperty("FullPath").GetString()!).ToList();
-            return (new CompilationInputs
-            {
-                Project = Path.GetFullPath(projectPath),
-                Sources = [.. Paths("Compile"), .. Paths("_SelvageGenerated")],
-                SdkVersion = properties.GetProperty("NETCoreSdkVersion").GetString() ?? "",
-                Interceptors = properties.GetProperty("InterceptorsNamespaces").GetString() + ";" + properties.GetProperty("InterceptorsPreviewNamespaces").GetString(),
-                References = Paths("ReferencePath"),
-                AssemblyName = properties.GetProperty("AssemblyName").GetString()!,
-                Defines = CompilationInputs.Symbols(properties.GetProperty("_SelvageDefineConstants").GetString() ?? "").ToList(),
-                LangVersion = properties.GetProperty("LangVersion").GetString() ?? "",
-                CheckedArithmetic = properties.GetProperty("_SelvageCheckedArithmetic").GetString() ?? "",
-                TargetPath = properties.GetProperty("TargetPath").GetString() ?? "",
-            }, null);
+            var lines = document.RootElement.GetProperty("Items").GetProperty("_SelvageInput").EnumerateArray().Select(i => i.GetProperty("Identity").GetString()!).ToList();
+            var (inputs, problem) = CompilationInputs.From(lines, $"The compiler inputs of '{projectPath}'");
+            return (inputs, inputs is null ? $"{Codes.CatalogInvalid}: {problem}" : null);
         }
         catch (Exception e) when (e is JsonException or KeyNotFoundException or ArgumentOutOfRangeException or InvalidOperationException)
         {
