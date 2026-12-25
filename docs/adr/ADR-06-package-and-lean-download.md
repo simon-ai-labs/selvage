@@ -23,8 +23,12 @@ verification compares the version Lean reports with the lock (`SEL4009`).
 
 **Consequences.**
 - The project keeps its own SDK, so web projects work with the package.
-- With an ordinary package reference the project chooses its target framework. A Release build of a project that
-  builds no `net11.0` therefore fails (`SEL4021`) instead of leaving its rules unproven. In a project with
+- The project chooses its target framework, with both packages. `Selvage.Sdk` sets `net11.0` before the project is read, unless
+  `Directory.Build.props` names several in `TargetFrameworks`; it takes that default back where the project itself names several. A single
+  `TargetFramework` in the project therefore overrides a list it inherits, but not a list next to it, because `net11.0` from the project
+  looks like the default. A single one in `Directory.Build.props` is not taken: a project without a framework of its own is there to be
+  verified, and only `net11.0` can be. A Release build of a project that
+  builds no `net11.0` therefore fails (`SEL4021`) instead of leaving its rules unproven, also where a single framework takes the place of a list with `net11.0`. In a project with
   several target frameworks only the `net11.0` assembly is verified.
 - The first Release build needs the network, or the archive as a file (`SelvageLeanArchive`).
 - The toolchain lock names archives for Windows and Linux on x64. Elsewhere Lean has to come from elan.
