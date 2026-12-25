@@ -53,9 +53,9 @@ public sealed class ClauseNameTests
         => diagnostics.Select(d => (d.ToString(), Location.Create(d.Location.SourceTree!, d.Location.SourceSpan))).OrderBy(d => d.Item1, StringComparer.Ordinal).ToArray();
 
     /// <summary>The rule is not bound, and binder and analyzer report exactly these diagnostics.</summary>
-    private static ImmutableArray<Diagnostic> Rejected(string source)
+    private static ImmutableArray<Diagnostic> Rejected(string source, params MetadataReference[] references)
     {
-        var compilation = TestSources.Compile(source);
+        var compilation = TestSources.Compile(source, references: references);
         var result = ContractBinder.Bind(compilation);
         Assert.IsEmpty(result.Rules, "A rejected rule must not be bound.");
         Assert.IsNotEmpty(result.Diagnostics);
@@ -63,9 +63,9 @@ public sealed class ClauseNameTests
         return result.Diagnostics;
     }
 
-    private static IrRule Bound(string source)
+    private static IrRule Bound(string source, params MetadataReference[] references)
     {
-        var compilation = TestSources.Compile(source);
+        var compilation = TestSources.Compile(source, references: references);
         var result = ContractBinder.Bind(compilation);
         Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
         Assert.IsEmpty(Analyze(compilation));
@@ -371,6 +371,87 @@ public sealed class ClauseNameTests
         Same(Ir.Bin(IrOp.Eq, R, IrExpr.Int32(5)), Bound(Ensures("r == Limits.Small", decoys)).Ensures);
         Same(Ir.Bin(IrOp.Eq, R, IrExpr.Int32(9)), Bound(Ensures("r == Limits.Max", decoys)).Ensures);
         Same(Ir.Bin(IrOp.Eq, R, IrExpr.Int32(5)), Bound(Ensures("r == (int)Color.Green", decoys)).Ensures);
+    }
+
+    /// <summary>A library as the compiler gets it from a file, with the aliases of its reference.</summary>
+    private static MetadataReference Library(string name, string source, params string[] aliases)
+    {
+        using var image = new MemoryStream();
+        Assert.IsTrue(TestSources.Compile(source).WithAssemblyName(name).Emit(image).Success);
+        return MetadataReference.CreateFromImage(image.ToArray(), new MetadataReferenceProperties(aliases: [.. aliases]));
+    }
+
+    private const string Narrow = "namespace Rules; public enum Color : int { Red = 1 } public static class Outer { public enum Shade : int { Red = 1 } }";
+    private static readonly string Broad = Narrow.Replace(": int", ": long", StringComparison.Ordinal);
+
+    private static string Difference(string type, string more = "") => $$"""
+        extern alias old;
+        extern alias @class;
+        using Selvage;
+        public static class T
+        {
+            [Verify] public static long F(int x, int y) { Spec.Ensures((long r) => r == (long)(({{type}})x - ({{type}})y)); return (long)x - y; }
+        }
+        {{more}}
+        """;
+
+    /// <summary>
+    /// The difference of two enum values has the integer type behind the enum. A type of the same full name, in another library or in the
+    /// project itself, can have another one, and with it the false rule about <c>int</c> would be the true one about <c>long</c>.
+    /// </summary>
+    [TestMethod]
+    [DataRow("old::Rules.Color", true)]
+    [DataRow("old::Rules.Outer.Shade", true)]
+    [DataRow("@class::Rules.Color", true)]
+    [DataRow("Rules.Color", false)]
+    [DataRow("global::Rules.Outer.Shade", false)]
+    public void TypeBehindAnExternAliasIsNotItsNamesake(string type, bool narrow)
+    {
+        var y = IrExpr.Param(1, IrType.Int32);
+        var expected = Ir.Bin(IrOp.Eq, Ir.R, narrow ? IrExpr.Widen(Ir.Sub(A, y)) : Ir.Sub(IrExpr.Widen(A), IrExpr.Widen(y)));
+        var old = Library("Old", Narrow, "old", "class");
+
+        Same(expected, Bound(Difference(type), Library("Current", Broad), old).Ensures);
+        Same(expected, Bound(Difference(type, Broad.Replace("Rules;", "Rules {", StringComparison.Ordinal) + " }"), old).Ensures);
+        if (narrow)
+        {
+            Same(expected, Bound(Difference(type), old).Ensures);
+        }
+    }
+
+    [TestMethod]
+    public void ConstantAndParameterOfAnEnumBehindAnAliasKeepTheirType()
+    {
+        const string more = "namespace Rules { public enum Color : long { Red = 1 } }";
+        var old = Library("Old", Narrow, "old", "class");
+
+        // Red + x is computed in int; next to the namesake it would be computed in long and never leave its range.
+        var constant = Bound(Difference("int", more).Replace("(long)((int)x - (int)y)", "(long)(old::Rules.Color.Red + x)", StringComparison.Ordinal), old);
+        Same(Ir.Bin(IrOp.Eq, Ir.R, IrExpr.Widen(Ir.Add(IrExpr.Int32(1), A))), constant.Ensures);
+
+        var parameter = Bound(Difference("int", more).Replace("int x", "old::Rules.Color x", StringComparison.Ordinal).Replace("(int)x - (int)y", "x - (old::Rules.Color)y", StringComparison.Ordinal)
+            .Replace("return (long)x", "return (long)(int)x", StringComparison.Ordinal), old);
+        Same(Ir.Bin(IrOp.Eq, Ir.R, IrExpr.Widen(Ir.Sub(A, IrExpr.Param(1, IrType.Int32)))), parameter.Ensures);
+        Assert.AreEqual(IrType.Int32, parameter.Target.Parameters[0]);
+    }
+
+    /// <summary>
+    /// The type of a constant can be hidden without an alias: the project has one of the same name, and the constant comes from a library. No name leads
+    /// to its type then. Where the whole expression is a number, the type is not needed.
+    /// </summary>
+    [TestMethod]
+    public void ConstantWhoseTypeAnotherOneHidesIsReported()
+    {
+        const string own = "namespace Rules { public enum Color : long { Red = 1 } }";
+        var library = Library("Old", Narrow + " public static class Paint { public const Color Usual = Color.Red; }");
+        string Source(string clause, string more) => "using Selvage; public static class T { [Verify] public static long F(int x) { Spec.Ensures((long r) => r == " + clause + "); return 1L + x; } } " + more;
+
+        var diagnostic = Rejected(Source("(long)(Rules.Paint.Usual + x)", own), library).Single();
+
+        Assert.AreEqual("SEL1001", diagnostic.Id);
+        TestSources.AssertAt(diagnostic, "Rules.Paint.Usual");
+        Same(Ir.Bin(IrOp.Eq, Ir.R, IrExpr.Widen(Ir.Add(IrExpr.Int32(1), A))), Bound(Source("(long)(Rules.Paint.Usual + x)", ""), library).Ensures);
+        Same(Ir.Bin(IrOp.Eq, Ir.R, IrExpr.Int64(1)), Bound(Source("(long)Rules.Paint.Usual", own), library).Ensures);
     }
 
     [TestMethod]

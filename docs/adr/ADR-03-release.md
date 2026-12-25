@@ -51,6 +51,9 @@ evidence, for example before delivery with `--delivered`.
   reads it, with all response files. So symbols, language version, checked arithmetic, references with their aliases,
   added modules, the code page of the sources and the signing key, on which access to internal members of
   another assembly depends, mean what they meant for the DLL. One function reads the lines of a build and those the tool asks MSBuild for.
+  The types of a reference with `Aliases` are visible only behind `extern alias`, unless one alias is `global`; a reference whose
+  `Aliases` holds only commas is not on the command line at all. A `catch` can then name a class of a library that only calls itself
+  `mscorlib`; such a method is not translated (SEL1101).
   Selvage does not interpret properties of the project itself: each of them can reach the compiler in more ways than one.
   Three things are set on purpose: the nullable context is always on, no warning is an error,
   and references are not searched in the directories of the variable `LIB` (one found only there is missing, SEL4019).

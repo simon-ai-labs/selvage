@@ -89,6 +89,16 @@ or two, it stops (`SEL4019`), and `selvage check` of a signed project needs the 
 A rule that was read wrongly can need a new approval (`SEL4004`). Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1557 of 1557 in `Selvage.Tests`, 981 of 981 in `Selvage.Frontend.Tests`), and the
 end-to-end tests `CompilerOptionTests`. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
+**All published versions can prove a false rule if two types have the same full name, or if a reference has `Aliases` ([issue 225](https://github.com/simon-ai-labs/selvage/issues/225), 2026-12-25).** Look for two patterns. First, a reference with `Aliases`: the alias was lost, and a name in a clause could mean a
+constant of the wrong library. `1.0.0`, `1.0.1` and `1.1.0` were run with the packages from nuget.org. Second, also without an alias: the project declares an enum with the full name of an enum in a library, with another underlying type, and a clause about values uses a constant of that library whose
+type is the hidden enum. The rule then computed with the enum of the project. `1.1.0` and `1.0.1` were run with the packages from nuget.org and prove such a rule; `1.0.0` was run as well and does not cover the arithmetic of the example, but reads the clause in the same way. **In no published version yet:** the aliases count, and a type in a clause that no name leads to is refused (`SEL1001`, [ADR-01](adr/ADR-01-contract-language.md)). Correct projects
+with `extern alias` build now, which stopped with `SEL4010` before. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1562 of 1562 in `Selvage.Tests`,
+988 of 988 in `Selvage.Frontend.Tests`), and the end-to-end tests `AliasTests`. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
+**The command-line tool can wait 15 minutes for MSBuild, also in `1.1.0` (2026-12-25).** If it is started below `dotnet test` and the project has references to other projects, a worker process of MSBuild can keep the output of the build open until it ends by itself; the tool then reports
+that the project cannot be restored or built. A run of the end-to-end tests in the CI failed this way. `1.1.0` was run with the package from nuget.org on a project with eight references: it gave up after 911 seconds, and with the change the same call took 12 seconds. **In no published
+version yet:** the workers end with the build. No verdict was concerned, because such a run proves nothing. The end-to-end test `ToolDoesNotWaitForTheWorkersOfMSBuild` covers it.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 

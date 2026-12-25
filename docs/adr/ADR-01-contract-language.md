@@ -48,7 +48,11 @@ C# computes `uint - short` in `long` and `uint - 1` in `uint`. In `1.0.1` and `1
 or `sbyte` lost its type there, and a false rule about a `uint` could be proven (issue 131). Only the tokens that
 the compiler has chosen are copied, not the directives between them: a `#define` or `#undef` holds only in the file it stands in,
 so an `#if` in the copy could choose others. In `1.0.0`, `1.0.1` and `1.1.0` the copy kept the `#if`, a condition could disappear
-from a clause or come into it, and a false rule could be proven (issue 132). A rule about objects
+from a clause or come into it, and a false rule could be proven (issue 132). A type is written with its full name, but another type
+can have the same one: in a library behind `extern alias`, or in the project itself, which then hides that of a library. The copy
+therefore declares the aliases of all references, and the binder asks the compiler what a name means there. It takes the first
+of `global::` and the aliases that leads to the very same type. If none does, the clause is refused (SEL1001); with the wrong type, `Color - Color`
+would be computed in the integer type of another enum (issue 225). A rule about objects
 or with `Spec.Throws` is bound where it is written and is not copied. The build explicitly passes the
 verification the DLL that it produced itself.
 

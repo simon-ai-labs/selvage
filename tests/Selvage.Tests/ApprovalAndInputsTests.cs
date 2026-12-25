@@ -270,6 +270,24 @@ public sealed class ApprovalAndInputsTests
         StringAssert.EndsWith(build.Read(lines).Problem, $"'{build.Library}', which does not exist. Build the project first.");
     }
 
+    /// <summary>The arguments as the Csc task writes them for the metadata Aliases. No alias and the alias global mean the global namespace.</summary>
+    [TestMethod]
+    [DataRow("/reference:L.dll", "")]
+    [DataRow("/reference:old=L.dll", "old")]
+    [DataRow("/reference:global=L.dll", "global")]
+    [DataRow("/reference:L.dll|/reference:old=L.dll", "|old")]
+    [DataRow("/reference:old=\"L.dll\"|/reference:older=L.dll", "old|older")]
+    public void ReferenceKeepsItsAliases(string arguments, string aliases)
+    {
+        using var build = new Handover();
+        var lines = build.Lines().SelectMany(l => l == "argument=/reference:L.dll" ? arguments.Split('|').Select(a => "argument=" + a) : [l]);
+
+        var read = build.Read([.. lines]).Inputs!;
+
+        Assert.IsTrue(read.References.All(r => r.Path == build.Library && r.Properties.Kind == MetadataImageKind.Assembly));
+        Assert.AreEqual(aliases, string.Join('|', read.References.Select(r => string.Join(',', r.Properties.Aliases))));
+    }
+
     /// <summary>The compiler reads a path once and does not look at case.</summary>
     [TestMethod]
     public void SourceNamedTwiceIsReadOnce()
