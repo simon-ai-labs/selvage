@@ -15,6 +15,12 @@ public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, I
 
     /// <summary>What was bound; compared with the methods of the DLL.</summary>
     public Compilation? Compilation { get; init; }
+
+    /// <summary>The code page the project names for its source files, or null.</summary>
+    public Encoding? CodePage { get; init; }
+
+    /// <summary>Whether the DLL is known to come from the compilation that was read, or nothing is proven about it (a check).</summary>
+    public bool OwnCompilation { get; init; }
 }
 
 /// <summary>A rule from the source code together with its location for build messages.</summary>
@@ -99,6 +105,9 @@ public sealed record CompilationInputs
 
     /// <summary>The file with the key of a signed assembly. Nothing is signed here, but the key decides which internal members of other assemblies are visible.</summary>
     public required string? KeyFile { get; init; }
+
+    /// <summary>The file the compiler wrote, from which the build makes the DLL of the project.</summary>
+    public string Output => Path.GetFullPath(Path.Combine(Compiler.OutputDirectory, Compiler.OutputFileName!));
 
     /// <summary>Every file that has to exist for the contract to be read.</summary>
     public IEnumerable<string> Files => [.. Sources, .. Generated, .. References.Select(r => r.Path), .. new[] { Compiler.AppConfigPath, KeyFile }.OfType<string>()];
@@ -248,11 +257,11 @@ public static class ContractProject
         }
 
         var inputs = captured;
+        var build = access.MayBuild;
         if (inputs is null)
         {
             // A project whose DLL was supplied is only read: building it would replace that DLL.
             string? problem;
-            var build = access.MayBuild;
             if (build && access.Supplied.Count > 0)
             {
                 (inputs, problem) = await AskAsync(projectPath, configuration, targetFramework, build: false, ct).ConfigureAwait(false);
@@ -281,7 +290,17 @@ public static class ContractProject
             return Failed($"{Codes.CatalogInvalid}: The project '{projectPath}' needs {absent}.");
         }
 
-        if (Compile(inputs, ct) is not { } compilation)
+        var sources = inputs.Sources.Select(s => (Path: s, Generated: false)).Concat(inputs.Generated.Select(g => (Path: g, Generated: true)))
+            .OrderBy(s => s.Path, StringComparer.Ordinal).Select(s => new SourceFile(s.Path, File.ReadAllBytes(s.Path), s.Generated)).ToList();
+
+        // A check proves nothing. It accepts only evidence for the contract it reads, and another text of a clause is another contract.
+        var ownCompilation = !access.MayBuild || (captured is null ? build : IsOutput(inputs, access));
+        if (sources.Select(s => s.Unknown(inputs.Compiler.Encoding, ownCompilation)).FirstOrDefault(p => p is not null) is { } unknown)
+        {
+            return Failed($"{Codes.CatalogInvalid}: {unknown}");
+        }
+
+        if (Compile(inputs, sources, ct) is not { } compilation)
         {
             return Failed($"{Codes.CatalogInvalid}: The project '{projectPath}' hands the compiler '{inputs.Compiler.AppConfigPath}', which is no readable application configuration.");
         }
@@ -296,11 +315,19 @@ public static class ContractProject
             return new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), errors, "");
         }
 
-        return FromCompilation(compilation, ct) with { TargetPath = inputs.TargetPath.Length == 0 ? null : inputs.TargetPath, AssemblyName = inputs.AssemblyName, SdkVersion = inputs.SdkVersion, Compilation = compilation };
+        return FromCompilation(compilation, ct) with { TargetPath = inputs.TargetPath.Length == 0 ? null : inputs.TargetPath, AssemblyName = inputs.AssemblyName, SdkVersion = inputs.SdkVersion, Compilation = compilation, CodePage = inputs.Compiler.Encoding, OwnCompilation = ownCompilation };
     }
 
+    /// <summary>
+    /// Whether the DLL to verify is the very one that the build wrote whose compiler inputs were captured. That build ran on this system.
+    /// Another DLL can be handed over together with the inputs, and where that one was compiled nobody knows.
+    /// </summary>
+    private static bool IsOutput(CompilationInputs inputs, ProjectAccess access)
+        => (access.Supplied.GetValueOrDefault(inputs.AssemblyName) ?? inputs.TargetPath) is var dll
+            && File.Exists(dll) && File.Exists(inputs.Output) && Hashing.Sha256File(dll) == Hashing.Sha256File(inputs.Output);
+
     /// <summary>The compilation of the build, made from the same command line as by the compiler (CSharpCompiler.CreateCompilation). Null if its application configuration is not readable.</summary>
-    private static CSharpCompilation? Compile(CompilationInputs inputs, CancellationToken ct)
+    private static CSharpCompilation? Compile(CompilationInputs inputs, IReadOnlyList<SourceFile> sources, CancellationToken ct)
     {
         var compiler = inputs.Compiler;
         var comparer = DesktopAssemblyIdentityComparer.Default;
@@ -317,13 +344,8 @@ public static class ContractProject
             }
         }
 
-        // The compiler wrote the files of source generators itself; the code page of the project is not meant for them.
-        var trees = inputs.Sources.Select(s => (Path: s, compiler.Encoding)).Concat(inputs.Generated.Select(g => (Path: g, Encoding: (Encoding?)null)))
-            .OrderBy(s => s.Path, StringComparer.Ordinal).Select(s =>
-            {
-                var bytes = File.ReadAllBytes(s.Path);
-                return CSharpSyntaxTree.ParseText(Microsoft.CodeAnalysis.Text.SourceText.From(bytes, bytes.Length, s.Encoding, compiler.ChecksumAlgorithm), compiler.ParseOptions, s.Path, ct);
-            });
+        var system = SourceFile.SystemCodePage();
+        var trees = sources.Select(s => CSharpSyntaxTree.ParseText(s.Text(compiler.Encoding, system, compiler.ChecksumAlgorithm), compiler.ParseOptions, s.Path, ct));
 
         // What the build made of a warning says nothing about the contract, but an error it switched off (for example [Experimental]) is none here either.
         var options = compiler.CompilationOptions

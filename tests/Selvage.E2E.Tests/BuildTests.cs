@@ -290,21 +290,27 @@ public sealed class BuildTests
                 }
             }
             """.ReplaceLineEndings("\n");
+        return Generator("Second.g.cs", SymbolDisplay.FormatLiteral(generated, quote: true));
+    }
+
+    /// <summary>A generator that adds one file. The text is an expression: a string, which becomes UTF-8 with a byte order mark, or a SourceText with another encoding.</summary>
+    internal static string Generator(string file, string text)
+    {
         var source = $$"""
             [Microsoft.CodeAnalysis.Generator]
             public sealed class Rules : Microsoft.CodeAnalysis.IIncrementalGenerator
             {
                 public void Initialize(Microsoft.CodeAnalysis.IncrementalGeneratorInitializationContext context)
-                    => context.RegisterPostInitializationOutput(c => c.AddSource("Second.g.cs", {{SymbolDisplay.FormatLiteral(generated, quote: true)}}));
+                    => context.RegisterPostInitializationOutput(c => c.AddSource("{{file}}", {{text}}));
             }
             """;
         var runtime = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         var references = new[] { typeof(object).Assembly.Location, Path.Combine(runtime, "System.Runtime.dll"), Path.Combine(runtime, "netstandard.dll"), typeof(ISymbol).Assembly.Location };
-        var file = Path.Combine(E2E.NewDirectory("generator"), "Rules.dll");
+        var library = Path.Combine(E2E.NewDirectory("generator"), "Rules.dll");
         var emit = CSharpCompilation.Create("Rules", [CSharpSyntaxTree.ParseText(source)], references.Select(r => MetadataReference.CreateFromFile(r)),
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).Emit(file);
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).Emit(library);
         Assert.IsTrue(emit.Success, string.Join("\n", emit.Diagnostics));
-        return file;
+        return library;
     }
 
     private static Fixture WithGenerator(string returns)
@@ -314,12 +320,14 @@ public sealed class BuildTests
         return fixture;
     }
 
-    internal static void SetGenerator(Fixture fixture, string returns)
+    internal static void SetGenerator(Fixture fixture, string returns) => UseGenerator(fixture, Generator(returns));
+
+    internal static void UseGenerator(Fixture fixture, string library)
     {
         var project = File.ReadAllText(fixture.ProjectPath);
         var start = project.IndexOf("<ItemGroup Label=\"generator\">", StringComparison.Ordinal);
         project = start < 0 ? project[..project.LastIndexOf("</Project>", StringComparison.Ordinal)] : project[..start];
-        File.WriteAllText(fixture.ProjectPath, project + $"<ItemGroup Label=\"generator\"><Analyzer Include=\"{Generator(returns)}\" /></ItemGroup></Project>");
+        File.WriteAllText(fixture.ProjectPath, project + $"<ItemGroup Label=\"generator\"><Analyzer Include=\"{library}\" /></ItemGroup></Project>");
     }
 
     [TestMethod]
@@ -345,6 +353,60 @@ public sealed class BuildTests
         results = E2E.ReadResult(OutDir(fixture)).Results;
         Assert.HasCount(2, results);
         Assert.IsTrue(results.All(r => r.Status == ResultStatus.Proven && r.Subject!.AssemblySha256 == Hashing.Sha256File(fixture.AssemblyPath)));
+    }
+
+    /// <summary>
+    /// The compiler has the text of a generator and writes the file in the encoding the generator chose (issue 240). In every row the DLL returns
+    /// exactly the constant that the rule forbids. ASCII writes the question mark for it, so the file does not show that anything is missing.
+    /// </summary>
+    [TestMethod]
+    [DataRow("GetEncoding(28591)", "§", "without a byte order mark")]
+    [DataRow("GetEncoding(28591)", "Â§", "without a byte order mark")]
+    [DataRow("ASCII", "§", "without a byte order mark")]
+    [DataRow("UTF8", "\\uD800", "has the character U+FFFD (line 1, column 62)")]
+    [DataRow("UTF8", "§", null)]
+    [DataRow("Unicode", "§", null)]
+    public async Task ConstantOfASourceGeneratorIsReadAsItWasCompiled(string encoding, string value, string? unknown)
+    {
+        var fixture = Create($$"""
+            using Selvage;
+
+            public static class Text
+            {
+                [Verify]
+                public static string Separator(bool wide)
+                {
+                    Spec.Ensures((string r) => r != Signs.Paragraph);
+
+                    return wide ? "{{value}}" : ";";
+                }
+            }
+            """);
+        // The generator has the character itself in its text, also where C# would need an escape sequence to keep it in a file.
+        var text = $"\"public static class Signs {{ public const string Paragraph = \\\"{value}\\\"; }}\"";
+        UseGenerator(fixture, Generator("Signs.cs", $"Microsoft.CodeAnalysis.Text.SourceText.From({text}, System.Text.Encoding.{encoding})"));
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+        var run = await fixture.RunAsync("verify", fixture.NewOut());
+
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.AreEqual(unknown is null ? ExitCodes.Refuted : ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        foreach (var output in new[] { build.StandardOutput, run.All })
+        {
+            if (unknown is null)
+            {
+                StringAssert.Contains(output, Codes.Refuted);
+                Assert.DoesNotContain(Codes.CatalogInvalid, output);
+            }
+            else
+            {
+                StringAssert.Contains(output, $"{Codes.CatalogInvalid}: '");
+                StringAssert.Contains(output, $"Signs.cs' was written by a source generator");
+                StringAssert.Contains(output, unknown);
+            }
+        }
+
+        Assert.AreEqual(unknown is null, build.StandardOutput.Contains($"{fixture.SourcePath}(10,", StringComparison.Ordinal), "The place is that of the return.");
     }
 
     [TestMethod]

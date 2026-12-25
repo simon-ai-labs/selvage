@@ -139,6 +139,13 @@ run with the package from nuget.org and proves two such rules; older versions we
 made again once. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build Selvage` and both conformance libraries, the Release build of the command-line tool and what it needs, the unit tests (1759 of 1759 in `Selvage.Tests`, 1037 of 1037 in `Selvage.Frontend.Tests`), and the end-to-end
 tests with such a DLL. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
+**All published versions can prove a false rule if a source file is not UTF-8 ([issue 240](https://github.com/simon-ai-labs/selvage/issues/240), 2026-12-25).** Selvage read every source file as UTF-8. Look for three patterns: a source generator that adds its text in another encoding than
+UTF-8 or UTF-16, or with half of a surrogate pair; an old file in the code page of the system, in a project that names no `CodePage`; and a DLL that was compiled with another code page than the project names. A constant with such a character had another value in the rule than in the DLL.
+`1.1.0`, `1.0.1` and `1.0.0` were run with the packages from nuget.org and prove the first pattern, the two older ones with a `char`. **In no published version yet:** a file is read as the compiler reads it, and where nobody can know how the compiler read it, the run stops with `SEL4019`
+or `SEL4027` ([ADR-03](adr/ADR-03-release.md)). **A generated file needs a byte order mark now**, also if it has only ASCII characters, because the file does not show which characters the generator lost. The files of 14 generators from .NET and NuGet were looked at, and all have one. The
+proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1784 of 1784 in `Selvage.Tests`, 1037 of 1037 in `Selvage.Frontend.Tests`), and `CompilerOptionTests` with the
+generators, code pages and foreign DLLs. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI. No Windows machine was used: that compiler and tool take the same code page there follows from the code.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 
