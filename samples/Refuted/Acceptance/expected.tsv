@@ -111,6 +111,7 @@ Programs	System.Int64[] Programs.Rows::Split(System.Int64,System.Int64)	proven	-
 Programs	System.Int32[] Programs.Rows::Fill(System.Int32,System.Int32)	proven	-	-
 Programs	System.String[] Programs.Rows::Label(System.String)	proven	-	-
 Programs	System.UInt32 Programs.Rows::Total(System.Byte,System.UInt32,System.Boolean)	proven	-	-
+Programs	Programs.Zone Programs.Consignment::get_Zone()	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -234,3 +235,4 @@ Refuted	System.Int64[] Programs.Rows::Split(System.Int64,System.Int64)	refuted	R
 Refuted	System.Int32[] Programs.Rows::Fill(System.Int32,System.Int32)	refuted	Routes.cs:87	first = 0, last = 0
 Refuted	System.String[] Programs.Rows::Label(System.String)	refuted	Routes.cs:111	name = ""
 Refuted	System.UInt32 Programs.Rows::Total(System.Byte,System.UInt32,System.Boolean)	refuted	Routes.cs:130	weight = 1, price = 0, rail = true
+Refuted	Programs.Zone Programs.Consignment::get_Zone()	refuted	Carriers.cs:38	this = new, this.Tariff = new, this.Tariff.Name = null, this.Tariff.Zone = Near (0)
