@@ -183,6 +183,81 @@ public sealed class ClauseNameTests
         Same(IrExpr.Bool(true), Bound(Ensures("nameof(a) == \"a\"")).Ensures);
     }
 
+    /// <summary>A rule about a method on uint, whose class has a constant of every type that is narrower than int.</summary>
+    private static IrRule Unsigned(string clauses) => Bound($$"""
+        using Selvage;
+        public static class T
+        {
+            private const short Small = 3;
+            private const short Negative = -3;
+            private const sbyte Tiny = 3;
+            private const byte Octet = 3;
+            private const ushort Wide = 3;
+            private const char Letter = 'A';
+            private const int Own = 3;
+            private enum Secret : short { None, Three = 3 }
+            [Verify] public static uint M(uint x) { const short here = 3; {{clauses}} return x; }
+        }
+        """);
+
+    private static readonly IrExpr X = IrExpr.Param(0, IrType.UInt32);
+    private static readonly IrExpr U = IrExpr.Result(IrType.UInt32);
+
+    [TestMethod]
+    [DataRow("Small", 3L)]
+    [DataRow("T.Small", 3L)]
+    [DataRow("(Small)", 3L)]
+    [DataRow("Tiny", 3L)]
+    [DataRow("here", 3L)]
+    [DataRow("short.MaxValue", 32767L)]
+    [DataRow("sbyte.MaxValue", 127L)]
+    [DataRow("Negative", -3L)]
+    [DataRow("short.MinValue", -32768L)]
+    [DataRow("(short)Own", 3L)]
+    [DataRow("(short)Secret.Three", 3L)]
+    [DataRow("(sbyte)Letter", 65L)]
+    [DataRow("(true ? Small : Tiny)", 3L)]
+    public void UnsignedNumberAndSignedNarrowConstantMeetInLong(string constant, long value)
+        => Same(Ir.Bin(IrOp.Ge, Ir.Sub(IrExpr.Widen(U), IrExpr.Int64(value)), IrExpr.Int64(0)), Unsigned("Spec.Ensures((uint r) => r - " + constant + " >= 0);").Ensures);
+
+    [TestMethod]
+    [DataRow("Octet", 3)]
+    [DataRow("Wide", 3)]
+    [DataRow("(Wide)", 3)]
+    [DataRow("Letter", 65)]
+    [DataRow("Own", 3)]
+    [DataRow("byte.MaxValue", 255)]
+    [DataRow("(byte)Secret.Three", 3)]
+    [DataRow("+Small", 3)]
+    [DataRow("(Small + Tiny)", 6)]
+    public void UnsignedNumberAndAnyOtherConstantThatFitsStayUnsigned(string constant, int value)
+    {
+        var number = IrExpr.Const(IrType.UInt32, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Same(Ir.Bin(IrOp.Ge, Ir.Sub(U, number), IrExpr.Const(IrType.UInt32, "0")), Unsigned("Spec.Ensures((uint r) => r - " + constant + " >= 0);").Ensures);
+    }
+
+    [TestMethod]
+    public void NarrowConstantKeepsItsTypeInEveryClause()
+    {
+        var rule = Unsigned("Spec.Requires(x - Small < 5); Spec.Ensures((uint r) => r == x - Small);");
+        var difference = Ir.Sub(IrExpr.Widen(X), IrExpr.Int64(3));
+        Same(Ir.Bin(IrOp.Lt, difference, IrExpr.Int64(5)), rule.Requires!);
+        Same(Ir.Bin(IrOp.Eq, IrExpr.Widen(U), difference), rule.Ensures);
+    }
+
+    [TestMethod]
+    [DataRow("Octet")]
+    [DataRow("Wide")]
+    public void ChoiceOfNarrowConstantsNextToAnUnsignedNumberIsReportedWhereItIsWritten(string constant)
+    {
+        // In C# the choice is a byte or a ushort and computed in uint; of two int constants it would be an int and computed in long.
+        var choice = "x > 9u ? " + constant + " : " + constant;
+        var source = "using Selvage; public static class T { const byte Octet = 3; const ushort Wide = 3; [Verify] public static uint M(uint x) { Spec.Ensures((uint r) => r - (" + choice + ") >= 0); return x; } }";
+        var diagnostic = Rejected(source).Single();
+        Assert.AreEqual("SEL1006", diagnostic.Id);
+        TestSources.AssertAt(diagnostic, choice);
+    }
+
     [TestMethod]
     public void TypeThatTheContractCannotNameIsReportedAtTheName()
     {

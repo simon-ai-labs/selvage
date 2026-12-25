@@ -39,7 +39,12 @@ have exactly this type. Rules about state machines are also written in the metho
 
 **Technique.** The binder lowers the Spec calls into the same call chain that it already
 understands for the second notation, and maps every diagnostic back to the position in the
-expression. The build explicitly passes the verification the DLL that it produced itself.
+expression. A clause of a rule about values is judged where it is written and then copied as text into
+that chain, where a name can mean something else, so a constant is written there as its value *and* its type:
+C# computes `uint - short` in `long` and `uint - 1` in `uint`. In `1.0.1` and `1.1.0` a constant of type `short`
+or `sbyte` lost its type there, and a false rule about a `uint` could be proven (issue 131). A rule about objects
+or with `Spec.Throws` is bound where it is written and is not copied. The build explicitly passes the
+verification the DLL that it produced itself.
 
 **Cross-checks.** `samples/Invoice/Acceptance/run.sh` (every broken variant aborts the build with a
 counterexample), `tests/Selvage.Tests/EvaluatorTests.cs`

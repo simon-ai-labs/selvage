@@ -732,7 +732,7 @@ namespace Selvage.Frontend.Binding
         /// The expression as text for transfer into the contract. The contract is bound outside the class,
         /// where a name can be missing or mean something else. Therefore no name but that of a parameter is
         /// taken over: constants are replaced by their value, types by their full name and
-        /// optionally a lambda parameter by a parameter of the method. An enum constant keeps its type.
+        /// optionally a lambda parameter by a parameter of the method. A constant keeps its type.
         /// <c>null</c> if a name cannot be replaced; it is handed to <paramref name="refuse"/>.
         /// </summary>
         private static (string Text, bool Changed)? Inline(Compilation compilation, SemanticModel model, ExpressionSyntax expression, string? from, string to, System.Action<SyntaxNode> refuse)
@@ -809,7 +809,8 @@ namespace Selvage.Frontend.Binding
 
             // A character is the number behind it wherever a number is expected.
             var digits = System.Convert.ToString(value is char letter ? (int)letter : value, CultureInfo.InvariantCulture)!;
-            if (type.TypeKind == TypeKind.Enum)
+            // No literal has one of these types, and the type decides which operator is meant: uint - short is computed in long, uint - 1 in uint.
+            if (type.TypeKind == TypeKind.Enum || kind == IrType.Int32 && type.SpecialType != SpecialType.System_Int32)
             {
                 return Visible(compilation, type) ? "((" + type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")(" + digits + "))" : null;
             }
