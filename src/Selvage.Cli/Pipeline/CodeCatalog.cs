@@ -192,7 +192,7 @@ public static class CodeCatalog
     private static string? Undeclared(string assembly, Microsoft.CodeAnalysis.Compilation compilation, string? targetPath, ProjectAccess access, CancellationToken ct)
         => (access.Supplied.GetValueOrDefault(assembly) ?? targetPath) is { } dll ? ContractProject.UndeclaredMethod(compilation, dll, ct) : null;
 
-    /// <summary>Compares sources and compiler options with those the PDB of a DLL handed over for the assembly records. The DLL a project builds itself is compiled from what was read.</summary>
+    /// <summary>Compares sources and compiler options with those the PDB of a DLL handed over for the assembly records. The DLL a project builds itself is compiled from the properties that were read.</summary>
     private static IReadOnlyList<string> OfAnotherSource(string assembly, Microsoft.CodeAnalysis.Compilation compilation, string? sdkVersion, ProjectAccess access)
         => access.Supplied.TryGetValue(assembly, out var dll) && File.Exists(dll) && PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(sdkVersion)) is { } difference
             ? [$"{Codes.SourceMismatch}: The DLL '{dll}' does not come from the project as it was read: {difference}."] : [];

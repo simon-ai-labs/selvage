@@ -12,7 +12,8 @@ integer arithmetic for `omega`. For a rule that compares two arrays or lists it 
 `enterLoop` and `aroundLoop`; a body without a loop has to compare them in one call. In any order, it also guesses the loop of every
 method that may count, and does the same with `countEnter` and `countAround`.
 `sel_outcomes n loops` proves a rule that names exceptions, or whose method has loops with the given
-invariants, from `allVC`. `n` bounds the number of instructions on one path. Where `omega` alone does not decide, `sel_ranges` removes the wraps and `sel_facts` adds proven facts about products, quotients and
+invariants, from `allVC`. `n` bounds the number of instructions on one path. What a path has already asked is looked
+up first (`sel_compared`, `sel_answered`), and assumptions that leave a choice are given to `omega` only if it needs them (`sel_omega`). Where `omega` alone does not decide, `sel_ranges` removes the wraps and `sel_facts` adds proven facts about products, quotients and
 bits; there is no other strategy, and a statement that is still undecided stays as an open goal.
 -/
 
@@ -568,11 +569,18 @@ elab "sel_conditions " fuel:num : tactic => withMainContext do
     goal.assign (mkAppN proof args)
     replaceMainGoal ([valid.mvarId!, types.mvarId!] ++ goals ++ first ++ second)
 
+/-- The next assumption or the next conjunct. A negation at the end stays the question of the path: as an assumption, its choices would be
+    one more thing for `omega` to split. -/
+elab "sel_next" : tactic => withMainContext do
+  let target ← instantiateMVars (← (← getMainGoal).getType)
+  if target.isForall then
+    let (_, goal) ← (← getMainGoal).intro1
+    replaceMainGoal [goal]
+  else if target.isAppOfArity ``And 2 then evalTactic (← `(tactic| apply And.intro))
+  else throwError "neither an assumption nor a conjunct"
+
 /-- One path after the other. -/
-macro "sel_paths" : tactic => `(tactic|
-  repeat' first
-    | intro _
-    | apply And.intro)
+macro "sel_paths" : tactic => `(tactic| repeat' sel_next)
 
 /-! An arithmetic result that the path keeps in range does not wrap around. `omega` splits every remainder into cases, so a chain of them
 takes it long; these facts remove them one by one. -/
@@ -641,32 +649,13 @@ elab "sel_outcome_conditions " fuel:num ppSpace loops:term:max : tactic => withM
 
 /-- The conditions as statements about unknown integers, one goal per path. -/
 macro "sel_split" : tactic => `(tactic| (
+  -- The conditions of a long method are nested deeper than the 512 levels Lean allows by default.
+  set_option maxRecDepth 4096 in
   simp only [VC.holds, Env.prop, int_lit, int_add, int_sub, int_mul, int_div, int_mod, int_quot, int_band, int_wrap32, int_wrap64, int_uns32, int_uns64, int_flag, int_ite, int_join, int_char, int_cap,
     true_iff, iff_true, false_iff, iff_false, not_true_eq_false, not_false_eq_true, true_and, and_true, false_and, and_false,
     true_or, or_true, false_or, or_false, true_implies, false_implies, implies_true, ite_true, ite_false]
   try sel_unknowns
   sel_paths))
-
-/-- Puts what the path knows into a goal: the answers of joined calls (ADR-38) stand there in the same words as in the rule. `omega` alone would go through
-    every way in which each of these answers can be no. The same for what says when a joined call returns. Fails if the path knows nothing of the kind. -/
-elab "sel_answers_in_goal" : tactic => withMainContext do
-  let goal ← getMainGoal
-  let mut facts : SimpTheorems := {}
-  for law in [``ite_true, ``ite_false, ``true_and, ``and_true, ``false_and, ``and_false, ``true_or, ``or_true, ``false_or, ``or_false,
-      ``not_true_eq_false, ``not_false_eq_true, ``eq_self, ``iff_self, ``true_iff, ``iff_true, ``false_iff, ``iff_false] do
-    facts ← facts.addConst law
-  let mut answers := false
-  for h in ← getLCtx do
-    unless h.isImplementationDetail do
-      let type ← instantiateMVars h.type
-      if ← isProp type then
-        facts ← facts.add (.fvar h.fvarId) #[] h.toExpr
-        answers := answers || (type.find? fun e => e.not?.any fun p => p.isAppOf ``And || p.isAppOf ``Or).isSome
-  unless answers do throwError "no answer"
-  if (← instantiateMVars (← goal.getType)).isConstOf ``False then return
-  let context ← Simp.mkContext (simpTheorems := #[facts]) (congrTheorems := ← getSimpCongrTheorems)
-  let (left, _) ← simpTarget goal context
-  replaceMainGoal left.toList
 
 /-- Runs a step that rewrites with what the path knows and may not come to an end: on a path that cannot be taken a fact can be `x = x + 1`. `try` does not
     catch that Lean gives up on such a step because it goes too deep, so the whole proof would end there. Here it is a step that failed, as any other. -/
@@ -677,38 +666,178 @@ elab "sel_or_fail " step:tacticSeq : tactic => do
     start.restore
     throwError "the step does not come to an end"
 
-/-- The same, and then among the facts themselves. -/
-macro "sel_answers" : tactic => `(tactic| sel_or_fail (
-  sel_answers_in_goal
-  all_goals try simp_all only [ite_true, ite_false, true_and, and_true, false_and, and_false, true_or, or_true, false_or, or_false, not_true_eq_false, not_false_eq_true,
-    iff_self, true_iff, iff_true, false_iff, iff_false]))
+/-- A comparison of two numbers without a choice in it. -/
+private def isComparison (e : Lean.Expr) : Bool :=
+  let compares := match e.getAppFnArgs with
+    | (``Eq, #[.const ``Int _, _, _]) | (``LE.le, #[.const ``Int _, _, _, _]) | (``LT.lt, #[.const ``Int _, _, _, _]) => true
+    | _ => false
+  compares && !e.hasLooseBVars && (e.find? (·.isConstOf ``ite)).isNone
+
+/-- The comparisons in a statement, each once. -/
+private def comparisonsOf (e : Lean.Expr) (found : Array Lean.Expr := #[]) : MetaM (Array Lean.Expr) := do
+  let all ← IO.mkRef found
+  e.forEach fun e => do
+    if isComparison e then all.modify fun all => if all.contains e then all else all.push e
+  all.get
+
+/-- What is left of a statement once its comparisons are decided. -/
+private def connectives : MetaM SimpTheorems := do
+  let mut laws : SimpTheorems := {}
+  for law in [``ite_true, ``ite_false, ``true_and, ``and_true, ``false_and, ``and_false, ``true_or, ``or_true, ``false_or, ``or_false,
+      ``iff_true, ``true_iff, ``iff_false, ``false_iff, ``not_true_eq_false, ``not_false_eq_true, ``eq_self, ``iff_self] do
+    laws ← laws.addConst law
+  return laws
+
+/-- The comparisons an assumption states or denies, each with its proof. A choice between statements is none. -/
+private partial def stated (type proof : Lean.Expr) (found : Array (Lean.Expr × Bool × Lean.Expr)) : Array (Lean.Expr × Bool × Lean.Expr) :=
+  match type.getAppFnArgs with
+  | (``And, #[a, b]) => stated b (mkApp3 (mkConst ``And.right) a b proof) (stated a (mkApp3 (mkConst ``And.left) a b proof) found)
+  | (``Not, #[a]) => if isComparison a then found.push (a, false, proof) else found
+  | _ => if isComparison type then found.push (type, true, proof) else found
+
+/-- Whether an assumption leaves a choice, as "these are two objects, or their fields are equal" does. -/
+private def leavesChoice (type : Lean.Expr) : Bool := (type.find? (·.isConstOf ``Or)).isSome
+
+/-- The assumptions of a goal with their statements. -/
+private def assumptions : MetaM (Array (LocalDecl × Lean.Expr)) := do
+  let mut all := #[]
+  for d in ← getLCtx do
+    unless d.isImplementationDetail do
+      if ← isProp d.type then all := all.push (d, ← instantiateMVars d.type)
+  return all
+
+/-- Replaces every comparison of `subjects` that the path states or denies word for word, or with its sides exchanged. -/
+private def byStated (subjects : Array Lean.Expr) : MetaM (Option Simp.Context) := do
+  let mut asked := #[]
+  for e in subjects do asked ← comparisonsOf e asked
+  let mut facts ← connectives
+  let mut known := 0
+  for (d, type) in ← assumptions do
+    -- An assumption with a choice may be the one to simplify, and must not be used on itself.
+    if leavesChoice type then continue
+    for (c, holds, proof) in stated type d.toExpr #[] do
+      let add (facts : SimpTheorems) (proof : Lean.Expr) := do
+        facts.add (.other (.num `stated known)) #[] (← mkAppM (if holds then ``eq_true else ``eq_false) #[proof])
+      if asked.contains c then
+        facts ← add facts proof
+        known := known + 1
+      if let some (type, a, b) := c.eq? then
+        if asked.contains (← mkEq b a) then
+          facts ← add facts (← if holds then mkEqSymm proof else mkAppOptM ``Ne.symm #[type, a, b, proof])
+          known := known + 1
+  if known = 0 then return none
+  return some (← Simp.mkContext (simpTheorems := #[facts]) (congrTheorems := ← getSimpCongrTheorems))
+
+/-- Decides a statement with `omega`, without some of the assumptions, and returns `p = False` or `p = True`: `simp` would use a proof of an equality
+    to replace its left side, and does not find `¬ p` in the `p → False` that `omega` proves. -/
+private def decided? (p : Lean.Expr) (without : Array FVarId := #[]) : TacticM (Option Lean.Expr) := do
+  for (type, reading) in [(mkNot p, ``eq_false), (p, ``eq_true)] do
+    let state ← saveState
+    let goal ← mkFreshExprMVar type
+    try
+      let rest ← Tactic.run (← goal.mvarId!.tryClearMany without) (evalTactic (← `(tactic| omega)))
+      if rest.isEmpty then return some (mkApp2 (mkConst reading) p (← instantiateMVars goal))
+    catch _ => pure ()
+    state.restore
+  return none
+
+private def unknownsOf (e : Lean.Expr) : FVarIdSet := (collectFVars {} e).fvarSet
+private def within (a b : FVarIdSet) : Bool := a.all fun x => b.contains x
+
+/-- The statements with a choice in an assumption, a conjunction taken apart, each by its unknowns. -/
+private partial def choicesOf (type : Lean.Expr) : Array FVarIdSet :=
+  let parts := match type.getAppFnArgs with
+    | (``And, #[a, b]) => choicesOf a ++ choicesOf b
+    | _ => #[]
+  if leavesChoice type then parts.push (unknownsOf type) else parts
+
+/-- The parts of a statement that leave a choice, outer ones first. -/
+private partial def partsOf (e : Lean.Expr) (found : Array Lean.Expr := #[]) : Array Lean.Expr :=
+  if !leavesChoice e || e.hasLooseBVars then found else
+  let found := match e.getAppFnArgs with
+    | (``And, _) | (``Or, _) => if found.contains e then found else found.push e
+    | _ => found
+  e.getAppArgs.foldl (fun found a => partsOf a found) found
+
+/-- Decides the parts of the question that the path has answered in other words. After a joined call (ADR-38) the path knows one statement about all
+    comparisons of the call, and the rule may ask for it with the sides exchanged. Such a part speaks about the same unknowns as the answer, so `omega`
+    gets only what the path says about the unknowns of the answer. -/
+elab "sel_answered" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let known := (← assumptions).map fun (d, type) => (d.fvarId, unknownsOf type, choicesOf type)
+  let mut facts ← connectives
+  let mut answered := 0
+  for part in partsOf (← instantiateMVars (← goal.getType)) do
+    let mine := unknownsOf part
+    let some (_, about, _) := known.find? fun (_, _, choices) => choices.any fun c => within c mine && within mine c | continue
+    if let some proof ← decided? part (known.filterMap fun (h, unknowns, _) => if within unknowns about then none else some h) then
+      facts ← facts.add (.other (.num `answered answered)) #[] proof
+      answered := answered + 1
+  if answered = 0 then throwError "the path answers no part"
+  let context ← Simp.mkContext (simpTheorems := #[facts]) (congrTheorems := ← getSimpCongrTheorems)
+  replaceMainGoal (← simpTarget goal context).1.toList
+
+/-- Decides the question by the comparisons the path states or denies. -/
+elab "sel_compared" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let some context ← byStated #[← instantiateMVars (← goal.getType)] | throwError "the path states no comparison of the question"
+  replaceMainGoal (← simpTarget goal context).1.toList
+
+/-- Looks up what the assumptions state: first for the question, then for the choices among the assumptions, until nothing changes. -/
+private partial def lookUp (goal : MVarId) : MetaM (Option MVarId) := goal.withContext do
+  let goal? ← match ← byStated #[← instantiateMVars (← goal.getType)] with
+    | some context => (·.1) <$> simpTarget goal context
+    | none => pure (some goal)
+  let some goal := goal? | return none
+  let [goal] ← goal.casesRec fun d => return (← instantiateMVars d.type).isAppOfArity ``And 2 && leavesChoice d.type
+    | throwError "a conjunction has one case"
+  goal.withContext do
+    let choices := (← assumptions).filter (leavesChoice ·.2)
+    let some context ← byStated (choices.map (·.2)) | return some goal
+    let (left, _) ← simpGoal goal context (simplifyTarget := false) (fvarIdsToSimp := choices.map (·.1.fvarId))
+    let some (_, goal) := left | return none
+    lookUp goal
+
+/-- Decides what the path has already asked. The path went one way at every comparison of the method, so a rule that repeats these
+    comparisons is decided by looking them up; `omega` would go through the combinations of all of them. The choices among the assumptions
+    are decided in the same way: that two references are one object says that their fields are equal, and so on along the fields. -/
+elab "sel_stated" : tactic => do
+  replaceMainGoal (← lookUp (← getMainGoal)).toList
+
+/-- `omega` without the assumptions that leave a choice. Most paths do not need them, and each one doubles the cases. Fails if there are none. -/
+elab "sel_omega_stated" : tactic => withMainContext do
+  let choices := (← assumptions).filter (leavesChoice ·.2)
+  if choices.isEmpty then throwError "no assumption leaves a choice"
+  replaceMainGoal [← (← getMainGoal).tryClearMany (choices.map (·.1.fvarId))]
+  evalTactic (← `(tactic| omega))
+
+/-- One path, first without the assumptions that leave a choice, then with what is left of them. -/
+elab "sel_omega" : tactic => withMainContext do
+  if (← assumptions).any (leavesChoice ·.2) then
+    evalTactic (← `(tactic| first
+      | sel_omega_stated
+      | (sel_or_fail sel_stated
+         all_goals first
+           | sel_omega_stated
+           | omega)))
+  else evalTactic (← `(tactic| omega))
 
 /-- Fewer comparisons than this in one goal are left to `omega` together. -/
 private def manyComparisons := 6
 
 /-- Decides the comparisons of a goal one by one, by what the path says, and removes the choices they stand in. `omega` alone would go
-    through the combinations of them. Fails if there are only a few or none can be decided. -/
+    through the combinations of them. A question that is denied is not touched: `omega` assumes it and looks for one contradiction, which is
+    faster than an answer for each comparison. Fails if there are only a few or none can be decided. -/
 elab "sel_decided" : tactic => withMainContext do
   let goal ← getMainGoal
   let target ← instantiateMVars (← goal.getType)
-  let found ← IO.mkRef (#[] : Array Lean.Expr)
-  target.forEach fun e => do
-    let compares := match e.getAppFnArgs with
-      | (``Eq, #[.const ``Int _, _, _]) | (``LE.le, #[.const ``Int _, _, _, _]) | (``LT.lt, #[.const ``Int _, _, _, _]) => true
-      | _ => false
-    if compares && !e.hasLooseBVars && (e.find? (·.isConstOf ``ite)).isNone then
-      found.modify fun all => if all.contains e then all else all.push e
-  let comparisons ← found.get
+  if target.isAppOfArity ``Not 1 then throwError "a denied question"
+  let comparisons ← comparisonsOf target
   if comparisons.size < manyComparisons then throwError "only a few comparisons"
-  let mut facts : SimpTheorems := {}
-  for law in [``ite_true, ``ite_false, ``true_and, ``and_true, ``false_and, ``and_false, ``true_or, ``or_true, ``false_or, ``or_false,
-      ``not_true_eq_false, ``not_false_eq_true, ``eq_self] do
-    facts ← facts.addConst law
+  let mut facts ← connectives
   let mut decided := 0
   for c in comparisons do
-    if let some proof := ← do match ← byOmega (mkNot c) with
-        | some no => pure (some no)
-        | none => byOmega c then
+    if let some proof ← decided? c then
       facts ← facts.add (.other (.num `decided decided)) #[] proof
       decided := decided + 1
   if decided = 0 then throwError "nothing is decided"
@@ -755,6 +884,8 @@ elab "sel_choices" : tactic => do
 
 /-- One path that `omega` alone does not decide. What `sel_ranges` simplifies can already be the whole goal, so nothing after it may ask for one. -/
 macro "sel_harder" : tactic => `(tactic| (
+  -- From here on the question is refuted, so that it counts as known.
+  try intro _
   sel_kept
   try sel_ranges at *
   all_goals first
@@ -770,9 +901,10 @@ macro "sel_harder" : tactic => `(tactic| (
 macro "sel_terms" : tactic => `(tactic| (
   sel_split
   all_goals try sel_texts
-  all_goals try sel_answers
+  all_goals try sel_or_fail sel_compared
+  all_goals try sel_or_fail sel_answered
   all_goals try sel_decided
-  all_goals try omega
+  all_goals try sel_omega
   all_goals first
     | sel_harder
     | skip))
@@ -781,11 +913,12 @@ macro "sel_terms" : tactic => `(tactic| (
 macro "sel_all_terms" : tactic => `(tactic| (
   sel_split
   all_goals try sel_texts
-  all_goals try sel_answers
+  all_goals try sel_or_fail sel_compared
+  all_goals try sel_or_fail sel_answered
   all_goals try sel_decided
   first
     | (all_goals first
-        | omega
+        | sel_omega
         | sel_harder)
     | fail "a path stays open"))
 

@@ -1,6 +1,6 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-24, published is version `1.1.0`; the release before it is `1.0.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
+As of: 2026-12-25, published is version `1.1.0`; the release before it is `1.0.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
 **`1.1.0` can prove a false rule about a struct with `[ExtendedLayout]` ([issue 122](https://github.com/simon-ai-labs/selvage/issues/122), 2026-12-24).** The fields of a struct with
@@ -10,24 +10,6 @@ not affected. Verify methods with such a struct again with a later version. **In
 refuses everything else (`SEL1101`). The proof library, the axioms and the lock are unchanged. Run on
 Linux x64 with Lean 4.37.1: the Release build with 88 of 88 rules about Selvage itself, the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`), the end-to-end test
 with that rule, and the comparison of the model with the .NET runtime. The other end-to-end tests, the acceptance scripts and the coverage were left to the CI.
-
-**`1.1.0` can prove a rule whose clause throws in C# (found with issue 114, 2026-12-24).** A clause that throws counts as violated. `1.1.0` instead takes the outcome as known in some clauses with a `Nullable<T>` or an explicit null,
-although computing it throws. Reproduced with the package from nuget.org on Linux x64 with the SDK 11.0.101; each of these eight was reported as proven, and the clause, or in the last one the precondition, was run on .NET and threw:
-
-| Rule | Method | Throws for |
-|---|---|---|
-| `(int? r) => r != 10 / x` | returns null | `x = 0` |
-| `(int? r) => r != a / b`, both `int?` and required to have a value | returns null | `b = 0` |
-| `(int? r) => r != o!.N` | returns null | `o = null` |
-| `(bool r) => r == (a < 10 / x)` with `Requires(a == null)` | returns false | `x = 0` |
-| `(int r) => r == a.GetValueOrDefault(10 / x)` with `Requires(a != null)` | returns `a!.Value` | `x = 0` |
-| `(bool r) => r == (((int?)null).Value == 0)` | returns true | every input |
-| `(bool r) => r == ((a ?? null)!.Length == 0)` | returns `string.IsNullOrEmpty(a)` | `a = null` |
-| `Requires(x == 0 && a != 10 / x)`, which no input meets | returns true | `x = 0`; the rule is about no input |
-
-What such a rule says about inputs for which its clause does not throw was not found to be wrong. Clauses without a `Nullable<T>` and without a null that they write themselves are not known to be affected. Look for rules in which a part of a clause can throw, and verify them again with a later version.
-**In no published version yet:** such a clause is refuted, and a precondition that throws admits no input. **Approved rules:** the digest of a contract changes if a clause makes a `Nullable<T>` of a quotient, checked arithmetic or a field, or
-asks for `Length` or `Value` of a null it writes itself. Such a rule has to be approved again with `selvage approve`, also if it was right.
 
 **Strings joined from two to four strings (issue 114, first part, 2026-12-25), in no published version yet:** `a + b`, `$"{a}: {b}"` and `string.Concat` with two to four strings are proven, and a clause may join strings the same way
 ([ADR-31](adr/ADR-31-joined-texts.md)). **This changes the trusted part of the proof library:** the model gives `string.Concat` a meaning; a world has two functions that say what a joined text is and which characters a text has behind the first one, about which nothing is
@@ -46,8 +28,59 @@ a write. And an attribute `System.ThreadStaticAttribute` that the assembly decla
 thread. Third, a method with an attribute `System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute` that the assembly declares itself, with another constructor than that of .NET: the runtime throws when
 such a method is called, and a rule about a caller was proven where the search did not reach the call. Assemblies with none of the three are not affected. **In no published version yet:** all three are refused (`SEL1101`).
 
+**All published versions can prove a false rule if the compiler and Selvage read `DefineConstants` or `CheckForOverflowUnderflow` differently ([issue 226](https://github.com/simon-ai-labs/selvage/issues/226),
+2026-12-25).** Look for two patterns in the project file. First, a line break or a tab next to a name in `DefineConstants`, which the compiler reports with the warning `MSB3052`: it leaves the name out, and Selvage
+defined it, so that a clause below `#if` was missing in the rule. `1.1.0` was run with the package from nuget.org; for `1.0.1` and `1.0.0` only the contract was looked at, and it has the same gap. Second,
+`CheckForOverflowUnderflow` with `on`, `yes`, `!false`, `!off` or `!no`: the compiler checks, and Selvage read the arithmetic of the contract as wrapping. This was reproduced with the unchanged code of `main` only. A build with a PDB
+stopped at the first pattern (`SEL4027`); `selvage verify --project` did not. **In no published version yet:** both values are taken as MSBuild takes them, item lists included
+([ADR-03](adr/ADR-03-release.md)). A symbol that reaches the compiler in another way is still not seen ([soundness](soundness.md)). The proof library, the axioms and the lock are unchanged. Such a rule can need a new
+approval (`SEL4004`). Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, and the unit tests (1545 of 1545 in `Selvage.Tests`, 676 of 676 in
+`Selvage.Frontend.Tests`). The end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
+**`1.1.0` and `1.0.1` can prove a false rule about a partial property ([issue 133](https://github.com/simon-ai-labs/selvage/issues/133), 2026-12-25).** Look for a clause that names a partial property whose initializer stands at
+the declaring part, while the getter in the implementing part has code of its own, as in `get => field + 1`: the clause spoke about the stored value and not about what the getter returns. Both versions were run
+with the packages from nuget.org; `1.0.0` has no rules about objects. **In no published version yet:** what the implementing part does counts, and a getter with code is refused (`SEL1002`). A partial property with an automatic
+getter is accepted also where its initializer stands at the implementing part or is missing. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build
+of the command-line tool and what it needs, the unit tests (1545 of 1545 in `Selvage.Tests`, 692 of 692 in `Selvage.Frontend.Tests`), and the end-to-end test with such properties. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
+**`1.1.0` can prove a false rule about a DLL that refers to another library with the name of a core library of .NET ([issue 142](https://github.com/simon-ai-labs/selvage/issues/142), 2026-12-25).** Look for a reference to a library
+called `mscorlib`, `netstandard`, `System.Runtime` or `System.Private.CoreLib` that is not the one of .NET. If it declares, for example, its own `System.OverflowException`, a `catch` for that class was read as one for the class
+of .NET. C# writes such code only with `extern alias`; a DLL from another compiler or from a tool that rewrites IL can contain it. Reproduced with the unchanged code of `main`. **In no published version yet:** exceptions, `object`,
+`Action`, `Func`, `IDisposable` and the bases of structs, enums and delegates count as those of .NET only with its version and key, and everything else is refused (`SEL1101`). The proof library, the axioms and the lock are unchanged. The
+tests of ILVerify were assembled again with version and key in their references; their methods are the same. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the
+unit tests (1561 of 1561 in `Selvage.Tests`, 692 of 692 in `Selvage.Frontend.Tests`), the end-to-end test with such a library, and the comparison of the model with the .NET runtime (`ProgramModelTests`). The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
+**`1.1.0` and `1.0.1` can prove a false rule that compares with `null` ([issue 134](https://github.com/simon-ai-labs/selvage/issues/134), 2026-12-25).** Look for two forms in a clause. First, `null` behind a conversion the project
+wrote itself or behind one to a type without null, as in `r == (Money)(string?)null`: it was read as `r == null`, although the conversion can make an object of it. Both versions were run with the packages from
+nuget.org; `1.0.0` has no rules about objects. Second, `==` or `!=` between a record and `null` where the record is not sealed, or where it or a base record has an `Equals` written by hand, which can say that an object equals null; this one was
+reproduced with the code of `main` only. **In no published version yet:** the first form is refused (`SEL1001`, `SEL1006` or `SEL1010`), and the second as well (`SEL1010`); `is null` says what is meant ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)). The proof
+library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1561 of 1561 in `Selvage.Tests`, 739 of 739 in
+`Selvage.Frontend.Tests`), and the end-to-end tests with these two forms. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
+**`1.1.0` can prove a false rule about a `Nullable` if an operand in the clause can throw ([issue 135](https://github.com/simon-ai-labs/selvage/issues/135), 2026-12-25).** Look for `GetValueOrDefault(x)`, for an operator on two values of which one can be missing,
+and for a value that becomes a `Nullable`, where an operand divides, computes checked or reads a field of an object that can be null. C# evaluates the operand always; the rule did so only where the result depends on it, so
+`a.GetValueOrDefault(1 / d) == r` was proven also for `d = 0`. The same holds for `.Value` and `.Length` of a chosen `null`, as in `(c ? a : null).Value`, and for an extension member that is called `GetValueOrDefault` like the one of .NET. `1.1.0` was
+run with the package from nuget.org for two of these forms and, with issue 114, for eight more rules like these, one of them with such a clause in `Spec.Requires`; it reported all eight as proven. `main` was run for all forms. Earlier versions have no `Nullable`. **In no published version yet:** such a clause does not hold where C# throws, so the rule is refuted or needs a precondition, and the
+extension member is refused (`SEL1002`, [ADR-20](adr/ADR-20-nullable-values.md)). The proof library, the axioms and the lock are unchanged. An approved rule with such a clause needs a new approval (`SEL4004`). Run on Linux x64 with the SDK 11.0.101 and
+Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1561 of 1561 in `Selvage.Tests`, 924 of 924 in `Selvage.Frontend.Tests`), which compare such clauses with compiled C#, and the end-to-end tests with
+these forms. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
+
+**Objects with several strings (issue 108, 2026-12-25), in no published version yet:** an `Equals` that compares several strings of two objects ended in `SEL3002`. With up to three pairs of strings it is proven now, also with
+numbers between and behind them; with four Lean still reaches its limit ([ADR-28](adr/ADR-28-length-and-characters.md)). **This changes the proof library**, but only how a proof is found (`Tactic.lean`): what the path already says is
+looked up, and what two references may have in common is given to `omega` only where it is needed. The model and what a rule means, the statements proven, the axioms and the lock are unchanged. `IrField.Equals` itself has
+no rule yet, because Selvage is verified with the published `1.1.0`. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build` with both conformance libraries, the Release build of the command-line tool and what it needs, the unit tests (1522 of 1522 in `Selvage.Tests`, 676 of 676 in `Selvage.Frontend.Tests`),
+the end-to-end tests of `OrdinaryRuleTests`, `ProgramRuleTests`, `HintTests`, `LoopRuleTests` and `ExceptionRuleTests`, and the acceptance of every sample (`samples/Programs` with 52 of 52 proven, `samples/Refuted` with 118 of 118 refuted).
+Checking one proof file took Lean 4 to 9 seconds for the two methods with two strings in `samples/Programs`, 22 to 25 seconds for three strings, and 25 to 29 seconds with three numbers behind them, on a machine that did other work at the same time. The other end-to-end tests and the coverage were left to the CI.
+
+**Exceptions with a text of the input (issue 109, 2026-12-25), in no published version yet:** a rule with `Spec.Throws` is proven also if the exception gets something else than literals, as in
+`Tariff.Zone ?? throw new InvalidOperationException(Tariff.Name)`. An exception on the way to the arguments comes first. A text joined with `+` has been covered since issue 114, see there; an exception made but not thrown at once and a caught exception that the code
+uses stay open, and `SEL3001` names them as possible reasons ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). **This changes the trusted part of the proof library:** `thrownBy` in `Decode.lean` gives more `throw`
+instructions a meaning, and assumption A19 holds for every argument, not only for literals. The axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build` with both conformance
+libraries, the Release build of the command-line tool and what it needs with 120 of 120 rules about Selvage itself, the unit tests (1517 of 1517 in `Selvage.Tests`, 676 of 676 in `Selvage.Frontend.Tests`), `ExceptionRuleTests`, the
+comparison of the model with the .NET runtime (`ProgramModelTests`), and the acceptance of every sample (`samples/Programs` with 50 of 50 proven, `samples/Refuted` with 116 of 116 refuted). The other end-to-end tests and the coverage were left to the CI.
 
 **Arrays (issue 112, 2026-12-25), in no published version yet:** methods that make an array of a constant length up to 256, store at constant indices and read it again are proven, also with
 `Array.Empty<T>()`. A clause can name the length and the entries at constant indices of a parameter, a field and the result ([ADR-29](adr/ADR-29-new-arrays.md)). **This changes the trusted part of the proof library:** the
@@ -389,7 +422,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 52 of 52 methods proven |
+| `samples/Programs` | 55 of 55 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
@@ -437,7 +470,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 Further points from package 2.1:
 
 - **Two separate fresh runs:** `selvage accept`; run on `samples/Starter` (twice 4 of 4, same statements). Not run as a pair for the ten pilot rules I01 to I03 and F01 to F07.
-- **Result schema 4:** `result.json` carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof`, `provenIn`. Not validated by machine against `spec/result.schema.json` from the package; in Selvage the rule identifiers are derived from the method (for example `OUTSTAND` and eight hexadecimal digits of the hash over type, name and parameters), not `I01`.
+- **Result schema 6:** `result.json` carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof`, `provenIn`. Not validated by machine against `spec/result.schema.json` from the package; in Selvage the rule identifiers are derived from the method (for example `OUTSTAND` and eight hexadecimal digits of the hash over type, name and parameters), not `I01`.
 - **Filing:** Selvage proves the seven postconditions for each of the 72 pairs of state and action. The Lean domain model with trace theorems and the refinement theorem of the earlier version were dropped together with the handwritten proofs; the induction lemma over event lists required in the package does not exist.
 - **Three unknown variants by a second person:** not carried out.
 

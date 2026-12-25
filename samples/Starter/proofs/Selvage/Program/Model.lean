@@ -176,7 +176,7 @@ inductive Instr where
   | caughtIs (type : Nat)
   /-- The end of an exception filter: with 1 the handler runs, with 0 the search for one goes on. -/
   | endfilter
-  /-- `throw new E(…)` with literals as arguments, at the offset where the first of them is pushed; see `markThrows`. -/
+  /-- `throw new E(…)`, at the offset where the literals at the end of its arguments start, or at the `newobj` if there are none; see `markThrows`. -/
   | throwNew (exn : Exn)
   | ldlen
   | ldelemI4

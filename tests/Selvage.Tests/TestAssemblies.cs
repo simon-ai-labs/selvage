@@ -70,6 +70,43 @@ internal static class TestAssemblies
         return changed;
     }
 
+    /// <summary>
+    /// The image with another reference to an assembly (ECMA-335 II.22.5) in the place of the one called <paramref name="name"/>: another version, another
+    /// public key token, or another name, which has to stand in the metadata already, for example as that of a type.
+    /// </summary>
+    public static byte[] WithReference(byte[] image, string name, string? version = null, string? key = null, string? renamed = null)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        var handle = md.AssemblyReferences.Single(r => md.StringComparer.Equals(md.GetAssemblyReference(r).Name, name));
+        var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.AssemblyRef) + (MetadataTokens.GetRowNumber(handle) - 1) * md.GetTableRowSize(TableIndex.AssemblyRef);
+        var changed = (byte[])image.Clone();
+        if (version is not null)
+        {
+            var parts = version.Split('.').Select(p => ushort.Parse(p, System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+            for (var i = 0; i < parts.Length; i++)
+            {
+                BitConverter.GetBytes(parts[i]).CopyTo(changed, row + 2 * i);
+            }
+        }
+
+        if (key is not null)
+        {
+            // One byte with the length stands in front of the token.
+            var blob = pe.PEHeaders.MetadataStartOffset + md.GetHeapMetadataOffset(HeapIndex.Blob) + md.GetHeapOffset(md.GetAssemblyReference(handle).PublicKeyOrToken);
+            Convert.FromHexString(key).CopyTo(changed, blob + 1);
+        }
+
+        if (renamed is not null)
+        {
+            var other = md.GetHeapOffset(md.TypeDefinitions.Select(t => md.GetTypeDefinition(t).Name).Single(n => md.StringComparer.Equals(n, renamed)));
+            // The heaps of these images are small: every index into them has two bytes. In front of the name are the version, the flags and the key.
+            BitConverter.GetBytes(checked((ushort)other)).CopyTo(changed, row + 14);
+        }
+
+        return changed;
+    }
+
     /// <summary>A valid PE file without .NET metadata.</summary>
     public static byte[] NativeImage()
     {

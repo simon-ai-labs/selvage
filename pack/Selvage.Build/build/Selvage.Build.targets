@@ -50,19 +50,19 @@
     symbols, language version and checked arithmetic. A second evaluation of the project would not know
     properties from the command line and could bind another contract than the one compiled.
   -->
-  <Target Name="_SelvageCaptureCompilation" DependsOnTargets="_SelvageArguments;_SelvageCollectGenerated">
+  <Target Name="_SelvageCaptureCompilation" DependsOnTargets="_SelvageArguments;_SelvageCollectGenerated;_SelvageCompilerOptions">
     <ItemGroup>
-      <_SelvageDefine Remove="@(_SelvageDefine)" />
-      <_SelvageDefine Include="$(DefineConstants)" />
       <_SelvageCaptured Remove="@(_SelvageCaptured)" />
       <_SelvageCaptured Include="project=$(MSBuildProjectFullPath)" />
       <_SelvageCaptured Include="assemblyName=$(AssemblyName)" />
       <_SelvageCaptured Include="targetPath=$(TargetPath)" />
       <_SelvageCaptured Include="langVersion=$(LangVersion)" />
-      <_SelvageCaptured Include="checked=$(CheckForOverflowUnderflow)" />
+      <_SelvageCaptured Include="checked=$(_SelvageCheckedArithmetic)" />
       <_SelvageCaptured Include="sdk=$(NETCoreSdkVersion)" />
       <_SelvageCaptured Include="interceptors=$([MSBuild]::Escape('$(InterceptorsNamespaces);$(InterceptorsPreviewNamespaces)'))" />
-      <_SelvageCaptured Include="@(_SelvageDefine->'define=%(Identity)')" />
+      <!-- The whole value on one line; the tool takes it apart as the Csc task does. An item list would split and trim it in another way.
+           Line breaks and tabs belong to the name next to them and make it invalid; the bar that replaces them here does the same. -->
+      <_SelvageCaptured Include="define=$([System.Text.RegularExpressions.Regex]::Replace('$(_SelvageDefineConstants)', '[^\S ]', '|'))" />
       <_SelvageCaptured Include="@(Compile->'compile=%(FullPath)')" />
       <_SelvageCaptured Include="@(_SelvageGenerated->'compile=%(FullPath)')" />
       <_SelvageCaptured Include="@(ReferencePath->'reference=%(FullPath)')" />

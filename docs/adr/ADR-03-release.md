@@ -46,6 +46,13 @@ evidence, for example before delivery with `--delivered`.
   The output of source generators belongs to them: the compiler of this build writes it to
   `obj/.../selvage-generated`; no generator is run a second time. As a cross-check, every method of the DLL
   that the recorded sources do not contain is an error (SEL4019).
+  The value of `DefineConstants` is handed over whole, and one function takes it apart as the
+  [Csc task](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/Core/MSBuildTask/Csc.cs#L474-L516)
+  does: at comma, semicolon and space, without trimming, and without what is no identifier. The same function
+  reads the value MSBuild returns when the tool builds the project itself. `CheckForOverflowUnderflow` counts as set for
+  every word that MSBuild takes for true, not only for `true`. Both properties can hold an item list, `@(...)`, that MSBuild
+  resolves only where a target uses the property. The target `_SelvageCompilerOptions` therefore resolves them directly after the
+  compiler run, and both readers take its two values.
 - Observations on the DLL can refute, never prove. At least one admissible input must be
   confirmed on the DLL (SEL1003).
 - Precedence of the exit codes: 4 before 2 before 3 before 0.

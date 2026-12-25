@@ -572,17 +572,18 @@ def loadAll (i : Image) : List Method → Option (List (Nat × Code))
       pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markStatics i (markLocks i c)))) }) :: cs)
     else none
 
-/-- The exception of `throw new E(…)` if the code starts with it: `n` literals have been pushed. -/
+/-- The exception of `throw new E(…)` if the code starts with it or with the last of its arguments: `n` literals have been pushed. The arguments before
+    them lie on the stack, which `Program.valid` checks; the code has read them, and what they are does not matter. -/
 def thrownBy (externals : List (Nat × External)) : Nat → List (Nat × Instr × Nat) → Option Exn
   | n, (_, .ldstr _, _) :: rest | n, (_, .ldnull, _) :: rest => thrownBy externals (n + 1) rest
   | n, (_, .call t, _) :: rest => if isText t then thrownBy externals (n + 1) rest else none
   | n, (_, .newobj t, _) :: (_, .throw, _) :: _ => match assoc externals t with
-    | some (.exception e params) => if params = n then some e else none
+    | some (.exception e params) => if n ≤ params then some e else none
     | _ => none
   | _, _ => none
 
-/-- Puts `throwNew` where a `throw new E(…)` starts. Strings and the objects of .NET are otherwise outside the model; here
-    nothing can happen between the first literal and the `throw`. -/
+/-- Puts `throwNew` where a `throw new E(…)` starts, or where its last arguments do that are literals. Strings and the objects of .NET are otherwise outside
+    the model; here nothing can happen between this place and the `throw`. -/
 def markThrows (externals : List (Nat × External)) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
   | [] => []
   | (o, i, n) :: rest => (match thrownBy externals 0 ((o, i, n) :: rest) with

@@ -99,7 +99,7 @@ namespace Selvage.Frontend.Binding
                 case IBinaryOperation binary:
                     return OfBinary(binary);
 
-                case ICoalesceOperation { ValueConversion: { IsUserDefined: false } } choice when ContractBinder.OptionalValue(choice.Value.Type) != null && ContractBinder.MapType(choice.Type) != null:
+                case ICoalesceOperation choice when ContractBinder.OptionalValue(choice.Value.Type) != null && ContractBinder.MapType(choice.Type) != null:
                     return Optional(choice.Value) is not { } first || Translate(choice.WhenNull) is not { } second ? null
                         : first.Value.Type == second.Type ? IrExpr.Cond(second.Type, first.IsNull, second, first.Value)
                         : Refuse(op);
@@ -148,10 +148,11 @@ namespace Selvage.Frontend.Binding
                 return Compare(call.Arguments[0].Value, call.Arguments[1].Value, false);
             }
 
-            if (call.TargetMethod.Name == "GetValueOrDefault" && ContractBinder.OptionalValue(call.Instance?.Type) is { } content)
+            if (IsOptional(call.TargetMethod, "GetValueOrDefault"))
             {
+                var content = ContractBinder.OptionalValue(call.TargetMethod.ContainingType)!;
                 return Optional(call.Instance!) is not { } maybe || (call.Arguments.Length == 0 ? Zero(content) : Translate(call.Arguments[0].Value)) is not { } otherwise
-                    ? null : Evaluated(otherwise, IrExpr.Cond(maybe.Value.Type, maybe.IsNull, otherwise, maybe.Value));
+                    ? null : IrExpr.Cond(maybe.Value.Type, Evaluated(otherwise, maybe.IsNull), otherwise, maybe.Value);
             }
 
             return base.Translate(call);
@@ -161,7 +162,7 @@ namespace Selvage.Frontend.Binding
         {
             if (IsLength(property.Property))
             {
-                return Text(property.Instance!) is { } ruler ? OfNoNull(ruler.IsNull, ruler.Length) : null;
+                return Text(property.Instance!) is { } ruler ? Existing(property.Instance!, ruler.IsNull, ruler.Length) : null;
             }
 
             if (property.Property is { Name: "Length", ContainingType.SpecialType: SpecialType.System_Array })
@@ -169,9 +170,10 @@ namespace Selvage.Frontend.Binding
                 return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(IrObservation.Value(counted, IrType.Int32)) : null;
             }
 
-            if (property.Property.Name is "HasValue" or "Value" && ContractBinder.OptionalValue(property.Instance?.Type) != null)
+            if (IsOptional(property.Property, "HasValue") || IsOptional(property.Property, "Value"))
             {
-                return Optional(property.Instance!) is not { } known ? null : property.Property.Name == "Value" ? OfNoNull(known.IsNull, known.Value) : Not(known.IsNull);
+                return Optional(property.Instance!) is not { } known ? null
+                    : property.Property.Name == "Value" ? Existing(property.Instance!, known.IsNull, known.Value) : Not(known.IsNull);
             }
 
             return ContractBinder.IsBigInteger(property.Property.ContainingType) || property.ConstantValue.HasValue ? base.Translate(property) : OfPlace(property);
@@ -187,9 +189,16 @@ namespace Selvage.Frontend.Binding
                 return EqualTexts(left, right) is not { } texts ? null : isUnequal ? Not(texts) : texts;
             }
 
-            if (binary.OperatorMethod is { } comparison)
+            if (IsRecordWithNull(binary) && !AsksForNull(binary))
             {
-                return IsRecordComparison(comparison) && (IsNull(left) || IsNull(right)) ? Compare(left, right, isUnequal) : base.Translate(binary);
+                _report(Diagnostic.Create(SelDiagnostics.OverloadedOperator, binary.Syntax.GetLocation(), _rule, binary.OperatorMethod!.Name,
+                    "; the record is not sealed, or it or a base record has an Equals written by hand, which can say that an object equals null. 'is null' asks whether the object is there"));
+                return null;
+            }
+
+            if (binary.OperatorMethod != null)
+            {
+                return IsRecordWithNull(binary) ? Compare(left, right, isUnequal) : base.Translate(binary);
             }
 
             if (binary.IsLifted && ContractBinder.MapType(binary.Type) != null && !IsNull(left) && !IsNull(right))
@@ -230,7 +239,10 @@ namespace Selvage.Frontend.Binding
 
         /* Nullable (ADR-20) */
 
-        /// <summary>A <c>Nullable</c> in a clause: whether it is null, and its value, which exists only if it is not.</summary>
+        /// <summary>
+        /// A <c>Nullable</c> in a clause: whether it is null, and its value, which exists only if it is not. The first is an error wherever C# throws
+        /// while it computes the <c>Nullable</c>; whoever does not ask for the value relies on it.
+        /// </summary>
         private readonly struct OptionalExpr
         {
             public OptionalExpr(IrExpr isNull, IrExpr value)
@@ -242,42 +254,45 @@ namespace Selvage.Frontend.Binding
             public IrExpr Value { get; }
         }
 
+        /// <summary>Whether this is the member of <c>Nullable</c> itself. A member of an extension block has the same receiver, can have the same name, and is code of the user.</summary>
+        internal static bool IsOptional(ISymbol member, string name) => member.Name == name && ContractBinder.OptionalValue(member.ContainingType) != null;
+
         private static IrExpr Not(IrExpr condition) => IrExpr.Unary(IrOp.Not, IrType.Bool, false, condition);
 
         private static IrExpr Zero(ITypeSymbol type) => ContractBinder.MapType(type) is { } scalar && scalar != IrType.Bool ? IrExpr.Const(scalar, "0") : IrExpr.Bool(false);
 
-        /* What C# evaluates and what throws there has no value here, also where the outcome does not depend on it. */
+        /// <summary>The condition, and an error wherever the operand is one: C# evaluates the operand, also where the condition does not need it.</summary>
+        private IrExpr Evaluated(IrExpr operand, IrExpr condition)
+            => CanFail(operand) ? IrExpr.Binary(IrOp.And, IrType.Bool, false, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, operand, operand), condition) : condition;
 
-        /// <summary><c>false</c>, but only if the expression has a value.</summary>
-        private static IrExpr NotNull(IrExpr value) => Not(IrExpr.Binary(IrOp.Eq, IrType.Bool, false, value, value));
+        /// <summary>Whether the expression can be an error. The clauses where it cannot keep their contract as it is.</summary>
+        private bool CanFail(IrExpr e) => e.Kind == IrKind.Param ? _observations[e.Index].Places.Any(CanFail) : Throws(e) || e.Children.Any(CanFail);
 
-        /// <summary>The result, but only if the other expression has a value too.</summary>
-        private IrExpr Evaluated(IrExpr also, IrExpr result) => CanFail(also) ? IrExpr.Cond(result.Type, NotNull(also), result, result) : result;
+        /// <summary>A place behind a reference that can be null. <c>this</c> and a struct never are.</summary>
+        private bool CanFail(IrPlace place)
+            => place.Fields.Count > (place.Root == 0 && _target.IsInstance || _method.Parameters.Any(p => Argument(p) == place.Root && ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)) ? 1 : 0);
 
-        /// <summary>Whether the expression can be without a value: a division, checked arithmetic, or a place behind a reference.</summary>
-        private bool CanFail(IrExpr e) => e.Kind == IrKind.Param ? _observations[e.Index].Text != null || _observations[e.Index].Places.Any(p => p.Fields.Count > 0)
-            : e.Checked || e.Op is IrOp.Div or IrOp.Rem || e.Children.Any(CanFail);
+        /// <summary>Whether the operator itself can be an error: checked arithmetic, and a division unless the divisor is a constant that fits every dividend.</summary>
+        private static bool Throws(IrExpr e) => e.Checked || e.Op is IrOp.Div or IrOp.Rem && !(e.Children[1] is { Kind: IrKind.Const, Value: not ("0" or "-1") });
 
-        /// <summary>Whether arithmetic on two <c>Nullable</c> gives none. C# evaluates both sides, and with two values the operation (<paramref name="throwing"/>) as well.</summary>
-        private IrExpr NoValue(IrExpr left, IrExpr right, IrExpr? throwing)
+        /// <summary>
+        /// What C# reads of a <c>Nullable</c> or a string only if it is not null, and an error if it is. A place that is null gives that error itself;
+        /// the constant null has nothing to read, so the quotient by zero stands for it.
+        /// </summary>
+        private static IrExpr Existing(IOperation op, IrExpr isNull, IrExpr value)
         {
-            var none = CanFail(right) ? IrExpr.Cond(IrType.Bool, left, Evaluated(right, IrExpr.Bool(true)), right) : IrExpr.Binary(IrOp.Or, IrType.Bool, false, left, right);
-            return throwing is null ? none : IrExpr.Cond(IrType.Bool, none, IrExpr.Bool(true), NotNull(throwing));
-        }
-
-        /// <summary>What a member of a value says, which throws for null. A place that is null has none anyway; only a <c>null</c> the clause itself writes needs the test.</summary>
-        private static IrExpr OfNoNull(IrExpr isNull, IrExpr value)
-        {
-            static bool SaysNull(IrExpr e) => e is { Kind: IrKind.Const, Value: "true" } || e.Children.Any(SaysNull);
-            var error = IrExpr.Binary(IrOp.Div, IrType.Int32, false, IrExpr.Int32(1), IrExpr.Int32(0));
-            var missing = value.Type switch
+            if (!NamesNull(op))
             {
-                IrType.Int32 => error,
-                IrType.Bool => IrExpr.Binary(IrOp.Eq, IrType.Bool, false, error, error),
-                _ => IrExpr.Binary(IrOp.Div, value.Type, false, IrExpr.Const(value.Type, "1"), IrExpr.Const(value.Type, "0")),
-            };
-            return SaysNull(isNull) ? IrExpr.Cond(value.Type, isNull, missing, value) : value;
+                return value;
+            }
+
+            var number = value.Type == IrType.Bool ? IrType.Int32 : value.Type;
+            var missing = IrExpr.Binary(IrOp.Div, number, false, IrExpr.Const(number, "0"), IrExpr.Const(number, "0"));
+            return IrExpr.Cond(value.Type, isNull, value.Type == IrType.Bool ? IrExpr.Binary(IrOp.Eq, IrType.Bool, false, missing, missing) : missing, value);
         }
+
+        /// <summary>Whether the constant null is one of the operands the value comes from; the condition of a conditional is none.</summary>
+        private static bool NamesNull(IOperation op) => IsNull(op) || op.ChildOperations.Skip(op is IConditionalOperation ? 1 : 0).Any(NamesNull);
 
         private IrExpr? Refuse(IOperation op)
         {
@@ -299,7 +314,7 @@ namespace Selvage.Frontend.Binding
                 case IConversionOperation { OperatorMethod: null } conversion:
                     var from = ContractBinder.OptionalValue(conversion.Operand.Type);
                     var inner = from != null ? Optional(conversion.Operand)
-                        : Translate(conversion.Operand) is { } content ? new OptionalExpr(CanFail(content) ? NotNull(content) : IrExpr.Bool(false), content) : (OptionalExpr?)null;
+                        : Translate(conversion.Operand) is { } content ? new OptionalExpr(Evaluated(content, IrExpr.Bool(false)), content) : (OptionalExpr?)null;
                     if (inner is not { } known)
                     {
                         return null;
@@ -317,8 +332,13 @@ namespace Selvage.Frontend.Binding
                     return Translate(choice.Condition) is { } condition && Optional(choice.WhenTrue) is { } first && Optional(no) is { } second ? Either(condition, first, second) : null;
 
                 case IBinaryOperation { OperatorMethod: null, IsLifted: true } binary when OperatorOf(binary, value) is { } arithmetic && value.SpecialType != SpecialType.System_Boolean:
-                    return Optional(binary.LeftOperand) is { } left && Optional(binary.RightOperand) is { } right && Combine(binary, arithmetic, left.Value, right.Value) is { } sum
-                        ? new OptionalExpr(NoValue(left.IsNull, right.IsNull, arithmetic is IrOp.Div or IrOp.Rem || binary.IsChecked ? sum : null), sum) : null;
+                    if (Optional(binary.LeftOperand) is not { } left || Optional(binary.RightOperand) is not { } right || Combine(binary, arithmetic, left.Value, right.Value) is not { } sum)
+                    {
+                        return null;
+                    }
+
+                    var missing = Evaluated(right.IsNull, IrExpr.Binary(IrOp.Or, IrType.Bool, false, left.IsNull, right.IsNull));
+                    return new OptionalExpr(Throws(sum) ? IrExpr.Binary(IrOp.Or, IrType.Bool, false, missing, Evaluated(sum, IrExpr.Bool(false))) : missing, sum);
 
                 default:
                     return PlaceOf(op) is { } place ? new OptionalExpr(Observe(IrObservation.IsNull(place)),
@@ -378,7 +398,8 @@ namespace Selvage.Frontend.Binding
                 case IConditionalOperation { WhenFalse: { } no } choice:
                     return Translate(choice.Condition) is { } condition && Text(choice.WhenTrue) is { } first && Text(no) is { } second ? Either(condition, first, second) : null;
 
-                case ICoalesceOperation { ValueConversion: { IsUserDefined: false } } choice:
+                // Another type on the left becomes a string by a user-defined conversion, which stands nowhere in the clause.
+                case ICoalesceOperation choice when ContractBinder.IsText(choice.Value.Type):
                     return Text(choice.Value) is { } value && Text(choice.WhenNull) is { } otherwise ? Either(value.IsNull, otherwise, value) : null;
 
                 default:
@@ -431,7 +452,7 @@ namespace Selvage.Frontend.Binding
             {
                 var number = Observe(IrObservation.Joined(text, false));
                 var length = Observe(IrObservation.Joined(text, true));
-                return new TextExpr(NotNull(length), number, length);
+                return new TextExpr(Evaluated(length, IrExpr.Bool(false)), number, length);
             }
 
             var single = At(text.Place);
@@ -496,7 +517,7 @@ namespace Selvage.Frontend.Binding
                 case IConditionalOperation { WhenFalse: { } no } choice:
                     return Translate(choice.Condition) is { } condition && Join(choice.WhenTrue) is { } first && Join(no) is { } second ? new JoinedExpr(condition, first, second) : null;
 
-                case ICoalesceOperation { ValueConversion: { IsUserDefined: false } } choice:
+                case ICoalesceOperation choice when ContractBinder.IsText(choice.Value.Type):
                     return Text(choice.Value) is { } value && Join(choice.WhenNull) is { } otherwise && Join(choice.Value) is { } kept ? new JoinedExpr(value.IsNull, otherwise, kept) : null;
 
                 default:
@@ -600,7 +621,10 @@ namespace Selvage.Frontend.Binding
                 : value.Type == IrType.UInt32 && target == IrType.UInt64 ? IrExpr.WidenUn(value) : null;
         }
 
-        /// <summary>A comparison of two <c>Nullable</c>: equal are two without a value and two with the same; every order is false without a value.</summary>
+        /// <summary>
+        /// A comparison of two <c>Nullable</c>: equal are two without a value and two with the same; every order is false without a value, but only
+        /// after C# has evaluated both sides.
+        /// </summary>
         private IrExpr? Lifted(IBinaryOperation binary)
         {
             if (OperatorOf(binary, binary.LeftOperand.Type) is not { } op || !BindingDecisions.IsComparison(op))
@@ -639,16 +663,41 @@ namespace Selvage.Frontend.Binding
             return value;
         }
 
-        /// <summary>
-        /// The <c>==</c> or <c>!=</c> that the compiler writes for a record. Compared with null it is the test of the reference;
-        /// between two objects it compares the content, which is not part of the language.
-        /// </summary>
-        private static bool IsRecordComparison(IMethodSymbol comparison)
-            => comparison.IsImplicitlyDeclared && comparison.ContainingType is { IsRecord: true } record
-                && record.GetMembers("Equals").OfType<IMethodSymbol>().All(m => m.IsImplicitlyDeclared);
+        /// <summary>The <c>==</c> or <c>!=</c> that the compiler writes for a record, with null. Between two objects it compares the content, which is not part of the language.</summary>
+        private static bool IsRecordWithNull(IBinaryOperation binary)
+            => binary.OperatorMethod is { IsImplicitlyDeclared: true, ContainingType: { IsRecord: true } } && (IsNull(binary.LeftOperand) || IsNull(binary.RightOperand));
 
+        /// <summary>
+        /// Whether such a comparison is the test of the reference. The operator asks the virtual <c>Equals</c> of the object, and one written by hand
+        /// can say that an object equals null. It can stand in a base record, whose <c>Equals</c> the one of the compiler asks first, or in a derived
+        /// record, also in one of another assembly.
+        /// </summary>
+        internal static bool AsksForNull(IBinaryOperation binary)
+        {
+            if (!IsRecordWithNull(binary) || !binary.OperatorMethod!.ContainingType.IsSealed)
+            {
+                return false;
+            }
+
+            for (var record = binary.OperatorMethod.ContainingType; record is { IsRecord: true }; record = record.BaseType)
+            {
+                if (record.GetMembers("Equals").Any(m => !m.IsImplicitlyDeclared))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// The constant null, also behind conversions of the language that leave it null. A user-defined conversion can make anything of null,
+        /// and one to a type without null throws.
+        /// </summary>
         private static bool IsNull(IOperation op)
-            => ContractBinder.Unwrap(op) is var value && (value is IConversionOperation conversion ? conversion.OperatorMethod is null && IsNull(conversion.Operand) : value.ConstantValue is { HasValue: true, Value: null });
+            => ContractBinder.Unwrap(op) is var value && (value is IConversionOperation conversion
+                ? conversion is { OperatorMethod: null, Type: { IsReferenceType: true } or { OriginalDefinition: { SpecialType: SpecialType.System_Nullable_T } } } && IsNull(conversion.Operand)
+                : value.ConstantValue is { HasValue: true, Value: null });
 
         private static bool IsReference(IOperation op) => ContractBinder.MapType(op.Type) is null && op.Type?.TypeKind != TypeKind.Dynamic;
 
@@ -861,7 +910,11 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            switch (property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax())
+            // A clause names the declaring half of a partial property, whose accessors have no code; what the getter does stands in the
+            // implementing half. The property of a constructed type does not know its halves.
+            var declared = property.OriginalDefinition;
+            var written = declared.PartialImplementationPart ?? declared;
+            switch (written.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax())
             {
                 case PropertyDeclarationSyntax { ExpressionBody: { } arrow }:
                     return Named(property, arrow.Expression);
@@ -871,9 +924,11 @@ namespace Selvage.Frontend.Binding
                     return Named(property, getter.ExpressionBody?.Expression
                         ?? (getter.Body!.Statements.Count == 1 && getter.Body.Statements[0] is ReturnStatementSyntax { Expression: { } returned } ? returned : null));
 
-                // A property of a primary constructor of a record is declared by the parameter itself.
+                // A property of a primary constructor of a record is declared by the parameter itself. The one hidden field of a partial
+                // property belongs to the half with the initializer, and without one to the implementing half.
                 default:
-                    return property.ContainingType.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(f => SymbolEqualityComparer.Default.Equals(f.AssociatedSymbol, property));
+                    return property.ContainingType.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(f => f.AssociatedSymbol?.OriginalDefinition is { } owner
+                        && (SymbolEqualityComparer.Default.Equals(owner, declared) || SymbolEqualityComparer.Default.Equals(owner, written)));
             }
         }
 

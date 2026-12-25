@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{25\,Dec\,2026, revision 20}
+\docdate{25\,Dec\,2026, revision 23}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -58,7 +58,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-This document describes the current state, which is ahead of the published version \code{1.1.0}. New after it are a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, exception filters, strings that are joined from two to four strings in the code and in a rule (\repodoc{adr/ADR-31-joined-texts.md}), small new arrays and clauses about the length and the entries of an array, and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. Corrected after it are three errors: \code{1.1.0} can report a false rule as proven if the method uses a struct with \code{[ExtendedLayout]}, or if the assembly writes a field with a cached lambda through \code{UnsafeAccessor} or declares a \code{ThreadStaticAttribute} or an \code{UnmanagedCallersOnlyAttribute} of its own; and it can report some rules as proven whose clause throws in C\# instead of being true. Still open is a fourth one: a method that uses a type the runtime cannot load (all four in \repodoc{status.md}). Selvage has no \term{review by an outside party}. The document states what is
+This document describes the current state, which is ahead of the published version \code{1.1.0}. New after it are a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, objects compared by several strings, exception filters, small new arrays and clauses about the length and the entries of an array, exceptions that get a text of the input, strings that are joined from two to four strings in the code and in a rule (\repodoc{adr/ADR-31-joined-texts.md}), and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. \code{1.1.0} can also report a false rule as proven in some cases. \repodoc{status.md} names each one with the pattern to look for, and says which are corrected after it and which are still open. Selvage has no \term{review by an outside party}. The document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
@@ -434,7 +434,7 @@ the build exactly like a refuted one.
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (52), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+(six), \code{samples/Programs} (55), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -519,7 +519,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 
 \subsection{Result file}
 
-\code{result.json} has schema 4. Per rule it carries, among others:
+\code{result.json} has schema 6. Per rule it carries, among others:
 
 \begin{labstable}{P{44mm}L}
   \labsheadrow\thc{Member} & \thc{Content}\\

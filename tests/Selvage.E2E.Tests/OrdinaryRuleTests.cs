@@ -54,6 +54,182 @@ public sealed class OrdinaryRuleTests
         StringAssert.Contains(refuted.All, "error SEL2001: Method set_Limit is refuted.");
     }
 
+    /// <summary>What a partial property reads stands in its implementing half; <c>get;</c> of the declaring half says nothing about it.</summary>
+    [TestMethod]
+    public async Task PartialPropertyIsReadWhereItsGetterStands()
+    {
+        static string Box(string name, string declaring, string implementing) => $$"""
+            public sealed partial class {{name}}
+            {
+                private int _x;
+                public int Raw() => _x;
+                public partial int X {{declaring}}
+                public partial int X {{implementing}}
+                [Verify]
+                public void Set{{name}}(int v)
+                {
+                    Spec.Ensures(() => X == v);
+                    X = v;
+                }
+            }
+
+            """;
+
+        // After Set(5) the first X is 6 and the second one 7.
+        var wrong = Fixture.Create("Partial", Class(Box("Plus", "{ get; set; } = 0;", "{ get => field + 1; set => field = value; }") + Box("Constant", "{ get; set; } = 0;", "{ get => 7; set => field = value; }")));
+        var refused = await wrong.RunAsync("verify", wrong.NewOut(), "--format", "msbuild");
+        Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+        var lines = await File.ReadAllLinesAsync(wrong.SourcePath);
+        var clauses = lines.Index().Where(l => l.Item.Contains("X == v", StringComparison.Ordinal)).Select(l => $"{wrong.SourcePath}({l.Index + 1},{l.Item.IndexOf('X', StringComparison.Ordinal) + 1}): error SEL1002").ToArray();
+        Assert.HasCount(2, clauses);
+        foreach (var clause in clauses)
+        {
+            StringAssert.Contains(refused.All, clause);
+        }
+
+        var correct = Box("Declared", "{ get; set; } = 0;", "{ get; set => field = value; }") + Box("Implemented", "{ get; set; }", "{ get; set => field = value; }") + Box("Named", "{ get; set; }", "{ get => _x; set => _x = value; }");
+        var (proven, _) = await VerifyAsync(correct);
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+
+        // The getter names another field than the setter writes: the rule is read, and it is false.
+        var (refuted, results) = await VerifyAsync(correct.Replace("set => field = value;", "set => field = value + 1;", StringComparison.Ordinal) + Box("Other", "{ get; set; } = 0;", "{ get => _x; set => field = value; }"));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        CollectionAssert.AreEquivalent(new[] { "SetDeclared", "SetImplemented", "SetOther" }, results.Where(r => r.Value.Status == ResultStatus.Refuted).Select(r => r.Key).ToArray(), refuted.ToString());
+        Assert.AreEqual(ResultStatus.Proven, results["SetNamed"].Status);
+    }
+
+    /// <summary>A user-defined conversion of null can return an object, so a clause with one is refused and never read as null.</summary>
+    [TestMethod]
+    public async Task UserDefinedConversionOfNullIsNotReadAsNull()
+    {
+        const string Correct = """
+            public sealed class Money
+            {
+                public static implicit operator Money(string? s) => new Money();
+            }
+            [Verify]
+            public static Money? F(Money? m)
+            {
+                Spec.Ensures((Money? r) => r == null);
+
+                return null;
+            }
+            """;
+
+        // F returns null, and the right side is a new Money: the DLL evaluates this clause to false.
+        var wrong = Fixture.Create("Converted", Class(Correct.Replace("r == null", "r == (Money)(string?)null", StringComparison.Ordinal)));
+        var refused = await wrong.RunAsync("verify", wrong.NewOut(), "--format", "msbuild");
+        Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+        var (line, text) = (await File.ReadAllLinesAsync(wrong.SourcePath)).Index().Single(l => l.Item.Contains("Spec.Ensures", StringComparison.Ordinal));
+        StringAssert.Contains(refused.All, $"{wrong.SourcePath}({line + 1},{text.IndexOf("(Money)(string?)null", StringComparison.Ordinal) + 1}): error SEL1001");
+
+        var (proven, results) = await VerifyAsync(Correct);
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        Assert.AreEqual(ResultStatus.Proven, results["F"].Status);
+
+        var (refuted, _) = await VerifyAsync(Correct.Replace("return null;", "return m;", StringComparison.Ordinal));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+    }
+
+    /// <summary>The == of a record asks the Equals of the object, and one written by hand can say that an object equals null: such a clause is refused and never read as is null.</summary>
+    [TestMethod]
+    public async Task RecordIsComparedWithNullOnlyWhereTheCompilerWroteEveryEquals()
+    {
+        const string Records = """
+            public record Metal { public int Grams; }
+            public sealed record Gold : Metal { public bool Equals(Gold? o) => true; public override int GetHashCode() => 0; }
+            public record Paper { public virtual bool Equals(Paper? o) => true; public override int GetHashCode() => 0; }
+            public sealed record Note : Paper;
+            public sealed record Coin : Metal;
+
+            """;
+        const string Derived = "[Verify] public static bool Derived(Metal? a) { Spec.Ensures((bool r) => r == (a == null)); return a is null; }\n";
+        const string Based = "[Verify] public static bool Based(Note? a) { Spec.Ensures((bool r) => r == (a == null)); return a is null; }\n";
+        const string Plain = "[Verify] public static bool Plain(Coin? a) { Spec.Ensures((bool r) => r == (a == null)); return a is null; }\n";
+
+        // For new Gold() and new Note() C# says a == null, and the methods return false.
+        var wrong = Fixture.Create("Records", Class(Records + Derived + Based + Plain));
+        var refused = await wrong.RunAsync("verify", wrong.NewOut(), "--format", "msbuild");
+        Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+        var lines = await File.ReadAllLinesAsync(wrong.SourcePath);
+        foreach (var (method, reported) in new[] { ("Derived", true), ("Based", true), ("Plain", false) })
+        {
+            var (line, text) = lines.Index().Single(l => l.Item.Contains($" {method}(", StringComparison.Ordinal));
+            var place = $"{wrong.SourcePath}({line + 1},{text.IndexOf("a == null", StringComparison.Ordinal) + 1}): error SEL1010";
+            Assert.AreEqual(reported, refused.All.Contains(place, StringComparison.Ordinal), method + refused);
+        }
+
+        var correct = Records + (Derived + Based).Replace("a == null", "a is null", StringComparison.Ordinal) + Plain;
+        var (proven, results) = await VerifyAsync(correct);
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        Assert.HasCount(3, results);
+        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Proven), proven.ToString());
+
+        var (refuted, _) = await VerifyAsync(Records + Plain.Replace("return a is null;", "return a is not null;", StringComparison.Ordinal));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+    }
+
+    /// <summary>
+    /// C# evaluates an argument and both sides of an operator before it asks whether a Nullable has a value (issue 135), and reads nothing from null. Each method does what its
+    /// clause says, but for one input C# has no answer to the clause: the rule is false until the precondition excludes it.
+    /// </summary>
+    [TestMethod]
+    public async Task OperandThatCSharpEvaluatesCountsAlsoWhereItIsNotNeeded()
+    {
+        static string Rules(string divisor, string box, string sum, string chosen) => $$"""
+            public sealed class Box { public int B; }
+            [Verify] public static int Argument(int? a, int d) { Spec.Requires(a.HasValue{{divisor}}); Spec.Ensures((int r) => a.GetValueOrDefault(1 / d) == r); return a!.Value; }
+            [Verify] public static int Field(int? a, Box? b) { Spec.Requires(a != null{{box}}); Spec.Ensures((int r) => a.GetValueOrDefault(b!.B) == r); return a!.Value; }
+            [Verify] public static bool Equal(int? a, int d) { Spec.Requires(a == null{{divisor}}); Spec.Ensures((bool r) => (a == 1 / d) == r); return false; }
+            [Verify] public static bool Less(int? a, int d) { Spec.Requires(a == null{{divisor}}); Spec.Ensures((bool r) => (a < 1 / d) == r); return false; }
+            [Verify] public static bool LessField(int? a, Box? b) { Spec.Requires(a == null{{box}}); Spec.Ensures((bool r) => (a < b!.B) == r); return false; }
+            [Verify] public static bool Sum(int? a, int d) { Spec.Requires(true{{divisor}}); Spec.Ensures((bool r) => (a + 1 / d).HasValue == r); return a.HasValue; }
+            [Verify] public static bool CheckedSum(int? a) { Spec.Requires(true{{sum}}); Spec.Ensures((bool r) => checked(a + 1).HasValue == r); return a.HasValue; }
+            [Verify] public static int NoValue(int? a, bool c) { Spec.Requires(a != null{{chosen}}); Spec.Ensures((int r) => (c ? a : null)!.Value == r); return c ? a!.Value : 0; }
+            [Verify] public static int NoText(string? a, bool c) { Spec.Requires(a != null{{chosen}}); Spec.Ensures((int r) => (c ? a : null)!.Length == r); return c ? a!.Length : 0; }
+            """;
+
+        var (refuted, wrong) = await VerifyAsync(Rules("", "", "", ""));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        Assert.HasCount(9, wrong);
+        Assert.IsTrue(wrong.Values.All(r => r.Status == ResultStatus.Refuted), refuted.ToString());
+        foreach (var (method, input) in new[]
+        {
+            ("Argument", "a = 0, d = 0"), ("Field", "a = 0, b = null"), ("Equal", "a = null, d = 0"), ("Less", "a = null, d = 0"), ("LessField", "a = null, b = null"),
+            ("CheckedSum", "a = 2147483647"),
+        })
+        {
+            StringAssert.Contains(refuted.All, $"error SEL2001: Method {method} is refuted. Input ({input})");
+        }
+
+        var (proven, results) = await VerifyAsync(Rules(" && d != 0", " && b != null", " && (a == null || a < int.MaxValue)", " && c"));
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        Assert.HasCount(9, results);
+        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Proven), proven.ToString());
+    }
+
+    /// <summary>A member of an extension block can be called like the one of Nullable and does something else: the clause is refused where it calls it.</summary>
+    [TestMethod]
+    public async Task ExtensionMemberNamedLikeOneOfNullableIsACall()
+    {
+        const string Extension = "\npublic static class Ext { extension(int? x) { public int GetValueOrDefault(int a, int b) => 78; public int GetValueOrDefault(long d) => 79; } }\n";
+        const string Rule = "[Verify] public static int F(int? a) { Spec.Requires(a != null); Spec.Ensures((int r) => a.GetValueOrDefault(5) == r); return a!.Value; }";
+
+        // For a = 3 the method returns 3, and the clauses compare it with 78 and 79.
+        foreach (var call in new[] { "a.GetValueOrDefault(5, 6)", "a.GetValueOrDefault(5L)" })
+        {
+            var wrong = Fixture.Create("Extended", Class(Rule.Replace("a.GetValueOrDefault(5)", call, StringComparison.Ordinal)) + Extension);
+            var refused = await wrong.RunAsync("verify", wrong.NewOut(), "--format", "msbuild");
+            Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+            var (line, text) = (await File.ReadAllLinesAsync(wrong.SourcePath)).Index().Single(l => l.Item.Contains("Spec.Ensures", StringComparison.Ordinal));
+            StringAssert.Contains(refused.All, $"{wrong.SourcePath}({line + 1},{text.IndexOf(call, StringComparison.Ordinal) + 1}): error SEL1002");
+        }
+
+        var correct = Fixture.Create("Extended", Class(Rule) + Extension);
+        var proven = await correct.RunAsync("verify", correct.NewOut(), "--format", "msbuild");
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+    }
+
     /// <summary>Static members of a struct (ADR-23): with the struct as parameter and result, and getters, which have no input at all.</summary>
     [TestMethod]
     public async Task StaticMembersOfAStructAreProvenAndWrongOnesAreRefuted()
@@ -133,6 +309,45 @@ public sealed class OrdinaryRuleTests
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
         Assert.AreEqual(ResultStatus.Proven, results["Computes"].Status);
+    }
+
+    /// <summary>
+    /// Every text that is read may be the same object as an earlier one. The rule repeats the comparisons of the method, in the other order here, and asks
+    /// for more than the first difference.
+    /// </summary>
+    [TestMethod]
+    public async Task ObjectsWithSeveralStringsAreComparedAndAForgottenOneIsRefuted()
+    {
+        const string Correct = """
+            public sealed class Place
+            {
+                public string? Street { get; private set; }
+                public int Number { get; private set; }
+                public string? Town { get; private set; }
+                public string? Country { get; private set; }
+
+                [Verify] public bool Equals(Place? other)
+                {
+                    Spec.Ensures((bool r) => r == (other != null && other.Country == Country && other.Town == Town && Number == other.Number && other.Street == Street));
+                    return other != null && Street == other.Street && Number == other.Number && Country == other.Country && Town == other.Town;
+                }
+
+                [Verify] public bool Differs(Place? other)
+                {
+                    Spec.Ensures((bool r) => r == (other == null || Street != other.Street || Town != other.Town));
+                    if (ReferenceEquals(this, other)) return false;
+                    return other is null || Street != other.Street || Town != other.Town;
+                }
+            }
+            """;
+        var (proven, results) = await VerifyAsync(Correct);
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Equals", "Differs" }, results.Keys.ToArray());
+
+        var (refuted, _) = await VerifyAsync(Correct.Replace(" && Town == other.Town;", ";", StringComparison.Ordinal).Replace("|| Town != other.Town;", "|| Town == other.Town;", StringComparison.Ordinal));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        StringAssert.Contains(refuted.All, "error SEL2001: Method Equals is refuted.");
+        StringAssert.Contains(refuted.All, "error SEL2001: Method Differs is refuted.");
     }
 
     [TestMethod]

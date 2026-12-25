@@ -44,7 +44,6 @@ public sealed class SelfVerificationTests
         ["SourcePath.And/2"] = MakesAnArray,
         ["SourcePath.Or/2"] = MakesAnArray,
         ["ObjectTranslator.Not/1"] = MakesAnArray,
-        ["ObjectTranslator.NotNull/1"] = MakesAnArray,
         ["ObjectTranslator.Either/3"] = MakesAnArray,
         ["IrField.Equals/1"] = "compares strings; the proof becomes too large for the prover",
         ["IrTarget.get_Returns/0"] = "throws where there is no value; the proof stays open",

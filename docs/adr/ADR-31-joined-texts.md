@@ -21,11 +21,10 @@ would have to reason about sequences. But most rules only name the text they exp
 6. **A clause may join strings too:** `+`, interpolation whose holes are strings without alignment and format, and `string.Concat`, over parameters, fields, the result, `Spec.Old`, constants, `a ?? b` and conditionals. It reads the text with the same function in Lean as the code.
    Because the steps matter, the frontend names them as the C# compiler does: nested `+` and interpolation become one row from the left, neighbouring constants become one, and constants that are null or empty are left out; if one part is left, it is `a ?? ""`.
    The arguments of a `string.Concat` that stands alone stay as they are written. A clause may have more than four parts.
-7. **A clause that throws in C# is violated.** A joined text is never null, but `r != o.Name + "x"` still throws for a null `o`, whatever `r` is. The question whether a joined text is null therefore reads the text. The same holds since this change for a `Nullable` that a
-   clause makes of a quotient, checked arithmetic or a field, for both sides of an operator on two of them, for the argument of `GetValueOrDefault`, and for `Value` and `Length` of a `null` the clause itself writes; before, such a clause could be proven although it throws. An operator
-   or a conversion that the user has written is refused (`SEL1001`), also with `null` as its operand.
+7. **A clause that throws in C# is violated.** A joined text is never null, but `r != o.Name + "x"` still throws for a null `o`, whatever `r` is. The question whether a joined text is null therefore reads the text, as for a `Nullable` ([ADR-20](ADR-20-nullable-values.md)).
+   An operator or a conversion that the user has written is refused (`SEL1001`), also with `null` as its operand.
 8. **Null and empty parts are no paths.** A join is one term of the symbolic run. `sel_joins` takes the cases of an empty part only where the proof needs them. What would hold if two strings were the same object is dropped there, unless the path says that they are.
-9. **Before a `throw` nothing changes.** A join that only makes the message of an exception does not ask for a description of strings.
+9. **The message of an exception may be joined.** For a rule with `Spec.Throws` a join before a `throw` asks the extractor to describe strings, as a literal in front of another argument does ([ADR-12](ADR-12-exceptions-and-loops.md)). Without `Spec.Throws` the path has to be excluded anyway.
 10. **An assembly with a type `System.String` of its own is refused** (`SEL1101`). The class that stands for a string has this name in the contract and in the inputs of the search, and the two could not be told apart there.
 
 ### That a precondition can be met
@@ -43,7 +42,6 @@ If the search finds no input that meets the precondition, the rule ends in `SEL1
   a struct of .NET that is changed in place ([issue 248](https://github.com/simon-ai-labs/selvage/issues/248)). Interpolation from five parts on is what issue 114 leaves out. An alignment, a format, `string.Join`, `Substring`, `Replace` and `StringBuilder` stay outside.
 - What depends on how texts are made of characters stays open: the two ways to join one text, `a + b == a + c` with the conclusion `b == c`, and any character of a joined text but the first. A literal is a text like any other here: that `"sys" + "."` is `"sys."` is not known.
 - A choice inside a clause is moved out of the join. Where a choice in the code contains a join of its own and is not its first part, the steps differ and the rule stays open.
-- An exception whose message is joined is not followed by `Spec.Throws`; its arguments have to be literals ([ADR-12](ADR-12-exceptions-and-loops.md)).
 
 ## How it is checked
 
