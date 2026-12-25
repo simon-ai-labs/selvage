@@ -24,7 +24,13 @@ addresses, so every method with an `int?` was `SEL1009` or `SEL1101` ([issue 78]
    gives a `Nullable` a shape of its own on the stack, so that a comparison, a branch or a cast on the reference makes the method invalid. A contract has no
    way to ask for it either: `a == b` compares the values.
 5. **Clauses read as in C#:** `a == null`, `a is null`, `a.HasValue`, `a.Value`, `a.GetValueOrDefault(...)`, `a ?? 5`, comparisons and arithmetic on two
-   `Nullable` or a `Nullable` and a value, also for fields and the result. `a.Value` without a value makes the clause fail, like an overflow.
+   `Nullable` or a `Nullable` and a value, also for fields and the result. `a.Value` without a value makes the clause fail, like an overflow, also for the value of the constant `null`.
+   Only the members of `Nullable<T>` itself count: one of an extension block that is called `GetValueOrDefault` as well is code of the user and refused like every call (`SEL1002`).
+6. **A clause fails wherever C# throws while it evaluates it.** C# evaluates the argument of `GetValueOrDefault`, a value that becomes a `Nullable`, and both sides of a
+   comparison or an operator before it asks whether a value is there. So `a.GetValueOrDefault(1 / d)`, `a < 1 / d` and `(a + 1 / d).HasValue` fail for `d == 0`, whatever `a` is, and
+   `checked(a + 1).HasValue` fails for the largest `a`. The contract asks for such an operand with `x == x`, which is true or an error. It does so only where the operand can be an
+   error: checked arithmetic, a division unless the divisor is a constant other than 0 and -1, or a place behind a reference that can be null. The right side of `a ?? 1 / d` is
+   evaluated only if `a` has no value, as in C#. Version 1.1.0 did not ask for these operands ([issue 135](https://github.com/simon-ai-labs/selvage/issues/135)).
 
 ## Limits
 
@@ -34,6 +40,9 @@ addresses, so every method with an `int?` was `SEL1009` or `SEL1101` ([issue 78]
 - Structs of the assembly are described in [ADR-23](ADR-23-structs.md); all others stay outside.
 
 ## How it is checked
+
+`ConditionOnNullableMeansWhatCSharpSays` compares the contract of a condition with the compiled condition, for every comparison and every arithmetic operator, checked and unchecked, with the smallest
+and the largest value, 0 and no value: both give the same truth value, or C# throws and the contract is an error. `OrdinaryRuleTests` has false rules about such operands refuted by the real prover, and the same with the missing precondition proven.
 
 The soundness proof of the execution covers the new instructions like all others. That the described methods do what .NET does is an assumption (A21).
 `ProgramModelTests` runs methods with `Nullable` in the model and on the .NET runtime, compiled with and without optimization, and compares every

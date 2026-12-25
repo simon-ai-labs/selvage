@@ -148,10 +148,11 @@ namespace Selvage.Frontend.Binding
                 return Compare(call.Arguments[0].Value, call.Arguments[1].Value, false);
             }
 
-            if (call.TargetMethod.Name == "GetValueOrDefault" && ContractBinder.OptionalValue(call.Instance?.Type) is { } content)
+            if (IsOptional(call.TargetMethod, "GetValueOrDefault"))
             {
+                var content = ContractBinder.OptionalValue(call.TargetMethod.ContainingType)!;
                 return Optional(call.Instance!) is not { } maybe || (call.Arguments.Length == 0 ? Zero(content) : Translate(call.Arguments[0].Value)) is not { } otherwise
-                    ? null : IrExpr.Cond(maybe.Value.Type, maybe.IsNull, otherwise, maybe.Value);
+                    ? null : IrExpr.Cond(maybe.Value.Type, Evaluated(otherwise, maybe.IsNull), otherwise, maybe.Value);
             }
 
             return base.Translate(call);
@@ -161,7 +162,7 @@ namespace Selvage.Frontend.Binding
         {
             if (IsLength(property.Property))
             {
-                return Text(property.Instance!) is { } ruler ? ruler.Length : null;
+                return Text(property.Instance!) is { } ruler ? Existing(property.Instance!, ruler.IsNull, ruler.Length) : null;
             }
 
             if (property.Property is { Name: "Length", ContainingType.SpecialType: SpecialType.System_Array })
@@ -169,9 +170,10 @@ namespace Selvage.Frontend.Binding
                 return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(IrObservation.Value(counted, IrType.Int32)) : null;
             }
 
-            if (property.Property.Name is "HasValue" or "Value" && ContractBinder.OptionalValue(property.Instance?.Type) != null)
+            if (IsOptional(property.Property, "HasValue") || IsOptional(property.Property, "Value"))
             {
-                return Optional(property.Instance!) is not { } known ? null : property.Property.Name == "Value" ? known.Value : Not(known.IsNull);
+                return Optional(property.Instance!) is not { } known ? null
+                    : property.Property.Name == "Value" ? Existing(property.Instance!, known.IsNull, known.Value) : Not(known.IsNull);
             }
 
             return ContractBinder.IsBigInteger(property.Property.ContainingType) || property.ConstantValue.HasValue ? base.Translate(property) : OfPlace(property);
@@ -237,7 +239,10 @@ namespace Selvage.Frontend.Binding
 
         /* Nullable (ADR-20) */
 
-        /// <summary>A <c>Nullable</c> in a clause: whether it is null, and its value, which exists only if it is not.</summary>
+        /// <summary>
+        /// A <c>Nullable</c> in a clause: whether it is null, and its value, which exists only if it is not. The first is an error wherever C# throws
+        /// while it computes the <c>Nullable</c>; whoever does not ask for the value relies on it.
+        /// </summary>
         private readonly struct OptionalExpr
         {
             public OptionalExpr(IrExpr isNull, IrExpr value)
@@ -249,9 +254,45 @@ namespace Selvage.Frontend.Binding
             public IrExpr Value { get; }
         }
 
+        /// <summary>Whether this is the member of <c>Nullable</c> itself. A member of an extension block has the same receiver, can have the same name, and is code of the user.</summary>
+        internal static bool IsOptional(ISymbol member, string name) => member.Name == name && ContractBinder.OptionalValue(member.ContainingType) != null;
+
         private static IrExpr Not(IrExpr condition) => IrExpr.Unary(IrOp.Not, IrType.Bool, false, condition);
 
         private static IrExpr Zero(ITypeSymbol type) => ContractBinder.MapType(type) is { } scalar && scalar != IrType.Bool ? IrExpr.Const(scalar, "0") : IrExpr.Bool(false);
+
+        /// <summary>The condition, and an error wherever the operand is one: C# evaluates the operand, also where the condition does not need it.</summary>
+        private IrExpr Evaluated(IrExpr operand, IrExpr condition)
+            => CanFail(operand) ? IrExpr.Binary(IrOp.And, IrType.Bool, false, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, operand, operand), condition) : condition;
+
+        /// <summary>Whether the expression can be an error. The clauses where it cannot keep their contract as it is.</summary>
+        private bool CanFail(IrExpr e) => e.Kind == IrKind.Param ? _observations[e.Index].Places.Any(CanFail) : Throws(e) || e.Children.Any(CanFail);
+
+        /// <summary>A place behind a reference that can be null. <c>this</c> and a struct never are.</summary>
+        private bool CanFail(IrPlace place)
+            => place.Fields.Count > (place.Root == 0 && _target.IsInstance || _method.Parameters.Any(p => Argument(p) == place.Root && ContractBinder.IsStruct(p.Type, _method.ContainingAssembly)) ? 1 : 0);
+
+        /// <summary>Whether the operator itself can be an error: checked arithmetic, and a division unless the divisor is a constant that fits every dividend.</summary>
+        private static bool Throws(IrExpr e) => e.Checked || e.Op is IrOp.Div or IrOp.Rem && !(e.Children[1] is { Kind: IrKind.Const, Value: not ("0" or "-1") });
+
+        /// <summary>
+        /// What C# reads of a <c>Nullable</c> or a string only if it is not null, and an error if it is. A place that is null gives that error itself;
+        /// the constant null has nothing to read, so the quotient by zero stands for it.
+        /// </summary>
+        private static IrExpr Existing(IOperation op, IrExpr isNull, IrExpr value)
+        {
+            if (!NamesNull(op))
+            {
+                return value;
+            }
+
+            var number = value.Type == IrType.Bool ? IrType.Int32 : value.Type;
+            var missing = IrExpr.Binary(IrOp.Div, number, false, IrExpr.Const(number, "0"), IrExpr.Const(number, "0"));
+            return IrExpr.Cond(value.Type, isNull, value.Type == IrType.Bool ? IrExpr.Binary(IrOp.Eq, IrType.Bool, false, missing, missing) : missing, value);
+        }
+
+        /// <summary>Whether the constant null is one of the operands the value comes from; the condition of a conditional is none.</summary>
+        private static bool NamesNull(IOperation op) => IsNull(op) || op.ChildOperations.Skip(op is IConditionalOperation ? 1 : 0).Any(NamesNull);
 
         private IrExpr? Refuse(IOperation op)
         {
@@ -273,7 +314,7 @@ namespace Selvage.Frontend.Binding
                 case IConversionOperation { OperatorMethod: null } conversion:
                     var from = ContractBinder.OptionalValue(conversion.Operand.Type);
                     var inner = from != null ? Optional(conversion.Operand)
-                        : Translate(conversion.Operand) is { } content ? new OptionalExpr(IrExpr.Bool(false), content) : (OptionalExpr?)null;
+                        : Translate(conversion.Operand) is { } content ? new OptionalExpr(Evaluated(content, IrExpr.Bool(false)), content) : (OptionalExpr?)null;
                     if (inner is not { } known)
                     {
                         return null;
@@ -291,8 +332,13 @@ namespace Selvage.Frontend.Binding
                     return Translate(choice.Condition) is { } condition && Optional(choice.WhenTrue) is { } first && Optional(no) is { } second ? Either(condition, first, second) : null;
 
                 case IBinaryOperation { OperatorMethod: null, IsLifted: true } binary when OperatorOf(binary, value) is { } arithmetic && value.SpecialType != SpecialType.System_Boolean:
-                    return Optional(binary.LeftOperand) is { } left && Optional(binary.RightOperand) is { } right && Combine(binary, arithmetic, left.Value, right.Value) is { } sum
-                        ? new OptionalExpr(IrExpr.Binary(IrOp.Or, IrType.Bool, false, left.IsNull, right.IsNull), sum) : null;
+                    if (Optional(binary.LeftOperand) is not { } left || Optional(binary.RightOperand) is not { } right || Combine(binary, arithmetic, left.Value, right.Value) is not { } sum)
+                    {
+                        return null;
+                    }
+
+                    var missing = Evaluated(right.IsNull, IrExpr.Binary(IrOp.Or, IrType.Bool, false, left.IsNull, right.IsNull));
+                    return new OptionalExpr(Throws(sum) ? IrExpr.Binary(IrOp.Or, IrType.Bool, false, missing, Evaluated(sum, IrExpr.Bool(false))) : missing, sum);
 
                 default:
                     return PlaceOf(op) is { } place ? new OptionalExpr(Observe(IrObservation.IsNull(place)),
@@ -388,7 +434,10 @@ namespace Selvage.Frontend.Binding
                 : value.Type == IrType.UInt32 && target == IrType.UInt64 ? IrExpr.WidenUn(value) : null;
         }
 
-        /// <summary>A comparison of two <c>Nullable</c>: equal are two without a value and two with the same; every order is false without a value.</summary>
+        /// <summary>
+        /// A comparison of two <c>Nullable</c>: equal are two without a value and two with the same; every order is false without a value, but only
+        /// after C# has evaluated both sides.
+        /// </summary>
         private IrExpr? Lifted(IBinaryOperation binary)
         {
             if (OperatorOf(binary, binary.LeftOperand.Type) is not { } op || !BindingDecisions.IsComparison(op))
@@ -401,7 +450,7 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            var otherwise = op == IrOp.Eq ? right.IsNull : op == IrOp.Ne ? Not(right.IsNull) : IrExpr.Bool(false);
+            var otherwise = op == IrOp.Eq ? right.IsNull : op == IrOp.Ne ? Not(right.IsNull) : Evaluated(right.IsNull, IrExpr.Bool(false));
             return IrExpr.Cond(IrType.Bool, left.IsNull, otherwise, IrExpr.Cond(IrType.Bool, right.IsNull, IrExpr.Bool(op == IrOp.Ne), values));
         }
 

@@ -80,7 +80,9 @@ counterexample search.
   is an error; without `checked` it wraps around in the type.
 - `div` rounds towards zero and `rem` has the sign of the dividend, as in C#. The divisor 0 is an error, and so is the smallest
   number of a signed type by -1; neither depends on `checked`.
-- `and`, `or` and `cond` evaluate with short-circuiting as in C#.
+- `and`, `or` and `cond` evaluate with short-circuiting as in C#. Where C# evaluates an operand that the result does not need,
+  as the argument of `GetValueOrDefault` or a side of a comparison of two `Nullable<T>`, the contract asks for it with `eq` of the operand and
+  itself, which is `true` or an error. It does so only for an operand that can be an error.
 - `Obligation`: for all arguments for which `requires` evaluates to `true`, the method returns
   successfully, and `ensures` evaluates to `true` for the result. If `ensures` evaluates to
   an error, the rule counts as violated for this input.

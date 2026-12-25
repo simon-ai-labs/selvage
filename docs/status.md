@@ -46,6 +46,14 @@ reproduced with the code of `main` only. **In no published version yet:** the fi
 library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1561 of 1561 in `Selvage.Tests`, 739 of 739 in
 `Selvage.Frontend.Tests`), and the end-to-end tests with these two forms. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
+**`1.1.0` can prove a false rule about a `Nullable` if an operand in the clause can throw ([issue 135](https://github.com/simon-ai-labs/selvage/issues/135), 2026-12-25).** Look for `GetValueOrDefault(x)`, for an operator on two values of which one can be missing,
+and for a value that becomes a `Nullable`, where an operand divides, computes checked or reads a field of an object that can be null. C# evaluates the operand always; the rule did so only where the result depends on it, so
+`a.GetValueOrDefault(1 / d) == r` was proven also for `d = 0`. The same holds for `.Value` and `.Length` of a chosen `null`, as in `(c ? a : null).Value`, and for an extension member that is called `GetValueOrDefault` like the one of .NET. `1.1.0` was
+run with the package from nuget.org for two of these forms, `main` for all. Earlier versions have no `Nullable`. **In no published version yet:** such a clause does not hold where C# throws, so the rule is refuted or needs a precondition, and the
+extension member is refused (`SEL1002`, [ADR-20](adr/ADR-20-nullable-values.md)). The proof library, the axioms and the lock are unchanged. An approved rule with such a clause needs a new approval (`SEL4004`). Run on Linux x64 with the SDK 11.0.101 and
+Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1561 of 1561 in `Selvage.Tests`, 924 of 924 in `Selvage.Frontend.Tests`), which compare such clauses with compiled C#, and the end-to-end tests with
+these forms. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 
