@@ -8,8 +8,8 @@ public static class HelpText
 
           selvage setup     [--lock <file>] [--archive <lean.zip>]
                               Installs the pinned Lean for this user if it is missing; --archive takes a file fetched beforehand.
-          selvage init      --proofs <directory> --name <Assembly> [--lock <file>] [--library <directory>]
-                              Creates the Lean package of a project and builds the Selvage library.
+          selvage init      --proofs <directory> [--name <Assembly>] [--lock <file>] [--library <directory>]
+                              Creates the Lean package of a project and builds the Selvage library. No proof depends on the name.
           selvage doctor    [--lock <file>] [--lake <path>] [--proofs <directory>]
           selvage inspect   <assembly.dll> [--method <signature>]
           selvage bind      --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] [--out <contract.ir.json>]

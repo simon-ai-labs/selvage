@@ -343,6 +343,9 @@ public sealed class InitTests
     [TestMethod]
     [DataRow("Selvage.Evidence")]
     [DataRow("selvage")]
+    [DataRow("Lean.Tools", DisplayName = "a library of Lean that ours imports")]
+    [DataRow("Init", DisplayName = "the library every file of Lean imports")]
+    [DataRow("Std", DisplayName = "the standard library of Lean")]
     public async Task InitNamesTheLibraryOnceForAnAssemblyWithTheNameOfTheLibrary(string name)
     {
         var proofs = Path.Combine(E2E.NewDirectory("init-own-name"), "proofs");
@@ -388,6 +391,41 @@ public sealed class InitTests
         Assert.IsFalse(File.ReadAllText(Path.Combine(proofs, "lake-manifest.json")).Contains("leancil", StringComparison.Ordinal));
     }
 
+    /// <summary>The lakefiles that 1.1.0 and 1.0.1 wrote for such an assembly. Lake cannot build the library of this version with them.</summary>
+    [TestMethod]
+    [DataRow("Lean.Tools", "Lean", "# The name is the same for every project: only then can they share the compiled library.\nname = \"selvage_proofs\"", DisplayName = "1.1.0, a library that ours imports")]
+    [DataRow("Std", "Std", "name = \"std_proofs\"", DisplayName = "1.0.1, a library that ours imports")]
+    [DataRow("Selvage.Evidence", "Selvage", "name = \"selvage_proofs\"", DisplayName = "1.0.1, the name of our own library")]
+    public async Task InitRenewsALakefileWithWhichTheLibraryCannotBeBuilt(string name, string root, string named)
+    {
+        var proofs = E2E.NewDirectory("init-cannot-build");
+        var lakefile = Path.Combine(proofs, "lakefile.toml");
+        var written = $"""
+            # Lean package of the evidence for {name}. Created by 'selvage init'.
+            {named}
+            version = "0.1.0"
+            defaultTargets = ["Selvage"]
+
+            # Contract semantics, CIL model and tactics. Do not change; comes from the Selvage SDK.
+            [[lean_lib]]
+            name = "Selvage"
+
+            # Proofs about the methods of {name}: {root}/<Method>.lean, theorem {root}.<Method>.obligation.
+            # They are built only by the verification.
+            [[lean_lib]]
+            name = "{root}"
+            defaultFacets = []
+
+            """.ReplaceLineEndings("\n");
+        File.WriteAllText(lakefile, written);
+
+        var renewed = await Cli.RunAsync("init", "--proofs", proofs, "--name", name, "--lock", E2E.LockPath, "--library", E2E.NewLibrary());
+
+        Assert.AreEqual(0, renewed.ExitCode, renewed.ToString());
+        StringAssert.Contains(renewed.Out, "lakefile.toml");
+        Assert.HasCount(2, File.ReadAllText(lakefile).Split("[[lean_lib]]"));
+    }
+
     [TestMethod]
     public async Task InitFailsWhenLakeCannotBuildThePackage()
     {
@@ -402,19 +440,35 @@ public sealed class InitTests
         Assert.IsTrue(File.Exists(Path.Combine(proofs, "Selvage.lean")));
     }
 
+    /// <summary>An assembly can have a name outside the ASCII form that a catalog admits. No proof needs a library of that name, and nothing of the name gets into the lakefile.</summary>
     [TestMethod]
+    [DataRow(null, DisplayName = "no name")]
     [DataRow("", DisplayName = "empty")]
     [DataRow("1Ledger", DisplayName = "starts with a digit")]
     [DataRow("Ledger-Core", DisplayName = "contains a hyphen")]
-    public async Task InitRejectsANameThatIsNoLeanLibraryName(string name)
+    [DataRow("Größe", DisplayName = "a letter outside ASCII")]
+    [DataRow("A\"\n[[lean_lib]]\nname = \"B", DisplayName = "text that would be read as part of the lakefile")]
+    public async Task InitWorksForEveryNameOfAnAssembly(string? name)
     {
         var proofs = Path.Combine(E2E.NewDirectory("init-name"), "proofs");
+        string[] named = name is null ? [] : ["--name", name];
 
-        var run = await Cli.RunAsync("init", "--proofs", proofs, "--name", name, "--lock", E2E.LockPath, "--library", E2E.NewLibrary());
+        var run = await Cli.RunAsync(["init", "--proofs", proofs, "--lock", E2E.LockPath, "--library", E2E.NewLibrary(), .. named]);
 
-        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
-        StringAssert.Contains(run.Error, $"'{name}'");
-        Assert.IsFalse(Directory.Exists(proofs));
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual("""
+            # Lean package of the evidence. Created by 'selvage init'.
+            # The name is the same for every project: only then can they share the compiled library.
+            name = "selvage_proofs"
+            version = "0.1.0"
+            defaultTargets = ["Selvage"]
+
+            # Contract semantics, CIL model and tactics. Do not change; comes from the Selvage SDK.
+            [[lean_lib]]
+            name = "Selvage"
+
+
+            """.ReplaceLineEndings("\n"), File.ReadAllText(Path.Combine(proofs, "lakefile.toml")));
     }
 
     [TestMethod]
@@ -424,11 +478,10 @@ public sealed class InitTests
 
         var noLibrary = await Cli.RunAsync("init", "--proofs", proofs, "--name", "Ledger", "--lock", E2E.LockPath);
         var emptyLibrary = await Cli.RunAsync("init", "--proofs", proofs, "--name", "Ledger", "--lock", E2E.LockPath, "--library", E2E.NewDirectory("no-library"));
-        var noName = await Cli.RunAsync("init", "--proofs", proofs, "--lock", E2E.LockPath);
         var noProofs = await Cli.RunAsync("init", "--name", "Ledger", "--lock", E2E.LockPath);
         var unknownOption = await Cli.RunAsync("init", "--proofs", proofs, "--name", "Ledger", "--lock", E2E.LockPath, "--bogus", "1");
 
-        foreach (var run in new[] { noLibrary, emptyLibrary, noName, noProofs, unknownOption })
+        foreach (var run in new[] { noLibrary, emptyLibrary, noProofs, unknownOption })
         {
             Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
         }
@@ -436,7 +489,6 @@ public sealed class InitTests
         StringAssert.Contains(noLibrary.Error, "--library");
         StringAssert.Contains(noLibrary.Error, ProofWorkspace.DefaultLibrary);
         StringAssert.Contains(emptyLibrary.Error, "--library");
-        StringAssert.Contains(noName.Error, "--name");
         StringAssert.Contains(noProofs.Error, "--proofs");
         StringAssert.Contains(unknownOption.Error, "--bogus");
         Assert.IsFalse(Directory.Exists(proofs));

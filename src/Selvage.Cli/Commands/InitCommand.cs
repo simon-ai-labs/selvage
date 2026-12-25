@@ -7,7 +7,7 @@ public static class InitCommand
     {
         var lockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory);
         var proofs = Path.GetFullPath(a.Required(OptionNames.Proofs));
-        var name = a.Required(OptionNames.Name);
+        var name = a.Single(OptionNames.Name) ?? "";
         var library = a.Single(OptionNames.Library) ?? ProofWorkspace.DefaultLibrary;
         a.RejectUnused();
 

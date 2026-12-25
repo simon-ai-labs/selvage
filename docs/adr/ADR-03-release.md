@@ -16,6 +16,9 @@ evidence, for example before delivery with `--delivered`.
   decides nothing; only a required set that is empty as a whole is an error.
 - Every piece of evidence must match the catalog version, contract version, contract hash,
   required type, proof lemma, DLL hash, profile, toolchain state and proof tree.
+- `proof.module` and `proof.theorem` of a rule derived from the source are names for the reader, `<Assembly>.<Method>.obligation`. C# and MSBuild allow names outside
+  the plain ASCII form that a catalog admits, for example `my-app` or `Größe`; such a rule names the theorem that is generated for it, `SelvageGenerated.<rule ID>.required`.
+  Characters are not replaced, because two methods could then get one name. Which theorem has to be proven follows from the rule ID alone, for every rule (next item).
 - The decision generates the proof file of every rule anew from the bound contract and the delivered
   bytes. The theorem in the original report and the digest of the proof file in the evidence must be
   exactly these (SEL4012); what the evidence says about itself is no expected value.
