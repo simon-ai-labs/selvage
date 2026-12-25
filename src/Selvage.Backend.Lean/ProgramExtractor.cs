@@ -127,6 +127,9 @@ public static partial class ProgramExtractor
         private readonly Queue<int> pending = [];
         private ILookup<int, (List<IlInstruction> Code, int At)>? uses;
 
+        /// <summary>The types of the assembly that the runtime loads for the program, besides those that <see cref="Types"/> knows.</summary>
+        private readonly HashSet<TypeDefinitionHandle> reached = [];
+
         private ProgramTypes Types => kinds.Types;
 
         public IReadOnlyCollection<string> ForeignEnums => kinds.ForeignEnums;
@@ -175,6 +178,13 @@ public static partial class ProgramExtractor
                 }
 
                 Dispatch();
+            }
+
+            // It loads a type with all its fields and methods, also with those the program does not use.
+            var types = Enumerable.Range(1, Types.Count).Select(Types.TokenOf).Where(t => t != 0).Select(t => (TypeDefinitionHandle)MetadataTokens.EntityHandle(t));
+            if (UnknownRow(md, reached.Concat(types).ToList()) is { } row)
+            {
+                RequireKnown(row.Flags, row.Name);
             }
 
             foreach (var (token, indices) in reads)
@@ -304,6 +314,12 @@ public static partial class ProgramExtractor
             if (definition.GetGenericParameters().Count > 0 || signature.Header.CallingConvention != SignatureCallingConvention.Default || !CilExtractor.RunsOnlyItsIl(md, definition))
             {
                 throw new Refused($"{name} is generic, synchronized or has another special form; that is outside the profile.");
+            }
+
+            RequireKnown(MetadataFlags.UnknownOfMethod((int)definition.Attributes), name);
+            if (isAbstract && (definition.RelativeVirtualAddress != 0 || token == entry || (definition.Attributes & MethodAttributes.Virtual) == 0))
+            {
+                throw new Refused($"{name} is abstract, but has a body or cannot be overridden; that is not valid code.");
             }
 
             // A row of its own class counts for every use, also for call, ldftn and a sealed class, for which Dispatch asks nothing.
@@ -577,6 +593,7 @@ public static partial class ProgramExtractor
             var handle = MetadataTokens.EntityHandle(token);
             if (handle.Kind == HandleKind.TypeDefinition)
             {
+                reached.Add((TypeDefinitionHandle)handle);
                 return [];
             }
 
@@ -655,6 +672,9 @@ public static partial class ProgramExtractor
                 var owner = definition.GetDeclaringType();
                 if (kinds.IsDelegate(owner))
                 {
+                    reached.Add(owner);
+                    RequireKnown(UnknownOfDelegate(owner), kinds.NameOf(owner));
+                    RequireKnown(MetadataFlags.UnknownOfMethod((int)definition.Attributes), Name(token));
                     if (md.GetTypeDefinition(owner).GetGenericParameters().Count > 0)
                     {
                         throw new Refused($"{from} uses {Name(token)}; a generic delegate type of the assembly is outside the profile.");
@@ -1130,6 +1150,15 @@ public static partial class ProgramExtractor
 
         /* Classes */
 
+        /// <summary>Refuses a row of the metadata with a flag the model does not know. The tables in the proof file have no place for one, so nothing there would show it.</summary>
+        private static void RequireKnown(int unknown, string name)
+        {
+            if (unknown != 0)
+            {
+                throw new Refused($"{name} has metadata flags the model does not know (0x{unknown.ToString("X", CultureInfo.InvariantCulture)}); that is outside the profile.");
+            }
+        }
+
         private bool IsClass(TypeDefinitionHandle type) => !kinds.IsValueType(type) && (md.GetTypeDefinition(type).Attributes & TypeAttributes.Interface) == 0;
 
         /// <summary>
@@ -1138,6 +1167,7 @@ public static partial class ProgramExtractor
         /// </summary>
         private ProgramClass Place(TypeDefinitionHandle handle)
         {
+            reached.Add(handle);
             var type = md.GetTypeDefinition(handle);
             var name = kinds.NameOf(handle);
             if (type.GetGenericParameters().Count > 0)
@@ -1145,6 +1175,7 @@ public static partial class ProgramExtractor
                 throw new Refused($"{name} has type parameters; generic types are outside the profile.");
             }
 
+            RequireKnown(CilExtractor.UnknownOfPlace(type), name);
             RefuseInitializer(type, name);
             return new ProgramClass(MetadataTokens.GetToken(handle), [], true, name);
         }
@@ -1180,6 +1211,7 @@ public static partial class ProgramExtractor
             }
 
             var handle = (TypeDefinitionHandle)MetadataTokens.EntityHandle(token);
+            reached.Add(handle);
             var bases = new List<int>();
             for (var at = handle; ;)
             {
@@ -1196,6 +1228,7 @@ public static partial class ProgramExtractor
                     throw new Refused($"The fields of {name} have an explicit or extended layout; that is outside the profile.");
                 }
 
+                RequireKnown(MetadataFlags.UnknownOfType((int)type.Attributes), name);
                 RefuseInitializer(type, name);
                 bases.Add(MetadataTokens.GetToken(at));
                 if (type.BaseType.Kind != HandleKind.TypeDefinition)
@@ -1334,7 +1367,8 @@ public static partial class ProgramExtractor
                 target = same.Count > 0 ? MetadataTokens.GetToken(same[0].Handle) : target;
             }
 
-            return target;
+            return (md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(target)).Attributes & MethodAttributes.Abstract) == 0 ? target
+                : throw new Refused($"{type.Name} can have objects, but {Name(target)} is abstract and has no override there; that is not valid code.");
         }
 
         private string Declared(EntityHandle method) => method.Kind == HandleKind.MethodDefinition
@@ -1363,6 +1397,7 @@ public static partial class ProgramExtractor
                 throw new Refused($"{from} uses the static field {kinds.NameOf(definition.GetDeclaringType())}::{md.GetString(definition.Name)} as a field of an object; that is outside the profile.");
             }
 
+            RequireKnown(MetadataFlags.UnknownOfField((int)definition.Attributes), $"{kinds.NameOf(definition.GetDeclaringType())}::{md.GetString(definition.Name)}");
             var owner = MetadataTokens.GetToken(definition.GetDeclaringType());
             // A struct in a field changes through the address of the field; the model has no such place.
             var kind = definition.DecodeSignature(kinds, []);
@@ -1427,12 +1462,15 @@ public static partial class ProgramExtractor
             var owner = field.GetDeclaringType();
             var type = md.GetTypeDefinition(owner);
             var name = $"{kinds.NameOf(owner)}::{md.GetString(field.Name)}";
+            reached.Add(owner);
             // The runtime does not run such a method.
             if (MetadataFlags.IsInstanceField((int)field.Attributes))
             {
                 throw new Refused($"{from} uses {name}, a field of an object, as a static field; that is not valid code.");
             }
 
+            RequireKnown(CilExtractor.UnknownOfPlace(type), kinds.NameOf(owner));
+            RequireKnown(UnknownOfStatic(field), name);
             if (Describe(token, field, type, name) is not { } reason)
             {
                 return;
@@ -1510,15 +1548,23 @@ public static partial class ProgramExtractor
             };
         }
 
+        /// <summary>The flags of a delegate type the model does not know. <c>Abstract</c> is one: the runtime makes no delegate of such a type.</summary>
+        private int UnknownOfDelegate(TypeDefinitionHandle type)
+        {
+            var attributes = md.GetTypeDefinition(type).Attributes;
+            return MetadataFlags.UnknownOfType((int)attributes) | (int)(attributes & TypeAttributes.Abstract);
+        }
+
         /// <summary>The static field of the type in which its static constructor puts a new object of the type, if that is all it does.</summary>
         private int? Instance(MethodDefinitionHandle initializer, TypeDefinitionHandle owner)
         {
-            if (Body(initializer) is not [{ Op: ILOpCode.Newobj } create, { Op: ILOpCode.Stsfld } store, { Op: ILOpCode.Ret }]
+            // The runtime runs both only if they are marked as constructors.
+            if (Straight(initializer)?.Code is not [{ Op: ILOpCode.Newobj } create, { Op: ILOpCode.Stsfld } store, { Op: ILOpCode.Ret }]
                 || Entity(create.Operand) is not { Kind: HandleKind.MethodDefinition } constructor
                 || md.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType() != owner
-                || Body((MethodDefinitionHandle)constructor) is not [{ Op: ILOpCode.Ldarg_0 }, { Op: ILOpCode.Call } call, { Op: ILOpCode.Ret }]
+                || Straight((MethodDefinitionHandle)constructor)?.Code is not [{ Op: ILOpCode.Ldarg_0 }, { Op: ILOpCode.Call } call, { Op: ILOpCode.Ret }]
                 || Entity(call.Operand) is not { Kind: HandleKind.MemberReference } parent
-                || !IsObjectConstructor((MemberReferenceHandle)parent))
+                || !IsObjectConstructor((MemberReferenceHandle)parent) || (md.GetTypeDefinition(owner).Attributes & TypeAttributes.Abstract) != 0)
             {
                 return null;
             }
@@ -1635,8 +1681,10 @@ public static partial class ProgramExtractor
             }
 
             // An enum is the integer behind it: the type of its one instance field (ECMA-335 II.14.3).
+            // The field is marked for the runtime (II.23.1.5); with any other flag the model does not know, nothing is known about the value.
             return BaseName(handle) == "System.Enum"
-                ? type.GetFields().Select(reader.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) == 0).ToList() is [var value] ? value.DecodeSignature(this, []) : ProgramKind.Other
+                ? MetadataFlags.UnknownOfType((int)type.Attributes) == 0 && type.GetFields().Select(reader.GetFieldDefinition).Where(f => MetadataFlags.IsInstanceField((int)f.Attributes)).ToList() is [var value]
+                    && MetadataFlags.UnknownOfField((int)(value.Attributes & ~FieldAttributes.RTSpecialName)) == 0 ? value.DecodeSignature(this, []) : ProgramKind.Other
                 : IsStruct(MetadataTokens.GetToken(handle)) ? ProgramKind.Of(MetadataTokens.GetToken(handle)) : ProgramKind.Other;
         }
 

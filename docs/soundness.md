@@ -76,6 +76,11 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
   A type of .NET is recognised by the name, the version and the key of the assembly the DLL refers to (A13).
+  The tables have no place for something in the metadata that the extractor does not ask for, so an omission leaves no trace in the proof file. For the flags of a type, a field and a method the extractor therefore
+  has a list of those it knows (`MetadataFlags`, [ADR-16](adr/ADR-16-self-verification.md)): a row with any other bit, or with a value without a meaning, ends in `SEL1101`. That holds for the types the program uses or only names, for the types loaded with them
+  (base classes, interfaces, the types around them, those of values in their fields, constraints, and the results that the runtime compares for an override with another result type), and for all fields and methods of these, because the runtime reads them all when it loads a type. Members that nobody uses have lists of their own. Other types of the DLL do not count. For everything else in the metadata there is no such list:
+  the rows of other tables (`MethodImpl`, `ClassLayout`, custom attributes, which the runtime takes by name) and signatures. Proven is that the code follows the lists; that they are right, and that the
+  extractor looks at every flag it says it looks at, is trusted. Up to and including 1.1.0 the extractor only asked for single flags known to be bad.
   Three things only the extractor checks, because the tables do not say them: that a method has access to the members it uses, that `newobj` names
   a constructor of a class that is not abstract, and that the token of an instruction names what the instruction needs: an entry of the heap of strings, a type, a method or a field.
   Any four bytes can stand there, and the tables also hold tokens of the model itself ([ADR-29](adr/ADR-29-new-arrays.md), decision 9).
@@ -200,7 +205,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   proof knows that it is there and always the same one, not what is in it.
 - **Code around the method.** The runtime takes a lock around a method with `MethodImplOptions.Synchronized`, and the call can
   block or throw. The IL does not show it. Only the options that tell the JIT how to compile are accepted (`NoInlining`,
-  `NoOptimization`, `AggressiveInlining`, `AggressiveOptimization`); a method with any other flag is `SEL1101`.
+  `NoOptimization`, `AggressiveInlining`, `AggressiveOptimization`); a method with any other flag is `SEL1101`. The same holds for the attributes of a method, which stand in a word of their own.
 - **Native code in the DLL.** The runtime runs the native code of a ReadyToRun image and not its IL. `verify`, `accept` and
   `check` refuse such a DLL (SEL4025), and also a mixed-mode one. They read this from the CLI header: the image has to be marked as pure IL
   and must name no native header, the only place where the runtime looks for ReadyToRun code. This says nothing

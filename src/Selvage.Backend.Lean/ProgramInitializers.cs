@@ -53,11 +53,6 @@ public static partial class ProgramExtractor
                 return "it is not readonly";
             }
 
-            if ((field.Attributes & FieldAttributes.Literal) != 0)
-            {
-                return "it is marked const and readonly";
-            }
-
             if (type.GetGenericParameters().Count > 0)
             {
                 return "its type has type parameters";
@@ -115,6 +110,9 @@ public static partial class ProgramExtractor
             return "it gets neither a constant nor a new object";
         }
 
+        /// <summary>The flags of a static field the model does not know. One of a constant or of a field with data in the file is among them.</summary>
+        private static int UnknownOfStatic(FieldDefinition definition) => MetadataFlags.UnknownOfField((int)(definition.Attributes & ~FieldAttributes.Static));
+
         private bool IsOfOneThread(FieldDefinition field) => CilExtractor.HasAttribute(md, field.GetCustomAttributes(), "System", "ThreadStaticAttribute");
 
         private void Constant(int token, FieldDefinition field, string name, ReadOnlySpan<byte> il)
@@ -136,7 +134,7 @@ public static partial class ProgramExtractor
             var method = md.GetMethodDefinition(handle);
             // The runtime runs a constructor only if it is marked as one (ECMA-335 II.10.5).
             const MethodAttributes marked = MethodAttributes.SpecialName | MethodAttributes.RTSpecialName;
-            if (method.RelativeVirtualAddress == 0 || (method.Attributes & marked) != marked || !CilExtractor.RunsOnlyItsIl(md, method)
+            if (method.RelativeVirtualAddress == 0 || (method.Attributes & marked) != marked || MetadataFlags.UnknownOfMethod((int)method.Attributes) != 0 || !CilExtractor.RunsOnlyItsIl(md, method)
                 || method.DecodeSignature(kinds, []) is not { Header.CallingConvention: SignatureCallingConvention.Default, GenericParameterCount: 0, ParameterTypes.Length: <= MostParameters } signature || Returned(signature) is not null)
             {
                 return null;
@@ -332,9 +330,9 @@ public static partial class ProgramExtractor
             RequireAccess(new ProgramInstruction(code[at].Offset, ProgramOp.Ldsfld, default, code[at].Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
             RequireAccess(new ProgramInstruction(code[at + 1].Offset, ProgramOp.Ldftn, default, code[at + 1].Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
             RequireAccess(new ProgramInstruction(code[at + 2].Offset, ProgramOp.Newobj, default, code[at + 2].Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
-            return CilExtractor.RunsOnlyItsIl(md, body) && body.GetGenericParameters().Count == 0 && signature.GenericParameterCount == 0 && signature.Header.IsInstance && (body.Attributes & (MethodAttributes.Static | MethodAttributes.Abstract)) == 0 && Simple([.. signature.ParameterTypes, signature.ReturnType], owner) is null && Loads(closure) is null
+            return CilExtractor.RunsOnlyItsIl(md, body) && MetadataFlags.UnknownOfMethod((int)body.Attributes) == 0 && body.GetGenericParameters().Count == 0 && signature.GenericParameterCount == 0 && signature.Header.IsInstance && (body.Attributes & (MethodAttributes.Static | MethodAttributes.Abstract)) == 0 && Simple([.. signature.ParameterTypes, signature.ReturnType], owner) is null && Loads(closure) is null
                 && type.GetDeclaringType() == owner && md.GetMethodDefinition((MethodDefinitionHandle)method).GetDeclaringType() == closure
-                && !MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) && Initializer(type) is { } initializer && Straight(initializer) is not null
+                && !MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) && Initializer(type) is { } initializer
                 && Instance(initializer, closure) == code[at].Operand && Stores(code[at].Operand) is [_];
         }
 
@@ -352,7 +350,8 @@ public static partial class ProgramExtractor
             if (handle.Kind == HandleKind.MethodDefinition)
             {
                 var definition = md.GetMethodDefinition((MethodDefinitionHandle)handle);
-                return md.StringComparer.Equals(definition.Name, ".ctor") && MakesOne(md.GetBlobReader(definition.Signature)) && Simple([new Mention(false, definition.GetDeclaringType(), null, [])], owner) is null;
+                return md.StringComparer.Equals(definition.Name, ".ctor") && MakesOne(md.GetBlobReader(definition.Signature)) && UnknownOfDelegate(definition.GetDeclaringType()) == 0
+                    && Simple([new Mention(false, definition.GetDeclaringType(), null, [])], owner) is null;
             }
 
             var member = md.GetMemberReference((MemberReferenceHandle)handle);
@@ -465,7 +464,7 @@ public static partial class ProgramExtractor
                     // A constant.
                 }
                 else if (i.Op == ILOpCode.Stfld && token.Kind == HandleKind.FieldDefinition && md.GetFieldDefinition((FieldDefinitionHandle)token) is var field
-                    && field.GetDeclaringType() == owner && (field.Attributes & FieldAttributes.Static) == 0
+                    && field.GetDeclaringType() == owner && MetadataFlags.UnknownOfField((int)field.Attributes) == 0
                     && stack.TryPop(out var value) && Fits(value, FieldKind(i.Operand)) && stack.TryPop(out var target) && target.Held == Held.This)
                 {
                     if (Simple([field.DecodeSignature(Mentions, null)], initialized) is not null)
@@ -580,7 +579,7 @@ public static partial class ProgramExtractor
 
         private bool IsOwn(int token, TypeDefinitionHandle owner)
             => Entity(token) is { Kind: HandleKind.FieldDefinition } field && md.GetFieldDefinition((FieldDefinitionHandle)field) is var definition
-                && definition.GetDeclaringType() == owner && (definition.Attributes & FieldAttributes.Static) != 0;
+                && definition.GetDeclaringType() == owner && !MetadataFlags.IsInstanceField((int)definition.Attributes) && UnknownOfStatic(definition) == 0;
 
         /// <summary>What an instruction that is not known to be harmless does, in words.</summary>
         private string Uses(IlInstruction i)

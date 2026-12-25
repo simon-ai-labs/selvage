@@ -54,7 +54,11 @@ public static class CilExtractor
                 return (null, "The method body does not fit into its section.");
             }
 
-            var reason = RunsOnlyItsIl(md, method) ? CodeBefore(md, method) ?? NotLoaded(pe, md, method) : "The method is synchronized or has another special form; the runtime does more than its IL says.";
+            // An abstract method has no body.
+            var unknown = MetadataFlags.UnknownOfMethod((int)method.Attributes) | (int)(method.Attributes & MethodAttributes.Abstract);
+            var reason = RunsOnlyItsIl(md, method) ? Unknown("method", unknown) ?? Unknown("type", UnknownOfPlace(md.GetTypeDefinition(method.GetDeclaringType())))
+                    ?? (ProgramExtractor.UnknownRow(md, method) is { } other ? $"{other.Name} has metadata flags the model does not know (0x{other.Flags.ToString("X", CultureInfo.InvariantCulture)})." : null) ?? CodeBefore(md, method) ?? NotLoaded(pe, md, method)
+                : "The method is synchronized or has another special form; the runtime does more than its IL says.";
             var decoding = reason is null ? CilDecoder.Decode(body) : new CilDecoding(null, reason);
             return (new CilExtraction(sha, methodToken, body, decoding), null);
         }
@@ -75,6 +79,19 @@ public static class CilExtractor
         return MethodFormat.RunsOnlyItsIl((int)method.ImplAttributes, (int)method.Attributes)
             && !HasAttribute(md, method.GetCustomAttributes(), "System.Runtime.InteropServices", "UnmanagedCallersOnlyAttribute");
     }
+
+    private static string? Unknown(string what, int flags) => flags == 0 ? null : $"The {what} has metadata flags the model does not know (0x{flags.ToString("X", CultureInfo.InvariantCulture)}).";
+
+    /// <summary>
+    /// The flags of a type the model does not know, for one that is only the place of a static method or field. No object of it takes part, so it can be an interface or have any layout.
+    /// </summary>
+    internal static int UnknownOfPlace(TypeDefinition type) => MetadataFlags.UnknownOfType((int)(type.Attributes & ~(TypeAttributes.LayoutMask | TypeAttributes.Interface)));
+
+    /// <summary>
+    /// The flags the model does not know of a type that is only loaded. The mark of COM (<c>Import</c>) is known at an interface with a GUID, as C# writes it; without a GUID the runtime does not load the type.
+    /// </summary>
+    internal static int UnknownOfLoaded(MetadataReader md, TypeDefinition type)
+        => UnknownOfPlace(type) & ~((type.Attributes & TypeAttributes.Interface) != 0 && HasAttribute(md, type.GetCustomAttributes(), "System.Runtime.InteropServices", "GuidAttribute") ? (int)TypeAttributes.Import : 0);
 
     /// <summary>
     /// Whether one of the attributes has the name. The runtime goes by the name alone, also for an attribute that the assembly declares itself, with any constructor; C# then applies none of its rules.
