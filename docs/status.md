@@ -1,6 +1,6 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-24, published is version `1.1.0`; the release before it is `1.0.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
+As of: 2026-12-25, published is version `1.1.0`; the release before it is `1.0.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
 **`1.1.0` can prove a false rule about a struct with `[ExtendedLayout]` ([issue 122](https://github.com/simon-ai-labs/selvage/issues/122), 2026-12-24).** The fields of a struct with
@@ -16,6 +16,15 @@ Linux x64 with the SDK 11.0.101. An `UnsafeAccessor` of the same assembly that n
 a write. And an attribute `System.ThreadStaticAttribute` that the assembly declares itself was not recognised: `r == 5` was proven for a `static readonly` constant, and the DLL returned 0 on a second
 thread. Third, a method with an attribute `System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute` that the assembly declares itself, with another constructor than that of .NET: the runtime throws when
 such a method is called, and a rule about a caller was proven where the search did not reach the call. Assemblies with none of the three are not affected. **In no published version yet:** all three are refused (`SEL1101`).
+
+**All published versions can prove a false rule if the compiler and Selvage read `DefineConstants` or `CheckForOverflowUnderflow` differently ([issue 226](https://github.com/simon-ai-labs/selvage/issues/226),
+2026-12-25).** Look for two patterns in the project file. First, a line break or a tab next to a name in `DefineConstants`, which the compiler reports with the warning `MSB3052`: it leaves the name out, and Selvage
+defined it, so that a clause below `#if` was missing in the rule. `1.1.0` was run with the package from nuget.org; for `1.0.1` and `1.0.0` only the contract was looked at, and it has the same gap. Second,
+`CheckForOverflowUnderflow` with `on`, `yes`, `!false`, `!off` or `!no`: the compiler checks, and Selvage read the arithmetic of the contract as wrapping. This was reproduced with the unchanged code of `main` only. A build with a PDB
+stopped at the first pattern (`SEL4027`); `selvage verify --project` did not. **In no published version yet:** both values are taken as MSBuild takes them, item lists included
+([ADR-03](adr/ADR-03-release.md)). A symbol that reaches the compiler in another way is still not seen ([soundness](soundness.md)). The proof library, the axioms and the lock are unchanged. Such a rule can need a new
+approval (`SEL4004`). Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, and the unit tests (1545 of 1545 in `Selvage.Tests`, 676 of 676 in
+`Selvage.Frontend.Tests`). The end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).

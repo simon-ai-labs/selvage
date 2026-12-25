@@ -126,6 +126,12 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   does not say which SDK built it; its portable PDB does, and where that is present a difference in the compiler, its options or the
   sources is refused (SEL4027). The PDB is data next to the DLL and not signed: it uncovers a mistake, not an attack. The proof is
   about the bytes either way.
+- **Symbols and checked arithmetic are read from the properties of the project.** `DefineConstants` and `CheckForOverflowUnderflow`
+  are taken as the compiler task of MSBuild takes them, with item lists resolved ([ADR-03](adr/ADR-03-release.md)). A symbol or `/checked`
+  that reaches the compiler in another way, for example through `CompilerResponseFile`, is not seen, and neither is the earlier value when a
+  target of the project changes it directly after `CoreCompile`. A clause below `#if` can then be missing in the rule. The PDB
+  uncovers it for a DLL that is handed over, as in a build (SEL4027). Without a PDB, and for a project that `selvage verify --project` builds
+  itself, nothing does.
 - **Generated sources are compared by method.** That a method of the DLL is missing in the recorded sources is
   noticed (SEL4019). `[Verify]` is not compiled into the DLL, so only the capture from the compiler run
   tells which of them are marked.
