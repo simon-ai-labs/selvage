@@ -65,7 +65,7 @@ a static method; an explicit layout in a generic type or one nested in it; more 
 argument of `ImmutableArray`, `ArraySegment`, `Memory` or `ReadOnlyMemory`, or of a generic struct whose own values, beside addresses, do not depend on the type argument. An explicit layout passes if no reference is in it, and an inline array if
 it is small.
 
-Measured on the Release DLLs of Selvage and of all samples: 2752 of 6277 methods are accepted, with the check and without it. Refusing the types of libraries as well would have cost 98 of 2567 in an earlier measurement.
+Measured on the Release DLLs of Selvage and of all samples: 2799 of 6343 methods are accepted, with the check and without it. Refusing the types of libraries as well would have cost 98 of 2567 in an earlier measurement.
 
 ## Limits
 
