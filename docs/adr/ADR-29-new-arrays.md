@@ -35,9 +35,13 @@ Small arrays are everywhere: `new[] { a, b }` as an argument or a result, `[]` f
 | `0x70` | literals of the assembly (this is their real table) |
 | `0x79` | steps into an array: `0x79000000` the length, `0x79010000` + k the entry k |
 | `0x7A` | `initobj` of a struct ([ADR-23](ADR-23-structs.md)) |
-| `0x7B` | `string`, its fields and its constructor ([ADR-21](ADR-21-strings-by-content.md)) |
+| `0x7B` | `string`, its fields and its constructor ([ADR-21](ADR-21-strings-by-content.md)), and its characters from index 1 on ([ADR-28](ADR-28-length-and-characters.md)) |
 | `0x7C` | constructors of exceptions that described methods call |
 | `0x7D`, `0x7E` | the fields and the class of a `Nullable` ([ADR-20](ADR-20-nullable-values.md)) |
+
+The shared range had an effect in `1.1.0` ([issue 229](https://github.com/simon-ai-labs/selvage/issues/229)): the constructor of a string had the token of `default` for the second type of the DLL. The extractor kept only one of the two, so a method with a string literal and
+`default` of that struct was refused (`SEL1101`, "has an invalid path"), and accepted if the struct stood elsewhere. The check of all paths refused it, so no false proof is known from it. Lean sees only the image and cannot notice that the extractor dropped an entry.
+Therefore every such token is made from its range in `SyntheticTokens.cs`, and `Selvage.Tests` checks that no two of them are the same: over all fixed ones, and over all tables of a program with a literal, a character, `default` of a struct and a `Nullable`.
 
 ## Entries that are read late
 

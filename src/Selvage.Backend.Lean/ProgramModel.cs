@@ -91,9 +91,9 @@ public static class ProgramOptional
     public const string ValueField = "value";
 
     /// <summary>The constructor of <c>InvalidOperationException</c> that <c>Nullable.Value</c> calls.</summary>
-    public const int NoValue = 0x7C000001;
-    private const int Classes = 0x7E000000;
-    private const int Fields = 0x7D000000;
+    public const int NoValue = SyntheticTokens.Exceptions + 1;
+    private const int Classes = SyntheticTokens.OptionalClasses;
+    private const int Fields = SyntheticTokens.OptionalFields;
 
     [Verify]
     public static int Class(ProgramShape value)
@@ -175,7 +175,8 @@ public static class ProgramOptional
 /// </summary>
 public static class ProgramStruct
 {
-    private const int Zeros = 0x78000000;
+    /// <summary>What turns the token of a type, 0x02000000 and its row, into one of the range for the zeros. Lean adds the same (<c>zeroOf</c>).</summary>
+    private const int Zeros = SyntheticTokens.Zeros - 0x02000000;
 
     /// <summary>The constructor that stands for <c>initobj</c>: the row of the struct in a table that metadata does not have. Its body does nothing.</summary>
     [Verify]

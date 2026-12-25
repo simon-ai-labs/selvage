@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Selvage.Cli.Pipeline;
 
 /// <summary>
@@ -22,36 +24,63 @@ public static class Prober
         // Only results go to the output: what the method itself writes must not be read as one.
         var results = Console.Out;
         Console.SetOut(TextWriter.Null);
+        string? missing = null, missingNative = null;
+        // What only this machine lacks says nothing about the method.
+        bool Lacks(Exception? thrown)
+        {
+            for (; thrown is not null; thrown = thrown.InnerException)
+            {
+                if ((thrown is FileNotFoundException ? missing : thrown is DllNotFoundException ? missingNative : null) is { } lack)
+                {
+                    Console.Error.WriteLine("probe: " + lack);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         try
         {
-            var missing = new List<string>();
             var context = new AssemblyLoadContext("probe", isCollectible: false);
             var directory = Path.GetDirectoryName(Path.GetFullPath(args[0]))!;
-            context.Resolving += (c, name) =>
+            Func<AssemblyName, string> beside = name => Path.Combine(directory, name.Name + ".dll");
+            Assembly? Load(string path)
             {
-                var candidate = Path.Combine(directory, name.Name + ".dll");
+                var image = File.ReadAllBytes(path);
+                try
+                {
+                    // Asked for again, the runtime gives the assembly it has: for the same path, and for a stream with the same MVID.
+                    return ProbeImage.Adapted(image, RuntimeInformation.ProcessArchitecture) is { } adapted
+                        ? context.LoadFromStream(new MemoryStream(adapted)) : context.LoadFromAssemblyPath(path);
+                }
+                catch (Exception e) when ((e is FileLoadException or BadImageFormatException) && ProbeImage.IsForeign(e, image, RuntimeInformation.ProcessArchitecture))
+                {
+                    missing = ProbeImage.Refusal(Path.GetFileName(path), image, RuntimeInformation.ProcessArchitecture);
+                    return null;
+                }
+            }
+
+            context.Resolving += (_, name) =>
+            {
+                var candidate = beside(name);
                 if (File.Exists(candidate))
                 {
-                    return c.LoadFromAssemblyPath(candidate);
+                    return Load(candidate);
                 }
 
-                missing.Add(name.Name!);
+                missing = "The method needs the assembly '" + name.Name + "', which is not next to the DLL.";
                 return null;
             };
-            var assembly = context.LoadFromAssemblyPath(Path.GetFullPath(args[0]));
-            // A library that is missing only here says nothing about the method.
-            bool Lacks(Exception? thrown)
+            context.ResolvingUnmanagedDll += (_, name) =>
             {
-                for (; missing.Count > 0 && thrown is not null; thrown = thrown.InnerException)
-                {
-                    if (thrown is FileNotFoundException)
-                    {
-                        Console.Error.WriteLine("probe: The method needs the assembly '" + missing[^1] + "', which is not next to the DLL.");
-                        return true;
-                    }
-                }
-
-                return false;
+                missingNative = "The method needs the native library '" + name + "', which this machine cannot load.";
+                return IntPtr.Zero;
+            };
+            if (Load(Path.GetFullPath(args[0])) is not { } assembly)
+            {
+                Console.Error.WriteLine("probe: " + missing);
+                return 4;
             }
 
             if (args.Length == 3)
@@ -60,7 +89,7 @@ public static class Prober
             }
 
             var type = assembly.GetType(args[1].Replace('/', '+'), throwOnError: true)!;
-            var types = args[3].Length == 0 ? [] : args[3].Split(',').Select(n => ClrType(n, assembly)).ToArray();
+            var types = args[3].Length == 0 ? [] : args[3].Split(',').Select(n => ClrType(n, assembly, beside)).ToArray();
             var method = type.GetMethod(args[2], BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic, null, types, null)
                 ?? throw new MissingMethodException(args[1], args[2]);
             foreach (var line in File.ReadAllLines(args[4]))
@@ -92,7 +121,11 @@ public static class Prober
         }
         catch (Exception e) when (e is IOException or BadImageFormatException or TypeLoadException or MissingMethodException or FormatException or ArgumentException or FileLoadException)
         {
-            Console.Error.WriteLine("probe: " + e.GetType().Name + ": " + e.Message);
+            if (!Lacks(e))
+            {
+                Console.Error.WriteLine("probe: " + e.GetType().Name + ": " + e.Message);
+            }
+
             return 4;
         }
         finally
@@ -101,18 +134,19 @@ public static class Prober
         }
     }
 
-    private static Type ClrType(string name, Assembly assembly) => name switch
+    private static Type ClrType(string name, Assembly assembly, Func<AssemblyName, string> beside) => name switch
     {
         "Bool" => typeof(bool),
         "Numerics.BigInteger" => typeof(BigInteger),
         _ when IrNumbers.Parse("System." + name) is { } number => typeof(int).Assembly.GetType(number.ClrName())!,
-        _ => Enumerable.Repeat(assembly, 1).Concat(Neighbours(assembly)).Select(a => a.GetType(name.Replace('/', '+'))).FirstOrDefault(t => t is { IsEnum: true })
+        _ => Enumerable.Repeat(assembly, 1).Concat(Neighbours(assembly, beside)).Select(a => a.GetType(name.Replace('/', '+'))).FirstOrDefault(t => t is { IsEnum: true })
             ?? throw new FormatException("Unknown type " + name),
     };
 
     /// <summary>The referenced assemblies that lie next to the DLL; one of them can declare an enum of the signature.</summary>
-    private static IEnumerable<Assembly> Neighbours(Assembly assembly)
-        => assembly.GetReferencedAssemblies().Where(r => File.Exists(Path.Combine(Path.GetDirectoryName(assembly.Location)!, r.Name + ".dll")))
+    /// <param name="beside">The place next to the DLL. An adapted image does not know where its file is.</param>
+    private static IEnumerable<Assembly> Neighbours(Assembly assembly, Func<AssemblyName, string> beside)
+        => assembly.GetReferencedAssemblies().Where(r => File.Exists(beside(r)))
             .Select(r => AssemblyLoadContext.GetLoadContext(assembly)!.LoadFromAssemblyName(r));
 
     internal static object Parse(Type type, string text)

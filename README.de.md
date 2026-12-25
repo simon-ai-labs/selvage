@@ -172,7 +172,9 @@ bewiesen, wenn die Regel nichts darueber braucht, ausser dass es dasselbe Produk
 
 Die Suche nach Gegenbeispielen laeuft auch fuer solche Methoden: ein gefundener Verstoss wird als `SEL2001`
 gemeldet, sonst bleibt die Regel bei `SEL3001`. Scheitert die Suche selbst oder endet sie nicht innerhalb von
-60 Sekunden, zum Beispiel in einer Schleife ohne obere Grenze, ist das Ergebnis `SEL4010`.
+60 Sekunden, zum Beispiel in einer Schleife ohne obere Grenze, ist das Ergebnis `SEL4010`. Die Suche fuehrt die DLL aus. Eine
+fuer arm64 gebaute DLL wird auch auf x64 durchsucht und umgekehrt, mit einem Hinweis im Ergebnis. Eine fuer 32 Bit
+(`win-x86`, `linux-arm`) laesst sich nicht durchsuchen und ist ebenfalls `SEL4010`; dafuer `PlatformTarget` auf `AnyCPU` setzen.
 
 ## Freigabe
 

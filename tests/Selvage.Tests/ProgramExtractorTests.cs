@@ -1491,6 +1491,56 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(Texts("public static bool M(string a) => a == \"high\" || a == \"low\";", number: _ => 1).Unsupported, "have the same number");
     }
 
+    /* Tokens of the model (ADR-29) */
+
+    private const string LiteralFirst = "if (code == \"free\") return default; return new Price(cents);";
+    private const string DefaultFirst = "Price price = default; if (code == \"free\") price = new Price(cents); return price;";
+
+    /// <summary>A class for every row in front of the struct. Row 1 is always the module.</summary>
+    private static string Before(int types) => string.Concat(Enumerable.Range(0, types).Select(i => $"public class Before{i} {{ }} ")) + "public readonly struct Price { public readonly int Cents; public Price(int cents) { Cents = cents; } }";
+
+    /// <summary>The zeros of a struct have the row of its type in their token. The constructor of a string had the token of row 3, so a literal and <c>default</c> of the second type excluded each other (issue 229).</summary>
+    [TestMethod]
+    public void StructOfZerosAndLiteralGoTogetherInEveryRowAndOrder()
+    {
+        foreach (var body in new[] { LiteralFirst, DefaultFirst })
+        {
+            for (var before = 0; before < 5; before++)
+            {
+                var extraction = Texts($"public static Price M(string code, int cents) {{ {body} }}", Before(before));
+                Assert.IsNull(extraction.Unsupported, $"{before} types before the struct: {body}");
+                var names = extraction.Image!.Methods.ToDictionary(m => m.Token, m => m.Name);
+                Assert.AreEqual("Price::initobj", names[ProgramStruct.Zero(0x02000002 + before)]);
+                Assert.AreEqual("System.String::.ctor", names[ProgramStrings.Made.Token]);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void NoTokenOfTheModelStandsForTwoThings()
+    {
+        const string members = "public static Price M(string code, int? cents) { if (code == \"free\" || code[1] == 'x') return default; return new Price(cents.Value); }";
+        for (var before = 0; before < 5; before++)
+        {
+            var extraction = Texts(members, Before(before));
+            Assert.IsNull(extraction.Unsupported);
+            var image = extraction.Image!;
+            var made = image.Methods.Select(m => (m.Token, m.Name)).Concat(image.Externals.Select(e => (e.Token, e.Name))).Concat(image.Fields.Select(f => (f.Token, f.Name))).Concat(image.Classes.Select(c => (c.Token, c.Name)))
+                .Where(t => t.Token >= SyntheticTokens.Literals).ToList();
+            CollectionAssert.AllItemsAreUnique(made.Select(t => t.Token).ToList());
+            var ranges = SyntheticTokens.Ranges.ToDictionary(r => r.Start >> 24, r => r.Use);
+            CollectionAssert.AreEquivalent(
+                new[]
+                {
+                    ("literals", "System.String::a literal"), ("structs of zeros", "Price::initobj"),
+                    ("strings", "System.String"), ("strings", "System.String::value"), ("strings", "System.String::length"), ("strings", "System.String::.ctor"), ("strings", "System.String::character 1"),
+                    ("exceptions of described methods", "System.IndexOutOfRangeException::.ctor"), ("exceptions of described methods", "System.InvalidOperationException::.ctor"),
+                    ("fields of Nullable", "System.Nullable`1<System.Int32>::value"), ("classes of Nullable", "System.Nullable`1<System.Int32>"),
+                },
+                made.Select(t => (ranges[t.Token >> 24], t.Name)).ToArray());
+        }
+    }
+
     [TestMethod]
     [DataRow("public static bool M(string a, string b) => (object)a == (object)b;", DisplayName = "compared as objects")]
     [DataRow("public static object M(string a) => a;", DisplayName = "returned as an object")]
