@@ -1,0 +1,60 @@
+namespace Selvage.Backend.Lean;
+
+/// <summary>
+/// The tokens of the model that no assembly has. The high byte of a metadata token is the number of its table (ECMA-335 II.22, III.1.9); the tables in use end at
+/// 0x2C and a literal of <c>ldstr</c> has 0x70. Every range has a high byte of its own, so that no two things of one program ever share a token; Lean checks that
+/// again (<c>Image.named</c> in <c>proofs/Selvage/Program/Paths.lean</c>).
+/// </summary>
+/// <remarks>
+/// 0x70: the literals of the assembly, and row 0 for a literal no table explains. 0x79: the length and the entries of an array as steps of a place (ADR-29).
+/// 0x7A: <c>initobj</c> of a struct, by the row of its type (ADR-23). 0x7B: <c>string</c>, its fields and its constructor (ADR-21). 0x7C: constructors of exceptions
+/// that described methods call. 0x7D and 0x7E: the field and the class of a <c>Nullable</c> (ADR-20).
+/// </remarks>
+public static class SyntheticTokens
+{
+    public const int Literals = 0x70000000;
+    public const int Steps = 0x79000000;
+    public const int Zeros = 0x7A000000;
+    public const int Strings = 0x7B000000;
+    public const int Exceptions = 0x7C000000;
+    public const int OptionalFields = 0x7D000000;
+    public const int OptionalClasses = 0x7E000000;
+
+    /// <summary>Every range, with what it is for.</summary>
+    public static IReadOnlyList<(int Start, string Use)> Ranges { get; } =
+    [
+        (Literals, "literals"),
+        (Steps, "steps into an array"),
+        (Zeros, "structs of zeros"),
+        (Strings, "strings"),
+        (Exceptions, "exceptions of described methods"),
+        (OptionalFields, "fields of Nullable"),
+        (OptionalClasses, "classes of Nullable"),
+    ];
+}
+
+/// <summary>The steps of a place into an array (ADR-29), as <c>Selvage.Program.lengthStep</c> and <c>entryStep</c> name them.</summary>
+public static class ProgramArrays
+{
+    /// <summary>The name under which a contract speaks about a step. No type has it.</summary>
+    public const string Name = "[]";
+
+    /// <summary>The name of the length; an entry has its index as its name.</summary>
+    public const string LengthName = "Length";
+
+    /// <summary>The highest index a rule can name, and the longest array a method can create.</summary>
+    public const int MaxIndex = 255;
+    public const int MaxLength = 256;
+    public const int Length = SyntheticTokens.Steps;
+
+    private const int Entries = SyntheticTokens.Steps + 0x10000;
+
+    [Verify]
+    public static int Entry(int index)
+    {
+        Spec.Throws<ArgumentOutOfRangeException>(index < 0 || index > 255);
+        Spec.Ensures((int r) => r == 0x79010000 + index);
+
+        return index is >= 0 and <= MaxIndex ? Entries + index : throw new ArgumentOutOfRangeException(nameof(index));
+    }
+}

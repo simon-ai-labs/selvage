@@ -93,10 +93,21 @@ def decodeOne (off : Nat) : List Nat → Option (Instr × Nat × List Nat)
   | 0x87 :: r => some (.convOvf .u16 true, off + 1, r)
   | 0x88 :: r => some (.convOvf .u32 true, off + 1, r)
   | 0x89 :: r => some (.convOvf .u64 true, off + 1, r)
+  | 0x8D :: b0 :: b1 :: b2 :: b3 :: r => withToken .newarr (off + 5) b0 b1 b2 b3 r
   | 0x8E :: r => some (.ldlen, off + 1, r)
+  | 0x90 :: r => some (.ldelem .i8, off + 1, r)
+  | 0x91 :: r => some (.ldelem .u8, off + 1, r)
+  | 0x92 :: r => some (.ldelem .i16, off + 1, r)
+  | 0x93 :: r => some (.ldelem .u16, off + 1, r)
   | 0x94 :: r => some (.ldelemI4, off + 1, r)
+  | 0x95 :: r => some (.ldelem .u32, off + 1, r)
   | 0x96 :: r => some (.ldelemI8, off + 1, r)
   | 0x9A :: r => some (.ldelemRef, off + 1, r)
+  | 0x9C :: r => some (.stelem .i8, off + 1, r)
+  | 0x9D :: r => some (.stelem .i16, off + 1, r)
+  | 0x9E :: r => some (.stelem .i32, off + 1, r)
+  | 0x9F :: r => some (.stelem .i64, off + 1, r)
+  | 0xA2 :: r => some (.stelemRef, off + 1, r)
   | 0xB3 :: r => some (.convOvf .i8 false, off + 1, r)
   | 0xB4 :: r => some (.convOvf .u8 false, off + 1, r)
   | 0xB5 :: r => some (.convOvf .i16 false, off + 1, r)
@@ -352,6 +363,13 @@ def markConstants (i : Image) (code : List (Nat × Instr × Nat)) : List (Nat ×
     | (o, .ldsfld t, n) => (o, if (i.method t).isSome then .call t else .ldsfld t, n)
     | e => e
 
+/-- A call that returns the same object every time (ADR-29): the image has a static with its token, and the call is the load of it. No static field has the
+token of a call. -/
+def markStatics (i : Image) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
+  code.map fun
+    | (o, .call t, n) => (o, if (assoc i.statics t).isSome && (i.method t).isNone then .ldsfld t else .call t, n)
+    | e => e
+
 /-! ## Protected regions (ADR-26)
 
 `run` follows an exception to its handler and `leave` through every `finally`. That is what the runtime does if the regions are as ECMA-335 III.1.7.5 and
@@ -551,7 +569,7 @@ def loadAll (i : Image) : List Method → Option (List (Nat × Code))
     if tidy c.instrs c.regions && placed c.instrs c.regions then
       let c := { c with instrs := ← markFilters c.instrs c.regions }
       let cs ← loadAll i rest
-      pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markLocks i c))) }) :: cs)
+      pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markStatics i (markLocks i c)))) }) :: cs)
     else none
 
 /-- The exception of `throw new E(…)` if the code starts with it: `n` literals have been pushed. -/

@@ -46,6 +46,9 @@ public static class ProgramPaths
         /// <summary>A <c>BigInteger</c>: only its members compute with it.</summary>
         Big,
 
+        /// <summary>An array of strings (ADR-29). What is read from it is a string and never a mere reference.</summary>
+        Texts,
+
         /// <summary>
         /// The address of a struct on which its methods run. It can be read, and only its constructor writes through it. It is the last member: this and
         /// every higher number is the address of one variable, counted as in <see cref="ProgramAddresses.OfLocal"/> and <see cref="ProgramAddresses.OfParameter"/>.
@@ -65,9 +68,20 @@ public static class ProgramPaths
     public static ProgramAnalysis Analyze(ProgramImage image, bool loops = false, bool counts = false)
     {
         ArgumentNullException.ThrowIfNull(image);
+        // As Program.valid does: where the image is not valid as it is, it may still be one that hands arrays of strings on.
+        var analysis = Analyze(image, loops, counts, false);
+        return analysis.Invalid is not null && image.HasTexts && Analyze(image, loops, counts, true) is { Invalid: null } handed ? handed : analysis;
+    }
+
+    /// <param name="handed">
+    /// Whether an array of strings may go on as a mere object, for example as <c>IReadOnlyList&lt;string&gt;</c>. Any object may then be one, so no entry is read
+    /// from an array of other objects.
+    /// </param>
+    private static ProgramAnalysis Analyze(ProgramImage image, bool loops, bool counts, bool handed)
+    {
         try
         {
-            var flows = image.Methods.Where(m => m.Body.Length > 0).ToDictionary(m => m.Token, m => Follow(image, m));
+            var flows = image.Methods.Where(m => m.Body.Length > 0).ToDictionary(m => m.Token, m => Follow(image, m, handed));
             foreach (var flow in flows.Values)
             {
                 EndsInThrow(image, flow);
@@ -93,12 +107,12 @@ public static class ProgramPaths
     /// <summary>What the stack is where two paths meet: a string, where one of them brings a string and the other null (ADR-25).</summary>
     private static Slot[]? Join(Slot[] one, Slot[] other)
     {
-        static bool Meets(Slot a, Slot b) => a == b || (a, b) is (Slot.Text, Slot.Ref) or (Slot.Ref, Slot.Text);
-        return one.Length == other.Length && one.Zip(other).All(s => Meets(s.First, s.Second)) ? [.. one.Zip(other, (a, b) => a == b ? a : Slot.Text)] : null;
+        static bool Meets(Slot a, Slot b) => a == b || (a, b) is (Slot.Text or Slot.Texts, Slot.Ref) or (Slot.Ref, Slot.Text or Slot.Texts);
+        return one.Length == other.Length && one.Zip(other).All(s => Meets(s.First, s.Second)) ? [.. one.Zip(other, (a, b) => a == Slot.Ref ? b : a)] : null;
     }
 
     /// <summary>Visits every offset with the stack of the first path that reaches it, and again where another path makes it a wider one.</summary>
-    private static Flow Follow(ProgramImage image, ProgramMethod method)
+    private static Flow Follow(ProgramImage image, ProgramMethod method, bool handed)
     {
         var code = method.Code.Instructions.ToDictionary(i => i.Offset);
         var shapes = new Dictionary<int, Slot[]>();
@@ -144,9 +158,13 @@ public static class ProgramPaths
             }
 
             shapes[at.Offset] = at.Stack;
-            if (After(image, method, instruction, at.Stack) is not { } after)
+            if (After(image, method, instruction, at.Stack, handed) is not { } after)
             {
-                throw Invalid("the instruction finds other values than it needs, or one of a type outside the profile");
+                // C# compares a length with 0 as it is; only the conversion to int gives the model a number.
+                var tests = instruction is { Op: ProgramOp.Core, Core: CilOp.Brfalse or CilOp.Brtrue } && at.Stack.AsSpan().EndsWith([Slot.Size]);
+                var compares = instruction is { Op: ProgramOp.CgtUn } or { Op: ProgramOp.Core, Core: CilOp.Ceq } && at.Stack.AsSpan().EndsWith([Slot.Size, Slot.I32]);
+                throw Invalid("the instruction finds other values than it needs, " + (tests || compares
+                    ? "a length of an array that is not converted to int; C# compares it with 0 like that, so write a.Length < 1 or a.Length >= 1" : "or one of a type outside the profile"));
             }
 
             foreach (var next in after)
@@ -164,27 +182,28 @@ public static class ProgramPaths
         ProgramShape.Reference when image.Structs.Contains(kind.Class) => Slot.Value,
         ProgramShape.Reference when ProgramOptional.IsClass(kind.Class) => Slot.Optional,
         ProgramShape.Reference when kind.Class == ProgramStrings.Class => Slot.Text,
+        ProgramShape.Array when kind.Class == ProgramStrings.Class => Slot.Texts,
         ProgramShape.Reference or ProgramShape.Array or ProgramShape.List => Slot.Ref,
         ProgramShape.BigInteger => Slot.Big,
         _ => kind.IsInteger ? kind.IsWide ? Slot.I64 : Slot.I32 : null,
     };
 
     /// <summary>Where the instruction continues and with which stack (the last value is on top); <c>null</c> if it is invalid here.</summary>
-    private static List<(int Offset, Slot[] Stack)>? After(ProgramImage image, ProgramMethod method, ProgramInstruction i, Slot[] stack)
+    private static List<(int Offset, Slot[] Stack)>? After(ProgramImage image, ProgramMethod method, ProgramInstruction i, Slot[] stack, bool handed)
     {
         // Only the described methods of Nullable and string themselves look into the object that stands for the value.
         var inside = ProgramOptional.IsClass(method.Owner) || method.Owner == ProgramStrings.Class;
         Slot? Shape(ProgramKind kind) => ProgramPaths.Shape(image, kind) is var slot && slot is Slot.Optional or Slot.Text && inside ? Slot.Ref : slot;
-        // Null is a string as well. For a method outside the assembly a string is an object.
-        bool Fits(Slot? want, Slot value, bool outside = false) => want == value || (want == Slot.Text && value == Slot.Ref) || (outside && want == Slot.Ref && value == Slot.Text);
-        bool NoText(IEnumerable<ProgramKind> kinds) => kinds.All(k => Shape(k) != Slot.Text);
+        // Null is a string as well, and an array of strings. For a method outside the assembly both are objects.
+        bool Fits(Slot? want, Slot value, bool outside = false) => want == value || (want is Slot.Text or Slot.Texts && value == Slot.Ref) || (want == Slot.Ref && ((outside && value == Slot.Text) || ((outside || handed) && value == Slot.Texts)));
+        bool NoText(IEnumerable<ProgramKind> kinds) => kinds.All(k => Shape(k) is var slot && slot != Slot.Text && (handed || slot != Slot.Texts));
         Slot? At(IReadOnlyList<ProgramKind> kinds, long index) => index < kinds.Count ? Shape(kinds[(int)index]) : null;
         List<(int, Slot[])> Next(int taken, params Slot[] results) => [(i.Next, [.. stack[..^taken], .. results])];
         List<(int, Slot[])>? Push(Slot? slot) => slot is { } s ? Next(0, s) : null;
         List<(int, Slot[])> Branch(int taken) => [((int)i.Operand, stack[..^taken]), (i.Next, stack[..^taken])];
         bool Top(params Slot[] slots) => stack.AsSpan().EndsWith(slots);
         bool Store(Slot? slot) => stack.Length > 0 && Fits(slot, stack[^1]);
-        var isNull = Top(Slot.Ref, Slot.Nothing) || Top(Slot.Text, Slot.Nothing);
+        var isNull = Top(Slot.Ref, Slot.Nothing) || Top(Slot.Text, Slot.Nothing) || Top(Slot.Texts, Slot.Nothing);
         // An address on the stack would show what is stored to its variable.
         bool Set(Slot? slot, long variable) => Store(slot) && !stack.Contains(Slot.This + (int)variable);
         var self = Slot.This + (int)ProgramAddresses.OfParameter(0);
@@ -194,6 +213,8 @@ public static class ProgramPaths
         var onThis = OnStruct(method) && i.Operand == 0;
         var pair = stack.Length >= 2 && stack[^1] == stack[^2] ? stack[^1] : (Slot?)null;
         var numbers = pair is Slot.I32 or Slot.I64;
+        // Whether two arrays of strings are one object says nothing about the strings in them.
+        var objects = pair is Slot.Ref or Slot.Texts || Top(Slot.Ref, Slot.Texts) || Top(Slot.Texts, Slot.Ref);
         List<(int, Slot[])>? Call(IReadOnlyList<ProgramKind> parameters, ProgramKind? returns, bool outside = true)
         {
             for (var p = 0; p < parameters.Count; p++)
@@ -229,11 +250,11 @@ public static class ProgramPaths
                     CilOp.Pop => stack.Length > 0 && Top(Slot.Address) == (i.Operand == ProgramAddresses.Target) ? Next(1) : null,
                     CilOp.ConvI8 => Top(Slot.I32) || Top(Slot.I64) ? Next(1, Slot.I64) : null,
                     CilOp.Br => [((int)i.Operand, stack)],
-                    CilOp.Brfalse or CilOp.Brtrue => Top(Slot.I32) || Top(Slot.I64) || Top(Slot.Ref) || Top(Slot.Text) ? Branch(1) : null,
-                    CilOp.Beq or CilOp.Bne => numbers || pair == Slot.Ref ? Branch(2) : null,
+                    CilOp.Brfalse or CilOp.Brtrue => Top(Slot.I32) || Top(Slot.I64) || Top(Slot.Ref) || Top(Slot.Text) || Top(Slot.Texts) ? Branch(1) : null,
+                    CilOp.Beq or CilOp.Bne => numbers || objects ? Branch(2) : null,
                     CilOp.Bge or CilOp.Bgt or CilOp.Ble or CilOp.Blt => numbers ? Branch(2) : null,
                     CilOp.Ret => method.Returns is null ? (stack.Length == 0 ? [] : null) : stack.Length == 1 && Store(Shape(method.Returns.Value)) ? [] : null,
-                    CilOp.Ceq => numbers || pair == Slot.Ref || isNull ? Next(2, Slot.I32) : null,
+                    CilOp.Ceq => numbers || objects || isNull ? Next(2, Slot.I32) : null,
                     CilOp.Cgt or CilOp.Clt => numbers ? Next(2, Slot.I32) : null,
                     _ => numbers ? Next(2, pair!.Value) : null,
                 };
@@ -274,9 +295,20 @@ public static class ProgramPaths
             case ProgramOp.Stsfld:
                 return Top(Slot.Ref) ? Next(1) : null;
             case ProgramOp.Ldlen:
-                return Top(Slot.Ref) ? Next(1, Slot.Size) : null;
+                return Top(Slot.Ref) || Top(Slot.Texts) ? Next(1, Slot.Size) : null;
+            case ProgramOp.LdelemRef when Top(Slot.Texts, Slot.I32):
+                return Next(2, Slot.Text);
+            case ProgramOp.Ldelem:
+                return Top(Slot.Ref, Slot.I32) ? Next(2, Slot.I32) : null;
+            case ProgramOp.Newarr:
+                return Top(Slot.I32) && image.Entries.TryGetValue((int)i.Operand, out var entry) && Shape(ProgramKind.ArrayOf(entry)) is { } array ? Next(1, array) : null;
+            case ProgramOp.Stelem:
+                return Top(Slot.Ref, Slot.I32, i.Operand == 1 ? Slot.I64 : Slot.I32) ? Next(3) : null;
+            // A string goes only into an array of strings, so that no other load brings it back as a reference.
+            case ProgramOp.StelemRef:
+                return Top(Slot.Ref, Slot.I32, Slot.Ref) || Top(Slot.Texts, Slot.I32, Slot.Ref) || Top(Slot.Texts, Slot.I32, Slot.Text) ? Next(3) : null;
             case ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef:
-                return Top(Slot.Ref, Slot.I32) ? Next(2, i.Op switch { ProgramOp.LdelemI4 => Slot.I32, ProgramOp.LdelemI8 => Slot.I64, _ => Slot.Ref }) : null;
+                return Top(Slot.Ref, Slot.I32) && !(handed && i.Op == ProgramOp.LdelemRef) ? Next(2, i.Op switch { ProgramOp.LdelemI4 => Slot.I32, ProgramOp.LdelemI8 => Slot.I64, _ => Slot.Ref }) : null;
             case ProgramOp.Isinst or ProgramOp.Castclass:
                 return Top(Slot.Ref) ? Next(0) : null;
             case ProgramOp.Ldftn:
@@ -460,7 +492,8 @@ public static class ProgramPaths
             ProgramOp.Call or ProgramOp.Callvirt => Quiet(image, (int)i.Operand, depth - 1),
             ProgramOp.Core => i.Core is not (CilOp.AddOvf or CilOp.SubOvf or CilOp.MulOvf),
             ProgramOp.Num or ProgramOp.NumOvf or ProgramOp.ConvOvf or ProgramOp.Stfld or ProgramOp.Stsfld or ProgramOp.Newobj or ProgramOp.Castclass
-                or ProgramOp.Ldlen or ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef => false,
+                or ProgramOp.Ldlen or ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef
+                or ProgramOp.Newarr or ProgramOp.Ldelem or ProgramOp.Stelem or ProgramOp.StelemRef => false,
             _ => true,
         });
 
@@ -504,7 +537,8 @@ public static class ProgramPaths
         {
             ProgramOp.Core => i.Core is CilOp.AddOvf or CilOp.SubOvf or CilOp.MulOvf,
             ProgramOp.Num or ProgramOp.NumOvf or ProgramOp.ConvOvf or ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Newobj or ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Throw or ProgramOp.ThrowNull
-                or ProgramOp.Rethrow or ProgramOp.Endfinally or ProgramOp.Endfilter or ProgramOp.Ldlen or ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef or ProgramOp.Castclass => true,
+                or ProgramOp.Rethrow or ProgramOp.Endfinally or ProgramOp.Endfilter or ProgramOp.Ldlen or ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef or ProgramOp.Castclass
+                or ProgramOp.Newarr or ProgramOp.Ldelem or ProgramOp.Stelem or ProgramOp.StelemRef => true,
             _ => false,
         };
     }

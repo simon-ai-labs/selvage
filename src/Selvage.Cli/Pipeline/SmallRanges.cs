@@ -45,7 +45,7 @@ public static class SmallRanges
 
     /// <summary>Whether the run of the program is the same on every heap (<c>Instr.isFree</c> and <c>External.isFree</c>).</summary>
     public static bool IsFree(ProgramImage program) => program.Methods.SelectMany(m => m.Code.Instructions)
-        .All(i => RunDecisions.IsFree(i.Op))
+        .All(i => RunDecisions.IsFree(i.Op) && i.Op is not (ProgramOp.Newarr or ProgramOp.Ldelem or ProgramOp.Stelem or ProgramOp.StelemRef))
         && program.Externals.All(e => e.Kind == ExternalKind.BigInteger || RunDecisions.IsFree(e.Kind));
 
     private static readonly (BigInteger Low, BigInteger High) Always = (long.MinValue, ulong.MaxValue);

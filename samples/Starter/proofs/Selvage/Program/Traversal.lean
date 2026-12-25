@@ -57,12 +57,15 @@ private theorem execute (p : Program) (m : Method) (c : Code) (r e : Nat)
     (ha : w.heap[a]? = some (.array .int32 xs)) (hb : w.heap[b]? = some (.array .int32 ys)) :
     run p 6 ⟨m, c, [.ref (some a), .ref (some b)], [], [], 0⟩ w =
       .returned (some (answer (decide (xs = ys))))
-        { w with heap := w.heap ++ [.reverseIterator xs] ++ [.reverseIterator ys] } := by
-  have hb' := retained hb [.reverseIterator xs]
-  have first : (w.heap ++ [Obj.reverseIterator xs])[w.heap.length]? = some (.reverseIterator xs) := by simp
-  have second : (w.heap ++ [Obj.reverseIterator xs] ++ [Obj.reverseIterator ys])[(w.heap ++ [Obj.reverseIterator xs]).length]? =
-      some (.reverseIterator ys) := by simp only [List.getElem?_concat_length]
-  have first' := retained first [.reverseIterator ys]
+        { w with heap := w.heap ++ [.reverseIterator a] ++ [.reverseIterator b] } := by
+  have hb' := retained hb [.reverseIterator a]
+  have first : (w.heap ++ [Obj.reverseIterator a])[w.heap.length]? = some (.reverseIterator a) := by simp
+  have second : (w.heap ++ [Obj.reverseIterator a] ++ [Obj.reverseIterator b])[(w.heap ++ [Obj.reverseIterator a]).length]? =
+      some (.reverseIterator b) := by simp only [List.getElem?_concat_length]
+  have first' := retained first [.reverseIterator b]
+  -- The arrays are read when the iterators run; nothing has stored into them.
+  have arrayA := retained (retained ha [.reverseIterator a]) [.reverseIterator b]
+  have arrayB := retained (retained hb [.reverseIterator a]) [.reverseIterator b]
   cases c with
   | mk maxStack instrs regions pending =>
     change instrs = _ at code
@@ -71,8 +74,8 @@ private theorem execute (p : Program) (m : Method) (c : Code) (r e : Nat)
         (h : step p f w = .next g w') : run p (n+1) f w = run p n g w' := by rw [run, h]
     let frame (pc : Nat) (s : List Value) : Frame :=
       ⟨m, ⟨maxStack, instructions r e, regions, pending⟩, [.ref (some a), .ref (some b)], [], s, pc⟩
-    let w1 : World := { w with heap := w.heap ++ [.reverseIterator xs] }
-    let w2 : World := { w1 with heap := w1.heap ++ [.reverseIterator ys] }
+    let w1 : World := { w with heap := w.heap ++ [.reverseIterator a] }
+    let w2 : World := { w1 with heap := w1.heap ++ [.reverseIterator b] }
     let l := Value.ref (some w.heap.length)
     let t := Value.ref (some w1.heap.length)
     rw [advance 5 _ _ (frame 1 [.ref (some a)]) w rfl]
@@ -87,7 +90,7 @@ private theorem execute (p : Program) (m : Method) (c : Code) (r e : Nat)
       rfl)]
     rw [advance 1 _ _ (frame 17 [answer (decide (xs = ys))]) w2 (by
       change exec p _ _ 17 (.call e) = _
-      simp only [exec, he, ae, frame, t, l, w2, w1, first', second, Finite.recent_eq]
+      simp only [exec, he, ae, frame, t, l, w2, w1, first', second, arrayA, arrayB, Finite.recent_eq]
       rfl)]
     rw [run]
     have last (b : Bool) : step p (frame 17 [answer b]) w2 = .done (.returned (some (answer b)) w2) := by
@@ -132,7 +135,7 @@ theorem verified {body : Image} {p : Program} (r e : Nat) (loaded : load body = 
             · simp only [enter, hm, hc, params, locals]
               rfl
             · let v : View := ⟨[.ref (some a), .ref (some b)], w.heap,
-                w.heap ++ [.reverseIterator xs] ++ [.reverseIterator ys], some (answer (decide (xs = ys)))⟩
+                w.heap ++ [.reverseIterator a] ++ [.reverseIterator b], some (answer (decide (xs = ys)))⟩
               have same : pair.read p.image v = .bool (decide (xs = ys)) := by
                 have h1 : v.after[a]? = some (.array .int32 xs) := retained (retained hx _) _
                 have h2 : v.after[b]? = some (.array .int32 ys) := retained (retained hy _) _

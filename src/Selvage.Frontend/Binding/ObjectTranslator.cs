@@ -109,6 +109,9 @@ namespace Selvage.Frontend.Binding
                 case IPropertyReferenceOperation property when IsLength(property.Property):
                     return Text(property.Instance!) is { } ruler ? ruler.Length : null;
 
+                case IPropertyReferenceOperation { Property: { Name: "Length", ContainingType.SpecialType: SpecialType.System_Array } } length:
+                    return Into(op, length.Instance!, IrArray.Length) is { } counted ? Observe(IrObservation.Value(counted, IrType.Int32)) : null;
+
                 case IInvocationOperation call when IsCall(call, "ReferenceEquals", SpecialType.System_Object):
                     return Compare(call.Arguments[0].Value, call.Arguments[1].Value, false);
 
@@ -151,6 +154,7 @@ namespace Selvage.Frontend.Binding
                 case IParameterReferenceOperation _:
                 case IFieldReferenceOperation { ConstantValue: { HasValue: false } }:
                 case IPropertyReferenceOperation { ConstantValue: { HasValue: false } }:
+                case IArrayElementReferenceOperation _:
                 case IInstanceReferenceOperation _:
                     if (op is IParameterReferenceOperation { Parameter: var p } && SymbolEqualityComparer.Default.Equals(p, _result) && _target.Result.Scalar is { } returned)
                     {
@@ -477,6 +481,15 @@ namespace Selvage.Frontend.Binding
                 case IFieldReferenceOperation { Instance: { } owner, Field: var field }:
                     return Along(op, owner, field);
 
+                case IArrayElementReferenceOperation entry:
+                    if (entry.Indices.Length != 1 || !(entry.Indices[0].ConstantValue is { HasValue: true, Value: int index and >= 0 and <= IrArray.MaxIndex }))
+                    {
+                        Unsupported(op.Syntax, "an entry of an array at an index that is no constant from 0 to " + IrArray.MaxIndex.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        return null;
+                    }
+
+                    return Into(op, entry.ArrayReference, IrArray.Entry(index));
+
                 case IPropertyReferenceOperation { Instance: { } owner, Property: var property }:
                     if (Stored(property) is { } backing)
                     {
@@ -515,6 +528,35 @@ namespace Selvage.Frontend.Binding
             return new IrPlace(root, new IrField[0], root != IrPlace.ResultRoot);
         }
 
+        /// <summary>The length or an entry of the array that <paramref name="owner"/> names (ADR-29).</summary>
+        private IrPlace? Into(IOperation op, IOperation owner, IrField step)
+        {
+            while (owner is IParenthesizedOperation or IConversionOperation { OperatorMethod: null, Conversion: { IsReference: true, IsImplicit: true } })
+            {
+                owner = owner is IConversionOperation widening ? widening.Operand : ((IParenthesizedOperation)owner).Operand;
+            }
+
+            if (owner is IInvocationOperation call && IsOld(call))
+            {
+                Unsupported(op.Syntax, "an array after Spec.Old; write Spec.Old around the whole access");
+                return null;
+            }
+
+            _asksForNull = false;
+            if (PlaceOf(owner) is not { } place)
+            {
+                return null;
+            }
+
+            if (!ContractBinder.IsArray(owner.Type, _method))
+            {
+                Unsupported(op.Syntax, Describe(op) + " on " + owner.Type?.ToDisplayString());
+                return null;
+            }
+
+            return new IrPlace(place.Root, place.Fields.Concat(new[] { step }).ToList(), _old);
+        }
+
         private IrPlace? Along(IOperation op, IOperation owner, IFieldSymbol field)
         {
             while (owner is IParenthesizedOperation parenthesized)
@@ -536,7 +578,7 @@ namespace Selvage.Frontend.Binding
             }
 
             if (!ContractBinder.IsObject(field.ContainingType, _method.ContainingAssembly) || field.RefKind != RefKind.None || ContractBinder.IsStruct(field.Type, _method.ContainingAssembly)
-                || (!plain && ContractBinder.Outside("", field.Type, _method, true) != null))
+                || (!plain && !ContractBinder.IsArray(field.Type, _method) && ContractBinder.Outside("", field.Type, _method, true) != null))
             {
                 Unsupported(op.Syntax, Describe(op) + " of type " + field.Type.ToDisplayString());
                 return null;

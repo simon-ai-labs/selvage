@@ -341,12 +341,13 @@ public sealed class ProgramModelTests
 
         def Selvage.Program.Exn.label (e : Exn) : String := ((toString (repr e)).splitOn ".").getLast!
 
-        /-- The static fields before the first use of a lambda: no delegate yet, the one object of its class, and those of readonly fields. -/
+        /-- The static fields before the first use of a lambda: no delegate yet, the one object of its class, those of readonly fields, and what `Array.Empty` returns. -/
         def startWorld (i : Image) : World := i.statics.foldl (fun w s => match s.2 with
           | .instance c => match i.cls c with
             | some k => ⟨w.heap ++ [i.blank k], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t⟩
             -- An object of which nothing is known.
             | none => ⟨w.heap ++ [.inst none [] fun _ => .ref none], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t⟩
+          | .emptyArray k => ⟨w.heap ++ [.array k []], fun t => if t = s.1 then .ref (some w.heap.length) else w.statics t⟩
           | _ => w) ⟨[], fun _ => .ref none⟩
 
         def outcome (p : Program) (args : List Value) : String := match enter p p.image.entry args with
@@ -638,6 +639,132 @@ public sealed class ProgramModelTests
         {
             Assert.Contains(l => l.EndsWith(ends, StringComparison.Ordinal), expected);
         }
+    }
+
+    private const string NewArrayMethods = """
+        using System; using System.Linq; using System.Collections.Generic;
+        public enum Tone { Low, Mid = 5, High = -3 }
+        public enum Small : byte { None, Some = 200 }
+        public enum Wide : long { A, B = 5000000000 }
+        public class Cell { public int A; public Cell[] Below; public string[] Names; public virtual int Kind() => 10; }
+        public class Sub : Cell { public override int Kind() => 20; }
+        public sealed class Last : Sub { }
+        public static class T
+        {
+            static int Fault(int a) => throw new InvalidOperationException();
+            static bool Alike(int a, int b) => a == b;
+            static int[] Row(int a, int b) => new[] { a, b };
+            public static long OfSbyte(long v) { var x = new sbyte[3]; x[1] = unchecked((sbyte)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfByte(long v) { var x = new byte[3]; x[1] = unchecked((byte)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfShort(long v) { var x = new short[3]; x[1] = unchecked((short)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfUshort(long v) { var x = new ushort[3]; x[1] = unchecked((ushort)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfChar(long v) { var x = new char[3]; x[1] = unchecked((char)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfInt(long v) { var x = new int[3]; x[1] = unchecked((int)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfUint(long v) { var x = new uint[3]; x[1] = unchecked((uint)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfLong(long v) { var x = new long[3]; x[1] = unchecked((long)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfUlong(long v) { var x = new ulong[3]; x[1] = unchecked((ulong)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfTone(long v) { var x = new Tone[3]; x[1] = unchecked((Tone)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfSmall(long v) { var x = new Small[3]; x[1] = unchecked((Small)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static long OfWide(long v) { var x = new Wide[3]; x[1] = unchecked((Wide)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
+            public static bool OfBool(bool a, bool b) { var x = new[] { a, false, b }; x[1] = !a; return x[0] ? x[2] : x[1] != b; }
+            public static int Zeros(int a) { var x = new[] { 0, a, 2 }; return unchecked(x[0] * 100 + x[1] * 10 + x[2]); }
+            public static int Length(int a) => unchecked(new int[3].Length + a + new long[0].Length);
+            public static int Negative(bool a) => new int[a ? 2 : -1].Length;
+            public static int Store(int i, int v) { var x = new int[3]; x[i] = v; return unchecked(x[0] + 10 * x[1] + 100 * x[2]); }
+            public static int Load(int i) { var x = new[] { 4, 5 }; return x[i]; }
+            public static int NullStore(int v) { int[] x = null; x[v] = v; return 1; }
+            public static int NullLength(int v) { Cell[] x = null; return x.Length; }
+            public static int SecondThrows(int a, int b) { var x = new[] { a, checked(a + b) }; return x[1]; }
+            public static int ValueBeforeIndex(int i) { var x = new int[2]; x[i] = Fault(i); return x[0]; }
+            public static int ValueBeforeNull(int i) { int[] x = null; x[i] = Fault(i); return 1; }
+            public static int Written(int a) { var x = new int[2]; try { x[0] = a; x[a] = 3; x[1] = checked(a + 5); } catch (IndexOutOfRangeException) { return unchecked(x[0] + 1); } return x[1]; }
+            public static int Virtual(bool a) { var x = new Cell[2]; x[0] = new Sub(); x[1] = a ? x[0] : new Cell(); return x[1].Kind(); }
+            public static int Missing(int i) { var x = new Cell[2]; x[1] = new Last(); x[0] = null; return x[i] == null ? 1 : x[i] is Last ? 2 : 3; }
+            public static bool Alias(bool a) { var x = new Cell[1]; var y = a ? x : new Cell[1]; y[0] = new Cell(); return x[0] == null; }
+            public static int Nested(int a) { var c = new Cell { Below = new[] { new Cell { A = a }, null } }; c.Below[1] = c; return unchecked(c.Below[1].Below[0].A + c.Below.Length); }
+            public static int Called(int a, int b) { var x = Row(a, b); var y = Row(b, a); x[0] = 7; return unchecked(x[0] + x[1] - y[0]); }
+            public static bool Texts(bool a) { var x = new[] { a ? "a" : null, "b" }; return x[0] == "a" ? x[1] == "b" : x[0] == null; }
+            public static bool TextStored(bool a) { var c = new Cell { Names = new string[2] }; c.Names[a ? 1 : 0] = "n"; return c.Names[1] == "n" && c.Names[0] == null; }
+            static bool Same(object x, object y) => x == y;
+            public static bool TextsAreOne(bool a) { var x = new[] { "a" }; var y = a ? x : new[] { "a" }; return ReferenceEquals(x, y); }
+            public static bool TextsHandedOn(bool a) { var x = new[] { "a" }; return Same(x, a ? x : new[] { "a" }); }
+            public static bool SameEmpty(bool a) => (object)Array.Empty<int>() == (object)(a ? Array.Empty<int>() : new int[0]);
+            public static bool OtherEmpty(bool a) => (object)Array.Empty<int>() == (object)Array.Empty<long>();
+            public static int EmptyText(bool a) { var x = a ? Array.Empty<string>() : new string[1]; return x == null ? -1 : x.Length; }
+            public static int EmptyLoad(int i) => Array.Empty<long>().Length + (Array.Empty<long>()[i] > 3 ? 1 : 0);
+            // Reverse copies the entries when it is read, not when it is called.
+            public static bool LazyReverse(int a) { var x = new[] { a, 2 }; var y = new[] { 1, 2 }; var z = Enumerable.Reverse(x); x[0] = 1; return Enumerable.SequenceEqual(z, Enumerable.Reverse(y)); }
+            public static bool Compared(bool a, int b) => Enumerable.SequenceEqual(new[] { b, a ? 2 : 3 }, new[] { b, 2 }, EqualityComparer<int>.Create(Alike));
+            // The comparer sees references: .NET shares the literal, and the model says nothing.
+            public static bool TextsCompared(bool a) => Enumerable.SequenceEqual(new[] { "a" }, new[] { "a" }, EqualityComparer<object>.Create((x, y) => ReferenceEquals(x, y)));
+            // The comparer stores into an array it has not read yet.
+            public static bool StoringComparer(bool a) { var x = new[] { 1, 2 }; var y = new[] { 1, 2 }; return Enumerable.SequenceEqual(x, y, EqualityComparer<int>.Create((p, q) => { if (a) x[1] = 3; return p == q; })); }
+            // Entries of a class derived from that of the variable: the runtime refuses the store.
+            public static int WrongClass(bool a) { Cell[] x = new Sub[1]; x[0] = a ? new Sub() : new Cell(); return 1; }
+        }
+        """;
+
+    /// <summary>
+    /// New arrays (ADR-29): every width of an entry with the ends of its range, a length below zero, an index before and beyond, the order of value, null and index, an entry
+    /// of a derived class, <c>Array.Empty</c>, and what is read later than it is written.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public async Task NewArraysBehaveInTheModelAsOnTheRuntime(OptimizationLevel optimization)
+    {
+        var image = Compile(NewArrayMethods, optimization);
+        var lean = new StringBuilder(Prelude);
+        var expected = new List<string>();
+        foreach (var method in Assembly.Load(image).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: Selvage.Frontend.Ir.IrText.Number);
+            Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
+            var inputs = Inputs(method).ToList();
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval report \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(Lean)) + "]"))}]\nend {method.Name}\n\n");
+            // Where the model says nothing, nothing is proven: what the runtime does there stands in the table.
+            expected.AddRange(inputs.Select(i => $"{method.Name}: {Run(method, i)}").Select(l => l is "WrongClass: threw other" or "TextsCompared: 1" or "StoringComparer: 0" ? method.Name + ": stuck" : l));
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+        foreach (var line in new[]
+        {
+            "Negative: threw overflow", "Store: threw indexOutOfRange", "NullStore: threw nullReference", "SecondThrows: threw overflow", "ValueBeforeIndex: threw invalidOperation", "ValueBeforeNull: threw invalidOperation",
+            "Virtual: 20", "SameEmpty: 1", "SameEmpty: 0", "TextsAreOne: 1", "TextsAreOne: 0", "TextsHandedOn: 1", "TextsHandedOn: 0", "OtherEmpty: 0", "EmptyText: 0", "LazyReverse: 1", "Compared: 1", "WrongClass: 1", "WrongClass: stuck", "TextsCompared: stuck", "StoringComparer: 1", "StoringComparer: stuck",
+        })
+        {
+            Assert.Contains(line, expected, line);
+        }
+    }
+
+    /// <summary>
+    /// The facts about arrays the kinds of the model rest on (ECMA-335 I.8.7.1): an <c>int[]</c> can be a <c>uint[]</c> and one of an enum, a <c>byte[]</c> no <c>bool[]</c> and a
+    /// <c>ushort[]</c> no <c>char[]</c>, an array of a class one of a class derived from it, and <c>Array.Empty</c> returns one object for each type.
+    /// </summary>
+    [TestMethod]
+    public void TheRuntimeTreatsTheseArraysAsOneAnother()
+    {
+        foreach (var (made, others) in new (Array, Type[])[]
+        {
+            (new int[1], [typeof(uint[]), typeof(DayOfWeek[])]), (new long[1], [typeof(ulong[])]), (new sbyte[1], [typeof(byte[])]), (new short[1], [typeof(ushort[])]), (new string[1], [typeof(object[])]),
+        })
+        {
+            foreach (var other in others)
+            {
+                Assert.IsTrue(other.IsInstanceOfType(made), $"{made.GetType()} as {other}");
+            }
+        }
+
+        Assert.IsFalse(typeof(bool[]).IsInstanceOfType(new byte[1]));
+        Assert.IsFalse(typeof(bool[]).IsInstanceOfType(new sbyte[1]));
+        Assert.IsFalse(typeof(char[]).IsInstanceOfType(new ushort[1]));
+        Assert.IsFalse(typeof(char[]).IsInstanceOfType(new short[1]));
+        Assert.IsFalse(typeof(byte[]).IsInstanceOfType(new bool[1]));
+        Assert.IsFalse(typeof(ushort[]).IsInstanceOfType(new char[1]));
+        Assert.IsFalse(typeof(int[]).IsInstanceOfType(new long[1]));
+        Assert.AreSame(Array.Empty<Version>(), Array.Empty<Version>());
+        Assert.AreNotSame(Array.Empty<int>(), new int[0]);
+        Assert.AreNotSame((object)Array.Empty<int>(), Array.Empty<uint>());
     }
 
     private const string ListMethods = """

@@ -31,7 +31,7 @@ in its signature was `SEL1009`, and one that compared a string was `SEL1101` ([i
 ## Limits
 
 - `+` and interpolation, `Substring`, `Contains`, `ToString`, `CompareTo`, every comparison that ignores case or follows a culture, and `string.Empty` (write `""`) stay outside.
-- Arrays and lists of strings stay outside, and `Spec.SameValues` does not compare a class with a `string` field.
+- Lists of strings stay outside; arrays of them came with [ADR-29](ADR-29-new-arrays.md). `Spec.SameValues` does not compare arrays of strings or a class with a `string` field.
 - A clause does not know `a.Equals(b)`, because it would have to fail for a null `a`; `a == b` says the same.
 
 ## How it is checked
