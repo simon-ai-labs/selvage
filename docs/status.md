@@ -146,6 +146,10 @@ or `SEL4027` ([ADR-03](adr/ADR-03-release.md)). **A generated file needs a byte 
 proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1784 of 1784 in `Selvage.Tests`, 1037 of 1037 in `Selvage.Frontend.Tests`), and `CompilerOptionTests` with the
 generators, code pages and foreign DLLs. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI. No Windows machine was used: that compiler and tool take the same code page there follows from the code.
 
+**A Release build with `ChecksumAlgorithm` `SHA384` or `SHA512` was refused ([issue 241](https://github.com/simon-ai-labs/selvage/issues/241), 2026-12-25).** It ended in `SEL4027`, which named a changed source file that did not exist. Both algorithms are compared now; one that Selvage does
+not know is refused with a text of its own. No false proof was involved. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1787 of 1787 in
+`Selvage.Tests`, 1037 of 1037 in `Selvage.Frontend.Tests`). The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 
