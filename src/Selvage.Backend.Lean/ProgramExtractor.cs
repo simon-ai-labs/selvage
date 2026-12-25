@@ -89,6 +89,13 @@ public static partial class ProgramExtractor
         return new KindProvider(md, new Dictionary<string, ProgramKind>(), false, new ProgramTypes()).IsCore(type);
     }
 
+    /// <summary>The same for any assembly of .NET, also for those a library for an older framework refers to.</summary>
+    public static bool IsOfFramework(MetadataReader md, TypeReferenceHandle type)
+    {
+        ArgumentNullException.ThrowIfNull(md);
+        return new KindProvider(md, new Dictionary<string, ProgramKind>(), false, new ProgramTypes()).IsOfFramework(type);
+    }
+
     /// <summary>
     /// Whether a string literal stands before something else than literals and a <c>newobj</c>, as in <c>throw new ArgumentException("none", name)</c>. Lean skips
     /// the literals at the end of the arguments of an exception; any other one it can only run where strings are described.
@@ -150,6 +157,8 @@ public static partial class ProgramExtractor
             {
                 throw new Refused("The assembly has a module initializer; it runs before the method and can throw.");
             }
+
+            RequireDistinctNames();
 
             // The class that stands for a string has this name, in the contract and in the inputs of the search too.
             if (md.TypeDefinitions.Any(t => kinds.NameOf(t) == ProgramStrings.Name))
@@ -1758,12 +1767,13 @@ public static partial class ProgramExtractor
                 || elementType == ProgramKind.Of(ProgramStrings.Class) || IsEntry(elementType) ? ProgramKind.ArrayOf(elementType.ToEntry()) : ProgramKind.Object) with { Type = types.ArrayOf(elementType.Type) };
 
         /// <summary>The kind of a type <c>newarr</c> or <c>initobj</c> names. In a signature a primitive type has a code of its own, here it is a type of the core library.
-        /// Any other type of another assembly has none: whether the runtime finds it, and gives access to it, is not known here.</summary>
+        /// Any other type of another assembly has none: whether the runtime finds it, and gives access to it, is not known here. <c>TryParse</c> alone
+        /// also takes a number, blanks and a list, and so <c>8</c> for <c>Int32</c>.</summary>
         public ProgramKind Named(EntityHandle type) => type.Kind switch
         {
             HandleKind.TypeDefinition => GetTypeFromDefinition(md, (TypeDefinitionHandle)type, 0),
             HandleKind.TypeReference when IsCore(type) && NameOf((TypeReferenceHandle)type) is var name && name.StartsWith("System.", StringComparison.Ordinal)
-                && Enum.TryParse<PrimitiveTypeCode>(name["System.".Length..], out var code) => GetPrimitiveType(code) is var kind && code == PrimitiveTypeCode.String ? ProgramKind.Of(ProgramStrings.Class) with { Type = kind.Type } : kind,
+                && Enum.TryParse<PrimitiveTypeCode>(name["System.".Length..], out var code) && name == "System." + code => GetPrimitiveType(code) is var kind && code == PrimitiveTypeCode.String ? ProgramKind.Of(ProgramStrings.Class) with { Type = kind.Type } : kind,
             _ => ProgramKind.Other,
         };
 
@@ -1862,10 +1872,14 @@ public static partial class ProgramExtractor
             return type.GetDeclaringType() is { IsNil: false } outer ? NameOf(outer) + "/" + name : Qualified(md.GetString(type.Namespace), name);
         }
 
+        /// <summary>
+        /// The runtime looks for the namespace and the name one by one, and so <c>Runtime.X</c> in <c>System</c> is not <c>X</c> in <c>System.Runtime</c>. No compiler writes a dot or a slash into a name;
+        /// here it gets a mark, so that such a name is that of no type the extractor knows.
+        /// </summary>
         private string NameOf(TypeReferenceHandle handle)
         {
             var type = md.GetTypeReference(handle);
-            var name = md.GetString(type.Name);
+            var name = md.GetString(type.Name).Replace(".", "\\.", StringComparison.Ordinal).Replace("/", "\\/", StringComparison.Ordinal);
             return type.ResolutionScope.Kind == HandleKind.TypeReference ? NameOf((TypeReferenceHandle)type.ResolutionScope) + "/" + name : Qualified(md.GetString(type.Namespace), name);
         }
 

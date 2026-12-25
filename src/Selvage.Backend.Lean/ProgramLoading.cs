@@ -120,7 +120,9 @@ public static partial class ProgramExtractor
     {
         try
         {
-            return new Reader(pe, md, new Dictionary<string, ProgramKind>(), null, new ReferencedAssemblies(pe, beside)).MayNotLoad(type) is { } missing ? $"The type of the method needs {missing}." : null;
+            var reader = new Reader(pe, md, new Dictionary<string, ProgramKind>(), null, new ReferencedAssemblies(pe, beside));
+            reader.RequireDistinctNames();
+            return reader.MayNotLoad(type) is { } missing ? $"The type of the method needs {missing}." : null;
         }
         catch (Refused e)
         {

@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{25\,Dec\,2026, revision 30}
+\docdate{25\,Dec\,2026, revision 31}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -425,7 +425,8 @@ and \repodoc{adr/ADR-14-lists-comparers-any-order.md}, new arrays and their limi
 For \code{Spec.SameValues} on objects the tool compares the names and types of all stored fields in
 the contract with those in the DLL, private ones included. A difference is \code{SEL1101}. That the
 methods of .NET behave as their sources say is an assumption. The proof file records the hashes of
-the CoreLib and LINQ files of the runtime that ran the verification.
+the CoreLib and LINQ files of the runtime that ran the verification. An assembly in which the name of
+a type could stand for two types is refused with \code{SEL1101}; no compiler writes such names.
 
 \begin{labswarn}[Open means blocked]
 Whatever the automation does not cover stays open and is reported as open. An open proof blocks
@@ -593,7 +594,7 @@ input per rule confirmed on the DLL.
   The CIL model says what ECMA-335 says, and the extractor reads the body of the named method. & Tests and self-tests; not proven.\\
   The program model says what ECMA-335 says about objects and calls, and its tables say what the metadata of the DLL says. & The same methods run in the model and on the .NET runtime; not proven.\\
   The memory suffices for every new array of a method, and the stack for every call (added since \code{1.1.0}). & Only constant array lengths up to 256 are accepted; the stack is not checked.\\
-  Types of libraries outside .NET load, a member the model knows by its types alone exists as referenced, and nothing but the known causes keeps a type of the assembly from loading (added since \code{1.1.0}). & The known causes are refused with \code{SEL1101}; not proven.\\
+  The process runs with the .NET and the libraries whose files were looked at, their types load, and nothing but the known causes keeps a type of the assembly from loading (added since \code{1.1.0}). & A type or member that is not there and the known causes are refused with \code{SEL1101}; the rest is not proven.\\
   Nothing else changes the objects during the call: no other thread, no reflection. & Not checked.\\
   The .NET runtime executes the instructions as ECMA-335 describes them. & Runtime cross-checks as a sample.\\
   The shipped DLL is byte-identical to the verified one. & \code{selvage check --delivered} (\code{SEL4002}).\\

@@ -96,6 +96,7 @@ public static class CilExtractor
 
     /// <summary>
     /// Whether one of the attributes has the name. The runtime goes by the name alone, also for an attribute that the assembly declares itself, with any constructor; C# then applies none of its rules.
+    /// It joins the namespace and the name before it compares, unlike for a type: <c>System.ThreadStaticAttribute</c> without a namespace is the attribute as well (tried with .NET 11.0.1).
     /// </summary>
     internal static bool HasAttribute(MetadataReader md, CustomAttributeHandleCollection attributes, string space, string name) => attributes.Any(a => IsNamed(md, a, space, name));
 
@@ -110,7 +111,7 @@ public static class CilExtractor
             // A generic attribute; the runtime looks for none.
             _ => default,
         };
-        return md.StringComparer.Equals(found, name) && md.StringComparer.Equals(within, space);
+        return md.GetString(within) is { Length: > 0 } inside ? $"{inside}.{md.GetString(found)}" == $"{space}.{name}" : md.StringComparer.Equals(found, $"{space}.{name}");
     }
 
     private static string? NotLoaded(PEReader pe, MetadataReader md, MethodDefinition method, string? beside)
