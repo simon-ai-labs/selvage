@@ -131,7 +131,8 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **The download of Lean.** `selvage setup` unpacks only an archive with the SHA-256 in
   `toolchain.lock.json`. The digests are those GitHub states for the release files of Lean. What is unpacked
   under `~/.selvage/lean`, or installed there by elan, is not hashed again; only its version is compared.
-  Whoever can write there can replace the prover.
+  Whoever can write there can replace the prover. The images of `eng/docker` take the same archive and compare the same digest while they are built
+  (`eng/docker/install-lean.sh`); in a finished image only root can write to Lean. Their .NET SDK has an exact version and their base image a tag, both without a digest in this repository.
 - **Compiled library.** Lean loads the library from `proofs/.lake`, as Lake built it there or in `~/.selvage/library`, from where it is copied
   after a comparison of digests that lie next to it ([ADR-17](adr/ADR-17-shared-library.md)). Whoever can
   write there can change what the names mean without changing the hashed sources. For a release,

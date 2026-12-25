@@ -22,6 +22,7 @@ jobs:
       - run: python3 reference/check_workflow.py --check
       - run: python3 eng/acceptance/test_check.py
       - run: python3 eng/ci/test_check_tests.py
+      - run: python3 eng/docker/test_install_lean.py
       # Debug, because a Release build of Selvage proves its own rules (ADR-16) and these tests run without the prover. The job acceptance builds Release.
       - run: dotnet test tests/Selvage.Tests -c Debug --logger trx --results-directory artifacts/tests
       - run: dotnet test tests/Selvage.Frontend.Tests -c Debug --logger trx --results-directory artifacts/tests
