@@ -42,6 +42,13 @@ public static class PipelineOptions
         }
 
         a.RejectUnused();
+
+        // The projects are the required set. A catalog or a contract project beside them would be dropped with its rules, and without a word.
+        if (options.Projects.Count > 0 && (options.CatalogPath is not null ? OptionNames.Catalog : options.ContractsProject is not null ? OptionNames.Contracts : null) is { } dropped)
+        {
+            throw new ArgumentException($"--{dropped} cannot stand beside --project: with --project the methods marked with [Verify] are the required rules, and the rules of --{dropped} would not be checked.");
+        }
+
         return options;
     }
 

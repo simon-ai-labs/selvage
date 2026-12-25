@@ -278,8 +278,11 @@ public static class VerifyPipeline
         {
             var colon = error.IndexOf(": ", StringComparison.Ordinal);
             var coded = colon > 0 && error.StartsWith("SEL", StringComparison.Ordinal);
+
+            // A diagnostic of the binder or of the compiler starts with its file and has a code; with another one before it the build would lose both.
+            var located = Path.IsPathRooted(error) && error.Contains("): error ", StringComparison.Ordinal);
             o.Out.WriteLine(o.Format == Formats.MsBuild
-                ? $"Selvage: error {(coded ? error[..colon] : Codes.ToolFailure)}: {(coded ? error[(colon + 2)..] : error).ReplaceLineEndings(" ")}"
+                ? located ? error.ReplaceLineEndings(" ") : $"Selvage: error {(coded ? error[..colon] : Codes.ToolFailure)}: {(coded ? error[(colon + 2)..] : error).ReplaceLineEndings(" ")}"
                 : "Error: " + error);
         }
     }

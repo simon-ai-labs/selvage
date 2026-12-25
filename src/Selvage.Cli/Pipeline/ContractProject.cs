@@ -5,6 +5,9 @@ public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, I
     /// <summary>Rules that are declared by attribute on methods of the project.</summary>
     public IReadOnlyList<CodeRule> CodeRules { get; init; } = [];
 
+    /// <summary>SEL1017 for every <c>Verify.For</c>: right in a contract project, an error in a project whose marked methods are the required set.</summary>
+    public IReadOnlyList<string> Chains { get; init; } = [];
+
     /// <summary>The assembly built by the project, if MSBuild names it.</summary>
     public string? TargetPath { get; init; }
 
@@ -466,7 +469,7 @@ public static class ContractProject
             });
         }
 
-        return new BoundContracts(rules, digests, errors, IrJsonWriter.Write(result.Rules.Select(r => r.Rule).ToList())) { CodeRules = code };
+        return new BoundContracts(rules, digests, errors, IrJsonWriter.Write(result.Rules.Select(r => r.Rule).ToList())) { CodeRules = code, Chains = result.Chains.Select(d => d.ToString()).ToList() };
     }
 
     /// <summary>A path as the value of a property on the command line of MSBuild, which would end it at a semicolon or a comma.</summary>

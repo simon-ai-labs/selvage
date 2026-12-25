@@ -235,6 +235,15 @@ public sealed class CatalogModeTests
     }
 
     [TestMethod]
+    public async Task RuleOfTheContractProjectThatTheCatalogDoesNotNameIsRejected()
+    {
+        // With L01 in the catalog the same project is read and the rule stays open (EachCatalogRuleGetsItsOwnVerdict).
+        var legacy = await Shared.LegacyAsync();
+
+        await AssertRejectedAsync(Write(Catalog(Named("N04", Twice))), $"{Codes.CatalogInvalid}: The contract project declares the rule L01 with Verify.For, but the catalog does not name it.", Subject(legacy.Fixture));
+    }
+
+    [TestMethod]
     public async Task InputsOfACatalogRunAreBoundLikeThoseOfAProject()
     {
         var sample = (await Shared.SampleAsync()).Fixture;
