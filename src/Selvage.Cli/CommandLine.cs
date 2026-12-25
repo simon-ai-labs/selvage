@@ -3,7 +3,11 @@ namespace Selvage.Cli;
 /// <summary>Chooses the command and turns an unusable argument into its diagnostic.</summary>
 public static class CommandLine
 {
-    public static async Task<int> RunAsync(string[] args)
+    public static Task<int> RunAsync(string[] args) => RunAsync(args, DispatchAsync);
+
+    /// <param name="args">The arguments as the user gave them.</param>
+    /// <param name="dispatch">Runs the command with the arguments behind it.</param>
+    public static async Task<int> RunAsync(string[] args, Func<string, string[], Task<int>> dispatch)
     {
         // Only a request for help and nothing else is answered with success. As the value of an option, or next
         // to other arguments, the word must not turn a verification into a run that checked nothing.
@@ -16,9 +20,9 @@ public static class CommandLine
         try
         {
             Toolchain.Prepare();
-            return await DispatchAsync(args[0], args[1..]).ConfigureAwait(false);
+            return await dispatch(args[0], args[1..]).ConfigureAwait(false);
         }
-        catch (ArgumentException e)
+        catch (UsageException e)
         {
             Console.Error.WriteLine($"Error: {Codes.InvalidArguments}: {e.Message}");
             return ExitCodes.TechnicalError;

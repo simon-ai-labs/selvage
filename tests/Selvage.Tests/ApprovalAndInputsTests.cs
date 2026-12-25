@@ -49,6 +49,25 @@ public sealed class ApprovalAndInputsTests
         StringAssert.StartsWith(problem, Codes.CatalogInvalid);
     }
 
+    /// <summary>A name that stands twice makes the file unreadable wherever it stands; in the contract the reader has another way to say so.</summary>
+    [TestMethod]
+    [DataRow(""", "contract": { "rule": "APPROVED", "rule": "APPROVED" }""", DisplayName = "in the contract")]
+    [DataRow(""", "contract": { "ensures": { "a": [ { "i": 0, "i": 1 } ] } }""", DisplayName = "deep in the contract")]
+    [DataRow(""", "contract": { "rule": "APPROVED", "\u0072ule": "APPROVED" }""", DisplayName = "written differently")]
+    [DataRow(", \"title\": \"U\"", DisplayName = "beside the contract")]
+    public void ApprovalWithADoubledNameIsNotReadable(string more)
+    {
+        const string rest = ", \"contractSha256\": \"ab\"";
+        var (set, problem) = ApprovedContracts.Read(Approval("selvage.required/3", "p", rest + more), "f", "p");
+        Assert.IsNull(set);
+        StringAssert.StartsWith(problem, Codes.CatalogInvalid + ": The required set 'f' is not readable: ");
+
+        // The neighbour: the same names in objects of their own. A contract that does not fit says nothing, and the digest decides.
+        var (read, none) = ApprovedContracts.Read(Approval("selvage.required/3", "p", rest + """, "contract": { "rule": { "rule": "APPROVED" } }"""), "f", "p");
+        Assert.IsNull(none);
+        Assert.IsNull(ContractComparison.Recorded(read!.Rules.Single().Contract, "ab"));
+    }
+
     [TestMethod]
     public async Task NewApprovalNamesEveryChange()
     {
@@ -154,6 +173,7 @@ public sealed class ApprovalAndInputsTests
         StringAssert.Contains(build.Read([.. lines.Where(l => !l.StartsWith("argument=", StringComparison.Ordinal))]).Problem, "it did not run in this build");
         StringAssert.Contains(build.Read([.. lines, "define=STRICT"]).Problem, "unknown entry 'define'");
         StringAssert.Contains(build.Read([.. lines, "nonsense"]).Problem, "unknown entry 'nonsense'");
+        StringAssert.EndsWith(build.Read([.. lines, "argument=A\0.cs"]).Problem, " have a null character in 'argument'.");
         StringAssert.Contains(build.Read([.. lines, "ambiguous=c%42.cs"]).Problem, "'c%42.cs'");
         StringAssert.Contains(build.Read([.. lines, "generated=" + generated + ".gone"]).Problem, "does not exist");
         StringAssert.Contains(CompilationInputs.Read(Path.Combine(build.Root, "none.txt")).Problem, "not found");

@@ -135,6 +135,13 @@ public static partial class CatalogLoader
             return new CatalogLoadResult(null, ["The catalog is empty."]);
         }
 
+        // The reader refuses a null in place of a property, but not as an entry.
+        if (catalog.Profiles.ContainsValue(null!) || catalog.Rules.Contains(null!)
+            || catalog.Rules.Any(r => r.Profiles.Contains(null!) || r.Examples.Contains(null!) || r.Examples.Any(e => e.Args.Contains(null!))))
+        {
+            return new CatalogLoadResult(null, ["The catalog is not a valid document: a list or the profiles have null as an entry."]);
+        }
+
         var errors = new List<string>();
         if (catalog.Schema != Catalog.SchemaId)
         {

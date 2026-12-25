@@ -31,7 +31,7 @@ public sealed class ContractComparisonTests
         foreach (var rule in new[] { scalar, objects, link, Arrays(IrExpr.Param(0, IrType.Bool)) })
         {
             var text = ApprovedContracts.Text(rule);
-            var read = ContractComparison.Recorded(JsonNode.Parse(text), ApprovedContracts.Digest(rule));
+            var read = ContractComparison.Recorded(JsonElement.Parse(text), ApprovedContracts.Digest(rule));
             Assert.AreEqual(text, ApprovedContracts.Text(read!));
         }
     }
@@ -40,11 +40,89 @@ public sealed class ContractComparisonTests
     [DataRow("null", DisplayName = "absent")]
     [DataRow("[]", DisplayName = "not an object")]
     [DataRow("""{"target":{"signature":"System.Int64 N.T::M()","parameters":[],"assembly":"A","type":"N.T","method":"M","returns":"Int128"}}""", DisplayName = "unknown type")]
-    public void UnusableRecordSaysNothing(string json) => Assert.IsNull(ContractComparison.Recorded(JsonNode.Parse(json), "ab"));
+    public void UnusableRecordSaysNothing(string json) => Assert.IsNull(ContractComparison.Recorded(JsonElement.Parse(json), "ab"));
+
+    /// <summary>The record is a file of the user. Whatever part of it is missing or of another kind, it never ends in an exception.</summary>
+    [TestMethod]
+    public void RecordDamagedInAnyPlaceSaysNothingOrTheSame()
+    {
+        var text = IrSlot.Class("System.String");
+        var joined = new IrRule("R", new IrTarget("A", "N.T", "M", false, [text], IrSlot.Of(IrType.Bool)), IrExpr.Bool(true), IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Param(0, Long), IrExpr.Literal("x")),
+            [IrObservation.Joined(IrJoined.Join(IrJoined.At(new IrPlace(0, [], true)), IrJoined.Of("\"x\"")), false), IrObservation.IsNull(new IrPlace(0, [new IrField("N.T", "_f")], false))],
+            [new IrThrow("System.OverflowException", Compare(IrOp.Lt, N, 0))]);
+        var refused = 0;
+        foreach (var rule in new[] { joined, Rule(5, Compare(IrOp.Gt, Result, 5)), Arrays(IrExpr.Param(0, IrType.Bool)), Lists(true, new IrStorage("N.Line", new Dictionary<string, string> { ["_a"] = "System.Int32" })) })
+        {
+            var written = ApprovedContracts.Text(rule);
+            var digest = ApprovedContracts.Digest(rule);
+            for (var place = 0; ; place++)
+            {
+                var (damaged, found) = (0, false);
+                for (; damaged < Damages.Length; damaged++)
+                {
+                    var record = JsonNode.Parse(written)!;
+                    var rest = place;
+                    found = Damage(record, ref rest, Damages[damaged]);
+                    if (!found)
+                    {
+                        break;
+                    }
+
+                    var read = ContractComparison.Recorded(JsonElement.Parse(record.ToJsonString()), digest);
+                    refused += read is null ? 1 : 0;
+                    Assert.AreEqual(written, read is null ? written : ApprovedContracts.Text(read));
+                }
+
+                if (!found)
+                {
+                    Assert.AreNotEqual(0, place);
+                    break;
+                }
+            }
+        }
+
+        Assert.AreNotEqual(0, refused);
+    }
+
+    /// <summary>What is put in the place of a part; null takes the part away.</summary>
+    private static readonly string?[] Damages = [null, "null", "7", "-1", "\"x\"", "\"\"", "true", "[]", "{}"];
+
+    /// <summary>Damages the part with this number, counted in the order of the text. False if there is no such part.</summary>
+    private static bool Damage(JsonNode node, ref int number, string? by)
+    {
+        var children = node switch
+        {
+            JsonObject o => o.Select(c => (Key: (object)c.Key, c.Value)).ToList(),
+            JsonArray a => a.Select((c, i) => (Key: (object)i, Value: c)).ToList(),
+            _ => [],
+        };
+        foreach (var (key, value) in children)
+        {
+            if (number-- == 0)
+            {
+                switch (node, by)
+                {
+                    case (JsonObject o, null): o.Remove((string)key); break;
+                    case (JsonArray a, null): a.RemoveAt((int)key); break;
+                    case (JsonObject o, _): o[(string)key] = JsonNode.Parse(by); break;
+                    case (JsonArray a, _): a[(int)key] = JsonNode.Parse(by); break;
+                }
+
+                return true;
+            }
+
+            if (value is not null && Damage(value, ref number, by))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     [TestMethod]
     public void RecordThatDoesNotFitItsDigestSaysNothing()
-        => Assert.IsNull(ContractComparison.Recorded(JsonNode.Parse(ApprovedContracts.Text(Rule(5, IrExpr.Bool(true)))), ApprovedContracts.Digest(Rule(6, IrExpr.Bool(true)))));
+        => Assert.IsNull(ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(Rule(5, IrExpr.Bool(true)))), ApprovedContracts.Digest(Rule(6, IrExpr.Bool(true)))));
 
     [TestMethod]
     public async Task NarrowedPreconditionIsShownWithAnInputOnlyTheApprovedOneAdmits()
@@ -91,7 +169,7 @@ public sealed class ContractComparisonTests
         foreach (var anyOrder in new[] { false, true })
         {
             var rule = Lists(anyOrder, new IrStorage("N.Line", new Dictionary<string, string> { ["_a"] = "System.Int32", ["_b"] = "System.Int64" }), new IrStorage("N.Empty", new Dictionary<string, string>()));
-            var read = ContractComparison.Recorded(JsonNode.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule));
+            var read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule));
             Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read!));
             Assert.IsTrue(read!.Target.Declared[0].IsList);
             Assert.AreEqual(anyOrder, read.Observed[0].AnyOrder);
@@ -108,7 +186,7 @@ public sealed class ContractComparisonTests
             [IrObservation.Joined(joined, false), IrObservation.Joined(joined, true)]);
         var (a, b, literals) = (IrJoined.At(Argument(0)), IrJoined.At(Argument(1)), IrJoined.Join(IrJoined.Of(null), IrJoined.Of("\"x\"")));
         var left = Joins(IrJoined.Join(IrJoined.Join(a, literals), b));
-        var read = ContractComparison.Recorded(JsonNode.Parse(ApprovedContracts.Text(left)), ApprovedContracts.Digest(left))!;
+        var read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(left)), ApprovedContracts.Digest(left))!;
         Assert.AreEqual(ApprovedContracts.Text(left), ApprovedContracts.Text(read));
         CollectionAssert.AreEqual(left.Observed.ToList(), read.Observed.ToList());
         var right = Joins(IrJoined.Join(a, IrJoined.Join(literals, b)));

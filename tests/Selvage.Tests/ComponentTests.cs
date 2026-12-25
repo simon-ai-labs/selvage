@@ -55,6 +55,27 @@ public sealed class CatalogTests
     public void RuleWithoutAdmissibleExampleIsRejected()
         => Assert.IsFalse(CatalogLoader.Load(Json(Rule(examples: "{ \"args\": [\"1\", \"2\"], \"expect\": null }"))).Ok);
 
+    /// <summary>The reader of the runtime refuses a null as a property, but not in a list or in the profiles.</summary>
+    [TestMethod]
+    [DataRow("null", null, null, DisplayName = "a rule")]
+    [DataRow(null, "null", null, DisplayName = "the profile of a rule")]
+    [DataRow(null, null, "null", DisplayName = "an example")]
+    [DataRow(null, null, "{ \"args\": [null], \"expect\": \"1\" }", DisplayName = "an argument of an example")]
+    public void NullAsAnEntryIsRejected(string? rule, string? profiles, string? examples)
+    {
+        var loaded = CatalogLoader.Load(Json(rule ?? (profiles is not null ? Rule(profiles: profiles) : Rule(examples: examples!))));
+        Assert.IsNull(loaded.Catalog);
+        Assert.AreEqual("The catalog is not a valid document: a list or the profiles have null as an entry.", loaded.Errors.Single());
+    }
+
+    [TestMethod]
+    public void NullInPlaceOfAProfileIsRejected()
+    {
+        var catalog = System.Text.Json.Nodes.JsonNode.Parse(Json(Rule()))!;
+        catalog["profiles"]!["p"] = null;
+        Assert.AreEqual("The catalog is not a valid document: a list or the profiles have null as an entry.", CatalogLoader.Load(catalog.ToJsonString()).Errors.Single());
+    }
+
     [TestMethod]
     public void WrongSchemaIsRejected() => Assert.IsFalse(CatalogLoader.Load(Json(Rule()).Replace("catalog/1", "catalog/2")).Ok);
 

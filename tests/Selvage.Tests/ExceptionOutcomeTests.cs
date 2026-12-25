@@ -106,7 +106,7 @@ public sealed class ExceptionOutcomeTests
     [TestMethod]
     public async Task ApprovedRecordKeepsTheExceptionsAndTheirChangeIsNotDecided()
     {
-        var read = ContractComparison.Recorded(JsonNode.Parse(ApprovedContracts.Text(Rule())), ApprovedContracts.Digest(Rule()));
+        var read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(Rule())), ApprovedContracts.Digest(Rule()));
         Assert.AreEqual("System.ArgumentException", read!.Throws.Single().Exception);
         Assert.AreNotEqual(ApprovedContracts.Digest(Rule()), ApprovedContracts.Digest(Rule("System.FormatException")), "Another exception is another contract.");
         var plain = new IrRule("R", Target, null, Rule().Ensures);

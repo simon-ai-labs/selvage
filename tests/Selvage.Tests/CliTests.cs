@@ -77,6 +77,22 @@ public sealed class AssemblyInspectorShapeTests
         return AssemblyInspector.Inspect(file);
     }
 
+    /// <summary>An array of a compiler has 1 to 32 dimensions; the bytes of a signature can name any number.</summary>
+    [TestMethod]
+    [DataRow(0, false)]
+    [DataRow(1, true)]
+    [DataRow(2, true)]
+    [DataRow(32, true)]
+    [DataRow(33, false)]
+    public void SignatureWithAnArrayOfNoOrTooManyDimensionsIsNotRead(int rank, bool read)
+    {
+        var image = TestAssemblies.Compile("Small", "public static class T { public static int M(int[,] a) => 1; }");
+        // One parameter, int, then ELEMENT_TYPE_ARRAY of int with two dimensions, no sizes and two lower bounds of 0 (ECMA-335 II.23.2.13).
+        var at = image.AsSpan().IndexOf<byte>([0x00, 0x01, 0x08, 0x14, 0x08, 0x02, 0x00, 0x02]) + 5;
+        image[at] = (byte)rank;
+        Assert.AreEqual(read ? $"System.Int32 T::M(System.Int32[{new string(',', rank - 1)}])" : "? T::M(?)", InspectBytes(image).Methods.Single(m => m.Signature.Contains("::M(", StringComparison.Ordinal)).Signature);
+    }
+
     [TestMethod]
     [DataRow(CorFlags.ILOnly, 0, false)]
     [DataRow(CorFlags.ILOnly | CorFlags.Requires32Bit | CorFlags.StrongNameSigned, 0, false, DisplayName = "other flags of a pure IL image")]
@@ -920,6 +936,8 @@ public sealed class CommandLineTests
     [TestMethod]
     [DataRow("Invoice")]
     [DataRow("=Invoice.dll")]
+    [DataRow("Invoice=")]
+    [DataRow("Invoice= ")]
     public void AssemblyPairsNeedNameAndPath(string pair)
         => AssertUsageError($"--assembly expects <Name>=<path>, once per name: '{pair}'.", "verify", "--lock", "l.json", "--proofs", "p", "--out", "o", "--assembly", pair);
 
@@ -927,6 +945,103 @@ public sealed class CommandLineTests
     public void AssemblyPairsNameEachAssemblyOnce()
         => AssertUsageError("--delivered expects <Name>=<path>, once per name: 'A=c.dll'.",
             "verify", "--lock", "l.json", "--proofs", "p", "--out", "o", "--delivered", "A=b.dll", "--delivered", "A=c.dll");
+
+    /// <summary>What a command throws on its own is a mistake in the tool. As SEL4022 it would send the user after an argument that is right.</summary>
+    [TestMethod]
+    public async Task OnlyAnUnusableArgumentIsAUsageError()
+    {
+        using var state = new ProcessState();
+        foreach (var mistake in new Exception[] { new ArgumentException("An item with the same key has already been added."), new ArgumentNullException("key"), new ArgumentOutOfRangeException("index"), new InvalidOperationException("no") })
+        {
+            Assert.AreSame(mistake, await Assert.ThrowsAsync<Exception>(() => CommandLine.RunAsync(["verify"], (_, _) => Task.FromException<int>(mistake))));
+        }
+
+        Assert.AreEqual("", state.Error);
+        string[]? given = null;
+        Assert.AreEqual(ExitCodes.TechnicalError, await CommandLine.RunAsync(["verify", "--reuse"], (command, rest) =>
+        {
+            given = [command, .. rest];
+            return Task.FromException<int>(new UsageException("The option --out is missing."));
+        }));
+        CollectionAssert.AreEqual(new[] { "verify", "--reuse" }, given);
+        Assert.AreEqual($"Error: {Codes.InvalidArguments}: The option --out is missing.\n", state.Error);
+    }
+
+    /// <summary>The runtime refuses an empty path with a message about a parameter of its own. For Windows spaces alone are empty as well.</summary>
+    [TestMethod]
+    [DataRow("")]
+    [DataRow("  ")]
+    public void EmptyPathIsAUsageErrorThatNamesTheOption(string empty)
+    {
+        void Refused(string option, params string[] args) => AssertUsageError($"The option {option} expects a path.", args);
+        foreach (var command in new[] { "verify", "check", "accept", "approve" })
+        {
+            Refused("--lock", command, "--lock", empty);
+            Refused("--project", command, "--project", "a.csproj", "--project", empty);
+            Refused("--catalog", command, "--catalog", empty);
+            Refused("--compilation", command, "--compilation", empty);
+            Refused("--proofs", command, "--lock", "l.json", "--proofs", empty);
+            Refused("--out", command, "--lock", "l.json", "--proofs", "p", "--out", empty);
+            Refused("--contracts", command, "--lock", "l.json", "--proofs", "p", "--out", "o", "--contracts", empty);
+            Refused("--required", command, "--lock", "l.json", "--proofs", "p", "--out", "o", "--required", empty);
+        }
+
+        Refused("--contracts", "bind", "--contracts", empty);
+        Refused("--out", "bind", "--contracts", "k.csproj", "--out", empty);
+        Refused("--contracts", "emit-lean", "--contracts", empty);
+        Refused("--project", "catalog", "--project", empty);
+        Refused("--out", "catalog", "--project", "a.csproj", "--out", empty);
+        Refused("--proofs", "init", "--lock", "l.json", "--proofs", empty);
+        Refused("--library", "init", "--lock", "l.json", "--proofs", "p", "--name", "N", "--library", empty);
+        Refused("--proofs", "doctor", "--lock", "l.json", "--proofs", empty);
+        Refused("--archive", "setup", "--lock", "l.json", "--archive", empty);
+        AssertUsageError("inspect expects the path of an assembly.", "inspect", empty);
+    }
+
+    /// <summary>The root has no directory above it.</summary>
+    [TestMethod]
+    public void CatalogRefusesTheRootAsAFile() => AssertUsageError($"--out expects a file: '{Path.GetPathRoot(Repo.Root)}'.", "catalog", "--project", "a.csproj", "--out", Path.GetPathRoot(Repo.Root)!);
+
+    /// <summary>A null in the lock is one more way to have no readable lock, also where the lock needs a list or a text.</summary>
+    [TestMethod]
+    [DataRow("leanToolchain")]
+    [DataRow("allowedAxioms")]
+    [DataRow("verifierSdk")]
+    public void NullInTheLockIsReported(string property)
+    {
+        using var directory = new TempDirectory();
+        var toolLock = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(Repo.Root, "eng", "toolchain.lock.json")))!;
+        Assert.IsTrue(toolLock.AsObject().ContainsKey(property));
+        toolLock[property] = null;
+        var path = Path.Combine(directory.Path, "lock.json");
+        File.WriteAllText(path, toolLock.ToJsonString());
+
+        var setup = ProcessState.Run("setup", "--lock", path);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, setup.Exit);
+        StringAssert.StartsWith(setup.Out, $"Selvage: error SEL4009: The toolchain lock '{path}' is not readable: ");
+    }
+
+    /// <summary>The neighbour of the empty path: one that names nothing is read, and the command says what is not there.</summary>
+    [TestMethod]
+    public void PathThatNamesNothingKeepsItsDiagnostic()
+    {
+        using var directory = new TempDirectory();
+        string At(string name) => Path.Combine(directory.Path, name);
+        string[] places = ["--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"), "--proofs", At("proofs"), "--out", At("out")];
+
+        var project = ProcessState.Run(["check", "--project", At("none.csproj"), .. places]);
+        Assert.AreEqual(ExitCodes.TechnicalError, project.Exit);
+        StringAssert.Contains(project.Out, $"The contract project '{At("none.csproj")}' was not found.");
+        StringAssert.Contains(project.Out, $"SEL4010: The proof directory '{At("proofs")}' was not found.");
+
+        var catalog = ProcessState.Run(["check", "--catalog", At("none.json"), .. places]);
+        StringAssert.Contains(catalog.Out, $"SEL4019: The catalog '{At("none.json")}' was not found.");
+        foreach (var run in new[] { project, catalog })
+        {
+            Assert.IsFalse((run.Out + run.Error).Contains(Codes.InvalidArguments, StringComparison.Ordinal), run.Out + run.Error);
+        }
+    }
 
     [TestMethod]
     public void OtherCommandsNameTheirMissingOption()
@@ -1049,8 +1164,8 @@ public sealed class CommandLineTests
         var pairs = arguments.Pairs("assembly");
         Assert.AreEqual(Path.GetFullPath("x.dll"), pairs["A"]);
         Assert.AreEqual(Path.GetFullPath("sub=dir.dll"), pairs["B"]);
-        Assert.AreEqual("The option --lock is missing.", Assert.ThrowsExactly<ArgumentException>(() => arguments.Required("lock")).Message);
-        Assert.AreEqual("Unknown option: --no-probe", Assert.ThrowsExactly<ArgumentException>(arguments.RejectUnused).Message);
+        Assert.AreEqual("The option --lock is missing.", Assert.ThrowsExactly<UsageException>(() => arguments.Required("lock")).Message);
+        Assert.AreEqual("Unknown option: --no-probe", Assert.ThrowsExactly<UsageException>(arguments.RejectUnused).Message);
         Assert.IsTrue(arguments.Flag("no-probe"));
         arguments.RejectUnused();
     }
@@ -1061,7 +1176,7 @@ public sealed class CommandLineTests
         var directory = Directory.CreateTempSubdirectory("selvage-lock").FullName;
         try
         {
-            var missing = Assert.ThrowsExactly<ArgumentException>(() => ToolchainLockFile.Choose(Arguments.Parse([]), directory));
+            var missing = Assert.ThrowsExactly<UsageException>(() => ToolchainLockFile.Choose(Arguments.Parse([]), directory));
             StringAssert.Contains(missing.Message, "--lock");
 
             var bundled = Path.Combine(directory, "toolchain.lock.json");
@@ -1070,7 +1185,7 @@ public sealed class CommandLineTests
             Assert.AreEqual(bundled, ToolchainLockFile.Choose(Arguments.Parse([]), directory));
             // A named lock is never replaced, also when it does not exist: the reader reports it.
             Assert.AreEqual("none.json", ToolchainLockFile.Choose(Arguments.Parse(["--lock", "none.json"]), directory));
-            Assert.ThrowsExactly<ArgumentException>(() => ToolchainLockFile.Choose(Arguments.Parse(["--lock", "a.json", "--lock", "b.json"]), directory));
+            Assert.ThrowsExactly<UsageException>(() => ToolchainLockFile.Choose(Arguments.Parse(["--lock", "a.json", "--lock", "b.json"]), directory));
         }
         finally
         {
@@ -2024,5 +2139,30 @@ public sealed class ProofDirectoryTests
         Assert.AreEqual(0, exit, string.Join('\n', lines));
         CollectionAssert.AreEqual(new[] { $"Selvage: 1 required rules recorded in {required}." }, lines);
         Assert.AreEqual("System.Int32 Rules.Target::Same(System.Int32)", EvidenceJson.Read<RequiredSet>(File.ReadAllText(required)).Rules.Single().Signature);
+    }
+
+    /// <summary>The approval is a file of the user, and a merge can double a line of it.</summary>
+    [TestMethod]
+    public void ApprovalWithADoubledLineStopsTheRunAndCanBeRecordedAnew()
+    {
+        const string line = "\"rule\": \"APPROVED\",";
+        var required = Path.Combine(_directory, "doubled.required.json");
+        Assert.AreEqual(0, Run("approve", "empty", "--required", required).Exit);
+        var written = File.ReadAllText(required);
+        Assert.AreEqual(1, written.Split(line).Length - 1);
+        File.WriteAllText(required, written.Replace(line, line + line, StringComparison.Ordinal));
+        var problem = $"SEL4019: The required set '{required}' is not readable: ";
+
+        var (exit, lines) = Run("check", "empty", "--required", required);
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        Assert.ContainsSingle(l => l.StartsWith("Error: " + problem, StringComparison.Ordinal), lines, string.Join('\n', lines));
+
+        var again = Run("approve", "empty", "--required", required);
+        Assert.AreEqual(0, again.Exit);
+        StringAssert.StartsWith(again.Lines[0], "Selvage: what changed is not known, because the earlier approval cannot be used: " + problem);
+        Assert.AreEqual(written, File.ReadAllText(required));
+
+        // The neighbour: an approval that can be read is compared, and here nothing changed.
+        CollectionAssert.AreEqual(new[] { $"Selvage: 1 required rules recorded in {required}." }, Run("approve", "empty", "--required", required).Lines);
     }
 }

@@ -368,6 +368,15 @@ public sealed class LeanReportDecoderTests
     public void ProofWithoutAxiomsNamesNone()
         => Assert.AreEqual(0, LeanRunner.Decode(Report(axioms: $"'{Theorem}' does not depend on any axioms")).Axioms.Count);
 
+    /// <summary>Such a line would throw only when somebody reads it, as something else than an unreadable report.</summary>
+    [TestMethod]
+    public void NameThatStandsTwiceInALineIsNoReport()
+    {
+        const string once = "{\"severity\": \"information\", \"data\": \"no position\"}";
+        Assert.IsTrue(LeanRunner.Decode(Report(more: once)).Verified);
+        Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(Report(more: once.Replace("\"data\"", "\"severity\": \"error\", \"data\""))));
+    }
+
     [TestMethod]
     public void WarningsAndOtherLinesDoNotDisturbTheReport()
         => Assert.IsTrue(LeanRunner.Decode(Report(more:

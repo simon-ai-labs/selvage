@@ -14,11 +14,11 @@ public static class ContractComparison
     private const int MaxObservations = 6;
 
     /// <summary>The recorded contract. Null if the text does not have the recorded digest, so that a damaged record says nothing.</summary>
-    public static IrRule? Recorded(JsonNode? contract, string digest)
+    public static IrRule? Recorded(JsonElement? contract, string digest)
     {
         try
         {
-            return contract is not null && Rule(contract.AsObject()) is { } rule && ApprovedContracts.Digest(rule) == digest ? rule : null;
+            return contract is { } recorded && JsonObject.Create(recorded) is { } read && Rule(read) is { } rule && ApprovedContracts.Digest(rule) == digest ? rule : null;
         }
         catch (Exception e) when (e is InvalidOperationException or FormatException or ArgumentException or OverflowException or KeyNotFoundException or JsonException)
         {
@@ -26,17 +26,20 @@ public static class ContractComparison
         }
     }
 
+    /// <summary>What the record needs, but a damaged one may lack.</summary>
+    private static JsonNode Required(this JsonNode? node) => node ?? throw new FormatException("The recorded contract is not complete.");
+
     private static IrRule Rule(JsonObject o)
     {
-        var target = o["target"]!.AsObject();
-        var signature = target["signature"]!.GetValue<string>();
-        var kinds = target["parameters"]!.AsArray().Select(p => p!.GetValue<string>());
+        var target = o["target"].Required().AsObject();
+        var signature = target["signature"].Required().GetValue<string>();
+        var kinds = target["parameters"].Required().AsArray().Select(p => p.Required().GetValue<string>());
         var slots = kinds.Zip(Prober.TypeNames(signature), Slot).ToList();
-        var assembled = new IrTarget(target["assembly"]!.GetValue<string>(), target["type"]!.GetValue<string>(), target["method"]!.GetValue<string>(),
-            target["instance"]?.GetValue<bool>() ?? false, slots, Slot(target["returns"]!.GetValue<string>(), signature[..signature.IndexOf(' ', StringComparison.Ordinal)]));
-        return new IrRule("APPROVED", assembled, o["requires"] is { } requires ? Expr(requires) : null, Expr(o["ensures"]!), o["observe"]?.AsArray().Select(n => Observation(n!)).ToList(),
-            o["throws"]?.AsArray().Select(t => new IrThrow(t!["exception"]!.GetValue<string>(), Expr(t["when"]!))).ToList(),
-            o["storage"]?.AsArray().Select(t => new IrStorage(t!["owner"]!.GetValue<string>(), t["fields"]!.AsObject().ToDictionary(f => f.Key, f => f.Value!.GetValue<string>(), StringComparer.Ordinal))).ToList());
+        var assembled = new IrTarget(target["assembly"].Required().GetValue<string>(), target["type"].Required().GetValue<string>(), target["method"].Required().GetValue<string>(),
+            target["instance"]?.GetValue<bool>() ?? false, slots, Slot(target["returns"].Required().GetValue<string>(), signature[..signature.IndexOf(' ', StringComparison.Ordinal)]));
+        return new IrRule("APPROVED", assembled, o["requires"] is { } requires ? Expr(requires) : null, Expr(o["ensures"].Required()), o["observe"]?.AsArray().Select(Required).Select(Observation).ToList(),
+            o["throws"]?.AsArray().Select(Required).Select(t => new IrThrow(t["exception"].Required().GetValue<string>(), Expr(t["when"].Required()))).ToList(),
+            o["storage"]?.AsArray().Select(Required).Select(t => new IrStorage(t["owner"].Required().GetValue<string>(), t["fields"].Required().AsObject().ToDictionary(f => f.Key, f => f.Value.Required().GetValue<string>(), StringComparer.Ordinal))).ToList());
     }
 
     private const string ListKind = "List<";
@@ -47,32 +50,35 @@ public static class ContractComparison
             : kind.StartsWith(ListKind, StringComparison.Ordinal) ? IrSlot.List(Slot(kind[ListKind.Length..^1], name[ListName.Length..^1]))
             : kind == "Void" ? IrSlot.Void : kind == "Ref" ? IrSlot.Class(name) : kind is nameof(IrType.Bool) or nameof(IrType.BigInteger) ? IrSlot.Of(Enum.Parse<IrType>(kind), name) : IrSlot.Of(Enum.Parse<IrNumber>(kind), name);
 
+    private static IrField Field(JsonNode? field)
+        => field.Required().GetValue<string>().Split("::", 2) is [var type, var name] ? new IrField(type, name) : throw new FormatException("A recorded field does not name its type.");
+
     private static IrObservation Observation(JsonNode o)
     {
-        var places = o["p"]!.AsArray().Select(p => new IrPlace(p!["root"]!.GetValueKind() == JsonValueKind.String ? IrPlace.ResultRoot : p["root"]!.GetValue<int>(),
-            p["fields"]!.AsArray().Select(f => f!.GetValue<string>().Split("::", 2)).Select(f => new IrField(f[0], f[1])).ToList(), p["old"]!.GetValue<bool>())).ToList();
+        var places = o["p"].Required().AsArray().Select(Required).Select(p => new IrPlace(p["root"].Required().GetValueKind() == JsonValueKind.String ? IrPlace.ResultRoot : p["root"].Required().GetValue<int>(),
+            p["fields"].Required().AsArray().Select(Field).ToList(), p["old"].Required().GetValue<bool>())).ToList();
         IrJoined Text(JsonNode? text) => text is JsonArray parts ? IrJoined.Join(Text(parts[0]), Text(parts[1]))
             : text?.GetValueKind() == JsonValueKind.Number ? IrJoined.At(places[text.GetValue<int>()]) : IrJoined.Of(text?.GetValue<string>());
-        return o["o"]!.GetValue<string>() switch
+        return o["o"].Required().GetValue<string>() switch
         {
-            "joined" => IrObservation.Joined(Text(o["joined"]), o["t"]!.GetValue<string>() == nameof(IrType.Int32)),
-            "value" => IrObservation.Value(places[0], Enum.Parse<IrType>(o["t"]!.GetValue<string>())),
+            "joined" => IrObservation.Joined(Text(o["joined"]), o["t"].Required().GetValue<string>() == nameof(IrType.Int32)),
+            "value" => IrObservation.Value(places[0], Enum.Parse<IrType>(o["t"].Required().GetValue<string>())),
             "isnull" => IrObservation.IsNull(places[0]),
-            "items" => IrObservation.Items(places[0], places[1], o["observe"]!.AsArray().Select(n => Observation(n!)).ToList(), Expr(o["equal"]!), o["anyOrder"]?.GetValue<bool>() ?? false),
+            "items" => IrObservation.Items(places[0], places[1], o["observe"].Required().AsArray().Select(Required).Select(Observation).ToList(), Expr(o["equal"].Required()), o["anyOrder"]?.GetValue<bool>() ?? false),
             _ => IrObservation.Same(places[0], places[1]),
         };
     }
 
     private static IrExpr Expr(JsonNode e)
     {
-        var type = Enum.Parse<IrType>(e["t"]!.GetValue<string>());
-        var children = e["a"]?.AsArray().Select(c => Expr(c!)).ToList() ?? [];
-        IrOp Op() => Enum.Parse<IrOp>(e["op"]!.GetValue<string>(), ignoreCase: true);
+        var type = Enum.Parse<IrType>(e["t"].Required().GetValue<string>());
+        var children = e["a"]?.AsArray().Select(Required).Select(Expr).ToList() ?? [];
+        IrOp Op() => Enum.Parse<IrOp>(e["op"].Required().GetValue<string>(), ignoreCase: true);
         var isChecked = e["checked"]?.GetValue<bool>() ?? false;
-        return Enum.Parse<IrKind>(e["k"]!.GetValue<string>(), ignoreCase: true) switch
+        return Enum.Parse<IrKind>(e["k"].Required().GetValue<string>(), ignoreCase: true) switch
         {
-            IrKind.Const => e["text"] is { } text ? IrExpr.Literal(text.GetValue<string>()) : IrExpr.Const(type, e["v"]!.GetValue<string>()),
-            IrKind.Param => IrExpr.Param(e["i"]!.GetValue<int>(), type),
+            IrKind.Const => e["text"] is { } text ? IrExpr.Literal(text.GetValue<string>()) : IrExpr.Const(type, e["v"].Required().GetValue<string>()),
+            IrKind.Param => IrExpr.Param(e["i"].Required().GetValue<int>(), type),
             IrKind.Result => IrExpr.Result(type),
             IrKind.Unary => IrExpr.Unary(Op(), type, isChecked, children[0]),
             IrKind.Binary => IrExpr.Binary(Op(), type, isChecked, children[0], children[1]),

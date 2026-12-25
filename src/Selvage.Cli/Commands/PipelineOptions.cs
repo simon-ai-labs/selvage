@@ -7,19 +7,19 @@ public static class PipelineOptions
     {
         var options = new VerifyOptions
         {
-            CatalogPath = a.Single(OptionNames.Catalog),
-            Projects = a.Many(OptionNames.Project).Select(Path.GetFullPath).ToList(),
-            Compilations = a.Many(OptionNames.Compilation).Select(Path.GetFullPath).ToList(),
+            CatalogPath = a.SinglePath(OptionNames.Catalog),
+            Projects = a.Paths(OptionNames.Project).Select(Path.GetFullPath).ToList(),
+            Compilations = a.Paths(OptionNames.Compilation).Select(Path.GetFullPath).ToList(),
             Format = Format(a.Single(OptionNames.Format) ?? Formats.Text),
             LockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory),
             Profile = a.Single(OptionNames.Profile) ?? Defaults.Profile,
-            ProofRoot = Path.GetFullPath(a.Required(OptionNames.Proofs)),
-            OutDir = Path.GetFullPath(a.Required(OptionNames.Out)),
-            ContractsProject = a.Single(OptionNames.Contracts),
+            ProofRoot = Path.GetFullPath(a.RequiredPath(OptionNames.Proofs)),
+            OutDir = Path.GetFullPath(a.RequiredPath(OptionNames.Out)),
+            ContractsProject = a.SinglePath(OptionNames.Contracts),
             ContractsFramework = a.Single(OptionNames.Framework),
             Assemblies = a.Pairs(OptionNames.Assembly),
             Delivered = a.Pairs(OptionNames.Delivered),
-            RequiredPath = a.Single(OptionNames.Required),
+            RequiredPath = a.SinglePath(OptionNames.Required),
             Probe = !a.Flag(OptionNames.NoProbe),
             Reuse = a.Flag(OptionNames.Reuse),
             SecondKernel = a.Flag(OptionNames.SecondKernel),
@@ -33,7 +33,7 @@ public static class PipelineOptions
 
         if (a.Single(OptionNames.Run) is { } run)
         {
-            options = options with { RunId = VerifyPipeline.IsSimpleName(run) ? run : throw new ArgumentException($"--run expects a name of letters, digits, '.', '_' and '-': '{run}'.") };
+            options = options with { RunId = VerifyPipeline.IsSimpleName(run) ? run : throw new UsageException($"--run expects a name of letters, digits, '.', '_' and '-': '{run}'.") };
         }
 
         if (a.Single(OptionNames.Lake) is { } lake)
@@ -46,17 +46,17 @@ public static class PipelineOptions
         // The projects are the required set. A catalog or a contract project beside them would be dropped with its rules, and without a word.
         if (options.Projects.Count > 0 && (options.CatalogPath is not null ? OptionNames.Catalog : options.ContractsProject is not null ? OptionNames.Contracts : null) is { } dropped)
         {
-            throw new ArgumentException($"--{dropped} cannot stand beside --project: with --project the methods marked with [Verify] are the required rules, and the rules of --{dropped} would not be checked.");
+            throw new UsageException($"--{dropped} cannot stand beside --project: with --project the methods marked with [Verify] are the required rules, and the rules of --{dropped} would not be checked.");
         }
 
         return options;
     }
 
     private static string Format(string text)
-        => text is Formats.Text or Formats.MsBuild ? text : throw new ArgumentException($"--format expects {Formats.Text} or {Formats.MsBuild}: '{text}'.");
+        => text is Formats.Text or Formats.MsBuild ? text : throw new UsageException($"--format expects {Formats.Text} or {Formats.MsBuild}: '{text}'.");
 
     private static int Seconds(string text)
         => int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) && RunDecisions.IsTimeout(seconds)
             ? seconds
-            : throw new ArgumentException($"--timeout expects whole seconds from 1 to {MaxTimeoutSeconds}: '{text}'.");
+            : throw new UsageException($"--timeout expects whole seconds from 1 to {MaxTimeoutSeconds}: '{text}'.");
 }

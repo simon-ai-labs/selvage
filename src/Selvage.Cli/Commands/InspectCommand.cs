@@ -5,7 +5,7 @@ public static class InspectCommand
 {
     public static int Run(Arguments a)
     {
-        var path = a.Positional(0) ?? throw new ArgumentException("inspect expects the path of an assembly.");
+        var path = a.Positional(0) is { } given && !Arguments.IsBlank(given) ? given : throw new UsageException("inspect expects the path of an assembly.");
         var signature = a.Single(OptionNames.Method);
         a.RejectUnused();
 

@@ -60,7 +60,7 @@ structured result, where the build places the message at the method.
 | SEL4019 | `ApprovalAndInputsTests.ApprovalWithoutRulesIsRejected` | `ApprovalAndInputsTests.ApprovalIsReadOnlyInItsSchemaForItsProfileAndWithEveryContract` | run |
 | SEL4020 | `BuildTests.ReleaseBuildWithoutVerificationFailsAndDebugStaysFree` | `BuildTests.ReleaseBuildWithoutVerificationFailsAndDebugStaysFree` | run |
 | SEL4021 | `BuildTests.PackageRefusesAReleaseBuildInWhichNothingCanBeProven` | `BuildTests.PackageRefusesAReleaseBuildInWhichNothingCanBeProven` | run |
-| SEL4022 | `CommandLineTests.TimeoutOutsideItsBoundsIsAUsageError` | `CommandLineTests.TimeoutAtItsBoundsIsRead` | run |
+| SEL4022 | `CommandLineTests.EmptyPathIsAUsageErrorThatNamesTheOption` | `CommandLineTests.PathThatNamesNothingKeepsItsDiagnostic` | run |
 | SEL4023 | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | run |
 | SEL4024 | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | run |
 | SEL4025 | `VerifyTests.DllWithNativeCodeIsNotVerified` | `VerifyTests.DllWithNativeCodeIsNotVerified` | method |
@@ -81,3 +81,6 @@ process itself. How a recorded timeout is evaluated is tested (`EvaluatorTests.P
 
 `SEL2002`, `SEL3002`, `SEL4013`, `SEL4014`, `SEL4016` and `SEL4026` are produced from prepared evidence in component
 tests, not by a run of the real prover.
+
+`SEL4022` stands for every argument that cannot be used. `CommandLineTests.TimeoutOutsideItsBoundsIsAUsageError` produces it for a value
+outside its range, and `CommandLineTests.OnlyAnUnusableArgumentIsAUsageError` shows that an exception from inside a command does not end in it.

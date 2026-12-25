@@ -3119,6 +3119,27 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(Reason(TestAssemblies.WithToken(lambda, method, ProgramOp.Ldftn, _ => 0x7A000004)), "makes a delegate of another type than Action, Func or one of the assembly");
     }
 
+    /// <summary>The tables behind the tokens can hold as much nonsense as a body.</summary>
+    [TestMethod]
+    public void RowsThatNoCompilerWritesAreRefused()
+    {
+        var image = Compile("public static int M(System.Collections.Generic.List<int> all, Loner one) => 1; public static int N(int a, int b) => Math.Max(a, b); public static int O(Square s) => s.Area();");
+        string? Reason(byte[] changed, string method, string type = "T") => ProgramExtractor.Extract(changed, Token(image, type, method), []).Unsupported;
+        Assert.IsNull(Reason(image, "M"));
+        Assert.AreEqual("The method T::N uses System.Math::Max, which is not part of the assembly (IL offset 2).", Reason(image, "N"));
+        Assert.IsNull(Reason(image, "O"));
+
+        // In the signature of M (ECMA-335 II.23.2) stands List<int>, then Loner. The other one has List without a type argument, then Loner[][][].
+        var at = image.AsSpan().IndexOf<byte>([0x00, 0x02, 0x08, 0x15, 0x12]) + 3;
+        var alone = (byte[])image.Clone();
+        new byte[] { 0x12, image[at + 2], 0x1D, 0x1D, 0x1D }.CopyTo(alone, at);
+        Assert.AreEqual("T::M needs System.Collections.Generic.List`1, which has another number of type parameters in .NET; that is outside the profile.", Reason(alone, "M"));
+
+        Assert.AreEqual("T::N uses a type of the assembly::Max, which belongs to no type (IL offset 2); the runtime throws there.",
+            Reason(TestAssemblies.WithParent(image, "Max", MetadataTokens.EntityHandle(0x1A000001)), "N"));
+        Assert.AreEqual("Shape::Area has no body.", Reason(image, "Area", "Shape"));
+    }
+
     /* The type of a Nullable and of a struct. No C# compiler writes such code either. */
 
     private const string Lengths = StructTypes + """

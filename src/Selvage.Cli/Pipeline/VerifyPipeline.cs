@@ -126,7 +126,7 @@ public static class VerifyPipeline
     /// <summary>Record the rules of the project as the approved required set (selvage.required.json).</summary>
     public static async Task<int> ApproveAsync(VerifyOptions o, CancellationToken ct = default)
     {
-        var path = o.RequiredPath ?? throw new ArgumentException("approve needs --required <file>.");
+        var path = o.RequiredPath ?? throw new UsageException("approve needs --required <file>.");
         if (RejectProfile(o))
         {
             return ExitCodes.TechnicalError;
@@ -147,17 +147,22 @@ public static class VerifyPipeline
                 Signature = r.Target.Signature,
                 Title = r.Title,
                 ContractSha256 = inputs.Contracts.Rules.TryGetValue(r.Id, out var rule) ? ApprovedContracts.Digest(rule) : null,
-                Contract = rule is null ? null : System.Text.Json.Nodes.JsonNode.Parse(ApprovedContracts.Text(rule)),
+                Contract = rule is null ? null : JsonElement.Parse(ApprovedContracts.Text(rule)),
                 Clauses = inputs.Sources.TryGetValue(r.Id, out var source) ? source.Clauses : [],
             }).ToList();
         if (File.Exists(path))
         {
             // Approving again is a decision about the change, so the change is shown.
-            var (previous, _) = ApprovedContracts.Read(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), path, o.Profile);
+            var (previous, problem) = ApprovedContracts.Read(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), path, o.Profile);
             foreach (var change in previous is null ? [] : await ApprovedContracts.ChangesAsync(previous, rules, (before, now) => VerdictAsync(o, inputs.Lock, before,
                 inputs.Contracts.Rules[now.Id], inputs.Sources.GetValueOrDefault(now.Id), ct)).ConfigureAwait(false))
             {
                 o.Out.WriteLine("Selvage: newly approved: " + change);
+            }
+
+            if (problem is not null)
+            {
+                o.Out.WriteLine("Selvage: what changed is not known, because the earlier approval cannot be used: " + problem);
             }
         }
 
@@ -174,12 +179,12 @@ public static class VerifyPipeline
     {
         if (o.OnlyRules is not null)
         {
-            throw new ArgumentException("accept checks every required rule; --rule is only allowed with verify.");
+            throw new UsageException("accept checks every required rule; --rule is only allowed with verify.");
         }
 
         if (o.Reuse)
         {
-            throw new ArgumentException("accept proves every rule from scratch; --reuse is only allowed with verify.");
+            throw new UsageException("accept proves every rule from scratch; --reuse is only allowed with verify.");
         }
 
         if (RejectProfile(o))
@@ -1621,8 +1626,11 @@ public sealed record RequiredRule
     /// <summary>Digest of target and contract without the rule ID. Required since version 2.</summary>
     public string? ContractSha256 { get; init; }
 
-    /// <summary>The contract behind the digest. It only serves the message about a change.</summary>
-    public System.Text.Json.Nodes.JsonNode? Contract { get; init; }
+    /// <summary>
+    /// The contract behind the digest. It only serves the message about a change. It is no <see cref="JsonNode"/>: for that the reader
+    /// ends with an <see cref="ArgumentException"/> instead of a <see cref="JsonException"/> if a name stands twice in an object.
+    /// </summary>
+    public JsonElement? Contract { get; init; }
 
     /// <summary>The clauses as written, for the reader and for the message about a change. The digest decides.</summary>
     public List<string> Clauses { get; init; } = [];

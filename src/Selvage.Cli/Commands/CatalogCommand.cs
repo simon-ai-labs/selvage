@@ -5,15 +5,16 @@ public static class CatalogCommand
 {
     public static async Task<int> RunAsync(Arguments a)
     {
-        var projects = a.Many(OptionNames.Project).Select(Path.GetFullPath).ToList();
+        var projects = a.Paths(OptionNames.Project).Select(Path.GetFullPath).ToList();
         if (projects.Count == 0)
         {
-            throw new ArgumentException("The option --project is missing.");
+            throw new UsageException("The option --project is missing.");
         }
 
         var profile = a.Single(OptionNames.Profile) ?? Defaults.Profile;
-        var output = a.Single(OptionNames.Out);
+        var output = a.SinglePath(OptionNames.Out);
         a.RejectUnused();
+        var directory = output is null ? null : Path.GetDirectoryName(Path.GetFullPath(output)) ?? throw new UsageException($"--out expects a file: '{output}'.");
 
         var result = await CodeCatalog.BuildAsync(projects, profile).ConfigureAwait(false);
         foreach (var error in result.Errors)
@@ -39,7 +40,7 @@ public static class CatalogCommand
         }
         else
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
+            Directory.CreateDirectory(directory!);
             await File.WriteAllTextAsync(output, json).ConfigureAwait(false);
         }
 
