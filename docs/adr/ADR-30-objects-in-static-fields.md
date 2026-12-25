@@ -59,9 +59,11 @@ handlers name. A method that needs a type with a known obstacle is `SEL1101`, wi
 - **Types of libraries outside .NET** pass. Only their names are known here; that they load is what is left of assumption A28.
 
 The causes found with it count everywhere: a struct that stands in its own fields as a type argument (`struct S { A<S?> a; }`), also by way of another one; an interface with a variant type parameter in the constraint of
-a method; more than 32 000 bytes of arguments, and more than 100 parameters. Numbers that share their bytes, structs without fields of their own and small inline arrays load and pass.
+a static method; an explicit layout in a generic type or one nested in it; more than 32 000 bytes of arguments, and more than 100 parameters. A struct may name itself only where the runtime was seen to load it: directly as the
+argument of `ImmutableArray`, `ArraySegment`, `Memory` or `ReadOnlyMemory`, or of a generic struct whose own values do not depend on the type argument. An explicit layout passes if no reference is in it, and an inline array if
+it is small.
 
-Measured on the Release DLLs of Selvage and of all samples: 2567 of 5978 methods are accepted before and after. Refusing the types of libraries as well would cost 98 of them.
+Measured on the Release DLLs of Selvage and of all samples: 2632 of 6106 methods are accepted, with the check and without it. Refusing the types of libraries as well would have cost 98 of 2567 in an earlier measurement.
 
 ## Limits
 

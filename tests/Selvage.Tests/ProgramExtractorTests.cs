@@ -1382,10 +1382,10 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(accepted, unsupported is null, unsupported);
     }
 
-    /// <summary>What a struct of .NET takes is not known here; it counts as the largest one.</summary>
+    /// <summary>What a struct of .NET takes is not known here; it counts as 128 bytes, and 64 more for its place.</summary>
     [TestMethod]
-    [DataRow(31, true)]
-    [DataRow(32, false)]
+    [DataRow(166, true)]
+    [DataRow(167, false)]
     public void StructsOfTheFrameworkCountAsLarge(int fields, bool accepted)
     {
         var unsupported = Next("static Wide2 G;", types: $"public struct Wide2 {{ {string.Concat(Enumerable.Range(0, fields).Select(i => $"System.Text.Rune R{i};"))} }}");
@@ -1492,6 +1492,12 @@ public sealed class ProgramExtractorTests
     [DataRow("class X : InvalidOperationException { public Mixed M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (X) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", false, "T/X", DisplayName = "the type of a catch")]
     [DataRow("class X : InvalidOperationException { public Mixed M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (Exception e) when (e is X) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", false, "T/X", DisplayName = "a type in a filter")]
     [DataRow("class X : InvalidOperationException { public Pair M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (X) when (a > 1) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", true, null, DisplayName = "a catch of a type that loads")]
+    [DataRow("class Pool<X> { [StructLayout(LayoutKind.Explicit)] public struct Tag { [FieldOffset(0)] public long All; [FieldOffset(0)] public int Index; } } static int S(List<Pool<int>.Tag> t) => 0; static int R() => S(null);", false, "Pool`1/Tag", DisplayName = "an explicit layout in a generic type")]
+    [DataRow("unsafe struct B { fixed byte b[31000]; } static int S(Func<B, B, B, B, int> f) => f == null ? 0 : f(default, default, default, default); static int R() => S(null);", false, "arguments of more than 32000 bytes", DisplayName = "arguments of a delegate")]
+    [DataRow("interface ISpec<in X> { ISpec<U> And<U>(ISpec<U> o) where U : X; } static int S(ISpec<string> s) => 0; static int R() => S(null);", true, null, DisplayName = "a constraint of an instance method with a variant type parameter")]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] unsafe struct Union { [FieldOffset(0)] public float F; [FieldOffset(0)] public int I; [FieldOffset(8)] public Guid G; [FieldOffset(8)] public void* P; [FieldOffset(8)] public Two T; } struct Two { public double A; public nint B; } unsafe struct Tree { Tree** Kids; Union U; delegate* unmanaged<void*, int> F; } class H { Tree T; public int N; } static int R() => new H().N;", true, null, DisplayName = "structs for native code")]
+    [DataRow("ref struct Ref { public int V; } static int S(Func<Ref, int> f) => 0; static int R() => S(null);", true, null, DisplayName = "a ref struct as the argument of a delegate")]
+    [DataRow("class Cache<X> { X V; } struct Money { TimeSpan A; Range? B; Index C; string D; } class H { Cache<Money> A; Cache<Range?> B; Cache<(Money, Half?)> C; public int N; } static int R() => new H().N;", true, null, DisplayName = "small structs of .NET in generic types")]
     [DataRow("class H { public static int N(int[,] a) => 0; } static int R() => H.N(null);", true, null, DisplayName = "an array with two dimensions")]
     [DataRow("class H { void X<U>() where U : IEquatable<int[,]> { } public int N; } static int R() => new H().N;", false, "H", DisplayName = "one in a constraint")]
     [DataRow("class H : IComparable<H> { public int CompareTo(H o) => 0; public DateTime D; public int? Q; public (int, long) T; public int N; } static int R() => new H().N;", true, null, DisplayName = "an ordinary class")]
@@ -1520,6 +1526,27 @@ public sealed class ProgramExtractorTests
     [DataRow(101, "T::S has more than 100 parameters; that is outside the profile.")]
     public void MethodWithMoreParametersThanTheRuntimeIsSureToTakeIsRefused(int parameters, string? reason)
         => Assert.AreEqual(reason, Extract($"static int S({string.Join(", ", Enumerable.Range(0, parameters).Select(i => "int p" + i))}) => 1; public static int M(int a) => S({string.Join(", ", Enumerable.Repeat("a", parameters))});").Unsupported);
+
+    /// <summary>C# sees no cycle, because an immutable array holds its entries behind a reference. The runtime loads the first two and not the third, in which the entry is put together.</summary>
+    [TestMethod]
+    [DataRow("public struct H { ImmutableArray<H> A; public int N; }", true)]
+    [DataRow("public struct H { P<H> A; } public struct P<X> { X[] A; }", true)]
+    [DataRow("public struct H { P<H> A; } public struct P<X> { ImmutableArray<KeyValuePair<string, X>> A; }", false)]
+    public void StructThatHoldsItselfBehindAReferenceLoadsOnlyInSomeForms(string types, bool accepted)
+    {
+        var image = TestAssemblies.Compile("Kept", $"using System.Collections.Generic; using System.Collections.Immutable; {types} public static class T {{ static int S(List<H> t) => 0; static int R() => S(null); public static int M(int a) => a == 7 ? R() : 0; }}",
+            references: File.ReadAllBytes(typeof(System.Collections.Immutable.ImmutableArray).Assembly.Location));
+        Assert.AreEqual(accepted, ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported is null);
+        var method = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!;
+        if (accepted)
+        {
+            Assert.AreEqual(0, method.Invoke(null, [7]));
+        }
+        else
+        {
+            Assert.IsInstanceOfType<TypeLoadException>(Assert.ThrowsExactly<TargetInvocationException>(() => method.Invoke(null, [7])).InnerException);
+        }
+    }
 
     /// <summary>Of a type of a library only the name is known here. That it loads is an assumption (A28).</summary>
     [TestMethod]
