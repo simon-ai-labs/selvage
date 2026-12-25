@@ -16,7 +16,7 @@ theorem scalar_sound {n : Nat} {k : Option Kind} {r : Option SVal} {t : Option (
     ∃ v, resultVal k (r.map (SVal.den E)) = some v ∧ ValRep E ty u v := by
   unfold scalarResult at h
   split at h
-  case h_5 => cases h; cases ht
+  case h_6 => cases h; cases ht
   all_goals
     rename_i v
     subst ht
@@ -93,6 +93,8 @@ theorem start_sound (hA : ArgsOk E.image E.world.heap E.params E.args) {vs : Lis
           refine ⟨fun a ha => ?_, ?_⟩
           · obtain ⟨items, hi⟩ := harr a ha; exact ⟨_, hi, trivial⟩
           · intro b k h; simp only [locItems, hkind, Option.some.injEq, Prod.mk.injEq] at h; obtain ⟨rfl, rfl⟩ := h; exact harr
+      · obtain ⟨b, rfl⟩ := hk
+        exact ⟨h1, by simp only [List.map_cons, h2, SVal.den, hint, Value.int], fun m => AllOk.cons trivial (h3 m)⟩
   exact main _ _ 0 vs known hA (by simp) (by simp) h
 
 theorem initial_rep {path : List (Term × Bool)} {rule : Option Compared} (hp : PathOk E path) (hu : ∀ r, rule = some r → E.rule = some r) :

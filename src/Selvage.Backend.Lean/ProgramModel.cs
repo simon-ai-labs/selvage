@@ -24,6 +24,9 @@ public enum ProgramShape
 
     /// <summary>A type the model does not describe. Such a value is never read or written.</summary>
     Other,
+
+    /// <summary><c>System.Numerics.BigInteger</c> (ADR-36).</summary>
+    BigInteger,
 }
 
 /// <summary>The type of a parameter, local variable, field or result.</summary>
@@ -224,12 +227,18 @@ public enum ExternalKind
     /// <summary><c>Monitor.Enter</c> with the variable that says whether it was entered, and <c>Monitor.Exit</c> (ADR-27).</summary>
     MonitorEnter,
     MonitorExit,
+
+    /// <summary>A member of <c>BigInteger</c> the model computes itself (ADR-36); <see cref="ProgramExternal.Operation"/> says which one.</summary>
+    BigInteger,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
 {
     /// <summary>For <see cref="ExternalKind.Exception"/> the name in <c>Selvage.Program.Exn</c>.</summary>
     public string? Exception { get; init; }
+
+    /// <summary>For <see cref="ExternalKind.BigInteger"/> the member as <c>Selvage.Program.BigOp</c>.</summary>
+    public string? Operation { get; init; }
 
     /// <summary>Whether the method is known by its types alone. It is admitted only where nothing but a throw can follow.</summary>
     public bool OnlyBeforeThrow

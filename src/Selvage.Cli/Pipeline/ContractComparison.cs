@@ -45,7 +45,7 @@ public static class ContractComparison
     private static IrSlot Slot(string kind, string name)
         => kind.EndsWith("[]", StringComparison.Ordinal) ? IrSlot.Array(Slot(kind[..^2], name[..^2]))
             : kind.StartsWith(ListKind, StringComparison.Ordinal) ? IrSlot.List(Slot(kind[ListKind.Length..^1], name[ListName.Length..^1]))
-            : kind == "Void" ? IrSlot.Void : kind == "Ref" ? IrSlot.Class(name) : kind == "Bool" ? IrSlot.Of(IrType.Bool, name) : IrSlot.Of(Enum.Parse<IrNumber>(kind), name);
+            : kind == "Void" ? IrSlot.Void : kind == "Ref" ? IrSlot.Class(name) : kind is nameof(IrType.Bool) or nameof(IrType.BigInteger) ? IrSlot.Of(Enum.Parse<IrType>(kind), name) : IrSlot.Of(Enum.Parse<IrNumber>(kind), name);
 
     private static IrObservation Observation(JsonNode o)
     {
@@ -75,6 +75,7 @@ public static class ContractComparison
             IrKind.Binary => IrExpr.Binary(Op(), type, isChecked, children[0], children[1]),
             IrKind.Cond => IrExpr.Cond(type, children[0], children[1], children[2]),
             IrKind.WidenUn => IrExpr.WidenUn(children[0]),
+            IrKind.WidenBig => IrExpr.WidenBig(children[0]),
             _ => IrExpr.Widen(children[0]),
         };
     }
@@ -89,6 +90,7 @@ public static class ContractComparison
             IrKind.Cond => IrExpr.Cond(e.Type, c[0], c[1], c[2]),
             IrKind.Widen => IrExpr.Widen(c[0]),
             IrKind.WidenUn => IrExpr.WidenUn(c[0]),
+            IrKind.WidenBig => IrExpr.WidenBig(c[0]),
             _ => leaf(e),
         };
     }

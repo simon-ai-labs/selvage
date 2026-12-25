@@ -266,6 +266,9 @@ public static partial class ProgramExtractor
                         Tested((int)i.Operand, definition.GetDeclaringType(), name, i.Offset);
                         methods[ProgramStruct.Zero((int)i.Operand)] = ProgramStruct.ZeroMethod((int)i.Operand, classes[(int)i.Operand].Name);
                         break;
+                    case ProgramOp.Initobj when kinds.IsBigInteger(MetadataTokens.EntityHandle((int)i.Operand)):
+                        externals[(int)i.Operand] = ProgramBigInteger.Empty((int)i.Operand);
+                        break;
                 }
             }
 
@@ -283,10 +286,12 @@ public static partial class ProgramExtractor
             }
 
             var described = methods.Values.Where(m => ProgramOptional.IsClass(m.Owner)).ToLookup(m => m.Returns is null, m => m.Token);
-            var (resolved, left) = ProgramAddresses.Resolve(code, described[false].ToHashSet(), described[true].ToHashSet(), Structs(method));
+            var numbers = externals.Values.Where(e => e.Kind == ExternalKind.BigInteger).ToLookup(e => e.Operation!.Split(' ')[0], e => e);
+            var (resolved, left) = ProgramAddresses.Resolve(code, described[false].Concat(numbers[".is"].Select(e => e.Token)).ToHashSet(), described[true].ToHashSet(), Structs(method),
+                numbers[".const"].Where(e => e.Operation == ProgramBigInteger.Zero).Select(e => e.Token).ToHashSet());
             if (left is not null)
             {
-                throw new Refused($"{name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum (IL offset {left.Offset}); that is outside the profile.");
+                throw new Refused($"{name} uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, or asking a BigInteger for IsZero or IsOne (IL offset {left.Offset}); that is outside the profile.");
             }
 
             // The one store to a constant field is in the static constructor, which is never read as a method.
@@ -497,6 +502,12 @@ public static partial class ProgramExtractor
                 return;
             }
 
+            if (i.Op == ProgramOp.Call && kinds.IsBigInteger(member.Parent) && Computed(member, name) is { } computed)
+            {
+                externals[token] = computed with { Token = token };
+                return;
+            }
+
             if (type == "System.Nullable`1" && kinds.IsCollections(member.Parent) && arguments is [var held] && kinds.Optional(held) is { } optional
                 && i.Op == (name == ".ctor" && i.Op == ProgramOp.Newobj ? ProgramOp.Newobj : ProgramOp.Call)
                 && ProgramOptional.Method(token, optional.Class, name, signature.ParameterTypes.Length) is { } method)
@@ -612,6 +623,31 @@ public static partial class ProgramExtractor
                 : name == "Exit" && Bytes(ref signature, 0, 1, 0x01, 0x1C) && signature.RemainingBytes == 0
                     ? new(0, ExternalKind.MonitorExit, [ProgramKind.Object], null, "System.Threading.Monitor::Exit")
                 : null;
+        }
+
+        /// <summary>A described member of BigInteger. Its signature is read as it stands (ECMA-335 II.23.2.2), because an enum of the assembly looks like its integer elsewhere.</summary>
+        private ProgramExternal? Computed(MemberReference member, string name)
+        {
+            var signature = md.GetBlobReader(member.Signature);
+            var header = signature.ReadByte();
+            var count = signature.ReadCompressedInteger();
+            var types = new List<ProgramShape>();
+            for (var i = 0; i <= count && types.Count == i; i++)
+            {
+                if (signature.RemainingBytes > 0 && signature.ReadByte() switch
+                    {
+                        0x02 => ProgramShape.Bool,
+                        0x08 => ProgramShape.Int32,
+                        0x0A => ProgramShape.Int64,
+                        0x11 when kinds.IsBigInteger(signature.ReadTypeHandle()) => ProgramShape.BigInteger,
+                        _ => ProgramShape.Other,
+                    } is var type and not ProgramShape.Other)
+                {
+                    types.Add(type);
+                }
+            }
+
+            return header is 0x00 or 0x20 && types.Count == count + 1 && signature.RemainingBytes == 0 ? ProgramBigInteger.Member(name, header == 0x20, types[0], types[1..]) : null;
         }
 
         private static bool Bytes(ref BlobReader blob, params ReadOnlySpan<byte> expected)
@@ -1222,6 +1258,11 @@ public static partial class ProgramExtractor
                 return OpenNullable;
             }
 
+            if (IsBigInteger(handle))
+            {
+                return new ProgramKind(ProgramShape.BigInteger);
+            }
+
             if (!foreign.TryGetValue(name, out var kind))
             {
                 return ProgramKind.Other;
@@ -1369,6 +1410,9 @@ public static partial class ProgramExtractor
             return (name is "System" or "mscorlib" or "netstandard" or "Microsoft.CSharp" || name.StartsWith("System.", StringComparison.Ordinal) || name.StartsWith("Microsoft.Win32.", StringComparison.Ordinal))
                 && Convert.ToHexString(md.GetBlobBytes(reference.PublicKeyOrToken)) is "B03F5F7F11D50A3A" or "7CEC85D7BEA7798E" or "CC7B13FFCD2DDD51" or "B77A5C561934E089";
         }
+
+        /// <summary>Whether the token names the <c>BigInteger</c> of .NET.</summary>
+        public bool IsBigInteger(EntityHandle type) => type.Kind == HandleKind.TypeReference && RuntimeScope(type) == "System.Runtime.Numerics" && NameOf((TypeReferenceHandle)type) == ProgramBigInteger.Name;
 
         private string? RuntimeScope(EntityHandle parent)
         {

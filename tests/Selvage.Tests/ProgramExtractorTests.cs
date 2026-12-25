@@ -131,7 +131,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(int a) { Func<int, int> f = Math.Abs; return f(a); }", "or one to a method of another assembly", DisplayName = "delegate to foreign code")]
     [DataRow("public static int M() => new Func<int>(() => 1).GetHashCode();", "is not part of the assembly", DisplayName = "another method of a delegate")]
     [DataRow("public static int M(int a) => Counter.Total;", "T::M uses the static field Counter::Total; outside the profile is every static field but a readonly one with a constant or a new object: it is not readonly.")]
-    [DataRow("public static int M(int a) => int.MaxValue.CompareTo(a);", "T::M uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum (IL offset 6)", DisplayName = "address of a local variable")]
+    [DataRow("public static int M(int a) => int.MaxValue.CompareTo(a);", "T::M uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, or asking a BigInteger for IsZero or IsOne (IL offset 6)", DisplayName = "address of a local variable")]
     [DataRow("public static string M() => string.Empty;", "uses a static field of a generic type or of another assembly")]
     [DataRow("static int Id<X>(int a) => a; public static int M(int a) => Id<int>(a);", "uses a generic method")]
     [DataRow("public static int M(Generic<int> g) => g.V;", "uses a field of a generic type or of another assembly")]
@@ -709,7 +709,7 @@ public sealed class ProgramExtractorTests
     {
         var extraction = Extract(members);
         Assert.IsNull(extraction.Image);
-        StringAssert.Contains(extraction.Unsupported, reason.Replace("a field (IL", "a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum (IL", StringComparison.Ordinal));
+        StringAssert.Contains(extraction.Unsupported, reason.Replace("a field (IL", "a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum, or asking a BigInteger for IsZero or IsOne (IL", StringComparison.Ordinal));
     }
 
     /// <summary>In the model a Nullable is a reference; valid code never uses it as one. Lean refuses the same (Examples.lean).</summary>

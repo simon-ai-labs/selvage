@@ -123,7 +123,7 @@ namespace Selvage.Frontend.Emit
         {
             string Kind(IrSlot slot) => slot.Element is { } element ? (slot.IsList ? ".list (" : ".array (") + Kind(element) + ")" : slot.Scalar is { } scalar ? Number(slot.Number, scalar) : ".ref (some " + classToken(slot.Name) + ")";
             string Number(IrNumber? number, IrType scalar)
-                => number is { } n && n != IrNumber.Int32 && n != IrNumber.Int64
+                => scalar == IrType.BigInteger ? ".big" : number is { } n && n != IrNumber.Int32 && n != IrNumber.Int64
                     ? ".num ." + (n.IsSigned() ? "i" : "u") + n.Bits().ToString(System.Globalization.CultureInfo.InvariantCulture)
                     : "." + scalar.ToString().ToLowerInvariant();
             // At a loop the arguments of the call are followed by the parameters and the local variables as they are there.
@@ -135,7 +135,7 @@ namespace Selvage.Frontend.Emit
             {
                 switch (o.Kind)
                 {
-                    case IrObservationKind.Value: return ".value " + Place(o.Place) + " " + Ty(o.Type);
+                    case IrObservationKind.Value: return ".value " + Place(o.Place) + " " + Read(o.Type);
                     case IrObservationKind.IsNull: return ".isNull " + Place(o.Place);
                     default: return ".same " + Place(o.Place) + " " + Place(o.Other!);
                 }
@@ -234,6 +234,9 @@ namespace Selvage.Frontend.Emit
             }
         }
 
+        /// <summary>The type of a value a rule about a program reads. The model of a single method has no BigInteger, so <see cref="Ty"/> refuses it.</summary>
+        private static string Read(IrType type) => type == IrType.BigInteger ? "Selvage.Ty.big" : Ty(type);
+
         /// <param name="position">Where an input stands in Lean, if not at its own index.</param>
         private static void Expr(StringBuilder sb, IrExpr e, int depth, IReadOnlyList<int>? position = null)
         {
@@ -244,10 +247,10 @@ namespace Selvage.Frontend.Emit
                     sb.Append("(Selvage.Expr.const ").Append(Value(e)).Append(')');
                     return;
                 case IrKind.Param:
-                    sb.Append("(Selvage.Expr.param ").Append((position?[e.Index] ?? e.Index).ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ').Append(Ty(e.Type)).Append(')');
+                    sb.Append("(Selvage.Expr.param ").Append((position?[e.Index] ?? e.Index).ToString(System.Globalization.CultureInfo.InvariantCulture)).Append(' ').Append(Read(e.Type)).Append(')');
                     return;
                 case IrKind.Result:
-                    sb.Append("(Selvage.Expr.result ").Append(Ty(e.Type)).Append(')');
+                    sb.Append("(Selvage.Expr.result ").Append(Read(e.Type)).Append(')');
                     return;
                 case IrKind.Unary:
                     sb.Append("(Selvage.Expr.unary Selvage.Op1.").Append(IrJsonWriter.OpName(e.Op)).Append(e.Checked ? " true" : " false").Append('\n');
@@ -263,6 +266,9 @@ namespace Selvage.Frontend.Emit
                     break;
                 case IrKind.WidenUn:
                     sb.Append("(Selvage.Expr.widenUn\n");
+                    break;
+                case IrKind.WidenBig:
+                    sb.Append("(Selvage.Expr.widenBig\n");
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(e));
@@ -292,7 +298,7 @@ namespace Selvage.Frontend.Emit
 
             var number = BigInteger.Parse(e.Value!, System.Globalization.CultureInfo.InvariantCulture);
             // Literals in the width of the type: non-negative ones directly, negative ones as a negation.
-            var ctor = e.Type.ToString().ToLowerInvariant();
+            var ctor = e.Type == IrType.BigInteger ? "big" : e.Type.ToString().ToLowerInvariant();
             var literal = number.Sign < 0
                 ? "(-" + BigInteger.Negate(number).ToString(System.Globalization.CultureInfo.InvariantCulture) + ")"
                 : number.ToString(System.Globalization.CultureInfo.InvariantCulture);

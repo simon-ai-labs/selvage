@@ -21,6 +21,12 @@ such a method is called, and a rule about a caller was proven where the search d
 prove a rule although a call throws a `TypeLoadException`. **In no published version yet:** such a method is refused (`SEL1101`, [ADR-30](adr/ADR-30-objects-in-static-fields.md)). For types of libraries outside .NET it stays an
 assumption (A28).
 
+**`BigInteger` (issue 119, 2026-12-25), in no published version yet:** methods that compute with `System.Numerics.BigInteger` are proven: constants, sums, products, comparisons and the conversions from and
+to `int` and `long`, also in a clause ([ADR-36](adr/ADR-36-biginteger-values.md)). Every other member is refused by name. **This changes the trusted part of the proof library:** the model and the
+meaning of a clause have integers without a width (assumption A34). The axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build` with both conformance libraries, the Release build of the
+command-line tool and what it needs, the unit tests (1419 of 1419 in `Selvage.Tests`, 648 of 648 in `Selvage.Frontend.Tests`), the acceptance of every sample (`samples/Programs` with 43 of 43 proven, `samples/Refuted` with 109 of 109 refuted),
+and the comparison of the model with the .NET runtime (`ProgramModelTests`). The other end-to-end tests and the coverage were left to the CI.
+
 **Exception filters (issue 120, 2026-12-24), in no published version yet:** methods with `catch ... when` are proven if the filter uses the type of the exception, parameters, local variables and
 constants only ([ADR-37](adr/ADR-37-exception-filters.md)). **This changes the trusted part of the proof library:** the model runs filters (assumption A35). It runs one once and behind the `finally`
 blocks further in, .NET before them and possibly twice; every filter that could tell the difference is refused (`SEL1101`). The axioms and the lock are unchanged.
@@ -349,7 +355,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 39 of 39 methods proven |
+| `samples/Programs` | 43 of 43 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

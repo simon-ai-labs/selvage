@@ -77,6 +77,9 @@ def raises (p : Program) (pending : Option Pending) (stack : List SVal) : Instr 
         | some (this :: _, _) => nullAt this
         | _ => []
       | _ => []
+  | .call t => match p.image.method t, assoc p.image.externals t, stack with
+    | none, some (.big (.toInt wide)), .big a :: _ => [⟨a.fits wide, false, .overflow⟩]
+    | _, _, _ => []
   | .throwNew e => [⟨.tt, true, e⟩]
   | .throw => [⟨.tt, true, .other⟩]
   | .endfinally => match pending with
@@ -257,6 +260,14 @@ theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {
           simp only [exec, SFrame.den, hm, hx, h1, List.map_cons, h, he]
         · exact h.nil.elim
       · exact h.nil.elim
+  · split at h
+    · rename_i wide a s hm hx
+      obtain ⟨he, h⟩ := h.one
+      have hf : signedRange wide (E.int a) = false := by
+        rw [← Bool.not_eq_true, ← fits_sound]; simpa using h
+      simp only [exec, SFrame.den, hm, hx, BigOp.run, BigOp.params, List.length_cons, List.length_nil, List.map_cons, SVal.den]
+      simp [popArgs, acceptAll, Kind.accepts, BigOp.apply, Value.number, hf, he]
+    · exact h.nil.elim
   · rw [h.one.1]; rfl
   · rw [h.one.1]; rfl
   · split at h

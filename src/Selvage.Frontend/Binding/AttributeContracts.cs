@@ -477,7 +477,8 @@ namespace Selvage.Frontend.Binding
             var throws = false;
             var written = SpecCalls(model, syntax).ToList();
             var calls = written.Where(c => !LoopTranslator.IsLoopClause(CalledName(c))).ToList();
-            objects |= calls.Exists(c => CalledName(c) == "Throws");
+            // The text of a clause is copied for a rule on values alone, and the names of BigInteger would be lost on the way.
+            objects |= calls.Exists(c => CalledName(c) == "Throws" || (transition is null && model.GetOperation(c)?.DescendantsAndSelf().Any(o => ContractBinder.IsBigInteger(o.Type)) == true));
             var contractBlock = ContractBlock(model, syntax);
             var misplaced = calls.Where(c => !contractBlock.Contains(c)).ToList();
             foreach (var call in misplaced)

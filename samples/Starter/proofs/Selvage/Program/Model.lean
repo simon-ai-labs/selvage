@@ -31,6 +31,8 @@ inductive Value where
   | code (method : Nat)
   /-- What `ldlen` pushes: a native unsigned integer (ECMA-335 III.4.12). -/
   | size (length : Nat)
+  /-- A `System.Numerics.BigInteger` (ADR-36): an integer without a width. -/
+  | big (value : Int)
   deriving DecidableEq, Repr
 
 /-- The integer types of C#. On the evaluation stack there are only 32 and 64 bits; the type says which numbers a slot holds and how an
@@ -72,6 +74,8 @@ inductive Kind where
   /-- A one-dimensional array with lower bound zero, or with `list` a `System.Collections.Generic.List<T>`. -/
   | items (list : Bool) (elem : Kind)
   | other
+  /-- `System.Numerics.BigInteger` (ADR-36). -/
+  | big
   deriving DecidableEq, Repr
 
 /-- What decoding leaves for a later step to replace: what an instruction with an address names (`markAddresses`, ADR-20). -/
@@ -208,6 +212,21 @@ structure Method where
   body : List Nat
   deriving DecidableEq, Repr
 
+/-- A member of `System.Numerics.BigInteger` the model computes itself (ADR-36). -/
+inductive BigOp where
+  /-- `Zero`, `One`, and what `initobj` leaves. -/
+  | const (n : Int)
+  /-- `op_Implicit` from `int`, or from `long` with `wide`. -/
+  | ofInt (wide : Bool)
+  /-- `op_Explicit` to `int`, or to `long` with `wide`. It throws where the number does not fit, checked or not. -/
+  | toInt (wide : Bool)
+  | neg | add | sub | mul
+  /-- A comparison; an operand is a `long` where its flag is set, otherwise a `BigInteger`. -/
+  | compare (cond : Cond) (left right : Bool)
+  /-- `IsZero` and `IsOne`, on the value that `markAddresses` puts in place of its address. -/
+  | is (n : Int)
+  deriving DecidableEq, Repr
+
 /-- What a method token outside the assembly names. -/
 inductive External where
   /-- `System.Object::.ctor`: does nothing. -/
@@ -231,6 +250,7 @@ inductive External where
   /-- `Monitor.Enter(object, ref bool)` and `Monitor.Exit(object)`. They have a meaning only as C# uses them for `lock`; see `markLocks` in `Decode.lean`. -/
   | monitorEnter
   | monitorExit
+  | big (op : BigOp)
   /-- Any other method. Only its signature is known; for `newobj` without the new object. -/
   | opaque (params : List Kind) (returns : Option Kind)
   deriving DecidableEq, Repr
@@ -415,6 +435,7 @@ def Kind.accepts : Kind → Value → Bool
   | .num t, .num (.i64 b) => t.wide && decide (t.slot.1 ≤ b.toInt ∧ b.toInt ≤ t.slot.2)
   | .ref _, .ref _ => true
   | .items _ _, .ref _ => true
+  | .big, .big _ => true
   | _, _ => false
 
 def acceptAll : List Kind → List Value → Bool
@@ -429,6 +450,7 @@ def Kind.zero : Kind → Value
   | .num t => if t.wide then .num (.i64 0) else .num (.i32 0)
   | .ref _ | .items _ _ => .ref none
   | .other => .code 0
+  | .big => .big 0
 
 /-- The arguments of a call in the order of the parameters, and the rest of the stack. -/
 def popArgs (n : Nat) (stack : List Value) : Option (List Value × List Value) :=
@@ -536,7 +558,53 @@ def complement : SVal → SVal
 def isZero : Value → Option Bool
   | .num v => some (Cil.isZero v)
   | .ref a => some a.isNone
-  | .code _ | .size _ => none
+  | .code _ | .size _ | .big _ => none
+
+/-! ### BigInteger (ADR-36)
+
+The members compute on integers, as `dotnet/runtime` v11.0.0, `System.Runtime.Numerics/src/System/Numerics/BigInteger.cs` does up to the limit of
+memory (assumption A34). -/
+
+def long (isLong : Bool) : Kind := if isLong then .int64 else .big
+
+/-- The parameters of the member, with the value it is called on, and what it returns. -/
+def BigOp.params : BigOp → List Kind
+  | .const _ => []
+  | .ofInt wide => [if wide then .int64 else .int32]
+  | .toInt _ | .neg | .is _ => [.big]
+  | .add | .sub | .mul => [.big, .big]
+  | .compare _ left right => [long left, long right]
+
+def BigOp.returns : BigOp → Kind
+  | .toInt wide => if wide then .int64 else .int32
+  | .compare _ _ _ | .is _ => .bool
+  | _ => .big
+
+/-- The integer an operand stands for. -/
+def Value.number : Value → Int
+  | .big n => n
+  | .num v => signed v
+  | _ => 0
+
+/-- The result of the member on arguments of its types; `none` where it throws `OverflowException`. -/
+def BigOp.apply : BigOp → List Int → Option Value
+  | .const n, _ => some (.big n)
+  | .ofInt _, [a] => some (.big a)
+  | .toInt wide, [a] => if signedRange wide a then some (.num (bits wide a)) else none
+  | .neg, [a] => some (.big (-a))
+  | .add, [a, b] => some (.big (a + b))
+  | .sub, [a, b] => some (.big (a - b))
+  | .mul, [a, b] => some (.big (a * b))
+  | .compare c _ _, [a, b] => some (.num (Cil.flag (match c with
+    | .eq => decide (a = b) | .ne => decide (a ≠ b) | .lt => decide (a < b) | .le => decide (a ≤ b) | .gt => decide (a > b) | .ge => decide (a ≥ b))))
+  | .is n, [a] => some (.num (Cil.flag (decide (a = n))))
+  | _, _ => none
+
+/-- What the member leaves on the stack, below its result: no result where it throws, and nothing at all for operands of other types. -/
+def BigOp.run (op : BigOp) (stack : List Value) : Option (Option Value × List Value) :=
+  match popArgs op.params.length stack with
+  | some (args, rest) => if acceptAll op.params args then some (op.apply (args.map Value.number), rest) else none
+  | none => none
 
 /-- The field of an object, if its class has it. -/
 def Image.load (i : Image) (heap : List Obj) (address field : Nat) : Option Value :=
@@ -826,6 +894,10 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
             else go next (.num (.i32 0) :: s)
           else stuck
         | _, _, _ => stuck
+      | some (.big op), s => match op.run s with
+        | some (some v, rest) => go next (v :: rest)
+        | some (none, _) => .done (.threw .overflow w)
+        | none => stuck
       | _, _ => stuck
   | .callvirt t => match p.image.method t with
     | some m => match popArgs m.params.length f.stack with

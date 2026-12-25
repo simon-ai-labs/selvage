@@ -43,7 +43,7 @@ field, as point 1 needs it. A false rule could be proven. The extractor now acce
   (`NotSupportedException`, measured with .NET 11), so no run in the child process could refute its rule.
 - A static member of a struct with a static constructor is `SEL1101`, as in a class. If only the initializer of a static field makes the constructor, a rule that does not work with a value of the
   struct is possible.
-- Outside are structs of .NET (`DateTime`, `Guid`, tuples, spans), generic structs, structs with an explicit layout, the extended layout of .NET 11 (`[ExtendedLayout]`) or a static constructor, a struct in a field, in an array or in a
+- Outside are structs of .NET except `Nullable<T>` and `BigInteger` ([ADR-36](ADR-36-biginteger-values.md)) (`DateTime`, `Guid`, tuples, spans), generic structs, structs with an explicit layout, the extended layout of .NET 11 (`[ExtendedLayout]`) or a static constructor, a struct in a field, in an array or in a
   list, methods of a struct that return nothing, `ref` and `in` parameters, and boxing.
 - `a == b` for two record structs is outside: the method the compiler writes asks `EqualityComparer<T>.Default`. Compare the fields.
 

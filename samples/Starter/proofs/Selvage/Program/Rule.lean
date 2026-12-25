@@ -80,6 +80,7 @@ def toVal : Ty → Value → Option Val
   | .int64, .num (.i64 b) => some (.int64 b)
   | .uint32, .num (.i32 b) => some (.uint32 b)
   | .uint64, .num (.i64 b) => some (.uint64 b)
+  | .big, .big n => some (.big n)
   | _, _ => none
 
 /-- A value of another type than `ty`. The expression semantics turns its use into an error. -/
@@ -133,6 +134,7 @@ def resultVal : Option Kind → Option Value → Option Val
   | some .int32, some v => toVal .int32 v
   | some .int64, some v => toVal .int64 v
   | some (.num t), some v => toVal t.ty v
+  | some .big, some v => toVal .big v
   | _, _ => none
 
 /-- The object can be what a reference of this class refers to. Its class can be a derived one that the assembly does not
@@ -154,6 +156,7 @@ def HasKind (i : Image) (heap : List Obj) : Kind → Value → Prop
   | .ref cls, v => ∃ r, v = .ref r ∧ Refers i heap cls r
   | .items list elem, v => ∃ r, v = .ref r ∧ ∀ a, r = some a → ∃ items, heap[a]? = some (.items list elem items)
   | .other, _ => True
+  | .big, v => ∃ n, v = .big n
 
 def Static.Ok (i : Image) (heap : List Obj) : Static → Value → Prop
   | .cache m bound, v => ∃ r, v = .ref r ∧ ∀ a, r = some a → ∃ t, heap[a]? = some (.delegate t m) ∧

@@ -24,7 +24,7 @@ public sealed class IrTypingTests
     {
         string[] ordered = ["Bool Int32 Int32", "Bool Int64 Int64", "Bool UInt32 UInt32", "Bool UInt64 UInt64"];
         CollectionAssert.AreEquivalent(ordered, Admitted((t, l, r) => IrTyping.Ordering(t, l, r, false)));
-        CollectionAssert.AreEquivalent(ordered.Append("Bool Bool Bool").ToList(), Admitted((t, l, r) => IrTyping.Equality(t, l, r, false)));
+        CollectionAssert.AreEquivalent(ordered.Append("Bool Bool Bool").Append("Bool BigInteger BigInteger").ToList(), Admitted((t, l, r) => IrTyping.Equality(t, l, r, false)));
         CollectionAssert.AreEqual(new[] { "Bool Bool Bool" }, Admitted((t, l, r) => IrTyping.Logic(t, l, r, false)));
         Assert.IsEmpty(Admitted((t, l, r) => IrTyping.Ordering(t, l, r, true) || IrTyping.Equality(t, l, r, true) || IrTyping.Logic(t, l, r, true)));
     }
@@ -38,7 +38,7 @@ public sealed class IrTypingTests
         Assert.AreEqual("Int32 Int32, Int64 Int64", Pairs(IrTyping.Minus));
         Assert.AreEqual("Int64 Int32, Int64 UInt32", Pairs(IrTyping.Widening));
         Assert.AreEqual("UInt64 UInt32", Pairs(IrTyping.UnsignedWidening));
-        Assert.AreEqual(5, Admitted((t, a, b) => IrTyping.Conditional(t, IrType.Bool, a, b)).Count);
+        Assert.AreEqual(6, Admitted((t, a, b) => IrTyping.Conditional(t, IrType.Bool, a, b)).Count);
         Assert.IsFalse(IrTyping.Conditional(IrType.Int32, IrType.Int32, IrType.Int32, IrType.Int32));
     }
 

@@ -43,6 +43,9 @@ public static class ProgramPaths
         /// <summary>A struct of the assembly. It is a reference in the model as well.</summary>
         Value,
 
+        /// <summary>A <c>BigInteger</c>: only its members compute with it.</summary>
+        Big,
+
         /// <summary>
         /// The address of a struct on which its methods run. It can be read, and only its constructor writes through it. It is the last member: this and
         /// every higher number is the address of one variable, counted as in <see cref="ProgramAddresses.OfLocal"/> and <see cref="ProgramAddresses.OfParameter"/>.
@@ -162,6 +165,7 @@ public static class ProgramPaths
         ProgramShape.Reference when ProgramOptional.IsClass(kind.Class) => Slot.Optional,
         ProgramShape.Reference when kind.Class == ProgramStrings.Class => Slot.Text,
         ProgramShape.Reference or ProgramShape.Array or ProgramShape.List => Slot.Ref,
+        ProgramShape.BigInteger => Slot.Big,
         _ => kind.IsInteger ? kind.IsWide ? Slot.I64 : Slot.I32 : null,
     };
 
@@ -305,6 +309,7 @@ public static class ProgramPaths
                             => Call([ProgramKind.Object, .. external.Parameters], external.Returns, false),
                         ExternalKind.ListCount or ExternalKind.ListItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
                         ExternalKind.ComparerNew or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
+                        ExternalKind.BigInteger when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
                         _ => null,
                     };
         }
