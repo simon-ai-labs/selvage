@@ -114,6 +114,93 @@ public sealed class ExceptionRuleTests
         Assert.AreEqual(ResultStatus.Proven, results["Withdraw"].Status, run.ToString());
     }
 
+    /// <summary>What the arguments of an exception are does not matter, but the method has to come to have them (issue 109).</summary>
+    [TestMethod]
+    public async Task AnExceptionWithATextOfTheInputIsProvenAndOneWithAJoinedTextIsOpenAndSaysWhy()
+    {
+        const string Asks = "Spec.Requires(slot != null); Spec.Throws<InvalidOperationException>(slot.Number == null); Spec.Ensures((int r) => r == slot.Number);";
+        var (run, results, _, _) = await VerifyAsync($$"""
+                public sealed class Slot(string name, int? number) { public string Name { get; } = name; public int? Number { get; } = number; }
+
+                [Verify] public static int Constant(Slot slot) { {{Asks}} return slot.Number ?? throw new InvalidOperationException("no number"); }
+                [Verify] public static int Named(Slot slot) { {{Asks}} return slot.Number ?? throw new InvalidOperationException(slot.Name); }
+                [Verify] public static int Wrong(Slot slot) { {{Asks}} return slot.Number is { } n && n != 0 ? n : throw new InvalidOperationException(slot.Name); }
+                [Verify] public static int Joined(Slot slot) { {{Asks}} return slot.Number ?? throw new InvalidOperationException(slot.Name + " has no number."); }
+
+                [Verify] public static int Before(Slot slot, int a)
+                {
+                    Spec.Throws<NullReferenceException>(a < 0 && slot == null);
+                    Spec.Throws<ArgumentException>(a < 0 && slot != null);
+                    if (a < 0) throw new ArgumentException(slot.Name, nameof(a));
+                    return a;
+                }
+
+                [Verify] public static int Behind(Slot slot, int a)
+                {
+                    Spec.Requires(slot != null);
+                    Spec.Throws<ArgumentException>(a < 0);
+                    if (a < 0) throw new ArgumentException("negative", slot.Name);
+                    return a;
+                }
+            """);
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        foreach (var name in new[] { "Constant", "Named", "Before", "Behind" })
+        {
+            Assert.AreEqual(ResultStatus.Proven, results[name].Status, name + run);
+        }
+
+        Assert.AreEqual(Codes.Refuted, results["Wrong"].Code, run.ToString());
+        StringAssert.Contains(results["Wrong"].Reason, "slot.Number = 0");
+        StringAssert.Contains(results["Wrong"].Reason, "the DLL throws System.InvalidOperationException");
+        Assert.AreEqual(Codes.ProofOpen, results["Joined"].Code, run.ToString());
+        StringAssert.Contains(results["Joined"].Reason, "The model does not describe System.String::Concat: an input for which the code comes to it leaves the rule open.");
+    }
+
+    /// <summary>The model has no meaning for an exception the method has made or caught, unless it is thrown at once.</summary>
+    [TestMethod]
+    public async Task AnInnerExceptionIsProvenIfAFieldHoldsItAndOpenWithItsReasonIfTheMethodMakesOrCatchesIt()
+    {
+        const string Throws = "Spec.Throws<InvalidOperationException>(a < 0); Spec.Ensures((int r) => r == a);";
+        var (run, results, _, _) = await VerifyAsync($$"""
+                public sealed class Cause(Exception why) { public Exception Why { get; } = why; }
+                private static int Checked(int a) { if (a < 0) throw new FormatException(); return a; }
+
+                [Verify] public static int Read(int a, Cause cause) { Spec.Requires(cause != null); {{Throws}} return a >= 0 ? a : throw new InvalidOperationException("w", cause.Why); }
+                [Verify] public static int Dropped(int a) { {{Throws}} try { return Checked(a); } catch (FormatException) { throw new InvalidOperationException("w"); } }
+                [Verify] public static int Excluded(int a) { Spec.Requires(a >= 0); {{Throws}} if (a < 0) throw new TimeoutException(); return a; }
+                [Verify] public static int Made(int a) { {{Throws}} if (a < 0) throw new InvalidOperationException("w", new FormatException("f")); return a; }
+                [Verify] public static int Caught(int a) { {{Throws}} try { return Checked(a); } catch (FormatException e) { throw new InvalidOperationException("w", e); } }
+
+                [Verify] public static int Both(int a, int b)
+                {
+                    Spec.Requires(a >= 0);
+                    Spec.Throws<InvalidOperationException>(b < 0);
+                    if (a < 0) throw new TimeoutException();
+                    if (b < 0) throw new InvalidOperationException("w", new FormatException("f"));
+                    return b;
+                }
+            """);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        foreach (var name in new[] { "Read", "Dropped", "Excluded" })
+        {
+            Assert.AreEqual(ResultStatus.Proven, results[name].Status, name + run);
+        }
+
+        foreach (var (name, reason) in new[]
+        {
+            ("Made", "a new System.FormatException that is not thrown at once: an input for which the code comes to it"),
+            ("Caught", "a caught exception that the code uses: an input for which the code comes to it"),
+            // The first is only on a path that Spec.Requires excludes. The message does not say that the open path comes to it.
+            ("Both", "System.TimeoutException::.ctor and a new System.FormatException that is not thrown at once: an input for which the code comes to one of them"),
+        })
+        {
+            Assert.AreEqual(Codes.ProofOpen, results[name].Code, run.ToString());
+            StringAssert.Contains(results[name].Reason, "The model does not describe " + reason + " leaves the rule open.");
+        }
+    }
+
     [TestMethod]
     public async Task AnExceptionBehindANumberTheSearchDoesNotTryStaysOpen()
     {

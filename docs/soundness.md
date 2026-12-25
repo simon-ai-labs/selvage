@@ -83,7 +83,7 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   modeled in `Finite.lean`. The correspondence to framework code, including the empty-array shortcut, is trusted.
   Changing the verifier's CoreLib or LINQ binary changes the generated proof file. Deployment still has to preserve these semantics.
 - **Exceptions as a result have a meaning of their own.** What `Spec.Throws` asks for is defined by `outcome`, `EndsAs`, `HoldsT` and `Contract.Throwing` in `Invariants.lean`, and
-  which exception an instruction raises in `Model.lean`; both are trusted ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). The constructors of .NET are not looked at (A19).
+  which exception an instruction raises in `Model.lean`; both are trusted ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). The constructors of .NET are not run, whatever their arguments are (A19).
 - **Clauses at loops are not trusted.** `Spec.Invariant`, `Spec.Decreases`, the offset of the loop and the slots of its variables only choose how the proof is led. The statement does not
   contain them, and the theorem that a loop with them ends and keeps the rule is proven in `Invariants.lean`.
 - **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor

@@ -33,9 +33,9 @@ public sealed class ExceptionOutcomeTests
     public void BoundsOfTheConditionsAreTried()
         => Assert.IsTrue(Prober.Candidates(Rule(below: 4711), []).Any(c => c[0] == "4711"), "The input at which the outcome changes belongs to the search.");
 
-    private static ProgramImage Program(string body)
+    private static ProgramImage Program(string body, string first = "")
     {
-        var image = TestAssemblies.Compile("Throwing", "using System; public static class T { public static int M(int a) { " + body + " } }");
+        var image = TestAssemblies.Compile("Throwing", "using System; public static class T { public static int M(" + first + "int a) { " + body + " } }");
         using var pe = new PEReader(new MemoryStream(image, writable: false));
         var md = pe.GetMetadataReader();
         var token = md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M");
@@ -65,6 +65,33 @@ public sealed class ExceptionOutcomeTests
         Assert.AreEqual(parameters == 0 ? ExternalKind.Opaque : ExternalKind.Exception, external.Kind);
         Assert.HasCount(parameters, external.Parameters);
     }
+
+    [TestMethod]
+    [DataRow("ArgumentException(\"x\")", DisplayName = "a constant text")]
+    [DataRow("ArgumentException(name)", DisplayName = "a text of the input")]
+    [DataRow("ArgumentException(name.Trim() + name)", "System.String::Concat", "System.String::Trim", DisplayName = "a text that is put together")]
+    [DataRow("TimeoutException(name)", "System.TimeoutException::.ctor", DisplayName = "another exception")]
+    [DataRow("ArgumentException(name, inner)", DisplayName = "an inner exception of the input")]
+    [DataRow("ArgumentException(name, new FormatException(name))", "a new System.FormatException that is not thrown at once", DisplayName = "an inner exception that is made")]
+    [DataRow("ArgumentException(name, new TimeoutException())", "System.TimeoutException::.ctor", DisplayName = "another inner exception")]
+    public void WhatTheModelDoesNotDescribeBeforeAThrowIsNamedOnce(string made, params string[] named)
+        => CollectionAssert.AreEqual(named, Undescribed($"if (a < 0) throw new {made}; if (a > 9) throw new {made}; return a;"));
+
+    [TestMethod]
+    [DataRow("(FormatException)", "FormatException(name)", false, DisplayName = "dropped")]
+    [DataRow("(FormatException)", "ArgumentException(null, name)", false, DisplayName = "another one is thrown")]
+    [DataRow("(FormatException e)", "ArgumentException(name, e)", true, DisplayName = "the inner one of another")]
+    public void CaughtExceptionIsNamedWhereTheCodeUsesIt(string caught, string thrown, bool named)
+        => CollectionAssert.AreEqual(named ? new[] { "a caught exception that the code uses" } : [],
+            Undescribed($"try {{ if (a < 0) throw new FormatException(); return a; }} catch {caught} {{ throw new {thrown}; }}"));
+
+    /// <summary>C# makes both in front of one <c>throw</c>, which directly follows the second.</summary>
+    [TestMethod]
+    public void OneOfTwoExceptionsBeforeTheSameThrowIsNamed()
+        => CollectionAssert.AreEqual(new[] { "a new System.ArgumentException that is not thrown at once" },
+            Undescribed("if (a < 0) throw a < -5 ? new FormatException(name) : new ArgumentException(name); return a;"));
+
+    private static List<string> Undescribed(string body) => [.. Program(body, "string name, Exception inner, ").Undescribed.Order(StringComparer.Ordinal)];
 
     [TestMethod]
     public void ExceptionThatIsMadeAndNotThrownStaysOutside()

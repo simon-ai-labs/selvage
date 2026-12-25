@@ -119,7 +119,7 @@ The template creates a class library with the package, a `global.json` that asks
 dotnet build -c Release
 ```
 
-Selvage generates the proof and Lean checks it against the built DLL. Results are written to `obj/selvage/net11-release/`: `result.json` (schema 4), `report.md` and the evidence per rule. Debug builds do not verify.
+Selvage generates the proof and Lean checks it against the built DLL. Results are written to `obj/selvage/net11-release/`: `result.json` (schema 6), `report.md` and the evidence per rule. Debug builds do not verify.
 
 A green build shows that code and rule agree. That nobody removed a rule or changed it together with the code is noticed only against a recorded set: as long as there is none, the build says so. Record it with `selvage approve` as soon as the first rules are proven (see [Release](#release)).
 
@@ -193,7 +193,7 @@ Outside the automation, where the build reports `SEL3001`: loops and recursion o
 
 The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. Where a proof about numbers stays open, the SAT solver that comes with Lean is asked as well: an input it names is run on the DLL, and only what the DLL confirms is reported. That it names none is never used. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`.
 
-Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Programs](samples/Programs) (49 methods with local variables, `switch`, objects and their classes, `Spec.Old`, calls, `new` and lambdas), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
+Examples, all proven without a Lean file in the project: [samples/Examples](samples/Examples) (ten methods), [samples/Objects](samples/Objects) (thirty proven decisions inside classes, records, lambdas, collections and state machines), [samples/Enums](samples/Enums) (six methods), [samples/Programs](samples/Programs) (50 methods with local variables, `switch`, objects and their classes, `Spec.Old`, calls, `new` and lambdas), [samples/Payments](samples/Payments) (an incoming payment spread over a list of open invoices; the three rules about the amounts are proven, the code that filters, sorts and walks through the list is not), [samples/Native](samples/Native) (five methods), [samples/Invoice](samples/Invoice), [samples/Filing](samples/Filing), [samples/Starter](samples/Starter).
 
 Every proven method also has a falsification: under `#if REFUTED` it has a body with one defect and the same contract. [samples/Refuted](samples/Refuted/Refuted.csproj) compiles the files of Starter, Native, Examples, Objects, Enums, Payments, Programs and Reconciliation that way; its build must fail, with a counterexample for every method. Invoice and Filing have their own broken variants. `bash samples/Refuted/Acceptance/run.sh` checks both directions.
 
@@ -266,7 +266,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 | `accept` | Verifies every rule (no filter) twice from scratch in separate directories, has every proof checked by a second kernel as well ([ADR-11](docs/adr/ADR-11-second-kernel.md)), and writes `acceptance.json`. Both runs must prove every rule automatically and show the same statement about the same DLL. |
 | `check` | Repeats only the decision over existing evidence and compares the shipped bytes (`SEL4002`); a DLL with ReadyToRun code is refused (`SEL4025`). Nothing is verified again, and nothing is built. |
 
-`result.json` has schema 4 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof` and, for a proof kept from an earlier run, `provenIn` with the name of that run.
+`result.json` has schema 6 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof` and, for a proof kept from an earlier run, `provenIn` with the name of that run.
 
 Further commands: `selvage verify`, `catalog`, `emit-lean`, `doctor`, `inspect`.
 

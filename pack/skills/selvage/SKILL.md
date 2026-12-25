@@ -181,7 +181,7 @@ Only a Release build proves; Debug and `dotnet test` in Debug prove nothing. The
 | Diagnostic | Meaning | What to do |
 |---|---|---|
 | `SEL2001` | Refuted. The message names an input, what the DLL returns and the violated clause | Follow that input through the code. Normally the **code** is wrong. If the input cannot occur, make sure the callers rule it out before adding it to `Spec.Requires` |
-| `SEL3001` | Open: not refuted, but not proven either. **Not a success** | Read the clause and path in the message. For a loop, say more in `Spec.Invariant`. Otherwise move the hard part out and prove the decision that remains |
+| `SEL3001` | Open: not refuted, but not proven either. **Not a success** | Read the clause and path in the message. For a loop, say more in `Spec.Invariant`. For `Spec.Throws`, a text put together with `+` and an inner exception that is made or caught in the method keep the rule open: pass a constant or a value to the exception. Otherwise move the hard part out and prove the decision that remains |
 | `SEL3002` | A limit of the prover was reached | Split the method, or use fewer branches and clauses |
 | `SEL1101` | The method or one it calls is outside what can be proven | Move that call or type out of the method and pass its result in |
 | `SEL1001`, `SEL1002`, `SEL1004` | The condition uses something not allowed | Rewrite it with the elements above |

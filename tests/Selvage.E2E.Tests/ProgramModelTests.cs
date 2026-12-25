@@ -171,6 +171,10 @@ public sealed class ProgramModelTests
             public static int CatchBase(int a, int b) { try { return Div(a, b); } catch (ArithmeticException) { return -1; } }
             public static int CatchOther(int a, int b) { try { return Div(a, b); } catch (ArgumentException) { return -1; } catch (Oops) { return -2; } catch (SystemException) { return -3; } }
             public static int CatchThrown(int a) { try { if (a > 3) throw new ArgumentOutOfRangeException(nameof(a)); if (a < 0) throw new InvalidOperationException("less"); return a; } catch (ArgumentException) { return 50; } catch (Exception) { return 60; } }
+            public static int ThrownWithText(int a) { var s = new Slot { Text = Word(a), N = a > 1 ? a : null }; return s.N ?? throw new InvalidOperationException(s.Text); }
+            public static int ThrownWithMore(int a) { try { if (a < 3) throw new ArgumentOutOfRangeException(Word(a), a == 0 ? null : new Cell(), "less"); if (a > 100) throw new ArgumentException(Long(a), nameof(a)); return a; } catch (ArgumentOutOfRangeException) { return -2; } }
+            public static int ThrownBehindText(int a) { if (a > 1) throw new ArgumentException("more", Word(a)); return a; }
+            public static int ThrownBehindNull(int a) { var c = new Cell(a, a > 3 ? new Cell() : null); if (a < 100) throw new ArgumentException(Word(c.Next.A)); return a; }
             public static int CatchHeap(int a) { var c = new Cell(a, null); try { c.Add(5); c.B = 7; c.Add(int.MaxValue); c.B = 8; } catch (OverflowException) { return unchecked(c.A + (int)c.B); } return c.A; }
             public static int CatchNull(int a) { Cell c = a > 3 ? null : new Cell(a, null); try { return c.A; } catch (NullReferenceException) { return -7; } }
             public static int CatchNested(int a, int b) { int x = 0; try { try { x = Div(a, b); } catch (OverflowException) { x = 5; throw; } finally { x = unchecked(x * 3 + 1); } } catch (ArithmeticException) { x = unchecked(x + 1000); } return x; }
@@ -383,7 +387,7 @@ public sealed class ProgramModelTests
         var expected = new List<string>();
         foreach (var method in methods)
         {
-            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: Selvage.Frontend.Ir.IrText.Number);
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: Selvage.Frontend.Ir.IrText.Number, throws: true);
             Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
             var inputs = Inputs(method).ToList();
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval report \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(Lean)) + "]"))}]\nend {method.Name}\n\n");

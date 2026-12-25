@@ -451,6 +451,17 @@ example : True := by fail_if_success (refine refused ((guardedRule same).Throwin
 example : True := by fail_if_success (refine refused ((guardedRule same).Throwing [(.argumentOutOfRange, bin .le (.param 0 .int32) (i32 0))] guarded) ?_; sel_outcomes 20 []; done)
                      trivial
 
+/-- `static int M(string s, int n) { if (n < 0) throw new ArgumentOutOfRangeException(s, "n"); return n; }`: the text is one of the input, and a literal
+    comes after it. -/
+def guardedText (arguments : Nat) : Image := { numbers [.ref none, .int32] .int32 [0x4A, 0x03, 0x16, 0x2F, 0x0C, 0x02, 0x72, 0x01, 0x00, 0x00, 0x70, 0x73, 0x01, 0x00, 0x00, 0x0A, 0x7A, 0x03, 0x2A] with
+  externals := [(0x0A000001, .exception .argumentOutOfRange arguments)] }
+def guardedTextRule : Contract := ⟨[.ref none, .int32], some .int32, [.value ⟨.arg 1, [], true⟩ .int32], [], .const (.bool true), same⟩
+example : guardedTextRule.Throwing [(.argumentOutOfRange, negative)] (guardedText 2) := by sel_outcomes 20 []
+example : True := by fail_if_success (refine refused (guardedTextRule.Throwing [(.argument, negative)] (guardedText 2)) ?_; sel_outcomes 20 []; done)
+                     trivial
+/-- A constructor that takes more than lies on the stack makes the method invalid, whatever `markThrows` puts there. -/
+example : (load (guardedText 2)).any (·.valid) = true ∧ (load (guardedText 3)).any (·.valid) = false := by decide +kernel
+
 /-! ## Nullable (ADR-20) -/
 
 /-- 40 `HasValue`, 41 `GetValueOrDefault(d)`, 42 `.ctor`, as the extractor describes them, and one method that uses them. -/

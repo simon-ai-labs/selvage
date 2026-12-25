@@ -20,6 +20,13 @@ such a method is called, and a rule about a caller was proven where the search d
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 
+**Exceptions with a text of the input (issue 109, 2026-12-25), in no published version yet:** a rule with `Spec.Throws` is proven also if the exception gets something else than literals, as in
+`Tariff.Zone ?? throw new InvalidOperationException(Tariff.Name)`. An exception on the way to the arguments comes first. Texts joined with `+`, an exception made but not thrown at once and a caught exception that the code
+uses stay open, and `SEL3001` names them as possible reasons ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). **This changes the trusted part of the proof library:** `thrownBy` in `Decode.lean` gives more `throw`
+instructions a meaning, and assumption A19 holds for every argument, not only for literals. The axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build` with both conformance
+libraries, the Release build of the command-line tool and what it needs with 120 of 120 rules about Selvage itself, the unit tests (1517 of 1517 in `Selvage.Tests`, 676 of 676 in `Selvage.Frontend.Tests`), `ExceptionRuleTests`, the
+comparison of the model with the .NET runtime (`ProgramModelTests`), and the acceptance of every sample (`samples/Programs` with 50 of 50 proven, `samples/Refuted` with 116 of 116 refuted). The other end-to-end tests and the coverage were left to the CI.
+
 **Arrays (issue 112, 2026-12-25), in no published version yet:** methods that make an array of a constant length up to 256, store at constant indices and read it again are proven, also with
 `Array.Empty<T>()`. A clause can name the length and the entries at constant indices of a parameter, a field and the result ([ADR-29](adr/ADR-29-new-arrays.md)). **This changes the trusted part of the proof library:** the
 model has the instructions for arrays (assumption A27), and Lean refuses a program in which two methods, fields or classes share a token. An array of strings that is handed on as another type while the
@@ -360,7 +367,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 49 of 49 methods proven |
+| `samples/Programs` | 50 of 50 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
@@ -408,7 +415,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 Further points from package 2.1:
 
 - **Two separate fresh runs:** `selvage accept`; run on `samples/Starter` (twice 4 of 4, same statements). Not run as a pair for the ten pilot rules I01 to I03 and F01 to F07.
-- **Result schema 4:** `result.json` carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof`, `provenIn`. Not validated by machine against `spec/result.schema.json` from the package; in Selvage the rule identifiers are derived from the method (for example `OUTSTAND` and eight hexadecimal digits of the hash over type, name and parameters), not `I01`.
+- **Result schema 6:** `result.json` carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof`, `provenIn`. Not validated by machine against `spec/result.schema.json` from the package; in Selvage the rule identifiers are derived from the method (for example `OUTSTAND` and eight hexadecimal digits of the hash over type, name and parameters), not `I01`.
 - **Filing:** Selvage proves the seven postconditions for each of the 72 pairs of state and action. The Lean domain model with trace theorems and the refinement theorem of the earlier version were dropped together with the handwritten proofs; the induction lemma over event lists required in the package does not exist.
 - **Three unknown variants by a second person:** not carried out.
 
