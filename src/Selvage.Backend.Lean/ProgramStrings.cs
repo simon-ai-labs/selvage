@@ -41,12 +41,18 @@ public static class ProgramStrings
     public static ProgramExternal Character(int index)
         => new(Characters + index, ExternalKind.Character, [ProgramKind.Int64], new ProgramKind(ProgramShape.UInt16), $"{Name}::character {index.ToString(CultureInfo.InvariantCulture)}") { Index = index };
 
-    /// <summary><c>string.Concat</c> with two, three or four strings; null for any other method (ADR-31).</summary>
+    /// <summary><c>string.Concat</c> with two, three or four strings or an array of them; null for any other method (ADR-31).</summary>
     public static ProgramExternal? Join(int token, string name, bool isStatic, IReadOnlyList<ProgramKind> parameters)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         var text = ProgramKind.Of(Class);
-        return name == "Concat" && isStatic && parameters.Count is >= 2 and <= 4 && parameters.All(p => p == text) ? new(token, ExternalKind.Join, [.. parameters], text, $"{Name}::Concat") : null;
+        if (name != "Concat" || !isStatic)
+        {
+            return null;
+        }
+
+        return parameters.Count is >= 2 and <= 4 && parameters.All(p => p == text) ? new(token, ExternalKind.Join, [.. parameters], text, $"{Name}::Concat")
+            : parameters is [var all] && all == ProgramKind.ArrayOf(text) ? new(token, ExternalKind.JoinAll, [all], text, $"{Name}::Concat") : null;
     }
 
     /// <summary>What makes the object of a string with this number and this length, for the literals.</summary>

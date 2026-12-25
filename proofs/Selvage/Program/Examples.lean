@@ -660,7 +660,7 @@ def texts (params : List Kind) (returns : Kind) (body : List Nat) : Image where
     ⟨41, 5, false, false, [.ref (some 5), .int64, .int32], none, 0, [], [0x3E, 0x02, 0x03, 0x7D, 0x06, 0, 0, 0, 0x02, 0x04, 0x7D, 0x08, 0, 0, 0, 0x2A]⟩,
     ⟨42, 5, true, false, [.ref (some 5)], some (.num .u16), 0, [], [0x32, 0x02, 0x7B, 6, 0, 0, 0, 0x28, 52, 0, 0, 0, 0x2A]⟩,
     ⟨0x70000001, 5, true, false, [], some (.ref (some 5)), 0, [], [0x52, 0x21, 7, 0, 0, 0, 0, 0, 0, 0, 0x20, 1, 0, 0, 0, 0x73, 41, 0, 0, 0, 0x2A]⟩]
-  externals := [(50, .join 2), (51, .join 3), (52, .character 1)]
+  externals := [(50, .join 2), (51, .join 3), (52, .character 1), (53, .joinAll)]
   fields := [⟨6, 5, .int64⟩, ⟨8, 5, .int32⟩]
   classes := [⟨5, [5], true⟩]
   overrides := []
@@ -712,6 +712,28 @@ example : acceptedText (joins 3) = true := by decide +kernel
 example : acceptedText (texts [.int32, .int32] (.ref (some 5)) [0x22, 0x02, 0x03, 0x28, 50, 0, 0, 0, 0x2A]) = false := by decide +kernel
 example : acceptedText (texts pair .bool [0x2E, 0x02, 0x03, 0x28, 50, 0, 0, 0, 0x02, 0xFE, 0x01, 0x2A]) = false := by decide +kernel
 example : acceptedText { joins 2 with text := none } = false := by decide +kernel
+
+/-- `string.Concat(xs).Length` for an array of the caller. The model reads its entries; null has no meaning there, and neither has an entry that is no string. -/
+def joinedAll : Image := texts [.items false (.ref (some 5))] .int32 [0x32, 0x02, 0x28, 53, 0, 0, 0, 0x7B, 8, 0, 0, 0, 0x2A]
+private def three (last : Value) : List Obj := [string 7 2, string 8 3, .items false (.ref (some 5)) [.ref (some 0), last, .ref (some 1)]]
+example : start joinedAll (three (.ref none)) [.ref (some 2)] = .inr 5 := by decide +kernel
+example : start joinedAll (three (.ref (some 0))) [.ref (some 2)] = .inr 7 := by decide +kernel
+example : start joinedAll (three (.ref (some 2))) [.ref (some 2)] = .inl "stuck" := by decide +kernel
+example : start joinedAll [.items false (.ref (some 5)) []] [.ref (some 0)] = .inr 0 := by decide +kernel
+example : start joinedAll [] [.ref none] = .inl "stuck" := by decide +kernel
+/-- To the check of all paths an array of numbers is any reference, which can be null. Here it is no array of strings, also if it is empty. -/
+example : start joinedAll [.items false .int32 []] [.ref (some 0)] = .inl "stuck" := by decide +kernel
+/-- `string.Concat(xs)`. -/
+def joinedParts (params : List Kind := [.items false (.ref (some 5))]) : Image := texts params (.ref (some 5)) [0x1E, 0x02, 0x28, 53, 0, 0, 0, 0x2A]
+example : acceptedText joinedParts = true := by decide +kernel
+example : acceptedText { joinedParts with text := none } = false := by decide +kernel
+example : acceptedText (joinedParts [.ref (some 5)]) = false := by decide +kernel
+/-- How many entries an array of the caller has is not known, so nothing is proven, not even that the text is not null. -/
+private def isThere (n : Nat) : Expr := .cond (.param n .bool) (.const (.bool false)) (.const (.bool true))
+def joinedPartsRule : Contract :=
+  ⟨[.items false (.ref (some 5))], some (.ref (some 5)), [.isNull ⟨.arg 0, [], true⟩, .isNull ⟨.result, [], false⟩], [], isThere 0, isThere 1⟩
+example : True := by fail_if_success (refine refused (joinedPartsRule.Obligation joinedParts) ?_; sel_program 20; done)
+                     trivial
 
 private def textA : Joined := .place ⟨.arg 0, [], true⟩
 private def textB : Joined := .place ⟨.arg 1, [], true⟩

@@ -126,6 +126,34 @@ public sealed class JoinedTextTests
     }
 
     [TestMethod]
+    public async Task FiveAndMorePartsAreProvenAndWrongOnesRefuted()
+    {
+        string[] proven =
+        [
+            "string Path(string? a, string? b, string? c) { Spec.Ensures((string r) => r == a + \"-\" + b + \"-\" + c); return a + \"-\" + b + \"-\" + c; }",
+            "string Interpolated(string? a, string? b, string? c) { Spec.Ensures((string r) => r == $\"{a}-{b}-{c}\"); return a + \"-\" + b + \"-\" + c; }",
+            "string Eight(string? a, string? b, string? c, string? d) { Spec.Ensures((string r) => r == a + \".\" + b + \".\" + c + \".\" + d + \".\"); return a + \".\" + b + \".\" + c + \".\" + d + \".\"; }",
+            "string Chosen(string? a, string? b, string? c) { Spec.Ensures((string r) => r == a + \"-\" + (b ?? \"none\") + \"-\" + c); return a + \"-\" + (b ?? \"none\") + \"-\" + c; }",
+            "int Length(string a, string b, string c) { Spec.Requires(a != null && b != null && c != null && a.Length < 1000 && b.Length < 1000 && c.Length < 1000); Spec.Ensures((int r) => r == a.Length + b.Length + c.Length + 2); return (a + \"-\" + b + \"-\" + c).Length; }",
+            "string Array(string? a, string? b) { Spec.Ensures((string r) => r == a + b); var parts = new[] { a, b }; var text = string.Concat(parts); parts[0] = \"x\"; return text; }",
+            "string Nothing(int n) { Spec.Ensures((string r) => r == \"\"); return string.Concat(new string[0]); }",
+        ];
+        string[] refuted =
+        [
+            "string Swapped(string? a, string? b, string? c) { Spec.Ensures((string r) => r == a + \"-\" + b + \"-\" + c); return a + \"-\" + c + \"-\" + b; }",
+            "string Forgotten(string? a, string? b, string? c) { Spec.Ensures((string r) => r == a + \"-\" + b + \"-\" + c); return a + \"-\" + b + c + \"\" + null; }",
+            "string Late(string? a, string? b) { Spec.Ensures((string r) => r == \"x\" + b); var parts = new[] { a, b }; var text = string.Concat(parts); parts[0] = \"x\"; return text; }",
+        ];
+
+        var (results, run) = await VerifyAsync([.. proven, .. refuted, "string Given(string[] a) { Spec.Requires(a != null); Spec.Ensures((string r) => r != null); return string.Concat(a); }"]);
+
+        Assert.HasCount(proven.Length + refuted.Length + 1, results);
+        Assert.AreEqual(proven.Length, results.Values.Count(r => r.Status == ResultStatus.Proven), run.ToString());
+        Assert.IsTrue(new[] { "Swapped", "Forgotten", "Late" }.All(m => results[m].Code == Codes.Refuted), run.ToString());
+        Assert.AreEqual(Codes.ProofOpen, results["Given"].Code, "How many entries the array has is not known.");
+    }
+
+    [TestMethod]
     public async Task NeighboursOfAJoinAreRefusedByTheirReason()
     {
         const string rule = "Spec.Ensures((string r) => r != null); ";
@@ -135,11 +163,11 @@ public sealed class JoinedTextTests
             $"string Number(int n) {{ {rule}return $\"{{n}}\"; }}",
             $"string Aligned(string s) {{ {rule}return $\"{{s,5}}\"; }}",
             $"string Separated(string a, string b) {{ {rule}return string.Join(\"-\", a, b); }}",
-            $"string Five(string a, string b) {{ {rule}return \"x\" + a + \"y\" + b + \"z\"; }}",
+            $"string Five(string a, string b) {{ {rule}return $\"x{{a}}y{{b}}z\"; }}",
         ]);
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-        foreach (var (name, reason) in new[] { ("Character", "the address of a variable"), ("Number", "a generic method"), ("Aligned", "a generic method"), ("Separated", "The opcode 0x51"), ("Five", "uses System.String::Concat, which is not part of the assembly") })
+        foreach (var (name, reason) in new[] { ("Character", "the address of a variable"), ("Number", "a generic method"), ("Aligned", "a generic method"), ("Separated", "The opcode 0x51"), ("Five", "uses the address of a variable or a field") })
         {
             Assert.AreEqual(ResultStatus.Unsupported, results[name].Status, name);
             Assert.AreEqual(Codes.UnsupportedExtraction, results[name].Code, name);

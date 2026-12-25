@@ -624,10 +624,17 @@ public sealed class ProgramModelTests
         public static int First(string a, string b) => (a + b)[0];
         public static int Second(string a, string b) => (a + b)[1];
         public static int Same(string a, string b, string c) => a + b == b + c ? 1 : 0;
+        public static string Five(string a, string b, string c) => a + b + c + a + b;
+        public static string Path(string a, string b, string c) => a + ": " + b + ": " + c;
+        public static string Changed(string a, string b) { var parts = new[] { a, b }; var text = string.Concat(parts); parts[0] = "x"; parts[1] = null; return text; }
+        public static string Array(string a) => string.Concat(new[] { a });
+        public static string Nothing(string a) => string.Concat(new string[0]);
+        public static string Missing(string a) => string.Concat(new string[300 - 297]);
+        public static int Measured(string a, string b) => (a + b + a + b + a).Length;
         """;
 
     /// <summary>
-    /// Joined texts (ADR-31), for all combinations of null, the empty text, one character and a surrogate pair as two, three and four parts. The model knows the number of a joined
+    /// Joined texts (ADR-31), for all combinations of null, the empty text, one character and a surrogate pair as two to five parts. The model knows the number of a joined
     /// text only from the functions of its world. With those of the texts that occur, as a start of a proof has them, the text has to be the one of the runtime. The length and the
     /// first character do not depend on them, so they have to be right with the functions that say nothing.
     /// </summary>
@@ -639,7 +646,8 @@ public sealed class ProgramModelTests
         var image = Compile($"public static class T\n{{\n{JoinMethods}\n}}\n", optimization);
         string?[] parts = [null, "", "x", "\ud83d\ude00"];
         string?[][] Combinations(int count) => count == 0 ? [[]] : [.. Combinations(count - 1).SelectMany(c => parts.Select(p => (string?[])[.. c, p]))];
-        var made = Combinations(4).Select(c => string.Concat(c)).SelectMany(t => new[] { t, t + ": ", ": " + t }).Concat(Combinations(2).SelectMany(c => new[] { c[0] + ": " + c[1], ": " + c[0] + ": " }));
+        var made = Combinations(4).Select(c => string.Concat(c)).SelectMany(t => new[] { t, t + ": ", ": " + t }).Concat(Combinations(2).SelectMany(c => new[] { c[0] + ": " + c[1], ": " + c[0] + ": " }))
+            .Concat(Combinations(5).Select(c => string.Concat(c))).Concat(Combinations(3).SelectMany(c => new[] { c[0] + ": " + c[1] + ": ", c[0] + ": " + c[1] + ": " + c[2] }));
         var known = ProgramText.Texts(made.Distinct(StringComparer.Ordinal).Select(t => KeyValuePair.Create(IrText.Number(t), t)));
         var lean = new StringBuilder(Prelude).Append(CultureInfo.InvariantCulture, $$"""
             def known : List (Nat × List Nat) := {{known}}
@@ -672,7 +680,7 @@ public sealed class ProgramModelTests
         {
             var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: IrText.Number);
             Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
-            Assert.AreEqual(method.Name != "Alone", extraction.Image.Externals.Any(e => e.Kind == ExternalKind.Join), method.Name);
+            Assert.AreEqual(method.Name != "Alone", extraction.Image.Externals.Any(e => e.Kind is ExternalKind.Join or ExternalKind.JoinAll), method.Name);
             var inputs = Combinations(method.GetParameters().Length);
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval joined \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(t => t is null ? "none" : $"some {order.IndexOf(t)}")) + "]"))}]\nend {method.Name}\n\n");
             foreach (var input in inputs)
@@ -703,6 +711,7 @@ public sealed class ProgramModelTests
 
         await AgreeAsync(lean.ToString(), expected);
         Assert.Contains("Four: [120, 55357, 56832, 120]", expected);
+        Assert.Contains("Five: [120, 55357, 56832, 120, 55357, 56832]", expected);
         Assert.Contains("Second: threw indexOutOfRange", expected);
     }
 

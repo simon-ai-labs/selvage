@@ -51,4 +51,18 @@ public sealed class Names
         Room = building + "/" + number;
 #endif
     }
+
+    // 56 · Five parts: C# puts them into an array and joins that.
+    [Verify]
+    public static string Label(string? code, string? zone, string? name)
+    {
+        Spec.Ensures((string r) => r == code + "-" + zone + "-" + name);
+
+#if REFUTED
+        // Broken variant: zone and name are swapped.
+        return code + "-" + name + "-" + zone;
+#else
+        return code + "-" + zone + "-" + name;
+#endif
+    }
 }

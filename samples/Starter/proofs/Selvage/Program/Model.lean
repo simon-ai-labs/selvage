@@ -278,6 +278,8 @@ inductive External where
   | monitorExit
   /-- `string.Concat` with this many strings (ADR-31). -/
   | join (parts : Nat)
+  /-- `string.Concat` with an array of strings (ADR-31). -/
+  | joinAll
   /-- The character at this index of the text with the number on the stack, for an index from 1 on (ADR-31). It is not in the assembly; `get_Chars` calls it. -/
   | character (index : Nat)
   | big (op : BigOp)
@@ -1031,6 +1033,15 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
             | some o => .next { f with pc := next, stack := .ref (some w.heap.length) :: rest } { w with heap := w.heap ++ [o] }
             | none => stuck
           | none => stuck
+        | _, _ => stuck
+      -- The entries are read now, and the new text does not change with them. For null .NET throws an `ArgumentNullException`; that has no meaning here.
+      | some .joinAll, .ref (some a) :: s => match w.heap[a]?, p.image.textClass with
+        | some (.items false elem entries), some c => if elem = .ref (some c.token) then match p.image.textsOf w.heap entries with
+            | some parts => match p.image.textObj c (w.texts.all parts) with
+              | some o => .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [o] }
+              | none => stuck
+            | none => stuck
+          else stuck
         | _, _ => stuck
       | some (.character index), .num (.i64 n) :: s => go next (.num (.i32 ((w.texts.char n index).setWidth 32)) :: s)
       | some .comparerNew, .ref _ :: .ref none :: _ => .done (.threw .argumentNull w)

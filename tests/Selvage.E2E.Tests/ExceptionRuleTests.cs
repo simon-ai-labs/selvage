@@ -127,6 +127,7 @@ public sealed class ExceptionRuleTests
                 [Verify] public static int Wrong(Slot slot) { {{Asks}} return slot.Number is { } n && n != 0 ? n : throw new InvalidOperationException(slot.Name); }
                 [Verify] public static int Joined(Slot slot) { {{Asks}} return slot.Number ?? throw new InvalidOperationException(slot.Name + " has no number."); }
                 [Verify] public static int Pure(Slot slot, string other) { {{Asks}} return slot.Number ?? throw new InvalidOperationException(slot.Name + other); }
+                [Verify] public static int Five(Slot slot, string other) { {{Asks}} return slot.Number ?? throw new InvalidOperationException(slot.Name + ": " + other + ", " + slot.Name); }
                 [Verify] public static int WrongPure(Slot slot, string other) { {{Asks}} return slot.Number is { } n && n != 0 ? n : throw new InvalidOperationException(slot.Name + other); }
                 [Verify] public static int Trimmed(Slot slot) { Spec.Requires(slot != null); Spec.Requires(slot.Name != null); {{Asks}} return slot.Number ?? throw new InvalidOperationException(slot.Name.Trim()); }
 
@@ -148,7 +149,7 @@ public sealed class ExceptionRuleTests
             """);
 
         Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
-        foreach (var name in new[] { "Constant", "Named", "Joined", "Pure", "Before", "Behind" })
+        foreach (var name in new[] { "Constant", "Named", "Joined", "Pure", "Five", "Before", "Behind" })
         {
             Assert.AreEqual(ResultStatus.Proven, results[name].Status, name + run);
         }

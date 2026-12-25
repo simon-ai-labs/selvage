@@ -246,6 +246,9 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
       | some (.join parts) => match i.text with
         | some c => afterCall fits shape (List.replicate parts (.ref (some c))) (some (.ref (some c))) next stack
         | none => none
+      | some .joinAll => match i.text with
+        | some c => afterCall fits shape [.items false (.ref (some c))] (some (.ref (some c))) next stack
+        | none => none
       | some (.character _) => afterCall fits shape [.int64] (some (.num .u16)) next stack
       | some .iteratorEqual => match stack with
         | .reversed :: .reversed :: s => some [(next, .i32 :: s)]
