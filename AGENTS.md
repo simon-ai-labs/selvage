@@ -44,3 +44,8 @@ A change is complete only when the release build passes without warnings, all un
 
 ## 12. Official Sources
 Facts about the prover, the bytecode extraction and the runtime semantics are checked against the pinned versions and the official specifications themselves, never against memory or secondary sources. The toolchain's guarantees never exceed what those sources support; where they are silent, the gap is recorded as an assumption.
+
+## 13. Pull Requests
+Every pull request is opened with auto-merge turned on (as a merge commit), and whoever opens it looks after it until it is merged: red checks, merge conflicts and review comments are repaired without being asked. This is the default for every pull request and needs no separate request.
+
+Auto-merge never replaces a check: a pull request is merged only when its required checks are green. A red check is repaired at its cause; no test is skipped, weakened or removed to get it green. The description closes the issue it solves with `Closes #<number>`, and after the merge it is checked that the issue is closed.
