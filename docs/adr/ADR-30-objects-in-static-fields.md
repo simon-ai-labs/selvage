@@ -75,6 +75,9 @@ Measured on the Release DLLs of Selvage and of all samples: 2752 of 6277 methods
 - `double`, `float` and `decimal`, a computed value (`Limit + 1`), and a static constructor in the source.
 - An object of any other class: with an interface, a record, one with a struct such as `int?` or `DateTime` in a field, a `[Serializable]` one. A list, a set or a dictionary of structs or of enums of .NET or a library.
 - A constant in a type with a base class, an interface or a struct field from a generic type of the assembly or from a library outside of .NET.
+- In method bodies some types are refused though the runtime loads them (`SEL1101`). An explicit layout with a struct of .NET in it passes only for `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, `Guid`, `decimal`,
+  `Half`, `Int128` and `UInt128`, not for others such as `FILETIME`, `Vector4`, `Index` or `Range`. A ref struct of the assembly as a type argument passes only for `Func` and `Action`, not for `Predicate`, `Comparison`,
+  `IEnumerable`, `IEquatable` (`ref struct R : IEquatable<R>`) or a generic type of the assembly, also where that says `allows ref struct`.
 - Every static field, also those with the delegates of lambdas, in an assembly with an `UnsafeAccessor` for a static field or a static method, whichever it names. Accessors for members of an object do no harm.
 - Like everywhere, an exception for want of memory is not considered (A25). That the types of an initializer load follows from the list. For the type with the field and the types in method bodies only the known causes are
   looked for (A28). Flags and tables of metadata that contradict each other, a private type named from outside, and a class that lacks a method its interface asks for are not: no compiler writes them, and the runtime

@@ -1603,6 +1603,22 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
     }
 
+    /// <summary>The limits ADR-30 names: the runtime loads all of these, the refused ones are only not on a list.</summary>
+    [TestMethod]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] Guid B; }", "List<H>", true)]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] System.Runtime.InteropServices.ComTypes.FILETIME B; }", "List<H>", false)]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] Range B; }", "List<H>", false)]
+    [DataRow("ref struct Ref { int V; }", "Action<Ref>", true)]
+    [DataRow("ref struct Ref { int V; }", "Predicate<Ref>", false)]
+    [DataRow("ref struct Ref { int V; } class G<X> where X : allows ref struct { }", "G<Ref>", false)]
+    [DataRow("ref struct Ref : IEquatable<Ref> { public bool Equals(Ref o) => true; }", "Ref", false)]
+    public void SomeTypesThatLoadAreRefused(string types, string parameter, bool accepted)
+    {
+        var image = Compile($"{types} static int S({parameter} p) => 0; public static int M(int a) => a == 7 ? S(default) : 0;", Layouts);
+        Assert.AreEqual(accepted, ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported is null);
+        Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+    }
+
     /// <summary>Eight structs in each other with seven fields each have millions of ways from the outermost to the innermost.</summary>
     [TestMethod]
     public void StructThatStandsInManyFieldsIsLookedAtOnce()
