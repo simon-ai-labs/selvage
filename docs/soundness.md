@@ -37,8 +37,13 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   the theorem type printed by Lean with the required statement, character by character except for
   line breaks.
 - **Name binding of the required type.** The proof file names definitions fully qualified. Whoever
-  changes `proofs/Selvage/` changes the meaning of all rules. The hash of the
-  proof tree is in the evidence; a business release of these directories is mandatory.
+  changes `proofs/Selvage/` changes the meaning of all rules. `verify`, `accept`, `check` and `approve` therefore compare these files
+  and `Selvage.lean` with the library that came with the tool, before anything is proven or decided, and refuse a missing or a changed one
+  (SEL4029, [ADR-03](adr/ADR-03-release.md)); a source that changes while Lake compiles the library is a failed run (SEL4010).
+  This finds an outdated copy and an accidental change, not somebody who also replaces the library next to the tool. A tool started from a
+  checkout brings no library; its result has a note that nothing was compared. The lakefile of the project is not compared either: it belongs to the project, and
+  with it (`srcDir`) Lake can compile the library from another place. The hash of the
+  proof tree, the lakefile included, is in the evidence, but nobody compares it with anything outside; a business release of these directories is mandatory.
 - **No independent second verifier.** The plan requires a repeated check by a second
   person (LS-52). This is open.
 - **The CIL model is reviewed by nobody outside this project.** A mistake in it makes proofs wrong

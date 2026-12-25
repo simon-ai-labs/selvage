@@ -17,6 +17,7 @@ internal sealed class FakeTool : IDisposable
         cd > "%~dp0cwd.txt"
         if exist "%~dp0stdout.txt" type "%~dp0stdout.txt"
         if exist "%~dp0stderr.txt" type "%~dp0stderr.txt" 1>&2
+        if "%1"=="build" if exist "%~dp0target.txt" for /f "usebackq delims=" %%f in ("%~dp0target.txt") do echo -- built>> "%%f"
         exit %SELVAGE_FAKE_EXIT%
         """;
 
@@ -27,6 +28,7 @@ internal sealed class FakeTool : IDisposable
         pwd > "$dir/cwd.txt"
         if [ -f "$dir/stdout.txt" ]; then cat "$dir/stdout.txt"; fi
         if [ -f "$dir/stderr.txt" ]; then cat "$dir/stderr.txt" >&2; fi
+        if [ "$1" = build ] && [ -f "$dir/target.txt" ]; then echo "-- built" >> "$(cat "$dir/target.txt")"; fi
         exit "${SELVAGE_FAKE_EXIT:-0}"
         """;
 
@@ -62,6 +64,16 @@ internal sealed class FakeTool : IDisposable
         File.WriteAllText(Path.Combine(Home, "stderr.txt"), standardError);
         return this;
     }
+
+    /// <summary>The command <c>build</c> appends a line to this file, as if somebody wrote it in that moment.</summary>
+    public FakeTool Changes(string file)
+    {
+        File.WriteAllText(Path.Combine(Home, "target.txt"), file);
+        return this;
+    }
+
+    /// <summary>Whether the tool was started at all.</summary>
+    public bool WasAsked => File.Exists(Path.Combine(Home, "args.txt"));
 
     /// <summary>The arguments of the last invocation, as they arrived at the tool.</summary>
     public string Arguments => File.ReadAllText(Path.Combine(Home, "args.txt")).Trim();

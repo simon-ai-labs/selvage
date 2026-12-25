@@ -46,6 +46,7 @@ RUN cd /src \
  && cp -a artifacts/bin/Selvage.Cli/release /opt/selvage/cli \
  && cp eng/toolchain.lock.json /opt/selvage/ \
  && cp -a proofs/Selvage.lean proofs/Selvage /opt/selvage/lean/ \
+ && find /opt/selvage/lean/Selvage -mindepth 2 -name 'Conformance*' -delete \
  && install -m 755 eng/docker/build.sh /opt/selvage/bin/selvage-build \
  && printf '#!/bin/sh\nexec dotnet /opt/selvage/cli/selvage.dll "$@"\n' > /opt/selvage/bin/selvage \
  && chmod 755 /opt/selvage/bin/selvage \

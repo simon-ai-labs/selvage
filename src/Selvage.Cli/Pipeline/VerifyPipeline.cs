@@ -24,6 +24,9 @@ public sealed record VerifyOptions
     /// <summary>Target framework with which a multi-targeting contract project is bound.</summary>
     public string? ContractsFramework { get; init; }
     public required string ProofRoot { get; init; }
+
+    /// <summary>The library the proofs must rest on: the one this version brings. No option of the command line names another one.</summary>
+    public string Library { get; init; } = ProofWorkspace.DefaultLibrary;
     public required string OutDir { get; init; }
 
     /// <summary>Verified DLLs: assembly name to path.</summary>
@@ -290,6 +293,10 @@ public static class VerifyPipeline
     public static string ProofTreeDigest(string proofRoot)
         => Hashing.TreeSha256(proofRoot, ProofPolicy.IsProofSource);
 
+    /// <summary>The sources a build of the library reads. Lake may write its manifest while it builds, so that one is left out.</summary>
+    private static string LibrarySources(string proofRoot)
+        => Hashing.TreeSha256(proofRoot, file => file != "lake-manifest.json" && ProofPolicy.IsProofSource(file));
+
     public static VerifierFacts ToFacts(VerifyReport report) => new()
     {
         Verified = report.Verified,
@@ -319,6 +326,9 @@ public static class VerifyPipeline
 
         /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name. From a contract project it holds for every assembly.</summary>
         public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
+
+        /// <summary><see cref="LibrarySources"/> right before the library was compared with the one of this version.</summary>
+        public string LibrarySources { get; init; } = "";
 
         /// <summary>The approved required set, null without <c>--required</c>.</summary>
         public RequiredSet? Approved { get; init; }
@@ -381,7 +391,16 @@ public static class VerifyPipeline
             errors.Add($"{Codes.CatalogInvalid}: The required set '{o.RequiredPath}' was not found.");
         }
 
-        if (needsProofs && !Directory.Exists(o.ProofRoot))
+        // The digest comes first: a change after it, before or after the comparison, is noticed when the library is built.
+        var there = Directory.Exists(o.ProofRoot);
+        var sources = needsProofs && there ? LibrarySources(o.ProofRoot) : "";
+        var foreign = there ? ProofWorkspace.LibraryProblem(o.ProofRoot, o.Library, ToolVersion, mayLack: !needsProofs) : null;
+        if (foreign is not null)
+        {
+            errors.Add($"{Codes.LibraryMismatch}: {foreign}");
+        }
+
+        if (needsProofs && !there)
         {
             errors.Add(File.Exists(o.ProofRoot)
                 ? $"{Codes.ToolFailure}: --proofs names the file '{o.ProofRoot}', not a directory. Name the directory that 'selvage init' created."
@@ -414,7 +433,7 @@ public static class VerifyPipeline
 
                 if (code is not null)
                 {
-                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, Path.GetFileName(o.RequiredPath), (before, now, source) => VerdictAsync(o, toolLock, before, now, source, ct)).ConfigureAwait(false));
+                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, Path.GetFileName(o.RequiredPath), (before, now, source) => VerdictAsync(o, foreign is null ? toolLock : null, before, now, source, ct)).ConfigureAwait(false));
                     if (required.Schema == RequiredSet.LegacySchemaId)
                     {
                         o.Out.WriteLine($"Selvage: {Path.GetFileName(o.RequiredPath)} has the old schema and protects only the presence of the rules, not their contracts. Record them with 'selvage approve', see the quickstart.");
@@ -439,7 +458,7 @@ public static class VerifyPipeline
         }
 
         return errors.Count == 0 && catalog is not null && toolLock is not null
-            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Approved = approved }, errors)
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], LibrarySources = sources, Approved = approved }, errors)
             : (null, errors);
     }
 
@@ -521,6 +540,14 @@ public static class VerifyPipeline
         }
         var policy = ProofPolicy.Check(o.ProofRoot);
         var proofTree = ProofTreeDigest(o.ProofRoot);
+
+        // What was compared, compiled and named in the evidence is one library only if nothing changed in between.
+        if (tool is not null && LibrarySources(o.ProofRoot) != inputs.LibrarySources)
+        {
+            version = new ToolCall<string>(ToolOutcome.Failed, null, $"The proof directory '{o.ProofRoot}' changed while the library was compiled. Verify again.", null);
+            tool = null;
+        }
+
         var inspected = new ConcurrentDictionary<string, Lazy<AssemblyFacts>>(StringComparer.Ordinal);
 
         // The run itself clears away evidence of rules that no longer exist in the source code
@@ -1249,6 +1276,11 @@ public static class VerifyPipeline
         if (result.Results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false }) is > 0 and var reused)
         {
             result.Notes.Add($"{reused} of {result.Results.Count} proofs were not run again: an earlier run made them for the same method, contract and tools, and their evidence was checked again.");
+        }
+
+        if (!ProofWorkspace.Brings(o.Library))
+        {
+            result.Notes.Add(ProofWorkspace.NotCompared);
         }
 
         // A catalog names the required rules itself. From the source alone nobody can tell that one is gone.

@@ -79,6 +79,7 @@ public static class Codes
     public const string RuntimeDiverges = "SEL4026";
     public const string SourceMismatch = "SEL4027";
     public const string SecondKernel = "SEL4028";
+    public const string LibraryMismatch = "SEL4029";
     public const string NeverReached = "SEL5001";
     public const string NeverOverflows = "SEL5002";
     public const string Timeout = "SEL3001";
