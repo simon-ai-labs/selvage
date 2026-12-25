@@ -128,7 +128,16 @@ namespace Selvage.Frontend.Emit
         public Place? Leaves(IReadOnlyList<object?> arguments, bool returned)
         {
             var environment = new Dictionary<ISymbol, object>(SymbolEqualityComparer.Default);
-            var values = arguments.Select(FromHeap).ToList();
+            List<object> values;
+            try
+            {
+                values = arguments.Select(FromHeap).ToList();
+            }
+            catch (Stop)
+            {
+                return returned ? OnlyReturn() : null;
+            }
+
             if (!method.IsStatic)
             {
                 environment[method] = values[0];

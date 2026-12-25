@@ -41,6 +41,13 @@ inductive NumTy where
   | i8 | u8 | i16 | u16 | i32 | u32 | i64 | u64
   deriving DecidableEq, Repr
 
+/-- How many bytes an entry of the type takes in an array. -/
+def NumTy.bytes : NumTy → Nat
+  | .i8 | .u8 => 1
+  | .i16 | .u16 => 2
+  | .i32 | .u32 => 4
+  | .i64 | .u64 => 8
+
 def NumTy.wide : NumTy → Bool
   | .i64 | .u64 => true
   | _ => false
@@ -95,6 +102,15 @@ inductive NumOp where
 inductive Shift where
   | shl | shr | shrUn
   deriving DecidableEq, Repr
+
+/-- The size of an entry of this type: its bytes, and 0 for a reference. An instruction for the entries of an array works only on entries of its size. -/
+def Kind.size : Kind → Option Nat
+  | .bool => some 1
+  | .int32 => some 4
+  | .int64 => some 8
+  | .num t => some t.bytes
+  | .ref _ | .items _ _ => some 0
+  | .other | .big => none
 
 @[match_pattern] abbrev Kind.array (elem : Kind) : Kind := .items false elem
 @[match_pattern] abbrev Kind.list (elem : Kind) : Kind := .items true elem
@@ -182,6 +198,13 @@ inductive Instr where
   /-- Makes a struct on the stack the address of its variable, on which its method is called (ADR-23). Apart from what counts as valid code it is
       `nop`. The number names the variable, see `Address.slot`. -/
   | asThis (slot : Nat)
+  /-- A new array; the token names the type of its entries (ADR-29). -/
+  | newarr (type : Nat)
+  /-- `ldelem.i1`, `.u1`, `.i2`, `.u2` and `.u4`. -/
+  | ldelem (type : NumTy)
+  /-- `stelem.i1`, `.i2`, `.i4` and `.i8`; the sign does not matter. -/
+  | stelem (type : NumTy)
+  | stelemRef
   deriving DecidableEq, Repr
 
 /-- An instance field: its class and its type. -/
@@ -262,6 +285,8 @@ inductive Static where
   | cache (method : Nat) (bound : Bool)
   /-- An object of this class or of a derived one, never null. Of a class that is not in the table nothing is known. -/
   | instance (cls : Nat)
+  /-- What `Array.Empty<T>()` returns: the same array without entries at every call (ADR-29). -/
+  | emptyArray (elem : Kind)
   deriving DecidableEq, Repr
 
 /-- A program as the extractor read it out of the assembly. -/
@@ -283,6 +308,8 @@ structure Image where
   /-- The types a `catch` or a type test in an exception filter names, and the exceptions of each. One that has `other` has them all (ADR-26). For a type a filter
       names it says which exceptions are of the type, so the type is known to be a class (ADR-37). -/
   caught : List (Nat × List Exn) := []
+  /-- What the operand of a `newarr` names: the type of the entries (ADR-29). -/
+  entries : List (Nat × Kind) := []
   deriving DecidableEq, Repr
 
 /-- One entry of the table of protected regions: the `try` from `start` to `stop`, its handler from `handler` to `last`, and the type the handler catches;
@@ -390,10 +417,10 @@ def Image.isOf (i : Image) (type : Nat) (e : Exn) : Option Bool := match assoc i
 inductive Obj where
   | inst (exact : Option Nat) (types : List Nat) (fields : Nat → Value)
   | delegate (target : Option Nat) (method : Nat)
-  /-- An array, or a `List<T>`. No instruction of the profile changes the entries. -/
+  /-- An array, or a `List<T>`. `elem` is the type the array was made with. Only `stelem` changes entries, and only those of an array. -/
   | items (list : Bool) (elem : Kind) (items : List Value)
-  /-- A finite reverse iterator over an unchanged int array. -/
-  | reverseIterator (source : List Value)
+  /-- A finite reverse iterator over the int array at this address. It reads the entries when it runs, not when it is made (`Reverse.cs`). -/
+  | reverseIterator (source : Nat)
   /-- What `comparerNew` makes: `Equals` calls the delegate with this target and method. -/
   | comparer (target : Option Nat) (method : Nat)
 
@@ -626,11 +653,35 @@ def Image.store (i : Image) (heap : List Obj) (address field : Nat) (v : Value) 
   | some f, some _ => if f.kind.accepts v then some (heap.modify address (setField · field v)) else none
   | _, _ => none
 
+def setEntry (o : Obj) (index : Nat) (v : Value) : Obj :=
+  match o with
+  | .items l k vs => .items l k (vs.set index v)
+  | o => o
+
+/-- What a store into an array finds at this index: `none` where the model says nothing, `some none` for an index out of range. -/
+def storeEntry (heap : List Obj) (address : Nat) (index : BitVec 32) (fits : Kind → Bool) (v : Value) : Option (Option (List Obj)) :=
+  match heap[address]? with
+  | some (.items false elem items) =>
+    if index.toNat < items.length then if fits elem then some (some (heap.modify address (setEntry · index.toNat v))) else none
+    else some none
+  | _ => none
+
+/-- Whether an array of these entries takes the reference: null, or an object that is known to be of the class of the entries. A string is one where the
+    image describes strings. For any other object .NET throws `ArrayTypeMismatchException` or not; the model says nothing. -/
+def takes (heap : List Obj) (r : Option Nat) : Kind → Bool
+  | .ref c => match r, c with
+    | none, _ => true
+    | some a, some c => match heap[a]? with
+      | some (.inst _ types _) => types.contains c
+      | _ => false
+    | some _, none => false
+  | _ => false
+
 /-- The entry of an array or a list: `none` for a value the instruction does not read, `some none` for an index out of range.
     Both are shorter than 2^31, so a negative index lies beyond its end. -/
 def element (heap : List Obj) (list : Bool) (k : Kind) (address : Nat) (index : BitVec 32) : Option (Option Value) :=
   match heap[address]? with
-  | some (.items l _ items) => if l = list then match items[index.toNat]? with
+  | some (.items l elem items) => if l = list ∧ k.size = elem.size then match items[index.toNat]? with
       | some v => if k.accepts v then some (some v) else none
       | none => some none
     else none
@@ -668,6 +719,11 @@ def enterAll (p : Program) (method : Nat) (target : Option Nat) : List (Value ×
   | (x, y) :: rest => match enter p method (bound target ++ [x, y]), enterAll p method target rest with
     | some c, some cs => some (c :: cs)
     | _, _ => none
+
+/-- Whether these are strings. The model does not say which strings are the same object, so none goes to a comparer, whose method can ask for it. -/
+def Image.areTexts (i : Image) : Kind → Bool
+  | .ref (some c) => i.text == some c
+  | _ => false
 
 def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : Step :=
   let go (pc : Nat) (stack : List Value) : Step := .next { f with pc := pc, stack := stack } w
@@ -805,6 +861,30 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .ldelemI4 => load false .int32
   | .ldelemI8 => load false .int64
   | .ldelemRef => load false (.ref none)
+  | .ldelem t => load false (.num t)
+  -- An array longer than `Array.MaxLength` ends in an `OutOfMemoryException`, which the model does not follow.
+  | .newarr t => match assoc p.image.entries t, f.stack with
+    | some elem, .num (.i32 n) :: s =>
+      if n.toInt < 0 then .done (.threw .overflow w)
+      else if n.toNat ≤ 0x7FFFFFC7 then
+        .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [.array elem (List.replicate n.toNat elem.zero)] }
+      else stuck
+    | _, _ => stuck
+  | .stelem t => match f.stack with
+    | .num _ :: .num (.i32 _) :: .ref none :: _ => .done (.threw .nullReference w)
+    | .num v :: .num (.i32 n) :: .ref (some a) :: s =>
+      match storeEntry w.heap a n (fun elem => (Kind.num t).size == elem.size && elem.accepts (.num v)) (.num v) with
+      | some (some heap) => .next { f with pc := next, stack := s } { w with heap := heap }
+      | some none => .done (.threw .indexOutOfRange w)
+      | none => stuck
+    | _ => stuck
+  | .stelemRef => match f.stack with
+    | .ref _ :: .num (.i32 _) :: .ref none :: _ => .done (.threw .nullReference w)
+    | .ref r :: .num (.i32 n) :: .ref (some a) :: s => match storeEntry w.heap a n (takes w.heap r) (.ref r) with
+      | some (some heap) => .next { f with pc := next, stack := s } { w with heap := heap }
+      | some none => .done (.threw .indexOutOfRange w)
+      | none => stuck
+    | _ => stuck
   | .isinst t => match p.image.cls t, f.stack with
     | some _, .ref none :: s => go next (.ref none :: s)
     | some _, .ref (some a) :: s => match w.heap[a]? with
@@ -872,22 +952,23 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
         | _ => stuck
       | some .reverseInts, .ref none :: _ => .done (.threw .argumentNull w)
       | some .reverseInts, .ref (some a) :: s => match w.heap[a]? with
-        | some (.array .int32 xs) =>
+        | some (.array .int32 _) =>
           .next { f with pc := next, stack := .ref (some w.heap.length) :: s }
-            { w with heap := w.heap ++ [.reverseIterator xs] }
+            { w with heap := w.heap ++ [.reverseIterator a] }
         | _ => stuck
       | some .iteratorEqual, .ref (some b) :: .ref (some a) :: s =>
         match w.heap[a]?, w.heap[b]? with
-        | some (.reverseIterator xs), some (.reverseIterator ys) =>
-          match (Finite.recent xs ys).1 with
-          | some equal => go next (.num (.i32 (if equal then 1 else 0)) :: s)
-          | none => .done (.threw .other w)
+        | some (.reverseIterator x), some (.reverseIterator y) => match w.heap[x]?, w.heap[y]? with
+          | some (.array .int32 xs), some (.array .int32 ys) => match (Finite.recent xs ys).1 with
+            | some equal => go next (.num (.i32 (if equal then 1 else 0)) :: s)
+            | none => .done (.threw .other w)
+          | _, _ => stuck
         | _, _ => stuck
       | some .sequenceEqual, .ref _ :: .ref _ :: .ref none :: _ | some .sequenceEqual, .ref _ :: .ref none :: .ref _ :: _ => .done (.threw .argumentNull w)
       | some .sequenceEqual, .ref (some c) :: .ref (some b) :: .ref (some a) :: s =>
         match w.heap[a]?, w.heap[b]?, w.heap[c]? with
-        | some (.items _ _ xs), some (.items _ _ ys), some (.comparer target m) =>
-          if (p.image.method m).any (·.returns == some .bool) then
+        | some (.items _ kx xs), some (.items _ ky ys), some (.comparer target m) =>
+          if (p.image.method m).any (·.returns == some .bool) ∧ p.image.areTexts kx = false ∧ p.image.areTexts ky = false then
             if xs.length = ys.length then match enterAll p m target (xs.zip ys) with
               | some calls => .all calls w { f with pc := next, stack := s }
               | none => stuck
@@ -938,11 +1019,20 @@ def Frame.push (f : Frame) : Option Value → Frame
   | some v => { f with stack := v :: f.stack }
   | none => f
 
-/-- Runs these frames until the first one that returns `false`, and returns whether there is none. -/
+/-- Whether every array and list of the first heap has the same entries in the second one. -/
+def keepsArrays (heap heap' : List Obj) : Bool :=
+  (List.range heap.length).all fun a => match heap[a]?, heap'[a]? with
+    | some (.items _ _ xs), some (.items _ _ ys) => xs == ys
+    | some (.items _ _ _), _ => false
+    | _, _ => true
+
+/-- Runs these frames until the first one that returns `false`, and returns whether there is none. The frames were made with the entries at the start, while
+    .NET reads each entry when its call begins; so a call that changed an array is `stuck`. -/
 def runAll (go : Frame → World → Res) : List Frame → World → Res
   | [], w => .returned (some (.num (.i32 1))) w
   | c :: cs, w => match go c w with
-    | .returned (some (.num (.i32 b))) w' => if b = 0 then .returned (some (.num (.i32 0))) w' else runAll go cs w'
+    | .returned (some (.num (.i32 b))) w' =>
+      if keepsArrays w.heap w'.heap = false then .stuck else if b = 0 then .returned (some (.num (.i32 0))) w' else runAll go cs w'
     | .returned _ _ => .stuck
     | r => r
 

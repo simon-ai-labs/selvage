@@ -152,7 +152,7 @@ Das veroeffentlichte Paket enthaelt diese Erweiterung ab `1.0.1`.
 
 Beispiele, alle ohne Lean-Datei im Projekt bewiesen: [samples/Examples](samples/Examples)
 (zehn Methoden), [samples/Objects](samples/Objects) (dreissig bewiesene Entscheidungen in Klassen, Records,
-Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Programs](samples/Programs) (43 Methoden mit lokalen Variablen, `switch`, Objekten, `Spec.Old`, Aufrufen, `new` und Lambdas),
+Lambdas, Collections und Zustandsautomaten; der Code darum herum ist nicht bewiesen), [samples/Programs](samples/Programs) (49 Methoden mit lokalen Variablen, `switch`, Objekten, `Spec.Old`, Aufrufen, `new` und Lambdas),
 [samples/Native](samples/Native) (die fuenf Beispiele aus Paket 2.1),
 [samples/Payments](samples/Payments) (ein Zahlungseingang wird auf eine Liste offener Rechnungen verteilt; bewiesen sind
 die drei Regeln ueber die Betraege, nicht der Code, der die Liste filtert, sortiert und durchlaeuft),
@@ -203,7 +203,7 @@ dem ein Beweis erzeugt werden kann.
   der offene Beweise durchlaesst, gibt es nicht.
 - Geprueft wird nur `net11.0` in Release ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
 - Das CIL-Modell umfasst Arithmetik, Bits, Schiebeoperationen und Umwandlungen aller Ganzzahltypen, Vergleiche, Spruenge, lokale Variablen, Objekte und
-  Aufrufe innerhalb der Assembly. `Nullable<T>` von Ganzzahlen, `bool` und Enums gehoert dazu ([ADR-20](docs/adr/ADR-20-nullable-values.md)), ebenso der Vergleich von Strings mit `==`, ihre `Length` und Zeichen an festen Stellen ([ADR-21](docs/adr/ADR-21-strings-by-content.md), [ADR-28](docs/adr/ADR-28-length-and-characters.md)). `catch`, `finally` und `using` sind erfasst ([ADR-26](docs/adr/ADR-26-protected-regions.md)), auch `lock`, wobei die Regel nichts ueber andere Threads sagt ([ADR-27](docs/adr/ADR-27-lock.md)). Structs der Assembly gehoeren als Parameter, Ergebnis und lokale Variable dazu, solange sie niemand an Ort und Stelle aendert ([ADR-23](docs/adr/ADR-23-structs.md)). `BigInteger` ist mit Summen, Produkten, Vergleichen und Umwandlungen von und nach `int` und `long` erfasst ([ADR-36](docs/adr/ADR-36-biginteger-values.md)). Ausserhalb liegen andere Structs von .NET, generische Structs, Structs in Feldern, Arrays und Listen, Interfaces, alles Weitere an Strings, Collections, Arrays und Listen ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen,
+  Aufrufe innerhalb der Assembly. `Nullable<T>` von Ganzzahlen, `bool` und Enums gehoert dazu ([ADR-20](docs/adr/ADR-20-nullable-values.md)), ebenso der Vergleich von Strings mit `==`, ihre `Length` und Zeichen an festen Stellen ([ADR-21](docs/adr/ADR-21-strings-by-content.md), [ADR-28](docs/adr/ADR-28-length-and-characters.md)). `catch`, `finally` und `using` sind erfasst ([ADR-26](docs/adr/ADR-26-protected-regions.md)), auch `lock`, wobei die Regel nichts ueber andere Threads sagt ([ADR-27](docs/adr/ADR-27-lock.md)). Structs der Assembly gehoeren als Parameter, Ergebnis und lokale Variable dazu, solange sie niemand an Ort und Stelle aendert ([ADR-23](docs/adr/ADR-23-structs.md)). `BigInteger` ist mit Summen, Produkten, Vergleichen und Umwandlungen von und nach `int` und `long` erfasst ([ADR-36](docs/adr/ADR-36-biginteger-values.md)). Ausserhalb liegen andere Structs von .NET, generische Structs, Structs in Feldern, Arrays und Listen, Interfaces, alles Weitere an Strings, Collections, Listen ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen, Arrays jenseits von [ADR-29](docs/adr/ADR-29-new-arrays.md) (etwa neue, deren Laenge keine Konstante ist, mit drei oder mehr Konstanten in einer Initialisierung oder aus Structs oder Gleitkommazahlen),
   `Func`-Parameter, Aufrufe in .NET ausser den vier aus ADR-14 und denen von `BigInteger`, `is`, `as` und Umwandlungen mit etwas anderem als einer Klasse der Assembly ([ADR-18](docs/adr/ADR-18-classes-of-objects.md)), der Vergleich zweier Records, statische Felder ausser `static readonly` mit einer Konstante ([ADR-22](docs/adr/ADR-22-constants-in-static-fields.md)) oder einem neuen Objekt, dessen Inhalt unbekannt bleibt ([ADR-30](docs/adr/ADR-30-objects-in-static-fields.md)),
   Exception-Filter (`when`), die mehr als den Typ der Exception und lokale Werte benutzen ([ADR-37](docs/adr/ADR-37-exception-filters.md)), und Gleitkomma (vollstaendige Liste in [ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)), ebenso eine Methode mit einem Pfad aus ungueltigem Code, den kein Compiler schreibt.
 - Ein Beweis ueber ein Objekt gilt fuer alle Werte seiner Felder, auch fuer solche, die der Konstruktor ablehnt, fuer
@@ -216,7 +216,7 @@ dem ein Beweis erzeugt werden kann.
 
 ## Selvage an sich selbst
 
-Selvage nutzt das veroeffentlichte `Selvage.Build` `1.1.0` fuer den eigenen Code: Ein Release-Build des Befehls beweist 117 Regeln ueber
+Selvage nutzt das veroeffentlichte `Selvage.Build` `1.1.0` fuer den eigenen Code: Ein Release-Build des Befehls beweist 120 Regeln ueber
 seine Entscheidungen, etwa Exitcodes, Freigabebedingung und die Typregeln der Vertraege. Die meisten Methoden liegen ausserhalb dessen, was Selvage
 beweisen kann, darunter alles, was Strings zusammensetzt, LINQ nutzt oder Roslyn aufruft.
 Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verification.md).

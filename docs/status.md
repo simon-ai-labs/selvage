@@ -21,6 +21,12 @@ such a method is called, and a rule about a caller was proven where the search d
 prove a rule although a call throws a `TypeLoadException`. **In no published version yet:** such a method is refused (`SEL1101`, [ADR-30](adr/ADR-30-objects-in-static-fields.md)). For types of libraries outside .NET it stays an
 assumption (A28).
 
+**Arrays (issue 112, 2026-12-25), in no published version yet:** methods that make an array of a constant length up to 256, store at constant indices and read it again are proven, also with
+`Array.Empty<T>()`. A clause can name the length and the entries at constant indices of a parameter, a field and the result ([ADR-29](adr/ADR-29-new-arrays.md)). **This changes the trusted part of the proof library:** the
+model has the instructions for arrays (assumption A27), and Lean refuses a program in which two methods, fields or classes share a token. An array of strings that is handed on as another type while the
+program reads an entry of an array of objects was accepted by `1.1.0` and is refused now (`SEL1101`). The axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build` with both
+conformance libraries, the Release build of the command-line tool and what it needs with 120 of 120 rules about Selvage itself (three are new), the unit tests (1500 of 1500 in `Selvage.Tests`, 676 of 676 in `Selvage.Frontend.Tests`), the comparison of the model with the .NET runtime (`ProgramModelTests`), `NewArrayTests`, and the acceptance of every sample (`samples/Programs` with 49 of 49 proven, `samples/Refuted` with 115 of 115 refuted). The other end-to-end tests and the coverage were left to the CI.
+
 **`BigInteger` (issue 119, 2026-12-25), in no published version yet:** methods that compute with `System.Numerics.BigInteger` are proven: constants, sums, products, comparisons and the conversions from and
 to `int` and `long`, also in a clause ([ADR-36](adr/ADR-36-biginteger-values.md)). Every other member is refused by name. **This changes the trusted part of the proof library:** the model and the
 meaning of a clause have integers without a width (assumption A34). The axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build` with both conformance libraries, the Release build of the
@@ -355,7 +361,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 43 of 43 methods proven |
+| `samples/Programs` | 49 of 49 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

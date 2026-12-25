@@ -425,8 +425,14 @@ public sealed class ProgramExtractorTests
     [DataRow("Wide[]", ProgramShape.Int64)]
     [DataRow("Loner[]", ProgramShape.Reference)]
     [DataRow("Cell[]", null, DisplayName = "class that can have derived ones")]
-    [DataRow("bool[]", null)]
-    [DataRow("string[]", null)]
+    [DataRow("bool[]", ProgramShape.Bool)]
+    [DataRow("byte[]", ProgramShape.Byte)]
+    [DataRow("char[]", ProgramShape.UInt16)]
+    [DataRow("uint[]", ProgramShape.Int32, DisplayName = "an int[] can stand there")]
+    [DataRow("ulong[]", ProgramShape.Int64, DisplayName = "a long[] can stand there")]
+    [DataRow("sbyte[]", null, DisplayName = "a byte[] can stand there")]
+    [DataRow("short[]", null, DisplayName = "a ushort[] can stand there")]
+    [DataRow("string[]", null, DisplayName = "strings that nobody describes")]
     [DataRow("int[][]", null)]
     [DataRow("int[,]", null)]
     public void ArrayIsDescribedIfAllItsEntriesHaveOneKnownType(string type, ProgramShape? element)
@@ -871,7 +877,7 @@ public sealed class ProgramExtractorTests
         Assert.IsNull(extraction.Unsupported);
         Assert.IsTrue(extraction.Image!.HasTexts);
         Assert.AreEqual(method is not null, extraction.Image.Methods.Any(m => m.Name == "System.String::" + method));
-        StringAssert.Contains(ProgramText.Section(extraction, "M"), "  text := some 0x7A000001\n");
+        StringAssert.Contains(ProgramText.Section(extraction, "M"), "  text := some 0x7B000001\n");
     }
 
     [TestMethod]
@@ -938,7 +944,7 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(ProgramExtractor.Extract(compared, Token(compared, "T", "M"), []).Unsupported, "a string", "Without numbers nothing is known about strings.");
         Assert.IsTrue(Texts("public static int M(string a) { if (a == \"x\") throw new System.ArgumentException(\"message\", nameof(a)); return 1; }").Image!.HasTexts, "A string is an object for an exception.");
         var list = Compile("public static bool M(string[] a, string b) => b == \"x\";");
-        Assert.AreEqual(ProgramKind.Object, ProgramExtractor.Extract(list, Token(list, "T", "M"), [], texts: IrText.Number).Image!.Methods[0].Parameters[0]);
+        Assert.AreEqual(ProgramStrings.Class, ProgramExtractor.Extract(list, Token(list, "T", "M"), [], texts: IrText.Number).Image!.Methods[0].Parameters[0].Class, "An array of strings (ADR-29).");
     }
 
     /* Constants in static fields (ADR-22) */
@@ -1470,6 +1476,10 @@ public sealed class ProgramExtractorTests
     [DataRow("class H { public Locked A; public int N; } static int R() => new H().N;", false, "Locked", DisplayName = "a synchronized method in a struct")]
     [DataRow("class H { public class In { public int N; } Mixed M; } static int R() => new H.In().N;", false, "H", DisplayName = "the class around the class")]
     [DataRow("class H : I<A<int>> { public int N; } static int R() => new H().N;", false, "A`1", DisplayName = "an endless generic interface")]
+    [DataRow("static int R() => new Shared[3].Length - 3;", false, "Shared", DisplayName = "a new array of a class")]
+    [DataRow("static int R() => new Pair2[3].Length - 3;", true, null, DisplayName = "one of a class that loads")]
+    [DataRow("static int R() => Array.Empty<Shared>().Length;", false, "Shared", DisplayName = "an empty array of a class")]
+    [DataRow("static int R() => Array.Empty<Pair2>().Length;", true, null, DisplayName = "an empty one of a class that loads")]
     [DataRow("static int R() { object o = null; return o is Shared ? 1 : 0; }", false, "Shared", DisplayName = "a test for a class")]
     [DataRow("static int R() { Func<int> f = () => { Mixed m = default; return m.I; }; return f(); }", false, "Mixed", DisplayName = "a variable of a lambda")]
     [DataRow("class H { public Shared S; public List<Mixed> L; public int N; } static int R() => new H().N;", true, null, DisplayName = "classes in fields that nobody touches")]

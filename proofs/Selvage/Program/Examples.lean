@@ -722,4 +722,79 @@ example : reads (filtering [0x14, 0xFE, 0x03, 0xFE, 0x11]) = false := by decide 
 example : reads (filtering [0x26, 0x06, 0x17, 0x58, 0x0A, 0x17, 0xFE, 0x11]) = false := by decide +kernel
 example : reads (filtering [0x26, 0x17, 0x26, 0x2B, 0xFD]) = false := by decide +kernel
 
+/-! ## New arrays (ADR-29) -/
+
+/-- A small body with its header. -/
+def tiny (code : List Nat) : List Nat := (4 * code.length + 2) :: code
+/-- A method on numbers that makes arrays of the types 21 to 24, and the static 7 that `Array.Empty<int>()` returns. -/
+def making (params : List Kind) (returns : Kind) (code : List Nat) : Image := { numbers params returns (tiny code) with
+  statics := [(7, .emptyArray .int32)]
+  entries := [(21, .int32), (22, .bool), (23, .num .i8), (24, .ref none)] }
+private def valid (i : Image) : Bool := match load i with | some p => p.valid | none => false
+/-- `new[] { a, b }` as the compiler writes it: 2 entries, `a` at `first` and `b` at `second`. -/
+def two (first second : Nat) : Image := making [.int32, .int32] (.array .int32)
+  [0x18, 0x8D, 21, 0, 0, 0, 0x25, 0x16 + first, 0x02, 0x9E, 0x25, 0x16 + second, 0x03, 0x9E, 0x2A]
+def twoRule (length : Int) : Contract := ⟨[.int32, .int32], some (.array .int32), both ++
+  [.value ⟨.result, [lengthStep], false⟩ .int32, .value ⟨.result, [entryStep 0], false⟩ .int32, .value ⟨.result, [entryStep 1], false⟩ .int32], [], .const (.bool true),
+  bin .and (bin .eq (.param 2 .int32) (i32 length)) (bin .and (bin .eq (.param 3 .int32) (.param 0 .int32)) (bin .eq (.param 4 .int32) (.param 1 .int32)))⟩
+example : (twoRule 2).Obligation (two 0 1) := by sel_outcomes 20 []
+/-- Entries in the wrong order, the length one off, and one entry stored twice: no proof. -/
+example : True := by fail_if_success (refine refused ((twoRule 2).Obligation (two 1 0)) ?_; sel_outcomes 20 []; done)
+                     trivial
+example : True := by fail_if_success (refine refused ((twoRule 3).Obligation (two 0 1)) ?_; sel_outcomes 20 []; done)
+                     trivial
+example : True := by fail_if_success (refine refused ((twoRule 2).Obligation (two 0 0)) ?_; sel_outcomes 20 []; done)
+                     trivial
+/-- A store beyond the end, a negative length and a store into null end in an exception. -/
+example : start (two 0 2) [] [.num (.i32 3), .num (.i32 4)] = .inl "threw" := by decide +kernel
+example : start (making [.int32] .int32 [0x02, 0x8D, 21, 0, 0, 0, 0x26, 0x17, 0x2A]) [] [.num (.i32 (-1))] = .inl "threw" := by decide +kernel
+example : start (making [.array .int32] .int32 [0x02, 0x16, 0x17, 0x9E, 0x17, 0x2A]) [] [.ref none] = .inl "threw" := by decide +kernel
+/-- `new sbyte[1]`: a store keeps the low bits, and the load extends the sign. `ldelem.u1` of the same entry would not, and the model gives no answer. -/
+def narrow (load : Nat) : Image := making [.int32] .int32 [0x17, 0x8D, 23, 0, 0, 0, 0x25, 0x16, 0x02, 0x67, 0x9C, 0x16, load, 0x2A]
+example : start (narrow 0x90) [] [.num (.i32 255)] = .inr (-1) := by decide +kernel
+example : start (narrow 0x91) [] [.num (.i32 255)] = .inl "stuck" := by decide +kernel
+/-- `stelem.i1` of 2 into `bool[]`: that is no `bool`. An `int` does not go into `bool[]` with `stelem.i4`. -/
+def flag (value store : Nat) : Image := making [] .bool [0x17, 0x8D, 22, 0, 0, 0, 0x25, 0x16, value, store, 0x16, 0x91, 0x2A]
+example : start (flag 0x17 0x9C) [] [] = .inr 1 := by decide +kernel
+example : start (flag 0x18 0x9C) [] [] = .inl "stuck" := by decide +kernel
+example : start (flag 0x17 0x9E) [] [] = .inl "stuck" := by decide +kernel
+/-- `Array.Empty<int>()` is the same array every time, and a new empty one is another. -/
+def again (second : List Nat) : Image := making [] .bool ([0x28, 7, 0, 0, 0] ++ second ++ [0xFE, 0x01, 0x2A])
+def same7 : List Nat := [0x28, 7, 0, 0, 0]
+def fresh : List Nat := [0x16, 0x8D, 21, 0, 0, 0]
+def isResult (b : Bool) : Contract := ⟨[], some .bool, [], [], .const (.bool true), bin .eq (.result .bool) (.const (.bool b))⟩
+example : (isResult true).Obligation (again same7) := by sel_outcomes 20 []
+example : (isResult false).Obligation (again fresh) := by sel_outcomes 20 []
+example : True := by fail_if_success (refine refused ((isResult true).Obligation (again fresh)) ?_; sel_outcomes 20 []; done)
+                     trivial
+/-- Nothing is stored into what `Array.Empty` returns: `stsfld` on its token is no valid code. -/
+def storing (s : Static) : Image := { making [] .int32 [0x14, 0x80, 7, 0, 0, 0, 0x17, 0x2A] with statics := [(7, s)] }
+example : valid (storing (.instance 1)) = true := by decide +kernel
+example : valid (storing (.emptyArray .int32)) = false := by decide +kernel
+/-- An array of strings: an entry is a string, not a reference, and a string goes into no other array. `ldelem.ref; ldarg.1; ceq` compares two strings. -/
+def held (body : List Nat) : Image := { texts [.array (.ref (some 5)), .ref (some 5)] .bool (tiny body) with
+  entries := [(24, .ref none), (25, .ref (some 5)), (26, .int32)] }
+example : acceptedText (held [0x02, 0x16, 0x9A, 0x14, 0xFE, 0x01, 0x2A]) = true := by decide +kernel
+example : acceptedText (held [0x02, 0x16, 0x9A, 0x03, 0xFE, 0x01, 0x2A]) = false := by decide +kernel
+private def store (type : Nat) : List Nat := [0x17, 0x8D, type, 0, 0, 0, 0x25, 0x16, 0x03, 0xA2, 0x16, 0x9A, 0x14, 0xFE, 0x01, 0x2A]
+example : acceptedText (held (store 25)) = true := by decide +kernel
+example : acceptedText (held (store 24)) = false := by decide +kernel
+/-- Two arrays of strings may be compared, and one may go on as an object nothing is known about: `ldarg.0; ret`. Then no method of the program reads an entry of such
+    an object (`ldarg.2; ldc.i4.0; ldelem.ref`): it could be that array, and the string a mere reference. Each of the two alone is valid. -/
+def row : Kind := .array (.ref (some 5))
+def handing (returns : Kind) (body : List Nat) : Image := texts [row, row, .ref none] returns (tiny body)
+def readsObject : List Nat := [0x04, 0x16, 0x9A, 0x14, 0xFE, 0x01]
+example : acceptedText (handing .bool [0x02, 0x03, 0xFE, 0x01, 0x2A]) = true := by decide +kernel
+example : acceptedText (handing .bool [0x02, 0x04, 0xFE, 0x01, 0x2A]) = true := by decide +kernel
+example : acceptedText (handing (.ref none) [0x02, 0x2A]) = true := by decide +kernel
+example : acceptedText (handing .bool (readsObject ++ [0x2A])) = true := by decide +kernel
+example : acceptedText (handing (.ref none) (readsObject ++ [0x26, 0x02, 0x2A])) = false := by decide +kernel
+example : acceptedText { handing (.ref none) [0x02, 0x2A] with methods := (handing (.ref none) [0x02, 0x2A]).methods ++
+  [⟨2, 9, true, false, [row, row, .ref none], some .bool, 0, [], tiny (readsObject ++ [0x2A])⟩] } = false := by decide +kernel
+/-- A string itself does not go on, and neither does it come out of an array that did: `ldarg.0; ldc.i4.0; ldelem.ref; ret`. -/
+example : acceptedText (handing row [0x02, 0x2A]) = true := by decide +kernel
+example : acceptedText (handing (.ref none) [0x02, 0x16, 0x9A, 0x2A]) = false := by decide +kernel
+/-- Two methods with one token: the image is not valid, because the first would hide the second. -/
+example : valid { numbers [.int32] .int32 [0x0A, 0x02, 0x2A] with methods := (numbers [.int32] .int32 [0x0A, 0x02, 0x2A]).methods ++ (numbers [.int32] .int32 [0x0A, 0x17, 0x2A]).methods } = false := by decide +kernel
+
 end Selvage.Program.Examples

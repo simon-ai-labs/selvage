@@ -59,6 +59,8 @@ inductive SObj where
   | inst (cls : Class) (fields : List (Nat × SVal))
   | delegate (target : SVal) (method : Nat)
   | comparer (target : SVal) (method : Nat)
+  /-- An array (ADR-29). -/
+  | items (elem : Kind) (entries : List SVal)
   deriving DecidableEq, Repr
 
 /-- `news`: objects made during the run. `writes`: stores to objects from before, the latest first.
@@ -79,6 +81,7 @@ def SWorld.pure (w : SWorld) : Bool := w.news.isEmpty && w.writes.isEmpty && w.s
 def SObj.steady : SObj → Bool
   | .inst _ fields => fields.all (·.2.steady)
   | .delegate t _ | .comparer t _ => t.steady
+  | .items _ vs => vs.all (·.steady)
 
 /-- No object from before was changed, and nothing depends on the position. -/
 def SWorld.steady (w : SWorld) : Bool := w.writes.isEmpty && w.news.all (·.steady) && w.statics.all (·.2.steady)
@@ -305,7 +308,7 @@ def acceptTerm : Kind → SVal → Option Term
   | .num t, .i32 u => if t.wide then none else some (if t.slot = NumTy.slot .i32 ∨ u.within t.slot.1 t.slot.2 then .tt else u.between t.slot)
   | .num t, .i64 _ => if t.wide then some .tt else none
   | .ref _, .null | .ref _, .loc _ | .ref _, .new _ => some .tt
-  | .items _ _, .null | .items _ _, .loc _ => some .tt
+  | .items _ _, .null | .items _ _, .loc _ | .items _ _, .new _ => some .tt
   | .big, .big _ => some .tt
   | _, _ => none
 
@@ -361,6 +364,9 @@ def locItems : Loc → Option (Bool × Kind)
   | .field _ f => match i.field f with
     | some ⟨_, _, .items l k⟩ => some (l, k)
     | _ => none
+  | .static t => match assoc i.statics t with
+    | some (.emptyArray k) => some (false, k)
+    | _ => none
   | _ => none
 
 /-- The declared class of a reference from before the call. -/
@@ -368,9 +374,12 @@ def locClass : Loc → Option Nat
   | .arg n => match params[n]? with
     | some (.ref c) => c
     | _ => none
-  | .field _ f => match i.field f with
+  | .field l f => match i.field f with
     | some ⟨_, _, .ref c⟩ => c
-    | _ => none
+    | some _ => none
+    | none => match entryOf f, locItems i params l with
+      | some _, some (false, .ref c) => c
+      | _, _ => none
   | .static t => match assoc i.statics t with
     | some (.instance c) => some c
     | _ => none
@@ -480,6 +489,50 @@ def storeVC (target : SVal) (f : Nat) (v : SVal) (w : SWorld) (k : SWorld → VC
         | none => .fail
       | _ => .fail)
 
+/-! ### Arrays (ADR-29) -/
+
+/-- `Array.MaxLength`. -/
+def lengthTerm (l : Loc) : Term := .and (.le (.lit 0) (.len l)) (.le (.len l) (.lit 0x7FFFFFC7))
+
+/-- One step of a place, before the call with `old`: a field, or the length or an entry of an array. Goes on with `none` where there is none. An array from
+    before the call is never changed. -/
+def stepVC (v : SVal) (f : Nat) (old : Bool) (w : SWorld) (k : Option SVal → SWorld → VC) : VC :=
+  match v with
+  | .new n => match w.news[n]? with
+    | some (.items _ vs) => if old then .fail else if f = lengthStep then k (some (.i32 (.lit vs.length))) w else k ((entryOf f).bind (vs[·]?)) w
+    | _ => loadVC i params v f old w k
+  | .loc l => match locItems i params l with
+    | some (false, elem) => branch (isNull l) w fun b w => if b then k none w else .assume (lengthTerm l)
+        (if f = lengthStep then k (some (.i32 (.len l))) w else match entryOf f with
+          | some n => if (i.field f).isSome then .fail else branch (Term.mkLt (.lit n) (.len l)) w fun b w => if b then readBase l ⟨f, 0, elem⟩ w fun v w => k (some v) w else k none w
+          | none => k none w)
+    | _ => loadVC i params v f old w k
+  | _ => loadVC i params v f old w k
+
+/-- Whether an array of these entries takes the reference, see `takes`. -/
+def takesRef (w : SWorld) (v : SVal) : Kind → Bool
+  | .ref c => match v, c with
+    | .null, _ => true
+    | .new n, some c => match w.news[n]? with
+      | some (.inst cls _) => cls.bases.contains c
+      | _ => false
+    | .loc l, some c => match (locClass i params l).bind i.cls with
+      | some cls => hasFieldsOf i w l cls c
+      | none => false
+    | _, _ => false
+  | _ => false
+
+/-- Stores into an array of the run, at a constant index. Any other store fails: an array from before the call can be one the caller sees. -/
+def storeEntryVC (target : SVal) (index : Int) (fits : Kind → Bool) (v : SVal) (w : SWorld) (k : SWorld → VC) : VC :=
+  match target with
+  | .new n => match w.news[n]? with
+    | some (.items elem vs) => if 0 ≤ index ∧ index.toNat < vs.length ∧ fits elem = true then match acceptTerm elem v with
+        | some ok => need ok (k { w with news := w.news.set n (.items elem (vs.set index.toNat v)) })
+        | none => .fail
+      else .fail
+    | _ => .fail
+  | _ => .fail
+
 /-! ## Instructions -/
 
 def spop (n : Nat) (stack : List SVal) : Option (List SVal × List SVal) :=
@@ -532,9 +585,6 @@ def switchVC (t : Term) (n : Nat) (targets : List Nat) (next : Nat) (w : SWorld)
   | [] => k next w
   | target :: rest => branch (t.mkEq (.lit n)) w fun b w => if b then k target w else switchVC t (n + 1) rest next w k
 
-/-- `Array.MaxLength`. -/
-def lengthTerm (l : Loc) : Term := .and (.le (.lit 0) (.len l)) (.le (.len l) (.lit 0x7FFFFFC7))
-
 /-- The entry at the current position, with what its type says about it. -/
 def itemValue (l : Loc) : Kind → Option (SVal × Term)
   | .int32 => some (.i32 (.item l), Term.fits32 (.item l))
@@ -542,22 +592,41 @@ def itemValue (l : Loc) : Kind → Option (SVal × Term)
   | .ref _ => some (.loc (.item l), .le (.lit (-1)) (.addr (.item l)))
   | _ => none
 
-/-- Reads an entry. The index has to be the current position of a loop. -/
+/-- Reads the entry of an array at a constant index. -/
+def entryVC (k : Kind) (index : Int) (v : SVal) (w : SWorld) (goOn : SVal → SWorld → VC) : VC :=
+  let goOn (elem : Kind) (v : SVal) (w : SWorld) : VC := match acceptTerm k v with
+    | some ok => if k.size = elem.size then need ok (goOn v w) else .fail
+    | none => .fail
+  if 0 ≤ index ∧ index < 256 then match v with
+    | .new n => match w.news[n]? with
+      | some (.items elem vs) => match vs[index.toNat]? with
+        | some v => goOn elem v w
+        | none => .fail
+      | _ => .fail
+    | .loc l => match locItems p.image params l with
+      | some (false, elem) => if (p.image.field (entryStep index.toNat)).isSome then .fail else nonNull v w fun w => .assume (lengthTerm l)
+          (.need (.lt (.lit index) (.len l)) (readBase l ⟨entryStep index.toNat, 0, elem⟩ w (goOn elem)))
+      | _ => .fail
+    | _ => .fail
+  else .fail
+
+/-- Reads an entry. The index has to be a constant or the current position of a loop. -/
 def elementVC (list : Bool) (k : Kind) (stack : List SVal) (w : SWorld) (goOn : SVal → List SVal → SWorld → VC) : VC :=
   match stack with
   | .i32 .index :: .loc l :: s => match locItems p.image params l with
     | some (l', e) => match itemValue l e with
-      | some (v, known) => match (if l' = list then acceptTerm k v else none) with
+      | some (v, known) => match (if l' = list ∧ k.size = e.size then acceptTerm k v else none) with
         | some .tt => nonNull (.loc l) w fun w => .need (.lt .index (.len l)) (.assume known (goOn v s w))
         | _ => .fail
       | none => .fail
     | none => .fail
+  | .i32 (.lit n) :: v :: s => if list then .fail else entryVC params p k n v w fun v w => goOn v s w
   | _ => .fail
 
 /-- The value along these fields, `none` if a reference on the way is null. -/
 def derefVC (old : Bool) : SVal → List Nat → SWorld → (Option SVal → SWorld → VC) → VC
   | v, [], w, k => k (some v) w
-  | v, f :: fs, w, k => loadVC p.image params v f old w fun r w => match r with
+  | v, f :: fs, w, k => stepVC p.image params v f old w fun r w => match r with
     | some v => derefVC old v fs w k
     | none => k none w
 
@@ -694,7 +763,7 @@ def entriesVC (it : Items) (la lb : Loc) (w : SWorld) (k : SVal → SVal → Ter
   | _, _ => .fail
 
 /-- Every field on the way is one the model describes, so that the place reads the same in every later heap without changes. -/
-def Place.plain (i : Image) (q : Place) : Bool := q.fields.all fun f => (i.field f).all (·.kind != .other)
+def Place.plain (i : Image) (q : Place) : Bool := q.fields.all fun f => (entryOf f).isNone && (i.field f).all (·.kind != .other)
 def Observation.plain (i : Image) : Observation → Bool
   | .value q _ | .isNull q => q.plain i
   | .same q r => q.plain i && r.plain i
@@ -720,7 +789,8 @@ def sequenceVC (stack : List SVal) (w : SWorld) (each : SFrame → SWorld → (O
   | c :: .loc lb :: .loc la :: s, some r => match comparerOf w c with
     | some (m, target) =>
       if la = .arg r.left ∧ lb = .arg r.right ∧ r.items.anyOrder = false ∧ r.items.plain p.image = true ∧ w.steady = true ∧
-          (target.all (·.steady)) = true ∧ (p.image.method m).any (·.returns == some .bool) = true then
+          (target.all (·.steady)) = true ∧ ((locItems p.image params la).any fun e => !p.image.areTexts e.2) = true ∧
+          ((locItems p.image params lb).any fun e => !p.image.areTexts e.2) = true ∧ (p.image.method m).any (·.returns == some .bool) = true then
         nonNull (.loc la) w fun w => nonNull (.loc lb) w fun w =>
           .all (entriesVC params p r.items la lb { w with path := [], reads := [] } fun x y t w' =>
             enterVC p m (target.toList ++ [x, y]) fun f => each f w' fun v w'' =>
@@ -814,6 +884,21 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
     | .loc l :: s => match locItems p.image params l with
       | some (false, _) => nonNull (.loc l) w fun w => .assume (lengthTerm l) (go next (.size (.len l) :: s) w)
       | _ => .fail
+    | .new n :: s => match w.news[n]? with
+      | some (.items _ vs) => go next (.size (.lit vs.length) :: s) w
+      | _ => .fail
+    | _ => .fail
+  | .newarr t => match assoc p.image.entries t, f.stack with
+    -- A longer array would only make the terms long.
+    | some elem, .i32 (.lit n) :: s => if 0 ≤ n ∧ n ≤ 256 then
+        go next (.new w.news.length :: s) { w with news := w.news ++ [.items elem (List.replicate n.toNat (szero elem))] } else .fail
+    | _, _ => .fail
+  | .ldelem t => elementVC params p false (.num t) f.stack w fun v s w => go next (v :: s) w
+  | .stelem t => match f.stack with
+    | v :: .i32 (.lit n) :: target :: s => storeEntryVC target n (fun e => (Kind.num t).size == e.size) v w fun w => go next s w
+    | _ => .fail
+  | .stelemRef => match f.stack with
+    | v :: .i32 (.lit n) :: target :: s => storeEntryVC target n (takesRef p.image params w v) v w fun w => go next s w
     | _ => .fail
   | .ldelemI4 => elementVC params p false .int32 f.stack w fun v s w => go next (v :: s) w
   | .ldelemI8 => elementVC params p false .int64 f.stack w fun v s w => go next (v :: s) w
@@ -906,6 +991,8 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
       | none, .cache _ _ => go next (.loc (.static t) :: f.stack) w
       | none, .instance _ => .assume (.not (isNull (.static t)))
           (go next (.loc (.static t) :: f.stack) { w with path := (isNull (.static t), false) :: w.path })
+      | none, .emptyArray _ => .assume (.not (isNull (.static t))) (.assume (.eq (.len (.static t)) (.lit 0))
+          (go next (.loc (.static t) :: f.stack) { w with path := (isNull (.static t), false) :: w.path }))
     | none => .fail
   | .stsfld t => match assoc p.image.statics t, f.stack with
     | some _, v :: s => go next s { w with statics := (t, v) :: w.statics }
@@ -1041,7 +1128,8 @@ def quiet : Nat → Nat → Bool
     | .call u => quiet depth u
     | .callvirt u => (p.image.method u).any (!·.isVirtual) && quiet depth u
     | .core (.binop .addOvf) | .core (.binop .subOvf) | .core (.binop .mulOvf) | .num _ | .convOvfI4 | .convOvf _ _
-    | .stfld _ | .stsfld _ | .newobj _ | .castclass _ | .ldlen | .ldelemI4 | .ldelemI8 | .ldelemRef => false
+    | .stfld _ | .stsfld _ | .newobj _ | .castclass _ | .ldlen | .ldelemI4 | .ldelemI8 | .ldelemRef
+    | .newarr _ | .ldelem _ | .stelem _ | .stelemRef => false
     | _ => true
 
 /-- How many calls inside each other `quiet` follows. The conditions of each are computed twice. -/

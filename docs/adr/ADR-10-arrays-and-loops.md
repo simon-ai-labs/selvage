@@ -38,8 +38,7 @@ hand that the compiled bytes can be proven for every length.
 - **Counterexamples.** The search tries null, arrays of up to three entries and the same array twice, and starts from equal arrays with one
   place changed. A defect that shows only in a longer array is not found; the rule then stays open, not proven.
 - **Covered:** one loop whose counter starts at 0 and grows by 1, in the method itself, that changes no object.
-- **Still outside:** more than one pair of arrays in a rule; arrays as a result, in a field, of `bool`, strings, open classes or arrays;
-  writing to an array and creating one; loops in called methods, several loops, loops that count down or add up; spans and
+- **Still outside:** more than one pair of arrays in a rule; arrays of open classes or arrays; loops in called methods, several loops, loops that count down or add up; spans and
   `IEnumerable<T>`. `List<T>`, `SequenceEqual`, comparison in any order and the methods that count for it came with
-  [ADR-14](ADR-14-lists-comparers-any-order.md). A rule without a comparison of arrays has no loops, as before.
+  [ADR-14](ADR-14-lists-comparers-any-order.md); arrays as a result and in a field, of `bool` and strings, new ones and stores into them with [ADR-29](ADR-29-new-arrays.md). `Spec.SameValues` still compares two parameters with the entries of point 3. A rule without a comparison of arrays has no loops, as before.
 - **Evidence.** The digest of the library changes, so every rule is proven again.

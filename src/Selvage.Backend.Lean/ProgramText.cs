@@ -14,7 +14,7 @@ public static class ProgramText
         sb.Append("namespace Extracted\nopen Selvage.Program\n\n");
         // Regenerating the hull during reuse and release binds the BCL binaries used for the runtime checks.
         if (image.Externals.Any(e => e.Kind is ExternalKind.ListCount or ExternalKind.ListItem or ExternalKind.ComparerNew
-            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual) || image.Optionals.Count > 0 || image.HasTexts)
+            or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual) || image.Optionals.Count > 0 || image.HasTexts || image.Statics.Any(s => s.Empty is not null))
         {
             foreach (var library in new[] { typeof(List<>).Assembly, typeof(Enumerable).Assembly })
             {
@@ -54,7 +54,7 @@ public static class ProgramText
         Table(sb, "fields", image.Fields, f => f.Name, f => $"⟨{Token(f.Token)}, {Token(f.Owner)}, {Kind(f.Kind)}⟩");
         Table(sb, "classes", image.Classes, c => c.Name, c => $"⟨{Token(c.Token)}, [{string.Join(", ", c.Bases.Select(Token))}], {Flag(c.IsSealed)}⟩");
         Table(sb, "overrides", image.Overrides, _ => null, o => $"({Token(o.Class)}, {Token(o.Method)}, {Token(o.Target)})");
-        Table(sb, "statics", image.Statics, s => s.Name, s => $"({Token(s.Token)}, {(s.Method == 0 ? ".instance " + Token(s.Class) : $".cache {Token(s.Method)} {Flag(s.Bound)}")})");
+        Table(sb, "statics", image.Statics, s => s.Name, s => $"({Token(s.Token)}, {(s.Empty is { } entry ? $".emptyArray ({Kind(entry)})" : s.Method == 0 ? ".instance " + Token(s.Class) : $".cache {Token(s.Method)} {Flag(s.Bound)}")})");
         if (image.Optionals.Count > 0)
         {
             sb.Append("  optionals := [").Append(string.Join(", ", image.Optionals.Select(Token))).Append("]\n");
@@ -73,6 +73,11 @@ public static class ProgramText
         if (image.HasCatch)
         {
             sb.Append("  caught := [").Append(string.Join(", ", image.Caught.OrderBy(c => c.Key).Select(c => $"({Token(c.Key)}, [{string.Join(", ", c.Value.Select(e => "." + e))}])"))).Append("]\n");
+        }
+
+        if (image.Entries.Count > 0)
+        {
+            sb.Append("  entries := [").Append(string.Join(", ", image.Entries.OrderBy(e => e.Key).Select(e => $"({Token(e.Key)}, {Kind(e.Value)})"))).Append("]\n");
         }
 
         sb.Append("\nend Extracted\n");

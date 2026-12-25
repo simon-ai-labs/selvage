@@ -105,6 +105,12 @@ Programs	System.Boolean Programs.Ledger::Fits(System.Numerics.BigInteger,System.
 Programs	System.Numerics.BigInteger Programs.Ledger::Settled(System.Int64,System.Int64,System.Boolean)	proven	-	-
 Programs	System.Int32 Programs.Ledger::Cents(System.Numerics.BigInteger)	proven	-	-
 Programs	System.Boolean Programs.Ledger::Book(System.Int64)	proven	-	-
+Programs	Programs.Route Programs.Route::Between(Programs.Way,Programs.Stop,Programs.Stop)	proven	-	-
+Programs	Programs.Route Programs.Route::Over(Programs.Way,Programs.Stop,Programs.Stop,Programs.Stop)	proven	-	-
+Programs	System.Int64[] Programs.Rows::Split(System.Int64,System.Int64)	proven	-	-
+Programs	System.Int32[] Programs.Rows::Fill(System.Int32,System.Int32)	proven	-	-
+Programs	System.String[] Programs.Rows::Label(System.String)	proven	-	-
+Programs	System.UInt32 Programs.Rows::Total(System.Byte,System.UInt32,System.Boolean)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -222,3 +228,9 @@ Refuted	System.Boolean Programs.Ledger::Fits(System.Numerics.BigInteger,System.N
 Refuted	System.Numerics.BigInteger Programs.Ledger::Settled(System.Int64,System.Int64,System.Boolean)	refuted	Ledger.cs:39	price = -9223372036854775808, count = -9223372036854775808, refund = false
 Refuted	System.Int32 Programs.Ledger::Cents(System.Numerics.BigInteger)	refuted	Ledger.cs:53	amount = 2147483648
 Refuted	System.Boolean Programs.Ledger::Book(System.Int64)	refuted	Ledger.cs:70	this = new, this._balance = 0, cents = 1
+Refuted	Programs.Route Programs.Route::Between(Programs.Way,Programs.Stop,Programs.Stop)	refuted	Routes.cs:46	way = Road (0), from = new, to = new
+Refuted	Programs.Route Programs.Route::Over(Programs.Way,Programs.Stop,Programs.Stop,Programs.Stop)	refuted	Routes.cs:60	way = Road (0), from = new, over = null, to = new
+Refuted	System.Int64[] Programs.Rows::Split(System.Int64,System.Int64)	refuted	Routes.cs:79	total = 1, deposit = 1
+Refuted	System.Int32[] Programs.Rows::Fill(System.Int32,System.Int32)	refuted	Routes.cs:87	first = 0, last = 0
+Refuted	System.String[] Programs.Rows::Label(System.String)	refuted	Routes.cs:111	name = ""
+Refuted	System.UInt32 Programs.Rows::Total(System.Byte,System.UInt32,System.Boolean)	refuted	Routes.cs:130	weight = 1, price = 0, rail = true

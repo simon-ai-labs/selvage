@@ -7,15 +7,15 @@ namespace Selvage.Backend.Lean;
 public static class ProgramStrings
 {
     public const string Name = "System.String";
-    public const int Class = 0x7A000001;
-    public const int Field = 0x7A000002;
-    private const int Constructor = 0x7A000003;
+    public const int Class = 0x7B000001;
+    public const int Field = 0x7B000002;
+    private const int Constructor = 0x7B000003;
 
     /// <summary>A literal that no table explains. The model stops there, so a proof has to show that it is not reached.</summary>
     private const int Unknown = 0x70000000;
 
-    private const int LengthField = 0x7A000004;
-    private const int Characters = 0x7A010000;
+    private const int LengthField = 0x7B000004;
+    private const int Characters = 0x7B010000;
 
     /// <summary>The constructor of <c>IndexOutOfRangeException</c> that reading a character calls.</summary>
     public const int NoCharacter = 0x7C000002;

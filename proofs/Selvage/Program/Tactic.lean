@@ -361,9 +361,10 @@ instance : FromData External := ⟨fun
 instance : FromData Static := ⟨fun
   | .node ``Static.cache [m, b] => return .cache (← get m) (← get b)
   | .node ``Static.instance [c] => return .instance (← get c)
+  | .node ``Static.emptyArray [k] => return .emptyArray (← get k)
   | _ => none⟩
 instance : FromData Image := ⟨fun
-  | .node ``Image.mk [e, m, x, f, c, o, s, a, t, v, h] => return ⟨← get e, ← get m, ← get x, ← get f, ← get c, ← get o, ← get s, ← get a, ← get t, ← get v, ← get h⟩
+  | .node ``Image.mk [e, m, x, f, c, o, s, a, t, v, h, n] => return ⟨← get e, ← get m, ← get x, ← get f, ← get c, ← get o, ← get s, ← get a, ← get t, ← get v, ← get h, ← get n⟩
   | _ => none⟩
 
 instance : FromData Ty := ⟨fun

@@ -475,13 +475,14 @@ theorem deref_sound {old : Bool} (fs : List Nat) {v : SVal} {w : SWorld} {W : Wo
   | nil => exact ⟨some v, w, .refl w, hr, by intro u hu; cases hu; exact hv, h, by simp [deref]⟩
   | cons f fs ih =>
     simp only [derefVC, hi] at h
-    obtain ⟨r, w1, hs, hr1, h, h3⟩ := loadVC_sound hE hr hv h
+    obtain ⟨r, w1, hs, hr1, h, hu, h3⟩ := stepVC_sound hE hr hv h
+    rcases h3 with ⟨ha, rfl⟩ | ⟨a, ha, hload⟩
+    · exact ⟨none, w1, hs, hr1, (by intro u hu; cases hu), h, by simp only [ha, deref]; rfl⟩
     cases r with
-    | none => exact ⟨none, w1, hs, hr1, (by intro u hu; cases hu), h, by simp only [h3, deref]; rfl⟩
+    | none => exact ⟨none, w1, hs, hr1, (by intro u hu; cases hu), h, by simp only [ha, deref, hload, Option.map_none]⟩
     | some u =>
-      obtain ⟨hu, a, ha, hload⟩ := h3
-      obtain ⟨r, w2, hs2, hr2, hok, h, hd⟩ := ih hr1 (by rw [hs.news]; exact hu) h
-      exact ⟨r, w2, hs.trans hs2, hr2, by rw [hs.news] at hok; exact hok, h, by simp only [ha, deref, hload]; exact hd⟩
+      obtain ⟨r, w2, hs2, hr2, hok, h, hd⟩ := ih hr1 (by rw [hs.news]; exact hu u rfl) h
+      exact ⟨r, w2, hs.trans hs2, hr2, by rw [hs.news] at hok; exact hok, h, by simp only [ha, deref, hload, Option.map_some]; exact hd⟩
 
 /-- The view that belongs to symbolic arguments, a world and a symbolic result. -/
 noncomputable def viewOf (E : Env) (args : List SVal) (W : World) (result : Option SVal) : View :=
@@ -606,9 +607,6 @@ end
 
 /-! ## Entries -/
 
-theorem items_eq {a : Nat} {k : Kind} {vs : List Value} {r : Option Nat} (hr : r = some a) {b : Bool} (h : E.world.heap[a]? = some (.items b k vs)) :
-    E.items r = vs := by subst hr; simp only [Env.items, h]
-
 /-- An entry is what its type says. -/
 theorem itemValue_sound (hE : E.world.Ok E.image) {l : Loc} {a : Nat} {b : Bool} {k : Kind} {vs : List Value} {v : SVal} {known : Term}
     (hl : E.loc l = some a) (hk : locItems E.image E.params l = some (b, k)) (ha : E.world.heap[a]? = some (.items b k vs))
@@ -724,6 +722,10 @@ theorem rep_at {w : SWorld} {W : World} (hs : w.steady = true) (hr : Rep E w W) 
           simp only [SObj.steady, List.all_eq_true] at hst
           exact (sval_steady (hst _ (assoc_mem ha)) i junk 0).1.symm
       | delegate t m | comparer t m => simp only [SObj.Rep] at ho ⊢; rw [ho, (sval_steady hst i junk 0).1]
+      | items elem vs =>
+        simp only [SObj.Rep] at ho ⊢; rw [ho]
+        simp only [SObj.steady, List.all_eq_true] at hst
+        exact congrArg _ (List.map_congr_left fun v hv => (sval_steady (hst v hv) i junk 0).1.symm)
     statics := fun t => by
       rw [hr.statics t]
       cases ha : assoc w.statics t with
@@ -739,6 +741,9 @@ theorem rep_at {w : SWorld} {W : World} (hs : w.steady = true) (hr : Rep E w W) 
       | delegate t m | comparer t m =>
         refine ⟨(sval_steady hst i junk _).2 hok.1, fun l hl => ?_⟩
         subst hl; rw [loc_fixed E i junk hst]; exact hok.2 l rfl
+      | items elem vs =>
+        simp only [SObj.steady, List.all_eq_true] at hst
+        exact ⟨hok.1, fun v hv => (sval_steady (hst v hv) i junk _).2 (hok.2 v hv)⟩
     writesOk := by simp only [h1]; intro e he; cases he
     staticsOk := fun e he => (sval_steady (h3 e he) i junk _).2 (hr.staticsOk e he)
     path := by intro e he; cases he
@@ -797,8 +802,36 @@ theorem load_known {a f : Nat} {v : Value} (hf : (E.image.field f).all (·.kind 
     · cases h
   · cases h
 
+include hr hw in
+theorem step_later {a : Nat} (ha : a < E.world.heap.length) (f : Nat) : E.image.step W.heap a f = E.image.step E.world.heap a f := by
+  have hget : E.world.heap[a]? = some E.world.heap[a] := List.getElem?_eq_getElem ha
+  have hload := load_later hr hw ha f
+  generalize E.world.heap[a] = o at hget
+  unfold Image.step
+  rw [hload]
+  cases o with
+  | inst exact types values =>
+    obtain ⟨values', h1, _⟩ := hr.old a _ _ _ hget
+    simp only [h1, hget]
+  | delegate t m => rw [hr.delegates a t m hget, hget]
+  | items l k vs => rw [hr.arrays a l k vs hget, hget]
+  | reverseIterator xs => rw [hr.iterators a xs hget, hget]
+  | comparer t m => rw [hr.comparers a t m hget, hget]
+
+include hE in
+/-- A step that is no entry leads to a number or to what a field holds. -/
+theorem step_known {a f : Nat} {v : Value} (hf : ((entryOf f).isNone && (E.image.field f).all (·.kind != .other)) = true)
+    (h : E.image.step E.world.heap a f = some v) : E.Known v := by
+  simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hf
+  unfold Image.step at h
+  split at h
+  · split at h
+    · cases h; intro a ha; cases ha
+    · rw [hf.1] at h; cases h
+  · exact load_known hE hf.2 h
+
 include hE hr hw in
-theorem deref_later : ∀ (fs : List Nat) {v : Value}, E.Known v → (fs.all fun f => (E.image.field f).all (·.kind != .other)) = true →
+theorem deref_later : ∀ (fs : List Nat) {v : Value}, E.Known v → (fs.all fun f => (entryOf f).isNone && (E.image.field f).all (·.kind != .other)) = true →
     deref E.image W.heap v fs = deref E.image E.world.heap v fs
   | [], _, _, _ => by simp [deref]
   | f :: fs, v, hv, hp => by
@@ -807,10 +840,10 @@ theorem deref_later : ∀ (fs : List Nat) {v : Value}, E.Known v → (fs.all fun
     split
     · rfl
     · rename_i a f' fs' e; cases e
-      rw [load_later hr hw (hv a rfl)]
-      cases hl : E.image.load E.world.heap a f with
+      rw [step_later hr hw (hv a rfl)]
+      cases hl : E.image.step E.world.heap a f with
       | none => rfl
-      | some u => exact deref_later fs (load_known hE hp.1 hl) hp.2
+      | some u => exact deref_later fs (step_known hE (by simpa using hp.1) hl) hp.2
     · rfl
 
 /-- Whether two entries of the start are the same. -/

@@ -1,0 +1,113 @@
+namespace Selvage.Tests;
+
+/// <summary>The search for counterexamples of rules about the length and the entries of arrays (ADR-29): new ones, arrays in fields and the kinds of entry a parameter can have.</summary>
+[TestClass]
+public sealed class ArrayProberTests
+{
+    private const string Source = """
+        public sealed class Row { public int[] Items; public string[] Names; public Row[] Rows; public int Value; }
+        public static class T
+        {
+            public static int[] Swapped(int a, int b) => new[] { b, a };
+            public static string[] Named(string a) => new[] { a, "end" };
+            public static Row[] Two(Row a) => new[] { a, new Row() };
+            public static int First(Row x) => x.Items[0];
+            public static bool IsNamed(Row x) => x.Names[0] == "abc";
+            public static int Deep(Row x) => x.Rows[0].Value;
+            public static uint Large(uint[] a) => a[0];
+            public static byte Small(byte[] a) => a[0];
+            public static bool Flag(bool[] a) => a[0];
+        }
+        """;
+
+    private static readonly byte[] Image = TestAssemblies.Compile("ProbeArrays", Source);
+    private static readonly Assembly Loaded = Assembly.Load(Image);
+    private static readonly IrField Items = new("Row", "Items"), Names = new("Row", "Names"), Rows = new("Row", "Rows"), Value = new("Row", "Value");
+
+    private static IrSlot Slot(Type type) => type.IsArray ? IrSlot.Array(Slot(type.GetElementType()!)) : type == typeof(bool) ? IrSlot.Of(IrType.Bool)
+        : type.IsPrimitive ? IrSlot.Of(Enum.Parse<IrNumber>(type.Name)) : IrSlot.Class(type.FullName!);
+
+    private static IrExpr Is(IrOp op, IrExpr left, IrExpr right) => IrExpr.Binary(op, IrType.Bool, false, left, right);
+
+    private static IrObservation Read(int root, IrType type, params IrField[] steps) => IrObservation.Value(new IrPlace(root, steps, root >= 0), type);
+
+    private static (IReadOnlyList<ObjectProber.Candidate> Inputs, Selvage.Evidence.Counterexample? Found) Search(string name, IrExpr? requires, IrExpr ensures, params IrObservation[] observed)
+    {
+        var method = Loaded.GetType("T")!.GetMethod(name)!;
+        var names = method.GetParameters().Select(p => p.Name!).ToList();
+        var rule = new IrRule("R", new IrTarget("ProbeArrays", "T", name, false, method.GetParameters().Select(p => Slot(p.ParameterType)).ToList(), Slot(method.ReturnType)), requires, ensures, observed);
+        var program = ProgramExtractor.Extract(Image, method.MetadataToken, observed.SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().Select(f => new FieldName(f.DeclaringType, f.Name)), texts: IrText.Number);
+        Assert.IsNull(program.Unsupported);
+        var inputs = ObjectProber.Candidates(rule, program.Image!, names);
+        var writer = new StringWriter { NewLine = "\n" };
+        string[] lines = [JsonSerializer.Serialize(program.Image!.Fields.Where(f => f.Kind.Shape != ProgramShape.Other).Select(f => f.Name)), .. inputs.Select(i => JsonSerializer.Serialize(i.Input))];
+        Assert.IsTrue(ObjectProber.RunChild(Loaded, method.MetadataToken, lines, writer, _ => false));
+        var outputs = writer.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => JsonSerializer.Deserialize<ObjectProber.Output>(l)!).ToList();
+        return (inputs, ObjectProber.Judge(rule, names, [], null, inputs, outputs).Counterexample);
+    }
+
+    [TestMethod]
+    public void ANewArrayIsReportedWithTheEntriesTheContractReads()
+    {
+        var first = Read(IrPlace.ResultRoot, IrType.Int32, IrArray.Entry(0));
+        var length = Read(IrPlace.ResultRoot, IrType.Int32, IrArray.Length);
+        var found = Search("Swapped", null, Is(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Param(2, IrType.Int32)), first, length, IrObservation.Value(new IrPlace(0, [], true), IrType.Int32)).Found!;
+        CollectionAssert.AreEqual(new[] { "a = 0", "b = 1" }, found.Args.ToArray());
+        Assert.AreEqual("an array, afterwards result[0] = 1, result.Length = 2", found.Actual);
+
+        Assert.IsNull(Search("Swapped", null, Is(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(2)), length).Found);
+        Assert.IsNotNull(Search("Swapped", null, Is(IrOp.Eq, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(0)), Read(IrPlace.ResultRoot, IrType.Int32, IrArray.Entry(2))).Found, "There is no third entry.");
+    }
+
+    [TestMethod]
+    public void AnEntryThatIsATextOrAnObjectIsReported()
+    {
+        var text = Read(IrPlace.ResultRoot, IrType.Int64, IrArray.Entry(1), IrText.Field);
+        Assert.AreEqual("an array, afterwards result[1] = \"end\"", Search("Named", null, Is(IrOp.Ne, IrExpr.Param(0, IrType.Int64), IrExpr.Literal("end")), text).Found!.Actual);
+
+        var same = IrObservation.Same(new IrPlace(IrPlace.ResultRoot, [IrArray.Entry(0)], false), new IrPlace(0, [], true));
+        Assert.IsNull(Search("Two", null, IrExpr.Param(0, IrType.Bool), same).Found);
+        var missing = IrObservation.IsNull(new IrPlace(IrPlace.ResultRoot, [IrArray.Entry(1)], false));
+        Assert.AreEqual("an array", Search("Two", null, IrExpr.Param(0, IrType.Bool), missing).Found!.Actual);
+    }
+
+    [TestMethod]
+    public void AnArrayInAFieldIsFilled()
+    {
+        var length = Read(0, IrType.Int32, Items, IrArray.Length);
+        var entry = Read(0, IrType.Int32, Items, IrArray.Entry(1));
+        var there = IrObservation.IsNull(new IrPlace(0, [], true));
+        var filled = IrObservation.IsNull(new IrPlace(0, [Items], true));
+        IrExpr No(int index) => IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(index, IrType.Bool));
+        var requires = IrExpr.Binary(IrOp.And, IrType.Bool, false, No(0), IrExpr.Binary(IrOp.And, IrType.Bool, false, No(1), Is(IrOp.Gt, IrExpr.Param(2, IrType.Int32), IrExpr.Int32(1))));
+        var (inputs, found) = Search("First", requires, Is(IrOp.Eq, IrExpr.Param(3, IrType.Int32), IrExpr.Result(IrType.Int32)), there, filled, length, entry);
+        StringAssert.StartsWith(string.Join(", ", found!.Args), "x = new, x.Items = new[");
+        StringAssert.Contains(string.Join(", ", found.Args), "x.Items[1] = ");
+        Assert.IsTrue(inputs.All(i => i.Input.Objects.Exists(o => o.Type == "Row::Items[]" && o.Fields.Count > 1)));
+    }
+
+    [TestMethod]
+    public void TextsAndObjectsInAnArrayInAField()
+    {
+        var name = IrObservation.IsNull(new IrPlace(0, [Names, IrArray.Entry(0)], true));
+        var found = Search("IsNamed", IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Param(0, IrType.Bool)), IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Result(IrType.Bool)), name).Found!;
+        StringAssert.Contains(string.Join(", ", found.Args), "x.Names[0] = \"abc\"");
+
+        var value = Read(0, IrType.Int32, Rows, IrArray.Entry(0), Value);
+        found = Search("Deep", Is(IrOp.Lt, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(100)), Is(IrOp.Lt, IrExpr.Result(IrType.Int32), IrExpr.Int32(3)), value).Found!;
+        StringAssert.Contains(string.Join(", ", found.Args), "x.Rows[0].Value = 3");
+    }
+
+    [TestMethod]
+    public void EntriesHaveTheTypeOfTheParameter()
+    {
+        var entry = Read(0, IrType.UInt32, IrArray.Entry(0));
+        var large = Search("Large", Is(IrOp.Ge, IrExpr.Param(0, IrType.UInt32), IrExpr.Const(IrType.UInt32, "0")), Is(IrOp.Lt, IrExpr.Result(IrType.UInt32), IrExpr.Const(IrType.UInt32, "3000000000")), entry).Found!;
+        StringAssert.Contains(string.Join(", ", large.Args), "a[0] = 3000000000");
+        entry = Read(0, IrType.Int32, IrArray.Entry(0));
+        var small = Search("Small", Is(IrOp.Ge, IrExpr.Param(0, IrType.Int32), IrExpr.Int32(0)), Is(IrOp.Lt, IrExpr.Result(IrType.Int32), IrExpr.Int32(200)), entry).Found!;
+        StringAssert.Contains(string.Join(", ", small.Args), "a[0] = 2");
+        var flag = Read(0, IrType.Bool, IrArray.Entry(0));
+        Assert.IsNotNull(Search("Flag", IrExpr.Param(0, IrType.Bool), IrExpr.Unary(IrOp.Not, IrType.Bool, false, IrExpr.Result(IrType.Bool)), flag).Found);
+    }
+}

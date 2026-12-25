@@ -22,10 +22,12 @@ def SObj.Rep (E : Env) (i : Image) : SObj → Obj → Prop
       ∀ f fd, i.field f = some fd → values f = ((assoc fields f).getD (szero fd.kind)).den E
   | .delegate t m, o => o = .delegate (t.den E).address m
   | .comparer t m, o => o = .comparer (t.den E).address m
+  | .items elem vs, o => o = .items false elem (vs.map (SVal.den E))
 
 def SObj.Ok (E : Env) (n : Nat) : SObj → Prop
   | .inst _ fields => ∀ e ∈ fields, e.2.Ok E n
   | .delegate t _ | .comparer t _ => t.Ok E n ∧ ∀ l, t = .loc l → E.loc l ≠ none
+  | .items _ vs => vs.length ≤ 0x7FFFFFC7 ∧ ∀ v ∈ vs, v.Ok E n
 
 structure Rep (E : Env) (w : SWorld) (W : World) : Prop where
   size : W.heap.length = E.world.heap.length + w.news.length
@@ -34,7 +36,7 @@ structure Rep (E : Env) (w : SWorld) (W : World) : Prop where
     ∃ values', W.heap[a]? = some (Obj.inst exact types values') ∧ ∀ f, values' f = applyWrites E a f (values f) w.writes
   delegates : ∀ (a : Nat) (t : Option Nat) (m : Nat), E.world.heap[a]? = some (Obj.delegate t m) → W.heap[a]? = some (Obj.delegate t m)
   arrays : ∀ (a : Nat) (b : Bool) (k : Kind) (vs : List Value), E.world.heap[a]? = some (Obj.items b k vs) → W.heap[a]? = some (Obj.items b k vs)
-  iterators : ∀ (a : Nat) (xs : List Value), E.world.heap[a]? = some (Obj.reverseIterator xs) → W.heap[a]? = some (Obj.reverseIterator xs)
+  iterators : ∀ (a : Nat) (xs : Nat), E.world.heap[a]? = some (Obj.reverseIterator xs) → W.heap[a]? = some (Obj.reverseIterator xs)
   comparers : ∀ (a : Nat) (t : Option Nat) (m : Nat), E.world.heap[a]? = some (Obj.comparer t m) → W.heap[a]? = some (Obj.comparer t m)
   news : ∀ (n : Nat) (o : SObj), w.news[n]? = some o → ∃ O, W.heap[E.world.heap.length + n]? = some O ∧ o.Rep E E.image O
   statics : ∀ t, W.statics t = match assoc w.statics t with | some v => v.den E | none => E.world.statics t
@@ -144,14 +146,11 @@ theorem VC.holds.first {w : SWorld} {l : Loc} {f : Nat} {p : Term} {rest : VC} (
   · exact h
   · exact h hp
 
-theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Field} {exact : Option Nat} {types : List Nat}
-    {values : Nat → Value} {w : SWorld} {k : SVal → SWorld → VC} (hf : E.image.field f = some fd) (hl : E.loc l = some a)
-    (ho : E.world.heap[a]? = some (.inst exact types values)) (h : (readBase l fd w k).holds E) :
-    ∃ v w', w.Same w' ∧ w'.path = w.path ∧ v.den E = values f ∧ (∀ n, v.Ok E n) ∧ (k v w').holds E := by
-  obtain ⟨hm, ht⟩ := field_mem hf
-  have hk := hE.fields a exact types values ho fd hm
-  have hs := slot_eq hl ho hf
-  rw [ht] at hk
+/-- Reads a value from before the call: a field, or an entry of an array. -/
+theorem readBase_slot {l : Loc} {f : Nat} {fd : Field} {value : Value} {w : SWorld} {k : SVal → SWorld → VC} (ht : fd.token = f)
+    (hs : E.slot (E.loc l) f = value) (hk : HasKind E.image E.world.heap fd.kind value)
+    (hn : ∀ r, value = .ref r → E.loc (.field l f) = r → E.Knows (.field l f)) (h : (readBase l fd w k).holds E) :
+    ∃ v w', w.Same w' ∧ w'.path = w.path ∧ v.den E = value ∧ (∀ n, v.Ok E n) ∧ (k v w').holds E := by
   unfold readBase at h
   simp only [ht] at h
   generalize hw' : (if w.reads.contains (l, f) = true then w else { w with reads := (l, f) :: w.reads }) = w' at h
@@ -196,24 +195,91 @@ theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Fie
       exact ⟨.i64 (.field l f), w', same.1, same.2, by rw [den_i64 hr, hb], fun _ => by simp only [SVal.Ok, hr]; exact in64_toInt b, h⟩
   · rename_i c hkind; rw [hkind] at hk; obtain ⟨r, hr, href⟩ := hk
     have hloc : E.loc (.field l f) = r := by simp only [Env.loc, hs, hr, Value.address]
-    refine ⟨.loc (.field l f), w', same.1, same.2, by simp [SVal.den, hloc, hr], fun _ => ?_, (h.first cong2).first ?_⟩
-    · obtain ⟨t', o', k'⟩ := fd
-      cases hkind
-      refine ⟨by simp only [locClass, hf, hloc]; exact href, ?_⟩
-      simp only [locItems, hf]; intro b k h; cases h
+    refine ⟨.loc (.field l f), w', same.1, same.2, by simp [SVal.den, hloc, hr], fun _ => hn r hr hloc, (h.first cong2).first ?_⟩
     · simp only [Env.prop, Env.int]; cases E.loc (.field l f) <;> simp [number] <;> omega
   · rename_i b e hkind; rw [hkind] at hk; obtain ⟨r, hr, harr⟩ := hk
     have hloc : E.loc (.field l f) = r := by simp only [Env.loc, hs, hr, Value.address]
-    refine ⟨.loc (.field l f), w', same.1, same.2, by simp [SVal.den, hloc, hr], fun _ => ?_, (h.first cong2).first ?_⟩
-    · obtain ⟨t', o', k'⟩ := fd
-      cases hkind
-      refine ⟨?_, ?_⟩
-      · simp only [locClass, hf, hloc]; intro a ha; obtain ⟨items, hi⟩ := harr a ha; exact ⟨_, hi, trivial⟩
-      · simp only [locItems, hf, hloc, Option.some.injEq, Prod.mk.injEq]; rintro b k ⟨rfl, rfl⟩; exact harr
+    refine ⟨.loc (.field l f), w', same.1, same.2, by simp [SVal.den, hloc, hr], fun _ => hn r hr hloc, (h.first cong2).first ?_⟩
     · simp only [Env.prop, Env.int]; cases E.loc (.field l f) <;> simp [number] <;> omega
   · exact h.elim
   · rename_i hkind; rw [hkind] at hk; obtain ⟨n, hn⟩ := hk
     exact ⟨.big (.field l f), w', same.1, same.2, by simp only [SVal.den, Env.int, hs, hn, Value.int], fun _ => trivial, h cong1⟩
+
+theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Field} {exact : Option Nat} {types : List Nat}
+    {values : Nat → Value} {w : SWorld} {k : SVal → SWorld → VC} (hf : E.image.field f = some fd) (hl : E.loc l = some a)
+    (ho : E.world.heap[a]? = some (.inst exact types values)) (h : (readBase l fd w k).holds E) :
+    ∃ v w', w.Same w' ∧ w'.path = w.path ∧ v.den E = values f ∧ (∀ n, v.Ok E n) ∧ (k v w').holds E := by
+  obtain ⟨hm, ht⟩ := field_mem hf
+  have hk := hE.fields a exact types values ho fd hm
+  rw [ht] at hk
+  refine readBase_slot ht (slot_eq hl ho hf) hk (fun r hr hloc => ?_) h
+  rw [hr] at hk
+  obtain ⟨t', o', k'⟩ := fd
+  cases k' with
+  | ref c =>
+    obtain ⟨_, e, href⟩ := hk; cases e
+    refine ⟨by simp only [locClass, hf, hloc]; exact href, ?_⟩
+    simp only [locItems, hf]; intro b k h; cases h
+  | items b e =>
+    obtain ⟨_, e, harr⟩ := hk; cases e
+    refine ⟨?_, ?_⟩
+    · simp only [locClass, hf, hloc]; intro a ha; obtain ⟨items, hi⟩ := harr a ha; exact ⟨_, hi, trivial⟩
+    · simp only [locItems, hf, hloc, Option.some.injEq, Prod.mk.injEq]; rintro b k ⟨rfl, rfl⟩; exact harr
+  | bool => rcases hk with hk | hk <;> cases hk
+  | int32 | int64 | big => obtain ⟨_, hk⟩ := hk; cases hk
+  | num t => obtain ⟨_, hk, _⟩ := hk; cases hk
+  | other => simp only [readBase] at h; exact h.elim
+
+theorem items_eq {a : Nat} {k : Kind} {vs : List Value} {r : Option Nat} (hr : r = some a) {b : Bool} (h : E.world.heap[a]? = some (.items b k vs)) :
+    E.items r = vs := by subst hr; simp only [Env.items, h]
+
+theorem lengthTerm_holds (hE : E.world.Ok E.image) {l : Loc} : E.prop (lengthTerm l) := by
+  have h0 : E.int (.lit 0) = 0 := by simp only [Env.int]
+  have hbig : E.int (.lit 0x7FFFFFC7) = 0x7FFFFFC7 := by simp only [Env.int]
+  have : (E.items (E.loc l)).length ≤ 0x7FFFFFC7 := by
+    unfold Env.items
+    split
+    · split
+      · rename_i h; exact (hE.arrays _ _ _ _ h).1
+      · simp
+    · simp
+  have hlen : E.int (.len l) = (E.items (E.loc l)).length := by simp only [Env.int]
+  simp only [lengthTerm, Env.prop, h0, hbig, hlen]; omega
+
+theorem entryOf_entryStep {n : Nat} (h : n < 256) : entryOf (entryStep n) = some n := by
+  unfold entryOf entryStep
+  have h1 : 0x79010000 ≤ 0x79010000 + n ∧ 0x79010000 + n < 0x79010100 := ⟨Nat.le_add_right .., by omega⟩
+  rw [ite_eq_left h1, Nat.add_sub_cancel_left]
+
+/-- An entry of an array from before the call. -/
+theorem readEntry_sound (hE : E.world.Ok E.image) {l : Loc} {a f n : Nat} {elem : Kind} {vs : List Value} {w : SWorld} {k : SVal → SWorld → VC}
+    (hl : E.loc l = some a) (hk : locItems E.image E.params l = some (false, elem)) (ho : E.world.heap[a]? = some (.items false elem vs))
+    (hfd : E.image.field f = none) (hf : entryOf f = some n) (hn : n < vs.length) (h : (readBase l ⟨f, 0, elem⟩ w k).holds E) :
+    ∃ v w', w.Same w' ∧ w'.path = w.path ∧ vs[n]? = some (v.den E) ∧ (∀ n, v.Ok E n) ∧ (k v w').holds E := by
+  have hget : vs[n]? = some vs[n] := List.getElem?_eq_getElem hn
+  have hkind := (hE.arrays a false elem vs ho).2 _ (List.getElem_mem hn)
+  have hs : E.slot (E.loc l) f = vs[n] := by simp only [Env.slot, hl, ho, hf, Option.bind_some, hget, Option.getD_some]
+  suffices hn : ∀ r, vs[n] = .ref r → E.loc (.field l f) = r → E.Knows (.field l f) by
+    obtain ⟨v, w', h1, h2, h3, h4, h5⟩ := readBase_slot (fd := ⟨f, 0, elem⟩) rfl hs hkind hn h
+    exact ⟨v, w', h1, h2, by rw [hget, h3], h4, h5⟩
+  intro r hr hloc
+  rw [hr] at hkind
+  unfold Env.Knows
+  rw [hloc]
+  have obj : ∀ a, r = some a → ∃ o, E.world.heap[a]? = some o := by
+    cases elem with
+    | ref c => obtain ⟨_, e, href⟩ := hkind; cases e; exact fun a ha => ⟨_, (href a ha).choose_spec.1⟩
+    | items b e => obtain ⟨_, e, harr⟩ := hkind; cases e; exact fun a ha => ⟨_, (harr a ha).choose_spec⟩
+    | bool => rcases hkind with hk | hk <;> cases hk
+    | int32 | int64 | big => obtain ⟨_, hk⟩ := hkind; cases hk
+    | num t => obtain ⟨_, hk, _⟩ := hkind; cases hk
+    | other => simp only [readBase] at h; exact h.elim
+  have plain : Refers E.image E.world.heap none r := fun a ha => (obj a ha).imp fun _ h => ⟨h, trivial⟩
+  refine ⟨?_, by simp only [locItems, hfd]; intro b k h; cases h⟩
+  simp only [locClass, hfd, hf, hk]
+  cases elem with
+  | ref c => obtain ⟨_, e, href⟩ := hkind; cases e; exact href
+  | _ => exact plain
 
 theorem readOld_sound (hE : E.world.Ok E.image) {l : Loc} {a f n : Nat} {fd : Field} {exact : Option Nat} {types : List Nat}
     {values : Nat → Value} (hf : E.image.field f = some fd) (hl : E.loc l = some a)
@@ -416,6 +482,120 @@ theorem loadVC_sound (hE : E.world.Ok E.image) {v : SVal} {f : Nat} {old : Bool}
     · exact h.elim
   · exact h.elim
 
+/-! ## Arrays (ADR-29) -/
+
+theorem nonNull_loc {l : Loc} {w : SWorld} {k : SWorld → VC} (hw : PathOk E w.path) (h : (nonNull (.loc l) w k).holds E) :
+    ∃ a w', E.loc l = some a ∧ w.Same w' ∧ PathOk E w'.path ∧ (k w').holds E := by
+  simp only [nonNull] at h
+  obtain ⟨b, w1, hs, hp, hb, h⟩ := branch_sound hw h
+  rw [isNull_iff] at hb
+  cases b
+  · cases hx : E.loc l with
+    | none => simp [hx] at hb
+    | some a => exact ⟨a, w1, rfl, hs, hp, h⟩
+  · exact h.elim
+
+theorem step_of_load {i : Image} {heap : List Obj} {a f : Nat} {v : Value} (h : i.load heap a f = some v) : i.step heap a f = some v := by
+  unfold Image.step
+  split
+  · rename_i ho; unfold Image.load at h; rw [ho] at h; simp at h
+  · exact h
+
+/-- What `stepVC` finds is what a step of a place finds in that heap. -/
+theorem stepVC_sound (hE : E.world.Ok E.image) {v : SVal} {f : Nat} {old : Bool} {w : SWorld} {W : World}
+    {k : Option SVal → SWorld → VC} (hr : Rep E w W) (hv : v.Ok E w.news.length)
+    (h : (stepVC E.image E.params v f old w k).holds E) :
+    ∃ r w', w.Same w' ∧ Rep E w' W ∧ (k r w').holds E ∧ (∀ u, r = some u → u.Ok E w.news.length) ∧
+      (v.den E = .ref none ∧ r = none ∨ ∃ a, v.den E = .ref (some a) ∧
+          E.image.step (if old then E.world.heap else W.heap) a f = r.map (SVal.den E)) := by
+  have other (h : (loadVC E.image E.params v f old w k).holds E) :
+      ∃ r w', w.Same w' ∧ Rep E w' W ∧ (k r w').holds E ∧ (∀ u, r = some u → u.Ok E w.news.length) ∧
+        (v.den E = .ref none ∧ r = none ∨ ∃ a, v.den E = .ref (some a) ∧
+            E.image.step (if old then E.world.heap else W.heap) a f = r.map (SVal.den E)) := by
+    obtain ⟨r, w', h1, h2, h3, h4⟩ := loadVC_sound hE hr hv h
+    cases r with
+    | none => exact ⟨none, w', h1, h2, h3, (by intro u hu; cases hu), .inl ⟨h4, rfl⟩⟩
+    | some u =>
+      obtain ⟨hu, a, ha, hl⟩ := h4
+      exact ⟨some u, w', h1, h2, h3, (by intro u hu'; cases hu'; exact hu), .inr ⟨a, ha, step_of_load hl⟩⟩
+  unfold stepVC at h
+  split at h
+  · rename_i n
+    split at h
+    · rename_i elem vs hn
+      have hO := hr.news n _ hn
+      obtain ⟨O, hO, rfl⟩ := hO
+      have hok := hr.newsOk _ (List.mem_of_getElem? hn)
+      split at h
+      · exact h.elim
+      rename_i hold
+      simp only [Bool.not_eq_true] at hold
+      have hlen : E.int (.lit (vs.length : Int)) = vs.length := by simp only [Env.int]
+      split at h
+      · rename_i hf
+        refine ⟨_, w, .refl w, hr, h, ?_, .inr ⟨_, rfl, ?_⟩⟩
+        · intro u hu; cases hu; simp only [SVal.Ok, hlen]; have := hok.1; unfold In32; omega
+        · simp only [hold, Bool.false_eq_true, ite_false, Image.step, hO, ite_eq_left hf, List.length_map, Option.map_some, SVal.den, hlen, BitVec.ofInt_natCast]
+      · rename_i hf
+        refine ⟨_, w, .refl w, hr, h, ?_, .inr ⟨_, rfl, ?_⟩⟩
+        · intro u hu
+          cases he : entryOf f with
+          | none => rw [he] at hu; cases hu
+          | some j => rw [he] at hu; exact hok.2 u (List.mem_of_getElem? hu)
+        · simp only [hold, Bool.false_eq_true, ite_false, Image.step, hO, ite_eq_right hf]
+          cases entryOf f <;> simp
+    · exact other h
+  · rename_i l
+    split at h
+    · rename_i elem hli
+      obtain ⟨b, w1, hs, hp1, hb, h⟩ := branch_sound hr.path h
+      rw [isNull_iff] at hb
+      have hr1 := hr.same hs hp1
+      cases b
+      case true => exact ⟨none, w1, hs, hr1, h, (by intro u hu; cases hu), .inl ⟨by simp [SVal.den, hb.mp rfl], rfl⟩⟩
+      obtain ⟨a, ha⟩ : ∃ a, E.loc l = some a := by
+        cases hx : E.loc l with
+        | none => simp [hx] at hb
+        | some a => exact ⟨a, rfl⟩
+      obtain ⟨vs, hvs⟩ := hv.2 _ _ hli a ha
+      have h := h (lengthTerm_holds hE)
+      have hheap : (if old = true then E.world.heap else W.heap)[a]? = some (.items false elem vs) := by
+        split
+        · exact hvs
+        · exact hr1.arrays a _ _ _ hvs
+      have hlen : E.int (.len l) = vs.length := by simp only [Env.int, items_eq ha hvs]
+      have hmax := (hE.arrays a _ _ _ hvs).1
+      split at h
+      · rename_i hf
+        refine ⟨_, w1, hs, hr1, h, ?_, .inr ⟨a, by simp [SVal.den, ha], ?_⟩⟩
+        · intro u hu; cases hu; simp only [SVal.Ok, hlen]; unfold In32; omega
+        · simp only [Image.step, hheap, ite_eq_left hf, Option.map_some, SVal.den, hlen, BitVec.ofInt_natCast]
+      · rename_i hf
+        split at h
+        · rename_i n hn
+          split at h
+          · exact h.elim
+          rename_i hfd
+          have hfd : E.image.field f = none := by cases hx : E.image.field f <;> simp_all
+          obtain ⟨b, w2, hs2, hp2, hb2, h⟩ := branch_sound hp1 h
+          have hlit : E.int (.lit (n : Int)) = n := by simp only [Env.int]
+          rw [prop_mkLt, hlit, hlen] at hb2
+          have hr2 := hr1.same hs2 hp2
+          cases b
+          · refine ⟨none, w2, hs.trans hs2, hr2, h, (by intro u hu; cases hu), .inr ⟨a, by simp [SVal.den, ha], ?_⟩⟩
+            have : vs.length ≤ n := by simp at hb2; omega
+            simp only [Image.step, hheap, ite_eq_right hf, hn, Option.bind_some, Option.map_none]
+            exact List.getElem?_eq_none_iff.mpr this
+          · simp only [ite_true] at h
+            obtain ⟨u, w3, h1, h2, h3, h4, h5⟩ := readEntry_sound hE ha hli hvs hfd hn (by have := hb2.mp rfl; omega) h
+            refine ⟨some u, w3, (hs.trans hs2).trans h1, hr2.same h1 (h2 ▸ hp2), h5, (by intro u' hu'; cases hu'; exact h4 _), .inr ⟨a, by simp [SVal.den, ha], ?_⟩⟩
+            simp only [Image.step, hheap, ite_eq_right hf, hn, Option.bind_some, h3, Option.map_some]
+        · rename_i hn
+          refine ⟨none, w1, hs, hr1, h, (by intro u hu; cases hu), .inr ⟨a, by simp [SVal.den, ha], ?_⟩⟩
+          simp only [Image.step, hheap, ite_eq_right hf, hn, Option.bind_none, Option.map_none]
+    · exact other h
+  · exact other h
+
 /-! ## Writing -/
 
 theorem modify_get (heap : List Obj) (a b : Nat) (g : Obj → Obj) :
@@ -426,6 +606,7 @@ theorem SObj.Ok.mono {n m : Nat} {o : SObj} (h : o.Ok E n) (hm : n ≤ m) : o.Ok
   cases o with
   | inst c fs => exact fun e he => (h e he).mono hm
   | delegate t m' | comparer t m' => exact ⟨SVal.Ok.mono h.1 hm, h.2⟩
+  | items elem vs => exact ⟨h.1, fun v hv => (h.2 v hv).mono hm⟩
 
 theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorld → VC} (hr : Rep E w W)
     (ho : o.Ok E w.news.length) (hv : v.Ok E w.news.length) (h : (storeVC E.image E.params o f v w k).holds E) :
@@ -571,6 +752,107 @@ theorem storeVC_sound {o v : SVal} {f : Nat} {w : SWorld} {W : World} {k : SWorl
       · exact h.elim
     · exact h.elim
   · exact h.elim
+
+/-- An object made during the run is replaced by another one. -/
+theorem Rep.replace {w : SWorld} {W : World} (hr : Rep E w W) {n : Nat} {o : SObj} {O : Obj} {g : Obj → Obj}
+    (hn : n < w.news.length) (hO : W.heap[E.world.heap.length + n]? = some O) (ho : o.Rep E E.image (g O)) (hok : o.Ok E w.news.length) :
+    Rep E { w with news := w.news.set n o } { W with heap := W.heap.modify (E.world.heap.length + n) g } where
+  size := by simp [hr.size]
+  old := fun a exact types vs ha => by
+    have : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
+    obtain ⟨vs', h1, h2⟩ := hr.old a _ _ _ ha
+    exact ⟨vs', by rw [modify_get, ite_eq_right (by omega)]; exact h1, h2⟩
+  delegates := fun a t m ha => by
+    have : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
+    rw [modify_get, ite_eq_right (by omega)]; exact hr.delegates a t m ha
+  arrays := fun a b t m ha => by
+    have : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
+    rw [modify_get, ite_eq_right (by omega)]; exact hr.arrays a b t m ha
+  iterators := fun a xs ha => by
+    have : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
+    rw [modify_get, ite_eq_right (by omega)]; exact hr.iterators a xs ha
+  comparers := fun a t m ha => by
+    have : a < E.world.heap.length := (List.getElem?_eq_some_iff.mp ha).1
+    rw [modify_get, ite_eq_right (by omega)]; exact hr.comparers a t m ha
+  news := fun n' o' hn' => by
+    simp only [modify_get, Nat.add_left_cancel_iff]
+    simp only [List.getElem?_set] at hn'
+    by_cases e : n = n'
+    · subst e
+      simp only [ite_true, hn, Option.some.injEq] at hn'; subst hn'
+      exact ⟨_, by simp only [ite_true, hO, Option.map_some], ho⟩
+    · simp only [e, ite_false] at hn' ⊢
+      exact hr.news n' o' hn'
+  statics := hr.statics
+  newsOk := fun o' ho' => by
+    simp only [List.length_set]
+    rcases List.mem_or_eq_of_mem_set ho' with ho' | rfl
+    · exact hr.newsOk o' ho'
+    · exact hok
+  writesOk := by simp only [List.length_set]; exact hr.writesOk
+  staticsOk := by simp only [List.length_set]; exact hr.staticsOk
+  path := hr.path
+  rule := hr.rule
+
+/-- What `storeEntryVC` stores is what a store into the array leaves. -/
+theorem storeEntryVC_sound {target v : SVal} {index : Int} {fits : Kind → Bool} {w : SWorld} {W : World} {k : SWorld → VC} (hr : Rep E w W)
+    (hv : v.Ok E w.news.length) (hi : In32 index) (h : (storeEntryVC target index fits v w k).holds E) :
+    ∃ a heap w', target.den E = .ref (some a) ∧
+      (∀ fits' : Kind → Bool, (∀ e, fits e = true → e.accepts (v.den E) = true → fits' e = true) →
+        storeEntry W.heap a (BitVec.ofInt 32 index) fits' (v.den E) = some (some heap)) ∧
+      Rep E w' { W with heap := heap } ∧ w'.news.length = w.news.length ∧ (k w').holds E := by
+  unfold storeEntryVC at h
+  split at h
+  case h_2 => exact h.elim
+  rename_i n
+  split at h
+  case h_2 => exact h.elim
+  rename_i elem vs hn
+  split at h
+  case isFalse => exact h.elim
+  rename_i hc
+  obtain ⟨h0, hlt, hfit⟩ := hc
+  split at h
+  case h_2 => exact h.elim
+  rename_i ok hok
+  obtain ⟨hp, h⟩ := need_sound h
+  have hacc := accept_sound hok hp
+  obtain ⟨O, hO, rfl⟩ := hr.news n _ hn
+  have hnl : n < w.news.length := (List.getElem?_eq_some_iff.mp hn).1
+  have hidx : (BitVec.ofInt 32 index).toNat = index.toNat := by
+    have := toNat_ofInt32 index; unfold In32 at hi; omega
+  have hoks := hr.newsOk _ (List.mem_of_getElem? hn)
+  refine ⟨_, W.heap.modify (E.world.heap.length + n) (setEntry · index.toNat (v.den E)), _, rfl, fun fits' hf => ?_, ?_, by simp, h⟩
+  · simp only [storeEntry, hO, hidx, List.length_map, hlt, ite_true, hf elem hfit hacc]
+  · exact hr.replace (g := (setEntry · index.toNat (v.den E))) hnl hO (by simp only [SObj.Rep, setEntry, List.map_set])
+      ⟨by simpa using hoks.1, fun u hu => (List.mem_or_eq_of_mem_set hu).elim (hoks.2 u) (fun e => e ▸ hv)⟩
+
+theorem takesRef_sound {w : SWorld} {W : World} {v : SVal} {elem : Kind} {n : Nat} (hr : Rep E w W) (hv : v.Ok E n)
+    (h : takesRef E.image E.params w v elem = true) : ∃ r, v.den E = .ref r ∧ takes W.heap r elem = true := by
+  unfold takesRef at h
+  split at h
+  case h_2 => cases h
+  split at h
+  · exact ⟨none, rfl, rfl⟩
+  · rename_i m c
+    split at h
+    · rename_i cls fields hn
+      obtain ⟨O, hO, values, rfl, _⟩ := hr.news m _ hn
+      exact ⟨_, rfl, by simp only [takes, hO]; exact h⟩
+    · cases h
+  · rename_i l c
+    split at h
+    · rename_i cls hcls
+      refine ⟨_, rfl, ?_⟩
+      cases hx : E.loc l with
+      | none => rfl
+      | some a =>
+        obtain ⟨exact, types, values, ho, hsub, _⟩ := known_inst hv hx hcls
+        obtain ⟨values', ho', _⟩ := hr.old a _ _ _ ho
+        simp only [takes, ho']
+        exact hasFieldsOf_sound hr.path hx ho hsub h
+    · cases h
+  · cases h
 
 /-- One more object. -/
 theorem Rep.new {w : SWorld} {W : World} (hr : Rep E w W) {o : SObj} {O : Obj} (ho : o.Rep E E.image O)
