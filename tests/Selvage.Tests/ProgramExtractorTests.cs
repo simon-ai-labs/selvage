@@ -1626,6 +1626,51 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
     }
 
+    /// <summary>
+    /// Each type names the next one with two different type arguments, so that every further type doubles the number of instances. With 22 structs the runtime ends the process, with 12 interfaces it did not
+    /// come to an end; so only the accepted ones run here.
+    /// </summary>
+    [TestMethod]
+    [DataRow("struct", 7, true)]
+    [DataRow("struct", 8, false)]
+    [DataRow("struct", 12, false)]
+    [DataRow("interface", 7, true)]
+    [DataRow("interface", 8, false)]
+    [DataRow("interface", 12, false)]
+    public void TypeThatNeedsTooManyInstancesIsRefused(string kind, int levels, bool accepted)
+    {
+        var names = string.Join(", ", Enumerable.Range(0, levels + 1).Select(p => "P" + p));
+        var rest = string.Join(", ", Enumerable.Range(1, levels).Select(p => "P" + p));
+        string Next(int i, string argument) => $"N{i + 1}<{rest}, {argument}>";
+        var types = string.Concat(Enumerable.Range(0, levels).Select(i => kind == "struct"
+            ? $"struct N{i}<{names}> {{ static {Next(i, "int")} A; static {Next(i, "string")} B; }} "
+            : $"interface N{i}<{names}> : {Next(i, "int")}, {Next(i, "string")} {{ }} "));
+        var first = $"N0<{string.Join(", ", Enumerable.Repeat("byte", levels + 1))}>";
+        var image = Compile($"{types} {kind} N{levels}<{names}> {{ }} static int S({first}[] p) => p == null ? 5 : 1; public static int M(int a) => S(null);", Layouts);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        if (accepted)
+        {
+            Assert.IsNull(unsupported);
+            Assert.AreEqual(5, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+        }
+        else
+        {
+            StringAssert.Contains(unsupported, "too many instances of generic types");
+        }
+    }
+
+    /// <summary>The same instance again does not count, however many ways lead to it: here 2 to the power of 14.</summary>
+    [TestMethod]
+    [DataRow("int", DisplayName = "the same twice")]
+    [DataRow("DateTime", DisplayName = "two instances of each")]
+    public void InstanceThatIsNamedOftenCountsOnce(string other)
+    {
+        var types = string.Concat(Enumerable.Range(0, 14).Select(i => $"struct N{i}<X, Y> {{ static N{i + 1}<Y, int> A; static N{i + 1}<Y, {other}> B; }} "));
+        var image = Compile($"{types} struct N14<X, Y> {{ }} static int S(N0<byte, byte>[] p) => p == null ? 5 : 1; public static int M(int a) => S(null);", Layouts);
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Assert.AreEqual(5, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+    }
+
     /// <summary>Forty structs, each with two fields that name the one before as a type argument. Without the sizes found so far, that is 2 to the power of 40 ways.</summary>
     [TestMethod]
     public void SizeOfAStructIsMeasuredOnce()

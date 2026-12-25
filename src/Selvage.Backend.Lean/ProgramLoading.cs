@@ -28,6 +28,16 @@ public static partial class ProgramExtractor
         /// <summary>What is known of a type of another assembly.</summary>
         public Foreign Foreign { get; init; }
 
+        /// <summary>What tells it from other types of its form, if it names no type of the assembly.</summary>
+        public string Form { get; init; } = "";
+
+        /// <summary>Two mentions with the same key are the same type.</summary>
+        public string Key => (Variable is { } at ? $"!{at}" : Own.IsNil ? Form : $"#{MetadataTokens.GetRowNumber(Own)}") + (Parts.IsEmpty ? "" : $"<{string.Join(',', Parts.Select(p => p.Key))}>");
+
+        /// <summary>The type that comes about when a generic type with this in its definition gets type arguments.</summary>
+        public Mention With(ImmutableArray<Mention> arguments)
+            => Variable is { } at ? (at < arguments.Length ? arguments[at] : this) : HasVariable ? new(IsValue, Own, Obstacle, [.. Parts.Select(p => p.With(arguments))]) { Foreign = Foreign, Form = Form, IsBits = IsBits, IsAddress = IsAddress } : this;
+
         /// <summary>Whether it is a number, <c>bool</c>, <c>char</c> or an address: a value without a reference in it.</summary>
         public bool IsBits { get; init; }
 
@@ -57,28 +67,28 @@ public static partial class ProgramExtractor
         private static Mention Plain(bool isValue, string? obstacle = null, params ImmutableArray<Mention> parts) => new(isValue, default, obstacle, parts);
 
         // A number is as small as a reference, and it needs no other type.
-        public Mention GetPrimitiveType(PrimitiveTypeCode typeCode) => Plain(typeCode == PrimitiveTypeCode.TypedReference) with { IsBits = typeCode is not (PrimitiveTypeCode.String or PrimitiveTypeCode.Object or PrimitiveTypeCode.TypedReference), Foreign = new(typeCode == PrimitiveTypeCode.TypedReference ? 16 : 0) };
+        public Mention GetPrimitiveType(PrimitiveTypeCode typeCode) => Plain(typeCode == PrimitiveTypeCode.TypedReference) with { IsBits = typeCode is not (PrimitiveTypeCode.String or PrimitiveTypeCode.Object or PrimitiveTypeCode.TypedReference), Foreign = new(typeCode == PrimitiveTypeCode.TypedReference ? 16 : 0), Form = typeCode.ToString() };
         public Mention GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => new(rawTypeKind == (byte)SignatureTypeKind.ValueType, handle, null, []);
         public Mention GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
         {
             var isValue = rawTypeKind == (byte)SignatureTypeKind.ValueType;
             var foreign = known(handle);
-            return new(isValue, default, foreign.Bytes == 0 ? Library : null, []) { Foreign = foreign, IsBits = isValue && foreign.IsBits };
+            return new(isValue, default, foreign.Bytes == 0 ? Library : null, []) { Foreign = foreign, IsBits = isValue && foreign.IsBits, Form = $"@{MetadataTokens.GetRowNumber(handle)}" };
         }
         public Mention GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind) => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
 
         public Mention GetGenericInstantiation(Mention genericType, ImmutableArray<Mention> typeArguments)
-            => new(genericType.IsValue, genericType.Own, genericType.Own.IsNil ? genericType.Obstacle : Generic, typeArguments) { Foreign = genericType.Foreign };
-        public Mention GetSZArrayType(Mention elementType) => Plain(false, parts: [elementType]);
+            => new(genericType.IsValue, genericType.Own, genericType.Own.IsNil ? genericType.Obstacle : Generic, typeArguments) { Foreign = genericType.Foreign, Form = genericType.Form };
+        public Mention GetSZArrayType(Mention elementType) => Plain(false, parts: [elementType]) with { Form = "[]" };
 
         /// <summary>The runtime of .NET 11 reads one wrongly in a constraint, and loads none with more than 32 dimensions.</summary>
-        public Mention GetArrayType(Mention elementType, ArrayShape shape) => Plain(false, shape.Rank > 32 ? "an array with more than 32 dimensions" : Several, [elementType]);
+        public Mention GetArrayType(Mention elementType, ArrayShape shape) => Plain(false, shape.Rank > 32 ? "an array with more than 32 dimensions" : Several, [elementType]) with { Form = $"[{shape.Rank}]" };
 
-        public Mention GetByReferenceType(Mention elementType) => Plain(true, parts: [elementType]) with { IsAddress = true };
-        public Mention GetPointerType(Mention elementType) => Plain(true, parts: [elementType]) with { IsAddress = true, IsBits = true };
-        public Mention GetFunctionPointerType(MethodSignature<Mention> signature) => Plain(true, Function, signature.ParameterTypes.Add(signature.ReturnType)) with { IsAddress = true, IsBits = true };
+        public Mention GetByReferenceType(Mention elementType) => Plain(true, parts: [elementType]) with { IsAddress = true, Form = "&" };
+        public Mention GetPointerType(Mention elementType) => Plain(true, parts: [elementType]) with { IsAddress = true, IsBits = true, Form = "*" };
+        public Mention GetFunctionPointerType(MethodSignature<Mention> signature) => Plain(true, Function, signature.ParameterTypes.Add(signature.ReturnType)) with { IsAddress = true, IsBits = true, Form = "()" };
         // It stands only in the constraints of a generic method here, which are loaded without an argument for it.
-        public Mention GetGenericMethodParameter(object? genericContext, int index) => Plain(false);
+        public Mention GetGenericMethodParameter(object? genericContext, int index) => Plain(false) with { Form = $"!!{index}" };
         public Mention GetGenericTypeParameter(object? genericContext, int index) => new(true, default, null, []) { Variable = index };
 
         /// <summary>The bytes that a type argument of a generic type of the assembly takes at most.</summary>
@@ -140,6 +150,9 @@ public static partial class ProgramExtractor
 
         /// <summary>The types that one needs, its base classes, and the type arguments in each other.</summary>
         private const int MostTypes = 100;
+
+        /// <summary>The instances of generic types of the assembly that one type needs. The runtime takes many more in fields, but with 1023 interfaces that name each other it loads for half a minute.</summary>
+        private const int MostInstances = 500;
 
         private readonly Dictionary<TypeDefinitionHandle, string?> loads = [];
 
@@ -258,7 +271,8 @@ public static partial class ProgramExtractor
         /// </param>
         private string? Loads(IEnumerable<Mention> needed, bool inMethods = false)
         {
-            var open = new Queue<Mention>(needed);
+            var first = needed.ToList();
+            var open = new Queue<Mention>(first);
             var seen = new HashSet<TypeDefinitionHandle>();
             var named = new Dictionary<TypeDefinitionHandle, List<Mention>>();
             while (open.TryDequeue(out var mention))
@@ -302,7 +316,53 @@ public static partial class ProgramExtractor
             }
 
             var growing = named.Where(n => n.Value.Exists(m => m.Grows)).Select(n => n.Key).ToList();
-            return growing.Count == 0 || (growing.Count == 1 && GrowsOnce(growing[0], named)) ? null : $"{kinds.NameOf(growing[0])}, a type that may not load";
+            if (growing.Count > 1 || (growing.Count == 1 && !GrowsOnce(growing[0], named)))
+            {
+                return $"{kinds.NameOf(growing[0])}, a type that may not load";
+            }
+
+            return HasFewInstances(first, named) ? null : "too many instances of generic types of the assembly, which may not load";
+        }
+
+        /// <summary>
+        /// Whether the types need only so many instances of generic types as the runtime can load. If each type names the next one twice, as in
+        /// <c>struct A&lt;X, Y&gt; { static B&lt;Y, int&gt; a; static B&lt;Y, string&gt; b; }</c>, their number doubles with every type, although no type argument grows.
+        /// </summary>
+        /// <param name="named">What the definition of each type names.</param>
+        private static bool HasFewInstances(List<Mention> needed, Dictionary<TypeDefinitionHandle, List<Mention>> named)
+        {
+            // Without a type parameter in a type argument there are no more instances than the definitions name.
+            if (!named.Values.Any(n => n.Exists(m => m.HasVariable)))
+            {
+                return true;
+            }
+
+            var open = new Stack<Mention>(needed);
+            var seen = new HashSet<string>();
+            while (open.TryPop(out var at))
+            {
+                foreach (var part in at.Parts)
+                {
+                    open.Push(part);
+                }
+
+                if (at.Own.IsNil || !seen.Add(at.Key))
+                {
+                    continue;
+                }
+
+                if (seen.Count > MostInstances)
+                {
+                    return false;
+                }
+
+                foreach (var next in named[at.Own])
+                {
+                    open.Push(next.With(at.Parts));
+                }
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -365,6 +425,7 @@ public static partial class ProgramExtractor
             }
 
             // The compiler of the runtime takes about 64 KB of arguments. Each of them begins at a multiple of eight, also one of a single byte.
+            // A delegate to a static method cannot be created with more than about 37 KB.
             if (code.Instructions.Where(i => i.Op is ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj).Select(i => Called(MetadataTokens.EntityHandle((int)i.Operand))).Prepend((signature, []))
                 .Any(s => s.Signature.ParameterTypes.Sum(p => (Bytes(p, s.Arguments) + 7L) / 8 * 8) > MostBytes))
             {
@@ -520,7 +581,7 @@ public static partial class ProgramExtractor
         {
             HandleKind.TypeDefinition => new Mention(false, (TypeDefinitionHandle)type, null, []),
             HandleKind.TypeSpecification => md.GetTypeSpecification((TypeSpecificationHandle)type).DecodeSignature(Mentions, null),
-            _ => new Mention(false, default, Known((TypeReferenceHandle)type).Bytes == 0 ? MentionProvider.Library : null, []) { Foreign = Known((TypeReferenceHandle)type) },
+            _ => new Mention(false, default, Known((TypeReferenceHandle)type).Bytes == 0 ? MentionProvider.Library : null, []) { Foreign = Known((TypeReferenceHandle)type), Form = $"@{MetadataTokens.GetRowNumber(type)}" },
         };
 
         /// <summary>

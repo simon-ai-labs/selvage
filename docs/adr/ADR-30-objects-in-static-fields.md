@@ -57,6 +57,8 @@ handlers name. A method that needs a type with a known obstacle is `SEL1101`, wi
 - **Generic types of the assembly** pass, unless their definition names one of them with a type argument put together from type parameters (`A<A<T>>`, `A<List<T>>`): such a type can need ever new instances and does not load.
   One type may do so if that ends: in its base class, an interface or a constraint, with an argument that becomes at most about twice as large, and with no way from there back to it (`class Table<K, V> : Items<KeyValuePair<K, V>>`).
   A second one next to it is refused, also where the runtime would load both. So is a type that names itself in a generic interface or base class of the assembly (`struct Id<T> : IValue<Id<T>>`); with an interface of .NET, such as `IEquatable<Id<T>>`, it passes.
+  All definitions together may need 500 instances of the generic types of the assembly: if each type names the next one with two different arguments (`struct A<X, Y> { static B<Y, int> a; static B<Y, string> b; }`), their number
+  doubles with every type, and with 22 such types the runtime ended the process.
   A type argument may take 1024 bytes, estimated from above: each field counts eight bytes more than it takes, and one with a struct 64 more. Arrays with up to 32 dimensions pass outside of constraints.
 - **Types of libraries outside .NET** pass. Only their names are known here; that they load is what is left of assumption A28.
 
@@ -81,7 +83,7 @@ Measured on the Release DLLs of Selvage and of all samples: 2799 of 6343 methods
   A struct with 13 fields of `decimal` or `DateTime`, or with 64 of `int`, is too large by the estimate to be a type argument of a generic type of the assembly (`Page<Order>`); for one of .NET (`List<Order>`) it passes.
   A struct that stands in its own fields behind an `ImmutableArray` in a generic struct of the assembly (`struct Items<T> { ImmutableArray<T> a; }`) is refused, too.
 - Every static field, also those with the delegates of lambdas, in an assembly with an `UnsafeAccessor` for a static field or a static method, whichever it names. Accessors for members of an object do no harm.
-- Like everywhere, an exception for want of memory is not considered (A25). That the types of an initializer load follows from the list. For the type with the field and the types in method bodies only the known causes are
+- Like everywhere, an exception for want of memory is not considered, and neither is the end of the stack (A25): a method that passes a struct of 31 000 bytes 270 times needs more than the 8 MB a thread has on Linux. That the types of an initializer load follows from the list. For the type with the field and the types in method bodies only the known causes are
   looked for (A28). Flags and tables of metadata that contradict each other, a private type named from outside, and a class that lacks a method its interface asks for are not: no compiler writes them, and the runtime
   throws where the type is used.
 - Code that changes a string or the inside of a delegate, for example through `MemoryMarshal.AsMemory` or an `UnsafeAccessor` for a private field of .NET, writes to memory that .NET does not hand out. It is not considered,
