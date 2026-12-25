@@ -466,7 +466,8 @@ namespace Selvage.Frontend.Binding
 
         /// <summary>
         /// A text joined as the C# compiler joins it, so that the rule and the code name the same steps: the parts of nested <c>+</c> and interpolation in one row, neighbouring
-        /// constants as one, and constants that are null or empty left out. The arguments of <c>string.Concat</c> stay as they are written.
+        /// constants as one, and constants that are null or empty left out. The arguments of <c>string.Concat</c> stay as they are written, and so do the parts of a text the
+        /// compiler builds piece by piece (<see cref="Pieces"/>).
         /// </summary>
         private JoinedExpr? Join(IOperation op)
         {
@@ -483,6 +484,9 @@ namespace Selvage.Frontend.Binding
 
                 case IInvocationOperation call when IsConcat(call):
                     return Row(call.Arguments.OrderBy(a => a.Parameter!.Ordinal).Select(a => Join(a.Value)).ToList());
+
+                case IOperation _ when Pieces(op) is { } pieces:
+                    return Row(pieces.Select(Piece).ToList());
 
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null } _:
                 case IInterpolatedStringOperation _:
@@ -525,6 +529,38 @@ namespace Selvage.Frontend.Binding
             }
         }
 
+        /// <summary>
+        /// The parts of a text that the compiler builds with a <c>DefaultInterpolatedStringHandler</c> (ADR-40), or null for one it joins with <c>string.Concat</c>: an interpolation, or
+        /// a sum of nothing but interpolations, with more than four parts, or with a hole that has no type, which only <c>null</c> does.
+        /// </summary>
+        private static List<IInterpolatedStringContentOperation>? Pieces(IOperation op)
+        {
+            var pieces = new List<IInterpolatedStringContentOperation>();
+            return Collect(op) && (pieces.Count > 4 || pieces.Exists(p => p is IInterpolationOperation { Expression: var hole } && Written(hole).Type is null)) ? pieces : null;
+
+            bool Collect(IOperation part)
+            {
+                part = ContractBinder.Unwrap(part);
+                if (part is IInterpolatedStringOperation text)
+                {
+                    pieces.AddRange(text.Parts);
+                    return true;
+                }
+
+                return part is IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null } sum && Collect(sum.LeftOperand) && Collect(sum.RightOperand);
+            }
+
+            static IOperation Written(IOperation hole) => hole is IConversionOperation { IsImplicit: true } conversion ? Written(conversion.Operand) : hole;
+        }
+
+        /// <summary>A part of such a text. Each one is a step of its own, also a constant.</summary>
+        private JoinedExpr? Piece(IInterpolatedStringContentOperation piece)
+        {
+            // With an alignment or a format the hole is no longer the string itself.
+            var value = piece switch { IInterpolatedStringTextOperation written => written.Text, IInterpolationOperation { Alignment: null, FormatString: null } hole => hole.Expression, _ => piece };
+            return IsConstant(value, out var text) ? new JoinedExpr(IrJoined.Of(text ?? "")) : ContractBinder.IsText(value.Type) ? Join(value) : RefuseJoin(value);
+        }
+
         private JoinedExpr? RefuseJoin(IOperation part)
         {
             Unsupported(part.Syntax, "a part of a joined text that is no string: " + Describe(part));
@@ -540,6 +576,7 @@ namespace Selvage.Frontend.Binding
             switch (op)
             {
                 case { ConstantValue: { HasValue: true } }:
+                case IOperation _ when Pieces(op) != null:
                     parts.Add(op);
                     break;
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null } sum when ContractBinder.IsText(sum.Type):

@@ -189,6 +189,26 @@ public sealed class JoinedTextTests
         Assert.IsTrue(new[] { "Swapped", "Forgotten", "Other", "Stale" }.All(m => results[m].Code == Codes.Refuted), run.ToString());
     }
 
+    /// <summary>The clause names the steps the compiler takes: which texts it builds piece by piece, which it joins at once, and what it does with constants and texts inside of others.</summary>
+    [TestMethod]
+    public async Task ClauseThatIsWrittenLikeALongInterpolationIsProven()
+    {
+        string[] texts =
+        [
+            "$\"{a}-{Dot}-{b}-{c}\"", "$\"{a}{Dot}{Dot}{b}{c}\"", "$\"{a}{b}{c}{\"\"}{null}\"", "$\"{a}{\"\"}{null}{b}\"", "$\"{a}{{{b}}}-{c}\"", "$\"x{Dot}y{Dot}z{Dot}\"",
+            "$\"{a}: {$\"{b}: {c}: {a}\"}: {b}\"", "$\"{a}: {$\"{b}{c}\"}: {b}\"", "$\"{a}{$\"{b}{c}\"}{b}{c}\"", "$\"{a}{$\"{b}-{c}-{a}\"}\"", "$\"{a}-{b + c}-{c}\"", "$\"{(a + b)}-{c}-{a ?? b}\"",
+            "\"x\" + $\"{a}-{b}-{c}\" + \"y\"", "$\"{a}-{b}-{c}\" + a + \"!\"", "($\"{a}-{b}-\" + c) + $\"{a}{b}{c}{a}{b}\"", "string.Concat($\"{a}-{b}-{c}\", $\"{a}-{b}\")",
+            "$\"{a}-{b}\" + $\"-{c}\" + $\"{a}\"", "$\"{a}-{b}-{c}\" + $\"-{c}\"", "$\"{a}-{b}\" + $\"-{c}-{a}\" + c", "c + ($\"{a}-{b}\" + $\"-{c}-{a}\")", "$\"{a}\" + ($\"{b}-{c}\" + $\"-{a}\")",
+            "$\"{a}\" + $\"{b}\" + $\"{c}\" + $\"{a}\"", "$\"{a}-{b}\" + \"-x-\" + $\"{c}-{a}\"", "$\"{a}-{b}\" + $\"yy\" + $\"{c}-{a}\"", "$\"{a}-\" + $\"\" + $\"{b}-\" + $\"{c}\"",
+            "$\"{a}-{(c == null ? $\"{b}.{a}.{b}\" : c)}-{b}\"",
+        ];
+
+        var (results, run) = await VerifyAsync(texts.Select((t, i) => $"string L{i}(string? a, string? b, string? c) {{ Spec.Ensures((string r) => r == {t}); return {t}; }}"));
+
+        Assert.HasCount(texts.Length, results);
+        Assert.AreEqual(0, run.ExitCode, string.Join("\n", results.Where(r => r.Value.Status != ResultStatus.Proven).Select(r => r.Key + ": " + texts[int.Parse(r.Key[1..], CultureInfo.InvariantCulture)])) + run);
+    }
+
     /// <summary>The constructor of the builder asks for memory. For such numbers .NET always throws, so a rule that the method returns is false; C# writes no such numbers.</summary>
     [TestMethod]
     public async Task BuilderThatAsksForTooMuchMemoryIsNeverProven()
