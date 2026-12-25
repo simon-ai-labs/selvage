@@ -26,6 +26,12 @@ stopped at the first pattern (`SEL4027`); `selvage verify --project` did not. **
 approval (`SEL4004`). Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, and the unit tests (1545 of 1545 in `Selvage.Tests`, 676 of 676 in
 `Selvage.Frontend.Tests`). The end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
+**`1.1.0` and `1.0.1` can prove a false rule about a partial property ([issue 133](https://github.com/simon-ai-labs/selvage/issues/133), 2026-12-25).** Look for a clause that names a partial property whose initializer stands at
+the declaring part, while the getter in the implementing part has code of its own, as in `get => field + 1`: the clause spoke about the stored value and not about what the getter returns. Both versions were run
+with the packages from nuget.org; `1.0.0` has no rules about objects. **In no published version yet:** what the implementing part does counts, and a getter with code is refused (`SEL1002`). A partial property with an automatic
+getter is accepted also where its initializer stands at the implementing part or is missing. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build
+of the command-line tool and what it needs, the unit tests (1545 of 1545 in `Selvage.Tests`, 692 of 692 in `Selvage.Frontend.Tests`), and the end-to-end test with such properties. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 

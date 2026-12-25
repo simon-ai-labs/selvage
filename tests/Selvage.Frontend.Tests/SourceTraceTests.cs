@@ -248,6 +248,29 @@ public sealed class SourceTraceTests
         Assert.IsNull(Leaves("Fresh", Of("Pole")), "Nothing is known about a new object.");
     }
 
+    [TestMethod]
+    public void PartialPropertyOfAConstructedTypeIsReadAsItsImplementingHalfSays()
+    {
+        const string Source = """
+            public partial class Holder<T>
+            {
+                public partial int Computed { get; set; } = 0;
+                public partial int Computed { get => field + 1; set => field = value; }
+                public partial int Stored { get; set; }
+                public partial int Stored { get; set => field = value; }
+            }
+            public class Tens : Holder<int>
+            {
+                public int AskComputed() { if (Computed == 1) { return 10; } return 11; }
+                public int AskStored() { if (Stored == 1) { return 20; } return 21; }
+            }
+            """;
+        var one = new IrObject(1, "Tens") { Fields = { [new("Holder`1", "<Computed>k__BackingField")] = IrValue.Of(1L), [new("Holder`1", "<Stored>k__BackingField")] = IrValue.Of(1L) } };
+
+        Assert.IsNull(Trace(Source, "Tens", "AskComputed").Leaves([one], true), "The getter returns 2, not the hidden field, and is code of its own.");
+        At(Trace(Source, "Tens", "AskStored").Leaves([one], true), Source, "return 20;");
+    }
+
     private static readonly IrField Count = new("Box", "_count"), Mode = new("Box", "Mode"), Next = new("Box", "<Next>k__BackingField");
 
     private static IrObject Box(int id, long count = 0, long mode = 0, IrObject? next = null)
