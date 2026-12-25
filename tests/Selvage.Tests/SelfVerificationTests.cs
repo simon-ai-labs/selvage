@@ -97,6 +97,10 @@ public sealed class SelfVerificationTests
         ["TypeTexts.GetByReferenceType/1"] = JoinsStrings,
         ["TypeTexts.GetPointerType/1"] = JoinsStrings,
         ["TypeTexts.GetPinnedType/1"] = JoinsStrings,
+        ["SignatureTexts.GetSZArrayType/1"] = JoinsStrings,
+        ["SignatureTexts.GetByReferenceType/1"] = JoinsStrings,
+        ["SignatureTexts.GetPointerType/1"] = JoinsStrings,
+        ["SignatureTexts.GetPinnedType/1"] = JoinsStrings,
     };
 
     private static readonly string[] Assemblies = ["Selvage.Frontend", "Selvage.Evidence", "Selvage.Backend.Lean", "Selvage.Reporting", "Selvage.Cli"];
@@ -125,7 +129,7 @@ public sealed class SelfVerificationTests
                 continue;
             }
 
-            var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(handle), [], foreign, texts: Selvage.Frontend.Ir.IrText.Number);
+            var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(handle), [], foreign, texts: Selvage.Frontend.Ir.IrText.Number, beside: Path.GetDirectoryName(path));
             if (extraction is { Unsupported: null, Uncovered: null })
             {
                 accepted.Add(Key(type, name, method.GetParameters().Count(p => md.GetParameter(p).SequenceNumber > 0)));

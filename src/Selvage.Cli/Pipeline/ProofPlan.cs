@@ -30,7 +30,8 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
     /// A static method whose inputs are few enough to go through one by one, and whose body needs no other method, is proven in the
     /// model of a single method (ADR-04). Everything else is a program.
     /// </summary>
-    public static ProofPlan For(IrRule bound, CodeRule? source, byte[] image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums, IReadOnlyList<CatalogExample>? examples = null,
+    /// <param name="beside">The directory of the DLL. The libraries in it must have the types and members the method names.</param>
+    public static ProofPlan For(IrRule bound, CodeRule? source, byte[] image, int methodToken, IReadOnlyDictionary<string, EnumFact> enums, string? beside, IReadOnlyList<CatalogExample>? examples = null,
         Func<ProgramMethod, (IReadOnlyList<LoopPlace>? Places, string? Problem)>? places = null)
     {
         if (source is null)
@@ -39,7 +40,7 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
         }
 
         var values = bound.Target.IsScalar ? Witness.Values(bound, examples ?? [], image, methodToken, enums) : null;
-        if (bound.Throws.Count == 0 && source.Loops.Count == 0 && bound.Target.IsScalar && source.AutoProof is { } proof && !bound.HasBigInteger && Cil(bound.Target) && CilExtractor.Extract(image, methodToken).Extraction is { Decoding.Method: { } method } single
+        if (bound.Throws.Count == 0 && source.Loops.Count == 0 && bound.Target.IsScalar && source.AutoProof is { } proof && !bound.HasBigInteger && Cil(bound.Target) && CilExtractor.Extract(image, methodToken, beside).Extraction is { Decoding.Method: { } method } single
             && CilPaths.Invalid(method, bound.Target.Parameters.Select(RunDecisions.Width).ToList(), RunDecisions.Width(bound.Target.Returns)) is null)
         {
             return new ProofPlan(LeanEmitter.AutoHull(bound, ExtractedText.Section(single, bound.Target.Signature), proof.Proof, proof.Preamble, Witness.Scalar(bound, values)), proof.Strategy, null, null);
@@ -55,7 +56,7 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
             // What is joined is read by the number and the length of its parts.
             .Concat(bound.Observed.Any(o => o.Text is not null) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
         var program = ProgramExtractor.Extract(image, methodToken, named.Values,
-            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares || source.Loops.Count > 0, bound.Observed.Any(o => o.AnyOrder), IrText.Number, bound.Throws.Count > 0);
+            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares || source.Loops.Count > 0, bound.Observed.Any(o => o.AnyOrder), IrText.Number, bound.Throws.Count > 0, beside);
         if (program.Image is not { } read)
         {
             return new ProofPlan(null, "", program.Unsupported, null);

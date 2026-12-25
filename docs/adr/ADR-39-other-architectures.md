@@ -35,6 +35,7 @@ noticed by a search on x64; that is assumption A3.
   `Location` can be refuted by a value it would not return elsewhere.
 - **A self-contained build for the other architecture** has the ReadyToRun DLLs of .NET next to it. A rule that needs one of them which the runtime of the tool does not have itself, for example over an enum of ASP.NET Core, ends in `SEL4010`. The same project with the `RuntimeIdentifier` of this machine is
   searched.
+- **A library for the other architecture next to an `AnyCPU` DLL.** If a method names a type or member of it, the rule is `SEL1101` ([ADR-14](ADR-14-lists-comparers-any-order.md), decision 10): a process like that of the tool does not find the library. If the DLL is built for that architecture as well, both fit.
 - **The note speaks about the verified DLL only**, not about DLLs next to it, and only in the run that searched: with a kept proof for the same bytes nothing is searched. It names the architecture of the tool. The child process has the same one unless the tool is started through
   an executable of its own while the `dotnet` in the `PATH` belongs to another architecture.
 - A method that catches the exception for a DLL that is missing or cannot run here, and returns, is judged by what it returns. That was so before.

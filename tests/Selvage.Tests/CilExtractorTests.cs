@@ -372,6 +372,8 @@ public sealed partial class CilExtractorTests
         var image = TestAssemblies.Compile("Held", "public struct Plain { public int I; } public static class T { static Plain Held; public static int Id(int a) => a; }");
         Assert.IsNull(CilExtractor.Extract(image, Token(image, "T", "Id")).Extraction!.Decoding.Reason);
         Assert.AreEqual("Plain derives from System.ValueType, which is not that of the core library; that is outside the profile.",
+            CilExtractor.Extract(TestAssemblies.WithReference(image, "System.Private.CoreLib", version: "9.0.0.0"), Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+        Assert.AreEqual("The type of the method needs System.Object, but System.Private.CoreLib has the version 11.0.0.0 in .NET and not 99.0.0.0.",
             CilExtractor.Extract(TestAssemblies.WithReference(image, "System.Private.CoreLib", version: "99.0.0.0"), Token(image, "T", "Id")).Extraction!.Decoding.Reason);
     }
 }

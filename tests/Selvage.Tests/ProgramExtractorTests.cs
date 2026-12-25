@@ -558,27 +558,27 @@ public sealed class ProgramExtractorTests
         var library = TestAssemblies.Compile("Lib", Tied);
         var before = CallsOfTied(TestAssemblies.Compile("Extract", TiedBelow, references: library));
         // An override by name carries nothing over.
-        Assert.IsNull(Unsupported(before, "M"), Unsupported(before, "M"));
+        Assert.IsNull(Unsupported(before, "M", library), Unsupported(before, "M", library));
         Assert.AreEqual(1, RunMethod(before, "M", WithTie(library)));
 
         // With a row for an interface neither, also if that has the same method.
         var ofInterface = TestAssemblies.WithOverride(before, "B", MetadataTokens.EntityHandle(Token(before, "J", "Went")), MetadataTokens.EntityHandle(Token(before, "B", "K")));
-        Assert.IsNull(Unsupported(ofInterface, "M"), Unsupported(ofInterface, "M"));
+        Assert.IsNull(Unsupported(ofInterface, "M", library), Unsupported(ofInterface, "M", library));
         Assert.AreEqual(1, RunMethod(ofInterface, "M", WithTie(library)));
 
         var image = WithRow(before, "B");
         Assert.AreEqual("A::X can be replaced by an explicit override in B: a base class of another assembly can tie the two methods, and its own overrides are not known here; that is outside the profile.",
-            Unsupported(image, "M"));
+            Unsupported(image, "M", library));
         Assert.AreEqual(2, RunMethod(image, "M", WithTie(library)));
         foreach (var (method, result) in new (string, object)[] { ("Free", 1), ("Text", true) })
         {
-            Assert.IsNull(Unsupported(image, method), method);
+            Assert.IsNull(Unsupported(image, method, library), method);
             Assert.AreEqual(result, RunMethod(image, method, WithTie(library)));
         }
 
         // The class with the row overrides X itself.
         var own = WithRow(before, "Own");
-        Assert.IsNull(Unsupported(own, "Taken"), Unsupported(own, "Taken"));
+        Assert.IsNull(Unsupported(own, "Taken", library), Unsupported(own, "Taken", library));
         Assert.AreEqual(true, RunMethod(own, "Taken", WithTie(library)));
     }
 
@@ -621,7 +621,7 @@ public sealed class ProgramExtractorTests
         var image = TestAssemblies.Compile("Extract", $"public static class T {{ public static int M(Low a) => {call}; }} {types}", references: library);
         image = named is null ? image : Direct(image, "M", named);
 
-        Assert.IsNull(Unsupported(image, "M"), Unsupported(image, "M"));
+        Assert.IsNull(Unsupported(image, "M", library), Unsupported(image, "M", library));
         Assert.AreEqual(1, RunMethod(image, "M", library));
     }
 
@@ -659,10 +659,10 @@ public sealed class ProgramExtractorTests
         var forwarding = TestAssemblies.Compile("Lib", "[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Its.O))]", references: TestAssemblies.Compile("Extract", "namespace Its { public class O { } }"));
         var image = Image("O", library);
 
-        Assert.AreEqual("A method overrides A::K, or has only the same name: its signature names a type of the same name from another assembly; that is outside the profile.", Unsupported(image, "M"));
+        Assert.AreEqual("A method overrides A::K, or has only the same name: its signature names a type of the same name from another assembly; that is outside the profile.", Unsupported(image, "M", library));
         Assert.AreEqual(1, RunMethod(image, "M", library));
         Assert.AreEqual(2, RunMethod(image, "M", forwarding));
-        Assert.IsNull(Unsupported(Image("P", library), "M"), "Neighbouring case: a type with another name.");
+        Assert.IsNull(Unsupported(Image("P", library), "M", library), "Neighbouring case: a type with another name.");
     }
 
     /// <summary>The same with a base class. The objects of Middle share a part of their table with those of Last, if that is derived from it.</summary>
@@ -679,7 +679,7 @@ public sealed class ProgramExtractorTests
             extern alias Lib; {{string.Format(System.Globalization.CultureInfo.InvariantCulture, types, name)}}
             namespace Its { public class Base { public virtual object Name(int x) => null; } public class Middle : Base { public override string Name(int x) => ""; } public class Other : Base { public override string Name(int x) => ""; } }
             public static class T { public static bool M() => {{call}} == null; }
-            """, references: library), "M");
+            """, references: library), "M", library);
 
         Assert.AreEqual(refused, Of("Middle"));
         Assert.IsNull(Of("Other"), Of("Other"));
@@ -691,7 +691,7 @@ public sealed class ProgramExtractorTests
         // The row in Low names Name of a class Its.Text. One stands in the line, and the library has the other one, which the row means unless it forwards the type.
         var library = TestAssemblies.Compile("Lib", "namespace Its { public class Text { public virtual object Name() => \"\"; } public class Other { public virtual object Name() => \"\"; } }");
         string? Of(string named) => Unsupported(TestAssemblies.Compile("Extract", $"extern alias Lib; namespace Its {{ public class Text : Lib::Its.{named} {{ public virtual int Size() => 1; }} }} public sealed class Low : Its.Text {{ public override string Name() => null; }} public static class T {{ public static int M(Low a) => a.Size(); }}",
-            references: library), "M");
+            references: library), "M", library);
 
         Assert.AreEqual("Low overrides Name explicitly through a reference to a class that has the name of one of the assembly; that is outside the profile.", Of("Text"));
         Assert.IsNull(Of("Other"), Of("Other"));
@@ -705,8 +705,8 @@ public sealed class ProgramExtractorTests
         var image = Direct(TestAssemblies.Compile("Extract", "public interface I { int Go(); } public class Few : Up { public override int Size() => 1; } public sealed class Low : Few, I { int I.Go() => 2; } "
             + "public class Far { public virtual int Go() => 3; } public static class T { public static int M(Low a) => a.Size(); }", references: library), "M", "Few::Size");
 
-        Assert.IsNull(Unsupported(image, "M"), Unsupported(image, "M"));
-        StringAssert.StartsWith(Unsupported(TestAssemblies.WithOverride(image, "Low", MetadataTokens.EntityHandle(Token(image, "Far", "Go"))), "M"), "Few::Size can be replaced by an explicit override in Low: ");
+        Assert.IsNull(Unsupported(image, "M", library), Unsupported(image, "M", library));
+        StringAssert.StartsWith(Unsupported(TestAssemblies.WithOverride(image, "Low", MetadataTokens.EntityHandle(Token(image, "Far", "Go"))), "M", library), "Few::Size can be replaced by an explicit override in Low: ");
     }
 
     /// <summary>A reference to a class of another assembly stands for its name and signature, unless it goes to an interface of the class.</summary>
@@ -1602,7 +1602,7 @@ public sealed class ProgramExtractorTests
 
     /// <summary>What stands next to it and stays outside, with the reason SEL1101 names.</summary>
     [TestMethod]
-    [DataRow("public static string M(string a, char c) => a + c;", "uses the address of a variable or a field", DisplayName = "a character")]
+    [DataRow("public static string M(string a, char c) => a + c;", "uses System.ReadOnlySpan`1::.ctor, but its type is a struct in .NET", DisplayName = "a character")]
     [DataRow("public static string M(int n) => $\"{n}\";", "uses a generic method outside the profile", DisplayName = "a number in a hole")]
     [DataRow("public static string M(string s) => $\"{s,5}\";", "uses a generic method outside the profile", DisplayName = "an alignment")]
     [DataRow("public static string M(string a, string b) => string.Join(\"-\", a, b);", "is outside the profile", DisplayName = "string.Join")]
@@ -2297,7 +2297,12 @@ public sealed class ProgramExtractorTests
             """, references: lib);
     }
 
-    private static string? Unsupported(byte[] image, string method) => ProgramExtractor.Extract(image, Token(image, "T", method), [], texts: IrText.Number).Unsupported;
+    /// <param name="libraries">What lies next to the DLL.</param>
+    private static string? Unsupported(byte[] image, string method, params byte[][] libraries)
+    {
+        using var directory = TestAssemblies.Beside(libraries);
+        return ProgramExtractor.Extract(image, Token(image, "T", method), [], texts: IrText.Number, beside: directory.Path).Unsupported;
+    }
 
     private static int Field(byte[] image, string type, string field)
     {
@@ -2325,7 +2330,8 @@ public sealed class ProgramExtractorTests
     {
         var library = TestAssemblies.Compile("Lib", "namespace Lib { public class Base { } public interface IBase { } public struct Bad { public int V; } public enum Tone { Low, High } }");
         var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public static class T {{ public static int M(int a) => O.F; }} public class O {{ public static readonly int F = 5; {field} }}", references: library);
-        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], new Dictionary<string, ProgramKind> { ["Lib.Tone"] = ProgramKind.Int32 }).Unsupported;
+        using var directory = TestAssemblies.Beside(library);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], new Dictionary<string, ProgramKind> { ["Lib.Tone"] = ProgramKind.Int32 }, beside: directory.Path).Unsupported;
         Assert.AreEqual(accepted, unsupported is null, unsupported);
     }
 
@@ -2709,13 +2715,16 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "a type that may not load");
     }
 
-    /// <summary>Of a type of a library only the name is known here. That it loads is an assumption (A28).</summary>
+    /// <summary>A type of a library has to be in its DLL. That the runtime loads it then is an assumption (A28).</summary>
     [TestMethod]
-    public void TypeOfALibraryInAMethodIsAssumedToLoad()
+    public void TypeOfALibraryInAMethodHasToBeInTheLibrary()
     {
-        var library = TestAssemblies.Compile("Lib", "namespace Lib { public class Base { } public struct Value { public int V; } }");
+        const string source = "namespace Lib { public class Base { } public struct Value { public int V; } }";
+        var library = TestAssemblies.Compile("Lib", source);
         var image = TestAssemblies.Compile("App", "public class H { public Lib.Value V; public Lib.Base B; public int N; } public static class T { public static int M(int a, Lib.Base b) => new H().N; }", references: library);
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Assert.IsNull(Unsupported(image, "M", library));
+        Assert.AreEqual("T::M needs Lib.Base, which Lib.dll does not have; that is outside the profile.", Unsupported(image, "M", TestAssemblies.Compile("Lib", source.Replace("public class Base { }", "", StringComparison.Ordinal))));
+        Assert.AreEqual("T::M needs Lib.Base, but Lib.dll is neither next to the DLL nor part of .NET; that is outside the profile.", Unsupported(image, "M"));
     }
 
     /* Protected regions (ADR-26) */
@@ -3128,7 +3137,12 @@ public sealed class ProgramExtractorTests
         return TestAssemblies.WithToken(image, Token(image, "T", "M"), op, _ => operand);
     }
 
-    private static string? Reason(byte[] image) => ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+    /// <param name="libraries">What lies next to the DLL.</param>
+    private static string? Reason(byte[] image, params byte[][] libraries)
+    {
+        using var directory = TestAssemblies.Beside(libraries);
+        return ProgramExtractor.Extract(image, Token(image, "T", "M"), [], beside: directory.Path).Unsupported;
+    }
 
     /// <summary>It writes as many zeros as its type is long. Of an <c>int?</c> that a <c>byte?</c> clears the value stays, and a rule that says 0 was proven.</summary>
     [TestMethod]
@@ -3505,7 +3519,7 @@ public sealed class ProgramExtractorTests
             string? Asking(string how)
             {
                 var image = Compile($"static bool Of(Row[] a) => Enumerable.SequenceEqual(a, a, null); public static bool {method}".Replace(".Asked()", how, StringComparison.Ordinal), types.Replace(".Asked()", how, StringComparison.Ordinal), optimization, Library);
-                return ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number).Unsupported;
+                return Unsupported(image, "M", Library);
             }
 
             Assert.IsNull(Asking(" == null"), optimization.ToString());
@@ -3523,7 +3537,7 @@ public sealed class ProgramExtractorTests
     [DataRow("M(Row[] a, Half w) { Func<Half, bool> f = TakesOpen; return f(w) && OfRows(a, null); }", false, DisplayName = "one for a derived class")]
     public void ADelegateOfAnUnknownTypeIsNotCalled(string method, bool refused)
     {
-        var reason = Reason(Compile($"{EntryMembers} static ArgumentException Fail() => null; static LibraryFault Late() => null; static bool TakesOpen(Open x) => x == null; public static bool {method}", Entries + " public class Wide<TItem> : Open { }", references: Library));
+        var reason = Reason(Compile($"{EntryMembers} static ArgumentException Fail() => null; static LibraryFault Late() => null; static bool TakesOpen(Open x) => x == null; public static bool {method}", Entries + " public class Wide<TItem> : Open { }", references: Library), Library);
         Assert.AreEqual(refused, reason?.StartsWith("The method T::M uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset ", StringComparison.Ordinal) ?? false, reason);
     }
 
@@ -3687,7 +3701,7 @@ public sealed class ProgramExtractorTests
     [DataRow("M(LinkedList<Row> a, Pair<Row> b) => Enumerable.SequenceEqual(b, a, null);", 3, DisplayName = "one of the two")]
     [DataRow("M(LibraryFault[] a, Exception[] b) => Enumerable.SequenceEqual(a, b, null);", 3, DisplayName = "classes of another assembly")]
     public void SequenceEqualOnATypeThatIsNotKnownIsRefused(string method, int offset)
-        => Assert.AreEqual($"The method T::M {OtherType(offset)}", Reason(Compile($"public static bool {method}", Entries, references: Library)));
+        => Assert.AreEqual($"The method T::M {OtherType(offset)}", Reason(Compile($"public static bool {method}", Entries, references: Library), Library));
 
     /* The class of an object (issue 280) */
 
@@ -3810,7 +3824,7 @@ public sealed class ProgramExtractorTests
     public void AnObjectOfAnUnknownTypeIsNotAskedForItsClass(string method, string asks, int offset)
     {
         var image = Compile($"{ShapeMembers} public static int {method}", Shapes, references: Library);
-        Assert.AreEqual($"The method T::{asks} {OtherType(offset)}", Reason(image));
+        Assert.AreEqual($"The method T::{asks} {OtherType(offset)}", Reason(image, Library));
         Assert.IsNull(Reason(Compile($"{ShapeMembers} public static int {method.Replace("LibraryFault", "TimeoutException", StringComparison.Ordinal).Replace("LibraryHandle s", "Pen s", StringComparison.Ordinal)}", Shapes)));
     }
 
@@ -3867,12 +3881,17 @@ public sealed class ProgramExtractorTests
         var compiled = ProgramExtractor.Extract(image, token, []);
         Assert.IsNull(compiled.Unsupported);
         Assert.IsNotNull(compiled.Image);
-        foreach (var changed in new[] { TestAssemblies.WithReference(image, Core, version: "99.0.0.0"), TestAssemblies.WithReference(image, Core, version: "9.0.0.0"), TestAssemblies.WithReference(image, Core, key: "7CEC85D7BEA7798F") })
+        foreach (var changed in new[] { TestAssemblies.WithReference(image, Core, version: "9.0.0.0"), TestAssemblies.WithReference(image, Core, key: "7CEC85D7BEA7798F") })
         {
             var extraction = ProgramExtractor.Extract(changed, token, []);
             Assert.IsNull(extraction.Image);
             StringAssert.Contains(extraction.Unsupported, reason);
         }
+
+        // There is no such version, so the runtime finds neither the type nor its member.
+        var later = ProgramExtractor.Extract(TestAssemblies.WithReference(image, Core, version: "99.0.0.0"), token, []);
+        Assert.IsNull(later.Image);
+        Assert.IsTrue(later.Unsupported!.Contains(reason, StringComparison.Ordinal) || later.Unsupported.Contains(", but System.Private.CoreLib has the version 11.0.0.0 in .NET and not 99.0.0.0", StringComparison.Ordinal), later.Unsupported);
     }
 
     /// <summary>Such an exception may be thrown, but it is none a rule can name: the model follows it as <c>other</c>.</summary>
@@ -3884,7 +3903,7 @@ public sealed class ProgramExtractorTests
         ProgramExternal Thrown(byte[] dll) => ProgramExtractor.Extract(dll, token, []).Image!.Externals.Single();
 
         Assert.AreEqual((ExternalKind.Exception, "overflow"), (Thrown(image).Kind, Thrown(image).Exception));
-        foreach (var changed in new[] { TestAssemblies.WithReference(image, Core, version: "99.0.0.0"), TestAssemblies.WithReference(image, Core, key: "7CEC85D7BEA7798F") })
+        foreach (var changed in new[] { TestAssemblies.WithReference(image, Core, version: "9.0.0.0"), TestAssemblies.WithReference(image, Core, key: "7CEC85D7BEA7798F") })
         {
             Assert.AreEqual((ExternalKind.Opaque, null), (Thrown(changed).Kind, Thrown(changed).Exception));
         }
