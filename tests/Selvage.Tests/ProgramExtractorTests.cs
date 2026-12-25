@@ -380,6 +380,416 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "A::K is overridden explicitly in B");
     }
 
+    /// <summary>The interfaces only make the compiler write a row of the table MethodImpl; the test then lets the row name another method.</summary>
+    private const string Chain = """
+        using System; public interface I { int Go(); } public class Top { public virtual int K() => 0; }
+        public class First { public virtual int K() => 1; public virtual int Z() => 5; } public class Second : First { public new virtual int K() => 2; }
+        public class Third : Second, I { public virtual int Go() => 7; int I.Go() => 3; }
+        public class Own : I { public virtual int K() => 1; public virtual int Go() => 7; int I.Go() => 3; } public class Under : Own { public int Call() => base.K(); public Func<int> Made() => base.K; }
+        public class Same : Top, I { public override int K() => 1; public virtual int Go() => 7; int I.Go() => 3; } public class Low : Same { public int Call() => base.K(); }
+        public abstract class Open : I { public abstract int K(); public virtual int Go() => 7; int I.Go() => 3; } public class Filled : Open { public override int K() => 1; }
+        """;
+
+    /// <summary>A row in the table MethodImpl can replace a method below a new slot and in its own class. The last number is what the runtime returns then; it was 1 before.</summary>
+    [TestMethod]
+    [DataRow("((First)new Third()).K()", "Third", "First::K", "First::K is overridden explicitly in Third", DisplayName = "below a new slot")]
+    [DataRow("new Own().K()", "Own", "Own::K", "Own::K is overridden explicitly in Own", DisplayName = "in the class of the slot")]
+    [DataRow("new Under().K()", "Own", "Own::K", "Own::K is overridden explicitly in Own", DisplayName = "in the class of the slot, on an object of a derived one")]
+    [DataRow("new Own().K()", "Own", "Own::K", "Own::K is overridden explicitly in Own", 3, true, DisplayName = "in a sealed class, for which nothing is looked up")]
+    [DataRow("new Under().Call()", "Own", "Own::K", "Own::K is overridden explicitly in Own", DisplayName = "call instead of callvirt")]
+    [DataRow("new Under().Made()()", "Own", "Own::K", "Own::K is overridden explicitly in Own", DisplayName = "ldftn")]
+    [DataRow("new Low().Call()", "Same", "Top::K", "Same::K is overridden explicitly in Same", DisplayName = "the row names the method the called one overrides")]
+    [DataRow("((Open)new Filled()).K()", "Open", "Open::K", "Open::K is overridden explicitly in Open", 1, DisplayName = "abstract; the derived class takes the place back")]
+    public void ExplicitOverrideThatChangesTheTargetIsRefused(string call, string type, string replaced, string message, int runs = 3, bool isSealed = false)
+    {
+        var image = Compile($"public static int M() => {call};", Chain);
+        image = isSealed ? TestAssemblies.WithTypeFlag(image, type, TypeAttributes.Sealed) : image;
+        var before = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        var (at, method) = (replaced.Split("::")[0], replaced.Split("::")[1]);
+        var changed = TestAssemblies.WithOverride(image, type, MetadataTokens.EntityHandle(Token(image, at, method)));
+
+        Assert.IsNull(before.Unsupported, before.Unsupported);
+        Assert.AreEqual(1, Run(image));
+        Assert.AreEqual($"{message}; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "M"), []).Unsupported);
+        Assert.AreEqual(runs, Run(changed));
+    }
+
+    [TestMethod]
+    public void ExplicitOverrideOfAnotherMethodLeavesTheTarget()
+    {
+        // The chain without the row, and with one for the other slot of the name or for another method.
+        foreach (var replaced in new[] { null, "Second::K", "First::Z" })
+        {
+            var image = Compile("public static int M() { First a = new Third(); return a.K(); }", Chain);
+            image = replaced is null ? image : TestAssemblies.WithOverride(image, "Third", MetadataTokens.EntityHandle(Token(image, replaced.Split("::")[0], replaced.Split("::")[1])));
+            var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+
+            Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+            Assert.AreEqual("First::K", extraction.Image!.Methods.Single(m => m.Token == extraction.Image.Overrides.Single().Target).Name);
+            Assert.AreEqual(1, Run(image), replaced);
+        }
+    }
+
+    [TestMethod]
+    public void OverrideWithAnotherResultTypeCountsOnlyWhereItCanChangeTheTarget()
+    {
+        // C# writes a row for K of Third and Fifth. The one in Third names Second::K, so First::K stays; and Third::K is the method itself.
+        const string types = """
+            public class First { public virtual First K() => null; } public class Second : First { public new virtual First K() => this; }
+            public class Third : Second { public override Third K() => this; } public class Fourth : Third { public new virtual Third K() => null; } public sealed class Fifth : Fourth { public override Fifth K() => null; }
+            """;
+        var image = Compile("public static bool M() => ((First)new Third()).K() == null; public static bool N() => new Third().K() == null; public static bool O() => ((Third)new Fifth()).K() == null; public static bool P() => new Fifth().K() == null;", types);
+        foreach (var (method, target, isNull) in new[] { ("M", "First::K", true), ("N", "Third::K", false), ("O", "Third::K", false), ("P", null, true) })
+        {
+            var extraction = ProgramExtractor.Extract(image, Token(image, "T", method), []);
+            Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+            Assert.AreEqual(target, extraction.Image!.Overrides.Count == 0 ? null : extraction.Image.Methods.Single(m => m.Token == extraction.Image.Overrides.Single().Target).Name);
+            Assert.AreEqual(isNull, RunMethod(image, method));
+        }
+
+        // Another method in the place of First::K changes First::K alone.
+        var changed = TestAssemblies.WithOverride(image, "Third", MetadataTokens.EntityHandle(Token(image, "First", "K")));
+        Assert.AreEqual("First::K is overridden explicitly in Third; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "M"), []).Unsupported);
+        Assert.AreEqual(false, RunMethod(changed, "M"));
+
+        // Third::K stands in the place of Second::K as well. What Fifth puts there, the runtime also runs for Third::K, although no row names it.
+        changed = TestAssemblies.WithOverride(image, "Fifth", MetadataTokens.EntityHandle(Token(image, "Second", "K")));
+        Assert.AreEqual("Third::K is overridden explicitly in Fifth; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "O"), []).Unsupported);
+        Assert.AreEqual(true, RunMethod(changed, "O"));
+    }
+
+    [TestMethod]
+    public void PlaceThatAnotherClassTookBeforeIsRefused()
+    {
+        // Own::K and Later::Z both go into the place of Root::K, one after the other. After the second row the runtime has run either of them for Later::Z.
+        const string types = """
+            public interface I { int Go(); } public interface J { int Went(); } public class Root { public virtual int K() => 1; }
+            public class Early : Root, I { public virtual int Go() => 7; int I.Go() => 3; } public class Later : Early, J { public virtual int Z() => 5; public virtual int Went() => 7; int J.Went() => 4; }
+            """;
+        var image = Compile("public static int M() => new Later().Z(); public static int N() => new Later().Go();", types);
+        var root = MetadataTokens.EntityHandle(Token(image, "Root", "K"));
+        var changed = TestAssemblies.WithOverride(TestAssemblies.WithOverride(image, "Early", root), "Later", root, MetadataTokens.EntityHandle(Token(image, "Later", "Z")));
+
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Assert.AreEqual("Later::Z is overridden explicitly in Early; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "M"), []).Unsupported);
+        Assert.IsNull(ProgramExtractor.Extract(changed, Token(changed, "T", "N"), []).Unsupported);
+    }
+
+    [TestMethod]
+    public void OverrideByNameInATiedPlaceIsRefused()
+    {
+        // Base::Z also goes into the place of Base::K. When Low overrides K and has a row for it, the runtime puts Low::K into the place of Z as well.
+        // It writes that into a part of the table that Low shares with Middle, whose objects then run Low::K too once Low is loaded. Seen on .NET 11.0.1, where both methods
+        // return 6; that is not asserted, because another version can do it otherwise.
+        const string types = """
+            public interface I { int Go(); } public interface J { int Went(); }
+            public class Base : I { public virtual int K() => 2; public virtual int F() => 7; public virtual int G() => 7; public virtual int H() => 7;
+                [System.Runtime.CompilerServices.PreserveBaseOverrides] public virtual int Z() => 3; public virtual int Go() => 7; int I.Go() => 7;
+                public virtual int P() => 7; public virtual int Q() => 7; public virtual int R() => 7; public virtual int S() => 7; public virtual int T() => 7;
+            }
+            public class Middle : Base { public override int Z() => 5; }
+            public class Low : Middle, J { public override int K() => 6; public virtual int Went() => 7; int J.Went() => 7; }
+            """;
+        var image = Compile("public static int M() => new Low().Z(); public static int N() { Base a = new Low(); a = new Middle(); return Z(a); } static int Z(Base a) => a.Z(); public static int O() => new Middle().F();", types);
+        var changed = TestAssemblies.WithOverride(image, "Base", MetadataTokens.EntityHandle(Token(image, "Base", "K")), MetadataTokens.EntityHandle(Token(image, "Base", "Z")));
+        foreach (var method in new[] { "M", "N" })
+        {
+            Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", method), []).Unsupported);
+            Assert.AreEqual(5, RunMethod(image, method));
+        }
+
+        changed = TestAssemblies.WithOverride(changed, "Low", MetadataTokens.EntityHandle(Token(image, "Base", "G")), MetadataTokens.EntityHandle(Token(image, "Low", "K")));
+        foreach (var method in new[] { "M", "N" })
+        {
+            Assert.AreEqual("Base::Z is overridden explicitly in Low; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", method), []).Unsupported);
+        }
+
+        Assert.IsNull(ProgramExtractor.Extract(changed, Token(changed, "T", "O"), []).Unsupported);
+        Assert.AreEqual(7, RunMethod(changed, "O"));
+    }
+
+    /// <summary>
+    /// A::X stands in the place of K as well, because G::X does by a row and A overrides G::X. What B puts there with a row, the runtime also puts into the place of X (seen on .NET 11.0.1).
+    /// G is generic, or in another assembly, where its rows are not read. The interfaces only make the compiler write the rows.
+    /// </summary>
+    private const string Tied = "public interface I { int Go(); } public class Z { public virtual int K() => 8; public virtual string N() => null; } "
+        + "public class G<P> : Z, I { public virtual int X() => 7; public virtual int Go() => 0; int I.Go() => 0; }";
+
+    private const string TiedBelow = """
+        public interface J { int Went(); } public class A : G<int> { public virtual int M() => 0; public override int X() => 1; public override string N() => null; public virtual int Free() => 1; public virtual int Went() => 0; }
+        public sealed class B : A, J { [System.Runtime.CompilerServices.PreserveBaseOverrides] public override int K() => 2; int J.Went() => 0; }
+        public class Own : A, J { [System.Runtime.CompilerServices.PreserveBaseOverrides] public override int K() => 2; public override int X() => 1; int J.Went() => 0; } public sealed class C : Own { }
+        public static class T { public static int M(B b) => b.X(); public static int Free(B b) => b.Free(); public static bool Text(B b) => b.N() == null; public static bool Taken(C c) => c.X() == 1; }
+        """;
+
+    private static byte[] WithTie(byte[] image) => TestAssemblies.WithOverride(image, "G`1", MetadataTokens.EntityHandle(Token(image, "Z", "K")), MetadataTokens.EntityHandle(Token(image, "G`1", "X")));
+
+    /// <summary>C# calls the method that started the place, which is another one here than what the class of the assembly has there. The image then names the latter. No two
+    /// methods may look the same, because the compiler writes such a body only once.</summary>
+    private static byte[] Direct(byte[] image, string method, string called)
+        => TestAssemblies.WithInstruction(image, Token(image, "T", method), ILOpCode.Callvirt, ILOpCode.Callvirt, Token(image, called.Split("::")[0], called.Split("::")[1]));
+
+    private static byte[] CallsOfTied(byte[] image) => Direct(Direct(Direct(image, "M", "A::X"), "Text", "A::N"), "Taken", "Own::X");
+
+    /// <summary>The method K gets a row for a method of its own line that nothing else needs.</summary>
+    private static byte[] WithRow(byte[] image, string type) => TestAssemblies.WithOverride(image, type, MetadataTokens.EntityHandle(Token(image, "A", "M")), MetadataTokens.EntityHandle(Token(image, type, "K")));
+
+    [TestMethod]
+    public void PlaceThatAGenericBaseClassTiesIsRefused()
+    {
+        var image = CallsOfTied(TestAssemblies.Compile("Extract", Tied + TiedBelow));
+        Assert.IsNull(Unsupported(image, "M"), Unsupported(image, "M"));
+        Assert.AreEqual(1, RunMethod(image, "M"));
+
+        image = WithRow(WithTie(image), "B");
+        Assert.AreEqual("A::X is overridden explicitly in B; that is outside the profile.", Unsupported(image, "M"));
+        Assert.AreEqual(2, RunMethod(image, "M"));
+        // A place of its own, and one with another result.
+        foreach (var (method, result) in new (string, object)[] { ("Free", 1), ("Text", true) })
+        {
+            Assert.IsNull(Unsupported(image, method), method);
+            Assert.AreEqual(result, RunMethod(image, method));
+        }
+    }
+
+    [TestMethod]
+    public void PlaceThatABaseClassOfAnotherAssemblyCanTieIsRefused()
+    {
+        var library = TestAssemblies.Compile("Lib", Tied);
+        var before = CallsOfTied(TestAssemblies.Compile("Extract", TiedBelow, references: library));
+        // An override by name carries nothing over.
+        Assert.IsNull(Unsupported(before, "M"), Unsupported(before, "M"));
+        Assert.AreEqual(1, RunMethod(before, "M", WithTie(library)));
+
+        // With a row for an interface neither, also if that has the same method.
+        var ofInterface = TestAssemblies.WithOverride(before, "B", MetadataTokens.EntityHandle(Token(before, "J", "Went")), MetadataTokens.EntityHandle(Token(before, "B", "K")));
+        Assert.IsNull(Unsupported(ofInterface, "M"), Unsupported(ofInterface, "M"));
+        Assert.AreEqual(1, RunMethod(ofInterface, "M", WithTie(library)));
+
+        var image = WithRow(before, "B");
+        Assert.AreEqual("A::X can be replaced by an explicit override in B: a base class of another assembly can tie the two methods, and its own overrides are not known here; that is outside the profile.",
+            Unsupported(image, "M"));
+        Assert.AreEqual(2, RunMethod(image, "M", WithTie(library)));
+        foreach (var (method, result) in new (string, object)[] { ("Free", 1), ("Text", true) })
+        {
+            Assert.IsNull(Unsupported(image, method), method);
+            Assert.AreEqual(result, RunMethod(image, method, WithTie(library)));
+        }
+
+        // The class with the row overrides X itself.
+        var own = WithRow(before, "Own");
+        Assert.IsNull(Unsupported(own, "Taken"), Unsupported(own, "Taken"));
+        Assert.AreEqual(true, RunMethod(own, "Taken", WithTie(library)));
+    }
+
+    [TestMethod]
+    public void TiedPlaceCountsBelowAGenericClass()
+    {
+        // As in OverrideByNameInATiedPlaceIsRefused, but Last is only derived from Middle through a generic class. Its row changes the table of Middle once Last is loaded.
+        const string types = """
+            public interface I { int Go(); } public interface J { int Went(); }
+            public class Base : I { public virtual int K() => 2; public virtual int F() => 7; public virtual int G() => 7; public virtual int H() => 7;
+                [System.Runtime.CompilerServices.PreserveBaseOverrides] public virtual int Z() => 3; public virtual int Go() => 7; int I.Go() => 7;
+                public virtual int P() => 7; public virtual int Q() => 7; public virtual int R() => 7; public virtual int S() => 7; public virtual int T() => 7;
+            }
+            public class Middle : Base { public override int Z() => 5; } public class Low<P> : Middle { }
+            public class Last : Low<int>, J { public override int K() => 6; public virtual int Went() => 7; int J.Went() => 7; }
+            """;
+        var image = Compile("public static int M() => new Middle().Z(); public static int O() => new Middle().F();", types);
+        Assert.IsNull(Unsupported(image, "M"), Unsupported(image, "M"));
+
+        image = TestAssemblies.WithOverride(image, "Base", MetadataTokens.EntityHandle(Token(image, "Base", "K")), MetadataTokens.EntityHandle(Token(image, "Base", "Z")));
+        image = TestAssemblies.WithOverride(image, "Last", MetadataTokens.EntityHandle(Token(image, "Base", "G")), MetadataTokens.EntityHandle(Token(image, "Last", "K")));
+        Assert.AreEqual("Base::Z is overridden explicitly in Last; that is outside the profile.", Unsupported(image, "M"));
+        Assert.IsNull(Unsupported(image, "O"), Unsupported(image, "O"));
+    }
+
+    /// <summary>What C# compiles without a change of the image, also where a row names a method of the same name.</summary>
+    [TestMethod]
+    [DataRow("a.Finalize(3)", null, "public class Ends { public virtual int Finalize(int x) => 1; ~Ends() { } } public sealed class Low : Ends { }", DisplayName = "a destructor next to another Finalize")]
+    [DataRow("a.Name(3)", null, "public class Few : Its.Text { public override string Name() => null; public virtual int Name(int x) => 1; } public sealed class Low : Few { }", DisplayName = "another result type next to an overload")]
+    [DataRow("a.Size()", "Few::Size", "public class Few : Its.Text { public override string Name() => null; public override int Size() => 1; } public sealed class Low : Few { }", DisplayName = "another result type next to an override by name")]
+    [DataRow("a.Size()", "Few::Size", "public class Few : Its.Text { public override int Size() => 1; } public sealed class Low : Few { public override string Name() => null; }", DisplayName = "another result type below it")]
+    [DataRow("a.Other() == null ? 1 : 0", "Few::Other", "public class Few : Its.Text { public override string Name() => null; public override object Other() => null; } public sealed class Low : Few { }", DisplayName = "both with an object as the result")]
+    [DataRow("a.Name() == null ? 1 : 0", null, "public class Few : Its.Text { public override object Name() => \"\"; } public sealed class Low : Few { public override string Name() => null; }", DisplayName = "the method with another result type itself")]
+    [DataRow("a.Value() == null ? 1 : 0", null, "public class Few : Its.Box<int> { public override string Value() => null; } public sealed class Low : Few { }", DisplayName = "a generic class of another assembly")]
+    [DataRow("a.Value() == null && a.Take(3) == null ? 1 : 0", null, "public class Own<P> { public virtual object Value() => \"\"; public virtual object Take(P a) => a; } public class Few : Own<int> { public override string Value() => null; public override string Take(int a) => null; } public sealed class Low : Few { }", DisplayName = "a generic class of the assembly")]
+    [DataRow("a.Size()", "Few::Size", "public interface I { int Go(); } public class Few : Its.Text { public override int Size() => 1; } public sealed class Low : Few, I { int I.Go() => 5; public override object Name() => null; }", DisplayName = "an interface")]
+    public void OrdinaryOverridesStayAccepted(string call, string? named, string types)
+    {
+        var library = TestAssemblies.Compile("Lib", "namespace Its { public class Text { public virtual object Name() => \"\"; public virtual object Other() => \"\"; public virtual int Size() => 9; } public class Box<P> { public virtual object Value() => \"\"; } }");
+        var image = TestAssemblies.Compile("Extract", $"public static class T {{ public static int M(Low a) => {call}; }} {types}", references: library);
+        image = named is null ? image : Direct(image, "M", named);
+
+        Assert.IsNull(Unsupported(image, "M"), Unsupported(image, "M"));
+        Assert.AreEqual(1, RunMethod(image, "M", library));
+    }
+
+    [TestMethod]
+    public void ExplicitOverrideThroughAGenericBaseClassCountsForTheMethodItNames()
+    {
+        // Few has another result type; its rows go to the methods of Own, whose parameter is written P there, and which First overrides.
+        const string types = """
+            public class Own<P> { public virtual object Value() => ""; public virtual object Take(P a) => ""; public virtual object Take(P a, int b) => ""; }
+            public class First : Own<int> { public override object Value() => ""; public override object Take(int a) => ""; public virtual bool Free(int a) => false; }
+            public sealed class Few : First { public override string Value() => null; public override string Take(int a) => null; }
+            """;
+        var image = Compile("public static bool V(Few a) => ((First)a).Value() == null; public static bool P(Few a) => ((First)a).Take(3) == null; public static bool F(Few a) => a.Free(3);", types);
+        image = Direct(Direct(image, "V", "First::Value"), "P", "First::Take");
+        foreach (var (method, refused) in new[] { ("V", "First::Value is overridden explicitly in Few; that is outside the profile."), ("P", "First::Take is overridden explicitly in Few; that is outside the profile."), ("F", null) })
+        {
+            Assert.AreEqual(refused, Unsupported(image, method));
+            Assert.AreEqual(refused is not null, RunMethod(image, method));
+        }
+    }
+
+    /// <summary>
+    /// A type in a signature that has the name of one of the assembly can be that one, if the library forwards it there today. The image is the same for both libraries, and only the
+    /// second one gives another result.
+    /// </summary>
+    [TestMethod]
+    public void OverrideWithATypeThatCanBeForwardedIsRefused()
+    {
+        static byte[] Image(string named, byte[] library) => TestAssemblies.Compile("Extract", $$"""
+            extern alias Lib; namespace Its { public class O { } }
+            public class Top { public virtual int K(Lib::Its.O a) => 0; public virtual int K(Lib::Its.P a) => 0; } public class A : Top { public virtual int K(Its.O a) => 1; } public class B : A { public override int K(Lib::Its.{{named}} a) => 2; }
+            public static class T { public static int M() { A a = new B(); return a.K((Its.O)null); } }
+            """, references: library);
+        var library = TestAssemblies.Compile("Lib", "namespace Its { public class O { } public class P { } }");
+        var forwarding = TestAssemblies.Compile("Lib", "[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Its.O))]", references: TestAssemblies.Compile("Extract", "namespace Its { public class O { } }"));
+        var image = Image("O", library);
+
+        Assert.AreEqual("A method overrides A::K, or has only the same name: its signature names a type of the same name from another assembly; that is outside the profile.", Unsupported(image, "M"));
+        Assert.AreEqual(1, RunMethod(image, "M", library));
+        Assert.AreEqual(2, RunMethod(image, "M", forwarding));
+        Assert.IsNull(Unsupported(Image("P", library), "M"), "Neighbouring case: a type with another name.");
+    }
+
+    /// <summary>The same with a base class. The objects of Middle share a part of their table with those of Last, if that is derived from it.</summary>
+    [TestMethod]
+    [DataRow("new Its.Middle().Name(3)", "public class Last : Lib::Its.{0} {{ public override string Name(int x) => null; }}", "Last derives from a class of the assembly through a reference to another assembly. "
+        + "Whether it overrides Its.Middle::Name explicitly is not known here; that is outside the profile.", DisplayName = "derived from it")]
+    [DataRow("new Its.Middle().Name(3)", "public class Last : Lib::Its.{0} {{ }} public class Lower : Last {{ public override string Name(int x) => null; }}", "Last derives from a class of the assembly through a reference to another assembly. "
+        + "Whether it overrides Its.Middle::Name explicitly is not known here; that is outside the profile.", DisplayName = "derived from one derived from it")]
+    [DataRow("new Last().Name(3)", "public class Last : Its.{0} {{ public override string Name(int x) => \"\"; public virtual object Name(int x, int y) => null; }}", null, DisplayName = "derived from it directly")]
+    public void ClassThatCanBeDerivedFromOneOfTheAssemblyIsRefused(string call, string types, string? refused)
+    {
+        var library = TestAssemblies.Compile("Lib", "namespace Its { public class Middle { public virtual object Name(int x) => null; } public class Other { public virtual object Name(int x) => null; } }");
+        string? Of(string name) => Unsupported(TestAssemblies.Compile("Extract", $$"""
+            extern alias Lib; {{string.Format(System.Globalization.CultureInfo.InvariantCulture, types, name)}}
+            namespace Its { public class Base { public virtual object Name(int x) => null; } public class Middle : Base { public override string Name(int x) => ""; } public class Other : Base { public override string Name(int x) => ""; } }
+            public static class T { public static bool M() => {{call}} == null; }
+            """, references: library), "M");
+
+        Assert.AreEqual(refused, Of("Middle"));
+        Assert.IsNull(Of("Other"), Of("Other"));
+    }
+
+    [TestMethod]
+    public void ExplicitOverrideThroughTheNameOfAClassOfTheAssemblyIsRefused()
+    {
+        // The row in Low names Name of a class Its.Text. One stands in the line, and the library has the other one, which the row means unless it forwards the type.
+        var library = TestAssemblies.Compile("Lib", "namespace Its { public class Text { public virtual object Name() => \"\"; } public class Other { public virtual object Name() => \"\"; } }");
+        string? Of(string named) => Unsupported(TestAssemblies.Compile("Extract", $"extern alias Lib; namespace Its {{ public class Text : Lib::Its.{named} {{ public virtual int Size() => 1; }} }} public sealed class Low : Its.Text {{ public override string Name() => null; }} public static class T {{ public static int M(Low a) => a.Size(); }}",
+            references: library), "M");
+
+        Assert.AreEqual("Low overrides Name explicitly through a reference to a class that has the name of one of the assembly; that is outside the profile.", Of("Text"));
+        Assert.IsNull(Of("Other"), Of("Other"));
+    }
+
+    [TestMethod]
+    public void ExplicitOverrideOfAMethodFromElsewhereCountsAsOneOfTheBaseClass()
+    {
+        // The row in Low names a method of a class that is not above it. That is no valid code, but a reference to another assembly could lead there.
+        var library = TestAssemblies.Compile("Lib", "public class Up { public virtual int Size() => 9; }");
+        var image = Direct(TestAssemblies.Compile("Extract", "public interface I { int Go(); } public class Few : Up { public override int Size() => 1; } public sealed class Low : Few, I { int I.Go() => 2; } "
+            + "public class Far { public virtual int Go() => 3; } public static class T { public static int M(Low a) => a.Size(); }", references: library), "M", "Few::Size");
+
+        Assert.IsNull(Unsupported(image, "M"), Unsupported(image, "M"));
+        StringAssert.StartsWith(Unsupported(TestAssemblies.WithOverride(image, "Low", MetadataTokens.EntityHandle(Token(image, "Far", "Go"))), "M"), "Few::Size can be replaced by an explicit override in Low: ");
+    }
+
+    /// <summary>A reference to a class of another assembly stands for its name and signature, unless it goes to an interface of the class.</summary>
+    [TestMethod]
+    public void ReferenceInAnExplicitOverrideCountsByItsName()
+    {
+        const string types = """
+            using System; public interface I { string Go(); } public interface J { string Went(); } public class Text : I { public override string ToString() => null; public virtual string Go() => null; string I.Go() => ""; }
+            public class Words : Text { public bool Call() => base.ToString() == null; }
+            public class Many<T> : I { public virtual string Name() => "a"; public virtual string Go() => null; string I.Go() => ""; } public class Few : Many<int>, I { public override string Name() => null; public override string Go() => null; string I.Go() => ""; }
+            public class Fewer : Few { public bool Call() => base.Name() == null; }
+            public class New : Text, J { public new virtual string ToString() => null; public virtual string Went() => null; string J.Went() => ""; }
+            public class Sorted : IComparable { public virtual int CompareTo(object a) => 1; int IComparable.CompareTo(object a) => 2; ~Sorted() { } }
+            """;
+        var image = Compile("public static bool M() => new Words().Call(); public static string S(object a) => a.ToString(); public static int N() => new Sorted().CompareTo(null); public static bool G(Fewer a) => a.Call(); public static string H() => new New().ToString();", types);
+        var changed = TestAssemblies.WithOverride(image, "Text", Reference(image, "ToString"));
+
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Assert.AreEqual(true, RunMethod(image, "M"));
+        Assert.AreEqual("Text::ToString is overridden explicitly in Text; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "M"), []).Unsupported);
+        Assert.AreEqual(false, RunMethod(changed, "M"));
+        // New::ToString goes into the place of Object::ToString, which a class above has given to another method. The reference does not say that it is not New::ToString itself.
+        changed = TestAssemblies.WithOverride(changed, "New", Reference(image, "ToString"), MetadataTokens.EntityHandle(Token(image, "New", "ToString")));
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "H"), []).Unsupported);
+        Assert.AreEqual("New::ToString is overridden explicitly in Text; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "H"), []).Unsupported);
+        // The base class is generic; its method is not in the table of places.
+        changed = TestAssemblies.WithOverride(image, "Few", MetadataTokens.EntityHandle(Token(image, "Many`1", "Name")));
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "G"), []).Unsupported);
+        Assert.AreEqual("Few::Name is overridden explicitly in Few; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "G"), []).Unsupported);
+        var listed = ProgramExtractor.Extract(image, Token(image, "T", "N"), []);
+        Assert.IsNull(listed.Unsupported, listed.Unsupported);
+        Assert.AreEqual("Sorted::CompareTo", listed.Image!.Methods.Single(m => m.Token == listed.Image.Overrides.Single().Target).Name);
+        Assert.AreEqual(1, RunMethod(image, "N"));
+    }
+
+    [TestMethod]
+    [DataRow("Dispose", DisplayName = "through the method of the first class")]
+    [DataRow(null, DisplayName = "through the interface, which the class does not list")]
+    public void ExplicitOverrideOfDisposeBelowANewSlotIsRefused(string? method)
+    {
+        const string types = """
+            using System; public interface I { void Go(); } public class A : IDisposable { public int V; public virtual void Dispose() => V = 1; } public class B : A { public new virtual void Dispose() => V = 2; }
+            public class C : B, I { public virtual void Go() { } void I.Go() => V = 3; }
+            """;
+        var image = Compile("public static int M() { var c = new C(); using (c) { } return c.V; } public static int N() { var c = new C(); ((IDisposable)c).Dispose(); return c.V; }", types);
+        var changed = TestAssemblies.WithOverride(image, "C", method is null ? Reference(image, "Dispose") : MetadataTokens.EntityHandle(Token(image, "A", method)));
+
+        var before = ProgramExtractor.Extract(image, Token(image, "T", "N"), []);
+        Assert.IsNull(before.Unsupported, before.Unsupported);
+        Assert.AreEqual("A::Dispose", before.Image!.Methods.Single(m => m.Token == before.Image.Overrides.Single(o => o.Method >> 24 == 0x0A).Target).Name);
+        Assert.AreEqual(1, RunMethod(image, "N"));
+        Assert.AreEqual("A::Dispose is overridden explicitly in C; that is outside the profile.", ProgramExtractor.Extract(changed, Token(changed, "T", "N"), []).Unsupported);
+        Assert.AreEqual(3, RunMethod(changed, "N"));
+    }
+
+    private static EntityHandle Reference(byte[] image, string method)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        return md.MemberReferences.Single(m => md.StringComparer.Equals(md.GetMemberReference(m).Name, method));
+    }
+
+    private static int Run(byte[] image) => (int)RunMethod(image, "M")!;
+
+    private static object? RunMethod(byte[] image, string method, byte[]? library = null)
+    {
+        var context = new System.Runtime.Loader.AssemblyLoadContext("Overrides", isCollectible: true);
+        try
+        {
+            if (library is not null)
+            {
+                context.LoadFromStream(new MemoryStream(library));
+            }
+
+            return context.LoadFromStream(new MemoryStream(image)).GetType("T")!.GetMethod(method) is { } called
+                ? called.Invoke(null, [.. called.GetParameters().Select(p => Activator.CreateInstance(p.ParameterType))]) : throw new InvalidOperationException(method);
+        }
+        finally
+        {
+            context.Unload();
+        }
+    }
+
     [TestMethod]
     public void TextNamesTheTablesAndRefusesAnExtractionWithoutThem()
     {

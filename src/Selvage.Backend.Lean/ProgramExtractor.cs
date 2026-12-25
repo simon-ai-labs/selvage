@@ -235,6 +235,8 @@ public static partial class ProgramExtractor
                 throw new Refused($"{name} is generic, synchronized or has another special form; that is outside the profile.");
             }
 
+            // A row of its own class counts for every use, also for call, ldftn and a sealed class, for which Dispatch asks nothing.
+            RefuseReplaced(token, definition.GetDeclaringType());
             if (isAbstract)
             {
                 // Only a virtual call names it; what runs is an override.
@@ -1107,12 +1109,20 @@ public static partial class ProgramExtractor
                             Method(slot);
                         }
 
+                        // A row below can name the interface although its class does not list it again.
+                        foreach (var below in names.Take(at).Where(b => b.Type.GetMethodImplementations().Select(i => md.GetMethodImplementation(i).MethodDeclaration).Any(IsOfDisposable)))
+                        {
+                            throw new Refused($"{Name(slot)} is overridden explicitly in {kinds.NameOf((TypeDefinitionHandle)MetadataTokens.EntityHandle(below.Token))}; that is outside the profile.");
+                        }
+
                         return Override(type, slot);
                     }
                 }
             }
 
             throw new Refused($"{type.Name} is IDisposable, but its method Dispose was not found in the assembly.");
+
+            bool IsOfDisposable(EntityHandle method) => method.Kind == HandleKind.MemberReference && kinds.Parent(md.GetMemberReference((MemberReferenceHandle)method).Parent).Name == "System.IDisposable";
         }
 
         /// <summary>
@@ -1123,8 +1133,10 @@ public static partial class ProgramExtractor
         {
             var called = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(slot));
             var name = md.GetString(called.Name);
-            var signature = md.GetBlobBytes(called.Signature);
+            var signature = Signature(called, []);
             var target = slot;
+            // The loop ends at a new slot and does not look at the class of the slot; a row can stand there as well.
+            RefuseReplaced(slot, (TypeDefinitionHandle)MetadataTokens.EntityHandle(type.Token));
             foreach (var token in type.Bases.TakeWhile(b => b != methods[slot].Owner).Reverse())
             {
                 var definition = md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(token));
@@ -1134,7 +1146,8 @@ public static partial class ProgramExtractor
                 }
 
                 var same = definition.GetMethods().Select(h => (Handle: h, Method: md.GetMethodDefinition(h)))
-                    .Where(m => (m.Method.Attributes & MethodAttributes.Virtual) != 0 && md.StringComparer.Equals(m.Method.Name, name) && md.GetBlobBytes(m.Method.Signature).AsSpan().SequenceEqual(signature)).ToList();
+                    .Where(m => (m.Method.Attributes & MethodAttributes.Virtual) != 0 && md.StringComparer.Equals(m.Method.Name, name)
+                        && ((m.Method.Attributes & MethodAttributes.NewSlot) != 0 ? Signature(m.Method, []) == signature : IsSame(Signature(m.Method, []), signature, slot))).ToList();
                 if (same.Exists(m => (m.Method.Attributes & MethodAttributes.NewSlot) != 0))
                 {
                     break;
