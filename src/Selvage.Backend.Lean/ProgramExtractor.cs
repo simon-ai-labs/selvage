@@ -456,6 +456,11 @@ public static partial class ProgramExtractor
                     ProgramOp.Ldflda => md.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(at)).DecodeSignature(kinds, []),
                     _ => null,
                 };
+                if (held == ProgramBuilder.Kind)
+                {
+                    throw new Refused($"{method.Name} starts to build a text without the constructor (IL offset {init.Offset}), as default does; that is outside the profile.");
+                }
+
                 if (held is { } kind && kind != kinds.Cleared(Type(init, method.Name)))
                 {
                     throw new Refused($"{method.Name} clears a variable with an initobj for another type (IL offset {init.Offset}); that is outside the profile.");

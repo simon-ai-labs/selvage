@@ -930,6 +930,39 @@ public sealed class ObjectContractTests
         CollectionAssert.AreEquivalent(joined[0].Text!.All.Where(t => t is { IsLiteral: true, Text: not null }).Select(t => t.Text).Distinct().ToList(), IrText.In(rule).Distinct().ToList());
     }
 
+    /// <summary>
+    /// C# takes a builder of the project before the one of .NET, without a warning, and then the clause means what that one does. A short interpolation does not use it, and neither does the
+    /// compiler see one that another library keeps to itself.
+    /// </summary>
+    [TestMethod]
+    [DataRow("$\"{a}-{b}-{a}\"", "public", true, false, DisplayName = "built, with one of the project")]
+    [DataRow("a + ($\"{a}-{b}\" + $\"{a}-{b}\")", "internal", true, false, DisplayName = "a sum inside of another one")]
+    [DataRow("$\"{a}-{b}\"", "public", true, true, DisplayName = "joined at once")]
+    [DataRow("a + \"-\" + b + \"-\" + a", "public", true, true, DisplayName = "a sum of strings")]
+    [DataRow("$\"{a}-{b}-{a}\"", "public", false, false, DisplayName = "one of a library")]
+    [DataRow("$\"{a}-{b}-{a}\"", "internal", false, true, DisplayName = "one that a library keeps to itself")]
+    public void BuilderOfTheProjectIsNotReadAsTheOneOfDotNet(string text, string access, bool own, bool read)
+    {
+        var builder = "namespace System.Runtime.CompilerServices { " + access + " readonly struct DefaultInterpolatedStringHandler { public DefaultInterpolatedStringHandler(int a, int b) { } public void AppendLiteral(string s) { } public void AppendFormatted(string s) { } public string ToStringAndClear() => \"other\"; } }";
+        var source = "public static class T { [Selvage.Verify] public static bool M(string a, string b) { Selvage.Spec.Ensures((bool r) => r == (" + text + " == b)); return true; } } ";
+        var compilation = TestSources.Compile(own ? source + builder : source);
+        if (!own)
+        {
+            compilation = compilation.AddReferences(TestSources.Compile(builder).WithAssemblyName("Other").ToMetadataReference());
+        }
+
+        var result = ContractBinder.Bind(compilation);
+        Assert.HasCount(read ? 1 : 0, result.Rules);
+        if (!read)
+        {
+            var diagnostic = result.Diagnostics.Single();
+            Assert.AreEqual("SEL1001", diagnostic.Id);
+            StringAssert.Contains(diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), "DefaultInterpolatedStringHandler of its own");
+            var at = compilation.SyntaxTrees.Single().ToString().Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length);
+            Assert.AreEqual(text.StartsWith('a') ? "$\"{a}-{b}\" + $\"{a}-{b}\"" : text, at, "The text that is built, and nothing around it.");
+        }
+    }
+
     [TestMethod]
     [DataRow("a + null", DisplayName = "null")]
     [DataRow("a + \"\"", DisplayName = "the empty text")]

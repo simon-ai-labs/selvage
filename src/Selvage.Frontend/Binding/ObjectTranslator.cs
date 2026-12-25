@@ -486,6 +486,12 @@ namespace Selvage.Frontend.Binding
                     return Row(call.Arguments.OrderBy(a => a.Parameter!.Ordinal).Select(a => Join(a.Value)).ToList());
 
                 case IOperation _ when Pieces(op) is { } pieces:
+                    if (!IsBuiltByRuntime(op.SemanticModel!.Compilation))
+                    {
+                        Unsupported(op.Syntax, "an interpolated string for which the project has a DefaultInterpolatedStringHandler of its own");
+                        return null;
+                    }
+
                     return Row(pieces.Select(Piece).ToList());
 
                 case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null } _:
@@ -551,6 +557,19 @@ namespace Selvage.Frontend.Binding
             }
 
             static IOperation Written(IOperation hole) => hole is IConversionOperation { IsImplicit: true } conversion ? Written(conversion.Operand) : hole;
+        }
+
+        /// <summary>
+        /// Whether the compiler takes the builder of .NET. A type of the same name in the project comes first, without a warning, and can do anything; with one in another library it
+        /// is not said here which of them counts.
+        /// </summary>
+        private static bool IsBuiltByRuntime(Compilation compilation)
+        {
+            const string name = "System.Runtime.CompilerServices.DefaultInterpolatedStringHandler";
+            var core = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
+            return compilation.References.Select(compilation.GetAssemblyOrModuleSymbol).OfType<IAssemblySymbol>().Append(compilation.Assembly)
+                .Select(a => a.GetTypeByMetadataName(name)).Where(t => t != null && compilation.IsSymbolAccessibleWithin(t, compilation.Assembly))
+                .All(t => SymbolEqualityComparer.Default.Equals(t!.ContainingAssembly, core));
         }
 
         /// <summary>A part of such a text. Each one is a step of its own, also a constant.</summary>
