@@ -154,6 +154,10 @@ not know is refused with a text of its own. No false proof was involved. The pro
 create it. `--out` and `--required` with an unusable path still crash. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1802 of 1802 in `Selvage.Tests`,
 1037 of 1037 in `Selvage.Frontend.Tests`). The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
+**The tool crashed on some refuted rules with a `Nullable` ([issue 251](https://github.com/simon-ai-labs/selvage/issues/251), 2026-12-25).** If a method has `-a` or `!b` on a `Nullable` without a value, the search for the reached line ended in an exception instead of the counterexample.
+This and other places of the same search are corrected, some of which named the wrong `return`. No proof was concerned, only the place in the message. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the
+command-line tool and what it needs, the unit tests (1802 of 1802 in `Selvage.Tests`, 1065 of 1065 in `Selvage.Frontend.Tests`), and the end-to-end test with such a method. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 
