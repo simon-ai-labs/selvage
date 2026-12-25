@@ -945,7 +945,7 @@ public static class VerifyPipeline
 
         if (verified.Value.Report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
         {
-            evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, plan.Loops, jobDirectory, ct).ConfigureAwait(false) };
+            evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, plan, jobDirectory, ct).ConfigureAwait(false) };
         }
 
         if (module is not null && verified.Value.Report.Verified)
@@ -1025,8 +1025,9 @@ public static class VerifyPipeline
     /// Asks the prover about the parts of an open rule one by one: whether the method returns at all, and every postcondition; and for
     /// each open part, decision after decision, on which path. The answers only name what is open; the rule stays unproven whatever they are.
     /// </summary>
-    private static async Task<OpenParts?> OpenPartsAsync(VerifyOptions o, LeanRunner runner, IrRule bound, CodeRule source, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums, IReadOnlyList<LoopPlace>? loops, string jobDirectory, CancellationToken ct)
+    private static async Task<OpenParts?> OpenPartsAsync(VerifyOptions o, LeanRunner runner, IrRule bound, CodeRule source, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums, ProofPlan plan, string jobDirectory, CancellationToken ct)
     {
+        var loops = plan.Loops;
         var path = Path.Combine(jobDirectory, "part.lean");
         var questions = PathQuestions;
         async Task<bool> Shown(IrRule part)
@@ -1074,7 +1075,13 @@ public static class VerifyPipeline
             if (!await Shown(Only(IrExpr.Bool(true))).ConfigureAwait(false))
             {
                 // Without a return no postcondition could be shown either.
-                return new OpenParts(true, []) { Exceptions = bound.Throws.Count > 0, Loops = loops is not null, Path = await PathOf(IrExpr.Bool(true)).ConfigureAwait(false) };
+                return new OpenParts(true, [])
+                {
+                    Exceptions = bound.Throws.Count > 0,
+                    Loops = loops is not null,
+                    Undescribed = bound.Throws.Count > 0 && plan.Program is { Undescribed: { Count: > 0 } calls } ? [.. calls] : null,
+                    Path = await PathOf(IrExpr.Bool(true)).ConfigureAwait(false),
+                };
             }
 
             var open = new List<OpenClause>();

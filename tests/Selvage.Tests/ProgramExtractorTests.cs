@@ -947,6 +947,32 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(ProgramStrings.Class, ProgramExtractor.Extract(list, Token(list, "T", "M"), [], texts: IrText.Number).Image!.Methods[0].Parameters[0].Class, "An array of strings (ADR-29).");
     }
 
+    /// <summary>Lean runs a literal in front of another argument only where strings are described; the literals at the end it skips (ADR-12).</summary>
+    [TestMethod]
+    [DataRow("(\"none\", n.Text)", true, DisplayName = "a literal before a value")]
+    [DataRow("(\"none\", null, new System.Exception(n.Text))", true, DisplayName = "a literal and null before a value")]
+    [DataRow("(n.Text, nameof(a))", false, DisplayName = "a literal at the end")]
+    [DataRow("(\"none\", \"s\")", false, DisplayName = "literals alone")]
+    [DataRow("(n.Text)", false, DisplayName = "no literal")]
+    public void LiteralBeforeAnotherArgumentOfAnExceptionAsksForTextsIfTheRuleNamesExceptions(string arguments, bool described)
+    {
+        // A string in the signature would ask for them anyway.
+        var image = Compile("public static int M(Named n, int a) { if (a < 0) throw new System.ArgumentException" + arguments + "; return a; }", "public sealed class Named { public string Text; }");
+        ProgramExtraction Extract(Func<string, long>? texts, bool throws) => ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: texts, throws: throws);
+        Assert.AreEqual(described, Extract(IrText.Number, true).Image!.HasTexts);
+        Assert.IsFalse(Extract(IrText.Number, false).Image!.HasTexts, "Without Spec.Throws the path has to be excluded anyway.");
+        Assert.IsFalse(Extract(null, true).Image!.HasTexts);
+    }
+
+    [TestMethod]
+    public void TextsAreNotDescribedWhereTheMethodWouldBeOutsideTheModelThen()
+    {
+        var image = Compile("static bool N(object o) => o == null; public static int M(Named n, int a) { if (a < 0) throw new System.ArgumentException(\"none\", n.Text); return N(n.Text) ? 1 : a; }", "public sealed class Named { public string Text; }");
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number, throws: true);
+        Assert.IsNull(extraction.Unsupported);
+        Assert.IsFalse(extraction.Image!.HasTexts, "A described string is no object of the program.");
+    }
+
     /* Constants in static fields (ADR-22) */
 
     [TestMethod]

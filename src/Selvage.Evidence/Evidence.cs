@@ -216,6 +216,9 @@ public sealed record OpenParts([property: JsonRequired] bool Return, [property: 
 
     /// <summary>The method has loops with clauses, so that <c>Return</c> is about them as well.</summary>
     public bool Loops { get; init; }
+
+    /// <summary>What the method, or one it calls, does before a throw and the model does not describe, if the rule names exceptions. Nothing can be shown for an input that comes to it; the open path need not.</summary>
+    public List<string>? Undescribed { get; init; }
 }
 
 /// <summary>A postcondition that is not shown, with a path on which it is not, if the source text names one.</summary>

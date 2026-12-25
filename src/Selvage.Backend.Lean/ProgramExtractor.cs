@@ -33,7 +33,8 @@ public static partial class ProgramExtractor
     /// <param name="loops">Whether the contract says what a loop of the method keeps (ADR-10).</param>
     /// <param name="counts">Whether it compares in any order, so that a loop in a called method may count (ADR-14).</param>
     /// <param name="texts">The number that stands for a string (ADR-21). Without it nothing is known about strings.</param>
-    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null)
+    /// <param name="throws">Whether the contract names exceptions, so that it matters how the method comes to one (ADR-12).</param>
+    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null, bool throws = false)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(named);
@@ -55,6 +56,11 @@ public static partial class ProgramExtractor
             {
                 (reader, program, tokens, analysis) = Read(texts);
             }
+            else if (throws && texts is not null && !program.HasTexts && analysis.Invalid is null && program.Methods.Any(m => LiteralBeforeAnother(m.Code.Instructions))
+                && Read(texts) is { Analysis: { Invalid: null, Uncovered: null } } described)
+            {
+                (reader, program, tokens, analysis) = described;
+            }
 
             if (program.Externals.Any(e => e.Kind == ExternalKind.IteratorEqual) && !program.Externals.Any(e => e.Kind == ExternalKind.ReverseInts))
             {
@@ -72,6 +78,26 @@ public static partial class ProgramExtractor
         {
             return empty with { Unsupported = "The assembly cannot be read: " + e.Message };
         }
+    }
+
+    /// <summary>
+    /// Whether a string literal stands before something else than literals and a <c>newobj</c>, as in <c>throw new ArgumentException("none", name)</c>. Lean skips
+    /// the literals at the end of the arguments of an exception; any other one it can only run where strings are described.
+    /// </summary>
+    private static bool LiteralBeforeAnother(IReadOnlyList<ProgramInstruction> code)
+    {
+        var literal = false;
+        foreach (var i in code)
+        {
+            if (literal && i.Op is not (ProgramOp.Ldstr or ProgramOp.Ldnull or ProgramOp.Newobj))
+            {
+                return true;
+            }
+
+            literal = i.Op == ProgramOp.Ldstr || (literal && i.Op == ProgramOp.Ldnull);
+        }
+
+        return false;
     }
 
     private sealed partial class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts)
