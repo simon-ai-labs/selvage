@@ -36,7 +36,7 @@ would have to reason about sequences. But most rules only name the text they exp
 read exactly these texts and are 0 elsewhere. `Start.check` decides that the texts have different numbers, that no text stands there twice, that the objects and the literals are among them, and that every text the rule joins is there; what the join of two of them is, Lean finds by putting their code units
 one behind the other. `Joined.real_read` proves that a rule then reads the length and the number of the real text. So the entries rest on nothing the tool claims: a wrong or missing one makes the check fail. What still rests on the tool is that the number of a text of the *rule* in its expressions is the one in the list.
 
-If the search finds no input that meets the precondition, the rule ends in `SEL1003` as before. For a rule that joins texts the search also tries the beginnings and ends of the texts the rule names, so that `a + "-" + b == "left-right"` is met.
+If the search finds no input that meets the precondition, the rule ends in `SEL1003` as before. For a rule that joins texts the search also tries the beginnings and ends of the texts the rule names, so that `a + "-" + b == "left-right"` is met. It does not take a text apart into more than a beginning and an end: `a + "-" + b + "-" + a == "x-y-x"` can be met, but the search finds no input for it, and the rule ends in `SEL1003`.
 
 ## Limits
 
