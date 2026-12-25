@@ -80,6 +80,10 @@
     <Error Condition="'$(SelvageLock)' == ''" Code="SEL4009" Text="SelvageLock is not set (path to toolchain.lock.json)." />
     <Error Condition="'$(SelvageProofs)' == ''" Code="SEL4010" Text="SelvageProofs is not set (directory of the Lean proofs)." />
     <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(SelvageTimeoutSeconds)', '^[1-9][0-9]{0,4}$'))" Code="SEL4022" Text="SelvageTimeoutSeconds must be a whole number of seconds from 1 to 86400: '$(SelvageTimeoutSeconds)'." />
+    <!-- The verifier refuses a DLL without a portable PDB. Said here, it comes before Lean is fetched and before the proofs. DebugSymbols alone says nothing: the SDK
+         sets it to false in Release and the compiler still writes a PDB, unless DebugType is empty. On Windows the compiler writes the old format for these three values. -->
+    <Error Condition="'$(DebugType)' == 'none' or ('$(DebugType)' == '' and '$(DebugSymbols)' != 'true') or ($([MSBuild]::IsOSPlatform('Windows')) and ('$(DebugType)' == '' or '$(DebugType)' == 'full' or '$(DebugType)' == 'pdbonly'))" Code="SEL4027"
+           Text="Selvage: this build writes no portable PDB (DebugType is '$(DebugType)'), and without one nothing shows that $(TargetPath) was compiled from the sources that were read. Use DebugType portable or embedded; CopyOutputSymbolsToPublishDirectory=false keeps the PDB out of a publish." />
     <PropertyGroup>
       <_SelvageRun>$([System.Guid]::NewGuid().ToString('N'))</_SelvageRun>
       <_SelvageCompilation>$(SelvageOutput)/$(MSBuildProjectName).compilation.txt</_SelvageCompilation>

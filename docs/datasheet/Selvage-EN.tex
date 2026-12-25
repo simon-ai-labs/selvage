@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{25\,Dec\,2026, revision 33}
+\docdate{25\,Dec\,2026, revision 34}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -265,7 +265,7 @@ Selvage generates the proof, and Lean checks it against the built DLL. Results a
 (\code{obj/selvage/linux-x64/net11-release/}): \code{result.json} in schema 6, \code{report.md} and the
 evidence per rule. Debug builds do not verify. As long as no required rules are recorded with
 \code{selvage approve}, the build says that a removed or changed rule is not noticed; afterwards it names every rule that is not approved yet. A Release build with the verification switched off
-fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}).
+fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}) or writes no portable PDB (\code{SEL4027}): only the PDB shows from which sources the DLL was compiled. The SDK writes one by default.
 \code{dotnet publish} and \code{dotnet pack} with \code{--no-build} deliver only a DLL that the last verification
 proved (\code{SEL4024}), also when the published project only references the one with the rules.
 
@@ -500,6 +500,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4022} & Unusable argument or property, for example a timeout that is no number, or \code{--contracts} next to \code{--project}.\\
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build.\\
   \code{SEL4024} & Publishing or packing was refused: the last verification did not prove the DLL.\\
+  \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources or compiler options than the project as it was read.\\
   \code{SEL4029} & The proof library in the project is not the one that came with the tool.\\
 \end{labstable}
 

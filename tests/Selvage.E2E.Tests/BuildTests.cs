@@ -152,7 +152,7 @@ public sealed class BuildTests
 
     /// <summary>
     /// The compiler does not define a name with a line break at it, and it defines the names of an item list. The clause below <c>#if</c>
-    /// belongs to the rule of this DLL accordingly. Without a PDB nothing but the reading of the symbols tells it.
+    /// belongs to the rule of this DLL accordingly.
     /// </summary>
     [TestMethod]
     [DataRow("$(DefineConstants);\n      DRAFT\n    ", "!DRAFT", true, DisplayName = "a line of its own")]
@@ -177,7 +177,7 @@ public sealed class BuildTests
                 }
             }
             """.Replace("CONDITION", condition, StringComparison.Ordinal));
-        AddProperties(fixture, $"<DebugType>none</DebugType><DisableImplicitFrameworkDefines>true</DisableImplicitFrameworkDefines><DefineConstants>{symbols}</DefineConstants>",
+        AddProperties(fixture, $"<DisableImplicitFrameworkDefines>true</DisableImplicitFrameworkDefines><DefineConstants>{symbols}</DefineConstants>",
             """<Symbol Include="DRAFT" />""");
         var outDir = fixture.NewOut();
 
@@ -615,7 +615,7 @@ public sealed class BuildTests
                 }
             }
             """);
-        AddProperties(fixture, $"<DebugType>none</DebugType><CheckForOverflowUnderflow>{value}</CheckForOverflowUnderflow>", """<Flag Include="true" />""");
+        AddProperties(fixture, $"<CheckForOverflowUnderflow>{value}</CheckForOverflowUnderflow>", """<Flag Include="true" />""");
         var outDir = fixture.NewOut();
 
         var build = await BuildAsync(fixture, "-c", "Release");
@@ -647,6 +647,59 @@ public sealed class BuildTests
 
         var debug = await BuildAsync(fixture, "-c", "Debug");
         Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+    }
+
+    /// <summary>Without a PDB nothing shows that the DLL comes from the sources that were read (issue 239). The build says so before it looks for Lean.</summary>
+    [TestMethod]
+    [DataRow("-p:DebugType=none")]
+    [DataRow("-p:DebugType=")]
+    [DataRow("-p:DebugSymbols=false")]
+    public async Task ReleaseBuildWithoutAPdbIsRefusedAndDebugStaysFree(string property)
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+
+        // The tool that would look for Lean is not there. If the build called it first, this would be SEL4000.
+        var release = await BuildAsync(fixture, "-c", "Release", property, "-p:SelvageCommand=no-such-tool");
+        Assert.AreNotEqual(0, release.ExitCode, release.StandardOutput);
+        StringAssert.Contains(release.StandardOutput, $"error {Codes.SourceMismatch}: Selvage: this build writes no portable PDB (DebugType is '");
+        Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(OutDir(fixture))), "There is no receipt.");
+
+        var debug = await BuildAsync(fixture, "-c", "Debug", property);
+        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+    }
+
+    /// <summary>A response file and a PDB that is not copied are not seen by the build itself. The verifier refuses the DLL.</summary>
+    [TestMethod]
+    [DataRow("<CompilerResponseFile>compiler.rsp</CompilerResponseFile>", DisplayName = "the response file switches it off")]
+    [DataRow("<CopyOutputSymbolsToOutputDirectory>false</CopyOutputSymbolsToOutputDirectory>", DisplayName = "the PDB stays in obj")]
+    public async Task DllWithoutAPdbIsRefusedByTheVerifier(string property)
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        AddProperties(fixture, property);
+        File.WriteAllText(Path.Combine(fixture.Directory, "compiler.rsp"), "/debug-\n");
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, $"error {Codes.SourceMismatch}: The DLL '{fixture.AssemblyPath}' does not come from the project as it was read: there is no portable PDB of it next to it or inside it");
+        Assert.IsFalse(File.Exists(Receipt(fixture)));
+    }
+
+    [TestMethod]
+    public async Task PdbInsideTheDllOrLeftOutOfAPublishIsEnough()
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+
+        var embedded = await BuildAsync(fixture, "-c", "Release", "-p:DebugType=embedded");
+        Assert.AreEqual(0, embedded.ExitCode, embedded.StandardOutput);
+        Assert.IsFalse(File.Exists(Path.ChangeExtension(fixture.AssemblyPath, ".pdb")));
+        StringAssert.EndsWith(File.ReadAllText(Receipt(fixture)).TrimEnd(), Hashing.Sha256File(fixture.AssemblyPath));
+
+        var published = E2E.NewDirectory("published");
+        var publish = await DotnetAsync("publish", fixture, "-c", "Release", "-p:CopyOutputSymbolsToPublishDirectory=false", "-o", published);
+        Assert.AreEqual(0, publish.ExitCode, publish.StandardOutput);
+        Assert.IsTrue(File.Exists(Path.Combine(published, "Delivery.dll")));
+        Assert.IsEmpty(Directory.GetFiles(published, "*.pdb"));
     }
 
     private static string Skill(string root, string assistant) => Path.Combine(root, assistant, "skills", "selvage", "SKILL.md");
@@ -1399,21 +1452,19 @@ public sealed class BuildTests
     [TestMethod]
     public async Task ReceiptOfAnEarlierBuildDoesNotCoverALaterOne()
     {
-        // Without debug information a changed contract leaves the DLL byte for byte the same.
         var source = Conditional.Replace("RESULT", "0L", StringComparison.Ordinal);
-        var fixture = CreateWithPackage(source, framework: "<TargetFramework>net11.0</TargetFramework><DebugType>none</DebugType>");
+        var fixture = CreateWithPackage(source);
         var proven = await BuildAsync(fixture, "-c", "Release");
         Assert.AreEqual(0, proven.ExitCode, proven.StandardOutput);
         var digest = Hashing.Sha256File(fixture.AssemblyPath);
 
-        File.WriteAllText(fixture.SourcePath, source.Replace("r == 0L", "r == 5L", StringComparison.Ordinal));
+        // The same source gives the same bytes, but this build proved nothing about them.
         var switchedOff = await BuildAsync(fixture, "-c", "Release", "-p:SelvageVerifyOnBuild=false");
         StringAssert.Contains(switchedOff.StandardOutput, "error SEL4020");
         Assert.AreEqual(digest, Hashing.Sha256File(fixture.AssemblyPath));
         await DeliveryRefusedAsync(fixture);
 
         // Publishing takes the DLL from obj: compiled again without a build, it is not the one that was proven.
-        File.WriteAllText(fixture.SourcePath, source);
         Assert.AreEqual(0, (await BuildAsync(fixture, "-c", "Release")).ExitCode);
         File.WriteAllText(fixture.SourcePath, source.Replace("return 0L", "return 1L", StringComparison.Ordinal));
         Assert.AreEqual(0, (await BuildAsync(fixture, "-c", "Release", "-t:Compile")).ExitCode);

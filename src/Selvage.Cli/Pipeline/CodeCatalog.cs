@@ -11,7 +11,7 @@ public sealed record CodeCatalogResult(
     /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name.</summary>
     public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
 
-    /// <summary>DLLs handed over whose PDB names other sources or options than those read, each with its code. They refuse the release, but not the run.</summary>
+    /// <summary>DLLs handed over whose PDB names other sources or options than those read, or that have none although one is needed, each with its code. They refuse the release, but not the run.</summary>
     public IReadOnlyList<string> ForeignAssemblies { get; init; } = [];
 
     /// <summary>The given projects that contribute no rule to a required set, one sentence each. That can be meant, so it is said and decides nothing.</summary>
@@ -82,7 +82,12 @@ public static class CodeCatalog
 
             if (bound is { AssemblyName: { } name, Compilation: { } compilation })
             {
-                sdks[name] = bound.SdkVersion ?? "";
+                if (!sdks.TryAdd(name, bound.SdkVersion ?? ""))
+                {
+                    // One DLL stands for a name, so the rules of one project would be proven about the DLL of the other.
+                    errors.Add($"{Codes.CatalogInvalid}: Several projects build an assembly with the name '{name}', the last of them is '{project}'. Verify each of them in a run of its own.");
+                }
+
                 if (Undeclared(name, compilation, bound.TargetPath, access, ct) is { } undeclared)
                 {
                     errors.Add(undeclared);
@@ -178,6 +183,10 @@ public static class CodeCatalog
                 errors.Add($"{Codes.CatalogInvalid}: The catalog describes the profile '{profile}' as {stated.TargetFramework}/{stated.Configuration}; it is {facts.TargetFramework}/{facts.Configuration}.");
             }
 
+            // The DLL is looked up under the name in the catalog, but compared with the sources of the project that the contract is read from.
+            errors.AddRange(catalog.Rules.Select(r => (r.Id, r.Target.Assembly, Contract: bound.Rules.GetValueOrDefault(r.Id)?.Target.Assembly)).Where(r => r.Contract is not null && r.Contract != r.Assembly)
+                .Select(r => $"{Codes.CatalogInvalid}: The catalog names the rule {r.Id} for the assembly '{r.Assembly}', but its contract is one of the assembly '{r.Contract}'. Write the catalog again with 'selvage catalog'."));
+
             // A method marked after the catalog was written would otherwise be released without a word about it.
             var listed = catalog.Rules.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
             errors.AddRange(bound.CodeRules.Where(r => !listed.Contains(r.Id))
@@ -213,9 +222,9 @@ public static class CodeCatalog
     private static string? Undeclared(string assembly, Microsoft.CodeAnalysis.Compilation compilation, string? targetPath, ProjectAccess access, CancellationToken ct)
         => (access.Supplied.GetValueOrDefault(assembly) ?? targetPath) is { } dll ? ContractProject.UndeclaredMethod(compilation, dll, ct) : null;
 
-    /// <summary>Compares sources and compiler options with those the PDB of a DLL handed over for the assembly records. The DLL a project builds itself counts as the output of the command line that was read; a target can break that (docs/soundness.md).</summary>
+    /// <summary>Compares sources and compiler options with those the PDB of a DLL handed over for the assembly records. Without a PDB a DLL is refused, except for a check: that proves nothing and accepts only evidence for this DLL and this contract. The DLL a project builds itself counts as the output of the command line that was read; a target can break that (docs/soundness.md).</summary>
     private static IReadOnlyList<string> OfAnotherSource(string assembly, Microsoft.CodeAnalysis.Compilation compilation, BoundContracts bound, ProjectAccess access)
-        => access.Supplied.TryGetValue(assembly, out var dll) && File.Exists(dll) && PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(bound.SdkVersion), bound.CodePage, bound.OwnCompilation) is { } difference
+        => access.Supplied.TryGetValue(assembly, out var dll) && File.Exists(dll) && PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(bound.SdkVersion), bound.CodePage, bound.OwnCompilation, required: access.MayBuild) is { } difference
             ? [$"{Codes.SourceMismatch}: The DLL '{dll}' does not come from the project as it was read: {difference}."] : [];
 
     private static CatalogRule? Entry(CodeRule code, string profile, Dictionary<string, string> digests, List<string> errors)

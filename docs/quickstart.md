@@ -163,7 +163,9 @@ A build with a runtime identifier or a platform has them one directory deeper, a
 `obj/selvage/linux-x64/net11-release/`, after `-p:Platform=x64` in `obj/selvage/x64/net11-release/`. So each of them can be published without a new build.
 A project that sets `SelvageOutput` has everything there; if it is built for several identifiers, the value should contain `$(RuntimeIdentifier)`.
 Debug builds do not verify. A Release build with the verification switched off fails (`SEL4020`),
-and so does one of a project that builds no `net11.0` (`SEL4021`). `dotnet publish --no-build` and
+and so does one of a project that builds no `net11.0` (`SEL4021`) or writes no portable PDB (`SEL4027`): only the PDB shows
+from which sources the DLL was compiled. The SDK writes one unless the project sets `DebugType` to `none`; `portable` and `embedded` both do, `full` and `pdbonly` not on Windows.
+To publish without it, set `<CopyOutputSymbolsToPublishDirectory>false</CopyOutputSymbolsToPublishDirectory>`. `dotnet publish --no-build` and
 `dotnet pack --no-build` deliver only the DLL that the last verification proved (`SEL4024`), also when the published project only references the one with the rules.
 
 **Then record the rules.** A green build does not notice that somebody removed a `[Verify]` or changed rule and code together.

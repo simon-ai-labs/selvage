@@ -2,7 +2,7 @@ namespace Selvage.E2E.Tests;
 
 /// <summary>
 /// The contract is read with the command line the compiler got (issue 237). Every project here has an option that changes what a clause
-/// means: read without it, the wrong body is proven. Built without a PDB, so that nothing but the reading can notice it.
+/// means: read without it, the wrong body is proven, or the right one is refused through the PDB (SEL4027). Both bodies have to get their own result.
 /// </summary>
 [TestClass]
 public sealed class CompilerOptionTests
@@ -99,7 +99,7 @@ public sealed class CompilerOptionTests
     internal static Fixture Create(string source, string properties = "", string items = "")
     {
         var fixture = BuildTests.Create(source);
-        BuildTests.AddProperties(fixture, "<DebugType>none</DebugType>" + properties);
+        BuildTests.AddProperties(fixture, properties);
         AddItems(fixture, items);
         return fixture;
     }
@@ -350,7 +350,6 @@ public sealed class CompilerOptionTests
         foreach (var correct in new[] { false, true })
         {
             var fixture = Project("symbol in a response file", correct);
-            BuildTests.AddProperties(fixture, "<DebugType>portable</DebugType>");
 
             var build = await BuildTests.BuildAsync(fixture, "-c", "Release");
 
@@ -490,7 +489,7 @@ public sealed class CompilerOptionTests
 
     /// <summary>
     /// The second call writes the DLL of the project once more, with another symbol. The command line that was taken is not that of this DLL. The PDB
-    /// shows it; without one nothing does (docs/soundness.md). The neighbour writes the same DLL again.
+    /// shows it. The neighbour writes the same DLL again.
     /// </summary>
     [TestMethod]
     [DataRow("STRICT", false)]
@@ -498,7 +497,6 @@ public sealed class CompilerOptionTests
     public async Task DllThatASecondCallReplacesIsFoundThroughItsPdb(string symbol, bool same)
     {
         var fixture = Create(Percent.Replace("BOUND", "50", StringComparison.Ordinal));
-        BuildTests.AddProperties(fixture, "<DebugType>portable</DebugType>");
         File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>", $"""
             <Target Name="Second" AfterTargets="CoreCompile">
               <Csc Sources="@(Compile)" DefineConstants="$(DefineConstants);{symbol}" References="@(ReferencePathWithRefAssemblies)" NoStandardLib="true" TargetType="library" LangVersion="$(LangVersion)"

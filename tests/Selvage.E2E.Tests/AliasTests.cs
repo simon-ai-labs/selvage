@@ -2,7 +2,7 @@ namespace Selvage.E2E.Tests;
 
 /// <summary>
 /// The types of a reference with an alias are not in the global namespace (issue 225). Read without the alias, a name in a clause can mean
-/// a constant or a type of the wrong library, and the wrong rule is proven. Built without a PDB, which says nothing about references anyway.
+/// a constant or a type of the wrong library, and the wrong rule is proven. The comparison with the PDB would not notice it, because it says nothing about references.
 /// </summary>
 [TestClass]
 public sealed class AliasTests

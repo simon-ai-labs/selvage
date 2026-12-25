@@ -88,7 +88,13 @@ public sealed record CompilationInputs
     private static readonly string[] Several = ["argument", "responseFile", "generated", "ambiguous"];
 
     public required string Project { get; init; }
+
+    /// <summary>
+    /// The name the compiler gives the assembly: that of the file it writes, so of TargetName and not of the property AssemblyName. Rules and DLLs are found under it.
+    /// Only for a module, which is no assembly, it is that of the property.
+    /// </summary>
     public required string AssemblyName { get; init; }
+
     public required string TargetPath { get; init; }
 
     /// <summary>Version of the .NET SDK whose compiler received these inputs.</summary>
@@ -206,7 +212,7 @@ public sealed record CompilationInputs
         return (new CompilationInputs
         {
             Project = project,
-            AssemblyName = One("assemblyName"),
+            AssemblyName = compiler.CompilationName ?? One("assemblyName"),
             TargetPath = One("targetPath"),
             SdkVersion = One("sdk"),
             Compiler = compiler,
