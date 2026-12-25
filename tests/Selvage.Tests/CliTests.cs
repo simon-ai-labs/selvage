@@ -1236,6 +1236,26 @@ public sealed class DoctorTests
         }
     }
 
+    /// <summary>.NET drops the link together with the <c>..</c> after it, the system goes to the parent of its target. Files and Lean are asked about one directory.</summary>
+    [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    public void LeanIsAskedInTheDirectoryThatIsChecked()
+    {
+        using var tool = new FakeTool().Prints(VersionText());
+        using var directory = new TempDirectory();
+        Directory.CreateDirectory(Path.Combine(directory.Path, "proofs"));
+        File.WriteAllText(Path.Combine(directory.Path, "proofs", "lakefile.toml"), "");
+        Directory.CreateDirectory(Path.Combine(directory.Path, "store", "deep"));
+        Directory.CreateDirectory(Path.Combine(directory.Path, "store", "proofs", "other"));
+        Directory.CreateSymbolicLink(Path.Combine(directory.Path, "link"), Path.Combine("store", "deep"));
+
+        var (_, lines) = Doctor(tool, throughEnvironment: false, "--proofs", directory.Path + "/link/../proofs");
+
+        CollectionAssert.Contains(lines, "  ok       proofs/lakefile.toml present");
+        Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} (pinned {Lock.LeanToolchain})", lines[1]);
+        Assert.IsTrue(File.Exists(Path.Combine(tool.WorkingDirectory, "lakefile.toml")), tool.WorkingDirectory);
+    }
+
     [TestMethod]
     [DataRow("gone", DisplayName = "missing")]
     [DataRow("file", DisplayName = "a file")]

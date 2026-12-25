@@ -148,10 +148,11 @@ public sealed class LeanRunnerTests
     {
         var output = Output(EvaluatorTests.Raw());
         using var tool = new FakeTool().Prints(output);
-        var result = await tool.Runner().CheckAsync(tool.Home, Package(tool), Theorem);
+        var hull = Package(tool);
+        var result = await tool.Runner().CheckAsync(tool.Home, hull, Theorem);
         Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
         Assert.IsTrue(result.Value!.Report.Verified);
-        Assert.AreEqual("env lean --json --memory=4096 SelvageGenerated/Proof.lean", tool.Arguments);
+        Assert.AreEqual($"env lean --json --memory=4096 {hull}", tool.Arguments, "Behind a link a path relative to the package leads elsewhere.");
         var raw = JsonNode.Parse(result.Value.Raw)!;
         Assert.AreEqual(output, raw["output"]!.GetValue<string>());
         Assert.AreEqual(LeanRunner.ReportSchema, raw["schema"]!.GetValue<string>());
