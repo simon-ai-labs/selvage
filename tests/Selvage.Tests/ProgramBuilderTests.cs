@@ -17,7 +17,7 @@ public sealed class ProgramBuilderTests
     private static byte[] Emit(string name, string source, OptimizationLevel level = OptimizationLevel.Release, params MetadataReference[] references)
     {
         using var stream = new MemoryStream();
-        var framework = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Memory.dll" or "System.Threading.dll" or "System.Runtime.Numerics.dll")
+        var framework = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Memory.dll" or "System.Threading.dll" or "System.Runtime.Numerics.dll" or "System.Linq.dll" or "System.Collections.dll")
             .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p));
         var result = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText("using System; using System.Runtime.CompilerServices; [assembly: System.Runtime.Versioning.TargetFramework(\".NETCoreApp,Version=v11.0\")]\n" + source)], references.Length > 0 ? references : framework,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: level)).Emit(stream);
@@ -103,6 +103,17 @@ public sealed class ProgramBuilderTests
         var extraction = Of(members);
         Assert.IsNull(extraction.Image);
         StringAssert.Contains(extraction.Unsupported, reason);
+    }
+
+    /// <summary>A program that calls <c>SequenceEqual</c> is followed once more with the exact types (ADR-14). A builder is none of the types that are followed, and nothing goes through it.</summary>
+    [TestMethod]
+    public void BuilderStandsNextToSequenceEqual()
+    {
+        const string members = "public sealed class Row { public int N; } public sealed class Cell { public int N; } static bool Same(Row x, Row y) => x == y; "
+            + "public static string M(Row[] a, Row[] b, string c) => System.Linq.Enumerable.SequenceEqual(a, b, System.Collections.Generic.EqualityComparer<Row>.Create(Same)) ? $\"{c}-{c}-{(c == null ? null : c)}\" : c;";
+        var extraction = Of(members);
+        Assert.IsNull(extraction.Unsupported);
+        Assert.IsTrue(extraction.Image!.Externals.Any(e => e.Kind == ExternalKind.SequenceEqual) && extraction.Image.Externals.Any(e => e.Kind == ExternalKind.Builder));
     }
 
     [TestMethod]
