@@ -22,12 +22,16 @@ public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnl
     /// <param name="shown">The definitions the kernel is to print back, so that its answer names what it checked.</param>
     public async Task<ToolCall<KernelReport>> CheckAsync(string proofRoot, string module, IReadOnlyList<string> shown, IReadOnlyList<string> axioms, CancellationToken ct = default)
     {
-        static ToolCall<KernelReport> Failed(ProcessResult p, string what) => p.TimedOut
-            ? new(ToolOutcome.TimedOut, null, $"Timeout after {p.Elapsed.TotalSeconds:F0} s in {what}; the process tree was terminated.", p)
-            : new(p.Outcome, null, $"The second kernel could not be run: {what} "
-                + (p.Started ? $"exited with code {p.ExitCode}: {First(p.StandardError)}" : $"was not found: {p.StandardError.Trim()}"), p);
-
         var directory = Path.GetDirectoryName(Path.GetFullPath(module))!;
+        var export = Path.Combine(directory, "kernel.export");
+        var config = Path.Combine(directory, "kernel.json");
+        // Lean names the module after its file.
+        string[] generated = [Path.GetFullPath(module), $"'{Path.GetFileNameWithoutExtension(module)}'", export, config];
+        ToolCall<KernelReport> Failed(ProcessResult p, string what) => p.TimedOut
+            ? new(ToolOutcome.TimedOut, null, $"Timeout after {p.Elapsed.TotalSeconds:F0} s in {what}; the process tree was terminated.", p)
+            : new(p.Outcome, null, "The second kernel could not be run: "
+                + (p.Started ? ToolText.Exited(what, p.ExitCode, p.StandardError, generated) : $"{what} was not found: {p.StandardError.Trim()}"), p);
+
         var search = new Dictionary<string, string?>(environment ?? new Dictionary<string, string?>()) { ["LEAN_PATH"] = directory };
         Task<ProcessResult> Run(string tool, params string[] arguments) => ProcessRunner.RunAsync(tool, arguments, proofRoot, timeout, search, ct);
 
@@ -44,8 +48,6 @@ public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnl
             return Failed(version, "nanoda_bin --help");
         }
 
-        var export = Path.Combine(directory, "kernel.export");
-        var config = Path.Combine(directory, "kernel.json");
         try
         {
             var written = await Run(lake, ["env", Tool("leanexport"), Path.GetFileNameWithoutExtension(module), "--", .. shown]).ConfigureAwait(false);
@@ -63,7 +65,7 @@ public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnl
             }
 
             return new ToolCall<KernelReport>(ToolOutcome.Ok, new KernelReport(Name, VersionLine().Match(version.StandardOutput) is { Success: true } v ? v.Groups[1].Value : "unknown",
-                Exporter(written.StandardOutput), p.ExitCode, p.ExitCode == 0 ? p.StandardOutput : First(p.StandardError)), "", p);
+                Exporter(written.StandardOutput), p.ExitCode, p.ExitCode == 0 ? p.StandardOutput : ToolText.Quote(p.StandardError, generated)), "", p);
         }
         finally
         {
@@ -101,6 +103,4 @@ public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnl
             return "unknown";
         }
     }
-
-    private static string First(string text) => string.Join(" | ", text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(4));
 }

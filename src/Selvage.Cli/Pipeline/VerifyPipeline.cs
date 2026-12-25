@@ -972,7 +972,7 @@ public static class VerifyPipeline
 
         if (verified.Process is { Started: true, StandardError.Length: > 0 } process)
         {
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "lean.stderr.txt"), process.StandardError, ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, LeanRunner.ErrorFile), process.StandardError, ct).ConfigureAwait(false);
         }
 
         if (verified.Value is null)
@@ -1008,6 +1008,12 @@ public static class VerifyPipeline
             {
                 File.Delete(question);
             }
+        }
+
+        // Lean ended without a verdict. Only after the question: an input that refutes the rule on the DLL counts, whatever became of the proof.
+        if (verified.Outcome != ToolOutcome.Ok)
+        {
+            return Fail(RunDecisions.WithoutAnswer(verified.Outcome), Codes.ToolFailure, verified.Diagnostic);
         }
 
         if (verified.Value.Report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
@@ -1204,7 +1210,7 @@ public static class VerifyPipeline
     }
 
     /// <summary>Everything a run writes for one rule.</summary>
-    private static readonly string[] JobFiles = ["evidence.json", "subject.json", "hull.lean", "hull.olean", "kernel.export", "kernel.json", "part.lean", "lean.raw.json", "lean.stderr.txt", "probe-input.txt"];
+    private static readonly string[] JobFiles = ["evidence.json", "subject.json", "hull.lean", "hull.olean", "kernel.export", "kernel.json", "part.lean", "lean.raw.json", LeanRunner.ErrorFile, "probe-input.txt"];
 
     /// <summary>The directories in which a run left evidence.</summary>
     private static List<string> JobDirectories(string profileDirectory)

@@ -1877,7 +1877,7 @@ public sealed class VerifyTests
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
         var rule = E2E.ReadResult(outDir).Results.Single();
         Assert.AreEqual(Codes.ToolFailure, rule.Code);
-        StringAssert.Contains(rule.Reason, "lake build Selvage");
+        StringAssert.Contains(rule.Reason, "lake build Selvage exited with code 1: error: Selvage/Cil/Semantics.lean:", "The place of the error, not only that the build failed.");
     }
 
     [TestMethod]
