@@ -24,7 +24,7 @@ the DLLs of its packages into its output directory (`CopyLocalLockFileAssemblies
 
 ## What is proven
 
-129 rules: 37 in the frontend, 10 in the evidence, 63 in the backend, 2 in the reports and 17 in the command-line tool.
+134 rules: 37 in the frontend, 10 in the evidence, 68 in the backend, 2 in the reports and 17 in the command-line tool.
 
 | Class | Decisions |
 |---|---|
@@ -34,12 +34,43 @@ the DLLs of its packages into its output directory (`CopyLocalLockFileAssemblies
 | `ReleaseDecisions` | exit codes and their precedence, when a delivery may be released, whether a proven level suffices, which other SDK counts |
 | `MethodFormat`, `ToolRun` | the header and operands of a method body, which flags leave a call to its IL; what the end of a tool run means |
 | `ProgramArrays`, `IrArray`, `ProgramDecoder` | the token of an entry of an array, the type its bits have, for which opcodes a message says more about arrays ([ADR-29](ADR-29-new-arrays.md)) |
-| `MetadataFlags` | which access a type, field or method gives and from where it can be used, whether an initializer can run before a method, and what single flags of types, methods and fields say |
+| `MetadataFlags` | which access a type, field or method gives and from where it can be used, whether an initializer can run before a method, which flags of types, fields and methods the model does not know, and what single ones say |
 | `ProgramFilters` | whether an instruction belongs to an exception filter, whether it leaves the heap alone, which local variable or parameter it reads or stores |
 | `RunDecisions` | the exit code of `accept`, the limits of `--timeout`, native code in a DLL, the status of a rule without an answer of the prover, whether a type of the contract is the one of the DLL, whether a method is of the kind the contract names and has a body, which proof a release run counts |
 | `Toolchain` | how many rules are checked at the same time, from the setting, the cores and the memory |
 
 Most of these decisions stood inside longer methods and were moved out to be provable.
+
+## Lists of known flags (issue 149)
+
+The tables in a proof file come from the metadata, and Lean takes them as given (A13). What the extractor does not ask for is missing there without a trace. It once asked for single flags it knew to be bad, so
+a flag that got a meaning later went through, as the extended layout of .NET 11 did ([ADR-23](ADR-23-structs.md)). Now it goes by lists of what it knows, as `RunsOnlyItsIl` already did for the implementation flags:
+
+| Row | Known | Mask | So refused, among others |
+|---|---|---|---|
+| class or struct | visibility, `SequentialLayout`, `Abstract`, `Sealed`, `SpecialName`, `Serializable`, `UnicodeClass`, `AutoClass`, `BeforeFieldInit` | `0x13258F` | `Import`, `WindowsRuntime`, `HasSecurity`, `RTSpecialName`, every bit without a name |
+| field of an object | access, `InitOnly`, `NotSerialized`, `SpecialName`, `HasFieldMarshal` | `0x12A7` | `Literal`, `HasFieldRVA`, `HasDefault`, `PinvokeImpl` |
+| method | access, `Static`, `Final`, `Virtual`, `HideBySig`, `NewSlot`, `CheckAccessOnOverride`, `Abstract`, `SpecialName`, `RTSpecialName` | `0x1FF7` | `UnmanagedExport`, `PinvokeImpl`, `HasSecurity`, `RequireSecObject` |
+
+- **Known** means that the flag changes nothing about what the IL does, or that the extractor looks at it itself. `MetadataFlags` says which of the two for each, with the section of ECMA-335.
+- **A number of several bits counts as a whole.** Each bit of the access is known, but the value 7 has no meaning at a field or a method, and neither have the two bits for the format of strings together
+  (`CustomFormatClass`, `0x30000`) at a type. A mask alone lets both through. .NET 11.0.1 loads no struct with a sequential layout and the second one.
+- **Where.** At every class with its base classes, every struct, enum and delegate type, every method and every field that gets into the tables, and for the types, fields and constructors behind a
+  `static readonly` field ([ADR-30](ADR-30-objects-in-static-fields.md)), and at everything that is loaded with them (next point). A type that is only the place of a static method or field can also be an interface or have any layout. A static field has `Static` besides; one that
+  is also a constant or has data in the file is refused. The number of an enum has `RTSpecialName`. Interfaces, explicit and extended layouts, static fields used as those of objects, and `PinvokeImpl` keep their own message.
+- **Members that nobody uses** (`ProgramRows.cs`). The runtime reads all fields and methods of a type when it loads it, and with an unknown flag at one of them it loads none of it. So the extractor also goes through all members of every type that the program uses or
+  names, as an entry of a new array, as a type argument or in a `catch` for example, and of the types loaded with these: base classes, interfaces, the types around them, those of values in their fields, constraints, and for an override with another result type (`PreserveBaseOverridesAttribute`) the results that the runtime compares. The same holds for a method that needs only the plain values of `CilExtractor`. Known there is more, because the code never comes to these members:
+  a constant (`Static`, `Literal`, `HasDefault`) with its value, data in the file (`Static`, `HasFieldRVA`) with its place, a native import (`PinvokeImpl`) with the name of its library, and `HasSecurity` at a method. The implementation flags have a list as well: `NoInlining`,
+  `ForwardRef`, `NoOptimization`, `PreserveSig`, `AggressiveInlining`, `AggressiveOptimization`, `Synchronized` at a method of a class, `Async` at one that returns a task, and at the methods of a delegate type `Runtime` alone. A type that is only loaded can have `Import` if it is
+  an interface with a GUID, as C# writes it. A type that the runtime does not load for the method, such as the class of an object in a field nobody reads, does not count.
+- **Next to the flags** the extractor now asks for the marks of the static constructor and the constructor of the class that C# writes for lambdas, because the runtime does not run a static constructor without them, and refuses
+  such a class or a delegate type that is abstract. It refuses an abstract method where one would have to run; before, it stopped there with an exception.
+- **Measured on 2026-12-25** in the DLLs of Selvage, of `Invoice` and of `Filing`: no row there has a flag outside of the lists, apart from those with a message or a rule of their own (interfaces, explicit layouts, constants, data in the file, the number of an enum).
+  In the shared frameworks of .NET 10.0.16 and 11.0.1 there are besides these `HasSecurity` at 6 classes, `RequireSecObject` at 44 methods with a body, `Import` at interfaces, and native imports.
+- **Not looked for** are known flags that contradict each other or the rest of the metadata, such as the visibility of a nested type at one that is none, or `RTSpecialName` at an ordinary method. In a test with every single
+  bit of a small DLL, the runtime then loaded no such type (`TypeLoadException` or `BadImageFormatException`) wherever its result was not the one of the tables. That is assumption A28.
+
+`MethodFormat.RunsOnlyItsIl` stays as it is approved and still asks for `PinvokeImpl` itself. Writing the words themselves into the proof file, so that Lean can check them, would change every obligation and is not done.
 
 ## What is not proven
 

@@ -180,6 +180,11 @@ public static partial class ProgramExtractor
                     open.Enqueue(part);
                 }
 
+                if (!mention.Own.IsNil)
+                {
+                    reached.Add(mention.Own);
+                }
+
                 if (!mention.Own.IsNil && IsByRefLike(mention.Own))
                 {
                     return $"{kinds.NameOf(mention.Own)}, a type that is not simple";
@@ -308,6 +313,7 @@ public static partial class ProgramExtractor
                     continue;
                 }
 
+                reached.Add(mention.Own);
                 // An enum needs no other type but the one around it.
                 if (seen.Count(t => !kinds.IsEnum(t)) > MostTypes || !IsLoadable(mention.Own, open, named, inMethods))
                 {
@@ -422,6 +428,12 @@ public static partial class ProgramExtractor
                 var missing = !mention.Own.IsNil && mention.Parts.IsEmpty ? MayNotLoad(mention.Own) : Loads([mention], inMethods: true);
                 if (missing is not null)
                 {
+                    // An unknown flag says more than that the type may not load.
+                    if (UnknownRow(md, [], mention) is { } row)
+                    {
+                        RequireKnown(row.Flags, row.Name);
+                    }
+
                     throw new Refused($"{name} needs {missing}; that is outside the profile.");
                 }
             }
@@ -482,9 +494,9 @@ public static partial class ProgramExtractor
         {
             var type = md.GetTypeDefinition(handle);
             var defined = new List<Mention>();
-            // .NET loads no type of the Windows Runtime, and a class with a sequential layout only if that of its base class is, too.
+            // Nothing is known about a type with an unknown flag. .NET loads a class with a sequential layout only if that of its base class is, too.
             var isSequential = (type.Attributes & TypeAttributes.LayoutMask) == TypeAttributes.SequentialLayout && !kinds.IsValueType(handle);
-            if ((type.Attributes & TypeAttributes.WindowsRuntime) != 0 || (isSequential && !IsObject(type.BaseType)
+            if (CilExtractor.UnknownOfLoaded(md, type) != 0 || (isSequential && !IsObject(type.BaseType)
                 && !(type.BaseType.Kind == HandleKind.TypeDefinition && (md.GetTypeDefinition((TypeDefinitionHandle)type.BaseType).Attributes & TypeAttributes.LayoutMask) == TypeAttributes.SequentialLayout)))
             {
                 return false;
@@ -532,7 +544,7 @@ public static partial class ProgramExtractor
                 return false;
             }
 
-            // The runtime also loads what a generic method asks of its type arguments, and the result of a method that overrides one with a more general result.
+            // The runtime also loads what a generic method asks of its type arguments.
             var asked = type.GetMethods().SelectMany(m => md.GetMethodDefinition(m).GetGenericParameters()).Concat(type.GetGenericParameters()).SelectMany(p => md.GetGenericParameter(p).GetConstraints())
                 .Select(c => Mentioned(md.GetGenericParameterConstraint(c).Type)).ToList();
             // The runtime of .NET 11 reads an array with several dimensions wrongly there.
@@ -542,18 +554,7 @@ public static partial class ProgramExtractor
             }
 
             defined.AddRange(asked);
-            foreach (var method in type.GetMethods().Select(md.GetMethodDefinition))
-            {
-                if (CilExtractor.HasAttribute(md, method.GetCustomAttributes(), Services, "PreserveBaseOverridesAttribute"))
-                {
-                    // It compares the result with those of the methods it overrides.
-                    foreach (var compared in ancestors.SelectMany(a => md.GetTypeDefinition(a).GetMethods()).Select(md.GetMethodDefinition).Where(m => md.GetString(m.Name) == md.GetString(method.Name)))
-                    {
-                        defined.Add(compared.DecodeSignature(Mentions, null).ReturnType);
-                    }
-
-                }
-            }
+            defined.AddRange(Compared(md, type, Mentions));
 
             // The class of an object in a field is loaded when somebody makes one, the type of a value together with the type that holds it.
             foreach (var field in type.GetFields().Select(md.GetFieldDefinition))
@@ -574,6 +575,37 @@ public static partial class ProgramExtractor
             defined.ForEach(open.Enqueue);
             named[handle] = defined;
             return true;
+        }
+
+        /// <summary>
+        /// The results that the runtime compares when it loads the type, and loads for that: those of a method that overrides one with a more general result, which has a mark for it, and those of the methods with this name
+        /// in the class and its base classes. <see cref="UnknownRow(MetadataReader, MethodDefinition)"/> goes the same way, so that no type loaded with the class is left out there.
+        /// </summary>
+        public static IEnumerable<Mention> Compared(MetadataReader md, TypeDefinition type, MentionProvider mentions)
+        {
+            var names = type.GetMethods().Select(md.GetMethodDefinition).Where(m => CilExtractor.HasAttribute(md, m.GetCustomAttributes(), Services, "PreserveBaseOverridesAttribute"))
+                .Select(m => md.GetString(m.Name)).ToHashSet();
+            var seen = new HashSet<TypeDefinitionHandle>();
+            for (var at = type; names.Count > 0;)
+            {
+                foreach (var compared in at.GetMethods().Select(md.GetMethodDefinition).Where(m => names.Contains(md.GetString(m.Name))))
+                {
+                    yield return compared.DecodeSignature(mentions, null).ReturnType;
+                }
+
+                var parent = at.BaseType.Kind switch
+                {
+                    HandleKind.TypeDefinition => (TypeDefinitionHandle)at.BaseType,
+                    HandleKind.TypeSpecification => md.GetTypeSpecification((TypeSpecificationHandle)at.BaseType).DecodeSignature(mentions, null).Own,
+                    _ => default,
+                };
+                if (parent.IsNil || !seen.Add(parent))
+                {
+                    yield break;
+                }
+
+                at = md.GetTypeDefinition(parent);
+            }
         }
 
         /// <summary>Whether the type has the mark of a ref struct, which the runtime also reads on an enum.</summary>

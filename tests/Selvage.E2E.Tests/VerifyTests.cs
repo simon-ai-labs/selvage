@@ -585,6 +585,173 @@ public sealed class VerifyTests
     }
 
     /// <summary>
+    /// Selvage once proved these rules about the DLL with the changed box too (issue 149). ECMA-335 II.23.1.15 has no flag 0x4000, and neither have the tables in the proof file; .NET calls it <c>WindowsRuntime</c>
+    /// and loads no such type. <c>Serializable</c> (0x2000) says nothing about the code.
+    /// </summary>
+    [TestMethod]
+    public async Task FlagTheModelDoesNotKnowIsUnsupportedAndNeverProven()
+    {
+        var fixture = Fixture.Create("Marked", """
+            using System.Runtime.CompilerServices;
+            using Selvage;
+            namespace Marked;
+            public sealed class Box { public int Held; }
+            public static class Boxes
+            {
+                [Verify]
+                public static int Fresh(int a)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    return (a ^ (a >> 7)) * 16777619 == 445640477 ? Held() : 0;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static int Held() => new Box().Held;
+
+                [Verify]
+                public static bool Same(int a)
+                {
+                    Spec.Ensures((bool r) => r == (a == 7));
+                    return a == 7;
+                }
+            }
+            """);
+        var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, the DLL of the compiler: " + proven);
+        var image = await File.ReadAllBytesAsync(fixture.AssemblyPath);
+
+        // The dictionary says where the diagnostic stands and what it says.
+        await Check("harmless", ["Box", "Boxes"], TypeAttributes.Public | (TypeAttributes)0x2000, loads: true, ExitCodes.Fulfilled, "SEL1101", []);
+        await Check("box", ["Box"], (TypeAttributes)0x4000, loads: false, ExitCodes.Open, "SEL1101", new() { ["(8,23)"] = "Marked.Box has metadata flags the model does not know (0x4000); that is outside the profile." });
+        await Check("security", ["Boxes"], TypeAttributes.HasSecurity, loads: true, ExitCodes.Open, "SEL1101", new()
+        {
+            ["(8,23)"] = "Marked.Boxes has metadata flags the model does not know (0x40000); that is outside the profile.",
+            ["(18,24)"] = "Marked.Boxes has metadata flags the model does not know (0x40000); that is outside the profile.",
+        });
+        // Where the class of the rules does not load, the run ends before the question whether the model covers them.
+        await Check("boxes", ["Boxes"], (TypeAttributes)0x4000, loads: false, ExitCodes.TechnicalError, "SEL4010", new()
+        {
+            ["(8,23)"] = "Marked.Boxes has metadata flags the model does not know (0x4000); that is outside the profile.",
+            ["(18,24)"] = "Marked.Boxes has metadata flags the model does not know (0x4000); that is outside the profile.",
+        });
+
+        async Task Check(string name, string[] types, TypeAttributes added, bool loads, int exitCode, string code, Dictionary<string, string> refused)
+        {
+            var changed = image.ToArray();
+            using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image, writable: false)))
+            {
+                var md = pe.GetMetadataReader();
+                foreach (var type in md.TypeDefinitions.Where(t => types.Contains(md.GetString(md.GetTypeDefinition(t).Name))))
+                {
+                    // The flags are the first four bytes of the row (ECMA-335 II.22.37).
+                    var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.TypeDef) + (MetadataTokens.GetRowNumber(type) - 1) * md.GetTableRowSize(TableIndex.TypeDef);
+                    BitConverter.GetBytes((int)(md.GetTypeDefinition(type).Attributes | added)).CopyTo(changed, row);
+                }
+            }
+
+            var context = E2E.NewLoadContext("Marked");
+            var assembly = context.LoadFromStream(new MemoryStream(changed));
+            // Where only the box is changed, the runtime comes to it for one number, which the search does not find.
+            object? Run() => assembly.GetType("Marked.Boxes", throwOnError: true)!.GetMethod("Fresh")!.CreateDelegate<Func<int, int>>()(123456789);
+            if (loads)
+            {
+                Assert.AreEqual(0, Run());
+            }
+            else
+            {
+                Assert.ThrowsExactly<TypeLoadException>(Run);
+            }
+
+            var dll = Path.Combine(E2E.NewDirectory("marked"), "Marked.dll");
+            await File.WriteAllBytesAsync(dll, changed);
+            var outDir = fixture.NewOut();
+            var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Marked=" + dll);
+
+            Assert.AreEqual(exitCode, run.ExitCode, name + ": " + run);
+            var lines = run.Out.Split('\n').Where(l => l.Contains(code, StringComparison.Ordinal)).ToList();
+            Assert.HasCount(refused.Count, lines, run.ToString());
+            foreach (var (place, reason) in refused)
+            {
+                StringAssert.Contains(lines.Single(l => l.StartsWith(fixture.SourcePath + place, StringComparison.Ordinal)), reason);
+            }
+
+            Assert.HasCount(refused.Count, E2E.ReadResult(outDir).Results.Where(r => r.Status != ResultStatus.Proven).ToList());
+        }
+    }
+
+    /// <summary>
+    /// The runtime reads all fields of a type when it loads it. Here only a field that nobody uses is changed, once to an access without a meaning, once to one with data in the file that is not there; both rules
+    /// were proven, and both methods throw for one number, which the search does not find.
+    /// </summary>
+    [TestMethod]
+    public async Task FlagOfAFieldNobodyUsesIsUnsupportedAndNeverProven()
+    {
+        var fixture = Fixture.Create("Unused", """
+            using Selvage;
+            namespace Unused;
+            public sealed class Box { public int Held; public int Spare; }
+            public sealed class Other { public int Held; public static int Shared; }
+            public static class Boxes
+            {
+                [Verify]
+                public static int Fresh(int a)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    return (a ^ (a >> 7)) * 16777619 == 445640477 ? OfBox() : 0;
+                }
+
+                [Verify]
+                public static int Second(int a)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    return (a ^ (a >> 7)) * 16777619 == 445640477 ? OfOther() : 0;
+                }
+
+                // Inlined, the runtime would load the types before it runs the rule, and the search would find that.
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private static int OfBox() => new Box().Held;
+
+                [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+                private static int OfOther() => new Other().Held;
+            }
+            """);
+        var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, the DLL of the compiler: " + proven);
+        var changed = await File.ReadAllBytesAsync(fixture.AssemblyPath);
+        using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(changed.ToArray(), writable: false)))
+        {
+            var md = pe.GetMetadataReader();
+            foreach (var (name, flags) in new[] { ("Spare", 0x1), ("Shared", 0x100) })
+            {
+                // The flags are the first two bytes of the row (ECMA-335 II.22.15).
+                var field = md.FieldDefinitions.Single(f => md.GetString(md.GetFieldDefinition(f).Name) == name);
+                var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.Field) + (MetadataTokens.GetRowNumber(field) - 1) * md.GetTableRowSize(TableIndex.Field);
+                BitConverter.GetBytes((ushort)((int)md.GetFieldDefinition(field).Attributes | flags)).CopyTo(changed, row);
+            }
+        }
+
+        var context = E2E.NewLoadContext("Unused");
+        var boxes = context.LoadFromStream(new MemoryStream(changed)).GetType("Unused.Boxes", throwOnError: true)!;
+        int Run(string method, int a) => boxes.GetMethod(method)!.CreateDelegate<Func<int, int>>()(a);
+        Assert.ThrowsExactly<TypeLoadException>(() => Run("Fresh", 123456789));
+        // What the runtime throws here says that it did not find the row.
+        Assert.AreEqual(unchecked((int)0x80131130), Assert.ThrowsExactly<System.Runtime.InteropServices.COMException>(() => Run("Second", 123456789)).HResult);
+
+        var dll = Path.Combine(E2E.NewDirectory("unused"), "Unused.dll");
+        await File.WriteAllBytesAsync(dll, changed);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Unused=" + dll);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        Assert.IsTrue(E2E.ReadResult(outDir).Results is [{ Status: ResultStatus.Unsupported }, { Status: ResultStatus.Unsupported }], run.ToString());
+        var lines = run.Out.Split('\n').Where(l => l.Contains("SEL1101", StringComparison.Ordinal)).ToList();
+        foreach (var (place, reason) in new[] { ("(8,23)", "Unused.Box::Spare has metadata flags the model does not know (0x7)"), ("(15,23)", "Unused.Other::Shared has metadata flags the model does not know (0x100)") })
+        {
+            StringAssert.Contains(lines.Single(l => l.StartsWith(fixture.SourcePath + place, StringComparison.Ordinal)), reason);
+        }
+    }
+
+    /// <summary>
     /// Selvage once proved this rule about the second DLL too (issue 141). There three rows of the table MethodImpl (ECMA-335 II.22.27) name other methods than the ones of I, for which the compiler wrote them;
     /// <c>.override</c> in IL does that. The row of the generic class G ties K and L, that of A puts X into the place of K, and what B puts into the place of L also comes into that of X.
     /// </summary>
