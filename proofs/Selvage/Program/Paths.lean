@@ -32,7 +32,7 @@ inductive Shape where
   | texts
   /-- What `Enumerable.Reverse` returns (ADR-13). .NET may return the same object twice and the model does not, so only the comparison of two of them takes it. -/
   | reversed
-  /-- The address of a variable that builds a text (ADR-40). Only the members of the builder take it, and no kind has this shape: it is not stored, handed on or returned. -/
+  /-- The address of a variable that builds a text (ADR-40). Only the members of the builder use it, and no kind has this shape: it is not stored, handed on or returned. -/
   | builder
   /-- A new builder of a text on the stack. It can be stored to its variable or dropped. A second one would write to the same memory, so it is not copied. -/
   | built
@@ -43,7 +43,7 @@ def Kind.shape : Kind → Option Shape
   | .int64 => some .i64
   | .num t => some (if t.wide then .i64 else .i32)
   | .ref _ | .items _ _ => some .ref
-  -- Nothing reads or stores the builder of a text as a whole.
+  -- Nothing reads the builder of a text as a whole, and only `stloc` stores a new one.
   | .other | .builder => none
   | .big => some .big
 

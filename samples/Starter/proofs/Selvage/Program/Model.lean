@@ -33,7 +33,8 @@ inductive Value where
   | size (length : Nat)
   /-- A `System.Numerics.BigInteger` (ADR-36): an integer without a width. -/
   | big (value : Int)
-  /-- The address of a local variable of the same frame that holds a `built` (ADR-40). No slot takes it (`Kind.accepts`), so it never reaches another frame. -/
+  /-- The address of a local variable of the same frame that holds a `built` (ADR-40). No parameter, field, result or variable takes it (`Kind.accepts`), and in valid code no
+      static field either (`Program.valid`), so it never reaches another frame. -/
   | place (index : Nat)
   /-- A `DefaultInterpolatedStringHandler` (ADR-40): the number and the length of the text it has put together so far. -/
   | built (text : BitVec 64 × BitVec 32)
@@ -262,7 +263,7 @@ inductive BigOp where
   deriving DecidableEq, Repr
 
 /-- The members of `DefaultInterpolatedStringHandler` that C# calls for an interpolated text whose holes are strings (ADR-40). Each is called on the address of the
-    variable and changes what is in it. -/
+    variable and changes what is in it; the constructor can also make a new one on the stack. -/
 inductive BuilderOp where
   /-- The constructor with the length of the literals and the number of holes. The two only say how much memory it asks for, and there is not enough for any number:
       see `BuilderOp.asks`. -/

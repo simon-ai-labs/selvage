@@ -20,7 +20,8 @@ the address lies on the stack, and it can branch: `$"{a}-{b ?? "none"}-{c}"`. AD
    which is never null. Behind it the variable has no value until the next constructor, and before the first one it has none either; a run that uses it there gets stuck, so nothing is proven. C# never does that.
 5. **The two numbers of the constructor have to be from 0 to 65535.** They only say how much memory it asks for, but for a sum no array can have it always throws, and a rule that the method returns would be false. C# passes the numbers of the text in the source. With others the rule stays open.
 6. **A builder is not copied.** Two copies write to the same memory. The variable is never read as a whole. In a `try` C# makes the builder with `newobj` and stores it; so a new one may lie on the stack and be stored or dropped, but not duplicated.
-7. **The type and its members are recognised** by the assembly with version and key, as in ADR-31, and by the bytes of the whole signature. Only a local variable has the kind `builder`; in a field, a parameter or behind a reference the type stays one the model does not describe.
+7. **The type and its members are recognised** by the assembly with version and key, as in ADR-31, and by the bytes of the whole signature. The namespace and the name of a type have to be apart as .NET has them: `CompilerServices.X` in `System.Runtime` names nothing there, and the call throws. The review of this change found that they were compared as one text, for every
+   type of .NET the extractor knows; no compiler writes such a reference. Only a local variable has the kind `builder`; in a field, a parameter or behind a reference the type stays one the model does not describe.
 8. **A clause names the steps the compiler takes.** An interpolation, or a sum of nothing but interpolations, with more than four parts is built piece by piece: each part is a step of its own, also a constant in a hole, and such a text inside of another one is one part. Everything else is
    joined as ADR-31 says.
 
@@ -29,6 +30,7 @@ the address lies on the stack, and it can branch: `$"{a}-{b ?? "none"}-{c}"`. AD
 - A hole that is no string (a number, a character, an enum, an object, a span), an alignment and a format stay outside, also in a short text: C# calls other members for them. `SEL1101` names the member.
 - A builder the user writes by hand is accepted only if it is used as C# uses one. `ToString()`, `Clear()`, `Text`, a format provider, a buffer of one's own, `default` and handing it on by reference stay outside, and so do handlers of other types.
 - What ADR-31 leaves open stays open here: the same text put together in other steps. `$"{a}-{"x"}-{b}-{c}"` has the steps `-`, `x`, `-`, and `a + "-x-" + b + "-" + c` has one.
+- A builder in the arguments of a constructor that works in place, as in `var p = new P($"…", 1)` for a struct, is accepted only without a branch in a hole ([ADR-23](ADR-23-structs.md)).
 - More than 65535 constant characters in one interpolation leave the rule open.
 - What a method does without memory is not part of a statement, as in ADR-31.
 

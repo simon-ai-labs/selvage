@@ -1745,10 +1745,14 @@ public static partial class ProgramExtractor
             return type.GetDeclaringType() is { IsNil: false } outer ? NameOf(outer) + "/" + name : Qualified(md.GetString(type.Namespace), name);
         }
 
+        /// <summary>
+        /// The runtime looks for the namespace and the name one by one, and so <c>Runtime.X</c> in <c>System</c> is not <c>X</c> in <c>System.Runtime</c>. No compiler writes a dot or a slash into a name;
+        /// here it gets a mark, so that such a name is that of no type the extractor knows.
+        /// </summary>
         private string NameOf(TypeReferenceHandle handle)
         {
             var type = md.GetTypeReference(handle);
-            var name = md.GetString(type.Name);
+            var name = md.GetString(type.Name).Replace(".", "\\.", StringComparison.Ordinal).Replace("/", "\\/", StringComparison.Ordinal);
             return type.ResolutionScope.Kind == HandleKind.TypeReference ? NameOf((TypeReferenceHandle)type.ResolutionScope) + "/" + name : Qualified(md.GetString(type.Namespace), name);
         }
 

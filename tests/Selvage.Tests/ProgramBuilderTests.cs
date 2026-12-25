@@ -17,7 +17,7 @@ public sealed class ProgramBuilderTests
     private static byte[] Emit(string name, string source, OptimizationLevel level = OptimizationLevel.Release, params MetadataReference[] references)
     {
         using var stream = new MemoryStream();
-        var framework = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Memory.dll")
+        var framework = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Memory.dll" or "System.Threading.dll" or "System.Runtime.Numerics.dll")
             .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p));
         var result = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText("using System; using System.Runtime.CompilerServices; [assembly: System.Runtime.Versioning.TargetFramework(\".NETCoreApp,Version=v11.0\")]\n" + source)], references.Length > 0 ? references : framework,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: level)).Emit(stream);
@@ -117,6 +117,45 @@ public sealed class ProgramBuilderTests
         var inside = Extract(Emit("Own", "public static class T { public static string M(string a, string b) => $\"x{a}y{b}z\"; } " + own));
         Assert.IsNull(inside.Image);
         Assert.DoesNotContain("builds a text with", inside.Unsupported!);
+    }
+
+    /// <summary>The runtime looks up the namespace and the name of a type, not the two as one text. A reference that splits them elsewhere finds nothing and throws.</summary>
+    [TestMethod]
+    [DataRow("public static string M(string a, string b) => $\"x{a}y{b}z\";", "System.Runtime", "CompilerServices.DefaultInterpolatedStringHandler", DisplayName = "the builder")]
+    [DataRow("public static bool M(System.Numerics.BigInteger a) => a > 5L;", "System", "Numerics.BigInteger", DisplayName = "BigInteger")]
+    [DataRow("public static int M(object a, int b) { lock (a) { return b; } }", "System", "Threading.Monitor", DisplayName = "Monitor")]
+    public void NamespaceAndNameOfATypeAreNotOneText(string members, string space, string name)
+    {
+        // Both texts have to be in the metadata: as a name with a dot, which only a namespace of the source can have.
+        var fillers = string.Join(" ", new[] { space, name }.Select((n, i) => $"namespace {n} {{ public class Filler{i} {{ }} }}"));
+        var image = Emit("Split", "public static class T { " + members + " } " + fillers);
+        Assert.IsNull(Extract(image).Unsupported, "Neighbouring case: the reference of the compiler.");
+        using (var pe = new PEReader(new MemoryStream(image, writable: false)))
+        {
+            var md = pe.GetMetadataReader();
+            string Whole(TypeReference type) => md.GetString(type.Namespace) + "." + md.GetString(type.Name);
+            var handle = md.TypeReferences.Single(t => Whole(md.GetTypeReference(t)) == space + "." + name);
+            var at = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.TypeRef) + (MetadataTokens.GetRowNumber(handle) - 1) * md.GetTableRowSize(TableIndex.TypeRef);
+            var heap = pe.PEHeaders.MetadataStartOffset + md.GetHeapMetadataOffset(HeapIndex.String);
+            int Offset(string text)
+            {
+                var found = image.AsSpan(heap, md.GetHeapSize(HeapIndex.String)).IndexOf(System.Text.Encoding.UTF8.GetBytes("\0" + text + "\0"));
+                Assert.IsGreaterThanOrEqualTo(0, found, text);
+                return found + 1;
+            }
+
+            // The row: the scope, the name, the namespace, each in two bytes.
+            BitConverter.GetBytes(checked((ushort)Offset(name))).CopyTo(image, at + 2);
+            BitConverter.GetBytes(checked((ushort)Offset(space))).CopyTo(image, at + 4);
+        }
+
+        var extraction = Extract(image);
+        Assert.IsNull(extraction.Image, "It is not taken for the type of .NET.");
+        Assert.Throws<Exception>(() =>
+        {
+            var method = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!;
+            method.Invoke(null, [.. method.GetParameters().Select(p => p.ParameterType == typeof(string) ? "a" : p.ParameterType == typeof(int) ? 1 : new object())]);
+        }, "Neither does the runtime.");
     }
 
     [TestMethod]
