@@ -1588,6 +1588,49 @@ public sealed class ProgramExtractorTests
             Unsupported(TestAssemblies.WithInstruction(image, Token(image, "T", "P"), ILOpCode.Stfld, ILOpCode.Stfld, Field(image, "<>c", field)), "M"));
     }
 
+    /// <summary>
+    /// The instructions for the fields of objects take a static field as well: the runtime ignores the object, does not look whether it is null, and uses the one place all objects share
+    /// (ECMA-335 III.4.10, III.4.11 and III.4.28). The model has a place for every object. No compiler writes that; here the flag of a field C# uses in the ordinary way is changed.
+    /// </summary>
+    [TestMethod]
+    [DataRow("int {0}(int a) => new Cell().A;", "Cell", "A", ILOpCode.Ldfld)]
+    [DataRow("int {0}(int a) {{ Cell c = null; return a > 0 ? c.A : 0; }}", "Cell", "A", ILOpCode.Ldfld, DisplayName = "ldfld without an object")]
+    [DataRow("int {0}(Point a) => a.X;", "Point", "X", ILOpCode.Ldfld, DisplayName = "ldfld with a struct")]
+    [DataRow("int {0}(int a) {{ new Cell().A = 5; return a; }}", "Cell", "A", ILOpCode.Stfld)]
+    [DataRow("int {0}(int a) => new Last().Maybe.HasValue ? a : 0;", "Last", "Maybe", ILOpCode.Ldflda)]
+    public void StaticFieldIsNoFieldOfAnObject(string method, string type, string field, ILOpCode code)
+    {
+        var types = Types.Replace("class Last : Sub {", "class Last : Sub { public int? Maybe;", StringComparison.Ordinal);
+        foreach (var name in new[] { "M", "P" })
+        {
+            var written = "public static " + string.Format(System.Globalization.CultureInfo.InvariantCulture, method, name);
+            var image = Compile(name == "M" ? written : $"public static int M({(type == "Point" ? type : "int")} a) => P(a); {written}", types);
+            Assert.IsNull(Unsupported(image, "M"), "Neighbouring case: every object has the field.");
+
+            // The instruction the row is about is really there.
+            var token = Field(image, type, field);
+            _ = TestAssemblies.WithInstruction(image, Token(image, "T", name), code, code, token);
+            Assert.AreEqual($"T::{name} uses the static field {type}::{field} as a field of an object; that is outside the profile.",
+                Unsupported(TestAssemblies.WithFieldFlag(image, token, FieldAttributes.Static), "M"));
+        }
+    }
+
+    /// <summary>The other way round the runtime does not run the method (ECMA-335 III.4.14 and III.4.30).</summary>
+    [TestMethod]
+    [DataRow("public static int M(int a) { Func<int, int> f = x => x + 1; return f(a); }", "<>c", "<>9__0_0", "T::M uses T/<>c::<>9__0_0, a field of an object, as a static field; that is not valid code.")]
+    [DataRow("public static int M(int a) { Func<int, int> f = x => x + 1; return f(a); }", "<>c", "<>9",
+        "T::M uses the static field T/<>c::<>9__0_0; outside the profile is every static field but a readonly one with a constant or a new object: it is not readonly.", DisplayName = "the field a static constructor writes")]
+    [DataRow("public static int M(int a) => O.F;", "O", "F", "T::M uses O::F, a field of an object, as a static field; that is not valid code.")]
+    [DataRow("public static int M(int a) => O.F;", "<>c", "<>9",
+        "T::M uses the static field O::F; outside the profile is every static field but a readonly one with a constant or a new object: the initializers of its type use O/<>c::<>9 before it has its value (IL offset 6), so they may throw or run other code.",
+        DisplayName = "the field of a lambda in the same initializer")]
+    public void FieldOfAnObjectIsNoStaticField(string method, string type, string field, string refused)
+    {
+        var image = Compile(method, Types + $"public class O {{ public static readonly int F = 5; {(method.Contains("O.F", StringComparison.Ordinal) ? "static readonly Func<int, int> G = x => x + 1;" : "")} }}");
+        Assert.IsNull(Unsupported(image, "M"), "Neighbouring case: a static field.");
+        Assert.AreEqual(refused, Unsupported(TestAssemblies.WithFieldFlag(image, Field(image, type, field), FieldAttributes.Static), "M"));
+    }
+
     /// <summary>An assembly with the type <paramref name="type"/> and its field F, whose other method uses a library that has the type as well.</summary>
     private static byte[] Forwarded(string statement, string type, string library)
     {

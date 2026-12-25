@@ -1166,6 +1166,12 @@ public static partial class ProgramExtractor
             }
 
             var definition = md.GetFieldDefinition((FieldDefinitionHandle)handle);
+            // The runtime ignores the object, null as well, and takes the one place of the static field; the model would take the field of that object.
+            if (!MetadataFlags.IsInstanceField((int)definition.Attributes))
+            {
+                throw new Refused($"{from} uses the static field {kinds.NameOf(definition.GetDeclaringType())}::{md.GetString(definition.Name)} as a field of an object; that is outside the profile.");
+            }
+
             var owner = MetadataTokens.GetToken(definition.GetDeclaringType());
             // A struct in a field changes through the address of the field; the model has no such place.
             var kind = definition.DecodeSignature(kinds, []);
@@ -1194,7 +1200,7 @@ public static partial class ProgramExtractor
             foreach (var type in md.TypeDefinitions.Where(t => kinds.NameOf(t) == name.Class))
             {
                 foreach (var field in md.GetTypeDefinition(type).GetFields().Where(f => md.StringComparer.Equals(md.GetFieldDefinition(f).Name, name.Name)
-                    && (md.GetFieldDefinition(f).Attributes & FieldAttributes.Static) == 0))
+                    && MetadataFlags.IsInstanceField((int)md.GetFieldDefinition(f).Attributes)))
                 {
                     Field(MetadataTokens.GetToken(field), "The contract");
                     // An array of strings is described only together with them.
@@ -1230,6 +1236,12 @@ public static partial class ProgramExtractor
             var owner = field.GetDeclaringType();
             var type = md.GetTypeDefinition(owner);
             var name = $"{kinds.NameOf(owner)}::{md.GetString(field.Name)}";
+            // The runtime does not run such a method.
+            if (MetadataFlags.IsInstanceField((int)field.Attributes))
+            {
+                throw new Refused($"{from} uses {name}, a field of an object, as a static field; that is not valid code.");
+            }
+
             if (Describe(token, field, type, name) is not { } reason)
             {
                 return;
@@ -1301,7 +1313,7 @@ public static partial class ProgramExtractor
             };
         }
 
-        /// <summary>The field in which the static constructor puts a new object of its own type, if that is all it does.</summary>
+        /// <summary>The static field of the type in which its static constructor puts a new object of the type, if that is all it does.</summary>
         private int? Instance(MethodDefinitionHandle initializer, TypeDefinitionHandle owner)
         {
             if (Body(initializer) is not [{ Op: ILOpCode.Newobj } create, { Op: ILOpCode.Stsfld } store, { Op: ILOpCode.Ret }]
@@ -1314,7 +1326,7 @@ public static partial class ProgramExtractor
                 return null;
             }
 
-            return store.Operand;
+            return IsOwn(store.Operand, owner) ? store.Operand : null;
         }
 
         /// <summary>The instructions of a body without <c>nop</c>.</summary>

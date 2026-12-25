@@ -71,6 +71,17 @@ internal static class TestAssemblies
         return changed;
     }
 
+    /// <summary>The image with one flag of a field (ECMA-335 II.22.15) turned round, also as no compiler writes it.</summary>
+    public static byte[] WithFieldFlag(byte[] image, int fieldToken, FieldAttributes turned)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.Field) + ((fieldToken & 0xFFFFFF) - 1) * md.GetTableRowSize(TableIndex.Field);
+        var changed = (byte[])image.Clone();
+        BitConverter.GetBytes((ushort)(BitConverter.ToUInt16(image, row) ^ (ushort)turned)).CopyTo(changed, row);
+        return changed;
+    }
+
     /// <summary>
     /// The image with another reference to an assembly (ECMA-335 II.22.5) in the place of the one called <paramref name="name"/>: another version, another
     /// public key token, or another name, which has to stand in the metadata already, for example as that of a type.

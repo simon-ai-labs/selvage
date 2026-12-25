@@ -1,3 +1,6 @@
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+
 namespace Selvage.E2E.Tests;
 
 /// <summary>verify against the real prover: proven, refuted and open rules, and what the run leaves on disk.</summary>
@@ -514,6 +517,74 @@ public sealed class VerifyTests
         StringAssert.Contains(line, "Moved.Limits::Next uses the static field Moved.Limits::Most; outside the profile is every static field but a readonly one with a constant or a new object: "
             + "not exactly one instruction of the assembly stores to it, or something can take its address.");
         Assert.AreEqual(ResultStatus.Unsupported, E2E.ReadResult(outDir).Results.Single().Status);
+    }
+
+    /// <summary>
+    /// Selvage once proved both rules about the second DLL too (issue 138). There the field is static, so all objects share it, and the instructions for a field of an object ignore the object.
+    /// No compiler writes that; the DLL differs from the built one in the one flag of the field.
+    /// </summary>
+    [TestMethod]
+    public async Task StaticFieldUsedAsAFieldOfAnObjectIsUnsupportedAndNeverProven()
+    {
+        var fixture = Fixture.Create("Shared", """
+            using Selvage;
+            namespace Shared;
+            public class Box { public int Held; }
+            public static class Boxes
+            {
+                [Verify]
+                public static int Fresh(int a)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    return new Box().Held;
+                }
+
+                [Verify]
+                public static int Next(int a)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    return Inner(a);
+                }
+
+                public static int Inner(int a) => new Box().Held;
+                public static void Set(int a) => new Box().Held = a;
+            }
+            """);
+        var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, every object has the field: " + proven);
+
+        var image = await File.ReadAllBytesAsync(fixture.AssemblyPath);
+        using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image, writable: false)))
+        {
+            // The assembly has one field, and the flags are the first two bytes of its row (ECMA-335 II.22.15).
+            var md = pe.GetMetadataReader();
+            var field = md.GetFieldDefinition(md.FieldDefinitions.Single());
+            var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.Field);
+            BitConverter.GetBytes((ushort)(field.Attributes | FieldAttributes.Static)).CopyTo(image, row);
+        }
+
+        // The search does not find that, because it never calls Set.
+        var context = new AssemblyLoadContext("Shared", isCollectible: true);
+        var boxes = context.LoadFromStream(new MemoryStream(image)).GetType("Shared.Boxes")!;
+        boxes.GetMethod("Set")!.Invoke(null, [5]);
+        Assert.AreEqual(5, boxes.GetMethod("Fresh")!.Invoke(null, [0]));
+        Assert.AreEqual(5, boxes.GetMethod("Next")!.Invoke(null, [0]));
+        context.Unload();
+
+        var dll = Path.Combine(E2E.NewDirectory("shared"), "Shared.dll");
+        await File.WriteAllBytesAsync(dll, image);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Shared=" + dll);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        foreach (var (place, method) in new[] { ("(7,23)", "Fresh"), ("(14,23)", "Inner") })
+        {
+            var line = run.Out.Split('\n').Single(l => l.StartsWith(fixture.SourcePath + place, StringComparison.Ordinal));
+            StringAssert.Contains(line, "SEL1101");
+            StringAssert.Contains(line, $"Shared.Boxes::{method} uses the static field Shared.Box::Held as a field of an object; that is outside the profile.");
+        }
+
+        Assert.IsTrue(E2E.ReadResult(outDir).Results is [{ Status: ResultStatus.Unsupported }, { Status: ResultStatus.Unsupported }]);
     }
 
     [TestMethod]
