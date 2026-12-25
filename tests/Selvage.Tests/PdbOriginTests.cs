@@ -33,6 +33,8 @@ public sealed class PdbOriginTests
     [TestMethod]
     [DataRow(DebugInformationFormat.PortablePdb, SourceHashAlgorithm.Sha256)]
     [DataRow(DebugInformationFormat.PortablePdb, SourceHashAlgorithm.Sha1)]
+    [DataRow(DebugInformationFormat.PortablePdb, SourceHashAlgorithm.Sha384)]
+    [DataRow(DebugInformationFormat.PortablePdb, SourceHashAlgorithm.Sha512)]
     [DataRow(DebugInformationFormat.Embedded, SourceHashAlgorithm.Sha256)]
     public void SameSourcesAndOptionsAreNoDifferenceAndAnotherStateOfAFileIs(DebugInformationFormat format, SourceHashAlgorithm hash)
     {
@@ -42,6 +44,25 @@ public sealed class PdbOriginTests
         Assert.IsNull(PdbOrigin.Difference(dll, Compilation(directory), null));
         Assert.AreEqual("it was compiled from another state of 'T.cs' than the one the rules were read from",
             PdbOrigin.Difference(dll, Compilation(directory, Code + "\n"), null));
+    }
+
+    /// <summary>What cannot be compared is no agreement, and the message does not blame the file (issue 241).</summary>
+    [TestMethod]
+    public void ChecksumOfAnUnknownAlgorithmIsRefusedWithATextOfItsOwn()
+    {
+        var directory = NewDirectory();
+        var compilation = Compilation(directory);
+        var dll = Emit(compilation, directory);
+        Assert.IsNull(PdbOrigin.Difference(dll, compilation, null));
+
+        var path = Path.Combine(directory, "Pdb.pdb");
+        var pdb = File.ReadAllBytes(path);
+        var algorithm = pdb.AsSpan().IndexOf(new Guid("8829D00F-11B8-4213-878B-770E8597AC16").ToByteArray());
+        Assert.IsGreaterThanOrEqualTo(0, algorithm);
+        new Guid("00000000-1111-2222-3333-444444444444").ToByteArray().CopyTo(pdb, algorithm);
+        File.WriteAllBytes(path, pdb);
+
+        Assert.AreEqual("its PDB records the checksum of 'T.cs' with an algorithm that this version of Selvage does not know", PdbOrigin.Difference(dll, compilation, null));
     }
 
     [TestMethod]

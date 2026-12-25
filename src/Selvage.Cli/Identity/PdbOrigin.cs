@@ -21,6 +21,8 @@ public static class PdbOrigin
     private static readonly Guid CompilationOptions = new("B5FEEC05-8CD0-4A83-96DA-466284BB4BD8");
     private static readonly Guid Sha1 = new("FF1816EC-AA5E-4D10-87F7-6F4963833460");
     private static readonly Guid Sha256 = new("8829D00F-11B8-4213-878B-770E8597AC16");
+    private static readonly Guid Sha384 = new("D99CFEB1-8C43-444A-8A6C-B61269D2A0BF");
+    private static readonly Guid Sha512 = new("EF2D1AFC-6550-46D6-B14B-D70AFE9A5566");
 
     /// <summary>The first difference between the PDB of the DLL and what was read, or null. Null also without a PDB that belongs to the DLL.</summary>
     /// <param name="compilerVersion">Version of the compiler of the SDK the project was read with; null if that SDK is not installed here.</param>
@@ -129,14 +131,16 @@ public static class PdbOrigin
     /// <summary>
     /// Every C# file the compiler wrote into the PDB has to be one that was read, byte for byte. The path does not count: a build can
     /// map it. A file without a checksum is one that <c>#line</c> names; the compiler never read it. A file of assembly attributes alone is
-    /// left out as well.
+    /// left out as well. A checksum of an algorithm that is not known here compares nothing, so it is a difference.
     /// </summary>
     private static string? Source(MetadataReader pdb, Compilation compilation, IReadOnlyList<SourceFile> read)
     {
         var known = new Dictionary<Guid, HashSet<string>>
         {
             [Sha256] = read.Select(f => Convert.ToHexString(SHA256.HashData(f.Bytes))).ToHashSet(StringComparer.Ordinal),
-#pragma warning disable CA5350 // The older of the two checksums the compiler can write; it is compared here, not chosen.
+            [Sha384] = read.Select(f => Convert.ToHexString(SHA384.HashData(f.Bytes))).ToHashSet(StringComparer.Ordinal),
+            [Sha512] = read.Select(f => Convert.ToHexString(SHA512.HashData(f.Bytes))).ToHashSet(StringComparer.Ordinal),
+#pragma warning disable CA5350 // The oldest of the checksums the compiler can write; it is compared here, not chosen.
             [Sha1] = read.Select(f => Convert.ToHexString(SHA1.HashData(f.Bytes))).ToHashSet(StringComparer.Ordinal),
 #pragma warning restore CA5350
         };
@@ -152,7 +156,12 @@ public static class PdbOrigin
                 continue;
             }
 
-            if (!known.TryGetValue(pdb.GetGuid(document.HashAlgorithm), out var checksums) || !checksums.Contains(Convert.ToHexString(pdb.GetBlobBytes(document.Hash))))
+            if (!known.TryGetValue(pdb.GetGuid(document.HashAlgorithm), out var checksums))
+            {
+                return $"its PDB records the checksum of '{FileName(name)}' with an algorithm that this version of Selvage does not know";
+            }
+
+            if (!checksums.Contains(Convert.ToHexString(pdb.GetBlobBytes(document.Hash))))
             {
                 return $"it was compiled from another state of '{FileName(name)}' than the one the rules were read from";
             }
