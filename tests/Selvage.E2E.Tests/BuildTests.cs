@@ -779,6 +779,22 @@ public sealed class BuildTests
         var debug = await BuildAsync(other, "-c", "Debug");
         Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
 
+        // The project or Directory.Build.props names one framework beside the list, and the build takes that one.
+        var ofSdk = Create(source);
+        File.WriteAllText(ofSdk.ProjectPath, File.ReadAllText(ofSdk.ProjectPath).Replace("<EnableDefaultCompileItems>", "<TargetFramework>net10.0</TargetFramework><EnableDefaultCompileItems>", StringComparison.Ordinal));
+        File.WriteAllText(Path.Combine(ofSdk.Directory, "Directory.Build.props"), "<Project><PropertyGroup><TargetFrameworks>net10.0;net11.0</TargetFrameworks></PropertyGroup></Project>");
+        foreach (var beside in new[] { ofSdk, CreateWithPackage(source, framework: "<TargetFramework>net10.0</TargetFramework><TargetFrameworks>net10.0;net11.0</TargetFrameworks>") })
+        {
+            var single = await BuildAsync(beside, "-c", "Release");
+            Assert.AreNotEqual(0, single.ExitCode);
+            StringAssert.Contains(single.StandardOutput, "error SEL4021");
+            var compiled = await DotnetAsync("msbuild", beside, "-t:Compile;CopyFilesToOutputDirectory", "-p:Configuration=Release");
+            Assert.AreEqual(0, compiled.ExitCode, compiled.StandardOutput);
+            var publish = await DotnetAsync("publish", beside, "-c", "Release", "--no-build");
+            Assert.AreNotEqual(0, publish.ExitCode);
+            StringAssert.Contains(publish.StandardOutput, "error SEL4024", "A DLL that lies there without a proof is not delivered either.");
+        }
+
         var refuted = await BuildAsync(both, "-c", "Release");
         StringAssert.Contains(refuted.StandardOutput, "error SEL2001", "One of the frameworks is net11.0 and is verified.");
         Assert.IsFalse(refuted.StandardOutput.Contains("SEL4021", StringComparison.Ordinal), refuted.StandardOutput);
