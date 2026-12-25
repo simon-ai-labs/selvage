@@ -17,7 +17,7 @@ open Selvage
 
 def Instr.isFree : Instr → Bool
   | .ldfld _ | .stfld _ | .ldsfld _ | .stsfld _ | .newobj _ | .callvirt _ | .ldftn _
-  | .ldlen | .ldelemI4 | .ldelemI8 | .ldelemRef | .isinst _ | .castclass _ | .address _ | .noValue | .newarr _ | .ldelem _ | .stelem _ | .stelemRef | .target | .dropTarget | .unset _ | .nothing => false
+  | .ldlen | .ldelemI4 | .ldelemI8 | .ldelemRef | .isinst _ | .castclass _ | .address _ | .noValue | .newarr _ | .ldelem _ | .stelem _ | .stelemRef | .target | .dropTarget | .unset _ | .place _ | .nothing => false
   | _ => true
 
 /-- What a method outside the assembly does without the heap. The described methods of .NET read or make objects. -/

@@ -33,6 +33,10 @@ inductive Value where
   | size (length : Nat)
   /-- A `System.Numerics.BigInteger` (ADR-36): an integer without a width. -/
   | big (value : Int)
+  /-- The address of a local variable of the same frame that holds a `built` (ADR-40). No slot takes it (`Kind.accepts`), so it never reaches another frame. -/
+  | place (index : Nat)
+  /-- A `DefaultInterpolatedStringHandler` (ADR-40): the number and the length of the text it has put together so far. -/
+  | built (text : BitVec 64 × BitVec 32)
   deriving DecidableEq, Repr
 
 /-- The integer types of C#. On the evaluation stack there are only 32 and 64 bits; the type says which numbers a slot holds and how an
@@ -83,6 +87,8 @@ inductive Kind where
   | other
   /-- `System.Numerics.BigInteger` (ADR-36). -/
   | big
+  /-- `System.Runtime.CompilerServices.DefaultInterpolatedStringHandler` (ADR-40). Only a local variable has this type; for any other slot the extractor says `other`. -/
+  | builder
   deriving DecidableEq, Repr
 
 /-- What decoding leaves for a later step to replace: what an instruction with an address names (`markAddresses`, ADR-20). -/
@@ -110,7 +116,7 @@ def Kind.size : Kind → Option Nat
   | .int64 => some 8
   | .num t => some t.bytes
   | .ref _ | .items _ _ => some 0
-  | .other | .big => none
+  | .other | .big | .builder => none
 
 @[match_pattern] abbrev Kind.array (elem : Kind) : Kind := .items false elem
 @[match_pattern] abbrev Kind.list (elem : Kind) : Kind := .items true elem
@@ -196,6 +202,8 @@ inductive Instr where
   /-- What `markAddresses` puts directly before the constructor of a new value that is made in place (ADR-23): the variable has no value until the store behind it.
       IL writes the fields one after the other, and an exception of the constructor leaves what it has written so far. -/
   | unset (place : Address)
+  /-- The address of a local variable that builds a text; `markPlaces` puts it in place of `address` (ADR-40). -/
+  | place (index : Nat)
   /-- `ldnull` directly before a comparison, where the image describes strings. Apart from what counts as valid code it is `ldnull`. -/
   | nothing
   /-- Makes a struct on the stack the address of its variable, on which its method is called (ADR-23). Apart from what counts as valid code it is
@@ -253,6 +261,20 @@ inductive BigOp where
   | is (n : Int)
   deriving DecidableEq, Repr
 
+/-- The members of `DefaultInterpolatedStringHandler` that C# calls for an interpolated text whose holes are strings (ADR-40). Each is called on the address of the
+    variable and changes what is in it. -/
+inductive BuilderOp where
+  /-- The constructor with the length of the literals and the number of holes. The two only say how much memory it asks for, and there is not enough for any number:
+      see `BuilderOp.asks`. -/
+  | start
+  /-- `AppendLiteral(string)`. It throws for null. -/
+  | literal
+  /-- `AppendFormatted(string)`. Null counts as the empty text. -/
+  | part
+  /-- `ToStringAndClear()`. -/
+  | finish
+  deriving DecidableEq, Repr
+
 /-- What a method token outside the assembly names. -/
 inductive External where
   /-- `System.Object::.ctor`: does nothing. -/
@@ -283,6 +305,7 @@ inductive External where
   /-- The character at this index of the text with the number on the stack, for an index from 1 on (ADR-31). It is not in the assembly; `get_Chars` calls it. -/
   | character (index : Nat)
   | big (op : BigOp)
+  | builder (op : BuilderOp)
   /-- Any other method. Only its signature is known; for `newobj` without the new object. -/
   | opaque (params : List Kind) (returns : Option Kind)
   deriving DecidableEq, Repr
@@ -485,6 +508,7 @@ def Kind.accepts : Kind → Value → Bool
   | .ref _, .ref _ => true
   | .items _ _, .ref _ => true
   | .big, .big _ => true
+  | .builder, .built _ => true
   | _, _ => false
 
 def acceptAll : List Kind → List Value → Bool
@@ -500,6 +524,7 @@ def Kind.zero : Kind → Value
   | .ref _ | .items _ _ => .ref none
   | .other => .code 0
   | .big => .big 0
+  | .builder => .built (0, 0)
 
 /-- Whether the kind is a struct of the assembly. -/
 def Kind.isStruct (structs : List Nat) : Kind → Bool
@@ -507,8 +532,9 @@ def Kind.isStruct (structs : List Nat) : Kind → Bool
   | _ => false
 
 /-- What a local variable of a new frame holds. IL starts one that holds a struct with zeros in all fields, which `Kind.zero` does not say: that would be null.
-    The variable has no value then, the same as behind `Instr.unset`: whoever uses what is in it before the first store is `stuck`. -/
-def Image.unset (i : Image) (k : Kind) : Value := if k.isStruct i.structs then .code 0 else k.zero
+    The variable has no value then, the same as behind `Instr.unset`: whoever uses what is in it before the first store is `stuck`. One that builds a text has none before
+    its constructor either. -/
+def Image.unset (i : Image) (k : Kind) : Value := if k.isStruct i.structs || k == .builder then .code 0 else k.zero
 
 /-- The arguments of a call in the order of the parameters, and the rest of the stack. -/
 def popArgs (n : Nat) (stack : List Value) : Option (List Value × List Value) :=
@@ -616,7 +642,7 @@ def complement : SVal → SVal
 def isZero : Value → Option Bool
   | .num v => some (Cil.isZero v)
   | .ref a => some a.isNone
-  | .code _ | .size _ | .big _ => none
+  | .code _ | .size _ | .big _ | .place _ | .built _ => none
 
 /-! ### BigInteger (ADR-36)
 
@@ -797,6 +823,24 @@ def enterAll (p : Program) (method : Nat) (target : Option Nat) : List (Value ×
   | (x, y) :: rest => match enter p method (bound target ++ [x, y]), enterAll p method target rest with
     | some c, some cs => some (c :: cs)
     | _, _ => none
+
+/-- The numbers for which the constructor finds enough memory. It asks for the length and eleven more characters for each hole, and at least for 256; for a sum no array can
+    have it throws. C# hands on the numbers of the text in the source. -/
+def BuilderOp.asks (length holes : BitVec 32) : Bool := decide (length.toNat ≤ 65535 ∧ holes.toNat ≤ 65535)
+
+/-- What the member leaves in the variable `n` it is called on, and on the stack (`DefaultInterpolatedStringHandler.cs` of the runtime). `some none` is the
+    `NullReferenceException` of a literal that is null. Behind `finish` the variable has no value until the next constructor; C# does not use it there. -/
+def BuilderOp.run (i : Image) (heap : List Obj) (texts : Texts) (locals : List Value) (op : BuilderOp) (stack : List Value) : Option (Option (List Value × List Value × Option Obj)) :=
+  match op, stack with
+  | .start, .num (.i32 holes) :: .num (.i32 length) :: .place n :: s => if BuilderOp.asks length holes then some (some (locals.set n (.built (0, 0)), s, none)) else none
+  | .literal, .ref none :: .place _ :: _ => some none
+  | .literal, v :: .place n :: s | .part, v :: .place n :: s => match locals[n]?, i.textOf heap v with
+    | some (.built t), some u => some (some (locals.set n (.built (texts.joined t u)), s, none))
+    | _, _ => none
+  | .finish, .place n :: s => match locals[n]?, i.textClass with
+    | some (.built t), some c => (i.textObj c t).map fun o => some (locals.set n (.code 0), .ref (some heap.length) :: s, some o)
+    | _, _ => none
+  | _, _ => none
 
 /-- Whether these are strings. The model does not say which strings are the same object, so none goes to a comparer, whose method can ask for it. -/
 def Image.areTexts (i : Image) : Kind → Bool
@@ -1009,6 +1053,7 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .unset (.loc n) => .next { f with pc := next, locals := f.locals.set n (.code 0) } w
   | .unset _ => stuck
   | .asThis _ => go next f.stack
+  | .place n => go next (.place n :: f.stack)
   | .newobj t => match p.image.method t with
     | some m => match p.image.cls m.owner, popArgs (m.params.length - 1) f.stack with
       | some c, some (args, rest) =>
@@ -1020,6 +1065,8 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
         if p.image.canBind target m then
           .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [.delegate target m] }
         else stuck
+      -- In a `try` C# makes the builder of a text on the stack and stores it then (ADR-40).
+      | some (.builder .start), .num (.i32 holes) :: .num (.i32 length) :: s => if BuilderOp.asks length holes then go next (.built (0, 0) :: s) else stuck
       | _, _ => stuck
   | .call t => match p.image.method t with
     | some m => match popArgs m.params.length f.stack with
@@ -1077,6 +1124,10 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
       | some (.big op), s => match op.run s with
         | some (some v, rest) => go next (v :: rest)
         | some (none, _) => .done (.threw .overflow w)
+        | none => stuck
+      | some (.builder op), s => match op.run p.image w.heap w.texts f.locals s with
+        | some (some (locals, s, made)) => .next { f with pc := next, stack := s, locals := locals } { w with heap := w.heap ++ made.toList }
+        | some none => .done (.threw .nullReference w)
         | none => stuck
       | _, _ => stuck
   | .callvirt t => match p.image.method t with

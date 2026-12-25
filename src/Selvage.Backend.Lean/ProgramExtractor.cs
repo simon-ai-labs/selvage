@@ -292,6 +292,7 @@ public static partial class ProgramExtractor
             }
 
             ImmutableArray<ProgramKind> locals = localsToken == 0 ? [] : md.GetStandaloneSignature((StandaloneSignatureHandle)MetadataTokens.EntityHandle(localsToken)).DecodeLocalSignature(kinds, []);
+            locals = [.. locals.Select(k => k == KindProvider.Handler ? ProgramBuilder.Kind : k)];
             var (code, reason) = ProgramDecoder.Decode(body, locals.Length > 0);
             if (code is null)
             {
@@ -377,6 +378,7 @@ public static partial class ProgramExtractor
             var described = methods.Values.Where(m => ProgramOptional.IsClass(m.Owner)).ToLookup(m => m.Returns is null, m => m.Token);
             var numbers = externals.Values.Where(e => e.Kind == ExternalKind.BigInteger).ToLookup(e => e.Operation!.Split(' ')[0], e => e);
             RequireSameType(method, code.Instructions);
+            code = ProgramBuilder.Resolve(code, locals);
             var (resolved, left) = ProgramAddresses.Resolve(code, described[false].Concat(numbers[".is"].Select(e => e.Token)).ToHashSet(), described[true].ToHashSet(), Structs(method),
                 numbers[".const"].Where(e => e.Operation == ProgramBigInteger.Zero).Select(e => e.Token).ToHashSet());
             if (left is not null)
@@ -661,6 +663,13 @@ public static partial class ProgramExtractor
                 return;
             }
 
+            // C# calls a generic member for a hole that is no string.
+            if (handle.Kind == HandleKind.MethodSpecification && md.GetMethodSpecification((MethodSpecificationHandle)handle).Method is { Kind: HandleKind.MemberReference } generic
+                && md.GetMemberReference((MemberReferenceHandle)generic) is var hole && kinds.IsBuilder(hole.Parent))
+            {
+                throw new Refused(OtherHole(from, hole, i));
+            }
+
             if (handle.Kind == HandleKind.MethodSpecification && i.Op == ProgramOp.Call)
             {
                 externals[token] = Linq((MethodSpecificationHandle)handle, token)
@@ -712,6 +721,19 @@ public static partial class ProgramExtractor
             if (i.Op == ProgramOp.Call && kinds.IsBigInteger(member.Parent) && Computed(member, name) is { } computed)
             {
                 externals[token] = computed with { Token = token };
+                return;
+            }
+
+            if (kinds.IsBuilder(member.Parent))
+            {
+                externals[token] = ProgramBuilder.Member(token, name, md.GetBlobBytes(member.Signature)) is { } part && (i.Op == ProgramOp.Call || (i.Op == ProgramOp.Newobj && part.Operation == ProgramBuilder.Start)) ? part : throw new Refused(OtherHole(from, member, i));
+                // Without a description of strings no path with it is valid, and the program is read again.
+                JoinsTexts = true;
+                if (texts is not null)
+                {
+                    Class(ProgramStrings.Class);
+                }
+
                 return;
             }
 
@@ -784,6 +806,9 @@ public static partial class ProgramExtractor
             externals[token] = i.Op == ProgramOp.Newobj && Exceptions.TryGetValue(type, out var exception) && kinds.IsCore(member.Parent) && external.Parameters.All(p => p.Shape == ProgramShape.Reference)
                 ? external with { Kind = ExternalKind.Exception, Exception = exception } : external;
         }
+
+        private string OtherHole(string from, MemberReference member, ProgramInstruction i)
+            => $"{from} builds a text with {md.GetString(member.Name)} (IL offset {i.Offset}) in a way C# does not use for holes that are strings without an alignment and a format; that is outside the profile.";
 
         /// <summary>The exceptions the model tells apart, with their names there.</summary>
         private static readonly Dictionary<string, string> Exceptions = new(StringComparer.Ordinal)
@@ -1486,6 +1511,9 @@ public static partial class ProgramExtractor
         /// <summary><c>Nullable</c> before its type argument; no slot has this kind.</summary>
         private static ProgramKind OpenNullable => new(ProgramShape.Other, -2);
 
+        /// <summary>The builder of an interpolated text (<see cref="ProgramBuilder"/>). A local variable gets <see cref="ProgramBuilder.Kind"/> for it; in every other place it is a type the model does not describe.</summary>
+        public static ProgramKind Handler => new(ProgramShape.Other, -3);
+
         /// <summary>The kind of a <c>Nullable</c> whose value the model describes; null for another one.</summary>
         public ProgramKind? Optional(ProgramKind value) => ProgramOptional.HasValue(value.Shape) ? ProgramKind.Of(ProgramOptional.Class(value.Shape)) : null;
 
@@ -1583,6 +1611,11 @@ public static partial class ProgramExtractor
             if (IsBigInteger(handle))
             {
                 return new ProgramKind(ProgramShape.BigInteger);
+            }
+
+            if (IsBuilder(handle))
+            {
+                return Handler;
             }
 
             if (!foreign.TryGetValue(name, out var kind))
@@ -1780,6 +1813,9 @@ public static partial class ProgramExtractor
 
         /// <summary>Whether the token names the <c>BigInteger</c> of .NET.</summary>
         public bool IsBigInteger(EntityHandle type) => type.Kind == HandleKind.TypeReference && RuntimeScope(type) == "System.Runtime.Numerics" && NameOf((TypeReferenceHandle)type) == ProgramBigInteger.Name;
+
+        /// <summary>Whether the token names the builder of interpolated texts of .NET.</summary>
+        public bool IsBuilder(EntityHandle type) => type.Kind == HandleKind.TypeReference && IsCore(type) && NameOf((TypeReferenceHandle)type) == ProgramBuilder.Name;
 
         /// <summary>
         /// The assembly of .NET the reference names. The name alone says nothing: any library can have it, and the runtime loads the one with the version and the

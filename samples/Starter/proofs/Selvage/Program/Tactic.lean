@@ -311,6 +311,7 @@ partial def getKind : Data → Option Kind
   | .node ``Kind.items [l, k] => return .items (← get l) (← getKind k)
   | .node ``Kind.other _ => some .other
   | .node ``Kind.big _ => some .big
+  | .node ``Kind.builder _ => some .builder
   | _ => none
 instance : FromData Kind := ⟨getKind⟩
 instance : FromData Field := ⟨fun
@@ -343,6 +344,9 @@ instance : FromData BigOp := ⟨fun
   | .node ``BigOp.compare [c, l, r] => return .compare (← get c) (← get l) (← get r)
   | .node ``BigOp.is [n] => return .is (← get n)
   | _ => none⟩
+instance : FromData BuilderOp := ⟨fun
+  | .node n _ => [(``BuilderOp.start, BuilderOp.start), (``BuilderOp.literal, .literal), (``BuilderOp.part, .part), (``BuilderOp.finish, .finish)].lookup n
+  | _ => none⟩
 instance : FromData External := ⟨fun
   | .node ``External.objectInit _ => some .objectInit
   | .node ``External.delegateNew _ => some .delegateNew
@@ -360,6 +364,7 @@ instance : FromData External := ⟨fun
   | .node ``External.joinAll _ => some .joinAll
   | .node ``External.character [n] => return .character (← get n)
   | .node ``External.big [op] => return .big (← get op)
+  | .node ``External.builder [op] => return .builder (← get op)
   | .node ``External.opaque [p, r] => return .opaque (← get p) (← get r)
   | _ => none⟩
 instance : FromData Static := ⟨fun
@@ -460,6 +465,7 @@ deriving instance ToExpr for Field
 deriving instance ToExpr for Class
 deriving instance ToExpr for Method
 deriving instance ToExpr for BigOp
+deriving instance ToExpr for BuilderOp
 deriving instance ToExpr for External
 deriving instance ToExpr for Static
 deriving instance ToExpr for Image

@@ -1,0 +1,184 @@
+using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+using System.Runtime.CompilerServices;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Selvage.Backend.Lean;
+using Selvage.Frontend.Ir;
+
+namespace Selvage.Tests;
+
+/// <summary>The builder with which C# puts an interpolated text of five and more parts together (ADR-40): what is described, and what stands next to it.</summary>
+[TestClass]
+public sealed class ProgramBuilderTests
+{
+    private static byte[] Emit(string name, string source, OptimizationLevel level = OptimizationLevel.Release, params MetadataReference[] references)
+    {
+        using var stream = new MemoryStream();
+        var framework = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Where(p => Path.GetFileName(p) is "System.Runtime.dll" or "System.Private.CoreLib.dll" or "System.Memory.dll")
+            .Select(p => (MetadataReference)MetadataReference.CreateFromFile(p));
+        var result = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText("using System; using System.Runtime.CompilerServices; [assembly: System.Runtime.Versioning.TargetFramework(\".NETCoreApp,Version=v11.0\")]\n" + source)], references.Length > 0 ? references : framework,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: level)).Emit(stream);
+        Assert.IsTrue(result.Success, string.Join("\n", result.Diagnostics));
+        return stream.ToArray();
+    }
+
+    private static ProgramExtraction Extract(byte[] image, bool texts = true)
+    {
+        using var pe = new PEReader(new MemoryStream(image));
+        var md = pe.GetMetadataReader();
+        var method = md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M");
+        return ProgramExtractor.Extract(image, MetadataTokens.GetToken(method), [], texts: texts ? IrText.Number : null);
+    }
+
+    private static ProgramExtraction Of(string members, OptimizationLevel level = OptimizationLevel.Release) => Extract(Emit("Built", "public static class T { " + members + " }", level));
+
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public void InterpolationWithFivePartsIsDescribed(OptimizationLevel level)
+    {
+        var extraction = Of("public static string M(string a, string b, string c) => $\"{a}-{b ?? \"x\"}-{c}\";", level);
+        Assert.IsNull(extraction.Unsupported);
+        Assert.IsNull(extraction.Uncovered);
+        var image = extraction.Image!;
+        Assert.IsTrue(image.HasTexts);
+        CollectionAssert.AreEquivalent(new[] { ".start", ".literal", ".part", ".finish" }, image.Externals.Where(e => e.Kind == ExternalKind.Builder).Select(e => e.Operation).ToArray());
+        Assert.IsTrue(image.Externals.All(e => !e.OnlyBeforeThrow));
+        var method = image.Methods.Single(m => m.Token == image.Entry);
+        Assert.AreEqual(ProgramBuilder.Kind, method.Locals[0]);
+        Assert.IsTrue(method.Code.Instructions.Any(i => i is { Op: ProgramOp.Place, Operand: 0 }));
+        Assert.IsFalse(method.Code.Instructions.Any(i => i.Op == ProgramOp.Ldloca));
+        var text = ProgramText.Section(extraction, "M");
+        foreach (var part in new[] { ".builder .start)", ".builder .literal)", ".builder .part)", ".builder .finish)", "[.builder" })
+        {
+            StringAssert.Contains(text, part);
+        }
+    }
+
+    /// <summary>In a try C# creates the builder on the stack and stores it, because the variable must not be half written.</summary>
+    [TestMethod]
+    public void BuilderOfATryIsStored()
+    {
+        var extraction = Of("public static string M(string a, string b) { try { return $\"x{a}y{b}z\"; } catch (ArgumentException) { return b; } }");
+        Assert.IsNull(extraction.Unsupported);
+        var code = extraction.Image!.Methods[0].Code.Instructions;
+        var start = extraction.Image.Externals.Single(e => e.Operation == ProgramBuilder.Start).Token;
+        Assert.AreEqual(ProgramOp.Stloc, code.Zip(code.Skip(1)).Single(p => p.First.Op == ProgramOp.Newobj && p.First.Operand == start).Second.Op);
+    }
+
+    /// <summary>The message of an exception: a rule about exceptions sees the path, any other one has to exclude it, and both read the program with strings.</summary>
+    [TestMethod]
+    public void MessageWithFivePartsIsDescribed()
+    {
+        var extraction = Of("public static int M(int n, object a) { if (n < 0) throw new ArgumentException($\"{N()} or {N()} or {N()}\"); return n; } static string N() => null;");
+        Assert.IsNull(extraction.Unsupported);
+        Assert.IsTrue(extraction.Image!.HasTexts);
+    }
+
+    /// <summary>The address is a value of its own, so it may come from two variables.</summary>
+    [TestMethod]
+    public void AddressOfOneOfTwoBuildersIsDescribed()
+        => Assert.IsNull(Of("public static string M(string a, bool c) { var h = new DefaultInterpolatedStringHandler(0, 1); var g = new DefaultInterpolatedStringHandler(0, 1); (c ? ref h : ref g).AppendFormatted(a); return h.ToStringAndClear(); }").Unsupported);
+
+    /// <summary>What C# does with other holes, and what a user can write by hand.</summary>
+    [TestMethod]
+    [DataRow("public static string M(string a, int n) => $\"x{a}y{n}z\";", "with AppendFormatted ", DisplayName = "a number")]
+    [DataRow("public static string M(int n) => $\"{n}\";", "with AppendFormatted ", DisplayName = "a number alone")]
+    [DataRow("public static string M(string a, int n) => $\"x{a}y{n:X}z\";", "with AppendFormatted ", DisplayName = "a format")]
+    [DataRow("public static string M(string a) => $\"{a,5}\";", "with AppendFormatted ", DisplayName = "an alignment")]
+    [DataRow("public static string M(string a, object o) => $\"x{a}y{o}z\";", "with AppendFormatted ", DisplayName = "an object")]
+    [DataRow("public static string M(string a, string b) => $\"x{a}y{b.AsSpan()}z\";", "with AppendFormatted ", DisplayName = "a span")]
+    [DataRow("public static string M(string a) { var h = new DefaultInterpolatedStringHandler(0, 1, null); h.AppendFormatted(a); return h.ToStringAndClear(); }", "with .ctor ", DisplayName = "a format provider")]
+    [DataRow("public static string M(string a) { var h = new DefaultInterpolatedStringHandler(0, 1); h.AppendFormatted(a); h.Clear(); return a; }", "with Clear ", DisplayName = "Clear")]
+    [DataRow("public static string M(string a) { var h = new DefaultInterpolatedStringHandler(0, 1); var other = h; h.AppendFormatted(a); return other.ToStringAndClear(); }", "finds other values than it needs", DisplayName = "a copy")]
+    [DataRow("public static string M(string a) { DefaultInterpolatedStringHandler h = default; h.AppendFormatted(a); return h.ToStringAndClear(); }", "outside the profile", DisplayName = "default")]
+    [DataRow("static string N(DefaultInterpolatedStringHandler h) => h.ToStringAndClear(); public static string M(string a) => N($\"{a}\");", "outside the profile", DisplayName = "as a parameter")]
+    [DataRow("static void N(ref DefaultInterpolatedStringHandler h) => h.AppendLiteral(\"x\"); public static string M(string a) { var h = new DefaultInterpolatedStringHandler(0, 1); N(ref h); return h.ToStringAndClear(); }", "finds other values than it needs", DisplayName = "by reference")]
+    [DataRow("public ref struct Box { public DefaultInterpolatedStringHandler H; } public static string M(string a) { var b = new Box { H = new DefaultInterpolatedStringHandler(0, 1) }; b.H.AppendFormatted(a); return b.H.ToStringAndClear(); }", "outside the profile", DisplayName = "in a field")]
+    public void OtherUsesOfTheBuilderStayOutside(string members, string reason)
+    {
+        var extraction = Of(members);
+        Assert.IsNull(extraction.Image);
+        StringAssert.Contains(extraction.Unsupported, reason);
+    }
+
+    [TestMethod]
+    public void WithoutNumbersForTextsNothingIsKnownAboutABuilder()
+        => StringAssert.Contains(Extract(Emit("Built", "public static class T { public static int M(int n) { if (n < 0) throw new System.Exception($\"{N()} or {N()} or {N()}\"); return n; } static string N() => null; }"), texts: false).Unsupported, "an invalid path");
+
+    /// <summary>A builder with the same name that another library or the assembly itself declares is not the one of .NET.</summary>
+    [TestMethod]
+    public void BuilderOfAnotherAssemblyIsNoneOfDotNet()
+    {
+        const string own = "namespace System.Runtime.CompilerServices { public ref struct DefaultInterpolatedStringHandler { public DefaultInterpolatedStringHandler(int a, int b) { } public void AppendLiteral(string s) { } public void AppendFormatted(string s) { } public string ToStringAndClear() => \"other\"; } }";
+        var inside = Extract(Emit("Own", "public static class T { public static string M(string a, string b) => $\"x{a}y{b}z\"; } " + own));
+        Assert.IsNull(inside.Image);
+        Assert.DoesNotContain("builds a text with", inside.Unsupported!);
+    }
+
+    [TestMethod]
+    public void MemberNeedsItsWholeSignature()
+    {
+        var handler = typeof(DefaultInterpolatedStringHandler);
+        Assert.AreEqual(handler.FullName, ProgramBuilder.Name);
+        // The signatures of the table are those of the members .NET has.
+        foreach (var (name, signature, member) in new (string, byte[], MethodBase?)[]
+        {
+            (".ctor", [0x20, 2, 1, 8, 8], handler.GetConstructor([typeof(int), typeof(int)])),
+            ("AppendLiteral", [0x20, 1, 1, 0x0E], handler.GetMethod("AppendLiteral", [typeof(string)])),
+            ("AppendFormatted", [0x20, 1, 1, 0x0E], handler.GetMethod("AppendFormatted", [typeof(string)])),
+            ("ToStringAndClear", [0x20, 0, 0x0E], handler.GetMethod("ToStringAndClear", [])),
+        })
+        {
+            Assert.IsNotNull(member, name);
+            var described = ProgramBuilder.Member(1, name, signature)!;
+            Assert.AreEqual(member.GetParameters().Length + 1, described.Parameters.Count, name);
+            Assert.AreEqual(ProgramBuilder.Kind, described.Parameters[0]);
+            Assert.AreEqual(member is MethodInfo { ReturnType: var type } && type == typeof(string), described.Returns is not null, name);
+            Assert.IsNull(ProgramBuilder.Member(1, name, [.. signature, 0x0E]), name);
+            Assert.IsNull(ProgramBuilder.Member(1, name, [0x00, .. signature[1..]]), "A static one: " + name);
+        }
+
+        Assert.IsNull(ProgramBuilder.Member(1, "AppendFormatted", [0x20, 1, 1, 0x1C]), "An object.");
+        Assert.IsNull(ProgramBuilder.Member(1, "Append", [0x20, 1, 1, 0x0E]));
+    }
+
+    /// <summary>The check of the paths, for code that no compiler writes. Lean refuses the same (<c>Examples.lean</c>).</summary>
+    [TestMethod]
+    [DataRow(new byte[] { }, true, DisplayName = "as C# does it")]
+    [DataRow(new byte[] { 0x16, 0x16, 0x73, 1, 0, 0, 0x0A, 0x0A }, true, DisplayName = "stored again")]
+    [DataRow(new byte[] { 0x16, 0x16, 0x73, 1, 0, 0, 0x0A, 0x26 }, true, DisplayName = "dropped")]
+    [DataRow(new byte[] { 0x16, 0x16, 0x73, 1, 0, 0, 0x0A, 0x25, 0x0A, 0x26 }, false, DisplayName = "copied on the stack")]
+    [DataRow(new byte[] { 0x06, 0x0A }, false, DisplayName = "read from the variable")]
+    [DataRow(new byte[] { 0x02, 0x0A }, false, DisplayName = "a string in its place")]
+    [DataRow(new byte[] { 0x12, 0, 0x25, 0x26, 0x26 }, true, DisplayName = "its address twice")]
+    [DataRow(new byte[] { 0x12, 0, 0x10, 0 }, false, DisplayName = "its address in a parameter")]
+    [DataRow(new byte[] { 0x02, 0x03, 0x28, 3, 0, 0, 0x0A }, false, DisplayName = "a string as its address")]
+    [DataRow(new byte[] { 0x12, 0, 0x16, 0x28, 3, 0, 0, 0x0A }, false, DisplayName = "a number as a part")]
+    public void PathsKnowTheBuilderAndItsAddress(byte[] more, bool valid)
+    {
+        var image = Of("public static string M(string a, string b) => $\"x{a}y{b}z\";").Image!;
+        var entry = image.Methods[0];
+        var at = entry.Code.Instructions.First(i => i.Operand == image.Externals.Single(e => e.Operation == ".start").Token).Next;
+        int Token(string operation) => image.Externals.Single(e => e.Operation == operation).Token;
+        // The tokens of the row stand for the members, in the order of the table.
+        var il = more.ToArray();
+        for (var i = 0; i + 4 < il.Length; i++)
+        {
+            if (il[i] is 0x28 or 0x73 && il[i + 4] == 0x0A)
+            {
+                BitConverter.GetBytes(Token(il[i + 1] == 1 ? ".start" : ".part")).CopyTo(il, i + 1);
+                i += 4;
+            }
+        }
+
+        byte[] body = [.. entry.Body[..(12 + at)], .. il, .. entry.Body[(12 + at)..]];
+        BitConverter.GetBytes(BitConverter.ToInt32(body, 4) + il.Length).CopyTo(body, 4);
+        var code = ProgramStrings.Resolve(ProgramBuilder.Resolve(ProgramDecoder.Decode(body, true).Code!, entry.Locals));
+        var changed = image with { Methods = [entry with { Body = body, Code = code }, .. image.Methods.Skip(1)] };
+        Assert.AreEqual(valid, ProgramPaths.Analyze(changed).Invalid is null, ProgramPaths.Analyze(changed).Invalid);
+    }
+}

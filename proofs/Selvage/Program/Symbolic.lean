@@ -536,6 +536,11 @@ def textsVC (sofar : Term × Term) : List SVal → SWorld → (Term × Term → 
   | [], w, k => k sofar w
   | v :: vs, w, k => textVC i params v false w fun t w => textsVC (joinTerm sofar t) vs w k
 
+/-- `BuilderOp.asks` for two constants. -/
+def asksFor : Term → Term → Bool
+  | .lit length, .lit holes => decide ((0 ≤ length ∧ length ≤ 65535) ∧ 0 ≤ holes ∧ holes ≤ 65535)
+  | _, _ => false
+
 /-- `BuilderOp.run`: goes on with the local variables, the stack, and the text that was finished. -/
 def builderVC (op : BuilderOp) (locals stack : List SVal) (w : SWorld) (k : List SVal → List SVal → Option (Term × Term) → SWorld → VC) : VC :=
   let append (v : SVal) (n : Nat) (s : List SVal) : VC := match locals[n]? with
@@ -543,7 +548,7 @@ def builderVC (op : BuilderOp) (locals stack : List SVal) (w : SWorld) (k : List
         k (locals.set n (.built t.1 t.2)) s none w
     | _ => .fail
   match op, stack with
-  | .start, .i32 _ :: .i32 _ :: .place n :: s => k (locals.set n (.built (.lit 0) (.lit 0))) s none w
+  | .start, .i32 holes :: .i32 length :: .place n :: s => if asksFor length holes then k (locals.set n (.built (.lit 0) (.lit 0))) s none w else .fail
   -- C# hands on only literals here, and each of them is an object of this run.
   | .literal, .new v :: .place n :: s => append (.new v) n s
   | .part, v :: .place n :: s => append v n s
@@ -1094,6 +1099,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
         match target with
         | .null => make none w
         | target => nonNull target w (make (some 0))
+      | some (.builder .start), .i32 holes :: .i32 length :: s => if asksFor length holes then go next (.built (.lit 0) (.lit 0) :: s) w else .fail
       | _, _ => .fail
   | .call t => match p.image.method t with
     | some m => if isCounter w t then countVC params p m f.stack w fun s w => go next s w else match spop m.params.length f.stack with

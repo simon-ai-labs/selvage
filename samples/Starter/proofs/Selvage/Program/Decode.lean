@@ -322,6 +322,13 @@ def Image.bigs (i : Image) (kind : BigOp → Bool) : List Nat := i.externals.fil
   | (t, .big op) => if kind op then some t else none
   | _ => none
 
+/-- The address of a local variable that builds a text (ADR-40) is a value of its own. All its members are called on it, and the code of a hole runs while it lies on the
+    stack. That of a field or a parameter with such a builder stays unresolved. -/
+def markPlaces (m : Method) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
+  code.map fun
+    | (o, .address (.loc n), next) => (o, if m.locals[n]? == some .builder then .place n else .address (.loc n), next)
+    | e => e
+
 def markAddresses (i : Image) (m : Method) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
   let zeros := i.bigs (· == .const 0)
   let asked := i.bigs fun op => op matches .is _
@@ -565,7 +572,7 @@ def loadAll (i : Image) : List Method → Option (List (Nat × Code))
     if tidy c.instrs c.regions && placed c.instrs c.regions then
       let c := { c with instrs := ← markFilters c.instrs c.regions }
       let cs ← loadAll i rest
-      pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markStatics i (markLocks i c)))) }) :: cs)
+      pure ((m.token, { c with instrs := markTexts i (markConstants i (markAddresses i m (markPlaces m (markStatics i (markLocks i c))))) }) :: cs)
     else none
 
 /-- The exception of `throw new E(…)` if the code starts with it or with the last of its arguments: `n` literals have been pushed. The arguments before

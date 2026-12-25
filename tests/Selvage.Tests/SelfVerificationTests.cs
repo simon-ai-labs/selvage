@@ -62,6 +62,8 @@ public sealed class SelfVerificationTests
         ["KindProvider.get_Void/0"] = "returns a constant and has no parameter",
         ["KindProvider.get_OpenList/0"] = "returns a constant and has no parameter",
         ["KindProvider.get_OpenNullable/0"] = "returns a constant and has no parameter",
+        ["KindProvider.get_Handler/0"] = "returns a constant and has no parameter",
+        ["ProgramBuilder.get_Kind/0"] = "returns a constant and has no parameter",
         ["KindProvider.GetArrayType/2"] = "takes a struct of .NET",
         ["KindProvider.GetFunctionPointerType/1"] = "takes a struct of .NET",
         ["KindProvider.GetGenericMethodParameter/2"] = "takes a struct of .NET",
@@ -93,6 +95,8 @@ public sealed class SelfVerificationTests
         ["TypeTexts.GetByReferenceType/1"] = JoinsStrings,
         ["TypeTexts.GetPointerType/1"] = JoinsStrings,
         ["TypeTexts.GetPinnedType/1"] = JoinsStrings,
+        ["VerifyPipeline.Violated/3"] = JoinsStrings,
+        ["PipelineOptions.Format/1"] = JoinsStrings,
     };
 
     private static readonly string[] Assemblies = ["Selvage.Frontend", "Selvage.Evidence", "Selvage.Backend.Lean", "Selvage.Reporting", "Selvage.Cli"];

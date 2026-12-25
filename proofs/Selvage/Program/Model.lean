@@ -264,7 +264,8 @@ inductive BigOp where
 /-- The members of `DefaultInterpolatedStringHandler` that C# calls for an interpolated text whose holes are strings (ADR-40). Each is called on the address of the
     variable and changes what is in it. -/
 inductive BuilderOp where
-  /-- The constructor with the length of the literals and the number of holes. The two only say how much memory it asks for. -/
+  /-- The constructor with the length of the literals and the number of holes. The two only say how much memory it asks for, and there is not enough for any number:
+      see `BuilderOp.asks`. -/
   | start
   /-- `AppendLiteral(string)`. It throws for null. -/
   | literal
@@ -823,11 +824,15 @@ def enterAll (p : Program) (method : Nat) (target : Option Nat) : List (Value ×
     | some c, some cs => some (c :: cs)
     | _, _ => none
 
+/-- The numbers for which the constructor finds enough memory. It asks for the length and eleven more characters for each hole, and at least for 256; for a sum no array can
+    have it throws. C# hands on the numbers of the text in the source. -/
+def BuilderOp.asks (length holes : BitVec 32) : Bool := decide (length.toNat ≤ 65535 ∧ holes.toNat ≤ 65535)
+
 /-- What the member leaves in the variable `n` it is called on, and on the stack (`DefaultInterpolatedStringHandler.cs` of the runtime). `some none` is the
     `NullReferenceException` of a literal that is null. Behind `finish` the variable has no value until the next constructor; C# does not use it there. -/
 def BuilderOp.run (i : Image) (heap : List Obj) (texts : Texts) (locals : List Value) (op : BuilderOp) (stack : List Value) : Option (Option (List Value × List Value × Option Obj)) :=
   match op, stack with
-  | .start, .num (.i32 _) :: .num (.i32 _) :: .place n :: s => some (some (locals.set n (.built (0, 0)), s, none))
+  | .start, .num (.i32 holes) :: .num (.i32 length) :: .place n :: s => if BuilderOp.asks length holes then some (some (locals.set n (.built (0, 0)), s, none)) else none
   | .literal, .ref none :: .place _ :: _ => some none
   | .literal, v :: .place n :: s | .part, v :: .place n :: s => match locals[n]?, i.textOf heap v with
     | some (.built t), some u => some (some (locals.set n (.built (texts.joined t u)), s, none))
@@ -1060,6 +1065,8 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
         if p.image.canBind target m then
           .next { f with pc := next, stack := .ref (some w.heap.length) :: s } { w with heap := w.heap ++ [.delegate target m] }
         else stuck
+      -- In a `try` C# makes the builder of a text on the stack and stores it then (ADR-40).
+      | some (.builder .start), .num (.i32 holes) :: .num (.i32 length) :: s => if BuilderOp.asks length holes then go next (.built (0, 0) :: s) else stuck
       | _, _ => stuck
   | .call t => match p.image.method t with
     | some m => match popArgs m.params.length f.stack with

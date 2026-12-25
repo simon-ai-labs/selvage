@@ -27,6 +27,9 @@ public enum ProgramShape
 
     /// <summary><c>System.Numerics.BigInteger</c> (ADR-36).</summary>
     BigInteger,
+
+    /// <summary>The builder of an interpolated text (<see cref="ProgramBuilder"/>). Only a local variable has it.</summary>
+    Builder,
 }
 
 /// <summary>The type of a parameter, local variable, field or result.</summary>
@@ -256,6 +259,9 @@ public enum ExternalKind
 
     /// <summary>A member of <c>BigInteger</c> the model computes itself (ADR-36); <see cref="ProgramExternal.Operation"/> says which one.</summary>
     BigInteger,
+
+    /// <summary>A member of the builder of an interpolated text (ADR-40); <see cref="ProgramExternal.Operation"/> says which one.</summary>
+    Builder,
 }
 
 public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList<ProgramKind> Parameters, ProgramKind? Returns, string Name)
@@ -272,7 +278,7 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
     /// </summary>
     public int Delegate { get; init; }
 
-    /// <summary>For <see cref="ExternalKind.BigInteger"/> the member as <c>Selvage.Program.BigOp</c>.</summary>
+    /// <summary>For <see cref="ExternalKind.BigInteger"/> the member as <c>Selvage.Program.BigOp</c>, for <see cref="ExternalKind.Builder"/> as <c>Selvage.Program.BuilderOp</c>.</summary>
     public string? Operation { get; init; }
 
     /// <summary>Whether the method is known by its types alone. It is admitted only where nothing but a throw can follow.</summary>
@@ -446,6 +452,9 @@ public enum ProgramOp
     /// Takes the value from a variable whose new one a constructor is about to write in place. It is in no assembly; <see cref="ProgramAddresses"/> puts it there.
     /// </summary>
     Unset,
+
+    /// <summary>The address of a local variable that builds a text. It is in no assembly; <see cref="ProgramBuilder"/> puts it in place of <see cref="Ldloca"/>.</summary>
+    Place,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>

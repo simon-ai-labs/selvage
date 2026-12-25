@@ -24,6 +24,15 @@ theorem SFrame.Ok.mono {n m : Nat} {f : SFrame} (h : f.Ok E n) (hm : n ≤ m) : 
 
 /-! ## Texts that are built piece by piece (ADR-40) -/
 
+theorem asks_sound {length holes : Term} (h : asksFor length holes = true) : BuilderOp.asks (.ofInt 32 (E.int length)) (.ofInt 32 (E.int holes)) = true := by
+  unfold asksFor at h
+  split at h
+  · rename_i l n
+    have h := of_decide_eq_true h
+    have h1 := toNat_ofInt32 l; have h2 := toNat_ofInt32 n
+    unfold BuilderOp.asks; apply decide_eq_true; simp only [Env.int]; omega
+  · cases h
+
 /-- `builderVC` goes on with what `BuilderOp.run` leaves; a finished text is still to be put on the heap. -/
 theorem builderVC_sound (hE : E.world.Ok E.image) {op : BuilderOp} {locals stack : List SVal} {w : SWorld} {W : World}
     {k : List SVal → List SVal → Option (Term × Term) → SWorld → VC} (hr : Rep E w W) (hl : AllOk E w.news.length locals) (hs : AllOk E w.news.length stack)
@@ -53,8 +62,11 @@ theorem builderVC_sound (hE : E.world.Ok E.image) {op : BuilderOp} {locals stack
   unfold builderVC at h
   split at h
   · rename_i a b n s
+    split at h
+    case isFalse => exact h.elim
+    rename_i hasks
     refine ⟨_, s, none, w, .refl w, hr, hl.set (built_ok zero_text _), hs.tail.tail.tail, h, ?_⟩
-    simp only [List.map_cons, SVal.den, BuilderOp.run, List.map_set, Env.int]; rfl
+    simp only [List.map_cons, SVal.den, BuilderOp.run, asks_sound hasks, ite_true, List.map_set, Env.int]; rfl
   · rename_i m n s
     obtain ⟨locals', w', x, y, h1, h2, h3, h, h4, h5, h6⟩ := append hs.head hs.tail.tail h
     refine ⟨locals', s, none, w', h1, h2, h3, hs.tail.tail, h, ?_⟩
@@ -1373,6 +1385,13 @@ theorem exec_sound (instr : Instr)
               ⟨ha.mono (by simp [hn]), hl.mono (by simp [hn]), AllOk.cons (v := .new w'.news.length) (by simp [SVal.Ok]) (hs.tail.tail.mono (by simp [hn]))⟩ (by simp [hn]) h
             simpa only [SFrame.den, List.map_cons, hd] using this
           · exact h.elim
+      · rename_i a b s hx
+        split at h
+        case isFalse => exact h.elim
+        rename_i hasks
+        simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, asks_sound hasks, ite_true]
+        have := go (AllOk.cons (built_ok zero_text _) hs.tail.tail) h
+        simp only [SFrame.den, List.map_cons, built_den zero_text] at this; exact this
       · exact h.elim
   | call t =>
     simp only [execVC] at h

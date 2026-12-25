@@ -1603,12 +1603,11 @@ public sealed class ProgramExtractorTests
     /// <summary>What stands next to it and stays outside, with the reason SEL1101 names.</summary>
     [TestMethod]
     [DataRow("public static string M(string a, char c) => a + c;", "uses the address of a variable or a field", DisplayName = "a character")]
-    [DataRow("public static string M(int n) => $\"{n}\";", "uses a generic method outside the profile", DisplayName = "a number in a hole")]
-    [DataRow("public static string M(string s) => $\"{s,5}\";", "uses a generic method outside the profile", DisplayName = "an alignment")]
+    [DataRow("public static string M(int n) => $\"{n}\";", "builds a text with AppendFormatted ", DisplayName = "a number in a hole")]
+    [DataRow("public static string M(string s) => $\"{s,5}\";", "builds a text with AppendFormatted ", DisplayName = "an alignment")]
     [DataRow("public static string M(string a, string b) => string.Join(\"-\", a, b);", "is outside the profile", DisplayName = "string.Join")]
     [DataRow("public static string M(string a, string b) => string.Concat((System.Collections.Generic.IEnumerable<string>)new[] { a, b });", "System.String::Concat", DisplayName = "a sequence")]
     [DataRow("public static string M(string a, string b) => string.Concat(a, b, a, b, a);", "is outside the profile", DisplayName = "five arguments, which C# hands over as a span")]
-    [DataRow("public static string M(string a, string b) => $\"x{a}y{b}z\";", "uses the address of a variable or a field", DisplayName = "an interpolation with five parts")]
     public void OtherWaysToPutATextTogetherStayOutside(string members, string reason)
     {
         var extraction = Texts(members);

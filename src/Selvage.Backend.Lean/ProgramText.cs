@@ -51,6 +51,7 @@ public static class ProgramText
             ExternalKind.JoinAll => ".joinAll",
             ExternalKind.Character => $".character {e.Index.ToString(CultureInfo.InvariantCulture)}",
             ExternalKind.BigInteger => $".big ({e.Operation})",
+            ExternalKind.Builder => $".builder {e.Operation}",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
             _ => $".opaque {Kinds(e.Parameters)} {Returned(e.Returns)}",
         }})");
@@ -140,6 +141,7 @@ public static class ProgramText
         ProgramShape.Array => $".array ({Kind(kind.Element)})",
         ProgramShape.List => $".list ({Kind(kind.Element)})",
         ProgramShape.BigInteger => ".big",
+        ProgramShape.Builder => ".builder",
         _ => ".other",
     };
 
