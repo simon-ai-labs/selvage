@@ -66,8 +66,11 @@ public static class CodeCatalog
         {
             var bound = await ContractProject.BindAsync(project, facts.Configuration, facts.TargetFramework,
                 captured.GetValueOrDefault(Path.GetFullPath(project)), access, ct).ConfigureAwait(false);
-            errors.AddRange(bound.Errors);
-            if (bound.Errors.Count > 0)
+
+            // Read with --project, only marked methods are required, also where none is: a Verify.For would be dropped without a word.
+            var problems = bound.Errors.Union(bound.Chains).ToList();
+            errors.AddRange(problems);
+            if (problems.Count > 0)
             {
                 continue;
             }
@@ -179,6 +182,10 @@ public static class CodeCatalog
             var listed = catalog.Rules.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
             errors.AddRange(bound.CodeRules.Where(r => !listed.Contains(r.Id))
                 .Select(r => $"{Codes.CatalogInvalid}: The method '{r.Signature}' carries [Verify], but the catalog names no rule {r.Id} for it. Write the catalog again with 'selvage catalog'."));
+
+            // A chain is never proven, but one the catalog does not name would not even be mentioned as open.
+            errors.AddRange((bound.Errors.Count > 0 ? [] : bound.Rules.Keys).Except(bound.CodeRules.Select(r => r.Id)).Where(id => !listed.Contains(id)).Order(StringComparer.Ordinal)
+                .Select(id => $"{Codes.CatalogInvalid}: The contract project declares the rule {id} with Verify.For, but the catalog does not name it. Write it in the method, with [Verify] and Spec.Ensures."));
         }
 
         // The binder reports an ID that is assigned twice; then the rules are not used.

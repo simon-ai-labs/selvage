@@ -158,6 +158,12 @@ create it. `--out` and `--required` with an unusable path still crash. The proof
 This and other places of the same search are corrected, some of which named the wrong `return`. No proof was concerned, only the place in the message. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the
 command-line tool and what it needs, the unit tests (1802 of 1802 in `Selvage.Tests`, 1065 of 1065 in `Selvage.Frontend.Tests`), and the end-to-end test with such a method. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
+**`1.1.0` skips a rule written as `Verify.For` without a word ([issue 250](https://github.com/simon-ai-labs/selvage/issues/250), 2026-12-25).** Look for `Verify.For` in a project that is verified by the build or read with `--project`: such a rule was read and then dropped, and the build
+was green although nobody had checked it. `1.1.0` was run with the package from nuget.org; `1.0.1` and `1.0.0` were not run. **In no published version yet:** it is an error, `SEL1017`, in the editor too ([ADR-01](adr/ADR-01-contract-language.md)). `--contracts` or `--catalog` next to
+`--project`, which were ignored, end in `SEL4022`. Errors of the binder keep their code and place in the output of the build; before they were printed as `SEL4010`. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release
+build of the command-line tool and what it needs, the unit tests (1806 of 1806 in `Selvage.Tests`, 1069 of 1069 in `Selvage.Frontend.Tests`), and the end-to-end tests with such projects and of the mode with a catalog. The other end-to-end tests, the acceptance of the samples and the coverage were left
+to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 

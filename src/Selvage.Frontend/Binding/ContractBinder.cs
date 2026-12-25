@@ -36,6 +36,12 @@ namespace Selvage.Frontend.Binding
 
         public ImmutableArray<BoundRule> Rules { get; }
         public ImmutableArray<Diagnostic> Diagnostics { get; }
+
+        /// <summary>
+        /// SEL1017 for every use of <c>Verify.For</c>. If a method carries <c>[Verify]</c>, they stand in <see cref="Diagnostics"/> as well.
+        /// Without one the project can be a contract project; only the caller knows whether it is read as such.
+        /// </summary>
+        public ImmutableArray<Diagnostic> Chains { get; internal set; } = ImmutableArray<Diagnostic>.Empty;
     }
 
     /// <summary>
@@ -51,6 +57,8 @@ namespace Selvage.Frontend.Binding
         {
             var rules = ImmutableArray.CreateBuilder<BoundRule>();
             var diagnostics = ImmutableArray.CreateBuilder<Diagnostic>();
+
+            var chains = Chains(compilation, cancellationToken).ToImmutableArray();
 
             // Contracts on methods ([Verify] with Spec calls) are lowered into the same call chain.
             var lowering = AttributeContracts.Lower(compilation, diagnostics.Add, cancellationToken);
@@ -111,8 +119,23 @@ namespace Selvage.Frontend.Binding
                 }
             }
 
-            return new BindingResult(unique, diagnostics.Distinct().ToImmutableArray(), lowering.Declared);
+            // The required set is made of the marked methods, so next to one a chain would be bound and then dropped without a word.
+            if (lowering.Declared.Length > 0)
+            {
+                diagnostics.AddRange(chains);
+            }
+
+            return new BindingResult(unique, diagnostics.Distinct().ToImmutableArray(), lowering.Declared) { Chains = chains };
         }
+
+        /// <summary>Every use of <c>Verify.For</c>, called or as a method group, whether a rule follows it or not.</summary>
+        private static IEnumerable<Diagnostic> Chains(Compilation compilation, CancellationToken cancellationToken)
+            => from tree in compilation.SyntaxTrees.OrderBy(t => t.FilePath, System.StringComparer.Ordinal)
+               from name in tree.GetRoot(cancellationToken).DescendantNodes().OfType<SimpleNameSyntax>()
+               // The name is only a cheap filter before the semantic model is asked; the symbol decides.
+               where name.Identifier.ValueText == "For" && compilation.GetSemanticModel(tree).GetSymbolInfo(name, cancellationToken).Symbol is IMethodSymbol method
+                   && IsContractsType(method.ContainingType, "Verify")
+               select Diagnostic.Create(SelDiagnostics.MisplacedChain, (name.Parent as MemberAccessExpressionSyntax ?? (SyntaxNode)name).GetLocation());
 
         /// <summary>True for <c>MethodTarget&lt;...&gt;.Rule(string)</c> from Selvage.Contracts.</summary>
         public static bool IsRuleCall(IInvocationOperation invocation)

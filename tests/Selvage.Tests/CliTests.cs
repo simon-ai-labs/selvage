@@ -901,6 +901,22 @@ public sealed class CommandLineTests
         AssertUsageError("The option --profile may be given only once.", [.. complete, "--profile", "q"]);
     }
 
+    /// <summary>The projects are the required set (issue 250): the rules of a catalog or a contract project beside them were dropped without a word.</summary>
+    [TestMethod]
+    [DataRow("verify")]
+    [DataRow("accept")]
+    [DataRow("check")]
+    [DataRow("approve")]
+    public void ProjectStandsNeitherBesideAContractProjectNorBesideACatalog(string command)
+    {
+        const string why = "cannot stand beside --project: with --project the methods marked with [Verify] are the required rules, and the rules of";
+        string[] project = [command, "--project", "a.csproj", "--lock", "l.json", "--proofs", "p", "--out", "o"];
+
+        AssertUsageError($"--contracts {why} --contracts would not be checked.", [.. project, "--contracts", "none.csproj"]);
+        AssertUsageError($"--catalog {why} --catalog would not be checked.", [.. project, "--catalog", "none.json"]);
+        AssertUsageError($"--catalog {why} --catalog would not be checked.", [.. project, "--contracts", "none.csproj", "--catalog", "none.json"]);
+    }
+
     [TestMethod]
     [DataRow("Invoice")]
     [DataRow("=Invoice.dll")]

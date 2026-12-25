@@ -58,6 +58,10 @@ namespace Selvage.Frontend.Binding
         public static readonly DiagnosticDescriptor UnknownException = D("SEL1016", "Exception outside the profile",
             "Rule {0}: Spec.Throws cannot name '{1}'; it can name " + Names);
 
+        public static readonly DiagnosticDescriptor MisplacedChain = D("SEL1017", "Verify.For outside a contract project",
+            "Verify.For has no effect here: the rules of this project are the methods marked with [Verify]. Write the rule in the method, with [Verify] and Spec.Ensures; "
+            + "a rule written with Verify.For is never proven, in no project");
+
         private static string Names => string.Join(", ", Ir.IrExceptions.Known.Select(n => n.Substring("System.".Length)));
     }
 }

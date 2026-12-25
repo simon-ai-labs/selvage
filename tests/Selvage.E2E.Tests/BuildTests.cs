@@ -459,6 +459,26 @@ public sealed class BuildTests
     }
 
     [TestMethod]
+    public async Task RuleWrittenAsAChainStopsTheBuildAtItsLine()
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal) + """
+
+
+            public static class Rules
+            {
+                public static readonly Selvage.Contracts.IRule Wrong = Selvage.Contracts.Verify.For<long, long>(Delivery.Value).Rule("W01").Ensures((x, r) => r == x);
+            }
+            """);
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}(19,60): error SEL1017");
+        Assert.DoesNotContain(Codes.ToolFailure, build.StandardOutput, "The diagnostic keeps its own code and place.");
+        Assert.DoesNotContain("are proven", build.StandardOutput);
+    }
+
+    [TestMethod]
     public async Task OnlyAFreshProofOfThisBuildCounts()
     {
         var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));

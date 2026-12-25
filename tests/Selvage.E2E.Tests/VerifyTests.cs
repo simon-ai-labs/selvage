@@ -1638,6 +1638,87 @@ public sealed class VerifyTests
         Assert.AreEqual(ResultStatus.Proven, results.Single(r => r.Subject!.AssemblyName == "Ext").Status);
     }
 
+    /// <summary>A rule of the second notation that is false: nothing but SEL1017 says that it was not checked.</summary>
+    private static string FalseChain(string name) => $$"""
+
+        public static class {{name}}Rules
+        {
+            private static int Next(int x) => x == int.MaxValue ? x : x + 1;
+
+            public static readonly Selvage.Contracts.IRule Wrong = Selvage.Contracts.Verify.For<int, int>(Next)
+                .Rule("W01")
+                .Ensures((x, r) => r == x);
+        }
+        """;
+
+    [TestMethod]
+    public async Task RuleWrittenAsAChainNeverStandsBesideAGreenRun()
+    {
+        // Issue 250: the false rule of the chain was bound and then dropped, and the run ended with "1 rule proven".
+        var fixture = Fixture.Create("Mixed", Identity("Mixed", "x"));
+        var outDir = fixture.NewOut();
+        var alone = await fixture.RunAsync("verify", outDir);
+        Assert.AreEqual(0, alone.ExitCode, alone.ToString());
+        var catalog = Path.Combine(E2E.NewDirectory("mixed"), "catalog.json");
+        Assert.AreEqual(0, (await Cli.RunAsync("catalog", "--project", fixture.ProjectPath, "--out", catalog)).ExitCode);
+        fixture.WriteSource(Identity("Mixed", "x") + FalseChain("Mixed"));
+        var place = $"{fixture.SourcePath}(17,60): error SEL1017: Verify.For has no effect here";
+
+        foreach (var command in new[] { "verify", "check", "accept" })
+        {
+            var run = await fixture.RunAsync(command, fixture.NewOut(command), "--format", "msbuild");
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            // The build takes file, line and code from the start of the line. accept makes two runs, and each of them says it.
+            var said = run.Out.Split('\n').Where(l => l.Contains("SEL1017", StringComparison.Ordinal)).ToList();
+            Assert.HasCount(command == "accept" ? 2 : 1, said, run.Out);
+            Assert.IsTrue(said.TrueForAll(l => l.StartsWith(place, StringComparison.Ordinal)), run.Out);
+            Assert.DoesNotContain("proven.", run.Out);
+        }
+
+        // The other ways to read the same project say it as well: its catalog names no rule for the chain.
+        var derived = await Cli.RunAsync("catalog", "--project", fixture.ProjectPath);
+        var bound = await Cli.RunAsync("bind", "--contracts", fixture.ProjectPath);
+        var protectedRun = await Cli.RunAsync("verify", "--catalog", catalog, "--contracts", fixture.ProjectPath, "--assembly", "Mixed=" + fixture.AssemblyPath,
+            "--lock", E2E.LockPath, "--proofs", E2E.ProofRoot, "--out", fixture.NewOut("catalog"));
+        foreach (var run in new[] { derived, bound, protectedRun })
+        {
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            Assert.Contains(place, run.All);
+        }
+    }
+
+    [TestMethod]
+    public async Task ContractProjectIsRefusedAmongTheProjectsWhoseMethodsAreVerified()
+    {
+        var chain = Fixture.Create("Chain", FalseChain("Chain"));
+        var marked = Fixture.Create("Beside", Identity("Beside", "x"));
+
+        // Read as a contract project it is bound as before; read with --project its rule would only be noted as "no method carries [Verify]".
+        var bound = await Cli.RunAsync("bind", "--contracts", chain.ProjectPath);
+        var run = await marked.RunAsync("verify", marked.NewOut(), "--project", chain.ProjectPath, "--format", "msbuild");
+
+        Assert.AreEqual(0, bound.ExitCode, bound.ToString());
+        StringAssert.StartsWith(bound.Out, "W01  ");
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        StringAssert.StartsWith(DiagnosticLine(run, "SEL1017"), chain.SourcePath + "(6,60): error SEL1017");
+    }
+
+    [TestMethod]
+    public async Task ContractProjectBesideTheProjectsIsRefusedAndNotDropped()
+    {
+        // The false rule of the contract project was not read at all, and the run ended with "1 rule proven".
+        var chain = Fixture.Create("Aside", FalseChain("Aside"));
+        var marked = Fixture.Create("Judged", Identity("Judged", "x"));
+
+        foreach (var command in new[] { "verify", "check", "accept" })
+        {
+            var run = await marked.RunAsync(command, marked.NewOut(command), "--contracts", chain.ProjectPath, "--format", "msbuild");
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            StringAssert.StartsWith(run.Error, $"Error: {Codes.InvalidArguments}: --contracts cannot stand beside --project");
+            Assert.DoesNotContain("proven", run.Out);
+        }
+    }
+
     [TestMethod]
     public async Task ProjectWithoutARuleIsNamedAndDecidesNothing()
     {
