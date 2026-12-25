@@ -43,8 +43,8 @@ evidence, for example before delivery with `--delivered`.
   wrote it (SEL4024); this holds with `--no-build` too. Every Release build deletes the receipt before it compiles.
 - The library in the directory of the proofs says what a rule means, and the digest of the proof tree in the evidence is compared only with
   that same directory. `verify`, both runs of `accept`, `check` and `approve` therefore demand the library that came with the tool, file by file
-  (SEL4029). They do not renew it: a decision about a release does not change the project it judges. The build does, before it calls the
-  verification. `approve` proves nothing and accepts a directory without any file of the library. A further file is no error, because `init` deletes none that a newer version no longer
+  (SEL4029). They do not renew it: a decision about a release does not change the project it judges. The build with `Selvage.Build` or `Selvage.Sdk` does, before it calls the
+  verification; the build container does not, because the directory it is given may be one that several projects share. `approve` proves nothing and accepts a directory without any file of the library. A further file is no error, because `init` deletes none that a newer version no longer
   has, and no file of the library imports it. The bytes are compared, because Lean refuses a byte order mark that .NET drops; only `CR LF` counts as another line ending, as for Lean. The sources are read before the comparison
   and again after Lake has compiled the library; a difference is a failed run (SEL4010). A tool started from a checkout brings no library, and
   its result says that nothing was compared.

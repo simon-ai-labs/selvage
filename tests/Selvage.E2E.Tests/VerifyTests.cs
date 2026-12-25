@@ -1380,35 +1380,12 @@ public sealed class VerifyTests
         Assert.AreEqual(ResultStatus.Error, rule.Status);
     }
 
+    /// <summary>A handwritten proof module is refused with its violations before anything is proven; also an open one is no open rule.</summary>
     [TestMethod]
-    public async Task OpenSorryInTheProofModuleLeavesTheRuleOpen()
-    {
-        var fixture = Fixture.Create("Ledger", Sources.Ledger());
-        var outDir = fixture.NewOut();
-        var module = Path.Combine(E2E.ProofRoot, "Ledger");
-        Directory.CreateDirectory(module);
-        try
-        {
-            File.WriteAllText(Path.Combine(module, "Outstanding.lean"), "theorem obligation : True := by\n  sorry\n");
-
-            var run = await fixture.RunAsync("verify", outDir);
-
-            Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-            var rule = E2E.ReadResult(outDir).Results.Single();
-            Assert.AreEqual(Codes.ProofOpen, rule.Code);
-            Assert.AreEqual(ResultStatus.Unknown, rule.Status);
-            StringAssert.Contains(rule.Reason, "Ledger/Outstanding.lean:2");
-        }
-        finally
-        {
-            Directory.Delete(module, recursive: true);
-        }
-    }
-
-    [TestMethod]
-    [DataRow("axiom cheat : False\n", "Ledger/Outstanding.lean:1", DisplayName = "one forbidden declaration")]
-    [DataRow("theorem a : True := trivial\naxiom cheat : False\n#eval 1\n", "Ledger/Outstanding.lean:2", DisplayName = "several violations")]
-    public async Task ForbiddenDeclarationInTheProofModuleIsAPolicyError(string lean, string location)
+    [DataRow("theorem obligation : True := by\n  sorry\n", new[] { "2: 'sorry' is not allowed in proof modules." }, DisplayName = "open proof")]
+    [DataRow("axiom cheat : False\n", new[] { "1: The declaration 'axiom' is not allowed in proof modules." }, DisplayName = "one forbidden declaration")]
+    [DataRow("theorem a : True := trivial\naxiom cheat : False\n#eval 1\n", new[] { "2: The declaration 'axiom' is not allowed in proof modules.", "3: '#eval' is not allowed in proof modules." }, DisplayName = "several violations")]
+    public async Task ForbiddenConstructInAProofModuleEndsTheRun(string lean, string[] violations)
     {
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
         var outDir = fixture.NewOut();
@@ -1421,16 +1398,51 @@ public sealed class VerifyTests
             var run = await fixture.RunAsync("verify", outDir);
 
             Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
-            var rule = E2E.ReadResult(outDir).Results.Single();
-            Assert.AreEqual(Codes.ProofPolicy, rule.Code);
-            Assert.AreEqual(ResultStatus.Error, rule.Status);
-            StringAssert.Contains(rule.Reason, location);
+            CollectionAssert.AreEqual(violations.Select(v => $"Error: {Codes.ProofPolicy}: Ledger/Outstanding.lean:{v}").ToArray(), PolicyErrors(run), run.ToString());
+            Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), "result.json")), "No rule was judged.");
         }
         finally
         {
             Directory.Delete(module, recursive: true);
         }
     }
+
+    /// <summary>
+    /// The library itself (issue 154). It has a proof root of its own, so that the shared one stays as it is. A tactic and a higher limit for
+    /// the search are what the library consists of; an implementation in place of a definition and a theorem the kernel never saw are not.
+    /// </summary>
+    [TestMethod]
+    public async Task ForbiddenConstructInTheLibraryEndsEveryCommand()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var proofs = E2E.NewProofRoot("library-policy");
+        var library = Path.Combine(proofs, "Selvage", "Program.lean");
+        File.AppendAllText(library, "\nmacro \"library_policy\" : tactic => `(tactic| trivial)\n\nset_option maxHeartbeats 400000 in\ntheorem libraryPolicy : True := by library_policy\n");
+        var outDir = fixture.NewOut();
+        string[] Args(string command) => [command, "--project", fixture.ProjectPath, "--lock", E2E.LockPath, "--proofs", proofs, "--out", command == "accept" ? Path.Combine(outDir, "accept") : outDir];
+
+        foreach (var command in new[] { "verify", "check" })
+        {
+            var released = await Cli.RunAsync(Args(command));
+            Assert.AreEqual(0, released.ExitCode, released.ToString());
+            Assert.IsTrue(E2E.ReadResult(outDir).Released);
+        }
+
+        var line = File.ReadAllLines(library).Length;
+        File.AppendAllText(library, "def slowPolicy (n : Nat) : Nat := n\n@[implemented_by slowPolicy] def fastPolicy (n : Nat) : Nat := n\n\nset_option debug.skipKernelTC true in\ntheorem uncheckedPolicy : True := trivial\n");
+        string[] expected = [$"Error: {Codes.ProofPolicy}: Selvage/Program.lean:{line + 2}: 'implemented_by' is not allowed in proof modules.", $"Error: {Codes.ProofPolicy}: Selvage/Program.lean:{line + 4}: 'set_option debug' is not allowed in proof modules."];
+        foreach (var command in new[] { "check", "verify", "accept" })
+        {
+            var refused = await Cli.RunAsync(Args(command));
+
+            Assert.AreEqual(ExitCodes.TechnicalError, refused.ExitCode, refused.ToString());
+            CollectionAssert.AreEqual((command == "accept" ? expected.Concat(expected) : expected).ToArray(), PolicyErrors(refused), "accept says it in each of its two runs.\n" + refused);
+            Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(outDir), "result.json")), command);
+        }
+    }
+
+    private static string[] PolicyErrors(CliResult run)
+        => run.Out.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.Contains(Codes.ProofPolicy, StringComparison.Ordinal)).ToArray();
 
     [TestMethod]
     public async Task ApplicationProofFileInTheProofPackageBlocksEveryResult()

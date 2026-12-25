@@ -55,8 +55,8 @@ second diagnostic is added.
 | SEL4007 | Original report or evidence has an unknown format, for example a failure record without a status or with the status "proven" |
 | SEL4008 | Proof uses an axiom that is not allowed |
 | SEL4009 | Toolchain state differs from `toolchain.lock.json`: another Lean, a Lean archive with another SHA-256 than the pinned one, or evidence whose compiler inputs came from a .NET SDK that the pinned version and its `rollForward` do not admit, or that records no SDK; also a lock that is unreadable or not set |
-| SEL4010 | A tool or the probe process failed (for example the method did not end within the time budget, ended the process, or needs an assembly that is not next to the DLL), or the directory of the proofs is not set, not found or cannot be created, or a file in it changed while the library was compiled |
-| SEL4011 | The proof directory contains an application-specific Lean file, or a file violates the source rule |
+| SEL4010 | A tool or the probe process failed (for example the method did not end within the time budget, ended the process, or needs an assembly that is not next to the DLL), or the directory of the proofs is not set, not found or cannot be created, or a file in it cannot be read (for example a link to nothing that an editor leaves while a file is being changed) or changed while the library was compiled |
+| SEL4011 | The proof directory contains an application-specific Lean file, or a Lean file in it violates the source rule ([soundness](soundness.md#defence-against-false-proofs)), also one of the library. A violation ends `verify`, `accept`, `check` and `approve` before anything is proven or decided, and the message names the file, the line and the construct |
 | SEL4012 | A different theorem than the required one was checked, or a proof file other than the one Selvage generates for the current contract and the delivered method, or the report of the verifier is about another proof file |
 | SEL4013 | Evidence level is not sufficient |
 | SEL4014 | Observations on the DLL contradict the contract, or an example of the catalog has a value that is not one of its type |

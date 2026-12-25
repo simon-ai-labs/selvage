@@ -50,6 +50,9 @@ public sealed class ProofLibraryTests
 
     private string Proofs => Path.Combine(_directory.Path, "proofs");
 
+    /// <summary>What a tool from a checkout has in place of a library.</summary>
+    private string None => Path.Combine(_directory.Path, "none");
+
     private string Out => Path.Combine(_directory.Path, "out");
 
     private string Required => Path.Combine(_directory.Path, "selvage.required.json");
@@ -196,12 +199,57 @@ public sealed class ProofLibraryTests
     {
         File.AppendAllText(Path.Combine(Proofs, Expr), "-- changed\n");
 
-        var (exit, lines) = await RunAsync(command, library: Path.Combine(_directory.Path, "none"));
+        var (exit, lines) = await RunAsync(command, library: None);
 
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
         Assert.AreEqual(next, Result().Results.Single().Code, "The code is the one of the run, not of the comparison.");
         CollectionAssert.AreEqual(new[] { ProofWorkspace.NotCompared }, Result().Notes);
         CollectionAssert.Contains(lines, "Selvage: " + ProofWorkspace.NotCompared);
+    }
+
+    /// <summary>
+    /// A tool without a library cannot compare, so the source rules are what is left (issue 154). Lean is not asked about a changed contract
+    /// either: the stand-in stays untouched.
+    /// </summary>
+    [TestMethod]
+    [DataRow("verify", "text")]
+    [DataRow("verify", "msbuild")]
+    [DataRow("check", "msbuild")]
+    [DataRow("accept", "msbuild")]
+    [DataRow("approve", "msbuild")]
+    public async Task ForbiddenConstructInTheLibraryStopsEveryCommand(string command, string format)
+    {
+        Assert.AreEqual(0, (await RunAsync("approve", library: None, required: Required)).Exit);
+        var approved = File.ReadAllText(Required);
+        WriteRule("result >= value");
+        File.AppendAllText(Path.Combine(Proofs, Expr), "@[implemented_by a] def b := 1\n\nset_option debug.skipKernelTC true in\ntheorem c : True := trivial\n");
+
+        using var tool = new FakeTool().Prints("");
+        var (exit, lines) = await RunAsync(command, format, tool.Executable, None, Required);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        var start = format == "msbuild" ? "Selvage: error SEL4011: " : "Error: SEL4011: ";
+        var expected = new[] { start + "Selvage/Expr.lean:3: 'implemented_by' is not allowed in proof modules.", start + "Selvage/Expr.lean:5: 'set_option debug' is not allowed in proof modules." };
+        CollectionAssert.AreEqual((command == "accept" ? expected.Concat(expected) : expected).ToArray(), lines.Where(l => l.Contains(Codes.ProofPolicy, StringComparison.Ordinal)).ToArray(), string.Join('\n', lines));
+        Assert.IsFalse(tool.WasAsked);
+        Assert.IsFalse(File.Exists(Path.Combine(Profile, "result.json")));
+        Assert.AreEqual(approved, File.ReadAllText(Required), "Nothing new is approved.");
+    }
+
+    [TestMethod]
+    [DataRow("verify", "SEL4001")]
+    [DataRow("check", "SEL4018")]
+    [DataRow("approve", null)]
+    public async Task TacticsAndTheEffortOfTheSearchAreNoForbiddenConstruct(string command, string? next)
+    {
+        File.AppendAllText(Path.Combine(Proofs, Expr), "macro \"m\" : tactic => `(tactic| omega)\nset_option maxHeartbeats 400000 in\ntheorem c : True := trivial\n");
+
+        var (exit, lines) = await RunAsync(command, library: None, required: command == "approve" ? Required : null);
+
+        var output = string.Join('\n', lines);
+        Assert.AreEqual(next is null ? 0 : ExitCodes.TechnicalError, exit, output);
+        StringAssert.Contains(output, next ?? "1 required rules recorded");
+        Assert.DoesNotContain(Codes.ProofPolicy, output);
     }
 
     /// <summary>The stand-in writes a file while it builds the library: one that Lean reads, or the manifest that Lake keeps itself.</summary>
@@ -221,6 +269,58 @@ public sealed class ProofLibraryTests
         var rule = Result().Results.Single();
         Assert.AreEqual(counts ? Codes.ToolFailure : Codes.ReportInvalid, rule.Code, rule.Reason);
         Assert.AreEqual(counts, rule.Reason == $"The proof directory '{Proofs}' changed while the library was compiled. Verify again.", rule.Reason);
+    }
+
+    /// <summary>
+    /// A file that cannot be read ends each command with a diagnostic, not with an exception. Nothing is known about the library then, so Lean
+    /// is not asked about the changed contract either.
+    /// </summary>
+    [TestMethod]
+    [DataRow("verify", "text")]
+    [DataRow("verify", "msbuild")]
+    [DataRow("check", "msbuild")]
+    [DataRow("accept", "msbuild")]
+    [DataRow("approve", "msbuild")]
+    public async Task UnreadableFileInTheProofDirectoryStopsEveryCommand(string command, string format)
+    {
+        Assert.AreEqual(0, (await RunAsync("approve", required: Required)).Exit);
+        var approved = File.ReadAllText(Required);
+        WriteRule("result >= value");
+        var held = Path.Join(Proofs, "Selvage", ".#Expr.lean");
+        using var tool = new FakeTool().Prints("");
+        using var holder = new FileStream(held, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+
+        var (exit, lines) = await RunAsync(command, format, tool.Executable, required: Required);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        var expected = (format == "msbuild" ? "Selvage: error SEL4010: " : "Error: SEL4010: ") + $"A file in the proof directory '{Proofs}' cannot be read: ";
+        var said = lines.Where(l => l.StartsWith(expected, StringComparison.Ordinal)).ToArray();
+        Assert.HasCount(command == "accept" ? 2 : 1, said, string.Join('\n', lines));
+        StringAssert.Contains(said[0], held);
+        Assert.IsFalse(tool.WasAsked);
+        Assert.IsFalse(File.Exists(Path.Combine(Profile, "result.json")));
+        Assert.AreEqual(approved, File.ReadAllText(Required), "Nothing new is approved.");
+    }
+
+    /// <summary>The same while Lake compiles the library: the run is already going on, so every rule says it.</summary>
+    [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    public async Task FileThatBecomesUnreadableWhileTheLibraryIsCompiledIsAFailedBuild()
+    {
+        var link = Path.Join(Proofs, "Selvage", ".#Expr.lean");
+        using var tool = new FakeTool().Prints($"Lean (version {LeanVersion}, x86_64-unknown-linux-gnu, commit 0123456789ab, Release)\n").Links(link);
+
+        var (exit, _) = await RunAsync("verify", lake: tool.Executable);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        Assert.IsNotNull(new FileInfo(link).LinkTarget, "The build of the library ran.");
+        var result = Result();
+        var rule = result.Results.Single();
+        Assert.AreEqual(Codes.ToolFailure, rule.Code, rule.Reason);
+        StringAssert.StartsWith(rule.Reason, $"A file in the proof directory '{Proofs}' cannot be read: ");
+        StringAssert.Contains(rule.Reason, link);
+        CollectionAssert.AreEqual(new[] { $"{Codes.ToolFailure}: {rule.Reason}" }, result.Problems);
+        Assert.IsFalse(result.Released);
     }
 
     /// <summary>How a changed contract relates to the approved one is a question to Lean, and the answer would rest on the wrong library.</summary>
@@ -270,14 +370,14 @@ public sealed class ProofLibraryTests
 
         File.WriteAllText(Path.Combine(Proofs, "Selvage.lean"), "");
         Assert.AreEqual("Selvage.lean", ProofWorkspace.OtherThan(Proofs, Library), "The first one, always in the same order.");
-        Assert.IsNull(ProofWorkspace.OtherThan(Proofs, Path.Combine(_directory.Path, "none")), "Nothing to compare with.");
-        Assert.IsNull(ProofWorkspace.LibraryProblem(Proofs, Path.Combine(_directory.Path, "none"), "1.0.0", mayLack: false));
+        Assert.IsNull(ProofWorkspace.OtherThan(Proofs, None), "Nothing to compare with.");
+        Assert.IsNull(ProofWorkspace.LibraryProblem(Proofs, None, "1.0.0", mayLack: false));
     }
 
     [TestMethod]
     public void DoctorSaysWhetherTheLibraryWasCompared()
     {
         Assert.AreEqual("Selvage library of this version present (otherwise: 'selvage init')", ProofWorkspace.Description(Library));
-        Assert.AreEqual("Selvage library present; not compared, because this tool brings none", ProofWorkspace.Description(Path.Combine(_directory.Path, "none")));
+        Assert.AreEqual("Selvage library present; not compared, because this tool brings none", ProofWorkspace.Description(None));
     }
 }

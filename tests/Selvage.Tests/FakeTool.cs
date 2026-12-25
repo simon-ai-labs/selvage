@@ -29,6 +29,7 @@ internal sealed class FakeTool : IDisposable
         if [ -f "$dir/stdout.txt" ]; then cat "$dir/stdout.txt"; fi
         if [ -f "$dir/stderr.txt" ]; then cat "$dir/stderr.txt" >&2; fi
         if [ "$1" = build ] && [ -f "$dir/target.txt" ]; then echo "-- built" >> "$(cat "$dir/target.txt")"; fi
+        if [ "$1" = build ] && [ -f "$dir/link.txt" ]; then ln -s gone "$(cat "$dir/link.txt")"; fi
         exit "${SELVAGE_FAKE_EXIT:-0}"
         """;
 
@@ -69,6 +70,13 @@ internal sealed class FakeTool : IDisposable
     public FakeTool Changes(string file)
     {
         File.WriteAllText(Path.Combine(Home, "target.txt"), file);
+        return this;
+    }
+
+    /// <summary>The command <c>build</c> leaves a link to nothing here, as Emacs does next to a file that is being changed. Not on Windows.</summary>
+    public FakeTool Links(string file)
+    {
+        File.WriteAllText(Path.Combine(Home, "link.txt"), file);
         return this;
     }
 

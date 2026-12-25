@@ -174,6 +174,7 @@ public sealed class ProofPolicyTests
     [DataRow("elab \"x\" : term => pure (Lean.mkConst ``True)")]
     [DataRow("syntax \"foo\" : tactic")]
     [DataRow("#eval IO.println 1")]
+    [DataRow("set_option debug.skipKernelTC true in")]
     public void ForbiddenConstructsAreFound(string line)
         => Assert.AreNotEqual(0, ProofPolicy.CheckSource("Invoice/X.lean", "import A\n\n" + line + "\n").Count, line);
 
@@ -188,7 +189,9 @@ public sealed class ProofPolicyTests
     public void ReviewedLibraryMayDefineTacticsButNoAxioms()
     {
         Assert.AreEqual(0, ProofPolicy.CheckSource("Selvage/Tactics.lean", "macro \"sel_arith\" : tactic => `(tactic| omega)\n").Count);
+        Assert.AreEqual(0, ProofPolicy.CheckSource("Selvage/Tactics.lean", "set_option maxHeartbeats 400000 in\n").Count);
         Assert.AreEqual(1, ProofPolicy.CheckSource("Selvage/Tactics.lean", "axiom a : False\n").Count);
+        Assert.AreEqual(1, ProofPolicy.CheckSource("Selvage/Tactics.lean", "set_option debug.skipKernelTC true in\n").Count);
     }
 
     [TestMethod]

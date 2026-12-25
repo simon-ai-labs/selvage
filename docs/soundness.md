@@ -24,16 +24,24 @@ in `proofs/Selvage/Program/Conditions.lean` proves that what it leaves to show i
 
 ## Defence against false proofs
 
-Proof files outside `proofs/Selvage/` are subject to a source rule (SEL4011): no
-`axiom`, `sorry`, `native_decide`, `macro`, `syntax`, `notation`, `elab`, `unsafe`,
-`implemented_by`, `extern`, `#eval`, no new `OfNat` or coercion instances. `set_option`
-is allowed (the Filing proof and every generated theorem of a rule raise `maxHeartbeats`, which limits only the effort of the search). In addition, the comparison checks the axioms reported by Lean (SEL4008).
+Every Lean file in the directory of the proofs is subject to a source rule (SEL4011), except those in `.lake/`, which Lake writes, and in `SelvageGenerated/`, which every run writes anew. A violation ends `verify`, `accept`, `check` and `approve` before
+Lean compiles the library and before anything is proven or decided:
+
+- Everywhere, also in the library `proofs/Selvage/`: no `axiom`, `sorry`, `native_decide`, `reduceBool`, `ofReduceBool`, `unsafe`, `unsafeCast`, `initialize`, `builtin_initialize`,
+  `implemented_by`, `extern`, `run_cmd`, `run_elab`, `run_meta`, `#eval`, `#reduce`, `#exit`, no attribute list that begins with `macro`, `term_elab`, `command_elab`, `tactic`,
+  `default_instance`, `app_unexpander`, `csimp` or `export`, and no `set_option debug.`: with `debug.skipKernelTC` Lean adds a theorem without asking its kernel. Other
+  options are allowed: the library raises `maxRecDepth` and every generated theorem of a rule `maxHeartbeats`, which limit only the effort of the search.
+- Outside the library also no declaration of syntax (`macro`, `macro_rules`, `syntax`, `declare_syntax_cat`, `notation`, `infix`, `infixl`, `infixr`, `prefix`, `postfix`, `binder_predicate`, `elab`, `elab_rules`)
+  and no instance for literals or coercions such as `OfNat`. The library needs these for its tactics. A Lean file outside it and outside these two directories blocks every result anyway, whatever it holds.
+
+In addition, the comparison checks the axioms reported by Lean (SEL4008).
 
 ## Known residual risks
 
 - **The source rule is a text filter.** It recognizes patterns, not semantics. A proof author with
   malicious intent could find Lean mechanisms that the filter does not know (for example local
-  instances that reinterpret literals). Countermeasures: review of the proof files and the comparison of
+  instances that reinterpret literals, a macro of the library that sets an option without the command `set_option`, or anything inside the braces of an interpolated string, which counts as text). It reads Lean files only: the lakefile of the project can set
+  `debug.skipKernelTC` for the library as well, and nothing reports that. Countermeasures: review of the proof files and the comparison of
   the theorem type printed by Lean with the required statement, character by character except for
   line breaks.
 - **Name binding of the required type.** The proof file names definitions fully qualified. Whoever
