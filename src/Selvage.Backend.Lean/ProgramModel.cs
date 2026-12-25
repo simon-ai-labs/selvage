@@ -237,6 +237,9 @@ public enum ExternalKind
     /// <summary><c>string.Concat</c> with as many strings as it has parameters (ADR-31).</summary>
     Join,
 
+    /// <summary><c>string.Concat</c> with an array of strings (ADR-31).</summary>
+    JoinAll,
+
     /// <summary>The character of a text at the index <see cref="ProgramExternal.Index"/>, from 1 on. It is in no assembly; the described <c>get_Chars</c> calls it.</summary>
     Character,
 

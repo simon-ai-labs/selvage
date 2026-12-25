@@ -356,6 +356,7 @@ instance : FromData External := ⟨fun
   | .node ``External.monitorEnter _ => some .monitorEnter
   | .node ``External.monitorExit _ => some .monitorExit
   | .node ``External.join [n] => return .join (← get n)
+  | .node ``External.joinAll _ => some .joinAll
   | .node ``External.character [n] => return .character (← get n)
   | .node ``External.big [op] => return .big (← get op)
   | .node ``External.opaque [p, r] => return .opaque (← get p) (← get r)

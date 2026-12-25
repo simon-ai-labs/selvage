@@ -902,7 +902,6 @@ public sealed class ProgramExtractorTests
 
     [TestMethod]
     [DataRow("public static string M(string a, object c) => string.Concat((object)a, c);", "System.String::Concat", DisplayName = "objects")]
-    [DataRow("static string N(string[] a) => string.Concat(a); public static string M(string a) => N(null) + a;", "System.String::Concat", DisplayName = "an array")]
     [DataRow("public static bool M(string a) => string.IsNullOrWhiteSpace(a);", "System.String::IsNullOrWhiteSpace")]
     [DataRow("public static bool M(string a) => a.Equals((object)\"x\");", "System.Object::Equals")]
     [DataRow("public static bool M(string a) => a.StartsWith('x');", "System.String::StartsWith")]
@@ -938,13 +937,28 @@ public sealed class ProgramExtractorTests
         }
     }
 
+    [TestMethod]
+    [DataRow("public static string M(string a, string b) => \"x\" + a + \"y\" + b + \"z\";", DisplayName = "five parts")]
+    [DataRow("public static string M(string a, string b) => string.Concat(new[] { a, b });", DisplayName = "a new array")]
+    [DataRow("public static string M(string[] a) => string.Concat(a);", DisplayName = "an array of the caller")]
+    public void JoinOfAnArrayIsDescribed(string members)
+    {
+        var extraction = Texts(members);
+        Assert.IsNull(extraction.Unsupported);
+        var join = extraction.Image!.Externals.Single();
+        Assert.AreEqual(ExternalKind.JoinAll, join.Kind);
+        CollectionAssert.AreEqual(new[] { ProgramKind.ArrayOf(ProgramKind.Of(ProgramStrings.Class)) }, join.Parameters.ToArray());
+        StringAssert.Contains(ProgramText.Section(extraction, "M"), ", .joinAll)");
+    }
+
     /// <summary>What stands next to it and stays outside, with the reason SEL1101 names.</summary>
     [TestMethod]
     [DataRow("public static string M(string a, char c) => a + c;", "uses the address of a variable or a field", DisplayName = "a character")]
     [DataRow("public static string M(int n) => $\"{n}\";", "uses a generic method outside the profile", DisplayName = "a number in a hole")]
     [DataRow("public static string M(string s) => $\"{s,5}\";", "uses a generic method outside the profile", DisplayName = "an alignment")]
     [DataRow("public static string M(string a, string b) => string.Join(\"-\", a, b);", "is outside the profile", DisplayName = "string.Join")]
-    [DataRow("public static string M(string a, string b) => \"x\" + a + \"y\" + b + \"z\";", "uses System.String::Concat, which is not part of the assembly", DisplayName = "five parts")]
+    [DataRow("public static string M(string a, string b) => string.Concat((System.Collections.Generic.IEnumerable<string>)new[] { a, b });", "System.String::Concat", DisplayName = "a sequence")]
+    [DataRow("public static string M(string a, string b) => string.Concat(a, b, a, b, a);", "is outside the profile", DisplayName = "five arguments, which C# hands over as a span")]
     [DataRow("public static string M(string a, string b) => $\"x{a}y{b}z\";", "uses the address of a variable or a field", DisplayName = "an interpolation with five parts")]
     public void OtherWaysToPutATextTogetherStayOutside(string members, string reason)
     {
@@ -988,6 +1002,10 @@ public sealed class ProgramExtractorTests
         Assert.IsNull(ProgramStrings.Join(1, "Concat", true, [text, text, text, text, text]));
         Assert.IsNull(ProgramStrings.Join(1, "Concat", true, [text, ProgramKind.Object]));
         Assert.IsNull(ProgramStrings.Join(1, "Concat", false, [text, text]));
+        Assert.AreEqual(ExternalKind.JoinAll, ProgramStrings.Join(1, "Concat", true, [ProgramKind.ArrayOf(text)])!.Kind);
+        Assert.IsNull(ProgramStrings.Join(1, "Concat", true, [ProgramKind.ListOf(text)]));
+        Assert.IsNull(ProgramStrings.Join(1, "Concat", true, [ProgramKind.ArrayOf(ProgramKind.Int32)]));
+        Assert.IsNull(ProgramStrings.Join(1, "Join", true, [ProgramKind.ArrayOf(text)]));
         Assert.IsNull(ProgramStrings.Join(1, "Join", true, [text, text]));
     }
 

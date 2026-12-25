@@ -48,6 +48,7 @@ public static class ProgramText
             ExternalKind.MonitorExit => ".monitorExit",
             ExternalKind.SequenceEqual => ".sequenceEqual",
             ExternalKind.Join => $".join {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",
+            ExternalKind.JoinAll => ".joinAll",
             ExternalKind.Character => $".character {e.Index.ToString(CultureInfo.InvariantCulture)}",
             ExternalKind.BigInteger => $".big ({e.Operation})",
             ExternalKind.Exception => $".exception .{e.Exception} {e.Parameters.Count.ToString(CultureInfo.InvariantCulture)}",

@@ -1,6 +1,6 @@
 # ADR-31 - Texts put together from strings
 
-**Status:** accepted and implemented (2026-12-24). Extends [ADR-21](ADR-21-strings-by-content.md) and [ADR-28](ADR-28-length-and-characters.md). **The trusted model changes:** `string.Concat` with two to four strings has a meaning, a character of a text
+**Status:** accepted and implemented (2026-12-24). Extends [ADR-21](ADR-21-strings-by-content.md) and [ADR-28](ADR-28-length-and-characters.md). **The trusted model changes:** `string.Concat` with two to four strings or an array of them has a meaning, a character of a text
 is a function of the text, the image names the texts of the program and the rule, and a rule can read a joined text. The axioms and the lock are unchanged.
 
 ## Context
@@ -27,6 +27,8 @@ would have to reason about sequences. But most rules only name the text they exp
 8. **Null and empty parts are no paths.** A join is one term of the symbolic run. `sel_joins` takes the cases of an empty part only where the proof needs them. What would hold if two strings were the same object is dropped there, unless the path says that they are.
 9. **Before a `throw` nothing changes.** A join that only makes the message of an exception does not ask for a description of strings.
 10. **An assembly with a type `System.String` of its own is refused** (`SEL1101`). The class that stands for a string has this name in the contract and in the inputs of the search, and the two could not be told apart there.
+11. **Five and more parts are an array** ([issue 247](https://github.com/simon-ai-labs/selvage/issues/247)). For `a + b + c + d + e` C# makes a `string[]`, stores the parts and calls `string.Concat(string[])`. The model reads the entries of the array ([ADR-29](ADR-29-new-arrays.md)) at the call and joins them from the left with the
+   same function; a later store into the array does not change the text. It does so only for an array whose entries are strings, also if it is empty. The symbolic run follows it only for an array made in the run.
 
 ### That a precondition can be met
 
@@ -39,7 +41,10 @@ If the search finds no input that meets the precondition, the rule ends in `SEL1
 ## Limits
 
 - Only strings are joined: a `char` variable, a number, an enum or an object as a part stays outside, also in a hole. A constant character is part of the constant text.
-- In the code at most four parts, constants included; C# joins five and more through an array or `DefaultInterpolatedStringHandler`. An alignment, a format, `string.Join`, `Substring`, `Replace` and `StringBuilder` stay outside.
+- An interpolation with five or more parts, constants included, stays outside: C# writes it through a `DefaultInterpolatedStringHandler`, a struct of .NET that is changed in place ([issue 248](https://github.com/simon-ai-labs/selvage/issues/248)). The same text with `+` is covered. `string.Concat` with five or more
+  arguments written out goes through a span and stays outside too.
+- An array of the caller, as a parameter or from a field, stays open (`SEL3001`): how many entries it has is not known. For an array that is null the model has no next step, so an `ArgumentNullException` of `string.Concat` is never proven.
+- An alignment, a format, `string.Join`, `Substring`, `Replace` and `StringBuilder` stay outside.
 - What depends on how texts are made of characters stays open: the two ways to join one text, `a + b == a + c` with the conclusion `b == c`, and any character of a joined text but the first. A literal is a text like any other here: that `"sys" + "."` is `"sys."` is not known.
 - A choice inside a clause is moved out of the join. Where a choice in the code contains a join of its own and is not its first part, the steps differ and the rule stays open.
 - An exception whose message is joined is not followed by `Spec.Throws`; its arguments have to be literals ([ADR-12](ADR-12-exceptions-and-loops.md)).
@@ -47,5 +52,5 @@ If the search finds no input that meets the precondition, the rule ends in `SEL1
 ## How it is checked
 
 The soundness proof of the execution covers the new instructions like all others (`Texts.lean`). That `string.Concat` does what [String.Manipulation.cs](https://github.com/dotnet/runtime/blob/v11.0.0/src/libraries/System.Private.CoreLib/src/System/String.Manipulation.cs) of .NET 11.0.0 says is assumption A29.
-`ProgramModelTests` joins null, the empty text, one character and a surrogate pair in all combinations of two, three and four parts, in the model and on the .NET runtime, compiled with and without optimization, and compares the texts, the lengths and the first characters. `JoinedTextTests`
-proves clauses that write the same text as the code in 18 ways, shows what stays open in both directions, and that no clause that throws is proven. `Examples.lean` shows starts and lists of texts that Lean refuses. `samples/Programs/Names.cs` has three methods, proven, and with one defect each refuted.
+`ProgramModelTests` joins null, the empty text, one character and a surrogate pair in all combinations of two to five parts, also through an array that changes after the join, in the model and on the .NET runtime, compiled with and without optimization, and compares the texts, the lengths and the first characters. `JoinedTextTests`
+proves clauses that write the same text as the code in 18 ways, shows what stays open in both directions, and that no clause that throws is proven. `Examples.lean` shows starts and lists of texts that Lean refuses. `samples/Programs/Names.cs` has four methods, proven, and with one defect each refuted.

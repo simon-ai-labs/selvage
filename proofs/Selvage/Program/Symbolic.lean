@@ -1083,6 +1083,12 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
         | some (args, rest), some c, some (number, length) => textsVC p.image params (.lit 0, .lit 0) args w fun t w =>
           go next (.new w.news.length :: rest) { w with news := w.news ++ [.inst c [(length, .i32 t.2), (number, .i64 t.1)]] }
         | _, _, _ => .fail
+      -- Only an array of this run: of another one the number of entries is not known.
+      | some .joinAll, .new n :: s => match w.news[n]?, p.image.textClass, p.image.textFields with
+        | some (.items elem entries), some c, some (number, length) => if elem = .ref (some c.token) then textsVC p.image params (.lit 0, .lit 0) entries w fun t w =>
+            go next (.new w.news.length :: s) { w with news := w.news ++ [.inst c [(length, .i32 t.2), (number, .i64 t.1)]] }
+          else .fail
+        | _, _, _ => .fail
       | some (.character index), .i64 n :: s => go next (.i32 (.char n index) :: s) w
       | some (.big op), stack => bigVC op stack fun v s => go next (v :: s) w
       | _, _ => .fail
