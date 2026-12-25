@@ -63,7 +63,11 @@ public static class DoctorCommand
             Line(toolLock.VerifierSdk.Accepts(selected), $".NET SDK {toolLock.VerifierSdk.Version} for the verifier, rollForward {toolLock.VerifierSdk.RollForward} (selected here: {selected ?? "none"})");
         }
 
-        if (proofRoot is { } proofs)
+        if (proofRoot is not null && !package)
+        {
+            Line(false, "proof directory present (otherwise: 'selvage init')");
+        }
+        else if (proofRoot is { } proofs)
         {
             Line(File.Exists(Path.Combine(proofs, "lakefile.toml")), "proofs/lakefile.toml present");
             Line(ProofWorkspace.HasLibrary(proofs, ProofWorkspace.DefaultLibrary), "Selvage library of this version present (otherwise: 'selvage init')");

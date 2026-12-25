@@ -994,6 +994,23 @@ public sealed class CommandLineTests
     }
 
     [TestMethod]
+    [DataRow("package", DisplayName = "a file in place of the directory")]
+    [DataRow("package/below", DisplayName = "a directory below a file")]
+    public void InitReportsAPackageItCannotCreate(string proofs)
+    {
+        using var directory = new TempDirectory();
+        File.WriteAllText(Path.Combine(directory.Path, "Selvage.lean"), "");
+        File.WriteAllText(Path.Combine(directory.Path, "package"), "");
+        var path = Path.GetFullPath(Path.Combine(directory.Path, proofs));
+
+        var run = ProcessState.Run("init", "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"), "--proofs", path, "--name", "N", "--library", directory.Path);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
+        StringAssert.StartsWith(run.Error, $"Error: SEL4010: The Lean package '{path}' cannot be created: ");
+        Assert.AreEqual("", run.Out);
+    }
+
+    [TestMethod]
     public void InspectReportsADirectoryInPlaceOfAnAssembly()
     {
         var run = ProcessState.Run("inspect", AppContext.BaseDirectory);
@@ -1195,6 +1212,24 @@ public sealed class DoctorTests
         {
             Directory.Delete(proofs, recursive: true);
         }
+    }
+
+    [TestMethod]
+    [DataRow("gone", DisplayName = "missing")]
+    [DataRow("file", DisplayName = "a file")]
+    public void MissingProofDirectoryIsNamedInsteadOfItsContent(string name)
+    {
+        using var tool = new FakeTool().Prints(VersionText());
+        using var directory = new TempDirectory();
+        File.WriteAllText(Path.Combine(directory.Path, "file"), "");
+
+        var (exit, lines) = Doctor(tool, throughEnvironment: false, "--proofs", Path.Combine(directory.Path, name));
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        Assert.AreEqual(5, lines.Length, string.Join('\n', lines));
+        Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} (pinned {Lock.LeanToolchain})", lines[1]);
+        Assert.AreEqual("  MISSING  proof directory present (otherwise: 'selvage init')", lines[3]);
+        Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009 or SEL4010.", lines[4]);
     }
 
     [TestMethod]
@@ -1704,5 +1739,116 @@ public sealed class ContractCommandTests
         var run = ProcessState.Run("catalog", "--project", Missing, "--profile", "net6-debug", "--bogus", "1");
         Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
         Assert.AreEqual($"Error: {Codes.InvalidArguments}: Unknown option: --bogus\n", run.Error.ReplaceLineEndings("\n"));
+    }
+}
+
+/// <summary>
+/// What the commands say about a directory of <c>--proofs</c> that is not there. No test needs Lean: the run stops
+/// before it, and the neighbouring case names a tool that does not exist.
+/// </summary>
+[TestClass]
+[DoNotParallelize]
+public sealed class ProofDirectoryTests
+{
+    private const string NoTool = "lake-gibt-es-nicht";
+
+    private static string _directory = "";
+
+    [ClassInitialize]
+    public static void WriteProject(TestContext context)
+    {
+        _directory = Directory.CreateTempSubdirectory("selvage-proofs").FullName;
+        var contracts = typeof(Selvage.VerifyAttribute).Assembly.Location;
+        File.WriteAllText(Path.Combine(_directory, "Rules.csproj"), $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+              </PropertyGroup>
+              <ItemGroup>
+                <Reference Include="Selvage.Contracts">
+                  <HintPath>{System.Security.SecurityElement.Escape(contracts)}</HintPath>
+                </Reference>
+              </ItemGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(_directory, "Rules.cs"), """
+            using Selvage;
+
+            namespace Rules;
+
+            public static class Target
+            {
+                [Verify]
+                public static int Same(int value)
+                {
+                    Spec.Ensures((int result) => result == value);
+                    return value;
+                }
+            }
+            """);
+        File.WriteAllText(Path.Combine(_directory, "file"), "");
+        Directory.CreateDirectory(Path.Combine(_directory, "empty"));
+    }
+
+    [ClassCleanup]
+    public static void RemoveProject() => Directory.Delete(_directory, recursive: true);
+
+    private static string Proofs(string name) => Path.Combine(_directory, name);
+
+    private static (int Exit, string[] Lines) Run(string command, string proofs, params string[] more)
+    {
+        var run = ProcessState.Run([command, "--project", Path.Combine(_directory, "Rules.csproj"), "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"),
+            "--proofs", Proofs(proofs), "--out", Path.Combine(_directory, "out-" + command), "--lake", NoTool, .. more]);
+        Assert.AreEqual("", run.Error);
+        return (run.Exit, run.Out.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private static string NotFound
+        => $"The proof directory '{Proofs("gone")}' was not found. Create it with 'selvage init --proofs \"{Proofs("gone")}\" --name <Assembly>'; a Release build with Selvage.Build creates the one of its project.";
+
+    private static string NoDirectory => $"--proofs names the file '{Proofs("file")}', not a directory. Name the directory that 'selvage init' created.";
+
+    [TestMethod]
+    [DataRow("verify", "gone", "text")]
+    [DataRow("verify", "gone", "msbuild")]
+    [DataRow("verify", "file", "msbuild")]
+    [DataRow("check", "gone", "text")]
+    [DataRow("check", "file", "text")]
+    [DataRow("accept", "gone", "text")]
+    [DataRow("accept", "file", "msbuild")]
+    public void MissingDirectoryAndAFileInItsPlaceStopTheRun(string command, string proofs, string format)
+    {
+        var (exit, lines) = Run(command, proofs, "--format", format);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        var expected = (format == "msbuild" ? "Selvage: error SEL4010: " : "Error: SEL4010: ") + (proofs == "gone" ? NotFound : NoDirectory);
+        CollectionAssert.AreEqual(Enumerable.Repeat(expected, command == "accept" ? 2 : 1).ToArray(), lines.Where(l => l.Contains("SEL4010", StringComparison.Ordinal)).ToArray(),
+            "accept says it in each of its two runs.\n" + string.Join('\n', lines));
+        Assert.IsFalse(Directory.Exists(Proofs("gone")), "Only 'selvage init' creates a proof package.");
+    }
+
+    /// <summary>With a directory the run goes on, here until the tool that does not exist and the evidence that was never written.</summary>
+    [TestMethod]
+    [DataRow("verify", "SEL4001")]
+    [DataRow("check", "SEL4018")]
+    public void ExistingDirectoryIsNotReported(string command, string next)
+    {
+        var (exit, lines) = Run(command, "empty", "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        var output = string.Join('\n', lines);
+        StringAssert.Contains(output, next);
+        Assert.DoesNotContain("SEL4010", output);
+    }
+
+    [TestMethod]
+    [DataRow("gone")]
+    [DataRow("file")]
+    public void ApproveProvesNothingAndNeedsNoDirectory(string proofs)
+    {
+        var required = Path.Combine(_directory, proofs + ".required.json");
+        var (exit, lines) = Run("approve", proofs, "--required", required);
+        Assert.AreEqual(0, exit, string.Join('\n', lines));
+        CollectionAssert.AreEqual(new[] { $"Selvage: 1 required rules recorded in {required}." }, lines);
+        Assert.AreEqual("System.Int32 Rules.Target::Same(System.Int32)", EvidenceJson.Read<RequiredSet>(File.ReadAllText(required)).Rules.Single().Signature);
     }
 }
