@@ -69,6 +69,9 @@ public static class ProgramPaths
         /// <summary>An array of strings (ADR-29). What is read from it is a string and never a mere reference.</summary>
         Texts,
 
+        /// <summary>What <c>Enumerable.Reverse</c> returns (ADR-13). .NET may return the same object twice and the model does not, so only the comparison of two of them takes it.</summary>
+        Reversed,
+
         /// <summary>
         /// The address of a struct on which its methods run. It can be read, and only its constructor writes through it. This and
         /// the numbers behind it are the addresses of the variables, counted as in <see cref="ProgramAddresses.OfLocal"/> and <see cref="ProgramAddresses.OfParameter"/>.
@@ -83,6 +86,8 @@ public static class ProgramPaths
         /// </summary>
         Optional = 0x7E000000,
     }
+
+    private const string OfReverse = "a result of Enumerable.Reverse; two of them can be one object on .NET, and the model does not know when, so pass both directly to Enumerable.SequenceEqual";
 
     private sealed record Flow(ProgramMethod Method, IReadOnlyDictionary<int, ProgramInstruction> Code, IReadOnlyDictionary<int, IReadOnlyList<int>> Successors);
 
@@ -177,7 +182,7 @@ public static class ProgramPaths
             {
                 if (Join(known, at.Stack) is not { } wider)
                 {
-                    throw Invalid("paths meet here with different values on the stack");
+                    throw Invalid("paths meet here with different values on the stack" + (known.Zip(at.Stack).Any(p => (p.First == Slot.Reversed) != (p.Second == Slot.Reversed)) ? $", on one of them {OfReverse}" : ""));
                 }
 
                 if (wider.AsSpan().SequenceEqual(known))
@@ -210,7 +215,8 @@ public static class ProgramPaths
                 var tests = instruction is { Op: ProgramOp.Core, Core: CilOp.Brfalse or CilOp.Brtrue } && at.Stack.AsSpan().EndsWith([Slot.Size]);
                 var compares = instruction is { Op: ProgramOp.CgtUn } or { Op: ProgramOp.Core, Core: CilOp.Ceq } && at.Stack.AsSpan().EndsWith([Slot.Size, Slot.I32]);
                 throw Invalid("the instruction finds other values than it needs, " + (tests || compares
-                    ? "a length of an array that is not converted to int; C# compares it with 0 like that, so write a.Length < 1 or a.Length >= 1" : "or one of a type outside the profile"));
+                    ? "a length of an array that is not converted to int; C# compares it with 0 like that, so write a.Length < 1 or a.Length >= 1"
+                    : at.Stack.TakeLast(Taken(image, instruction)).Contains(Slot.Reversed) ? OfReverse : "or one of a type outside the profile"));
             }
 
             foreach (var next in after)
@@ -403,18 +409,43 @@ public static class ProgramPaths
                             => Call([ProgramKind.Object with { Delegate = external.Delegate }, .. external.Parameters], external.Returns, false),
                         ExternalKind.Join or ExternalKind.JoinAll or ExternalKind.Character when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
                         ExternalKind.ListCount or ExternalKind.ListItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),
-                        ExternalKind.ComparerNew or ExternalKind.SequenceEqual or ExternalKind.ReverseInts or ExternalKind.IteratorEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
+                        ExternalKind.ComparerNew or ExternalKind.SequenceEqual when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns),
+                        ExternalKind.ReverseInts when i.Op == ProgramOp.Call => Top(Slot.Ref) ? Next(1, Slot.Reversed) : null,
+                        ExternalKind.IteratorEqual when i.Op == ProgramOp.Call => pair == Slot.Reversed ? Next(2, Slot.I32) : null,
                         ExternalKind.BigInteger when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
                         _ => null,
                     };
         }
     }
 
+    /// <summary>How many values from the top of the stack the instruction takes. This only finds the reason why it is refused, so that a value further below is not blamed.</summary>
+    private static int Taken(ProgramImage image, ProgramInstruction i)
+    {
+        var called = image.Methods.FirstOrDefault(m => m.Token == i.Operand);
+        var external = image.Externals.FirstOrDefault(e => e.Token == i.Operand);
+        return i.Op switch
+        {
+            ProgramOp.Ldloc => 0,
+            ProgramOp.Core when i.Core == CilOp.Ldarg => 0,
+            // The address of the method and the object it runs on.
+            ProgramOp.Newobj when external is { Kind: ExternalKind.DelegateNew } => 2,
+            ProgramOp.Newobj => called is not null ? called.Parameters.Count - 1 : external?.Parameters.Count ?? 0,
+            // The delegate itself is none of its parameters.
+            ProgramOp.Callvirt when external is { Kind: ExternalKind.DelegateInvoke } => external.Parameters.Count + 1,
+            ProgramOp.Call or ProgramOp.Callvirt => called?.Parameters.Count ?? external?.Parameters.Count ?? 0,
+            ProgramOp.Stelem or ProgramOp.StelemRef => 3,
+            ProgramOp.Num or ProgramOp.NumOvf or ProgramOp.Shift or ProgramOp.CgtUn or ProgramOp.CltUn or ProgramOp.BgeUn or ProgramOp.BgtUn or ProgramOp.BleUn or ProgramOp.BltUn
+                or ProgramOp.Stfld or ProgramOp.Ldelem or ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef => 2,
+            ProgramOp.Core when i.Core is not (CilOp.Dup or CilOp.Pop or CilOp.ConvI8 or CilOp.Brfalse or CilOp.Brtrue or CilOp.Ret) => 2,
+            _ => 1,
+        };
+    }
+
     private static ProgramField? Field(ProgramImage image, ProgramInstruction i) => image.Fields.FirstOrDefault(f => f.Token == i.Operand);
 
     /// <summary>
-    /// A local variable that holds a struct starts with zeros, which the model does not say: there it would be null. C# sets every variable before
-    /// it reads it; code that does not is refused. The same holds for any variable whose new value a constructor writes in place: if it throws, a part of the
+    /// A local variable that holds a struct starts with zeros, which the model does not say: there it has no value, and a run that uses it gets stuck (<c>Image.unset</c> in
+    /// <c>Model.lean</c>). So this check is not trusted; it gives the reason. C# sets every variable before it reads it, except one without any number or reference in it; code that does not is refused. The same holds for any variable whose new value a constructor writes in place: if it throws, a part of the
     /// new value stands there, and the model does not say which. C# writes in place inside a <c>try</c> only where nobody can read that.
     /// </summary>
     private static void Assigned(ProgramImage image, Flow flow)

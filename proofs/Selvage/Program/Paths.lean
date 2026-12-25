@@ -30,6 +30,8 @@ inductive Shape where
   | big
   /-- An array of strings (ADR-29). An entry of it is a string and never a mere reference; the array itself is no object of an unknown type either. -/
   | texts
+  /-- What `Enumerable.Reverse` returns (ADR-13). .NET may return the same object twice and the model does not, so only the comparison of two of them takes it. -/
+  | reversed
   deriving DecidableEq, Repr
 
 def Kind.shape : Kind → Option Shape
@@ -237,7 +239,9 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
     | none => match assoc i.externals t with
       | some .objectInit => afterCall fitsOutside shape [.ref none] none next stack
       | some .comparerNew => afterCall fitsOutside shape [.ref none, .ref none] (some (.ref none)) next stack
-      | some .reverseInts => afterCall fitsOutside shape [.array .int32] (some (.ref none)) next stack
+      | some .reverseInts => match stack with
+        | .ref :: s => some [(next, .reversed :: s)]
+        | _ => none
       -- What is joined are strings, and an object that is none has no text; the run is `stuck` there.
       | some (.join parts) => match i.text with
         | some c => afterCall fits shape (List.replicate parts (.ref (some c))) (some (.ref (some c))) next stack
@@ -246,7 +250,9 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
         | some c => afterCall fits shape [.items false (.ref (some c))] (some (.ref (some c))) next stack
         | none => none
       | some (.character _) => afterCall fits shape [.int64] (some (.num .u16)) next stack
-      | some .iteratorEqual => afterCall fitsOutside shape [.ref none, .ref none] (some .bool) next stack
+      | some .iteratorEqual => match stack with
+        | .reversed :: .reversed :: s => some [(next, .i32 :: s)]
+        | _ => none
       | some .sequenceEqual => afterCall fitsOutside shape [.ref none, .ref none, .ref none] (some .bool) next stack
       | some (.big op) => afterCall fits shape op.params (some op.returns) next stack
       | some (.opaque params returns) => afterCall fitsOutside shape params returns next stack

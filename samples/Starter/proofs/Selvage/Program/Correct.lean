@@ -36,8 +36,8 @@ theorem enterVC_sound {p : Program} {t n : Nat} {args : List SVal} {k : SFrame �
       refine ⟨_, ?_, ?_, h'.2⟩
       · simp only [enter, hm, hc, acceptAll_sound hok h'.1, ite_true, SFrame.den, List.map_map, List.map_nil]
         congr 2
-        apply List.map_congr_left; intro k _; exact (den_szero k).symm
-      · exact ⟨ha, by intro v hv; obtain ⟨k, _, rfl⟩ := List.mem_map.mp hv; exact ok_szero k n, by intro v hv; cases hv⟩
+        apply List.map_congr_left; intro k _; exact (den_sunset _ k).symm
+      · exact ⟨ha, by intro v hv; obtain ⟨k, _, rfl⟩ := List.mem_map.mp hv; exact ok_sunset _ k n, by intro v hv; cases hv⟩
     · exact h.elim
   · exact h.elim
 

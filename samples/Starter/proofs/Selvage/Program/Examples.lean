@@ -556,6 +556,30 @@ def zeroed : Image := struct [.ref (some 5)] (fat 2 [0x12, 0, 0xFE, 0x15, 5, 0, 
 example : start built one [.ref (some 0), .num (.i32 8)] = .inr 8 := by decide +kernel
 example : start zeroed one [.ref (some 0), .num (.i32 8)] = .inr 0 := by decide +kernel
 example : (load built).any (·.valid) && (load zeroed).any (·.valid) = true := by decide +kernel
+/-- `ldloca.s 0; ldfld X`: the variable is read before anything is stored to it (issue 148). IL finds zeros there, the model says nothing. The same for a call on it, for a
+    copy that is read, and for the value handed to a method. Where one path stores a value first, the other one alone is stuck. -/
+def early : List Image :=
+  let handed := struct [.ref (some 5)] (fat 2 [0x06, 0x28, 43, 0, 0, 0, 0x2A])
+  [struct [.ref (some 5)] (fat 2 [0x12, 0, 0x7B, 6, 0, 0, 0, 0x2A]), struct [.ref (some 5)] (fat 2 [0x12, 0, 0x28, 40, 0, 0, 0, 0x2A]),
+    struct [.ref (some 5), .ref (some 5)] (fat 2 [0x06, 0x0B, 0x12, 1, 0x28, 40, 0, 0, 0, 0x2A]),
+    { handed with methods := handed.methods ++ [⟨43, 9, true, false, [.ref (some 5)], some .int32, 0, [], [0x1E, 0x02, 0x7B, 6, 0, 0, 0, 0x2A]⟩] }]
+example : early.all (fun i => (load i).any (·.valid)) = true := by decide +kernel
+example : early.map (start · one [.ref (some 0), .num (.i32 8)]) = List.replicate 4 (.inl "stuck") := by decide +kernel
+/-- `ldarg.1; brfalse.s +8; ldloca.s 0; ldarg.1; call .ctor; ldloca.s 0; ldfld X`. -/
+def sometimes : Image := struct [.ref (some 5)] (fat 2 [0x03, 0x2C, 8, 0x12, 0, 0x03, 0x28, 42, 0, 0, 0, 0x12, 0, 0x7B, 6, 0, 0, 0, 0x2A])
+example : (load sometimes).any (·.valid) = true := by decide +kernel
+example : [0, 8].map (fun n => start sometimes one [.ref (some 0), .num (.i32 n)]) = [.inl "stuck", .inr 8] := by decide +kernel
+/-- So no rule about it has a proof: not that it throws a `NullReferenceException`, which was provable, and not that it returns 0, as on .NET. Both rules have one where the
+    code does that: the length of null, and the variable that `initobj` has set. -/
+def thrown : Contract := ⟨[.ref (some 5), .int32], some .int32, [], [], .const (.bool true), .const (.bool true)⟩
+def nought : Contract := { thrown with ensures := bin .eq (.result .int32) (i32 0) }
+def isNullReference : Asked := [(.nullReference, .const (.bool true))]
+example : thrown.Throwing isNullReference (struct [] [0x12, 0x14, 0x8E, 0x69, 0x2A]) := by sel_outcomes 20 []
+example : nought.Obligation zeroed := by sel_program 20
+example : True := by fail_if_success (refine refused (thrown.Throwing isNullReference (struct [.ref (some 5)] (fat 2 [0x12, 0, 0x7B, 6, 0, 0, 0, 0x2A]))) ?_; sel_outcomes 20 []; done)
+                     trivial
+example : True := by fail_if_success (refine refused (nought.Obligation (struct [.ref (some 5)] (fat 2 [0x12, 0, 0x7B, 6, 0, 0, 0, 0x2A]))) ?_; sel_program 20; done)
+                     trivial
 /-- `ldarga.s 0; ldarg.1; call .ctor; ldarga.s 0; call X`: a new value in a parameter. -/
 example : start (struct [] [0x42, 0x0F, 0, 0x03, 0x28, 42, 0, 0, 0, 0x0F, 0, 0x28, 40, 0, 0, 0, 0x2A]) one [.ref (some 0), .num (.i32 8)] = .inr 8 := by decide +kernel
 /-- `ldarga.s 0; ldarga.s 0; ldfld X; call .ctor; ldarga.s 0; call X`: the argument still sees the old value of the variable the new one goes to. -/
@@ -922,6 +946,26 @@ example : acceptedText { handing (.ref none) [0x02, 0x2A] with methods := (handi
 /-- A string itself does not go on, and neither does it come out of an array that did: `ldarg.0; ldc.i4.0; ldelem.ref; ret`. -/
 example : acceptedText (handing row [0x02, 0x2A]) = true := by decide +kernel
 example : acceptedText (handing (.ref none) [0x02, 0x16, 0x9A, 0x2A]) = false := by decide +kernel
+/-- `Enumerable.Reverse` of both arrays, and what follows (ADR-13). The model makes two objects, and .NET returns the same one for two empty arrays. So the results go only
+    into `SequenceEqual`, where nothing asks which object they are. -/
+def turning (returns : Kind) (body : List Nat) : Image := { numbers [.array .int32, .array .int32] returns [] with
+  methods := [⟨1, 9, true, false, [.array .int32, .array .int32], some returns, 0x11000001, [.ref none], fat 3 body⟩, ⟨2, 9, true, false, [.ref none, .ref none], some .bool, 0, [], tiny [0x02, 0x03, 0xFE, 0x01, 0x2A]⟩]
+  externals := [(31, .reverseInts), (32, .iteratorEqual)] }
+def turned (rest : List Nat) : List Nat := [0x02, 0x28, 31, 0, 0, 0, 0x03, 0x28, 31, 0, 0, 0] ++ rest
+def compared : List Nat := [0x28, 32, 0, 0, 0, 0x2A]
+def twoEmpty (body : List Nat) : String ⊕ Int := start (turning .bool body) [.array .int32 [], .array .int32 []] [.ref (some 0), .ref (some 1)]
+example : valid (turning .bool (turned compared)) = true := by decide +kernel
+example : twoEmpty (turned compared) = .inr 1 := by decide +kernel
+/-- `ceq`, which is false in the model and true on .NET, `cgt.un`, `beq.s`, `brtrue.s`, `ldlen`, `stloc.0` and the call of a method that compares two objects:
+    invalid for the results of `Reverse`, and valid for the two arrays themselves. -/
+def asking : List (List Nat) := [[0xFE, 0x01, 0x2A], [0xFE, 0x03, 0x2A], [0x2E, 2, 0x16, 0x2A, 0x17, 0x2A], [0x2D, 3, 0x26, 0x16, 0x2A, 0x26, 0x17, 0x2A],
+  [0x8E, 0x69, 0x26, 0x26, 0x17, 0x2A], [0x0A, 0x26, 0x17, 0x2A], [0x28, 2, 0, 0, 0, 0x2A]]
+example : twoEmpty (turned [0xFE, 0x01, 0x2A]) = .inr 0 := by decide +kernel
+example : asking.any (fun rest => valid (turning .bool (turned rest))) = false := by decide +kernel
+example : asking.all (fun rest => valid (turning .bool ([0x02, 0x03] ++ rest))) = true := by decide +kernel
+/-- `ret` as well. `pop` and `dup` ask for nothing, so both sides can be one result. An array is none: `pop; ldarg.0`. -/
+example : [turned [0x26, 0x2A], turned [0x26, 0x26, 0x02, 0x2A]].map (fun b => valid (turning (.ref none) b)) = [false, true] := by decide +kernel
+example : [turned ([0x26, 0x25] ++ compared), turned ([0x26, 0x02] ++ compared), [0x02, 0x03] ++ compared].map (fun b => valid (turning .bool b)) = [true, false, false] := by decide +kernel
 /-- Two methods with one token: the image is not valid, because the first would hide the second. -/
 example : valid { numbers [.int32] .int32 [0x0A, 0x02, 0x2A] with methods := (numbers [.int32] .int32 [0x0A, 0x02, 0x2A]).methods ++ (numbers [.int32] .int32 [0x0A, 0x17, 0x2A]).methods } = false := by decide +kernel
 
