@@ -99,7 +99,13 @@ public static class ProgramPaths
     {
         var code = method.Code.Instructions.ToDictionary(i => i.Offset);
         var shapes = new Dictionary<int, Slot[]>();
-        var work = new Stack<(int Offset, Slot[] Stack)>([.. method.Code.Regions.Select(r => (r.Handler, r.Catches is null ? Array.Empty<Slot>() : [Slot.Ref])), (0, [])]);
+        var work = new Stack<(int Offset, Slot[] Stack)>([.. method.Code.Regions.Select(r => (r.Handler, r.Catches is null ? Array.Empty<Slot>() : [Slot.Ref])),
+            .. method.Code.Regions.Where(r => r.Filter is not null).Select(r => (r.Body, new[] { Slot.Ref })), (0, [])]);
+        if (method.Code.MaxStack < 2 && method.Code.Regions.Any(r => r.Filter is { } filter && filter != r.Body))
+        {
+            throw new Stop($"The method {method.Name} has an invalid path: the test of the type at the start of a filter needs two places on the stack.", null);
+        }
+
         var empty = method.Code.Regions.Select(r => r.Start).ToHashSet();
         while (work.TryPop(out var at))
         {
@@ -271,6 +277,11 @@ public static class ProgramPaths
                 return Top(Slot.Ref) ? Next(0) : null;
             case ProgramOp.Ldftn:
                 return called is null || NoText(called.Returns is { } made ? [.. called.Parameters, made] : called.Parameters) ? Next(0, Slot.Code) : null;
+            case ProgramOp.CaughtIs:
+                return Top(Slot.Ref) ? Next(1, Slot.I32) : null;
+            case ProgramOp.Endfilter:
+                // Its handler starts with the exception on the stack, whatever leads to it.
+                return stack is [Slot.I32] ? [] : null;
             case ProgramOp.Leave:
                 return [((int)i.Operand, [])];
             case ProgramOp.Endfinally or ProgramOp.Rethrow or ProgramOp.ThrowNull:
@@ -481,14 +492,14 @@ public static class ProgramPaths
         Spec.Requires(i != null);
         // Not named here is what never throws.
         Spec.Ensures((bool r) => !r || (i.Op != ProgramOp.Starg && i.Op != ProgramOp.Ldloc && i.Op != ProgramOp.Stloc && i.Op != ProgramOp.Ldnull && i.Op != ProgramOp.Conv && i.Op != ProgramOp.Isinst && i.Op != ProgramOp.Leave));
-        Spec.Ensures((bool r) => r || (i.Op != ProgramOp.Call && i.Op != ProgramOp.Newobj && i.Op != ProgramOp.Throw && i.Op != ProgramOp.Rethrow && i.Op != ProgramOp.Endfinally));
+        Spec.Ensures((bool r) => r || (i.Op != ProgramOp.Call && i.Op != ProgramOp.Newobj && i.Op != ProgramOp.Throw && i.Op != ProgramOp.Rethrow && i.Op != ProgramOp.Endfinally && i.Op != ProgramOp.Endfilter));
         Spec.Ensures((bool r) => i.Op != ProgramOp.Core || r == (i.Core == CilOp.AddOvf || i.Core == CilOp.SubOvf || i.Core == CilOp.MulOvf));
 
         return i.Op switch
         {
             ProgramOp.Core => i.Core is CilOp.AddOvf or CilOp.SubOvf or CilOp.MulOvf,
             ProgramOp.Num or ProgramOp.NumOvf or ProgramOp.ConvOvf or ProgramOp.Ldfld or ProgramOp.Stfld or ProgramOp.Newobj or ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Throw or ProgramOp.ThrowNull
-                or ProgramOp.Rethrow or ProgramOp.Endfinally or ProgramOp.Ldlen or ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef or ProgramOp.Castclass => true,
+                or ProgramOp.Rethrow or ProgramOp.Endfinally or ProgramOp.Endfilter or ProgramOp.Ldlen or ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef or ProgramOp.Castclass => true,
             _ => false,
         };
     }

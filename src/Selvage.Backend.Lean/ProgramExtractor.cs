@@ -208,6 +208,12 @@ public static partial class ProgramExtractor
                 throw new Refused($"{name}: {reason}");
             }
 
+            if (ProgramFilters.Types(code.Instructions, code.Regions) is not { } typed)
+            {
+                throw new Refused($"{name}: {ProgramFilters.Shape}");
+            }
+
+            code = code with { Regions = typed };
             if (!ProgramRegions.IsTidy(code))
             {
                 throw new Refused($"{name} has a jump into a try or a handler, or out of one; that is not valid code.");
@@ -216,6 +222,14 @@ public static partial class ProgramExtractor
             foreach (var named in code.Regions.Where(r => r.Catches is not null).Select(r => r.Catches!.Value))
             {
                 caught[named] = Caught(named, name);
+            }
+
+            (var filtered, reason) = ProgramFilters.Mark(code);
+            code = filtered ?? throw new Refused($"{name}: {reason}");
+            // After the types of the clauses: what a filter asks for has to be a class.
+            foreach (var asked in code.Regions.Where(r => r.Filter is not null).Select(r => r.Catches!.Value).Concat(code.Instructions.Where(i => i.Op == ProgramOp.CaughtIs).Select(i => (int)i.Operand)).Distinct())
+            {
+                RequireException(asked, definition.GetDeclaringType(), name);
             }
 
             var isVirtual = MetadataFlags.IsOverridable((int)definition.Attributes, type.IsSealed);
@@ -310,6 +324,12 @@ public static partial class ProgramExtractor
         /// </summary>
         private IReadOnlyList<string> Caught(int token, string from)
         {
+            if (token == ProgramFilters.AnyType)
+            {
+                return [.. Exceptions.Values, "other"];
+            }
+
+            RequireType(token, from);
             var handle = MetadataTokens.EntityHandle(token);
             if (handle.Kind == HandleKind.TypeDefinition)
             {
@@ -329,6 +349,44 @@ public static partial class ProgramExtractor
             }
 
             return name is "System.Exception" or "System.Object" ? [.. types, "other"] : types;
+        }
+
+        /// <summary>The token of a clause or of a filter names a type that is there. The runtime does not run a method with another one.</summary>
+        private void RequireType(int token, string from)
+        {
+            var (row, types) = (token & 0xFFFFFF, (token >> 24) switch { 0x01 => md.TypeReferences.Count, 0x02 => md.TypeDefinitions.Count, 0x1B => int.MaxValue, _ => 0 });
+            if (row == 0 || row > types)
+            {
+                throw new Refused($"{from} has a catch for something that is no type of the assembly (token 0x{token.ToString("X8", CultureInfo.InvariantCulture)}); the runtime does not run such a method.");
+            }
+        }
+
+        /// <summary>
+        /// The type a filter asks for is known to be a class, and <see cref="Caught"/> names its exceptions. The metadata here does not say whether a type
+        /// of another assembly is an interface, and there every exception would have to be looked at: each one is of <c>ISerializable</c>.
+        /// </summary>
+        private void RequireException(int token, TypeDefinitionHandle from, string name)
+        {
+            if (token != ProgramFilters.AnyType)
+            {
+                RequireType(token, name);
+            }
+
+            var handle = token == ProgramFilters.AnyType ? default : MetadataTokens.EntityHandle(token);
+            var known = token == ProgramFilters.AnyType || handle.Kind switch
+            {
+                HandleKind.TypeDefinition => IsClass((TypeDefinitionHandle)handle) && md.GetTypeDefinition((TypeDefinitionHandle)handle).GetGenericParameters().Count == 0 && IsVisible((TypeDefinitionHandle)handle, from),
+                HandleKind.TypeReference => kinds.IsCore(handle) && kinds.Parent(handle).Name is var type
+                    && (Exceptions.ContainsKey(type) || type is "System.Exception" or "System.SystemException" or "System.Object" || ProgramFilters.CoreExceptions.Contains(type)),
+                _ => false,
+            };
+            if (!known)
+            {
+                throw new Refused($"{name} asks in an exception filter (when) for {(handle.Kind == HandleKind.TypeDefinition ? kinds.NameOf((TypeDefinitionHandle)handle) : kinds.Parent(handle).Name)}. Known there are the exceptions of System.Runtime and the classes of the assembly, "
+                    + "no interfaces and no types of other assemblies; that is outside the profile.");
+            }
+
+            caught[token] = Caught(token, name);
         }
 
         /// <summary>The exceptions that derive from another one than <c>SystemException</c>.</summary>

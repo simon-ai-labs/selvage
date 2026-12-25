@@ -260,7 +260,7 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
     /// <summary>The strings the program names, under the numbers that stand for them (ADR-21).</summary>
     public IReadOnlyDictionary<long, string> Texts { get; init; } = new Dictionary<long, string>();
 
-    /// <summary>The types a <c>catch</c> names, and the exceptions of the model each of them catches (ADR-26).</summary>
+    /// <summary>The types a <c>catch</c> or a type test in an exception filter names, and the exceptions of the model that are of each (ADR-26, ADR-37).</summary>
     public IReadOnlyDictionary<int, IReadOnlyList<string>> Caught { get; init; } = new Dictionary<int, IReadOnlyList<string>>();
 
     /// <summary>Whether a method of the program has a <c>catch</c>.</summary>
@@ -346,6 +346,12 @@ public enum ProgramOp
 
     /// <summary>Throws the exception for an argument that is null. It is in no assembly; <see cref="ProgramRegions.Locks"/> puts it there.</summary>
     ThrowNull,
+
+    /// <summary>The end of an exception filter.</summary>
+    Endfilter,
+
+    /// <summary>A type test of the exception in a filter. It is in no assembly; <see cref="ProgramFilters"/> puts it in place of <c>isinst</c>.</summary>
+    CaughtIs,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>

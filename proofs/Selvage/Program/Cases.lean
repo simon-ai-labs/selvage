@@ -93,14 +93,17 @@ theorem exec_free {p : Program} (hp : p.codes.all (·.2.isFree) = true) (hx : p.
 
 theorem land_free {i : Image} {c c' : Code} {pc pc' : Nat} {e : Exn} {x : Bool} (hc : c.isFree = true) (h : c.land i pc e = .handler c' pc' x) :
     c'.isFree = true := by
+  have go (rs : List Region) : ∀ {pc e}, Code.land.go i c pc e rs = .handler c' pc' x → c'.isFree = true := by
+    induction rs with
+    | nil => intro _ _ h; cases h
+    | cons r rest ih =>
+      intro _ _ h
+      simp only [Code.land.go] at h
+      repeat' split at h
+      all_goals first | exact ih h | (cases h; exact hc) | cases h
   unfold Code.land at h
-  generalize c.regions = rs at h
-  induction rs with
-  | nil => cases h
-  | cons r rest ih =>
-    simp only [Code.land.go] at h
-    repeat' split at h
-    all_goals first | (cases h; exact hc) | exact ih h | cases h
+  repeat' split at h
+  all_goals first | exact go _ h | cases h
 
 theorem handle_free {p : Program} {f : Frame} {go : Frame → World → Res} {u : World} (hf : f.code.isFree = true)
     (h : ∀ g : Frame, g.code.isFree = true → ∀ w, go g u = (go g w).within u) (r : Res) :

@@ -190,7 +190,7 @@ public static class ProgramAddresses
                 return;
             }
 
-            if (IsBranch(i.Op, i.Core) || i.Op is ProgramOp.Switch or ProgramOp.Throw or ProgramOp.Leave or ProgramOp.Endfinally or ProgramOp.Rethrow or ProgramOp.Ldloca or ProgramOp.Initobj || i is { Op: ProgramOp.Core, Core: CilOp.Ret })
+            if (IsBranch(i.Op, i.Core) || i.Op is ProgramOp.Switch or ProgramOp.Throw or ProgramOp.Leave or ProgramOp.Endfinally or ProgramOp.Rethrow or ProgramOp.Endfilter or ProgramOp.Ldloca or ProgramOp.Initobj || i is { Op: ProgramOp.Core, Core: CilOp.Ret })
             {
                 return;
             }
