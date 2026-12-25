@@ -52,6 +52,16 @@ public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, Pro
     /// </summary>
     public ProgramKind ToEntry() => Shape switch { ProgramShape.UInt32 => Int32, ProgramShape.UInt64 => Int64, _ => this };
 
+    /// <summary>
+    /// The delegate type of a reference: the token of one of the assembly, a smaller number for an <c>Action</c> or a <c>Func</c>, and otherwise 0. The model does not
+    /// know it, so two kinds are equal without it. Only the third pass of <see cref="ProgramPaths"/> asks for it.
+    /// </summary>
+    public int Delegate { get; init; }
+
+    public bool Equals(ProgramKind other) => Shape == other.Shape && Class == other.Class && Entries == other.Entries;
+
+    public override int GetHashCode() => HashCode.Combine(Shape, Class, Entries);
+
     /// <summary>A reference to an object of any class.</summary>
     public static ProgramKind Object => new(ProgramShape.Reference);
 
@@ -252,6 +262,12 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
     /// <summary>For <see cref="ExternalKind.Character"/> the index in the text.</summary>
     public int Index { get; init; }
 
+    /// <summary>
+    /// For <see cref="ExternalKind.DelegateNew"/> and <see cref="ExternalKind.DelegateInvoke"/> the delegate type, as in <see cref="ProgramKind.Delegate"/>. The parameters and the
+    /// result are those of its <c>Invoke</c>, for the constructor as well.
+    /// </summary>
+    public int Delegate { get; init; }
+
     /// <summary>For <see cref="ExternalKind.BigInteger"/> the member as <c>Selvage.Program.BigOp</c>.</summary>
     public string? Operation { get; init; }
 
@@ -276,6 +292,9 @@ public sealed record ProgramStatic(int Token, int Method, bool Bound, int Class,
 {
     /// <summary>For the call of <c>Array.Empty</c> with the token (ADR-29) the type of the entries. It returns the same array every time, as a field would.</summary>
     public ProgramKind? Empty { get; init; }
+
+    /// <summary>For a cached delegate its type, as in <see cref="ProgramKind.Delegate"/>.</summary>
+    public int Delegate { get; init; }
 }
 
 /// <summary>For objects of the class, a call of the virtual method runs the target.</summary>

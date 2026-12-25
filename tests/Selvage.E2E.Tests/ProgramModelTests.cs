@@ -403,7 +403,7 @@ public sealed class ProgramModelTests
     }
 
     /// <summary>
-    /// The IL tests of ILVerify. Lean refuses every program the path check in C# refuses, so that nothing rests on that one, and accepts the
+    /// The IL tests of ILVerify. Lean refuses every program in which the path check in C# finds an invalid path, so that nothing rests on that one, and accepts the
     /// others. Those run on the runtime and in the model, with null and zero as arguments and a new object as <c>this</c>.
     /// A method with a loop does not run: some of them never end.
     /// </summary>

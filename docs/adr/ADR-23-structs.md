@@ -17,11 +17,12 @@ and copies the whole value where a class copies a reference. [ADR-20](ADR-20-nul
 3. **An address counts only as the value it names.** `ldarga` and `ldloca` before a field or a call read the variable (`markAddresses` in `Decode.lean`). A method that
    runs on such an address may read it and call further methods on it, not store or return it. While it is on the stack, a store to the same variable is refused,
    since the address would show the new value. `ldloca n; ...; call .ctor` makes a value and stores it, the same for a parameter; `initobj` stores
-   an object with zeros.
+   an object with zeros and has to name the type of the variable.
 4. **A struct is never null.** Each rule gets this as a precondition for its parameters, and the search tries no `null`. A local variable must be set on every path before it is
    read: the runtime would start it with zeros, the model with nothing. C# demands this anyway.
 5. **Nobody sees the reference.** As for `Nullable<T>`, a struct has shapes of its own on the stack, so a comparison, a branch or a cast on the reference
-   makes the method invalid. Lean checks all of this itself in `Program.valid`; the same check in C# only gives the reason.
+   makes the method invalid. Lean checks all of this itself in `Program.valid`; the same check in C# only gives the reason. Which struct it is Lean does not check, as for `Nullable<T>`
+   ([ADR-20](ADR-20-nullable-values.md), decision 4). The C# side refuses one in the place of another, and it is trusted in that.
 6. **A static member of a struct can carry a rule, an instance member cannot** ([issue 111](https://github.com/simon-ai-labs/selvage/issues/111)). A clause of a static method or getter
    needs no `this`. The struct is only the place where the method is written; it may be the type of a parameter or of the result as well. In a struct no lambda can read `this`
    (CS1673), so a clause of an instance member could not speak about the value it works on. A new way to write such a clause would be a second contract language; the rule goes to a
@@ -35,6 +36,11 @@ Version `1.1.0` already took static methods with parameters in a struct, althoug
 
 `1.1.0` refused only the explicit layout and took a struct with `[ExtendedLayout(ExtendedLayoutKind.CUnion)]`, whose fields share their bytes, for one with a place of its own for every
 field, as point 1 needs it. A false rule could be proven. The extractor now accepts only automatic and sequential layout and refuses every other value of the two layout bits.
+
+## Correction (issue 228)
+
+`1.1.0` did not tell one struct from another. The runtime copies only as many bytes as the variable is long, the model the whole value: a false rule about a longer struct stored to the variable of a
+shorter one was proven. No C# compiler writes such code; the runtime runs it. A call of a delegate is refused as [ADR-20](ADR-20-nullable-values.md) says under its limits.
 
 ## Limits
 

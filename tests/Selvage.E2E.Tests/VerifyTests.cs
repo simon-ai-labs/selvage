@@ -822,6 +822,144 @@ public sealed class VerifyTests
         StringAssert.Contains(DiagnosticLine(run, "SEL2001"), "BadImageFormatException");
     }
 
+    /// <summary>
+    /// In the DLL one token of each method is replaced by that of another method, so that it takes a <c>Nullable</c> or a struct for one of another type. Lean does not tell them apart: every rule was
+    /// proven, and for 123456789 each of the methods returns something else on .NET. The search does not come to that input.
+    /// </summary>
+    [TestMethod]
+    public async Task NullableAndStructInThePlaceOfAnotherAreRefused()
+    {
+        var fixture = Fixture.Create("Lengths", """
+            using System; using System.Runtime.CompilerServices;
+            using Selvage;
+
+            public struct Small { public int X; public Small(int x) { X = x; } public int Get() => X; }
+            public struct Big { public int A; public int B; public int C; public Big(int a) { A = a; B = a; C = a; } public int Last() => C; }
+            public delegate long OfInt(int? x, long y);
+            public delegate long OfLong(long? x, long y);
+
+            public static class Shop
+            {
+                [Verify]
+                public static int Reset(int a)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    if (a * 7 != 864197523) return 0;
+                    int? n = a;
+                    n = null;
+                    return n.GetValueOrDefault();
+                }
+
+                [Verify]
+                public static long Read(int a)
+                {
+                    Spec.Ensures((long r) => r == 0);
+                    if (a * 7 != 864197523) return 0;
+                    int? n = null;
+                    return n.GetValueOrDefault();
+                }
+
+                [Verify]
+                public static int Store(int a)
+                {
+                    Spec.Ensures((int r) => r == 5);
+                    if (a * 7 != 864197523) return 5;
+                    var s = NewSmall();
+                    return s.Get();
+                }
+
+                [Verify]
+                public static long Call(int a)
+                {
+                    Spec.Ensures((long r) => r == 0);
+                    if (a * 7 != 864197523) return 0;
+                    return RunLong(new OfLong(First), 77);
+                }
+
+                [Verify]
+                public static long Give(int a)
+                {
+                    Spec.Ensures((long r) => r == 0);
+                    if (a * 7 != 864197523) return 0;
+                    return RunRow(new OfRow(Second), 77);
+                }
+
+                [Verify]
+                public static bool Both(int a)
+                {
+                    Spec.Ensures((bool r) => r);
+                    Func<int?, bool> f = x => x.HasValue;
+                    Func<long?, bool> g = x => x.HasValue;
+                    return f(a) && g(a);
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)] public static Small NewSmall() => new Small(5);
+                [MethodImpl(MethodImplOptions.NoInlining)] public static Big NewBig() => new Big(5);
+                [MethodImpl(MethodImplOptions.NoInlining)] public static long First(long? x, long y) => x.GetValueOrDefault();
+                [MethodImpl(MethodImplOptions.NoInlining)] public static long RunLong(OfLong f, long y) => f(null, y);
+                [MethodImpl(MethodImplOptions.NoInlining)] public static long RunInt(OfInt f, long y) => f(null, y);
+                [MethodImpl(MethodImplOptions.NoInlining)] public static long Second(Row x, long y) => x == null ? 0 : 1;
+                [MethodImpl(MethodImplOptions.NoInlining)] public static long RunRow(OfRow f, long y) => f(null, y);
+
+                public static void OtherReset(byte? n) { n = null; }
+                public static long OtherRead(long? n) => n.GetValueOrDefault();
+                public static int OtherStore() { var b = NewBig(); return b.Last(); }
+                public static long OtherCall(OfInt f) => RunInt(f, 1);
+                public static long OtherRunRow(OfOnly f, long y) => f(default, y);
+            }
+
+            public sealed class Row { }
+            public struct Only { public long A; public long B; public long C; }
+            public delegate long OfRow(Row x, long y);
+            public delegate long OfOnly(Only x, long y);
+            """);
+        string[] Statuses(string outDir) => E2E.ReadResult(outDir).Results.Select(r => $"{r.Title} {r.Status}").ToArray();
+        var (compiledOut, changedOut) = (fixture.NewOut("compiled"), fixture.NewOut("changed"));
+        var compiled = await fixture.RunAsync("verify", compiledOut);
+        CollectionAssert.AreEquivalent(new[] { "Reset Proven", "Read Proven", "Store Proven", "Call Proven", "Give Proven", "Both Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        var shop = System.Reflection.Assembly.Load(image).GetType("Shop")!;
+        // Every operand behind the opcode, in their order.
+        void Replace(string method, params byte[] opcode)
+        {
+            byte[] Code(string name) => shop.GetMethod(name)!.GetMethodBody()!.GetILAsByteArray()!;
+            foreach (var (to, from) in Places(Code(method), opcode).Zip(Places(Code("Other" + method), opcode)))
+            {
+                Code("Other" + method).AsSpan(from, 4).CopyTo(image.AsSpan(image.AsSpan().IndexOf(Code(method)) + to));
+            }
+        }
+
+        static IEnumerable<int> Places(byte[] il, byte[] opcode) => Enumerable.Range(0, il.Length - 4 - opcode.Length).Where(at => il.AsSpan(at, opcode.Length).SequenceEqual(opcode)).Select(at => at + opcode.Length);
+
+        Replace("Reset", 0xFE, 0x15);
+        Replace("Read", 0x28);
+        Replace("Store", 0x28);
+        Replace("Call", 0x28);
+        // Of the struct this delegate takes nothing else in the program says what it is.
+        Replace("RunRow", 0x6F);
+        var changed = Path.Combine(E2E.NewDirectory("lengths"), "Lengths.dll");
+        File.WriteAllBytes(changed, image);
+        Assert.AreEqual(123456789, System.Reflection.Assembly.Load(image).GetType("Shop")!.GetMethod("Reset")!.Invoke(null, [123456789]), "The rule is false for the changed DLL.");
+
+        var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "Lengths=" + changed);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Reset Unsupported", "Read Unsupported", "Store Unsupported", "Call Unsupported", "Give Unsupported", "Both Proven" }, Statuses(changedOut), run.ToString());
+        var lines = run.Out.Split('\n').Where(l => l.Contains("SEL1101", StringComparison.Ordinal)).ToList();
+        foreach (var (place, reason) in new[]
+        {
+            ("(12,23)", "Shop::Reset clears a variable with an initobj for another type (IL offset 22); that is outside the profile."),
+            ("(22,24)", "The method Shop::Read uses a Nullable or a struct as one of another type (IL offset "),
+            ("(31,23)", "The method Shop::Store uses a Nullable or a struct as one of another type (IL offset "),
+            ("(40,24)", "The method Shop::RunInt calls a delegate, and the program makes one of Shop::First, which takes another Nullable or struct (IL offset "),
+            ("(48,24)", "The method Shop::RunRow has an invalid path: the instruction finds other values than it needs"),
+        })
+        {
+            Assert.IsTrue(lines.Exists(l => l.StartsWith(fixture.SourcePath + place, StringComparison.Ordinal) && l.Contains(reason, StringComparison.Ordinal)), place + " " + run);
+        }
+    }
+
     [TestMethod]
     public async Task ProjectInTheNewestLanguageWithMethodsOfTheSameNameIsProven()
     {

@@ -17,7 +17,7 @@
 6. The Selvage code that generates the proof files, computes hashes, reads Lean's output and compares.
 7. The rules at the methods.
 
-Not trusted: the C# decoder and path check. The proof file contains the method it read as a readable program, and
+Not trusted: the C# decoder and path check, except for one question about a program (see "The tables of a program" below). The proof file contains the method it read as a readable program, and
 Lean checks that the bytes decode to exactly this program and that every path of it is valid code. The proof tactics are not trusted
 either; whatever they produce is checked by the kernel. The symbolic execution of programs is not trusted: `conditions_sound`
 in `proofs/Selvage/Program/Conditions.lean` proves that what it leaves to show implies the rule.
@@ -57,7 +57,7 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results and the kind of every exception;
   `Program/Examples.lean` holds self-tests and refused programs. The IL tests of ILVerify (513 methods in 40 files of
   `dotnet/runtime`, imported by `eng/conformance/ilverify.py`, which adds the version and the key of .NET to their references) go through the extractor: of the 310 called invalid, 280 are refused, and
-  `IlVerificationTests` gives a reason for each of the other 30. ILVerify asks for type safety, which is more than the runtime asks. Lean refuses what the C# path check refuses,
+  `IlVerificationTests` gives a reason for each of the other 30. ILVerify asks for type safety, which is more than the runtime asks. Lean refuses what the C# path check calls an invalid path,
   and an accepted method without a loop that the runtime can load ends in the model as on the runtime, or gets stuck. There are no laws for this model as there are for
   the CIL model, and these runs are samples, not a proof.
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
@@ -66,6 +66,10 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   Three things only the extractor checks, because the tables do not say them: that a method has access to the members it uses, that `newobj` names
   a constructor of a class that is not abstract, and that the token of an instruction names what the instruction needs: an entry of the heap of strings, a type, a method or a field.
   Any four bytes can stand there, and the tables also hold tokens of the model itself ([ADR-29](adr/ADR-29-new-arrays.md), decision 9).
+  One thing the tables say and Lean does not use: which `Nullable<T>` or struct a value is. For Lean all `Nullable<T>` are alike on the stack, and all structs, while the runtime reads, copies and clears
+  as many bytes as the type has. The extractor compares the type of `initobj` with that of the variable, and `ProgramPaths.cs` those of every other use. The type of a delegate is not in the tables that Lean gets either, and `SequenceEqual`
+  calls a delegate as well: a call is refused if the program makes a delegate that takes another `Nullable<T>` or struct there, unless `ProgramPaths.cs` can follow the types of all delegates
+  ([ADR-20](adr/ADR-20-nullable-values.md), [ADR-23](adr/ADR-23-structs.md)). Up to and including 1.1.0 nothing did, and false rules about code that no C# compiler writes were proven.
 - **Structural comparison depends on field discovery.** For [`Spec.SameValues`](structural-comparison.md),
   the binder enumerates stored fields using Roslyn. The contract digest includes each structural type
   and its complete projected layout. Before generating or reusing a proof, the CLI independently

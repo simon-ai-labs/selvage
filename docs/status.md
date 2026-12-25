@@ -124,6 +124,14 @@ it, because it does not describe strings, and `1.0.0` was not run. The other two
 ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)). The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1687 of 1687 in `Selvage.Tests`, 1037 of 1037 in
 `Selvage.Frontend.Tests`), and the end-to-end tests with such a DLL. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
+**`1.1.0` can prove a false rule if a `Nullable` or a struct is used as one of another type ([issue 228](https://github.com/simon-ai-labs/selvage/issues/228), 2026-12-25).** Only a DLL that another compiler or an IL rewriter wrote can have this; the C# compiler does not write it. Examples
+are an `int?` that `initobj` clears as a `byte?`, an empty `int?` read as a `long?`, a longer struct stored to the variable of a shorter one, and a delegate called with other types than its method has. The model has one form for every `Nullable` and one for every struct, so Lean cannot
+tell them apart. `1.1.0` was run with the package from nuget.org and proves five such rules; older versions were not run. **In no published version yet:** the extractor compares the types and ends in `SEL1101` ([ADR-20](adr/ADR-20-nullable-values.md), [ADR-23](adr/ADR-23-structs.md)). For
+this question the path check in C# is trusted now ([soundness](soundness.md)). Two limits are new for ordinary code: a delegate call is refused if the program also makes a delegate with another `Nullable` or struct in the same place and the type of the called one cannot be followed, for
+example because it comes out of an array; and an `EqualityComparer` or `SequenceEqual` over entries that are a `Nullable` or a struct ends in `SEL1101` instead of staying open. Between two classes `SequenceEqual` still has this gap ([issue
+261](https://github.com/simon-ai-labs/selvage/issues/261)). The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1746 of 1746 in `Selvage.Tests`, 1037 of 1037 in
+`Selvage.Frontend.Tests`), and the end-to-end tests with such a DLL. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 
