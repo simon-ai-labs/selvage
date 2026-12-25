@@ -46,6 +46,13 @@ evidence, for example before delivery with `--delivered`.
   DLL (SEL4023). An exit code alone, or the success of an earlier build, does not count.
 - Publishing and packing a Release output demand an entry with the digest of the DLL they take, whichever run
   wrote it (SEL4024); this holds with `--no-build` too. Every Release build deletes the receipt before it compiles.
+- The build writes its evidence to `obj/selvage`, and for a platform or runtime identifier to a directory of its own below it, as in
+  `obj/selvage/linux-x64` or `obj/selvage/x64/linux-x64`. The SDK builds the identifiers of a tool side by side, and in one directory such builds
+  deleted the files of each other. The directory follows `IntermediateOutputPath`: only a part that is in that path is in this one too,
+  whether or not the framework stands behind it (`AppendTargetFrameworkToOutputPath`). Builds that share their DLL
+  (`AppendRuntimeIdentifierToOutputPath=false`) therefore share the evidence, and an identifier that the SDK infers only for publishing leads
+  to the receipt of the build. There is no other place where a missing receipt is looked for; what an earlier version left in `obj/selvage` for a build with an identifier is
+  not read for it. `SelvageOutput` replaces the whole directory and is taken as it is.
 - `selvage check` proves nothing, so it never writes a receipt. It replaces `result.json`, `report.md` and `report.sarif`. If it confirms
   the release, it leaves the receipt as it is, provided that the receipt says exactly what follows from the evidence just confirmed: one run,
   the profile, and name and digest of each DLL. Any other end takes the receipt away: a refusal, a decision that cannot be made, a cancellation or an exception,

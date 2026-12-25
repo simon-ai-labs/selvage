@@ -119,7 +119,7 @@ The template creates a class library with the package, a `global.json` that asks
 dotnet build -c Release
 ```
 
-Selvage generates the proof and Lean checks it against the built DLL. Results are written to `obj/selvage/net11-release/`: `result.json` (schema 6), `report.md` and the evidence per rule. Debug builds do not verify.
+Selvage generates the proof and Lean checks it against the built DLL. Results are written to `obj/selvage/net11-release/`, with a runtime identifier to `obj/selvage/<identifier>/net11-release/` and with a platform to `obj/selvage/<platform>/net11-release/`: `result.json` (schema 6), `report.md` and the evidence per rule. Debug builds do not verify.
 
 A green build shows that code and rule agree. That nobody removed a rule or changed it together with the code is noticed only against a recorded set: as long as there is none, the build says so. Record it with `selvage approve` as soon as the first rules are proven (see [Release](#release)).
 

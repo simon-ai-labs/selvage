@@ -154,9 +154,10 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   another one that references it is published. Not covered: `dotnet run --no-build`; copying the file from `bin` or `obj`;
   another project that is built or packed with `--no-build` and brings the DLL along; a package made from a `.nuspec` file or from a copy of the DLL under another path; and the other
   frameworks of a project that also builds `net11.0`, which are never verified. ReadyToRun, trimming, single-file
-  and native publishing change or wrap the DLL after the check: what was compared is their input. There is one
-  receipt per project and profile, so after builds for several runtime identifiers only the last one can be
-  delivered without a build. `selvage check --delivered` with the published file refuses a ReadyToRun DLL (SEL4025).
+  and native publishing change or wrap the DLL after the check: what was compared is their input. Each
+  platform and runtime identifier for which the SDK makes a directory of its own below `obj` has its own receipt, so a build for one leaves the others deliverable.
+  Builds that write their evidence to the same place do not: `SelvageOutput` with one value for all of them, an `IntermediateOutputPath` that the
+  project sets in another form than the SDK, or two projects in one directory. Of those only the last one can be delivered without a build, and two at the same time can make each other fail. `selvage check --delivered` with the published file refuses a ReadyToRun DLL (SEL4025).
 - **The receipt of the build is not signed.** `verified.txt` protects against a run that checked nothing
   and against old results, not against someone who writes the file. `selvage check` keeps it only if it says exactly what follows from the evidence it confirms, but publishing and packing do not run a check.
 - **The recorded SDK is that of the compiler inputs.** In a build it is the SDK that compiled the DLL. For a

@@ -1121,6 +1121,184 @@ public sealed class BuildTests
         await DeliveryRefusedAsync(fixture);
     }
 
+    /// <summary>Built once for each of two runtime identifiers. Without an apphost nothing of them has to be downloaded.</summary>
+    private const string TwoIdentifiers = "<TargetFramework>net11.0</TargetFramework><RuntimeIdentifiers>linux-x64;linux-musl-x64</RuntimeIdentifiers><UseAppHost>false</UseAppHost>";
+
+    /// <summary>The receipt of a build whose evidence is below this directory of <see cref="OutDir"/>.</summary>
+    private static string ReceiptBelow(Fixture fixture, string directory) => Path.Combine(E2E.ProfileDirectory(Path.Combine(OutDir(fixture), directory)), "verified.txt");
+
+    /// <summary>The evidence is as far apart as the DLLs: a build neither deletes the receipt of another one nor takes its place.</summary>
+    [TestMethod]
+    [DataRow("-p:RuntimeIdentifier=linux-x64", "linux-x64", "-p:RuntimeIdentifier=linux-musl-x64", "linux-musl-x64", "", DisplayName = "two runtime identifiers")]
+    [DataRow("-p:Platform=AnyCPU", "", "-p:RuntimeIdentifier=linux-x64", "linux-x64", "", DisplayName = "without and with an identifier")]
+    [DataRow("-p:Platform=x64", "x64", "-p:Platform=AnyCPU", "", "", DisplayName = "two platforms")]
+    [DataRow("-p:Platform=x64", "x64", "-p:Platform=AnyCPU", "", "<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>", DisplayName = "two platforms without the framework in the path")]
+    public async Task EveryVariantDeliversTheDllOfItsOwnProof(string first, string firstBelow, string second, string secondBelow, string layout)
+    {
+        var source = Conditional.Replace("RESULT", "0L", StringComparison.Ordinal);
+        var fixture = CreateWithPackage(source, framework: TwoIdentifiers + layout);
+        async Task Delivered(string variant, string below)
+        {
+            var receipt = File.ReadAllText(ReceiptBelow(fixture, below)).TrimEnd();
+            foreach (var command in new[] { "publish", "pack" })
+            {
+                var output = E2E.NewDirectory("delivered");
+                var delivery = await DotnetAsync(command, fixture, "-c", "Release", "--no-build", "-o", output, variant);
+                Assert.AreEqual(0, delivery.ExitCode, command + delivery.StandardOutput);
+                StringAssert.EndsWith(receipt, command == "publish" ? Hashing.Sha256File(Path.Combine(output, "Delivery.dll")) : PackedSha256(output));
+            }
+        }
+
+        foreach (var variant in new[] { first, second })
+        {
+            var build = await BuildAsync(fixture, "-c", "Release", variant);
+            Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        }
+
+        await Delivered(first, firstBelow);
+        await Delivered(second, secondBelow);
+
+        // A wrong method: the second build is refuted, and what the first one proved stays what it was.
+        fixture.WriteSource(Conditional.Replace("RESULT", "1L", StringComparison.Ordinal));
+        var refuted = await BuildAsync(fixture, "-c", "Release", second);
+        Assert.AreNotEqual(0, refuted.ExitCode, refuted.StandardOutput);
+        StringAssert.Contains(refuted.StandardOutput, $"{fixture.SourcePath}(11,");
+        StringAssert.Contains(refuted.StandardOutput, "error SEL2001");
+        Assert.IsFalse(File.Exists(ReceiptBelow(fixture, secondBelow)));
+        await DeliveryRefusedAsync(fixture, second);
+        await Delivered(first, firstBelow);
+    }
+
+    /// <summary>An earlier version left the evidence of every build in <c>obj/selvage</c>. A build with an identifier does not read it there.</summary>
+    [TestMethod]
+    public async Task ReceiptInTheDirectoryOfAnEarlierVersionIsNotTaken()
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), framework: TwoIdentifiers);
+        const string identifier = "-p:RuntimeIdentifier=linux-x64";
+        var build = await BuildAsync(fixture, "-c", "Release", identifier);
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(OutDir(fixture))), "Nothing of this build is in the directory of a build without an identifier.");
+
+        Directory.CreateDirectory(E2E.ProfileDirectory(OutDir(fixture)));
+        File.Move(ReceiptBelow(fixture, "linux-x64"), Receipt(fixture));
+
+        await DeliveryRefusedAsync(fixture, identifier);
+        Assert.IsTrue(File.Exists(Receipt(fixture)));
+    }
+
+    [TestMethod]
+    public async Task DirectoryNamedByTheProjectIsTakenAsItIsAlsoWithAnIdentifier()
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), framework: TwoIdentifiers + "<SelvageOutput>$(MSBuildProjectDirectory)/evidence</SelvageOutput>");
+        const string identifier = "-p:RuntimeIdentifier=linux-x64";
+        var evidence = Path.Combine(fixture.Directory, "evidence");
+
+        var build = await BuildAsync(fixture, "-c", "Release", identifier);
+
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(evidence).Results.Single().Status);
+        Assert.IsFalse(Directory.Exists(OutDir(fixture)));
+        var published = E2E.NewDirectory("published");
+        var delivery = await DotnetAsync("publish", fixture, "-c", "Release", "--no-build", "-o", published, identifier);
+        Assert.AreEqual(0, delivery.ExitCode, delivery.StandardOutput);
+        StringAssert.EndsWith(File.ReadAllText(Path.Combine(E2E.ProfileDirectory(evidence), "verified.txt")).TrimEnd(), Hashing.Sha256File(Path.Combine(published, "Delivery.dll")));
+    }
+
+    /// <summary>The evidence is in a directory of its own exactly where the DLL is, for the build and for a delivery without one.</summary>
+    [TestMethod]
+    [DataRow("obj/selvage")]
+    [DataRow("obj/selvage", "-p:Platform=AnyCPU")]
+    [DataRow("obj/selvage/linux-x64", "-p:RuntimeIdentifier=linux-x64")]
+    [DataRow("obj/selvage/linux-x64", "-p:RuntimeIdentifier=linux-x64", "-p:OutputPath=elsewhere/")]
+    [DataRow("obj/selvage", "-p:RuntimeIdentifier=linux-x64", "-p:AppendRuntimeIdentifierToOutputPath=false")]
+    [DataRow("obj/selvage/x64", "-p:Platform=x64")]
+    [DataRow("obj/selvage/x64/linux-x64", "-p:Platform=x64", "-p:RuntimeIdentifier=linux-x64")]
+    [DataRow("obj/selvage", "-p:Platform=x64", "-p:AppendPlatformToOutputPath=false")]
+    [DataRow("obj/selvage", "-p:AppendTargetFrameworkToOutputPath=false")]
+    [DataRow("obj/selvage/x64", "-p:Platform=x64", "-p:AppendTargetFrameworkToOutputPath=false")]
+    [DataRow("obj/selvage/linux-x64", "-p:RuntimeIdentifier=linux-x64", "-p:AppendTargetFrameworkToOutputPath=false")]
+    [DataRow("obj/selvage/x64/linux-x64", "-p:Platform=x64", "-p:RuntimeIdentifier=linux-x64", "-p:AppendTargetFrameworkToOutputPath=false")]
+    [DataRow("obj/selvage", "-p:Platform=x64", "-p:AppendPlatformToOutputPath=false", "-p:AppendTargetFrameworkToOutputPath=false")]
+    [DataRow("obj/selvage", "-p:UseArtifactsOutput=true", "-p:Platform=x64")]
+    [DataRow("obj/selvage/linux-x64", "-p:UseArtifactsOutput=true", "-p:RuntimeIdentifier=linux-x64")]
+    [DataRow("obj/selvage/linux-x64", "-p:UseArtifactsOutput=true", "-p:RuntimeIdentifier=linux-x64", "-p:AppendRuntimeIdentifierToOutputPath=false")]
+    [DataRow("obj/selvage", "-p:UseArtifactsOutput=true", "-p:OutputType=Exe", "-p:PublishSingleFile=true", "-p:_IsPublishing=true", DisplayName = "an identifier that is inferred for publishing only")]
+    [DataRow("own", "-p:SelvageOutput=own", "-p:RuntimeIdentifier=linux-x64", "-p:Platform=x64", DisplayName = "a directory the project names")]
+    public async Task EvidenceIsKeptApartWhereTheDllIs(string expected, params string[] properties)
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+
+        var asked = await BuildAsync(fixture, ["-c", "Release", "--no-restore", "-t:_SelvageReceiptPath", "-getProperty:_SelvageReceiptFile", .. properties]);
+
+        Assert.AreEqual(0, asked.ExitCode, asked.StandardOutput);
+        Assert.AreEqual($"{expected}/{E2E.Profile}/verified.txt", Path.GetRelativePath(fixture.Directory, Path.Combine(fixture.Directory, asked.StandardOutput.Trim())).Replace('\\', '/'));
+    }
+
+    /// <summary>The SDK builds the identifiers of a tool side by side. The names of the packages and of the files in them are its own.</summary>
+    [TestMethod]
+    public async Task ToolForTwoIdentifiersIsPackedWithTheProvenDlls()
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), framework: TwoIdentifiers + "<OutputType>Exe</OutputType><PackAsTool>true</PackAsTool>");
+        File.WriteAllText(Path.Combine(fixture.Directory, "Program.cs"), "Console.WriteLine(Delivery.Value(1L));");
+
+        foreach (var options in new[] { ["-m:2"], new[] { "--no-build" } })
+        {
+            var output = E2E.NewDirectory("tool");
+            var pack = await DotnetAsync("pack", fixture, ["-c", "Release", "-o", output, .. options]);
+            Assert.AreEqual(0, pack.ExitCode, pack.StandardOutput);
+            var digests = new HashSet<string>();
+            foreach (var identifier in new[] { "linux-x64", "linux-musl-x64" })
+            {
+                using var archive = System.IO.Compression.ZipFile.OpenRead(Directory.GetFiles(output, $"Delivery.{identifier}.*.nupkg").Single());
+                using var entry = archive.GetEntry($"tools/net11.0/{identifier}/Delivery.dll")!.Open();
+                var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(entry));
+                StringAssert.EndsWith(File.ReadAllText(ReceiptBelow(fixture, identifier)).TrimEnd(), digest);
+                digests.Add(digest);
+            }
+
+            Assert.HasCount(2, digests, "Each identifier has its own DLL.");
+        }
+    }
+
+    [TestMethod]
+    public async Task ApplicationForTwoIdentifiersDeliversTheProvenDllOfEach()
+    {
+        var library = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), framework: TwoIdentifiers);
+        var application = Fixture.Create("Application", "System.Console.WriteLine(Delivery.Value(1L));");
+        File.WriteAllText(application.ProjectPath, $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>{TwoIdentifiers}<OutputType>Exe</OutputType></PropertyGroup>
+              <ItemGroup><ProjectReference Include="{library.ProjectPath}" /></ItemGroup>
+            </Project>
+            """);
+        string[] identifiers = ["linux-x64", "linux-musl-x64"];
+        foreach (var identifier in identifiers)
+        {
+            var build = await BuildAsync(application, "-c", "Release", "-r", identifier);
+            Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        }
+
+        async Task Delivered(string identifier)
+        {
+            var published = E2E.NewDirectory("published");
+            var delivery = await DotnetAsync("publish", application, "-c", "Release", "--no-build", "-r", identifier, "-o", published);
+            Assert.AreEqual(0, delivery.ExitCode, delivery.StandardOutput);
+            StringAssert.EndsWith(File.ReadAllText(ReceiptBelow(library, identifier)).TrimEnd(), Hashing.Sha256File(Path.Combine(published, "Delivery.dll")));
+        }
+
+        await Delivered(identifiers[0]);
+        await Delivered(identifiers[1]);
+
+        library.WriteSource(Conditional.Replace("RESULT", "1L", StringComparison.Ordinal));
+        StringAssert.Contains((await BuildAsync(application, "-c", "Release", "-r", identifiers[1])).StandardOutput, "error SEL2001");
+        var refused = E2E.NewDirectory("refused");
+        var publish = await DotnetAsync("publish", application, "-c", "Release", "--no-build", "-r", identifiers[1], "-o", refused);
+        Assert.AreNotEqual(0, publish.ExitCode, publish.StandardOutput);
+        StringAssert.Contains(publish.StandardOutput, "error SEL4024");
+        Assert.IsFalse(File.Exists(Path.Combine(refused, "Delivery.dll")), "The refuted DLL is not delivered.");
+        await Delivered(identifiers[0]);
+    }
+
     [TestMethod]
     public async Task ApplicationThatReferencesTheProjectDeliversOnlyItsProvenDll()
     {

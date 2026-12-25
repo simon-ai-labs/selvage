@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{25\,Dec\,2026, revision 32}
+\docdate{25\,Dec\,2026, revision 33}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -261,7 +261,8 @@ dotnet build -c Release
 \end{codeblock}
 
 Selvage generates the proof, and Lean checks it against the built DLL. Results are written to
-\code{obj/selvage/net11-release/}: \code{result.json} in schema 6, \code{report.md} and the
+\code{obj/selvage/net11-release/}, with a runtime identifier or a platform one directory deeper for each
+(\code{obj/selvage/linux-x64/net11-release/}): \code{result.json} in schema 6, \code{report.md} and the
 evidence per rule. Debug builds do not verify. As long as no required rules are recorded with
 \code{selvage approve}, the build says that a removed or changed rule is not noticed; afterwards it names every rule that is not approved yet. A Release build with the verification switched off
 fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}).
