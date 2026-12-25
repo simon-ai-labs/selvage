@@ -35,13 +35,21 @@ public static class DoctorCommand
             Line(false, "Toolchain lock is not readable: " + read.Failure);
         }
 
+        // The SDK that a build started here would use (global.json decides). That the right one is installed
+        // somewhere is not enough.
+        var sdk = await ProcessRunner.RunAsync(Tools.Dotnet, ["--version"], null, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
+        var selected = sdk.ExitCode == 0 ? sdk.StandardOutput.Trim() : null;
+        var refused = toolLock is not null && !toolLock.VerifierSdk.Accepts(selected);
+
         var package = proofRoot is not null && Directory.Exists(proofRoot);
 
         // A proof package names its toolchain itself. Without one the pinned toolchain is asked for:
         // the setup installs it without making it the default of elan.
         var pinned = !package && toolLock is not null ? new Dictionary<string, string?> { [EnvironmentVariables.ElanToolchain] = toolLock.LeanToolchain } : null;
+        // With an SDK that is refused anyway Lean is not asked: elan would fetch the toolchain first.
         var runner = new LeanRunner(lake, TimeSpan.FromMinutes(1), pinned);
-        var lean = await runner.ToolchainAsync(package ? proofRoot! : Directory.GetCurrentDirectory()).ConfigureAwait(false);
+        var lean = refused ? new ToolCall<string>(ToolOutcome.NotFound, null, "Lean is not looked for until the selected .NET SDK is one that the toolchain lock admits.", null)
+            : await runner.ToolchainAsync(package ? proofRoot! : Directory.GetCurrentDirectory()).ConfigureAwait(false);
         if (lean.Value is null)
         {
             Line(false, lean.Diagnostic);
@@ -55,13 +63,10 @@ public static class DoctorCommand
             Line(true, $"Lean toolchain {lean.Value} found");
         }
 
-        // The SDK that a build started here would use (global.json decides). That the right one is installed
-        // somewhere is not enough.
-        var sdk = await ProcessRunner.RunAsync(Tools.Dotnet, ["--version"], null, TimeSpan.FromMinutes(1)).ConfigureAwait(false);
         if (toolLock is not null)
         {
-            var selected = sdk.ExitCode == 0 ? sdk.StandardOutput.Trim() : null;
-            Line(toolLock.VerifierSdk.Accepts(selected), $".NET SDK {toolLock.VerifierSdk.Version} for the verifier, rollForward {toolLock.VerifierSdk.RollForward} (selected here: {selected ?? "none"})");
+            Line(!refused, $".NET SDK {toolLock.VerifierSdk.Version} for the verifier, rollForward {toolLock.VerifierSdk.RollForward} (selected here: {selected ?? "none"})"
+                + (refused ? ". " + VerifyPipeline.SdkAdvice(toolLock) : ""));
         }
 
         if (proofRoot is not null && !package)

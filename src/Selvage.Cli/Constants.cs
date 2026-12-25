@@ -46,6 +46,7 @@ public static class Constants
         public const string Proofs = "proofs";
         public const string Required = "required";
         public const string Reuse = "reuse";
+        public const string Sdk = "sdk";
         public const string SecondKernel = "second-kernel";
         public const string NoHints = "no-hints";
         public const string Rule = "rule";

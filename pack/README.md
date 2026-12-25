@@ -20,7 +20,8 @@ dotnet add package Selvage.Build
   (`dotnet new install selvage`, then `dotnet new selvage -n MyProject`). A project cannot reference it; that is `Selvage.Build`.
 - `Selvage.Templates`: the same template on its own. Install only one of the two.
 
-The .NET SDK 11 must be installed. The first Release build on a machine fetches the pinned version of Lean
+The .NET SDK 11.0.1xx must be installed and selected. With a later feature band, such as 11.0.2xx, a Release build stops with `SEL4009`;
+a `global.json` selects the right SDK: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. The first Release build on a machine fetches the pinned version of Lean
 (about 860 MB, 3.3 GB unpacked) and checks its SHA-256.
 
 The first build also puts a skill for AI assistants into the repository (`.claude/skills/selvage/SKILL.md` and

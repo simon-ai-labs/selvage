@@ -438,6 +438,8 @@ public static class VerifyPipeline
 
         var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
         var toolLock = read.Lock;
+        List<string> lockErrors = (toolLock is null ? read.Message : LockProblem(toolLock)) is { } unusable ? [unusable]
+            : mayBuild && needsProofs ? [.. RefusedSdks(o, toolLock!, catalog, code)] : [];
         RequiredSet? approved = null;
 
         // Approved required set: a required rule that disappeared is noticed, even if the code builds, and
@@ -462,7 +464,7 @@ public static class VerifyPipeline
 
                 if (code is not null)
                 {
-                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, Path.GetFileName(o.RequiredPath), (before, now, source) => VerdictAsync(o, libraryErrors.Count == 0 ? toolLock : null, before, now, source, ct)).ConfigureAwait(false));
+                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, Path.GetFileName(o.RequiredPath), (before, now, source) => VerdictAsync(o, libraryErrors.Count + lockErrors.Count == 0 ? toolLock : null, before, now, source, ct)).ConfigureAwait(false));
                     if (required.Schema == RequiredSet.LegacySchemaId)
                     {
                         o.Out.WriteLine($"Selvage: {Path.GetFileName(o.RequiredPath)} has the old schema and protects only the presence of the rules, not their contracts. Record them with 'selvage approve', see the quickstart.");
@@ -471,10 +473,7 @@ public static class VerifyPipeline
             }
         }
 
-        if ((toolLock is null ? read.Message : LockProblem(toolLock)) is { } lockProblem)
-        {
-            errors.Add($"{Codes.ToolchainMismatch}: {lockProblem}");
-        }
+        errors.AddRange(lockErrors.Select(p => $"{Codes.ToolchainMismatch}: {p}"));
 
         var contracts = new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), [], "");
         if (code is not null)
@@ -511,12 +510,39 @@ public static class VerifyPipeline
             Path.Combine(ProfileDirectory(o), "comparison"), toolLock?.AllowedAxioms ?? [], ct).ConfigureAwait(false);
     }
 
-    /// <summary>What makes a toolchain lock unusable for this version of Selvage, the same for doctor, verify and check.</summary>
+    /// <summary>What makes a toolchain lock unusable for this version of Selvage, the same for setup, doctor, verify and check.</summary>
     public static string? LockProblem(ToolchainLock toolLock)
         => toolLock.Schema != ToolchainLock.SchemaId ? $"Unknown schema of the toolchain lock '{toolLock.Schema}'."
             : toolLock.VerifyReportSchema != LeanRunner.ReportSchema ? $"The toolchain lock demands reports in the schema '{toolLock.VerifyReportSchema}'; this version writes {LeanRunner.ReportSchema}."
             : !toolLock.VerifierSdk.Accepts(toolLock.VerifierSdk.Version) ? $"The toolchain lock pins no readable .NET SDK version: '{toolLock.VerifierSdk.Version}'."
             : null;
+
+    /// <summary>
+    /// Why the SDK of a build is refused, null if the lock admits it. Setup and verify ask before Lean is fetched or started;
+    /// the decision asks again for every rule, about the SDK its evidence names.
+    /// </summary>
+    public static string? SdkProblem(ToolchainLock toolLock, string sdk)
+        => toolLock.VerifierSdk.Accepts(sdk) ? null
+            : $"This build runs with the .NET SDK {(sdk.Length > 0 ? sdk : "(not recorded)")}; the toolchain lock admits {toolLock.VerifierSdk.Version} (rollForward {toolLock.VerifierSdk.RollForward}). {SdkAdvice(toolLock)}";
+
+    /// <summary>How a build gets an SDK that the lock admits. The values mean the same in the lock and in global.json.</summary>
+    public static string SdkAdvice(ToolchainLock toolLock)
+        => "Install such an SDK if there is none, and select it with a global.json: "
+            + $$"""{ "sdk": { "version": "{{toolLock.VerifierSdk.Version}}", "rollForward": "{{toolLock.VerifierSdk.RollForward}}" } }.""";
+
+    /// <summary>
+    /// Every SDK that the evidence of this run would name and the lock does not admit, each once. A check does not ask: it proves nothing,
+    /// and its evidence names the SDK it was produced with.
+    /// </summary>
+    private static IEnumerable<string> RefusedSdks(VerifyOptions o, ToolchainLock toolLock, Catalog? catalog, CodeCatalogResult? code)
+        => catalog is null || code is null ? []
+            : CatalogLoader.RequiredSet(catalog, o.Profile).Where(r => o.OnlyRules is null || o.OnlyRules.Contains(r.Rule.Id))
+                .Select(r => Sdk(code.Sdks, code.Contracts, r.Rule.Target.Assembly)).OfType<string>().Distinct(StringComparer.Ordinal)
+                .Select(sdk => SdkProblem(toolLock, sdk)).OfType<string>();
+
+    /// <summary>The .NET SDK that supplied the compiler inputs of an assembly.</summary>
+    private static string? Sdk(IReadOnlyDictionary<string, string> sdks, BoundContracts contracts, string assembly)
+        => sdks.GetValueOrDefault(assembly) ?? contracts.SdkVersion;
 
     public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct = default)
     {
@@ -667,7 +693,7 @@ public static class VerifyPipeline
         }).ConfigureAwait(false);
         var proven = result.Results.Where(r => r.Status == ResultStatus.Proven).Select(r => r.Rule).ToHashSet(StringComparer.Ordinal);
         return bundles.Where(b => b.Evidence.Profile == o.Profile && proven.Contains(b.Evidence.Rule)
-            && b.Evidence.Tool == tool with { SdkVersion = inputs.Sdks.GetValueOrDefault(b.Evidence.Subject!.AssemblyName) ?? inputs.Contracts.SdkVersion })
+            && b.Evidence.Tool == tool with { SdkVersion = Sdk(inputs.Sdks, inputs.Contracts, b.Evidence.Subject!.AssemblyName) })
             .ToDictionary(b => b.Evidence.Rule, b => new KeptProof(b.Evidence with
             {
                 FreshProof = false,
@@ -716,7 +742,7 @@ public static class VerifyPipeline
             ProofModule = rule.Proof.Module,
             ProofTheorem = rule.Proof.Theorem,
             ProofTreeSha256 = proofTree,
-            Tool = tool is null ? null : tool with { SdkVersion = inputs.Sdks.GetValueOrDefault(rule.Target.Assembly) ?? inputs.Contracts.SdkVersion },
+            Tool = tool is null ? null : tool with { SdkVersion = Sdk(inputs.Sdks, inputs.Contracts, rule.Target.Assembly) },
         };
         JobEvidence Fail(ResultStatus status, string code, string message) => evidence with { Failure = new PipelineFailure(status, code, message) };
 

@@ -1088,8 +1088,23 @@ public sealed class CommandLineTests
 [DoNotParallelize]
 public sealed class DoctorTests
 {
-    private static readonly string LockPath = Path.Combine(Repo.Root, "eng", "toolchain.lock.json");
-    private static readonly ToolchainLock Lock = EvidenceJson.Read<ToolchainLock>(File.ReadAllText(LockPath));
+    private static string _directory = "";
+
+    /// <summary>With an SDK that is refused Lean is not asked, so the lock names the one that is selected here (<see cref="DoctorPinTests"/> has the others).</summary>
+    [ClassInitialize]
+    public static void WriteLock(TestContext context)
+    {
+        _directory = Directory.CreateTempSubdirectory("selvage-doctor-lock").FullName;
+        LockPath = Repo.LockWithTheSdkOf(Environment.CurrentDirectory, _directory);
+        Lock = EvidenceJson.Read<ToolchainLock>(File.ReadAllText(LockPath));
+    }
+
+    [ClassCleanup]
+    public static void RemoveLock() => Directory.Delete(_directory, recursive: true);
+
+    private static string LockPath { get; set; } = "";
+
+    private static ToolchainLock Lock { get; set; } = null!;
 
     private static string[] Lines(string output) => output.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
@@ -1171,10 +1186,9 @@ public sealed class DoctorTests
         Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} (pinned {Lock.LeanToolchain})", lines[1]);
         StringAssert.Contains(lines[2], $".NET SDK {Lock.VerifierSdk.Version} for the verifier, rollForward {Lock.VerifierSdk.RollForward} (selected here: ");
         Assert.AreEqual(4, lines.Length);
-        // Whether the pinned SDK is selected depends on the machine; the last line follows exactly from that.
-        var sdkPresent = lines[2].StartsWith("  ok       ", StringComparison.Ordinal);
-        Assert.AreEqual(sdkPresent ? 0 : ExitCodes.TechnicalError, exit);
-        Assert.AreEqual(sdkPresent ? "Environment complete." : "Environment incomplete; verification runs would end with SEL4009, SEL4010, SEL4011 or SEL4029.", lines[3]);
+        StringAssert.StartsWith(lines[2], "  ok       ");
+        Assert.AreEqual(0, exit);
+        Assert.AreEqual("Environment complete.", lines[3]);
         Assert.AreEqual("env lean --version", tool.Arguments);
     }
 
@@ -1615,7 +1629,12 @@ public sealed class DoctorPinTests
     private const string FakeToolExit = "SELVAGE_FAKE_EXIT";
     private static readonly ToolchainLock Pinned = EvidenceJson.Read<ToolchainLock>(File.ReadAllText(Path.Combine(Repo.Root, "eng", "toolchain.lock.json")));
 
-    private static (int Exit, string[] Lines) Doctor(ToolchainLock toolLock)
+    private const string NotAsked = "  MISSING  Lean is not looked for until the selected .NET SDK is one that the toolchain lock admits.";
+
+    private static string Advice(string sdk)
+        => $$""". Install such an SDK if there is none, and select it with a global.json: { "sdk": { "version": "{{sdk}}", "rollForward": "{{Pinned.VerifierSdk.RollForward}}" } }.""";
+
+    private static (int Exit, string[] Lines) Doctor(ToolchainLock toolLock, bool asksLean = true)
     {
         using var tool = new FakeTool().Prints($"Lean (version {toolLock.LeanToolchain.Split(":v")[1]}, x86_64-unknown-linux-gnu, commit 0123456789ab, Release)\n");
         var lockFile = Path.Combine(tool.Home, "toolchain.lock.json");
@@ -1625,6 +1644,7 @@ public sealed class DoctorPinTests
         {
             Environment.SetEnvironmentVariable(FakeToolExit, "0");
             var exit = Program.Main(["doctor", "--lock", lockFile, "--lake", tool.Executable]).GetAwaiter().GetResult();
+            Assert.AreEqual(asksLean, tool.WasAsked);
             return (exit, state.Out.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries));
         }
         finally
@@ -1655,9 +1675,10 @@ public sealed class DoctorPinTests
     [TestMethod]
     public void SdkOfAnotherFeatureBandIsMissing()
     {
-        var (exit, lines) = Doctor(Pinned with { VerifierSdk = Pinned.VerifierSdk with { Version = "1.0.100" } });
+        var (exit, lines) = Doctor(Pinned with { VerifierSdk = Pinned.VerifierSdk with { Version = "1.0.100" } }, asksLean: false);
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
-        StringAssert.StartsWith(lines[^2], "  MISSING  .NET SDK 1.0.100 for the verifier, rollForward patch (selected here: ");
+        Assert.AreEqual($"  MISSING  .NET SDK 1.0.100 for the verifier, rollForward patch (selected here: {SelectedSdk()}){Advice("1.0.100")}", lines[^2]);
+        Assert.AreEqual(NotAsked, lines[^3], "Asked for its version, elan would fetch Lean first.");
     }
 
     [TestMethod]
@@ -1670,9 +1691,10 @@ public sealed class DoctorPinTests
         {
             File.WriteAllText(Path.Combine(directory, "global.json"), """{ "sdk": { "version": "99.0.100", "rollForward": "disable" } }""");
             Environment.CurrentDirectory = directory;
-            var (exit, lines) = Doctor(Pinned with { VerifierSdk = Pinned.VerifierSdk with { Version = sdk } });
+            var (exit, lines) = Doctor(Pinned with { VerifierSdk = Pinned.VerifierSdk with { Version = sdk } }, asksLean: false);
             Assert.AreEqual(ExitCodes.TechnicalError, exit);
-            Assert.AreEqual($"  MISSING  .NET SDK {sdk} for the verifier, rollForward {Pinned.VerifierSdk.RollForward} (selected here: none)", lines[^2]);
+            Assert.AreEqual($"  MISSING  .NET SDK {sdk} for the verifier, rollForward {Pinned.VerifierSdk.RollForward} (selected here: none){Advice(sdk)}", lines[^2]);
+            Assert.AreEqual(NotAsked, lines[^3]);
         }
         finally
         {
@@ -1903,11 +1925,13 @@ public sealed class ProofDirectoryTests
     private const string NoTool = "lake-gibt-es-nicht";
 
     private static string _directory = "";
+    private static string _lock = "";
 
     [ClassInitialize]
     public static void WriteProject(TestContext context)
     {
         _directory = Directory.CreateTempSubdirectory("selvage-proofs").FullName;
+        _lock = Repo.LockWithTheSdkOf(_directory, _directory);
         var contracts = typeof(Selvage.VerifyAttribute).Assembly.Location;
         File.WriteAllText(Path.Combine(_directory, "Rules.csproj"), $"""
             <Project Sdk="Microsoft.NET.Sdk">
@@ -1947,7 +1971,7 @@ public sealed class ProofDirectoryTests
 
     private static (int Exit, string[] Lines) Run(string command, string proofs, params string[] more)
     {
-        var run = ProcessState.Run([command, "--project", Path.Combine(_directory, "Rules.csproj"), "--lock", Path.Combine(Repo.Root, "eng", "toolchain.lock.json"),
+        var run = ProcessState.Run([command, "--project", Path.Combine(_directory, "Rules.csproj"), "--lock", _lock,
             "--proofs", Proofs(proofs), "--out", Path.Combine(_directory, "out-" + command), "--lake", NoTool, .. more]);
         Assert.AreEqual("", run.Error);
         return (run.Exit, run.Out.ReplaceLineEndings("\n").Split('\n', StringSplitOptions.RemoveEmptyEntries));

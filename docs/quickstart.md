@@ -2,7 +2,7 @@
 
 ## 1. Add the package
 
-**Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
+**Precondition:** the [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0), from 11.0.100 on. It runs the build, so no package can bring it; with an older SDK the build stops. A later feature band (11.0.2xx and up) is not admitted by the toolchain lock: a Release build stops with `SEL4009` before it fetches Lean. Where such an SDK is installed as well, a `global.json` at the root of the repository selects the right one: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
 ```powershell
 dotnet add package Selvage.Build
@@ -40,7 +40,7 @@ dotnet tool install selvage
 dotnet selvage doctor
 ```
 
-`doctor` checks whether SDK and Lean match the pinned state. The tool holds the same toolchain lock and Lean library as `Selvage.Build` of
+`doctor` checks whether SDK and Lean match the pinned state. With an SDK that is not admitted it does not look for Lean. The tool holds the same toolchain lock and Lean library as `Selvage.Build` of
 the same version, and uses that lock unless `--lock` names another. Tool and `Selvage.Build` must have the same version: `dotnet tool install selvage --version <version>`.
 With `--global` instead of the manifest the command is `selvage`.
 
@@ -56,7 +56,7 @@ dotnet new selvage -n MyProject
 `Selvage.Templates` holds the same template. Install only one of the two; with both, `dotnet new selvage` finds two templates.
 
 The template creates a class library with the package `Selvage.Build`, a `global.json` that asks for the
-SDK 11, and one proven example method.
+SDK 11.0.1xx, and one proven example method.
 
 ## 3. Write the rule into the method
 

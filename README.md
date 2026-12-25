@@ -59,7 +59,7 @@ State: published is version `1.1.0`; this checkout is `1.1.1-dev`, without a rev
 
 ## Setup
 
-**Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
+**Precondition:** the [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0), from 11.0.100 on. It runs the build, so no package can bring it; with an older SDK the build stops. A later feature band (11.0.2xx and up) stops a Release build with `SEL4009` before Lean is fetched; a `global.json` selects the right one: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
 ```powershell
 dotnet add package Selvage.Build
@@ -111,7 +111,7 @@ dotnet new selvage -n MyProject
 
 `Selvage.Templates` holds the same template; install only one of the two.
 
-The template creates a class library with the package, a `global.json` that asks for the SDK 11, and one proven example method.
+The template creates a class library with the package, a `global.json` that asks for the SDK 11.0.1xx, and one proven example method.
 
 ### Build
 

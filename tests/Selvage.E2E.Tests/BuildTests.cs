@@ -1284,6 +1284,56 @@ public sealed class BuildTests
         Assert.AreEqual(0, current.ExitCode, current.StandardOutput);
     }
 
+    /// <summary>
+    /// The machine of the refused build has no Lean and the project no Lean package, as before the first Release build. The archive that is named does
+    /// not exist, so an attempt to install Lean would say so.
+    /// </summary>
+    [TestMethod]
+    public async Task SdkOfAnotherFeatureBandIsRefusedBeforeLeanIsFetchedAndAnythingIsProven()
+    {
+        var pinned = E2E.ReadJson(E2E.LockPath)["verifierSdk"]!;
+        var version = Version.Parse(pinned["version"]!.GetValue<string>());
+        string Sdk(int patch) => $"{version.Major}.{version.Minor}.{(version.Build / 100 * 100) + patch}";
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        var empty = E2E.NewDirectory("home");
+        var proofs = Path.Combine(empty, "proofs");
+        var saved = new[] { "SELVAGE_HOME", "ELAN_HOME" }.ToDictionary(n => n, Environment.GetEnvironmentVariable);
+        ProcessResult refused;
+        try
+        {
+            foreach (var name in saved.Keys)
+            {
+                Environment.SetEnvironmentVariable(name, empty);
+            }
+
+            refused = await BuildAsync(fixture, "-c", "Release", "-p:NETCoreSdkVersion=" + Sdk(100), "-p:SelvageProofs=" + proofs, "-p:SelvageLeanArchive=" + Path.Combine(empty, "absent.zip"));
+        }
+        finally
+        {
+            foreach (var (name, value) in saved)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+        }
+
+        Assert.AreNotEqual(0, refused.ExitCode);
+        // MSBuild repeats every error in its summary.
+        var error = refused.StandardOutput.Split('\n').Select(l => l.Trim()).Where(l => l.Contains("error SEL4009", StringComparison.Ordinal)).Distinct().Single();
+        StringAssert.Contains(error, $"error SEL4009: This build runs with the .NET SDK {Sdk(100)}; the toolchain lock admits {version} (rollForward {pinned["rollForward"]}).");
+        StringAssert.Contains(error, $$"""global.json: { "sdk": { "version": "{{version}}", "rollForward": "{{pinned["rollForward"]}}" } }""");
+        StringAssert.Contains(refused.StandardOutput, "error SEL4000: Selvage: verification could not be run; the error before this one names the reason.");
+        Assert.DoesNotContain("SEL4001", refused.StandardOutput);
+        Assert.IsEmpty(Directory.GetFileSystemEntries(empty), "Neither Lean nor a Lean package was put there.");
+        Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(OutDir(fixture))), "The verification did not start.");
+
+        var debug = await BuildAsync(fixture, "-c", "Debug", "-p:NETCoreSdkVersion=" + Sdk(100));
+        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+
+        var admitted = await BuildAsync(fixture, "-c", "Release", "-p:NETCoreSdkVersion=" + Sdk(99));
+        Assert.AreEqual(0, admitted.ExitCode, admitted.StandardOutput);
+        Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(OutDir(fixture)).Results.Single().Status);
+    }
+
     [TestMethod]
     public async Task BuildWithoutLeanStopsBeforeTheVerification()
     {

@@ -283,14 +283,26 @@ public sealed class CheckTests
     {
         var sample = await Shared.SampleAsync();
         var other = E2E.LockWith(l => l["verifierSdk"]!["version"] = "99.0.100");
-        foreach (var command in new[] { "check", "verify" })
+        async Task<(CliResult Run, string OutDir)> RunAsync(string command)
         {
             var outDir = sample.CopyEvidence("lock-sdk");
             var run = await Cli.RunAsync(command, "--project", sample.Fixture.ProjectPath, "--lock", other, "--proofs", E2E.ProofRoot, "--out", outDir);
-
             Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
-            Assert.IsTrue(E2E.ReadResult(outDir).Results.All(r => r.Code == Codes.ToolchainMismatch), run.ToString());
+            return (run, outDir);
         }
+
+        // The decision is about each rule and the SDK in its evidence.
+        var (check, decided) = await RunAsync("check");
+        var results = E2E.ReadResult(decided).Results;
+        Assert.HasCount(2, results);
+        Assert.IsTrue(results.All(r => r.Code == Codes.ToolchainMismatch), check.ToString());
+
+        // A run that would be refused proves nothing and says so once.
+        var (verify, stopped) = await RunAsync("verify");
+        Assert.HasCount(1, verify.Out.Split('\n').Where(l => l.Contains(Codes.ToolchainMismatch, StringComparison.Ordinal)), verify.ToString());
+        StringAssert.Contains(verify.Out, "Error: SEL4009: This build runs with the .NET SDK ");
+        StringAssert.Contains(verify.Out, "the toolchain lock admits 99.0.100 (rollForward ");
+        Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(stopped), "result.json")));
     }
 
     [TestMethod]

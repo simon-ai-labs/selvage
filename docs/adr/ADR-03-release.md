@@ -39,6 +39,8 @@ evidence, for example before delivery with `--delivered`.
   rejected before any file is changed (SEL4019). A run deletes only the files that Selvage writes.
 - Every piece of evidence records the .NET SDK that supplied the compiler inputs. It must be the one in the
   toolchain lock, or one that its `rollForward` admits (SEL4009). Evidence without this entry is rejected.
+  `verify` and `accept` ask the same question before Lean starts, about the SDK this entry would name, and end there. This only refuses earlier; the
+  decision asks for each rule as before.
 - A run that proved every rule itself writes `verified.txt`: its identifier, the profile, and name and digest
   of each DLL. The build gives every verification a new identifier and demands exactly this entry for its own
   DLL (SEL4023). An exit code alone, or the success of an earlier build, does not count.

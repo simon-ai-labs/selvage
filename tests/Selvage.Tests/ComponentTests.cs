@@ -437,6 +437,25 @@ internal static class Repo
 {
     public static string Root { get; } = Find();
 
+    /// <summary>
+    /// Writes the lock of the repository with the SDK that a build in <paramref name="build"/> uses, and returns its path. For tests about
+    /// what comes after the question for the SDK: they hold with every SDK this machine may have.
+    /// </summary>
+    public static string LockWithTheSdkOf(string build, string directory)
+    {
+        var run = Backend.Lean.ProcessRunner.RunAsync("dotnet", ["--version"], build, TimeSpan.FromMinutes(1)).GetAwaiter().GetResult();
+        Assert.AreEqual(0, run.ExitCode, run.StandardError);
+        return LockWithSdk(run.StandardOutput.Trim(), directory);
+    }
+
+    public static string LockWithSdk(string sdk, string directory)
+    {
+        var pinned = EvidenceJson.Read<ToolchainLock>(File.ReadAllText(Path.Combine(Root, "eng", "toolchain.lock.json")));
+        var path = Path.Join(directory, "lock-" + sdk + ".json");
+        File.WriteAllText(path, EvidenceJson.Write(pinned with { VerifierSdk = pinned.VerifierSdk with { Version = sdk } }));
+        return path;
+    }
+
     private static string Find()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
