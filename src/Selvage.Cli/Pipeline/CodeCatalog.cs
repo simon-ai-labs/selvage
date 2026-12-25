@@ -85,7 +85,7 @@ public static class CodeCatalog
                     errors.Add(undeclared);
                 }
 
-                foreign.AddRange(OfAnotherSource(name, compilation, bound.SdkVersion, access));
+                foreign.AddRange(OfAnotherSource(name, compilation, bound, access));
             }
 
             if (bound.CodeRules.Count == 0)
@@ -161,7 +161,7 @@ public static class CodeCatalog
         IReadOnlyList<string> foreign = [];
         if (bound is { Errors.Count: 0, AssemblyName: { } name, Compilation: { } compilation })
         {
-            foreign = OfAnotherSource(name, compilation, bound.SdkVersion, access);
+            foreign = OfAnotherSource(name, compilation, bound, access);
             if (Undeclared(name, compilation, bound.TargetPath, access, ct) is { } undeclared)
             {
                 errors.Add(undeclared);
@@ -207,8 +207,8 @@ public static class CodeCatalog
         => (access.Supplied.GetValueOrDefault(assembly) ?? targetPath) is { } dll ? ContractProject.UndeclaredMethod(compilation, dll, ct) : null;
 
     /// <summary>Compares sources and compiler options with those the PDB of a DLL handed over for the assembly records. The DLL a project builds itself counts as the output of the command line that was read; a target can break that (docs/soundness.md).</summary>
-    private static IReadOnlyList<string> OfAnotherSource(string assembly, Microsoft.CodeAnalysis.Compilation compilation, string? sdkVersion, ProjectAccess access)
-        => access.Supplied.TryGetValue(assembly, out var dll) && File.Exists(dll) && PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(sdkVersion)) is { } difference
+    private static IReadOnlyList<string> OfAnotherSource(string assembly, Microsoft.CodeAnalysis.Compilation compilation, BoundContracts bound, ProjectAccess access)
+        => access.Supplied.TryGetValue(assembly, out var dll) && File.Exists(dll) && PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(bound.SdkVersion), bound.CodePage, bound.OwnCompilation) is { } difference
             ? [$"{Codes.SourceMismatch}: The DLL '{dll}' does not come from the project as it was read: {difference}."] : [];
 
     private static CatalogRule? Entry(CodeRule code, string profile, Dictionary<string, string> digests, List<string> errors)

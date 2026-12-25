@@ -137,10 +137,16 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   a source, reference or response file that changes in between is read in its new state. The same holds for a wildcard or `/recurse`
   in a response file, which can then match a further file. The PDB uncovers a changed source or symbol for a DLL that is handed over,
   as in a build (SEL4027), but no changed reference; without a PDB nothing does.
+- **A source file is read with the characters the compiler had, or not at all.** A byte order mark decides, then the code page of the project, then
+  UTF-8, then the code page of the system ([ADR-03](adr/ADR-03-release.md)). If only the system decides, the DLL must be the one this build compiled, otherwise the
+  run stops (SEL4019). A DLL compiled with another `CodePage` is found through its PDB (SEL4027); without a PDB nothing finds it. The PDB
+  holds only the name of the page. If two pages of .NET have it (`euc-jp`), a file that differs between them is refused. That compiler and tool ask a Windows
+  for the same code page follows from the code of both and was not run on Windows. A file of a source generator must have a byte order mark and no U+FFFD (SEL4019).
+  A generator with an encoding that has a mark and still replaces characters by others is not noticed. The encodings of .NET do that only with a replacement text of the generator's own.
 - **A target of the project can replace the DLL after the compiler.** If a target after `CoreCompile` calls the compiler again with other
   options and the same output file, or has a tool rewrite the IL there, the contract is still read with the command line of the first
   call. A clause can then mean something else than in the DLL, for example below an `#if`. A build compares the DLL with its portable PDB (SEL4027),
-  which finds other symbols, arithmetic, language version or source files with code. Not found is a difference that the PDB does not show or the
+  which finds other symbols, arithmetic, language version, code page or source files with code. Not found is a difference that the PDB does not show or the
   comparison does not cover (assumption A12), anything without a PDB (`DebugType=none`), and
   anything for a project that `selvage verify --project` builds itself, because only a DLL that is handed over is compared.
 - **The severities of an `.editorconfig` are not read.** An error that only such a file switches off, for example for the
