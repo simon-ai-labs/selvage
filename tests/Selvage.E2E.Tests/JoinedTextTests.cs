@@ -146,4 +146,29 @@ public sealed class JoinedTextTests
             StringAssert.Contains(results[name].Reason, reason, name);
         }
     }
+
+    [TestMethod]
+    public async Task ClassWithTheNameOfTheStringOfNetIsRefusedWithoutACrash()
+    {
+        var fixture = Fixture.Create("Texts", """
+            using Selvage;
+
+            namespace System { public class String { public int other; } }
+
+            namespace Texts
+            {
+                public static class T
+                {
+                    [Verify] public static int Other(System.String o, string? a) { Spec.Requires(o != null); Spec.Ensures((int r) => r == o.other && a + "x" != null); return o.other; }
+                }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir);
+        var other = E2E.ReadResult(outDir).Results.Single();
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        Assert.AreEqual(Codes.UnsupportedExtraction, other.Code, run.ToString());
+        StringAssert.Contains(other.Reason, "a type System.String of its own");
+    }
 }

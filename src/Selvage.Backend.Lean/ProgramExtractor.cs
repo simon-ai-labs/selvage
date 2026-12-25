@@ -110,6 +110,12 @@ public static class ProgramExtractor
                 throw new Refused("The assembly has a module initializer; it runs before the method and can throw.");
             }
 
+            // The class that stands for a string has this name, in the contract and in the inputs of the search too.
+            if (md.TypeDefinitions.Any(t => kinds.NameOf(t) == ProgramStrings.Name))
+            {
+                throw new Refused($"The assembly has a type {ProgramStrings.Name} of its own; it could not be told from the string of .NET.");
+            }
+
             this.entry = entry;
             AsksForTexts = texts is null && TakesText(entry);
             var tokens = named.ToDictionary(n => n, Field);

@@ -786,6 +786,14 @@ public sealed class ProgramExtractorTests
     [DataRow("public static bool M(string a) => a.StartsWith('x');", "System.String::StartsWith")]
     public void OtherMethodsOfStringStayOutside(string members, string name) => StringAssert.Contains(Texts(members).Unsupported, name + ", which is not part of the assembly");
 
+    [TestMethod]
+    public void AssemblyWithAStringOfItsOwnIsRefusedAndOneWithAnotherNamespaceIsNot()
+    {
+        const string code = "public static bool M(string a) => a == \"x\";";
+        StringAssert.Contains(Texts(code, Types + " namespace System { public class String { public long value; } }").Unsupported, "a type System.String of its own");
+        Assert.IsNull(Texts(code, Types + " namespace Another { public class String { public long value; } }").Unsupported);
+    }
+
     /* Joined texts (ADR-31) */
 
     [TestMethod]

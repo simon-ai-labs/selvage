@@ -26,6 +26,7 @@ would have to reason about sequences. But most rules only name the text they exp
    or a conversion that the user has written is refused (`SEL1001`), also with `null` as its operand.
 8. **Null and empty parts are no paths.** A join is one term of the symbolic run. `sel_joins` takes the cases of an empty part only where the proof needs them. What would hold if two strings were the same object is dropped there, unless the path says that they are.
 9. **Before a `throw` nothing changes.** A join that only makes the message of an exception does not ask for a description of strings.
+10. **An assembly with a type `System.String` of its own is refused** (`SEL1101`). The class that stands for a string has this name in the contract and in the inputs of the search, and the two could not be told apart there.
 
 ### That a precondition can be met
 
