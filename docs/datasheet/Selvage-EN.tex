@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{25\,Dec\,2026, revision 22}
+\docdate{25\,Dec\,2026, revision 23}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -58,7 +58,7 @@ the build reports, how a release is decided, and what a proof claims and does no
 intended for developers who write verified methods, for those responsible for architecture and
 quality, and for reviewers who have to judge what a reported proof is worth.
 
-This document describes the current state, which is ahead of the published version \code{1.1.0}. New after it are a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, objects compared by several strings, exception filters, small new arrays and clauses about the length and the entries of an array, exceptions that get a text of the input, and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. \code{1.1.0} can also report a false rule as proven in some cases. \repodoc{status.md} names each one with the pattern to look for, and says which are corrected after it and which are still open. Selvage has no \term{review by an outside party}. The document states what is
+This document describes the current state, which is ahead of the published version \code{1.1.0}. New after it are a rule at a static getter, long chains of questions such as string comparisons, objects in \code{static readonly} fields, objects compared by several strings, exception filters, small new arrays and clauses about the length and the entries of an array, exceptions that get a text of the input, strings that are joined from two to four strings in the code and in a rule (\repodoc{adr/ADR-31-joined-texts.md}), and \code{BigInteger} with sums, products, comparisons and conversions from and to \code{int} and \code{long}. \code{1.1.0} can also report a false rule as proven in some cases. \repodoc{status.md} names each one with the pattern to look for, and says which are corrected after it and which are still open. Selvage has no \term{review by an outside party}. The document states what is
 present, what was executed and what is missing. Messages are quoted here as the tool prints
 them.
 \end{labscard}
@@ -354,13 +354,13 @@ counts as its field if it only returns it. Added since \code{1.1.0}: the length 
 \code{ReferenceEquals}. A contract may use
 addition, subtraction and multiplication, with \code{checked} or without, division, remainder, the bitwise
 operators, comparisons, logical and, or and not, the conditional operator, literals, constants and enum members. Shifts and conversions
-that can change the number are not allowed; a clause that divides by zero counts as violated. A limit that comes from the business belongs into the clause as a literal: a
+that can change the number are not allowed; a clause that throws in C\#, for example by dividing by zero or reading a field of null, counts as violated. A limit that comes from the business belongs into the clause as a literal: a
 constant that rule and code share changes in both at once.
 
 A method has at most five parameters. A static method on values has at least one and is at least
 \code{internal}; a static getter has none. A static method or getter of a struct can carry a rule, an instance member of a struct or a member of a
 \code{ref struct} cannot (\code{SEL1009}). Types are \code{bool}, the integer types from \code{sbyte} to \code{ulong}, enums over them, also of
-another assembly that is delivered with it, \code{Nullable<T>} of these, \code{string} as a value that is compared and measured, \code{BigInteger} (\repodoc{adr/ADR-36-biginteger-values.md}), and classes and structs of the assembly. A parameter, a result and a field can also be an array of \code{bool}, \code{byte}, \code{ushort}, \code{int}, \code{uint}, \code{long}, \code{ulong}, an enum over them, \code{string} or a sealed class of the assembly.
+another assembly that is delivered with it, \code{Nullable<T>} of these, \code{string} as a value that is compared, measured and joined from two to four strings, \code{BigInteger} (\repodoc{adr/ADR-36-biginteger-values.md}), and classes and structs of the assembly. A parameter, a result and a field can also be an array of \code{bool}, \code{byte}, \code{ushort}, \code{int}, \code{uint}, \code{long}, \code{ulong}, an enum over them, \code{string} or a sealed class of the assembly.
 
 The analyzer reports what it cannot bind, at the position in the expression:
 
@@ -406,14 +406,14 @@ shown, or \code{SEL1101} if the method is outside the model:
   \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands
         and a few further proven facts;
   \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 names) and into other assemblies;
-  \item structs other than \code{BigInteger}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length} and characters at constant indices, other collections, and floating point;
+  \item structs other than \code{BigInteger}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length}, characters at constant indices and joining two to four of them, other collections, and floating point;
   \item an exception that an array instruction raises, for example one for an index behind the end, a store into an array of the caller, and \code{SequenceEqual} on a new array;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.
 \end{itemize}
 
 Outside the model, reported as \code{SEL1101} or already in the contract, are structs of .NET other than \code{Nullable<T>} and \code{BigInteger}, generic structs, a struct that is changed in place, stands in a field or has an explicit or extended layout, interfaces,
-work on strings other than comparisons, \code{Length} and characters at constant indices, new arrays of another length than a constant up to 256, with three or more constants in one initializer, or of structs or floating point, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
+work on strings other than comparisons, \code{Length}, characters at constant indices and joining two to four of them, new arrays of another length than a constant up to 256, with three or more constants in one initializer, or of structs or floating point, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
 anything but a class of the assembly, equality of two records,
 static fields other than \code{static readonly} ones with a constant or a new object (whose content stays unknown), exception filters that use more than the type of the exception and local values (\repodoc{adr/ADR-37-exception-filters.md}), and results that are exceptions other than twelve of the namespace \code{System}. A rule about a method with \code{lock} says nothing about other threads. The full list is in
 \repodoc{adr/ADR-05-objects-enums-lambdas.md}; arrays and lists are described in \repodoc{adr/ADR-10-arrays-and-loops.md}
@@ -434,7 +434,7 @@ the build exactly like a refuted one.
 
 The sample projects are subjects for demonstration. All of them are proven without a Lean file
 in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (thirty), \code{samples/Enums}
-(six), \code{samples/Programs} (52), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
+(six), \code{samples/Programs} (55), \code{samples/Native} (five), \code{samples/Payments} (three), \code{samples/Reconciliation} (eight),
 \code{samples/Invoice}, \code{samples/Filing} and \code{samples/Starter}.
 
 % =============================================================================
@@ -798,7 +798,7 @@ public static long ApplyDiscount(long amount, long discount)
   \item Whatever lies outside the four strategies stays open and blocks the build.
   \item Only \code{net11.0} in Release is verified.
   \item A rule is released only with a proof that its precondition can be met. The input for it comes from a search; \code{SEL1003} is therefore no proof that the precondition is contradictory.
-  \item Loops over more than a small range, other than the comparison of two arrays or lists, structs in fields or changed in place, work on strings other than comparisons, \code{Length} and characters at constant indices, arrays beyond \repodoc{adr/ADR-29-new-arrays.md}, other collections, other calls into .NET and floating point are not covered.
+  \item Loops over more than a small range, other than the comparison of two arrays or lists, structs in fields or changed in place, work on strings other than comparisons, \code{Length}, characters at constant indices and joining two to four of them, arrays beyond \repodoc{adr/ADR-29-new-arrays.md}, other collections, other calls into .NET and floating point are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
   \item The author has not signed the packages; they carry the repository signature of nuget.org.
   \item A required rule is protected by a file in the project; there is no approval authority

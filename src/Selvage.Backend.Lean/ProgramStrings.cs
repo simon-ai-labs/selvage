@@ -37,8 +37,17 @@ public static class ProgramStrings
 
     public static ProgramField Measure { get; } = new(LengthField, Class, ProgramKind.Int32, $"{Name}::length");
 
-    /// <summary>The field for the character at an index, which counts for a text no literal of the program names.</summary>
-    public static ProgramField Character(int index) => new(Characters + index, Class, new ProgramKind(ProgramShape.UInt16), $"{Name}::character {index.ToString(CultureInfo.InvariantCulture)}");
+    /// <summary>The method for the character at an index from 1 on, which counts for a text no literal of the program names. The model says only that it depends on the text.</summary>
+    public static ProgramExternal Character(int index)
+        => new(Characters + index, ExternalKind.Character, [ProgramKind.Int64], new ProgramKind(ProgramShape.UInt16), $"{Name}::character {index.ToString(CultureInfo.InvariantCulture)}") { Index = index };
+
+    /// <summary><c>string.Concat</c> with two, three or four strings; null for any other method (ADR-31).</summary>
+    public static ProgramExternal? Join(int token, string name, bool isStatic, IReadOnlyList<ProgramKind> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        var text = ProgramKind.Of(Class);
+        return name == "Concat" && isStatic && parameters.Count is >= 2 and <= 4 && parameters.All(p => p == text) ? new(token, ExternalKind.Join, [.. parameters], text, $"{Name}::Concat") : null;
+    }
 
     /// <summary>What makes the object of a string with this number and this length, for the literals.</summary>
     public static ProgramMethod Made { get; } = Described(Constructor, false, [ProgramKind.Int64, ProgramKind.Int32], null, ".ctor", [0x02, 0x03, 0x7D, .. Bytes(Field), 0x02, 0x04, 0x7D, .. Bytes(LengthField), 0x2A]);
@@ -95,7 +104,7 @@ public static class ProgramStrings
 
     /// <summary>
     /// What <c>get_Chars</c> does at the indices the program names: the exception behind the end, the first character out of the number of the text, any other one for the literals of the
-    /// program as it is and for every other text out of a field that can hold every character. At another index the model stops.
+    /// program as it is and for every other text what <see cref="Character"/> says. At another index the model stops.
     /// </summary>
     public static ProgramMethod Read(int token, IEnumerable<int> indices, IReadOnlyDictionary<long, string> literals)
     {
@@ -119,7 +128,7 @@ public static class ProgramStrings
                     read.AddRange([0x02, 0x7B, .. Bytes(Field), 0x21, .. BitConverter.GetBytes(number), 0x33, 0x06, 0x20, .. Bytes(text[index]), 0x2A]);
                 }
 
-                read.AddRange([0x02, 0x7B, .. Bytes(Characters + index), 0x2A]);
+                read.AddRange([0x02, 0x7B, .. Bytes(Field), 0x28, .. Bytes(Characters + index), 0x2A]);
             }
 
             // ldarg.1, ldc index, bne.un over all of it

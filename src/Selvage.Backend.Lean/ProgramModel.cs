@@ -234,6 +234,12 @@ public enum ExternalKind
     MonitorEnter,
     MonitorExit,
 
+    /// <summary><c>string.Concat</c> with as many strings as it has parameters (ADR-31).</summary>
+    Join,
+
+    /// <summary>The character of a text at the index <see cref="ProgramExternal.Index"/>, from 1 on. It is in no assembly; the described <c>get_Chars</c> calls it.</summary>
+    Character,
+
     /// <summary>A member of <c>BigInteger</c> the model computes itself (ADR-36); <see cref="ProgramExternal.Operation"/> says which one.</summary>
     BigInteger,
 }
@@ -242,6 +248,9 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
 {
     /// <summary>For <see cref="ExternalKind.Exception"/> the name in <c>Selvage.Program.Exn</c>.</summary>
     public string? Exception { get; init; }
+
+    /// <summary>For <see cref="ExternalKind.Character"/> the index in the text.</summary>
+    public int Index { get; init; }
 
     /// <summary>For <see cref="ExternalKind.BigInteger"/> the member as <c>Selvage.Program.BigOp</c>.</summary>
     public string? Operation { get; init; }
@@ -279,6 +288,8 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
     /// <summary>The strings the program names, under the numbers that stand for them (ADR-21).</summary>
     public IReadOnlyDictionary<long, string> Texts { get; init; } = new Dictionary<long, string>();
 
+    /// <summary>The texts the rule names, in the same way. Lean gets both and checks that different ones have different numbers (ADR-31).</summary>
+    public IReadOnlyDictionary<long, string> RuleTexts { get; init; } = new Dictionary<long, string>();
     /// <summary>
     /// What the program does before a throw and the model has no meaning for: calls of .NET that are known by their types alone, exceptions that are not thrown
     /// at once, and the use of a caught exception (ADR-12). It is about the whole program, so an open path need not come to any of it.

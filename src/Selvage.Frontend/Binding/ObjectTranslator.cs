@@ -390,6 +390,11 @@ namespace Selvage.Frontend.Binding
 
             switch (op)
             {
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null } _:
+                case IInterpolatedStringOperation _:
+                case IInvocationOperation call when IsConcat(call) || (IsOld(call) && !(ContractBinder.Unwrap(call.Arguments[0].Value) is IParameterReferenceOperation or IFieldReferenceOperation or IPropertyReferenceOperation)):
+                    return Join(op)?.Read(Taken, Either);
+
                 case IConditionalOperation { WhenFalse: { } no } choice:
                     return Translate(choice.Condition) is { } condition && Text(choice.WhenTrue) is { } first && Text(no) is { } second ? Either(condition, first, second) : null;
 
@@ -398,10 +403,192 @@ namespace Selvage.Frontend.Binding
                     return Text(choice.Value) is { } value && Text(choice.WhenNull) is { } otherwise ? Either(value.IsNull, otherwise, value) : null;
 
                 default:
-                    return PlaceOf(op) is { } place ? new TextExpr(Observe(IrObservation.IsNull(place)), Observe(IrObservation.Value(place.Then(IrText.Field), IrType.Int64)),
-                        IrExpr.Binary(IrOp.BitAnd, IrType.Int32, false, Observe(IrObservation.Value(place.Then(IrText.Length), IrType.Int32)), IrExpr.Int32(IrText.LengthMask))) : null;
+                    return PlaceOf(op) is { } place ? At(place) : null;
             }
         }
+
+        /* Joined texts (ADR-31) */
+
+        /// <summary>A text that is joined, or a choice between two of them: a part that is a choice moves out of the join.</summary>
+        private sealed class JoinedExpr
+        {
+            private readonly IrExpr? condition;
+            private readonly JoinedExpr? first;
+            private readonly JoinedExpr? second;
+            private readonly IrJoined? text;
+            private readonly bool isJoin;
+
+            /// <param name="isJoin">Whether the text comes out of a join and so is never null.</param>
+            public JoinedExpr(IrJoined text, bool isJoin = false)
+            {
+                this.text = text; this.isJoin = isJoin;
+            }
+
+            public JoinedExpr(IrExpr condition, JoinedExpr first, JoinedExpr second)
+            {
+                this.condition = condition; this.first = first; this.second = second;
+            }
+
+            public JoinedExpr With(JoinedExpr right) => condition != null ? new JoinedExpr(condition, first!.With(right), second!.With(right))
+                : right.condition != null ? new JoinedExpr(right.condition, With(right.first!), With(right.second!))
+                : new JoinedExpr(IrJoined.Join(text!, right.text!), true);
+
+            /// <summary>What the join of this text alone is: the empty text for null.</summary>
+            public JoinedExpr Alone() => condition != null ? new JoinedExpr(condition, first!.Alone(), second!.Alone()) : new JoinedExpr(text!, true);
+
+            public TextExpr Read(System.Func<IrJoined, bool, TextExpr> taken, System.Func<IrExpr, TextExpr, TextExpr, TextExpr> either)
+                => condition is null ? taken(text!, isJoin) : either(condition, first!.Read(taken, either), second!.Read(taken, either));
+        }
+
+        /// <summary>The join of a single part is what <c>a ?? ""</c> says.</summary>
+        private TextExpr Taken(IrJoined text, bool isJoin)
+        {
+            if (text.IsLiteral)
+            {
+                return text.Text is null && !isJoin ? new TextExpr(IrExpr.Bool(true), IrExpr.Int64(0), IrExpr.Int32(0)) : Named(text.Text ?? "");
+            }
+
+            if (text.Place is null)
+            {
+                var number = Observe(IrObservation.Joined(text, false));
+                var length = Observe(IrObservation.Joined(text, true));
+                return new TextExpr(Evaluated(length, IrExpr.Bool(false)), number, length);
+            }
+
+            var single = At(text.Place);
+            return isJoin ? Either(single.IsNull, Named(""), single) : single;
+        }
+
+        private static TextExpr Named(string text) => new TextExpr(IrExpr.Bool(false), IrExpr.Literal(text), IrExpr.Int32(text.Length));
+
+        private TextExpr At(IrPlace place) => new TextExpr(Observe(IrObservation.IsNull(place)), Observe(IrObservation.Value(place.Then(IrText.Field), IrType.Int64)),
+            IrExpr.Binary(IrOp.BitAnd, IrType.Int32, false, Observe(IrObservation.Value(place.Then(IrText.Length), IrType.Int32)), IrExpr.Int32(IrText.LengthMask)));
+
+        /// <summary>
+        /// A text joined as the C# compiler joins it, so that the rule and the code name the same steps: the parts of nested <c>+</c> and interpolation in one row, neighbouring
+        /// constants as one, and constants that are null or empty left out. The arguments of <c>string.Concat</c> stay as they are written.
+        /// </summary>
+        private JoinedExpr? Join(IOperation op)
+        {
+            op = ContractBinder.Unwrap(op);
+            if (IsConstant(op, out var constant))
+            {
+                return new JoinedExpr(IrJoined.Of(constant));
+            }
+
+            switch (op)
+            {
+                case IInvocationOperation call when IsOld(call):
+                    return Old(call, () => Join(call.Arguments[0].Value));
+
+                case IInvocationOperation call when IsConcat(call):
+                    return Row(call.Arguments.OrderBy(a => a.Parameter!.Ordinal).Select(a => Join(a.Value)).ToList());
+
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null } _:
+                case IInterpolatedStringOperation _:
+                    var parts = new List<IOperation>();
+                    Flatten(op, parts);
+                    var row = new List<JoinedExpr?>();
+                    string? constants = null;
+                    foreach (var part in parts)
+                    {
+                        if (IsConstant(part, out var text))
+                        {
+                            constants += text;
+                            continue;
+                        }
+
+                        if (!string.IsNullOrEmpty(constants))
+                        {
+                            row.Add(new JoinedExpr(IrJoined.Of(constants)));
+                        }
+
+                        constants = null;
+                        row.Add(ContractBinder.IsText(part.Type) ? Join(part) : RefuseJoin(part));
+                    }
+
+                    if (!string.IsNullOrEmpty(constants))
+                    {
+                        row.Add(new JoinedExpr(IrJoined.Of(constants)));
+                    }
+
+                    return row.Count == 0 ? new JoinedExpr(IrJoined.Of("")) : Row(row);
+
+                case IConditionalOperation { WhenFalse: { } no } choice:
+                    return Translate(choice.Condition) is { } condition && Join(choice.WhenTrue) is { } first && Join(no) is { } second ? new JoinedExpr(condition, first, second) : null;
+
+                case ICoalesceOperation choice when ContractBinder.IsText(choice.Value.Type):
+                    return Text(choice.Value) is { } value && Join(choice.WhenNull) is { } otherwise && Join(choice.Value) is { } kept ? new JoinedExpr(value.IsNull, otherwise, kept) : null;
+
+                default:
+                    return PlaceOf(op) is { } place ? new JoinedExpr(IrJoined.At(place)) : null;
+            }
+        }
+
+        private JoinedExpr? RefuseJoin(IOperation part)
+        {
+            Unsupported(part.Syntax, "a part of a joined text that is no string: " + Describe(part));
+            return null;
+        }
+
+        private static JoinedExpr? Row(IReadOnlyList<JoinedExpr?> parts) => parts.Contains(null) ? null : parts.Count == 1 ? parts[0]!.Alone() : parts.Aggregate((all, next) => all!.With(next!));
+
+        /// <summary>The operands of nested <c>+</c>, interpolation and <c>string.Concat</c> in the order in which they are joined.</summary>
+        private static void Flatten(IOperation op, List<IOperation> parts)
+        {
+            op = ContractBinder.Unwrap(op);
+            switch (op)
+            {
+                case { ConstantValue: { HasValue: true } }:
+                    parts.Add(op);
+                    break;
+                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Add, OperatorMethod: null } sum when ContractBinder.IsText(sum.Type):
+                    Flatten(sum.LeftOperand, parts);
+                    Flatten(sum.RightOperand, parts);
+                    break;
+                case IInvocationOperation call when IsConcat(call) && call.Arguments.Select(a => a.Parameter!.Ordinal).SequenceEqual(Enumerable.Range(0, call.Arguments.Length)):
+                    foreach (var argument in call.Arguments)
+                    {
+                        Flatten(argument.Value, parts);
+                    }
+
+                    break;
+                case IInterpolatedStringOperation text:
+                    foreach (var part in text.Parts)
+                    {
+                        // With an alignment or a format the hole is no longer the string itself.
+                        if (part is IInterpolationOperation { Alignment: null, FormatString: null } hole)
+                        {
+                            Flatten(hole.Expression, parts);
+                        }
+                        else
+                        {
+                            parts.Add(part is IInterpolatedStringTextOperation written ? written.Text : part);
+                        }
+                    }
+
+                    break;
+                default:
+                    parts.Add(op);
+                    break;
+            }
+        }
+
+        /// <summary>A constant string, character or null. The compiler joins them itself.</summary>
+        private static bool IsConstant(IOperation op, out string? text)
+        {
+            while (op is IConversionOperation { OperatorMethod: null, IsImplicit: true } conversion)
+            {
+                op = conversion.Operand;
+            }
+
+            var constant = op.ConstantValue;
+            text = constant.HasValue ? constant.Value as string ?? (constant.Value as char?)?.ToString() : null;
+            return constant.HasValue && (constant.Value is null || text != null);
+        }
+
+        /// <summary><c>string.Concat</c> of two, three or four strings.</summary>
+        private static bool IsConcat(IInvocationOperation call) => IsCall(call, "Concat", SpecialType.System_String) && call.TargetMethod.Parameters is { Length: >= 2 and <= 4 } parameters && parameters.All(p => ContractBinder.IsText(p.Type));
 
         private static bool IsCall(IInvocationOperation call, string name, SpecialType type) => call.TargetMethod.Name == name && call.TargetMethod.ContainingType.SpecialType == type;
 

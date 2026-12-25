@@ -1,4 +1,4 @@
-import Selvage.Program.Terms
+import Selvage.Program.Texts
 import Lean.Elab.Tactic.Omega
 
 /-!
@@ -292,5 +292,152 @@ elab "sel_kept" : tactic => withMainContext do
         if let some high ← byOmega (← mkAppM ``LT.lt #[a, k]) then
           fact low
           withMainContext do fact high
+
+theorem resolve_same {x y : Int} {p : Prop} (h : ¬ x = y ∨ p) (e : x = y) : p := h.resolve_left fun n => n e
+
+/-! ### Joined texts (ADR-31)
+
+`joinInt` and `charInt` are names for `omega`. What a joined number is depends on which of the two texts is empty, so `sel_joins` decides that first, by a case for
+every length the path leaves open, and adds what follows then. -/
+
+/-- The joined numbers and the characters in a term, inner ones first. -/
+private partial def textTerms (e : Lean.Expr) (found : Array Lean.Expr) : Array Lean.Expr :=
+  if e.hasLooseBVars then found else
+  let found := e.getAppArgs.foldl (fun f a => textTerms a f) found
+  if (e.isAppOfArity ``joinInt 5 || e.isAppOfArity ``charInt 3) && !found.contains e then found.push e else found
+
+/-- `¬ x = y ∨ rest` for two unknowns: what holds if two strings are the same object. -/
+private def alias? (h : Lean.Expr) : Option (Lean.Expr × Lean.Expr × Lean.Expr) := match h.getAppFnArgs with
+  | (``Or, #[no, rest]) => match no.getAppFnArgs with
+    | (``Not, #[same]) => match same.getAppFnArgs with
+      | (``Eq, #[.const ``Int _, x, y]) => if (int? y).isNone then some (x, y, rest) else none
+      | _ => none
+    | _ => none
+  | _ => none
+
+/-- The first step on a path about joined texts. What would hold if two strings were the same object is kept only where they are: `omega` would try both for every
+    pair. Then the choices the path has decided are taken, and equal sides go. Fails on every other path. -/
+elab "sel_texts" : tactic => do
+  -- The length of a joined text is a `min`; nothing else yields one.
+  unless (← known).any fun h => (h.find? fun e => e.isConstOf ``joinInt || e.isConstOf ``charInt || e.isConstOf ``Min.min).isSome do throwError "no joined text"
+  let mut parts := true
+  while parts do
+    parts := false
+    if let some d := (← withMainContext getLCtx).foldl (init := none) fun f d => if d.type.isAppOf ``And && !d.isImplementationDetail then f <|> some d else f then
+      parts := true
+      let cases ← (← getMainGoal).cases d.fvarId
+      replaceMainGoal (cases.toList.map (·.mvarId))
+  let mut aliases := #[]
+  for d in ← withMainContext getLCtx do
+    if let some (x, y, _) := alias? (← instantiateMVars d.type) then aliases := aliases.push (d.fvarId, x, y)
+  let mut held := #[]
+  for (h, x, y) in aliases do
+    -- Asked without the other ones; the two are the same object only where the path says so.
+    let same ← withMainContext do
+      let state ← saveState
+      let goal ← mkFreshExprSyntheticOpaqueMVar (← mkEq x y)
+      try
+        let bare ← goal.mvarId!.tryClearMany (aliases.map (·.1))
+        let rest ← Tactic.run bare (evalTactic (← `(tactic| omega)))
+        if rest.isEmpty then pure (some (← instantiateMVars goal)) else state.restore; pure none
+      catch _ => state.restore; pure none
+    if let some same := same then held := held.push (h, same)
+  for (h, same) in held do
+    withMainContext do fact (← mkAppM ``resolve_same #[mkFVar h, same])
+  replaceMainGoal [← (← getMainGoal).tryClearMany (aliases.map (·.1))]
+  withMainContext do
+    let mut facts : SimpTheorems := {}
+    for law in [``ite_true, ``ite_false, ``true_and, ``and_true, ``false_and, ``and_false, ``true_or, ``or_true, ``false_or, ``or_false,
+        ``not_true_eq_false, ``not_false_eq_true, ``eq_self, ``Classical.em] do
+      facts ← facts.addConst law
+    let mut decided := 0
+    for d in ← getLCtx do
+      let type ← instantiateMVars d.type
+      if d.isImplementationDetail || !(← isProp type) then continue
+      let (statement, no) := match type.getAppFnArgs with | (``Not, #[p]) => (p, true) | _ => (type, false)
+      if statement.isAppOfArity ``Eq 3 || statement.isAppOfArity ``LE.le 4 || statement.isAppOfArity ``LT.lt 4 then
+        facts ← facts.add (.other (.num `shown decided)) #[] (← mkAppM (if no then ``eq_false else ``eq_true) #[d.toExpr])
+        decided := decided + 1
+    let context ← Simp.mkContext (simpTheorems := #[facts]) (congrTheorems := ← getSimpCongrTheorems)
+    let (left, _) ← simpTarget (← getMainGoal) context (mayCloseGoal := true)
+    replaceMainGoal left.toList
+
+private def provesZero (e : Lean.Expr) : TacticM (Option Lean.Expr) := do byOmega (← mkEq e (toExpr (0 : Int)))
+private def provesPositive (e : Lean.Expr) : TacticM (Option Lean.Expr) := do byOmega (← mkAppM ``LE.le #[toExpr (1 : Int), e])
+private def provesNumber (e : Lean.Expr) : TacticM (Option Lean.Expr) := do
+  byOmega (mkAnd (← mkAppM ``LE.le #[toExpr (-9223372036854775808 : Int), e]) (← mkAppM ``LE.le #[e, toExpr (9223372036854775807 : Int)]))
+private def provesLength (e : Lean.Expr) : TacticM (Option Lean.Expr) := do byOmega (← mkAppM ``LE.le #[e, toExpr (2147483647 : Int)])
+
+/-- Adds what is certain on this path about every joined number and every character. -/
+private def settle : TacticM Unit := do
+  let mut joined : Array Lean.Expr := #[]
+  let mut characters : Array Lean.Expr := #[]
+  let same (law : Name) (e other : Lean.Expr) : TacticM Unit := withMainContext do
+    let rec equal : List (Lean.Expr × Lean.Expr) → TacticM (Option (List Lean.Expr))
+      | [] => return some []
+      | (x, y) :: rest => do
+        let some h ← (if x == y then return some (← mkEqRefl x) else do byOmega (← mkEq x y)) | return none
+        return (← equal rest).map (h :: ·)
+    if let some hs ← equal ((e.getAppArgs.toList.drop 1).zip (other.getAppArgs.toList.drop 1) |>.take (if law == ``join_same then 4 else 1)) then
+      fact (← mkAppM law (#[e.getAppArgs[0]!] ++ hs.toArray ++ if law == ``join_same then #[] else #[e.getAppArgs[2]!]))
+  for e in (← withMainContext known).foldl (fun f h => textTerms h f) #[] do
+    match e.getAppFnArgs with
+    | (``charInt, #[E, a, i]) => withMainContext do fact (← mkAppM ``char_range #[E, a, i])
+    | (``joinInt, #[E, a, la, b, lb]) => withMainContext do fact (← mkAppM ``join_range #[E, a, la, b, lb])
+    | _ => pure ()
+    match e.getAppFnArgs with
+    | (``charInt, #[_, _, i]) =>
+      for other in characters do
+        if other.getAppArgs[2]! == i then same ``char_same e other
+      characters := characters.push e
+    | (``joinInt, #[E, a, la, b, lb]) =>
+      if let some h ← withMainContext do provesZero la then
+        withMainContext do if let some hb ← provesNumber b then fact (← mkAppM ``join_left #[E, a, lb, h, hb])
+      else if let (some h, some hm) := (← withMainContext do provesPositive la, ← withMainContext do provesLength la) then
+        if let some h' ← withMainContext do provesZero lb then
+          withMainContext do if let some ha ← provesNumber a then fact (← mkAppM ``join_right #[E, b, h, hm, h', ha])
+        else if let (some h', some hm') := (← withMainContext do provesPositive lb, ← withMainContext do provesLength lb) then
+          withMainContext do if let some ha ← provesNumber a then fact (← mkAppM ``join_first #[E, b, h, hm, h', hm', ha])
+          for other in joined do same ``join_same e other
+          joined := joined.push e
+        else
+          for other in joined do same ``join_same e other
+          joined := joined.push e
+      else
+        for other in joined do same ``join_same e other
+        joined := joined.push e
+    | _ => pure ()
+
+/-- A length of which the path does not say whether it is zero, where that decides what a joined number is. -/
+private def openLength : TacticM (Option Lean.Expr) := withMainContext do
+  for e in (← known).foldl (fun f h => textTerms h f) #[] do
+    if let (``joinInt, #[_, _, la, _, lb]) := e.getAppFnArgs then
+      if (← provesZero la).isSome then continue
+      if (← provesPositive la).isNone then return some la
+      if (← provesZero lb).isNone && (← provesPositive lb).isNone then return some lb
+  return none
+
+/-- More open lengths than this are not taken apart: each one doubles the paths. -/
+private def mostLengths := 6
+
+/-- Decides a path about joined texts. Fails if there is none on it, or if it stays open. -/
+elab "sel_joins" : tactic => do
+  if ((← known).foldl (fun f h => textTerms h f) #[]).isEmpty then throwError "no joined text"
+  let decided : TacticM Bool := do
+    let state ← saveState
+    try settle; evalTactic (← `(tactic| omega)); return true
+    catch _ => state.restore; return false
+  let rec go : Nat → TacticM Unit
+    | 0 => do unless (← openLength).isNone && (← decided) do throwError "a path about texts stays open"
+    | left + 1 => do
+      let some l ← openLength | unless ← decided do throwError "a path about texts stays open"
+      withMainContext do
+        let zero ← Term.exprToSyntax (← mkEq l (toExpr (0 : Int)))
+        evalTactic (← `(tactic| by_cases _h : $zero))
+        for g in ← getUnsolvedGoals do
+          setGoals [g]
+          go left
+        setGoals []
+  unless ← decided do go mostLengths
 
 end Selvage.Program

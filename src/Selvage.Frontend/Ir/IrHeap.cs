@@ -15,6 +15,9 @@ namespace Selvage.Frontend.Ir
         public string Type { get; }
         public Dictionary<IrField, object?> Fields { get; } = new Dictionary<IrField, object?>();
 
+        /// <summary>The text, if the object is a string. Its fields hold only the number and the length.</summary>
+        public string? Text { get; set; }
+
         /// <summary>The entries, if the object is an array or a list.</summary>
         public List<object?>? Items { get; set; }
     }
@@ -47,6 +50,11 @@ namespace Selvage.Frontend.Ir
 
         public IrValue Read(IrObservation observation)
         {
+            if (observation.Text != null)
+            {
+                return TryJoin(observation.Text, out var text) ? observation.Type == IrType.Int32 ? IrValue.Of(IrType.Int32, text.Length) : IrValue.Of(IrType.Int64, IrText.Number(text)) : IrValue.Overflow;
+            }
+
             if (!TryFind(observation.Place, out var first))
             {
                 return IrValue.Overflow;
@@ -63,6 +71,27 @@ namespace Selvage.Frontend.Ir
                 default:
                     return TryFind(observation.Other!, out var second) ? IrValue.Of((first as IrObject)?.Id == (second as IrObject)?.Id) : IrValue.Overflow;
             }
+        }
+
+        /// <summary>The text as .NET joins it; false if a place in it does not exist.</summary>
+        public bool TryJoin(IrJoined text, out string joined)
+        {
+            joined = text.Text ?? "";
+            if (text.Left != null)
+            {
+                var exists = TryJoin(text.Left, out var left) & TryJoin(text.Right!, out var right);
+                joined = string.Concat(left, right);
+                return exists;
+            }
+
+            if (text.Place is null)
+            {
+                return true;
+            }
+
+            var found = TryFind(text.Place, out var value);
+            joined = (value as IrObject)?.Text ?? "";
+            return found && (value is null || value is IrObject { Text: { } });
         }
 
         private static IrValue Compare(IrObservation observation, IrObject? left, IrObject? right)

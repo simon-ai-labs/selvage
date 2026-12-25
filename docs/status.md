@@ -11,6 +11,16 @@ refuses everything else (`SEL1101`). The proof library, the axioms and the lock 
 Linux x64 with Lean 4.37.1: the Release build with 88 of 88 rules about Selvage itself, the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`), the end-to-end test
 with that rule, and the comparison of the model with the .NET runtime. The other end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
+**Strings joined from two to four strings (issue 114, first part, 2026-12-25), in no published version yet:** `a + b`, `$"{a}: {b}"` and `string.Concat` with two to four strings are proven, and a clause may join strings the same way
+([ADR-31](adr/ADR-31-joined-texts.md)). **This changes the trusted part of the proof library:** the model gives `string.Concat` a meaning; a world has two functions that say what a joined text is and which characters a text has behind the first one, about which nothing is
+assumed; the image of a program names the texts of the program and the rule, and Lean refuses it if two of them have the same number; and a rule can read a joined text (assumption A29). The extractor describes the three methods of .NET, and the frontend says how `+` and interpolation in a
+clause become this call. The axioms and the lock are unchanged. A clause that throws in C# is violated, see above, and an operator or a conversion of the user on a string is refused in a clause (`SEL1001`). The four ways to make and ask for a text of a rule are proven, so 124 rules about Selvage itself.
+Three rounds of an independent review tried to get false rules proven. The first found some, all in the translation of clauses and closed since; the second and the third, with 498 rules, found none. After the third, the refusal of an assembly with a type `System.String` of its own, a joined text in front of a `throw` (with issue 109) and the merges with issues 108, 109, 110, 112, 113, 119, 120, 133, 134, 135, 142 and 226 were added.
+Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1, all on the state with these merges: `lake build Selvage` and both conformance libraries, the Release build with 124 of 124 rules about Selvage itself, all acceptance scripts, among them `samples/Programs` (55 of 55 proven) and
+`samples/Refuted` (121 of 121 refuted), the unit tests (1584 of 1584 in `Selvage.Tests`, 973 of 973 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`, 16 of 16 for `samples/Payments`) and all 303 end-to-end tests, with a coverage of 97.5 % of the lines (9326/9566) and 94.0 % of the branches (11778/12535).
+Not run: Windows, macOS and the container images.
+Not covered: five and more parts, `string.Concat` of an array, numbers, characters and formats in a joined text, the same text joined in two ways, and its characters behind the first one.
+
 **`1.1.0` can prove a false rule in three more cases (found with issue 113, 2026-12-24).** All were reproduced with the package from nuget.org on
 Linux x64 with the SDK 11.0.101. An `UnsafeAccessor` of the same assembly that names the field in which C# keeps a delegate can put another one there: `r == 5` was proven, and the DLL returned 6 after such
 a write. And an attribute `System.ThreadStaticAttribute` that the assembly declares itself was not recognised: `r == 5` was proven for a `static readonly` constant, and the DLL returned 0 on a second
@@ -49,7 +59,7 @@ library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11
 **`1.1.0` can prove a false rule about a `Nullable` if an operand in the clause can throw ([issue 135](https://github.com/simon-ai-labs/selvage/issues/135), 2026-12-25).** Look for `GetValueOrDefault(x)`, for an operator on two values of which one can be missing,
 and for a value that becomes a `Nullable`, where an operand divides, computes checked or reads a field of an object that can be null. C# evaluates the operand always; the rule did so only where the result depends on it, so
 `a.GetValueOrDefault(1 / d) == r` was proven also for `d = 0`. The same holds for `.Value` and `.Length` of a chosen `null`, as in `(c ? a : null).Value`, and for an extension member that is called `GetValueOrDefault` like the one of .NET. `1.1.0` was
-run with the package from nuget.org for two of these forms, `main` for all. Earlier versions have no `Nullable`. **In no published version yet:** such a clause does not hold where C# throws, so the rule is refuted or needs a precondition, and the
+run with the package from nuget.org for two of these forms and, with issue 114, for eight more rules like these, one of them with such a clause in `Spec.Requires`; it reported all eight as proven. `main` was run for all forms. Earlier versions have no `Nullable`. **In no published version yet:** such a clause does not hold where C# throws, so the rule is refuted or needs a precondition, and the
 extension member is refused (`SEL1002`, [ADR-20](adr/ADR-20-nullable-values.md)). The proof library, the axioms and the lock are unchanged. An approved rule with such a clause needs a new approval (`SEL4004`). Run on Linux x64 with the SDK 11.0.101 and
 Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1561 of 1561 in `Selvage.Tests`, 924 of 924 in `Selvage.Frontend.Tests`), which compare such clauses with compiled C#, and the end-to-end tests with
 these forms. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
@@ -90,7 +100,7 @@ the end-to-end tests of `OrdinaryRuleTests`, `ProgramRuleTests`, `HintTests`, `L
 Checking one proof file took Lean 4 to 9 seconds for the two methods with two strings in `samples/Programs`, 22 to 25 seconds for three strings, and 25 to 29 seconds with three numbers behind them, on a machine that did other work at the same time. The other end-to-end tests and the coverage were left to the CI.
 
 **Exceptions with a text of the input (issue 109, 2026-12-25), in no published version yet:** a rule with `Spec.Throws` is proven also if the exception gets something else than literals, as in
-`Tariff.Zone ?? throw new InvalidOperationException(Tariff.Name)`. An exception on the way to the arguments comes first. Texts joined with `+`, an exception made but not thrown at once and a caught exception that the code
+`Tariff.Zone ?? throw new InvalidOperationException(Tariff.Name)`. An exception on the way to the arguments comes first. A text joined with `+` has been covered since issue 114, see there; an exception made but not thrown at once and a caught exception that the code
 uses stay open, and `SEL3001` names them as possible reasons ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). **This changes the trusted part of the proof library:** `thrownBy` in `Decode.lean` gives more `throw`
 instructions a meaning, and assumption A19 holds for every argument, not only for literals. The axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build` with both conformance
 libraries, the Release build of the command-line tool and what it needs with 120 of 120 rules about Selvage itself, the unit tests (1517 of 1517 in `Selvage.Tests`, 676 of 676 in `Selvage.Frontend.Tests`), `ExceptionRuleTests`, the
@@ -436,7 +446,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 52 of 52 methods proven |
+| `samples/Programs` | 55 of 55 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

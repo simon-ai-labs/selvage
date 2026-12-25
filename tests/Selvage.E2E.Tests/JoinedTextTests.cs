@@ -1,0 +1,174 @@
+namespace Selvage.E2E.Tests;
+
+/// <summary>
+/// Rules about joined texts from the source to the release decision (ADR-31): what the clause writes like the code is proven, what differs is refuted with concrete texts, what the
+/// model does not say stays open in both directions, and what is outside is refused.
+/// </summary>
+[TestClass]
+public sealed class JoinedTextTests
+{
+    /// <summary>Verifies a class of static methods and returns the result of each by its name.</summary>
+    private static async Task<(Dictionary<string, RuleResult> Results, CliResult Run)> VerifyAsync(IEnumerable<string> methods, string types = "")
+    {
+        var fixture = Fixture.Create("Texts", $$"""
+            using System;
+            using Selvage;
+
+            namespace Texts;
+
+            {{types}}
+
+            public static class T
+            {
+                private const string Dot = ".";
+
+            {{string.Join("\n", methods.Select(m => "    [Verify] public static " + m))}}
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir);
+        return (E2E.ReadResult(outDir).Results.ToDictionary(r => r.Title!, StringComparer.Ordinal), run);
+    }
+
+    [TestMethod]
+    public async Task WhatTheClauseWritesLikeTheCodeIsProven()
+    {
+        // The compiler flattens, folds and drops parts of these in its own way; the clause has to name the same steps.
+        string[] texts =
+        [
+            "a + b", "$\"{a}: {b}\"", "a + (b + c)", "string.Concat(a, b) + c", "a + string.Concat(b, c)", "string.Concat(a, string.Concat(b, c))", "string.Concat(a, \"x\", \"y\")",
+            "a + \"x\" + \"y\" + b", "a + null + \"\" + b", "$\"{a}{$\"-{b}\"}\"", "a + 'c' + \"d\"", "a + Dot + null + \"z\"", "$\"{a}\"", "string.Concat(str1: a, str0: b)", "a + (b ?? \"n\") + \"!\"",
+            "(a ?? b) + (c == null ? \"z\" : c)", "$\"{a ?? \"q\"}{Dot}\"", "string.Concat(b, a + (b ?? c))",
+        ];
+
+        var (results, run) = await VerifyAsync(texts.Select((t, i) => $"string S{i}(string? a, string? b, string? c) {{ Spec.Ensures((string r) => r == {t}); return {t}; }}"));
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.HasCount(texts.Length, results);
+    }
+
+    [TestMethod]
+    public async Task WhatFollowsFromLengthsAndTheFirstCharacterIsProvenAndTheRestStaysOpen()
+    {
+        var (results, run) = await VerifyAsync(
+        [
+            "string Steps(string? a, string? b) { Spec.Ensures((string r) => r == a + \"-\" + b + \"!\"); var t = a + \"-\" + b; return t + \"!\"; }",
+            "string Early(string? a, string? b) { Spec.Ensures((string r) => r == a + b); if (string.IsNullOrEmpty(a)) return b ?? \"\"; return string.IsNullOrEmpty(b) ? a : a + b; }",
+            "int Length(string a, string b) { Spec.Requires(a != null && b != null && a.Length < 1000 && b.Length < 1000); Spec.Ensures((int r) => r == a.Length + b.Length + 1); return (a + \"-\" + b).Length; }",
+            "bool First(string? a) { Spec.Ensures((bool r) => r); return (\"x\" + a)[0] == 'x' && a + \"y\" != null; }",
+            "string Pieces(string? a, string? b) { Spec.Requires(a + \"-\" + b == \"left-right\"); Spec.Ensures((string r) => r == \"left-right\"); return $\"{a}-{b}\"; }",
+            "string Thrown(string? a) { Spec.Requires(a != null); Spec.Ensures((string r) => r == a + \"!\"); if (a == null) throw new ArgumentException(\"no \" + a); return a + \"!\"; }",
+            // The same text joined in another way, in both directions.
+            "bool Split(int n) { Spec.Ensures((bool r) => r); return string.Concat(\"a\", \"bc\") == string.Concat(\"ab\", \"c\"); }",
+            "bool NotSplit(int n) { Spec.Ensures((bool r) => !r); return string.Concat(\"a\", \"bc\") == string.Concat(\"ab\", \"c\"); }",
+            // The second character of a joined text, in both directions.
+            "bool Zero(string a, string b) { Spec.Requires(a != null && b != null && a.Length == 1 && b.Length == 1); Spec.Ensures((bool r) => r); return (a + b)[1] == '\\0'; }",
+            "bool NotZero(string a, string b) { Spec.Requires(a != null && b != null && a.Length == 1 && b.Length == 1); Spec.Ensures((bool r) => r); return (a + b)[1] != '\\0'; }",
+            // No text ends in x and is y. The proof is found, but it would be about nothing.
+            "bool Never(string? a) { Spec.Requires(a + \"x\" == \"y\"); Spec.Ensures((bool r) => r); return false; }",
+        ]);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        foreach (var proven in new[] { "Steps", "Early", "Length", "First", "Pieces", "Thrown" })
+        {
+            Assert.AreEqual(ResultStatus.Proven, results[proven].Status, proven + "\n" + run);
+        }
+
+        Assert.AreEqual(ResultStatus.Unknown, results["Split"].Status);
+        Assert.AreEqual(ResultStatus.Refuted, results["NotSplit"].Status);
+        Assert.AreEqual(ResultStatus.Refuted, results["Zero"].Status);
+        Assert.AreEqual(ResultStatus.Unknown, results["NotZero"].Status);
+        Assert.AreEqual(Codes.EmptyDomain, results["Never"].Code);
+    }
+
+    /// <summary>A clause that throws in C# is violated, also where its outcome does not depend on the part that throws.</summary>
+    [TestMethod]
+    public async Task ClauseThatThrowsInCSharpIsNeverProven()
+    {
+        string[] throwing =
+        [
+            "string? Unequal(Box? o) { Spec.Ensures((string? r) => r != o!.Name + \"x\"); return null; }",
+            "string? NotNull(string? a, Box? o) { Spec.Ensures((string? r) => (o!.Name + \"x\") != null); return a; }",
+            "string? Coalesced(string? a, Box? o) { Spec.Ensures((string? r) => ((o!.Name + \"x\") ?? a) != null); return a; }",
+            "bool Called(string? a, Box? o) { Spec.Requires(a == null); Spec.Ensures((bool r) => r == string.Equals(o!.Name + \"x\", a)); return false; }",
+            "bool NullLength(string? a) { Spec.Ensures((bool r) => r == ((a ?? null)!.Length == 0)); return string.IsNullOrEmpty(a); }",
+            "int? Quotient(int x) { Spec.Ensures((int? r) => r != 10 / x); return null; }",
+            "int? Field(Box? o) { Spec.Ensures((int? r) => r != o!.N); return null; }",
+            "int? Both(int? a, int? b) { Spec.Ensures((int? r) => r != a / b); return null; }",
+            "bool Less(int? a, int x) { Spec.Requires(a == null); Spec.Ensures((bool r) => r == (a < 10 / x)); return false; }",
+            "int Otherwise(int? a, int x) { Spec.Requires(a != null); Spec.Ensures((int r) => r == a.GetValueOrDefault(10 / x)); return a!.Value; }",
+            "string? Shown(Derived d) { Spec.Requires(d != null); Spec.Ensures((string? r) => r == d.Name); return ((Box)d).Name; }",
+            "bool NullValue(int? x) { Spec.Ensures((bool r) => r == (((int?)null).Value == 0)); return true; }",
+        ];
+        string[] impossible =
+        [
+            "bool Joined(string? a, Box? o) { Spec.Requires(o == null && a == null); Spec.Requires(a != o!.Name + \"x\"); Spec.Ensures((bool r) => r); return true; }",
+            "bool Divided(int? a, int x) { Spec.Requires(x == 0 && a != 10 / x); Spec.Ensures((bool r) => r); return true; }",
+        ];
+        string[] right =
+        [
+            "string? Guarded(string? a, Box? o) { Spec.Ensures((string? r) => o == null || r == a + o.Name); return o == null ? null : a + o.Name; }",
+            "int? Sum(int? a, int? b) { Spec.Requires(a < 100 && b < 100 && a > 0 && b > 0); Spec.Ensures((int? r) => r == checked(a + b)); return a + b; }",
+            "int? Divide(int a, int x) { Spec.Requires(x > 0); Spec.Ensures((int? r) => r == a / x); return a / x; }",
+            "bool Surrogate(string? a) { Spec.Requires(a == \"\\uD800\"); Spec.Ensures((bool r) => r); return a == \"\\uD800\"; }",
+            "string? Hidden(Derived d) { Spec.Requires(d != null); Spec.Ensures((string? r) => r == d.Base + d.Name); return ((Box)d).Name + d.Name; }",
+        ];
+
+        var (results, run) = await VerifyAsync([.. throwing, .. impossible, .. right],
+            "public class Box { public string? Name; public int N; public string? Base { get => Name; } } public sealed class Derived : Box { public new string? Name; }");
+
+        string Name(string method) => method[(method[..method.IndexOf('(', StringComparison.Ordinal)].LastIndexOf(' ') + 1)..method.IndexOf('(', StringComparison.Ordinal)];
+        Assert.HasCount(throwing.Length + impossible.Length + right.Length, results);
+        Assert.IsTrue(throwing.All(m => results[Name(m)].Status == ResultStatus.Refuted), run.ToString());
+        Assert.Contains("d.Name (Texts.Box) = ", string.Join(", ", results["Shown"].Counterexample!.Args), "The hidden field carries its class.");
+        Assert.IsTrue(impossible.All(m => results[Name(m)].Code == Codes.EmptyDomain), run.ToString());
+        Assert.IsTrue(right.All(m => results[Name(m)].Status == ResultStatus.Proven), run.ToString());
+    }
+
+    [TestMethod]
+    public async Task NeighboursOfAJoinAreRefusedByTheirReason()
+    {
+        const string rule = "Spec.Ensures((string r) => r != null); ";
+        var (results, run) = await VerifyAsync(
+        [
+            $"string Character(string? a, string b) {{ Spec.Requires(b != null && b.Length > 0); {rule}return a + b[0]; }}",
+            $"string Number(int n) {{ {rule}return $\"{{n}}\"; }}",
+            $"string Aligned(string s) {{ {rule}return $\"{{s,5}}\"; }}",
+            $"string Separated(string a, string b) {{ {rule}return string.Join(\"-\", a, b); }}",
+            $"string Five(string a, string b) {{ {rule}return \"x\" + a + \"y\" + b + \"z\"; }}",
+        ]);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        foreach (var (name, reason) in new[] { ("Character", "the address of a variable"), ("Number", "a generic method"), ("Aligned", "a generic method"), ("Separated", "The opcode 0x51"), ("Five", "uses System.String::Concat, which is not part of the assembly") })
+        {
+            Assert.AreEqual(ResultStatus.Unsupported, results[name].Status, name);
+            Assert.AreEqual(Codes.UnsupportedExtraction, results[name].Code, name);
+            StringAssert.Contains(results[name].Reason, reason, name);
+        }
+    }
+
+    [TestMethod]
+    public async Task ClassWithTheNameOfTheStringOfNetIsRefusedWithoutACrash()
+    {
+        var fixture = Fixture.Create("Texts", """
+            using Selvage;
+
+            namespace System { public class String { public int other; } }
+
+            namespace Texts
+            {
+                public static class T
+                {
+                    [Verify] public static int Other(System.String o, string? a) { Spec.Requires(o != null); Spec.Ensures((int r) => r == o.other && a + "x" != null); return o.other; }
+                }
+            }
+            """);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir);
+        var other = E2E.ReadResult(outDir).Results.Single();
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        Assert.AreEqual(Codes.UnsupportedExtraction, other.Code, run.ToString());
+        StringAssert.Contains(other.Reason, "a type System.String of its own");
+    }
+}

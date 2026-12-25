@@ -734,7 +734,7 @@ internal static class Sources
 
             public long Instance(long a) => a + 1;
 
-            public static string Greet(string name) => "Hello " + name;
+            public static string Greet(string name) => name.Trim();
 
             public static double Half(double x) => x / 2.0;
         }

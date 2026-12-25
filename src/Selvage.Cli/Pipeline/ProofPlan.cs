@@ -51,7 +51,9 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
         }
 
         var compares = bound.Observed.Any(o => o.Kind == IrObservationKind.Items);
-        var named = bound.Observed.Concat(bound.Observed.SelectMany(o => o.Entries)).Concat(source.Loops.SelectMany(l => l.Observations)).SelectMany(o => o.Places).SelectMany(p => p.Fields).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
+        var named = bound.Observed.Concat(bound.Observed.SelectMany(o => o.Entries)).Concat(source.Loops.SelectMany(l => l.Observations)).SelectMany(o => o.Places).SelectMany(p => p.Fields)
+            // What is joined is read by the number and the length of its parts.
+            .Concat(bound.Observed.Any(o => o.Text is not null) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
         var program = ProgramExtractor.Extract(image, methodToken, named.Values,
             enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares || source.Loops.Count > 0, bound.Observed.Any(o => o.AnyOrder), IrText.Number, bound.Throws.Count > 0);
         if (program.Image is not { } read)
@@ -59,10 +61,14 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
             return new ProofPlan(null, "", program.Unsupported, null);
         }
 
-        if (IrText.Collide(IrText.In(bound).Concat(read.Texts.Values), IrText.Number))
+        var written = IrText.In(bound).Distinct(StringComparer.Ordinal).ToList();
+        if (IrText.Collide(written.Concat(read.Texts.Values), IrText.Number))
         {
             return new ProofPlan(null, "", "two strings of the rule and the code have the same number in the model; it cannot tell them apart", null);
         }
+
+        read = read with { RuleTexts = written.ToDictionary(IrText.Number) };
+        program = program with { Image = read };
 
         // The contract holds the numbers the compiler saw. The DLL that declares the enum must give its names the same ones.
         if (program.ForeignEnums.FirstOrDefault(n => source.Trace?.EnumMembers(n) is not { } seen || !seen.OrderBy(m => m.Key, StringComparer.Ordinal)

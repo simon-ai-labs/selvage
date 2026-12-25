@@ -97,7 +97,15 @@ namespace Selvage.Frontend.Ir
         private static string Observation(IrObservation o)
             => "{\"o\": " + Quote(o.Kind.ToString().ToLowerInvariant()) + ", \"t\": " + Quote(o.Type.ToString()) + ", \"p\": ["
                 + string.Join(", ", o.Places.Select(p => "{\"root\": " + (p.Root == IrPlace.ResultRoot ? "\"result\"" : p.Root.ToString(System.Globalization.CultureInfo.InvariantCulture))
-                    + ", \"fields\": [" + string.Join(", ", p.Fields.Select(f => Quote(f.ToString()))) + "], \"old\": " + (p.Old ? "true" : "false") + "}")) + "]" + Entries(o) + "}";
+                    + ", \"fields\": [" + string.Join(", ", p.Fields.Select(f => Quote(f.ToString()))) + "], \"old\": " + (p.Old ? "true" : "false") + "}")) + "]" + (o.Text is null ? "" : ", \"joined\": " + Joined(o.Text)) + Entries(o) + "}";
+
+        /// <summary>A joined text: a place by its position in <c>p</c>, a text of the rule or null, or a list of the two that are joined.</summary>
+        private static string Joined(IrJoined text)
+        {
+            var at = 0;
+            string Part(IrJoined t) => t.Left != null ? "[" + Part(t.Left) + ", " + Part(t.Right!) + "]" : t.IsLiteral ? t.Text is null ? "null" : Quote(t.Text) : (at++).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return Part(text);
+        }
 
         private static string Entries(IrObservation o)
         {
