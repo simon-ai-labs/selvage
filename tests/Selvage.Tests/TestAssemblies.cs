@@ -59,6 +59,29 @@ internal static class TestAssemblies
         return changed;
     }
 
+    /// <summary>The image with another token as the operand of the first such instruction of a method. The new one is made from the old one.</summary>
+    public static byte[] WithToken(byte[] image, int methodToken, ProgramOp op, Func<int, int> token)
+        => WithBytes(image, methodToken, body => 12 - (body[0] % 4 == 2 ? 11 : 0) - 4 + ProgramDecoder.Decode(body, true).Code!.Instructions.First(i => i.Op == op).Next, token);
+
+    /// <summary>The image with another token for the local variables in the header of a method (ECMA-335 II.25.4.3).</summary>
+    public static byte[] WithLocals(byte[] image, int methodToken, int token) => WithBytes(image, methodToken, _ => 8, _ => token);
+
+    private static byte[] WithBytes(byte[] image, int methodToken, Func<byte[], int> place, Func<int, int> token)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var address = pe.GetMetadataReader().GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(methodToken & 0xFFFFFF)).RelativeVirtualAddress;
+        var size = pe.GetMethodBody(address).Size;
+        if (!pe.PEHeaders.TryGetDirectoryOffset(new DirectoryEntry(address, size), out var at))
+        {
+            throw new InvalidOperationException("The body is not in the file.");
+        }
+
+        var changed = (byte[])image.Clone();
+        var operand = changed.AsSpan(at + place(image[at..(at + size)]), 4);
+        BinaryPrimitives.WriteInt32LittleEndian(operand, token(BinaryPrimitives.ReadInt32LittleEndian(operand)));
+        return changed;
+    }
+
     /// <summary>The image with a further flag at one type (ECMA-335 II.22.37).</summary>
     public static byte[] WithTypeFlag(byte[] image, string type, TypeAttributes added)
     {

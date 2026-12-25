@@ -16,8 +16,9 @@ public static class CodeConstants
         var pending = new Queue<int>([methodToken]);
         while (pending.TryDequeue(out var token))
         {
-            if (!seen.Add(token) || MetadataTokens.EntityHandle(token) is not { Kind: HandleKind.MethodDefinition } handle
-                || md.GetMethodDefinition((MethodDefinitionHandle)handle) is not { RelativeVirtualAddress: > 0 } definition)
+            // Any four bytes can stand in the code as a token; the extraction refuses one that names nothing.
+            if (!seen.Add(token) || !MethodFormat.IsMethodToken(token) || (token & 0xFFFFFF) > md.MethodDefinitions.Count
+                || md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token)) is not { RelativeVirtualAddress: > 0 } definition)
             {
                 continue;
             }

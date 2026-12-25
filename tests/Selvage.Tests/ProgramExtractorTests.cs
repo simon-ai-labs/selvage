@@ -2319,6 +2319,7 @@ public sealed class ProgramExtractorTests
     [DataRow(0x02000000, typeof(TypeLoadException), "T::M has a catch for something that is no type of the assembly (token 0x02000000)", DisplayName = "row 0")]
     [DataRow(0x02000FFF, typeof(TypeLoadException), "T::M has a catch for something that is no type of the assembly (token 0x02000FFF)", DisplayName = "a class that is not there")]
     [DataRow(0x01000FFF, typeof(TypeLoadException), "T::M has a catch for something that is no type of the assembly (token 0x01000FFF)", DisplayName = "a type of another assembly that is not there")]
+    [DataRow(0x7A000004, typeof(BadImageFormatException), "T::M has a catch for something that is no type of the assembly (token 0x7A000004)", DisplayName = "a number of the model")]
     [DataRow(0x72000001, typeof(BadImageFormatException), "T::M has a catch for something that is no type of the assembly (token 0x72000001)", DisplayName = "something that is no type")]
     public void ClauseThatNamesNoTypeIsRefused(int token, Type runtime, string reason)
     {
@@ -2407,6 +2408,150 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "Hidden implements IDisposable.Dispose explicitly");
         var open = Compile("public static int M(Plain p) { using (p) { return p.N; } }", Resources);
         StringAssert.Contains(ProgramExtractor.Extract(open, Token(open, "T", "M"), []).Unsupported, "Dispose, which a derived class can override");
+    }
+
+    /* Tokens that name something else, or nothing. No C# compiler writes them. */
+
+    private static int TokenOf(byte[] image, Func<MetadataReader, EntityHandle> handle)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        return MetadataTokens.GetToken(handle(pe.GetMetadataReader()));
+    }
+
+    /// <summary>The offset of a literal in the heap of strings. In front of its characters stands one byte with the length.</summary>
+    private static int Text(byte[] image, string text)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        var at = MetadataTokens.UserStringHandle(1);
+        while (md.GetUserString(at) != text)
+        {
+            at = md.GetNextHandle(at);
+        }
+
+        return MetadataTokens.GetHeapOffset(at);
+    }
+
+    private const string Literals = """
+        static string Empty() => ""; static string Name() => "paid"; static string Last() => "y\uFFFF";
+        public static bool M(int a, string b) { if (a < 0) throw new ArgumentException("mark"); return Name() == b || b == Empty() || b == Last(); }
+        """;
+
+    /// <summary>A literal is a method of the program under its token. Under the token of a method it took the place of that one, and a false rule about it was proven.</summary>
+    [TestMethod]
+    [DataRow("method", DisplayName = "a method of the program")]
+    [DataRow("other", DisplayName = "a method of another assembly")]
+    [DataRow("field", DisplayName = "a field")]
+    [DataRow("zero", DisplayName = "the number of the model for no literal")]
+    [DataRow("inside", DisplayName = "a byte 0 inside another string")]
+    [DataRow("long", DisplayName = "a length behind the end")]
+    [DataRow("none", DisplayName = "no length")]
+    [DataRow("behind", DisplayName = "behind the end")]
+    public void LiteralWithATokenThatNamesNoStringIsRefused(string what)
+    {
+        var image = Compile(Literals);
+        var method = Token(image, "T", "M");
+        ProgramExtraction Extract(byte[] image, bool described) => ProgramExtractor.Extract(image, method, [], texts: described ? IrText.Number : null);
+        Assert.IsNull(Extract(image, true).Unsupported);
+        Assert.IsNull(Extract(TestAssemblies.WithToken(image, method, ProgramOp.Ldstr, _ => 0x70000000 | Text(image, "")), true).Unsupported, "The empty string is one.");
+
+        var token = what switch
+        {
+            "method" => Token(image, "T", "Name"),
+            "other" => 0x0A000001,
+            "field" => TokenOf(image, md => md.FieldDefinitions.Single(f => md.StringComparer.Equals(md.GetFieldDefinition(f).Name, "Next"))),
+            "zero" => 0x70000000,
+            "inside" => 0x70000000 | (Text(image, "paid") + 2),
+            "long" => 0x70000000 | (Text(image, "y\uFFFF") + 1),
+            "none" => 0x70000000 | (Text(image, "y\uFFFF") + 3),
+            _ => 0x70FFFFFF,
+        };
+        var changed = TestAssemblies.WithToken(image, method, ProgramOp.Ldstr, _ => token);
+        foreach (var described in new[] { true, false })
+        {
+            Assert.AreEqual($"T::M loads a string with the token {ProgramText.Token(token)}, which names no string; that is not valid code.", Extract(changed, described).Unsupported);
+        }
+    }
+
+    /// <summary>The runtime throws at such a literal, and then no field of the type has its value.</summary>
+    [TestMethod]
+    [DataRow("static readonly string G = \"other\";", "T", ".cctor", "use ldstr (IL offset 6)", DisplayName = "for another field")]
+    [DataRow("static readonly Node G = new Leaf(1);", "Leaf", ".ctor", "create an object with Leaf::.ctor, and Leaf::.ctor does more than fill the new object", DisplayName = "in the constructor of an object")]
+    public void ConstantIsRefusedNextToALiteralThatIsNone(string other, string type, string method, string reason)
+    {
+        var image = Compile($"public static readonly int F = 7; {other} public static int M(int a) => F;", Kept);
+        ProgramExtraction Extract(byte[] image) => ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+        Assert.IsNull(Extract(image).Unsupported);
+        StringAssert.Contains(Extract(TestAssemblies.WithToken(image, Token(image, type, method), ProgramOp.Ldstr, t => t + 2)).Unsupported, "the initializers of its type " + reason + ", so they may throw or run other code.");
+    }
+
+    /// <summary>A constant field is in the table of methods, and a call of <c>Array.Empty</c> in that of static fields, each under its own token.</summary>
+    [TestMethod]
+    [DataRow("Name", DisplayName = "a method the program calls")]
+    [DataRow("Empty", DisplayName = "a call of Array.Empty in the program")]
+    public void LoadOfAStaticFieldWithTheTokenOfSomethingElseIsRefused(string what)
+    {
+        var image = Compile("static readonly Loner F = new Loner(); static object Name() => new Loner(); static object Empty() => Array.Empty<int>(); static object Read() => F; public static bool M(int a) => Name() != null && Empty() != null && Read() != null;");
+        ProgramExtraction Extract(byte[] image) => ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        Assert.IsNull(Extract(image).Unsupported);
+        var token = what == "Name" ? Token(image, "T", what) : 0x2B000001;
+        var changed = TestAssemblies.WithToken(image, Token(image, "T", "Read"), ProgramOp.Ldsfld, _ => token);
+        Assert.AreEqual("T::Read uses a static field of a generic type or of another assembly; that is outside the profile.", Extract(changed).Unsupported);
+    }
+
+    private const string EveryToken = """
+        static int Two(int a) => a + a;
+        public static int M(Cell c, object o, int a)
+        {
+            var one = new Loner(); var many = new int[2]; many[0] = c.A; int? none = 1; none = null; Func<int, int> f = x => x;
+            return Two(a) + one.V + many[0] + f(1) + (o is Loner ? 1 : 0) + none.GetValueOrDefault();
+        }
+        """;
+
+    [TestMethod]
+    [DataRow(ProgramOp.Ldfld, 0x7A000004, "names nothing in the assembly", DisplayName = "ldfld, a table of the model")]
+    [DataRow(ProgramOp.Ldfld, 0x7D000001, "names nothing in the assembly", DisplayName = "ldfld, the value of a Nullable in the model")]
+    [DataRow(ProgramOp.Ldfld, 0x70000001, "names nothing in the assembly", DisplayName = "ldfld, a string")]
+    [DataRow(ProgramOp.Ldfld, 0x04000000, "names nothing in the assembly", DisplayName = "ldfld, row 0")]
+    [DataRow(ProgramOp.Ldfld, 0x0400FFFF, "names nothing in the assembly", DisplayName = "ldfld, a field that is not there")]
+    [DataRow(ProgramOp.Call, 0x7A000004, "names nothing in the assembly", DisplayName = "call")]
+    [DataRow(ProgramOp.Call, 0x0600FFFF, "names nothing in the assembly", DisplayName = "call, a method that is not there")]
+    [DataRow(ProgramOp.Newobj, 0x7A000004, "names nothing in the assembly", DisplayName = "newobj")]
+    [DataRow(ProgramOp.Newarr, 0x7A000004, "names nothing in the assembly", DisplayName = "newarr")]
+    [DataRow(ProgramOp.Newarr, 0x06000001, "names no type", DisplayName = "newarr, a method")]
+    [DataRow(ProgramOp.Initobj, 0x7A000004, "names nothing in the assembly", DisplayName = "initobj")]
+    [DataRow(ProgramOp.Initobj, 0x1B00FFFF, "names nothing in the assembly", DisplayName = "initobj, a type that is not there")]
+    [DataRow(ProgramOp.Initobj, 0x06000001, "names no type", DisplayName = "initobj, a method")]
+    [DataRow(ProgramOp.Initobj, 0x0A000001, "names no type", DisplayName = "initobj, a member of another assembly")]
+    public void InstructionWithATokenThatNamesNothingIsRefused(ProgramOp op, int token, string reason)
+    {
+        var image = Compile(EveryToken);
+        var method = Token(image, "T", "M");
+        Assert.IsNull(ProgramExtractor.Extract(image, method, []).Unsupported);
+        var unsupported = ProgramExtractor.Extract(TestAssemblies.WithToken(image, method, op, _ => token), method, []).Unsupported;
+        StringAssert.StartsWith(unsupported, $"T::M uses the token {ProgramText.Token(token)} (IL offset ");
+        StringAssert.EndsWith(unsupported, $"), which {reason}; that is not valid code.");
+    }
+
+    [TestMethod]
+    [DataRow(0x7A000004, DisplayName = "a table that metadata does not have")]
+    [DataRow(0x06000001, DisplayName = "a method")]
+    public void OtherPlacesWithATokenThatNamesSomethingElseAreRefused(int token)
+    {
+        var image = Compile(EveryToken);
+        var method = Token(image, "T", "M");
+        string Reason(byte[] changed) => ProgramExtractor.Extract(changed, method, []).Unsupported!;
+        StringAssert.Contains(Reason(TestAssemblies.WithToken(image, method, ProgramOp.Isinst, _ => token)), "T::M asks for a type that is no ordinary class of the assembly");
+        Assert.AreEqual($"The header of T::M names its local variables with the token {ProgramText.Token(token)}, which names no signature; that is not valid code.", Reason(TestAssemblies.WithLocals(image, method, token)));
+
+        // The delegate of a lambda: what makes it, the method behind it, and the object it is called on.
+        var lambda = Compile("public static int M(int a) { Func<int, int> f = x => x; return f(a); }");
+        method = Token(lambda, "T", "M");
+        Assert.IsNull(ProgramExtractor.Extract(lambda, method, []).Unsupported);
+        StringAssert.Contains(Reason(TestAssemblies.WithToken(lambda, method, ProgramOp.Newobj, _ => token)), "makes a delegate of another type than Action, Func or one of the assembly");
+        StringAssert.Contains(Reason(TestAssemblies.WithToken(lambda, Token(lambda, "<>c", ".cctor"), ProgramOp.Newobj, _ => token)), "uses the static field T/<>c::<>9__0_0");
+        StringAssert.Contains(Reason(TestAssemblies.WithToken(lambda, Token(lambda, "<>c", ".ctor"), ProgramOp.Call, _ => token)), "uses the static field T/<>c::<>9__0_0");
+        StringAssert.Contains(Reason(TestAssemblies.WithToken(lambda, method, ProgramOp.Ldftn, _ => 0x7A000004)), "makes a delegate of another type than Action, Func or one of the assembly");
     }
 
     /* Types of .NET (A13) */
