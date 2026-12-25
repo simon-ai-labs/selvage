@@ -924,6 +924,26 @@ example : acceptedText { handing (.ref none) [0x02, 0x2A] with methods := (handi
 /-- A string itself does not go on, and neither does it come out of an array that did: `ldarg.0; ldc.i4.0; ldelem.ref; ret`. -/
 example : acceptedText (handing row [0x02, 0x2A]) = true := by decide +kernel
 example : acceptedText (handing (.ref none) [0x02, 0x16, 0x9A, 0x2A]) = false := by decide +kernel
+/-- `Enumerable.Reverse` of both arrays, and what follows (ADR-13). The model makes two objects, and .NET returns the same one for two empty arrays. So the results go only
+    into `SequenceEqual`, where nothing asks which object they are. -/
+def turning (returns : Kind) (body : List Nat) : Image := { numbers [.array .int32, .array .int32] returns [] with
+  methods := [⟨1, 9, true, false, [.array .int32, .array .int32], some returns, 0x11000001, [.ref none], fat 3 body⟩, ⟨2, 9, true, false, [.ref none, .ref none], some .bool, 0, [], tiny [0x02, 0x03, 0xFE, 0x01, 0x2A]⟩]
+  externals := [(31, .reverseInts), (32, .iteratorEqual)] }
+def turned (rest : List Nat) : List Nat := [0x02, 0x28, 31, 0, 0, 0, 0x03, 0x28, 31, 0, 0, 0] ++ rest
+def compared : List Nat := [0x28, 32, 0, 0, 0, 0x2A]
+def twoEmpty (body : List Nat) : String ⊕ Int := start (turning .bool body) [.array .int32 [], .array .int32 []] [.ref (some 0), .ref (some 1)]
+example : valid (turning .bool (turned compared)) = true := by decide +kernel
+example : twoEmpty (turned compared) = .inr 1 := by decide +kernel
+/-- `ceq`, which is false in the model and true on .NET, `cgt.un`, `beq.s`, `brtrue.s`, `ldlen`, `stloc.0` and the call of a method that compares two objects:
+    invalid for the results of `Reverse`, and valid for the two arrays themselves. -/
+def asking : List (List Nat) := [[0xFE, 0x01, 0x2A], [0xFE, 0x03, 0x2A], [0x2E, 2, 0x16, 0x2A, 0x17, 0x2A], [0x2D, 3, 0x26, 0x16, 0x2A, 0x26, 0x17, 0x2A],
+  [0x8E, 0x69, 0x26, 0x26, 0x17, 0x2A], [0x0A, 0x26, 0x17, 0x2A], [0x28, 2, 0, 0, 0, 0x2A]]
+example : twoEmpty (turned [0xFE, 0x01, 0x2A]) = .inr 0 := by decide +kernel
+example : asking.any (fun rest => valid (turning .bool (turned rest))) = false := by decide +kernel
+example : asking.all (fun rest => valid (turning .bool ([0x02, 0x03] ++ rest))) = true := by decide +kernel
+/-- `ret` as well. `pop` and `dup` ask for nothing, so both sides can be one result. An array is none: `pop; ldarg.0`. -/
+example : [turned [0x26, 0x2A], turned [0x26, 0x26, 0x02, 0x2A]].map (fun b => valid (turning (.ref none) b)) = [false, true] := by decide +kernel
+example : [turned ([0x26, 0x25] ++ compared), turned ([0x26, 0x02] ++ compared), [0x02, 0x03] ++ compared].map (fun b => valid (turning .bool b)) = [true, false, false] := by decide +kernel
 /-- Two methods with one token: the image is not valid, because the first would hide the second. -/
 example : valid { numbers [.int32] .int32 [0x0A, 0x02, 0x2A] with methods := (numbers [.int32] .int32 [0x0A, 0x02, 0x2A]).methods ++ (numbers [.int32] .int32 [0x0A, 0x17, 0x2A]).methods } = false := by decide +kernel
 
