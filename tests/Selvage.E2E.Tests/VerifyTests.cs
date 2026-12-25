@@ -1032,6 +1032,274 @@ public sealed class VerifyTests
         }
     }
 
+    /// <summary>
+    /// In the DLL one token of each method is replaced by that of another method, so that <c>SequenceEqual</c>, the comparer or the delegate is one for another class than the arrays have. The model knows
+    /// arrays and comparers without their types: every rule was proven, but for 123456789 three of the methods throw, because the runtime does not find the interface in the comparer. The search does not come to that input.
+    /// In the fourth, only the delegate is one for another class.
+    /// </summary>
+    [TestMethod]
+    public async Task SequenceEqualOnEntriesOfAnotherClassIsRefused()
+    {
+        var fixture = Fixture.Create("Classes", """
+            using System; using System.Collections.Generic; using System.Linq;
+            using Selvage;
+
+            public interface IKey { }
+            public sealed class Row : IKey { public int A; }
+            public sealed class Cell { public int A; }
+
+            public static class Shop
+            {
+                static bool SameRow(Row? x, Row? y) => x is null ? y is null : y is not null && x.A == y.A;
+                static bool SameCell(Cell? x, Cell? y) => x is null ? y is null : y is not null && x.A == y.A;
+                static bool SameObject(object? x, object? y) => SameRow(x as Row, y as Row);
+
+                [Verify]
+                public static bool Entries(Row?[] a, Row?[] b, int n)
+                {
+                    Spec.Requires(a is not null && b is not null);
+                    Spec.Ensures((bool r) => unchecked(n * 7) != 864197523 || r == Spec.SameValues(a, b));
+                    if (unchecked(n * 7) != 864197523) return true;
+                    return Enumerable.SequenceEqual(a, b, EqualityComparer<Row?>.Create(SameRow));
+                }
+
+                [Verify]
+                public static bool Compared(Row?[] a, Row?[] b, int n)
+                {
+                    Spec.Requires(a is not null && b is not null);
+                    Spec.Ensures((bool r) => unchecked(n * 7) != 864197523 || r == Spec.SameValues(a, b));
+                    if (unchecked(n * 7) != 864197523) return true;
+                    return Enumerable.SequenceEqual(a, b, EqualityComparer<Row?>.Create(SameRow));
+                }
+
+                [Verify]
+                public static bool Made(Row?[] a, Row?[] b, int n)
+                {
+                    Spec.Requires(a is not null && b is not null);
+                    Spec.Ensures((bool r) => unchecked(n * 7) != 864197523 || r == Spec.SameValues(a, b));
+                    if (unchecked(n * 7) != 864197523) return true;
+                    return Enumerable.SequenceEqual(a, b, EqualityComparer<Row?>.Create(new Func<Row?, Row?, bool>(SameRow)));
+                }
+
+                [Verify]
+                public static bool Handed(Row?[] a, Row?[] b, int n)
+                {
+                    Spec.Requires(a is not null && b is not null);
+                    Spec.Ensures((bool r) => unchecked(n * 7) != 864197523 || r == Spec.SameValues(a, b));
+                    if (unchecked(n * 7) != 864197523) return true;
+                    return OfRows(a, b, EqualityComparer<Row?>.Create(SameRow));
+                }
+
+                [Verify]
+                public static bool Base(Row?[] a, Row?[] b)
+                {
+                    Spec.Requires(a is not null && b is not null);
+                    Spec.Ensures((bool r) => r == Spec.SameValues(a, b));
+                    IReadOnlyList<Row?> list = b;
+                    return Enumerable.SequenceEqual<IKey?>(a, list, EqualityComparer<object?>.Create(SameObject));
+                }
+
+                static bool OfRows(Row?[] a, Row?[] b, IEqualityComparer<Row?> c) => Enumerable.SequenceEqual(a, b, c);
+                static bool OfCells(Cell?[] a, Cell?[] b, IEqualityComparer<Cell?> c) => Enumerable.SequenceEqual(a, b, c);
+
+                public static bool Others(Cell?[] a, Cell?[] b, bool c)
+                    => c ? Enumerable.SequenceEqual(a, b, EqualityComparer<Cell?>.Create(new Func<Cell?, Cell?, bool>(SameCell))) : OfCells(a, b, null!);
+            }
+            """);
+        string[] Statuses(string outDir) => E2E.ReadResult(outDir).Results.Select(r => $"{r.Title} {r.Status}").ToArray();
+        var (compiledOut, changedOut) = (fixture.NewOut("compiled"), fixture.NewOut("changed"));
+        var compiled = await fixture.RunAsync("verify", compiledOut);
+        CollectionAssert.AreEquivalent(new[] { "Entries Proven", "Compared Proven", "Made Proven", "Handed Proven", "Base Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        var shop = System.Reflection.Assembly.Load(image).GetType("Shop")!;
+        byte[] Code(string name) => shop.GetMethod(name)!.GetMethodBody()!.GetILAsByteArray()!;
+        // The operands of the calls or of the newobj: a token of a method, a member or a generic method.
+        static int[] Operands(byte[] il, byte opcode) => [.. Enumerable.Range(1, il.Length - 4).Where(at => il[at - 1] == opcode && il[at + 3] is 0x06 or 0x0A or 0x2B)];
+        void Replace(string method, byte opcode, int to, int from)
+            => Code("Others").AsSpan(Operands(Code("Others"), opcode)[from], 4).CopyTo(image.AsSpan(image.AsSpan().IndexOf(Code(method)) + Operands(Code(method), opcode)[to]));
+
+        const byte call = 0x28, create = 0x73;
+        // In the method Others the call of OfCells comes first.
+        Replace("Entries", call, 1, 2);
+        Replace("Compared", call, 0, 1);
+        Replace("Made", create, 0, 0);
+        Replace("Handed", call, 1, 0);
+        var changed = Path.Combine(E2E.NewDirectory("classes"), "Classes.dll");
+        File.WriteAllBytes(changed, image);
+        var loaded = System.Reflection.Assembly.Load(image);
+        var rows = Array.CreateInstance(loaded.GetType("Row")!, 1);
+        foreach (var name in new[] { "Entries", "Compared", "Handed" })
+        {
+            var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => loaded.GetType("Shop")!.GetMethod(name)!.Invoke(null, [rows, rows, 123456789]), name);
+            Assert.IsInstanceOfType<EntryPointNotFoundException>(thrown.InnerException, "The rule is false for the changed DLL.");
+        }
+
+        var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "Classes=" + changed);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Entries Unsupported", "Compared Unsupported", "Made Unsupported", "Handed Unsupported", "Base Proven" }, Statuses(changedOut), run.ToString());
+        var lines = run.Out.Split('\n').Where(l => l.Contains("SEL1101", StringComparison.Ordinal)).ToList();
+        foreach (var (place, method) in new[] { ("(15,24)", "Entries"), ("(24,24)", "Compared"), ("(33,24)", "Made"), ("(42,24)", "Handed") })
+        {
+            Assert.IsTrue(lines.Exists(l => l.StartsWith(fixture.SourcePath + place, StringComparison.Ordinal)
+                && l.Contains($"The method Shop::{method} uses an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset ", StringComparison.Ordinal)), place + " " + run);
+        }
+    }
+
+    /// <summary>
+    /// The object a delegate is made on becomes the first argument of its method, and nothing compares its class. One changed token makes the delegate on the comparer of another class, and the method hands that to
+    /// <c>SequenceEqual</c>: the rule was proven and .NET throws for 123456789. About the DLL of the compiler the rule stays open, because the model does not know what a comparer class of the assembly does; that the
+    /// method is not refused there is in the unit tests.
+    /// </summary>
+    [TestMethod]
+    public async Task DelegateOnAnObjectOfAnotherClassIsRefused()
+    {
+        var fixture = Fixture.Create("Bound", """
+            using System; using System.Collections.Generic; using System.Linq;
+            using Selvage;
+
+            public sealed class Row { public int A; }
+            public sealed class Cell { public int A; }
+            public sealed class ByRow : IEqualityComparer<Row?>
+            {
+                public bool Equals(Row? x, Row? y) => true; public int GetHashCode(Row? x) => 0;
+                public bool Go(Row?[] a, Row?[] b) => Enumerable.SequenceEqual(a, b, this);
+            }
+
+            public static class Shop
+            {
+                static bool SameRow(Row? x, Row? y) => x is null ? y is null : y is not null && x.A == y.A;
+                static bool SameObject(object? x, object? y) => SameRow(x as Row, y as Row);
+                static ByRow OfRow() => new ByRow();
+                static EqualityComparer<Cell?> OfCell() => EqualityComparer<Cell?>.Create(SameObject);
+
+                [Verify]
+                public static bool Bound(Row?[] a, Row?[] b, int n)
+                {
+                    Spec.Requires(a is not null && b is not null);
+                    Spec.Ensures((bool r) => unchecked(n * 7) != 864197523 || r == Spec.SameValues(a, b));
+                    if (unchecked(n * 7) != 864197523) return true;
+                    Func<Row?[], Row?[], bool> f = OfRow().Go;
+                    return f(a, b);
+                }
+
+                public static object Uses() => OfCell();
+            }
+            """);
+        var build = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", ["build", fixture.ProjectPath, "-c", "Release", "-nologo", "-v:q"], fixture.Directory, TimeSpan.FromMinutes(5)));
+        Assert.AreEqual(0, build.ExitCode, build.ToString());
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        var shop = System.Reflection.Assembly.Load(image).GetType("Shop")!;
+        int Token(string name) => shop.GetMethod(name, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.MetadataToken;
+        var code = shop.GetMethod("Bound")!.GetMethodBody()!.GetILAsByteArray()!;
+        byte[] Call(string name) => [0x28, .. BitConverter.GetBytes(Token(name))];
+        Call("OfCell").CopyTo(image, image.AsSpan().IndexOf(code) + code.AsSpan().IndexOf(Call("OfRow")));
+        var changed = Path.Combine(E2E.NewDirectory("bound"), "Bound.dll");
+        File.WriteAllBytes(changed, image);
+        var loaded = System.Reflection.Assembly.Load(image);
+        var rows = Array.CreateInstance(loaded.GetType("Row")!, 1);
+        var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => loaded.GetType("Shop")!.GetMethod("Bound")!.Invoke(null, [rows, rows, 123456789]));
+        Assert.IsInstanceOfType<EntryPointNotFoundException>(thrown.InnerException, "The rule is false for the changed DLL.");
+
+        var run = await fixture.RunAsync("verify", fixture.NewOut("changed"), "--format", "msbuild", "--assembly", "Bound=" + changed);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith(fixture.SourcePath + "(20,24)", StringComparison.Ordinal)
+            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("The method Shop::Bound uses an array, a list, a comparer or a delegate as one of another type", StringComparison.Ordinal)), run.ToString());
+    }
+
+    /// <summary>
+    /// A reference to <c>Func.Invoke</c> that names the class instead of the type parameter names a method .NET does not have. The model saw the same kinds of value in both, the rule was proven, and .NET throws
+    /// for 123456789.
+    /// </summary>
+    [TestMethod]
+    public async Task CallOfAMemberWithASignatureNetDoesNotHaveIsRefused()
+    {
+        var fixture = Fixture.Create("Invoked", """
+            using System;
+            using Selvage;
+
+            public sealed class Row { public int A; }
+
+            public static class Shop
+            {
+                static bool IsNull(Row? x) => x is null;
+                static bool Call(Row? x) { Func<Row?, bool> f = IsNull; return f(x); }
+
+                [Verify]
+                public static bool Invoked(Row? x, int n)
+                {
+                    Spec.Ensures((bool r) => unchecked(n * 7) != 864197523 || r == (x == null));
+                    if (unchecked(n * 7) != 864197523) return true;
+                    return Call(x);
+                }
+            }
+            """);
+        var compiled = await fixture.RunAsync("verify", fixture.NewOut("compiled"));
+        Assert.AreEqual(ExitCodes.Fulfilled, compiled.ExitCode, "Neighbouring case, the DLL of the compiler: " + compiled);
+
+        // An instance method with one parameter: the result !1, then !0 (ECMA-335 II.23.2.2), which becomes the class Row, as a TypeDefOrRef.
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        var row = System.Reflection.Assembly.Load(image).GetType("Row")!.MetadataToken & 0xFFFFFF;
+        byte[] signature = [0x20, 1, 0x13, 1, 0x13, 0];
+        new byte[] { 0x12, checked((byte)(row << 2)) }.CopyTo(image, image.AsSpan().IndexOf(signature) + 4);
+        var changed = Path.Combine(E2E.NewDirectory("invoked"), "Invoked.dll");
+        File.WriteAllBytes(changed, image);
+        var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => System.Reflection.Assembly.Load(image).GetType("Shop")!.GetMethod("Invoked")!.Invoke(null, [null, 123456789]));
+        Assert.IsInstanceOfType<MissingMethodException>(thrown.InnerException, "The rule is false for the changed DLL.");
+
+        var run = await fixture.RunAsync("verify", fixture.NewOut("changed"), "--format", "msbuild", "--assembly", "Invoked=" + changed);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith(fixture.SourcePath + "(12,24)", StringComparison.Ordinal)
+            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("Shop::Call uses System.Func`2::Invoke with parameters or a result that .NET does not have there (IL offset ", StringComparison.Ordinal)), run.ToString());
+    }
+
+    /// <summary>
+    /// The neighbouring case of the refused <c>SequenceEqual</c>: a collection of .NET goes to <c>string.Join</c> and into a parameter for an interface, next to a <c>SequenceEqual</c> that has nothing to do with it. Its type is not
+    /// known, but nothing asks for it.
+    /// </summary>
+    [TestMethod]
+    public async Task CollectionOfAnUnknownTypeNextToSequenceEqualStaysProven()
+    {
+        var fixture = Fixture.Create("Names", """
+            using System; using System.Collections.Generic; using System.Linq;
+            using Selvage;
+
+            public sealed class Row { public int A; }
+
+            public static class Shop
+            {
+                static readonly HashSet<string> Known = new();
+                static readonly HashSet<int> Numbers = new();
+                static bool SameRow(Row? x, Row? y) => x is null ? y is null : y is not null && x.A == y.A;
+                static bool Has(IReadOnlyCollection<int>? x) => x is not null;
+
+                [Verify]
+                public static bool Guarded(Row?[] a, Row?[] b, int n)
+                {
+                    Spec.Requires(a is not null && b is not null && n >= 0);
+                    Spec.Ensures((bool r) => r == Spec.SameValues(a, b));
+                    if (n < 0) throw new ArgumentOutOfRangeException(nameof(n), "Known are " + string.Join(", ", Known));
+                    return Enumerable.SequenceEqual(a, b, EqualityComparer<Row?>.Create(SameRow));
+                }
+
+                [Verify]
+                public static bool Helper(Row?[] a, Row?[] b)
+                {
+                    Spec.Requires(a is not null && b is not null);
+                    Spec.Ensures((bool r) => r == Spec.SameValues(a, b));
+                    return Has(Numbers) && Enumerable.SequenceEqual(a, b, EqualityComparer<Row?>.Create(SameRow));
+                }
+            }
+            """);
+        var run = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(ExitCodes.Fulfilled, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, "2 of 2 required rules proven");
+    }
+
     [TestMethod]
     public async Task ProjectInTheNewestLanguageWithMethodsOfTheSameNameIsProven()
     {
