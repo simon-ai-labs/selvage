@@ -707,7 +707,7 @@ namespace Selvage.Frontend.Emit
                 case IConversionOperation { OperatorMethod: null, Conversion.IsReference: true, Type: { } cast, IsTryCast: var quiet } narrowing:
                     var whole = Evaluate(narrowing.Operand, environment, depth);
                     return ReferenceEquals(whole, Null) || IsA(whole, cast) ? whole : quiet ? Null : throw new Stop();
-                case IConversionOperation conversion:
+                case IConversionOperation { OperatorMethod: null } conversion:
                     // Only what keeps the value; a narrowed or foreign value would lead to the wrong return.
                     var converted = Evaluate(conversion.Operand, environment, depth);
                     var target = Binding.ContractBinder.OptionalValue(conversion.Type);
@@ -720,6 +720,9 @@ namespace Selvage.Frontend.Emit
                     return Binding.ContractBinder.MapNumber(target) is { } into
                         ? converted is long number && into.Contains(number) ? converted : throw new Stop()
                         : converted is bool && Binding.ContractBinder.MapType(target) == Ir.IrType.Bool ? converted : throw new Stop();
+                case IUnaryOperation { OperatorMethod: { } }:
+                    // What an operator of the user does is not followed.
+                    throw new Stop();
                 case IUnaryOperation not when not.OperatorKind == UnaryOperatorKind.Not:
                     return !(bool)Evaluate(not.Operand, environment, depth);
                 case IUnaryOperation minus when minus.OperatorKind == UnaryOperatorKind.Minus:
@@ -729,8 +732,8 @@ namespace Selvage.Frontend.Emit
                     return operand == least ? throw Outside(minus.IsChecked) : -operand;
                 case IConditionalOperation choice when choice.WhenFalse != null:
                     return Evaluate((bool)Evaluate(choice.Condition, environment) ? choice.WhenTrue : choice.WhenFalse, environment, depth);
-                case IBinaryOperation { OperatorMethod.ContainingType.TypeKind: TypeKind.Struct } operators when Binding.ContractBinder.IsStruct(operators.OperatorMethod.ContainingType, method.ContainingAssembly):
-                    // Two structs with the same content are two objects here.
+                case IBinaryOperation { OperatorMethod: { } written } operators when SymbolEqualityComparer.Default.Equals(written.ContainingAssembly, method.ContainingAssembly) && !Binding.ObjectTranslator.AsksForNull(operators):
+                    // Nor is what this one does, and whether two objects are the same does not answer it.
                     throw new Stop();
                 case IBinaryOperation binary:
                     if (binary.OperatorKind == BinaryOperatorKind.ConditionalAnd)

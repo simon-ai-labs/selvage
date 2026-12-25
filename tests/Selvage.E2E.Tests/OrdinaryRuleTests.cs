@@ -98,6 +98,77 @@ public sealed class OrdinaryRuleTests
         Assert.AreEqual(ResultStatus.Proven, results["SetNamed"].Status);
     }
 
+    /// <summary>A user-defined conversion of null can return an object, so a clause with one is refused and never read as null.</summary>
+    [TestMethod]
+    public async Task UserDefinedConversionOfNullIsNotReadAsNull()
+    {
+        const string Correct = """
+            public sealed class Money
+            {
+                public static implicit operator Money(string? s) => new Money();
+            }
+            [Verify]
+            public static Money? F(Money? m)
+            {
+                Spec.Ensures((Money? r) => r == null);
+
+                return null;
+            }
+            """;
+
+        // F returns null, and the right side is a new Money: the DLL evaluates this clause to false.
+        var wrong = Fixture.Create("Converted", Class(Correct.Replace("r == null", "r == (Money)(string?)null", StringComparison.Ordinal)));
+        var refused = await wrong.RunAsync("verify", wrong.NewOut(), "--format", "msbuild");
+        Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+        var (line, text) = (await File.ReadAllLinesAsync(wrong.SourcePath)).Index().Single(l => l.Item.Contains("Spec.Ensures", StringComparison.Ordinal));
+        StringAssert.Contains(refused.All, $"{wrong.SourcePath}({line + 1},{text.IndexOf("(Money)(string?)null", StringComparison.Ordinal) + 1}): error SEL1001");
+
+        var (proven, results) = await VerifyAsync(Correct);
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        Assert.AreEqual(ResultStatus.Proven, results["F"].Status);
+
+        var (refuted, _) = await VerifyAsync(Correct.Replace("return null;", "return m;", StringComparison.Ordinal));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+    }
+
+    /// <summary>The == of a record asks the Equals of the object, and one written by hand can say that an object equals null: such a clause is refused and never read as is null.</summary>
+    [TestMethod]
+    public async Task RecordIsComparedWithNullOnlyWhereTheCompilerWroteEveryEquals()
+    {
+        const string Records = """
+            public record Metal { public int Grams; }
+            public sealed record Gold : Metal { public bool Equals(Gold? o) => true; public override int GetHashCode() => 0; }
+            public record Paper { public virtual bool Equals(Paper? o) => true; public override int GetHashCode() => 0; }
+            public sealed record Note : Paper;
+            public sealed record Coin : Metal;
+
+            """;
+        const string Derived = "[Verify] public static bool Derived(Metal? a) { Spec.Ensures((bool r) => r == (a == null)); return a is null; }\n";
+        const string Based = "[Verify] public static bool Based(Note? a) { Spec.Ensures((bool r) => r == (a == null)); return a is null; }\n";
+        const string Plain = "[Verify] public static bool Plain(Coin? a) { Spec.Ensures((bool r) => r == (a == null)); return a is null; }\n";
+
+        // For new Gold() and new Note() C# says a == null, and the methods return false.
+        var wrong = Fixture.Create("Records", Class(Records + Derived + Based + Plain));
+        var refused = await wrong.RunAsync("verify", wrong.NewOut(), "--format", "msbuild");
+        Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+        var lines = await File.ReadAllLinesAsync(wrong.SourcePath);
+        foreach (var (method, reported) in new[] { ("Derived", true), ("Based", true), ("Plain", false) })
+        {
+            var (line, text) = lines.Index().Single(l => l.Item.Contains($" {method}(", StringComparison.Ordinal));
+            var place = $"{wrong.SourcePath}({line + 1},{text.IndexOf("a == null", StringComparison.Ordinal) + 1}): error SEL1010";
+            Assert.AreEqual(reported, refused.All.Contains(place, StringComparison.Ordinal), method + refused);
+        }
+
+        var correct = Records + (Derived + Based).Replace("a == null", "a is null", StringComparison.Ordinal) + Plain;
+        var (proven, results) = await VerifyAsync(correct);
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        Assert.HasCount(3, results);
+        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Proven), proven.ToString());
+
+        var (refuted, _) = await VerifyAsync(Records + Plain.Replace("return a is null;", "return a is not null;", StringComparison.Ordinal));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+    }
+
     /// <summary>Static members of a struct (ADR-23): with the struct as parameter and result, and getters, which have no input at all.</summary>
     [TestMethod]
     public async Task StaticMembersOfAStructAreProvenAndWrongOnesAreRefuted()
