@@ -14,7 +14,7 @@ For a `switch` over many strings, and for one with a case for `""`, C# first ask
 3. **Two strings are equal if they have the same length and, unless they are empty, the same number.** For every single run the texts that occur can be given numbers so that this is what .NET says; a proof covers all numbers.
 4. **`text[i]` is described for the constant indices 0 to 255.** Behind the end it throws `IndexOutOfRangeException`. The first character comes out of the number. Any other one is known for the literals of the program, and for every other text it is
    a field that can hold every character.
-5. **A clause may use `Length`** of a parameter, a field or the result.
+5. **A clause may use `Length`** of a parameter, a field or the result. Of `null` it makes the clause fail, also where the constant `null` is chosen, as in `(b ? a : null).Length`.
 6. **The library decides the comparisons of a path one by one** before it looks at their combinations, and drops conditions that hold on both sides of a choice. A comparison the path has already asked, also with its sides exchanged, is looked up (`sel_compared`); the
    others are decided by `omega` (`sel_decided`). That changes how a proof is found, not what a rule means.
 7. **What two references have in common is used only where it is needed.** Any two strings that are read may be one object, and then they agree in length and number. For an `Equals` over two strings these are up to fourteen conditions with a choice, and `omega`

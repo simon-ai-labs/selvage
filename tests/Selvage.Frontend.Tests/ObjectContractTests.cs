@@ -287,6 +287,48 @@ public sealed class ObjectContractTests
         Assert.AreEqual(IrKind.Param, rule.Ensures.Kind, "The clause is the question alone.");
     }
 
+    /* A member of an extension block has the Nullable as its receiver, but it is code of the user */
+
+    [TestMethod]
+    [DataRow("a.GetValueOrDefault(5, 6)", "SEL1002", DisplayName = "more arguments than the method of .NET")]
+    [DataRow("a.GetValueOrDefault(5L)", "SEL1002", DisplayName = "argument of another type")]
+    [DataRow("a.GetValueOrDefault(5)", null, DisplayName = "the method of .NET, which C# prefers")]
+    [DataRow("a.GetValueOrDefault()", null, DisplayName = "the method of .NET without an argument")]
+    [DataRow("(a.HasValue ? a.Value : 0)", null, DisplayName = "properties of .NET, which C# prefers")]
+    public void ExtensionMemberIsNotTakenForTheMemberOfNullable(string value, string? id)
+    {
+        var result = ContractBinder.Bind(TestSources.Compile($$"""
+            using Selvage;
+            public static class Ext
+            {
+                extension(int? x)
+                {
+                    public int GetValueOrDefault(int a, int b) => 78;
+                    public int GetValueOrDefault(long d) => 79;
+                    public bool HasValue => false;
+                    public int Value => 80;
+                }
+            }
+            public static class T
+            {
+                [Verify]
+                public static int M(int? a) { Spec.Requires(a != null); Spec.Ensures((int r) => {{value}} == r); return a.Value; }
+            }
+            """));
+
+        if (id is null)
+        {
+            Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
+            CollectionAssert.AreEqual(new[] { "IsNull arg0@old", "Value arg0.value@old Int32" }, result.Rules.Single().Rule.Observed.Select(Show).ToArray());
+            return;
+        }
+
+        Assert.IsEmpty(result.Rules);
+        var diagnostic = result.Diagnostics.Single();
+        Assert.AreEqual(id, diagnostic.Id, diagnostic.ToString());
+        TestSources.AssertAt(diagnostic, value);
+    }
+
     /* A record compared with null: == asks the virtual Equals of the object, which only the compiler may have written */
 
     private static BindingResult Recorded(string records, string condition) => ContractBinder.Bind(TestSources.Compile($$"""
@@ -606,55 +648,168 @@ public sealed class ObjectContractTests
 
     /* Nullable (ADR-20) */
 
-    /// <summary>What a condition about <c>a</c> and <c>b</c> says, for no value, a small and a large one.</summary>
-    [TestMethod]
-    [DataRow("a == b")]
-    [DataRow("a != b")]
-    [DataRow("a < b")]
-    [DataRow("a >= b")]
-    [DataRow("b == a + 1")]
-    [DataRow("a.HasValue && a.Value > 4")]
-    [DataRow("(a ?? 7) == (b ?? 9)")]
-    [DataRow("a.GetValueOrDefault() == b.GetValueOrDefault(3)")]
-    [DataRow("(a > 4 ? a : null) == b")]
-    [DataRow("(a) == null || a == 8")]
-    [DataRow("wide == a")]
-    [DataRow("wide == 5 || wide > b")]
-    [DataRow("a is null && b is not null")]
-    public void ConditionOnNullableMeansWhatCSharpSays(string condition)
+    /// <summary>The conditions with an operator: each comparison with each kind of operand on either side, and each arithmetic one, checked and not.</summary>
+    private static IEnumerable<object[]> Operators()
     {
-        var method = "public static class T { [Selvage.Verify] public static bool M(int? a, int? b, long? wide) { Selvage.Spec.Ensures((bool r) => r == (" + condition + ")); return " + condition + "; } }";
-        var compilation = TestSources.Compile(method);
-        var bound = ContractBinder.Bind(compilation);
+        foreach (var op in new[] { "<", "<=", ">", ">=", "==", "!=" })
+        {
+            yield return [$"a {op} b", false];
+            yield return [$"a {op} d", false];
+            foreach (var operand in new[] { "1 / d", "box.B", "box.N", "checked(b + 1)", "(b ?? 1 / d)" })
+            {
+                yield return [$"a {op} {operand}", true];
+                yield return [$"{operand} {op} a", true];
+            }
+        }
+
+        foreach (var op in new[] { "+", "-", "*", "/", "%" })
+        {
+            foreach (var mode in new[] { "checked", "unchecked" })
+            {
+                var throws = mode == "checked" || op is "/" or "%";
+                yield return [$"{mode}(a {op} b).HasValue", throws];
+                yield return [$"{mode}(a {op} b) == 5", throws];
+                yield return [$"{mode}(a {op} b).GetValueOrDefault(7) > 5", throws];
+                yield return [$"{mode}(a {op} 2) == b", throws && op is not ("/" or "%")];
+                yield return [$"{mode}(a {op} (1 / d)).HasValue", true];
+                yield return [$"{mode}(box.B {op} a) < b", true];
+                yield return [$"{mode}(a {op} b).Value == 5", true];
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a condition about <c>a</c> and <c>b</c> says, for no value, the smallest, small ones and the largest, compared with the compiled condition.
+    /// Where that throws, the contract gives an error, and only there.
+    /// </summary>
+    [TestMethod]
+    [DynamicData(nameof(Operators))]
+    [DataRow("a.HasValue && a.Value > 4", false)]
+    [DataRow("(a ?? 7) == (b ?? 9)", false)]
+    [DataRow("a.GetValueOrDefault() == b.GetValueOrDefault(3)", false)]
+    [DataRow("(a > 4 ? a : null) == b", false)]
+    [DataRow("(a) == null || a == 8", false)]
+    [DataRow("wide == a", false)]
+    [DataRow("wide == 5 || wide > b", false)]
+    [DataRow("a is null && b is not null", false)]
+    [DataRow("a.Value == 5", true)]
+    [DataRow("a.GetValueOrDefault(1 / d) == 5", true, DisplayName = "argument that is not needed")]
+    [DataRow("a.GetValueOrDefault(box.B) == 5", true)]
+    [DataRow("a.GetValueOrDefault(b.Value) == 5", true)]
+    [DataRow("a.GetValueOrDefault(b.GetValueOrDefault(1 / d)) == 5", true)]
+    [DataRow("box.N.GetValueOrDefault(d) == 5", true)]
+    [DataRow("a.GetValueOrDefault(d / 2) == 5", false, DisplayName = "divisor that fits every dividend")]
+    [DataRow("a.GetValueOrDefault(d / -1) == 5", true, DisplayName = "divisor that does not")]
+    [DataRow("(a ?? 1 / d) == 5", true, DisplayName = "right side of ??, which C# evaluates only without a value")]
+    [DataRow("(a ?? box.B) == 5", true)]
+    [DataRow("a.HasValue || (b ?? 1 / d) == 5", true)]
+    [DataRow("((int?)(1 / d)).HasValue", true)]
+    [DataRow("((int?)(1 / d) ?? 5) == a", true)]
+    [DataRow("((long?)(a + 1 / d)).HasValue", true)]
+    [DataRow("wide > a + 1 / d", true)]
+    [DataRow("(d > 0 ? a : 1 / d) == b", true)]
+    [DataRow("(d > 0 ? a : (int?)5).HasValue", false)]
+    [DataRow("(a + b + 1 / d).HasValue", true)]
+    [DataRow("(a + (b + 1 / d)).HasValue", true)]
+    [DataRow("(1 / d == 1 ? true : (bool?)null) == (a == b)", true)]
+    [DataRow("(d > 0 ? a : null).Value == 5", true, DisplayName = "value of the constant null")]
+    [DataRow("((int?)null).Value == 0", true)]
+    [DataRow("(d > 0 ? a : (int?)null).GetValueOrDefault() == 5", false)]
+    [DataRow("(d > 0 ? a == b : (bool?)null).Value", true)]
+    [DataRow("(a + null).Value == a", true)]
+    public void ConditionOnNullableMeansWhatCSharpSays(string condition, bool throws)
+    {
+        const string Box = "public sealed class Box { public int B; public int? N; } ";
+        const string Parameters = "(int? a, int? b, long? wide, int d, ";
+        var bound = ContractBinder.Bind(TestSources.Compile(Box + "public static class T { [Selvage.Verify] public static bool M" + Parameters + "Box box) { Selvage.Spec.Ensures((bool r) => r == (" + condition + ")); return true; } }"));
         Assert.IsEmpty(bound.Diagnostics, TestSources.Show(bound.Diagnostics));
         var rule = bound.Rules.Single().Rule;
-        var ends = new int?[] { null, 0, 4, 5, 8, 9 };
-        var evaluated = OnTheRuntime(condition);
+        Assert.IsEmpty(IrTypeChecker.Check(rule));
+
+        using var image = new MemoryStream();
+        Assert.IsTrue(TestSources.Compile(Box + "public static class E { public static bool M" + Parameters + "object held) { var box = (Box)held; return " + condition + "; } }").Emit(image).Success);
+        var assembly = System.Reflection.Assembly.Load(image.ToArray());
+        var evaluated = assembly.GetType("E")!.GetMethod("M")!.CreateDelegate<Func<int?, int?, long?, int, object?, bool>>();
+        object? NewBox(int value, int? optional)
+        {
+            var made = Activator.CreateInstance(assembly.GetType("Box")!)!;
+            made.GetType().GetField("B")!.SetValue(made, value);
+            made.GetType().GetField("N")!.SetValue(made, optional);
+            return made;
+        }
+
+        static object? Held(string type, IrType content, long? value) => value is { } v ? new IrObject(0, type) { Fields = { [new IrField(type, "value")] = IrValue.Of(content, v) } } : null;
+        static object? Int(int? value) => Held("System.Nullable`1<System.Int32>", IrType.Int32, value);
+        static object BoxOf(int value, int? optional) => new IrObject(1, "Box") { Fields = { [new IrField("Box", "B")] = IrValue.Of(value), [new IrField("Box", "N")] = Int(optional) } };
+        var boxes = new[] { (Real: null, Model: null), (Real: NewBox(0, null), Model: BoxOf(0, null)), (Real: NewBox(int.MaxValue, 5), Model: (object?)BoxOf(int.MaxValue, 5)) };
+        var ends = new int?[] { null, int.MinValue, -1, 0, 4, 5, 8, int.MaxValue };
+        var thrown = false;
         foreach (var a in ends)
         {
             foreach (var b in ends)
             {
                 foreach (var wide in new long?[] { null, 5, 8 })
                 {
-                    object? Held(string type, long? value) => value is { } v ? new IrObject(0, type) { Fields = { [new IrField(type, "value")] = IrValue.Of(IrType.Int64, v) } } : null;
-                    var arguments = new List<object?> { Held("System.Nullable`1<System.Int32>", a), Held("System.Nullable`1<System.Int32>", b), Held("System.Nullable`1<System.Int64>", wide) };
-                    var expected = evaluated(a, b, wide);
-                    var result = IrValue.Of(expected);
-                    Assert.IsTrue(IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned(arguments, arguments, result).Read(rule), result).IsTrue, $"{condition} with a = {a}, b = {b}, wide = {wide}");
-                    var other = IrValue.Of(!expected);
-                    Assert.IsFalse(IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned(arguments, arguments, other).Read(rule), other).IsTrue);
+                    foreach (var d in new[] { int.MinValue, 0, 1 })
+                    {
+                        foreach (var box in boxes)
+                        {
+                            var arguments = new List<object?> { Int(a), Int(b), Held("System.Nullable`1<System.Int64>", IrType.Int64, wide), IrValue.Of(d), box.Model };
+                            var expected = Answer(() => evaluated(a, b, wide, d, box.Real));
+                            thrown |= expected is null;
+                            foreach (var returned in new[] { false, true })
+                            {
+                                var result = IrValue.Of(returned);
+                                Assert.AreEqual(expected is { } answer ? IrValue.Of(returned == answer) : IrValue.Overflow, IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned(arguments, arguments, result).Read(rule), result),
+                                    $"{condition} with a = {a}, b = {b}, wide = {wide}, d = {d}, box = {(box.Model is null ? "null" : box.Real!.GetType().GetField("B")!.GetValue(box.Real))}");
+                            }
+                        }
+                    }
                 }
             }
         }
+
+        Assert.AreEqual(throws, thrown, "Whether some input makes C# throw.");
     }
 
-    /// <summary>The condition as the compiler and the runtime understand it.</summary>
-    private static Func<int?, int?, long?, bool> OnTheRuntime(string condition)
+    /// <summary>What the compiled condition returns, or null where it throws.</summary>
+    private static bool? Answer(Func<bool> condition)
     {
-        using var image = new MemoryStream();
-        var emitted = TestSources.Compile("public static class E { public static bool M(int? a, int? b, long? wide) => " + condition + "; }").Emit(image);
-        Assert.IsTrue(emitted.Success);
-        return System.Reflection.Assembly.Load(image.ToArray()).GetType("E")!.GetMethod("M")!.CreateDelegate<Func<int?, int?, long?, bool>>();
+        try
+        {
+            return condition();
+        }
+        catch (Exception e) when (e is DivideByZeroException or OverflowException or NullReferenceException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Where every operand has a value, or C# evaluates it only if it is needed, the contract asks for nothing in addition, so its digest stays the one of 1.1.0.</summary>
+    [TestMethod]
+    [DataRow("a.GetValueOrDefault(7) == r", "Eq(Cond(IsNull arg1@old, 7, Value arg1.value@old Int32), r)", DisplayName = "constant")]
+    [DataRow("a.GetValueOrDefault(d) == r", "Eq(Cond(IsNull arg1@old, Value arg2@old Int32, Value arg1.value@old Int32), r)", DisplayName = "parameter")]
+    [DataRow("a.GetValueOrDefault(_small) == r", "Eq(Cond(IsNull arg1@old, Value arg0._small Int32, Value arg1.value@old Int32), r)", DisplayName = "field of this")]
+    [DataRow("a.GetValueOrDefault(p.X) == r", "Eq(Cond(IsNull arg1@old, Value arg3.X Int32, Value arg1.value@old Int32), r)", DisplayName = "field of a struct")]
+    [DataRow("a.GetValueOrDefault(d % 3) == r", "Eq(Cond(IsNull arg1@old, Rem(Value arg2@old Int32, 3), Value arg1.value@old Int32), r)", DisplayName = "divisor that fits every dividend")]
+    [DataRow("(a ?? 1 / d) == r", "Eq(Cond(IsNull arg1@old, Div(1, Value arg2@old Int32), Value arg1.value@old Int32), r)", DisplayName = "right side of ??")]
+    [DataRow("a < d", "Cond(IsNull arg1@old, false, Cond(false, false, Lt(Value arg1.value@old Int32, Value arg2@old Int32)))", DisplayName = "order")]
+    [DataRow("(a + d).HasValue", "Not(Or(IsNull arg1@old, false))", DisplayName = "sum that wraps around")]
+    [DataRow("(d > 0 ? a : null) == r", "Cond(Cond(Gt(Value arg2@old Int32, 0), IsNull arg1@old, true), false, Cond(false, false, Eq(Cond(Gt(Value arg2@old Int32, 0), Value arg1.value@old Int32, 0), r)))", DisplayName = "constant null whose value is not read")]
+    [DataRow("a.GetValueOrDefault(other._small) == r", "Eq(Cond(And(Eq(Value arg4._small Int32, Value arg4._small Int32), IsNull arg1@old), Value arg4._small Int32, Value arg1.value@old Int32), r)", DisplayName = "neighbouring case: field of an object that can be null")]
+    [DataRow("a.GetValueOrDefault(d % 0x7fffffff / -1) == r", "Eq(Cond(And(Eq(Div(Rem(Value arg2@old Int32, 2147483647), -1), Div(Rem(Value arg2@old Int32, 2147483647), -1)), IsNull arg1@old), Div(Rem(Value arg2@old Int32, 2147483647), -1), Value arg1.value@old Int32), r)", DisplayName = "neighbouring case: divisor -1")]
+    public void OnlyAnOperandThatCanFailIsAskedForInAddition(string condition, string expected)
+    {
+        var rule = Bound("Spec.Ensures((int r) => " + condition + ");", "public int M(int? a, int d, Point p, Account other)", "return 0;").Rule;
+        string Text(IrExpr e) => e.Kind switch
+        {
+            IrKind.Const => e.Value!,
+            IrKind.Param => Show(rule.Observed[e.Index]),
+            IrKind.Result => "r",
+            _ => (e.Op == IrOp.None ? e.Kind.ToString() : e.Op.ToString()) + "(" + string.Join(", ", e.Children.Select(Text)) + ")",
+        };
+
+        Assert.AreEqual(expected, Text(rule.Ensures));
     }
 
     [TestMethod]
@@ -692,6 +847,10 @@ public sealed class ObjectContractTests
     [DataRow("(a ?? \"x\") == b")]
     [DataRow("(a ?? b) == null")]
     [DataRow("(b == null ? a : \"\") == a")]
+    [DataRow("a.Length == 1", DisplayName = "length of a text that can be null")]
+    [DataRow("(b == null ? a : null).Length == 1", DisplayName = "length of the constant null")]
+    [DataRow("(a ?? null).Length == 0")]
+    [DataRow("(a == null ? b : a).Length == 0", DisplayName = "neighbouring case: null in the condition alone")]
     public void ConditionOnStringsMeansWhatCSharpSays(string condition)
     {
         var rule = StringRule(condition);
@@ -704,11 +863,11 @@ public sealed class ObjectContractTests
             {
                 static object? Held(string? text) => text is null ? null : new IrObject(0, "System.String") { Fields = { [IrText.Field] = IrValue.Of(IrType.Int64, IrText.Number(text)), [IrText.Length] = IrValue.Of(IrType.Int32, text.Length) } };
                 var arguments = new List<object?> { Held(a), Held(b) };
-                var expected = evaluated(a, b);
-                foreach (var returned in new[] { expected, !expected })
+                var expected = Answer(() => evaluated(a, b));
+                foreach (var returned in new[] { false, true })
                 {
                     var result = IrValue.Of(returned);
-                    Assert.AreEqual(returned == expected, IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned(arguments, arguments, result).Read(rule), result).IsTrue, $"{condition} with a = {a ?? "null"}, b = {b ?? "null"}");
+                    Assert.AreEqual(expected is { } answer ? IrValue.Of(returned == answer) : IrValue.Overflow, IrEvaluator.Evaluate(rule.Ensures, IrCall.Returned(arguments, arguments, result).Read(rule), result), $"{condition} with a = {a ?? "null"}, b = {b ?? "null"}");
                 }
             }
         }

@@ -169,6 +169,67 @@ public sealed class OrdinaryRuleTests
         Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
     }
 
+    /// <summary>
+    /// C# evaluates an argument and both sides of an operator before it asks whether a Nullable has a value (issue 135), and reads nothing from null. Each method does what its
+    /// clause says, but for one input C# has no answer to the clause: the rule is false until the precondition excludes it.
+    /// </summary>
+    [TestMethod]
+    public async Task OperandThatCSharpEvaluatesCountsAlsoWhereItIsNotNeeded()
+    {
+        static string Rules(string divisor, string box, string sum, string chosen) => $$"""
+            public sealed class Box { public int B; }
+            [Verify] public static int Argument(int? a, int d) { Spec.Requires(a.HasValue{{divisor}}); Spec.Ensures((int r) => a.GetValueOrDefault(1 / d) == r); return a!.Value; }
+            [Verify] public static int Field(int? a, Box? b) { Spec.Requires(a != null{{box}}); Spec.Ensures((int r) => a.GetValueOrDefault(b!.B) == r); return a!.Value; }
+            [Verify] public static bool Equal(int? a, int d) { Spec.Requires(a == null{{divisor}}); Spec.Ensures((bool r) => (a == 1 / d) == r); return false; }
+            [Verify] public static bool Less(int? a, int d) { Spec.Requires(a == null{{divisor}}); Spec.Ensures((bool r) => (a < 1 / d) == r); return false; }
+            [Verify] public static bool LessField(int? a, Box? b) { Spec.Requires(a == null{{box}}); Spec.Ensures((bool r) => (a < b!.B) == r); return false; }
+            [Verify] public static bool Sum(int? a, int d) { Spec.Requires(true{{divisor}}); Spec.Ensures((bool r) => (a + 1 / d).HasValue == r); return a.HasValue; }
+            [Verify] public static bool CheckedSum(int? a) { Spec.Requires(true{{sum}}); Spec.Ensures((bool r) => checked(a + 1).HasValue == r); return a.HasValue; }
+            [Verify] public static int NoValue(int? a, bool c) { Spec.Requires(a != null{{chosen}}); Spec.Ensures((int r) => (c ? a : null)!.Value == r); return c ? a!.Value : 0; }
+            [Verify] public static int NoText(string? a, bool c) { Spec.Requires(a != null{{chosen}}); Spec.Ensures((int r) => (c ? a : null)!.Length == r); return c ? a!.Length : 0; }
+            """;
+
+        var (refuted, wrong) = await VerifyAsync(Rules("", "", "", ""));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        Assert.HasCount(9, wrong);
+        Assert.IsTrue(wrong.Values.All(r => r.Status == ResultStatus.Refuted), refuted.ToString());
+        foreach (var (method, input) in new[]
+        {
+            ("Argument", "a = 0, d = 0"), ("Field", "a = 0, b = null"), ("Equal", "a = null, d = 0"), ("Less", "a = null, d = 0"), ("LessField", "a = null, b = null"),
+            ("CheckedSum", "a = 2147483647"),
+        })
+        {
+            StringAssert.Contains(refuted.All, $"error SEL2001: Method {method} is refuted. Input ({input})");
+        }
+
+        var (proven, results) = await VerifyAsync(Rules(" && d != 0", " && b != null", " && (a == null || a < int.MaxValue)", " && c"));
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        Assert.HasCount(9, results);
+        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Proven), proven.ToString());
+    }
+
+    /// <summary>A member of an extension block can be called like the one of Nullable and does something else: the clause is refused where it calls it.</summary>
+    [TestMethod]
+    public async Task ExtensionMemberNamedLikeOneOfNullableIsACall()
+    {
+        const string Extension = "\npublic static class Ext { extension(int? x) { public int GetValueOrDefault(int a, int b) => 78; public int GetValueOrDefault(long d) => 79; } }\n";
+        const string Rule = "[Verify] public static int F(int? a) { Spec.Requires(a != null); Spec.Ensures((int r) => a.GetValueOrDefault(5) == r); return a!.Value; }";
+
+        // For a = 3 the method returns 3, and the clauses compare it with 78 and 79.
+        foreach (var call in new[] { "a.GetValueOrDefault(5, 6)", "a.GetValueOrDefault(5L)" })
+        {
+            var wrong = Fixture.Create("Extended", Class(Rule.Replace("a.GetValueOrDefault(5)", call, StringComparison.Ordinal)) + Extension);
+            var refused = await wrong.RunAsync("verify", wrong.NewOut(), "--format", "msbuild");
+            Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+            var (line, text) = (await File.ReadAllLinesAsync(wrong.SourcePath)).Index().Single(l => l.Item.Contains("Spec.Ensures", StringComparison.Ordinal));
+            StringAssert.Contains(refused.All, $"{wrong.SourcePath}({line + 1},{text.IndexOf(call, StringComparison.Ordinal) + 1}): error SEL1002");
+        }
+
+        var correct = Fixture.Create("Extended", Class(Rule) + Extension);
+        var proven = await correct.RunAsync("verify", correct.NewOut(), "--format", "msbuild");
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+    }
+
     /// <summary>Static members of a struct (ADR-23): with the struct as parameter and result, and getters, which have no input at all.</summary>
     [TestMethod]
     public async Task StaticMembersOfAStructAreProvenAndWrongOnesAreRefuted()
