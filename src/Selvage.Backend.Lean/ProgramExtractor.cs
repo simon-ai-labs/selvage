@@ -188,6 +188,39 @@ public static partial class ProgramExtractor
                 [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)]) { Texts = literals, Caught = caught, Entries = entries }, tokens);
         }
 
+        /* Tokens of a body */
+
+        /// <summary>
+        /// What a token names that stands in a body: a type, a member, or nothing. Any four bytes can stand there. The model has numbers of its own for what no assembly
+        /// names (<see cref="SyntheticTokens"/>), and one token must not stand for two things.
+        /// </summary>
+        private EntityHandle Entity(int token)
+            => token >> 24 is 0x01 or 0x02 or 0x04 or 0x06 or 0x0A or 0x1B or 0x2B && (token & 0xFFFFFF) is > 0 and var row && row <= md.GetTableRowCount((TableIndex)(token >> 24)) ? MetadataTokens.EntityHandle(token) : default;
+
+        /// <summary>What the instruction names. The runtime does not run one that names nothing.</summary>
+        private EntityHandle Handle(ProgramInstruction i, string from) => Entity((int)i.Operand) is { IsNil: false } handle ? handle
+            : throw new Refused($"{from} uses the token {ProgramText.Token((int)i.Operand)} (IL offset {i.Offset}), which names nothing in the assembly; that is not valid code.");
+
+        /// <summary>The type the instruction names.</summary>
+        private EntityHandle Type(ProgramInstruction i, string from) => Handle(i, from) is { Kind: HandleKind.TypeDefinition or HandleKind.TypeReference or HandleKind.TypeSpecification } type ? type
+            : throw new Refused($"{from} uses the token {ProgramText.Token((int)i.Operand)} (IL offset {i.Offset}), which names no type; that is not valid code.");
+
+        /// <summary>
+        /// Whether the token names a string. The first byte of the heap is not one, and neither is a place inside another string where the length is even: every
+        /// entry has one byte behind its characters (ECMA-335 II.24.2.4), also an empty one. The runtime throws there.
+        /// </summary>
+        private bool IsText(int token)
+        {
+            var (at, size) = (token & 0xFFFFFF, md.GetHeapSize(HeapIndex.UserString));
+            if (token >> 24 != (int)HandleKind.UserString || at >= size)
+            {
+                return false;
+            }
+
+            var entry = pe.GetMetadata().GetReader(md.GetHeapMetadataOffset(HeapIndex.UserString) + at, size - at);
+            return entry.TryReadCompressedInteger(out var length) && length % 2 == 1 && length <= entry.RemainingBytes;
+        }
+
         /* Strings (ADR-21) */
 
         private bool TakesText(int entry)
@@ -203,8 +236,13 @@ public static partial class ProgramExtractor
             return literals.TryAdd(number, text) || literals[number] == text ? number : throw new Refused("Two strings of the program have the same number in the model; it cannot tell them apart.");
         }
 
-        private void Literal(int token)
+        private void Literal(int token, string from)
         {
+            if (!IsText(token))
+            {
+                throw new Refused($"{from} loads a string with the token {ProgramText.Token(token)}, which names no string; that is not valid code.");
+            }
+
             if (texts is not null)
             {
                 Class(ProgramStrings.Class);
@@ -246,6 +284,11 @@ public static partial class ProgramExtractor
 
             var body = CilExtractor.RawBody(pe.GetSectionData(definition.RelativeVirtualAddress).GetReader()) ?? throw new Refused($"The body of {name} does not fit into its section.");
             var localsToken = ProgramDecoder.LocalsToken(body);
+            if (localsToken != 0 && localsToken >> 24 != (int)HandleKind.StandaloneSignature)
+            {
+                throw new Refused($"The header of {name} names its local variables with the token {ProgramText.Token(localsToken)}, which names no signature; that is not valid code.");
+            }
+
             ImmutableArray<ProgramKind> locals = localsToken == 0 ? [] : md.GetStandaloneSignature((StandaloneSignatureHandle)MetadataTokens.EntityHandle(localsToken)).DecodeLocalSignature(kinds, []);
             var (code, reason) = ProgramDecoder.Decode(body, locals.Length > 0);
             if (code is null)
@@ -299,7 +342,7 @@ public static partial class ProgramExtractor
                         Field((int)i.Operand, name);
                         break;
                     case ProgramOp.Ldstr:
-                        Literal((int)i.Operand);
+                        Literal((int)i.Operand, name);
                         break;
                     case ProgramOp.Ldsfld or ProgramOp.Stsfld:
                         Static((int)i.Operand, name);
@@ -310,12 +353,8 @@ public static partial class ProgramExtractor
                     case ProgramOp.Isinst or ProgramOp.Castclass:
                         Tested((int)i.Operand, definition.GetDeclaringType(), name, i.Offset);
                         break;
-                    case ProgramOp.Initobj when kinds.IsStruct((int)i.Operand):
-                        Tested((int)i.Operand, definition.GetDeclaringType(), name, i.Offset);
-                        methods[ProgramStruct.Zero((int)i.Operand)] = ProgramStruct.ZeroMethod((int)i.Operand, classes[(int)i.Operand].Name);
-                        break;
-                    case ProgramOp.Initobj when kinds.IsBigInteger(MetadataTokens.EntityHandle((int)i.Operand)):
-                        externals[(int)i.Operand] = ProgramBigInteger.Empty((int)i.Operand);
+                    case ProgramOp.Initobj:
+                        Cleared(i, definition.GetDeclaringType(), name);
                         break;
                 }
             }
@@ -359,7 +398,7 @@ public static partial class ProgramExtractor
         /// <summary>The class an object is tested for or cast to. An object knows its classes of this assembly, no interfaces and no type arguments.</summary>
         private void Tested(int token, TypeDefinitionHandle from, string name, int offset)
         {
-            if (MetadataTokens.EntityHandle(token) is not { Kind: HandleKind.TypeDefinition } handle)
+            if (Entity(token) is not { Kind: HandleKind.TypeDefinition } handle)
             {
                 throw new Refused($"{name} asks for a type that is no ordinary class of the assembly (IL offset {offset}); that is outside the profile.");
             }
@@ -371,6 +410,21 @@ public static partial class ProgramExtractor
             }
 
             Class(token);
+        }
+
+        /// <summary>What <c>initobj</c> puts into a struct of the assembly or a <c>BigInteger</c>. Any other type it names counts as a <c>Nullable</c> (<see cref="ProgramAddresses"/>).</summary>
+        private void Cleared(ProgramInstruction i, TypeDefinitionHandle from, string name)
+        {
+            var (type, token) = (Type(i, name), (int)i.Operand);
+            if (kinds.IsStruct(token))
+            {
+                Tested(token, from, name, i.Offset);
+                methods[ProgramStruct.Zero(token)] = ProgramStruct.ZeroMethod(token, classes[token].Name);
+            }
+            else if (kinds.IsBigInteger(type))
+            {
+                externals[token] = ProgramBigInteger.Empty(token);
+            }
         }
 
         /* Arrays (ADR-29) */
@@ -386,8 +440,7 @@ public static partial class ProgramExtractor
                 throw new Refused($"{name} creates an array whose length is no constant from 0 to {ProgramArrays.MaxLength.ToString(CultureInfo.InvariantCulture)} (IL offset {i.Offset}); that is outside the profile.");
             }
 
-            var token = (int)i.Operand;
-            var type = MetadataTokens.EntityHandle(token);
+            var (type, token) = (Type(i, name), (int)i.Operand);
             var entry = kinds.Named(type).ToEntry();
             if (entry == ProgramKind.Of(ProgramStrings.Class) && texts is null)
             {
@@ -856,7 +909,7 @@ public static partial class ProgramExtractor
                 return;
             }
 
-            var handle = MetadataTokens.EntityHandle((int)i.Operand);
+            var handle = Handle(i, name);
             foreach (var argument in Arguments(handle))
             {
                 if (!IsVisible(argument, from))
@@ -1234,15 +1287,15 @@ public static partial class ProgramExtractor
         /// </summary>
         private void Static(int token, string from)
         {
+            // First: under another token can stand a method of the program or a call of Array.Empty.
+            if (Entity(token) is not { Kind: HandleKind.FieldDefinition } handle)
+            {
+                throw new Refused($"{from} uses a static field of a generic type or of another assembly; that is outside the profile.");
+            }
+
             if (statics.ContainsKey(token) || methods.ContainsKey(token))
             {
                 return;
-            }
-
-            var handle = MetadataTokens.EntityHandle(token);
-            if (handle.Kind != HandleKind.FieldDefinition)
-            {
-                throw new Refused($"{from} uses a static field of a generic type or of another assembly; that is outside the profile.");
             }
 
             var field = md.GetFieldDefinition((FieldDefinitionHandle)handle);
@@ -1305,7 +1358,7 @@ public static partial class ProgramExtractor
             // A delegate the method makes but never uses is stored without a copy.
             var create = at > 0 && code[at - 1].Op == ILOpCode.Dup ? at - 2 : at - 1;
             if (create < 2 || code[create].Op != ILOpCode.Newobj || !IsDelegateConstructor(code[create].Operand)
-                || code[create - 1].Op != ILOpCode.Ldftn || MetadataTokens.EntityHandle(code[create - 1].Operand).Kind != HandleKind.MethodDefinition)
+                || code[create - 1].Op != ILOpCode.Ldftn || Entity(code[create - 1].Operand).Kind != HandleKind.MethodDefinition)
             {
                 return null;
             }
@@ -1317,7 +1370,7 @@ public static partial class ProgramExtractor
 
         private bool IsDelegateConstructor(int token)
         {
-            var handle = MetadataTokens.EntityHandle(token);
+            var handle = Entity(token);
             return handle.Kind switch
             {
                 HandleKind.MethodDefinition => kinds.IsDelegate(md.GetMethodDefinition((MethodDefinitionHandle)handle).GetDeclaringType()),
@@ -1330,10 +1383,10 @@ public static partial class ProgramExtractor
         private int? Instance(MethodDefinitionHandle initializer, TypeDefinitionHandle owner)
         {
             if (Body(initializer) is not [{ Op: ILOpCode.Newobj } create, { Op: ILOpCode.Stsfld } store, { Op: ILOpCode.Ret }]
-                || MetadataTokens.EntityHandle(create.Operand) is not { Kind: HandleKind.MethodDefinition } constructor
+                || Entity(create.Operand) is not { Kind: HandleKind.MethodDefinition } constructor
                 || md.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType() != owner
                 || Body((MethodDefinitionHandle)constructor) is not [{ Op: ILOpCode.Ldarg_0 }, { Op: ILOpCode.Call } call, { Op: ILOpCode.Ret }]
-                || MetadataTokens.EntityHandle(call.Operand) is not { Kind: HandleKind.MemberReference } parent
+                || Entity(call.Operand) is not { Kind: HandleKind.MemberReference } parent
                 || !IsObjectConstructor((MemberReferenceHandle)parent))
             {
                 return null;

@@ -27,7 +27,8 @@ The compiled form is simpler than the C# suggests. Measured on a Release build f
 1. **Program instead of method.** The proof file contains the bytes of the method and of every
    method it can call in the same assembly, and a table that resolves the tokens it uses: called
    method, field with type and flags, type with its base. The obligation names this table; reading
-   it out of the metadata becomes part of the trust base.
+   it out of the metadata becomes part of the trust base. Before a token gets a line in it, the extractor asks
+   whether the metadata has what it names, and whether that is what the instruction needs.
 2. **Heap.** The model gets references (`null` or an address) and a heap of objects with typed
    fields. `ldfld`, `stfld`, `newobj` and calls work on it; a null reference ends in `threw`.
 3. **Object parameters are arbitrary.** The theorem quantifies over `null`, over every value of the

@@ -118,6 +118,12 @@ the examples, because it covers no objects. **In no published version yet:** a m
 what it needs, the unit tests (1654 of 1654 in `Selvage.Tests`, 1037 of 1037 in `Selvage.Frontend.Tests`), and the end-to-end tests with such a DLL, and a random comparison of 10085 accepted calls with the runtime without a wrong target. The other end-to-end tests, the acceptance of the samples and
 the coverage were left to the CI.
 
+**`1.1.0` can prove a false rule if an instruction names something of another kind ([issue 227](https://github.com/simon-ai-labs/selvage/issues/227), 2026-12-25).** Only a DLL that another compiler or an IL rewriter wrote can have this; the C# compiler does not write it. The extractor did
+not ask what a token in the code names. A `ldstr` with the token of a method put a text in the place of that method; `ldsfld` and `initobj` with the token of a method were read as valid. `1.1.0` was run with the package from nuget.org and proves the example with `ldstr`; `1.0.1` refuses
+it, because it does not describe strings, and `1.0.0` was not run. The other two were run with the code of `main` only. A token of a table that does not exist ended the whole run. **In no published version yet:** such a method ends in `SEL1101`, and the other rules get their results
+([ADR-05](adr/ADR-05-objects-enums-lambdas.md)). The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1687 of 1687 in `Selvage.Tests`, 1037 of 1037 in
+`Selvage.Frontend.Tests`), and the end-to-end tests with such a DLL. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 

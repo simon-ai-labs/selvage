@@ -63,8 +63,9 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
   A type of .NET is recognised by the name, the version and the key of the assembly the DLL refers to (A13).
-  Two things only the extractor checks, because the tables do not say them: that a method has access to the members it uses, and that `newobj` names
-  a constructor of a class that is not abstract.
+  Three things only the extractor checks, because the tables do not say them: that a method has access to the members it uses, that `newobj` names
+  a constructor of a class that is not abstract, and that the token of an instruction names what the instruction needs: an entry of the heap of strings, a type, a method or a field.
+  Any four bytes can stand there, and the tables also hold tokens of the model itself ([ADR-29](adr/ADR-29-new-arrays.md), decision 9).
 - **Structural comparison depends on field discovery.** For [`Spec.SameValues`](structural-comparison.md),
   the binder enumerates stored fields using Roslyn. The contract digest includes each structural type
   and its complete projected layout. Before generating or reusing a proof, the CLI independently

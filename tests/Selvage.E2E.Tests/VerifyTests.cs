@@ -728,6 +728,100 @@ public sealed class VerifyTests
         StringAssert.Contains(probed.All, "InvalidProgramException");
     }
 
+    /// <summary>
+    /// The operands of three instructions are changed in the DLL. The literal on the path that the precondition of <c>Check</c> excludes gets the token of the method <c>Name</c>:
+    /// that one was replaced in the model, and <c>Check</c> was proven although it returns false for 123456789. The other two tokens name nothing, and the run ended at them without a result
+    /// for any rule. Without a program the search does not make objects, so nothing hides the refusal of the first two methods; the third one it runs.
+    /// </summary>
+    [TestMethod]
+    public async Task TokensThatNameSomethingElseAreRefusedAndTheOtherRulesGetTheirResults()
+    {
+        var fixture = Fixture.Create("Tokens", """
+            using System;
+            using Selvage;
+
+            public static class Shop
+            {
+                public static string Empty() => "";
+                public static string Free() => "free";
+                public static string Name() => "paid";
+                public static int Two(int a) => a > 3 ? 2 : 2;
+
+                [Verify]
+                public static bool Check(Box? b, int x)
+                {
+                    Spec.Requires(x >= 0);
+                    Spec.Ensures((bool r) => r);
+
+                    if (x < 0) throw new ArgumentException("MARK");
+                    return x * 7 != 864197523 || Name() == "free";
+                }
+
+                [Verify]
+                public static int Read(Box b)
+                {
+                    Spec.Requires(b != null);
+                    Spec.Ensures((int r) => r == b.A);
+
+                    return b.A;
+                }
+
+                [Verify]
+                public static int Call(int x)
+                {
+                    Spec.Ensures((int r) => r == 2);
+
+                    return Two(x);
+                }
+
+                [Verify]
+                public static int Same(int x)
+                {
+                    Spec.Ensures((int r) => r == x);
+
+                    return x;
+                }
+            }
+
+            public sealed class Box { public int A; }
+            """);
+        string[] Statuses(string outDir) => E2E.ReadResult(outDir).Results.Select(r => $"{r.Title} {r.Status}").ToArray();
+        var (compiledOut, changedOut) = (fixture.NewOut("compiled"), fixture.NewOut("changed"));
+        var compiled = await fixture.RunAsync("verify", compiledOut);
+        CollectionAssert.AreEquivalent(new[] { "Check Unknown", "Read Proven", "Call Proven", "Same Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        void Replace(int token, int at, params byte[] il)
+        {
+            var found = image.AsSpan().IndexOf(il);
+            Assert.IsGreaterThan(0, found, "The compiler wrote the expected code.");
+            BitConverter.GetBytes(token).CopyTo(image, found + at);
+        }
+
+        Replace(0x06000003, 5, 0x03, 0x16, 0x2F, 0x0B, 0x72); // ldarg.1; ldc.i4.0; bge.s; ldstr
+        Replace(0x7A000004, 2, 0x02, 0x7B, 0x01, 0x00, 0x00, 0x04, 0x2A); // ldarg.0; ldfld Box::A; ret
+        Replace(0x7A000004, 2, 0x02, 0x28, 0x04, 0x00, 0x00, 0x06, 0x2A); // ldarg.0; call Two; ret
+        var changed = Path.Combine(E2E.NewDirectory("tokens"), "Tokens.dll");
+        File.WriteAllBytes(changed, image);
+
+        var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "Tokens=" + changed);
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Check Unsupported", "Read Unsupported", "Call Refuted", "Same Proven" }, Statuses(changedOut), run.ToString());
+        var lines = run.Out.Split('\n').Where(l => l.Contains("SEL1101", StringComparison.Ordinal)).ToList();
+        Assert.HasCount(2, lines);
+        foreach (var (place, reason) in new[]
+        {
+            ("(12,24)", "Shop::Check loads a string with the token 0x06000003, which names no string; that is not valid code."),
+            ("(22,23)", "Shop::Read uses the token 0x7A000004 (IL offset 1), which names nothing in the assembly; that is not valid code."),
+        })
+        {
+            Assert.IsTrue(lines.Exists(l => l.StartsWith(fixture.SourcePath + place, StringComparison.Ordinal) && l.Contains(reason, StringComparison.Ordinal)), place + " " + run);
+        }
+
+        StringAssert.Contains(DiagnosticLine(run, "SEL2001"), "BadImageFormatException");
+    }
+
     [TestMethod]
     public async Task ProjectInTheNewestLanguageWithMethodsOfTheSameNameIsProven()
     {

@@ -16,7 +16,7 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
    - A method called from it could read the constant while it is still 0.
    - The runtime chooses the moment of the run, because the type is `beforefieldinit`. That is not observable only if nothing in it has an effect outside of the new objects.
 2. **Harmless is a list, and everything else is refused.** The body runs in a straight line, without jumps, protected regions and local variables, and stores to static fields of its own type only:
-   - constants, `null`, strings, and fields of the type that an earlier initializer has set;
+   - constants, `null`, strings whose token names an entry of the heap of strings, and fields of the type that an earlier initializer has set;
    - `new` of a class of the assembly whose constructors, up to `Object::.ctor`, only put parameters and constants into fields of the new object. The class and its base classes have no
      static constructor or are `beforefieldinit`; such a one does not run, because nothing on this list reads a static field of theirs. None of them has a finalizer;
    - `new()` without arguments of `object`, `System.Threading.Lock`, `List<T>`, `Dictionary<K,V>` and `HashSet<T>`, the last two for `string` also with `StringComparer.Ordinal`;

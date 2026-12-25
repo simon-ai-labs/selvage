@@ -35,6 +35,20 @@ public sealed class CodeConstantsTests
         CollectionAssert.IsSubsetOf(new[] { 0L, 1L, 2L, 3L }, Of("FromZero"));
     }
 
+    /// <summary>Any four bytes can stand behind the opcode; the extraction says so, and the search does not end there.</summary>
+    [TestMethod]
+    [DataRow(0x7A000004, DisplayName = "a table that metadata does not have")]
+    [DataRow(0x70000001, DisplayName = "a string")]
+    [DataRow(0x06000000, DisplayName = "row 0")]
+    [DataRow(0x0600FFFF, DisplayName = "a method that is not there")]
+    public void CallOfSomethingThatIsNoMethodIsNotFollowed(int token)
+    {
+        var method = Assembly.Load(Image).GetType("T")!.GetMethod("Cases")!.MetadataToken;
+        var calls = Assembly.Load(Image).GetType("T")!.GetMethod("Calls")!.MetadataToken;
+        CollectionAssert.IsSubsetOf(new[] { 500L }, CodeConstants.Of(TestAssemblies.WithToken(Image, calls, ProgramOp.Call, _ => method), calls).ToArray(), "Neighbouring case, a method that is there.");
+        Assert.IsEmpty(CodeConstants.Of(TestAssemblies.WithToken(Image, calls, ProgramOp.Call, _ => token), calls));
+    }
+
     [TestMethod]
     public void MethodWithoutABodyHasNoConstants() => Assert.IsEmpty(Of("Abstract"));
 

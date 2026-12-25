@@ -119,7 +119,7 @@ public static partial class ProgramExtractor
             var read = ProgramDecoder.Decode(body, false).Code!;
             if (read.Instructions[0] is { Op: ProgramOp.Ldstr } text)
             {
-                Literal((int)text.Operand);
+                Literal((int)text.Operand, name);
             }
 
             methods[token] = new ProgramMethod(token, MetadataTokens.GetToken(field.GetDeclaringType()), true, false, [], field.DecodeSignature(kinds, []), 0, [], body,
@@ -234,7 +234,7 @@ public static partial class ProgramExtractor
                 case { Literal: not null }:
                     stack.Push(new Made(i.Op == ILOpCode.Ldc_i8 ? Held.Int64 : Held.Int32, i.Offset, IsBool: i.Literal is 0 or 1));
                     return true;
-                case { Op: ILOpCode.Ldnull or ILOpCode.Ldstr }:
+                case { Op: ILOpCode.Ldnull or ILOpCode.Ldstr } when i.Op == ILOpCode.Ldnull || IsText(i.Operand):
                     stack.Push(new Made(Held.Reference, i.Offset, Type: kinds.GetPrimitiveType(PrimitiveTypeCode.String), IsNull: i.Op == ILOpCode.Ldnull));
                     return true;
                 case { Op: ILOpCode.Conv_i8 or ILOpCode.Conv_u8 } when stack.TryPeek(out var top) && top is { Held: Held.Int32, Constant: not null }:
@@ -515,9 +515,6 @@ public static partial class ProgramExtractor
             || (value.Type.Shape == ProgramShape.Reference && to.Shape == ProgramShape.Reference && value.Type.Class >> 24 == (int)HandleKind.TypeDefinition && to.Class >> 24 == (int)HandleKind.TypeDefinition
                 && Derives((TypeDefinitionHandle)MetadataTokens.EntityHandle(value.Type.Class), (TypeDefinitionHandle)MetadataTokens.EntityHandle(to.Class))));
 
-        /// <summary>What the token of an instruction names; nothing if it is no token of a type or a member.</summary>
-        private static EntityHandle Entity(int token) => token >> 24 is 0x02 or 0x04 or 0x06 or 0x0A or 0x1B or 0x2B ? MetadataTokens.EntityHandle(token) : default;
-
         /// <summary>What a variable of the kind holds; null for a struct and for a type this file does not know.</summary>
         private Held? HeldIn(ProgramKind kind) => kind switch
         {
@@ -561,7 +558,7 @@ public static partial class ProgramExtractor
             var named = i.Op is ILOpCode.Newobj or ILOpCode.Call or ILOpCode.Callvirt or ILOpCode.Ldsfld ? Entity(i.Operand) : default;
             var what = named.Kind switch
             {
-                HandleKind.MethodDefinition when !named.IsNil => Name(i.Operand),
+                HandleKind.MethodDefinition => Name(i.Operand),
                 HandleKind.MemberReference when md.GetMemberReference((MemberReferenceHandle)named) is var member => $"{kinds.Parent(member.Parent).Name}::{md.GetString(member.Name)}",
                 HandleKind.FieldDefinition when md.GetFieldDefinition((FieldDefinitionHandle)named) is var field => $"{kinds.NameOf(field.GetDeclaringType())}::{md.GetString(field.Name)} before it has its value",
                 HandleKind.MethodSpecification => "a generic method",
