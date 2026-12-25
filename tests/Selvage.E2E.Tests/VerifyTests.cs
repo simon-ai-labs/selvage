@@ -1478,8 +1478,7 @@ public sealed class VerifyTests
         }
 
         var offsets = new[] { ("(17,", "Virtual", Replace("Virtual", "OfTwo", "OfOne")), ("(28,", "Asked", Replace("Asked", "AsTwo", "AsOne")) };
-        var changed = Path.Combine(E2E.NewDirectory("sealed"), "Sealed.dll");
-        File.WriteAllBytes(changed, image);
+        var changed = fixture.WithImage(image);
         var loaded = System.Reflection.Assembly.Load(image);
         foreach (var name in new[] { "Virtual", "Asked" })
         {

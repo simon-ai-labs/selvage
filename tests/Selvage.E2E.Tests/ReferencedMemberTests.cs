@@ -58,8 +58,7 @@ public sealed class ReferencedMemberTests
         image[image.AsSpan().IndexOf(signature) + 3] = 0x1C;
         var thrown = Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => Call(image));
         Assert.IsInstanceOfType<MissingMethodException>(thrown.InnerException, "The rule is false for the changed DLL.");
-        var changed = Path.Combine(E2E.NewDirectory("trimmed"), "Trimmed.dll");
-        File.WriteAllBytes(changed, image);
+        var changed = fixture.WithImage(image);
 
         IsRefused(fixture, await fixture.RunAsync("verify", fixture.NewOut("changed"), "--format", "msbuild", "--assembly", "Trimmed=" + changed),
             "Shop::Slow uses System.String::Trim with parameters or a result that .NET does not have there (IL offset ");

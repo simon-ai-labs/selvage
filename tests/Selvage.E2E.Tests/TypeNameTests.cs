@@ -107,8 +107,7 @@ public sealed class TypeNameTests
                 Assert.ThrowsExactly<TypeLoadException>(() => Run(changed, rule), method);
             }
 
-            var dll = Path.Combine(E2E.NewDirectory("alike"), "Alike.dll");
-            await File.WriteAllBytesAsync(dll, changed);
+            var dll = fixture.WithImage(changed);
             var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild", "--assembly", "Alike=" + dll);
             Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
             StringAssert.Contains(run.ToString(), $"SEL4019: '{dll}' contains the method {method}, which no known source file declares");
@@ -123,8 +122,7 @@ public sealed class TypeNameTests
 
         async Task Refused(string name, byte[] changed, string reason)
         {
-            var dll = Path.Combine(E2E.NewDirectory("alike"), "Alike.dll");
-            await File.WriteAllBytesAsync(dll, changed);
+            var dll = fixture.WithImage(changed);
             var outDir = fixture.NewOut();
             var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Alike=" + dll);
 
@@ -219,8 +217,7 @@ public sealed class TypeNameTests
 
         async Task Refused(string name, byte[] changed, byte[] neighbour, string reason, string? only = null)
         {
-            var dll = Path.Combine(E2E.NewDirectory("alike"), "Alike.dll");
-            await File.WriteAllBytesAsync(dll, changed);
+            var dll = fixture.WithImage(changed);
             await File.WriteAllBytesAsync(Path.Combine(Path.GetDirectoryName(dll)!, "Kinds.dll"), neighbour);
             var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild", "--assembly", "Alike=" + dll);
 
@@ -272,8 +269,7 @@ public sealed class TypeNameTests
         thread.Join();
         Assert.AreEqual(0, other);
 
-        var dll = Path.Combine(E2E.NewDirectory("marks"), "Marks.dll");
-        await File.WriteAllBytesAsync(dll, changed);
+        var dll = fixture.WithImage(changed);
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Marks=" + dll);
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
