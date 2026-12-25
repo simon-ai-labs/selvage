@@ -85,53 +85,24 @@ namespace Selvage.Frontend.Binding
             return Translate(argument);
         }
 
+        /// <summary>Each kind of operation has a method of its own; one switch over all of them would be compiled into several times as many branches.</summary>
         protected override IrExpr? Translate(IOperation op)
         {
             switch (op)
             {
-                case IInvocationOperation call when IsMarker(call, "SameValues"):
-                    return SameValues(call, false);
-                case IInvocationOperation call when IsMarker(call, "SameValuesInAnyOrder"):
-                    return SameValues(call, true);
+                case IInvocationOperation call:
+                    return OfCall(call);
 
-                case IInvocationOperation call when IsOld(call):
-                    return Old(call, () => Translate(call.Arguments[0].Value));
+                case IPropertyReferenceOperation property:
+                    return OfProperty(property);
 
-                case IBinaryOperation { OperatorKind: BinaryOperatorKind.Equals or BinaryOperatorKind.NotEquals } same when ContractBinder.IsText(same.LeftOperand.Type) && ContractBinder.IsText(same.RightOperand.Type):
-                    return EqualTexts(same.LeftOperand, same.RightOperand) is not { } texts ? null : same.OperatorKind == BinaryOperatorKind.Equals ? texts : Not(texts);
-
-                case IInvocationOperation call when IsCall(call, "Equals", SpecialType.System_String) && call.TargetMethod.IsStatic && IsOrdinal(call):
-                    return EqualTexts(call.Arguments[0].Value, call.Arguments[1].Value);
-
-                case IInvocationOperation call when IsCall(call, "IsNullOrEmpty", SpecialType.System_String):
-                    return Text(call.Arguments[0].Value) is { } asked ? IrExpr.Cond(IrType.Bool, asked.IsNull, IrExpr.Bool(true), IsEmpty(asked)) : null;
-
-                case IPropertyReferenceOperation property when IsLength(property.Property):
-                    return Text(property.Instance!) is { } ruler ? ruler.Length : null;
-
-                case IPropertyReferenceOperation { Property: { Name: "Length", ContainingType.SpecialType: SpecialType.System_Array } } length:
-                    return Into(op, length.Instance!, IrArray.Length) is { } counted ? Observe(IrObservation.Value(counted, IrType.Int32)) : null;
-
-                case IInvocationOperation call when IsCall(call, "ReferenceEquals", SpecialType.System_Object):
-                    return Compare(call.Arguments[0].Value, call.Arguments[1].Value, false);
-
-                case IPropertyReferenceOperation property when property.Property.Name == "HasValue" && ContractBinder.OptionalValue(property.Instance?.Type) != null:
-                    return Optional(property.Instance!) is { } known ? Not(known.IsNull) : null;
-
-                case IPropertyReferenceOperation property when property.Property.Name == "Value" && ContractBinder.OptionalValue(property.Instance?.Type) != null:
-                    return Optional(property.Instance!) is { } existing ? existing.Value : null;
-
-                case IInvocationOperation call when call.TargetMethod.Name == "GetValueOrDefault" && ContractBinder.OptionalValue(call.Instance?.Type) is { } content:
-                    return Optional(call.Instance!) is not { } maybe || (call.Arguments.Length == 0 ? Zero(content) : Translate(call.Arguments[0].Value)) is not { } otherwise
-                        ? null : IrExpr.Cond(maybe.Value.Type, maybe.IsNull, otherwise, maybe.Value);
+                case IBinaryOperation binary:
+                    return OfBinary(binary);
 
                 case ICoalesceOperation choice when ContractBinder.OptionalValue(choice.Value.Type) != null && ContractBinder.MapType(choice.Type) != null:
                     return Optional(choice.Value) is not { } first || Translate(choice.WhenNull) is not { } second ? null
                         : first.Value.Type == second.Type ? IrExpr.Cond(second.Type, first.IsNull, second, first.Value)
                         : Refuse(op);
-
-                case IBinaryOperation { OperatorMethod: null, IsLifted: true } lifted when ContractBinder.MapType(lifted.Type) != null && !IsNull(lifted.LeftOperand) && !IsNull(lifted.RightOperand):
-                    return Lifted(lifted);
 
                 case IIsPatternOperation { Pattern: IConstantPatternOperation pattern } test when IsNull(pattern.Value):
                     return Compare(test.Value, pattern.Value, false);
@@ -139,50 +110,122 @@ namespace Selvage.Frontend.Binding
                 case IIsPatternOperation { Pattern: INegatedPatternOperation { Pattern: IConstantPatternOperation pattern } } test when IsNull(pattern.Value):
                     return Compare(test.Value, pattern.Value, true);
 
-                case IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.Equals } equal when IsReference(equal.LeftOperand) || IsReference(equal.RightOperand):
-                    return Compare(equal.LeftOperand, equal.RightOperand, false);
-
-                case IBinaryOperation { OperatorMethod: null, OperatorKind: BinaryOperatorKind.NotEquals } different when IsReference(different.LeftOperand) || IsReference(different.RightOperand):
-                    return Compare(different.LeftOperand, different.RightOperand, true);
-
-                case IBinaryOperation { OperatorMethod: { } comparison } binary when IsRecordComparison(comparison) && (IsNull(binary.LeftOperand) || IsNull(binary.RightOperand)):
-                    return Compare(binary.LeftOperand, binary.RightOperand, binary.OperatorKind == BinaryOperatorKind.NotEquals);
-
-                case IPropertyReferenceOperation { Property: { ContainingType: var owner } } when ContractBinder.IsBigInteger(owner):
-                    return base.Translate(op);
-
                 case IParameterReferenceOperation _:
                 case IFieldReferenceOperation { ConstantValue: { HasValue: false } }:
-                case IPropertyReferenceOperation { ConstantValue: { HasValue: false } }:
                 case IArrayElementReferenceOperation _:
                 case IInstanceReferenceOperation _:
-                    if (op is IParameterReferenceOperation { Parameter: var p } && SymbolEqualityComparer.Default.Equals(p, _result) && _target.Result.Scalar is { } returned)
-                    {
-                        if (_old)
-                        {
-                            Unsupported(op.Syntax, "Spec.Old of the result, which does not exist before the call");
-                            return null;
-                        }
-
-                        return IrExpr.Result(returned);
-                    }
-
-                    if (PlaceOf(op) is not { } place)
-                    {
-                        return null;
-                    }
-
-                    if (ContractBinder.MapType(op.Type) is { } type)
-                    {
-                        return Observe(IrObservation.Value(place, type));
-                    }
-
-                    Unsupported(op.Syntax, "a reference as a value: " + Describe(op));
-                    return null;
+                    return OfPlace(op);
 
                 default:
                     return base.Translate(op);
             }
+        }
+
+        private IrExpr? OfCall(IInvocationOperation call)
+        {
+            if (IsMarker(call, "SameValues") || IsMarker(call, "SameValuesInAnyOrder"))
+            {
+                return SameValues(call, IsMarker(call, "SameValuesInAnyOrder"));
+            }
+
+            if (IsOld(call))
+            {
+                return Old(call, () => Translate(call.Arguments[0].Value));
+            }
+
+            if (IsCall(call, "Equals", SpecialType.System_String) && call.TargetMethod.IsStatic && IsOrdinal(call))
+            {
+                return EqualTexts(call.Arguments[0].Value, call.Arguments[1].Value);
+            }
+
+            if (IsCall(call, "IsNullOrEmpty", SpecialType.System_String))
+            {
+                return Text(call.Arguments[0].Value) is { } asked ? IrExpr.Cond(IrType.Bool, asked.IsNull, IrExpr.Bool(true), IsEmpty(asked)) : null;
+            }
+
+            if (IsCall(call, "ReferenceEquals", SpecialType.System_Object))
+            {
+                return Compare(call.Arguments[0].Value, call.Arguments[1].Value, false);
+            }
+
+            if (call.TargetMethod.Name == "GetValueOrDefault" && ContractBinder.OptionalValue(call.Instance?.Type) is { } content)
+            {
+                return Optional(call.Instance!) is not { } maybe || (call.Arguments.Length == 0 ? Zero(content) : Translate(call.Arguments[0].Value)) is not { } otherwise
+                    ? null : IrExpr.Cond(maybe.Value.Type, maybe.IsNull, otherwise, maybe.Value);
+            }
+
+            return base.Translate(call);
+        }
+
+        private IrExpr? OfProperty(IPropertyReferenceOperation property)
+        {
+            if (IsLength(property.Property))
+            {
+                return Text(property.Instance!) is { } ruler ? ruler.Length : null;
+            }
+
+            if (property.Property is { Name: "Length", ContainingType.SpecialType: SpecialType.System_Array })
+            {
+                return Into(property, property.Instance!, IrArray.Length) is { } counted ? Observe(IrObservation.Value(counted, IrType.Int32)) : null;
+            }
+
+            if (property.Property.Name is "HasValue" or "Value" && ContractBinder.OptionalValue(property.Instance?.Type) != null)
+            {
+                return Optional(property.Instance!) is not { } known ? null : property.Property.Name == "Value" ? known.Value : Not(known.IsNull);
+            }
+
+            return ContractBinder.IsBigInteger(property.Property.ContainingType) || property.ConstantValue.HasValue ? base.Translate(property) : OfPlace(property);
+        }
+
+        private IrExpr? OfBinary(IBinaryOperation binary)
+        {
+            var (left, right) = (binary.LeftOperand, binary.RightOperand);
+            var isUnequal = binary.OperatorKind == BinaryOperatorKind.NotEquals;
+            var isComparison = isUnequal || binary.OperatorKind == BinaryOperatorKind.Equals;
+            if (isComparison && ContractBinder.IsText(left.Type) && ContractBinder.IsText(right.Type))
+            {
+                return EqualTexts(left, right) is not { } texts ? null : isUnequal ? Not(texts) : texts;
+            }
+
+            if (binary.OperatorMethod is { } comparison)
+            {
+                return IsRecordComparison(comparison) && (IsNull(left) || IsNull(right)) ? Compare(left, right, isUnequal) : base.Translate(binary);
+            }
+
+            if (binary.IsLifted && ContractBinder.MapType(binary.Type) != null && !IsNull(left) && !IsNull(right))
+            {
+                return Lifted(binary);
+            }
+
+            return isComparison && (IsReference(left) || IsReference(right)) ? Compare(left, right, isUnequal) : base.Translate(binary);
+        }
+
+        /// <summary>The value a parameter, the result, a field, a property or an entry of an array has.</summary>
+        private IrExpr? OfPlace(IOperation op)
+        {
+            if (op is IParameterReferenceOperation { Parameter: var p } && SymbolEqualityComparer.Default.Equals(p, _result) && _target.Result.Scalar is { } returned)
+            {
+                if (_old)
+                {
+                    Unsupported(op.Syntax, "Spec.Old of the result, which does not exist before the call");
+                    return null;
+                }
+
+                return IrExpr.Result(returned);
+            }
+
+            if (PlaceOf(op) is not { } place)
+            {
+                return null;
+            }
+
+            if (ContractBinder.MapType(op.Type) is { } type)
+            {
+                return Observe(IrObservation.Value(place, type));
+            }
+
+            Unsupported(op.Syntax, "a reference as a value: " + Describe(op));
+            return null;
         }
 
         /* Nullable (ADR-20) */
