@@ -638,4 +638,11 @@ example : start (guarding 0 0 [0x26, 0xFE, 0x1A, 0x00, 0x00, 0x00, 0xDE] 1) [] [
 example : reads (guarding 2 0 [0xFE, 0x1A, 0x00, 0x00, 0x00, 0x00, 0x00]) = false := by decide +kernel
 example : reads (guarding 0 0 [0x26, 0xDC, 0x00, 0x00, 0x00, 0x00, 0xDE] 1) = false := by decide +kernel
 
+/-! A path that cannot be taken can know `n = n + 1` next to the answer of a joined call. Rewriting with it never ends; the path is decided by its contradiction. -/
+
+example (n a b : Int) (_answer : ¬(a = b ∧ 0 ≤ n)) (_never : n = n + 1) : a = 0 := by
+  first
+    | sel_answers
+    | omega
+
 end Selvage.Program.Examples

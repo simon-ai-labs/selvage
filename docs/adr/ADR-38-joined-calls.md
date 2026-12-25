@@ -21,6 +21,7 @@ and the symbolic run went on after the call once for each of them. So every ques
 4. **A path no longer repeats itself.** It says what the type of a field allows only where it reads the field first, and a comparison with one constant decides the one with another.
 5. **A path that the precondition excludes ends where the precondition is assumed.** Before, the method was followed there as well, once for each way in which one of the references the rule names could be `null`.
 6. **The library puts what a path knows into its goal** before it calls `omega` (`sel_answers`). The answers stand there in the same words as in the rule, and `omega` would go through every way in which each of them can be no.
+   On a path that cannot be taken a fact can be `x = x + 1`, and rewriting with it does not end. Lean then gives up on the whole proof, also inside `try`. `sel_or_fail` makes that a step that failed, and `omega` closes the path.
 
 `joinVC_sound` in `Correct.lean` proves the first two points, whatever is counted, `given_sound` and `prune_sound` in `Values.lean` the fifth, and `conditions_sound` still ends in the same statement, so nothing here is trusted. If the C# side counted wrongly, a method would be refused or its proof would take too long.
 

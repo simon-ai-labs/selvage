@@ -634,8 +634,17 @@ elab "sel_answers_in_goal" : tactic => withMainContext do
   let (left, _) ← simpTarget goal context
   replaceMainGoal left.toList
 
+/-- Runs a step that rewrites with what the path knows and may not come to an end: on a path that cannot be taken a fact can be `x = x + 1`. `try` does not
+    catch that Lean gives up on such a step because it goes too deep, so the whole proof would end there. Here it is a step that failed, as any other. -/
+elab "sel_or_fail " step:tacticSeq : tactic => do
+  let start ← saveState
+  tryCatchRuntimeEx (evalTactic step) fun e => do
+    unless e.isMaxRecDepth do throw e
+    start.restore
+    throwError "the step does not come to an end"
+
 /-- The same, and then among the facts themselves. -/
-macro "sel_answers" : tactic => `(tactic| (
+macro "sel_answers" : tactic => `(tactic| sel_or_fail (
   sel_answers_in_goal
   all_goals try simp_all only [ite_true, ite_false, true_and, and_true, false_and, and_false, true_or, or_true, false_or, or_false, not_true_eq_false, not_false_eq_true,
     iff_self, true_iff, iff_true, false_iff, iff_false]))
