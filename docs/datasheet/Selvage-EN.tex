@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{25\,Dec\,2026, revision 28}
+\docdate{25\,Dec\,2026, revision 29}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -494,7 +494,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4018} & The result for a required rule is missing.\\
   \code{SEL4019} & The required set is invalid or empty (no method with \code{[Verify]}), or the profile or the compiler inputs are unusable.\\
   \code{SEL4020} & The verification of a Release build was switched off by a property.\\
-  \code{SEL4021} & The Release build builds no \code{net11.0}, so nothing could be proven.\\
+  \code{SEL4021} & The Release build builds no \code{net11.0}, also where a single framework takes the place of a list that names it, so nothing could be proven.\\
   \code{SEL4022} & Unusable argument or property, for example a timeout that is no number, or \code{--contracts} next to \code{--project}.\\
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build.\\
   \code{SEL4024} & Publishing or packing was refused: the last verification did not prove the DLL.\\
