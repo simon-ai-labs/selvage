@@ -87,6 +87,10 @@ public sealed class SelfVerificationTests
         ["NameProvider.GetSZArrayType/1"] = JoinsStrings,
         ["NameProvider.GetByReferenceType/1"] = JoinsStrings,
         ["NameProvider.GetPointerType/1"] = JoinsStrings,
+        ["TypeTexts.GetSZArrayType/1"] = JoinsStrings,
+        ["TypeTexts.GetByReferenceType/1"] = JoinsStrings,
+        ["TypeTexts.GetPointerType/1"] = JoinsStrings,
+        ["TypeTexts.GetPinnedType/1"] = JoinsStrings,
     };
 
     private static readonly string[] Assemblies = ["Selvage.Frontend", "Selvage.Evidence", "Selvage.Backend.Lean", "Selvage.Reporting", "Selvage.Cli"];

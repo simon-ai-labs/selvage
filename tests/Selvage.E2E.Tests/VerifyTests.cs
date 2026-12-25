@@ -587,6 +587,68 @@ public sealed class VerifyTests
         Assert.IsTrue(E2E.ReadResult(outDir).Results is [{ Status: ResultStatus.Unsupported }, { Status: ResultStatus.Unsupported }]);
     }
 
+    /// <summary>
+    /// Selvage once proved this rule about the second DLL too (issue 141). There three rows of the table MethodImpl (ECMA-335 II.22.27) name other methods than the ones of I, for which the compiler wrote them;
+    /// <c>.override</c> in IL does that. The row of the generic class G ties K and L, that of A puts X into the place of K, and what B puts into the place of L also comes into that of X.
+    /// </summary>
+    [TestMethod]
+    public async Task ExplicitOverrideBehindAGenericClassIsUnsupportedAndNeverProven()
+    {
+        var fixture = Fixture.Create("Tied", """
+            using System.Runtime.CompilerServices;
+            using Selvage;
+            namespace Tied;
+            public interface I { int Go(); }
+            public class Z { public virtual int K() => 8; public virtual int L() => 8; public virtual int Go() => 0; }
+            public class G<T> : Z, I { public override int K() => 7; int I.Go() => 0; }
+            public class A : G<int>, I { public virtual int M() => 0; public virtual int X() => 1; int I.Go() => 0; }
+            public sealed class B : A, I { [PreserveBaseOverrides] public override int L() => 2; int I.Go() => 0; }
+            public static class Calls
+            {
+                [Verify]
+                public static int Above(B b, int x)
+                {
+                    Spec.Requires(b != null);
+                    Spec.Ensures((int r) => r == 1);
+                    return (x ^ (x >> 7)) * 16777619 == 445640477 ? b.X() : 1;
+                }
+            }
+            """);
+        var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, every row is for the interface: " + proven);
+
+        var image = await File.ReadAllBytesAsync(fixture.AssemblyPath);
+        using (var pe = new System.Reflection.PortableExecutable.PEReader(new MemoryStream(image, writable: false)))
+        {
+            var md = pe.GetMetadataReader();
+            TypeDefinition Type(string name) => md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == name);
+            MethodDefinitionHandle Method(string type, string name) => Type(type).GetMethods().Single(m => md.GetString(md.GetMethodDefinition(m).Name) == name);
+            foreach (var (type, body, of, replaced) in new[] { ("G`1", "K", "Z", "L"), ("A", "X", "Z", "K"), ("B", "L", "A", "M") })
+            {
+                // A row has the class, the method that takes the place and the one that had it, each in two bytes.
+                var number = MetadataTokens.GetRowNumber(Type(type).GetMethodImplementations().Single());
+                var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MethodImpl) + (number - 1) * md.GetTableRowSize(TableIndex.MethodImpl);
+                BitConverter.GetBytes(checked((ushort)CodedIndex.MethodDefOrRef(Method(type, body)))).CopyTo(image, row + 2);
+                BitConverter.GetBytes(checked((ushort)CodedIndex.MethodDefOrRef(Method(of, replaced)))).CopyTo(image, row + 4);
+            }
+        }
+
+        // The search does not find the number.
+        var context = new AssemblyLoadContext("Tied", isCollectible: true);
+        var tied = context.LoadFromStream(new MemoryStream(image));
+        Assert.AreEqual(2, tied.GetType("Tied.Calls")!.GetMethod("Above")!.Invoke(null, [Activator.CreateInstance(tied.GetType("Tied.B")!), 123456789]));
+        context.Unload();
+
+        var dll = Path.Combine(E2E.NewDirectory("tied"), "Tied.dll");
+        await File.WriteAllBytesAsync(dll, image);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Tied=" + dll);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        StringAssert.Contains(DiagnosticLine(run, "SEL1101"), "Tied.A::X is overridden explicitly in Tied.B; that is outside the profile.");
+        Assert.AreEqual(ResultStatus.Unsupported, E2E.ReadResult(outDir).Results.Single().Status);
+    }
+
     [TestMethod]
     public async Task MethodTheRuntimeLocksIsUnsupportedWhateverProvesIt()
     {

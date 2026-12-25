@@ -160,6 +160,21 @@ reproduced with Selvage.
 - `ldfld`, `ldflda` and `stfld` on a static field are legal, ignore the object and perform no null check: outside the profile. The model knows only fields that every
   object has for itself, so the extractor asks for the flag `Static` of the field and refuses such an instruction. The other way round, `ldsfld` and `stsfld` on a field of an
   object, the runtime does not run the method; that is refused too ([issue 138](https://github.com/simon-ai-labs/selvage/issues/138)).
+- An explicit override (`.override` in IL, a row of the table `MethodImpl`) puts a method in the place of another one, whatever their names are. C# writes one for an override with another
+  result type and for an explicit implementation of an interface; other compilers and IL rewriters can write any. The model does not know them, and following overrides by name is not enough
+  to see them ([issue 141](https://github.com/simon-ai-labs/selvage/issues/141)): the row can stand below a method that starts a new slot of the same name, name a method that the called one
+  overrides itself, or stand in the class of the method. In its own class the runtime runs the replacement for every use, also for `call`, `ldftn` and a sealed class. And a row
+  ties two places: its body stands in both, and what a class below puts into one of them, the runtime can put into the other too. `PreserveBaseOverridesAttribute` asks for that, but on
+  .NET 11.0.1 it also happened for an override by name whose method a row puts somewhere else, and even for the objects of the base class once the derived one was loaded.
+  The extractor therefore looks at the rows of all classes of the assembly from that of the method to that of the object and above them, also of generic ones, whose type arguments it
+  puts in; for a tied place also at the classes of the assembly derived from it. It follows the ties whether the attribute is there or not, and refuses the method if another one can take
+  its place. A row that only gives the method itself a further place, that is for an interface, or whose method has other parameters or another number as the result does not count.
+- The rows of a base class in another assembly are not read, and it can tie any of its methods to each other. A method that overrides one of them (or stands in such a place through a row) is
+  refused if a class below it puts another method with a row somewhere, that one also goes into a place of the base class, and the class does not override the first one itself. That is how
+  the runtime of .NET 11.0.1 carries a method over (`PropagateCovariantReturnMethodImplSlots` in its sources). `Object` has no rows. A class of another assembly derived from one of the
+  assembly with such a tie is not seen.
+- A reference can lead back to the assembly, if the other one forwards the type (as in [ADR-22](ADR-22-constants-in-static-fields.md)). Where an override depends on that, because the
+  signatures, the base class or the class a row names differ only in the assembly of a type of the same name, the extractor does not guess and refuses. This also holds for overrides by name.
 - Fields smaller than 32 bits are extended when read and truncated when written.
 - Record equality compares the runtime type and goes through `EqualityContract` and `EqualityComparer`; it stays outside.
 

@@ -131,8 +131,8 @@ internal static class TestAssemblies
         // Small bodies have a header of one byte, all others one of twelve (ECMA-335 II.25.4).
         var body = address - section.VirtualAddress + section.PointerToRawData;
         var code = body + ((image[body] & 3) == 2 ? 1 : 12);
-        // Behind the opcode stands the token of a type, a field or a reference.
-        var at = Enumerable.Range(code, pe.GetMethodBody(address).GetILReader().Length - 4).Single(i => image[i] == (byte)from && image[i + 4] is (0x02 or 0x04 or 0x0A));
+        // Behind the opcode stands the token of a type, a field, a method or a reference.
+        var at = Enumerable.Range(code, pe.GetMethodBody(address).GetILReader().Length - 4).Single(i => image[i] == (byte)from && image[i + 4] is (0x02 or 0x04 or 0x06 or 0x0A));
         var changed = (byte[])image.Clone();
         changed[at] = checked((byte)to);
         BitConverter.GetBytes(operand ?? BitConverter.ToInt32(image, at + 1)).CopyTo(changed, at + 1);
@@ -149,6 +149,23 @@ internal static class TestAssemblies
         var changed = (byte[])image.Clone();
         // The parent comes first; every index in these images has two bytes.
         BitConverter.GetBytes(checked((ushort)CodedIndex.MemberRefParent(parent))).CopyTo(changed, row);
+        return changed;
+    }
+
+    /// <summary>
+    /// The image in which the only row of a class in the table MethodImpl (ECMA-335 II.22.27) puts its method in the place of another one, as <c>.override</c> in IL can and C# does not.
+    /// </summary>
+    /// <param name="body">Another method for the place than the one the row has.</param>
+    public static byte[] WithOverride(byte[] image, string type, EntityHandle declaration, EntityHandle? body = null)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        var number = MetadataTokens.GetRowNumber(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.StringComparer.Equals(t.Name, type)).GetMethodImplementations().Single());
+        var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MethodImpl) + (number - 1) * md.GetTableRowSize(TableIndex.MethodImpl);
+        var changed = (byte[])image.Clone();
+        // The class, the body and the declaration; every index in these images has two bytes.
+        BitConverter.GetBytes(checked((ushort)CodedIndex.MethodDefOrRef(body ?? md.GetMethodImplementation(MetadataTokens.MethodImplementationHandle(number)).MethodBody))).CopyTo(changed, row + 2);
+        BitConverter.GetBytes(checked((ushort)CodedIndex.MethodDefOrRef(declaration))).CopyTo(changed, row + 4);
         return changed;
     }
 
