@@ -54,7 +54,7 @@ public static class CilExtractor
                 return (null, "The method body does not fit into its section.");
             }
 
-            var reason = RunsOnlyItsIl(md, method) ? CodeBefore(md, method) : "The method is synchronized or has another special form; the runtime does more than its IL says.";
+            var reason = RunsOnlyItsIl(md, method) ? CodeBefore(md, method) ?? NotLoaded(pe, md, method) : "The method is synchronized or has another special form; the runtime does more than its IL says.";
             var decoding = reason is null ? CilDecoder.Decode(body) : new CilDecoding(null, reason);
             return (new CilExtraction(sha, methodToken, body, decoding), null);
         }
@@ -94,6 +94,9 @@ public static class CilExtractor
         };
         return md.StringComparer.Equals(found, name) && md.StringComparer.Equals(within, space);
     }
+
+    private static string? NotLoaded(PEReader pe, MetadataReader md, MethodDefinition method)
+        => ProgramExtractor.MayNotLoad(pe, md, method.GetDeclaringType());
 
     /// <summary>
     /// Code that the runtime runs before the first instruction of the method and that can throw: the

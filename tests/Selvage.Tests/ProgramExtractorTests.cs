@@ -2051,7 +2051,7 @@ public sealed class ProgramExtractorTests
     [DataRow("class O { %; [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); }", "O")]
     [DataRow("[StructLayout(LayoutKind.Sequential)] class O : Pair2 { %; }", "O")]
     [DataRow("class O : I<A<int>> { %; }", "a generic type of the assembly")]
-    [DataRow("class O { %; void X<U>() where U : IEquatable<int[,]> { } }", "a generic type of the assembly")]
+    [DataRow("class O { %; void X<U>() where U : IEquatable<int[,]> { } }", "O")]
     public void OwnerOfAConstantIsCheckedAsFarAsItGoes(string owner, string? reason)
     {
         var image = Compile("public static int M(int a) => O.F;", $"{Layouts} {(owner[0] == '[' ? owner[..(owner.IndexOf(']', StringComparison.Ordinal) + 1)] + " public" + owner[(owner.IndexOf(']', StringComparison.Ordinal) + 1)..] : "public " + owner).Replace("%;", "public static readonly int F = 5;", StringComparison.Ordinal)}");
@@ -2294,10 +2294,10 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(accepted, unsupported is null, unsupported);
     }
 
-    /// <summary>What a struct of .NET takes is not known here; it counts as the largest one.</summary>
+    /// <summary>What a struct of .NET takes is not known here; it counts as 128 bytes, and 64 more for its place.</summary>
     [TestMethod]
-    [DataRow(31, true)]
-    [DataRow(32, false)]
+    [DataRow(166, true)]
+    [DataRow(167, false)]
     public void StructsOfTheFrameworkCountAsLarge(int fields, bool accepted)
     {
         var unsupported = Next("static Wide2 G;", types: $"public struct Wide2 {{ {string.Concat(Enumerable.Range(0, fields).Select(i => $"System.Text.Rune R{i};"))} }}");
@@ -2356,6 +2356,322 @@ public sealed class ProgramExtractorTests
         var image = Compile($"public static int M(int a) {{ Func<int, int> f = x => x + 1; return f(a); }} [UnsafeAccessor({kind}, {name})] extern static ref Func<int, int> A([UnsafeAccessorType(\"T+<>c\")] object o);", Layouts);
         var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
         Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
+    /* Types that do not load (ADR-30, issue 130) */
+
+    /// <summary>
+    /// What a method needs beside its own code. The runtime has to agree in both directions: a method that is refused throws there, one that is accepted does not. The bad path is one
+    /// among others, as in the rule that was proven although it is false.
+    /// </summary>
+    [TestMethod]
+    [DataRow("class H { public Mixed V; public int N; } static int R() => new H().N;", false, "H", DisplayName = "a struct in a new object")]
+    [DataRow("class H { public Pair V; public int N; } static int R() => new H().N;", true, null, DisplayName = "the same with a struct that loads")]
+    [DataRow("class H : OfMixed { public int N; } static int R() => new H().N;", false, "OfMixed", DisplayName = "in the base class")]
+    [DataRow("static int R() { Mixed m = default; return m.I; }", false, "Mixed", DisplayName = "a variable")]
+    [DataRow("static int S(Mixed m) => m.I; static int R() => S(default);", false, "Mixed", DisplayName = "a parameter")]
+    [DataRow("static Mixed S() => default; static int R() => S().I;", false, "Mixed", DisplayName = "a result")]
+    [DataRow("class H { public static Mixed V; public static int N() => 0; } static int R() => H.N();", false, "Mixed", DisplayName = "a static field of the class with the method")]
+    [DataRow("class H { public static void X<U>() where U : Shared { } public static int N() => 0; } static int R() => H.N();", false, "Shared", DisplayName = "a constraint in the class with the method")]
+    [DataRow("class H { [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); public static int N() => 0; } static int R() => H.N();", false, "H", DisplayName = "a generic method of the runtime beside it")]
+    [DataRow("class H : Wide1 { public override Shared X() => null; public int N; } static int R() => new H().N;", false, "Shared", DisplayName = "a covariant result")]
+    [DataRow("class H : Wide1 { public override Pair2 X() => null; public int N; } static int R() => new H().N;", true, null, DisplayName = "one that loads")]
+    [DataRow("[StructLayout(LayoutKind.Sequential)] class H : Pair2 { public int N; } static int R() => new H().N;", false, "H", DisplayName = "a sequential class on an ordinary one")]
+    [DataRow("class H { public Huge A, B, C; public int N; } static int R() => new H().N;", false, "H", DisplayName = "a size of a gigabyte")]
+    [DataRow("class H { public Many A; public int N; } static int R() => new H().N;", false, "H", DisplayName = "an inline array")]
+    [DataRow("class H { public Locked A; public int N; } static int R() => new H().N;", false, "Locked", DisplayName = "a synchronized method in a struct")]
+    [DataRow("class H { public class In { public int N; } Mixed M; } static int R() => new H.In().N;", false, "H", DisplayName = "the class around the class")]
+    [DataRow("class H : I<A<int>> { public int N; } static int R() => new H().N;", false, "A`1", DisplayName = "an endless generic interface")]
+    [DataRow("static int R() => new Shared[3].Length - 3;", false, "Shared", DisplayName = "a new array of a class")]
+    [DataRow("static int R() => new Pair2[3].Length - 3;", true, null, DisplayName = "one of a class that loads")]
+    [DataRow("static int R() => Array.Empty<Shared>().Length;", false, "Shared", DisplayName = "an empty array of a class")]
+    [DataRow("static int R() => Array.Empty<Pair2>().Length;", true, null, DisplayName = "an empty one of a class that loads")]
+    [DataRow("struct Q<X> { public X A, B, C, D; } static int R() => Array.Empty<Q<Q<Q<Q<Q<Q<Q<Q<int>>>>>>>>[]>().Length;", false, "large", DisplayName = "an array of a generic struct in itself")]
+    [DataRow("[InlineArray(12)] struct Q<X> { X v; } class H { Q<Q<Q<Q<Q<Q<Q<Q<int>>>>>>>> V; public int N; } static int R() => new H().N;", false, "H", DisplayName = "a field with a generic inline array in itself")]
+    [DataRow("struct Q<X> { public X A, B, C, D, E, F, G, H; } static int S(Q<Q<Q<Q<int>>>> a, Q<Q<Q<Q<int>>>> b, Q<Q<Q<Q<int>>>> c, Q<Q<Q<Q<int>>>> d, Q<Q<Q<Q<int>>>> e) => 0; static int R() => S(default, default, default, default, default);", false, "large", DisplayName = "arguments of a generic struct in itself")]
+    [DataRow("struct Q<X> { public X A, B; } class H { Q<Q<Q<int>>> V; public int N; } static int R() => new H().N;", true, null, DisplayName = "a small generic struct in itself")]
+    [DataRow("static int R() { object o = null; return o is Shared ? 1 : 0; }", false, "Shared", DisplayName = "a test for a class")]
+    [DataRow("static int R() { Func<int> f = () => { Mixed m = default; return m.I; }; return f(); }", false, "Mixed", DisplayName = "a variable of a lambda")]
+    [DataRow("class H { public Shared S; public List<Mixed> L; public int N; } static int R() => new H().N;", true, null, DisplayName = "classes in fields that nobody touches")]
+    [DataRow("class B<X> : IEquatable<B<X>> { public X V; public B<X> Next; public bool Equals(B<X> o) => true; } struct P<X> { public X V; public X W; } class H : IEquatable<B<int>> { public P<long> Q; public B<int> C; public int[,] A; public int N; public bool Equals(B<int> o) => o == null; } static int S(B<string> b) => 0; static int R() => new H().N + S(null);", true, null, DisplayName = "generic types of the assembly that need no others")]
+    [DataRow("class B<X> : IEquatable<B<List<X>>> { public bool Equals(B<List<X>> o) => true; } class H : B<int> { public int N; } static int R() => new H().N;", false, "B`1", DisplayName = "a generic class that grows")]
+    [DataRow("class B<X> { public X V; } class C<K, V> : B<KeyValuePair<K, V>> where V : IEquatable<List<K>> { } class E : IEquatable<List<int>> { public bool Equals(List<int> o) => true; } class D : C<int, E> { public static int N() => 0; } static int S(D d) => d == null ? 0 : 1; static int R() => D.N() + S(null);", true, null, DisplayName = "a generic class that puts an argument together once")]
+    [DataRow("interface IK<X> { } struct A<X> : IK<X[]> { X[] v; } struct H { A<H> a; public int N; } static int S(H h) => h.N; static int R() => S(default);", true, null, DisplayName = "a struct with such an interface")]
+    [DataRow("class A<X> : IEquatable<B<X[]>> { public int N; public bool Equals(B<X[]> o) => true; } class B<X> : IEquatable<A<X>> { public bool Equals(A<X> o) => true; } static int S(A<int> a) => 0; static int R() => S(null);", false, "`1", DisplayName = "two generic classes that grow by way of each other")]
+    [DataRow("unsafe struct Ptr<X> where X : unmanaged { X* p; delegate*<X, void> f; } unsafe struct H { Ptr<H> a; Ptr<H> b; public int N; } static int S(H h) => h.N; static int R() => S(default);", true, null, DisplayName = "a struct with addresses of itself")]
+    [DataRow("unsafe struct Ptr<X> where X : unmanaged { X* p; } struct H { Ptr<Q> a; public int N; } struct Q { Ptr<H> a; } static int S(H h) => h.N; static int R() => S(default);", false, "H", DisplayName = "two structs with addresses of each other")]
+    [DataRow("class B<X> where X : List<Mixed> { } class H : B<List<Mixed>> { public int N; } static int R() => new H().N;", false, "Mixed", DisplayName = "a constraint of a generic class")]
+    [DataRow("struct P<X> { public X V; } class H { public P<Mixed> Q; public int N; } static int R() => new H().N;", false, "H", DisplayName = "a type argument")]
+    [DataRow("struct A<X> { X[] v; } struct H { A<H?> a; public int N; } static int S(H h) => h.N; static int R() => S(default);", false, "H", DisplayName = "a struct that holds itself as a type argument")]
+    [DataRow("struct A<X> { X[] v; } struct H { A<Q> a; public int N; } struct Q { H h; } static int S(H h) => h.N; static int R() => S(default);", false, "H", DisplayName = "by way of another struct")]
+    [DataRow("struct A<X> { X[] v; } struct G<X> { A<G<int>> f; } class H { G<long> g; public int N; } static int R() => new H().N;", false, "G`1", DisplayName = "a generic struct with an instance of itself")]
+    [DataRow("struct A<X> { X[] v; } struct H { A<H> a; A<H[]> b; List<H?> c; static A<H?> d; public int N; } static int S(H h) => h.N; static int R() => S(default);", true, null, DisplayName = "a struct that holds itself without harm")]
+    [DataRow("interface I2<out X> { static void Of<U>(U x) where U : X { } } class H : I2<object> { public int N; } static int R() => new H().N;", false, "I2`1", DisplayName = "a constraint with a variant type parameter")]
+    [DataRow("interface I2<X> { static void Of<U>(U x) where U : X { } } class H : I2<object> { public int N; } static int R() => new H().N;", true, null, DisplayName = "one that is not variant")]
+    [DataRow("unsafe struct B { fixed byte b[30000]; } static int S(B a, B b, B c, B d) => 0; static int R() => S(default, default, default, default);", false, "arguments of more than 32000 bytes", DisplayName = "arguments of 120 000 bytes")]
+    [DataRow("static int[] Table = { 1, 2, 3, 4, 5 }; static int S(object o) => o switch { null => 0, Pair2 => 1 }; static int R() => S(null);", true, null, DisplayName = "a switch without a default next to a table")]
+    [DataRow("abstract record E<X>(X Id); sealed record H(int Id, int N) : E<int>(Id); static int S(H h) => h is null ? 0 : h.N; static int R() => S(null);", true, null, DisplayName = "a record with a generic base")]
+    [DataRow("struct Opt<X> { public X V; public bool Has; } class Cache<X> { public X V; } class H { Cache<Opt<Opt<int>>> A; Opt<KeyValuePair<string, (int, int)>> B; (int, (int, (int, int))) C; public int N; } static int R() => new H().N;", true, null, DisplayName = "generic types with structs in them")]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] struct Color { [FieldOffset(0)] public uint All; [FieldOffset(3)] public byte Alpha; } [InlineArray(4)] struct Four { int a; } class H { Color C; Four F; public int N; } static int R() => new H().N;", true, null, DisplayName = "numbers that share their bytes, and a small inline array")]
+    [DataRow("struct Kids { ReadOnlyMemory<Kids> K; } class H { ReadOnlyMemory<Pair> M; Kids K; public int N; } static int R() => new H().N;", true, null, DisplayName = "structs of .NET")]
+    [DataRow("class X : InvalidOperationException { public Mixed M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (X) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", false, "T/X", DisplayName = "the type of a catch")]
+    [DataRow("class X : InvalidOperationException { public Mixed M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (Exception e) when (e is X) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", false, "T/X", DisplayName = "a type in a filter")]
+    [DataRow("class X : InvalidOperationException { public Pair M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (X) when (a > 1) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", true, null, DisplayName = "a catch of a type that loads")]
+    [DataRow("class Pool<X> { [StructLayout(LayoutKind.Explicit)] public struct Tag { [FieldOffset(0)] public long All; [FieldOffset(0)] public int Index; } } static int S(List<Pool<int>.Tag> t) => 0; static int R() => S(null);", false, "Pool`1/Tag", DisplayName = "an explicit layout in a generic type")]
+    [DataRow("unsafe struct B { fixed byte b[31000]; } static int S(Func<B, B, B, B, int> f) => f == null ? 0 : f(default, default, default, default); static int R() => S(null);", false, "arguments of more than 32000 bytes", DisplayName = "arguments of a delegate")]
+    [DataRow("interface ISpec<in X> { ISpec<U> And<U>(ISpec<U> o) where U : X; } static int S(ISpec<string> s) => 0; static int R() => S(null);", true, null, DisplayName = "a constraint of an instance method with a variant type parameter")]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] unsafe struct Union { [FieldOffset(0)] public float F; [FieldOffset(0)] public int I; [FieldOffset(8)] public Guid G; [FieldOffset(8)] public void* P; [FieldOffset(8)] public Two T; } struct Two { public double A; public nint B; } unsafe struct Tree { Tree** Kids; Union U; delegate* unmanaged<void*, int> F; } class H { Tree T; public int N; } static int R() => new H().N;", true, null, DisplayName = "structs for native code")]
+    [DataRow("ref struct Ref { public int V; } static int S(Func<Ref, int> f) => 0; static int R() => S(null);", true, null, DisplayName = "a ref struct as the argument of a delegate")]
+    [DataRow("class Cache<X> { X V; } struct Money { TimeSpan A; Range? B; Index C; string D; } class H { Cache<Money> A; Cache<Range?> B; Cache<(Money, Half?)> C; public int N; } static int R() => new H().N;", true, null, DisplayName = "small structs of .NET in generic types")]
+    [DataRow("class H { public static int N(int[,] a) => 0; } static int R() => H.N(null);", true, null, DisplayName = "an array with two dimensions")]
+    [DataRow("class H { void X<U>() where U : IEquatable<int[,]> { } public int N; } static int R() => new H().N;", false, "H", DisplayName = "one in a constraint")]
+    [DataRow("class H : IComparable<H> { public int CompareTo(H o) => 0; public DateTime D; public int? Q; public (int, long) T; public int N; } static int R() => new H().N;", true, null, DisplayName = "an ordinary class")]
+    public void MethodThatNeedsATypeTheRuntimeDoesNotLoadIsRefused(string members, bool accepted, string? missing)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var image = Compile($"{members} public static int M(int a) => a == 7 ? R() : 0;", Layouts, optimization);
+            var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+            Assert.AreEqual(accepted, unsupported is null, unsupported);
+            StringAssert.Contains(unsupported ?? "", missing ?? "");
+            var method = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!;
+            if (accepted)
+            {
+                Assert.AreEqual(0, method.Invoke(null, [7]));
+            }
+            else
+            {
+                Assert.IsTrue(Assert.ThrowsExactly<TargetInvocationException>(() => method.Invoke(null, [7])).InnerException is TypeLoadException or BadImageFormatException or InvalidProgramException);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(100, null)]
+    [DataRow(101, "T::S has more than 100 parameters; that is outside the profile.")]
+    public void MethodWithMoreParametersThanTheRuntimeIsSureToTakeIsRefused(int parameters, string? reason)
+        => Assert.AreEqual(reason, Extract($"static int S({string.Join(", ", Enumerable.Range(0, parameters).Select(i => "int p" + i))}) => 1; public static int M(int a) => S({string.Join(", ", Enumerable.Repeat("a", parameters))});").Unsupported);
+
+    /// <summary>C# sees no cycle, because an immutable array holds its entries behind a reference. The runtime loads the first two and not the third, in which the entry is put together.</summary>
+    [TestMethod]
+    [DataRow("public struct H { ImmutableArray<H> A; public int N; }", true)]
+    [DataRow("public struct H { P<H> A; } public struct P<X> { X[] A; }", true)]
+    [DataRow("public struct H { P<H> A; } public struct P<X> { ImmutableArray<KeyValuePair<string, X>> A; }", false)]
+    public void StructThatHoldsItselfBehindAReferenceLoadsOnlyInSomeForms(string types, bool accepted)
+    {
+        var image = TestAssemblies.Compile("Kept", $"using System.Collections.Generic; using System.Collections.Immutable; {types} public static class T {{ static int S(List<H> t) => 0; static int R() => S(null); public static int M(int a) => a == 7 ? R() : 0; }}",
+            references: File.ReadAllBytes(typeof(System.Collections.Immutable.ImmutableArray).Assembly.Location));
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+        var method = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!;
+        if (accepted)
+        {
+            Assert.AreEqual(0, method.Invoke(null, [7]));
+        }
+        else
+        {
+            Assert.IsInstanceOfType<TypeLoadException>(Assert.ThrowsExactly<TargetInvocationException>(() => method.Invoke(null, [7])).InnerException);
+        }
+    }
+
+    /// <summary>What grows a second time, by more than twice, or in the field of a struct is refused without need: how large its instances get is not followed.</summary>
+    [TestMethod]
+    [DataRow("class B<X> { } class C<X> : B<List<X>> { } class H : C<int> { public static int N() => 0; }", true)]
+    [DataRow("class B<X> { } class C<X> : B<List<X>> { } class D<X> : C<List<X>> { } class H : D<int> { public static int N() => 0; }", false)]
+    [DataRow("class B<X> { } class C<X> : B<(X, X, X)> { } class H : C<int> { public static int N() => 0; }", false)]
+    [DataRow("struct B<X> { X V; } struct C<X> { B<(X, X)> V; } class H { C<int> V; public static int N() => 0; }", false)]
+    [DataRow("class A<X> { } class B<X> { } class C<X> : B<A<List<X>>> { } class H : C<int> { public static int N() => 0; }", false)]
+    public void TypeThatPutsAnArgumentTogetherPassesOnlyOnce(string types, bool accepted)
+    {
+        var image = Compile($"{types} public static int M(int a) => a == 7 ? H.N() : 0;", Layouts);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+        Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+    }
+
+    /// <summary>
+    /// Each type names the next one with two different type arguments, so that every further type doubles the number of instances. With 22 structs the runtime ends the process, with 12 interfaces it did not
+    /// come to an end; so only the accepted ones run here.
+    /// </summary>
+    [TestMethod]
+    [DataRow("struct", 6, true)]
+    [DataRow("struct", 7, false)]
+    [DataRow("struct", 12, false)]
+    [DataRow("interface", 6, true)]
+    [DataRow("interface", 7, false)]
+    [DataRow("interface", 12, false)]
+    public void TypeThatNeedsTooManyInstancesIsRefused(string kind, int levels, bool accepted)
+    {
+        var names = string.Join(", ", Enumerable.Range(0, levels + 1).Select(p => "P" + p));
+        var rest = string.Join(", ", Enumerable.Range(1, levels).Select(p => "P" + p));
+        string Next(int i, string argument) => $"N{i + 1}<{rest}, {argument}>";
+        var types = string.Concat(Enumerable.Range(0, levels).Select(i => kind == "struct"
+            ? $"struct N{i}<{names}> {{ static {Next(i, "int")} A; static {Next(i, "string")} B; }} "
+            : $"interface N{i}<{names}> : {Next(i, "int")}, {Next(i, "string")} {{ }} "));
+        var first = $"N0<{string.Join(", ", Enumerable.Repeat("byte", levels + 1))}>";
+        var image = Compile($"{types} {kind} N{levels}<{names}> {{ }} static int S({first}[] p) => p == null ? 5 : 1; public static int M(int a) => S(null);", Layouts);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        if (accepted)
+        {
+            Assert.IsNull(unsupported);
+            Assert.AreEqual(5, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+        }
+        else
+        {
+            StringAssert.Contains(unsupported, "too many instances of generic types");
+        }
+    }
+
+    /// <summary>
+    /// A struct that names itself with its type parameters in another order: with <c>int</c> for each there is one instance, but the runtime goes through all orders of the definition (120, 720, 40320).
+    /// With eight parameters it ends the process, so only the accepted one runs here.
+    /// </summary>
+    [TestMethod]
+    [DataRow(5, true)]
+    [DataRow(6, false)]
+    [DataRow(8, false)]
+    public void OrdersOfTheTypeParametersOfADefinitionCount(int parameters, bool accepted)
+    {
+        var names = Enumerable.Range(0, parameters).Select(p => "P" + p).ToList();
+        var swapped = string.Join(", ", names.Skip(2).Prepend(names[0]).Prepend(names[1]));
+        var turned = string.Join(", ", names.Skip(1).Append(names[0]));
+        var image = Compile($"struct S<{string.Join(", ", names)}> {{ static S<{swapped}>? A; static S<{turned}>? B; }} static int F(S<{string.Join(", ", names.Select(_ => "int"))}>[] p) => p == null ? 5 : 1; public static int M(int a) => F(null);", Layouts);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        if (accepted)
+        {
+            Assert.IsNull(unsupported);
+            Assert.AreEqual(5, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+        }
+        else
+        {
+            StringAssert.Contains(unsupported, "too many instances of generic types");
+        }
+    }
+
+    /// <summary>A field for which the runtime needs only one instance more; the limit ADR-30 names.</summary>
+    [TestMethod]
+    public void FieldWithAnArgumentPutTogetherIsRefusedThoughItLoads()
+    {
+        var image = Compile("struct Option<X> { X V; } class Cache<K, V> { Option<(K, V)> Last; } static int S(Cache<int, string> p) => p == null ? 5 : 1; public static int M(int a) => S(new Cache<int, string>()); public static int N(int a) => S(null);", Layouts);
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "N"), []).Unsupported, "a type that may not load");
+        Assert.AreEqual(1, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+    }
+
+    /// <summary>The same instance again does not count, however many ways lead to it: here 2 to the power of 14.</summary>
+    [TestMethod]
+    [DataRow("int", DisplayName = "the same twice")]
+    [DataRow("DateTime", DisplayName = "two instances of each")]
+    public void InstanceThatIsNamedOftenCountsOnce(string other)
+    {
+        var types = string.Concat(Enumerable.Range(0, 14).Select(i => $"struct N{i}<X, Y> {{ static N{i + 1}<Y, int> A; static N{i + 1}<Y, {other}> B; }} "));
+        var image = Compile($"{types} struct N14<X, Y> {{ }} static int S(N0<byte, byte>[] p) => p == null ? 5 : 1; public static int M(int a) => S(null);", Layouts);
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Assert.AreEqual(5, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+    }
+
+    /// <summary>Forty structs, each with two fields that name the one before as a type argument. Without the sizes found so far, that is 2 to the power of 40 ways.</summary>
+    [TestMethod]
+    public void SizeOfAStructIsMeasuredOnce()
+    {
+        var types = string.Concat(Enumerable.Range(1, 40).Select(i => $"struct S{i} {{ A<S{i - 1}> X; A<S{i - 1}> Y; }} "));
+        var image = Compile($"struct A<X> {{ X[] V; }} struct S0 {{ }} {types} static int S(List<S40> p) => 0; public static int M(int a) => S(null);", Layouts);
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+    }
+
+    /// <summary>Each struct names the next one twice with other type arguments, so that there are more sizes than anybody can measure. None of them loads, and that is known without the sizes.</summary>
+    [TestMethod]
+    [DataRow("int", "Guid", DisplayName = "one argument more")]
+    [DataRow("(P0, int)", "(P0, Guid)", DisplayName = "an argument put together")]
+    public void StructWithEverNewArgumentsIsNotMeasured(string first, string second)
+    {
+        const int Parameters = 40;
+        var names = string.Join(", ", Enumerable.Range(0, Parameters).Select(p => "P" + p));
+        var rest = string.Join(", ", Enumerable.Range(1, Parameters - 1).Select(p => "P" + p));
+        var types = string.Concat(Enumerable.Range(0, Parameters).Select(i => $"struct S{i}<{names}> {{ E<S{i + 1}<{rest}, {first}>> A; E<S{i + 1}<{rest}, {second}>> B; }} "));
+        var arguments = string.Join(", ", Enumerable.Repeat("int", Parameters));
+        var image = Compile($"struct E<X> {{ }} {types} struct S{Parameters}<{names}> {{ }} static int S(List<S0<{arguments}>> p) => 0; public static int M(int a) => S(null);", Layouts);
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "a type that may not load");
+    }
+
+    /// <summary>An argument takes eight bytes on the stack, however small it is. The runtime compiles no method that passes 8198 of them.</summary>
+    [TestMethod]
+    [DataRow("struct E { }", 4000, true)]
+    [DataRow("struct E { }", 4001, false)]
+    [DataRow("struct E { byte V; }", 4001, false)]
+    [DataRow("struct E { }", 8198, false)]
+    public void SmallArgumentsCountWithTheirPlaceOnTheStack(string type, int count, bool accepted)
+    {
+        var parameters = string.Join(", ", Enumerable.Range(0, count).Select(i => "E p" + i));
+        var image = Compile($"{type} delegate int D({parameters}); static int S(D d) {{ E e = default; return d != null ? d({string.Join(", ", Enumerable.Repeat("e", count))}) : 5; }} public static int M(int a) => S(null);", Layouts);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+        if (!accepted)
+        {
+            StringAssert.Contains(unsupported, "arguments of more than 32000 bytes");
+        }
+
+        var method = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!;
+        if (count > 8000)
+        {
+            Assert.IsInstanceOfType<InvalidProgramException>(Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => method.Invoke(null, [7])).InnerException);
+        }
+        else
+        {
+            Assert.AreEqual(5, method.Invoke(null, [7]));
+        }
+    }
+
+    /// <summary>A limit ADR-30 names: the runtime loads the struct.</summary>
+    [TestMethod]
+    public void StructBehindAnImmutableArrayInAStructOfTheAssemblyIsRefused()
+    {
+        var image = TestAssemblies.Compile("Kept", "using System.Collections.Generic; using System.Collections.Immutable; public struct H { Items<H> A; } public struct Items<X> { ImmutableArray<X> A; } public static class T { static int S(List<H> t) => 0; public static int M(int a) => S(null); }",
+            references: File.ReadAllBytes(typeof(System.Collections.Immutable.ImmutableArray).Assembly.Location));
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "H, a type that may not load");
+        Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+    }
+
+    /// <summary>The limits ADR-30 names: the runtime loads all of these, the refused ones are only not on a list.</summary>
+    [TestMethod]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] Guid B; }", "List<H>", true)]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] System.Runtime.InteropServices.ComTypes.FILETIME B; }", "List<H>", false)]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] Range B; }", "List<H>", false)]
+    [DataRow("struct Id<X> : IEquatable<Id<X>> { public bool Equals(Id<X> o) => true; }", "List<Id<int>>", true)]
+    [DataRow("interface IValue<X> { } struct Id<X> : IValue<Id<X>> { }", "List<Id<int>>", false)]
+    [DataRow("ref struct Ref { int V; }", "Action<Ref>", true)]
+    [DataRow("ref struct Ref { int V; }", "Predicate<Ref>", false)]
+    [DataRow("ref struct Ref { int V; } class G<X> where X : allows ref struct { }", "G<Ref>", false)]
+    [DataRow("ref struct Ref : IEquatable<Ref> { public bool Equals(Ref o) => true; }", "Ref", false)]
+    [DataRow("class Page<X> { X V; } struct Order { decimal F0; decimal F1; decimal F2; decimal F3; decimal F4; decimal F5; decimal F6; decimal F7; decimal F8; decimal F9; decimal F10; decimal F11; }", "Page<Order>", true, DisplayName = "12 decimals")]
+    [DataRow("class Page<X> { X V; } struct Order { decimal F0; decimal F1; decimal F2; decimal F3; decimal F4; decimal F5; decimal F6; decimal F7; decimal F8; decimal F9; decimal F10; decimal F11; decimal F12; }", "Page<Order>", false, DisplayName = "13 decimals")]
+    [DataRow("class Page<X> { X V; } struct Order { decimal F0; decimal F1; decimal F2; decimal F3; decimal F4; decimal F5; decimal F6; decimal F7; decimal F8; decimal F9; decimal F10; decimal F11; decimal F12; }", "List<Order>", true, DisplayName = "13 decimals in a list")]
+    [DataRow("class Page<X> { X V; } struct Order { int F0; int F1; int F2; int F3; int F4; int F5; int F6; int F7; int F8; int F9; int F10; int F11; int F12; int F13; int F14; int F15; int F16; int F17; int F18; int F19; int F20; int F21; int F22; int F23; int F24; int F25; int F26; int F27; int F28; int F29; int F30; int F31; int F32; int F33; int F34; int F35; int F36; int F37; int F38; int F39; int F40; int F41; int F42; int F43; int F44; int F45; int F46; int F47; int F48; int F49; int F50; int F51; int F52; int F53; int F54; int F55; int F56; int F57; int F58; int F59; int F60; int F61; int F62; }", "Page<Order>", true, DisplayName = "63 numbers")]
+    [DataRow("class Page<X> { X V; } struct Order { int F0; int F1; int F2; int F3; int F4; int F5; int F6; int F7; int F8; int F9; int F10; int F11; int F12; int F13; int F14; int F15; int F16; int F17; int F18; int F19; int F20; int F21; int F22; int F23; int F24; int F25; int F26; int F27; int F28; int F29; int F30; int F31; int F32; int F33; int F34; int F35; int F36; int F37; int F38; int F39; int F40; int F41; int F42; int F43; int F44; int F45; int F46; int F47; int F48; int F49; int F50; int F51; int F52; int F53; int F54; int F55; int F56; int F57; int F58; int F59; int F60; int F61; int F62; int F63; }", "Page<Order>", false, DisplayName = "64 numbers")]
+    public void SomeTypesThatLoadAreRefused(string types, string parameter, bool accepted)
+    {
+        var image = Compile($"{types} static int S({parameter} p) => 0; public static int M(int a) => a == 7 ? S(default) : 0;", Layouts);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+        Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+    }
+
+    /// <summary>Eight structs in each other with seven fields each have millions of ways from the outermost to the innermost.</summary>
+    [TestMethod]
+    public void StructThatStandsInManyFieldsIsLookedAtOnce()
+    {
+        var types = string.Concat(Enumerable.Range(0, 9).Select(i => $"struct S{i} {{ {(i == 0 ? "public int V;" : string.Concat(Enumerable.Range(0, 7).Select(f => $"S{i - 1} F{f};")))} }} "));
+        var image = Compile($"{types} [StructLayout(LayoutKind.Explicit)] struct U {{ [FieldOffset(0)] S8 A; }} static int S(List<U> u) => 0; public static int M(int a) => S(null);", Layouts);
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "a type that may not load");
+    }
+
+    /// <summary>Of a type of a library only the name is known here. That it loads is an assumption (A28).</summary>
+    [TestMethod]
+    public void TypeOfALibraryInAMethodIsAssumedToLoad()
+    {
+        var library = TestAssemblies.Compile("Lib", "namespace Lib { public class Base { } public struct Value { public int V; } }");
+        var image = TestAssemblies.Compile("App", "public class H { public Lib.Value V; public Lib.Base B; public int N; } public static class T { public static int M(int a, Lib.Base b) => new H().N; }", references: library);
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
     }
 
     /* Protected regions (ADR-26) */
