@@ -101,6 +101,10 @@ Programs	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	p
 Programs	System.Boolean Programs.Deliveries::CanTrack(System.String)	proven	-	-
 Programs	System.Int32 Programs.Retries::Price(System.Int32,System.Int32)	proven	-	-
 Programs	System.Int32 Programs.Retries::Attempt(System.Int32,System.Int32,System.Int32)	proven	-	-
+Programs	System.Boolean Programs.Ledger::Fits(System.Numerics.BigInteger,System.Numerics.BigInteger,System.Numerics.BigInteger)	proven	-	-
+Programs	System.Numerics.BigInteger Programs.Ledger::Settled(System.Int64,System.Int64,System.Boolean)	proven	-	-
+Programs	System.Int32 Programs.Ledger::Cents(System.Numerics.BigInteger)	proven	-	-
+Programs	System.Boolean Programs.Ledger::Book(System.Int64)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -214,3 +218,7 @@ Refuted	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	re
 Refuted	System.Boolean Programs.Deliveries::CanTrack(System.String)	refuted	Deliveries.cs:56	carrier = "gls"
 Refuted	System.Int32 Programs.Retries::Price(System.Int32,System.Int32)	refuted	Retries.cs:27	seats = 1073741823, free = 1073741823
 Refuted	System.Int32 Programs.Retries::Attempt(System.Int32,System.Int32,System.Int32)	refuted	Retries.cs:49	seats = 251, free = 0, attempt = 3
+Refuted	System.Boolean Programs.Ledger::Fits(System.Numerics.BigInteger,System.Numerics.BigInteger,System.Numerics.BigInteger)	refuted	Ledger.cs:22	amount = 0, lowest = 0, highest = 0
+Refuted	System.Numerics.BigInteger Programs.Ledger::Settled(System.Int64,System.Int64,System.Boolean)	refuted	Ledger.cs:39	price = -9223372036854775808, count = -9223372036854775808, refund = false
+Refuted	System.Int32 Programs.Ledger::Cents(System.Numerics.BigInteger)	refuted	Ledger.cs:53	amount = 2147483648
+Refuted	System.Boolean Programs.Ledger::Book(System.Int64)	refuted	Ledger.cs:70	this = new, this._balance = 0, cents = 1

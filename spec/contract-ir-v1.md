@@ -18,7 +18,7 @@ rule) is recorded as `contractSha256` in the derived required set and in every p
 | `target.assembly` | Simple assembly name |
 | `target.type`, `target.method` | Declaring type and method name |
 | `target.instance` | Only with `observe`: whether the method is an instance method |
-| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`, `UInt32`, `UInt64`, and for a parameter or result also `SByte`, `Byte`, `Int16`, `UInt16`, which expressions read as `Int32`; with `observe` also `Ref` for a class of the assembly, `Int32[]`, `Int64[]` and `Ref[]` for an array and `List<Int32>`, `List<Int64>` and `List<Ref>` for a list as a parameter, and `Void` as the result |
+| `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`, `UInt32`, `UInt64`, and for a parameter or result also `SByte`, `Byte`, `Int16`, `UInt16`, which expressions read as `Int32`, and `BigInteger`; with `observe` also `Ref` for a class of the assembly, `Int32[]`, `Int64[]` and `Ref[]` for an array and `List<Int32>`, `List<Int64>` and `List<Ref>` for a list as a parameter, and `Void` as the result |
 | `target.signature` | CLR signature, for example `System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)` |
 | `observe` | Only for a rule about objects: the places it reads, see below |
 | `requires` | Expression of type `Bool` over the parameters |
@@ -62,11 +62,14 @@ Every node carries `k` (kind) and `t` (type).
 | `const` | `v` (text) | Literal; `true`/`false` or a decimal number |
 | `param` | `i` | Parameter with index from 0 |
 | `result` | | Return value, only in `ensures` |
-| `unary` | `op` = `not`, `neg`; `checked`; `a` (1) | Negation; `neg` only of `Int32` and `Int64` |
+| `unary` | `op` = `not`, `neg`; `checked`; `a` (1) | Negation; `neg` only of `Int32`, `Int64` and `BigInteger` |
 | `binary` | `op` = `add`, `sub`, `mul`, `div`, `rem`, `bitand`, `bitor`, `bitxor`, `eq`, `ne`, `lt`, `le`, `gt`, `ge`, `and`, `or`; `checked`; `a` (2) | |
 | `cond` | `a` (3) | Condition, then branch, else branch |
 | `widen` | `a` (1) | Widening from Int32 or UInt32 to Int64 |
 | `widenun` | `a` (1) | Widening from UInt32 to UInt64 |
+| `widenbig` | `a` (1) | The `BigInteger` with the value of an Int32 or Int64 |
+
+Over `BigInteger` there are `neg`, `add`, `sub`, `mul`, the comparisons and `cond`. Nothing overflows, so `checked` is `false` there.
 
 ## Meaning
 

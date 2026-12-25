@@ -26,6 +26,8 @@ inductive Shape where
   /-- The address of a struct in this variable (`Address.slot`), on which its methods run. It can be read, and only its constructor writes
       through it. -/
   | this (slot : Nat)
+  /-- A `BigInteger` (ADR-36): only its members compute with it. -/
+  | big
   deriving DecidableEq, Repr
 
 def Kind.shape : Kind → Option Shape
@@ -34,6 +36,7 @@ def Kind.shape : Kind → Option Shape
   | .num t => some (if t.wide then .i64 else .i32)
   | .ref _ | .items _ _ => some .ref
   | .other => none
+  | .big => some .big
 
 /-- Only the described methods of `Nullable<T>` and `string` themselves (`inside`) look into the object that stands for the value. -/
 def Image.shapeOf (i : Image) (inside : Bool) : Kind → Option Shape
@@ -207,6 +210,7 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
       | some .reverseInts => afterCall fitsOutside shape [.array .int32] (some (.ref none)) next stack
       | some .iteratorEqual => afterCall fitsOutside shape [.ref none, .ref none] (some .bool) next stack
       | some .sequenceEqual => afterCall fitsOutside shape [.ref none, .ref none, .ref none] (some .bool) next stack
+      | some (.big op) => afterCall fits shape op.params (some op.returns) next stack
       | some (.opaque params returns) => afterCall fitsOutside shape params returns next stack
       | _ => none
   | .callvirt t => match i.method t with

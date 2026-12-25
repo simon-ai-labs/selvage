@@ -23,10 +23,10 @@ public static class SmallRanges
         => Of(rule) is { } ranges && IsFree(program)
             && (!pathsCovered || ranges.Aggregate(BigInteger.One, (n, r) => n * (r.High - r.Low + 1)) * program.Methods.Sum(m => m.Code.Instructions.Count) <= MaxSteps);
 
-    /// <summary>Interval of each parameter, or null if there are more than <see cref="MaxCases"/> cases or an object among them.</summary>
+    /// <summary>Interval of each parameter, or null if there are more than <see cref="MaxCases"/> cases or an object or a BigInteger among them.</summary>
     public static IReadOnlyList<(BigInteger Low, BigInteger High)>? Of(IrRule rule)
     {
-        if (!rule.Target.IsScalar)
+        if (!rule.Target.IsScalar || rule.Target.Declared.Any(p => p.Scalar == IrType.BigInteger))
         {
             return null;
         }
@@ -46,7 +46,7 @@ public static class SmallRanges
     /// <summary>Whether the run of the program is the same on every heap (<c>Instr.isFree</c> and <c>External.isFree</c>).</summary>
     public static bool IsFree(ProgramImage program) => program.Methods.SelectMany(m => m.Code.Instructions)
         .All(i => RunDecisions.IsFree(i.Op))
-        && program.Externals.All(e => RunDecisions.IsFree(e.Kind));
+        && program.Externals.All(e => e.Kind == ExternalKind.BigInteger || RunDecisions.IsFree(e.Kind));
 
     private static readonly (BigInteger Low, BigInteger High) Always = (long.MinValue, ulong.MaxValue);
 

@@ -37,6 +37,7 @@ def ValRep (E : Env) : Ty → Term → Val → Prop
   | .int64, t, v => ∃ b, v = .int64 b ∧ E.int t = b.toInt
   | .uint32, t, v => ∃ b, v = .uint32 b ∧ E.int t = b.toNat
   | .uint64, t, v => ∃ b, v = .uint64 b ∧ E.int t = b.toNat
+  | .big, t, v => ∃ b, v = .big b ∧ E.int t = b
 
 def ObsRep (E : Env) : Ty × Option Term → Val → Prop
   | (ty, none), v => v.ty ≠ ty
@@ -67,6 +68,7 @@ def numberOf : Ty → Val → Option Int
   | .int64, .int64 b => some b.toInt
   | .uint32, .uint32 b => some b.toNat
   | .uint64, .uint64 b => some b.toNat
+  | .big, .big b => some b
   | _, _ => none
 
 def fitTo : Ty → Bool → Int → Except Err Val
@@ -75,6 +77,7 @@ def fitTo : Ty → Bool → Int → Except Err Val
   | .int64, c, n => fit64 c n
   | .uint32, c, n => fitU32 c n
   | .uint64, c, n => fitU64 c n
+  | .big, _, n => .ok (.big n)
 
 theorem toNat_ofInt_u32 {n : Int} (h : InU32 n) : ((BitVec.ofInt 32 n).toNat : Int) = n := by
   unfold InU32 at h; rw [toNat_ofInt32]; omega
@@ -91,7 +94,12 @@ theorem fit_sound {c : Bool} {ty ty' : Ty} {d t d' v : Term} (h : translate.arit
   have wraps {ty : Ty} {t : Term} {x : Val} {r : Except Err Val} (hx : r = .ok x ∧ ValRep E ty t x) :
       ((E.prop d → E.prop d) ∧ (E.prop d → Means E r ty d t)) :=
     ⟨id, fun hd => ⟨fun _ => ⟨x, hx⟩, fun h => (h hd).elim⟩⟩
-  cases ty <;> simp only [translate.arith, Option.some.injEq, reduceCtorEq] at h <;> split at h <;> cases h <;>
+  by_cases hbig : ty = .big
+  · subst hbig
+    simp only [translate.arith, Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl, rfl⟩ := h
+    exact ⟨rfl, wraps ⟨rfl, _, rfl, rfl⟩⟩
+  cases ty <;> first | exact (hbig rfl).elim | skip <;> simp only [translate.arith, Option.some.injEq, reduceCtorEq] at h <;> split at h <;> cases h <;>
     refine ⟨rfl, ?_⟩ <;> subst_vars
   · refine fits (prop_fits32 E t) (fun hf => ⟨?_, _, rfl, (toInt_ofInt32 hf).symm⟩) (fun hf => ?_)
     · simp only [fitTo, fit32]; rw [ite_eq_left (by unfold In32 at hf; omega)]
@@ -114,18 +122,24 @@ theorem fit_sound {c : Bool} {ty ty' : Ty} {d t d' v : Term} (h : translate.arit
     · simp only [fitTo, fitU64]; rw [ite_eq_right (by unfold InU64 at hf; omega)]; rfl
   · exact wraps ⟨(by simp only [fitTo, fitU64]; split <;> first | rfl | (rw [ite_eq_right (by assumption)])), _, rfl, by rw [int_mkUns64, toNat_ofInt64]⟩
 
-/-- A value that is not a truth value is a number, and it stays within 65 bits. -/
-theorem ValRep.number {ty : Ty} {t : Term} {v : Val} (h : ValRep E ty t v) (hb : ty ≠ .bool) : numberOf ty v = some (E.int t) ∧ In65 (E.int t) := by
+/-- A value that is neither a truth value nor a `BigInteger` is a number that stays within 65 bits. -/
+theorem ValRep.number {ty : Ty} {t : Term} {v : Val} (h : ValRep E ty t v) (hb : ty ≠ .bool) (hl : ty ≠ .big) : numberOf ty v = some (E.int t) ∧ In65 (E.int t) := by
   cases ty <;> obtain ⟨b, rfl, hv⟩ := h
   · exact (hb rfl).elim
   · exact ⟨by simp [numberOf, hv], by rw [hv]; exact in65_of32 (in32_toInt b)⟩
   · exact ⟨by simp [numberOf, hv], by rw [hv]; exact in65_of64 (in64_toInt b)⟩
   · have := b.isLt; exact ⟨by simp [numberOf, hv], by rw [hv]; unfold In65; omega⟩
   · have := b.isLt; exact ⟨by simp [numberOf, hv], by rw [hv]; unfold In65; omega⟩
+  · exact (hl rfl).elim
 
-theorem binop_numbers {ty : Ty} {op : Op2} {c : Bool} {x y : Val} {m n : Int} (hx : numberOf ty x = some m) (hy : numberOf ty y = some n) :
+theorem ValRep.numberOf {ty : Ty} {t : Term} {v : Val} (h : ValRep E ty t v) (hb : ty ≠ .bool) : numberOf ty v = some (E.int t) := by
+  by_cases hl : ty = .big
+  · subst hl; obtain ⟨b, rfl, hv⟩ := h; rw [hv]; rfl
+  · exact (h.number hb hl).1
+
+theorem binop_numbers {ty : Ty} {op : Op2} {c : Bool} {x y : Val} {m n : Int} (hl : ty ≠ .big) (hx : numberOf ty x = some m) (hy : numberOf ty y = some n) :
     Selvage.binop op c x y = numeric op c (fitTo ty) m n := by
-  cases ty <;> cases x <;> simp only [numberOf, Option.some.injEq, reduceCtorEq] at hx <;>
+  cases ty <;> first | exact (hl rfl).elim | skip <;> cases x <;> simp only [numberOf, Option.some.injEq, reduceCtorEq] at hx <;>
     cases y <;> simp only [numberOf, Option.some.injEq, reduceCtorEq] at hy <;> subst hx <;> subst hy <;> rfl
 
 theorem Means.err {r : Except Err Val} {ty : Ty} {d v : Term} {e : Err} (h : Means E r ty d v) (hr : r = .error e) : ¬ E.prop d := by
@@ -139,6 +153,7 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
     cases c <;> simp only [translate, Option.some.injEq, Prod.mk.injEq] at h <;> obtain ⟨rfl, rfl, rfl⟩ := h <;>
       refine ⟨fun _ => ⟨_, rfl, _, rfl, ?_⟩, fun h => (h (by simp [Env.prop])).elim⟩
     · rename_i b _; cases b <;> simp [Env.prop]
+    · simp [Env.int]
     · simp [Env.int]
     · simp [Env.int]
     · simp [Env.int]
@@ -205,6 +220,24 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
         rw [toNat_ofInt_u64 (by unfold InU64; omega), hb]
       · obtain ⟨e, hx⟩ := this.2 hd; exact ⟨e, by simp only [eval, hx]⟩
     · cases h
+  | widenBig a ih =>
+    simp only [translate] at h
+    split at h
+    · rename_i d' v' ha
+      cases h
+      have := ih ha
+      refine ⟨fun hd => ?_, fun hd => ?_⟩
+      · obtain ⟨x, hx, b, rfl, hb⟩ := this.1 hd
+        exact ⟨_, by simp only [eval, hx], _, rfl, hb⟩
+      · obtain ⟨e, hx⟩ := this.2 hd; exact ⟨e, by simp only [eval, hx]⟩
+    · rename_i d' v' ha
+      cases h
+      have := ih ha
+      refine ⟨fun hd => ?_, fun hd => ?_⟩
+      · obtain ⟨x, hx, b, rfl, hb⟩ := this.1 hd
+        exact ⟨_, by simp only [eval, hx], _, rfl, hb⟩
+      · obtain ⟨e, hx⟩ := this.2 hd; exact ⟨e, by simp only [eval, hx]⟩
+    · cases h
   | unary op c a ih =>
     cases op with
     | not =>
@@ -240,6 +273,9 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
             simpa [eval, hx, unop, Env.int] using h2
           · exact (hu1 rfl).elim
           · exact (hu2 rfl).elim
+          · obtain ⟨b, rfl, hb⟩ := hr
+            simp only [int_mkSub, hb, fitTo] at h2
+            simpa [eval, hx, unop, Env.int] using h2
         · obtain ⟨e, hx⟩ := this.2 hd
           exact ⟨fun h => (hd (h1 h)).elim, fun _ => ⟨e, by simp only [eval, hx]⟩⟩
   | cond c a b ihc iha ihb =>
@@ -306,10 +342,20 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
               · refine ⟨fun _ => ⟨.bool (p || q), ?_, _, rfl, ?_⟩, fun h => (h (by simp [hda, hdb])).elim⟩
                 · cases p <;> cases q <;> simp [eval, hx, hy]
                 · simp [← hp, ← hq]
+            case big =>
+              obtain ⟨p, rfl, hp⟩ := hxr
+              obtain ⟨q, rfl, hq⟩ := hyr
+              cases op <;> simp only [translate.arith, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl, rfl⟩ := h
+              case add | sub | mul =>
+                refine ⟨fun _ => ⟨.big _, ?_, _, rfl, rfl⟩, fun h => (h hdd).elim⟩
+                simp only [eval, hx, hy, Selvage.binop, bigOp, numeric, int_mkAdd, int_mkSub, int_mkMul, hp, hq]
+              all_goals
+                refine cmp _ _ ?_ (by simp only [eval, hx, hy, Selvage.binop, bigOp, numeric]; rfl)
+                simp [hp, hq]
             all_goals
-              obtain ⟨hp, hpr⟩ := hxr.number (by simp)
-              obtain ⟨hq, hqr⟩ := hyr.number (by simp)
-              have hbin := binop_numbers (op := op) (c := c) hp hq
+              obtain ⟨hp, hpr⟩ := hxr.number (by simp) (by simp)
+              obtain ⟨hq, hqr⟩ := hyr.number (by simp) (by simp)
+              have hbin := binop_numbers (op := op) (c := c) (by simp) hp hq
               have zero : E.prop (vb.mkEq (.lit 0)).mkNot ↔ E.int vb ≠ 0 := by rw [prop_mkNot, prop_mkEq]; simp [Env.int]
               have hev (h1 : op ≠ .and) (h2 : op ≠ .or) : eval vs r (.binary op c a b) = Selvage.binop op c x y := by
                 cases op <;> first | exact (h1 rfl).elim | exact (h2 rfl).elim | simp only [eval, hx, hy]
@@ -374,6 +420,9 @@ theorem translate_sound {env : List (Ty × Option Term)} {vs : List Val} {result
                   exact ⟨fun h => by simp [hda, hv, hdb] at h, fun _ => ⟨e, by simp only [eval, hx, hy]⟩⟩
                 · have hv : E.prop va := by simpa using hp
                   exact ⟨fun _ => ⟨.bool true, by simp only [eval, hx], _, rfl, by simp [hv]⟩, fun h => (h (by simp [hda, hv])).elim⟩
+            case big =>
+              cases op <;> simp only [translate.arith, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h <;> obtain ⟨rfl, rfl, rfl⟩ := h <;>
+                exact strict (fun h => ((prop_mkAnd E _ _).mp h).2) (by simp) (by simp)
             all_goals
               cases op <;> simp only [Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at h
               case rem =>
@@ -480,6 +529,7 @@ theorem valueTerm_sound {n : Nat} {ty : Ty} {v : SVal} {t : Term} (hv : v.Ok E n
   · cases h; exact ⟨_, rfl, _, rfl, (toInt_ofInt64 hv).symm⟩
   · cases h; exact ⟨_, rfl, _, rfl, by rw [int_mkUns32, toNat_ofInt32]⟩
   · cases h; exact ⟨_, rfl, _, rfl, by rw [int_mkUns64, toNat_ofInt64]⟩
+  · cases h; exact ⟨_, rfl, _, rfl, rfl⟩
   · cases h
 
 theorem missing_ty (ty : Ty) : (missing ty).ty ≠ ty := by cases ty <;> simp [missing]
@@ -633,6 +683,7 @@ theorem sval_fixed {v : SVal} (h : v.fixed = true) (n m : Nat) : v.den (E.at i j
   · exact ⟨rfl, fun _ => trivial⟩
   · have := loc_fixed E i junk h
     exact ⟨by simp only [SVal.den, this], by simp only [SVal.Ok, Env.Knows, this]; exact id⟩
+  · have := (term_fixed E i junk _ h).1; exact ⟨by simp only [SVal.den, this], fun _ => trivial⟩
 end
 
 
@@ -707,6 +758,7 @@ theorem known_of_kind {k : Kind} {v : Value} (h : HasKind E.image E.world.heap k
   | ref c => obtain ⟨r, h, hr⟩ := h; cases h; obtain ⟨o, ho, _⟩ := hr a rfl; exact (List.getElem?_eq_some_iff.mp ho).1
   | items l e => obtain ⟨r, h, hr⟩ := h; cases h; obtain ⟨o, ho⟩ := hr a rfl; exact (List.getElem?_eq_some_iff.mp ho).1
   | other => exact (hk rfl).elim
+  | big => obtain ⟨b, h⟩ := h; cases h
 
 section
 variable (hE : E.world.Ok E.image) {w : SWorld} {W : World} (hr : Rep E w W) (hw : w.writes = [])

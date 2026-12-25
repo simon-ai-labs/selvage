@@ -26,6 +26,8 @@ inductive SVal where
   | size (t : Term)
   /-- A slot whose value does not matter. No instruction uses it; a store replaces it. -/
   | junk (slot : Nat)
+  /-- A `BigInteger` (ADR-36). -/
+  | big (t : Term)
   deriving DecidableEq, Repr
 
 def Loc.fixed : Loc → Bool
@@ -43,7 +45,7 @@ def Term.fixed : Term → Bool
   | .ite a b c => a.fixed && b.fixed && c.fixed
 
 def SVal.fixed : SVal → Bool
-  | .i32 t | .i64 t => t.fixed
+  | .i32 t | .i64 t | .big t => t.fixed
   | .null => true
   | .loc l => l.fixed
   | _ => false
@@ -162,7 +164,7 @@ def zeroTerm : SVal → Option Term
   | .null => some .tt
   | .new _ => some .ff
   | .loc l => some (isNull l)
-  | .code _ | .size _ | .junk _ => none
+  | .code _ | .size _ | .junk _ | .big _ => none
 
 /-- Identity of references. -/
 def sameTerm : SVal → SVal → Option Term
@@ -304,6 +306,7 @@ def acceptTerm : Kind → SVal → Option Term
   | .num t, .i64 _ => if t.wide then some .tt else none
   | .ref _, .null | .ref _, .loc _ | .ref _, .new _ => some .tt
   | .items _ _, .null | .items _ _, .loc _ => some .tt
+  | .big, .big _ => some .tt
   | _, _ => none
 
 def acceptAllTerm : List Kind → List SVal → Option Term
@@ -319,6 +322,31 @@ def szero : Kind → SVal
   | .num t => if t.wide then .i64 (.lit 0) else .i32 (.lit 0)
   | .ref _ | .items _ _ => .null
   | .other => .code 0
+  | .big => .big (.lit 0)
+
+/-! ### BigInteger (ADR-36) -/
+
+/-- An operand of a comparison: a `long` with `isLong`, otherwise a `BigInteger`. -/
+def SVal.operand (isLong : Bool) : SVal → Option Term
+  | .i64 t => if isLong then some t else none
+  | .big t => if isLong then none else some t
+  | _ => none
+
+/-- The members compute exactly, so no term needs a range. -/
+def bigVC (op : BigOp) (stack : List SVal) (k : SVal → List SVal → VC) : VC :=
+  match op, stack with
+  | .const n, s => k (.big (.lit n)) s
+  | .ofInt false, .i32 a :: s | .ofInt true, .i64 a :: s => k (.big a) s
+  | .toInt wide, .big a :: s => need (a.fits wide) (k (if wide then .i64 a else .i32 a) s)
+  | .neg, .big a :: s => k (.big (Term.mkSub (.lit 0) a)) s
+  | .add, .big b :: .big a :: s => k (.big (a.mkAdd b)) s
+  | .sub, .big b :: .big a :: s => k (.big (a.mkSub b)) s
+  | .mul, .big b :: .big a :: s => k (.big (a.mkMul b)) s
+  | .compare c left right, b :: a :: s => match a.operand left, b.operand right with
+    | some a, some b => k (.i32 (orderTerm c a b).mkFlag) s
+    | _, _ => .fail
+  | .is n, .big a :: s => k (.i32 (a.mkEq (.lit n)).mkFlag) s
+  | _, _ => .fail
 
 /-! ## Objects -/
 
@@ -377,6 +405,7 @@ def readBase (l : Loc) (f : Field) (w : SWorld) (k : SVal → SWorld → VC) : V
       (k (if t.wide then .i64 (.field l f.token) else .i32 (.field l f.token)) w'))
   | .ref _ | .items _ _ => knows (same fun l => .addr (.field l f.token)) (knows (.le (.lit (-1)) (.addr (.field l f.token))) (k (.loc (.field l f.token)) w'))
   | .other => .fail
+  | .big => .assume (same (.field · f.token)) (k (.big (.field l f.token)) w')
 
 /-- The value after these stores. -/
 def readOld (l : Loc) (f : Field) (writes : List (Loc × Nat × SVal)) (w : SWorld) (k : SVal → SWorld → VC) : VC :=
@@ -545,6 +574,7 @@ def valueTerm : Ty → SVal → Option Term
   | .int64, .i64 t => some t
   | .uint32, .i32 t => some t.mkUns32
   | .uint64, .i64 t => some t.mkUns64
+  | .big, .big t => some t
   | _, _ => none
 
 def observeVC (args : List SVal) (result : Option SVal) (w : SWorld) (k : Ty × Option Term → SWorld → VC) : Observation → VC
@@ -578,6 +608,7 @@ def translate (env : List (Ty × Option Term)) (result : Option (Ty × Term)) : 
   | .const (.int64 b) => some (.int64, .tt, .lit b.toInt)
   | .const (.uint32 b) => some (.uint32, .tt, .lit b.toNat)
   | .const (.uint64 b) => some (.uint64, .tt, .lit b.toNat)
+  | .const (.big n) => some (.big, .tt, .lit n)
   | .param n ty => match env[n]? with
     | some (ty', some t) => if ty' = ty then some (ty, .tt, t) else none
     | some (ty', none) => if ty' = ty then some (ty, .ff, .ff) else none
@@ -590,6 +621,9 @@ def translate (env : List (Ty × Option Term)) (result : Option (Ty × Term)) : 
     | _ => none
   | .widenUn e => match translate env result e with
     | some (.uint32, d, v) => some (.uint64, d, v)
+    | _ => none
+  | .widenBig e => match translate env result e with
+    | some (.int32, d, v) | some (.int64, d, v) => some (.big, d, v)
     | _ => none
   | .unary .not _ e => match translate env result e with
     | some (.bool, d, v) => some (.bool, d, v.mkNot)
@@ -616,6 +650,7 @@ def translate (env : List (Ty × Option Term)) (result : Option (Ty × Term)) : 
         | .add, ty => arith c ty (da.mkAnd db) (va.mkAdd vb)
         | .sub, ty => arith c ty (da.mkAnd db) (va.mkSub vb)
         | .mul, ty => arith c ty (da.mkAnd db) (va.mkMul vb)
+        | .div, .big | .rem, .big | .bitAnd, .big | .bitOr, .big | .bitXor, .big => none
         | .div, ty => arith true ty ((da.mkAnd db).mkAnd (vb.mkEq (.lit 0)).mkNot) (va.mkQuot vb)
         | .rem, ty => match arith true ty ((da.mkAnd db).mkAnd (vb.mkEq (.lit 0)).mkNot) (va.mkQuot vb) with
           | some (_, d, _) => arith true ty d (va.mkRem vb)
@@ -640,6 +675,7 @@ where
     | .int64 => some (if c then (.int64, d.mkAnd t.fits64, t) else (.int64, d, t.mkWrap64))
     | .uint32 => some (if c then (.uint32, d.mkAnd t.fitsU32, t) else (.uint32, d, t.mkUns32))
     | .uint64 => some (if c then (.uint64, d.mkAnd t.fitsU64, t) else (.uint64, d, t.mkUns64))
+    | .big => some (.big, d, t)
 
 /-! ## Entries of arrays and lists -/
 
@@ -905,6 +941,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
           | none => .fail
         else .fail
       | some .sequenceEqual, stack => sequenceVC params p stack w each fun s w => go next s w
+      | some (.big op), stack => bigVC op stack fun v s => go next (v :: s) w
       | _, _ => .fail
   | .callvirt t => match p.image.method t with
     | some m => match spop m.params.length f.stack with
@@ -1049,12 +1086,14 @@ def start : List Kind → Nat → Option (List SVal × Term)
       | .num t => some ((if t.wide then .i64 (.arg n) else .i32 (.arg n)) :: vs, (Term.between (.arg n) t.slot).mkAnd known)
       | .ref _ | .items _ _ => some (.loc (.arg n) :: vs, (Term.le (.lit (-1)) (.addr (.arg n))).mkAnd known)
       | .other => none
+      | .big => some (.big (.arg n) :: vs, known)
 
 def scalarResult : Option Kind → Option SVal → Option (Option (Ty × Term))
   | some .bool, some v => (valueTerm .bool v).map fun t => some (.bool, t)
   | some .int32, some v => (valueTerm .int32 v).map fun t => some (.int32, t)
   | some .int64, some v => (valueTerm .int64 v).map fun t => some (.int64, t)
   | some (.num n), some v => (valueTerm n.ty v).map fun t => some (n.ty, t)
+  | some .big, some v => (valueTerm .big v).map fun t => some (.big, t)
   | _, _ => some none
 
 /-- `this` is not null. -/

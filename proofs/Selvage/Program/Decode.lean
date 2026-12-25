@@ -189,7 +189,10 @@ The model has no addresses. A `Nullable<T>` that has a value is a reference to a
 its methods on the address of the variable; where the call directly follows, that is the same as passing the value.
 
 A struct of the assembly is a reference as well, to an object that only its constructor writes to. The address of a variable that holds one is the
-value in it as long as nothing is stored: `Program.valid` refuses a store to the variable while its address is on the stack, and a write through it. -/
+value in it as long as nothing is stored: `Program.valid` refuses a store to the variable while its address is on the stack, and a write through it.
+
+A `BigInteger` is a value of its own (ADR-36). `IsZero` and `IsOne` are called on its address like the methods of a `Nullable<T>`, and `initobj` for its
+type makes the zero the table states for the token of the type. -/
 
 /-- The offsets to which an instruction jumps. -/
 def Instr.targets : Instr → List Nat
@@ -249,17 +252,17 @@ def readsNext (readers jumped : List Nat) : List (Nat × Instr × Nat) → Bool
     | _ => false
 
 /-- `x = null` in place: `initobj` directly behind the address. For a field its object stays on the stack, and the six bytes of `initobj` are two
-    instructions then. For a struct it makes a new one with zeros. -/
-def markEmpty (structs jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
+    instructions then. For a struct it makes a new one with zeros, for a type in `zeros` the member with its token does. -/
+def markEmpty (structs zeros jumped : List Nat) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
   | (o, .address a, n) :: (o', .address (.init t), n') :: rest =>
-    if jumped.contains o' then (o, .address a, n) :: (o', .address (.init t), n') :: markEmpty structs jumped rest else
-    let value := if structs.contains t then .newobj (zeroOf t) else .noValue
+    if jumped.contains o' then (o, .address a, n) :: (o', .address (.init t), n') :: markEmpty structs zeros jumped rest else
+    let value := if structs.contains t then .newobj (zeroOf t) else if zeros.contains t then .call t else .noValue
     match a with
-    | .arg i => (o, value, n) :: (o', .starg i, n') :: markEmpty structs jumped rest
-    | .loc i => (o, value, n) :: (o', .stloc i, n') :: markEmpty structs jumped rest
-    | .field f => (o, .core .nop, n) :: (o', value, o' + 1) :: (o' + 1, .stfld f, n') :: markEmpty structs jumped rest
-    | a => (o, .address a, n) :: (o', .address (.init t), n') :: markEmpty structs jumped rest
-  | e :: rest => e :: markEmpty structs jumped rest
+    | .arg i => (o, value, n) :: (o', .starg i, n') :: markEmpty structs zeros jumped rest
+    | .loc i => (o, value, n) :: (o', .stloc i, n') :: markEmpty structs zeros jumped rest
+    | .field f => (o, .core .nop, n) :: (o', value, o' + 1) :: (o' + 1, .stfld f, n') :: markEmpty structs zeros jumped rest
+    | a => (o, .address a, n) :: (o', .address (.init t), n') :: markEmpty structs zeros jumped rest
+  | e :: rest => e :: markEmpty structs zeros jumped rest
   | [] => []
 
 /-- Whether the kind is a struct of the assembly. -/
@@ -307,13 +310,20 @@ def Image.methodsOf (i : Image) (types : List Nat) : List Nat × List Nat :=
   let (constructors, readers) := (i.methods.filter fun m => !m.isStatic && types.contains m.owner).partition (·.returns.isNone)
   (constructors.map (·.token), readers.map (·.token))
 
+/-- The members of `BigInteger` in the table of this kind. -/
+def Image.bigs (i : Image) (kind : BigOp → Bool) : List Nat := i.externals.filterMap fun
+  | (t, .big op) => if kind op then some t else none
+  | _ => none
+
 def markAddresses (i : Image) (m : Method) (code : List (Nat × Instr × Nat)) : List (Nat × Instr × Nat) :=
-  if i.optionals.isEmpty && i.structs.isEmpty then code else
+  let zeros := i.bigs (· == .const 0)
+  let asked := i.bigs fun op => op matches .is _
+  if i.optionals.isEmpty && i.structs.isEmpty && zeros.isEmpty && asked.isEmpty then code else
   let (constructors, readers) := i.methodsOf i.optionals
   let (structConstructors, structReaders) := i.methodsOf i.structs
   let jumped := code.flatMap (·.2.1.targets)
-  let stored := markNew (constructors ++ structConstructors) jumped (fun n => m.params[n]?.any (·.isStruct i.structs)) (markThis i m structReaders true (markEmpty i.structs jumped code))
-  markReads readers constructors jumped false (markThis i m structReaders false stored)
+  let stored := markNew (constructors ++ structConstructors) jumped (fun n => m.params[n]?.any (·.isStruct i.structs)) (markThis i m structReaders true (markEmpty i.structs zeros jumped code))
+  markReads (readers ++ asked) constructors jumped false (markThis i m structReaders false stored)
 
 /-! ## Strings (ADR-21)
 

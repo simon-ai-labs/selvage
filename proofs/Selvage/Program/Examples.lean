@@ -486,6 +486,36 @@ def emptied : Image := optional [.ref (some 5)]
 example : start made [] [.ref none, .num (.i32 8)] = .inr 8 := by decide +kernel
 example : start emptied [] [.ref none, .num (.i32 8)] = .inr 5 := by decide +kernel
 
+/-! ## BigInteger (ADR-36) -/
+
+/-- 50 `IsZero`, 51 `+`, 52 the conversion to `int`, 53 `<` with a `long` on the right, the type under its token, and one method that uses them. -/
+def whole (locals : List Kind) (body : List Nat) : Image where
+  entry := 1
+  methods := [⟨1, 9, true, false, [.big, .int64], some .int32, if locals.isEmpty then 0 else 0x11000001, locals, body⟩]
+  externals := [(50, .big (.is 0)), (51, .big .add), (52, .big (.toInt false)), (53, .big (.compare .lt false true)), (0x1B000001, .big (.const 0))]
+  fields := []
+  classes := []
+  overrides := []
+  statics := []
+/-- `ldarga.s 0; call IsZero`, with `nop` between, and on the value itself: only the first is valid code. -/
+def isZero : Image := whole [] [0x22, 0x0F, 0x00, 0x28, 50, 0, 0, 0, 0x2A]
+example : start isZero [] [.big 0, .num (.i64 1)] = .inr 1 := by decide +kernel
+example : start isZero [] [.big (2 ^ 64), .num (.i64 1)] = .inr 0 := by decide +kernel
+example : (load isZero).any (·.valid) = true := by decide +kernel
+example : (load (whole [] [0x26, 0x0F, 0x00, 0x00, 0x28, 50, 0, 0, 0, 0x2A])).any (·.valid) = false := by decide +kernel
+example : (load (whole [] [0x1E, 0x02, 0x28, 50, 0, 0, 0, 0x2A])).any (·.valid) = false := by decide +kernel
+/-- `ldarg.0; ldarg.0; call +; call (int)`: the sum has no width, and the conversion ends in an exception where it does not fit. -/
+def doubled : Image := whole [] [0x36, 0x02, 0x02, 0x28, 51, 0, 0, 0, 0x28, 52, 0, 0, 0, 0x2A]
+example : start doubled [] [.big (-2 ^ 30), .num (.i64 0)] = .inr (-2 ^ 31) := by decide +kernel
+example : start doubled [] [.big (2 ^ 30), .num (.i64 0)] = .inl "threw" := by decide +kernel
+/-- `ldarg.0; ldarg.1; call <`. -/
+example : start (whole [] [0x22, 0x02, 0x03, 0x28, 53, 0, 0, 0, 0x2A]) [] [.big (2 ^ 63 - 1), .num (.i64 0x7FFFFFFFFFFFFFFF)] = .inr 0 := by decide +kernel
+/-- `ldarg.1; ldarg.0; call <` and `ldarg.0; ldarg.0; ceq`: the types do not fit, and no instruction compares two of them. -/
+example : (load (whole [] [0x22, 0x03, 0x02, 0x28, 53, 0, 0, 0, 0x2A])).any (·.valid) = false := by decide +kernel
+example : (load (whole [] [0x16, 0x02, 0x02, 0xFE, 0x01, 0x2A])).any (·.valid) = false := by decide +kernel
+/-- `ldarga.s 0; initobj BigInteger; ldarga.s 0; call IsZero`. -/
+example : start (whole [] [0x42, 0x0F, 0x00, 0xFE, 0x15, 1, 0, 0, 0x1B, 0x0F, 0x00, 0x28, 50, 0, 0, 0, 0x2A]) [] [.big 7, .num (.i64 0)] = .inr 1 := by decide +kernel
+
 /-! ## Structs of the assembly (ADR-23) -/
 
 /-- The struct 5 with the field 6: 40 `X`, 42 `.ctor`, what stands for `initobj`, and one method that uses them. -/

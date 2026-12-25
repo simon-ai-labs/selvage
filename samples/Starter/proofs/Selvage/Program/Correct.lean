@@ -1186,6 +1186,10 @@ theorem exec_sound (instr : Instr)
         · simp only [hlen, ite_false]
           have := same (s := .i32 (.flag sameTrue) :: rest) hsame hr' hok h
           simp only [SFrame.den, List.map_cons, hne hlen] at this; exact this
+      · rename_i op hx
+        obtain ⟨v, rest, hrun, hv, hrest, h⟩ := bigVC_sound hs h
+        simp only [exec, SFrame.den, hm, hx, hrun]
+        exact go (AllOk.cons hv hrest) h
       · exact h.elim
   | callvirt t =>
     simp only [execVC] at h

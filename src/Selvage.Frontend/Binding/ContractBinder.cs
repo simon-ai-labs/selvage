@@ -320,9 +320,9 @@ namespace Selvage.Frontend.Binding
 
         private const string OptionalPrefix = "System.Nullable`1<";
 
-        /// <summary>For a <c>Nullable</c> of a type the profile has as a value: that type; null for any other type (ADR-20).</summary>
+        /// <summary>For a <c>Nullable</c> of a type the profile has as a value: that type; null for any other type (ADR-20), also for one of <c>BigInteger</c>.</summary>
         internal static ITypeSymbol? OptionalValue(ITypeSymbol? type)
-            => type is INamedTypeSymbol { OriginalDefinition: { SpecialType: SpecialType.System_Nullable_T } } optional && MapType(optional.TypeArguments[0]) is not null ? optional.TypeArguments[0] : null;
+            => type is INamedTypeSymbol { OriginalDefinition: { SpecialType: SpecialType.System_Nullable_T } } optional && MapType(optional.TypeArguments[0]) is not null and not IrType.BigInteger ? optional.TypeArguments[0] : null;
 
         /// <summary>The field that holds the value. Its class is named with the integer behind an enum, as the extractor does it.</summary>
         internal static IrField OptionalField(ITypeSymbol value) => new IrField(OptionalPrefix + (MapNumber(value)?.ClrName() ?? IrTarget.ClrName(IrType.Bool)) + ">", "value");
@@ -336,10 +336,10 @@ namespace Selvage.Frontend.Binding
 
         /// <summary>
         /// True for a method whose rule can speak about objects: an instance method, or one that takes or returns an
-        /// object, an array or a list or returns nothing. All others keep the rule on values alone.
+        /// object, an array or a list or returns nothing, or one with a <c>BigInteger</c>, which only that model has. All others keep the rule on values alone.
         /// </summary>
         internal static bool IsAboutObjects(IMethodSymbol method)
-            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => t is IArrayTypeSymbol || IsList(t) || OptionalValue(t) != null || IsText(t) || IsObject(t, method.ContainingAssembly));
+            => !method.IsStatic || method.ReturnsVoid || method.Parameters.Select(p => p.Type).Concat(new[] { method.ReturnType }).Any(t => t is IArrayTypeSymbol || IsList(t) || OptionalValue(t) != null || IsText(t) || IsBigInteger(t) || IsObject(t, method.ContainingAssembly));
 
         /// <summary>
         /// Why a method cannot carry a rule in the type it stands in; <c>null</c> if it can. An instance method needs a class: in a struct C# lets
@@ -478,7 +478,7 @@ namespace Selvage.Frontend.Binding
 
             if (MapType(type) is null)
             {
-                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; as a parameter also an array or a List<T> of int, long, an enum over them or a sealed class of the same assembly)" : ")");
+                return what + type.ToDisplayString() + " is outside the profile (bool, an integer type, BigInteger, enum" + (objects ? ", Nullable<T> of these, string, non-generic class or struct of the same assembly" : "") + (IsSequence(type) ? "; as a parameter also an array or a List<T> of int, long, an enum over them or a sealed class of the same assembly)" : ")");
             }
 
             return type.TypeKind == TypeKind.Enum && IsPlatform(type.ContainingAssembly, method)
@@ -512,9 +512,19 @@ namespace Selvage.Frontend.Binding
         public static bool IsEnumConversion(ITypeSymbol? from, ITypeSymbol? to)
             => BindingDecisions.IsEnumConversion(from?.TypeKind ?? TypeKind.Unknown, to?.TypeKind ?? TypeKind.Unknown);
 
-        internal static IrType? MapType(ITypeSymbol? type) => BindingDecisions.TypeOf(Underlying(type));
+        internal static IrType? MapType(ITypeSymbol? type) => IsBigInteger(type) ? IrType.BigInteger : BindingDecisions.TypeOf(Underlying(type));
 
-        /// <summary>The integer type, for an enum the one behind it; null for any other type.</summary>
+        /// <summary>
+        /// True for the <c>BigInteger</c> of .NET (ADR-36). An assembly can have a struct of the same name. The extractor never sees a type that only a
+        /// clause uses, so it is decided here where the type comes from, by the same marks the extractor asks for in the metadata.
+        /// </summary>
+        internal static bool IsBigInteger(ITypeSymbol? type)
+            => type is INamedTypeSymbol { Name: "BigInteger", TypeKind: TypeKind.Struct, IsGenericType: false, ContainingType: null } number
+                && number.ContainingNamespace.ToDisplayString() == "System.Numerics" && number.DeclaringSyntaxReferences.IsEmpty
+                && number.ContainingAssembly?.Identity is { Name: "System.Runtime.Numerics", Version: { Major: 10 or 11, Minor: 0, Build: 0, Revision: 0 }, CultureName: "", IsRetargetable: false } from
+                && string.Concat(from.PublicKeyToken.Select(b => b.ToString("x2", System.Globalization.CultureInfo.InvariantCulture))) == "b03f5f7f11d50a3a";
+
+        /// <summary>The integer type, for an enum the one behind it; null for any other type, also for <c>BigInteger</c>.</summary>
         internal static IrNumber? MapNumber(ITypeSymbol? type) => BindingDecisions.NumberOf(Underlying(type));
 
         /// <summary>Metadata name with namespace, nested types with '/', the separator of ECMA-335 metadata.</summary>
@@ -637,6 +647,11 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
+            if (TryBigInteger(op, out var big))
+            {
+                return big;
+            }
+
             switch (op)
             {
                 case IParenthesizedOperation parenthesized:
@@ -708,6 +723,57 @@ namespace Selvage.Frontend.Binding
             Unsupported(op.Syntax, Describe(op));
             return null;
         }
+
+        /// <summary>
+        /// The operations on <c>BigInteger</c> a clause can use (ADR-36): its constants 0 and 1, the conversion of an int or a long, <c>+ - *</c>, the
+        /// comparisons, <c>IsZero</c> and <c>IsOne</c>. False for any other operation; the result is null if an operand has been reported.
+        /// </summary>
+        private bool TryBigInteger(IOperation op, out IrExpr? result)
+        {
+            result = null;
+            switch (op)
+            {
+                case IDefaultValueOperation _ when ContractBinder.IsBigInteger(op.Type):
+                case IPropertyReferenceOperation { Instance: null, Property: { Name: "Zero" } constant } when ContractBinder.IsBigInteger(constant.ContainingType):
+                    result = IrExpr.Const(IrType.BigInteger, "0");
+                    return true;
+
+                case IPropertyReferenceOperation { Instance: null, Property: { Name: "One" } constant } when ContractBinder.IsBigInteger(constant.ContainingType):
+                    result = IrExpr.Const(IrType.BigInteger, "1");
+                    return true;
+
+                case IPropertyReferenceOperation { Instance: { } asked, Property: { Name: "IsZero" or "IsOne" } property } when ContractBinder.IsBigInteger(property.ContainingType):
+                    result = Translate(asked) is { } value ? IrExpr.Binary(IrOp.Eq, IrType.Bool, false, value, IrExpr.Const(IrType.BigInteger, property.Name == "IsOne" ? "1" : "0")) : null;
+                    return true;
+
+                case IConversionOperation { OperatorMethod: { Name: "op_Implicit" } from } conversion when ContractBinder.IsBigInteger(op.Type)
+                    && IsOperand(from.Parameters[0].Type, false) && SymbolEqualityComparer.Default.Equals(from.Parameters[0].Type, conversion.Operand.Type):
+                    result = Translate(conversion.Operand) is { } number ? Exact(number) : null;
+                    return true;
+
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus, IsLifted: false, OperatorMethod: { } minus } unary when ContractBinder.IsBigInteger(minus.ContainingType):
+                    result = Translate(unary.Operand) is { } operand ? IrExpr.Unary(IrOp.Neg, IrType.BigInteger, false, operand) : null;
+                    return true;
+
+                case IBinaryOperation { IsLifted: false, OperatorMethod: { } method } binary when ContractBinder.IsBigInteger(method.ContainingType)
+                    && method.Parameters.All(p => IsOperand(p.Type, true)) && BindingDecisions.OperatorOf(binary.OperatorKind, false) is { } what && what is not IrOp.Div and not IrOp.Rem:
+                    var (left, right) = (Translate(binary.LeftOperand), Translate(binary.RightOperand));
+                    result = left is null || right is null ? null
+                        : IrExpr.Binary(what, BindingDecisions.IsComparison(what) ? IrType.Bool : IrType.BigInteger, false, Exact(left), Exact(right));
+                    return true;
+
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>The operators of BigInteger exist for more types; the ones for long, for BigInteger and the conversion of an int are read.</summary>
+        private static bool IsOperand(ITypeSymbol type, bool inOperator)
+            => type.SpecialType == SpecialType.System_Int64 || (inOperator ? ContractBinder.IsBigInteger(type) : type.SpecialType == SpecialType.System_Int32);
+
+        /// <summary>The number without a width.</summary>
+        private static IrExpr Exact(IrExpr value)
+            => value.Type == IrType.BigInteger ? value : value.Kind == IrKind.Const ? IrExpr.Const(IrType.BigInteger, value.Value!) : IrExpr.WidenBig(value);
 
         private IrExpr? TranslateConstant(IOperation op)
         {

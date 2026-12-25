@@ -18,7 +18,7 @@ namespace Selvage.Frontend.Ir
 
         /// <summary>True for a <c>System.Collections.Generic.List</c>.</summary>
         public bool IsList { get; }
-        /// <summary>The integer type, or null for a truth value, a reference and <c>void</c>.</summary>
+        /// <summary>The integer type, or null for a truth value, a <c>BigInteger</c>, a reference and <c>void</c>.</summary>
         public IrNumber? Number { get; }
 
         /// <summary>The type name as it stands in the signature.</summary>
@@ -49,7 +49,7 @@ namespace Selvage.Frontend.Ir
         /// <summary>The kind of the slot in the contract representation.</summary>
         public string Kind => Number?.ToString() ?? Scalar?.ToString() ?? (IsVoid ? "Void" : Element is null ? "Ref" : IsList ? "List<" + Element.Kind + ">" : Element.Kind + "[]");
 
-        public static IrSlot Of(IrType type, string? name = null) => new IrSlot(type, name ?? IrTarget.ClrName(type), IrNumbers.Of(type));
+        public static IrSlot Of(IrType type, string? name = null) => new IrSlot(type, name ?? IrTarget.ClrName(type), type == IrType.BigInteger ? null : IrNumbers.Of(type));
         public static IrSlot Of(IrNumber number, string? name = null) => new IrSlot(number.Type(), name ?? number.ClrName(), number);
 
         [Verify]

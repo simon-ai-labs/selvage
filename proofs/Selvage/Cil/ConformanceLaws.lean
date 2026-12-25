@@ -228,23 +228,24 @@ theorem unique_end {m : Method} {args : List SVal} {r s : Res} {n k : Nat} (hr :
 run ends, no proof of the rule exists. Each example below is a rule about real bytes that a wrong model
 could let through. -/
 
-theorem ofSVal_complete (r : Val) : ofSVal r.ty r.toSVal = some r := by
+theorem ofSVal_complete (r : Val) (h : r.ty ≠ .big) : ofSVal r.ty r.toSVal = some r := by
   cases r with
   | bool b => cases b <;> rfl
   | int32 _ => rfl
   | int64 _ => rfl
   | uint32 _ => rfl
   | uint64 _ => rfl
+  | big _ => exact (h rfl).elim
 
 theorem checkAt_refutes {c : Contract} {body : List Nat} {m : Method} {fuel : Nat} {args : List Val} (decoded : decode body = some m)
     (typed : args.map Val.ty = c.params) (ends : run m (args.map Val.toSVal) fuel 0 [] ≠ .outOfFuel)
     (fails : checkAt c m fuel args = false) : ¬ Obligation c body := by
-  rintro ⟨m', d, _, holds⟩
+  rintro ⟨m', d, valid, holds⟩
   obtain rfl : m = m' := Option.some.inj (decoded.symm.trans d)
   by_cases pre : Selvage.Holds args none c.requires
   · obtain ⟨result, ⟨k, e⟩, ty, post⟩ := holds args typed pre
     have same := unique_end ends (by simp) rfl e
-    have back := ofSVal_complete result
+    have back := ofSVal_complete result (by rw [ty]; have := valid.2; simp only [List.all_cons, Bool.and_eq_true, bne_iff_ne] at this; exact this.1)
     rw [ty] at back
     simp [checkAt, pre, same, back, post] at fails
   · simp [checkAt, pre] at fails
@@ -454,6 +455,7 @@ theorem valid_never_stuck {params : List Ty} {returns : Ty} {m : Method} (h : Va
   have widths : (args.map Val.toSVal).map SVal.width = params.map Ty.width := by
     subst typed; simp only [List.map_map]; congr 1; funext v; cases v <;> rfl
   simp only [Valid] at h
+  have h := h.1
   rw [← widths] at h
   exact (consistent_never_stuck h fuel).1
 

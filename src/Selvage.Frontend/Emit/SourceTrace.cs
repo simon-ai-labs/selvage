@@ -181,10 +181,10 @@ namespace Selvage.Frontend.Emit
         private static long Member(IFieldSymbol member) => member.ConstantValue is ulong large ? unchecked((long)large) : Convert.ToInt64(member.ConstantValue, CultureInfo.InvariantCulture);
 
         // A Nullable with a value is this value here, one without is null; a string is its number.
-        private static object FromHeap(object? value) => value is Ir.IrObject at && (at.Type.StartsWith(Optional, StringComparison.Ordinal) || at.Type == Ir.IrText.Field.DeclaringType) ? FromHeap(at.Type == Ir.IrText.Field.DeclaringType ? at.Fields[Ir.IrText.Field] : at.Fields.Values.Single()) : value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : Ir.IrNumber.Int64.Contains(scalar.Number) ? (long)scalar.Number : throw new Stop() : value ?? Null;
+        private static object FromHeap(object? value) => value is Ir.IrObject at && (at.Type.StartsWith(Optional, StringComparison.Ordinal) || at.Type == Ir.IrText.Field.DeclaringType) ? FromHeap(at.Type == Ir.IrText.Field.DeclaringType ? at.Fields[Ir.IrText.Field] : at.Fields.Values.Single()) : value is Ir.IrValue scalar ? scalar.Type == Ir.IrType.Bool ? (object)scalar.IsTrue : scalar.Type == Ir.IrType.BigInteger ? (object)scalar.Number : Ir.IrNumber.Int64.Contains(scalar.Number) ? (long)scalar.Number : throw new Stop() : value ?? Null;
 
         private static object? ToHeap(object value)
-            => value is bool flag ? Ir.IrValue.Of(flag) : value is long number ? Ir.IrValue.Of(number) : ReferenceEquals(value, Null) ? null : value;
+            => value is bool flag ? Ir.IrValue.Of(flag) : value is long number ? Ir.IrValue.Of(number) : value is BigInteger big ? Ir.IrValue.Of(Ir.IrType.BigInteger, big) : ReferenceEquals(value, Null) ? null : value;
 
         /// <summary>Explains the input <paramref name="arguments"/> with the value returned by the DLL.</summary>
         public Explanation Explain(IReadOnlyList<string> arguments, string actual)
@@ -527,7 +527,8 @@ namespace Selvage.Frontend.Emit
         }
 
         private static object Read(Ir.IrObject at, IMemberReferenceOperation member)
-            => FieldOf(member) is { } field && at.Fields.TryGetValue(field, out var content) ? FromHeap(content) : throw new Stop();
+            => FieldOf(member) is { } field && at.Fields.TryGetValue(field, out var content)
+                ? content is Ir.IrValue number && Binding.ContractBinder.IsBigInteger(member.Type) ? number.Number : FromHeap(content) : throw new Stop();
 
         /// <summary>Whether the object is one of the class. Of an abstract class it was made as one of a derived class, and which one is not known here.</summary>
         private bool IsA(object value, ITypeSymbol type)
@@ -638,6 +639,11 @@ namespace Selvage.Frontend.Emit
                 }
             }
 
+            if (Exact(operation, environment, depth) is { } exact)
+            {
+                return exact;
+            }
+
             switch (operation)
             {
                 case IParameterReferenceOperation parameter when environment.TryGetValue(parameter.Parameter, out var value):
@@ -744,6 +750,58 @@ namespace Selvage.Frontend.Emit
             }
         }
 
+        /// <summary>The described operations of BigInteger (ADR-36); null for any other operation. Here such a value is a boxed <c>BigInteger</c>.</summary>
+        private object? Exact(IOperation operation, Dictionary<ISymbol, object> environment, int depth)
+        {
+            BigInteger Number(IOperation operand) => Evaluate(operand, environment, depth) switch
+            {
+                BigInteger big => big,
+                long number => number,
+                _ => throw new Stop(),
+            };
+
+            switch (operation)
+            {
+                case IObjectCreationOperation _ when Binding.ContractBinder.IsBigInteger(operation.Type):
+                    throw new Stop();
+                case IDefaultValueOperation _ when Binding.ContractBinder.IsBigInteger(operation.Type):
+                case IPropertyReferenceOperation { Instance: null, Property: { Name: "Zero" } constant } when Binding.ContractBinder.IsBigInteger(constant.ContainingType):
+                    return BigInteger.Zero;
+                case IPropertyReferenceOperation { Instance: null, Property: { Name: "One" } constant } when Binding.ContractBinder.IsBigInteger(constant.ContainingType):
+                    return BigInteger.One;
+                case IPropertyReferenceOperation { Instance: { } asked, Property: { Name: "IsZero" or "IsOne" } property } when Binding.ContractBinder.IsBigInteger(property.ContainingType):
+                    return Number(asked) == (property.Name == "IsOne" ? 1 : 0);
+                case IConversionOperation { OperatorMethod: { } method } conversion when Binding.ContractBinder.IsBigInteger(method.ContainingType):
+                    // A conversion back that does not fit throws.
+                    var converted = Number(conversion.Operand);
+                    return Binding.ContractBinder.IsBigInteger(conversion.Type) ? converted
+                        : Binding.ContractBinder.MapNumber(conversion.Type) is Ir.IrNumber.Int32 or Ir.IrNumber.Int64 && Binding.ContractBinder.MapNumber(conversion.Type)!.Value.Contains(converted)
+                            ? (object)(long)converted : throw new Stop();
+                case IUnaryOperation { OperatorKind: UnaryOperatorKind.Minus, OperatorMethod: { } method } minus when Binding.ContractBinder.IsBigInteger(method.ContainingType):
+                    return -Number(minus.Operand);
+                case IBinaryOperation { OperatorMethod: { } method, IsLifted: false } binary when Binding.ContractBinder.IsBigInteger(method.ContainingType):
+                    return Operate(binary.OperatorKind, Number(binary.LeftOperand), Number(binary.RightOperand));
+                case ICompoundAssignmentOperation { OperatorMethod: { } method } compound when Binding.ContractBinder.IsBigInteger(method.ContainingType):
+                    return Assign(compound.Target, Operate(compound.OperatorKind, Number(compound.Target), Number(compound.Value)), environment, depth);
+                default:
+                    return null;
+            }
+        }
+
+        private static object Operate(BinaryOperatorKind what, BigInteger left, BigInteger right) => what switch
+        {
+            BinaryOperatorKind.Add => left + right,
+            BinaryOperatorKind.Subtract => left - right,
+            BinaryOperatorKind.Multiply => left * right,
+            BinaryOperatorKind.Equals => left == right,
+            BinaryOperatorKind.NotEquals => left != right,
+            BinaryOperatorKind.LessThan => left < right,
+            BinaryOperatorKind.LessThanOrEqual => left <= right,
+            BinaryOperatorKind.GreaterThan => left > right,
+            BinaryOperatorKind.GreaterThanOrEqual => left >= right,
+            _ => throw new Stop(),
+        };
+
         /// <summary>A checked operation overflows; an unchecked one wraps around, which is not computed here.</summary>
         private static Stop Outside(bool isChecked) => isChecked ? new Overflow() : new Stop();
 
@@ -833,6 +891,11 @@ namespace Selvage.Frontend.Emit
             if (type.SpecialType == SpecialType.System_Boolean)
             {
                 return bool.TryParse(text, out var flag) ? flag : (object?)null;
+            }
+
+            if (Binding.ContractBinder.IsBigInteger(type))
+            {
+                return BigInteger.TryParse(text, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var big) ? big : (object?)null;
             }
 
             return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : (object?)null;
