@@ -62,6 +62,53 @@ public sealed class ComparisonTests
         Assert.AreEqual(ResultStatus.Refuted, changed.Status);
     }
 
+    /// <summary>
+    /// .NET returns one object for two empty arrays, the model has two. The rule of <c>Same</c> is false but was true in the model, and only a gap in the automation kept it from being proven.
+    /// The neighbour asks for the entries and not for the objects.
+    /// </summary>
+    [TestMethod]
+    public async Task ObjectsThatReverseReturnsAreNotCompared()
+    {
+        var fixture = Fixture.Create("Turned", """
+            using System.Linq;
+            using Selvage;
+
+            public static class T
+            {
+                [Verify]
+                public static bool Same(int[] a, int[] b)
+                {
+                    Spec.Requires(a != null && b != null);
+                    Spec.Ensures((bool r) => !r);
+                    return (object)Enumerable.Reverse(a) == (object)Enumerable.Reverse(b);
+                }
+
+                [Verify]
+                public static bool Recent(int[] a, int[] b)
+                {
+                    Spec.Requires(a != null && b != null);
+                    Spec.Ensures((bool r) => r == Spec.SameValues(a, b));
+                    return Enumerable.SequenceEqual(Enumerable.Reverse(a), Enumerable.Reverse(b));
+                }
+            }
+            """);
+        foreach (var probe in new[] { true, false })
+        {
+            var output = fixture.NewOut(probe ? "probed" : "no-probe");
+            var run = await fixture.RunAsync("verify", output, ["--format", "msbuild", .. probe ? [] : new[] { "--no-probe" }]);
+
+            var results = E2E.ReadResult(output).Results.ToDictionary(r => r.Title!, StringComparer.Ordinal);
+            Assert.AreEqual((ResultStatus.Unsupported, Codes.UnsupportedExtraction), (results["Same"].Status, results["Same"].Code), run.ToString());
+            Assert.Contains(l => l.StartsWith(fixture.SourcePath + "(7,24): error SEL1101", StringComparison.Ordinal) && l.Contains("a result of Enumerable.Reverse; two of them can be one object on .NET", StringComparison.Ordinal),
+                run.Out.Split('\n'), run.ToString());
+            if (probe)
+            {
+                // Without the search nobody shows that an input satisfies its Spec.Requires.
+                Assert.AreEqual(ResultStatus.Proven, results["Recent"].Status, run.ToString());
+            }
+        }
+    }
+
     [TestMethod]
     public async Task WrongBoundsSourcesAndKeysHaveConcreteCounterexamples()
     {

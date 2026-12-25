@@ -89,6 +89,7 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   in the model as their sources say (A20). Lean executes the supplied comparer. The [finite traversal](adr/ADR-13-finite-traversal.md)
   uses an integer array on each side and a checked instruction pattern. Its loop, termination and disposal are
   modeled in `Finite.lean`. The correspondence to framework code, including the empty-array shortcut, is trusted.
+  Which object `Reverse` returns differs: .NET shares the empty array, the model does not. `Program.valid` refuses every method that could ask.
   Changing the verifier's CoreLib or LINQ binary changes the generated proof file. Deployment still has to preserve these semantics.
 - **Exceptions as a result have a meaning of their own.** What `Spec.Throws` asks for is defined by `outcome`, `EndsAs`, `HoldsT` and `Contract.Throwing` in `Invariants.lean`, and
   which exception an instruction raises in `Model.lean`; both are trusted ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). The constructors of .NET are not run, whatever their arguments are (A19).

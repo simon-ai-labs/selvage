@@ -762,6 +762,7 @@ public sealed class ProgramModelTests
             static int Fault(int a) => throw new InvalidOperationException();
             static bool Alike(int a, int b) => a == b;
             static int[] Row(int a, int b) => new[] { a, b };
+            static int[] AfterStore(int[] x, int[] y) { x[0] = 1; return y; }
             public static long OfSbyte(long v) { var x = new sbyte[3]; x[1] = unchecked((sbyte)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
             public static long OfByte(long v) { var x = new byte[3]; x[1] = unchecked((byte)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
             public static long OfShort(long v) { var x = new short[3]; x[1] = unchecked((short)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
@@ -800,8 +801,8 @@ public sealed class ProgramModelTests
             public static bool OtherEmpty(bool a) => (object)Array.Empty<int>() == (object)Array.Empty<long>();
             public static int EmptyText(bool a) { var x = a ? Array.Empty<string>() : new string[1]; return x == null ? -1 : x.Length; }
             public static int EmptyLoad(int i) => Array.Empty<long>().Length + (Array.Empty<long>()[i] > 3 ? 1 : 0);
-            // Reverse copies the entries when it is read, not when it is called.
-            public static bool LazyReverse(int a) { var x = new[] { a, 2 }; var y = new[] { 1, 2 }; var z = Enumerable.Reverse(x); x[0] = 1; return Enumerable.SequenceEqual(z, Enumerable.Reverse(y)); }
+            // Reverse copies the entries when it is read, not when it is called: the store comes after the first call. No variable takes what it returns (ADR-13).
+            public static bool LazyReverse(int a) { var x = new[] { a, 2 }; var y = new[] { 1, 2 }; return Enumerable.SequenceEqual(Enumerable.Reverse(x), Enumerable.Reverse(AfterStore(x, y))); }
             public static bool Compared(bool a, int b) => Enumerable.SequenceEqual(new[] { b, a ? 2 : 3 }, new[] { b, 2 }, EqualityComparer<int>.Create(Alike));
             // The comparer sees references: .NET shares the literal, and the model says nothing.
             public static bool TextsCompared(bool a) => Enumerable.SequenceEqual(new[] { "a" }, new[] { "a" }, EqualityComparer<object>.Create((x, y) => ReferenceEquals(x, y)));

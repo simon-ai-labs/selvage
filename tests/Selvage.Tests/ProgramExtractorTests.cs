@@ -904,6 +904,116 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(Extract("public static bool M(Tone[] a) => System.Linq.Enumerable.SequenceEqual(System.Linq.Enumerable.Reverse(a), a);").Unsupported, "generic method");
     }
 
+    private const string OneOrTwo = "a result of Enumerable.Reverse; two of them can be one object on .NET, and the model does not know when, so pass both directly to Enumerable.SequenceEqual (IL offset ";
+
+    /// <summary>
+    /// What <c>Enumerable.Reverse</c> returns goes only into the comparison of two such results (ADR-13). For empty arrays .NET returns one object for every call, and the model a new one,
+    /// so nothing may ask which object it is.
+    /// </summary>
+    [TestMethod]
+    [DataRow("bool M(int[] a, int[] b) => (object)Enumerable.Reverse(a) == (object)Enumerable.Reverse(b);", 12, DisplayName = "compared with another one")]
+    [DataRow("bool M(int[] a, int[] b) => (object)Enumerable.Reverse(a) == (object)a;", 7, DisplayName = "compared with the array")]
+    [DataRow("bool M(int[] a, int[] b) => Enumerable.Reverse(a) == null;", 7, DisplayName = "compared with null")]
+    [DataRow("int M(int[] a, int[] b) => Enumerable.Reverse(a) == null ? 1 : 2;", 6, DisplayName = "a branch")]
+    [DataRow("IEnumerable<int> M(int[] a, int[] b) => Enumerable.Reverse(a);", 6, DisplayName = "returned")]
+    [DataRow("bool M(int[] a, int[] b) { var z = Enumerable.Reverse(a); return Enumerable.SequenceEqual(z, Enumerable.Reverse(b)); }", 7, true, DisplayName = "in a local variable")]
+    [DataRow("bool M(int[] a, int[] b) => Same(Enumerable.Reverse(a), Enumerable.Reverse(b)); static bool Same(object x, object y) => x == y;", 12, DisplayName = "handed to a method")]
+    [DataRow("bool M(int[] a, int[] b) => Enumerable.SequenceEqual(Enumerable.Reverse(a), Enumerable.Reverse(b), EqualityComparer<int>.Create(Same)); static bool Same(int x, int y) => x == y;", 45, DisplayName = "compared with a comparer")]
+    [DataRow("bool M(int[] a, int[] b) => Enumerable.SequenceEqual(Enumerable.Reverse(a), b, EqualityComparer<int>.Create(Same)); static bool Same(int x, int y) => x == y;", 40, DisplayName = "compared with an array and a comparer")]
+    [DataRow("bool M(int[] a, int[] b) => Three(Enumerable.Reverse(a), 1, 2); static bool Three(object x, int y, int z) => y == z;", 8, DisplayName = "the first of three arguments")]
+    [DataRow("int M(int[] a, int[] b) => new Three(Enumerable.Reverse(a), 1, 2).Y; sealed class Three(object x, int y, int z) { public readonly int Y = x == null ? y : z; }", 8, DisplayName = "handed to a constructor")]
+    [DataRow("bool M(int[] a, int[] b) { Func<object, int, int, bool> f = (x, y, z) => y == z; return f(Enumerable.Reverse(a), 1, 2); }", 39, DisplayName = "handed to a delegate")]
+    [DataRow("int M(object[] a, int[] b) { a[0] = Enumerable.Reverse(b); return 1; }", 8, DisplayName = "stored to an array")]
+    [DataRow("int M(int[] a, int[] b) => new Cell { X = Enumerable.Reverse(a) }.Y; sealed class Cell { public object X; public int Y; }", 12, DisplayName = "stored to a field")]
+    [DataRow("bool M(int[] a, int[] b) => Enumerable.SequenceEqual(a, Enumerable.Reverse(b));", 7, DisplayName = "compared with an array on the left")]
+    [DataRow("bool M(int[] a, int[] b) => Enumerable.SequenceEqual(Enumerable.Reverse(a), b);", 7, DisplayName = "compared with an array on the right")]
+    [DataRow("int M(int[] a, int[] b) { if (b == null) throw new ArgumentException(Convert.ToString((object)Enumerable.Reverse(a))); return 1; }", 9, DisplayName = "handed to a method of .NET before a throw")]
+    public void ResultOfReverseIsNoObjectForTheCheckOfTheStack(string member, int offset, bool debug = false)
+    {
+        var image = TestAssemblies.Compile("Turned", $"using System; using System.Linq; using System.Collections.Generic; public static class T {{ public static {member} }}", optimization: debug ? OptimizationLevel.Debug : OptimizationLevel.Release);
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        Assert.IsNull(extraction.Image);
+        Assert.AreEqual($"The method T::M has an invalid path: the instruction finds other values than it needs, {OneOrTwo}{offset}).", extraction.Unsupported);
+    }
+
+    /// <summary>The neighbour: a result further below is not the reason when the instruction does not take it.</summary>
+    [TestMethod]
+    [DataRow("Same((object)s)", 7)]
+    [DataRow("Same(a, 1, (object)s)", 9)]
+    public void ResultOfReverseBelowTheOperandsIsNotTheReason(string array, int offset)
+    {
+        var image = TestAssemblies.Compile("Turned", $$"""
+            using System.Linq;
+            public static class T
+            {
+                public static bool M(int[] a, string s) => Enumerable.SequenceEqual(Enumerable.Reverse(a), Enumerable.Reverse({{array}}));
+                static int[] Same(object x) => x == null ? null : new int[1];
+                static int[] Same(object x, int y, object z) => x == z || y == 0 ? null : new int[1];
+            }
+            """);
+        Assert.AreEqual($"The method T::M has an invalid path: the instruction finds other values than it needs, or one of a type outside the profile (IL offset {offset}).",
+            ProgramExtractor.Extract(image, Token(image, "T", "M"), [ProgramStrings.Value], texts: IrText.Number).Unsupported);
+    }
+
+    /// <summary>Where only one of two paths brings a result, the message names it as well, whether the comparison or the place where they meet is looked at first.</summary>
+    [TestMethod]
+    [DataRow("c ? Enumerable.Reverse(a) : b", "the instruction finds other values than it needs, ")]
+    [DataRow("c ? a : Enumerable.Reverse(b)", "paths meet here with different values on the stack, on one of them ")]
+    [DataRow("c ? Enumerable.Reverse(a) : null", "the instruction finds other values than it needs, ")]
+    [DataRow("c ? null : Enumerable.Reverse(a)", "paths meet here with different values on the stack, on one of them ")]
+    public void ResultOfReverseOnOnePathOnlyIsNamed(string one, string what)
+    {
+        var image = TestAssemblies.Compile("Turned", $"using System.Linq; public static class T {{ public static bool M(int[] a, int[] b, bool c) => Enumerable.SequenceEqual({one}, Enumerable.Reverse(b)); }}");
+        StringAssert.StartsWith(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported,
+            $"The method T::M has an invalid path: {what}{OneOrTwo}");
+    }
+
+    /// <summary>The compiler keeps these results on the stack, so they go directly into the comparison: one on each path, one for both sides, and one in a variable that is read once.</summary>
+    [TestMethod]
+    [DataRow("return Enumerable.SequenceEqual(c ? Enumerable.Reverse(a) : Enumerable.Reverse(b), Enumerable.Reverse(b));")]
+    [DataRow("var z = Enumerable.Reverse(a); return Enumerable.SequenceEqual(z, z);")]
+    [DataRow("var z = Enumerable.Reverse(a); a[0] = 1; return Enumerable.SequenceEqual(z, Enumerable.Reverse(b));")]
+    public void ResultsOfReverseAreComparedAsSequences(string body)
+    {
+        var image = TestAssemblies.Compile("Turned", $"using System.Linq; public static class T {{ public static bool M(int[] a, int[] b, bool c) {{ {body} }} }}");
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+        Assert.IsNotNull(extraction.Image, extraction.Unsupported);
+    }
+
+    /// <summary>The same for code no compiler writes; Lean says the same (<c>Examples.lean</c>).</summary>
+    [TestMethod]
+    [DataRow(null, new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x02, 0x28, 31, 0, 0, 0, 0x28, 32, 0, 0, 0, 0x2A }, DisplayName = "compared")]
+    [DataRow(null, new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x25, 0x28, 32, 0, 0, 0, 0x2A }, DisplayName = "dup")]
+    [DataRow(null, new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x26, 0x17, 0x2A }, DisplayName = "pop")]
+    [DataRow("or one of a type outside the profile (IL offset 1)", new byte[] { 0x17, 0x28, 31, 0, 0, 0, 0x26, 0x17, 0x2A }, DisplayName = "Reverse of a number")]
+    [DataRow("or one of a type outside the profile (IL offset 1)", new byte[] { 0x02, 0x6F, 31, 0, 0, 0, 0x26, 0x17, 0x2A }, DisplayName = "Reverse with callvirt")]
+    [DataRow(OneOrTwo + "7)", new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x25, 0x6F, 32, 0, 0, 0, 0x2A }, DisplayName = "SequenceEqual with callvirt")]
+    [DataRow(OneOrTwo + "6)", new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x28, 31, 0, 0, 0, 0x26, 0x17, 0x2A }, DisplayName = "Reverse of the result")]
+    [DataRow(OneOrTwo + "6)", new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x8E, 0x69, 0x2A }, DisplayName = "its length")]
+    [DataRow(OneOrTwo + "6)", new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x7A }, DisplayName = "thrown")]
+    [DataRow(OneOrTwo + "6)", new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x10, 0, 0x17, 0x2A }, DisplayName = "in the parameter")]
+    [DataRow(OneOrTwo + "8)", new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x17, 0x17, 0x9D, 0x17, 0x2A }, DisplayName = "a number stored to it")]
+    [DataRow("or one of a type outside the profile (IL offset 6)", new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x03, 0x26, 0x26, 0x17, 0x2A }, DisplayName = "below a parameter that does not exist")]
+    [DataRow("or one of a type outside the profile (IL offset 6)", new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x06, 0x26, 0x26, 0x17, 0x2A }, DisplayName = "below a local variable that does not exist")]
+    [DataRow("or one of a type outside the profile (IL offset 7)", new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x02, 0x65, 0x26, 0x26, 0x17, 0x2A }, DisplayName = "below the value that neg takes")]
+    [DataRow("or one of a type outside the profile (IL offset 8)", new byte[] { 0x02, 0x28, 31, 0, 0, 0, 0x02, 0x02, 0x58, 0x26, 0x26, 0x17, 0x2A }, DisplayName = "below the values that add takes")]
+    [DataRow("paths meet here with different values on the stack, on one of them " + OneOrTwo, new byte[] { 0x02, 0x2D, 3, 0x02, 0x2B, 6, 0x02, 0x28, 31, 0, 0, 0, 0x26, 0x17, 0x2A }, DisplayName = "the array on another path")]
+    public void OnlyTwoResultsOfReverseAreCompared(string? reason, byte[] il)
+    {
+        var ints = ProgramKind.ArrayOf(ProgramKind.Int32);
+        var method = new ProgramMethod(0x06000001, 0x02000002, true, false, [ints], ProgramKind.Bool, 0, [], Tiny(il), ProgramDecoder.Decode(Tiny(il), false).Code!, "T::M");
+        var analysis = ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [new(31, ExternalKind.ReverseInts, [ints], ProgramKind.Object, "Reverse"),
+            new(32, ExternalKind.IteratorEqual, [ProgramKind.Object, ProgramKind.Object], ProgramKind.Bool, "SequenceEqual")], [], [], [], []));
+        if (reason is null)
+        {
+            Assert.IsNull(analysis.Invalid);
+        }
+        else
+        {
+            StringAssert.Contains(analysis.Invalid, reason);
+        }
+    }
+
     [TestMethod]
     public void ChangedAssemblyTokenDisablesTheLinqModel()
     {
