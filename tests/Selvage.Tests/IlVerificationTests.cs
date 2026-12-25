@@ -18,15 +18,6 @@ public sealed class IlVerificationTests
         "AccessTests/Call.FamMethodOfBaseWithBaseInstance_Invalid_MethodAccess",
         // A call without virtual dispatch of a method that is virtual: it runs exactly the named one.
         "CallTests/Call.ExternBaseMethod_Invalid_ThisMismatch_Validation_Valid",
-        // A reference in a place of another class. An access to a field the object does not have gets stuck in the model.
-        "BranchingTests/Branching.UnequalStackMergeArrays_Invalid_StackUnexpected",
-        "DelegateTests/DelegateAssignmentParameter_Invalid_StackUnexpected",
-        "DelegateTests/DelegateAssignment_Invalid_StackUnexpected",
-        "DelegateTests/AssignByteFuncToIntFunc_Invalid_StackUnexpected",
-        "DelegateTests/AssignByteActionToIntAction_Invalid_StackUnexpected",
-        "DelegateTests/AssignByteActionToByteEnumAction_Invalid_StackUnexpected",
-        // The signature names Func`2 with one type argument. The runtime cannot load it, so there is no call the rule could be wrong about.
-        "DelegateTests/AssignIntFuncToByteFunc_Invalid_StackUnexpected",
         // Any object can be thrown; the runtime wraps it.
         "ExceptionRegionTests/Throw.NonExceptionDerivedType_Invalid_ThrowOrCatchOnlyExceptionType",
         // A catch for System.Object: in the runtime and in the model it catches every exception.
@@ -40,11 +31,8 @@ public sealed class IlVerificationTests
         // The runtime needs no fixed order of instructions to make a delegate.
         "FtnTests/LdFtn.NopInDelegatePattern_Invalid_DelegatePattern",
         "FtnTests/LdFtn.BranchIntoDelegatePattern_Invalid_DelegatePattern",
-        // The delegate and its method have different signatures, or the method can be overridden. In the model a call through it gets stuck.
-        "FtnTests/LdFtn.DelegateMissingArgument_Invalid_DelegateCtor",
-        "FtnTests/LdFtn.DelegateWrongReturnType_Invalid_DelegateCtor",
+        // The delegate and its method have different integers in their signatures, or the method can be overridden. In the model a call through it gets stuck.
         "FtnTests/LdFtn.VirtualMethodNonThisPtr_Invalid_LdftnNonFinalVirtual",
-        "FtnTests/StringFuncFromObjectMethod_Invalid_DelegateCtor",
         "FtnTests/ByteFuncFromIntMethod_Invalid_DelegateCtor",
         "FtnTests/IntFuncFromByteMethod_Invalid_DelegateCtor",
         "FtnTests/IntActionFromByteMethod_Invalid_DelegateCtor",

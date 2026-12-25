@@ -5,7 +5,8 @@ namespace Selvage.Backend.Lean;
 /// them: there <c>Row[]</c> and <c>Cell[]</c> are arrays, and what <c>IEnumerable&lt;Row&gt;</c> holds is an object. Number 0 is a type nothing is known about.
 /// </summary>
 /// <remarks>
-/// It says no where it does not know: about the classes of other assemblies it knows only that they are <c>object</c>. What it says is trusted.
+/// What a type of the assembly derives from comes from the DLL, and for one of the core library from the .NET the tool runs on. About the types of other assemblies it knows only that they are <c>object</c>,
+/// and says no where it does not know. What it says is trusted.
 /// </remarks>
 public sealed class ProgramTypes
 {
@@ -26,37 +27,35 @@ public sealed class ProgramTypes
     /// <summary>How deep type arguments are compared. A class can be a comparer of comparers of itself, and then the question has no end.</summary>
     private const int Depth = 4;
 
-    /// <summary>What an object of these types is as well, with the same type argument (sources of the runtime). An array is all of the first one.</summary>
-    private static readonly Dictionary<string, string[]> Interfaces = new(StringComparer.Ordinal)
-    {
-        [List] = [Indexed, Collection, ReadOnlyIndexed, ReadOnlyCollection, Sequence],
-        [Indexed] = [Collection, Sequence],
-        [Collection] = [Sequence],
-        [ReadOnlyIndexed] = [ReadOnlyCollection, Sequence],
-        [ReadOnlyCollection] = [Sequence],
-        [Sequence] = [],
-        [DefaultComparer] = [Comparer],
-        [Comparer] = [],
-    };
+    /// <summary>More base types than this are not looked at. The tables of a DLL can say that a class derives from one of itself, and then there is no end.</summary>
+    private const int Most = 200;
 
-    /// <param name="Token">For a type of the assembly its token, otherwise 0.</param>
+    /// <summary>What an array is as well, with the type of its entries.</summary>
+    private static readonly string[] OfArray = [Indexed, Collection, ReadOnlyIndexed, ReadOnlyCollection, Sequence];
+
+    /// <summary>What a type derives from, and which of its type arguments goes out (<c>true</c>) or in (<c>false</c>); <c>null</c> where it has to be the same.</summary>
+    private sealed record Origin(IReadOnlyList<int> Bases, IReadOnlyList<bool?> Variances);
+
+    /// <param name="Token">For a type of the assembly its token, for a type parameter one of the numbers below 0, otherwise 0.</param>
     private sealed record Named(string Name, int[] Arguments, bool IsReference, int Token);
 
     private readonly List<Named> types = [];
     private readonly Dictionary<string, int> numbers = new(StringComparer.Ordinal);
-    private readonly Dictionary<int, IReadOnlyList<int>> bases = [];
+    private readonly Dictionary<string, Origin?> origins = new(StringComparer.Ordinal);
     private readonly HashSet<int> classes = [];
-    private readonly HashSet<int> delegates = [];
 
     public ProgramTypes()
     {
         Object = Of("System.Object", true);
-        Texts = ArrayOf(Of("System.String", true));
+        Text = Of("System.String", true);
+        Texts = ArrayOf(Text);
     }
 
     public int Count => types.Count;
 
     public int Object { get; }
+
+    public int Text { get; }
 
     /// <summary>The array of strings.</summary>
     public int Texts { get; }
@@ -74,27 +73,26 @@ public sealed class ProgramTypes
 
     public int ArrayOf(int entry) => Of(Array, entry);
 
-    /// <summary>The type of the entries of an array, or 0.</summary>
-    public int EntryOf(int type) => type > 0 && types[type - 1] is { Name: Array } array ? array.Arguments[0] : 0;
+    /// <summary>The type of the entries of an array, or 0. Of one of several arrays it is one of the types of their entries.</summary>
+    public int EntryOf(int type) => type == 0 ? 0 : Members(type).Select(t => types[t - 1] is { Name: Array } array ? array.Arguments[0] : 0).Aggregate(Meet);
 
     /// <summary>The number of a type of the assembly, or 0 if nothing names it.</summary>
     public int OfClass(int token) => numbers.GetValueOrDefault(OfToken(token));
 
     /// <summary>For a type of the assembly its token, otherwise 0.</summary>
-    public int TokenOf(int type) => types[type - 1].Token;
+    public int TokenOf(int type) => Math.Max(types[type - 1].Token, 0);
+
+    /// <summary>The type parameter at this position of the generic type for which <see cref="Derives"/> is called.</summary>
+    public int OfParameter(int at) => Of(-1 - at, true);
 
     /// <summary>What a type of the assembly derives from and which interfaces it names.</summary>
-    public void Derives(int type, IReadOnlyList<int> from, bool isClass, bool isDelegate)
+    /// <param name="variances">For a generic one what holds for each of its parameters.</param>
+    public void Derives(int type, IReadOnlyList<int> from, bool isClass, params IReadOnlyList<bool?> variances)
     {
-        bases[type] = from;
+        origins[types[type - 1].Name] = new Origin(from, variances);
         if (isClass)
         {
             classes.Add(type);
-        }
-
-        if (isDelegate)
-        {
-            delegates.Add(type);
         }
     }
 
@@ -102,60 +100,71 @@ public sealed class ProgramTypes
     public int Meet(int one, int other) => one == other ? one
         : one == 0 || other == 0 ? 0 : Add(new Named(Either, [.. Members(one).Union(Members(other)).Order()], true, 0));
 
-    /// <summary>
-    /// Whether every use of the type is followed: an array, a list, an interface or a comparer of <see cref="Interfaces"/>, a type of the assembly that is one of these, and a delegate.
-    /// A variable of any other type can hold anything, and nothing is known about what is read from it.
-    /// </summary>
-    public bool IsFollowed(int type) => type > 0 && (Interfaces.ContainsKey(types[type - 1].Name) || types[type - 1].Name is Array or Either || delegates.Contains(type)
-        || VarianceOf(types[type - 1], 0) is not null
-        || (bases.ContainsKey(type) && All(type).Any(t => Interfaces.ContainsKey(types[t - 1].Name))));
-
-    /// <summary>Whether a method that takes the one type can get the other: no unless both are known, if it takes a class of the assembly.</summary>
-    public bool Takes(int parameter, int given) => !classes.Contains(parameter) || Converts(given, parameter);
+    /// <summary>Whether it is a class of the assembly, and no struct, interface or delegate.</summary>
+    public bool IsClass(int type) => classes.Contains(type);
 
     /// <summary>Whether a value of the one type is known to be one of the other (ECMA-335 I.8.7, sources of the runtime).</summary>
     public bool Converts(int from, int to) => from > 0 && to > 0 && Members(from).All(f => Converts(f, to, Depth, maybe: false));
 
     /// <summary>
-    /// Whether it may be one: C# knows the classes of other assemblies and converts some for which <see cref="Converts(int, int)"/> says no, such as a <c>HashSet</c> to one of its interfaces. No is an answer
-    /// only where all types are known.
+    /// Whether it may be one: C# knows the classes of other assemblies and converts some for which <see cref="Converts(int, int)"/> says no. No is an answer only where everything the value is one of is known.
+    /// An array is one of the interfaces of .NET, and a DLL can name them under an assembly that is not looked at here.
     /// </summary>
     public bool MayConvert(int from, int to) => from == 0 || to == 0 || Members(from).All(f => Converts(f, to, Depth, maybe: true));
 
     /// <param name="maybe">What to say where the types do not tell.</param>
     private bool Converts(int from, int to, int depth, bool maybe) => from == to || (types[from - 1].IsReference && (depth == 0 ? maybe
-        : to == Object || All(from).Any(t => t == to || (maybe && !(IsKnown(t) && IsKnown(to))) || Varies(types[t - 1], types[to - 1], depth - 1, maybe))));
-
-    /// <summary>Whether everything the type converts to is known, apart from its type arguments.</summary>
-    private bool IsKnown(int type) => type == Object || bases.ContainsKey(type) || Interfaces.ContainsKey(types[type - 1].Name) || types[type - 1].Name == Array || VarianceOf(types[type - 1], 0) is not null;
+        : to == Object || All(from).Any(t => t == to || (maybe && (OriginOf(types[t - 1].Name) is null || (types[t - 1].Name == Array && OriginOf(types[to - 1].Name) is null))) || Varies(types[t - 1], types[to - 1], depth - 1, maybe))));
 
     /// <summary>The same generic type with other arguments, or an array as one of its interfaces: that of a derived class is also one of the class.</summary>
     private bool Varies(Named from, Named to, int depth, bool maybe)
     {
-        var ofArray = from.Name == Array && (to.Name == Array || Interfaces[List].Contains(to.Name));
-        return (ofArray || from.Name == to.Name) && from.Arguments.Length == to.Arguments.Length && from.Arguments.Zip(to.Arguments).Select((a, at) => (a.First, a.Second, At: at)).All(a => a.First == a.Second
-            || ((ofArray || VarianceOf(from, a.At) == true) && Converts(a.First, a.Second, depth, maybe))
-            || (!ofArray && VarianceOf(from, a.At) == false && Converts(a.Second, a.First, depth, maybe)));
+        var ofArray = from.Name == Array && (to.Name == Array || OfArray.Contains(to.Name));
+        bool? Out(int at) => ofArray ? true : OriginOf(from.Name)?.Variances.ElementAtOrDefault(at);
+        return (ofArray || from.Name == to.Name) && from.Arguments.Length == to.Arguments.Length && from.Arguments.Zip(to.Arguments).Select((a, at) => (a.First, a.Second, Out: Out(at))).All(a => a.First == a.Second
+            || (a.Out == true && Converts(a.First, a.Second, depth, maybe)) || (a.Out == false && Converts(a.Second, a.First, depth, maybe)));
     }
 
-    /// <summary>Whether a type argument goes out (<c>true</c>) or in (<c>false</c>); <c>null</c> where it has to be the same.</summary>
-    private static bool? VarianceOf(Named type, int at)
-        => type.Name.StartsWith(Function, StringComparison.Ordinal) ? at == type.Arguments.Length - 1
-            : type.Name.StartsWith("System.Action", StringComparison.Ordinal) || type.Name == Comparer ? false
-            : type.Name is Sequence or ReadOnlyCollection or ReadOnlyIndexed ? true : null;
+    /// <summary>What is known of the type with this name, whatever its arguments are; <c>null</c> for one of another assembly.</summary>
+    private Origin? OriginOf(string name)
+    {
+        if (!origins.TryGetValue(name, out var origin))
+        {
+            origins[name] = origin = name.StartsWith('[') ? new Origin([Of("System.Array", true)], []) : OfCore(name);
+        }
+
+        return origin;
+    }
+
+    /// <summary>A type of the core library. The name of one of another assembly has a space in it, and any other name can stand in a DLL.</summary>
+    private Origin? OfCore(string name) => name.Length > 0 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '`') && typeof(object).Assembly.GetType(name) is { } type
+        ? new Origin([.. type.GetInterfaces().Append(type.BaseType).OfType<Type>().Select(Of)], [.. type.GetGenericArguments().Select(a => (a.GenericParameterAttributes & GenericParameterAttributes.VarianceMask) switch
+        {
+            GenericParameterAttributes.Covariant => true,
+            GenericParameterAttributes.Contravariant => false,
+            _ => (bool?)null,
+        })]) : null;
+
+    private int Of(Type type) => type.IsGenericParameter ? OfParameter(type.GenericParameterPosition) : type.IsArray ? ArrayOf(Of(type.GetElementType()!))
+        : Of(Of((type.IsGenericType ? type.GetGenericTypeDefinition() : type).FullName!, !type.IsValueType), type.GetGenericArguments().Select(Of));
 
     /// <summary>The type and all it derives from. The table of an assembly can name a type as its own base, so each one counts once.</summary>
     private List<int> All(int type)
     {
         List<int> all = [type];
-        for (var at = 0; at < all.Count; at++)
+        for (var at = 0; at < all.Count && all.Count < Most; at++)
         {
             var from = types[all[at] - 1];
-            all.AddRange(bases.GetValueOrDefault(all[at], []).Concat(Interfaces.GetValueOrDefault(from.Name, []).Select(i => Of(i, from.Arguments))).Where(t => t > 0).Except(all).ToList());
+            all.AddRange((OriginOf(from.Name)?.Bases ?? []).Select(b => With(b, from.Arguments)).Where(t => t > 0).Except(all).ToList());
         }
 
         return all;
     }
+
+    /// <summary>The type with these arguments in the place of the type parameters.</summary>
+    private int With(int type, int[] arguments) => type == 0 ? 0 : types[type - 1] is var named && named.Token < 0
+        ? arguments.ElementAtOrDefault(-1 - named.Token)
+        : named.Arguments.Length == 0 ? type : Of(type, named.Arguments.Select(a => With(a, arguments)));
 
     private int[] Members(int type) => types[type - 1].Name == Either ? types[type - 1].Arguments : [type];
 

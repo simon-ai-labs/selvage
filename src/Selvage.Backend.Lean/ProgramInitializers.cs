@@ -187,8 +187,7 @@ public static partial class ProgramExtractor
                 }
                 else if (i.Op == ILOpCode.Ldsfld && IsLambda(code, at, owner))
                 {
-                    // Whether its method takes and returns what the delegate type says is not looked at, so the exact type is not known.
-                    stack.Push(new Made(Held.Reference, Type: ProgramKind.Object));
+                    stack.Push(new Made(Held.Reference, Type: ProgramKind.Object with { Type = TypeOfLambda(code[at + 1].Operand, code[at + 2].Operand) }));
                     at += 2;
                 }
                 else if (i.Op == ILOpCode.Stsfld && IsOwn(i.Operand, owner) && stack.TryPop(out var value) && Holds(i.Operand, value) && IsSimple(i.Operand, value, owner))
@@ -334,6 +333,17 @@ public static partial class ProgramExtractor
                 && type.GetDeclaringType() == owner && md.GetMethodDefinition((MethodDefinitionHandle)method).GetDeclaringType() == closure
                 && !MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) && Initializer(type) is { } initializer
                 && Instance(initializer, closure) == code[at].Operand && Stores(code[at].Operand) is [_];
+        }
+
+        /// <summary>The exact type of the delegate for a lambda if its method takes and returns exactly what that says, as C# writes it; otherwise 0.</summary>
+        private int TypeOfLambda(int method, int constructor)
+        {
+            var made = MetadataTokens.EntityHandle(constructor);
+            var (type, parameters, returns) = Invoked(made.Kind == HandleKind.MethodDefinition ? md.GetMethodDefinition((MethodDefinitionHandle)made).GetDeclaringType() : md.GetMemberReference((MemberReferenceHandle)made).Parent);
+            const int nothing = -1;
+            var signature = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(method)).DecodeSignature(kinds, []);
+            var says = parameters.Select(p => p.Type).Append(returns?.Type ?? nothing).ToList();
+            return !says.Contains(0) && says.SequenceEqual(signature.ParameterTypes.Select(p => p.Type).Append(Returned(signature)?.Type ?? nothing)) ? type.Type : 0;
         }
 
         /// <summary>

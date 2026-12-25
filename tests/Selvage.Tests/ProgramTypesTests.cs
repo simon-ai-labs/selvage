@@ -11,7 +11,7 @@ public sealed class ProgramTypesTests
     private int Class(int token, params int[] from)
     {
         var type = _types.Of(token, true);
-        _types.Derives(type, from, true, false);
+        _types.Derives(type, from, true);
         return type;
     }
 
@@ -71,7 +71,7 @@ public sealed class ProgramTypesTests
     {
         var number = _types.Of("System.Int32", false);
         var tone = _types.Of(0x02000002, false);
-        _types.Derives(tone, [_types.Of("System.Enum", true)], false, false);
+        _types.Derives(tone, [_types.Of("System.Enum", true)], false);
         Assert.IsFalse(_types.Converts(number, _types.Object), "Only after boxing.");
         Assert.IsFalse(_types.Converts(_types.ArrayOf(number), _types.ArrayOf(_types.Object)));
         Assert.IsFalse(_types.Converts(_types.ArrayOf(tone), _types.ArrayOf(number)));
@@ -109,13 +109,66 @@ public sealed class ProgramTypesTests
         Assert.IsFalse(_types.Converts(_types.Of("System.Action`1", derived), _types.Of("System.Action`2", derived, derived)));
     }
 
+    /// <summary>What a type of the core library derives from is asked of the .NET that runs the tests.</summary>
+    [TestMethod]
+    public void TypesOfTheCoreLibraryConvertAsTheyDoThere()
+    {
+        var one = Class(0x02000002, _types.Object);
+        var other = Class(0x02000003, _types.Object);
+        int Core(Type type) => _types.Of(type.FullName!, !type.IsValueType);
+        Assert.IsTrue(_types.Converts(Core(typeof(ArgumentException)), Core(typeof(Exception))));
+        Assert.IsTrue(_types.Converts(Is("HashSet", one), Is("IEnumerable", one)));
+        Assert.IsTrue(_types.Converts(Is("HashSet", one), Is("IReadOnlySet", one)));
+        Assert.IsTrue(_types.Converts(Is("List", one), Core(typeof(System.Collections.ICollection))));
+        Assert.IsTrue(_types.Converts(_types.ArrayOf(one), Core(typeof(Array))));
+        Assert.IsTrue(_types.Converts(_types.ArrayOf(one), Core(typeof(ICloneable))));
+        Assert.IsTrue(_types.Converts(_types.Of("[2]", one), Core(typeof(Array))));
+        Assert.IsTrue(_types.Converts(_types.Text, Is("IEnumerable", Core(typeof(char)))));
+        Assert.IsTrue(_types.Converts(_types.Text, _types.Of("System.IComparable`1", _types.Text)));
+        Assert.IsTrue(_types.Converts(_types.Of("System.Collections.Generic.Dictionary`2", one, other), Is("IEnumerable", _types.Of(_types.Of("System.Collections.Generic.KeyValuePair`2", false), [one, other]))));
+        foreach (var (from, to) in new[]
+        {
+            (Core(typeof(Exception)), Core(typeof(ArgumentException))), (Is("HashSet", one), Is("IEnumerable", other)), (Is("HashSet", one), Is("List", one)), (one, _types.Text), (one, Core(typeof(ICloneable))),
+            (_types.Of("System.Collections.Generic.Dictionary`2", one, other), Is("IEnumerable", one)), (_types.ArrayOf(one), Core(typeof(string))),
+        })
+        {
+            Assert.IsFalse(_types.Converts(from, to));
+            Assert.IsFalse(_types.MayConvert(from, to));
+        }
+    }
+
+    /// <summary>What a generic type of the assembly derives from names its parameters, and each use puts its arguments there. A parameter goes out or in as the DLL says.</summary>
+    [TestMethod]
+    public void GenericTypesOfTheAssemblyConvertWithTheirArguments()
+    {
+        var one = Class(0x02000002, _types.Object);
+        var derived = Class(0x02000003, one);
+        var (first, second) = (_types.OfParameter(0), _types.OfParameter(1));
+        var pair = _types.Of(0x02000004, true);
+        _types.Derives(pair, [one, Is("List", _types.ArrayOf(second)), Is("IReadOnlySet", first)], true, null, null);
+        var flow = _types.Of(0x02000005, true);
+        _types.Derives(flow, [], false, true, false);
+        var used = _types.Of(pair, [derived, one]);
+        Assert.AreEqual(0, _types.TokenOf(first));
+        Assert.IsTrue(_types.Converts(used, one));
+        Assert.IsTrue(_types.Converts(used, Is("IEnumerable", _types.ArrayOf(one))));
+        Assert.IsTrue(_types.Converts(used, Is("IReadOnlySet", derived)));
+        Assert.IsFalse(_types.Converts(used, Is("IReadOnlySet", one)));
+        Assert.IsFalse(_types.Converts(used, _types.Of(pair, [one, one])));
+        Assert.IsFalse(_types.Converts(_types.Of(pair, [one]), Is("List", _types.ArrayOf(one))), "The runtime loads no type with an argument too few.");
+        Assert.IsTrue(_types.Converts(_types.Of(flow, [derived, one]), _types.Of(flow, [one, derived])));
+        Assert.IsFalse(_types.MayConvert(_types.Of(flow, [one, one]), _types.Of(flow, [derived, one])));
+        Assert.IsFalse(_types.MayConvert(_types.Of(flow, [one, derived]), _types.Of(flow, [one, one])));
+    }
+
     /// <summary>The DLL does not say what a class of another assembly is one of. There no is not an answer, but between types that are known it is.</summary>
     [TestMethod]
     public void WhatIsNotKnownMayConvert()
     {
+        const string set = "23000001 Sets.Set`1";
         var one = Class(0x02000002, _types.Object);
         var other = Class(0x02000003, _types.Object);
-        var (narrow, wide) = (_types.Of("System.ArgumentException", true), _types.Of("System.Exception", true));
+        var (narrow, wide) = (_types.Of("23000001 Sets.Full", true), _types.Of("System.Exception", true));
         var own = Class(0x02000004, narrow);
         void Maybe(int from, int to)
         {
@@ -131,19 +184,35 @@ public sealed class ProgramTypesTests
 
         Maybe(0, _types.ArrayOf(one));
         Maybe(_types.ArrayOf(one), 0);
-        Maybe(Is("HashSet", one), Is("IEnumerable", one));
+        Maybe(_types.Of(set, one), Is("IEnumerable", one));
+        Maybe(_types.Of(set, one), _types.Of(set, other));
         Maybe(_types.ArrayOf(narrow), Is("IReadOnlyList", wide));
         Maybe(_types.ArrayOf(own), Is("IReadOnlyList", wide));
         Maybe(Is("IEqualityComparer", wide), Is("IEqualityComparer", narrow));
-        Maybe(_types.ArrayOf(Is("List", one)), Is("IEnumerable", _types.Of("System.Collections.ICollection", true)));
-        Maybe(_types.Meet(Is("HashSet", one), _types.ArrayOf(one)), Is("IEnumerable", one));
+        Maybe(_types.ArrayOf(_types.Of(set, one)), Is("IEnumerable", _types.Of("System.Collections.ICollection", true)));
+        Maybe(_types.Meet(_types.Of(set, one), _types.ArrayOf(one)), Is("IEnumerable", one));
+        Maybe(_types.ArrayOf(one), _types.Of("23000002 System.Collections.Generic.IEnumerable`1", one));
         Never(_types.ArrayOf(one), _types.ArrayOf(other));
         Never(Is("List", one), Is("IEnumerable", other));
         Never(Is("IEnumerable", one), _types.ArrayOf(one));
         Never(Is("List", narrow), Is("List", wide));
+        Never(one, narrow);
         Never(_types.ArrayOf(_types.Of("System.Int32", false)), Is("IEnumerable", wide));
-        Never(_types.Meet(Is("HashSet", one), _types.ArrayOf(one)), Is("IEnumerable", other));
+        Never(_types.Meet(_types.Of(set, one), _types.ArrayOf(one)), Is("IEnumerable", other));
         Assert.IsTrue(_types.MayConvert(_types.ArrayOf(one), Is("IEnumerable", one)), "What does convert.");
+    }
+
+    /// <summary>Any name can stand in a DLL, also one the runtime would read as that of another type.</summary>
+    [TestMethod]
+    [DataRow("System.String, System.Private.CoreLib")]
+    [DataRow("System.String[]")]
+    [DataRow("System.String&")]
+    [DataRow("")]
+    public void ANameThatIsNoneOfTheCoreLibraryIsAnUnknownType(string name)
+    {
+        var type = _types.Of(name, true);
+        Assert.IsFalse(_types.Converts(type, _types.Of("System.ICloneable", true)));
+        Assert.IsTrue(_types.MayConvert(type, _types.Of("System.ICloneable", true)));
     }
 
     [TestMethod]
@@ -158,47 +227,24 @@ public sealed class ProgramTypesTests
         Assert.AreEqual(0, _types.Meet(0, rows));
         Assert.AreEqual(both, _types.Meet(list, rows));
         Assert.AreEqual(both, _types.Meet(both, rows));
-        Assert.IsTrue(_types.IsFollowed(both));
         Assert.IsTrue(_types.Converts(both, Is("IEnumerable", one)));
         Assert.IsFalse(_types.Converts(_types.Meet(both, cells), Is("IEnumerable", one)));
         Assert.IsTrue(_types.Converts(_types.Meet(both, cells), Is("IEnumerable", _types.Object)));
+        Assert.AreEqual(_types.Meet(one, other), _types.EntryOf(_types.Meet(rows, cells)));
+        Assert.AreEqual(0, _types.EntryOf(both), "What a list gives is not the entry of an array.");
     }
 
     [TestMethod]
-    public void OnlyWhatTheCallCanReachIsFollowed()
+    public void OnlyOrdinaryClassesOfTheAssemblyAreClasses()
     {
         var one = Class(0x02000002, _types.Object);
-        var rows = Class(0x02000003, Is("IEnumerable", one));
-        var narrower = Class(0x02000004, rows);
-        var handler = _types.Of(0x02000005, true);
-        _types.Derives(handler, [_types.Of("System.MulticastDelegate", true)], false, true);
-        foreach (var type in new[] { _types.ArrayOf(one), Is("List", one), Is("IEqualityComparer", one), rows, narrower, handler, _types.Of(ProgramTypes.Function + "1", one), _types.Of("System.Action`1", one) })
+        var key = _types.Of(0x02000003, true);
+        _types.Derives(key, [], false);
+        Assert.IsTrue(_types.IsClass(one));
+        foreach (var type in new[] { 0, key, _types.Object, _types.ArrayOf(one), Is("List", one), _types.Of(0x02000004, true) })
         {
-            Assert.IsTrue(_types.IsFollowed(type));
+            Assert.IsFalse(_types.IsClass(type));
         }
-
-        foreach (var type in new[] { 0, one, _types.Object, Is("HashSet", one), _types.Of(0x02000006, true) })
-        {
-            Assert.IsFalse(_types.IsFollowed(type));
-        }
-
-        Assert.IsTrue(_types.Converts(narrower, Is("IEnumerable", one)));
-        Assert.IsFalse(_types.Converts(rows, narrower));
-    }
-
-    /// <summary>For a parameter of a class the runtime may run the methods of that class, so a delegate must not bring another object. Interfaces ask the object itself.</summary>
-    [TestMethod]
-    public void AMethodTakesOnlyObjectsOfItsClass()
-    {
-        var key = _types.Of(0x02000001, true);
-        _types.Derives(key, [], false, false);
-        var one = Class(0x02000002, _types.Object);
-        var derived = Class(0x02000003, one);
-        Assert.IsTrue(_types.Takes(one, derived));
-        Assert.IsFalse(_types.Takes(derived, one));
-        Assert.IsFalse(_types.Takes(one, 0));
-        Assert.IsTrue(_types.Takes(key, one));
-        Assert.IsTrue(_types.Takes(0, one));
     }
 
     /// <summary>The tables of a DLL can name a class as its own base, and a class can be a comparer of comparers of itself. Neither question goes on for ever, and the answer is no.</summary>
@@ -207,13 +253,25 @@ public sealed class ProgramTypesTests
     {
         var round = _types.Of(0x02000002, true);
         var back = Class(0x02000003, round);
-        _types.Derives(round, [back], true, false);
+        _types.Derives(round, [back], true);
         Assert.IsTrue(_types.Converts(back, round));
         Assert.IsFalse(_types.Converts(back, _types.ArrayOf(round)));
 
         var circle = _types.Of(0x02000004, true);
-        _types.Derives(circle, [Is("IEqualityComparer", Is("IEqualityComparer", circle))], true, false);
+        _types.Derives(circle, [Is("IEqualityComparer", Is("IEqualityComparer", circle))], true);
         Assert.IsFalse(_types.Converts(circle, Is("IEqualityComparer", circle)));
+
+        // A base type that has no number does not count.
+        var some = _types.Of(0x02000006, true);
+        _types.Derives(some, [0, circle], true);
+        Assert.IsTrue(_types.Converts(some, circle));
+        Assert.IsFalse(_types.MayConvert(some, round));
+
+        // A generic class that derives from one of itself, each time with another argument.
+        var spiral = _types.Of(0x02000005, true);
+        _types.Derives(spiral, [_types.Of(spiral, [_types.ArrayOf(_types.OfParameter(0))])], true, [null]);
+        Assert.IsTrue(_types.Converts(_types.Of(spiral, [round]), _types.Of(spiral, [_types.ArrayOf(_types.ArrayOf(round))])));
+        Assert.IsFalse(_types.MayConvert(_types.Of(spiral, [round]), circle));
 
         var (deep, wide) = (back, _types.Object);
         for (var depth = 0; depth < 5; depth++)
