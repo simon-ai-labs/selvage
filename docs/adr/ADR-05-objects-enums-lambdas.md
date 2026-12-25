@@ -58,8 +58,10 @@ with every method, constructor, override and lambda it can reach in the same ass
 
 - **Contract.** A clause reads *places*: a parameter, `this` or the result, and from there fields. It can compare a
   reference with `null` and two references with each other (`ReferenceEquals`, or `==` where the class has no operator of
-  its own). A property counts as its field if it is an auto-property or only returns a field of the same type;
-  what a partial property does stands in its implementing part.
+  its own). For a record `== null` is that question only if the record is sealed and neither it nor a base record has an `Equals` written by hand: the `==` of
+  the compiler asks the virtual `Equals` of the object, which can say that an object equals `null`. `is null` asks it about every record. `null` is also `null` behind a conversion of the language that leaves it so, such as `(Money?)null`; a user-defined
+  conversion runs code, which can make an object of `null`, and is refused like every call. A property counts as its field if it is an auto-property or only returns a field of the
+  same type; what a partial property does stands in its implementing part.
   `Spec.Old(place)` reads the fields before the call. `Spec.SameValues(a, b)` is expanded by the frontend into these reads,
   for all stored fields of a sealed class ([structural comparison](../structural-comparison.md)). `Spec.Ensures(() => ...)` is for methods without a result.
 - **Start.** The theorem quantifies over every heap of the right types: any field values, `null` wherever a reference is,

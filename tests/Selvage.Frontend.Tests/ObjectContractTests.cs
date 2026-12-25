@@ -11,7 +11,7 @@ public sealed class ObjectContractTests
         namespace Bank;
         public enum Mode { Off, On }
         public struct Point { public int X; }
-        public record Coin(long Cents) { public long Twice => Cents * 2; }
+        public sealed record Coin(long Cents) { public long Twice => Cents * 2; }
         public class Owner
         {
             private long _hidden;
@@ -75,6 +75,9 @@ public sealed class ObjectContractTests
     [DataRow("null != _next", "IsNull arg0._next")]
     [DataRow("_next is null", "IsNull arg0._next")]
     [DataRow("_next is not null", "IsNull arg0._next")]
+    [DataRow("_next == (Account)null", "IsNull arg0._next", DisplayName = "null of a class")]
+    [DataRow("(object)(Account)null != _next", "IsNull arg0._next", DisplayName = "null of a class as an object")]
+    [DataRow("ReferenceEquals(_next, (Account)(object)null)", "IsNull arg0._next", DisplayName = "null cast to a class")]
     [DataRow("_gate != null", "IsNull arg0._gate", DisplayName = "field of type object compared with null")]
     [DataRow("_next._gate is null", "IsNull arg0._next._gate")]
     [DataRow("_coin == null", "IsNull arg0._coin", DisplayName = "record compared with null")]
@@ -88,6 +91,8 @@ public sealed class ObjectContractTests
     [DataRow("_name.Length == 3", "IsNull arg0._name", "Value arg0._name.value Int64", "Value arg0._name.length Int32", DisplayName = "length of a string")]
     [DataRow("_limit == null", "IsNull arg0._limit", DisplayName = "empty Nullable")]
     [DataRow("_limit is not null", "IsNull arg0._limit")]
+    [DataRow("_limit == (int?)null", "IsNull arg0._limit", DisplayName = "null of a Nullable")]
+    [DataRow("_limit == (int?)(object)null", "IsNull arg0._limit", DisplayName = "null cast to a Nullable")]
     [DataRow("_limit.HasValue", "IsNull arg0._limit", "Value arg0._limit.value Int32")]
     [DataRow("_limit == 3", "IsNull arg0._limit", "Value arg0._limit.value Int32")]
     [DataRow("_limit > Spec.Old(_limit)", "IsNull arg0._limit", "Value arg0._limit.value Int32", "IsNull arg0._limit@old", "Value arg0._limit.value@old Int32")]
@@ -212,6 +217,130 @@ public sealed class ObjectContractTests
         var diagnostic = ContractBinder.Bind(compilation).Diagnostics.Single();
         Assert.AreEqual("SEL1002", diagnostic.Id);
         TestSources.AssertAt(diagnostic, "X", occurrence: 1);
+    }
+
+    /* Null behind a conversion: one of the language leaves it null, a user-defined one can return anything */
+
+    /// <summary>One method with these clauses; <c>Money</c>, <c>Percent</c> and <c>Coin</c> make a value of null, and <c>Name</c> is a string that can be null.</summary>
+    private static string Converting(string clauses, string head) => $$"""
+        #nullable enable
+        using Selvage;
+        public sealed class Money { public static implicit operator Money(string? s) => new Money(); }
+        public sealed record Coin(int Cents) { public static implicit operator Coin(string? s) => new Coin(1); }
+        public sealed class Name { public static implicit operator string?(Name n) => null; }
+        public struct Percent { public static implicit operator int?(Percent? p) => 1; }
+        public static class T
+        {
+            [Verify]
+            public static {{head}}
+            {
+                {{clauses}}
+                return a;
+            }
+        }
+        """;
+
+    private const string OnMoney = "Money? M(Money? a)", OnCoin = "Coin? M(Coin? a)", OnInt = "int? M(int? a)", OnLong = "long? M(long? a)";
+
+    [TestMethod]
+    [DataRow(OnMoney, "Spec.Ensures((Money? r) => r == (Money)(string?)null);", "(Money)(string?)null", "SEL1001", DisplayName = "==, conversion on the right")]
+    [DataRow(OnMoney, "Spec.Ensures((Money? r) => (Money)(string?)null == r);", "(Money)(string?)null", "SEL1001", DisplayName = "==, conversion on the left")]
+    [DataRow(OnMoney, "Spec.Ensures((Money? r) => r != (Money)(string?)null);", "(Money)(string?)null", "SEL1001", DisplayName = "!=")]
+    [DataRow(OnMoney, "Spec.Ensures((Money? r) => ReferenceEquals(r, (Money)(string?)null));", "(Money)(string?)null", "SEL1001", DisplayName = "ReferenceEquals, conversion on the right")]
+    [DataRow(OnMoney, "Spec.Ensures((Money? r) => ReferenceEquals((Money)(string?)null, r));", "(Money)(string?)null", "SEL1001", DisplayName = "ReferenceEquals, conversion on the left")]
+    [DataRow(OnMoney, "Spec.Ensures((Money? r) => r == (object)(Money)(string?)null);", "(object)(Money)(string?)null", "SEL1001", DisplayName = "behind a cast to object")]
+    [DataRow(OnMoney, "Spec.Ensures((Money? r) => (Money)(string?)null is null);", "(Money)(string?)null", "SEL1001", DisplayName = "is null")]
+    [DataRow(OnMoney, "Spec.Requires(a != (Money)(string?)null); Spec.Ensures((Money? r) => r != null);", "(Money)(string?)null", "SEL1001", DisplayName = "precondition")]
+    [DataRow(OnCoin, "Spec.Ensures((Coin? r) => r == (Coin)(string?)null);", "r == (Coin)(string?)null", "SEL1010", DisplayName = "record, whose == compares the content")]
+    [DataRow(OnInt, "Spec.Ensures((int? r) => r == (int?)(Percent?)null);", "(int?)(Percent?)null", "SEL1001", DisplayName = "conversion to a Nullable")]
+    [DataRow(OnInt, "Spec.Ensures((int? r) => (int?)(Percent?)null != r);", "(int?)(Percent?)null", "SEL1001", DisplayName = "conversion to a Nullable on the left")]
+    [DataRow(OnLong, "Spec.Ensures((long? r) => r == (long?)(int?)(Percent?)null);", "(int?)(Percent?)null", "SEL1001", DisplayName = "conversion to a Nullable, then widened")]
+    [DataRow(OnInt, "Spec.Ensures((int? r) => r == (int)(int?)null);", "(int)(int?)null", "SEL1006", DisplayName = "value of an empty Nullable, which throws")]
+    [DataRow(OnInt, "Spec.Ensures((int? r) => r == (int)(object?)null!);", "(int)(object?)null!", "SEL1006", DisplayName = "unboxed null, which throws")]
+    [DataRow("bool M(bool a, Name? n)", "Spec.Ensures((bool r) => (n ?? \"x\") != null);", "n ?? \"x\"", "SEL1001", DisplayName = "conversion inside ??")]
+    public void ConversionThatCanMakeAValueOfNullIsReportedWhereItStands(string head, string clauses, string at, string id)
+    {
+        var result = ContractBinder.Bind(TestSources.Compile(Converting(clauses, head)));
+
+        Assert.IsEmpty(result.Rules);
+        var diagnostic = result.Diagnostics.Single();
+        Assert.AreEqual(id, diagnostic.Id, diagnostic.ToString());
+        TestSources.AssertAt(diagnostic, at);
+    }
+
+    [TestMethod]
+    [DataRow(OnMoney, "Spec.Ensures((Money? r) => r == null);")]
+    [DataRow(OnMoney, "Spec.Ensures((Money? r) => r == (Money?)null);")]
+    [DataRow(OnMoney, "Spec.Ensures((Money? r) => (object?)(Money?)null == r);")]
+    [DataRow(OnMoney, "Spec.Ensures((Money? r) => ReferenceEquals(r, (Money?)null));")]
+    [DataRow(OnMoney, "Spec.Ensures((Money? r) => r is null);")]
+    [DataRow(OnCoin, "Spec.Ensures((Coin? r) => r == (Coin?)null);")]
+    [DataRow(OnInt, "Spec.Ensures((int? r) => r == (int?)null);")]
+    [DataRow(OnLong, "Spec.Ensures((long? r) => r == (long?)(int?)null);")]
+    public void NullBehindConversionsOfTheLanguageStaysNull(string head, string clauses)
+    {
+        var result = ContractBinder.Bind(TestSources.Compile(Converting(clauses, head)));
+
+        Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
+        var rule = result.Rules.Single().Rule;
+        CollectionAssert.Contains(rule.Observed.Select(Show).ToArray(), "IsNull result");
+        Assert.AreEqual(IrKind.Param, rule.Ensures.Kind, "The clause is the question alone.");
+    }
+
+    /* A record compared with null: == asks the virtual Equals of the object, which only the compiler may have written */
+
+    private static BindingResult Recorded(string records, string condition) => ContractBinder.Bind(TestSources.Compile($$"""
+        #nullable enable
+        using Selvage;
+        {{records}}
+        public static class T
+        {
+            [Verify]
+            internal static bool M(Coin? a) { Spec.Ensures((bool r) => r == ({{condition}})); return a is null; }
+        }
+        """));
+
+    [TestMethod]
+    [DataRow("public record Coin;", DisplayName = "a derived record can stand in another assembly")]
+    [DataRow("record Coin; record Gold : Coin { public virtual bool Equals(Gold? o) => true; public override int GetHashCode() => 0; }", DisplayName = "derived record")]
+    [DataRow("public sealed record Coin { public bool Equals(Coin? o) => true; public override int GetHashCode() => 0; }", DisplayName = "the record itself")]
+    [DataRow("public record Metal { public virtual bool Equals(Metal? o) => true; public override int GetHashCode() => 0; } public sealed record Coin : Metal;", DisplayName = "base record")]
+    [DataRow("public record Thing { public virtual bool Equals(Thing? o) => true; public override int GetHashCode() => 0; } public record Metal : Thing; public sealed record Coin : Metal;", DisplayName = "base of the base record")]
+    public void RecordWhoseEqualsCanBeWrittenByHandIsNotComparedWithNull(string records)
+    {
+        foreach (var condition in new[] { "a == null", "null == a", "a != null", "a == (Coin?)null" })
+        {
+            var result = Recorded(records, condition);
+
+            Assert.IsEmpty(result.Rules);
+            var diagnostic = result.Diagnostics.Single();
+            Assert.AreEqual("SEL1010", diagnostic.Id, diagnostic.ToString());
+            TestSources.AssertAt(diagnostic, condition);
+            StringAssert.Contains(diagnostic.GetMessage(), condition.Contains('!') ? "'op_Inequality'" : "'op_Equality'");
+            StringAssert.Contains(diagnostic.GetMessage(), "'is null'");
+        }
+
+        // The question that calls nothing.
+        foreach (var condition in new[] { "a is null", "ReferenceEquals(a, null)" })
+        {
+            var result = Recorded(records, condition);
+            Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
+            CollectionAssert.AreEqual(new[] { "IsNull arg0@old" }, result.Rules.Single().Rule.Observed.Select(Show).ToArray());
+        }
+    }
+
+    [TestMethod]
+    [DataRow("public sealed record Coin;")]
+    [DataRow("public record Metal(int Grams); public sealed record Coin(int Grams) : Metal(Grams);", DisplayName = "with a base record")]
+    [DataRow("public record Metal; public record Gold : Metal { public virtual bool Equals(Gold? o) => true; public override int GetHashCode() => 0; } public sealed record Coin : Metal;", DisplayName = "beside a record with an Equals of its own")]
+    public void SealedRecordWithTheEqualsOfTheCompilerIsComparedWithNull(string records)
+    {
+        foreach (var condition in new[] { "a == null", "null == a", "a != null", "a == (Coin?)null" })
+        {
+            var result = Recorded(records, condition);
+            Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
+            CollectionAssert.AreEqual(new[] { "IsNull arg0@old" }, result.Rules.Single().Rule.Observed.Select(Show).ToArray());
+        }
     }
 
     /* Partial properties: a clause names the half without code, and the getter stands in the other one */

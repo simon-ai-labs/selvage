@@ -39,6 +39,13 @@ of .NET. C# writes such code only with `extern alias`; a DLL from another compil
 tests of ILVerify were assembled again with version and key in their references; their methods are the same. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the
 unit tests (1561 of 1561 in `Selvage.Tests`, 692 of 692 in `Selvage.Frontend.Tests`), the end-to-end test with such a library, and the comparison of the model with the .NET runtime (`ProgramModelTests`). The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
+**`1.1.0` and `1.0.1` can prove a false rule that compares with `null` ([issue 134](https://github.com/simon-ai-labs/selvage/issues/134), 2026-12-25).** Look for two forms in a clause. First, `null` behind a conversion the project
+wrote itself or behind one to a type without null, as in `r == (Money)(string?)null`: it was read as `r == null`, although the conversion can make an object of it. Both versions were run with the packages from
+nuget.org; `1.0.0` has no rules about objects. Second, `==` or `!=` between a record and `null` where the record is not sealed, or where it or a base record has an `Equals` written by hand, which can say that an object equals null; this one was
+reproduced with the code of `main` only. **In no published version yet:** the first form is refused (`SEL1001`, `SEL1006` or `SEL1010`), and the second as well (`SEL1010`); `is null` says what is meant ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)). The proof
+library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1561 of 1561 in `Selvage.Tests`, 739 of 739 in
+`Selvage.Frontend.Tests`), and the end-to-end tests with these two forms. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 

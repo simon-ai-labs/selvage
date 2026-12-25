@@ -187,9 +187,16 @@ namespace Selvage.Frontend.Binding
                 return EqualTexts(left, right) is not { } texts ? null : isUnequal ? Not(texts) : texts;
             }
 
-            if (binary.OperatorMethod is { } comparison)
+            if (IsRecordWithNull(binary) && !AsksForNull(binary))
             {
-                return IsRecordComparison(comparison) && (IsNull(left) || IsNull(right)) ? Compare(left, right, isUnequal) : base.Translate(binary);
+                _report(Diagnostic.Create(SelDiagnostics.OverloadedOperator, binary.Syntax.GetLocation(), _rule, binary.OperatorMethod!.Name,
+                    "; the record is not sealed, or it or a base record has an Equals written by hand, which can say that an object equals null. 'is null' asks whether the object is there"));
+                return null;
+            }
+
+            if (binary.OperatorMethod != null)
+            {
+                return IsRecordWithNull(binary) ? Compare(left, right, isUnequal) : base.Translate(binary);
             }
 
             if (binary.IsLifted && ContractBinder.MapType(binary.Type) != null && !IsNull(left) && !IsNull(right))
@@ -340,7 +347,8 @@ namespace Selvage.Frontend.Binding
                 case IConditionalOperation { WhenFalse: { } no } choice:
                     return Translate(choice.Condition) is { } condition && Text(choice.WhenTrue) is { } first && Text(no) is { } second ? Either(condition, first, second) : null;
 
-                case ICoalesceOperation choice:
+                // Another type on the left becomes a string by a user-defined conversion, which stands nowhere in the clause.
+                case ICoalesceOperation choice when ContractBinder.IsText(choice.Value.Type):
                     return Text(choice.Value) is { } value && Text(choice.WhenNull) is { } otherwise ? Either(value.IsNull, otherwise, value) : null;
 
                 default:
@@ -419,16 +427,41 @@ namespace Selvage.Frontend.Binding
             return value;
         }
 
-        /// <summary>
-        /// The <c>==</c> or <c>!=</c> that the compiler writes for a record. Compared with null it is the test of the reference;
-        /// between two objects it compares the content, which is not part of the language.
-        /// </summary>
-        private static bool IsRecordComparison(IMethodSymbol comparison)
-            => comparison.IsImplicitlyDeclared && comparison.ContainingType is { IsRecord: true } record
-                && record.GetMembers("Equals").OfType<IMethodSymbol>().All(m => m.IsImplicitlyDeclared);
+        /// <summary>The <c>==</c> or <c>!=</c> that the compiler writes for a record, with null. Between two objects it compares the content, which is not part of the language.</summary>
+        private static bool IsRecordWithNull(IBinaryOperation binary)
+            => binary.OperatorMethod is { IsImplicitlyDeclared: true, ContainingType: { IsRecord: true } } && (IsNull(binary.LeftOperand) || IsNull(binary.RightOperand));
 
+        /// <summary>
+        /// Whether such a comparison is the test of the reference. The operator asks the virtual <c>Equals</c> of the object, and one written by hand
+        /// can say that an object equals null. It can stand in a base record, whose <c>Equals</c> the one of the compiler asks first, or in a derived
+        /// record, also in one of another assembly.
+        /// </summary>
+        internal static bool AsksForNull(IBinaryOperation binary)
+        {
+            if (!IsRecordWithNull(binary) || !binary.OperatorMethod!.ContainingType.IsSealed)
+            {
+                return false;
+            }
+
+            for (var record = binary.OperatorMethod.ContainingType; record is { IsRecord: true }; record = record.BaseType)
+            {
+                if (record.GetMembers("Equals").Any(m => !m.IsImplicitlyDeclared))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// The constant null, also behind conversions of the language that leave it null. A user-defined conversion can make anything of null,
+        /// and one to a type without null throws.
+        /// </summary>
         private static bool IsNull(IOperation op)
-            => ContractBinder.Unwrap(op) is var value && (value is IConversionOperation conversion ? IsNull(conversion.Operand) : value.ConstantValue is { HasValue: true, Value: null });
+            => ContractBinder.Unwrap(op) is var value && (value is IConversionOperation conversion
+                ? conversion is { OperatorMethod: null, Type: { IsReferenceType: true } or { OriginalDefinition: { SpecialType: SpecialType.System_Nullable_T } } } && IsNull(conversion.Operand)
+                : value.ConstantValue is { HasValue: true, Value: null });
 
         private static bool IsReference(IOperation op) => ContractBinder.MapType(op.Type) is null && op.Type?.TypeKind != TypeKind.Dynamic;
 
