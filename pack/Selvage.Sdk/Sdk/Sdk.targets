@@ -1,5 +1,11 @@
 <Project>
   <PropertyGroup>
+    <!-- The project names several frameworks itself: Sdk.props has set net11.0 before it could know that, and only without a single one
+         does Microsoft.NET.Sdk start a build per framework. A single one next to the list goes as well, because net11.0 from the project
+         looks like the default. In the build of one framework the value is a global property, which this line does not change. -->
+    <TargetFramework Condition="'$(_SelvageDefaultFramework)' != '' and '$(TargetFrameworks)' != ''"></TargetFramework>
+    <!-- The project took back the list of Directory.Build.props and names nothing in its place. -->
+    <TargetFramework Condition="'$(TargetFramework)' == '' and '$(TargetFrameworks)' == ''">net11.0</TargetFramework>
     <SelvageProofs Condition="'$(SelvageProofs)' == ''">$(MSBuildProjectDirectory)/proofs</SelvageProofs>
     <!-- Intermediate Lean output is not part of the project files. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);proofs/.lake/**;proofs/SelvageGenerated/**</DefaultItemExcludes>

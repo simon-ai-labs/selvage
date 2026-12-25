@@ -36,7 +36,7 @@ public sealed class Arguments
             }
             else
             {
-                throw new ArgumentException($"The option --{name} expects a value.");
+                throw new UsageException($"The option --{name} expects a value.");
             }
         }
 
@@ -62,11 +62,26 @@ public sealed class Arguments
         {
             0 => null,
             1 => values[0],
-            _ => throw new ArgumentException($"The option --{name} may be given only once."),
+            _ => throw new UsageException($"The option --{name} may be given only once."),
         };
     }
 
-    public string Required(string name) => Single(name) ?? throw new ArgumentException($"The option --{name} is missing.");
+    public string Required(string name) => Single(name) ?? throw new UsageException($"The option --{name} is missing.");
+
+    /// <summary>
+    /// The values of an option that names files or directories. An empty one is refused here, where the option is known: the runtime
+    /// would throw an exception that names only a parameter of its own.
+    /// </summary>
+    public IReadOnlyList<string> Paths(string name)
+        => Many(name).Any(IsBlank) ? throw new UsageException($"The option --{name} expects a path.") : Many(name);
+
+    /// <summary>The one path of an option, or null without the option.</summary>
+    public string? SinglePath(string name) => Paths(name).Count == 0 ? null : Single(name);
+
+    public string RequiredPath(string name) => SinglePath(name) ?? Required(name);
+
+    /// <summary>Whether a text names no path on any system. For Windows spaces alone are no path either.</summary>
+    internal static bool IsBlank(string path) => path.AsSpan().Trim(' ').IsEmpty;
 
     public bool Flag(string name) => Many(name).Count > 0;
 
@@ -76,9 +91,9 @@ public sealed class Arguments
         foreach (var value in Many(name))
         {
             var split = value.IndexOf('=');
-            if (split <= 0 || !result.TryAdd(value[..split], Path.GetFullPath(value[(split + 1)..])))
+            if (split <= 0 || IsBlank(value[(split + 1)..]) || !result.TryAdd(value[..split], Path.GetFullPath(value[(split + 1)..])))
             {
-                throw new ArgumentException($"--{name} expects <Name>=<path>, once per name: '{value}'.");
+                throw new UsageException($"--{name} expects <Name>=<path>, once per name: '{value}'.");
             }
         }
 
@@ -90,12 +105,12 @@ public sealed class Arguments
         var unknown = _options.Keys.Where(k => !_used.Contains(k)).ToList();
         if (unknown.Count > 0)
         {
-            throw new ArgumentException("Unknown option: --" + string.Join(", --", unknown));
+            throw new UsageException("Unknown option: --" + string.Join(", --", unknown));
         }
 
         if (_positional.Count > _usedPositional)
         {
-            throw new ArgumentException($"Unexpected argument: '{_positional[_usedPositional]}'.");
+            throw new UsageException($"Unexpected argument: '{_positional[_usedPositional]}'.");
         }
     }
 }

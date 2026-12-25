@@ -5,7 +5,7 @@ public static class EmitLeanCommand
 {
     public static async Task<int> RunAsync(Arguments a)
     {
-        var project = Path.GetFullPath(a.Required(OptionNames.Contracts));
+        var project = Path.GetFullPath(a.RequiredPath(OptionNames.Contracts));
         var configuration = a.Single(OptionNames.Configuration) ?? Defaults.Configuration;
         var framework = a.Single(OptionNames.Framework);
         var id = a.Required(OptionNames.Rule);

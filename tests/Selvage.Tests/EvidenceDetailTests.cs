@@ -391,6 +391,10 @@ public sealed class IdentityAndSerializationTests
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>(json.Replace("\"proofModule\"", "\"proofModul\"")));
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>("{ \"schema\": \"selvage.evidence/2\" }"));
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>(json.Replace("\"rule\": \"I01\"", "\"rule\": \"I01\", \"rule\": \"I02\"")));
+        // A null for the axioms would otherwise be found only where they are compared, and end the tool.
+        var evidence = System.Text.Json.Nodes.JsonNode.Parse(json)!;
+        evidence["verifier"]!["axioms"] = null;
+        Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>(evidence.ToJsonString()));
     }
 }
 
@@ -703,6 +707,18 @@ public sealed class ReleaseDecisionTests
     public void ErrorCodeWithoutAMessageOfLeanIsAToolFailure()
         => AssertRejected(Evaluate(EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(failureKind: "tool-error"))),
             ResultStatus.Error, Codes.ToolFailure, "Verifier reports tool-error in stage lean: Lean exited with code 1 without an error message.");
+
+    /// <summary>What the run writes when Lean ended without a verdict: the report is there, its decoding is not.</summary>
+    [TestMethod]
+    public void FailureOfLeanIsRepeatedFromTheEvidence()
+    {
+        const string message = "Lean exited with code 134: deep recursion was detected";
+        var bundle = EvaluatorTests.Bundle(raw: EvaluatorTests.Raw(failureKind: "tool-error"),
+            change: e => e with { Verifier = null, Failure = new PipelineFailure(ResultStatus.Error, Codes.ToolFailure, message) });
+        Assert.IsNotNull(bundle.RawReportText);
+        Assert.IsNotNull(bundle.Evidence.RawReportSha256);
+        Assert.AreEqual(message, AssertRejected(Evaluate(bundle), ResultStatus.Error, Codes.ToolFailure, message).Reason);
+    }
 
     [TestMethod]
     public void FailureWithoutKindIsAToolFailureNamingTheStage()

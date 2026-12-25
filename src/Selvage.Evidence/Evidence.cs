@@ -317,6 +317,8 @@ public static class EvidenceJson
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         AllowDuplicateProperties = false,
+        // A null where the document needs a value makes it unreadable, instead of an exception wherever the value is used.
+        RespectNullableAnnotations = true,
         WriteIndented = true,
         NewLine = "\n",
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,

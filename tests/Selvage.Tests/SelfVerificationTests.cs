@@ -70,8 +70,6 @@ public sealed class SelfVerificationTests
         ["Reader.get_Types/0"] = "returns a field, so a rule would repeat the body",
         ["KindProvider.get_Types/0"] = "returns a field, so a rule would repeat the body",
         ["ProgramTypes.get_Count/0"] = "returns the length of a list in a field, so a rule would repeat the body",
-        ["ProgramTypes.TokenOf/1"] = "returns a field of an entry of a list, so a rule would repeat the body",
-        ["ProgramTypes.EntryOf/1"] = "compares a field of an entry of a list with a string and returns another one, so a rule would repeat the body",
         ["ProgramTypes.Members/1"] = MakesAnArray,
         ["ProgramPaths.Exact/2"] = "a table from one number to another, so a rule would repeat the body",
         ["ProgramPaths.Plain/1"] = "a table from one number to another, so a rule would repeat the body",
@@ -102,7 +100,14 @@ public sealed class SelfVerificationTests
         ["TypeTexts.GetPointerType/1"] = JoinsStrings,
         ["TypeTexts.GetPinnedType/1"] = JoinsStrings,
         ["VerifyPipeline.Violated/3"] = JoinsStrings,
-        ["PipelineOptions.Format/1"] = JoinsStrings,
+        ["ProofWorkspace.OwnLibrary/2"] = JoinsStrings,
+        ["ProofWorkspace.Lakefile/3"] = JoinsStrings,
+        ["SignatureTexts.GetSZArrayType/1"] = JoinsStrings,
+        ["SignatureTexts.GetByReferenceType/1"] = JoinsStrings,
+        ["SignatureTexts.GetPointerType/1"] = JoinsStrings,
+        ["SignatureTexts.GetPinnedType/1"] = JoinsStrings,
+        ["SignatureTexts.GetModifiedType/3"] = JoinsStrings,
+        ["ContractComparison.Required/1"] = "takes and returns an object of .NET, and a rule can only name classes of its own assembly (SEL1009)",
     };
 
     private static readonly string[] Assemblies = ["Selvage.Frontend", "Selvage.Evidence", "Selvage.Backend.Lean", "Selvage.Reporting", "Selvage.Cli"];
@@ -131,7 +136,7 @@ public sealed class SelfVerificationTests
                 continue;
             }
 
-            var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(handle), [], foreign, texts: Selvage.Frontend.Ir.IrText.Number);
+            var extraction = ProgramExtractor.Extract(image, MetadataTokens.GetToken(handle), [], foreign, texts: Selvage.Frontend.Ir.IrText.Number, beside: Path.GetDirectoryName(path));
             if (extraction is { Unsupported: null, Uncovered: null })
             {
                 accepted.Add(Key(type, name, method.GetParameters().Count(p => md.GetParameter(p).SequenceNumber > 0)));

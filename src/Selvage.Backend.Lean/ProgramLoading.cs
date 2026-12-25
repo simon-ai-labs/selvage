@@ -11,7 +11,7 @@ public static partial class ProgramExtractor
     /// <param name="Times">How often it can hold each type argument.</param>
     /// <param name="IsBits">Whether there is no reference in it.</param>
     /// <param name="IsDistant">Whether it holds its type argument only behind a reference, so that a struct can hold it with itself as the argument.</param>
-    /// <param name="TakesRefStructs">Whether a ref struct can be its type argument.</param>
+    /// <param name="TakesRefStructs">Whether a ref struct of the assembly can be its type argument here.</param>
     private readonly record struct Foreign(int Bytes, int Times = 1, bool IsBits = false, bool IsDistant = false, bool TakesRefStructs = false);
 
     /// <summary>A type in a signature, with what it is made of.</summary>
@@ -28,6 +28,9 @@ public static partial class ProgramExtractor
         /// <summary>What is known of a type of another assembly.</summary>
         public Foreign Foreign { get; init; }
 
+        /// <summary>The reference to a type of another assembly, with what the signature says it is.</summary>
+        public (TypeReferenceHandle Type, SignatureTypeKind Kind) Reference { get; init; }
+
         /// <summary>What tells it from other types of its form, if it names no type of the assembly.</summary>
         public string Form { get; init; } = "";
 
@@ -36,7 +39,7 @@ public static partial class ProgramExtractor
 
         /// <summary>The type that comes about when a generic type with this in its definition gets type arguments.</summary>
         public Mention With(ImmutableArray<Mention> arguments)
-            => Variable is { } at ? (at < arguments.Length ? arguments[at] : this) : HasVariable ? new(IsValue, Own, Obstacle, [.. Parts.Select(p => p.With(arguments))]) { Foreign = Foreign, Form = Form, IsBits = IsBits, IsAddress = IsAddress } : this;
+            => Variable is { } at ? (at < arguments.Length ? arguments[at] : this) : HasVariable ? new(IsValue, Own, Obstacle, [.. Parts.Select(p => p.With(arguments))]) { Foreign = Foreign, Reference = Reference, Form = Form, IsBits = IsBits, IsAddress = IsAddress } : this;
 
         /// <summary>Whether it is a number, <c>bool</c>, <c>char</c> or an address: a value without a reference in it.</summary>
         public bool IsBits { get; init; }
@@ -73,12 +76,12 @@ public static partial class ProgramExtractor
         {
             var isValue = rawTypeKind == (byte)SignatureTypeKind.ValueType;
             var foreign = known(handle);
-            return new(isValue, default, foreign.Bytes == 0 ? Library : null, []) { Foreign = foreign, IsBits = isValue && foreign.IsBits, Form = $"@{MetadataTokens.GetRowNumber(handle)}" };
+            return new(isValue, default, foreign.Bytes == 0 ? Library : null, []) { Foreign = foreign, Reference = (handle, (SignatureTypeKind)rawTypeKind), IsBits = isValue && foreign.IsBits, Form = $"@{MetadataTokens.GetRowNumber(handle)}" };
         }
         public Mention GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind) => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
 
         public Mention GetGenericInstantiation(Mention genericType, ImmutableArray<Mention> typeArguments)
-            => new(genericType.IsValue, genericType.Own, genericType.Own.IsNil ? genericType.Obstacle : Generic, typeArguments) { Foreign = genericType.Foreign, Form = genericType.Form };
+            => new(genericType.IsValue, genericType.Own, genericType.Own.IsNil ? genericType.Obstacle : Generic, typeArguments) { Foreign = genericType.Foreign, Reference = genericType.Reference, Form = genericType.Form };
         public Mention GetSZArrayType(Mention elementType) => Plain(false, parts: [elementType]) with { Form = "[]" };
 
         /// <summary>The runtime of .NET 11 reads one wrongly in a constraint, and loads none with more than 32 dimensions.</summary>
@@ -113,11 +116,13 @@ public static partial class ProgramExtractor
     }
 
     /// <summary>Why the runtime may not load the type a method stands in; null if nothing speaks against it.</summary>
-    internal static string? MayNotLoad(PEReader pe, MetadataReader md, TypeDefinitionHandle type)
+    internal static string? MayNotLoad(PEReader pe, MetadataReader md, TypeDefinitionHandle type, string? beside)
     {
         try
         {
-            return new Reader(pe, md, new Dictionary<string, ProgramKind>(), null).MayNotLoad(type) is { } missing ? $"The type of the method needs {missing}." : null;
+            var reader = new Reader(pe, md, new Dictionary<string, ProgramKind>(), null, new ReferencedAssemblies(pe, beside));
+            reader.RequireDistinctNames();
+            return reader.MayNotLoad(type) is { } missing ? $"The type of the method needs {missing}." : null;
         }
         catch (Refused e)
         {
@@ -170,7 +175,7 @@ public static partial class ProgramExtractor
             var members = 0;
             while (open.TryDequeue(out var mention))
             {
-                if (mention.Obstacle is not null || mention.Depth > MostTypes || (mention.IsValue && mention.Own.IsNil))
+                if (mention.Obstacle is not null || mention.Depth > MostTypes || (mention.IsValue && mention.Own.IsNil) || NotThere(mention) is not null)
                 {
                     return "a type that is not simple";
                 }
@@ -271,7 +276,7 @@ public static partial class ProgramExtractor
         private string? Loads(TypeDefinitionHandle type) => loads.TryGetValue(type, out var known) ? known : loads[type] = Loads([new Mention(false, type, null, [])]);
 
         /// <param name="inMethods">
-        /// Whether the types are those of a method and not those around a constant. Then a type of a library counts as one that loads, because nothing but its name is known here, and generic types of the
+        /// Whether the types are those of a method and not those around a constant. Then a type of a library counts as one that loads, because nothing but its place, access and kind is known here, and generic types of the
         /// assembly and arrays with several dimensions are looked into.
         /// </param>
         private string? Loads(IEnumerable<Mention> needed, bool inMethods = false)
@@ -287,6 +292,11 @@ public static partial class ProgramExtractor
                     return (mention.Obstacle ?? "a type with too many type arguments") + ", which may not load";
                 }
 
+                if (NotThere(mention) is { } missing)
+                {
+                    return missing;
+                }
+
                 if (mention.IsValue && mention.Own.IsNil && Bytes(mention, ImmutableArray<int>.Empty) > MostBytes)
                 {
                     return "a type that may be too large to load";
@@ -297,12 +307,13 @@ public static partial class ProgramExtractor
                     return "a generic type of the assembly with a type argument that is large or may not load";
                 }
 
-                foreach (var part in mention.Parts)
+                for (var i = 0; i < mention.Parts.Length; i++)
                 {
+                    var part = mention.Parts[i];
                     // A struct with such an argument mostly holds it in a field, where a ref struct cannot stand.
-                    if (part.IsValue && !part.Own.IsNil && !mention.IsAddress && !mention.Foreign.TakesRefStructs && IsByRefLike(part.Own))
+                    if (part.IsValue && !mention.IsAddress && RefStruct(part) is { } found && !(part.Own.IsNil ? TakesRefStructs(mention, i) : mention.Foreign.TakesRefStructs))
                     {
-                        return $"{kinds.NameOf(part.Own)}, a type that may not load";
+                        return found;
                     }
 
                     open.Enqueue(part);
@@ -329,6 +340,9 @@ public static partial class ProgramExtractor
 
             return HasFewInstances(first, named) ? null : "too many instances of generic types of the assembly, which may not load";
         }
+
+        /// <summary>Why the runtime does not find the type of another assembly.</summary>
+        private string? NotThere(Mention mention) => mention.Reference is { Type: { IsNil: false } type, Kind: var kind } && referenced.Lacks(type, kind, mention.Parts.Length) is { } lacks ? kinds.Parent(type).Name + lacks : null;
 
         /// <summary>
         /// Whether the types need only so many instances of generic types as the runtime can load. If each type names the next one twice, as in
@@ -533,7 +547,13 @@ public static partial class ProgramExtractor
 
             foreach (var needed in type.GetInterfaceImplementations().Select(i => md.GetInterfaceImplementation(i).Interface).Append(type.BaseType).Where(t => !t.IsNil))
             {
-                defined.Add(Mentioned(needed));
+                var parent = Mentioned(needed);
+                if (!parent.Reference.Type.IsNil && referenced.LacksAsParent(parent.Reference.Type, needed != type.BaseType) is not null)
+                {
+                    return false;
+                }
+
+                defined.Add(parent);
             }
 
             // C# looks only at the members of an object there, the runtime also at a static method.
@@ -553,6 +573,12 @@ public static partial class ProgramExtractor
                 return false;
             }
 
+            // The runtime looks for the methods of interfaces and base classes that the type implements explicitly.
+            if (type.GetMethodImplementations().Select(i => md.GetMethodImplementation(i).MethodDeclaration).Any(d => d.Kind == HandleKind.MemberReference && referenced.Lacks((MemberReferenceHandle)d, null) is not null))
+            {
+                return false;
+            }
+
             defined.AddRange(asked);
             defined.AddRange(Compared(md, type, Mentions));
 
@@ -563,7 +589,7 @@ public static partial class ProgramExtractor
                 if (held.IsValue)
                 {
                     // A ref struct can stand only in an object of another one.
-                    if (!held.Own.IsNil && IsByRefLike(held.Own) && ((field.Attributes & FieldAttributes.Static) != 0 || !IsByRefLike(handle)))
+                    if (RefStruct(held) is not null && ((field.Attributes & FieldAttributes.Static) != 0 || !IsByRefLike(handle)))
                     {
                         return false;
                     }
@@ -611,11 +637,23 @@ public static partial class ProgramExtractor
         /// <summary>Whether the type has the mark of a ref struct, which the runtime also reads on an enum.</summary>
         private bool IsByRefLike(TypeDefinitionHandle type) => CilExtractor.HasAttribute(md, md.GetTypeDefinition(type).GetCustomAttributes(), Services, "IsByRefLikeAttribute");
 
+        /// <summary>The name of a ref struct, with what is wrong with it where none can stand; null for any other type.</summary>
+        private string? RefStruct(Mention type)
+            => !type.Own.IsNil ? (IsByRefLike(type.Own) ? $"{kinds.NameOf(type.Own)}, a type that may not load" : null)
+                : !type.Reference.Type.IsNil && referenced.RefStruct(type.Reference.Type) is { } found ? kinds.Parent(type.Reference.Type).Name + found : null;
+
+        /// <summary>Whether the type says that it takes a ref struct as this type argument (<c>allows ref struct</c>). No array does.</summary>
+        private bool TakesRefStructs(Mention type, int argument)
+            => !type.Own.IsNil ? md.GetTypeDefinition(type.Own).GetGenericParameters().Skip(argument).Take(1).Any(p => (md.GetGenericParameter(p).Attributes & GenericParameterAttributes.AllowByRefLike) != 0)
+                : !type.Reference.Type.IsNil && referenced.TakesRefStructs(type.Reference.Type, argument);
+
         private Mention Mentioned(EntityHandle type) => type.Kind switch
         {
             HandleKind.TypeDefinition => new Mention(false, (TypeDefinitionHandle)type, null, []),
             HandleKind.TypeSpecification => md.GetTypeSpecification((TypeSpecificationHandle)type).DecodeSignature(Mentions, null),
-            _ => new Mention(false, default, Known((TypeReferenceHandle)type).Bytes == 0 ? MentionProvider.Library : null, []) { Foreign = Known((TypeReferenceHandle)type), Form = $"@{MetadataTokens.GetRowNumber(type)}" },
+            HandleKind.TypeReference => new Mention(false, default, Known((TypeReferenceHandle)type).Bytes == 0 ? MentionProvider.Library : null, []) { Foreign = Known((TypeReferenceHandle)type), Reference = ((TypeReferenceHandle)type, SignatureTypeKind.Unknown), Form = $"@{MetadataTokens.GetRowNumber(type)}" },
+            // The parent of a member can also be a module (ECMA-335 II.22.25).
+            _ => throw new Refused("The code names a member of another module of the assembly, which has no type; that is outside the profile."),
         };
 
         /// <summary>

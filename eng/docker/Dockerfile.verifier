@@ -1,5 +1,5 @@
-# Verifier for Selvage (Linux x64): .NET SDK 11 and elan with the Lean toolchain of the
-# proof package. Nothing else is needed to verify.
+# Verifier for Selvage (Linux x64): .NET SDK 11 and the Lean of the toolchain lock.
+# Nothing else is needed to verify.
 #
 #   docker build -f eng/docker/Dockerfile.verifier -t selvage-verifier .
 #   docker run --rm -v "$PWD:/work" -w /work selvage-verifier bash samples/Invoice/Acceptance/run.sh
@@ -18,27 +18,21 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH=/opt/dotnet:/opt/elan/bin:$PATH
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git python3 rsync libicu74 \
+ && apt-get install -y --no-install-recommends ca-certificates curl git python3 rsync unzip libicu74 \
  && rm -rf /var/lib/apt/lists/*
 
 RUN curl -sSfL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
  && bash /tmp/dotnet-install.sh --version "$DOTNET_SDK" --install-dir /opt/dotnet \
  && rm /tmp/dotnet-install.sh
 
-RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh \
- && sh /tmp/elan-init.sh -y --default-toolchain none --no-modify-path \
- && rm /tmp/elan-init.sh
+# The Lean of the toolchain lock, compared with its SHA-256; another archive ends the build of the image.
+COPY eng/toolchain.lock.json proofs/lean-toolchain eng/docker/install-lean.sh /tmp/lean/
+RUN sh /tmp/lean/install-lean.sh /tmp/lean/toolchain.lock.json /tmp/lean/lean-toolchain "$ELAN_HOME" \
+ && rm -r /tmp/lean
 
-COPY proofs/lean-toolchain /tmp/lean-toolchain
-RUN elan toolchain install "$(cat /tmp/lean-toolchain)"
-
-# Unprivileged user; the repository is mounted as /work.
-# elan writes its settings file on use. The container may run under any user id (CI passes the
-# id of the runner), so /opt/elan itself accepts new files from every user (sticky, like /tmp),
-# while the installed toolchains and the elan binaries stay owned by root and read-only.
+# Unprivileged user; the repository is mounted as /work. The container may run under any user id (CI passes
+# the id of the runner), and only root can write to Lean and the .NET SDK.
 RUN useradd --create-home --uid 10001 verifier \
- && chmod -R a+rX /opt/elan /opt/dotnet \
- && rm -f /opt/elan/settings.toml \
- && chmod 1777 /opt/elan
+ && chmod -R a+rX /opt/elan /opt/dotnet
 USER verifier
 WORKDIR /work

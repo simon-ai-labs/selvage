@@ -11,8 +11,9 @@ public sealed record ProgramAnalysis(string? Invalid, string? Uncovered, int Fue
 /// Follows every path through every method of a program. The check of the stack is that of
 /// <c>Selvage.Program.Program.valid</c> in <c>proofs/Selvage/Program/Paths.lean</c>. It is not trusted: Lean checks
 /// the same as part of the obligation, and here the reason gets a name. A second pass asks more than Lean does and is trusted: which <c>Nullable</c> and which struct
-/// a value is. Lean knows only that it is one, and the DLL copies as many bytes as the type of the place has (ADR-20, ADR-23). Where that is not enough for the delegates of the program, a third pass, trusted as well, tells their types apart. Where the program calls
-/// <c>SequenceEqual</c>, a fourth one, trusted as well, follows the exact types: the call names the type of the entries, and with a comparer, a list or an array of another one the runtime throws or runs code for the wrong class (ADR-14). The rest decides whether the symbolic
+/// a value is. Lean knows only that it is one, and the DLL copies as many bytes as the type of the place has (ADR-20, ADR-23). Where that is not enough for the delegates of the program, a third pass, trusted as well, tells their types apart.
+/// A fourth one, trusted as well, follows the exact types. The model asks the object for its class, and the compiler of the runtime asks the DLL: for an object of another class than that says, it runs the methods of
+/// the wrong class, answers a type test without a look at the object and reads fields that are not there. The type of the entries of a <c>SequenceEqual</c> is one of these types (ADR-14). The rest decides whether the symbolic
 /// execution ends: a loop or a recursion would have no bound. Only a rule that compares two arrays or lists (ADR-10) or has
 /// Spec.Invariant says what every pass of a loop keeps, and then the method itself may have one. For a comparison in any order the
 /// methods it calls may have one as well, which counts equal entries (ADR-14).
@@ -34,7 +35,7 @@ public static class ProgramPaths
         /// <summary>Also one delegate type from another, and which method a delegate is made for.</summary>
         Delegates,
 
-        /// <summary>Also the exact types of arrays, lists, comparers and delegates, whose numbers then stand in the place of those of the delegates.</summary>
+        /// <summary>Also the exact types of all objects, whose numbers then stand in the place of those of the delegates.</summary>
         Types,
     }
 
@@ -102,7 +103,7 @@ public static class ProgramPaths
 
     private const string OfReverse = "a result of Enumerable.Reverse; two of them can be one object on .NET, and the model does not know when, so pass both directly to Enumerable.SequenceEqual";
 
-    /// <summary>A place that can hold a value: a variable, a parameter, a result or a field. In the fourth pass its type counts only if everything the program puts there is known to have it.</summary>
+    /// <summary>A place that can hold a value: a variable, a parameter, a result or a field. In the fourth pass its type counts only if everything the program puts there is known to have it, and nothing else goes into one of a class of the assembly.</summary>
     /// <param name="Owner">The token of the method or the field, or one of the numbers below.</param>
     private readonly record struct Place(int Owner, int At)
     {
@@ -195,21 +196,18 @@ public static class ProgramPaths
                 Handed(image, flow, told);
             }
 
-            if (image.Externals.Any(e => e.Kind == ExternalKind.SequenceEqual))
+            // Where a value of an unknown type is put, what is read there has one as well. That can be known only after the reading method was followed.
+            var open = Initialized(image);
+            int known;
+            do
             {
-                // Where a value of an unknown type is put, what is read there has one as well. That can be known only after the reading method was followed.
-                var open = Initialized(image);
-                int known;
-                do
+                known = open.Count;
+                foreach (var flow in flows.Values)
                 {
-                    known = open.Count;
-                    foreach (var flow in flows.Values)
-                    {
-                        Follow(image, flow.Method, handed, Detail.Types, open);
-                    }
+                    Follow(image, flow.Method, handed, Detail.Types, open);
                 }
-                while (open.Count > known);
             }
+            while (open.Count > known);
 
             var paths = new Dictionary<int, long>();
             return Count(image, flows, image.Entry, paths, [], loops, counts) > MaxPaths
@@ -248,14 +246,14 @@ public static class ProgramPaths
             (Slot.Text or Slot.Texts, Slot.Ref) => a,
             _ => null,
         };
-        Slot? Typed(Slot a, Slot b) => Meet(a, b) is var slot && (types is null || a == b || a == Slot.Null || b == Slot.Null || slot is null or Slot.Text) ? slot
+        Slot? Typed(Slot a, Slot b) => Meet(a, b) is var slot && (types is null || a == b || a == Slot.Null || b == Slot.Null || slot is null) ? slot
             : types.Meet(Exact(types, a), Exact(types, b)) is > 0 and var type ? Slot.Null - type : Slot.Ref;
         var met = one.Zip(other, Typed).ToList();
         return one.Length != other.Length || met.Contains(null) ? null : [.. met.Select(s => s!.Value)];
     }
 
     /// <summary>The type of a value in the fourth pass, or 0.</summary>
-    private static int Exact(ProgramTypes types, Slot slot) => slot < Slot.Null ? Slot.Null - slot : slot == Slot.Texts ? types.Texts : 0;
+    private static int Exact(ProgramTypes types, Slot slot) => slot < Slot.Null ? Slot.Null - slot : slot switch { Slot.Text => types.Text, Slot.Texts => types.Texts, _ => 0 };
 
     /// <summary>What the first two passes have in the place of a value of the other two.</summary>
     private static Slot Plain(Slot slot) => slot < 0 ? Slot.Ref : (int)slot >> 24 == (int)HandleKind.MethodDefinition ? Slot.Code : slot;
@@ -266,8 +264,10 @@ public static class ProgramPaths
     {
         var code = method.Code.Instructions.ToDictionary(i => i.Offset);
         var shapes = new Dictionary<int, Slot[]>();
-        var work = new Stack<(int Offset, Slot[] Stack)>([.. method.Code.Regions.Select(r => (r.Handler, r.Catches is null ? Array.Empty<Slot>() : [Slot.Ref])),
-            .. method.Code.Regions.Where(r => r.Filter is not null).Select(r => (r.Body, new[] { Slot.Ref })), (0, [])]);
+        // The exception is one of the type the clause or the start of the filter names.
+        Slot[] Caught(ProgramRegion region) => region.Catches is not { } type ? [] : [detail == Detail.Types ? Shape(image, ProgramKind.Object with { Type = image.CaughtTypes.GetValueOrDefault(type) }, detail)!.Value : Slot.Ref];
+        var work = new Stack<(int Offset, Slot[] Stack)>([.. method.Code.Regions.Select(r => (r.Handler, Caught(r))),
+            .. method.Code.Regions.Where(r => r.Filter is not null).Select(r => (r.Body, Caught(r))), (0, [])]);
         if (method.Code.MaxStack < 2 && method.Code.Regions.Any(r => r.Filter is { } filter && filter != r.Body))
         {
             throw new Stop($"The method {method.Name} has an invalid path: the test of the type at the start of a filter needs two places on the stack.", null);
@@ -276,7 +276,7 @@ public static class ProgramPaths
         var empty = method.Code.Regions.Select(r => r.Start).ToHashSet();
         while (work.TryPop(out var at))
         {
-            Stop Invalid(string what) => new(detail == Detail.Types ? $"The method {method.Name} uses an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {Text(at.Offset)}). The program calls SequenceEqual, which asks for the type of the entries; that is outside the profile."
+            Stop Invalid(string what) => new(detail == Detail.Types ? $"The method {method.Name} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {Text(at.Offset)}); that is outside the profile."
                 : detail > Detail.Shapes ? $"The method {method.Name} uses a Nullable or a struct as one of another type (IL offset {Text(at.Offset)}); that is outside the profile."
                 : $"The method {method.Name} has an invalid path: {what} (IL offset {Text(at.Offset)}).", null);
             if (shapes.TryGetValue(at.Offset, out var known))
@@ -343,8 +343,8 @@ public static class ProgramPaths
         _ => kind.IsInteger ? kind.IsWide ? Slot.I64 : Slot.I32 : null,
     };
 
-    /// <summary>The type of a value if every use of it is followed, or 0. An object of a class of the assembly has the type of the class.</summary>
-    private static int Known(ProgramImage image, ProgramKind kind) => (kind.Type > 0 ? kind.Type : image.Types.OfClass(kind.Class)) is var type && image.Types.IsFollowed(type) ? type : 0;
+    /// <summary>The exact type of a value, or 0. An object of a class of the assembly has the type of the class.</summary>
+    private static int Known(ProgramImage image, ProgramKind kind) => kind.Type > 0 ? kind.Type : image.Types.OfClass(kind.Class);
 
     /// <summary>Where the instruction continues and with which stack (the last value is on top); <c>null</c> if it is invalid here.</summary>
     private static List<(int Offset, Slot[] Stack)>? After(ProgramImage image, ProgramMethod method, ProgramInstruction i, Slot[] stack, bool handed, Detail detail, HashSet<Place> open)
@@ -360,17 +360,17 @@ public static class ProgramPaths
         // A method that a virtual call runs gets what the call gives to the method it names, and that call returns what it returns.
         bool IsOpen(Place place) => open.Contains(place) || image.Overrides.Any(o => (place.At >= 0 && o.Target == place.Owner && open.Contains(place with { Owner = o.Method }))
             || (place.At == Place.ResultAt && o.Method == place.Owner && open.Contains(place with { Owner = o.Target })));
-        // What stands in a place, for a reader and for what is put there.
-        Slot? In(Place place, ProgramKind kind) => Shape(kind) is var slot && typed && slot < Slot.Null && IsOpen(place) ? Slot.Ref : slot;
+        // What stands in a place, for a reader and for what is put there. One of a class of the assembly holds nothing else.
+        Slot? In(Place place, ProgramKind kind) => Shape(kind) is var slot && typed && slot < Slot.Null && !types.IsClass(Exact(types, slot.Value)) && IsOpen(place) ? Slot.Ref : slot;
         // Where a delegate type is asked for, only null and a delegate that is known to have it will do. As an object nothing is known about, a delegate goes anywhere.
         bool Fits(Slot? want, Slot value, bool outside = false, Place? into = null) => want == value || (typed ? want is { } slot && FitsPlain(Plain(slot), Plain(value), outside) && (FitsExactly(slot, value) || Opens(slot, value, into))
             : want < 0 ? value == Slot.Null : FitsPlain(want, Plain(value), outside));
-        // Where an array, a list, a comparer or a delegate of a type is asked for, only null and what is known to be one.
+        // Where a type is asked for, only null and what is known to be one of it.
         bool FitsExactly(Slot want, Slot value) => value == Slot.Null || Exact(types, want) is var type && (type == 0 || types.Converts(Exact(types, value), type));
-        // C# puts a HashSet into a place for an IEnumerable. A type that is known to be another one stays refused.
+        // C# puts a class of another assembly into a place for one of its interfaces, which the DLL does not say. A type that is known to be another one stays refused.
         bool Opens(Slot want, Slot value, Place? into)
         {
-            if (into is not { } place || want >= Slot.Null || !types.MayConvert(Exact(types, value), Exact(types, want)))
+            if (into is not { } place || want >= Slot.Null || types.IsClass(Exact(types, want)) || !types.MayConvert(Exact(types, value), Exact(types, want)))
             {
                 return false;
             }
@@ -396,7 +396,7 @@ public static class ProgramPaths
         bool OnStruct(ProgramMethod m) => !m.IsStatic && structs.Contains(m.Owner);
         // The struct itself, or the one in the variable with the address.
         Slot? Held(Slot of) => of is >= Slot.This and < Slot.Value ? Shape(((of - Slot.This) % 2 == 1 ? method.Parameters : method.Locals)[(of - Slot.This) / 2]) : of;
-        bool Holds(ProgramField f, Slot of) => Held(Plain(of)) == (structs.Contains(f.Owner) ? Shape(ProgramKind.Of(f.Owner)) : Slot.Ref);
+        bool Holds(ProgramField f, Slot of) => Held(Plain(of)) == (structs.Contains(f.Owner) ? Shape(ProgramKind.Of(f.Owner)) : Slot.Ref) && (!typed || FitsExactly(Shape(ProgramKind.Of(f.Owner))!.Value, of));
         var onThis = OnStruct(method) && i.Operand == 0;
         var pair = plain.Length >= 2 && plain[^1] == plain[^2] ? plain[^1] : (Slot?)null;
         var numbers = pair is Slot.I32 or Slot.I64;
@@ -426,13 +426,12 @@ public static class ProgramPaths
             => m.Returns is not null && stack.Length >= m.Parameters.Count && stack[^m.Parameters.Count] is >= Slot.This and < Slot.Value && Held(stack[^m.Parameters.Count]) == Shape(m.Parameters[0]) && Call([.. m.Parameters.Skip(1)], m.Returns, false, m.Token, 1) is [var (next, after)]
                 ? [(next, [.. after[..^2], after[^1]])] : null;
 
-        // Whether a delegate of the type gives the method values of the types it takes, and gets back one of the type it says. In the fourth pass also of the classes: the code of
-        // the runtime for a parameter of a sealed class runs the methods of that class, whatever object comes.
+        // Whether a delegate of the type gives the method values of the types it takes, and gets back one of the type it says.
         bool Runs(ProgramExternal type, int token) => type.Delegate > 0 && image.Methods.FirstOrDefault(m => m.Token == token) is { } method
             && (type.Returns is null ? method.Returns is null : method.Returns is { } made && In(Place.Result(token), made) is { } result
                 && Fits(In(Place.Result(Place.Delegates), type.Returns.Value), result, into: Place.Result(Place.Delegates)))
             && (method.IsStatic ? 0 : 1) is var first && method.Parameters.Count - first == type.Parameters.Count && Enumerable.Range(0, type.Parameters.Count).All(p => (Takes: method.Parameters[first + p], Gives: type.Parameters[p]) is var at
-                && In(Place.Parameter(Place.Delegates, p), at.Gives) is { } given && Place.Parameter(token, first + p) is var into && Fits(In(into, at.Takes), given, into: into) && (!typed || types.Takes(at.Takes.Type, at.Gives.Type)));
+                && In(Place.Parameter(Place.Delegates, p), at.Gives) is { } given && Place.Parameter(token, first + p) is var into && Fits(In(into, at.Takes), given, into: into));
 
         // The object a delegate is made on is the first argument of its method, and nothing at the call compares its type.
         bool Binds(int token, Slot target) => image.Methods.FirstOrDefault(m => m.Token == token) is { IsStatic: true }
@@ -473,7 +472,7 @@ public static class ProgramPaths
             case ProgramOp.Ldnull:
                 return Next(0, i.Operand switch { ProgramAddresses.NoValue => Slot.NoValue, ProgramAddresses.Target => Slot.Address, ProgramStrings.Compared => Slot.Nothing, _ => told ? Slot.Null : Slot.Ref });
             case ProgramOp.Ldstr:
-                return Next(0, Slot.Ref);
+                return Next(0, typed ? Slot.Null - types.Text : Slot.Ref);
             case ProgramOp.Neg or ProgramOp.Not:
                 return Top(Slot.I32) || Top(Slot.I64) ? Next(0) : null;
             case ProgramOp.Num or ProgramOp.NumOvf:
@@ -519,8 +518,9 @@ public static class ProgramPaths
                 return Top(Slot.Ref, Slot.I32, Slot.Ref) || Top(Slot.Texts, Slot.I32, Slot.Ref) || Top(Slot.Texts, Slot.I32, Slot.Text) ? Next(3) : null;
             case ProgramOp.LdelemI4 or ProgramOp.LdelemI8 or ProgramOp.LdelemRef:
                 return Top(Slot.Ref, Slot.I32) && !(handed && i.Op == ProgramOp.LdelemRef) ? Next(2, i.Op switch { ProgramOp.LdelemI4 => Slot.I32, ProgramOp.LdelemI8 => Slot.I64, _ => typed ? Shape(ProgramKind.Object with { Type = types.EntryOf(Exact(types, stack[^2])) })!.Value : Slot.Ref }) : null;
+            // The runtime may answer for the type of the place, so what is known about that has to be true.
             case ProgramOp.Isinst or ProgramOp.Castclass:
-                return Top(Slot.Ref) ? Next(1, typed && Shape(ProgramKind.Of((int)i.Operand)) is < Slot.Null and var asked ? asked : stack[^1]) : null;
+                return Top(Slot.Ref) && !(typed && stack[^1] == Slot.Ref) ? Next(1, typed && Shape(ProgramKind.Of((int)i.Operand)) is < Slot.Null and var asked ? asked : stack[^1]) : null;
             case ProgramOp.Ldftn:
                 return called is null || NoText(called.Returns is { } made ? [.. called.Parameters, made] : called.Parameters) ? Next(0, told ? (Slot)i.Operand : Slot.Code) : null;
             case ProgramOp.CaughtIs:
@@ -542,17 +542,19 @@ public static class ProgramPaths
                 return stack.Length > 0 && stack[^1] is >= Slot.Value and < Slot.Optional ? Next(1, Slot.This + (int)i.Operand) : null;
             case ProgramOp.Newobj:
                 return called is not null ? Call(called.Parameters.Skip(1).ToList(), ProgramKind.Of(called.Owner), false, called.Token, 1)
-                    : opaque ? Call(external!.Parameters, ProgramKind.Object, callee: Place.Outside)
+                    : opaque ? Call(external!.Parameters, ProgramKind.Object with { Type = external.Type }, callee: Place.Outside)
                     : external is { Kind: ExternalKind.Builder } ? image.HasTexts && external.Operation == ProgramBuilder.Start && Top(Slot.I32, Slot.I32) ? Next(2, Slot.Built) : null
                     : external is { Kind: ExternalKind.DelegateNew } && Top(Slot.Ref, Slot.Code) && (!told || Runs(external, (int)stack[^1])) && (!typed || Binds((int)stack[^1], stack[^2])) ? Next(2, Shape(Made(external))!.Value) : null;
             default:
-                return called is not null && OnStruct(called) ? i.Op == ProgramOp.Call ? CallOnStruct(called) : null
+                // Dispose runs the method of the class as well.
+                return typed && called is { Owner: 0 } && stack[^1] == Slot.Ref ? null
+                    : called is not null && OnStruct(called) ? i.Op == ProgramOp.Call ? CallOnStruct(called) : null
                     : called is not null ? Call(called.Parameters, called.Returns, false, called.Token)
                     : opaque ? Call(external!.Parameters, external.Returns, callee: Place.Outside)
                     : external?.Kind switch
                     {
                         ExternalKind.ObjectInit => Call([ProgramKind.Object], null),
-                        ExternalKind.DelegateInvoke when i.Op == ProgramOp.Callvirt && !(told && external.Delegate == 0) && NoText(external.Returns is { } answer ? [.. external.Parameters, answer] : external.Parameters)
+                        ExternalKind.DelegateInvoke when i.Op == ProgramOp.Callvirt && !(told && external.Delegate == 0) && !(typed && external.Type == 0) && NoText(external.Returns is { } answer ? [.. external.Parameters, answer] : external.Parameters)
                             => Call([Made(external), .. external.Parameters], external.Returns, false, Place.Delegates, -1),
                         ExternalKind.Join or ExternalKind.JoinAll or ExternalKind.Character when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
                         ExternalKind.ListCount or ExternalKind.ListItem when i.Op == ProgramOp.Callvirt => Call(external.Parameters, external.Returns),

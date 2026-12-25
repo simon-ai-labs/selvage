@@ -4,9 +4,9 @@ namespace Selvage.Cli.Pipeline;
 /// Creates the Lean package of a project: lakefile, the pinned toolchain and the Lean library
 /// Selvage (contract semantics, CIL model, tactics). The library comes from the SDK and is
 /// replaced whenever it differs; the package's own files are never overwritten, except a lakefile
-/// from before ADR-04 that still requires LeanCIL.
+/// from before ADR-04 that still requires LeanCIL and one with which the library cannot be built (<see cref="CannotBuild"/>).
 /// </summary>
-public static class ProofWorkspace
+public static partial class ProofWorkspace
 {
     /// <summary>Directory of the bundled Lean library: in the SDK package <c>lean/</c> next to <c>tools/</c>.</summary>
     public static string DefaultLibrary => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "lean"));
@@ -81,45 +81,81 @@ public static class ProofWorkspace
         await File.WriteAllBytesAsync(path, Encoded(content)).ConfigureAwait(false);
     }
 
-    /// <summary>The lakefile of the package for the assembly <paramref name="name"/>.</summary>
-    internal static string Lakefile(string name)
+    /// <summary>The libraries of Lean that ours imports. Lake looks for a module in the package first, and there is none.</summary>
+    private static readonly string[] ImportedLibraries = ["Init", "Lean", "Std"];
+
+    /// <summary>
+    /// The lakefile of the package for the assembly <paramref name="name"/>. The library for the assembly is always empty: every proof is generated and
+    /// lies elsewhere. It stays where it was always written, because the lakefile belongs to the proof tree that evidence is bound to.
+    /// </summary>
+    public static string Lakefile(string name)
     {
         var root = name.Split('.')[0];
+        // Any name is allowed for an assembly, also one with a line break or a quotation mark, which must not get into this file.
+        var plain = CatalogLoader.IsLeanName(name);
         // An assembly named Selvage.* would name the library a second time, and Lean refuses such a package.
-        var own = string.Equals(root, "Selvage", StringComparison.OrdinalIgnoreCase) ? "" : $"""
-            # Proofs about the methods of {name}: {root}/<Method>.lean, theorem {root}.<Method>.obligation.
-            # They are built only by the verification.
-            [[lean_lib]]
-            name = "{root}"
-            defaultFacets = []
-
-            """;
-        return $"""
-            # Lean package of the evidence for {name}. Created by 'selvage init'.
-            # The name is the same for every project: only then can they share the compiled library.
-            name = "{SharedLibrary.PackageName}"
-            version = "0.1.0"
-            defaultTargets = ["Selvage"]
-
-            # Contract semantics, CIL model and tactics. Do not change; comes from the Selvage SDK.
-            [[lean_lib]]
-            name = "Selvage"
-
-            {own}
-            """;
+        var taken = string.Equals(root, "Selvage", StringComparison.OrdinalIgnoreCase) || ImportedLibraries.Contains(root, StringComparer.Ordinal);
+        return Lakefile(plain ? $" for {name}" : "", !plain || taken ? "" : OwnLibrary(name, root), SharedName);
     }
 
+    /// <summary>The lines that give every package the same name.</summary>
+    private const string SharedName = $"""
+        # The name is the same for every project: only then can they share the compiled library.
+        name = "{SharedLibrary.PackageName}"
+        """;
+
+    private static string OwnLibrary(string name, string root) => $"""
+        # Proofs about the methods of {name}: {root}/<Method>.lean, theorem {root}.<Method>.obligation.
+        # They are built only by the verification.
+        [[lean_lib]]
+        name = "{root}"
+        defaultFacets = []
+
+        """;
+
+    private static string Lakefile(string purpose, string own, string named) => $"""
+        # Lean package of the evidence{purpose}. Created by 'selvage init'.
+        {named}
+        version = "0.1.0"
+        defaultTargets = ["Selvage"]
+
+        # Contract semantics, CIL model and tactics. Do not change; comes from the Selvage SDK.
+        [[lean_lib]]
+        name = "Selvage"
+
+        {own}
+        """;
+
+    [GeneratedRegex(@"^# Lean package of the evidence for ([\w.]+)\. Created by 'selvage init'\.\n")]
+    private static partial Regex Heading();
+
+    /// <summary>
+    /// Whether this is the lakefile that an earlier version wrote for an assembly with the name of a library that is there already: up to 1.1.0 for <c>Lean.*</c>,
+    /// <c>Init.*</c> and <c>Std.*</c>, until 1.0.1 for <c>Selvage.*</c> as well. Lake cannot build the library of this version with it, so no evidence that
+    /// still counts is bound to it. Only the unchanged file counts: one that somebody has edited stays.
+    /// </summary>
+    public static bool CannotBuild(string lakefile)
+    {
+        var text = lakefile.ReplaceLineEndings("\n");
+        var name = Heading().Match(text).Groups[1].Value;
+        var root = name.Split('.')[0];
+        if (root != "Selvage" && !ImportedLibraries.Contains(root, StringComparer.Ordinal))
+        {
+            return false;
+        }
+
+        // Until 1.0.1 the package was named after the assembly.
+        return new[] { SharedName, $"name = \"{root.ToLowerInvariant()}_proofs\"" }
+            .Any(named => text == Lakefile($" for {name}", OwnLibrary(name, root), named).ReplaceLineEndings("\n"));
+    }
+
+    /// <param name="name">The name of the assembly, whatever characters it has, or empty. No proof depends on it.</param>
     /// <param name="home">Where the compiled library is kept for every project of this machine.</param>
     public static async Task<int> InitAsync(string proofs, string name, ToolchainLock toolLock, string library, TextWriter output, string home)
     {
-        if (name.Length == 0 || !char.IsLetter(name[0]) || !name.All(c => char.IsLetterOrDigit(c) || c is '_' or '.'))
-        {
-            throw new ArgumentException($"'{name}' is not a valid name for a Lean library.");
-        }
-
         if (!Brings(library))
         {
-            throw new ArgumentException($"Lean library Selvage not found under '{library}' (--library).");
+            throw new UsageException($"Lean library Selvage not found under '{library}' (--library).");
         }
 
         Directory.CreateDirectory(proofs);
@@ -140,7 +176,8 @@ public static class ProofWorkspace
 
         var lakefile = Path.Combine(proofs, "lakefile.toml");
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the proof directory
-        var outdated = File.Exists(lakefile) && (await File.ReadAllTextAsync(lakefile).ConfigureAwait(false)).Contains("name = \"leancil\"", StringComparison.Ordinal);
+        var before = File.Exists(lakefile) ? await File.ReadAllTextAsync(lakefile).ConfigureAwait(false) : "";
+        var outdated = before.Contains("name = \"leancil\"", StringComparison.Ordinal) || CannotBuild(before);
         await Write("lakefile.toml", Lakefile(name), replace: outdated).ConfigureAwait(false);
         if (outdated)
         {

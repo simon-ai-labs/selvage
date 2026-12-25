@@ -198,7 +198,9 @@ public static class AssemblyInspector
         foreach (var handle in md.TypeDefinitions)
         {
             var type = md.GetTypeDefinition(handle);
-            if (type.BaseType.Kind != HandleKind.TypeReference || provider.GetTypeFromReference(md, (TypeReferenceHandle)type.BaseType, 0) != "System.Enum")
+            // A library can have a System.Enum of its own; what derives from that is no enum.
+            if (type.BaseType.Kind != HandleKind.TypeReference || provider.GetTypeFromReference(md, (TypeReferenceHandle)type.BaseType, 0) != "System.Enum"
+                || !ProgramExtractor.IsOfFramework(md, (TypeReferenceHandle)type.BaseType))
             {
                 continue;
             }
@@ -237,6 +239,12 @@ public static class AssemblyInspector
             enums.Remove(provider.GetTypeFromReference(md, reference, 0));
         }
 
+        // Nor is one that two types of the file have.
+        foreach (var twice in md.TypeDefinitions.GroupBy(t => provider.GetTypeFromDefinition(md, t, 0), StringComparer.Ordinal).Where(g => g.Skip(1).Any()))
+        {
+            enums.Remove(twice.Key);
+        }
+
         return enums;
     }
 
@@ -250,6 +258,13 @@ public static class AssemblyInspector
         var matches = facts.Methods.Where(m => m.Signature == signature).ToList();
         if (matches.Count == 0)
         {
+            // C# lets a project declare a System.String of its own, and a contract writes its name like that of .NET.
+            if (facts.Methods.FirstOrDefault(m => m.Signature.Contains(@"\System.", StringComparison.Ordinal) && m.Signature.Replace(@"\System.", "System.", StringComparison.Ordinal) == signature) is { } marked)
+            {
+                var own = marked.Signature[(marked.Signature.IndexOf(@"\System.", StringComparison.Ordinal) + 1)..].Split('(', ')', ',', ' ', '[', '&')[0];
+                return new Resolution(null, Codes.UnsupportedExtraction, $"The signature of the method has a type {own} of its own, which could not be told from the one of .NET; that is outside the profile.");
+            }
+
             var method = signature.Contains("::", StringComparison.Ordinal) ? signature[(signature.IndexOf("::", StringComparison.Ordinal) + 2)..] : signature;
             var simple = method.Split('(')[0];
             var near = facts.Methods.Where(m => m.Signature.Contains("::" + simple + "(", StringComparison.Ordinal)).Select(m => m.Signature).Take(3).ToList();
@@ -411,8 +426,21 @@ public static class AssemblyInspector
         }
     }
 
+    /// <summary>
+    /// The names of types as a contract writes them: <c>N.T/C</c>. The metadata keeps the namespace, the name and the type around a nested one apart, and the runtime looks for exactly these; so the text of a type a contract
+    /// cannot name gets a backslash and reads like no other one (issue 292). That is a dot, a slash or a comma within a name, a comma within a namespace, and a type in a signature that has the name of a primitive one.
+    /// </summary>
     private sealed class NameProvider(MetadataReader metadata, bool qualified = false) : ISignatureTypeProvider<string, object?>
     {
+        private static readonly HashSet<string> Primitives = [.. Enum.GetNames<PrimitiveTypeCode>().Select(n => "System." + n)];
+
+        private static string Marked(string text) => text.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("/", "\\/", StringComparison.Ordinal).Replace(",", "\\,", StringComparison.Ordinal);
+
+        private static string Joined(string space, string name) => (space.Length == 0 ? "" : Marked(space) + ".") + Marked(name).Replace(".", "\\.", StringComparison.Ordinal);
+
+        /// <param name="kind">Not 0 where a signature names the type. It has a code of its own for a primitive one (ECMA-335 II.23.2.16).</param>
+        private static string Named(string text, byte kind) => kind != 0 && Primitives.Contains(text) ? "\\" + text : text;
+
         public string GetPrimitiveType(PrimitiveTypeCode typeCode) => typeCode switch
         {
             PrimitiveTypeCode.Void => "System.Void",
@@ -439,37 +467,37 @@ public static class AssemblyInspector
         public string GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind)
         {
             var definition = reader.GetTypeDefinition(handle);
-            var name = reader.GetString(definition.Name);
+            var name = Joined(reader.GetString(definition.Namespace), reader.GetString(definition.Name));
             var declaring = definition.GetDeclaringType();
             if (!declaring.IsNil)
             {
                 return GetTypeFromDefinition(reader, declaring, 0) + "/" + name;
             }
 
-            var ns = reader.GetString(definition.Namespace);
-            var prefix = qualified ? "[" + reader.GetString(reader.GetAssemblyDefinition().Name) + "]" : "";
-            return prefix + (ns.Length == 0 ? name : ns + "." + name);
+            return Named((qualified ? "[" + reader.GetString(reader.GetAssemblyDefinition().Name) + "]" : "") + name, rawTypeKind);
         }
 
         public string GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
         {
             var reference = reader.GetTypeReference(handle);
-            var name = reader.GetString(reference.Name);
+            var name = Joined(reader.GetString(reference.Namespace), reader.GetString(reference.Name));
             if (reference.ResolutionScope.Kind == HandleKind.TypeReference)
             {
                 return GetTypeFromReference(reader, (TypeReferenceHandle)reference.ResolutionScope, 0) + "/" + name;
             }
 
-            var ns = reader.GetString(reference.Namespace);
-            var prefix = qualified ? "[" + Scope(reader, handle) + "]" : "";
-            return prefix + (ns.Length == 0 ? name : ns + "." + name);
+            return Named((qualified ? "[" + Scope(reader, handle) + "]" : "") + name, rawTypeKind);
         }
 
         public string GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind)
             => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
 
         public string GetSZArrayType(string elementType) => elementType + "[]";
-        public string GetArrayType(string elementType, ArrayShape shape) => elementType + "[" + new string(',', shape.Rank - 1) + "]";
+
+        /// <summary>The runtime loads no array with another number of dimensions; in the bytes any number can stand.</summary>
+        public string GetArrayType(string elementType, ArrayShape shape) => shape.Rank is >= 1 and <= 32 ? elementType + "[" + new string(',', shape.Rank - 1) + "]"
+            : throw new BadImageFormatException("An array has " + shape.Rank.ToString(System.Globalization.CultureInfo.InvariantCulture) + " dimensions.");
+
         public string GetByReferenceType(string elementType) => elementType + "&";
         public string GetPointerType(string elementType) => elementType + "*";
 

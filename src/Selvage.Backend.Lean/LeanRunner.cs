@@ -45,6 +45,9 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
 {
     public const string ReportSchema = "selvage.lean-run/1";
 
+    /// <summary>The kind of a failure that only the exit code tells.</summary>
+    private const string ToolError = "tool-error";
+
     public string Lake { get; } = lake;
 
     [GeneratedRegex(@"\s+")]
@@ -74,7 +77,9 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             return new ToolCall<T>(ToolOutcome.TimedOut, default, $"Timeout after {p.Elapsed.TotalSeconds:F0} s in {what}; the process tree was terminated.", p);
         }
 
-        return new ToolCall<T>(ToolOutcome.Failed, default, $"{what} exited with code {p.ExitCode}: {FirstLines(p.StandardError.Length > 0 ? p.StandardError : p.StandardOutput)}", p);
+        // Lake names what failed in its output and writes no more than "build failed" to standard error.
+        var said = string.Join('\n', p.StandardOutput.Split('\n').Where(l => l.StartsWith("error: ", StringComparison.Ordinal)).Append(p.StandardError));
+        return new ToolCall<T>(ToolOutcome.Failed, default, ToolText.Exited(what, p.ExitCode, string.IsNullOrWhiteSpace(said) ? p.StandardOutput : said, []), p);
     }
 
     /// <summary>The Lean toolchain the proof package resolves to, in the notation of the toolchain lock.</summary>
@@ -102,9 +107,15 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
     /// <summary>Megabytes Lean may use for one proof file. One method must not take down the machine that builds it.</summary>
     public const int MemoryLimit = 4096;
 
+    /// <summary>The file in the output directory of a rule with everything Lean wrote to standard error.</summary>
+    public const string ErrorFile = "lean.stderr.txt";
+
+    private const string RestOfErrors = " ... (all of it is in " + ErrorFile + " in the output directory of the rule)";
+
     /// <summary>
     /// Checks the proof file <paramref name="hullPath"/> in the proof package. The original report
     /// (<see cref="LeanCheck.Raw"/>) carries Lean's output unchanged together with the exit code.
+    /// A run that ended with an error which no message of Lean names is a failed call; its report stays with it.
     /// </summary>
     /// <param name="module">Where Lean stores the compiled proof file, for the second kernel. Null: nowhere.</param>
     public async Task<ToolCall<LeanCheck>> CheckAsync(string proofRoot, string hullPath, string theorem, CancellationToken ct = default, string? module = null)
@@ -117,9 +128,11 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
 
         var file = Path.GetRelativePath(proofRoot, hullPath).Replace('\\', '/');
+        // Lean gets the full path: if the package is a link, the system takes ".." from its target, and another project's proof file may lie there.
+        var full = Path.GetFullPath(hullPath);
         // A compiled file needs a module name: its path below the root.
-        string[] compiled = module is null ? [] : ["--root=" + Path.GetDirectoryName(Path.GetFullPath(hullPath)), "-o", Path.GetFullPath(module)];
-        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. compiled, module is null ? file : Path.GetFullPath(hullPath)], proofRoot, ct).ConfigureAwait(false);
+        string[] compiled = module is null ? [] : ["--root=" + Path.GetDirectoryName(full), "-o", Path.GetFullPath(module)];
+        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. compiled, full], proofRoot, ct).ConfigureAwait(false);
         if (!p.Started || p.TimedOut)
         {
             return Classify<LeanCheck>(p, "lean");
@@ -134,14 +147,19 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             ["exitCode"] = p.ExitCode,
             ["output"] = p.StandardOutput,
         }.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+        string[] generated = module is null ? [full, file] : [full, file, Path.GetFullPath(module)];
         try
         {
-            return new ToolCall<LeanCheck>(ToolOutcome.Ok, new LeanCheck(raw, Decode(raw)), "", p);
+            var check = new LeanCheck(raw, Decode(raw));
+            // What Lean wrote to standard error is the only explanation then, and it is not part of the report.
+            return check.Report.FailureKind == ToolError
+                ? new ToolCall<LeanCheck>(ToolOutcome.Failed, check, ToolText.Exited("Lean", p.ExitCode, p.StandardError, generated, RestOfErrors), p)
+                : new ToolCall<LeanCheck>(ToolOutcome.Ok, check, "", p);
         }
         catch (FormatException e)
         {
             return new ToolCall<LeanCheck>(ToolOutcome.InvalidReport, null,
-                $"Lean's output cannot be read (code {p.ExitCode}): {e.Message} {FirstLines(p.StandardError)}", p);
+                $"Lean's output cannot be read (code {p.ExitCode}): {e.Message} {ToolText.Quote(p.StandardError, generated, RestOfErrors)}", p);
         }
     }
 
@@ -202,6 +220,9 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
     }
 
+    /// <summary>A name that stands twice in an object is no JSON here. Otherwise the object would throw only when it is read.</summary>
+    private static readonly JsonDocumentOptions Once = new() { AllowDuplicateProperties = false };
+
     private static List<JsonObject> Messages(string output)
     {
         var messages = new List<JsonObject>();
@@ -209,7 +230,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         {
             try
             {
-                messages.Add(JsonNode.Parse(line) as JsonObject ?? throw new FormatException("A message of Lean is not an object."));
+                messages.Add(JsonNode.Parse(line, documentOptions: Once) as JsonObject ?? throw new FormatException("A message of Lean is not an object."));
             }
             catch (JsonException e)
             {
@@ -240,7 +261,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         JsonObject root;
         try
         {
-            root = JsonNode.Parse(raw, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false }) as JsonObject
+            root = JsonNode.Parse(raw, documentOptions: Once) as JsonObject
                 ?? throw new FormatException("The report is not an object.");
         }
         catch (JsonException e)
@@ -280,7 +301,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
                 Verified = false,
                 Stage = "lean",
                 Theorem = theorem,
-                FailureKind = ToolRun.IsOutOfMemory(exitCode) ? "memory-limit" : "tool-error",
+                FailureKind = ToolRun.IsOutOfMemory(exitCode) ? "memory-limit" : ToolError,
                 FailureMessage = $"Lean exited with code {exitCode.ToString(CultureInfo.InvariantCulture)} without an error message.",
             };
         }
@@ -361,7 +382,4 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
 
     private static int? Number(JsonObject o, string name)
         => o[name] is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
-
-    private static string FirstLines(string text)
-        => string.Join(" | ", text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(4));
 }

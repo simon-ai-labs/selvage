@@ -16,7 +16,7 @@ public sealed record ToolchainLockFile(string Path, ToolchainLock? Lock, string 
     public static string Choose(Arguments a, string toolDirectory)
     {
         var bundled = System.IO.Path.Combine(toolDirectory, "toolchain.lock.json");
-        return a.Single(OptionNames.Lock) ?? (File.Exists(bundled) ? bundled : a.Required(OptionNames.Lock));
+        return a.SinglePath(OptionNames.Lock) ?? (File.Exists(bundled) ? bundled : a.Required(OptionNames.Lock));
     }
 
     public static async Task<ToolchainLockFile> ReadAsync(string path, CancellationToken ct = default)

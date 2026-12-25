@@ -559,6 +559,9 @@ namespace Selvage.Frontend.Binding
         /// <summary>The integer type, for an enum the one behind it; null for any other type, also for <c>BigInteger</c>.</summary>
         internal static IrNumber? MapNumber(ITypeSymbol? type) => BindingDecisions.NumberOf(Underlying(type));
 
+        /// <summary>The names as the assembly has them. The default format writes '@' before a name that is a keyword of C#.</summary>
+        private static readonly SymbolDisplayFormat Unescaped = new SymbolDisplayFormat(typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces);
+
         /// <summary>Metadata name with namespace, nested types with '/', the separator of ECMA-335 metadata.</summary>
         public static string MetadataName(INamedTypeSymbol type)
         {
@@ -568,7 +571,7 @@ namespace Selvage.Frontend.Binding
             }
 
             var ns = type.ContainingNamespace;
-            return ns is null || ns.IsGlobalNamespace ? type.MetadataName : ns.ToDisplayString() + "." + type.MetadataName;
+            return ns is null || ns.IsGlobalNamespace ? type.MetadataName : ns.ToDisplayString(Unescaped) + "." + type.MetadataName;
         }
 
         internal static IOperation Unwrap(IOperation operation)

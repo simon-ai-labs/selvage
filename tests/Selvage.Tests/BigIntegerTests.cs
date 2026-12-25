@@ -66,7 +66,7 @@ public sealed class BigIntegerTests
     [DataRow("public static BigInteger M(string a) => BigInteger.Parse(a);", "uses System.Numerics.BigInteger::Parse, which is not part of the assembly", DisplayName = "Parse")]
     [DataRow("public static BigInteger M() => BigInteger.MinusOne;", "uses System.Numerics.BigInteger::get_MinusOne, which is not part of the assembly", DisplayName = "another constant")]
     [DataRow("public static BigInteger M(BigInteger a) { a++; return a; }", "uses System.Numerics.BigInteger::op_Increment, which is not part of the assembly", DisplayName = "increment")]
-    [DataRow("public static BigInteger M(int a) => new BigInteger(a);", "has an invalid path", DisplayName = "constructor")]
+    [DataRow("public static BigInteger M(int a) => new BigInteger(a);", "uses System.Numerics.BigInteger::.ctor, but its type is a struct in .NET", DisplayName = "constructor")]
     [DataRow("public static bool M(BigInteger a, ulong b) => a == b;", "uses System.Numerics.BigInteger::op_Equality, which is not part of the assembly", DisplayName = "comparison with ulong")]
     [DataRow("public static BigInteger M(uint a) => a;", "uses System.Numerics.BigInteger::op_Implicit, which is not part of the assembly", DisplayName = "conversion from uint")]
     [DataRow("public static uint M(BigInteger a) => (uint)a;", "uses System.Numerics.BigInteger::op_Explicit, which is not part of the assembly", DisplayName = "conversion to uint")]
@@ -244,7 +244,7 @@ public sealed class BigIntegerTests
     {
         var sum = IrExpr.Binary(IrOp.Add, IrType.BigInteger, false, IrExpr.Param(0, IrType.BigInteger), IrExpr.WidenBig(IrExpr.Param(1, IrType.Int64)));
         var rule = new IrRule("R", new IrTarget("A", "T", "M", [IrType.BigInteger, IrType.Int64], IrType.BigInteger), null, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.BigInteger), sum));
-        var read = ContractComparison.Recorded(JsonNode.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule))!;
+        var read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule))!;
         Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read));
         Assert.IsTrue(read.HasBigInteger);
         Assert.AreEqual(IrType.BigInteger, read.Target.Declared[0].Scalar);

@@ -25,12 +25,12 @@ public sealed class ProgramBuilderTests
         return stream.ToArray();
     }
 
-    private static ProgramExtraction Extract(byte[] image, bool texts = true)
+    private static ProgramExtraction Extract(byte[] image, bool texts = true, string? beside = null)
     {
         using var pe = new PEReader(new MemoryStream(image));
         var md = pe.GetMetadataReader();
         var method = md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M");
-        return ProgramExtractor.Extract(image, MetadataTokens.GetToken(method), [], texts: texts ? IrText.Number : null);
+        return ProgramExtractor.Extract(image, MetadataTokens.GetToken(method), [], texts: texts ? IrText.Number : null, beside: beside);
     }
 
     private static ProgramExtraction Of(string members, OptimizationLevel level = OptimizationLevel.Release) => Extract(Emit("Built", "public static class T { " + members + " }", level));
@@ -128,6 +128,43 @@ public sealed class ProgramBuilderTests
         var inside = Extract(Emit("Own", "public static class T { public static string M(string a, string b) => $\"x{a}y{b}z\"; } " + own));
         Assert.IsNull(inside.Image);
         Assert.DoesNotContain("builds a text with", inside.Unsupported!);
+    }
+
+    /// <summary>The model describes a new builder of .NET on the stack as a value. That of a library would be taken for an object, as any other struct (ADR-14, decision 10).</summary>
+    [TestMethod]
+    [DataRow("System.Runtime.CompilerServices.DefaultInterpolatedStringHandler", null, DisplayName = "that of .NET")]
+    [DataRow("Lib::System.Runtime.CompilerServices.DefaultInterpolatedStringHandler", ".ctor, but its type is a struct in Lib.dll", DisplayName = "that of a library")]
+    public void OnlyTheNewBuilderOfDotNetIsAValue(string type, string? reason)
+    {
+        var library = TestAssemblies.Compile("Lib", "namespace System.Runtime.CompilerServices { public struct DefaultInterpolatedStringHandler { public DefaultInterpolatedStringHandler(int a, int b) { } public void AppendFormatted(string s) { } public string ToStringAndClear() => \"other\"; } }");
+        var image = TestAssemblies.Compile("User", "extern alias Lib; public static class T { public static string M(string a) => new "
+            + type + "(0, 1).ToStringAndClear(); }", references: reason is null ? [TestAssemblies.Compile("Lib", "public class None { }")] : [library]);
+        using var beside = TestAssemblies.Beside(library);
+
+        var extraction = Extract(image, beside: beside.Path);
+
+        Assert.AreEqual(reason is null, extraction.Image is not null, extraction.Unsupported);
+        StringAssert.Contains(extraction.Unsupported ?? "", reason ?? "");
+    }
+
+    /// <summary>The members are looked up as every other one of another assembly.</summary>
+    [TestMethod]
+    public void MemberThatDotNetDoesNotHaveIsRefused()
+        => StringAssert.Contains(Extract(TypeNames.WithBytes(Emit("Built", "public static class T { public static string M(string a, string b) => $\"x{a}y{b}z\"; }"), "AppendFormatted", "AppendFormattex"u8.ToArray())).Unsupported,
+            "DefaultInterpolatedStringHandler::AppendFormattex, which .NET does not have");
+
+    /// <summary>In a changed DLL an object can stand where the builder takes a string. The runtime would read it as one.</summary>
+    [TestMethod]
+    [DataRow("0228", "0328", false, DisplayName = "an object")]
+    [DataRow("0228", "0428", true, DisplayName = "another string")]
+    public void PartOfAnotherTypeIsRefused(string from, string to, bool valid)
+    {
+        var image = Emit("Built", "public static class T { public static string M(string a, object b, string c) => $\"x{a}y{a}z\"; }");
+        using var pe = new PEReader(new MemoryStream(image));
+        var md = pe.GetMetadataReader();
+        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+
+        Assert.AreEqual(valid, Extract(TestAssemblies.WithCode(image, token, from, to)).Unsupported is null);
     }
 
     /// <summary>The runtime looks up the namespace and the name of a type, not the two as one text. A reference that splits them elsewhere finds nothing and throws.</summary>

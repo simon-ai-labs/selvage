@@ -24,6 +24,7 @@ programs had neither `isinst` nor `castclass`. They were among the most frequent
 
 ## Limits
 
+- An object whose exact type is not known cannot be asked: one of a class of a library that stands in a place of another type ([ADR-14](ADR-14-lists-comparers-any-order.md), decision 8).
 - Only ordinary classes of the same assembly. A test for an interface, a generic type, a string or a type of another assembly is `SEL1101`.
 - A contract cannot ask for a class. It speaks about the fields of the declared one.
 - `EqualityContract` and `GetType()` stay outside, and so does the equality of two records.

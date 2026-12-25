@@ -141,6 +141,8 @@ Each step leaves the build and the unit tests green.
   ([ADR-19](ADR-19-reuse-per-method.md)).
 - **Place of the proof file.** Lean checks `hull.lean` in the output directory of the run. The proof package
   is shared by simultaneous builds; a file there could be overwritten between writing and checking.
+  Lean gets the full path of the file, because it runs in the package, and the package may be a link: a path
+  relative to it would then start at the target of the link and could end at the proof file of another project.
 - **Statement.** The comparison requires the printed type of the theorem to be exactly the
   obligation of this rule about the body extracted for this rule, not only a matching name.
 - **No proof cache.** Every run checks every proof afresh; the option `--fresh` is gone. Since

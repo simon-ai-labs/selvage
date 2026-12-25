@@ -6,7 +6,7 @@
 #
 #   1 check tools   2 compile C#   3 bind rules   4 check proofs   5 release
 #
-# Included: .NET SDK 11, Lean (elan), the Selvage CLI, the SDK package
+# Included: .NET SDK 11, the Lean of the toolchain lock, the Selvage CLI, the SDK package
 # Selvage.Sdk and the Lean library as source.
 # The verifier executes the DLL under verification in the probe process: build third-party
 # code in the container only without credentials.
@@ -23,19 +23,17 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH=/opt/selvage/bin:/opt/dotnet:/opt/elan/bin:$PATH
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl git python3 rsync libicu74 \
+ && apt-get install -y --no-install-recommends ca-certificates curl git python3 rsync unzip libicu74 \
  && rm -rf /var/lib/apt/lists/*
 
 RUN curl -sSfL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
  && bash /tmp/dotnet-install.sh --version "$DOTNET_SDK" --install-dir /opt/dotnet \
  && rm /tmp/dotnet-install.sh
 
-RUN curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o /tmp/elan-init.sh \
- && sh /tmp/elan-init.sh -y --default-toolchain none --no-modify-path \
- && rm /tmp/elan-init.sh
-
-COPY proofs/lean-toolchain /tmp/lean-toolchain
-RUN elan toolchain install "$(cat /tmp/lean-toolchain)"
+# The Lean of the toolchain lock, compared with its SHA-256; another archive ends the build of the image.
+COPY eng/toolchain.lock.json proofs/lean-toolchain eng/docker/install-lean.sh /tmp/lean/
+RUN sh /tmp/lean/install-lean.sh /tmp/lean/toolchain.lock.json /tmp/lean/lean-toolchain "$ELAN_HOME" \
+ && rm -r /tmp/lean
 
 # Selvage itself: CLI, SDK package, Lean library.
 COPY . /src
@@ -57,7 +55,7 @@ RUN useradd --create-home --uid 10001 builder \
  && cp -a /src/samples/Starter /opt/selvage/starter \
  && cp /opt/selvage/NuGet.Config /opt/selvage/starter/nuget.config \
  && rm -rf /src \
- && chown -R builder /opt/selvage/home /opt/selvage/starter /opt/elan \
+ && chown -R builder /opt/selvage/home /opt/selvage/starter \
  && chmod -R a+rX /opt/elan /opt/dotnet /opt/selvage
 USER builder
 

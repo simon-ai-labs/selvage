@@ -36,8 +36,8 @@ public sealed class ProgramExtractorTests
         public class Counter { public static int Total; }
         """;
 
-    private static byte[] Compile(string members, string types = Types, OptimizationLevel optimization = OptimizationLevel.Release)
-        => TestAssemblies.Compile("Extract", $"{types}\npublic static class T {{ {members} }}\n", optimization: optimization);
+    private static byte[] Compile(string members, string types = Types, OptimizationLevel optimization = OptimizationLevel.Release, params byte[][] references)
+        => TestAssemblies.Compile("Extract", $"{types}\npublic static class T {{ {members} }}\n", optimization: optimization, references: references);
 
     private static int Token(byte[] image, string type, string method)
     {
@@ -558,27 +558,27 @@ public sealed class ProgramExtractorTests
         var library = TestAssemblies.Compile("Lib", Tied);
         var before = CallsOfTied(TestAssemblies.Compile("Extract", TiedBelow, references: library));
         // An override by name carries nothing over.
-        Assert.IsNull(Unsupported(before, "M"), Unsupported(before, "M"));
+        Assert.IsNull(Unsupported(before, "M", library), Unsupported(before, "M", library));
         Assert.AreEqual(1, RunMethod(before, "M", WithTie(library)));
 
         // With a row for an interface neither, also if that has the same method.
         var ofInterface = TestAssemblies.WithOverride(before, "B", MetadataTokens.EntityHandle(Token(before, "J", "Went")), MetadataTokens.EntityHandle(Token(before, "B", "K")));
-        Assert.IsNull(Unsupported(ofInterface, "M"), Unsupported(ofInterface, "M"));
+        Assert.IsNull(Unsupported(ofInterface, "M", library), Unsupported(ofInterface, "M", library));
         Assert.AreEqual(1, RunMethod(ofInterface, "M", WithTie(library)));
 
         var image = WithRow(before, "B");
         Assert.AreEqual("A::X can be replaced by an explicit override in B: a base class of another assembly can tie the two methods, and its own overrides are not known here; that is outside the profile.",
-            Unsupported(image, "M"));
+            Unsupported(image, "M", library));
         Assert.AreEqual(2, RunMethod(image, "M", WithTie(library)));
         foreach (var (method, result) in new (string, object)[] { ("Free", 1), ("Text", true) })
         {
-            Assert.IsNull(Unsupported(image, method), method);
+            Assert.IsNull(Unsupported(image, method, library), method);
             Assert.AreEqual(result, RunMethod(image, method, WithTie(library)));
         }
 
         // The class with the row overrides X itself.
         var own = WithRow(before, "Own");
-        Assert.IsNull(Unsupported(own, "Taken"), Unsupported(own, "Taken"));
+        Assert.IsNull(Unsupported(own, "Taken", library), Unsupported(own, "Taken", library));
         Assert.AreEqual(true, RunMethod(own, "Taken", WithTie(library)));
     }
 
@@ -621,7 +621,7 @@ public sealed class ProgramExtractorTests
         var image = TestAssemblies.Compile("Extract", $"public static class T {{ public static int M(Low a) => {call}; }} {types}", references: library);
         image = named is null ? image : Direct(image, "M", named);
 
-        Assert.IsNull(Unsupported(image, "M"), Unsupported(image, "M"));
+        Assert.IsNull(Unsupported(image, "M", library), Unsupported(image, "M", library));
         Assert.AreEqual(1, RunMethod(image, "M", library));
     }
 
@@ -659,10 +659,10 @@ public sealed class ProgramExtractorTests
         var forwarding = TestAssemblies.Compile("Lib", "[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Its.O))]", references: TestAssemblies.Compile("Extract", "namespace Its { public class O { } }"));
         var image = Image("O", library);
 
-        Assert.AreEqual("A method overrides A::K, or has only the same name: its signature names a type of the same name from another assembly; that is outside the profile.", Unsupported(image, "M"));
+        Assert.AreEqual("A method overrides A::K, or has only the same name: its signature names a type of the same name from another assembly; that is outside the profile.", Unsupported(image, "M", library));
         Assert.AreEqual(1, RunMethod(image, "M", library));
         Assert.AreEqual(2, RunMethod(image, "M", forwarding));
-        Assert.IsNull(Unsupported(Image("P", library), "M"), "Neighbouring case: a type with another name.");
+        Assert.IsNull(Unsupported(Image("P", library), "M", library), "Neighbouring case: a type with another name.");
     }
 
     /// <summary>The same with a base class. The objects of Middle share a part of their table with those of Last, if that is derived from it.</summary>
@@ -679,7 +679,7 @@ public sealed class ProgramExtractorTests
             extern alias Lib; {{string.Format(System.Globalization.CultureInfo.InvariantCulture, types, name)}}
             namespace Its { public class Base { public virtual object Name(int x) => null; } public class Middle : Base { public override string Name(int x) => ""; } public class Other : Base { public override string Name(int x) => ""; } }
             public static class T { public static bool M() => {{call}} == null; }
-            """, references: library), "M");
+            """, references: library), "M", library);
 
         Assert.AreEqual(refused, Of("Middle"));
         Assert.IsNull(Of("Other"), Of("Other"));
@@ -691,7 +691,7 @@ public sealed class ProgramExtractorTests
         // The row in Low names Name of a class Its.Text. One stands in the line, and the library has the other one, which the row means unless it forwards the type.
         var library = TestAssemblies.Compile("Lib", "namespace Its { public class Text { public virtual object Name() => \"\"; } public class Other { public virtual object Name() => \"\"; } }");
         string? Of(string named) => Unsupported(TestAssemblies.Compile("Extract", $"extern alias Lib; namespace Its {{ public class Text : Lib::Its.{named} {{ public virtual int Size() => 1; }} }} public sealed class Low : Its.Text {{ public override string Name() => null; }} public static class T {{ public static int M(Low a) => a.Size(); }}",
-            references: library), "M");
+            references: library), "M", library);
 
         Assert.AreEqual("Low overrides Name explicitly through a reference to a class that has the name of one of the assembly; that is outside the profile.", Of("Text"));
         Assert.IsNull(Of("Other"), Of("Other"));
@@ -705,8 +705,8 @@ public sealed class ProgramExtractorTests
         var image = Direct(TestAssemblies.Compile("Extract", "public interface I { int Go(); } public class Few : Up { public override int Size() => 1; } public sealed class Low : Few, I { int I.Go() => 2; } "
             + "public class Far { public virtual int Go() => 3; } public static class T { public static int M(Low a) => a.Size(); }", references: library), "M", "Few::Size");
 
-        Assert.IsNull(Unsupported(image, "M"), Unsupported(image, "M"));
-        StringAssert.StartsWith(Unsupported(TestAssemblies.WithOverride(image, "Low", MetadataTokens.EntityHandle(Token(image, "Far", "Go"))), "M"), "Few::Size can be replaced by an explicit override in Low: ");
+        Assert.IsNull(Unsupported(image, "M", library), Unsupported(image, "M", library));
+        StringAssert.StartsWith(Unsupported(TestAssemblies.WithOverride(image, "Low", MetadataTokens.EntityHandle(Token(image, "Far", "Go"))), "M", library), "Few::Size can be replaced by an explicit override in Low: ");
     }
 
     /// <summary>A reference to a class of another assembly stands for its name and signature, unless it goes to an interface of the class.</summary>
@@ -1602,7 +1602,7 @@ public sealed class ProgramExtractorTests
 
     /// <summary>What stands next to it and stays outside, with the reason SEL1101 names.</summary>
     [TestMethod]
-    [DataRow("public static string M(string a, char c) => a + c;", "uses the address of a variable or a field", DisplayName = "a character")]
+    [DataRow("public static string M(string a, char c) => a + c;", "uses System.ReadOnlySpan`1::.ctor, but its type is a struct in .NET", DisplayName = "a character")]
     [DataRow("public static string M(int n) => $\"{n}\";", "builds a text with AppendFormatted ", DisplayName = "a number in a hole")]
     [DataRow("public static string M(string s) => $\"{s,5}\";", "builds a text with AppendFormatted ", DisplayName = "an alignment")]
     [DataRow("public static string M(string a, string b) => string.Join(\"-\", a, b);", "is outside the profile", DisplayName = "string.Join")]
@@ -2296,7 +2296,12 @@ public sealed class ProgramExtractorTests
             """, references: lib);
     }
 
-    private static string? Unsupported(byte[] image, string method) => ProgramExtractor.Extract(image, Token(image, "T", method), [], texts: IrText.Number).Unsupported;
+    /// <param name="libraries">What lies next to the DLL.</param>
+    private static string? Unsupported(byte[] image, string method, params byte[][] libraries)
+    {
+        using var directory = TestAssemblies.Beside(libraries);
+        return ProgramExtractor.Extract(image, Token(image, "T", method), [], texts: IrText.Number, beside: directory.Path).Unsupported;
+    }
 
     private static int Field(byte[] image, string type, string field)
     {
@@ -2324,7 +2329,8 @@ public sealed class ProgramExtractorTests
     {
         var library = TestAssemblies.Compile("Lib", "namespace Lib { public class Base { } public interface IBase { } public struct Bad { public int V; } public enum Tone { Low, High } }");
         var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public static class T {{ public static int M(int a) => O.F; }} public class O {{ public static readonly int F = 5; {field} }}", references: library);
-        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], new Dictionary<string, ProgramKind> { ["Lib.Tone"] = ProgramKind.Int32 }).Unsupported;
+        using var directory = TestAssemblies.Beside(library);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], new Dictionary<string, ProgramKind> { ["Lib.Tone"] = ProgramKind.Int32 }, beside: directory.Path).Unsupported;
         Assert.AreEqual(accepted, unsupported is null, unsupported);
     }
 
@@ -2708,13 +2714,16 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "a type that may not load");
     }
 
-    /// <summary>Of a type of a library only the name is known here. That it loads is an assumption (A28).</summary>
+    /// <summary>A type of a library has to be in its DLL. That the runtime loads it then is an assumption (A28).</summary>
     [TestMethod]
-    public void TypeOfALibraryInAMethodIsAssumedToLoad()
+    public void TypeOfALibraryInAMethodHasToBeInTheLibrary()
     {
-        var library = TestAssemblies.Compile("Lib", "namespace Lib { public class Base { } public struct Value { public int V; } }");
+        const string source = "namespace Lib { public class Base { } public struct Value { public int V; } }";
+        var library = TestAssemblies.Compile("Lib", source);
         var image = TestAssemblies.Compile("App", "public class H { public Lib.Value V; public Lib.Base B; public int N; } public static class T { public static int M(int a, Lib.Base b) => new H().N; }", references: library);
-        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Assert.IsNull(Unsupported(image, "M", library));
+        Assert.AreEqual("T::M needs Lib.Base, which Lib.dll does not have; that is outside the profile.", Unsupported(image, "M", TestAssemblies.Compile("Lib", source.Replace("public class Base { }", "", StringComparison.Ordinal))));
+        Assert.AreEqual("T::M needs Lib.Base, but Lib.dll is neither next to the DLL nor part of .NET; that is outside the profile.", Unsupported(image, "M"));
     }
 
     /* Protected regions (ADR-26) */
@@ -3109,6 +3118,27 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(Reason(TestAssemblies.WithToken(lambda, method, ProgramOp.Ldftn, _ => 0x7A000004)), "makes a delegate of another type than Action, Func or one of the assembly");
     }
 
+    /// <summary>The tables behind the tokens can hold as much nonsense as a body.</summary>
+    [TestMethod]
+    public void RowsThatNoCompilerWritesAreRefused()
+    {
+        var image = Compile("public static int M(System.Collections.Generic.List<int> all, Loner one) => 1; public static int N(int a, int b) => Math.Max(a, b); public static int O(Square s) => s.Area();");
+        string? Reason(byte[] changed, string method, string type = "T") => ProgramExtractor.Extract(changed, Token(image, type, method), []).Unsupported;
+        Assert.IsNull(Reason(image, "M"));
+        Assert.AreEqual("The method T::N uses System.Math::Max, which is not part of the assembly (IL offset 2).", Reason(image, "N"));
+        Assert.IsNull(Reason(image, "O"));
+
+        // In the signature of M (ECMA-335 II.23.2) stands List<int>, then Loner. The other one has List without a type argument, then Loner[][][].
+        var at = image.AsSpan().IndexOf<byte>([0x00, 0x02, 0x08, 0x15, 0x12]) + 3;
+        var alone = (byte[])image.Clone();
+        new byte[] { 0x12, image[at + 2], 0x1D, 0x1D, 0x1D }.CopyTo(alone, at);
+        Assert.AreEqual("T::M needs System.Collections.Generic.List`1, which has another number of type parameters in .NET; that is outside the profile.", Reason(alone, "M"));
+
+        Assert.AreEqual("T::N uses a type of the assembly::Max, which belongs to no type (IL offset 2); the runtime throws there.",
+            Reason(TestAssemblies.WithParent(image, "Max", MetadataTokens.EntityHandle(0x1A000001)), "N"));
+        Assert.AreEqual("Shape::Area has no body.", Reason(image, "Area", "Shape"));
+    }
+
     /* The type of a Nullable and of a struct. No C# compiler writes such code either. */
 
     private const string Lengths = StructTypes + """
@@ -3127,7 +3157,12 @@ public sealed class ProgramExtractorTests
         return TestAssemblies.WithToken(image, Token(image, "T", "M"), op, _ => operand);
     }
 
-    private static string? Reason(byte[] image) => ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+    /// <param name="libraries">What lies next to the DLL.</param>
+    private static string? Reason(byte[] image, params byte[][] libraries)
+    {
+        using var directory = TestAssemblies.Beside(libraries);
+        return ProgramExtractor.Extract(image, Token(image, "T", "M"), [], beside: directory.Path).Unsupported;
+    }
 
     /// <summary>It writes as many zeros as its type is long. Of an <c>int?</c> that a <c>byte?</c> clears the value stays, and a rule that says 0 was proven.</summary>
     [TestMethod]
@@ -3402,7 +3437,7 @@ public sealed class ProgramExtractorTests
         """;
 
     private static string OtherType(int offset)
-        => $"uses an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {offset}). The program calls SequenceEqual, which asks for the type of the entries; that is outside the profile.";
+        => $"uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {offset}); that is outside the profile.";
 
     /// <summary>
     /// The call names the type of the entries. For a list or a comparer of another class the runtime does not find the interface and throws <c>EntryPointNotFoundException</c>; an array of another class
@@ -3465,61 +3500,65 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual($"The method T::M {OtherType(25)}", Reason(changed));
     }
 
+    /// <summary>What these derive from the DLL of the program does not say.</summary>
+    private static readonly byte[] Library = TestAssemblies.Compile("Library", "public class LibraryFault : System.Exception { } public sealed class LibraryHandle : System.IDisposable { public void Dispose() { } }");
+
     /// <summary>
-    /// A type that is not known goes into a place for an interface. That alone changes nothing, and C# does it with every collection of .NET. The type the place names just says nothing any more: what is read
+    /// A type that is not known goes into a place for an interface. That alone changes nothing, and C# does it with every collection that is not in the core library of .NET. The type the place names just says nothing any more: what is read
     /// there does not go to <c>SequenceEqual</c>, wherever the place is and whichever of the methods comes first.
     /// </summary>
     [TestMethod]
-    [DataRow("M(HashSet<Row> s, Row[] r) { IEnumerable<Row> x = s; return x.Asked() && Of(r); }", "M", DisplayName = "a local variable")]
-    [DataRow("M(HashSet<Row> s, Row[] r, IEnumerable<Row> x) { if (r == null) x = s; return x.Asked() && Of(r); }", "M", DisplayName = "a parameter that is set")]
-    [DataRow("M(HashSet<Row> s, Row[] r) => Take(s) && Of(r); static bool Take(IEnumerable<Row> x) => x.Asked();", "Take", DisplayName = "an argument")]
-    [DataRow("M(HashSet<Row> s, Row[] r) => Give(s).Asked() && Of(r); static IEnumerable<Row> Give(HashSet<Row> s) => s;", "M", DisplayName = "a result")]
-    [DataRow("M(HashSet<Row> s, Row[] r, Holder h) => Read(h) && Put(h, s) && Of(r); static bool Read(Holder h) => h.S.Asked(); static bool Put(Holder h, HashSet<Row> s) { h.S = s; return true; }", "Read", DisplayName = "a field")]
-    [DataRow("M(HashSet<Row> s, Row[] r) => new Kept(s).S.Asked() && Of(r);", "M", DisplayName = "an argument of a constructor")]
-    [DataRow("M(HashSet<Row> s, Row[] r) => new Small(s).S.Asked() && Of(r);", "M", DisplayName = "an argument of the constructor of a struct")]
-    [DataRow("M(HashSet<Row> s, Row[] r) { var x = new Small(null); return x.Take(s) && Of(r); }", "Small::Take", DisplayName = "an argument of a method of a struct")]
-    [DataRow("M(HashSet<Row> s, Row[] r) { Func<IEnumerable<Row>, bool> f = Take; return f(s) && Of(r); } static bool Take(IEnumerable<Row> x) => x.Asked();", "Take", DisplayName = "an argument of a delegate")]
-    [DataRow("M(HashSet<Row> s, Row[] r) { Func<HashSet<Row>, bool> f = Take; return f(s) && Of(r); } static bool Take(IEnumerable<Row> x) => x.Asked();", "Take", DisplayName = "a parameter of the method of a delegate")]
-    [DataRow("M(HashSet<Row> s, Row[] r) { Func<HashSet<Row>, IEnumerable<Row>> f = Give; return f(s).Asked() && Of(r); } static IEnumerable<Row> Give(HashSet<Row> s) => s;", "M", DisplayName = "a result behind a delegate")]
-    [DataRow("M(HashSet<Row> s, Row[] r) { Func<HashSet<Row>, IEnumerable<Row>> f = Give; return f(s).Asked() && Of(r); } static HashSet<Row> Give(HashSet<Row> s) => s;", "M", DisplayName = "the result of the method of a delegate")]
-    [DataRow("M(HashSet<Row> s, Row[] r) { Upper u = new Lower(); return u.Take(s) && Of(r); }", "Lower::Take", DisplayName = "an argument of an override")]
-    [DataRow("M(HashSet<Row> s, Row[] r) { Upper u = new Lower(); return u.Give(s).Asked() && Of(r); }", "M", DisplayName = "a result of an override")]
-    [DataRow("M(ArgumentException[] s, Row[] r) { IReadOnlyList<Exception> x = s; return x.Asked() && Of(r); }", "M", DisplayName = "an array of a class of .NET as one of its base class")]
-    [DataRow("M(HashSet<Row>[] s, Row[] r) { IEnumerable<ISet<Row>> x = s; return x.Asked() && Of(r); }", "M", DisplayName = "an array of collections of .NET")]
-    [DataRow("M(Pair<Row> s, Row[] r, int n) { IEnumerable<Row> x = n > 0 ? s : r; return x.Asked() && Of(r); }", "M", DisplayName = "a generic class of the assembly on one path")]
+    [DataRow("M(SortedSet<Row> s, Row[] r) { IEnumerable<Row> x = s; return x.Asked() && Of(r); }", "M", DisplayName = "a local variable")]
+    [DataRow("M(SortedSet<Row> s, Row[] r, IEnumerable<Row> x) { if (r == null) x = s; return x.Asked() && Of(r); }", "M", DisplayName = "a parameter that is set")]
+    [DataRow("M(SortedSet<Row> s, Row[] r) => Take(s) && Of(r); static bool Take(IEnumerable<Row> x) => x.Asked();", "Take", DisplayName = "an argument")]
+    [DataRow("M(SortedSet<Row> s, Row[] r) => Give(s).Asked() && Of(r); static IEnumerable<Row> Give(SortedSet<Row> s) => s;", "M", DisplayName = "a result")]
+    [DataRow("M(SortedSet<Row> s, Row[] r, Holder h) => Read(h) && Put(h, s) && Of(r); static bool Read(Holder h) => h.S.Asked(); static bool Put(Holder h, SortedSet<Row> s) { h.S = s; return true; }", "Read", DisplayName = "a field")]
+    [DataRow("M(SortedSet<Row> s, Row[] r) => new Kept(s).S.Asked() && Of(r);", "M", DisplayName = "an argument of a constructor")]
+    [DataRow("M(SortedSet<Row> s, Row[] r) => new Small(s).S.Asked() && Of(r);", "M", DisplayName = "an argument of the constructor of a struct")]
+    [DataRow("M(SortedSet<Row> s, Row[] r) { var x = new Small(null); return x.Take(s) && Of(r); }", "Small::Take", DisplayName = "an argument of a method of a struct")]
+    [DataRow("M(SortedSet<Row> s, Row[] r) { Func<IEnumerable<Row>, bool> f = Take; return f(s) && Of(r); } static bool Take(IEnumerable<Row> x) => x.Asked();", "Take", DisplayName = "an argument of a delegate")]
+    [DataRow("M(SortedSet<Row> s, Row[] r) { Func<SortedSet<Row>, bool> f = Take; return f(s) && Of(r); } static bool Take(IEnumerable<Row> x) => x.Asked();", "Take", DisplayName = "a parameter of the method of a delegate")]
+    [DataRow("M(SortedSet<Row> s, Row[] r) { Func<SortedSet<Row>, IEnumerable<Row>> f = Give; return f(s).Asked() && Of(r); } static IEnumerable<Row> Give(SortedSet<Row> s) => s;", "M", DisplayName = "a result behind a delegate")]
+    [DataRow("M(SortedSet<Row> s, Row[] r) { Func<SortedSet<Row>, IEnumerable<Row>> f = Give; return f(s).Asked() && Of(r); } static SortedSet<Row> Give(SortedSet<Row> s) => s;", "M", DisplayName = "the result of the method of a delegate")]
+    [DataRow("M(SortedSet<Row> s, Row[] r) { Upper u = new Lower(); return u.Take(s) && Of(r); }", "Lower::Take", DisplayName = "an argument of an override")]
+    [DataRow("M(SortedSet<Row> s, Row[] r) { Upper u = new Lower(); return u.Give(s).Asked() && Of(r); }", "M", DisplayName = "a result of an override")]
+    [DataRow("M(LibraryFault[] s, Row[] r) { IReadOnlyList<Exception> x = s; return x.Asked() && Of(r); }", "M", DisplayName = "an array of a class of another assembly as one of its base class")]
+    [DataRow("M(SortedSet<Row>[] s, Row[] r) { IEnumerable<ISet<Row>> x = s; return x.Asked() && Of(r); }", "M", DisplayName = "an array of collections of .NET")]
+    [DataRow("M(LinkedList<Row> s, Row[] r, int n) { IEnumerable<Row> x = n > 0 ? s : r; return x.Asked() && Of(r); }", "M", DisplayName = "a collection on one path")]
     public void AnUnknownTypeInAPlaceIsRefusedOnlyWhereSequenceEqualGetsIt(string method, string asks)
     {
         const string types = Entries + """
 
             public class Kept { public readonly IEnumerable<Row> S; public Kept(IEnumerable<Row> s) { S = s; } }
             public readonly struct Small { public readonly IEnumerable<Row> S; public Small(IEnumerable<Row> s) { S = s; } public bool Take(IEnumerable<Row> x) => x.Asked(); }
-            public abstract class Upper { public abstract bool Take(IEnumerable<Row> x); public abstract IEnumerable<Row> Give(HashSet<Row> s); }
-            public sealed class Lower : Upper { public override bool Take(IEnumerable<Row> x) => x.Asked(); public override IEnumerable<Row> Give(HashSet<Row> s) => s; }
+            public abstract class Upper { public abstract bool Take(IEnumerable<Row> x); public abstract IEnumerable<Row> Give(SortedSet<Row> s); }
+            public sealed class Lower : Upper { public override bool Take(IEnumerable<Row> x) => x.Asked(); public override IEnumerable<Row> Give(SortedSet<Row> s) => s; }
             """;
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
         {
             string? Asking(string how)
             {
-                var image = Compile($"static bool Of(Row[] a) => Enumerable.SequenceEqual(a, a, null); public static bool {method}".Replace(".Asked()", how, StringComparison.Ordinal), types.Replace(".Asked()", how, StringComparison.Ordinal), optimization);
-                return ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number).Unsupported;
+                var image = Compile($"static bool Of(Row[] a) => Enumerable.SequenceEqual(a, a, null); public static bool {method}".Replace(".Asked()", how, StringComparison.Ordinal), types.Replace(".Asked()", how, StringComparison.Ordinal), optimization, Library);
+                return Unsupported(image, "M", Library);
             }
 
             Assert.IsNull(Asking(" == null"), optimization.ToString());
             var refused = Asking(".SequenceEqual(null, null)");
-            StringAssert.StartsWith(refused, $"The method {(asks.Contains(':', StringComparison.Ordinal) ? asks : "T::" + asks)} uses an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset ", optimization.ToString());
+            StringAssert.StartsWith(refused, $"The method {(asks.Contains(':', StringComparison.Ordinal) ? asks : "T::" + asks)} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset ", optimization.ToString());
         }
     }
 
     /// <summary>A delegate runs its method without a check, so here an unknown type is not enough, although C# compiles both and .NET runs them. The neighbours are the same delegates of known types.</summary>
     [TestMethod]
-    [DataRow("M(Row[] a) { Func<ArgumentException> f = Fail; Func<Exception> g = f; return g() == null && OfRows(a, null); }", true, DisplayName = "one of another type through a class of .NET")]
+    [DataRow("M(Row[] a) { Func<LibraryFault> f = Late; Func<Exception> g = f; return g() == null && OfRows(a, null); }", true, DisplayName = "one of another type through a class of another assembly")]
+    [DataRow("M(Row[] a) { Func<ArgumentException> f = Fail; Func<Exception> g = f; return g() == null && OfRows(a, null); }", false, DisplayName = "one of another type through a class of the core library")]
     [DataRow("M(Row[] a) { Func<Exception> g = Fail; return g() == null && OfRows(a, null); }", false, DisplayName = "one that has the type from the start")]
-    [DataRow("M(Row[] a, Wide<int> w) { Func<Wide<int>, bool> f = TakesOpen; return f(w) && OfRows(a, null); }", true, DisplayName = "one for a generic class where the method takes a class")]
+    [DataRow("M(Row[] a, Wide<int> w) { Func<Wide<int>, bool> f = TakesOpen; return f(w) && OfRows(a, null); }", false, DisplayName = "one for a generic class where the method takes a class")]
     [DataRow("M(Row[] a, Half w) { Func<Half, bool> f = TakesOpen; return f(w) && OfRows(a, null); }", false, DisplayName = "one for a derived class")]
     public void ADelegateOfAnUnknownTypeIsNotCalled(string method, bool refused)
     {
-        var reason = Reason(Compile($"{EntryMembers} static ArgumentException Fail() => null; static bool TakesOpen(Open x) => x == null; public static bool {method}", Entries + " public class Wide<TItem> : Open { }"));
-        Assert.AreEqual(refused, reason?.StartsWith("The method T::M uses an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset ", StringComparison.Ordinal) ?? false, reason);
+        var reason = Reason(Compile($"{EntryMembers} static ArgumentException Fail() => null; static LibraryFault Late() => null; static bool TakesOpen(Open x) => x == null; public static bool {method}", Entries + " public class Wide<TItem> : Open { }", references: Library), Library);
+        Assert.AreEqual(refused, reason?.StartsWith("The method T::M uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset ", StringComparison.Ordinal) ?? false, reason);
     }
 
     private const string Bound = Entries + """
@@ -3536,8 +3575,8 @@ public sealed class ProgramExtractorTests
     /// </summary>
     [TestMethod]
     [DataRow(ProgramOp.Newobj, "M(Row[] a) { Func<Row[], bool> f = new ByRows().Go; return f(a); }", "D() => new OfCells() == null;", "T::M", 11, DisplayName = "a comparer of another class")]
-    [DataRow(ProgramOp.Newobj, "M(Row[] a) { Func<Row[], bool> f = new Listed().With; return f(a); }", "D() => new Shorter() == null;", "Listed::With", 3, DisplayName = "a sequence of another class")]
-    [DataRow(ProgramOp.Ldfld, "M(Row[] a, Kept k) { Func<Row[], bool> f = k.B.Go; return f(a); }", "D(Kept k) => k.O == null;", "ByRows::Go", 3, DisplayName = "an object of an unknown class")]
+    [DataRow(ProgramOp.Newobj, "M(Row[] a) { Func<Row[], bool> f = new Listed().With; return f(a); }", "D() => new Shorter() == null;", "T::M", 11, DisplayName = "a sequence of another class")]
+    [DataRow(ProgramOp.Ldfld, "M(Row[] a, Kept k) { Func<Row[], bool> f = k.B.Go; return f(a); }", "D(Kept k) => k.O == null;", "T::M", 12, DisplayName = "an object of an unknown class")]
     public void ADelegateOnAnObjectOfAnotherClassIsRefused(ProgramOp op, string method, string other, string where, int offset)
     {
         var image = Compile($"public static bool {method} public static bool {other}", Bound);
@@ -3566,7 +3605,8 @@ public sealed class ProgramExtractorTests
         public static class Base { public static readonly Longer H = new Longer(1, new List<int>()); }
         public static class Again { public static readonly List<int> I = new List<int>(); public static readonly Held H = new Held(I); }
         public static class Empty { public static readonly Held H = new Held(null); }
-        public static class Other { public static readonly IEnumerable<int> I = new HashSet<int>(); public static readonly Compared C = new Compared((x, y) => x == y); }
+        public delegate bool OnHeld(Held h); public class Taken { public readonly OnHeld F; public Taken(OnHeld f) { F = f; } } public class Told { public readonly Action<int> F; public Told(Action<int> f) { F = f; } }
+        public static class Other { public static readonly IEnumerable<int> I = new HashSet<int>(); public static readonly Compared C = new Compared((x, y) => x == y); public static readonly Taken O = new Taken(h => h == null); public static readonly Told A = new Told(x => { }); }
         """;
 
     /// <summary>
@@ -3588,18 +3628,41 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual($"The method T::M {OtherType(offset)}", Reason(TestAssemblies.WithToken(image, Token(image, type, ".cctor"), ProgramOp.Newobj, _ => operand)));
     }
 
-    /// <summary>Of a collection of .NET and of the delegate of a lambda in such an object the type is not known. That matters only where <c>SequenceEqual</c> or the call of the delegate needs it.</summary>
+    /// <summary>What such an object holds has the type of what the initializer stores.</summary>
     [TestMethod]
-    [DataRow("Other.I.SequenceEqual(Other.I, null)", true, DisplayName = "a collection that is compared")]
-    [DataRow("Other.I == null", false, DisplayName = "a collection that is not")]
-    [DataRow("Other.C.F(1, 2)", true, DisplayName = "a delegate that is called")]
-    [DataRow("Other.C.F == null", false, DisplayName = "a delegate that is not")]
-    [DataRow("Empty.H.L.SequenceEqual(Empty.H.L, null)", false, DisplayName = "null")]
-    public void AnUnknownTypeInAStaticObjectIsRefusedOnlyWhereItIsAskedFor(string asks, bool refused)
+    [DataRow("Other.I.SequenceEqual(Other.I, null)", DisplayName = "a collection that is compared")]
+    [DataRow("Other.I == null", DisplayName = "a collection that is not")]
+    [DataRow("Other.C.F(1, 2)", DisplayName = "a delegate that is called")]
+    [DataRow("Other.C.F == null", DisplayName = "a delegate that is not")]
+    [DataRow("Other.O.F(null)", DisplayName = "a delegate of the assembly")]
+    [DataRow("Other.A.F(1)", DisplayName = "a delegate without a result")]
+    [DataRow("Empty.H.L.SequenceEqual(Empty.H.L, null)", DisplayName = "null")]
+    public void AStaticObjectHoldsWhatItsInitializerStores(string asks)
+        => Assert.IsNull(Reason(Compile($"public static bool M(Row[] a) {{ {(asks.StartsWith("Other.A", StringComparison.Ordinal) ? asks + "; return" : "return " + asks + " &&")} Enumerable.SequenceEqual(a, a, null); }}", Initialized)));
+
+    /// <summary>The delegate of a lambda is one of its type only if the method takes and returns what that says. That matters only where the delegate is called.</summary>
+    [TestMethod]
+    [DataRow(1, "(1, 2)", DisplayName = "another result")]
+    [DataRow(2, "(1, 2)", DisplayName = "another number of parameters")]
+    [DataRow(3, "(1, 2)", DisplayName = "another parameter")]
+    [DataRow(1, " == null", DisplayName = "a delegate that is not called")]
+    public void TheDelegateOfAnotherLambdaInAStaticObjectIsNotCalled(int lambda, string asks)
     {
-        var reason = Reason(Compile($"public static bool M(Row[] a) => Enumerable.SequenceEqual(a, a, null) && {asks};", Initialized));
-        Assert.AreEqual(refused, reason?.StartsWith("The method T::M uses an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset ", StringComparison.Ordinal) ?? false, reason);
-        Assert.AreEqual(refused, reason is not null, reason);
+        var image = Compile($"public static bool M() => Several.C.F{asks};", Initialized + """
+
+            public static class Several
+            {
+                public static readonly Compared C = new Compared((x, y) => x == y);
+                public static readonly Func<int, int, int> R = (x, y) => x; public static readonly Func<int, bool> N = x => true; public static readonly Func<long, int, bool> P = (x, y) => true;
+            }
+            """);
+        Assert.IsNull(Reason(image));
+        var initializer = Token(image, "Several", ".cctor");
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var code = pe.GetMethodBody(pe.GetMetadataReader().GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(initializer)).RelativeVirtualAddress).GetILBytes()!;
+        var made = Enumerable.Range(0, code.Length - 5).Where(at => code[at] == 0xFE && code[at + 1] == 0x06).Select(at => Convert.ToHexString(code, at, 6)).ToList();
+        Assert.HasCount(4, made);
+        Assert.AreEqual(asks[0] == ' ' ? null : $"The method T::M {OtherType(12)}", Reason(TestAssemblies.WithCode(image, initializer, made[0], made[lambda])));
     }
 
     /// <summary>What C# writes in the text of an exception goes to a method of .NET, and nothing in the model depends on it.</summary>
@@ -3638,6 +3701,11 @@ public sealed class ProgramExtractorTests
     [DataRow("M(Circle[] a, Circle c) => Enumerable.SequenceEqual(a, a, null) && c == null;", DisplayName = "a comparer of comparers of itself")]
     [DataRow("M(Row[] a, List<Exception> e) { if (a == null) throw new AggregateException(e); return Enumerable.SequenceEqual(a, a, null); }", DisplayName = "a list given to an exception")]
     [DataRow("M(Row[] a, Pair<Row> p, int n) { object o = n > 0 ? a : p; return Enumerable.SequenceEqual(a, a, null) && o == null; }", DisplayName = "a generic type of the assembly as an object")]
+    [DataRow("M(HashSet<Row> a) => Enumerable.SequenceEqual(a, a, null);", DisplayName = "a collection of the core library that is not described")]
+    [DataRow("M(HashSet<Row>[] a, Row[] b) { IEnumerable<ISet<Row>> x = a; return x.SequenceEqual(null, null) && Enumerable.SequenceEqual(b, b, null); }", DisplayName = "an array of collections of the core library")]
+    [DataRow("M(string a, string b) => Enumerable.SequenceEqual(a, b, null);", DisplayName = "the characters of a string")]
+    [DataRow("M(Pair<Row> a, Row[] b, int n) => Enumerable.SequenceEqual(n > 0 ? a : b, a, null);", DisplayName = "a generic class of the assembly")]
+    [DataRow("M(ArgumentException[] a, Exception[] b) => Enumerable.SequenceEqual(a, b, null);", DisplayName = "classes of the core library")]
     public void SequenceEqualOnWhatCSharpConvertsIsAccepted(string method)
     {
         foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
@@ -3647,21 +3715,166 @@ public sealed class ProgramExtractorTests
         }
     }
 
-    /// <summary>What a class of another assembly derives from is not in the DLL, and neither is the class of an object. The model could not run these calls either.</summary>
+    /// <summary>What a class of another assembly derives from is not in the DLL. The model could not run these calls either.</summary>
     [TestMethod]
-    [DataRow("M(HashSet<Row> a) => Enumerable.SequenceEqual(a, a, null);", 3, DisplayName = "a collection of .NET that is not described")]
-    [DataRow("M(string a, string b) => Enumerable.SequenceEqual(a, b, null);", 3, DisplayName = "the characters of a string")]
-    [DataRow("M(Pair<Row> a) => Enumerable.SequenceEqual(a, a, null);", 3, DisplayName = "a generic class of the assembly")]
-    [DataRow("M(ArgumentException[] a, Exception[] b) => Enumerable.SequenceEqual(a, b, null);", 3, DisplayName = "classes of .NET")]
+    [DataRow("M(SortedSet<Row> a) => Enumerable.SequenceEqual(a, a, null);", 3, DisplayName = "a collection that is not in the core library")]
+    [DataRow("M(LinkedList<Row> a, Pair<Row> b) => Enumerable.SequenceEqual(b, a, null);", 3, DisplayName = "one of the two")]
+    [DataRow("M(LibraryFault[] a, Exception[] b) => Enumerable.SequenceEqual(a, b, null);", 3, DisplayName = "classes of another assembly")]
     public void SequenceEqualOnATypeThatIsNotKnownIsRefused(string method, int offset)
-        => Assert.AreEqual($"The method T::M {OtherType(offset)}", Reason(Compile($"public static bool {method}", Entries)));
+        => Assert.AreEqual($"The method T::M {OtherType(offset)}", Reason(Compile($"public static bool {method}", Entries, references: Library), Library));
 
-    /// <summary>Without the call nothing depends on these types: the runtime asks for none of them.</summary>
+    /* The class of an object (issue 280) */
+
+    private const string Shapes = """
+        using System; using System.Collections.Generic; using System.Linq;
+        public interface IKey { } public interface IOther { }
+        public abstract class Shape { public int Id; public abstract int Get(); }
+        public sealed class One : Shape, IKey { public int A; public override int Get() => 1; public int First() => 1; public static int Of(int x) => x; }
+        public sealed class Two : Shape, IOther { public int B; public override int Get() => 2; public int Second() => 2; public One Next; }
+        public class Wide<T> : Shape, IKey { public T V; public override int Get() => 3; }
+        public sealed class Box { public One O; public Two T; public Shape S; public IKey K; public IOther I; public object Any; public One[] Ones; public Two[] Twos; public Box() { } public Box(One o) { O = o; } public Box(Two t) { T = t; } }
+        public readonly struct Small { public readonly One O; public readonly Two T; public Small(One o, Two t) { O = o; T = t; } }
+        public sealed class Fault : Exception { public int Code; public Fault(int n) { throw null; } } public sealed class Late : Exception { public int Code; public Late(int n) { throw null; } }
+        public sealed class Pen : IDisposable { public int Ink; public void Dispose() { Ink = 0; } }
+        public delegate int OnOne(One o); public delegate int OnTwo(Two t);
+        public sealed class Dot { public int N; }
+        public interface IGive<out T> { } public interface ITake<in T> { } public sealed class Swap : IGive<One>, ITake<Shape> { }
+        public static class Kept { public static readonly IEnumerable<int> Many = new List<int>(); public static readonly object Any = new Dot(); }
+        """;
+
+    private const string ShapeMembers = """
+        static int OfOne(One o) => o.Get(); static int OfTwo(Two t) => t.Get(); static int OfShape(Shape s) => s is One o ? o.A : s.Id; static int OfKey(IKey k) => k == null ? 0 : 1; static int OfOther(IOther k) => k == null ? 0 : 1;
+        static int OfAny(object o) => o is One a ? a.A : 0; static int OfText(string s) => s == null ? 0 : 1; static int OfDisposable(IDisposable d) { using (d) { return 1; } } static int OfError(Exception e) => e is Fault f ? f.Code : 0;
+        static One MakeOne() => new One(); static Two MakeTwo() => new Two(); static int OnEach(Func<Two, int> f, Two t) => f(t); static int OfFault(Fault f) => f == null ? 0 : 1; static int OfLate(Late f) => f == null ? 0 : 1; static string Name() => null;
+        static int OfOnes(One[] o) => o[0].A; static int OfTwos(Two[] t) => t[0].B; static int OfList(List<One> o) => o.Count; static int OfListTwo(List<Two> o) => o.Count;
+
+        """;
+
+    /// <summary>
+    /// Nothing at runtime compares the class of an object with the one the DLL says where it goes, and the model knows only a reference there. The compiler of the runtime believes the DLL: for a sealed class it calls
+    /// the method of that class, whatever object comes, and answers <c>is</c> without a look at the object. So a false rule was proven. One token makes each of these programs from one that C# writes.
+    /// </summary>
     [TestMethod]
-    public void WithoutSequenceEqualTheExactTypesDoNotMatter()
+    [DataRow(ProgramOp.Call, "M", 1, "M(Two t) => OfTwo(t);", "D(One o) => OfOne(o);", DisplayName = "an argument")]
+    [DataRow(ProgramOp.Call, "M", 1, "M(Two t) => OfShape(t);", "D(One o) => OfOne(o);", DisplayName = "an argument, where the class of the object is a base class")]
+    [DataRow(ProgramOp.Call, "M", 1, "M(Shape t) => OfShape(t);", "D(One o) => OfOne(o);", DisplayName = "an object of the base class")]
+    [DataRow(ProgramOp.Call, "M", 1, "M(object t) => OfAny(t);", "D(One o) => OfOne(o);", DisplayName = "an object nothing is known about")]
+    [DataRow(ProgramOp.Call, "M", 1, "M(Two t) => OfOther(t);", "D(One o) => OfKey(o);", DisplayName = "an interface the class does not have")]
+    [DataRow(ProgramOp.Call, "M", 1, "M(IOther t) => OfOther(t);", "D(IKey o) => OfKey(o);", DisplayName = "another interface")]
+    [DataRow(ProgramOp.Call, "M", 1, "M(Two t) => OfAny(t);", "D(string o) => OfText(o);", DisplayName = "a class of .NET")]
+    [DataRow(ProgramOp.Call, "M", 1, "M(string t) => OfText(t);", "D(One o) => OfOne(o);", DisplayName = "a string")]
+    [DataRow(ProgramOp.Call, "M", 1, "M(Two[] t) => OfTwos(t);", "D(One[] o) => OfOnes(o);", DisplayName = "an array")]
+    [DataRow(ProgramOp.Call, "M", 1, "M(List<Two> t) => OfListTwo(t);", "D(List<One> o) => OfList(o);", DisplayName = "a list")]
+    [DataRow(ProgramOp.Callvirt, "M", 1, "M(Two t) => t.Second();", "D(One o) => o.First();", DisplayName = "the object a method is called on")]
+    [DataRow(ProgramOp.Newobj, "MakeTwo", 5, "M() => MakeTwo().Get();", "D() => new One().A;", DisplayName = "a result")]
+    [DataRow(ProgramOp.Newobj, "M", 1, "M(Two t) => new Box(t).T.B;", "D(One o) => new Box(o).O.A;", DisplayName = "an argument of a constructor")]
+    [DataRow(ProgramOp.Newobj, "M", 6, "M(Box b) { b.T = new Two(); return 0; }", "D() => new One().A;", DisplayName = "a new object in a field")]
+    [DataRow(ProgramOp.Stfld, "M", 2, "M(Box b, Two t) { b.T = t; return b.T.B; }", "D(Box b, One o) { b.O = o; return 0; }", DisplayName = "a field")]
+    [DataRow(ProgramOp.Stfld, "M", 2, "M(Box b, Two t) { b.I = t; return 0; }", "D(Box b, One o) { b.K = o; return 0; }", DisplayName = "a field with an interface")]
+    [DataRow(ProgramOp.Ldfld, "M", 1, "M(Two t) => t.B;", "D(One o) => o.A;", DisplayName = "the object a field is read of")]
+    [DataRow(ProgramOp.Stfld, "M", 2, "M(Two t) { t.B = 1; return 0; }", "D(One o) { o.A = 1; return 0; }", DisplayName = "the object a field is stored to")]
+    [DataRow(ProgramOp.Ldfld, "M", 6, "M(Box b) => OfTwo(b.T);", "D(Box b) => b.O.A;", DisplayName = "what a field gives")]
+    [DataRow(ProgramOp.Call, "M", 5, "M() { var t = MakeTwo(); return t.B + t.B; }", "D() => MakeOne().A;", DisplayName = "a local variable")]
+    [DataRow(ProgramOp.Call, "M", 9, "M(Two t, int n) { if (n > 0) t = MakeTwo(); return t.B; }", "D() => MakeOne().A;", DisplayName = "a parameter that is set")]
+    [DataRow(ProgramOp.Newarr, "M", 12, "M(Two t) { var a = new Two[2]; a[0] = t; return OfTwo(a[1]); }", "D() => new One[2].Length;", DisplayName = "the entries of a new array")]
+    [DataRow(ProgramOp.Call, "M", 12, "M(Two t, int n) => OfTwo(n > 0 ? MakeTwo() : t);", "D() => MakeOne().A;", DisplayName = "one of two paths")]
+    [DataRow(ProgramOp.Callvirt, "M", 2, "M(List<Two> t) => OfTwo(t[0]);", "D(List<One> o) => o[0].A;", DisplayName = "the list an entry is read of")]
+    [DataRow(ProgramOp.Ldftn, "M", 7, "M(Two t) { Func<Two, int> f = new Func<Two, int>(OfTwo); return f(t); }", "D(One t) { Func<One, int> f = new Func<One, int>(OfOne); return f(t); }", DisplayName = "what a delegate gives")]
+    [DataRow(ProgramOp.Ldftn, "M", 7, "M(Two t) { OnTwo f = new OnTwo(OfTwo); return f(t); }", "D(One t) { OnOne f = new OnOne(OfOne); return f(t); }", DisplayName = "what a delegate of the assembly gives")]
+    [DataRow(ProgramOp.Ldftn, "M", 7, "M() { Func<Two> f = new Func<Two>(MakeTwo); return f().B; }", "D() { Func<One> f = new Func<One>(MakeOne); return f().A; }", DisplayName = "what a delegate gets back")]
+    [DataRow(ProgramOp.Newobj, "M", 7, "M(Two t) { Func<Two, int> f = new Func<Two, int>(OfTwo); return f(t); }", "D(One t) { Func<One, int> f = new Func<One, int>(OfOne); return f(t); }", DisplayName = "the type of a delegate")]
+    [DataRow(ProgramOp.Callvirt, "M", 13, "M(Two t) { Func<Two, int> f = new Func<Two, int>(OfTwo); return f(t); }", "D(One t) { Func<One, int> f = new Func<One, int>(OfOne); return f(t); }", DisplayName = "the type a delegate is called as")]
+    [DataRow(ProgramOp.Ldftn, "M", 7, "M(Two t) { Func<int> f = new Func<int>(t.Second); return f(); }", "D(One t) { Func<int> f = new Func<int>(t.First); return f(); }", DisplayName = "the object of a delegate")]
+    [DataRow(ProgramOp.Isinst, "M", 6, "M(Shape s) => s is Two t ? OfTwo(t) : 0;", "D(Shape s) => s is One o ? o.A : 0;", DisplayName = "an object that was asked for another class")]
+    [DataRow(ProgramOp.Castclass, "M", 6, "M(Shape s) => OfTwo((Two)s);", "D(Shape s) => ((One)s).A;", DisplayName = "an object cast to another class")]
+    [DataRow(ProgramOp.Call, "M", 6, "M(int a) { try { return checked(a + 1); } catch (Fault e) { return OfFault(e); } }", "D(Late e) => OfLate(e);", DisplayName = "a caught exception")]
+    public void AnObjectOfAnotherClassIsRefused(ProgramOp op, string changed, int offset, string method, string other)
     {
-        var image = Compile("static int L(Row[] a) => a.Length; static int K(Cell[] a) => a.Length; public static int M(Row[] a) => L(a); public static int D(Cell[] a) => K(a);", Entries);
-        Assert.IsNull(Reason(AsIn(image, ProgramOp.Call)));
+        var image = Compile($"{ShapeMembers} public static int {method} public static int {other}", Shapes);
+        Assert.IsNull(Reason(image));
+        var operand = 0;
+        TestAssemblies.WithToken(image, Token(image, "T", "D"), op, token => operand = token);
+        Assert.AreEqual($"The method T::{changed} {OtherType(offset)}", Reason(TestAssemblies.WithToken(image, Token(image, "T", changed), op, _ => operand)));
+    }
+
+    /// <summary>What C# writes for objects of several classes. The neighbours of the refused ones are among them.</summary>
+    [TestMethod]
+    [DataRow("M(One o, Two t, int n) => OfShape(n > 0 ? o : t) + OfShape(n > 1 ? o : null) + ((Shape)o ?? t).Id;", DisplayName = "one of two classes")]
+    [DataRow("M(One o, Two t, int n) { Shape s = n switch { 0 => o, 1 => t, 2 => new One(), _ => null }; return s is null ? 0 : s.Id; }", DisplayName = "a switch")]
+    [DataRow("M(One o, Two t, int n) { Shape s = o; if (n > 0) s = t; o = null; return OfShape(s) + OfAny(o) + (o == null ? 1 : 0); }", DisplayName = "variables")]
+    [DataRow("M(Shape s) => s switch { One { A: > 3 } o => OfOne(o), Two t => t.B, _ => 0 };", DisplayName = "patterns")]
+    [DataRow("M(object s) => OfOne(s as One) + OfTwo((Two)s);", DisplayName = "as and a cast")]
+    [DataRow("M(IKey s) => s is One o ? OfOne(o) : OfAny(s);", DisplayName = "an interface asked for a class")]
+    [DataRow("M(One o) => OfKey(o) + OfAny(o) + OfKey(null) + OfText(null);", DisplayName = "an interface, an object and null")]
+    [DataRow("M(Wide<int> o) => OfShape(o) + OfKey(o) + OfAny(o);", DisplayName = "a generic class of the assembly")]
+    [DataRow("M(Box b, One o, Two t) { b.S = o; b.S = t; b.K = o; b.Any = t; b.O = null; b.Ones = new One[1]; b.Any = b.Ones; return OfShape(b.S) + OfKey(b.K) + OfAny(b.Any) + OfOnes(b.Ones); }", DisplayName = "fields")]
+    [DataRow("M(One o, Two t) => new Small(o, t).T.B + OfOne(new Small(o, null).O);", DisplayName = "a struct")]
+    [DataRow("M(One[] a, Two[] b, int n) { Shape[] s = a; IReadOnlyList<Shape> r = b; return s[0].Id + OfShape((n > 0 ? s : b)[0]) + (r == null ? 1 : 0) + a[0].A; }", DisplayName = "arrays of derived classes")]
+    [DataRow("M(One o) { var a = new Shape[2]; a[0] = o; a[1] = null; return OfShape(a[0]); }", DisplayName = "a new array of the base class")]
+    [DataRow("M(List<Two> t) => OfTwo(t[0]) + OfShape(t[1]) + t.Count;", DisplayName = "a list")]
+    [DataRow("M(One o) { Func<Shape, int> f = OfShape; Func<One, int> g = f; Func<One, Shape> h = x => x; Func<int> k = o.First; return g(o) + h(o).Id + k(); }", DisplayName = "delegates of other classes")]
+    [DataRow("M(One o, int n) { Func<Two, int> f = x => x.B + o.A + n; return f(new Two()); }", DisplayName = "a lambda with captured variables")]
+    [DataRow("M(ArgumentException a) { Func<Exception, int> f = OfError; Func<ArgumentException, int> g = f; return g(a) + OfError(a); }", DisplayName = "exceptions of the core library")]
+    [DataRow("M(int a) { try { return checked(a + 1); } catch (Fault e) { return e.Code + OfFault(e) + OfError(e); } catch (OverflowException e) { return OfError(e); } catch (Exception e) { return OfError(e) + OfAny(e); } }", DisplayName = "caught exceptions")]
+    [DataRow("M(int a) { try { return checked(a + 1); } catch (Fault) when (a > 1) { return 1; } catch (Exception e) when (e is Late or Fault) { return 2; } catch when (a > 0) { return 3; } catch { return 4; } }", DisplayName = "filters")]
+    [DataRow("M(HashSet<One> a, SortedSet<One> b) { IEnumerable<One> x = a, y = b; return x == y ? 1 : ((object)x) is One o ? o.A : 0; }", DisplayName = "collections of .NET")]
+    [DataRow("M(Swap s) { IGive<One> a = s; IGive<Shape> b = a; ITake<Shape> c = s; ITake<One> d = c; return ((object)b) is One || ((object)d) is Two ? 1 : 0; }", DisplayName = "generic interfaces of the assembly")]
+    [DataRow("M(Pen p) { using (p) { return p.Ink + OfDisposable(p); } }", DisplayName = "using")]
+    [DataRow("M() => (((object)Kept.Many) is Dot d ? d.N : 0) + (Kept.Any is Dot e ? e.N : 1);", DisplayName = "objects of static fields")]
+    public void ObjectsWhereCSharpPutsThemAreAccepted(string method)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var image = Compile($"{ShapeMembers} public static int {method}", Shapes, optimization);
+            foreach (var texts in new Func<string, long>?[] { null, IrText.Number })
+            {
+                Assert.AreEqual(null, ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: texts).Unsupported, optimization.ToString());
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a class of another assembly derives from is not in the DLL. C# puts its objects into places of other types, and then nothing is known of what is read there: asked for a class, or disposed of, the runtime
+    /// could answer for the type of the place.
+    /// </summary>
+    [TestMethod]
+    [DataRow("M(LibraryFault e, Fault f) => OfError(e) + OfError(f);", "OfError", 1, DisplayName = "asked for a class")]
+    [DataRow("M(LibraryFault e) => Cast(e); static int Cast(Exception e) => (Fault)e == null ? 0 : 1;", "Cast", 1, DisplayName = "a cast")]
+    [DataRow("M(LibraryHandle s, Pen p) => OfDisposable(p) + OfDisposable(s);", "OfDisposable", 10, DisplayName = "using")]
+    public void AnObjectOfAnUnknownTypeIsNotAskedForItsClass(string method, string asks, int offset)
+    {
+        var image = Compile($"{ShapeMembers} public static int {method}", Shapes, references: Library);
+        Assert.AreEqual($"The method T::{asks} {OtherType(offset)}", Reason(image, Library));
+        Assert.IsNull(Reason(Compile($"{ShapeMembers} public static int {method.Replace("LibraryFault", "TimeoutException", StringComparison.Ordinal).Replace("LibraryHandle s", "Pen s", StringComparison.Ordinal)}", Shapes)));
+    }
+
+    /// <summary>The initializer stores an object of a class that has not the interface of the field. .NET answers <c>is</c> by the type of the field, or by the object, once it has compiled the method again.</summary>
+    [TestMethod]
+    public void AnObjectOfAnotherClassInAStaticFieldIsNotAskedForItsClass()
+    {
+        var image = Compile("public static int M() => ((object)Kept.Many) is Dot d ? d.N : 0; public static int D() => new Dot().N;", Shapes);
+        Assert.IsNull(Reason(image));
+        var operand = 0;
+        TestAssemblies.WithToken(image, Token(image, "T", "D"), ProgramOp.Newobj, token => operand = token);
+        Assert.AreEqual($"The method T::M {OtherType(5)}", Reason(TestAssemblies.WithToken(image, Token(image, "Kept", ".cctor"), ProgramOp.Newobj, _ => operand)));
+    }
+
+    /// <summary>A path that brings an object meets one that brings a string. Where strings are described, only null may do that.</summary>
+    [TestMethod]
+    public void AnObjectWhereThePathsBringAStringIsRefused()
+    {
+        var image = Compile($"{ShapeMembers} public static bool M(string s, int n) => (n > 0 ? Name() : s) == s; public static int D() => MakeOne().A;", Shapes);
+        string? Texts(byte[] of) => ProgramExtractor.Extract(of, Token(of, "T", "M"), [], texts: IrText.Number).Unsupported;
+        Assert.IsNull(Texts(image));
+        Assert.AreEqual($"The method T::M {OtherType(13)}", Texts(AsIn(image, ProgramOp.Call)));
+    }
+
+    /// <summary>A delegate type with an argument that has no number: nothing says whether the delegate is one of it.</summary>
+    [TestMethod]
+    public void ADelegateOfATypeWithoutANumberIsNotCalled()
+    {
+        const string types = "using System; public sealed class One { public int A; }";
+        Assert.AreEqual($"The method T::M {OtherType(3)}", Reason(TestAssemblies.Compile("Extract", types + " public static unsafe class T { public static int M(Func<int*[], One, int> f, One o) => f(null, o); }")));
     }
 
     /* Types of .NET (A13) */
@@ -3688,12 +3901,17 @@ public sealed class ProgramExtractorTests
         var compiled = ProgramExtractor.Extract(image, token, []);
         Assert.IsNull(compiled.Unsupported);
         Assert.IsNotNull(compiled.Image);
-        foreach (var changed in new[] { TestAssemblies.WithReference(image, Core, version: "99.0.0.0"), TestAssemblies.WithReference(image, Core, version: "9.0.0.0"), TestAssemblies.WithReference(image, Core, key: "7CEC85D7BEA7798F") })
+        foreach (var changed in new[] { TestAssemblies.WithReference(image, Core, version: "9.0.0.0"), TestAssemblies.WithReference(image, Core, key: "7CEC85D7BEA7798F") })
         {
             var extraction = ProgramExtractor.Extract(changed, token, []);
             Assert.IsNull(extraction.Image);
             StringAssert.Contains(extraction.Unsupported, reason);
         }
+
+        // There is no such version, so the runtime finds neither the type nor its member.
+        var later = ProgramExtractor.Extract(TestAssemblies.WithReference(image, Core, version: "99.0.0.0"), token, []);
+        Assert.IsNull(later.Image);
+        Assert.IsTrue(later.Unsupported!.Contains(reason, StringComparison.Ordinal) || later.Unsupported.Contains(", but System.Private.CoreLib has the version 11.0.0.0 in .NET and not 99.0.0.0", StringComparison.Ordinal), later.Unsupported);
     }
 
     /// <summary>Such an exception may be thrown, but it is none a rule can name: the model follows it as <c>other</c>.</summary>
@@ -3705,7 +3923,7 @@ public sealed class ProgramExtractorTests
         ProgramExternal Thrown(byte[] dll) => ProgramExtractor.Extract(dll, token, []).Image!.Externals.Single();
 
         Assert.AreEqual((ExternalKind.Exception, "overflow"), (Thrown(image).Kind, Thrown(image).Exception));
-        foreach (var changed in new[] { TestAssemblies.WithReference(image, Core, version: "99.0.0.0"), TestAssemblies.WithReference(image, Core, key: "7CEC85D7BEA7798F") })
+        foreach (var changed in new[] { TestAssemblies.WithReference(image, Core, version: "9.0.0.0"), TestAssemblies.WithReference(image, Core, key: "7CEC85D7BEA7798F") })
         {
             Assert.AreEqual((ExternalKind.Opaque, null), (Thrown(changed).Kind, Thrown(changed).Exception));
         }

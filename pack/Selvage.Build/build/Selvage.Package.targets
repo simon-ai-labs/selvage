@@ -36,9 +36,20 @@
     <Message Condition="'@(_SelvageSkillWritten)' != ''" Importance="high" Text="Selvage: wrote the skill for AI assistants to @(_SelvageSkillWritten, ' and '). Commit it with the project." />
   </Target>
 
+  <!-- Whether net11.0 is built next to this framework: the list names it, and the project builds the list. A TargetFramework that the
+       project or Directory.Build.props sets takes the place of the list, and then nothing builds net11.0. In the build of one
+       framework of the list it is a global property, which the evaluation cannot change; the second line finds that out. -->
+  <PropertyGroup>
+    <_SelvageThisFramework>$(TargetFramework)</_SelvageThisFramework>
+    <TargetFramework>_</TargetFramework>
+    <_SelvageOwnFramework Condition="'$(TargetFramework)' == '_' and '$(_SelvageThisFramework)' != ''">true</_SelvageOwnFramework>
+    <TargetFramework>$(_SelvageThisFramework)</TargetFramework>
+    <_SelvageNet11Beside Condition="'$(_SelvageOwnFramework)' != 'true' and $([System.String]::new(';$(TargetFrameworks);').Replace(' ', '').Contains(';net11.0;'))">true</_SelvageNet11Beside>
+  </PropertyGroup>
+
   <!-- Rules in a project that builds no net11.0 would never be proven; the Release build says so and stops. -->
   <Target Name="_SelvageRequiresFramework" BeforeTargets="BeforeBuild"
-          Condition="'$(Configuration)' == 'Release' and '$(TargetFramework)' != 'net11.0' and !$([System.String]::new(';$(TargetFrameworks);').Replace(' ', '').Contains(';net11.0;'))">
+          Condition="'$(Configuration)' == 'Release' and '$(TargetFramework)' != 'net11.0' and '$(_SelvageNet11Beside)' != 'true'">
     <Error Code="SEL4021" Text="Selvage: this project builds $(TargetFramework), but only net11.0 can be verified. Its rules are not proven; add net11.0, or use -c Debug for a build without verification." />
   </Target>
 
@@ -56,7 +67,7 @@
     builds no net11.0 has no receipt. Both targets run after a build as well.
   -->
   <PropertyGroup>
-    <_SelvageDeliveryChecked Condition="'$(Configuration)' == 'Release' and ('$(TargetFramework)' == 'net11.0' or !$([System.String]::new(';$(TargetFrameworks);').Replace(' ', '').Contains(';net11.0;')))">true</_SelvageDeliveryChecked>
+    <_SelvageDeliveryChecked Condition="'$(Configuration)' == 'Release' and ('$(TargetFramework)' == 'net11.0' or '$(_SelvageNet11Beside)' != 'true')">true</_SelvageDeliveryChecked>
     <!-- The extension points of NuGet, evaluated for each target framework; the second also serves a package without build output. -->
     <TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);_SelvagePackOnlyProven</TargetsForTfmSpecificBuildOutput>
     <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_SelvagePackOnlyProven</TargetsForTfmSpecificContentInPackage>
@@ -130,16 +141,17 @@
     <Touch Files="@(_SelvagePacked)" />
   </Target>
 
-  <!-- Installs Lean on the first verification on this machine; afterwards it only looks whether it is there.
+  <!-- Refuses an SDK that the toolchain lock does not admit (SEL4009), before Lean is fetched and anything is proven.
+       Installs Lean on the first verification on this machine; afterwards it only looks whether it is there.
        SelvageLeanArchive names an archive fetched beforehand, for machines without network access. -->
   <Target Name="SelvageSetup" BeforeTargets="SelvageVerify">
     <PropertyGroup>
       <_SelvageArchive Condition="'$(SelvageLeanArchive)' != ''"> --archive "$(SelvageLeanArchive)"</_SelvageArchive>
     </PropertyGroup>
-    <Exec Command="$(SelvageCommand) setup --lock &quot;$(SelvageLock)&quot;$(_SelvageArchive)" StandardOutputImportance="high" IgnoreExitCode="true">
+    <Exec Command="$(SelvageCommand) setup --lock &quot;$(SelvageLock)&quot; --sdk &quot;$(NETCoreSdkVersion)&quot;$(_SelvageArchive)" StandardOutputImportance="high" IgnoreExitCode="true">
       <Output TaskParameter="ExitCode" PropertyName="_SelvageSetupExitCode" />
     </Exec>
-    <Error Condition="'$(_SelvageSetupExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run, because Lean is not available." />
+    <Error Condition="'$(_SelvageSetupExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
   </Target>
 
   <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Selvage library), and

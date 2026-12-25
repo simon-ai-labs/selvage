@@ -2,7 +2,8 @@ namespace Selvage.Tests;
 
 /// <summary>
 /// The library in <c>--proofs</c> has to be the one of the tool, because it defines what a rule means. No test needs Lean: a run with
-/// another library stops before it, and the neighbouring cases name a tool that does not exist or a stand-in.
+/// another library stops before it, and the neighbouring cases name a tool that does not exist or a stand-in. The same holds for a run with
+/// an SDK that the toolchain lock does not admit.
 /// </summary>
 [TestClass]
 [DoNotParallelize]
@@ -12,15 +13,16 @@ public sealed class ProofLibraryTests
     private const string Expr = "Selvage/Expr.lean";
     private const string Original = "-- One.\ndef a := 1\n";
 
-    private static readonly string LockPath = Path.Combine(Repo.Root, "eng", "toolchain.lock.json");
-    private static readonly string LeanVersion = EvidenceJson.Read<ToolchainLock>(File.ReadAllText(LockPath)).LeanToolchain.Split(":v")[1];
+    private static readonly string LeanVersion = EvidenceJson.Read<ToolchainLock>(File.ReadAllText(Path.Combine(Repo.Root, "eng", "toolchain.lock.json"))).LeanToolchain.Split(":v")[1];
 
     private TempDirectory _directory = null!;
+    private string _lock = "";
 
     [TestInitialize]
     public void WriteLibraryAndPackage()
     {
         _directory = new TempDirectory();
+        _lock = Repo.LockWithTheSdkOf(_directory.Path, _directory.Path);
         foreach (var directory in new[] { Library, Proofs })
         {
             Directory.CreateDirectory(Path.Combine(directory, "Selvage"));
@@ -82,7 +84,7 @@ public sealed class ProofLibraryTests
         var options = new VerifyOptions
         {
             Projects = [Path.Combine(_directory.Path, "Rules.csproj")],
-            LockPath = LockPath,
+            LockPath = _lock,
             Profile = ProfileName,
             ProofRoot = Proofs,
             Library = library ?? Library,
@@ -174,6 +176,89 @@ public sealed class ProofLibraryTests
         StringAssert.Contains(output, next ?? "1 required rules recorded");
         Assert.DoesNotContain(Codes.LibraryMismatch, output);
         Assert.DoesNotContain(ProofWorkspace.NotCompared, output, "It was compared.");
+    }
+
+    /// <summary>
+    /// Lean follows links, so the comparison, the source rules and the digest see what lies behind them (issue 231): behind one to the whole
+    /// package, to the library or to a file of it.
+    /// </summary>
+    [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    [DataRow("proofs")]
+    [DataRow("proofs/Selvage")]
+    [DataRow("proofs/Selvage/Expr.lean")]
+    public async Task LibraryBehindALinkIsTheOneThatLeanReads(string linked)
+    {
+        var digest = VerifyPipeline.ProofTreeDigest(Proofs);
+        var link = Path.Join(_directory.Path, linked);
+        var target = Path.Combine(Directory.CreateDirectory(Path.Combine(_directory.Path, "store", "deep")).FullName, "real");
+        Directory.Move(link, target);
+        File.CreateSymbolicLink(link, target);
+
+        var same = string.Join('\n', (await RunAsync("check")).Lines);
+
+        StringAssert.Contains(same, "SEL4018", "The run goes on until the evidence that was never written.");
+        Assert.DoesNotContain(Codes.LibraryMismatch, same);
+        Assert.AreEqual(digest, VerifyPipeline.ProofTreeDigest(Proofs));
+        Assert.AreEqual(0, VerifyPipeline.ApplicationProofFiles(Proofs));
+
+        var real = linked switch { "proofs" => Path.Combine(target, Expr), "proofs/Selvage" => Path.Combine(target, "Expr.lean"), _ => target };
+        File.AppendAllText(real, "axiom b : False\n");
+        var handwritten = Directory.CreateDirectory(Path.Combine(_directory.Path, "store", "handwritten")).FullName;
+        File.WriteAllText(Path.Combine(handwritten, "Own.lean"), "\naxiom c : False\n");
+        Directory.CreateSymbolicLink(Path.Combine(Proofs, "Own"), handwritten);
+
+        var (exit, lines) = await RunAsync("verify");
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        const string Forbidden = "The declaration 'axiom' is not allowed in proof modules.";
+        CollectionAssert.AreEqual(new[] { $"Selvage: error SEL4029: {Changed}", $"Selvage: error SEL4011: Own/Own.lean:2: {Forbidden}", $"Selvage: error SEL4011: Selvage/Expr.lean:3: {Forbidden}" }, lines);
+        Assert.AreNotEqual(digest, VerifyPipeline.ProofTreeDigest(Proofs));
+        Assert.AreEqual(1, VerifyPipeline.ApplicationProofFiles(Proofs));
+    }
+
+    /// <summary>
+    /// The decision would refuse every rule for this SDK, so nothing is proven for it, and Lean is not asked about the changed contract either:
+    /// the stand-in stays untouched.
+    /// </summary>
+    [TestMethod]
+    [DataRow("verify", "text")]
+    [DataRow("verify", "msbuild")]
+    [DataRow("accept", "msbuild")]
+    public async Task SdkTheLockDoesNotAdmitStopsTheRunBeforeLean(string command, string format)
+    {
+        Assert.AreEqual(0, (await RunAsync("approve", required: Required)).Exit);
+        WriteRule("result >= value");
+        var sdk = EvidenceJson.Read<ToolchainLock>(File.ReadAllText(_lock)).VerifierSdk.Version;
+        _lock = Repo.LockWithSdk("99.0.100", _directory.Path);
+
+        using var tool = new FakeTool().Prints("");
+        var (exit, lines) = await RunAsync(command, format, tool.Executable, required: Required);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        var expected = (format == "msbuild" ? "Selvage: error SEL4009: " : "Error: SEL4009: ")
+            + $"This build runs with the .NET SDK {sdk}; the toolchain lock admits 99.0.100 (rollForward patch). Install such an SDK if there is none, and select it with a global.json: "
+            + """{ "sdk": { "version": "99.0.100", "rollForward": "patch" } }.""";
+        CollectionAssert.AreEqual(Enumerable.Repeat(expected, command == "accept" ? 2 : 1).ToArray(), lines.Where(l => l.Contains(Codes.ToolchainMismatch, StringComparison.Ordinal)).ToArray(),
+            "accept says it in each of its two runs.\n" + string.Join('\n', lines));
+        Assert.IsFalse(tool.WasAsked);
+        Assert.IsEmpty(Directory.GetFiles(_directory.Path, "result.json", SearchOption.AllDirectories));
+    }
+
+    /// <summary>A check asks for the SDK of the evidence, which is missing here. An approval proves nothing.</summary>
+    [TestMethod]
+    [DataRow("check", "SEL4018")]
+    [DataRow("approve", null)]
+    public async Task SdkTheLockDoesNotAdmitIsNoErrorWhereNothingIsProven(string command, string? next)
+    {
+        _lock = Repo.LockWithSdk("99.0.100", _directory.Path);
+
+        var (exit, lines) = await RunAsync(command, required: command == "approve" ? Required : null);
+
+        var output = string.Join('\n', lines);
+        Assert.AreEqual(next is null ? 0 : ExitCodes.TechnicalError, exit, output);
+        StringAssert.Contains(output, next ?? "1 required rules recorded");
+        Assert.DoesNotContain(Codes.ToolchainMismatch, output);
     }
 
     [TestMethod]
@@ -373,6 +458,53 @@ public sealed class ProofLibraryTests
         Assert.IsNull(ProofWorkspace.OtherThan(Proofs, None), "Nothing to compare with.");
         Assert.IsNull(ProofWorkspace.LibraryProblem(Proofs, None, "1.0.0", mayLack: false));
     }
+
+    /// <summary>The lakefile as 1.1.0 wrote it, or 1.0.1, which named the package after the assembly.</summary>
+    private static string Written(string name, string root, bool shared) => $"""
+        # Lean package of the evidence for {name}. Created by 'selvage init'.
+        {(shared ? "# The name is the same for every project: only then can they share the compiled library.\nname = \"selvage_proofs\"" : $"name = \"{root.ToLowerInvariant()}_proofs\"")}
+        version = "0.1.0"
+        defaultTargets = ["Selvage"]
+
+        # Contract semantics, CIL model and tactics. Do not change; comes from the Selvage SDK.
+        [[lean_lib]]
+        name = "Selvage"
+
+        # Proofs about the methods of {name}: {root}/<Method>.lean, theorem {root}.<Method>.obligation.
+        # They are built only by the verification.
+        [[lean_lib]]
+        name = "{root}"
+        defaultFacets = []
+
+        """.ReplaceLineEndings("\n");
+
+    /// <summary>Only a lakefile that names a library a second time is replaced, and only as it was written: evidence is bound to every other one, or it belongs to the user.</summary>
+    [TestMethod]
+    [DataRow("Lean.Tools", "Lean", true)]
+    [DataRow("Init", "Init", true)]
+    [DataRow("Std.Größe", "Std", true)]
+    [DataRow("Selvage.Evidence", "Selvage", true)]
+    [DataRow("Ledger", "Ledger", false)]
+    [DataRow("Leaner.Tools", "Leaner", false)]
+    [DataRow("selvage.Tools", "selvage", false)]
+    [DataRow("Ledger.Lean", "Ledger", false)]
+    public void OnlyALakefileWithWhichTheLibraryCannotBeBuiltIsReplaced(string name, string root, bool replaced)
+    {
+        foreach (var written in new[] { Written(name, root, shared: true), Written(name, root, shared: false) })
+        {
+            Assert.AreEqual(replaced, ProofWorkspace.CannotBuild(written), written);
+            Assert.AreEqual(replaced, ProofWorkspace.CannotBuild(written.Replace("\n", "\r\n", StringComparison.Ordinal)), "Git may have changed the line endings.");
+            Assert.IsFalse(ProofWorkspace.CannotBuild(written + "# mine\n"), "A file that somebody has edited stays.");
+            Assert.IsFalse(ProofWorkspace.CannotBuild("# mine\n" + written), "A file that somebody has edited stays.");
+        }
+
+        Assert.IsFalse(ProofWorkspace.CannotBuild(ProofWorkspace.Lakefile(name)), "What this version writes stays.");
+    }
+
+    /// <summary>The lakefile is part of the proof tree that evidence is bound to, so the text stays the one of 1.1.0.</summary>
+    [TestMethod]
+    public void LakefileOfAnOrdinaryAssemblyIsTheOneOfTheVersionBefore()
+        => Assert.AreEqual(Written("Orders.Core", "Orders", shared: true), ProofWorkspace.Lakefile("Orders.Core").ReplaceLineEndings("\n"));
 
     [TestMethod]
     public void DoctorSaysWhetherTheLibraryWasCompared()

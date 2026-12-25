@@ -25,7 +25,7 @@ For a `switch` over many strings, and for one with a case for `""`, C# first ask
 
 ## Limits
 
-- An index that is no constant, a character in a clause, `+` and interpolation beyond [ADR-31](ADR-31-joined-texts.md), `Substring`, `Contains`, `StartsWith`, `ToString`, and every comparison that ignores case or follows a culture stay outside.
+- An index that is no constant, a character in a clause, `+` and interpolation beyond [ADR-31](ADR-31-joined-texts.md) and [ADR-40](ADR-40-built-texts.md), `Substring`, `Contains`, `StartsWith`, `ToString`, and every comparison that ignores case or follows a culture stay outside.
 - A `switch` over many strings that C# sorts by a hash of all characters stays outside. The compiler does so without optimization, where Selvage does not prove, and may do so for texts whose lengths and characters tell them apart badly.
 - An `Equals` over three pairs of strings is proven, also with three numbers behind them. With four pairs Lean runs out of memory, with six out of steps (`SEL3002`). The limit of 512 paths is not the reason: a comparison of two strings adds its paths once
   ([ADR-38](ADR-38-joined-calls.md)). But the rule reads the strings as well, and each of them can be `null`: that makes 64 cases for three pairs and 256 for four, and Lean goes through each.

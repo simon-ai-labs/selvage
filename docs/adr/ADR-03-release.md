@@ -16,6 +16,9 @@ evidence, for example before delivery with `--delivered`.
   decides nothing; only a required set that is empty as a whole is an error.
 - Every piece of evidence must match the catalog version, contract version, contract hash,
   required type, proof lemma, DLL hash, profile, toolchain state and proof tree.
+- `proof.module` and `proof.theorem` of a rule derived from the source are names for the reader, `<Assembly>.<Method>.obligation`. C# and MSBuild allow names outside
+  the plain ASCII form that a catalog admits, for example `my-app` or `Größe`; such a rule names the theorem that is generated for it, `SelvageGenerated.<rule ID>.required`.
+  Characters are not replaced, because two methods could then get one name. Which theorem has to be proven follows from the rule ID alone, for every rule (next item).
 - The decision generates the proof file of every rule anew from the bound contract and the delivered
   bytes. The theorem in the original report and the digest of the proof file in the evidence must be
   exactly these (SEL4012); what the evidence says about itself is no expected value.
@@ -36,11 +39,25 @@ evidence, for example before delivery with `--delivered`.
   rejected before any file is changed (SEL4019). A run deletes only the files that Selvage writes.
 - Every piece of evidence records the .NET SDK that supplied the compiler inputs. It must be the one in the
   toolchain lock, or one that its `rollForward` admits (SEL4009). Evidence without this entry is rejected.
+  `verify` and `accept` ask the same question before Lean starts, about the SDK this entry would name, and end there. This only refuses earlier; the
+  decision asks for each rule as before.
 - A run that proved every rule itself writes `verified.txt`: its identifier, the profile, and name and digest
   of each DLL. The build gives every verification a new identifier and demands exactly this entry for its own
   DLL (SEL4023). An exit code alone, or the success of an earlier build, does not count.
 - Publishing and packing a Release output demand an entry with the digest of the DLL they take, whichever run
   wrote it (SEL4024); this holds with `--no-build` too. Every Release build deletes the receipt before it compiles.
+- The build writes its evidence to `obj/selvage`, and for a platform or runtime identifier to a directory of its own below it, as in
+  `obj/selvage/linux-x64` or `obj/selvage/x64/linux-x64`. The SDK builds the identifiers of a tool side by side, and in one directory such builds
+  deleted the files of each other. The directory follows `IntermediateOutputPath`: only a part that is in that path is in this one too,
+  whether or not the framework stands behind it (`AppendTargetFrameworkToOutputPath`). Builds that share their DLL
+  (`AppendRuntimeIdentifierToOutputPath=false`) therefore share the evidence, and an identifier that the SDK infers only for publishing leads
+  to the receipt of the build. There is no other place where a missing receipt is looked for; what an earlier version left in `obj/selvage` for a build with an identifier is
+  not read for it. `SelvageOutput` replaces the whole directory and is taken as it is.
+- `selvage check` proves nothing, so it never writes a receipt. It replaces `result.json`, `report.md` and `report.sarif`. If it confirms
+  the release, it leaves the receipt as it is, provided that the receipt says exactly what follows from the evidence just confirmed: one run,
+  the profile, and name and digest of each DLL. Any other end takes the receipt away: a refusal, a decision that cannot be made, a cancellation or an exception,
+  and a receipt that says something else. After a refusal it goes before the new result is written. Only a check that is killed before it has decided leaves it;
+  it then still says what the last run proved. A receipt that is gone comes back only with a new run.
 - The library in the directory of the proofs says what a rule means, and the digest of the proof tree in the evidence is compared only with
   that same directory. `verify`, both runs of `accept`, `check` and `approve` therefore demand the library that came with the tool, file by file
   (SEL4029). They do not renew it: a decision about a release does not change the project it judges. The build with `Selvage.Build` or `Selvage.Sdk` does, before it calls the

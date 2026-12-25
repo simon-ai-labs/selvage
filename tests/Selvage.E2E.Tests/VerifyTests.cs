@@ -108,6 +108,48 @@ public sealed class VerifyTests
         }
     }
 
+    /// <summary>
+    /// The proof package is a link to the one of another project at another depth (issue 231). That project has a method with the same
+    /// identifier and contract, and its proof file lies where the relative path of the own one leads from the target of the link.
+    /// </summary>
+    [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task ProofPackageMayBeALinkToTheOneOfAnotherProject(bool otherHasAProofFile)
+    {
+        var otherOut = E2E.NewDirectory("linked");
+        if (otherHasAProofFile)
+        {
+            var other = await Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerCorrectOtherBody)).RunAsync("verify", otherOut);
+            Assert.AreEqual(0, other.ExitCode, other.ToString());
+        }
+
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var deep = Directory.CreateDirectory(Path.Combine(fixture.Directory, "deep")).FullName;
+        var link = Path.Combine(deep, "proofs");
+        Directory.CreateSymbolicLink(link, E2E.ProofRoot);
+        var outDir = Path.Combine(deep, Path.GetFileName(otherOut));
+        string[] args = ["verify", "--project", fixture.ProjectPath, "--lock", E2E.LockPath, "--proofs", link, "--out", outDir];
+
+        var run = await Cli.RunAsync(args);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Proven, rule.Status, rule.Reason);
+        var evidence = ReadEvidence(outDir, rule.Rule);
+        var own = File.ReadAllText(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "hull.lean"));
+        Assert.AreEqual(Selvage.Frontend.Emit.LeanEmitter.ProofDigest(own), evidence.Verifier!.ProofSha256, "Lean read the proof file of this project.");
+        var there = Path.Combine(E2E.ProofRoot, "..", Path.GetFileName(otherOut), E2E.Profile, rule.Rule, "hull.lean");
+        Assert.AreEqual(otherHasAProofFile, File.Exists(there) && File.ReadAllText(there) != own, "The file that the relative path led to.");
+
+        fixture.WriteSource(Sources.Ledger(Sources.LedgerBroken));
+        var broken = await Cli.RunAsync([.. args, "--format", "msbuild"]);
+
+        Assert.AreEqual(ExitCodes.Refuted, broken.ExitCode, broken.ToString());
+        StringAssert.StartsWith(DiagnosticLine(broken, "SEL2001"), $"{fixture.SourcePath}(14,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1): the DLL returns -1.");
+    }
+
     [TestMethod]
     [DataRow("..")]
     [DataRow("../victim")]
@@ -1310,7 +1352,7 @@ public sealed class VerifyTests
         foreach (var (place, method) in new[] { ("(15,24)", "Entries"), ("(24,24)", "Compared"), ("(33,24)", "Made"), ("(42,24)", "Handed") })
         {
             Assert.IsTrue(lines.Exists(l => l.StartsWith(fixture.SourcePath + place, StringComparison.Ordinal)
-                && l.Contains($"The method Shop::{method} uses an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset ", StringComparison.Ordinal)), place + " " + run);
+                && l.Contains($"The method Shop::{method} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset ", StringComparison.Ordinal)), place + " " + run);
         }
     }
 
@@ -1374,7 +1416,91 @@ public sealed class VerifyTests
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
         Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith(fixture.SourcePath + "(20,24)", StringComparison.Ordinal)
-            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("The method Shop::Bound uses an array, a list, a comparer or a delegate as one of another type", StringComparison.Ordinal)), run.ToString());
+            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("The method Shop::Bound uses an object, an array, a list, a comparer or a delegate as one of another type", StringComparison.Ordinal)), run.ToString());
+    }
+
+    /// <summary>
+    /// One changed token hands an object of one sealed class to a method for another one. The optimizing compiler of the runtime believes the signature: it calls the method of the other class, and answers <c>is</c>
+    /// without a look at the object. The model asks the object, so the rules were proven and are false for 123456789. The DLL of the compiler stays proven.
+    /// </summary>
+    [TestMethod]
+    public async Task ObjectOfAnotherClassIsRefused()
+    {
+        var fixture = Fixture.Create("Sealed", """
+            using System.Runtime.CompilerServices;
+            using Selvage;
+
+            public abstract class Shape { public int Id; public abstract int Get(); }
+            public sealed class One : Shape { public override int Get() => 1; }
+            public sealed class Two : Shape { public override int Get() => 2; }
+
+            public static class Case
+            {
+                const MethodImplOptions Optimized = MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization;
+                [MethodImpl(Optimized)] static int OfOne(One s) => s.Get();
+                [MethodImpl(Optimized)] static int OfTwo(Two s) => s.Get();
+                [MethodImpl(Optimized)] static int AsOne(One s) => (object)s is Two ? 2 : 1;
+                [MethodImpl(Optimized)] static int AsTwo(Two s) => (object)s is Two ? 2 : 1;
+
+                [Verify]
+                public static int Virtual(Two? t, int n)
+                {
+                    Spec.Requires(t is not null);
+                    Spec.Ensures((int r) => r == 2);
+
+                    // An input the search does not find: only n = 123456789 gets to the call.
+                    if (unchecked(n * 7) != 864197523) return 2;
+                    return OfTwo(t!);
+                }
+
+                [Verify]
+                public static int Asked(Two? t, int n)
+                {
+                    Spec.Requires(t is not null);
+                    Spec.Ensures((int r) => r == 2);
+
+                    if (unchecked(n * 7) != 864197523) return 2;
+                    return AsTwo(t!);
+                }
+
+                public static int Others(One o) => OfOne(o) + AsOne(o);
+            }
+            """);
+        string[] Statuses(string outDir) => E2E.ReadResult(outDir).Results.Select(r => $"{r.Title} {r.Status}").ToArray();
+        var (compiledOut, changedOut) = (fixture.NewOut("compiled"), fixture.NewOut("changed"));
+        var compiled = await fixture.RunAsync("verify", compiledOut);
+        Assert.AreEqual(ExitCodes.Fulfilled, compiled.ExitCode, compiled.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Virtual Proven", "Asked Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        var type = System.Reflection.Assembly.Load(image).GetType("Case")!;
+        byte[] Call(string name) => [0x28, .. BitConverter.GetBytes(type.GetMethod(name, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.MetadataToken)];
+        int Replace(string method, string from, string to)
+        {
+            var code = type.GetMethod(method)!.GetMethodBody()!.GetILAsByteArray()!;
+            var at = code.AsSpan().IndexOf(Call(from));
+            Call(to).CopyTo(image, image.AsSpan().IndexOf(code) + at);
+            return at;
+        }
+
+        var offsets = new[] { ("(17,", "Virtual", Replace("Virtual", "OfTwo", "OfOne")), ("(28,", "Asked", Replace("Asked", "AsTwo", "AsOne")) };
+        var changed = Path.Combine(E2E.NewDirectory("sealed"), "Sealed.dll");
+        File.WriteAllBytes(changed, image);
+        var loaded = System.Reflection.Assembly.Load(image);
+        foreach (var name in new[] { "Virtual", "Asked" })
+        {
+            Assert.AreEqual(1, loaded.GetType("Case")!.GetMethod(name)!.Invoke(null, [Activator.CreateInstance(loaded.GetType("Two")!), 123456789]), $"The rule of {name} is false for the changed DLL.");
+        }
+
+        var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "Sealed=" + changed);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Virtual Unsupported", "Asked Unsupported" }, Statuses(changedOut), run.ToString());
+        foreach (var (line, method, offset) in offsets)
+        {
+            Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith(fixture.SourcePath + line, StringComparison.Ordinal) && l.Contains("SEL1101", StringComparison.Ordinal)
+                && l.Contains($"The method Case::{method} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {offset})", StringComparison.Ordinal)), method + " " + run);
+        }
     }
 
     /// <summary>
@@ -1687,6 +1813,108 @@ public sealed class VerifyTests
         Assert.IsTrue(Directory.Exists(unrelated), "Only evidence directories are cleaned up.");
     }
 
+    /// <summary>What a process leaves that is stopped while it works on a rule: any of its files, and what Lean had not finished writing.</summary>
+    private static string Interrupt(string profile, string directory, bool evidence = false)
+    {
+        var job = Directory.CreateDirectory(Path.Combine(profile, directory)).FullName;
+        foreach (var name in JobFile.All.Where(n => evidence || n != JobFile.Evidence).Append("hull.olean.tmp.4711"))
+        {
+            File.AppendAllText(Path.Combine(job, name), "");
+        }
+
+        return job;
+    }
+
+    [TestMethod]
+    public async Task InterruptedRunOfARenamedRuleLeavesNothingBehind()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));
+        var outDir = fixture.NewOut();
+        Assert.AreEqual(ExitCodes.Refuted, (await fixture.RunAsync("verify", outDir)).ExitCode);
+        var profile = E2E.ProfileDirectory(outDir);
+        var renamed = Interrupt(profile, E2E.ReadResult(outDir).Results.Single().Rule, evidence: true);
+        var interrupted = Interrupt(profile, "OLD123");
+        var comparison = Directory.CreateDirectory(Path.Combine(profile, "comparison")).FullName;
+        File.WriteAllText(Path.Combine(comparison, "comparison.lean"), "");
+        var empty = Directory.CreateDirectory(Path.Combine(profile, "EMPTY1")).FullName;
+        string[] foreign = [Path.Combine(profile, "NOTES1", "notes.txt"), Path.Combine(profile, "mine", "subject.json")];
+        foreach (var file in foreign)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "keep");
+        }
+
+        fixture.WriteSource(Sources.Ledger(Sources.LedgerBroken, method: "Remaining"));
+        Assert.AreEqual(ExitCodes.Refuted, (await fixture.RunAsync("verify", outDir)).ExitCode);
+
+        foreach (var directory in new[] { renamed, interrupted, comparison })
+        {
+            Assert.IsFalse(Directory.Exists(directory), directory);
+        }
+
+        Assert.IsTrue(Directory.Exists(empty), "Nobody can tell whose an empty directory is.");
+        Assert.IsTrue(foreign.All(f => File.ReadAllText(f) == "keep"), "What no run wrote stays.");
+        Assert.IsEmpty(E2E.ReadResult(outDir).Problems);
+    }
+
+    [TestMethod]
+    public async Task ReleaseRunClearsInterruptedRunsBeforeItReadsTheProject()
+    {
+        var fixture = Fixture.Create("Uncompilable", Sources.Uncompilable);
+        var outDir = fixture.NewOut();
+        var interrupted = new[] { "run-1", "run-2" }.Select(run => Interrupt(E2E.ProfileDirectory(Path.Combine(outDir, run)), "OLD123")).ToList();
+
+        var accept = await fixture.RunAsync("accept", outDir);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, accept.ExitCode, accept.ToString());
+        Assert.IsFalse(interrupted.Any(Directory.Exists));
+    }
+
+    [TestMethod]
+    public async Task EveryFileInTheDirectoryOfARuleIsKnownToTheCleanUp()
+    {
+        // One rule is proven and has branches the prover is asked about. The other is right, but stays open: the solver and the parts are asked as well.
+        var fixture = Fixture.Create("Files", """
+            using Selvage;
+
+            namespace Files;
+
+            public static class Amounts
+            {
+                [Verify]
+                public static long Outstanding(long total, long paid)
+                {
+                    Spec.Requires(total >= 0L && paid >= 0L);
+                    Spec.Ensures((long result) => result >= 0L);
+
+                    return total > paid ? checked(total - paid) : 0L;
+                }
+
+                [Verify]
+                public static bool Square(long a, long b)
+                {
+                    Spec.Requires(a >= 0L && a <= 1000L && b >= 0L && b <= 1000L);
+                    Spec.Ensures((bool r) => r);
+
+                    return checked((a - b) * (a - b)) >= 0L;
+                }
+            }
+            """);
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--second-kernel");
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var results = E2E.ReadResult(outDir).Results;
+        CollectionAssert.AreEquivalent(new[] { ("Outstanding", ResultStatus.Proven), ("Square", ResultStatus.Unknown) }, results.Select(r => (r.Title, r.Status)).ToArray());
+        foreach (var rule in results.Select(r => r.Rule))
+        {
+            var files = Directory.EnumerateFileSystemEntries(Path.Combine(E2E.ProfileDirectory(outDir), rule)).Select(f => Path.GetFileName(f)!).ToList();
+            CollectionAssert.IsSubsetOf(files, JobFile.All.ToList());
+            CollectionAssert.IsSubsetOf(new[] { "evidence.json", "subject.json", "hull.lean", "lean.raw.json", "probe-input.txt" }, files);
+        }
+    }
+
     [TestMethod]
     public async Task TransitionMethodIsProven()
     {
@@ -1793,7 +2021,7 @@ public sealed class VerifyTests
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
         var rule = E2E.ReadResult(outDir).Results.Single();
         Assert.AreEqual(Codes.ToolFailure, rule.Code);
-        StringAssert.Contains(rule.Reason, "lake build Selvage");
+        StringAssert.Contains(rule.Reason, "lake build Selvage exited with code 1: error: Selvage/Cil/Semantics.lean:", "The place of the error, not only that the build failed.");
     }
 
     [TestMethod]
@@ -2228,5 +2456,82 @@ public sealed class VerifyTests
         Assert.AreEqual(0, catalog.ExitCode, catalog.ToString());
         Assert.HasCount(1, CatalogLoader.Load(catalog.Out).Catalog!.Rules);
         Assert.AreEqual(note, catalog.Error.Trim());
+    }
+
+    /// <summary>
+    /// Letters outside ASCII, also written as an escape, which C# allows and a catalog does not, and keywords with '@', in a namespace, a nested type, a field and a
+    /// parameter. The first method starts at line 10, each of the others is one line from 21 on.
+    /// </summary>
+    private static string Named(string relation) => $$"""
+        using Selvage;
+
+        namespace Bücher.@event;
+
+        public sealed class Konto
+        {
+            private int größe;
+
+            [Verify]
+            public void Überweisen(int @int)
+            {
+                Spec.Ensures(() => größe {{relation}} @int);
+                größe = @int;
+            }
+        }
+
+        public static class Hülle
+        {
+            public static class Äußere
+            {
+                [Verify] public static int Größe(int maß) { Spec.Ensures((int r) => r {{relation}} maß); return maß; }
+                [Verify] public static int Grüße(int maß) { Spec.Ensures((int r) => r {{relation}} maß); return maß; }
+                [Verify] public static int Caf\u00e9(int x) { Spec.Ensures((int r) => r {{relation}} x); return x; }
+                [Verify] public static int @end(int @class) { Spec.Ensures((int r) => r {{relation}} @class); return @class; }
+            }
+        }
+        """;
+
+    [TestMethod]
+    public async Task NamesThatACatalogDoesNotAdmitAreProvenEachWithATheoremOfItsOwn()
+    {
+        var fixture = Fixture.Create("Names", Named("=="));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        var results = E2E.ReadResult(outDir).Results;
+        Assert.HasCount(5, results);
+        foreach (var result in results)
+        {
+            Assert.AreEqual(ResultStatus.Proven, result.Status, result.Reason);
+            var evidence = ReadEvidence(outDir, result.Rule);
+            Assert.AreEqual(result.Title == "end" ? "Names.end.obligation" : evidence.HullTheorem, evidence.ProofTheorem);
+            Assert.AreEqual(evidence.ProofTheorem![..evidence.ProofTheorem.LastIndexOf('.')], evidence.ProofModule);
+        }
+
+        Assert.HasCount(5, results.Select(r => ReadEvidence(outDir, r.Rule).ProofModule).Distinct().ToList());
+        var check = await fixture.RunAsync("check", outDir);
+        Assert.AreEqual(0, check.ExitCode, check.ToString());
+    }
+
+    [TestMethod]
+    public async Task FalseRulesWithNamesThatACatalogDoesNotAdmitAreRefuted()
+    {
+        var fixture = Fixture.Create("my-names", Named(">"));
+
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var lines = run.Out.Split('\n').Where(l => l.Contains("error SEL2001", StringComparison.Ordinal)).ToList();
+        Assert.HasCount(5, lines, run.ToString());
+        foreach (var (line, column, method, input) in new[]
+        {
+            (10, 17, "Überweisen", "int = "), (21, 87, "Größe", "maß = "), (22, 87, "Grüße", "maß = "), (23, 87, "Café", "x = "), (24, 92, "end", "class = "),
+        })
+        {
+            Assert.HasCount(1, lines.Where(l => l.StartsWith($"{fixture.SourcePath}({line},{column}): error SEL2001: Method {method} is refuted. Input (", StringComparison.Ordinal)
+                && l.Contains(input, StringComparison.Ordinal)).ToList(), $"{method} at line {line}: {run}");
+        }
     }
 }

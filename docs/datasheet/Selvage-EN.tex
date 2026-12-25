@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{25\,Dec\,2026, revision 28}
+\docdate{25\,Dec\,2026, revision 34}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -179,7 +179,7 @@ Chapter~\ref{sec:claims} lists this trust base and the remaining risks.
 \begin{labstable}{P{38mm}P{48mm}L}
   \labsheadrow\thc{Component} & \thc{Pinned state} & \thc{Note}\\
   Lean\,4       & \code{leanprover/lean4:v4.37.1}, Lake 5.0.0 & Fetched by the first Release build and compared with the pinned SHA-256.\\
-  .NET SDK      & 11.0.100 for the verifier & Precondition, installed by the user. Only \code{net11.0} in Release is verified.\\
+  .NET SDK      & 11.0.1xx, from 11.0.100 on & Precondition, installed by the user. Another feature band is refused before Lean is fetched (\code{SEL4009}). Only \code{net11.0} in Release is verified.\\
   Platform      & Windows (native) or Linux x64 (container) & See the setups below.\\
 \end{labstable}
 
@@ -246,7 +246,7 @@ dotnet new selvage -n MyProject
 
 The package \code{Selvage.Templates} holds the same template; install only one of the two.
 The template creates a class library with the package \code{Selvage.Build}, a \code{global.json}
-that asks for the SDK 11, and one proven example method.
+that asks for the SDK 11.0.1xx, and one proven example method.
 
 \subsection{Existing project}
 
@@ -261,7 +261,8 @@ dotnet build -c Release
 \end{codeblock}
 
 Selvage generates the proof, and Lean checks it against the built DLL. Results are written to
-\code{obj/selvage/net11-release/}: \code{result.json} in schema 6, \code{report.md} and the
+\code{obj/selvage/net11-release/}, with a runtime identifier or a platform one directory deeper for each
+(\code{obj/selvage/linux-x64/net11-release/}): \code{result.json} in schema 6, \code{report.md} and the
 evidence per rule. Debug builds do not verify. As long as no required rules are recorded with
 \code{selvage approve}, the build says that a removed or changed rule is not noticed; afterwards it names every rule that is not approved yet. A Release build with the verification switched off
 fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}).
@@ -408,16 +409,16 @@ shown, or \code{SEL1101} if the method is outside the model:
   \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands
         and a few further proven facts;
   \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 names) and into other assemblies;
-  \item structs other than \code{BigInteger}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md}, other collections, and floating point;
+  \item structs other than \code{BigInteger}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, other collections, and floating point;
   \item an exception that an array instruction raises, for example one for an index behind the end, a store into an array of the caller, and \code{SequenceEqual} on a new array;
   \item statements about whole event sequences. For a workflow, each single transition is
         proven.
 \end{itemize}
 
 Outside the model, reported as \code{SEL1101} or already in the contract, are structs of .NET other than \code{Nullable<T>} and \code{BigInteger}, generic structs, a struct that is changed in place, stands in a field or has an explicit or extended layout, interfaces,
-work on strings other than comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md}, new arrays of another length than a constant up to 256, with three or more constants in one initializer, or of structs or floating point, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
-anything but a class of the assembly, equality of two records,
-static fields other than \code{static readonly} ones with a constant or a new object (whose content stays unknown), exception filters that use more than the type of the exception and local values (\repodoc{adr/ADR-37-exception-filters.md}), types of the assembly that .NET may not load (\repodoc{adr/ADR-30-objects-in-static-fields.md}), and results that are exceptions other than twelve of the namespace \code{System}. A rule about a method with \code{lock} says nothing about other threads. The full list is in
+work on strings other than comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, new arrays of another length than a constant up to 256, with three or more constants in one initializer, or of structs or floating point, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
+anything but a class of the assembly, these and \code{using} also with such a class where a value of a library type outside the core library of .NET was put into a place of another type (\repodoc{adr/ADR-14-lists-comparers-any-order.md}), equality of two records,
+static fields other than \code{static readonly} ones with a constant or a new object (whose content stays unknown), exception filters that use more than the type of the exception and local values (\repodoc{adr/ADR-37-exception-filters.md}), types of the assembly that .NET may not load (\repodoc{adr/ADR-30-objects-in-static-fields.md}), and results that are exceptions other than twelve of the namespace \code{System}. A library whose types or methods a method names has to lie next to the verified DLL and has to have them; for the packages of a class library \code{CopyLocalLockFileAssemblies} puts them there (\repodoc{adr/ADR-14-lists-comparers-any-order.md}). A rule about a method with \code{lock} says nothing about other threads. The full list is in
 \repodoc{adr/ADR-05-objects-enums-lambdas.md}; arrays and lists are described in \repodoc{adr/ADR-10-arrays-and-loops.md}
 and \repodoc{adr/ADR-14-lists-comparers-any-order.md}, new arrays and their limits in \repodoc{adr/ADR-29-new-arrays.md}, the comparison of two reversed arrays in
 \repodoc{adr/ADR-13-finite-traversal.md}.
@@ -425,7 +426,8 @@ and \repodoc{adr/ADR-14-lists-comparers-any-order.md}, new arrays and their limi
 For \code{Spec.SameValues} on objects the tool compares the names and types of all stored fields in
 the contract with those in the DLL, private ones included. A difference is \code{SEL1101}. That the
 methods of .NET behave as their sources say is an assumption. The proof file records the hashes of
-the CoreLib and LINQ files of the runtime that ran the verification.
+the CoreLib and LINQ files of the runtime that ran the verification. An assembly in which the name of
+a type could stand for two types is refused with \code{SEL1101}; no compiler writes such names.
 
 \begin{labswarn}[Open means blocked]
 Whatever the automation does not cover stays open and is reported as open. An open proof blocks
@@ -487,14 +489,14 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4003} & A required rule from \code{selvage.required.json} is no longer marked in the project.\\
   \code{SEL4004} & The contract differs from the bound hash or from the approved contract. In the second case the message says whether it is weaker (with an input), at least as strong or equivalent (proven), or not decided.\\
   \code{SEL4008} & The proof uses an axiom that is not allowed.\\
-  \code{SEL4009} & The tool state differs from \code{toolchain.lock.json}, or the Lean archive has another SHA-256.\\
+  \code{SEL4009} & The tool state differs from \code{toolchain.lock.json}: another Lean, a Lean archive with another SHA-256, or a .NET SDK the lock does not admit. A build, \code{verify} and \code{accept} report the SDK once, before Lean is fetched or started.\\
   \code{SEL4011} & The proof directory contains an application-specific Lean file, or a file violates the source rule.\\
   \code{SEL4012} & A different theorem was checked than the one required.\\
   \code{SEL4017} & The evidence was altered.\\
   \code{SEL4018} & The result for a required rule is missing.\\
   \code{SEL4019} & The required set is invalid or empty (no method with \code{[Verify]}), or the profile or the compiler inputs are unusable.\\
   \code{SEL4020} & The verification of a Release build was switched off by a property.\\
-  \code{SEL4021} & The Release build builds no \code{net11.0}, so nothing could be proven.\\
+  \code{SEL4021} & The Release build builds no \code{net11.0}, also where a single framework takes the place of a list that names it, so nothing could be proven.\\
   \code{SEL4022} & Unusable argument or property, for example a timeout that is no number, or \code{--contracts} next to \code{--project}.\\
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build.\\
   \code{SEL4024} & Publishing or packing was refused: the last verification did not prove the DLL.\\
@@ -593,7 +595,7 @@ input per rule confirmed on the DLL.
   The CIL model says what ECMA-335 says, and the extractor reads the body of the named method. & Tests and self-tests; not proven.\\
   The program model says what ECMA-335 says about objects and calls, and its tables say what the metadata of the DLL says. & The same methods run in the model and on the .NET runtime; not proven.\\
   The memory suffices for every new array of a method, and the stack for every call (added since \code{1.1.0}). & Only constant array lengths up to 256 are accepted; the stack is not checked.\\
-  Types of libraries outside .NET load, a member the model knows by its types alone exists as referenced, and nothing but the known causes keeps a type of the assembly from loading (added since \code{1.1.0}). & The known causes are refused with \code{SEL1101}; not proven.\\
+  The process runs with the .NET and the libraries whose files were looked at, their types load, and nothing but the known causes keeps a type of the assembly from loading (added since \code{1.1.0}). & A type or member that is not there and the known causes are refused with \code{SEL1101}; the rest is not proven.\\
   Nothing else changes the objects during the call: no other thread, no reflection. & Not checked.\\
   The .NET runtime executes the instructions as ECMA-335 describes them. & Runtime cross-checks as a sample.\\
   The shipped DLL is byte-identical to the verified one. & \code{selvage check --delivered} (\code{SEL4002}).\\
@@ -756,7 +758,7 @@ The state against the implementation plan is kept in \repodoc{status.md}.
 \subsection{Recommended workflow}
 
 \begin{steps}
-  \item Install the .NET SDK 11.
+  \item Install the .NET SDK 11.0.1xx.
   \item Create a project from the template, or add \code{Selvage.Build} to an existing one.
   \item Mark a method with \code{[Verify]} and write \code{Spec.Requires} and
         \code{Spec.Ensures} at the start of its body.
@@ -805,7 +807,7 @@ public static long ApplyDiscount(long amount, long discount)
   \item Whatever lies outside the four strategies stays open and blocks the build.
   \item Only \code{net11.0} in Release is verified.
   \item A rule is released only with a proof that its precondition can be met. The input for it comes from a search; \code{SEL1003} is therefore no proof that the precondition is contradictory.
-  \item Loops over more than a small range, other than the comparison of two arrays or lists, structs in fields or changed in place, work on strings other than comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md}, arrays beyond \repodoc{adr/ADR-29-new-arrays.md}, other collections, other calls into .NET and floating point are not covered.
+  \item Loops over more than a small range, other than the comparison of two arrays or lists, structs in fields or changed in place, work on strings other than comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, arrays beyond \repodoc{adr/ADR-29-new-arrays.md}, other collections, other calls into .NET and floating point are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
   \item The author has not signed the packages; they carry the repository signature of nuget.org.
   \item A required rule is protected by a file in the project; there is no approval authority

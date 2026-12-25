@@ -2,13 +2,17 @@
 
 ## 1. Add the package
 
-**Precondition:** the [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0). It runs the build, so no package can bring it; with an older SDK the build stops. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
+**Precondition:** the [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0), from 11.0.100 on. It runs the build, so no package can bring it; with an older SDK the build stops. A later feature band (11.0.2xx and up) is not admitted by the toolchain lock: a Release build stops with `SEL4009` before it fetches Lean. Where such an SDK is installed as well, a `global.json` at the root of the repository selects the right one: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. For a `net11.0` project with the package the SDK's own `NETSDK1045` appears, because the restore already fails and loads no targets of a package; where the restore succeeds, and with `Selvage.Sdk`, it is `SEL4001`. The project must build `net11.0`.
 
 ```powershell
 dotnet add package Selvage.Build
 ```
 
 The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
+
+**Several target frameworks:** with `Selvage.Build` and with `Selvage.Sdk` a project may name several in `TargetFrameworks`, for example `net10.0;net11.0`. The build makes and packs each of them, but only the `net11.0` DLL is verified; nothing is proven about the others, and the build does not point that out.
+
+`Selvage.Sdk` builds `net11.0` unless the project names another framework, or the project or its `Directory.Build.props` names several. A single `TargetFramework` in `Directory.Build.props` is not taken. One in the project opts it out of an inherited list, as with `Microsoft.NET.Sdk`; to pack such a project, write the one framework into `TargetFrameworks` instead. If the project itself names both properties, the list wins, unlike with `Microsoft.NET.Sdk`.
 
 **Lean** is not in the package, because it is too large for one. The first Release build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](../eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 860 MB, unpacked it takes 3.3 GB. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported; elsewhere Lean has to be installed with elan. A pinned Lean that elan already installed is used.
 
@@ -36,7 +40,7 @@ dotnet tool install selvage
 dotnet selvage doctor
 ```
 
-`doctor` checks whether SDK and Lean match the pinned state. The tool holds the same toolchain lock and Lean library as `Selvage.Build` of
+`doctor` checks whether SDK and Lean match the pinned state. With an SDK that is not admitted it does not look for Lean. The tool holds the same toolchain lock and Lean library as `Selvage.Build` of
 the same version, and uses that lock unless `--lock` names another. Tool and `Selvage.Build` must have the same version: `dotnet tool install selvage --version <version>`.
 With `--global` instead of the manifest the command is `selvage`.
 
@@ -52,7 +56,7 @@ dotnet new selvage -n MyProject
 `Selvage.Templates` holds the same template. Install only one of the two; with both, `dotnet new selvage` finds two templates.
 
 The template creates a class library with the package `Selvage.Build`, a `global.json` that asks for the
-SDK 11, and one proven example method.
+SDK 11.0.1xx, and one proven example method.
 
 ## 3. Write the rule into the method
 
@@ -155,6 +159,9 @@ dotnet build -c Release
 
 Selvage generates the proof, Lean checks it against the built DLL. Results are under
 `obj/selvage/net11-release/` (`result.json` in schema 6, `report.md`, the evidence per rule).
+A build with a runtime identifier or a platform has them one directory deeper, as `bin` does: after `dotnet build -c Release -r linux-x64` in
+`obj/selvage/linux-x64/net11-release/`, after `-p:Platform=x64` in `obj/selvage/x64/net11-release/`. So each of them can be published without a new build.
+A project that sets `SelvageOutput` has everything there; if it is built for several identifiers, the value should contain `$(RuntimeIdentifier)`.
 Debug builds do not verify. A Release build with the verification switched off fails (`SEL4020`),
 and so does one of a project that builds no `net11.0` (`SEL4021`). `dotnet publish --no-build` and
 `dotnet pack --no-build` deliver only the DLL that the last verification proved (`SEL4024`), also when the published project only references the one with the rules.
@@ -181,11 +188,13 @@ dotnet selvage check --project MyProject.csproj --proofs proofs --out obj/selvag
 - `approve` records the required rules in `selvage.required.json`. With the file in the project,
   every build reports `SEL4003` as soon as one of these rules disappears and `SEL4004` as soon as one
   of their contracts changes. The message says whether the new contract is weaker (with an input that shows it), at least as strong
-  or equivalent (proven by Lean), or that this is not decided; it blocks in every case. Approving again prints what changed.
+  or equivalent (proven by Lean), or that this is not decided; it blocks in every case. Approving again prints what changed, or that this is not known because the earlier file cannot be read.
 - `accept` performs two separate fresh runs over all rules, never with a kept proof, has every proof checked by a second kernel as well ([ADR-11](adr/ADR-11-second-kernel.md)), and writes `acceptance.json`. Its exit code is `0` for a release and `4` for everything else, also for a refuted or open rule; the code of each run is in `acceptance.json`.
-- `check` repeats only the decision over the evidence in `--out` and compares the shipped bytes (`SEL4002`). It builds nothing. If the
+- `check` repeats only the decision over the evidence in `--out` and compares the shipped bytes (`SEL4002`). It builds nothing. It replaces the result files in `--out` (`result.json`, `report.md`, `report.sarif`).
+  On the directory of the build, `obj/selvage` (with a runtime identifier for example `obj/selvage/linux-x64`), it also decides whether the DLL can still be delivered without a new build: if it confirms the release, `dotnet publish` and
+  `dotnet pack` with `--no-build` work as before; if not, they are refused (`SEL4024`) until the next Release build proves the rules. If the
   build got properties on the command line, add `--compilation obj/selvage/<Project>.compilation.txt`:
-  the file with the compiler inputs that this build left behind. A signed project needs its key file (`AssemblyOriginatorKeyFile`) there as well, although nothing is signed:
+  the file with the compiler inputs that this build left behind in the same directory. A signed project needs its key file (`AssemblyOriginatorKeyFile`) there as well, although nothing is signed:
   the key decides which internal members of other assemblies a clause can name. Without it `check` ends with `SEL4019`.
 
 ## First run

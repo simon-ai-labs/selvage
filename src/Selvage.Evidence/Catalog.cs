@@ -115,6 +115,9 @@ public static partial class CatalogLoader
     [GeneratedRegex(@"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\z")]
     private static partial Regex LeanNamePattern();
 
+    /// <summary>Whether a catalog may name a module, definition or theorem like this: ASCII letters, digits, '_' and dots. Lean itself takes more names.</summary>
+    public static bool IsLeanName(string name) => LeanNamePattern().IsMatch(name);
+
     public static CatalogLoadResult Load(string json)
     {
         Catalog? catalog;
@@ -130,6 +133,13 @@ public static partial class CatalogLoader
         if (catalog is null)
         {
             return new CatalogLoadResult(null, ["The catalog is empty."]);
+        }
+
+        // The reader refuses a null in place of a property, but not as an entry.
+        if (catalog.Profiles.ContainsValue(null!) || catalog.Rules.Contains(null!)
+            || catalog.Rules.Any(r => r.Profiles.Contains(null!) || r.Examples.Contains(null!) || r.Examples.Any(e => e.Args.Contains(null!))))
+        {
+            return new CatalogLoadResult(null, ["The catalog is not a valid document: a list or the profiles have null as an entry."]);
         }
 
         var errors = new List<string>();
@@ -225,7 +235,7 @@ public static partial class CatalogLoader
                     break;
                 case "named":
                     if (rule.Statement.Module is null || rule.Statement.Definition is null
-                        || !LeanNamePattern().IsMatch(rule.Statement.Module) || !LeanNamePattern().IsMatch(rule.Statement.Definition))
+                        || !IsLeanName(rule.Statement.Module) || !IsLeanName(rule.Statement.Definition))
                     {
                         errors.Add(at + "statement.module and statement.definition must be valid Lean names.");
                     }
@@ -245,7 +255,7 @@ public static partial class CatalogLoader
                     break;
             }
 
-            if (!LeanNamePattern().IsMatch(rule.Proof.Module) || !LeanNamePattern().IsMatch(rule.Proof.Theorem))
+            if (!IsLeanName(rule.Proof.Module) || !IsLeanName(rule.Proof.Theorem))
             {
                 errors.Add(at + "proof.module and proof.theorem must be valid Lean names.");
             }

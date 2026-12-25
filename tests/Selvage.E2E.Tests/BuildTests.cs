@@ -26,7 +26,7 @@ public sealed class BuildTests
         """;
 
     /// <summary>A project on the layout of the SDK package, with the command-line tool of this test run.</summary>
-    internal static Fixture Create(string source)
+    internal static Fixture Create(string source, string framework = "", string name = "Delivery")
     {
         var sdk = E2E.NewDirectory("sdk");
         E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "Selvage.Sdk", "Sdk"), Path.Combine(sdk, "Sdk"), _ => true);
@@ -34,11 +34,12 @@ public sealed class BuildTests
         E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "skills"), Path.Combine(sdk, "skills"), _ => true);
         Directory.CreateDirectory(Path.Combine(sdk, "contracts"));
         File.Copy(E2E.ContractsDll, Path.Combine(sdk, "contracts", "Selvage.Contracts.dll"));
-        var fixture = Fixture.Create("Delivery", source);
+        var fixture = Fixture.Create(name, source);
         File.WriteAllText(fixture.ProjectPath, $"""
             <Project>
               <Import Project="{sdk}/Sdk/Sdk.props" />
               <PropertyGroup>
+                {framework}
                 <SelvageCommand>dotnet exec --roll-forward LatestMajor "{Path.Combine(AppContext.BaseDirectory, "selvage.dll")}"</SelvageCommand>
                 <SelvageLock>{E2E.LockPath}</SelvageLock>
                 <SelvageProofs>{E2E.ProofRoot}</SelvageProofs>
@@ -238,14 +239,7 @@ public sealed class BuildTests
         var init = await Cli.RunAsync("init", "--proofs", proofs, "--name", "Delivery", "--lock", E2E.LockPath, "--library", earlier);
         Assert.AreEqual(0, init.ExitCode, init.ToString());
 
-        // The targets and the tool find the library of their own version next to themselves, as in the package.
-        var project = File.ReadAllText(fixture.ProjectPath);
-        var package = project.Split("<Import Project=\"")[1].Split("/Sdk/Sdk.props")[0];
-        E2E.CopyTree(AppContext.BaseDirectory, Path.Combine(package, "tools"), _ => true);
-        E2E.CopyTree(E2E.NewLibrary(), Path.Combine(package, "lean"), _ => true);
-        File.WriteAllText(fixture.ProjectPath, project
-            .Replace(Path.Combine(AppContext.BaseDirectory, "selvage.dll"), Path.Combine(package, "tools", "selvage.dll"), StringComparison.Ordinal)
-            .Replace($"<SelvageProofs>{E2E.ProofRoot}</SelvageProofs>", $"<SelvageProofs>{proofs}</SelvageProofs>", StringComparison.Ordinal));
+        var package = AsPackage(fixture, proofs);
 
         var build = await BuildAsync(fixture, "-c", "Release");
 
@@ -257,6 +251,61 @@ public sealed class BuildTests
         var again = await BuildAsync(fixture, "-c", "Release");
         Assert.AreEqual(0, again.ExitCode, again.StandardOutput);
         Assert.DoesNotContain("Building the Lean library", again.StandardOutput);
+    }
+
+    /// <summary>The targets and the tool find the library of their own version next to themselves, as in the package. Returns the directory of the package.</summary>
+    private static string AsPackage(Fixture fixture, string proofs)
+    {
+        var project = File.ReadAllText(fixture.ProjectPath);
+        var package = project.Split("<Import Project=\"")[1].Split("/Sdk/Sdk.props")[0];
+        E2E.CopyTree(AppContext.BaseDirectory, Path.Combine(package, "tools"), _ => true);
+        E2E.CopyTree(E2E.NewLibrary(), Path.Combine(package, "lean"), _ => true);
+        File.WriteAllText(fixture.ProjectPath, project
+            .Replace(Path.Combine(AppContext.BaseDirectory, "selvage.dll"), Path.Combine(package, "tools", "selvage.dll"), StringComparison.Ordinal)
+            .Replace($"<SelvageProofs>{E2E.ProofRoot}</SelvageProofs>", $"<SelvageProofs>{proofs}</SelvageProofs>", StringComparison.Ordinal));
+        return package;
+    }
+
+    /// <summary>The first Release build of a project creates its Lean package, whatever the project is called. A false rule stays refuted at its line.</summary>
+    [TestMethod]
+    [DataRow("my-app", true)]
+    [DataRow("my-app", false)]
+    [DataRow("1st app", true)]
+    [DataRow("Lean.Tools", true)]
+    public async Task ProjectIsVerifiedWhateverItIsCalled(string name, bool holds)
+    {
+        var fixture = Create($$"""
+            using Selvage;
+
+            public static class Hyphen
+            {
+                [Verify]
+                public static int Same(int x)
+                {
+                    Spec.Ensures((int r) => r == x);
+                    return {{(holds ? "x" : "0")}};
+                }
+            }
+            """, name: name);
+        var proofs = Path.Combine(fixture.Directory, "proofs");
+        AsPackage(fixture, proofs);
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+
+        var result = E2E.ReadResult(OutDir(fixture)).Results.Single();
+        Assert.AreEqual(name, result.Subject!.AssemblyName);
+        Assert.IsTrue(File.Exists(Path.Combine(proofs, "lakefile.toml")), "The build created the package.");
+        if (holds)
+        {
+            Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+            Assert.AreEqual(ResultStatus.Proven, result.Status, result.Reason);
+        }
+        else
+        {
+            Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+            Assert.AreEqual(ResultStatus.Refuted, result.Status, result.Reason);
+            StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}(9,9): error SEL2001: Method Same is refuted. Input (x = ");
+        }
     }
 
     /// <summary>A handwritten rule next to the one a source generator adds.</summary>
@@ -779,6 +828,22 @@ public sealed class BuildTests
         var debug = await BuildAsync(other, "-c", "Debug");
         Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
 
+        // The project or Directory.Build.props names one framework beside the list, and the build takes that one.
+        var ofSdk = Create(source);
+        File.WriteAllText(ofSdk.ProjectPath, File.ReadAllText(ofSdk.ProjectPath).Replace("<EnableDefaultCompileItems>", "<TargetFramework>net10.0</TargetFramework><EnableDefaultCompileItems>", StringComparison.Ordinal));
+        File.WriteAllText(Path.Combine(ofSdk.Directory, "Directory.Build.props"), "<Project><PropertyGroup><TargetFrameworks>net10.0;net11.0</TargetFrameworks></PropertyGroup></Project>");
+        foreach (var beside in new[] { ofSdk, CreateWithPackage(source, framework: "<TargetFramework>net10.0</TargetFramework><TargetFrameworks>net10.0;net11.0</TargetFrameworks>") })
+        {
+            var single = await BuildAsync(beside, "-c", "Release");
+            Assert.AreNotEqual(0, single.ExitCode);
+            StringAssert.Contains(single.StandardOutput, "error SEL4021");
+            var compiled = await DotnetAsync("msbuild", beside, "-t:Compile;CopyFilesToOutputDirectory", "-p:Configuration=Release");
+            Assert.AreEqual(0, compiled.ExitCode, compiled.StandardOutput);
+            var publish = await DotnetAsync("publish", beside, "-c", "Release", "--no-build");
+            Assert.AreNotEqual(0, publish.ExitCode);
+            StringAssert.Contains(publish.StandardOutput, "error SEL4024", "A DLL that lies there without a proof is not delivered either.");
+        }
+
         var refuted = await BuildAsync(both, "-c", "Release");
         StringAssert.Contains(refuted.StandardOutput, "error SEL2001", "One of the frameworks is net11.0 and is verified.");
         Assert.IsFalse(refuted.StandardOutput.Contains("SEL4021", StringComparison.Ordinal), refuted.StandardOutput);
@@ -787,6 +852,97 @@ public sealed class BuildTests
         Assert.AreNotEqual(0, switchedOff.ExitCode);
         StringAssert.Contains(switchedOff.StandardOutput, "error SEL4020");
     }
+
+    /// <summary>
+    /// Selvage.Sdk sets net11.0 before the project is read. A list of frameworks takes the place of that default, wherever it stands,
+    /// and also of a single one next to it or in Directory.Build.props.
+    /// </summary>
+    [TestMethod]
+    [DataRow("<TargetFrameworks>net10.0;net11.0</TargetFrameworks>", "")]
+    [DataRow("<TargetFramework>net11.0</TargetFramework><TargetFrameworks>net10.0;net11.0</TargetFrameworks>", "")]
+    [DataRow("", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    [DataRow("<TargetFrameworks>net10.0;net11.0</TargetFrameworks>", "<TargetFramework>net10.0</TargetFramework>")]
+    public async Task SdkBuildsAndPacksEveryFrameworkOfTheList(string project, string directory)
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "1L", StringComparison.Ordinal), project);
+        SetDirectoryProperties(fixture, directory);
+
+        var refuted = await BuildAsync(fixture, "-c", "Release");
+
+        Assert.AreNotEqual(0, refuted.ExitCode, refuted.StandardOutput);
+        StringAssert.Contains(refuted.StandardOutput, $"{fixture.SourcePath}(13,9): error SEL2001", "net11.0 is one of the frameworks and is verified.");
+        Assert.AreEqual("net10.0 net11.0", Built(fixture, "Release"));
+        Assert.IsFalse(File.Exists(Receipt(fixture)));
+
+        File.WriteAllText(fixture.SourcePath, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        var packed = E2E.NewDirectory("packed");
+        var pack = await DotnetAsync("pack", fixture, "-c", "Release", "-o", packed);
+
+        Assert.AreEqual(0, pack.ExitCode, pack.StandardOutput);
+        StringAssert.Contains(pack.StandardOutput, "are proven");
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(Directory.GetFiles(packed, "*.nupkg").Single()))
+        {
+            CollectionAssert.AreEquivalent(new[] { "lib/net10.0/Delivery.dll", "lib/net11.0/Delivery.dll" },
+                archive.Entries.Select(e => e.FullName).Where(n => n.EndsWith("/Delivery.dll", StringComparison.Ordinal)).ToList());
+        }
+
+        Assert.AreEqual(Hashing.Sha256File(fixture.AssemblyPath), PackedSha256(packed));
+        StringAssert.EndsWith(File.ReadAllText(Receipt(fixture)).TrimEnd(), PackedSha256(packed));
+    }
+
+    [TestMethod]
+    [DataRow("<TargetFrameworks>net10.0</TargetFrameworks>", "")]
+    [DataRow("<TargetFramework>net10.0</TargetFramework>", "")]
+    [DataRow("<TargetFramework>net10.0</TargetFramework>", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    public async Task SdkRefusesAReleaseBuildOfAnotherFrameworkAlone(string project, string directory)
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), project);
+        SetDirectoryProperties(fixture, directory);
+
+        var release = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreNotEqual(0, release.ExitCode, release.StandardOutput);
+        StringAssert.Contains(release.StandardOutput, "error SEL4021: Selvage: this project builds net10.0");
+        Assert.AreEqual("", Built(fixture, "Release"));
+
+        var debug = await BuildAsync(fixture, "-c", "Debug");
+        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+        Assert.AreEqual("net10.0", Built(fixture, "Debug"));
+    }
+
+    /// <summary>
+    /// net11.0 is the default as long as no list is named, also below a Directory.Build.props with another single framework.
+    /// A project that names net11.0 leaves the list it inherits, as with Microsoft.NET.Sdk, and can be published without a framework on the command line.
+    /// </summary>
+    [TestMethod]
+    [DataRow("", "")]
+    [DataRow("", "<TargetFramework>net10.0</TargetFramework>")]
+    [DataRow("<TargetFramework>net11.0</TargetFramework>", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    [DataRow("<TargetFrameworks></TargetFrameworks>", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    public async Task SdkBuildsAndPublishesNet11Alone(string project, string directory)
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), project);
+        SetDirectoryProperties(fixture, directory);
+
+        var publish = await DotnetAsync("publish", fixture, "-c", "Release");
+
+        Assert.AreEqual(0, publish.ExitCode, publish.StandardOutput);
+        StringAssert.Contains(publish.StandardOutput, "are proven");
+        Assert.AreEqual("net11.0", Built(fixture, "Release"));
+        Assert.AreEqual(Hashing.Sha256File(fixture.AssemblyPath), Hashing.Sha256File(Path.Combine(fixture.Directory, "bin", "Release", "net11.0", "publish", "Delivery.dll")));
+    }
+
+    /// <summary>What every project below the directory gets before its own file is read.</summary>
+    private static void SetDirectoryProperties(Fixture fixture, string properties)
+    {
+        if (properties.Length > 0)
+        {
+            File.WriteAllText(Path.Combine(fixture.Directory, "Directory.Build.props"), $"<Project><PropertyGroup>{properties}</PropertyGroup></Project>");
+        }
+    }
+
+    /// <summary>The frameworks for which the DLL lies in the output directory.</summary>
+    private static string Built(Fixture fixture, string configuration)
+        => string.Join(' ', new[] { "net10.0", "net11.0" }.Where(f => File.Exists(Path.Combine(fixture.Directory, "bin", configuration, f, "Delivery.dll"))));
 
     /// <summary>One rule about numbers and one about an object, for which the child process is called in different ways.</summary>
     private static string TwoSearches(string number, string held) => $$"""
@@ -901,12 +1057,13 @@ public sealed class BuildTests
 
     [TestMethod]
     [DataRow("Selvage.Sdk", "")]
+    [DataRow("Selvage.Sdk", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
     [DataRow("Selvage.Build", "<TargetFramework>net11.0</TargetFramework>")]
     [DataRow("Selvage.Build", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
     public async Task DeliveryWithoutABuildNeedsTheProofOfItsBytes(string package, string framework)
     {
         var refuted = Conditional.Replace("RESULT", "1L", StringComparison.Ordinal);
-        var fixture = package == "Selvage.Sdk" ? Create(refuted) : CreateWithPackage(refuted, framework: framework);
+        var fixture = package == "Selvage.Sdk" ? Create(refuted, framework) : CreateWithPackage(refuted, framework: framework);
 
         var broken = await BuildAsync(fixture, "-c", "Release");
         StringAssert.Contains(broken.StandardOutput, "error SEL2001");
@@ -933,6 +1090,13 @@ public sealed class BuildTests
         Assert.AreEqual(0, proven.ExitCode, proven.StandardOutput);
         var receipt = File.ReadAllText(Receipt(fixture));
         await Delivered("Release", "--no-build");
+
+        // A check that confirms the evidence of the build changes nothing about what may be delivered.
+        async Task<CliResult> Check() => await fixture.RunAsync("check", OutDir(fixture), "--assembly", "Delivery=" + fixture.AssemblyPath);
+        var confirmed = await Check();
+        Assert.AreEqual(0, confirmed.ExitCode, confirmed.ToString());
+        Assert.AreEqual(receipt, File.ReadAllText(Receipt(fixture)));
+        await Delivered("Release", "--no-build");
         File.WriteAllText(fixture.SourcePath, refuted);
         await Delivered("Debug");
         Assert.AreNotEqual(Hashing.Sha256File(fixture.AssemblyPath), PackedSha256(packed));
@@ -942,8 +1106,197 @@ public sealed class BuildTests
         StringAssert.EndsWith(receipt.TrimEnd(), Hashing.Sha256File(Path.Combine(published, "Delivery.dll")));
         StringAssert.EndsWith(receipt.TrimEnd(), PackedSha256(packed));
 
-        File.Delete(Receipt(fixture));
+        // Refused, because the source is no longer the one of the DLL. The bytes are the same, and yet they are not delivered any more.
+        var refused = await Check();
+        Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+        StringAssert.Contains(refused.Out, Codes.SourceMismatch);
+        Assert.IsFalse(File.Exists(Receipt(fixture)));
         await DeliveryRefusedAsync(fixture);
+
+        // A check proves nothing, so one that says yes later does not bring the receipt back.
+        File.WriteAllText(fixture.SourcePath, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        var again = await Check();
+        Assert.AreEqual(0, again.ExitCode, again.ToString());
+        Assert.IsFalse(File.Exists(Receipt(fixture)));
+        await DeliveryRefusedAsync(fixture);
+    }
+
+    /// <summary>Built once for each of two runtime identifiers. Without an apphost nothing of them has to be downloaded.</summary>
+    private const string TwoIdentifiers = "<TargetFramework>net11.0</TargetFramework><RuntimeIdentifiers>linux-x64;linux-musl-x64</RuntimeIdentifiers><UseAppHost>false</UseAppHost>";
+
+    /// <summary>The receipt of a build whose evidence is below this directory of <see cref="OutDir"/>.</summary>
+    private static string ReceiptBelow(Fixture fixture, string directory) => Path.Combine(E2E.ProfileDirectory(Path.Combine(OutDir(fixture), directory)), "verified.txt");
+
+    /// <summary>The evidence is as far apart as the DLLs: a build neither deletes the receipt of another one nor takes its place.</summary>
+    [TestMethod]
+    [DataRow("-p:RuntimeIdentifier=linux-x64", "linux-x64", "-p:RuntimeIdentifier=linux-musl-x64", "linux-musl-x64", "", DisplayName = "two runtime identifiers")]
+    [DataRow("-p:Platform=AnyCPU", "", "-p:RuntimeIdentifier=linux-x64", "linux-x64", "", DisplayName = "without and with an identifier")]
+    [DataRow("-p:Platform=x64", "x64", "-p:Platform=AnyCPU", "", "", DisplayName = "two platforms")]
+    [DataRow("-p:Platform=x64", "x64", "-p:Platform=AnyCPU", "", "<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>", DisplayName = "two platforms without the framework in the path")]
+    public async Task EveryVariantDeliversTheDllOfItsOwnProof(string first, string firstBelow, string second, string secondBelow, string layout)
+    {
+        var source = Conditional.Replace("RESULT", "0L", StringComparison.Ordinal);
+        var fixture = CreateWithPackage(source, framework: TwoIdentifiers + layout);
+        async Task Delivered(string variant, string below)
+        {
+            var receipt = File.ReadAllText(ReceiptBelow(fixture, below)).TrimEnd();
+            foreach (var command in new[] { "publish", "pack" })
+            {
+                var output = E2E.NewDirectory("delivered");
+                var delivery = await DotnetAsync(command, fixture, "-c", "Release", "--no-build", "-o", output, variant);
+                Assert.AreEqual(0, delivery.ExitCode, command + delivery.StandardOutput);
+                StringAssert.EndsWith(receipt, command == "publish" ? Hashing.Sha256File(Path.Combine(output, "Delivery.dll")) : PackedSha256(output));
+            }
+        }
+
+        foreach (var variant in new[] { first, second })
+        {
+            var build = await BuildAsync(fixture, "-c", "Release", variant);
+            Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        }
+
+        await Delivered(first, firstBelow);
+        await Delivered(second, secondBelow);
+
+        // A wrong method: the second build is refuted, and what the first one proved stays what it was.
+        fixture.WriteSource(Conditional.Replace("RESULT", "1L", StringComparison.Ordinal));
+        var refuted = await BuildAsync(fixture, "-c", "Release", second);
+        Assert.AreNotEqual(0, refuted.ExitCode, refuted.StandardOutput);
+        StringAssert.Contains(refuted.StandardOutput, $"{fixture.SourcePath}(11,");
+        StringAssert.Contains(refuted.StandardOutput, "error SEL2001");
+        Assert.IsFalse(File.Exists(ReceiptBelow(fixture, secondBelow)));
+        await DeliveryRefusedAsync(fixture, second);
+        await Delivered(first, firstBelow);
+    }
+
+    /// <summary>An earlier version left the evidence of every build in <c>obj/selvage</c>. A build with an identifier does not read it there.</summary>
+    [TestMethod]
+    public async Task ReceiptInTheDirectoryOfAnEarlierVersionIsNotTaken()
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), framework: TwoIdentifiers);
+        const string identifier = "-p:RuntimeIdentifier=linux-x64";
+        var build = await BuildAsync(fixture, "-c", "Release", identifier);
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(OutDir(fixture))), "Nothing of this build is in the directory of a build without an identifier.");
+
+        Directory.CreateDirectory(E2E.ProfileDirectory(OutDir(fixture)));
+        File.Move(ReceiptBelow(fixture, "linux-x64"), Receipt(fixture));
+
+        await DeliveryRefusedAsync(fixture, identifier);
+        Assert.IsTrue(File.Exists(Receipt(fixture)));
+    }
+
+    [TestMethod]
+    public async Task DirectoryNamedByTheProjectIsTakenAsItIsAlsoWithAnIdentifier()
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), framework: TwoIdentifiers + "<SelvageOutput>$(MSBuildProjectDirectory)/evidence</SelvageOutput>");
+        const string identifier = "-p:RuntimeIdentifier=linux-x64";
+        var evidence = Path.Combine(fixture.Directory, "evidence");
+
+        var build = await BuildAsync(fixture, "-c", "Release", identifier);
+
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(evidence).Results.Single().Status);
+        Assert.IsFalse(Directory.Exists(OutDir(fixture)));
+        var published = E2E.NewDirectory("published");
+        var delivery = await DotnetAsync("publish", fixture, "-c", "Release", "--no-build", "-o", published, identifier);
+        Assert.AreEqual(0, delivery.ExitCode, delivery.StandardOutput);
+        StringAssert.EndsWith(File.ReadAllText(Path.Combine(E2E.ProfileDirectory(evidence), "verified.txt")).TrimEnd(), Hashing.Sha256File(Path.Combine(published, "Delivery.dll")));
+    }
+
+    /// <summary>The evidence is in a directory of its own exactly where the DLL is, for the build and for a delivery without one.</summary>
+    [TestMethod]
+    [DataRow("obj/selvage")]
+    [DataRow("obj/selvage", "-p:Platform=AnyCPU")]
+    [DataRow("obj/selvage/linux-x64", "-p:RuntimeIdentifier=linux-x64")]
+    [DataRow("obj/selvage/linux-x64", "-p:RuntimeIdentifier=linux-x64", "-p:OutputPath=elsewhere/")]
+    [DataRow("obj/selvage", "-p:RuntimeIdentifier=linux-x64", "-p:AppendRuntimeIdentifierToOutputPath=false")]
+    [DataRow("obj/selvage/x64", "-p:Platform=x64")]
+    [DataRow("obj/selvage/x64/linux-x64", "-p:Platform=x64", "-p:RuntimeIdentifier=linux-x64")]
+    [DataRow("obj/selvage", "-p:Platform=x64", "-p:AppendPlatformToOutputPath=false")]
+    [DataRow("obj/selvage", "-p:AppendTargetFrameworkToOutputPath=false")]
+    [DataRow("obj/selvage/x64", "-p:Platform=x64", "-p:AppendTargetFrameworkToOutputPath=false")]
+    [DataRow("obj/selvage/linux-x64", "-p:RuntimeIdentifier=linux-x64", "-p:AppendTargetFrameworkToOutputPath=false")]
+    [DataRow("obj/selvage/x64/linux-x64", "-p:Platform=x64", "-p:RuntimeIdentifier=linux-x64", "-p:AppendTargetFrameworkToOutputPath=false")]
+    [DataRow("obj/selvage", "-p:Platform=x64", "-p:AppendPlatformToOutputPath=false", "-p:AppendTargetFrameworkToOutputPath=false")]
+    [DataRow("obj/selvage", "-p:UseArtifactsOutput=true", "-p:Platform=x64")]
+    [DataRow("obj/selvage/linux-x64", "-p:UseArtifactsOutput=true", "-p:RuntimeIdentifier=linux-x64")]
+    [DataRow("obj/selvage/linux-x64", "-p:UseArtifactsOutput=true", "-p:RuntimeIdentifier=linux-x64", "-p:AppendRuntimeIdentifierToOutputPath=false")]
+    [DataRow("obj/selvage", "-p:UseArtifactsOutput=true", "-p:OutputType=Exe", "-p:PublishSingleFile=true", "-p:_IsPublishing=true", DisplayName = "an identifier that is inferred for publishing only")]
+    [DataRow("own", "-p:SelvageOutput=own", "-p:RuntimeIdentifier=linux-x64", "-p:Platform=x64", DisplayName = "a directory the project names")]
+    public async Task EvidenceIsKeptApartWhereTheDllIs(string expected, params string[] properties)
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+
+        var asked = await BuildAsync(fixture, ["-c", "Release", "--no-restore", "-t:_SelvageReceiptPath", "-getProperty:_SelvageReceiptFile", .. properties]);
+
+        Assert.AreEqual(0, asked.ExitCode, asked.StandardOutput);
+        Assert.AreEqual($"{expected}/{E2E.Profile}/verified.txt", Path.GetRelativePath(fixture.Directory, Path.Combine(fixture.Directory, asked.StandardOutput.Trim())).Replace('\\', '/'));
+    }
+
+    /// <summary>The SDK builds the identifiers of a tool side by side. The names of the packages and of the files in them are its own.</summary>
+    [TestMethod]
+    public async Task ToolForTwoIdentifiersIsPackedWithTheProvenDlls()
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), framework: TwoIdentifiers + "<OutputType>Exe</OutputType><PackAsTool>true</PackAsTool>");
+        File.WriteAllText(Path.Combine(fixture.Directory, "Program.cs"), "Console.WriteLine(Delivery.Value(1L));");
+
+        foreach (var options in new[] { ["-m:2"], new[] { "--no-build" } })
+        {
+            var output = E2E.NewDirectory("tool");
+            var pack = await DotnetAsync("pack", fixture, ["-c", "Release", "-o", output, .. options]);
+            Assert.AreEqual(0, pack.ExitCode, pack.StandardOutput);
+            var digests = new HashSet<string>();
+            foreach (var identifier in new[] { "linux-x64", "linux-musl-x64" })
+            {
+                using var archive = System.IO.Compression.ZipFile.OpenRead(Directory.GetFiles(output, $"Delivery.{identifier}.*.nupkg").Single());
+                using var entry = archive.GetEntry($"tools/net11.0/{identifier}/Delivery.dll")!.Open();
+                var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(entry));
+                StringAssert.EndsWith(File.ReadAllText(ReceiptBelow(fixture, identifier)).TrimEnd(), digest);
+                digests.Add(digest);
+            }
+
+            Assert.HasCount(2, digests, "Each identifier has its own DLL.");
+        }
+    }
+
+    [TestMethod]
+    public async Task ApplicationForTwoIdentifiersDeliversTheProvenDllOfEach()
+    {
+        var library = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), framework: TwoIdentifiers);
+        var application = Fixture.Create("Application", "System.Console.WriteLine(Delivery.Value(1L));");
+        File.WriteAllText(application.ProjectPath, $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>{TwoIdentifiers}<OutputType>Exe</OutputType></PropertyGroup>
+              <ItemGroup><ProjectReference Include="{library.ProjectPath}" /></ItemGroup>
+            </Project>
+            """);
+        string[] identifiers = ["linux-x64", "linux-musl-x64"];
+        foreach (var identifier in identifiers)
+        {
+            var build = await BuildAsync(application, "-c", "Release", "-r", identifier);
+            Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        }
+
+        async Task Delivered(string identifier)
+        {
+            var published = E2E.NewDirectory("published");
+            var delivery = await DotnetAsync("publish", application, "-c", "Release", "--no-build", "-r", identifier, "-o", published);
+            Assert.AreEqual(0, delivery.ExitCode, delivery.StandardOutput);
+            StringAssert.EndsWith(File.ReadAllText(ReceiptBelow(library, identifier)).TrimEnd(), Hashing.Sha256File(Path.Combine(published, "Delivery.dll")));
+        }
+
+        await Delivered(identifiers[0]);
+        await Delivered(identifiers[1]);
+
+        library.WriteSource(Conditional.Replace("RESULT", "1L", StringComparison.Ordinal));
+        StringAssert.Contains((await BuildAsync(application, "-c", "Release", "-r", identifiers[1])).StandardOutput, "error SEL2001");
+        var refused = E2E.NewDirectory("refused");
+        var publish = await DotnetAsync("publish", application, "-c", "Release", "--no-build", "-r", identifiers[1], "-o", refused);
+        Assert.AreNotEqual(0, publish.ExitCode, publish.StandardOutput);
+        StringAssert.Contains(publish.StandardOutput, "error SEL4024");
+        Assert.IsFalse(File.Exists(Path.Combine(refused, "Delivery.dll")), "The refuted DLL is not delivered.");
+        await Delivered(identifiers[0]);
     }
 
     [TestMethod]
@@ -1081,11 +1434,14 @@ public sealed class BuildTests
     }
 
     [TestMethod]
-    [DataRow("<TargetFramework>net11.0</TargetFramework>")]
-    [DataRow("<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
-    public async Task PackageOnBuildIsMadeAfterTheProof(string framework)
+    [DataRow("Selvage.Build", "<TargetFramework>net11.0</TargetFramework>")]
+    [DataRow("Selvage.Build", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    [DataRow("Selvage.Sdk", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    public async Task PackageOnBuildIsMadeAfterTheProof(string package, string framework)
     {
-        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "1L", StringComparison.Ordinal), framework: framework + "<GeneratePackageOnBuild>true</GeneratePackageOnBuild>");
+        var source = Conditional.Replace("RESULT", "1L", StringComparison.Ordinal);
+        framework += "<GeneratePackageOnBuild>true</GeneratePackageOnBuild>";
+        var fixture = package == "Selvage.Sdk" ? Create(source, framework) : CreateWithPackage(source, framework: framework);
         var output = Path.Combine(fixture.Directory, "bin", "Release");
 
         var refuted = await BuildAsync(fixture, "-c", "Release");
@@ -1122,6 +1478,56 @@ public sealed class BuildTests
 
         var current = await BuildAsync(fixture, "-c", "Debug");
         Assert.AreEqual(0, current.ExitCode, current.StandardOutput);
+    }
+
+    /// <summary>
+    /// The machine of the refused build has no Lean and the project no Lean package, as before the first Release build. The archive that is named does
+    /// not exist, so an attempt to install Lean would say so.
+    /// </summary>
+    [TestMethod]
+    public async Task SdkOfAnotherFeatureBandIsRefusedBeforeLeanIsFetchedAndAnythingIsProven()
+    {
+        var pinned = E2E.ReadJson(E2E.LockPath)["verifierSdk"]!;
+        var version = Version.Parse(pinned["version"]!.GetValue<string>());
+        string Sdk(int patch) => $"{version.Major}.{version.Minor}.{(version.Build / 100 * 100) + patch}";
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        var empty = E2E.NewDirectory("home");
+        var proofs = Path.Combine(empty, "proofs");
+        var saved = new[] { "SELVAGE_HOME", "ELAN_HOME" }.ToDictionary(n => n, Environment.GetEnvironmentVariable);
+        ProcessResult refused;
+        try
+        {
+            foreach (var name in saved.Keys)
+            {
+                Environment.SetEnvironmentVariable(name, empty);
+            }
+
+            refused = await BuildAsync(fixture, "-c", "Release", "-p:NETCoreSdkVersion=" + Sdk(100), "-p:SelvageProofs=" + proofs, "-p:SelvageLeanArchive=" + Path.Combine(empty, "absent.zip"));
+        }
+        finally
+        {
+            foreach (var (name, value) in saved)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+        }
+
+        Assert.AreNotEqual(0, refused.ExitCode);
+        // MSBuild repeats every error in its summary.
+        var error = refused.StandardOutput.Split('\n').Select(l => l.Trim()).Where(l => l.Contains("error SEL4009", StringComparison.Ordinal)).Distinct().Single();
+        StringAssert.Contains(error, $"error SEL4009: This build runs with the .NET SDK {Sdk(100)}; the toolchain lock admits {version} (rollForward {pinned["rollForward"]}).");
+        StringAssert.Contains(error, $$"""global.json: { "sdk": { "version": "{{version}}", "rollForward": "{{pinned["rollForward"]}}" } }""");
+        StringAssert.Contains(refused.StandardOutput, "error SEL4000: Selvage: verification could not be run; the error before this one names the reason.");
+        Assert.DoesNotContain("SEL4001", refused.StandardOutput);
+        Assert.IsEmpty(Directory.GetFileSystemEntries(empty), "Neither Lean nor a Lean package was put there.");
+        Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(OutDir(fixture))), "The verification did not start.");
+
+        var debug = await BuildAsync(fixture, "-c", "Debug", "-p:NETCoreSdkVersion=" + Sdk(100));
+        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+
+        var admitted = await BuildAsync(fixture, "-c", "Release", "-p:NETCoreSdkVersion=" + Sdk(99));
+        Assert.AreEqual(0, admitted.ExitCode, admitted.StandardOutput);
+        Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(OutDir(fixture)).Results.Single().Status);
     }
 
     [TestMethod]

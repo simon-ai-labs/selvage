@@ -69,13 +69,16 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   References, fields, arrays, lists, calls, `new`, virtual calls and delegates are new. `ProgramModelTests` compiles generated and handwritten
   C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results and the kind of every exception;
   `Program/Examples.lean` holds self-tests and refused programs. The IL tests of ILVerify (513 methods in 40 files of
-  `dotnet/runtime`, imported by `eng/conformance/ilverify.py`, which adds the version and the key of .NET to their references) go through the extractor: of the 310 called invalid, 280 are refused, and
-  `IlVerificationTests` gives a reason for each of the other 30. ILVerify asks for type safety, which is more than the runtime asks. Lean refuses what the C# path check calls an invalid path,
+  `dotnet/runtime`, imported by `eng/conformance/ilverify.py`, which adds the version and the key of .NET to their references) go through the extractor: of the 310 called invalid, 290 are refused, and
+  `IlVerificationTests` gives a reason for each of the other 20. ILVerify asks for type safety, which is more than the runtime asks. Lean refuses what the C# path check calls an invalid path,
   and an accepted method without a loop that the runtime can load ends in the model as on the runtime, or gets stuck. There are no laws for this model as there are for
   the CIL model, and these runs are samples, not a proof.
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
   A type of .NET is recognised by the name, the version and the key of the assembly the DLL refers to (A13).
+  The metadata keeps the namespace, the name and the type around a nested one apart, and the runtime looks for exactly these, but the extractor compares one text, such as `N.T/C`. So it refuses an assembly in which that text could stand for two types,
+  or in which a name of a type, method, field or referenced assembly holds U+FFFD, as every byte reads that is no UTF-8 (`ProgramNames.cs`), and the text by which a rule finds its method marks a type that no contract can name ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)). For an attribute it is the other way round: there the runtime joins the two itself, and so does the extractor.
+  Up to and including 1.1.0 neither held, and false rules were proven about DLLs changed after the compilation, which no compiler writes.
   The tables have no place for something in the metadata that the extractor does not ask for, so an omission leaves no trace in the proof file. For the flags of a type, a field and a method the extractor therefore
   has a list of those it knows (`MetadataFlags`, [ADR-16](adr/ADR-16-self-verification.md)): a row with any other bit, or with a value without a meaning, ends in `SEL1101`. That holds for the types the program uses or only names, for the types loaded with them
   (base classes, interfaces, the types around them, those of values in their fields, constraints, and the results that the runtime compares for an override with another result type), and for all fields and methods of these, because the runtime reads them all when it loads a type. Members that nobody uses have lists of their own. Other types of the DLL do not count. For everything else in the metadata there is no such list:
@@ -90,11 +93,13 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   as many bytes as the type has. The extractor compares the type of `initobj` with that of the variable, and `ProgramPaths.cs` those of every other use. The type of a delegate is not in the tables that Lean gets either, and `SequenceEqual`
   calls a delegate as well: a call is refused if the program makes a delegate that takes another `Nullable<T>` or struct there, unless `ProgramPaths.cs` can follow the types of all delegates
   ([ADR-20](adr/ADR-20-nullable-values.md), [ADR-23](adr/ADR-23-structs.md)). Up to and including 1.1.0 nothing did, and false rules about code that no C# compiler writes were proven.
-  The tables do not say either what an array, a list or a comparer is one of: for Lean `Row[]` and `Cell[]` are arrays of objects, and `IEnumerable<Row>` is an object. `Enumerable.SequenceEqual<T>` depends on exactly that: for a comparer or a `List` of
-  another class the runtime does not find the interface and throws `EntryPointNotFoundException`, and arrays of another class .NET 11.0.1 hands to the comparer, whose method then runs on objects it was not compiled for. In a program that calls it, `ProgramPaths.cs` follows the exact types of arrays, lists, their interfaces, comparers and delegates through local variables, parameters, results, fields, entries of arrays, the object a delegate is made on and what the initializers of static fields store, and
-  `ProgramTypes.cs` says which converts to which without a cast. Where one is known to be used as another, or one whose type is not known comes to `SequenceEqual`, a comparer or the call of a delegate, the rule ends in `SEL1101` ([ADR-14](adr/ADR-14-lists-comparers-any-order.md)). Both are trusted in that. The published 1.0.1 and 1.1.0 have no such check and prove a false rule about code that no C# compiler writes.
+  The tables do not say either which class the DLL names where a value goes: for Lean every object is a reference, `Row[]` and `Cell[]` are arrays of objects, and `IEnumerable<Row>` is an object. The model asks the object for its class, but the optimizing compiler of the runtime believes the DLL: for an object of another class it calls the methods of the
+  class it was told, answers `is` without a look at the object and reads fields the object does not have ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)). `Enumerable.SequenceEqual<T>` depends on the types of the entries: for a comparer or a `List` of
+  another class the runtime does not find the interface and throws `EntryPointNotFoundException`, and arrays of another class .NET 11.0.1 hands to the comparer, whose method then runs on objects it was not compiled for. So `ProgramPaths.cs` follows the exact types of all objects through local variables, parameters, results, fields, entries of arrays, `catch`, the object a method is called on or a delegate is made on, what a delegate gets and gives back, and what the initializers of static fields store, and
+  `ProgramTypes.cs` says which converts to which without a cast. Where one is known to be used as another, or one whose type is not known comes to where it matters, the rule ends in `SEL1101` ([ADR-14](adr/ADR-14-lists-comparers-any-order.md), decision 8). Both files are trusted in that, and so is what the core library of the .NET the tool runs on says about the base types of its own types. The published 1.0.1 and 1.1.0 have no such check and prove a false rule about code that no C# compiler writes.
   For a member of .NET the tables say what it takes and returns, but not that .NET has it. The runtime looks for it by its whole signature and throws a `MissingMethodException` where there is none, so the extractor compares the signature of every described member with the one .NET has ([ADR-14](adr/ADR-14-lists-comparers-any-order.md), decision 9). The published 1.1.0 does not and proves a false rule about such code, which no C# compiler writes.
-  It does not for a member that is known by its types alone, in front of a `throw`: that .NET or the library has it is part of assumption A28.
+  The same holds for a member that is known by its types alone, in front of a `throw`, and for every type of another assembly that a method names. The extractor (`ReferencedAssemblies.cs`, trusted in that) looks for them in the files of the .NET the tool runs on and in the libraries next to the DLL, and refuses what is not there or is no longer what the DLL takes it for, a class that is a struct now for example, and a library that does not load (`SEL1101`, decision 10). The published 1.0.1 and 1.1.0 do not:
+  they prove a false rule for a changed DLL, and also if a later version of a library, put next to the DLL, no longer has the method. What is left is assumption A28: a process that runs with other files than those, and changes inside the types of a library, which can also keep a type of the assembly from loading, for example one that implements an interface with one more method.
 - **Structural comparison depends on field discovery.** For [`Spec.SameValues`](structural-comparison.md),
   the binder enumerates stored fields using Roslyn. The contract digest includes each structural type
   and its complete projected layout. Before generating or reusing a proof, the CLI independently
@@ -126,7 +131,8 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **The download of Lean.** `selvage setup` unpacks only an archive with the SHA-256 in
   `toolchain.lock.json`. The digests are those GitHub states for the release files of Lean. What is unpacked
   under `~/.selvage/lean`, or installed there by elan, is not hashed again; only its version is compared.
-  Whoever can write there can replace the prover.
+  Whoever can write there can replace the prover. The images of `eng/docker` take the same archive and compare the same digest while they are built
+  (`eng/docker/install-lean.sh`); in a finished image only root can write to Lean. Their .NET SDK has an exact version and their base image a tag, both without a digest in this repository.
 - **Compiled library.** Lean loads the library from `proofs/.lake`, as Lake built it there or in `~/.selvage/library`, from where it is copied
   after a comparison of digests that lie next to it ([ADR-17](adr/ADR-17-shared-library.md)). Whoever can
   write there can change what the names mean without changing the hashed sources. For a release,
@@ -148,11 +154,12 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   another one that references it is published. Not covered: `dotnet run --no-build`; copying the file from `bin` or `obj`;
   another project that is built or packed with `--no-build` and brings the DLL along; a package made from a `.nuspec` file or from a copy of the DLL under another path; and the other
   frameworks of a project that also builds `net11.0`, which are never verified. ReadyToRun, trimming, single-file
-  and native publishing change or wrap the DLL after the check: what was compared is their input. There is one
-  receipt per project and profile, so after builds for several runtime identifiers only the last one can be
-  delivered without a build. `selvage check --delivered` with the published file refuses a ReadyToRun DLL (SEL4025).
+  and native publishing change or wrap the DLL after the check: what was compared is their input. Each
+  platform and runtime identifier for which the SDK makes a directory of its own below `obj` has its own receipt, so a build for one leaves the others deliverable.
+  Builds that write their evidence to the same place do not: `SelvageOutput` with one value for all of them, an `IntermediateOutputPath` that the
+  project sets in another form than the SDK, or two projects in one directory. Of those only the last one can be delivered without a build, and two at the same time can make each other fail. `selvage check --delivered` with the published file refuses a ReadyToRun DLL (SEL4025).
 - **The receipt of the build is not signed.** `verified.txt` protects against a run that checked nothing
-  and against old results, not against someone who writes the file.
+  and against old results, not against someone who writes the file. `selvage check` keeps it only if it says exactly what follows from the evidence it confirms, but publishing and packing do not run a check.
 - **The recorded SDK is that of the compiler inputs.** In a build it is the SDK that compiled the DLL. For a
   DLL handed over with `--assembly` or `--delivered` it is the SDK its project was read with. The DLL itself
   does not say which SDK built it; its portable PDB does, and where that is present a difference in the compiler, its options or the

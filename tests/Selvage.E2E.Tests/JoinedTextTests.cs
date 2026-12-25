@@ -243,7 +243,7 @@ public sealed class JoinedTextTests
         ]);
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-        foreach (var (name, reason) in new[] { ("Character", "the address of a variable"), ("Number", hole), ("Aligned", hole), ("Separated", "The opcode 0x51"),
+        foreach (var (name, reason) in new[] { ("Character", "uses System.ReadOnlySpan`1::.ctor, but its type is a struct in .NET"), ("Number", hole), ("Aligned", hole), ("Separated", "The opcode 0x51"),
             ("Format", hole), ("Letter", hole), ("Span", hole), ("Whole", "The opcode 0xFE16"), ("Copied", "the instruction finds other values than it needs") })
         {
             Assert.AreEqual(ResultStatus.Unsupported, results[name].Status, name);

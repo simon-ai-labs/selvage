@@ -464,10 +464,9 @@ public sealed class ProgramModelTests
         await AgreeAsync(lean.ToString(), expected);
         Assert.Contains(l => l.EndsWith(": invalid", StringComparison.Ordinal), expected);
         Assert.Contains(l => l.EndsWith(": void", StringComparison.Ordinal), expected);
-        // The first one names Func`2 with one type argument; the others need a type with an instance method called .cctor.
+        // They need a type with an instance method called .cctor.
         string[] unloadable =
         [
-            "DelegateTests/AssignIntFuncToByteFunc_Invalid_StackUnexpected",
             "FieldTests/special.StoreExternalInitField.set_MyProperty_Valid",
             "FieldTests/Stfld.InitonlyFieldOutsideCtor_Invalid_InitOnly",
             "FieldTests/special.StoreInitonlyField..ctor_Valid",

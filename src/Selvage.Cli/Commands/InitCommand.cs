@@ -6,9 +6,9 @@ public static class InitCommand
     public static async Task<int> RunAsync(Arguments a)
     {
         var lockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory);
-        var proofs = Path.GetFullPath(a.Required(OptionNames.Proofs));
-        var name = a.Required(OptionNames.Name);
-        var library = a.Single(OptionNames.Library) ?? ProofWorkspace.DefaultLibrary;
+        var proofs = Path.GetFullPath(a.RequiredPath(OptionNames.Proofs));
+        var name = a.Single(OptionNames.Name) ?? "";
+        var library = a.SinglePath(OptionNames.Library) ?? ProofWorkspace.DefaultLibrary;
         a.RejectUnused();
 
         var read = await ToolchainLockFile.ReadAsync(lockPath).ConfigureAwait(false);

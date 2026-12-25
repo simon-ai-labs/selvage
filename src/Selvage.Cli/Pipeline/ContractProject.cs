@@ -149,6 +149,12 @@ public sealed record CompilationInputs
             return (null, $"{origin} have the unknown entry '{unknown[0]}'. They come from another version of Selvage; build the project anew.");
         }
 
+        // No path and no argument has one, and the runtime takes no such path.
+        if (pairs.FirstOrDefault(p => p[1].Contains('\0')) is { } cut)
+        {
+            return (null, $"{origin} have a null character in '{cut[0]}'.");
+        }
+
         var values = pairs.ToLookup(p => p[0], p => p[1], StringComparer.Ordinal);
         if (Single.FirstOrDefault(k => values[k].Count() != 1) is { } key)
         {
@@ -522,18 +528,21 @@ public static class ContractProject
             return (null, "The contract project cannot be built: " + Tail(run.StandardOutput + run.StandardError));
         }
 
+        List<string> lines;
         try
         {
-            var start = run.StandardOutput.IndexOf('{');
-            using var document = JsonDocument.Parse(run.StandardOutput[start..]);
-            var lines = document.RootElement.GetProperty("Items").GetProperty("_SelvageInput").EnumerateArray().Select(i => i.GetProperty("Identity").GetString()!).ToList();
-            var (inputs, problem) = CompilationInputs.From(lines, $"The compiler inputs of '{projectPath}'");
-            return (inputs, inputs is null ? $"{Codes.CatalogInvalid}: {problem}" : null);
+            // Without a brace the text is no JSON either.
+            using var document = JsonDocument.Parse(run.StandardOutput[Math.Max(run.StandardOutput.IndexOf('{'), 0)..]);
+            lines = document.RootElement.GetProperty("Items").GetProperty("_SelvageInput").EnumerateArray().Select(i => i.GetProperty("Identity").GetString()!).ToList();
         }
-        catch (Exception e) when (e is JsonException or KeyNotFoundException or ArgumentOutOfRangeException or InvalidOperationException)
+        catch (Exception e) when (e is JsonException or KeyNotFoundException or InvalidOperationException)
         {
             return (null, "The MSBuild output of the contract project is not readable: " + e.Message);
         }
+
+        // Outside of the try: what fails here is not the output of MSBuild.
+        var (inputs, problem) = CompilationInputs.From(lines, $"The compiler inputs of '{projectPath}'");
+        return (inputs, inputs is null ? $"{Codes.CatalogInvalid}: {problem}" : null);
     }
 
     /// <summary>The postconditions of a rule on values. They were joined with &amp;&amp; in the order of their places.</summary>

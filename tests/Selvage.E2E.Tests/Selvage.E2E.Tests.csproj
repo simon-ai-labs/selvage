@@ -14,5 +14,6 @@
     <ProjectReference Include="..\..\src\Selvage.Cli\Selvage.Cli.csproj" />
     <ProjectReference Include="..\..\src\Selvage.Contracts\Selvage.Contracts.csproj" />
     <Compile Include="..\fixtures\ILVerification\IlVerification.cs" Link="Fixtures\IlVerification.cs" />
+    <Compile Include="..\fixtures\TypeNames\TypeNames.cs" Link="Fixtures\TypeNames.cs" />
   </ItemGroup>
 </Project>

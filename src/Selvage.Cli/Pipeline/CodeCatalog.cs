@@ -220,9 +220,11 @@ public static class CodeCatalog
 
     private static CatalogRule? Entry(CodeRule code, string profile, Dictionary<string, string> digests, List<string> errors)
     {
-        // Without an explicit value the convention <Assembly>.<Method>.obligation applies.
+        // Without an explicit value the convention <Assembly>.<Method>.obligation applies. C# and MSBuild allow names that a catalog does not, such
+        // as my-app or Größe. Replacing characters could give two of them one name; the theorem that is generated has one of its own for every rule ID.
         var method = code.Signature[(code.Signature.IndexOf("::", StringComparison.Ordinal) + 2)..code.Signature.IndexOf('(')];
-        var theorem = code.Proof ?? $"{code.Assembly}.{method}.obligation";
+        var named = $"{code.Assembly}.{method}.obligation";
+        var theorem = code.Proof ?? (CatalogLoader.IsLeanName(named) ? named : LeanEmitter.HullTheorem(code.Id));
         var cut = theorem.LastIndexOf('.');
         if (cut <= 0)
         {
