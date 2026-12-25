@@ -1104,7 +1104,7 @@ public sealed class ProgramExtractorTests
         namespace System.Runtime.CompilerServices { [AttributeUsage(AttributeTargets.All)] class IsByRefLikeAttribute(string s) : Attribute { public string S => s; } }
         namespace Other { [AttributeUsage(AttributeTargets.All)] class UnmanagedCallersOnlyAttribute : Attribute { } [AttributeUsage(AttributeTargets.All)] class IsByRefLikeAttribute : Attribute { } }
         public class Outside { [AttributeUsage(AttributeTargets.All)] public class UnmanagedCallersOnlyAttribute : Attribute { } }
-        [IsByRefLike("x")] public enum Marked { A, B } [Other.IsByRefLike] public enum Plain { A, B }
+        [IsByRefLike("x")] public enum Marked { A, B } [Other.IsByRefLike] public enum Plain { A, B } [IsByRefLike("x")] public struct Held { } [Other.IsByRefLike] public struct Free { }
         """;
 
     /// <summary>C# refuses to call a method marked for native callers, but only if the attribute is the one of .NET. The runtime throws for every one of that name.</summary>
@@ -1124,6 +1124,10 @@ public sealed class ProgramExtractorTests
     [DataRow("class O { public static readonly int F = 5; static readonly object G = new Dictionary<Marked, int>(); } public static int M(int a) => O.F;", false, DisplayName = "a dictionary of it")]
     [DataRow("class O { public static readonly int F = 5; Marked G; } public static int M(int a) => O.F;", false, DisplayName = "in an object")]
     [DataRow("[IsByRefLike(\"x\")] struct O { public static readonly int F = 5; static readonly O[] G = null; } public static int M(int a) => O.F;", false, DisplayName = "the type of the field in its own initializer")]
+    [DataRow("class O { public static readonly int F = 5; static Held? G; } public static int M(int a) => O.F;", false, DisplayName = "a marked struct in a struct of .NET")]
+    [DataRow("struct W { (Held, int) G; } class O { public static readonly int F = 5; W G; } public static int M(int a) => O.F;", false, DisplayName = "the same in a struct of an object")]
+    [DataRow("class O : List<Held> { public static readonly int F = 5; } public static int M(int a) => O.F;", false, DisplayName = "in the base class")]
+    [DataRow("class O : List<Free> { public static readonly int F = 5; static Free? G; } public static int M(int a) => O.F;", true, DisplayName = "structs without the mark")]
     [DataRow("class O { public static readonly int F = 5; static readonly Plain G = Plain.B; static readonly Plain[] H = null; } public static int M(int a) => O.F;", true, DisplayName = "an enum marked in another namespace")]
     public void AttributeThatTheRuntimeReadsCountsWhoeverDeclaresIt(string members, bool accepted)
     {

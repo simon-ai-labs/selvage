@@ -209,6 +209,12 @@ public static partial class ProgramExtractor
 
                 foreach (var part in mention.Parts)
                 {
+                    // A struct with such an argument mostly holds it in a field, where a ref struct cannot stand.
+                    if (part.IsValue && !part.Own.IsNil && IsByRefLike(part.Own))
+                    {
+                        return $"{kinds.NameOf(part.Own)}, a type that may not load";
+                    }
+
                     open.Enqueue(part);
                 }
 
@@ -310,7 +316,7 @@ public static partial class ProgramExtractor
             return true;
         }
 
-        /// <summary>Whether the type has the mark of a ref struct, which the runtime also reads on an enum or a class.</summary>
+        /// <summary>Whether the type has the mark of a ref struct, which the runtime also reads on an enum.</summary>
         private bool IsByRefLike(TypeDefinitionHandle type) => CilExtractor.HasAttribute(md, md.GetTypeDefinition(type).GetCustomAttributes(), Services, "IsByRefLikeAttribute");
 
         private Mention Mentioned(EntityHandle type) => type.Kind switch
