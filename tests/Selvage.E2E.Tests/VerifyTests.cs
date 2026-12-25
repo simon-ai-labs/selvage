@@ -1018,4 +1018,80 @@ public sealed class VerifyTests
         StringAssert.Contains(nothing.Out, Codes.CatalogInvalid);
         Assert.IsFalse(Directory.Exists(outDir), "Without loadable inputs nothing is written.");
     }
+
+    /// <summary>A rule whose clause has a condition under a symbol that only the file defines; the return statement is line 16.</summary>
+    private static string Defines(string requires, string body) => $$"""
+        #define STRICT
+        using Selvage;
+
+        public static class Defines
+        {
+            [Verify]
+            public static int F(int x)
+            {
+                {{requires}}
+                Spec.Ensures((int r) => r >= 0
+        #if STRICT
+                    && r == x
+        #endif
+                    && r <= 100);
+
+                {{body}}
+            }
+        }
+        """;
+
+    [TestMethod]
+    public async Task ConditionUnderASymbolOfTheFileIsPartOfTheRule()
+    {
+        // Without "r == x" the constant 7 would satisfy the rule (issue 132).
+        var fixture = Fixture.Create("Defines", Defines("", "return 7;"));
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Refuted, rule.Status);
+        var input = int.Parse(rule.Counterexample!.Args.Single(), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.AreNotEqual(7, input);
+        var line = DiagnosticLine(run, "SEL2001");
+        StringAssert.StartsWith(line, $"{fixture.SourcePath}(16,9)");
+        StringAssert.Contains(line, $"Input (x = {input})");
+    }
+
+    [TestMethod]
+    public async Task RuleWithAConditionUnderASymbolOfTheFileIsProvenWhereItHolds()
+    {
+        var fixture = Fixture.Create("DefinesKept", Defines("Spec.Requires(x >= 0 && x <= 100);", "return x;"));
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir);
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(outDir).Results.Single().Status);
+    }
+
+    [TestMethod]
+    public async Task ApprovalWithoutTheConditionUnderASymbolIsRejectedAndNamesNoWrongReason()
+    {
+        // 1.1.0 did not see the #define of the file: its approval has the clauses of the file and the contract that the file has here without the #define (issue 132).
+        var strict = Defines("Spec.Requires(x >= 0 && x <= 100);", "return x;");
+        var fixture = Fixture.Create("DefinesApproved", strict);
+        async Task<RequiredSet> ApprovedAsync(string source, string name)
+        {
+            fixture.WriteSource(source);
+            var file = Path.Combine(fixture.Directory, name);
+            var approve = await fixture.RunAsync("approve", fixture.NewOut(name), "--required", file);
+            Assert.AreEqual(0, approve.ExitCode, approve.ToString());
+            return EvidenceJson.Read<RequiredSet>(File.ReadAllText(file));
+        }
+
+        var without = await ApprovedAsync(strict.Replace("#define STRICT", "", StringComparison.Ordinal), "without.json");
+        var with = await ApprovedAsync(strict, "with.json");
+        Assert.AreNotEqual(with.Rules.Single().ContractSha256, without.Rules.Single().ContractSha256);
+        var old = Path.Combine(fixture.Directory, "selvage.required.json");
+        File.WriteAllText(old, EvidenceJson.Write(without with { Rules = [without.Rules.Single() with { Clauses = with.Rules.Single().Clauses }] }));
+
+        var changed = await fixture.RunAsync("check", fixture.NewOut("changed"), "--required", old);
+        Assert.AreEqual(ExitCodes.TechnicalError, changed.ExitCode, changed.ToString());
+        StringAssert.Contains(changed.Out, Codes.ContractMismatch + ": The contract of F");
+        StringAssert.Contains(changed.Out, "or the way this version of Selvage reads them. It is at least as strong: Lean proved");
+    }
 }
