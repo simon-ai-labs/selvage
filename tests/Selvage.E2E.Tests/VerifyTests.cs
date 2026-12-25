@@ -1132,6 +1132,48 @@ public sealed class VerifyTests
         StringAssert.Contains(run.All, fixture.SourcePath + "(6,65): error SEL1004");
     }
 
+    /// <summary>The rule was proven although one call throws: the search does not get to the type, because one input in 2^32 needs it (issue 130).</summary>
+    [TestMethod]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] public struct Mixed { [FieldOffset(0)] public object Text; [FieldOffset(0)] public int Number; }", false)]
+    [DataRow("public struct Mixed { public object Text; public int Number; }", true, DisplayName = "the same struct with bytes of its own for every field")]
+    public async Task MethodThatNeedsATypeTheRuntimeDoesNotLoadIsNotProven(string type, bool proven)
+    {
+        var source = $$"""
+            using System.Runtime.InteropServices;
+            using Selvage;
+
+            namespace Loading;
+
+            {{type}}
+
+            public sealed class Holder { public Mixed Value; public int Count; }
+
+            public static class Case
+            {
+                static int Rare() => new Holder().Count;
+
+                [Verify]
+                public static int Counted(int a)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    return unchecked(a * 7 + 3) == 123456 ? Rare() : 0;
+                }
+            }
+            """;
+        var fixture = Fixture.Create("Loading", source);
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(proven ? ResultStatus.Proven : ResultStatus.Unsupported, rule.Status, run.ToString());
+        if (!proven)
+        {
+            Assert.AreEqual(Codes.UnsupportedExtraction, rule.Code);
+            StringAssert.Contains(rule.Reason, "Loading.Case::Rare needs Loading.Holder, a type that may not load");
+        }
+    }
+
     [TestMethod]
     public async Task MethodBehindAStaticConstructorIsNotProven()
     {

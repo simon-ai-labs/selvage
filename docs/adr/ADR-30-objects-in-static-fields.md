@@ -50,6 +50,28 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
 **This also changes what counts as the code of a method anywhere, not only here:** a method, constructor or lambda with an attribute of the name `UnmanagedCallersOnly` is outside the model (`SEL1101`). The runtime throws when managed
 code calls it. C# refuses such a call itself, but not if the assembly declares the attribute with another constructor.
 
+## Types in method bodies
+
+Until [issue 130](https://github.com/simon-ai-labs/selvage/issues/130) nothing looked at the types a method uses. A rule about a method that creates an object of a type that does not load was proven although the call throws, if the search
+did not reach that path. So the check for the type that holds a field now covers every method the program reaches: the type around it, the types of its parameters, result and variables, and those its instructions and
+handlers name. A method that needs a type with a known obstacle is `SEL1101`, with the type as the reason. Two things differ from the check around a constant, so that no ordinary method is lost:
+
+- **Generic types of the assembly** pass, unless their definition names one of them with a type argument put together from type parameters (`A<A<T>>`, `A<List<T>>`): such a type can need ever new instances and does not load.
+  One type may do so if that ends: in its base class, an interface or a constraint, with an argument that becomes at most about twice as large, and with no way from there back to it (`class Table<K, V> : Items<KeyValuePair<K, V>>`).
+  A second one next to it is refused, also where the runtime would load both. So is a type that names itself in a generic interface or base class of the assembly (`struct Id<T> : IValue<Id<T>>`); with an interface of .NET, such as `IEquatable<Id<T>>`, it passes.
+  All definitions together may need 500 instances of the generic types of the assembly: if each type names the next one with two different arguments (`struct A<X, Y, Z> { static B<Y, Z, int> a; static B<Y, Z, string> b; }`), their number
+  doubles with every type as long as there are type parameters left, and with 22 such types of 22 parameters the runtime ended the process. The definitions count with their own type parameters as arguments, too: a struct with eight
+  of them that names itself in two static fields with these in another order ended it as well.
+  A type argument may take 1024 bytes, estimated from above: each field counts eight bytes more than it takes, and one with a struct 64 more. Arrays with up to 32 dimensions pass outside of constraints.
+- **Types of libraries outside .NET** pass. Only their names are known here; that they load is what is left of assumption A28.
+
+The causes found with it count everywhere: a struct that stands in its own fields as a type argument (`struct S { A<S?> a; }`), also by way of another one; an interface with a variant type parameter in the constraint of
+a static method; an explicit layout in a generic type or one nested in it; more than 32 000 bytes of arguments, where each counts at least eight, and more than 100 parameters. A struct may name itself only where the runtime was seen to load it: directly as the
+argument of `ImmutableArray`, `ArraySegment`, `Memory` or `ReadOnlyMemory`, or of a generic struct whose own values, beside addresses, do not depend on the type argument. An explicit layout passes if no reference is in it, and an inline array if
+it is small.
+
+Measured on the Release DLLs of Selvage and of all samples: 2969 of 6778 methods are accepted, with the check and without it. Refusing the types of libraries as well would have cost 98 of 2567 in an earlier measurement.
+
 ## Limits
 
 - An initializer with more than 20 000 instructions and a constructor with more than 100 parameters: the compiler of the runtime has limits.
@@ -58,10 +80,15 @@ code calls it. C# refuses such a call itself, but not if the assembly declares t
 - `double`, `float` and `decimal`, a computed value (`Limit + 1`), and a static constructor in the source.
 - An object of any other class: with an interface, a record, one with a struct such as `int?` or `DateTime` in a field, a `[Serializable]` one. A list, a set or a dictionary of structs or of enums of .NET or a library.
 - A constant in a type with a base class, an interface or a struct field from a generic type of the assembly or from a library outside of .NET.
+- In method bodies some types are refused though the runtime loads them (`SEL1101`). An explicit layout with a struct of .NET in it passes only for `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, `Guid`, `decimal`,
+  `Half`, `Int128` and `UInt128`, not for others such as `FILETIME`, `Vector4`, `Index` or `Range`. A ref struct of the assembly as a type argument passes only for `Func` and `Action`, not for `Predicate`, `Comparison`,
+  `IEnumerable`, `IEquatable` (`ref struct R : IEquatable<R>`) or a generic type of the assembly, also where that says `allows ref struct`.
+  A struct with 13 fields of `decimal` or `DateTime`, or with 64 of `int`, is too large by the estimate to be a type argument of a generic type of the assembly (`Page<Order>`); for one of .NET (`List<Order>`) it passes.
+  A generic class or struct of the assembly with a field of a generic struct of the assembly whose argument is put together from type parameters (`class Cache<K, V> { Option<(K, V)> last; }`) is refused, although the runtime loads it.
+  A struct that stands in its own fields behind an `ImmutableArray` in a generic struct of the assembly (`struct Items<T> { ImmutableArray<T> a; }`) is refused, too.
 - Every static field, also those with the delegates of lambdas, in an assembly with an `UnsafeAccessor` for a static field or a static method, whichever it names. Accessors for members of an object do no harm.
-- Like everywhere, an exception for want of memory is not considered (A25). That the types of an initializer load follows from the list. For the type with the field, the type of a method and those it uses in its body it is an assumption (A28): a rule about such a method can be
-  proven although a call throws, also with `1.1.0` ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)).
-  Flags and tables of metadata that contradict each other, a private type named from outside, and a class that lacks a method its interface asks for are not looked for: no compiler writes them, and the runtime
+- Like everywhere, an exception for want of memory is not considered, and neither is the end of the stack (A25): a method that passes a struct of 31 000 bytes 270 times needs more than the 8 MB a thread has on Linux. That the types of an initializer load follows from the list. For the type with the field and the types in method bodies only the known causes are
+  looked for (A28). Flags and tables of metadata that contradict each other, a private type named from outside, and a class that lacks a method its interface asks for are not: no compiler writes them, and the runtime
   throws where the type is used.
 - Code that changes a string or the inside of a delegate, for example through `MemoryMarshal.AsMemory` or an `UnsafeAccessor` for a private field of .NET, writes to memory that .NET does not hand out. It is not considered,
   as in [ADR-22](ADR-22-constants-in-static-fields.md) (A23).

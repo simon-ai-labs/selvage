@@ -354,4 +354,24 @@ public sealed partial class CilExtractorTests
         var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, "M")));
         Assert.AreEqual(inside ? null : "The method is synchronized or has another special form; the runtime does more than its IL says.", CilExtractor.Extract(image, token).Extraction!.Decoding.Reason);
     }
+
+    /// <summary>Also a method on numbers alone runs only if the type around it loads.</summary>
+    [TestMethod]
+    [DataRow("static Mixed Held;", "The type of the method needs Mixed, a type that may not load.")]
+    [DataRow("static Plain Held;", null)]
+    public void MethodInATypeThatMayNotLoadIsRefused(string field, string? reason)
+    {
+        var image = TestAssemblies.Compile("Held", $"using System.Runtime.InteropServices; [StructLayout(LayoutKind.Explicit)] public struct Mixed {{ [FieldOffset(0)] public object O; [FieldOffset(0)] public int I; }} public struct Plain {{ public object O; public int I; }} public static class T {{ {field} public static int Id(int a) => a; }}");
+        Assert.AreEqual(reason, CilExtractor.Extract(image, Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+    }
+
+    /// <summary>What a type derived from another <c>System.ValueType</c> is, nobody knows here (A13).</summary>
+    [TestMethod]
+    public void MethodInATypeWithAStructOfAnotherCoreLibraryIsRefused()
+    {
+        var image = TestAssemblies.Compile("Held", "public struct Plain { public int I; } public static class T { static Plain Held; public static int Id(int a) => a; }");
+        Assert.IsNull(CilExtractor.Extract(image, Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+        Assert.AreEqual("Plain derives from System.ValueType, which is not that of the core library; that is outside the profile.",
+            CilExtractor.Extract(TestAssemblies.WithReference(image, "System.Private.CoreLib", version: "99.0.0.0"), Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+    }
 }
