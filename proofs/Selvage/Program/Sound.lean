@@ -204,6 +204,7 @@ theorem readBase_slot {l : Loc} {f : Nat} {fd : Field} {value : Value} {w : SWor
     refine ⟨.loc (.field l f), w', same.1, same.2, by simp [SVal.den, hloc, hr], fun _ => hn r hr hloc, (h.first cong2).first ?_⟩
     · simp only [Env.prop, Env.int]; cases E.loc (.field l f) <;> simp [number] <;> omega
   · exact h.elim
+  · exact h.elim
   · rename_i hkind; rw [hkind] at hk; obtain ⟨n, hn⟩ := hk
     exact ⟨.big (.field l f), w', same.1, same.2, by simp only [SVal.den, Env.int, hs, hn, Value.int], fun _ => trivial, h cong1⟩
 
@@ -228,7 +229,7 @@ theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Fie
     · simp only [locClass, hf, hloc]; intro a ha; obtain ⟨items, hi⟩ := harr a ha; exact ⟨_, hi, trivial⟩
     · simp only [locItems, hf, hloc, Option.some.injEq, Prod.mk.injEq]; rintro b k ⟨rfl, rfl⟩; exact harr
   | bool => rcases hk with hk | hk <;> cases hk
-  | int32 | int64 | big => obtain ⟨_, hk⟩ := hk; cases hk
+  | int32 | int64 | big | builder => obtain ⟨_, hk⟩ := hk; cases hk
   | num t => obtain ⟨_, hk, _⟩ := hk; cases hk
   | other => simp only [readBase] at h; exact h.elim
 
@@ -273,7 +274,7 @@ theorem readEntry_sound (hE : E.world.Ok E.image) {l : Loc} {a f n : Nat} {elem 
     | ref c => obtain ⟨_, e, href⟩ := hkind; cases e; exact fun a ha => ⟨_, (href a ha).choose_spec.1⟩
     | items b e => obtain ⟨_, e, harr⟩ := hkind; cases e; exact fun a ha => ⟨_, (harr a ha).choose_spec⟩
     | bool => rcases hkind with hk | hk <;> cases hk
-    | int32 | int64 | big => obtain ⟨_, hk⟩ := hkind; cases hk
+    | int32 | int64 | big | builder => obtain ⟨_, hk⟩ := hkind; cases hk
     | num t => obtain ⟨_, hk, _⟩ := hkind; cases hk
     | other => simp only [readBase] at h; exact h.elim
   have plain : Refers E.image E.world.heap none r := fun a ha => (obj a ha).imp fun _ h => ⟨h, trivial⟩

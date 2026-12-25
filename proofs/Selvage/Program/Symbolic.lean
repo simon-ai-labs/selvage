@@ -28,6 +28,9 @@ inductive SVal where
   | junk (slot : Nat)
   /-- A `BigInteger` (ADR-36). -/
   | big (t : Term)
+  /-- The address of a local variable that builds a text, and the text built so far with its number and its length (ADR-40). -/
+  | place (index : Nat)
+  | built (number length : Term)
   deriving DecidableEq, Repr
 
 def Loc.fixed : Loc → Bool
@@ -169,7 +172,7 @@ def zeroTerm : SVal → Option Term
   | .null => some .tt
   | .new _ => some .ff
   | .loc l => some (isNull l)
-  | .code _ | .size _ | .junk _ | .big _ => none
+  | .code _ | .size _ | .junk _ | .big _ | .place _ | .built _ _ => none
 
 /-- Identity of references. -/
 def sameTerm : SVal → SVal → Option Term
@@ -312,6 +315,7 @@ def acceptTerm : Kind → SVal → Option Term
   | .ref _, .null | .ref _, .loc _ | .ref _, .new _ => some .tt
   | .items _ _, .null | .items _ _, .loc _ | .items _ _, .new _ => some .tt
   | .big, .big _ => some .tt
+  | .builder, .built _ _ => some .tt
   | _, _ => none
 
 def acceptAllTerm : List Kind → List SVal → Option Term
@@ -328,9 +332,10 @@ def szero : Kind → SVal
   | .ref _ | .items _ _ => .null
   | .other => .code 0
   | .big => .big (.lit 0)
+  | .builder => .built (.lit 0) (.lit 0)
 
 /-- `Image.unset`. -/
-def sunset (i : Image) (k : Kind) : SVal := if k.isStruct i.structs then .code 0 else szero k
+def sunset (i : Image) (k : Kind) : SVal := if k.isStruct i.structs || k == .builder then .code 0 else szero k
 
 /-! ### BigInteger (ADR-36) -/
 
@@ -418,7 +423,7 @@ def readBase (l : Loc) (f : Field) (w : SWorld) (k : SVal → SWorld → VC) : V
   | .num t => knows (same (.field · f.token)) (knows (Term.between (.field l f.token) t.slot)
       (k (if t.wide then .i64 (.field l f.token) else .i32 (.field l f.token)) w'))
   | .ref _ | .items _ _ => knows (same fun l => .addr (.field l f.token)) (knows (.le (.lit (-1)) (.addr (.field l f.token))) (k (.loc (.field l f.token)) w'))
-  | .other => .fail
+  | .other | .builder => .fail
   | .big => .assume (same (.field · f.token)) (k (.big (.field l f.token)) w')
 
 /-- The value after these stores. -/
@@ -530,6 +535,22 @@ def textVC (v : SVal) (old : Bool) (w : SWorld) (k : Term × Term → SWorld →
 def textsVC (sofar : Term × Term) : List SVal → SWorld → (Term × Term → SWorld → VC) → VC
   | [], w, k => k sofar w
   | v :: vs, w, k => textVC i params v false w fun t w => textsVC (joinTerm sofar t) vs w k
+
+/-- `BuilderOp.run`: goes on with the local variables, the stack, and the text that was finished. -/
+def builderVC (op : BuilderOp) (locals stack : List SVal) (w : SWorld) (k : List SVal → List SVal → Option (Term × Term) → SWorld → VC) : VC :=
+  let append (v : SVal) (n : Nat) (s : List SVal) : VC := match locals[n]? with
+    | some (.built number length) => textVC i params v false w fun t w => let t := joinTerm (number, length) t
+        k (locals.set n (.built t.1 t.2)) s none w
+    | _ => .fail
+  match op, stack with
+  | .start, .i32 _ :: .i32 _ :: .place n :: s => k (locals.set n (.built (.lit 0) (.lit 0))) s none w
+  -- C# hands on only literals here, and each of them is an object of this run.
+  | .literal, .new v :: .place n :: s => append (.new v) n s
+  | .part, v :: .place n :: s => append v n s
+  | .finish, .place n :: s => match locals[n]? with
+    | some (.built number length) => k (locals.set n (.code 0)) s (some (number, length)) w
+    | _ => .fail
+  | _, _ => .fail
 
 /-! ### Arrays (ADR-29) -/
 
@@ -987,6 +1008,7 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
   | .unset (.loc n) => goOn { f with pc := next, locals := f.locals.set n (.code 0) } w
   | .unset _ => .fail
   | .asThis _ => go next f.stack w
+  | .place n => go next (.place n :: f.stack) w
   | .castclass t => match p.image.cls t, f.stack with
     | some _, v :: s => castVC p.image params v t w fun v w => go next (v :: s) w
     | _, _ => .fail
@@ -1097,6 +1119,12 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
         | _, _, _ => .fail
       | some (.character index), .i64 n :: s => go next (.i32 (.char n index) :: s) w
       | some (.big op), stack => bigVC op stack fun v s => go next (v :: s) w
+      | some (.builder op), stack => builderVC p.image params op f.locals stack w fun locals s text w => match text with
+        | none => goOn { f with pc := next, stack := s, locals := locals } w
+        | some t => match p.image.textClass, p.image.textFields with
+          | some c, some (number, length) => goOn { f with pc := next, stack := .new w.news.length :: s, locals := locals }
+              { w with news := w.news ++ [.inst c [(length, .i32 t.2), (number, .i64 t.1)]] }
+          | _, _ => .fail
       | _, _ => .fail
   | .callvirt t => match p.image.method t with
     | some m => match spop m.params.length f.stack with
@@ -1241,7 +1269,7 @@ def start : List Kind → Nat → Option (List SVal × Term)
       | .int64 => some (.i64 (.arg n) :: vs, (Term.fits64 (.arg n)).mkAnd known)
       | .num t => some ((if t.wide then .i64 (.arg n) else .i32 (.arg n)) :: vs, (Term.between (.arg n) t.slot).mkAnd known)
       | .ref _ | .items _ _ => some (.loc (.arg n) :: vs, (Term.le (.lit (-1)) (.addr (.arg n))).mkAnd known)
-      | .other => none
+      | .other | .builder => none
       | .big => some (.big (.arg n) :: vs, known)
 
 def scalarResult : Option Kind → Option SVal → Option (Option (Ty × Term))

@@ -32,6 +32,8 @@ inductive Shape where
   | texts
   /-- What `Enumerable.Reverse` returns (ADR-13). .NET may return the same object twice and the model does not, so only the comparison of two of them takes it. -/
   | reversed
+  /-- The address of a variable that builds a text (ADR-40). Only the members of the builder take it, and no kind has this shape: it is not stored, handed on or returned. -/
+  | builder
   deriving DecidableEq, Repr
 
 def Kind.shape : Kind → Option Shape
@@ -39,7 +41,8 @@ def Kind.shape : Kind → Option Shape
   | .int64 => some .i64
   | .num t => some (if t.wide then .i64 else .i32)
   | .ref _ | .items _ _ => some .ref
-  | .other => none
+  -- Nothing reads or stores the builder of a text as a whole.
+  | .other | .builder => none
   | .big => some .big
 
 /-- Only the described methods of `Nullable<T>` and `string` themselves (`inside`) look into the object that stands for the value. -/
@@ -212,6 +215,7 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
     | _, _ => none
   | .endfilter => if stack = [.i32] then some [] else none
   | .address _ => none
+  | .place _ => some [(next, .builder :: stack)]
   | .noValue => some [(next, .optional :: stack)]
   | .target => some [(next, .address :: stack)]
   | .dropTarget => match stack with
@@ -255,6 +259,13 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
         | _ => none
       | some .sequenceEqual => afterCall fitsOutside shape [.ref none, .ref none, .ref none] (some .bool) next stack
       | some (.big op) => afterCall fits shape op.params (some op.returns) next stack
+      | some (.builder op) => match i.text with
+        | some c => match op, stack with
+          | .start, .i32 :: .i32 :: .builder :: s => some [(next, s)]
+          | .literal, v :: .builder :: s | .part, v :: .builder :: s => if fits (shape (.ref (some c))) v then some [(next, s)] else none
+          | .finish, .builder :: s => (shape (.ref (some c))).map fun k => [(next, k :: s)]
+          | _, _ => none
+        | none => none
       | some (.opaque params returns) => afterCall fitsOutside shape params returns next stack
       | _ => none
   | .callvirt t => match i.method t with
