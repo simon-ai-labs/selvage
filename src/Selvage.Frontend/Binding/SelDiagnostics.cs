@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace Selvage.Frontend.Binding
 {
     /// <summary>
@@ -8,10 +10,28 @@ namespace Selvage.Frontend.Binding
     public static class SelDiagnostics
     {
         private const string Category = "Selvage";
-        private const string Help = "https://github.com/simon-ai-labs/selvage/blob/main/docs/diagnostics.md#";
+
+        /// <summary>The version of this DLL, tool or analyzer. It stands before the descriptors, because they are made with it.</summary>
+        private static readonly string? Version =
+            typeof(SelDiagnostics).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
 
         private static DiagnosticDescriptor D(string id, string title, string message)
-            => new DiagnosticDescriptor(id, title, message, Category, DiagnosticSeverity.Error, true, helpLinkUri: Help + id.ToLowerInvariant());
+            => new DiagnosticDescriptor(id, title, message, Category, DiagnosticSeverity.Error, true, helpLinkUri: HelpLink(id));
+
+        /// <summary>Where the page of the diagnostics explains this code, as it was when this version was released.</summary>
+        public static string HelpLink(string code) => HelpLink(code, Version);
+
+        /// <summary>
+        /// The same for a given version. Every release has the tag v&lt;version&gt;; a version in development has none and
+        /// takes the main branch. Installed packages link to this page and its anchors, so neither may be renamed.
+        /// </summary>
+        public static string HelpLink(string code, string? version)
+        {
+            // What follows the plus is the commit the DLL was built from.
+            var released = version?.Split('+')[0];
+            var state = released is null || released.Contains("-dev") ? "main" : "v" + released;
+            return "https://github.com/simon-ai-labs/selvage/blob/" + state + "/docs/diagnostics.md#" + code.ToLowerInvariant();
+        }
 
         public static readonly DiagnosticDescriptor UnsupportedConstruct = D("SEL1001", "Unsupported construct in contract",
             "Rule {0}: '{1}' is outside the approved contract language");

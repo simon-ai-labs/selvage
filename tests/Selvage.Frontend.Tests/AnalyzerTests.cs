@@ -46,4 +46,16 @@ public sealed class AnalyzerTests
         CollectionAssert.AreEqual(fromBinder, fromAnalyzer);
         Assert.AreNotEqual(0, fromBinder.Length);
     }
+
+    /// <summary>The analyzer has the sources of the frontend in a DLL of its own; its links are the same.</summary>
+    [TestMethod]
+    public void AnalyzerLinksToTheSamePageAsTheBinder()
+    {
+        var supported = new analyzers::Selvage.Analyzers.ContractAnalyzer().SupportedDiagnostics;
+        Assert.IsNotEmpty(supported);
+        foreach (var descriptor in supported)
+        {
+            Assert.AreEqual(Selvage.Frontend.Binding.SelDiagnostics.HelpLink(descriptor.Id), descriptor.HelpLinkUri);
+        }
+    }
 }
