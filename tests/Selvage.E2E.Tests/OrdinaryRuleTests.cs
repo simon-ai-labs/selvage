@@ -135,6 +135,45 @@ public sealed class OrdinaryRuleTests
         Assert.AreEqual(ResultStatus.Proven, results["Computes"].Status);
     }
 
+    /// <summary>
+    /// Every text that is read may be the same object as an earlier one. The rule repeats the comparisons of the method, in the other order here, and asks
+    /// for more than the first difference.
+    /// </summary>
+    [TestMethod]
+    public async Task ObjectsWithSeveralStringsAreComparedAndAForgottenOneIsRefuted()
+    {
+        const string Correct = """
+            public sealed class Place
+            {
+                public string? Street { get; private set; }
+                public int Number { get; private set; }
+                public string? Town { get; private set; }
+                public string? Country { get; private set; }
+
+                [Verify] public bool Equals(Place? other)
+                {
+                    Spec.Ensures((bool r) => r == (other != null && other.Country == Country && other.Town == Town && Number == other.Number && other.Street == Street));
+                    return other != null && Street == other.Street && Number == other.Number && Country == other.Country && Town == other.Town;
+                }
+
+                [Verify] public bool Differs(Place? other)
+                {
+                    Spec.Ensures((bool r) => r == (other == null || Street != other.Street || Town != other.Town));
+                    if (ReferenceEquals(this, other)) return false;
+                    return other is null || Street != other.Street || Town != other.Town;
+                }
+            }
+            """;
+        var (proven, results) = await VerifyAsync(Correct);
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Equals", "Differs" }, results.Keys.ToArray());
+
+        var (refuted, _) = await VerifyAsync(Correct.Replace(" && Town == other.Town;", ";", StringComparison.Ordinal).Replace("|| Town != other.Town;", "|| Town == other.Town;", StringComparison.Ordinal));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        StringAssert.Contains(refuted.All, "error SEL2001: Method Equals is refuted.");
+        StringAssert.Contains(refuted.All, "error SEL2001: Method Differs is refuted.");
+    }
+
     [TestMethod]
     public async Task NegativeBoundsMixedConditionsAndLargeConstantsAreProven()
     {

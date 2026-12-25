@@ -855,6 +855,23 @@ public sealed class ProgramExtractorTests
         return ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: number ?? IrText.Number);
     }
 
+    /// <summary>A comparison of two strings adds its paths once (ADR-38), so what stands before or behind it does not matter. An own comparison that returns a number multiplies them.</summary>
+    [TestMethod]
+    [DataRow("a.A == b.A && a.B == b.B && a.C == b.C && a.N == b.N && a.M == b.M && a.K == b.K", null, DisplayName = "three strings and three numbers")]
+    [DataRow("a.N == b.N && a.M == b.M && a.K == b.K && a.A == b.A && a.B == b.B && a.C == b.C", null, DisplayName = "three numbers and three strings")]
+    [DataRow("a.A == b.A && a.B == b.B && a.C == b.C && a.D == b.D && a.E == b.E && a.F == b.F", null, DisplayName = "six strings")]
+    [DataRow("Order(a.A, b.A) + Order(a.B, b.B) == 0", null, DisplayName = "two strings compared by a method that returns a number")]
+    [DataRow("Order(a.A, b.A) + Order(a.B, b.B) + Order(a.C, b.C) + Order(a.D, b.D) == 0", "the method has more than 512 paths", DisplayName = "four strings compared by a method that returns a number")]
+    public void SeveralStringsOfTwoObjectsAreCoveredUpToTheNumberOfPaths(string comparison, string? reason)
+    {
+        var extraction = Texts("public class P { public string? A, B, C, D, E, F; public int N, M, K; } static int Order(string? x, string? y) => x == y ? 0 : 1; " +
+            "public static bool M(P a, P? b) => b != null && " + comparison + ";");
+
+        Assert.IsNull(extraction.Unsupported);
+        Assert.IsNotNull(extraction.Image, "The search for counterexamples needs it.");
+        Assert.AreEqual(reason, extraction.Uncovered);
+    }
+
     [TestMethod]
     [DataRow("public static bool M(string a) => a == \"x\";", "op_Equality")]
     [DataRow("public static bool M(string a, string b) => a != b;", "op_Inequality")]

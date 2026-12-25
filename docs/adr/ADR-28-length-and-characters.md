@@ -15,14 +15,24 @@ For a `switch` over many strings, and for one with a case for `""`, C# first ask
 4. **`text[i]` is described for the constant indices 0 to 255.** Behind the end it throws `IndexOutOfRangeException`. The first character comes out of the number. Any other one is known for the literals of the program, and for every other text it is
    a field that can hold every character.
 5. **A clause may use `Length`** of a parameter, a field or the result.
-6. **The library decides the comparisons of a path one by one** before it looks at their combinations (`sel_decided`), and drops conditions that hold on both sides of a choice. That changes how a proof is found, not what a rule means.
+6. **The library decides the comparisons of a path one by one** before it looks at their combinations, and drops conditions that hold on both sides of a choice. A comparison the path has already asked, also with its sides exchanged, is looked up (`sel_compared`); the
+   others are decided by `omega` (`sel_decided`). That changes how a proof is found, not what a rule means.
+7. **What two references have in common is used only where it is needed.** Any two strings that are read may be one object, and then they agree in length and number. For an `Equals` over two strings these are up to fourteen conditions with a choice, and `omega`
+   went through their combinations on every path, until Lean gave up ([issue 108](https://github.com/simon-ai-labs/selvage/issues/108)). A path now tries `omega` without them, then
+   decides those the path itself answers, and only then uses what is left (`sel_omega`).
+8. **The answer of a joined comparison is found in the rule by what it speaks about.** Since [ADR-38](ADR-38-joined-calls.md) a path knows one statement about a comparison of two strings and no longer its single steps. The rule may ask for the same with the
+   sides exchanged. The library takes each part of the question that speaks about the same unknowns as such an answer, and `omega` decides it with only what the path says about these unknowns (`sel_answered`).
 
 ## Limits
 
 - An index that is no constant, a character in a clause, `+` and interpolation, `Substring`, `Contains`, `StartsWith`, `ToString`, and every comparison that ignores case or follows a culture stay outside.
 - A `switch` over many strings that C# sorts by a hash of all characters stays outside. The compiler does so without optimization, where Selvage does not prove, and may do so for texts whose lengths and characters tell them apart badly.
+- An `Equals` over three pairs of strings is proven, also with three numbers behind them. With four pairs Lean runs out of memory, with six out of steps (`SEL3002`). The limit of 512 paths is not the reason: a comparison of two strings adds its paths once
+  ([ADR-38](ADR-38-joined-calls.md)). But the rule reads the strings as well, and each of them can be `null`: that makes 64 cases for three pairs and 256 for four, and Lean goes through each.
 - Two texts of which the program names none can agree in the model in length and number and still have different characters at an index above 0. A rule that needs the opposite stays open.
 
 ## How it is checked
 
-`ProgramModelTests` runs `Length`, characters and a `switch` over ten texts in the model and on the .NET runtime. `samples/Programs/Deliveries.cs` has a `switch` over many strings and a method that asks for the length and a character, proven, and with one defect each refuted.
+`ProgramModelTests` runs `Length`, characters and a `switch` over ten texts in the model and on the .NET runtime. `samples/Programs/Deliveries.cs` has a `switch` over many strings and a method that asks for the length and a character, proven, and with one defect each refuted. `samples/Programs/Trips.cs` compares two objects with
+two strings, one method with a number between them; both are proven, and refuted with one defect each. `OrdinaryRuleTests` proves an `Equals` over three strings with a number
+between them, and refutes it when one string is forgotten.

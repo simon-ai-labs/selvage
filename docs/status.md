@@ -20,6 +20,13 @@ such a method is called, and a rule about a caller was proven where the search d
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 
+**Objects with several strings (issue 108, 2026-12-25), in no published version yet:** an `Equals` that compares several strings of two objects ended in `SEL3002`. With up to three pairs of strings it is proven now, also with
+numbers between and behind them; with four Lean still reaches its limit ([ADR-28](adr/ADR-28-length-and-characters.md)). **This changes the proof library**, but only how a proof is found (`Tactic.lean`): what the path already says is
+looked up, and what two references may have in common is given to `omega` only where it is needed. The model and what a rule means, the statements proven, the axioms and the lock are unchanged. `IrField.Equals` itself has
+no rule yet, because Selvage is verified with the published `1.1.0`. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build` with both conformance libraries, the Release build of the command-line tool and what it needs, the unit tests (1522 of 1522 in `Selvage.Tests`, 676 of 676 in `Selvage.Frontend.Tests`),
+the end-to-end tests of `OrdinaryRuleTests`, `ProgramRuleTests`, `HintTests`, `LoopRuleTests` and `ExceptionRuleTests`, and the acceptance of every sample (`samples/Programs` with 52 of 52 proven, `samples/Refuted` with 118 of 118 refuted).
+Checking one proof file took Lean 4 to 9 seconds for the two methods with two strings in `samples/Programs`, 22 to 25 seconds for three strings, and 25 to 29 seconds with three numbers behind them, on a machine that did other work at the same time. The other end-to-end tests and the coverage were left to the CI.
+
 **Exceptions with a text of the input (issue 109, 2026-12-25), in no published version yet:** a rule with `Spec.Throws` is proven also if the exception gets something else than literals, as in
 `Tariff.Zone ?? throw new InvalidOperationException(Tariff.Name)`. An exception on the way to the arguments comes first. Texts joined with `+`, an exception made but not thrown at once and a caught exception that the code
 uses stay open, and `SEL3001` names them as possible reasons ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). **This changes the trusted part of the proof library:** `thrownBy` in `Decode.lean` gives more `throw`
@@ -367,7 +374,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 50 of 50 methods proven |
+| `samples/Programs` | 52 of 52 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
