@@ -24,6 +24,9 @@ public sealed record VerifyOptions
     /// <summary>Target framework with which a multi-targeting contract project is bound.</summary>
     public string? ContractsFramework { get; init; }
     public required string ProofRoot { get; init; }
+
+    /// <summary>The library the proofs must rest on: the one this version brings. No option of the command line names another one.</summary>
+    public string Library { get; init; } = ProofWorkspace.DefaultLibrary;
     public required string OutDir { get; init; }
 
     /// <summary>Verified DLLs: assembly name to path.</summary>
@@ -290,6 +293,26 @@ public static class VerifyPipeline
     public static string ProofTreeDigest(string proofRoot)
         => Hashing.TreeSha256(proofRoot, ProofPolicy.IsProofSource);
 
+    /// <summary>The sources a build of the library reads. Lake may write its manifest while it builds, so that one is left out.</summary>
+    private static string LibrarySources(string proofRoot)
+        => Hashing.TreeSha256(proofRoot, file => file != "lake-manifest.json" && ProofPolicy.IsProofSource(file));
+
+    /// <summary>
+    /// Asks a question about the files in the directory of the proofs. One that cannot be read, such as the link an editor leaves next to a
+    /// file somebody is changing, ends the question with what to say about it. Nothing is known then, and the caller must not go on as if it were.
+    /// </summary>
+    internal static (T? Answer, string? Problem) AskProofs<T>(string proofRoot, Func<string, T> question)
+    {
+        try
+        {
+            return (question(proofRoot), null);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return (default, $"A file in the proof directory '{proofRoot}' cannot be read: {e.Message}");
+        }
+    }
+
     public static VerifierFacts ToFacts(VerifyReport report) => new()
     {
         Verified = report.Verified,
@@ -319,6 +342,9 @@ public static class VerifyPipeline
 
         /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name. From a contract project it holds for every assembly.</summary>
         public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
+
+        /// <summary><see cref="LibrarySources"/> right before the library was compared with the one of this version.</summary>
+        public string LibrarySources { get; init; } = "";
 
         /// <summary>The approved required set, null without <c>--required</c>.</summary>
         public RequiredSet? Approved { get; init; }
@@ -381,7 +407,27 @@ public static class VerifyPipeline
             errors.Add($"{Codes.CatalogInvalid}: The required set '{o.RequiredPath}' was not found.");
         }
 
-        if (needsProofs && !Directory.Exists(o.ProofRoot))
+        // The digest comes first: a change after it, before or after the comparison, is noticed when the library is built.
+        // A tool from a checkout cannot compare the library; there only the source rule looks at its sources.
+        var there = Directory.Exists(o.ProofRoot);
+        var (about, unreadable) = !there ? (("", null, []), null) : AskProofs<(string Sources, string? Foreign, IReadOnlyList<PolicyViolation> Forbidden)>(o.ProofRoot, root => (
+            needsProofs ? LibrarySources(root) : "",
+            ProofWorkspace.LibraryProblem(root, o.Library, ToolVersion, mayLack: !needsProofs),
+            ProofPolicy.Check(root)));
+        var libraryErrors = new List<string>();
+        if (unreadable is not null)
+        {
+            libraryErrors.Add($"{Codes.ToolFailure}: {unreadable}");
+        }
+        else
+        {
+            libraryErrors.AddRange(about.Foreign is null ? [] : [$"{Codes.LibraryMismatch}: {about.Foreign}"]);
+            libraryErrors.AddRange(about.Forbidden.Select(v => $"{Codes.ProofPolicy}: {v.File}:{v.Line}: {v.Message}"));
+        }
+
+        errors.AddRange(libraryErrors);
+
+        if (needsProofs && !there)
         {
             errors.Add(File.Exists(o.ProofRoot)
                 ? $"{Codes.ToolFailure}: --proofs names the file '{o.ProofRoot}', not a directory. Name the directory that 'selvage init' created."
@@ -414,7 +460,7 @@ public static class VerifyPipeline
 
                 if (code is not null)
                 {
-                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, Path.GetFileName(o.RequiredPath), (before, now, source) => VerdictAsync(o, toolLock, before, now, source, ct)).ConfigureAwait(false));
+                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, Path.GetFileName(o.RequiredPath), (before, now, source) => VerdictAsync(o, libraryErrors.Count == 0 ? toolLock : null, before, now, source, ct)).ConfigureAwait(false));
                     if (required.Schema == RequiredSet.LegacySchemaId)
                     {
                         o.Out.WriteLine($"Selvage: {Path.GetFileName(o.RequiredPath)} has the old schema and protects only the presence of the rules, not their contracts. Record them with 'selvage approve', see the quickstart.");
@@ -439,7 +485,7 @@ public static class VerifyPipeline
         }
 
         return errors.Count == 0 && catalog is not null && toolLock is not null
-            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Approved = approved }, errors)
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], LibrarySources = about.Sources, Approved = approved }, errors)
             : (null, errors);
     }
 
@@ -519,8 +565,15 @@ public static class VerifyPipeline
                 tool = null;
             }
         }
-        var policy = ProofPolicy.Check(o.ProofRoot);
-        var proofTree = ProofTreeDigest(o.ProofRoot);
+
+        // What was compared, compiled and named in the evidence is one library only if nothing changed in between.
+        var ((proofTree, sources), unreadable) = AskProofs(o.ProofRoot, root => (ProofTreeDigest(root), LibrarySources(root)));
+        if (tool is not null && sources != inputs.LibrarySources)
+        {
+            version = new ToolCall<string>(ToolOutcome.Failed, null, unreadable ?? $"The proof directory '{o.ProofRoot}' changed while the library was compiled. Verify again.", null);
+            tool = null;
+        }
+
         var inspected = new ConcurrentDictionary<string, Lazy<AssemblyFacts>>(StringComparer.Ordinal);
 
         // The run itself clears away evidence of rules that no longer exist in the source code
@@ -551,7 +604,7 @@ public static class VerifyPipeline
 
             DeleteJob(jobDirectory);
             Directory.CreateDirectory(jobDirectory);
-            var evidence = await RunJobAsync(o, inputs, rule, profile, runner, version, tool, policy, proofTree, inspected, jobDirectory, kept, token).ConfigureAwait(false);
+            var evidence = await RunJobAsync(o, inputs, rule, profile, runner, version, tool, proofTree, inspected, jobDirectory, kept, token).ConfigureAwait(false);
             evidence = evidence with { DurationMs = watch.ElapsedMilliseconds };
             await File.WriteAllTextAsync(Path.Combine(jobDirectory, "evidence.json"), EvidenceJson.Write(evidence), token).ConfigureAwait(false);
             if (evidence.Subject is not null)
@@ -642,7 +695,7 @@ public static class VerifyPipeline
         => inspected.GetOrAdd(assembly, path => new Lazy<AssemblyFacts>(() => AssemblyInspector.Inspect(path))).Value;
 
     private static async Task<JobEvidence> RunJobAsync(VerifyOptions o, Inputs inputs, CatalogRule rule, string profile, LeanRunner runner,
-        ToolCall<string> version, ToolIdentity? tool, IReadOnlyList<PolicyViolation> policy, string proofTree,
+        ToolCall<string> version, ToolIdentity? tool, string proofTree,
         ConcurrentDictionary<string, Lazy<AssemblyFacts>> inspected, string jobDirectory, KeptProof? kept, CancellationToken ct)
     {
         var isContract = rule.Statement.Kind == "contract";
@@ -706,18 +759,6 @@ public static class VerifyPipeline
         }
 
         evidence = evidence with { Subject = resolution.Subject };
-        // Only violations in files that the proof of this rule imports affect this rule.
-        var violations = ProofPolicy.Relevant(policy, o.ProofRoot, [rule.Proof.Module, rule.Statement.Module]);
-        if (violations.Count > 0)
-        {
-            var first = violations[0];
-            var where = $"{first.File}:{first.Line}";
-            // An open sorry is an unfinished proof, not an attack: the rule is not proven.
-            return violations.All(v => v.Message.Contains("'sorry'", StringComparison.Ordinal))
-                ? Fail(ResultStatus.Unknown, Codes.ProofOpen, $"Proof open: sorry in {where}.")
-                : Fail(ResultStatus.Error, Codes.ProofPolicy, $"{where}: {first.Message}" + (violations.Count > 1 ? $" (and {violations.Count - 1} more)" : ""));
-        }
-
         if (tool is null)
         {
             return Fail(ResultStatus.Error, version.Outcome == ToolOutcome.NotFound ? Codes.MissingComponent : Codes.ToolFailure, version.Diagnostic);
@@ -1251,6 +1292,11 @@ public static class VerifyPipeline
             result.Notes.Add($"{reused} of {result.Results.Count} proofs were not run again: an earlier run made them for the same method, contract and tools, and their evidence was checked again.");
         }
 
+        if (!ProofWorkspace.Brings(o.Library))
+        {
+            result.Notes.Add(ProofWorkspace.NotCompared);
+        }
+
         // A catalog names the required rules itself. From the source alone nobody can tell that one is gone.
         if (result.Released && o.Projects.Count > 0 && o.RequiredPath is null)
         {
@@ -1352,6 +1398,13 @@ public static class VerifyPipeline
             }
         }
 
+        // Without a digest nothing would be compared, so an unreadable directory gets one that no evidence has.
+        var (proofTree, unreadable) = AskProofs(o.ProofRoot, ProofTreeDigest);
+        if (unreadable is not null)
+        {
+            problems.Add($"{Codes.ToolFailure}: {unreadable}");
+        }
+
         var expectations = new ReleaseExpectations
         {
             DeliveredAssemblies = delivered.ToDictionary(d => d.Key, d => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(d.Value.Image)), StringComparer.Ordinal),
@@ -1361,7 +1414,7 @@ public static class VerifyPipeline
             SecondKernel = o.SecondKernel,
             Lock = inputs.Lock,
             ContractDigests = inputs.Contracts.Digests,
-            ProofTreeSha256 = ProofTreeDigest(o.ProofRoot),
+            ProofTreeSha256 = proofTree ?? "",
         };
         return (ReleaseEvaluator.Evaluate(inputs.Catalog, o.Profile, expectations, bundles, DecodeRaw), bundles);
     }

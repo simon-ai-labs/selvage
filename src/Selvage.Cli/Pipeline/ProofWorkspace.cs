@@ -11,23 +11,55 @@ public static class ProofWorkspace
     /// <summary>Directory of the bundled Lean library: in the SDK package <c>lean/</c> next to <c>tools/</c>.</summary>
     public static string DefaultLibrary => Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "lean"));
 
+    /// <summary>What a result says when the tool has no library to compare with, as in a checkout of Selvage.</summary>
+    public const string NotCompared = "The proof library could not be compared, because this tool brings none.";
+
+    /// <summary>Whether there is a library to compare with. A tool started from a checkout of Selvage brings none.</summary>
+    public static bool Brings(string library) => File.Exists(Path.Combine(library, "Selvage.lean"));
+
     /// <summary>
-    /// Whether the package holds the library in the given directory unchanged. Without a bundled library, as in a
-    /// checkout of Selvage, only the presence can be judged.
+    /// The first file of the library, relative to it, that the package does not hold unchanged, or null. Null as well if there is no
+    /// library to compare with (<see cref="Brings"/>). Further files make no other library: no file of the library imports them.
+    /// </summary>
+    public static string? OtherThan(string proofs, string library)
+        => Brings(library) ? LibraryFiles(library).Order(StringComparer.Ordinal).Select(file => Path.GetRelativePath(library, file)).FirstOrDefault(file => !IsSame(proofs, library, file)) : null;
+
+    /// <summary>
+    /// Whether the package has the file as <see cref="InitAsync"/> writes it. The bytes decide, not the text: .NET drops a byte order mark and
+    /// reads UTF-16, and Lean refuses both. Only CR LF counts as another line ending, as for Lean: any other character that .NET takes for one
+    /// stands inside the line for Lean, and a comment before it would swallow the declaration after it.
+    /// </summary>
+    private static bool IsSame(string proofs, string library, string file)
+    {
+        var own = Path.Combine(proofs, file);
+        // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - file enumerated in the library
+        return File.Exists(own) && Encoding.Latin1.GetString(File.ReadAllBytes(own)).Replace("\r\n", "\n", StringComparison.Ordinal) == Encoding.Latin1.GetString(Encoded(File.ReadAllText(Path.Combine(library, file))));
+    }
+
+    /// <summary>
+    /// Whether the package holds the library in the given directory unchanged. Without a bundled library only the presence can be judged.
     /// </summary>
     public static bool HasLibrary(string proofs, string library)
+        => Brings(library)
+            ? OtherThan(proofs, library) is null
+            : File.Exists(Path.Combine(proofs, "Selvage.lean")) && File.Exists(Path.Combine(proofs, "Selvage", "Program.lean"));
+
+    /// <summary>What <c>doctor</c> says about <see cref="HasLibrary"/>.</summary>
+    public static string Description(string library)
+        => Brings(library) ? "Selvage library of this version present (otherwise: 'selvage init')" : "Selvage library present; not compared, because this tool brings none";
+
+    /// <summary>Why no proof can rest on the library of the package, or null: a proof of this version is one about the library of this version.</summary>
+    /// <param name="mayLack">True for a command that proves no rule. A package without any file of the library is then no problem.</param>
+    public static string? LibraryProblem(string proofs, string library, string version, bool mayLack)
     {
-        if (!File.Exists(Path.Combine(library, "Selvage.lean")))
+        if (OtherThan(proofs, library) is not { } file || (mayLack && !LibraryFiles(library).Any(f => File.Exists(Path.Combine(proofs, Path.GetRelativePath(library, f))))))
         {
-            return File.Exists(Path.Combine(proofs, "Selvage.lean")) && File.Exists(Path.Combine(proofs, "Selvage", "Program.lean"));
+            return null;
         }
 
-        return LibraryFiles(library).All(file =>
-        {
-            var own = Path.Combine(proofs, Path.GetRelativePath(library, file));
-            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - file enumerated in the library
-            return File.Exists(own) && File.ReadAllText(own).ReplaceLineEndings("\n") == File.ReadAllText(file).ReplaceLineEndings("\n");
-        });
+        var own = Path.Combine(proofs, file);
+        return (File.Exists(own) ? $"'{own}' is not the file of Selvage {version}, so a proof would be about another meaning of the rules." : $"'{own}' of the proof library of Selvage {version} is missing.")
+            + $" Run 'selvage init --proofs \"{proofs}\" --name <Assembly>' and verify again. If Selvage.Build has another version than this tool, bring both to the same one first.";
     }
 
     /// <summary>Only the library itself: a library directory used for development also holds build output.</summary>
@@ -38,12 +70,15 @@ public static class ProofWorkspace
         return files.Prepend(Path.Combine(library, "Selvage.lean"));
     }
 
-    /// <summary>Writes a text file of a Lean package: UTF-8 without a mark and with line feeds only.</summary>
+    /// <summary>The bytes of a text file of a Lean package: UTF-8 without a mark and with line feeds only.</summary>
+    private static byte[] Encoded(string content) => Encoding.UTF8.GetBytes(content.ReplaceLineEndings("\n"));
+
+    /// <summary>Writes a text file of a Lean package (<see cref="Encoded"/>).</summary>
     internal static async Task WriteAsync(string path, string content)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed names and names from the library
-        await File.WriteAllTextAsync(path, content.ReplaceLineEndings("\n"), new UTF8Encoding(false)).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(path, Encoded(content)).ConfigureAwait(false);
     }
 
     /// <summary>The lakefile of the package for the assembly <paramref name="name"/>.</summary>
@@ -82,7 +117,7 @@ public static class ProofWorkspace
             throw new ArgumentException($"'{name}' is not a valid name for a Lean library.");
         }
 
-        if (!File.Exists(Path.Combine(library, "Selvage.lean")))
+        if (!Brings(library))
         {
             throw new ArgumentException($"Lean library Selvage not found under '{library}' (--library).");
         }
@@ -93,9 +128,8 @@ public static class ProofWorkspace
         async Task Write(string relative, string content, bool replace = false)
         {
             var path = Path.Combine(proofs, relative);
-            content = content.ReplaceLineEndings("\n");
             // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed names and names from the library
-            if (File.Exists(path) && (!replace || await File.ReadAllTextAsync(path).ConfigureAwait(false) == content))
+            if (File.Exists(path) && (!replace || (await File.ReadAllBytesAsync(path).ConfigureAwait(false)).AsSpan().SequenceEqual(Encoded(content))))
             {
                 return;
             }

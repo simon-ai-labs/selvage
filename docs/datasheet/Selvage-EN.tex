@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{25\,Dec\,2026, revision 26}
+\docdate{25\,Dec\,2026, revision 27}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -223,7 +223,8 @@ dotnet selvage doctor
 \end{codeblockt}
 
 \code{selvage doctor} checks that SDK and Lean match the pinned state. The build does not need the
-tool. It must have the version of \code{Selvage.Build}; without \code{--lock} the toolchain lock that
+tool. It must have the version of \code{Selvage.Build}: \code{verify}, \code{accept}, \code{check}
+and \code{approve} refuse a proof library that is not the one of the tool (\code{SEL4029}). Without \code{--lock} the toolchain lock that
 came with it applies. A project cannot reference the tool package (\code{NU1212}), it references
 \code{Selvage.Build}. A deviation is reported as \code{SEL4009}, a missing component as
 \code{SEL4001}.
@@ -497,6 +498,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4022} & Unusable argument or property, for example a timeout that is no number, or \code{--contracts} next to \code{--project}.\\
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build.\\
   \code{SEL4024} & Publishing or packing was refused: the last verification did not prove the DLL.\\
+  \code{SEL4029} & The proof library in the project is not the one that came with the tool.\\
 \end{labstable}
 
 The complete list of codes is in \repodoc{diagnostics.md}. A code is never reused for a
@@ -669,9 +671,10 @@ the containers under \code{eng/docker/} are intended.
 \begin{itemize}
   \item Generated proofs may use only the three allowed axioms; the comparison checks the
         axioms Lean reports (\code{SEL4008}).
-  \item Proof files outside the Lean library are subject to a source rule (\code{SEL4011}): no
-        \code{axiom}, \code{sorry}, \code{native_decide}, no new syntax, macros or elaborators,
-        no \code{unsafe} or \code{extern}.
+  \item Every Lean file in the proof directory, the library included, is subject to a source rule: no
+        \code{axiom}, \code{sorry}, \code{native_decide}, \code{unsafe}, \code{implemented_by} or
+        \code{extern}, and no \code{set_option debug.}; outside the library also no new syntax, macros or
+        elaborators. A violation ends the run before anything is proven (\code{SEL4011}).
   \item The checked statement is compared with the required one (\code{SEL4012}), the DLL hash
         with the evidence (\code{SEL4002}), and altered evidence is rejected (\code{SEL4017}).
 \end{itemize}

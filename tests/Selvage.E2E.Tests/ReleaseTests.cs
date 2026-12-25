@@ -235,6 +235,70 @@ public sealed class ReleaseTests
         Assert.AreEqual(first.Subject!.AssemblySha256, second.Subject!.AssemblySha256);
     }
 
+    /// <summary>
+    /// The tool and the library lie next to each other as in the package. A project whose library says something else is not released,
+    /// even if only a comment differs; after 'init' it is, also with other line endings and one more file.
+    /// </summary>
+    [TestMethod]
+    public async Task OnlyTheLibraryOfTheToolIsReleased()
+    {
+        var package = E2E.NewDirectory("package");
+        E2E.CopyTree(AppContext.BaseDirectory, Path.Combine(package, "tools"), _ => true);
+        E2E.CopyTree(E2E.NewLibrary(), Path.Combine(package, "lean"), _ => true);
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var proofs = E2E.NewProofRoot("own-library");
+        var changed = Path.Combine(proofs, "Selvage", "Program.lean");
+        File.AppendAllText(changed, "\n-- changed\n");
+        var outDir = fixture.NewOut("accept");
+        var firstRun = Path.Combine(outDir, "run-1");
+        Task<ProcessResult> Tool(params string[] args)
+            => Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", ["exec", "--roll-forward", "LatestMajor", Path.Combine(package, "tools", "selvage.dll"), .. args], fixture.Directory, TimeSpan.FromMinutes(30)));
+        string[] Args(string command, string directory) => [command, "--project", fixture.ProjectPath, "--lock", E2E.LockPath, "--proofs", proofs, "--out", directory];
+
+        foreach (var (command, directory) in new[] { ("accept", outDir), ("check", firstRun), ("verify", firstRun) })
+        {
+            var refused = await Tool(Args(command, directory));
+
+            Assert.AreEqual(ExitCodes.TechnicalError, refused.ExitCode, refused.StandardOutput);
+            StringAssert.Contains(refused.StandardOutput, $"Error: {Codes.LibraryMismatch}: '{changed}' is not the file of Selvage {VerifyPipeline.ToolVersion}");
+            StringAssert.Contains(refused.StandardOutput, $"selvage init --proofs \"{proofs}\"");
+            Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), "result.json")), command);
+            Assert.IsFalse(Acceptance(outDir)["accepted"]!.GetValue<bool>());
+        }
+
+        // Some editors put a byte order mark before the text. Lean refuses such a file, so 'init' has to write it anew.
+        var marked = Path.Combine(proofs, "Selvage", "Expr.lean");
+        var text = File.ReadAllText(marked);
+        File.WriteAllText(marked, text, new UTF8Encoding(true));
+        var init = await Tool("init", "--proofs", proofs, "--name", "Ledger", "--lock", E2E.LockPath);
+        Assert.AreEqual(0, init.ExitCode, init.StandardOutput + init.StandardError);
+        CollectionAssert.AreEqual(new UTF8Encoding(false).GetBytes(text), File.ReadAllBytes(marked));
+        File.WriteAllText(changed, File.ReadAllText(changed).ReplaceLineEndings("\r\n"));
+        File.WriteAllText(Path.Combine(proofs, "Selvage", "Further.lean"), "-- in no file of the library\n");
+
+        var release = await Tool(Args("accept", outDir));
+        Assert.AreEqual(0, release.ExitCode, release.StandardOutput);
+        Assert.IsTrue(Acceptance(outDir)["accepted"]!.GetValue<bool>());
+        Assert.IsTrue(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), VerifyPipeline.ReceiptFile)));
+        var check = await Tool(Args("check", firstRun));
+        Assert.AreEqual(0, check.ExitCode, check.StandardOutput);
+        Assert.DoesNotContain(ProofWorkspace.NotCompared, E2E.ReadResult(firstRun).Notes, "It was compared.");
+
+        // The same proof, and now the library changes: neither the decision nor the receipt of the release run survives.
+        File.AppendAllText(changed, "\r\n-- changed\r\n");
+        foreach (var command in new[] { "check", "accept" })
+        {
+            var refused = await Tool(Args(command, command == "check" ? firstRun : outDir));
+
+            Assert.AreEqual(ExitCodes.TechnicalError, refused.ExitCode, refused.StandardOutput);
+            StringAssert.Contains(refused.StandardOutput, $"Error: {Codes.LibraryMismatch}: ");
+            Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), "result.json")), command);
+            Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(firstRun), VerifyPipeline.ReceiptFile)), command);
+        }
+
+        Assert.IsFalse(Acceptance(outDir)["accepted"]!.GetValue<bool>());
+    }
+
     [TestMethod]
     public async Task AcceptRejectsAProjectWithARefutedRule()
     {

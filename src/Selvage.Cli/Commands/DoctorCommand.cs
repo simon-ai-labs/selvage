@@ -70,12 +70,19 @@ public static class DoctorCommand
         else if (proofRoot is { } proofs)
         {
             Line(File.Exists(Path.Combine(proofs, "lakefile.toml")), "proofs/lakefile.toml present");
-            Line(ProofWorkspace.HasLibrary(proofs, ProofWorkspace.DefaultLibrary), "Selvage library of this version present (otherwise: 'selvage init')");
-            var violations = ProofPolicy.Check(proofs);
-            Line(violations.Count == 0, violations.Count == 0 ? "Source rules of the proof modules observed" : $"{violations[0].File}:{violations[0].Line}: {violations[0].Message}");
+            var ((hasLibrary, violations), unreadable) = VerifyPipeline.AskProofs(proofs, root => (ProofWorkspace.HasLibrary(root, ProofWorkspace.DefaultLibrary), ProofPolicy.Check(root)));
+            if (unreadable is not null)
+            {
+                Line(false, unreadable);
+            }
+            else
+            {
+                Line(hasLibrary, ProofWorkspace.Description(ProofWorkspace.DefaultLibrary));
+                Line(violations.Count == 0, violations.Count == 0 ? "Source rules of the proof modules observed" : $"{violations[0].File}:{violations[0].Line}: {violations[0].Message}");
+            }
         }
 
-        Console.Out.WriteLine(ok ? "Environment complete." : "Environment incomplete; verification runs would end with SEL4009 or SEL4010.");
+        Console.Out.WriteLine(ok ? "Environment complete." : "Environment incomplete; verification runs would end with SEL4009, SEL4010, SEL4011 or SEL4029.");
         return ok ? 0 : ExitCodes.TechnicalError;
     }
 }

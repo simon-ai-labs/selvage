@@ -90,7 +90,7 @@ dotnet tool install selvage
 dotnet selvage doctor
 ```
 
-`doctor` checks that SDK and Lean match the pinned state. This installs the tool for one repository, in the version its manifest names; that has to be the version of `Selvage.Build`. With `--global` the command is `selvage`. Without `--lock` the toolchain lock that came with the tool applies.
+`doctor` checks that SDK and Lean match the pinned state. This installs the tool for one repository, in the version its manifest names; that has to be the version of `Selvage.Build`: `verify`, `accept`, `check` and `approve` refuse a proof library of another version (`SEL4029`). With `--global` the command is `selvage`. Without `--lock` the toolchain lock that came with the tool applies.
 
 `dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 

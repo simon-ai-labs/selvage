@@ -52,6 +52,7 @@ public sealed class CheckTests
         var result = E2E.ReadResult(outDir);
         Assert.IsTrue(result.Released);
         Assert.IsTrue(result.Results.All(r => r.Status == ResultStatus.Proven));
+        CollectionAssert.Contains(result.Notes, ProofWorkspace.NotCompared, "The tool of a checkout brings no library, and says so.");
         Assert.AreEqual(written, File.GetLastWriteTimeUtc(raw), "check does not run the prover.");
         Assert.IsFalse(text.Out.Split('\n').Any(l => l.StartsWith('[')), "check does not start a job per rule.");
     }
@@ -143,7 +144,8 @@ public sealed class CheckTests
         var result = E2E.ReadResult(outDir);
         var problems = result.Problems;
         Assert.HasCount(1, problems, string.Join("\n", problems));
-        StringAssert.Contains(result.Notes.Single(), "STRAY01");
+        CollectionAssert.AreEqual(new[] { ProofWorkspace.NotCompared }, result.Notes.Where(n => !n.Contains("STRAY01", StringComparison.Ordinal)).ToArray(), "The tool of a checkout brings no library.");
+        Assert.HasCount(2, result.Notes);
         Assert.IsTrue(problems.Any(p => p.StartsWith(Codes.ReportInvalid, StringComparison.Ordinal) && p.Contains(rule + "/evidence.json", StringComparison.Ordinal)));
         var lines = run.Out.Split('\n', StringSplitOptions.RemoveEmptyEntries);
         Assert.AreEqual(1, lines.Count(l => l.StartsWith("Selvage: error " + Codes.ReportInvalid + ":", StringComparison.Ordinal)), run.Out);

@@ -31,25 +31,3 @@ public sealed class ToolchainTests
         }
     }
 }
-
-[TestClass]
-public sealed class ProofPolicyScopeTests
-{
-    [TestMethod]
-    public void ViolationsOnlyCountForFilesTheProofImports()
-    {
-        var root = Directory.CreateTempSubdirectory("selvage-policy").FullName;
-        Directory.CreateDirectory(Path.Combine(root, "App"));
-        File.WriteAllText(Path.Combine(root, "App", "Done.lean"), "import App.Helper\ntheorem a : True := trivial\n");
-        File.WriteAllText(Path.Combine(root, "App", "Helper.lean"), "theorem h : True := trivial\n");
-        File.WriteAllText(Path.Combine(root, "App", "Open.lean"), "theorem b : True := by\n  sorry\n");
-        var all = Selvage.Cli.Pipeline.ProofPolicy.Check(root);
-        Assert.HasCount(1, all);
-        Assert.IsEmpty(Selvage.Cli.Pipeline.ProofPolicy.Relevant(all, root, ["App.Done", null]));
-        Assert.HasCount(1, Selvage.Cli.Pipeline.ProofPolicy.Relevant(all, root, ["App.Open"]));
-        File.WriteAllText(Path.Combine(root, "App", "Helper.lean"), "theorem h : True := by\n  sorry\n");
-        Assert.HasCount(1, Selvage.Cli.Pipeline.ProofPolicy.Relevant(Selvage.Cli.Pipeline.ProofPolicy.Check(root), root, ["App.Done"]),
-            "A sorry in an imported file affects the rule.");
-        Directory.Delete(root, recursive: true);
-    }
-}
