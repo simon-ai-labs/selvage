@@ -17,7 +17,7 @@
 6. The Selvage code that generates the proof files, computes hashes, reads Lean's output and compares.
 7. The rules at the methods.
 
-Not trusted: the C# decoder and path check. The proof file contains the method it read as a readable program, and
+Not trusted: the C# decoder and path check, except for one question about a program (see "The tables of a program" below). The proof file contains the method it read as a readable program, and
 Lean checks that the bytes decode to exactly this program and that every path of it is valid code. The proof tactics are not trusted
 either; whatever they produce is checked by the kernel. The symbolic execution of programs is not trusted: `conditions_sound`
 in `proofs/Selvage/Program/Conditions.lean` proves that what it leaves to show implies the rule.
@@ -57,14 +57,19 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results and the kind of every exception;
   `Program/Examples.lean` holds self-tests and refused programs. The IL tests of ILVerify (513 methods in 40 files of
   `dotnet/runtime`, imported by `eng/conformance/ilverify.py`, which adds the version and the key of .NET to their references) go through the extractor: of the 310 called invalid, 280 are refused, and
-  `IlVerificationTests` gives a reason for each of the other 30. ILVerify asks for type safety, which is more than the runtime asks. Lean refuses what the C# path check refuses,
+  `IlVerificationTests` gives a reason for each of the other 30. ILVerify asks for type safety, which is more than the runtime asks. Lean refuses what the C# path check calls an invalid path,
   and an accepted method without a loop that the runtime can load ends in the model as on the runtime, or gets stuck. There are no laws for this model as there are for
   the CIL model, and these runs are samples, not a proof.
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
   A type of .NET is recognised by the name, the version and the key of the assembly the DLL refers to (A13).
-  Two things only the extractor checks, because the tables do not say them: that a method has access to the members it uses, and that `newobj` names
-  a constructor of a class that is not abstract.
+  Three things only the extractor checks, because the tables do not say them: that a method has access to the members it uses, that `newobj` names
+  a constructor of a class that is not abstract, and that the token of an instruction names what the instruction needs: an entry of the heap of strings, a type, a method or a field.
+  Any four bytes can stand there, and the tables also hold tokens of the model itself ([ADR-29](adr/ADR-29-new-arrays.md), decision 9).
+  One thing the tables say and Lean does not use: which `Nullable<T>` or struct a value is. For Lean all `Nullable<T>` are alike on the stack, and all structs, while the runtime reads, copies and clears
+  as many bytes as the type has. The extractor compares the type of `initobj` with that of the variable, and `ProgramPaths.cs` those of every other use. The type of a delegate is not in the tables that Lean gets either, and `SequenceEqual`
+  calls a delegate as well: a call is refused if the program makes a delegate that takes another `Nullable<T>` or struct there, unless `ProgramPaths.cs` can follow the types of all delegates
+  ([ADR-20](adr/ADR-20-nullable-values.md), [ADR-23](adr/ADR-23-structs.md)). Up to and including 1.1.0 nothing did, and false rules about code that no C# compiler writes were proven.
 - **Structural comparison depends on field discovery.** For [`Spec.SameValues`](structural-comparison.md),
   the binder enumerates stored fields using Roslyn. The contract digest includes each structural type
   and its complete projected layout. Before generating or reusing a proof, the CLI independently
@@ -132,10 +137,16 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   a source, reference or response file that changes in between is read in its new state. The same holds for a wildcard or `/recurse`
   in a response file, which can then match a further file. The PDB uncovers a changed source or symbol for a DLL that is handed over,
   as in a build (SEL4027), but no changed reference; without a PDB nothing does.
+- **A source file is read with the characters the compiler had, or not at all.** A byte order mark decides, then the code page of the project, then
+  UTF-8, then the code page of the system ([ADR-03](adr/ADR-03-release.md)). If only the system decides, the DLL must be the one this build compiled, otherwise the
+  run stops (SEL4019). A DLL compiled with another `CodePage` is found through its PDB (SEL4027); without a PDB nothing finds it. The PDB
+  holds only the name of the page. If two pages of .NET have it (`euc-jp`), a file that differs between them is refused. That compiler and tool ask a Windows
+  for the same code page follows from the code of both and was not run on Windows. A file of a source generator must have a byte order mark and no U+FFFD (SEL4019).
+  A generator with an encoding that has a mark and still replaces characters by others is not noticed. The encodings of .NET do that only with a replacement text of the generator's own.
 - **A target of the project can replace the DLL after the compiler.** If a target after `CoreCompile` calls the compiler again with other
   options and the same output file, or has a tool rewrite the IL there, the contract is still read with the command line of the first
   call. A clause can then mean something else than in the DLL, for example below an `#if`. A build compares the DLL with its portable PDB (SEL4027),
-  which finds other symbols, arithmetic, language version or source files with code. Not found is a difference that the PDB does not show or the
+  which finds other symbols, arithmetic, language version, code page or source files with code. Not found is a difference that the PDB does not show or the
   comparison does not cover (assumption A12), anything without a PDB (`DebugType=none`), and
   anything for a project that `selvage verify --project` builds itself, because only a DLL that is handed over is compared.
 - **The severities of an `.editorconfig` are not read.** An error that only such a file switches off, for example for the

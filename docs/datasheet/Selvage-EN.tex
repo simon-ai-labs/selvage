@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{25\,Dec\,2026, revision 24}
+\docdate{25\,Dec\,2026, revision 25}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -379,6 +379,7 @@ The analyzer reports what it cannot bind, at the position in the expression:
   \code{SEL1014} & The initial state of a workflow does not satisfy \code{Spec.State}.\\
   \code{SEL1015} & \code{Spec.Step} leads into a state that \code{Spec.State} excludes.\\
   \code{SEL1016} & \code{Spec.Throws} names an exception that the model does not tell apart.\\
+  \code{SEL1017} & A rule written as \code{Verify.For} instead of in the method; it would not be checked.\\
 \end{labstable}
 
 % =============================================================================
@@ -493,7 +494,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4019} & The required set is invalid or empty (no method with \code{[Verify]}), or the profile or the compiler inputs are unusable.\\
   \code{SEL4020} & The verification of a Release build was switched off by a property.\\
   \code{SEL4021} & The Release build builds no \code{net11.0}, so nothing could be proven.\\
-  \code{SEL4022} & Unusable argument or property, for example a timeout that is no number.\\
+  \code{SEL4022} & Unusable argument or property, for example a timeout that is no number, or \code{--contracts} next to \code{--project}.\\
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build.\\
   \code{SEL4024} & Publishing or packing was refused: the last verification did not prove the DLL.\\
 \end{labstable}

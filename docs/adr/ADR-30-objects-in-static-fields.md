@@ -16,7 +16,7 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
    - A method called from it could read the constant while it is still 0.
    - The runtime chooses the moment of the run, because the type is `beforefieldinit`. That is not observable only if nothing in it has an effect outside of the new objects.
 2. **Harmless is a list, and everything else is refused.** The body runs in a straight line, without jumps, protected regions and local variables, and stores to static fields of its own type only:
-   - constants, `null`, strings, and fields of the type that an earlier initializer has set;
+   - constants, `null`, strings whose token names an entry of the heap of strings, and fields of the type that an earlier initializer has set;
    - `new` of a class of the assembly whose constructors, up to `Object::.ctor`, only put parameters and constants into fields of the new object. The class and its base classes have no
      static constructor or are `beforefieldinit`; such a one does not run, because nothing on this list reads a static field of theirs. None of them has a finalizer;
    - `new()` without arguments of `object`, `System.Threading.Lock`, `List<T>`, `Dictionary<K,V>` and `HashSet<T>`, the last two for `string` also with `StringComparer.Ordinal`;
@@ -32,7 +32,7 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
    of covariant overrides, method flags, and types of the assembly that are generic or of a library in its base classes, interfaces and struct fields. That this finds every cause is not claimed (A28).
 4. **References are compared by class.** A parameter or a field of a class of the assembly takes only an object of that class or a derived one, because the model believes the declared class of what it reads there. A `bool` takes only 0, 1 or another `bool`.
 5. **A field that gets one of these new objects always holds the same object and is never `null`.** This is the `Static.instance` that the model already has for the object of a lambda. The field is `readonly`, not
-   `[ThreadStatic]`, and the store in the initializer is the only instruction of the assembly that stores to it or takes its address or token. No other member reference names such a field, and no
+   `[ThreadStatic]`, and the store in the initializer is the only instruction of the assembly that can store to it, as [ADR-22](ADR-22-constants-in-static-fields.md) says in decision 2. No
    `UnsafeAccessor` of the assembly, with which .NET hands out private members, reaches a static member. The same holds for a constant and for the fields in which C# keeps delegates (ADR-05), whose class has to load as well; the runtime and so the extractor know the attributes
    `ThreadStatic`, `UnsafeAccessor`, `IsByRefLike` and `UnmanagedCallersOnly` by their names, also when the assembly declares them itself, with any constructor.
 6. **The load is not a method that creates the object.** Then every load would give another one, and "always the same" would be false.
@@ -43,6 +43,8 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
 - **The class is known up to derived ones.** It is the class the initializer creates, which can be more than the type of the field says. That this is the exact class is stated only for a `sealed` one; a virtual
   call on an object of another class stays outside. Of an `object`, a `Lock` and a collection nothing but the two facts of decision 5 is known.
 - **Whether two fields hold the same object is not claimed.**
+- **"Always" means during one call of the verified method.** IL can call a static constructor again, which no compiler writes, and then the field holds another object. If the method itself does that,
+  the model carries out the store; between two calls no rule can notice it.
 - A `static readonly` field with a delegate and one that takes over the object of another field are harmless next to a constant, but reading them stays outside.
 
 **This also changes what counts as the code of a method anywhere, not only here:** a method, constructor or lambda with an attribute of the name `UnmanagedCallersOnly` is outside the model (`SEL1101`). The runtime throws when managed

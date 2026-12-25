@@ -980,6 +980,9 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
   | .dropTarget => match f.stack with
     | _ :: s => go next s w
     | [] => .fail
+  | .unset (.arg n) => goOn { f with pc := next, args := f.args.set n (.code 0) } w
+  | .unset (.loc n) => goOn { f with pc := next, locals := f.locals.set n (.code 0) } w
+  | .unset _ => .fail
   | .asThis _ => go next f.stack w
   | .castclass t => match p.image.cls t, f.stack with
     | some _, v :: s => castVC p.image params v t w fun v w => go next (v :: s) w

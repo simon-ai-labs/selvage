@@ -22,7 +22,8 @@ namespace Selvage.Analyzers
             SelDiagnostics.OrphanedClause,
             SelDiagnostics.InvalidInitialState,
             SelDiagnostics.StepLeavesStates,
-            SelDiagnostics.UnknownException);
+            SelDiagnostics.UnknownException,
+            SelDiagnostics.MisplacedChain);
 
         public override void Initialize(AnalysisContext context)
         {

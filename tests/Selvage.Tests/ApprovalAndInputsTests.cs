@@ -270,6 +270,24 @@ public sealed class ApprovalAndInputsTests
         StringAssert.EndsWith(build.Read(lines).Problem, $"'{build.Library}', which does not exist. Build the project first.");
     }
 
+    /// <summary>The arguments as the Csc task writes them for the metadata Aliases. No alias and the alias global mean the global namespace.</summary>
+    [TestMethod]
+    [DataRow("/reference:L.dll", "")]
+    [DataRow("/reference:old=L.dll", "old")]
+    [DataRow("/reference:global=L.dll", "global")]
+    [DataRow("/reference:L.dll|/reference:old=L.dll", "|old")]
+    [DataRow("/reference:old=\"L.dll\"|/reference:older=L.dll", "old|older")]
+    public void ReferenceKeepsItsAliases(string arguments, string aliases)
+    {
+        using var build = new Handover();
+        var lines = build.Lines().SelectMany(l => l == "argument=/reference:L.dll" ? arguments.Split('|').Select(a => "argument=" + a) : [l]);
+
+        var read = build.Read([.. lines]).Inputs!;
+
+        Assert.IsTrue(read.References.All(r => r.Path == build.Library && r.Properties.Kind == MetadataImageKind.Assembly));
+        Assert.AreEqual(aliases, string.Join('|', read.References.Select(r => string.Join(',', r.Properties.Aliases))));
+    }
+
     /// <summary>The compiler reads a path once and does not look at case.</summary>
     [TestMethod]
     public void SourceNamedTwiceIsReadOnce()
@@ -313,5 +331,60 @@ public sealed class ApprovalAndInputsTests
         {
             StringAssert.StartsWith(bound.Errors.Single(), $"{Codes.CatalogInvalid}: The project '{project}' hands the compiler '{configuration}'");
         }
+    }
+
+    /// <summary>
+    /// The build that left the inputs ran here, so its own DLL is known to be compiled here as well. Of another DLL that is handed over with
+    /// these inputs, or lies where the build wrote its own, nobody knows it.
+    /// </summary>
+    [TestMethod]
+    public async Task FileInTheCodePageOfTheSystemNeedsTheDllOfThisBuild()
+    {
+        using var build = new Handover();
+        var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
+        File.Copy(typeof(object).Assembly.Location, build.Library, overwrite: true);
+        File.WriteAllBytes(build.Source, [.. "class A { }\n// "u8, 0xA7]);
+        var output = Handover.Write(Path.Combine(build.Root, "obj", "A.dll"), "this build");
+        var target = Handover.Write(Path.Combine(build.Root, "bin", "A.dll"), "this build");
+        var foreign = Handover.Write(Path.Combine(build.Root, "other", "A.dll"), "another build");
+        string[] lines = [.. build.Lines().Select(l => l == "targetPath=A.dll" ? "targetPath=" + target : l)];
+        async Task<string> Bind(bool mayBuild = true, string? supplied = null, params string[] first)
+        {
+            var access = new ProjectAccess(mayBuild, supplied is null ? new Dictionary<string, string>() : new Dictionary<string, string> { ["A"] = supplied }, []);
+            return string.Join('\n', (await ContractProject.BindAsync(project, "Release", null, build.Read([.. first, .. lines]).Inputs, access)).Errors);
+        }
+
+        var unknown = $"{Codes.CatalogInvalid}: '{build.Source}' is not UTF-8 (line 2, column 4), and the project states no CodePage.";
+
+        Assert.AreEqual("", await Bind());
+        Assert.AreEqual("", await Bind(supplied: target));
+        StringAssert.StartsWith(await Bind(supplied: foreign), unknown);
+        StringAssert.StartsWith(await Bind(supplied: foreign + ".gone"), unknown);
+        Assert.AreEqual("", await Bind(supplied: foreign, first: "argument=/codepage:1252"));
+        Assert.AreEqual("", await Bind(mayBuild: false, supplied: foreign), "A check accepts only evidence for the contract it reads.");
+        File.Copy(foreign, target, overwrite: true);
+        StringAssert.StartsWith(await Bind(), unknown);
+        File.Delete(output);
+        StringAssert.StartsWith(await Bind(), unknown);
+
+        File.WriteAllText(build.Source, "class A { }\n// §");
+        Assert.AreEqual("", await Bind(supplied: foreign), "Neighbouring case");
+    }
+
+    /// <summary>What a generator wrote without a byte order mark is not read by any command, not even by a check.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task GeneratedFileOfUnknownEncodingIsNotRead(bool mayBuild)
+    {
+        using var build = new Handover();
+        var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
+        File.Copy(typeof(object).Assembly.Location, build.Library, overwrite: true);
+        var generated = Handover.Write(Path.Combine(build.Root, "obj", "generated", "Signs.cs"), "class Signs { }");
+        async Task<BoundContracts> Bind() => await ContractProject.BindAsync(project, "Release", null, build.Read([.. build.Lines(), "generated=" + generated]).Inputs, ProjectAccess.Build with { MayBuild = mayBuild });
+
+        StringAssert.StartsWith((await Bind()).Errors.Single(), $"{Codes.CatalogInvalid}: '{generated}' was written by a source generator without a byte order mark.");
+        File.WriteAllText(generated, "class Signs { }", new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+        Assert.IsEmpty((await Bind()).Errors, "Neighbouring case");
     }
 }

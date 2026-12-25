@@ -115,6 +115,7 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Methode ausserhalb der Automatik, kein Gegenbeispiel gefunden | `SEL3001 Beweis offen: ...` mit den Klauseln, die nicht gezeigt werden konnten, je einem Pfad, auf dem sie offen sind, und der Zahl der probierten Eingaben |
 | Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SEL1012`, `SEL1013` an der Klausel |
 | `Spec.Throws` nennt eine Ausnahme, die das Modell nicht unterscheidet | `SEL1016` am Typ |
+| Regel als `Verify.For(...)` statt in der Methode geschrieben, sie wuerde nicht geprueft | `SEL1017` an `Verify.For` |
 | Pflichtregel entfernt | `SEL4003`, wenn `selvage.required.json` sie nennt |
 | Startzustand eines Ablaufs von `Spec.State` ausgeschlossen, oder ein Schritt in einen ausgeschlossenen Zustand | `SEL1014` an der Bedingung, `SEL1015` am Schritt |
 | Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln und der Angabe, ob der Vertrag schwaecher (mit Eingabe), staerker oder gleichwertig ist |
@@ -216,7 +217,7 @@ dem ein Beweis erzeugt werden kann.
 
 ## Selvage an sich selbst
 
-Selvage nutzt das veroeffentlichte `Selvage.Build` `1.1.0` fuer den eigenen Code: Ein Release-Build des Befehls beweist 124 Regeln ueber
+Selvage nutzt das veroeffentlichte `Selvage.Build` `1.1.0` fuer den eigenen Code: Ein Release-Build des Befehls beweist 125 Regeln ueber
 seine Entscheidungen, etwa Exitcodes, Freigabebedingung und die Typregeln der Vertraege. Die meisten Methoden liegen ausserhalb dessen, was Selvage
 beweisen kann, darunter alles, was Strings zusammensetzt (das beschreibt `1.1.0` nicht), LINQ nutzt oder Roslyn aufruft.
 Was erfasst ist und was nicht, steht in [ADR-16](docs/adr/ADR-16-self-verification.md).

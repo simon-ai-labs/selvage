@@ -17,11 +17,14 @@ and copies the whole value where a class copies a reference. [ADR-20](ADR-20-nul
 3. **An address counts only as the value it names.** `ldarga` and `ldloca` before a field or a call read the variable (`markAddresses` in `Decode.lean`). A method that
    runs on such an address may read it and call further methods on it, not store or return it. While it is on the stack, a store to the same variable is refused,
    since the address would show the new value. `ldloca n; ...; call .ctor` makes a value and stores it, the same for a parameter; `initobj` stores
-   an object with zeros.
+   an object with zeros and has to name the type of the variable. Such a constructor writes one field after the other into the variable. If it throws, the variable keeps what has been
+   written so far, and the model does not say what that is: the variable loses its value directly before the constructor runs (`unset` in `Model.lean`), and code that
+   reads it before the next store is `SEL1101`. The arguments of the constructor still see the old value.
 4. **A struct is never null.** Each rule gets this as a precondition for its parameters, and the search tries no `null`. A local variable must be set on every path before it is
    read: the runtime would start it with zeros, the model with nothing. C# demands this anyway.
 5. **Nobody sees the reference.** As for `Nullable<T>`, a struct has shapes of its own on the stack, so a comparison, a branch or a cast on the reference
-   makes the method invalid. Lean checks all of this itself in `Program.valid`; the same check in C# only gives the reason.
+   makes the method invalid. Lean checks all of this itself in `Program.valid`; the same check in C# only gives the reason. Which struct it is Lean does not check, as for `Nullable<T>`
+   ([ADR-20](ADR-20-nullable-values.md), decision 4). The C# side refuses one in the place of another, and it is trusted in that.
 6. **A static member of a struct can carry a rule, an instance member cannot** ([issue 111](https://github.com/simon-ai-labs/selvage/issues/111)). A clause of a static method or getter
    needs no `this`. The struct is only the place where the method is written; it may be the type of a parameter or of the result as well. In a struct no lambda can read `this`
    (CS1673), so a clause of an instance member could not speak about the value it works on. A new way to write such a clause would be a second contract language; the rule goes to a
@@ -35,6 +38,18 @@ Version `1.1.0` already took static methods with parameters in a struct, althoug
 
 `1.1.0` refused only the explicit layout and took a struct with `[ExtendedLayout(ExtendedLayoutKind.CUnion)]`, whose fields share their bytes, for one with a place of its own for every
 field, as point 1 needs it. A false rule could be proven. The extractor now accepts only automatic and sequential layout and refuses every other value of the two layout bits.
+
+## Correction (issue 228)
+
+`1.1.0` did not tell one struct from another. The runtime copies only as many bytes as the variable is long, the model the whole value: a false rule about a longer struct stored to the variable of a
+shorter one was proven. No C# compiler writes such code; the runtime runs it. A call of a delegate is refused as [ADR-20](ADR-20-nullable-values.md) says under its limits.
+
+## Correction (issue 140)
+
+In `1.1.0` a variable kept its old value when a constructor in place threw, and a false rule about a handler that reads the variable was proven. No C# method compiled for this contains such code: inside a `try`
+the compiler made a value in place only if the variable is declared in the same `try`, and otherwise made the value first and stored it (`ProgramExtractorTests` pins that with and without
+optimization). The runtime runs it. **The trusted model changes:** `markNew` in `Decode.lean` puts `unset` in front of the constructor, and `Model.lean` says what it does. A run that uses such a
+variable gets stuck where it ended before.
 
 ## Limits
 
@@ -51,6 +66,6 @@ field, as point 1 needs it. A false rule could be proven. The extractor now acce
 
 The soundness proof of the execution covers the new instructions like all others. `ProgramModelTests` runs methods with structs in the model and on the .NET runtime, compiled
 with and without optimization, and compares every result and every exception. `Examples.lean` shows images that Lean refuses, among them a write outside
-the constructor and a store under an address in use. What the model leaves to C# is assumption A24. `samples/Programs/Amounts.cs` has two methods, proven, and with one defect
+the constructor and a store under an address in use, and one that gets stuck because a constructor in place has thrown. What the model leaves to C# is assumption A24. `samples/Programs/Amounts.cs` has two methods, proven, and with one defect
 each refuted, `samples/Programs/Weights.cs` one in the struct itself. `OrdinaryRuleTests` proves and refutes static methods and getters of a readonly struct and of one that is not, and shows
 those that stay `SEL1101`; `ObjectContractTests` checks every case that stays `SEL1009` with its place.

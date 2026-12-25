@@ -66,8 +66,11 @@ public static class CodeCatalog
         {
             var bound = await ContractProject.BindAsync(project, facts.Configuration, facts.TargetFramework,
                 captured.GetValueOrDefault(Path.GetFullPath(project)), access, ct).ConfigureAwait(false);
-            errors.AddRange(bound.Errors);
-            if (bound.Errors.Count > 0)
+
+            // Read with --project, only marked methods are required, also where none is: a Verify.For would be dropped without a word.
+            var problems = bound.Errors.Union(bound.Chains).ToList();
+            errors.AddRange(problems);
+            if (problems.Count > 0)
             {
                 continue;
             }
@@ -85,7 +88,7 @@ public static class CodeCatalog
                     errors.Add(undeclared);
                 }
 
-                foreign.AddRange(OfAnotherSource(name, compilation, bound.SdkVersion, access));
+                foreign.AddRange(OfAnotherSource(name, compilation, bound, access));
             }
 
             if (bound.CodeRules.Count == 0)
@@ -161,7 +164,7 @@ public static class CodeCatalog
         IReadOnlyList<string> foreign = [];
         if (bound is { Errors.Count: 0, AssemblyName: { } name, Compilation: { } compilation })
         {
-            foreign = OfAnotherSource(name, compilation, bound.SdkVersion, access);
+            foreign = OfAnotherSource(name, compilation, bound, access);
             if (Undeclared(name, compilation, bound.TargetPath, access, ct) is { } undeclared)
             {
                 errors.Add(undeclared);
@@ -179,6 +182,10 @@ public static class CodeCatalog
             var listed = catalog.Rules.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
             errors.AddRange(bound.CodeRules.Where(r => !listed.Contains(r.Id))
                 .Select(r => $"{Codes.CatalogInvalid}: The method '{r.Signature}' carries [Verify], but the catalog names no rule {r.Id} for it. Write the catalog again with 'selvage catalog'."));
+
+            // A chain is never proven, but one the catalog does not name would not even be mentioned as open.
+            errors.AddRange((bound.Errors.Count > 0 ? [] : bound.Rules.Keys).Except(bound.CodeRules.Select(r => r.Id)).Where(id => !listed.Contains(id)).Order(StringComparer.Ordinal)
+                .Select(id => $"{Codes.CatalogInvalid}: The contract project declares the rule {id} with Verify.For, but the catalog does not name it. Write it in the method, with [Verify] and Spec.Ensures."));
         }
 
         // The binder reports an ID that is assigned twice; then the rules are not used.
@@ -207,8 +214,8 @@ public static class CodeCatalog
         => (access.Supplied.GetValueOrDefault(assembly) ?? targetPath) is { } dll ? ContractProject.UndeclaredMethod(compilation, dll, ct) : null;
 
     /// <summary>Compares sources and compiler options with those the PDB of a DLL handed over for the assembly records. The DLL a project builds itself counts as the output of the command line that was read; a target can break that (docs/soundness.md).</summary>
-    private static IReadOnlyList<string> OfAnotherSource(string assembly, Microsoft.CodeAnalysis.Compilation compilation, string? sdkVersion, ProjectAccess access)
-        => access.Supplied.TryGetValue(assembly, out var dll) && File.Exists(dll) && PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(sdkVersion)) is { } difference
+    private static IReadOnlyList<string> OfAnotherSource(string assembly, Microsoft.CodeAnalysis.Compilation compilation, BoundContracts bound, ProjectAccess access)
+        => access.Supplied.TryGetValue(assembly, out var dll) && File.Exists(dll) && PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(bound.SdkVersion), bound.CodePage, bound.OwnCompilation) is { } difference
             ? [$"{Codes.SourceMismatch}: The DLL '{dll}' does not come from the project as it was read: {difference}."] : [];
 
     private static CatalogRule? Entry(CodeRule code, string profile, Dictionary<string, string> digests, List<string> errors)

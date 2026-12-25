@@ -147,7 +147,7 @@ public sealed class CompilerOptionTests
                 return Friend(clamp, Near, Rules());
             case "code page":
                 var city = Create("", "<CodePage>1252</CodePage>");
-                File.WriteAllText(city.SourcePath, City.Replace("BOUND", correct ? "999" : "100", StringComparison.Ordinal), System.Text.Encoding.Latin1);
+                File.WriteAllText(city.SourcePath, City.Replace("BOUND", correct ? "999" : "100", StringComparison.Ordinal), Encoding.Latin1);
                 return city;
             case "added module":
                 return Create(clamp, items: Rules() + $"<AddModules Include=\"{Library(E2E.NewDirectory("module"), "Near", Near, kind: OutputKind.NetModule)}\" />");
@@ -222,6 +222,127 @@ public sealed class CompilerOptionTests
         }
     }
 
+    private const string Sign = """
+        using Selvage;
+
+        public static class Text
+        {
+            [Verify]
+            public static string Separator(bool wide)
+            {
+                Spec.Ensures((string r) => r != "§");
+
+                return wide ? "§" : ";";
+            }
+        }
+        """;
+
+    private static readonly string[] CompileOnly = ["-c", "Release", "-t:CoreBuild;_SelvageCaptureCompilation"];
+
+    /// <summary>The DLL and the PDB of a build with these options, without a verification, at a place of its own.</summary>
+    private static async Task<string> CompiledAsync(Fixture fixture, params string[] options)
+    {
+        var build = await BuildTests.BuildAsync(fixture, [.. CompileOnly, .. options]);
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        var copy = Path.Combine(E2E.NewDirectory("elsewhere"), "Delivery.dll");
+        File.Copy(fixture.AssemblyPath, copy);
+        File.Copy(Path.ChangeExtension(fixture.AssemblyPath, ".pdb"), Path.ChangeExtension(copy, ".pdb"));
+        return copy;
+    }
+
+    /// <summary>
+    /// The project names no code page and its file is not UTF-8 (issue 240). A Windows with code page 1252 compiles it as this build does with the option, and
+    /// the DLL returns the text the rule forbids. It does not help to hand over the compiler inputs of a build of this system together with that DLL.
+    /// </summary>
+    [TestMethod]
+    public async Task FileInTheCodePageOfAnotherSystemIsNotReadForADllFromThere()
+    {
+        var fixture = BuildTests.Create("");
+        File.WriteAllText(fixture.SourcePath, Sign, Encoding.Latin1);
+        var foreign = await CompiledAsync(fixture, "-p:CodePage=1252");
+        var own = await CompiledAsync(fixture);
+        string[] inputs = ["--compilation", Path.Combine(BuildTests.OutDir(fixture), "Delivery.compilation.txt")];
+
+        var alone = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Delivery=" + foreign);
+        var withInputs = await fixture.RunAsync("verify", fixture.NewOut(), ["--assembly", "Delivery=" + foreign, .. inputs]);
+        var ofThisBuild = await fixture.RunAsync("verify", fixture.NewOut(), ["--assembly", "Delivery=" + own, .. inputs]);
+
+        foreach (var run in new[] { alone, withInputs })
+        {
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            StringAssert.Contains(run.All, $"{Codes.CatalogInvalid}: '{fixture.SourcePath}' is not UTF-8 (line 8, column 42), and the project states no CodePage.");
+        }
+
+        Assert.AreEqual(ExitCodes.Refuted, ofThisBuild.ExitCode, "The DLL of the captured build: " + ofThisBuild);
+    }
+
+    /// <summary>The bytes of the file are the same, so its checksum in the PDB does not tell that the compiler read other characters.</summary>
+    [TestMethod]
+    public async Task DllCompiledInAnotherCodePageIsRefused()
+    {
+        var fixture = BuildTests.Create(Sign);
+        var foreign = await CompiledAsync(fixture, "-p:CodePage=1252");
+        var own = await CompiledAsync(fixture);
+
+        var other = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Delivery=" + foreign);
+        var same = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Delivery=" + own, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.TechnicalError, other.ExitCode, other.ToString());
+        StringAssert.Contains(other.All, $"{Codes.SourceMismatch}: The DLL '{foreign}' does not come from the project as it was read: it was compiled with the code page 'windows-1252', the project was read with 'none'.");
+        Assert.AreEqual(ExitCodes.Refuted, same.ExitCode, same.ToString());
+        StringAssert.Contains(same.All, $"{fixture.SourcePath}(10,", "The place is that of the return.");
+    }
+
+    /// <summary>
+    /// The code pages 20932 and 51932 have one name in the PDB and give the bytes A1 F2 the sign U+00A3 or U+FFE1. The DLL returns the one its own clause forbids, and the
+    /// project as it is read forbids the other. The build knows the number and verifies its own DLL.
+    /// </summary>
+    [TestMethod]
+    public async Task DllCompiledInAnotherCodePageOfTheSameNameIsRefused()
+    {
+        var fixture = BuildTests.Create("");
+        BuildTests.AddProperties(fixture, "<CodePage>51932</CodePage>");
+        File.WriteAllBytes(fixture.SourcePath, Encoding.Latin1.GetBytes(Sign.Replace("§", "\u00A1\u00F2", StringComparison.Ordinal)));
+        var foreign = await CompiledAsync(fixture, "-p:CodePage=20932");
+        var own = await CompiledAsync(fixture);
+        string[] inputs = ["--compilation", Path.Combine(BuildTests.OutDir(fixture), "Delivery.compilation.txt")];
+
+        var alone = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Delivery=" + foreign);
+        var withInputs = await fixture.RunAsync("verify", fixture.NewOut(), ["--assembly", "Delivery=" + foreign, .. inputs]);
+        var ofThisBuild = await fixture.RunAsync("verify", fixture.NewOut(), ["--assembly", "Delivery=" + own, .. inputs]);
+
+        foreach (var run in new[] { alone, withInputs })
+        {
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            StringAssert.Contains(run.All, $"{Codes.SourceMismatch}: The DLL '{foreign}' does not come from the project as it was read: its PDB names the code page 'euc-jp', which can be 20932 or 51932, and "
+                + $"'{Path.GetFileName(fixture.SourcePath)}' has other characters in one than in the other.");
+        }
+
+        Assert.AreEqual(ExitCodes.Refuted, ofThisBuild.ExitCode, "The DLL of the captured build: " + ofThisBuild);
+
+        File.WriteAllBytes(fixture.SourcePath, Encoding.Latin1.GetBytes(Sign.Replace("? \"§\"", "? \".\"", StringComparison.Ordinal).Replace("§", "\u00A1\u00F2", StringComparison.Ordinal)));
+        var build = await BuildTests.BuildAsync(fixture, "-c", "Release");
+        var check = await fixture.RunAsync("check", BuildTests.OutDir(fixture), "--delivered", "Delivery=" + fixture.AssemblyPath);
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(BuildTests.OutDir(fixture)).Results.Single().Status);
+        Assert.AreEqual(0, check.ExitCode, check.ToString());
+    }
+
+    /// <summary>Such a file is common in old projects. The compiler and the tool of one build read it alike, and a check accepts the evidence.</summary>
+    [TestMethod]
+    public async Task CommentInTheCodePageOfTheSystemIsNoObstacleInABuild()
+    {
+        var fixture = BuildTests.Create("");
+        File.WriteAllText(fixture.SourcePath, Sign.Replace("? \"§\"", "? \".\"", StringComparison.Ordinal).Replace("\"§\");", "\"-\"); // größer", StringComparison.Ordinal), Encoding.Latin1);
+
+        var build = await BuildTests.BuildAsync(fixture, "-c", "Release");
+        var check = await fixture.RunAsync("check", BuildTests.OutDir(fixture), "--delivered", "Delivery=" + fixture.AssemblyPath);
+
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(BuildTests.OutDir(fixture)).Results.Single().Status);
+        Assert.AreEqual(0, check.ExitCode, check.ToString());
+    }
+
     /// <summary>With a PDB the same project was refused, with SEL4027. Now it is read as it was compiled, and the comparison confirms it.</summary>
     [TestMethod]
     public async Task SymbolOfAResponseFileAgreesWithThePdb()
@@ -260,7 +381,7 @@ public sealed class CompilerOptionTests
         };
         if (option == "text in a code page")
         {
-            File.WriteAllText(fixture.SourcePath, City.Replace("r != \"Zürich\" || amount >= 1000", "amount <= 100 || r == \"Zürich\"", StringComparison.Ordinal).Replace("BOUND", "100", StringComparison.Ordinal), System.Text.Encoding.Latin1);
+            File.WriteAllText(fixture.SourcePath, City.Replace("r != \"Zürich\" || amount >= 1000", "amount <= 100 || r == \"Zürich\"", StringComparison.Ordinal).Replace("BOUND", "100", StringComparison.Ordinal), Encoding.Latin1);
         }
 
         var build = await BuildTests.BuildAsync(fixture, "-c", "Release");

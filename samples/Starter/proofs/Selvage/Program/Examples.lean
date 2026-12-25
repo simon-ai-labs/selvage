@@ -558,6 +558,25 @@ example : start zeroed one [.ref (some 0), .num (.i32 8)] = .inr 0 := by decide 
 example : (load built).any (·.valid) && (load zeroed).any (·.valid) = true := by decide +kernel
 /-- `ldarga.s 0; ldarg.1; call .ctor; ldarga.s 0; call X`: a new value in a parameter. -/
 example : start (struct [] [0x42, 0x0F, 0, 0x03, 0x28, 42, 0, 0, 0, 0x0F, 0, 0x28, 40, 0, 0, 0, 0x2A]) one [.ref (some 0), .num (.i32 8)] = .inr 8 := by decide +kernel
+/-- `ldarga.s 0; ldarga.s 0; ldfld X; call .ctor; ldarga.s 0; call X`: the argument still sees the old value of the variable the new one goes to. -/
+example : start (struct [] [0x5A, 0x0F, 0, 0x0F, 0, 0x7B, 6, 0, 0, 0, 0x28, 42, 0, 0, 0, 0x0F, 0, 0x28, 40, 0, 0, 0, 0x2A]) one [.ref (some 0), .num (.i32 8)] = .inr 3 := by decide +kernel
+/-- `try { <address>; ldarg.1; call .ctor } catch (OverflowException) { } return <value>.X;`, where the constructor stores 1 in `X` and then `checked(a + a)` in the
+    field 7. IL finds the 1 in the variable after the exception and not what stood there before (issue 140). The model does not say what stands there. -/
+def halfway (before address value : List Nat) : Image := { struct [] [] with
+  methods := [⟨1, 9, true, false, [.ref (some 5), .int32], some .int32, 0x11000001, [.ref (some 5)],
+      [0x1B, 0x30, 2, 0, 28, 0, 0, 0, 1, 0, 0, 0x11] ++ before ++ address ++ [0x03, 0x28, 42, 0, 0, 0, 0xDE, 0x03, 0x26, 0xDE, 0x00] ++ value ++ [0x7B, 6, 0, 0, 0, 0x2A,
+        0x01, 0x10, 0, 0, 0, 0, 8, 0, 10, 18, 0, 3, 2, 0, 0, 0]⟩,
+    ⟨42, 5, false, false, [.ref (some 5), .int32], none, 0, [], [0x46, 0x02, 0x17, 0x7D, 6, 0, 0, 0, 0x02, 0x03, 0x03, 0xD6, 0x7D, 7, 0, 0, 0, 0x2A]⟩,
+    ⟨zeroOf 5, 5, false, false, [.ref (some 5)], none, 0, [], [0x06, 0x2A]⟩]
+  fields := [⟨6, 5, .int32⟩, ⟨7, 5, .int32⟩]
+  caught := [(2, [.overflow])] }
+/-- The variable is a local one that `initobj` has set, one that nothing has set, and a parameter. -/
+def halfways : List Image := [halfway [0x12, 0, 0xFE, 0x15, 5, 0, 0, 0] [0x12, 0] [0x06], halfway (List.replicate 8 0) [0x12, 0] [0x06], halfway (List.replicate 8 0) [0x0F, 0] [0x02]]
+example : halfways.all (fun i => (load i).any (·.valid)) = true := by decide +kernel
+example : halfways.map (start · one [.ref (some 0), .num (.i32 8)]) = [.inr 1, .inr 1, .inr 1] := by decide +kernel
+example : halfways.map (start · one [.ref (some 0), .num (.i32 0x7FFFFFFF)]) = [.inl "stuck", .inl "stuck", .inl "stuck"] := by decide +kernel
+/-- What `unset` leaves in the variable goes into no slot. -/
+example (k : Kind) : k.accepts (.code 0) = false := by cases k <;> rfl
 /-- The method called on the value itself, a write through the address, one of a method that is no constructor, a constructor called on a
     struct that exists already, and a test of the reference: no valid code. -/
 example : (load (struct [] [0x1E, 0x02, 0x28, 40, 0, 0, 0, 0x2A])).any (·.valid) = false := by decide +kernel

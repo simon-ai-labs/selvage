@@ -19,6 +19,15 @@ public static class InitCommand
         }
 
         Toolchain.UseLean(toolLock.LeanToolchain);
-        return await ProofWorkspace.InitAsync(proofs, name, toolLock, library, Console.Out, Toolchain.Home).ConfigureAwait(false);
+        try
+        {
+            return await ProofWorkspace.InitAsync(proofs, name, toolLock, library, Console.Out, Toolchain.Home).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // For example a file where the directory should be, or a directory that cannot be written.
+            Console.Error.WriteLine($"Error: {Codes.ToolFailure}: The Lean package '{proofs}' cannot be created: {e.Message}");
+            return ExitCodes.TechnicalError;
+        }
     }
 }

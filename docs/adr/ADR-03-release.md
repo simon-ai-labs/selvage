@@ -29,8 +29,9 @@ evidence, for example before delivery with `--delivered`.
 - With `--catalog` the file is the required set, and `--contracts` names the project with the source code. The
   proof is generated from that source as with `--project`; the contract must have the digest and the method
   that the catalog states (SEL4004, SEL4005). Compiler inputs, the methods of the DLL and
-  `selvage.required.json` are compared as with `--project`. A method with `[Verify]` that the catalog does not
-  name, or another description of the profile, is an error (SEL4019). Without `--contracts` no contract rule is checked.
+  `selvage.required.json` are compared as with `--project`. A method with `[Verify]` or a rule written
+  with `Verify.For` that the catalog does not name, or another description of the profile, is an error (SEL4019). Beside
+  `--project` neither option is accepted (SEL4022), because the projects are then the required set. Without `--contracts` no contract rule is checked.
 - The profile names a directory in which earlier results are deleted. An invalid or unknown profile is
   rejected before any file is changed (SEL4019). A run deletes only the files that Selvage writes.
 - Every piece of evidence records the .NET SDK that supplied the compiler inputs. It must be the one in the
@@ -51,12 +52,28 @@ evidence, for example before delivery with `--delivered`.
   reads it, with all response files. So symbols, language version, checked arithmetic, references with their aliases,
   added modules, the code page of the sources and the signing key, on which access to internal members of
   another assembly depends, mean what they meant for the DLL. One function reads the lines of a build and those the tool asks MSBuild for.
+  The types of a reference with `Aliases` are visible only behind `extern alias`, unless one alias is `global`; a reference whose
+  `Aliases` holds only commas is not on the command line at all. A `catch` can then name a class of a library that only calls itself
+  `mscorlib`; such a method is not translated (SEL1101).
   Selvage does not interpret properties of the project itself: each of them can reach the compiler in more ways than one.
   Three things are set on purpose: the nullable context is always on, no warning is an error,
   and references are not searched in the directories of the variable `LIB` (one found only there is missing, SEL4019).
 - The output of source generators belongs to the compiler inputs: the compiler of this build writes it to
   `obj/.../selvage-generated`; no generator is run a second time. As a cross-check, every method of the DLL
   that the recorded sources do not contain is an error (SEL4019).
+- A source file is read with the characters the compiler had, in the order of
+  [`EncodedStringText`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/Core/Portable/EncodedStringText.cs#L27-L42):
+  a byte order mark, the code page of the project, UTF-8, and for a file that is not UTF-8 the code page of the system. The last one is
+  known only if the compiler ran on this system: the tool built the project itself, or the DLL has the same bytes as the one the
+  compiler of the captured build wrote. For any other DLL such a file is an error (SEL4019). `check` reads it in the code page of its own system, because
+  it accepts only evidence for the same contract. The PDB records a code page that was named, and another one than that of the project is SEL4027.
+  It records the name, and .NET has two names with two pages each. 20932 and 51932 (`euc-jp`) give some bytes different characters; for 50220 and 50222 (`iso-2022-jp`) no difference
+  was found. A file that has other characters in the second page is therefore also SEL4027, unless the DLL is known to come from the command line that was read, as above.
+- The text of a source generator is not read by the compiler but written, in an encoding the generator chose and that nothing
+  records. Such a file needs a byte order mark (SEL4019, for every command). To refuse only characters beyond ASCII is not enough: an encoding
+  replaces what it cannot write, ASCII a paragraph sign by a question mark and Latin-1 `Ā` by `A`, and the file then looks harmless.
+  For the same reason U+FFFD in such a file is an error: it also replaces half of a surrogate pair. `AddSource` with a string and
+  `Encoding.UTF8` write the mark; `new UTF8Encoding(false)` does not, and only the author of the generator can change that.
 - What cannot be read as the compiler read it is an error, never a guess (SEL4019): an argument the parser of
   this version rejects; not exactly one command line, because a target of the project put that of another call into the same
   item (the task names one output, keeps an order, and passes exactly the response files of `CompilerResponseFile`); an output

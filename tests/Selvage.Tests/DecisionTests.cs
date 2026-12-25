@@ -166,6 +166,9 @@ public sealed class DecisionTests
         Assert.IsTrue(MetadataFlags.IsPublicVirtual(0x1E6));
         Assert.IsFalse(MetadataFlags.IsPublicVirtual(0x1E1), "private");
         Assert.IsFalse(MetadataFlags.IsPublicVirtual(0x06), "not virtual");
+        Assert.IsTrue(MetadataFlags.IsInstanceField(0x26));
+        Assert.IsTrue(MetadataFlags.IsInstanceField(~0x10), "The other bits do not count.");
+        Assert.IsFalse(MetadataFlags.IsInstanceField(0x16));
         Assert.IsTrue(MetadataFlags.IsStaticReadonly(0x36));
         Assert.IsFalse(MetadataFlags.IsStaticReadonly(0x16), "not readonly");
         Assert.IsFalse(MetadataFlags.IsStaticReadonly(0x26), "not static");

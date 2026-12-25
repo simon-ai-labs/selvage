@@ -15,7 +15,15 @@ Rattle, in which code and proof are built together.
 - Now the source code is the only source. The required set (every method with `[Verify]`) is
   derived on every run; its version is a hash over all rules.
 - The notation `Verify.For(...).Rule(...)` in a project of its own is kept as a second form
-  (`tests/fixtures/Invoice.Contracts`) and yields the same contract representation.
+  (`tests/fixtures/Invoice.Contracts`) and yields the same contract representation. Such a project has no method with
+  `[Verify]`. **A rule of the second form is never proven**, because a proof is generated from the source of a marked method:
+  `selvage bind` and `selvage emit-lean` show its contract, and `verify --catalog <file> --contracts <project>` looks for a
+  counterexample and otherwise leaves it open (`SEL3001`). Whoever wants a proof writes the rule in the method.
+- Next to a method with `[Verify]`, and in every project that is read with `--project` or verified by the build, a `Verify.For`
+  is an error at its line (`SEL1017`). There the marked methods are the required set, and in `1.1.0` a rule of the second form
+  was bound and then dropped without a word (issue 250). It is refused and not proven, because two forms for the same rule in
+  one project would need two answers to what is required. For the same reason `--project` stands neither beside `--contracts`
+  nor beside `--catalog` (`SEL4022`), and a catalog has to name every rule of the project of `--contracts` (`SEL4019`).
 
 **What is lost, and the replacement.** The protected catalog prevented someone from weakening
 code and rule together. With the contract in the source code, only the review of the change
@@ -48,7 +56,11 @@ C# computes `uint - short` in `long` and `uint - 1` in `uint`. In `1.0.1` and `1
 or `sbyte` lost its type there, and a false rule about a `uint` could be proven (issue 131). Only the tokens that
 the compiler has chosen are copied, not the directives between them: a `#define` or `#undef` holds only in the file it stands in,
 so an `#if` in the copy could choose others. In `1.0.0`, `1.0.1` and `1.1.0` the copy kept the `#if`, a condition could disappear
-from a clause or come into it, and a false rule could be proven (issue 132). A rule about objects
+from a clause or come into it, and a false rule could be proven (issue 132). A type is written with its full name, but another type
+can have the same one: in a library behind `extern alias`, or in the project itself, which then hides that of a library. The copy
+therefore declares the aliases of all references, and the binder asks the compiler what a name means there. It takes the first
+of `global::` and the aliases that leads to the very same type. If none does, the clause is refused (SEL1001); with the wrong type, `Color - Color`
+would be computed in the integer type of another enum (issue 225). A rule about objects
 or with `Spec.Throws` is bound where it is written and is not copied. The build explicitly passes the
 verification the DLL that it produced itself.
 

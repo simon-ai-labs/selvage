@@ -54,7 +54,7 @@ compiler emits in [dotnet/roslyn](https://github.com/dotnet/roslyn) and in compi
   `EqualityComparer<T>.Create` from a method or a lambda without captured variables; in any order, a loop that compares the numbers of a counting method.
 - **Later extensions.** [ADR-13](ADR-13-finite-traversal.md) covers the two-argument overload for a pair of finite reverse iterators over int arrays. Since
   [ADR-29](ADR-29-new-arrays.md) a comparer can change an array; then the rule stays open, because .NET reads each entry when its turn comes.
-- **Outside ADR-14:** `foreach` over a list; `SequenceEqual` without a comparer, or with one from a field or a parameter; on arrays the call `a.SequenceEqual(b, …)`,
+- **Outside ADR-14:** `foreach` over a list; `SequenceEqual` without a comparer, with one from a field or a parameter, or on entries that are a `Nullable<T>` or a struct; on arrays the call `a.SequenceEqual(b, …)`,
   which the compiler binds to `MemoryExtensions` (write `Enumerable.SequenceEqual(a, b, …)`); LINQ such as `All`, `Count` and `Order`; sorting; spans and `IEnumerable<T>`;
   a list as a result, in a field, or changed by the method; a list against an array; more than one pair in a rule.
 - **Evidence.** The digest of the library changes, so every rule is proven again. The contract format gets `anyOrder` and the list types; a
