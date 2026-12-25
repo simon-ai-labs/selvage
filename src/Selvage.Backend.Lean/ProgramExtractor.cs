@@ -84,7 +84,7 @@ public static partial class ProgramExtractor
     public static bool IsOfCoreLibrary(MetadataReader md, TypeReferenceHandle type)
     {
         ArgumentNullException.ThrowIfNull(md);
-        return new KindProvider(md, new Dictionary<string, ProgramKind>(), false).IsCore(type);
+        return new KindProvider(md, new Dictionary<string, ProgramKind>(), false, new ProgramTypes()).IsCore(type);
     }
 
     /// <summary>
@@ -109,7 +109,7 @@ public static partial class ProgramExtractor
 
     private sealed partial class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts)
     {
-        private readonly KindProvider kinds = new(md, foreign, texts is not null);
+        private readonly KindProvider kinds = new(md, foreign, texts is not null, new ProgramTypes());
         private readonly Dictionary<long, string> literals = [];
         private int entry;
         private readonly Dictionary<int, IReadOnlyList<string>> caught = [];
@@ -126,6 +126,11 @@ public static partial class ProgramExtractor
         private readonly Dictionary<int, SortedSet<int>> reads = [];
         private readonly Queue<int> pending = [];
         private ILookup<int, (List<IlInstruction> Code, int At)>? uses;
+
+        /// <summary>The types of the assembly that the runtime loads for the program, besides those that <see cref="Types"/> knows.</summary>
+        private readonly HashSet<TypeDefinitionHandle> reached = [];
+
+        private ProgramTypes Types => kinds.Types;
 
         public IReadOnlyCollection<string> ForeignEnums => kinds.ForeignEnums;
 
@@ -175,6 +180,13 @@ public static partial class ProgramExtractor
                 Dispatch();
             }
 
+            // It loads a type with all its fields and methods, also with those the program does not use.
+            var types = Enumerable.Range(1, Types.Count).Select(Types.TokenOf).Where(t => t != 0).Select(t => (TypeDefinitionHandle)MetadataTokens.EntityHandle(t));
+            if (UnknownRow(md, reached.Concat(types).ToList()) is { } row)
+            {
+                RequireKnown(row.Flags, row.Name);
+            }
+
             foreach (var (token, indices) in reads)
             {
                 methods[token] = ProgramStrings.Read(token, indices, literals);
@@ -187,7 +199,36 @@ public static partial class ProgramExtractor
 
             return (new ProgramImage(entry, [.. methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. externals.Values.OrderBy(e => e.Token)],
                 [.. fields.Values.OrderBy(f => f.Token)], [.. classes.Values.OrderBy(c => c.Token)],
-                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)]) { Texts = literals, Caught = caught, Entries = entries }, tokens);
+                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)]) { Texts = literals, Caught = caught, Entries = entries, Types = Related(), Puts = puts }, tokens);
+        }
+
+        /// <summary>The exact types, for a program that calls <c>SequenceEqual</c> with what those of the assembly derive from. Nothing else asks for that.</summary>
+        private ProgramTypes Related()
+        {
+            if (!externals.Values.Any(e => e.Kind == ExternalKind.SequenceEqual))
+            {
+                return Types;
+            }
+
+            // The enums it comes across are none the tables take over.
+            var named = new KindProvider(md, foreign, false, Types);
+            int Named(EntityHandle type) => named.TypeOf(type).Type;
+
+            foreach (var token in classes.Keys.Where(t => t >> 24 == (int)HandleKind.TypeDefinition))
+            {
+                Named(MetadataTokens.EntityHandle(token));
+            }
+
+            // It names more types on the way.
+            for (var number = 1; number <= Types.Count; number++)
+            {
+                if (Types.TokenOf(number) is not 0 and var token && (TypeDefinitionHandle)MetadataTokens.EntityHandle(token) is var handle && md.GetTypeDefinition(handle) is var type && type.GetGenericParameters().Count == 0)
+                {
+                    Types.Derives(number, [.. type.GetInterfaceImplementations().Select(i => md.GetInterfaceImplementation(i).Interface).Append(type.BaseType).Where(b => !b.IsNil).Select(Named)], IsClass(handle) && !kinds.IsDelegate(handle), kinds.IsDelegate(handle));
+                }
+            }
+
+            return Types;
         }
 
         /* Tokens of a body */
@@ -227,7 +268,7 @@ public static partial class ProgramExtractor
 
         private bool TakesText(int entry)
         {
-            var signature = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(entry)).DecodeSignature(new KindProvider(md, new Dictionary<string, ProgramKind>(), true), []);
+            var signature = md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(entry)).DecodeSignature(new KindProvider(md, new Dictionary<string, ProgramKind>(), true, Types), []);
             return signature.ParameterTypes.Append(signature.ReturnType).Any(k => k.Class == ProgramStrings.Class);
         }
 
@@ -273,6 +314,12 @@ public static partial class ProgramExtractor
             if (definition.GetGenericParameters().Count > 0 || signature.Header.CallingConvention != SignatureCallingConvention.Default || !CilExtractor.RunsOnlyItsIl(md, definition))
             {
                 throw new Refused($"{name} is generic, synchronized or has another special form; that is outside the profile.");
+            }
+
+            RequireKnown(MetadataFlags.UnknownOfMethod((int)definition.Attributes), name);
+            if (isAbstract && (definition.RelativeVirtualAddress != 0 || token == entry || (definition.Attributes & MethodAttributes.Virtual) == 0))
+            {
+                throw new Refused($"{name} is abstract, but has a body or cannot be overridden; that is not valid code.");
             }
 
             // A row of its own class counts for every use, also for call, ldftn and a sealed class, for which Dispatch asks nothing.
@@ -482,7 +529,8 @@ public static partial class ProgramExtractor
             }
 
             var (type, token) = (Type(i, name), (int)i.Operand);
-            var entry = kinds.Named(type).ToEntry();
+            var named = kinds.Named(type);
+            var entry = named.ToEntry();
             if (entry == ProgramKind.Of(ProgramStrings.Class) && texts is null)
             {
                 // Nothing but null goes into it until the strings are described.
@@ -499,14 +547,14 @@ public static partial class ProgramExtractor
                 throw new Refused($"{name} has no access to {kinds.NameOf((TypeDefinitionHandle)type)} (IL offset {i.Offset}); the runtime throws there.");
             }
 
-            entries[token] = entry;
+            entries[token] = entry with { Type = named.Type };
         }
 
         /// <summary><c>Array.Empty</c>: the call stands for the load of a field with one empty array.</summary>
         private bool Empty(MethodSpecificationHandle handle, int token)
         {
             var specification = md.GetMethodSpecification(handle);
-            var named = new KindProvider(md, foreign, true);
+            var named = new KindProvider(md, foreign, true, Types);
             // Whether the runtime finds a type of another assembly, and gives access to it, is not known here.
             if (specification.Method.Kind != HandleKind.MemberReference || specification.DecodeSignature(named, []) is not [var entry] || named.NamesOther)
             {
@@ -522,6 +570,7 @@ public static partial class ProgramExtractor
                 return false;
             }
 
+            var array = Types.ArrayOf(entry.Type);
             if (entry == ProgramKind.Of(ProgramStrings.Class) && texts is null)
             {
                 AsksForTexts = true;
@@ -532,7 +581,7 @@ public static partial class ProgramExtractor
                 return false;
             }
 
-            statics[token] = new ProgramStatic(token, 0, false, 0, "System.Array::Empty") { Empty = kinds.IsNullableOrStruct(entry) ? ProgramKind.Other : entry.ToEntry() };
+            statics[token] = new ProgramStatic(token, 0, false, 0, "System.Array::Empty") { Empty = kinds.IsNullableOrStruct(entry) ? ProgramKind.Other : entry.ToEntry(), Type = array };
             return true;
         }
 
@@ -551,6 +600,7 @@ public static partial class ProgramExtractor
             var handle = MetadataTokens.EntityHandle(token);
             if (handle.Kind == HandleKind.TypeDefinition)
             {
+                reached.Add((TypeDefinitionHandle)handle);
                 return [];
             }
 
@@ -629,13 +679,21 @@ public static partial class ProgramExtractor
                 var owner = definition.GetDeclaringType();
                 if (kinds.IsDelegate(owner))
                 {
+                    reached.Add(owner);
+                    RequireKnown(UnknownOfDelegate(owner), kinds.NameOf(owner));
+                    RequireKnown(MetadataFlags.UnknownOfMethod((int)definition.Attributes), Name(token));
                     if (md.GetTypeDefinition(owner).GetGenericParameters().Count > 0)
                     {
                         throw new Refused($"{from} uses {Name(token)}; a generic delegate type of the assembly is outside the profile.");
                     }
 
+                    if (md.StringComparer.Equals(definition.Name, ".ctor") && !MakesOne(md.GetBlobReader(definition.Signature)))
+                    {
+                        throw new Refused($"{from} uses {Name(token)}, a constructor of a delegate that does not take an object and the address of a method; that is outside the profile.");
+                    }
+
                     var invoked = md.GetTypeDefinition(owner).GetMethods().Select(md.GetMethodDefinition).Where(m => md.StringComparer.Equals(m.Name, "Invoke")).Select(m => m.DecodeSignature(kinds, [])).ToList();
-                    Delegate(token, md.GetString(definition.Name), definition.DecodeSignature(kinds, []), invoked is [var invoke] ? (kinds.DelegateOf(owner), invoke.ParameterTypes, Returned(invoke)) : default);
+                    Delegate(token, md.GetString(definition.Name), definition.DecodeSignature(kinds, []), invoked is [var invoke] ? (kinds.DelegateTypeOf(owner), invoke.ParameterTypes, Returned(invoke)) : default);
                     return;
                 }
 
@@ -693,14 +751,16 @@ public static partial class ProgramExtractor
             var signature = member.DecodeMethodSignature(kinds, arguments);
             if (name == ".ctor" && i.Op == ProgramOp.Call && type == "System.Object" && kinds.IsCore(member.Parent))
             {
+                RequireDeclared(member, i, from);
                 externals[token] = new ProgramExternal(token, ExternalKind.ObjectInit, [], null, "System.Object::.ctor");
                 return;
             }
 
             if (IsActionOrFunc(type) && kinds.IsCore(member.Parent) && name is ".ctor" or "Invoke")
             {
+                RequireDeclared(member, i, from);
                 var isAction = type.StartsWith("System.Action", StringComparison.Ordinal);
-                Delegate(token, name, signature, isAction || arguments.Length > 0 ? (kinds.DelegateOf(member.Parent), isAction ? arguments : arguments[..^1], isAction ? null : arguments[^1]) : default);
+                Delegate(token, name, signature, isAction || arguments.Length > 0 ? (kinds.DelegateTypeOf(member.Parent), isAction ? arguments : arguments[..^1], isAction ? null : arguments[^1]) : default);
                 return;
             }
 
@@ -712,6 +772,7 @@ public static partial class ProgramExtractor
 
             if (type == "System.IDisposable" && name == "Dispose" && i.Op == ProgramOp.Callvirt && kinds.IsCore(member.Parent) && signature.ParameterTypes.Length == 0)
             {
+                RequireDeclared(member, i, from);
                 disposes.Add(token);
                 methods.TryAdd(token, new ProgramMethod(token, 0, false, true, [ProgramKind.Object], null, 0, [], [], new ProgramCode(0, []), $"{type}::{name}"));
                 return;
@@ -732,6 +793,7 @@ public static partial class ProgramExtractor
             if (kinds.IsBuilder(member.Parent))
             {
                 externals[token] = ProgramBuilder.Member(token, name, md.GetBlobBytes(member.Signature)) is { } part && (i.Op == ProgramOp.Call || (i.Op == ProgramOp.Newobj && part.Operation == ProgramBuilder.Start)) ? part : throw new Refused(OtherHole(from, member, i));
+                RequireDeclared(member, i, from);
                 // Without a description of strings no path with it is valid, and the program is read again.
                 JoinsTexts = true;
                 if (texts is not null)
@@ -746,6 +808,7 @@ public static partial class ProgramExtractor
                 && i.Op == (name == ".ctor" && i.Op == ProgramOp.Newobj ? ProgramOp.Newobj : ProgramOp.Call)
                 && ProgramOptional.Method(token, optional.Class, name, signature.ParameterTypes.Length) is { } method)
             {
+                RequireDeclared(member, i, from);
                 Class(optional.Class);
                 methods[token] = method;
                 if (name == "get_Value")
@@ -758,9 +821,10 @@ public static partial class ProgramExtractor
 
             if (type == ProgramStrings.Name && kinds.IsCollections(member.Parent))
             {
-                var strings = member.DecodeMethodSignature(new KindProvider(md, foreign, true), []);
+                var strings = member.DecodeMethodSignature(new KindProvider(md, foreign, true, Types), []);
                 if (ProgramStrings.Method(token, name, !strings.Header.IsInstance, strings.ParameterTypes) is { } described)
                 {
+                    RequireDeclared(member, i, from);
                     AsksForTexts |= texts is null;
                     if (texts is not null)
                     {
@@ -772,6 +836,7 @@ public static partial class ProgramExtractor
 
                 if (i.Op == ProgramOp.Call && ProgramStrings.Join(token, name, !strings.Header.IsInstance, strings.ParameterTypes) is { } join)
                 {
+                    RequireDeclared(member, i, from);
                     JoinsTexts = true;
                     if (texts is not null)
                     {
@@ -783,6 +848,7 @@ public static partial class ProgramExtractor
 
                 if (name == "get_Chars" && strings.Header.IsInstance && strings.ParameterTypes is [{ Shape: ProgramShape.Int32 }])
                 {
+                    RequireDeclared(member, i, from);
                     AsksForTexts |= texts is null;
                     if (texts is not null)
                     {
@@ -808,12 +874,48 @@ public static partial class ProgramExtractor
                 throw new Refused($"{from} uses {external.Name} both as a call and to create an object; that is outside the profile.");
             }
 
-            externals[token] = i.Op == ProgramOp.Newobj && Exceptions.TryGetValue(type, out var exception) && kinds.IsCore(member.Parent) && external.Parameters.All(p => p.Shape == ProgramShape.Reference)
-                ? external with { Kind = ExternalKind.Exception, Exception = exception } : external;
+            externals[token] = external;
+            if (i.Op == ProgramOp.Newobj && Exceptions.TryGetValue(type, out var exception) && kinds.IsCore(member.Parent) && external.Parameters.All(p => p.Shape == ProgramShape.Reference))
+            {
+                RequireDeclared(member, i, from);
+                externals[token] = external with { Kind = ExternalKind.Exception, Exception = exception };
+            }
         }
 
         private string OtherHole(string from, MemberReference member, ProgramInstruction i)
             => $"{from} builds a text with {md.GetString(member.Name)} (IL offset {i.Offset}) in a way C# does not use for holes that are strings without an alignment and a format; that is outside the profile.";
+
+        /// <summary>
+        /// The runtime looks for a member of .NET by its name and its whole signature, without the type arguments, and throws a <c>MissingMethodException</c> where there is none. The model describes
+        /// the member that is there, so a reference to another one is refused. The other members it describes are compared where they are found.
+        /// </summary>
+        private void RequireDeclared(MemberReference member, ProgramInstruction i, string from)
+        {
+            var (type, name) = (kinds.Parent(member.Parent).Name, md.GetString(member.Name));
+            if (typeof(object).Assembly.GetType(type)?.GetMember(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static).OfType<MethodBase>().Any(m => IsSignatureOf(member.Signature, m)) != true)
+            {
+                throw new Refused($"{from} uses {type}::{name} with parameters or a result that .NET does not have there (IL offset {i.Offset}); the runtime throws there.");
+            }
+        }
+
+        /// <summary>Whether the signature (ECMA-335 II.23.2.2) is that of the method. One with addresses, generic types or arrays of several dimensions in it is none here; no described member has them.</summary>
+        private bool IsSignatureOf(BlobHandle handle, MethodBase method)
+        {
+            var signature = md.GetBlobReader(handle);
+            var parameters = method.GetParameters();
+            return Bytes(ref signature, (byte)(method.IsStatic ? 0 : 0x20), (byte)parameters.Length)
+                && Names(ref signature, method is MethodInfo { ReturnType: var returned } ? returned : typeof(void)) && parameters.All(p => Names(ref signature, p.ParameterType)) && signature.RemainingBytes == 0;
+        }
+
+        /// <summary>Whether the next type in the signature is this one of the core library.</summary>
+        private bool Names(ref BlobReader signature, Type type)
+            => type.IsSZArray ? Bytes(ref signature, 0x1D) && Names(ref signature, type.GetElementType()!)
+                : type.IsGenericTypeParameter ? Bytes(ref signature, 0x13, (byte)type.GenericParameterPosition)
+                : type.Namespace == "System" && Enum.TryParse<PrimitiveTypeCode>(type.Name, out var code) ? Bytes(ref signature, (byte)code)
+                : Bytes(ref signature, (byte)(type.IsValueType ? 0x11 : 0x12)) && signature.ReadTypeHandle() is { Kind: HandleKind.TypeReference } named && kinds.IsCollections(named) && kinds.Parent(named).Name == type.FullName;
+
+        /// <summary>Whether it is the signature of the constructor of a delegate: <c>void .ctor(object, native int)</c>.</summary>
+        private static bool MakesOne(BlobReader signature) => Bytes(ref signature, 0x20, 2, 0x01, 0x1C, 0x18) && signature.RemainingBytes == 0;
 
         /// <summary>The exceptions the model tells apart, with their names there.</summary>
         private static readonly Dictionary<string, string> Exceptions = new(StringComparer.Ordinal)
@@ -838,12 +940,12 @@ public static partial class ProgramExtractor
         /// </summary>
         private ProgramExternal? Known(MemberReference member, string type, string name, ImmutableArray<ProgramKind> arguments)
         {
-            if (!kinds.IsCollections(member.Parent) || arguments is not [var entry])
+            if (!kinds.IsCollections(member.Parent) || arguments is not [{ Type: not 0 } entry])
             {
                 return null;
             }
 
-            var list = kinds.ListOf(entry);
+            var list = kinds.ListOf(entry) with { Type = Types.Of(ProgramTypes.List, entry.Type) };
             var signature = md.GetBlobReader(member.Signature);
             // ECMA-335 II.23.2.2. Match the open signature before substituting the arguments.
             return (type, name) switch
@@ -856,7 +958,8 @@ public static partial class ProgramExtractor
                     && GenericClass(ref signature, type, 1, 0x13, 0)
                     && GenericClass(ref signature, "System.Func`3", 3, 0x13, 0, 0x13, 0, 0x02)
                     && GenericClass(ref signature, "System.Func`2", 2, 0x13, 0, 0x08) && signature.RemainingBytes == 0
-                    => new(0, ExternalKind.ComparerNew, [ProgramKind.Object with { Delegate = kinds.Function([entry, entry], ProgramKind.Bool) }, ProgramKind.Object], ProgramKind.Object, "System.Collections.Generic.EqualityComparer::Create"),
+                    => new(0, ExternalKind.ComparerNew, [ProgramKind.Object with { Delegate = kinds.Function([entry, entry], ProgramKind.Bool), Type = Types.Of(ProgramTypes.Function + "3", entry.Type, entry.Type, Types.Of("System.Boolean", false)) }, ProgramKind.Object],
+                        ProgramKind.Object with { Type = Types.Of(ProgramTypes.DefaultComparer, entry.Type) }, "System.Collections.Generic.EqualityComparer::Create"),
                 _ => null,
             };
         }
@@ -919,7 +1022,7 @@ public static partial class ProgramExtractor
         {
             const string enumerable = "System.Collections.Generic.IEnumerable`1";
             var specification = md.GetMethodSpecification(handle);
-            if (specification.Method.Kind != HandleKind.MemberReference || specification.DecodeSignature(kinds, []) is not [var entry] || kinds.IsNullableOrStruct(entry))
+            if (specification.Method.Kind != HandleKind.MemberReference || specification.DecodeSignature(kinds, []) is not [{ Type: not 0 } entry] || kinds.IsNullableOrStruct(entry))
             {
                 return null;
             }
@@ -952,12 +1055,13 @@ public static partial class ProgramExtractor
                 return null;
             }
 
+            var sequence = ProgramKind.Object with { Type = Types.Of(ProgramTypes.Sequence, entry.Type) };
             return count switch
             {
                 2 when ints && signature.RemainingBytes == 0
                     => new(token, ExternalKind.IteratorEqual, [ProgramKind.Object, ProgramKind.Object], ProgramKind.Bool, "System.Linq.Enumerable::SequenceEqual<int>"),
                 3 when GenericClass(ref signature, "System.Collections.Generic.IEqualityComparer`1", 1, 0x1e, 0) && signature.RemainingBytes == 0
-                    => new(token, ExternalKind.SequenceEqual, [ProgramKind.Object, ProgramKind.Object, ProgramKind.Object], ProgramKind.Bool, "System.Linq.Enumerable::SequenceEqual"),
+                    => new(token, ExternalKind.SequenceEqual, [sequence, sequence, ProgramKind.Object with { Type = Types.Of(ProgramTypes.Comparer, entry.Type) }], ProgramKind.Bool, "System.Linq.Enumerable::SequenceEqual"),
                 _ => null,
             };
         }
@@ -999,7 +1103,7 @@ public static partial class ProgramExtractor
         /// <summary>The types of the assembly among the type arguments of a generic method or of the generic type a member belongs to. The runtime asks for access to them as well.</summary>
         private IReadOnlyCollection<TypeDefinitionHandle> Arguments(EntityHandle member)
         {
-            var named = new KindProvider(md, foreign, true);
+            var named = new KindProvider(md, foreign, true, Types);
             if (member.Kind == HandleKind.MethodSpecification)
             {
                 md.GetMethodSpecification((MethodSpecificationHandle)member).DecodeSignature(named, []);
@@ -1061,20 +1165,30 @@ public static partial class ProgramExtractor
 
         private static bool IsActionOrFunc(string type) => type == "System.Action" || type.StartsWith("System.Action`", StringComparison.Ordinal) || type.StartsWith("System.Func`", StringComparison.Ordinal);
 
-        /// <param name="type">The delegate type with the parameters and the result of its <c>Invoke</c>; of type 0 if the metadata does not say them.</param>
-        private void Delegate(int token, string name, MethodSignature<ProgramKind> signature, (int Type, ImmutableArray<ProgramKind> Parameters, ProgramKind? Returns) type)
+        /// <param name="type">The delegate type with the parameters and the result of its <c>Invoke</c>; a mere object if the metadata does not say them.</param>
+        private void Delegate(int token, string name, MethodSignature<ProgramKind> signature, (ProgramKind Type, ImmutableArray<ProgramKind> Parameters, ProgramKind? Returns) type)
             => externals[token] = name switch
             {
-                ".ctor" => new ProgramExternal(token, ExternalKind.DelegateNew, type.Type > 0 ? type.Parameters : [], type.Returns, "delegate constructor") { Delegate = type.Type },
+                ".ctor" => new ProgramExternal(token, ExternalKind.DelegateNew, type.Type.Delegate > 0 ? type.Parameters : [], type.Returns, "delegate constructor") { Delegate = type.Type.Delegate, Type = type.Type.Type },
                 "Invoke" => new ProgramExternal(token, ExternalKind.DelegateInvoke, signature.ParameterTypes, Returned(signature), "delegate Invoke")
                 {
-                    // A reference can say what it wants. The type counts only if the call gives and gets what it says.
-                    Delegate = type.Type > 0 && signature.ParameterTypes.SequenceEqual(type.Parameters) && Returned(signature) == type.Returns ? type.Type : 0,
+                    // The call gives and gets what the type says: the signature is that of its Invoke.
+                    Delegate = type.Type.Delegate,
+                    Type = type.Type.Type,
                 },
                 _ => throw new Refused($"The method {name} of a delegate is outside the profile."),
             };
 
         /* Classes */
+
+        /// <summary>Refuses a row of the metadata with a flag the model does not know. The tables in the proof file have no place for one, so nothing there would show it.</summary>
+        private static void RequireKnown(int unknown, string name)
+        {
+            if (unknown != 0)
+            {
+                throw new Refused($"{name} has metadata flags the model does not know (0x{unknown.ToString("X", CultureInfo.InvariantCulture)}); that is outside the profile.");
+            }
+        }
 
         private bool IsClass(TypeDefinitionHandle type) => !kinds.IsValueType(type) && (md.GetTypeDefinition(type).Attributes & TypeAttributes.Interface) == 0;
 
@@ -1084,6 +1198,7 @@ public static partial class ProgramExtractor
         /// </summary>
         private ProgramClass Place(TypeDefinitionHandle handle)
         {
+            reached.Add(handle);
             var type = md.GetTypeDefinition(handle);
             var name = kinds.NameOf(handle);
             if (type.GetGenericParameters().Count > 0)
@@ -1091,6 +1206,7 @@ public static partial class ProgramExtractor
                 throw new Refused($"{name} has type parameters; generic types are outside the profile.");
             }
 
+            RequireKnown(CilExtractor.UnknownOfPlace(type), name);
             RefuseInitializer(type, name);
             return new ProgramClass(MetadataTokens.GetToken(handle), [], true, name);
         }
@@ -1126,6 +1242,7 @@ public static partial class ProgramExtractor
             }
 
             var handle = (TypeDefinitionHandle)MetadataTokens.EntityHandle(token);
+            reached.Add(handle);
             var bases = new List<int>();
             for (var at = handle; ;)
             {
@@ -1142,6 +1259,7 @@ public static partial class ProgramExtractor
                     throw new Refused($"The fields of {name} have an explicit or extended layout; that is outside the profile.");
                 }
 
+                RequireKnown(MetadataFlags.UnknownOfType((int)type.Attributes), name);
                 RefuseInitializer(type, name);
                 bases.Add(MetadataTokens.GetToken(at));
                 if (type.BaseType.Kind != HandleKind.TypeDefinition)
@@ -1280,7 +1398,8 @@ public static partial class ProgramExtractor
                 target = same.Count > 0 ? MetadataTokens.GetToken(same[0].Handle) : target;
             }
 
-            return target;
+            return (md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(target)).Attributes & MethodAttributes.Abstract) == 0 ? target
+                : throw new Refused($"{type.Name} can have objects, but {Name(target)} is abstract and has no override there; that is not valid code.");
         }
 
         private string Declared(EntityHandle method) => method.Kind == HandleKind.MethodDefinition
@@ -1309,6 +1428,7 @@ public static partial class ProgramExtractor
                 throw new Refused($"{from} uses the static field {kinds.NameOf(definition.GetDeclaringType())}::{md.GetString(definition.Name)} as a field of an object; that is outside the profile.");
             }
 
+            RequireKnown(MetadataFlags.UnknownOfField((int)definition.Attributes), $"{kinds.NameOf(definition.GetDeclaringType())}::{md.GetString(definition.Name)}");
             var owner = MetadataTokens.GetToken(definition.GetDeclaringType());
             // A struct in a field changes through the address of the field; the model has no such place.
             var kind = definition.DecodeSignature(kinds, []);
@@ -1341,7 +1461,7 @@ public static partial class ProgramExtractor
                 {
                     Field(MetadataTokens.GetToken(field), "The contract");
                     // An array of strings is described only together with them.
-                    AsksForTexts |= texts is null && md.GetFieldDefinition(field).DecodeSignature(new KindProvider(md, foreign, true), []) is { Shape: ProgramShape.Array, Class: ProgramStrings.Class };
+                    AsksForTexts |= texts is null && md.GetFieldDefinition(field).DecodeSignature(new KindProvider(md, foreign, true, Types), []) is { Shape: ProgramShape.Array, Class: ProgramStrings.Class };
                     return MetadataTokens.GetToken(field);
                 }
             }
@@ -1373,12 +1493,15 @@ public static partial class ProgramExtractor
             var owner = field.GetDeclaringType();
             var type = md.GetTypeDefinition(owner);
             var name = $"{kinds.NameOf(owner)}::{md.GetString(field.Name)}";
+            reached.Add(owner);
             // The runtime does not run such a method.
             if (MetadataFlags.IsInstanceField((int)field.Attributes))
             {
                 throw new Refused($"{from} uses {name}, a field of an object, as a static field; that is not valid code.");
             }
 
+            RequireKnown(CilExtractor.UnknownOfPlace(type), kinds.NameOf(owner));
+            RequireKnown(UnknownOfStatic(field), name);
             if (Describe(token, field, type, name) is not { } reason)
             {
                 return;
@@ -1413,18 +1536,18 @@ public static partial class ProgramExtractor
             }
 
             // Before every store the same delegate is made: the object or null, ldftn, newobj and mostly dup.
-            var contents = stores.Select(s => Cached(s.Code, s.At, instance)).Distinct().ToList();
+            var contents = stores.Select(s => Cached(s.Code, s.At, instance, owner)).Distinct().ToList();
             if (contents is not [{ } content])
             {
-                throw new Refused($"{from} makes a delegate of another type than Action, Func or one of the assembly, or one to a method of another assembly; that is outside the profile.");
+                throw new Refused($"{from} makes a delegate of another type than Action, Func or one of the assembly, or one to a method of another assembly or of another class than its object; that is outside the profile.");
             }
 
-            statics[token] = new ProgramStatic(token, content.Method, content.Bound, 0, name) { Delegate = content.Type };
+            statics[token] = new ProgramStatic(token, content.Method, content.Bound, 0, name) { Delegate = content.Type, Type = content.Exact };
             pending.Enqueue(content.Method);
         }
 
         /// <summary>The method and the type of the delegate the store at this position caches; <c>null</c> if it can store anything else.</summary>
-        private (int Method, bool Bound, int Type)? Cached(List<IlInstruction> code, int at, int instance)
+        private (int Method, bool Bound, int Type, int Exact)? Cached(List<IlInstruction> code, int at, int instance, TypeDefinitionHandle owner)
         {
             // A delegate the method makes but never uses is stored without a copy.
             var create = at > 0 && code[at - 1].Op == ILOpCode.Dup ? at - 2 : at - 1;
@@ -1436,30 +1559,43 @@ public static partial class ProgramExtractor
 
             var (first, last) = (code[create - 2], code[at]);
             var bound = first.Op == ILOpCode.Ldsfld && first.Operand == instance;
-            return (bound || first.Op == ILOpCode.Ldnull) && !code.Exists(i => i.Targets.Any(t => t > first.Offset && t <= last.Offset)) ? (code[create - 1].Operand, bound, type) : null;
+            if (bound && md.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(code[create - 1].Operand)).GetDeclaringType() != owner)
+            {
+                return null;
+            }
+
+            return (bound || first.Op == ILOpCode.Ldnull) && !code.Exists(i => i.Targets.Any(t => t > first.Offset && t <= last.Offset)) ? (code[create - 1].Operand, bound, type.Delegate, type.Type) : null;
         }
 
-        /// <summary>The delegate type whose member the token names, 0 for a generic one of the assembly; <c>null</c> if it is no delegate.</summary>
-        private int? DelegateMade(int token)
+        /// <summary>The delegate type whose member the token names, a mere object for a generic one of the assembly; <c>null</c> if it is no delegate.</summary>
+        private ProgramKind? DelegateMade(int token)
         {
             var handle = Entity(token);
             return handle.Kind switch
             {
-                HandleKind.MethodDefinition when md.GetMethodDefinition((MethodDefinitionHandle)handle).GetDeclaringType() is var type && kinds.IsDelegate(type) => kinds.DelegateOf(type),
-                HandleKind.MemberReference when md.GetMemberReference((MemberReferenceHandle)handle).Parent is var parent && kinds.IsCore(parent) && IsActionOrFunc(kinds.Parent(parent).Name) => kinds.DelegateOf(parent),
+                HandleKind.MethodDefinition when md.GetMethodDefinition((MethodDefinitionHandle)handle).GetDeclaringType() is var type && kinds.IsDelegate(type) => kinds.DelegateTypeOf(type),
+                HandleKind.MemberReference when md.GetMemberReference((MemberReferenceHandle)handle).Parent is var parent && kinds.IsCore(parent) && IsActionOrFunc(kinds.Parent(parent).Name) => kinds.DelegateTypeOf(parent),
                 _ => null,
             };
+        }
+
+        /// <summary>The flags of a delegate type the model does not know. <c>Abstract</c> is one: the runtime makes no delegate of such a type.</summary>
+        private int UnknownOfDelegate(TypeDefinitionHandle type)
+        {
+            var attributes = md.GetTypeDefinition(type).Attributes;
+            return MetadataFlags.UnknownOfType((int)attributes) | (int)(attributes & TypeAttributes.Abstract);
         }
 
         /// <summary>The static field of the type in which its static constructor puts a new object of the type, if that is all it does.</summary>
         private int? Instance(MethodDefinitionHandle initializer, TypeDefinitionHandle owner)
         {
-            if (Body(initializer) is not [{ Op: ILOpCode.Newobj } create, { Op: ILOpCode.Stsfld } store, { Op: ILOpCode.Ret }]
+            // The runtime runs both only if they are marked as constructors.
+            if (Straight(initializer)?.Code is not [{ Op: ILOpCode.Newobj } create, { Op: ILOpCode.Stsfld } store, { Op: ILOpCode.Ret }]
                 || Entity(create.Operand) is not { Kind: HandleKind.MethodDefinition } constructor
                 || md.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType() != owner
-                || Body((MethodDefinitionHandle)constructor) is not [{ Op: ILOpCode.Ldarg_0 }, { Op: ILOpCode.Call } call, { Op: ILOpCode.Ret }]
+                || Straight((MethodDefinitionHandle)constructor)?.Code is not [{ Op: ILOpCode.Ldarg_0 }, { Op: ILOpCode.Call } call, { Op: ILOpCode.Ret }]
                 || Entity(call.Operand) is not { Kind: HandleKind.MemberReference } parent
-                || !IsObjectConstructor((MemberReferenceHandle)parent))
+                || !IsObjectConstructor((MemberReferenceHandle)parent) || (md.GetTypeDefinition(owner).Attributes & TypeAttributes.Abstract) != 0)
             {
                 return null;
             }
@@ -1492,7 +1628,7 @@ public static partial class ProgramExtractor
     }
 
     /// <summary>Types as the model sees them. The context holds the type arguments of a generic delegate.</summary>
-    private sealed class KindProvider(MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, bool texts) : ISignatureTypeProvider<ProgramKind, ImmutableArray<ProgramKind>>
+    private sealed class KindProvider(MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, bool texts, ProgramTypes types) : ISignatureTypeProvider<ProgramKind, ImmutableArray<ProgramKind>>
     {
         private const int OpenAction = -1;
         private const int OpenFunc = -2;
@@ -1500,6 +1636,9 @@ public static partial class ProgramExtractor
         private readonly Dictionary<string, int> functions = new(StringComparer.Ordinal);
 
         public IReadOnlyCollection<string> ForeignEnums => used;
+
+        /// <summary>The numbers for <see cref="ProgramKind.Type"/>.</summary>
+        public ProgramTypes Types => types;
 
         /// <summary>The types of the assembly that were read.</summary>
         public HashSet<TypeDefinitionHandle> Defined { get; } = [];
@@ -1522,13 +1661,16 @@ public static partial class ProgramExtractor
         /// <summary>The kind of a <c>Nullable</c> whose value the model describes; null for another one.</summary>
         public ProgramKind? Optional(ProgramKind value) => ProgramOptional.HasValue(value.Shape) ? ProgramKind.Of(ProgramOptional.Class(value.Shape)) : null;
 
-        /// <summary>The delegate type a member belongs to, as in <see cref="ProgramKind.Delegate"/>.</summary>
-        public int DelegateOf(EntityHandle type) => type.Kind switch
+        /// <summary>The delegate type a member belongs to, with <see cref="ProgramKind.Delegate"/> and <see cref="ProgramKind.Type"/>.</summary>
+        public ProgramKind DelegateTypeOf(EntityHandle type) => TypeOf(type) is { Delegate: > 0 } known ? known : ProgramKind.Object;
+
+        /// <summary>A class or an interface, as a signature names it.</summary>
+        public ProgramKind TypeOf(EntityHandle type) => type.Kind switch
         {
             HandleKind.TypeDefinition => GetTypeFromDefinition(md, (TypeDefinitionHandle)type, 0),
             HandleKind.TypeReference => GetTypeFromReference(md, (TypeReferenceHandle)type, (byte)SignatureTypeKind.Class),
             _ => GetTypeFromSpecification(md, [], (TypeSpecificationHandle)type, 0),
-        } is { Delegate: > 0 and var number } ? number : 0;
+        };
 
         /// <summary>
         /// The number of the <c>Func</c> with these types, or of the <c>Action</c> if there is no result. Two types that differ in classes only have the same number: C# passes a
@@ -1542,7 +1684,10 @@ public static partial class ProgramExtractor
             return functions[key];
         }
 
-        public ProgramKind GetPrimitiveType(PrimitiveTypeCode typeCode) => typeCode switch
+        public ProgramKind GetPrimitiveType(PrimitiveTypeCode typeCode)
+            => Primitive(typeCode, texts) with { Type = types.Of("System." + typeCode, typeCode is PrimitiveTypeCode.String or PrimitiveTypeCode.Object) };
+
+        private static ProgramKind Primitive(PrimitiveTypeCode typeCode, bool texts) => typeCode switch
         {
             PrimitiveTypeCode.Void => Void,
             PrimitiveTypeCode.Boolean => ProgramKind.Bool,
@@ -1556,6 +1701,9 @@ public static partial class ProgramExtractor
         };
 
         public ProgramKind GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind)
+            => Defines(reader, handle) with { Type = types.Of(MetadataTokens.GetToken(handle), !IsValueType(handle)) };
+
+        private ProgramKind Defines(MetadataReader reader, TypeDefinitionHandle handle)
         {
             Defined.Add(handle);
             var type = reader.GetTypeDefinition(handle);
@@ -1567,8 +1715,10 @@ public static partial class ProgramExtractor
             }
 
             // An enum is the integer behind it: the type of its one instance field (ECMA-335 II.14.3).
+            // The field is marked for the runtime (II.23.1.5); with any other flag the model does not know, nothing is known about the value.
             return BaseName(handle) == "System.Enum"
-                ? type.GetFields().Select(reader.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) == 0).ToList() is [var value] ? value.DecodeSignature(this, []) : ProgramKind.Other
+                ? MetadataFlags.UnknownOfType((int)type.Attributes) == 0 && type.GetFields().Select(reader.GetFieldDefinition).Where(f => MetadataFlags.IsInstanceField((int)f.Attributes)).ToList() is [var value]
+                    && MetadataFlags.UnknownOfField((int)(value.Attributes & ~FieldAttributes.RTSpecialName)) == 0 ? value.DecodeSignature(this, []) : ProgramKind.Other
                 : IsStruct(MetadataTokens.GetToken(handle)) ? ProgramKind.Of(MetadataTokens.GetToken(handle)) : ProgramKind.Other;
         }
 
@@ -1594,6 +1744,14 @@ public static partial class ProgramExtractor
         public bool IsNullableOrStruct(ProgramKind kind) => ProgramOptional.IsClass(kind.Class) || IsStruct(kind.Class);
 
         public ProgramKind GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
+            => References(handle, rawTypeKind) with { Type = types.Of(Exact(handle), rawTypeKind == (byte)SignatureTypeKind.Class) };
+
+        /// <summary>The name of a type of .NET, and that of another one with the assembly: two of them can have types of the same name.</summary>
+        private string Exact(TypeReferenceHandle handle) => md.GetTypeReference(handle).ResolutionScope is var scope && scope.Kind == HandleKind.TypeReference
+            ? Exact((TypeReferenceHandle)scope) + "/" + md.GetString(md.GetTypeReference(handle).Name)
+            : IsCollections(handle) ? NameOf(handle) : MetadataTokens.GetToken(scope).ToString("X8", CultureInfo.InvariantCulture) + " " + NameOf(handle);
+
+        private ProgramKind References(TypeReferenceHandle handle, byte rawTypeKind)
         {
             if (rawTypeKind == (byte)SignatureTypeKind.Class)
             {
@@ -1644,8 +1802,8 @@ public static partial class ProgramExtractor
         /// model has the bits of an entry only (<see cref="ProgramKind.ToEntry"/>).
         /// </remarks>
         public ProgramKind GetSZArrayType(ProgramKind elementType)
-            => elementType.Shape is ProgramShape.Bool or ProgramShape.Byte or ProgramShape.UInt16 or ProgramShape.UInt32 or ProgramShape.UInt64
-                || elementType == ProgramKind.Of(ProgramStrings.Class) || IsEntry(elementType) ? ProgramKind.ArrayOf(elementType.ToEntry()) : ProgramKind.Object;
+            => (elementType.Shape is ProgramShape.Bool or ProgramShape.Byte or ProgramShape.UInt16 or ProgramShape.UInt32 or ProgramShape.UInt64
+                || elementType == ProgramKind.Of(ProgramStrings.Class) || IsEntry(elementType) ? ProgramKind.ArrayOf(elementType.ToEntry()) : ProgramKind.Object) with { Type = types.ArrayOf(elementType.Type) };
 
         /// <summary>The kind of a type <c>newarr</c> or <c>initobj</c> names. In a signature a primitive type has a code of its own, here it is a type of the core library.
         /// Any other type of another assembly has none: whether the runtime finds it, and gives access to it, is not known here.</summary>
@@ -1653,7 +1811,7 @@ public static partial class ProgramExtractor
         {
             HandleKind.TypeDefinition => GetTypeFromDefinition(md, (TypeDefinitionHandle)type, 0),
             HandleKind.TypeReference when IsCore(type) && NameOf((TypeReferenceHandle)type) is var name && name.StartsWith("System.", StringComparison.Ordinal)
-                && Enum.TryParse<PrimitiveTypeCode>(name["System.".Length..], out var code) => code == PrimitiveTypeCode.String ? ProgramKind.Of(ProgramStrings.Class) : GetPrimitiveType(code),
+                && Enum.TryParse<PrimitiveTypeCode>(name["System.".Length..], out var code) => GetPrimitiveType(code) is var kind && code == PrimitiveTypeCode.String ? ProgramKind.Of(ProgramStrings.Class) with { Type = kind.Type } : kind,
             _ => ProgramKind.Other,
         };
 
@@ -1674,7 +1832,8 @@ public static partial class ProgramExtractor
             || (type is { Shape: ProgramShape.Reference, Class: not 0 and not ProgramStrings.Class } && !ProgramOptional.IsClass(type.Class) && !IsStruct(type.Class)
                 && (md.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(type.Class)).Attributes & TypeAttributes.Sealed) != 0);
 
-        public ProgramKind GetArrayType(ProgramKind elementType, ArrayShape shape) => ProgramKind.Object;
+        public ProgramKind GetArrayType(ProgramKind elementType, ArrayShape shape)
+            => ProgramKind.Object with { Type = types.Of($"[{shape.Rank.ToString(CultureInfo.InvariantCulture)}]", elementType.Type) };
 
         /// <summary>An address is outside the model, whatever it points to.</summary>
         [Verify]
@@ -1708,9 +1867,10 @@ public static partial class ProgramExtractor
 
         // A generic class of the assembly has no token of its own here, so its objects are of an unknown class.
         public ProgramKind GetGenericInstantiation(ProgramKind genericType, ImmutableArray<ProgramKind> typeArguments)
-            => genericType.Delegate == OpenAction ? ProgramKind.Object with { Delegate = Function(typeArguments, null) }
+            => (genericType.Delegate == OpenAction ? ProgramKind.Object with { Delegate = Function(typeArguments, null) }
                 : genericType.Delegate == OpenFunc && typeArguments.Length > 0 ? ProgramKind.Object with { Delegate = Function(typeArguments[..^1], typeArguments[^1]) }
-                : genericType == OpenList ? ListOf(typeArguments[0]) : genericType == OpenNullable ? Optional(typeArguments[0]) ?? ProgramKind.Other : genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other;
+                : genericType == OpenList ? ListOf(typeArguments[0]) : genericType == OpenNullable ? Optional(typeArguments[0]) ?? ProgramKind.Other : genericType.Shape == ProgramShape.Reference ? ProgramKind.Object : ProgramKind.Other)
+                with { Type = types.Of(genericType.Type, typeArguments.Select(a => a.Type)) };
 
         // The marker of an init accessor stands on its result; the calling code is the same.
         [Verify]
@@ -1859,8 +2019,8 @@ public static partial class ProgramExtractor
                 => new(kinds.GetGenericInstantiation(genericType.Kind, [.. typeArguments.Select(a => a.Kind)]), [.. typeArguments.Select(a => a.Kind)]);
             public Applied GetTypeFromSpecification(MetadataReader reader, ImmutableArray<ProgramKind> genericContext, TypeSpecificationHandle handle, byte rawTypeKind)
                 => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
-            public Applied GetSZArrayType(Applied elementType) => Plain(ProgramKind.Object);
-            public Applied GetArrayType(Applied elementType, ArrayShape shape) => Plain(ProgramKind.Object);
+            public Applied GetSZArrayType(Applied elementType) => Plain(ProgramKind.Object with { Type = kinds.GetSZArrayType(elementType.Kind).Type });
+            public Applied GetArrayType(Applied elementType, ArrayShape shape) => Plain(kinds.GetArrayType(elementType.Kind, shape));
             public Applied GetByReferenceType(Applied elementType) => Plain(ProgramKind.Other);
             public Applied GetPointerType(Applied elementType) => Plain(ProgramKind.Other);
             public Applied GetPinnedType(Applied elementType) => Plain(ProgramKind.Other);

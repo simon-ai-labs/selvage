@@ -61,6 +61,9 @@ public readonly record struct ProgramKind(ProgramShape Shape, int Class = 0, Pro
     /// </summary>
     public int Delegate { get; init; }
 
+    /// <summary>The exact type as a number of <see cref="ProgramTypes"/>, or 0. The model does not know it either; only the fourth pass of <see cref="ProgramPaths"/> asks for it.</summary>
+    public int Type { get; init; }
+
     public bool Equals(ProgramKind other) => Shape == other.Shape && Class == other.Class && Entries == other.Entries;
 
     public override int GetHashCode() => HashCode.Combine(Shape, Class, Entries);
@@ -278,6 +281,9 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
     /// </summary>
     public int Delegate { get; init; }
 
+    /// <summary>The delegate type in the same way, as in <see cref="ProgramKind.Type"/>.</summary>
+    public int Type { get; init; }
+
     /// <summary>For <see cref="ExternalKind.BigInteger"/> the member as <c>Selvage.Program.BigOp</c>, for <see cref="ExternalKind.Builder"/> as <c>Selvage.Program.BuilderOp</c>.</summary>
     public string? Operation { get; init; }
 
@@ -305,7 +311,20 @@ public sealed record ProgramStatic(int Token, int Method, bool Bound, int Class,
 
     /// <summary>For a cached delegate its type, as in <see cref="ProgramKind.Delegate"/>.</summary>
     public int Delegate { get; init; }
+
+    /// <summary>The exact type of what the field holds, as in <see cref="ProgramKind.Type"/>.</summary>
+    public int Type { get; init; }
 }
+
+/// <summary>
+/// A reference that an initializer puts into a field or gives to a constructor. Only <see cref="ProgramInitializers"/> goes through that code, so the fourth pass of <see cref="ProgramPaths"/> gets what it does with the types.
+/// </summary>
+/// <param name="Owner">The field, or the constructor.</param>
+/// <param name="At">0 for a field, otherwise the parameter; 0 is the new object.</param>
+/// <param name="Type">The exact type of the value, as in <see cref="ProgramKind.Type"/>.</param>
+/// <param name="Into">That of the field or the parameter.</param>
+/// <param name="From">The field or the parameter from which the value was read, if it was.</param>
+public sealed record ProgramPut(int Owner, int At, int Type, int Into, (int Owner, int At)? From);
 
 /// <summary>For objects of the class, a call of the virtual method runs the target.</summary>
 public sealed record ProgramOverride(int Class, int Method, int Target);
@@ -344,6 +363,12 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
 
     /// <summary>The types a <c>catch</c> or a type test in an exception filter names, and the exceptions of the model that are of each (ADR-26, ADR-37).</summary>
     public IReadOnlyDictionary<int, IReadOnlyList<string>> Caught { get; init; } = new Dictionary<int, IReadOnlyList<string>>();
+
+    /// <summary>The exact types behind <see cref="ProgramKind.Type"/>.</summary>
+    public ProgramTypes Types { get; init; } = new();
+
+    /// <summary>What the initializers of the static fields put where, for the pass with the exact types.</summary>
+    public IReadOnlyCollection<ProgramPut> Puts { get; init; } = [];
 
     /// <summary>The types <c>newarr</c> names, and what the entries of such an array are (ADR-29).</summary>
     public IReadOnlyDictionary<int, ProgramKind> Entries { get; init; } = new Dictionary<int, ProgramKind>();

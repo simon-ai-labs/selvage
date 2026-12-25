@@ -593,7 +593,7 @@ input per rule confirmed on the DLL.
   The CIL model says what ECMA-335 says, and the extractor reads the body of the named method. & Tests and self-tests; not proven.\\
   The program model says what ECMA-335 says about objects and calls, and its tables say what the metadata of the DLL says. & The same methods run in the model and on the .NET runtime; not proven.\\
   The memory suffices for every new array of a method, and the stack for every call (added since \code{1.1.0}). & Only constant array lengths up to 256 are accepted; the stack is not checked.\\
-  Types of libraries outside .NET load, and nothing but the known causes keeps a type of the assembly from loading (added since \code{1.1.0}). & The known causes are refused with \code{SEL1101}; not proven.\\
+  Types of libraries outside .NET load, a member the model knows by its types alone exists as referenced, and nothing but the known causes keeps a type of the assembly from loading (added since \code{1.1.0}). & The known causes are refused with \code{SEL1101}; not proven.\\
   Nothing else changes the objects during the call: no other thread, no reflection. & Not checked.\\
   The .NET runtime executes the instructions as ECMA-335 describes them. & Runtime cross-checks as a sample.\\
   The shipped DLL is byte-identical to the verified one. & \code{selvage check --delivered} (\code{SEL4002}).\\

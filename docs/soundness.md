@@ -17,7 +17,7 @@
 6. The Selvage code that generates the proof files, computes hashes, reads Lean's output and compares.
 7. The rules at the methods.
 
-Not trusted: the C# decoder and path check, except for one question about a program (see "The tables of a program" below). The proof file contains the method it read as a readable program, and
+Not trusted: the C# decoder and path check, except for two questions about a program (see "The tables of a program" below). The proof file contains the method it read as a readable program, and
 Lean checks that the bytes decode to exactly this program and that every path of it is valid code. The proof tactics are not trusted
 either; whatever they produce is checked by the kernel. The symbolic execution of programs is not trusted: `conditions_sound`
 in `proofs/Selvage/Program/Conditions.lean` proves that what it leaves to show implies the rule.
@@ -76,6 +76,11 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
   A type of .NET is recognised by the name, the version and the key of the assembly the DLL refers to (A13).
+  The tables have no place for something in the metadata that the extractor does not ask for, so an omission leaves no trace in the proof file. For the flags of a type, a field and a method the extractor therefore
+  has a list of those it knows (`MetadataFlags`, [ADR-16](adr/ADR-16-self-verification.md)): a row with any other bit, or with a value without a meaning, ends in `SEL1101`. That holds for the types the program uses or only names, for the types loaded with them
+  (base classes, interfaces, the types around them, those of values in their fields, constraints, and the results that the runtime compares for an override with another result type), and for all fields and methods of these, because the runtime reads them all when it loads a type. Members that nobody uses have lists of their own. Other types of the DLL do not count. For everything else in the metadata there is no such list:
+  the rows of other tables (`MethodImpl`, `ClassLayout`, custom attributes, which the runtime takes by name) and signatures. Proven is that the code follows the lists; that they are right, and that the
+  extractor looks at every flag it says it looks at, is trusted. Up to and including 1.1.0 the extractor only asked for single flags known to be bad.
   Three things only the extractor checks, because the tables do not say them: that a method has access to the members it uses, that `newobj` names
   a constructor of a class that is not abstract, and that the token of an instruction names what the instruction needs: an entry of the heap of strings, a type, a method or a field.
   Any four bytes can stand there, and the tables also hold tokens of the model itself ([ADR-29](adr/ADR-29-new-arrays.md), decision 9).
@@ -85,6 +90,11 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   as many bytes as the type has. The extractor compares the type of `initobj` with that of the variable, and `ProgramPaths.cs` those of every other use. The type of a delegate is not in the tables that Lean gets either, and `SequenceEqual`
   calls a delegate as well: a call is refused if the program makes a delegate that takes another `Nullable<T>` or struct there, unless `ProgramPaths.cs` can follow the types of all delegates
   ([ADR-20](adr/ADR-20-nullable-values.md), [ADR-23](adr/ADR-23-structs.md)). Up to and including 1.1.0 nothing did, and false rules about code that no C# compiler writes were proven.
+  The tables do not say either what an array, a list or a comparer is one of: for Lean `Row[]` and `Cell[]` are arrays of objects, and `IEnumerable<Row>` is an object. `Enumerable.SequenceEqual<T>` depends on exactly that: for a comparer or a `List` of
+  another class the runtime does not find the interface and throws `EntryPointNotFoundException`, and arrays of another class .NET 11.0.1 hands to the comparer, whose method then runs on objects it was not compiled for. In a program that calls it, `ProgramPaths.cs` follows the exact types of arrays, lists, their interfaces, comparers and delegates through local variables, parameters, results, fields, entries of arrays, the object a delegate is made on and what the initializers of static fields store, and
+  `ProgramTypes.cs` says which converts to which without a cast. Where one is known to be used as another, or one whose type is not known comes to `SequenceEqual`, a comparer or the call of a delegate, the rule ends in `SEL1101` ([ADR-14](adr/ADR-14-lists-comparers-any-order.md)). Both are trusted in that. The published 1.0.1 and 1.1.0 have no such check and prove a false rule about code that no C# compiler writes.
+  For a member of .NET the tables say what it takes and returns, but not that .NET has it. The runtime looks for it by its whole signature and throws a `MissingMethodException` where there is none, so the extractor compares the signature of every described member with the one .NET has ([ADR-14](adr/ADR-14-lists-comparers-any-order.md), decision 9). The published 1.1.0 does not and proves a false rule about such code, which no C# compiler writes.
+  It does not for a member that is known by its types alone, in front of a `throw`: that .NET or the library has it is part of assumption A28.
 - **Structural comparison depends on field discovery.** For [`Spec.SameValues`](structural-comparison.md),
   the binder enumerates stored fields using Roslyn. The contract digest includes each structural type
   and its complete projected layout. Before generating or reusing a proof, the CLI independently
@@ -195,7 +205,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   proof knows that it is there and always the same one, not what is in it.
 - **Code around the method.** The runtime takes a lock around a method with `MethodImplOptions.Synchronized`, and the call can
   block or throw. The IL does not show it. Only the options that tell the JIT how to compile are accepted (`NoInlining`,
-  `NoOptimization`, `AggressiveInlining`, `AggressiveOptimization`); a method with any other flag is `SEL1101`.
+  `NoOptimization`, `AggressiveInlining`, `AggressiveOptimization`); a method with any other flag is `SEL1101`. The same holds for the attributes of a method, which stand in a word of their own.
 - **Native code in the DLL.** The runtime runs the native code of a ReadyToRun image and not its IL. `verify`, `accept` and
   `check` refuse such a DLL (SEL4025), and also a mixed-mode one. They read this from the CLI header: the image has to be marked as pure IL
   and must name no native header, the only place where the runtime looks for ReadyToRun code. This says nothing

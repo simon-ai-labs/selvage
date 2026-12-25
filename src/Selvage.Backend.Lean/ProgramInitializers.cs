@@ -28,7 +28,8 @@ public static partial class ProgramExtractor
         /// <param name="Type">What is known of the type of a reference.</param>
         /// <param name="IsBool">Whether the number can be a <c>bool</c>, which is 0 or 1 (A11).</param>
         /// <param name="Dictionary">For a new dictionary its type with the type arguments.</param>
-        private readonly record struct Made(Held Held, int? Constant = null, int? Class = null, ProgramKind Type = default, EntityHandle Dictionary = default, bool IsNull = false, bool IsBool = false);
+        /// <param name="From">The field or the parameter of a constructor it was read from, as in <see cref="ProgramPut"/>.</param>
+        private readonly record struct Made(Held Held, int? Constant = null, int? Class = null, ProgramKind Type = default, EntityHandle Dictionary = default, bool IsNull = false, bool IsBool = false, (int Owner, int At)? From = null);
 
         /// <summary>Far below what the compiler of the runtime takes: about 8 000 parameters and 65 000 variables, of which every new object needs one.</summary>
         private const int MostParameters = 100;
@@ -36,6 +37,9 @@ public static partial class ProgramExtractor
 
         /// <summary>The constructors already found harmless; one whose check has not ended yet is there with <c>false</c>.</summary>
         private readonly Dictionary<MethodDefinitionHandle, bool> harmless = [];
+
+        /// <summary>What the initializers put where.</summary>
+        private readonly HashSet<ProgramPut> puts = [];
 
         /// <summary>
         /// Describes a <c>static readonly</c> field with a constant or a new object, and otherwise says why it cannot. A constant becomes the method that returns what
@@ -47,11 +51,6 @@ public static partial class ProgramExtractor
             if (!MetadataFlags.IsStaticReadonly((int)field.Attributes))
             {
                 return "it is not readonly";
-            }
-
-            if ((field.Attributes & FieldAttributes.Literal) != 0)
-            {
-                return "it is marked const and readonly";
             }
 
             if (type.GetGenericParameters().Count > 0)
@@ -99,7 +98,7 @@ public static partial class ProgramExtractor
 
             if (made is { Class: { } created })
             {
-                statics[token] = new ProgramStatic(token, 0, false, created, name);
+                statics[token] = new ProgramStatic(token, 0, false, created, name) { Type = field.DecodeSignature(kinds, []).Type };
                 if (created != 0)
                 {
                     Class(created);
@@ -110,6 +109,9 @@ public static partial class ProgramExtractor
 
             return "it gets neither a constant nor a new object";
         }
+
+        /// <summary>The flags of a static field the model does not know. One of a constant or of a field with data in the file is among them.</summary>
+        private static int UnknownOfStatic(FieldDefinition definition) => MetadataFlags.UnknownOfField((int)(definition.Attributes & ~FieldAttributes.Static));
 
         private bool IsOfOneThread(FieldDefinition field) => CilExtractor.HasAttribute(md, field.GetCustomAttributes(), "System", "ThreadStaticAttribute");
 
@@ -132,7 +134,7 @@ public static partial class ProgramExtractor
             var method = md.GetMethodDefinition(handle);
             // The runtime runs a constructor only if it is marked as one (ECMA-335 II.10.5).
             const MethodAttributes marked = MethodAttributes.SpecialName | MethodAttributes.RTSpecialName;
-            if (method.RelativeVirtualAddress == 0 || (method.Attributes & marked) != marked || !CilExtractor.RunsOnlyItsIl(md, method)
+            if (method.RelativeVirtualAddress == 0 || (method.Attributes & marked) != marked || MetadataFlags.UnknownOfMethod((int)method.Attributes) != 0 || !CilExtractor.RunsOnlyItsIl(md, method)
                 || method.DecodeSignature(kinds, []) is not { Header.CallingConvention: SignatureCallingConvention.Default, GenericParameterCount: 0, ParameterTypes.Length: <= MostParameters } signature || Returned(signature) is not null)
             {
                 return null;
@@ -181,16 +183,18 @@ public static partial class ProgramExtractor
                 else if (i.Op == ILOpCode.Ldsfld && stored.Contains(i.Operand) && HeldIn(FieldKind(i.Operand)) is { } earlier)
                 {
                     // What the other field got is not followed; the object of this one would lose its class.
-                    stack.Push(new Made(earlier, Type: FieldKind(i.Operand), IsBool: FieldKind(i.Operand) == ProgramKind.Bool));
+                    stack.Push(new Made(earlier, Type: FieldKind(i.Operand), IsBool: FieldKind(i.Operand) == ProgramKind.Bool, From: (i.Operand, 0)));
                 }
                 else if (i.Op == ILOpCode.Ldsfld && IsLambda(code, at, owner))
                 {
+                    // Whether its method takes and returns what the delegate type says is not looked at, so the exact type is not known.
                     stack.Push(new Made(Held.Reference, Type: ProgramKind.Object));
                     at += 2;
                 }
                 else if (i.Op == ILOpCode.Stsfld && IsOwn(i.Operand, owner) && stack.TryPop(out var value) && Holds(i.Operand, value) && IsSimple(i.Operand, value, owner))
                 {
                     stored.Add(i.Operand);
+                    Put(value, FieldKind(i.Operand), i.Operand, 0);
                     // The instructions of a constant stand directly before the store; a conversion can be between them.
                     value = value.Constant < code[Math.Max(at - 2, 0)].Offset ? value with { Constant = null } : value;
                     (found, end) = i.Operand == field ? (value, i.Offset) : (found, end);
@@ -210,7 +214,7 @@ public static partial class ProgramExtractor
                     }
 
                     var created = MetadataTokens.GetToken(md.GetMethodDefinition(made).GetDeclaringType());
-                    stack.Push(new Made(Held.Reference, Class: created, Type: ProgramKind.Of(created)));
+                    stack.Push(new Made(Held.Reference, Class: created, Type: ProgramKind.Of(created) with { Type = Types.Of(created, true) }));
                 }
                 else if (!Framework(i, stack, owner))
                 {
@@ -271,7 +275,7 @@ public static partial class ProgramExtractor
             var isDictionary = type == "System.Collections.Generic.Dictionary`2" && plain.Length == 2;
             var isCollection = (isDictionary || (type is "System.Collections.Generic.HashSet`1" or "System.Collections.Generic.List`1" && plain.Length == 1)) && kinds.IsCollections(member.Parent);
             // Only here a string has a kind of its own.
-            var arguments = isCollection ? new KindProvider(md, foreign, true).Parent(member.Parent).Arguments : [];
+            var arguments = isCollection ? new KindProvider(md, foreign, true, Types).Parent(member.Parent).Arguments : [];
             // The runtime loads the type together with its arguments; which value types of other assemblies it takes is not known here.
             if (arguments.Any(a => HeldIn(a) is null) || (isCollection && Simple([md.GetTypeSpecification((TypeSpecificationHandle)member.Parent).DecodeSignature(Mentions, null)], owner) is not null))
             {
@@ -303,7 +307,7 @@ public static partial class ProgramExtractor
                 }
             }
 
-            stack.Push(new Made(Held.Reference, Class: 0, Type: type == "System.Collections.Generic.List`1" ? kinds.ListOf(plain[0]) : ProgramKind.Object, Dictionary: isDictionary ? member.Parent : default));
+            stack.Push(new Made(Held.Reference, Class: 0, Type: (type == "System.Collections.Generic.List`1" ? kinds.ListOf(plain[0]) : ProgramKind.Object) with { Type = kinds.TypeOf(member.Parent).Type }, Dictionary: isDictionary ? member.Parent : default));
             return true;
         }
 
@@ -326,9 +330,9 @@ public static partial class ProgramExtractor
             RequireAccess(new ProgramInstruction(code[at].Offset, ProgramOp.Ldsfld, default, code[at].Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
             RequireAccess(new ProgramInstruction(code[at + 1].Offset, ProgramOp.Ldftn, default, code[at + 1].Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
             RequireAccess(new ProgramInstruction(code[at + 2].Offset, ProgramOp.Newobj, default, code[at + 2].Operand, [], 0), owner, kinds.NameOf(owner) + "::.cctor");
-            return CilExtractor.RunsOnlyItsIl(md, body) && body.GetGenericParameters().Count == 0 && signature.GenericParameterCount == 0 && signature.Header.IsInstance && (body.Attributes & (MethodAttributes.Static | MethodAttributes.Abstract)) == 0 && Simple([.. signature.ParameterTypes, signature.ReturnType], owner) is null && Loads(closure) is null
+            return CilExtractor.RunsOnlyItsIl(md, body) && MetadataFlags.UnknownOfMethod((int)body.Attributes) == 0 && body.GetGenericParameters().Count == 0 && signature.GenericParameterCount == 0 && signature.Header.IsInstance && (body.Attributes & (MethodAttributes.Static | MethodAttributes.Abstract)) == 0 && Simple([.. signature.ParameterTypes, signature.ReturnType], owner) is null && Loads(closure) is null
                 && type.GetDeclaringType() == owner && md.GetMethodDefinition((MethodDefinitionHandle)method).GetDeclaringType() == closure
-                && !MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) && Initializer(type) is { } initializer && Straight(initializer) is not null
+                && !MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) && Initializer(type) is { } initializer
                 && Instance(initializer, closure) == code[at].Operand && Stores(code[at].Operand) is [_];
         }
 
@@ -346,14 +350,13 @@ public static partial class ProgramExtractor
             if (handle.Kind == HandleKind.MethodDefinition)
             {
                 var definition = md.GetMethodDefinition((MethodDefinitionHandle)handle);
-                return md.StringComparer.Equals(definition.Name, ".ctor") && Simple([new Mention(false, definition.GetDeclaringType(), null, [])], owner) is null;
+                return md.StringComparer.Equals(definition.Name, ".ctor") && MakesOne(md.GetBlobReader(definition.Signature)) && UnknownOfDelegate(definition.GetDeclaringType()) == 0
+                    && Simple([new Mention(false, definition.GetDeclaringType(), null, [])], owner) is null;
             }
 
             var member = md.GetMemberReference((MemberReferenceHandle)handle);
-            var signature = md.GetBlobReader(member.Signature);
             var (name, arguments) = kinds.Parent(member.Parent);
-            // void .ctor(object, native int)
-            return md.StringComparer.Equals(member.Name, ".ctor") && Bytes(ref signature, 0x20, 2, 0x01, 0x1C, 0x18) && signature.RemainingBytes == 0
+            return md.StringComparer.Equals(member.Name, ".ctor") && MakesOne(md.GetBlobReader(member.Signature))
                 && typeof(object).Assembly.GetType(name) is { } known && known.GetGenericArguments().Length == arguments.Length
                 && (member.Parent.Kind != HandleKind.TypeSpecification || Simple([md.GetTypeSpecification((TypeSpecificationHandle)member.Parent).DecodeSignature(Mentions, null)], owner) is null);
         }
@@ -454,20 +457,22 @@ public static partial class ProgramExtractor
                 }
                 else if (argument > 0 && argument <= parameters.Length && HeldIn(parameters[argument - 1]) is { } held)
                 {
-                    stack.Push(new Made(held, Type: parameters[argument - 1], IsBool: parameters[argument - 1] == ProgramKind.Bool));
+                    stack.Push(new Made(held, Type: parameters[argument - 1], IsBool: parameters[argument - 1] == ProgramKind.Bool, From: (MetadataTokens.GetToken(handle), argument)));
                 }
                 else if (Loaded(i, stack))
                 {
                     // A constant.
                 }
                 else if (i.Op == ILOpCode.Stfld && token.Kind == HandleKind.FieldDefinition && md.GetFieldDefinition((FieldDefinitionHandle)token) is var field
-                    && field.GetDeclaringType() == owner && (field.Attributes & FieldAttributes.Static) == 0
+                    && field.GetDeclaringType() == owner && MetadataFlags.UnknownOfField((int)field.Attributes) == 0
                     && stack.TryPop(out var value) && Fits(value, FieldKind(i.Operand)) && stack.TryPop(out var target) && target.Held == Held.This)
                 {
                     if (Simple([field.DecodeSignature(Mentions, null)], initialized) is not null)
                     {
                         return refused;
                     }
+
+                    Put(value, FieldKind(i.Operand), i.Operand, 0);
                 }
                 else if (i.Op == ILOpCode.Call && token.Kind == HandleKind.MemberReference && IsObjectConstructor((MemberReferenceHandle)token)
                     && parent.Kind != HandleKind.TypeDefinition && stack.TryPop(out var self) && self.Held == Held.This)
@@ -505,7 +510,31 @@ public static partial class ProgramExtractor
 
         /// <summary>Takes the arguments of a method of the assembly from the stack; false if they are not of its types.</summary>
         private bool Take(Stack<Made> stack, MethodDefinitionHandle method)
-            => md.GetMethodDefinition(method).DecodeSignature(kinds, []).ParameterTypes.Reverse().All(p => stack.TryPop(out var argument) && Fits(argument, p));
+        {
+            var parameters = md.GetMethodDefinition(method).DecodeSignature(kinds, []).ParameterTypes;
+            for (var at = parameters.Length; at > 0; at--)
+            {
+                if (!stack.TryPop(out var argument) || !Fits(argument, parameters[at - 1]))
+                {
+                    return false;
+                }
+
+                Put(argument, parameters[at - 1], MetadataTokens.GetToken(method), at);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Keeps the exact types of a value and of the place it goes to. <see cref="Fits"/> compares less: a list of numbers can be one of an enum, and any object can be an <c>IEnumerable</c>.
+        /// </summary>
+        private void Put(Made value, ProgramKind to, int owner, int at)
+        {
+            if (value.Held == Held.Reference && !value.IsNull)
+            {
+                puts.Add(new ProgramPut(owner, at, value.Type.Type, to.Type, value.From));
+            }
+        }
 
         /// <summary>
         /// Whether a variable of the kind can take the value. A reference has to be of the class the variable says, because the model believes that of what it reads there.
@@ -550,7 +579,7 @@ public static partial class ProgramExtractor
 
         private bool IsOwn(int token, TypeDefinitionHandle owner)
             => Entity(token) is { Kind: HandleKind.FieldDefinition } field && md.GetFieldDefinition((FieldDefinitionHandle)field) is var definition
-                && definition.GetDeclaringType() == owner && (definition.Attributes & FieldAttributes.Static) != 0;
+                && definition.GetDeclaringType() == owner && !MetadataFlags.IsInstanceField((int)definition.Attributes) && UnknownOfStatic(definition) == 0;
 
         /// <summary>What an instruction that is not known to be harmless does, in words.</summary>
         private string Uses(IlInstruction i)

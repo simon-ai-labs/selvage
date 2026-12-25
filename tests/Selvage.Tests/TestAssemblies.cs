@@ -62,14 +62,14 @@ internal static class TestAssemblies
     }
 
     /// <summary>The image with other flags at one method (ECMA-335 II.22.26), also such as no compiler writes.</summary>
-    public static byte[] WithMethodFlags(byte[] image, int methodToken, MethodImplAttributes implementation, MethodAttributes added = 0)
+    public static byte[] WithMethodFlags(byte[] image, int methodToken, MethodImplAttributes implementation, MethodAttributes added = 0, MethodAttributes removed = 0)
     {
         using var pe = new PEReader(new MemoryStream(image, writable: false));
         var md = pe.GetMetadataReader();
         var row = pe.PEHeaders.MetadataStartOffset + md.GetTableMetadataOffset(TableIndex.MethodDef) + ((methodToken & 0xFFFFFF) - 1) * md.GetTableRowSize(TableIndex.MethodDef);
         var changed = (byte[])image.Clone();
         BitConverter.GetBytes((ushort)implementation).CopyTo(changed, row + 4);
-        BitConverter.GetBytes((ushort)(BitConverter.ToUInt16(image, row + 6) | (ushort)added)).CopyTo(changed, row + 6);
+        BitConverter.GetBytes((ushort)((BitConverter.ToUInt16(image, row + 6) | (ushort)added) & ~(ushort)removed)).CopyTo(changed, row + 6);
         return changed;
     }
 

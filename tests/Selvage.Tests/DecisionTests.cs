@@ -173,6 +173,67 @@ public sealed class DecisionTests
         Assert.IsFalse(MetadataFlags.IsStaticReadonly(0x16), "not readonly");
         Assert.IsFalse(MetadataFlags.IsStaticReadonly(0x26), "not static");
         Assert.IsFalse(MetadataFlags.IsStaticReadonly(0x136), "with data in the file");
+        Assert.IsTrue(MetadataFlags.IsStaticReadonly(0x12B7), "with every flag that says nothing about the value");
+        Assert.IsFalse(MetadataFlags.IsStaticReadonly(0x76), "a constant");
+        Assert.IsFalse(MetadataFlags.IsStaticReadonly(0x836), "with a flag without a meaning");
+    }
+
+    /// <summary>Every bit alone, from the lowest on, as ECMA-335 II.23.1.15, II.23.1.5 and II.23.1.10 name them: known (+) or not (-).</summary>
+    [TestMethod]
+    public void EveryFlagWithoutANameOrOutsideTheModelIsUnknown()
+    {
+        // Visibility, SequentialLayout; ExplicitLayout, Interface, -, Abstract; Sealed, -, SpecialName, RTSpecialName; Import, Serializable, WindowsRuntime, -; UnicodeClass, AutoClass, HasSecurity, -; BeforeFieldInit, IsTypeForwarder, two for the format of strings.
+        AssertKnown("++++ ---+ +-+- -+-- ++-- +--- ---- ----", MetadataFlags.UnknownOfType);
+        // Access, -; Static, InitOnly, Literal, NotSerialized; HasFieldRVA, SpecialName, RTSpecialName, -; HasFieldMarshal, PinvokeImpl, -, HasDefault.
+        AssertKnown("+++- -+-+ -+-- +--- ---- ---- ---- ----", MetadataFlags.UnknownOfField);
+        // Access, UnmanagedExport; Static, Final, Virtual, HideBySig; NewSlot, CheckAccessOnOverride, Abstract, SpecialName; RTSpecialName, PinvokeImpl, HasSecurity, RequireSecObject.
+        AssertKnown("+++- ++++ ++++ +--- ---- ---- ---- ----", MetadataFlags.UnknownOfMethod);
+
+        // The kind of code (two bits), Unmanaged, NoInlining; ForwardRef, Synchronized, NoOptimization, PreserveSig; AggressiveInlining, AggressiveOptimization, two without a name; InternalCall, Async.
+        AssertKnown("---+ ++++ ++-- -+-- ---- ---- ---- ----", i => MetadataFlags.UnknownOfImplementation(i, false, false, true));
+        AssertKnown("---+ ++++ ++-- ---- ---- ---- ---- ----", i => MetadataFlags.UnknownOfImplementation(i, false, false, false));
+        AssertKnown("---+ +-++ ++-- -+-- ---- ---- ---- ----", i => MetadataFlags.UnknownOfImplementation(i, false, true, true));
+        AssertKnown("---- ---- ---- ---- ---- ---- ---- ----", i => MetadataFlags.UnknownOfImplementation(i ^ 3, true, false, false));
+
+        static void AssertKnown(string bits, Func<int, int> unknown)
+        {
+            var known = bits.Replace(" ", "", StringComparison.Ordinal);
+            Assert.HasCount(32, known);
+            for (var bit = 0; bit < 32; bit++)
+            {
+                Assert.AreEqual(known[bit] == '+' ? 0 : 1 << bit, unknown(1 << bit), $"bit {bit}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false, false, false, false, 0)]
+    [DataRow(false, true, true, false, 0)]
+    [DataRow(false, false, false, true, 0x400)]
+    [DataRow(true, false, false, false, 0x10)]
+    [DataRow(true, false, false, true, 0x10)]
+    [DataRow(true, true, false, false, 0x8050)]
+    [DataRow(true, true, true, true, 0x8050)]
+    [DataRow(true, false, true, false, 0x110)]
+    public void AFieldNobodyUsesCanHaveMoreFlags(bool isStatic, bool isConstant, bool hasData, bool ofEnum, int flags)
+        => Assert.AreEqual(flags, MetadataFlags.MoreOfField(isStatic, isConstant, hasData, ofEnum));
+
+    /// <summary>Some flags are numbers of several bits, and each of these has a meaning alone. What the standard gives none is the whole number.</summary>
+    [TestMethod]
+    public void ValueOfSeveralBitsWithoutAMeaningIsUnknown()
+    {
+        for (var access = 0; access <= 7; access++)
+        {
+            Assert.AreEqual(0, MetadataFlags.UnknownOfType(0x100100 | access), "Every visibility has a meaning.");
+            Assert.AreEqual(access == 7 ? 7 : 0, MetadataFlags.UnknownOfField(0x20 | access));
+            Assert.AreEqual(access == 7 ? 7 : 0, MetadataFlags.UnknownOfMethod(0x90 | access));
+        }
+
+        Assert.AreEqual(0x30000, MetadataFlags.UnknownOfType(0x130109), "CustomFormatClass");
+        // Next to unknown bits only those are named.
+        Assert.AreEqual(0x40010, MetadataFlags.UnknownOfType(0x170119));
+        Assert.AreEqual(0x4010, MetadataFlags.UnknownOfField(0x4037));
+        Assert.AreEqual(0x4000, MetadataFlags.UnknownOfMethod(0x4097));
     }
 
     [TestMethod]

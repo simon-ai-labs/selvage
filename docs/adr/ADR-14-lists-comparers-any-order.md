@@ -38,6 +38,27 @@ compiler emits in [dotnet/roslyn](https://github.com/dotnet/roslyn) and in compi
    given one; the loop of the caller then uses the number.
 6. **The generator guesses, Lean checks**, as in ADR-10: which methods count, where their loop starts, and which variable holds the position or the number.
 7. **Other methods of .NET stay unknown.** The three are recognised by their full name and signature, not by the name alone.
+8. **The types of the entries have to fit** (2026-12-25). `SequenceEqual<T>` calls its arguments through `IEnumerable<T>` and the comparer through `IEqualityComparer<T>`, and nothing before the call checks that they are that: the types are only in the signatures.
+   Measured on .NET 11.0.1: for a comparer or a `List` of another class the runtime does not find the interface and throws `EntryPointNotFoundException`. An array of another class it takes, throws nothing, and the comparer runs its method on objects of a class the method was not compiled for. The model has no place for them, because an array there knows only that its entries are objects. So in a program that calls `SequenceEqual`, a last pass of `ProgramPaths.cs` follows the exact types of arrays, lists,
+   their interfaces, comparers and delegates, and `ProgramTypes.cs` says which converts to which without a cast. Everything else ends in `SEL1101` with the offset.
+   - A type that is known to be another one is refused where it is used as the other. One that is not known, such as a `HashSet<T>` for an `IEnumerable<T>`, may go into a variable, a parameter, a result or a field; the type of that place then counts for nothing, and what is
+     read there is refused where `SequenceEqual`, `EqualityComparer<T>.Create`, a member of `List<T>` or the call of a delegate needs it. The pass runs until it finds no more such places.
+   - C# conversions stay: an array to its five generic interfaces, an array of a derived class to one of the base class, `out` and `in` type arguments, a method that takes a base class in a delegate, null, and one of several types behind `?:`.
+   - The delegate counts as well. It calls its method without a check, so an entry of another class would come to a method compiled for its own class.
+   - The object a delegate is made on is one more argument of its method. Its type is compared with the class of the method like any other argument.
+   - What the initializer of a `static readonly` field stores ([ADR-30](ADR-30-objects-in-static-fields.md)) counts like a store of the program, also through the parameters of the constructors it calls. The delegate of a lambda in such an object is one of an unknown type, because its method is not looked at there.
+   - What comes from elsewhere is believed to be what its signature says: the arguments of the method with the rule, and what other code of the assembly has stored in the fields of the objects it gets.
+   - A type the DLL does not describe is known to be `object` and nothing else.
+9. **The signature of a reference is that of a member .NET has** (2026-12-25). A reference to `Func<Row, bool>.Invoke` can ask for a `Row` where the member takes the type parameter. For the model both are references, but the runtime looks for a method with exactly this signature and throws a `MissingMethodException`.
+   So the whole signature of a described member of `object`, `string`, `IDisposable`, `Nullable<T>`, `Action`, `Func`, of the builder of [ADR-40](ADR-40-built-texts.md) and of the exceptions of [ADR-12](ADR-12-exceptions-and-loops.md) is compared with the members of the .NET the tool runs on, and the constructor of a delegate type of the assembly with `void (object, native int)`. The members of `List<T>`, `EqualityComparer<T>`, `Enumerable`, `Monitor` and `BigInteger` were
+   compared before. A member that is known by its types alone, before a `throw`, is not looked for; see A28 in [assumptions.md](../assumptions.md).
+
+## Correction (2026-12-25)
+
+Until then nothing compared the types of decision 8. In a DLL in which the call named another class than its arrays have, or the comparer or its delegate was one for another class, a rule that says the result is `Spec.SameValues` was proven, while the DLL throws because of the comparer, or runs the method behind it on objects of another class. No C# compiler writes such code, and the search finds the input
+only if it tries it. The published 1.0.1 and 1.1.0 prove such a rule; 1.0.0 does not know the call.
+
+Neither did anything compare the signatures of decision 9 for `Invoke` of an `Action` or a `Func`: with a reference to a method that .NET does not have a false rule was proven. In a trial with one such rule 1.1.0 proves it, 1.0.1 leaves it open (`SEL3002`) and 1.0.0 refuses it (`SEL1009`).
 
 ## Consequences
 
@@ -54,6 +75,10 @@ compiler emits in [dotnet/roslyn](https://github.com/dotnet/roslyn) and in compi
   `EqualityComparer<T>.Create` from a method or a lambda without captured variables; in any order, a loop that compares the numbers of a counting method.
 - **Later extensions.** [ADR-13](ADR-13-finite-traversal.md) covers the two-argument overload for a pair of finite reverse iterators over int arrays. Since
   [ADR-29](ADR-29-new-arrays.md) a comparer can change an array; then the rule stays open, because .NET reads each entry when its turn comes.
+- **Refused although .NET runs it** (decision 8): `SequenceEqual` on a collection of .NET other than `List<T>` and the interfaces above, such as `HashSet<T>`, on a string as a sequence of characters, on an array of a class of .NET as one of its base class,
+  and on a collection or with a comparer that is a generic class of the assembly; in a program that calls `SequenceEqual`, also the call of a delegate that became one of another type through a class of .NET (a `Func<ArgumentException>` as a `Func<Exception>`), and a delegate for a method
+  that takes a class of the assembly where the delegate gives it an object of a generic one. The model has no meaning for `SequenceEqual` on such a collection, so a rule that needs its result was not proven before either. **A rule that does not need it can have been proven and now ends in `SEL1101`**,
+  without a search: one whose `Spec.Requires` excludes the path to the call, and one with such a delegate.
 - **Outside ADR-14:** `foreach` over a list; `SequenceEqual` without a comparer, with one from a field or a parameter, or on entries that are a `Nullable<T>` or a struct; on arrays the call `a.SequenceEqual(b, …)`,
   which the compiler binds to `MemoryExtensions` (write `Enumerable.SequenceEqual(a, b, …)`); LINQ such as `All`, `Count` and `Order`; sorting; spans and `IEnumerable<T>`;
   a list as a result, in a field, or changed by the method; a list against an array; more than one pair in a rule.
