@@ -7,18 +7,18 @@ namespace Selvage.Backend.Lean;
 public static class ProgramStrings
 {
     public const string Name = "System.String";
-    public const int Class = 0x7B000001;
-    public const int Field = 0x7B000002;
-    private const int Constructor = 0x7B000003;
+    public const int Class = SyntheticTokens.Strings + 1;
+    public const int Field = SyntheticTokens.Strings + 2;
+    private const int Constructor = SyntheticTokens.Strings + 3;
 
     /// <summary>A literal that no table explains. The model stops there, so a proof has to show that it is not reached.</summary>
-    private const int Unknown = 0x70000000;
+    private const int Unknown = SyntheticTokens.Literals;
 
-    private const int LengthField = 0x7B000004;
-    private const int Characters = 0x7B010000;
+    private const int LengthField = SyntheticTokens.Strings + 4;
+    private const int Characters = SyntheticTokens.Strings + 0x10000;
 
     /// <summary>The constructor of <c>IndexOutOfRangeException</c> that reading a character calls.</summary>
-    public const int NoCharacter = 0x7C000002;
+    public const int NoCharacter = SyntheticTokens.Exceptions + 2;
 
     /// <summary>The highest index at which a character is described.</summary>
     public const int MaxIndex = 255;

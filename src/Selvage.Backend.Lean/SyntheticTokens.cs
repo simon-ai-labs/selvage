@@ -2,13 +2,14 @@ namespace Selvage.Backend.Lean;
 
 /// <summary>
 /// The tokens of the model that no assembly has. The high byte of a metadata token is the number of its table (ECMA-335 II.22, III.1.9); the tables in use end at
-/// 0x2C and a literal of <c>ldstr</c> has 0x70. Every range has a high byte of its own, so that no two things of one program ever share a token; Lean checks that
-/// again (<c>Image.named</c> in <c>proofs/Selvage/Program/Paths.lean</c>).
+/// 0x2C and a literal of <c>ldstr</c> has 0x70. Every range has a high byte of its own, so that no two things of one program ever share a token. The extractor puts
+/// what it reads into tables by token, where the second of two would take the place of the first; so every such token is made from a range of this list. Lean refuses
+/// an image that names two methods, two fields or two classes with one token (<c>Image.named</c> in <c>proofs/Selvage/Program/Paths.lean</c>).
 /// </summary>
 /// <remarks>
 /// 0x70: the literals of the assembly, and row 0 for a literal no table explains. 0x79: the length and the entries of an array as steps of a place (ADR-29).
-/// 0x7A: <c>initobj</c> of a struct, by the row of its type (ADR-23). 0x7B: <c>string</c>, its fields and its constructor (ADR-21). 0x7C: constructors of exceptions
-/// that described methods call. 0x7D and 0x7E: the field and the class of a <c>Nullable</c> (ADR-20).
+/// 0x7A: <c>initobj</c> of a struct, by the row of its type (ADR-23). 0x7B: <c>string</c>, its fields and its constructor (ADR-21), and its
+/// characters from index 1 on (ADR-28). 0x7C: constructors of exceptions that described methods call. 0x7D and 0x7E: the field and the class of a <c>Nullable</c> (ADR-20).
 /// </remarks>
 public static class SyntheticTokens
 {
