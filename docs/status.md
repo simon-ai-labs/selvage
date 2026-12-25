@@ -106,6 +106,11 @@ fields, because it does not cover them; it was not run on the lambda. **In no pu
 ([ADR-22](adr/ADR-22-constants-in-static-fields.md)). Everything else ends in `SEL1101`. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1611 of 1611 in
 `Selvage.Tests`, 1037 of 1037 in `Selvage.Frontend.Tests`), and the end-to-end tests with such a DLL. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
+**A false rule can be proven if `ldfld`, `ldflda` or `stfld` names a static field ([issue 138](https://github.com/simon-ai-labs/selvage/issues/138), 2026-12-25).** Only a DLL that another compiler or an IL rewriter wrote can have this; the C# compiler does not write it. The runtime ignores
+the object then and uses the one static field; the model read a field of the object. The opposite direction, `ldsfld` and `stsfld` on a field of an object, had the same gap. All published versions were run with the packages from nuget.org: `1.1.0` and `1.0.1` prove such rules, `1.0.0`
+proves none of the examples, because it covers no objects. **In no published version yet:** both end in `SEL1101` ([ADR-05](adr/ADR-05-objects-enums-lambdas.md)). The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release
+build of the command-line tool and what it needs, the unit tests (1620 of 1620 in `Selvage.Tests`, 1037 of 1037 in `Selvage.Frontend.Tests`), and the end-to-end tests with such a DLL. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 

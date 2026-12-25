@@ -120,6 +120,15 @@ public static class MetadataFlags
         return (methodAttributes & (int)(MethodAttributes.Virtual | MethodAttributes.MemberAccessMask)) == (int)(MethodAttributes.Virtual | MethodAttributes.Public);
     }
 
+    /// <summary>Whether every object has the field for itself. The instructions for such a field take a static one too and ignore the object, those for a static field take only that.</summary>
+    [Verify]
+    public static bool IsInstanceField(int fieldAttributes)
+    {
+        Spec.Ensures((bool r) => r == ((fieldAttributes & 16) == 0));
+
+        return (fieldAttributes & (int)FieldAttributes.Static) == 0;
+    }
+
     /// <summary>Whether nothing but the static constructor gives the field its value: it is static and readonly, and no data of the file lies behind it.</summary>
     [Verify]
     public static bool IsStaticReadonly(int fieldAttributes)

@@ -157,7 +157,9 @@ reproduced with Selvage.
   That no other code changes the objects during the call becomes an assumption.
 - A closure captures the variable, not its value at the time of creation.
 - `callvirt` throws for `null` also on a non-virtual method; `call` does not check.
-- `ldfld` on a static field is legal and performs no null check: outside the profile.
+- `ldfld`, `ldflda` and `stfld` on a static field are legal, ignore the object and perform no null check: outside the profile. The model knows only fields that every
+  object has for itself, so the extractor asks for the flag `Static` of the field and refuses such an instruction. The other way round, `ldsfld` and `stsfld` on a field of an
+  object, the runtime does not run the method; that is refused too ([issue 138](https://github.com/simon-ai-labs/selvage/issues/138)).
 - Fields smaller than 32 bits are extended when read and truncated when written.
 - Record equality compares the runtime type and goes through `EqualityContract` and `EqualityComparer`; it stays outside.
 
