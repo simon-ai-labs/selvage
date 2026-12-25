@@ -66,6 +66,8 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   Three things only the extractor checks, because the tables do not say them: that a method has access to the members it uses, that `newobj` names
   a constructor of a class that is not abstract, and that the token of an instruction names what the instruction needs: an entry of the heap of strings, a type, a method or a field.
   Any four bytes can stand there, and the tables also hold tokens of the model itself ([ADR-29](adr/ADR-29-new-arrays.md), decision 9).
+  A struct in a local variable that is read before anything is stored to it is no further one: only C# refuses the method, but in the model the variable has no value, so a run that uses it gets
+  stuck and nothing is proven about it ([ADR-23](adr/ADR-23-structs.md), point 4).
   One thing the tables say and Lean does not use: which `Nullable<T>` or struct a value is. For Lean all `Nullable<T>` are alike on the stack, and all structs, while the runtime reads, copies and clears
   as many bytes as the type has. The extractor compares the type of `initobj` with that of the variable, and `ProgramPaths.cs` those of every other use. The type of a delegate is not in the tables that Lean gets either, and `SequenceEqual`
   calls a delegate as well: a call is refused if the program makes a delegate that takes another `Nullable<T>` or struct there, unless `ProgramPaths.cs` can follow the types of all delegates

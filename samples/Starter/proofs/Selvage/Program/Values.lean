@@ -438,6 +438,15 @@ theorem ok_szero (k : Kind) (n : Nat) : (szero k).Ok E n := by
   cases k <;> simp only [szero] <;> try split
   all_goals simp [SVal.Ok, Env.int, In32, In64]
 
+theorem den_sunset (i : Image) (k : Kind) : (sunset i k).den E = i.unset k := by
+  unfold sunset Image.unset; split
+  · rfl
+  · exact den_szero k
+theorem ok_sunset (i : Image) (k : Kind) (n : Nat) : (sunset i k).Ok E n := by
+  unfold sunset; split
+  · trivial
+  · exact ok_szero k n
+
 /-! ## BigInteger -/
 
 theorem AllOk.rest {n : Nat} {v : SVal} {vs : List SVal} (h : AllOk E n (v :: vs)) : AllOk E n vs := fun u hu => h u (List.mem_cons_of_mem _ hu)

@@ -556,6 +556,30 @@ def zeroed : Image := struct [.ref (some 5)] (fat 2 [0x12, 0, 0xFE, 0x15, 5, 0, 
 example : start built one [.ref (some 0), .num (.i32 8)] = .inr 8 := by decide +kernel
 example : start zeroed one [.ref (some 0), .num (.i32 8)] = .inr 0 := by decide +kernel
 example : (load built).any (·.valid) && (load zeroed).any (·.valid) = true := by decide +kernel
+/-- `ldloca.s 0; ldfld X`: the variable is read before anything is stored to it (issue 148). IL finds zeros there, the model says nothing. The same for a call on it, for a
+    copy that is read, and for the value handed to a method. Where one path stores a value first, the other one alone is stuck. -/
+def early : List Image :=
+  let handed := struct [.ref (some 5)] (fat 2 [0x06, 0x28, 43, 0, 0, 0, 0x2A])
+  [struct [.ref (some 5)] (fat 2 [0x12, 0, 0x7B, 6, 0, 0, 0, 0x2A]), struct [.ref (some 5)] (fat 2 [0x12, 0, 0x28, 40, 0, 0, 0, 0x2A]),
+    struct [.ref (some 5), .ref (some 5)] (fat 2 [0x06, 0x0B, 0x12, 1, 0x28, 40, 0, 0, 0, 0x2A]),
+    { handed with methods := handed.methods ++ [⟨43, 9, true, false, [.ref (some 5)], some .int32, 0, [], [0x1E, 0x02, 0x7B, 6, 0, 0, 0, 0x2A]⟩] }]
+example : early.all (fun i => (load i).any (·.valid)) = true := by decide +kernel
+example : early.map (start · one [.ref (some 0), .num (.i32 8)]) = List.replicate 4 (.inl "stuck") := by decide +kernel
+/-- `ldarg.1; brfalse.s +8; ldloca.s 0; ldarg.1; call .ctor; ldloca.s 0; ldfld X`. -/
+def sometimes : Image := struct [.ref (some 5)] (fat 2 [0x03, 0x2C, 8, 0x12, 0, 0x03, 0x28, 42, 0, 0, 0, 0x12, 0, 0x7B, 6, 0, 0, 0, 0x2A])
+example : (load sometimes).any (·.valid) = true := by decide +kernel
+example : [0, 8].map (fun n => start sometimes one [.ref (some 0), .num (.i32 n)]) = [.inl "stuck", .inr 8] := by decide +kernel
+/-- So no rule about it has a proof: not that it throws a `NullReferenceException`, which was provable, and not that it returns 0, as on .NET. Both rules have one where the
+    code does that: the length of null, and the variable that `initobj` has set. -/
+def thrown : Contract := ⟨[.ref (some 5), .int32], some .int32, [], [], .const (.bool true), .const (.bool true)⟩
+def nought : Contract := { thrown with ensures := bin .eq (.result .int32) (i32 0) }
+def isNullReference : Asked := [(.nullReference, .const (.bool true))]
+example : thrown.Throwing isNullReference (struct [] [0x12, 0x14, 0x8E, 0x69, 0x2A]) := by sel_outcomes 20 []
+example : nought.Obligation zeroed := by sel_program 20
+example : True := by fail_if_success (refine refused (thrown.Throwing isNullReference (struct [.ref (some 5)] (fat 2 [0x12, 0, 0x7B, 6, 0, 0, 0, 0x2A]))) ?_; sel_outcomes 20 []; done)
+                     trivial
+example : True := by fail_if_success (refine refused (nought.Obligation (struct [.ref (some 5)] (fat 2 [0x12, 0, 0x7B, 6, 0, 0, 0, 0x2A]))) ?_; sel_program 20; done)
+                     trivial
 /-- `ldarga.s 0; ldarg.1; call .ctor; ldarga.s 0; call X`: a new value in a parameter. -/
 example : start (struct [] [0x42, 0x0F, 0, 0x03, 0x28, 42, 0, 0, 0, 0x0F, 0, 0x28, 40, 0, 0, 0, 0x2A]) one [.ref (some 0), .num (.i32 8)] = .inr 8 := by decide +kernel
 /-- `ldarga.s 0; ldarga.s 0; ldfld X; call .ctor; ldarga.s 0; call X`: the argument still sees the old value of the variable the new one goes to. -/
