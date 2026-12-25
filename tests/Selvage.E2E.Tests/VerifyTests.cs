@@ -1084,10 +1084,10 @@ public sealed class VerifyTests
         }
 
         var without = await ApprovedAsync(strict.Replace("#define STRICT", "", StringComparison.Ordinal), "without.json");
-        var with = await ApprovedAsync(strict, "with.json");
-        Assert.AreNotEqual(with.Rules.Single().ContractSha256, without.Rules.Single().ContractSha256);
+        var kept = await ApprovedAsync(strict, "with.json");
+        Assert.AreNotEqual(kept.Rules.Single().ContractSha256, without.Rules.Single().ContractSha256);
         var old = Path.Combine(fixture.Directory, "selvage.required.json");
-        File.WriteAllText(old, EvidenceJson.Write(without with { Rules = [without.Rules.Single() with { Clauses = with.Rules.Single().Clauses }] }));
+        File.WriteAllText(old, EvidenceJson.Write(without with { Rules = [without.Rules.Single() with { Clauses = kept.Rules.Single().Clauses }] }));
 
         var changed = await fixture.RunAsync("check", fixture.NewOut("changed"), "--required", old);
         Assert.AreEqual(ExitCodes.TechnicalError, changed.ExitCode, changed.ToString());
