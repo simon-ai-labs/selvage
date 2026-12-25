@@ -24,7 +24,7 @@ public sealed record ProgramExtraction(string AssemblySha256, int MethodToken, P
 /// mean (ADR-05). The assembly is treated as data. Lean decodes the bodies itself, but it believes the tables: they are part of
 /// what is trusted. Whatever a table could not state exactly is refused here with a reason.
 /// </summary>
-public static class ProgramExtractor
+public static partial class ProgramExtractor
 {
     private sealed class Refused(string reason) : Exception(reason);
 
@@ -74,7 +74,7 @@ public static class ProgramExtractor
         }
     }
 
-    private sealed class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts)
+    private sealed partial class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts)
     {
         private readonly KindProvider kinds = new(md, foreign, texts is not null);
         private readonly Dictionary<long, string> literals = [];
@@ -187,7 +187,7 @@ public static class ProgramExtractor
             }
 
             var signature = definition.DecodeSignature(kinds, []);
-            if (definition.GetGenericParameters().Count > 0 || signature.Header.CallingConvention != SignatureCallingConvention.Default || !CilExtractor.RunsOnlyItsIl(definition))
+            if (definition.GetGenericParameters().Count > 0 || signature.Header.CallingConvention != SignatureCallingConvention.Default || !CilExtractor.RunsOnlyItsIl(md, definition))
             {
                 throw new Refused($"{name} is generic, synchronized or has another special form; that is outside the profile.");
             }
@@ -951,60 +951,7 @@ public static class ProgramExtractor
         /* Static fields */
 
         /// <summary>
-        /// The method that stands for a <c>static readonly</c> field with a constant (ADR-22): it returns what the initializer stores. That holds at every access,
-        /// because the static constructor of the type does nothing but such stores. It cannot throw, and no code can read the field while it runs.
-        /// </summary>
-        private bool Constant(int token, FieldDefinition field, TypeDefinition type, string name)
-        {
-            if (!MetadataFlags.IsStaticReadonly((int)field.Attributes) || MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false) || type.GetGenericParameters().Count > 0
-                || field.GetCustomAttributes().Any(a => kinds.IsThreadStatic(md.GetCustomAttribute(a))) || Initializer(type) is not { } initializer || Stores(token) is not [_])
-            {
-                return false;
-            }
-
-            var code = Body(initializer);
-            var own = type.GetFields().Select(f => MetadataTokens.GetToken(f)).ToHashSet();
-            (int From, int To)? found = null;
-            var at = 0;
-            while (at < code.Count - 1)
-            {
-                var from = code[at].Offset;
-                if (code[at] is not ({ Literal: not null } or { Op: ILOpCode.Ldnull or ILOpCode.Ldstr }))
-                {
-                    return false;
-                }
-
-                at += code[at].Literal is not null && code[at + 1].Op is ILOpCode.Conv_i8 or ILOpCode.Conv_u8 ? 2 : 1;
-                if (code[at].Op != ILOpCode.Stsfld || !own.Contains(code[at].Operand))
-                {
-                    return false;
-                }
-
-                found = code[at].Operand == token ? (from, code[at].Offset) : found;
-                at++;
-            }
-
-            if (found is not { } constant)
-            {
-                return false;
-            }
-
-            var il = pe.GetMethodBody(md.GetMethodDefinition(initializer).RelativeVirtualAddress).GetILBytes()![constant.From..constant.To];
-            byte[] body = [(byte)((il.Length + 1) << 2 | 2), .. il, 0x2A];
-            var read = ProgramDecoder.Decode(body, false).Code!;
-            if (read.Instructions[0] is { Op: ProgramOp.Ldstr } text)
-            {
-                Literal((int)text.Operand);
-            }
-
-            methods[token] = new ProgramMethod(token, MetadataTokens.GetToken(field.GetDeclaringType()), true, false, [], field.DecodeSignature(kinds, []), 0, [], body,
-                texts is null ? read : ProgramStrings.Resolve(read), name);
-            return true;
-        }
-
-
-        /// <summary>
-        /// A constant, and the two static fields for which the C# compiler guarantees a fixed content: the cache of a delegate and
+        /// A constant or an object of a <c>static readonly</c> field (ADR-22, ADR-30), and the two static fields for which the C# compiler guarantees a fixed content: the cache of a delegate and
         /// the object a delegate without captured variables is called on. The content is not believed because of the name; every
         /// store to the field in the whole assembly is checked. The type is private to another one, so that no other assembly can store to it.
         /// </summary>
@@ -1025,13 +972,14 @@ public static class ProgramExtractor
             var owner = field.GetDeclaringType();
             var type = md.GetTypeDefinition(owner);
             var name = $"{kinds.NameOf(owner)}::{md.GetString(field.Name)}";
-            var refused = new Refused($"{from} uses the static field {name}; outside the profile is every static field but a readonly one of a type whose static fields all get constants.");
-            if (Constant(token, field, type, name))
+            if (Describe(token, field, type, name) is not { } reason)
             {
                 return;
             }
 
-            if (MetadataFlags.OfNestedType((int)type.Attributes) != AccessScope.Type || !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal)
+            var refused = new Refused($"{from} uses the static field {name}; outside the profile is every static field but a readonly one with a constant or a new object: {reason}.");
+            // What spoils a readonly field spoils one that C# writes as well: its name can stand in an attribute, and the code of another lambda can keep the class from loading.
+            if (IsReachedOtherwise(field) || IsOfOneThread(field) || Loads(owner) is not null || MetadataFlags.OfNestedType((int)type.Attributes) != AccessScope.Type || !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal)
                 || MetadataFlags.InitializesFirst((int)type.Attributes, isModule: false))
             {
                 throw refused;
@@ -1103,7 +1051,7 @@ public static class ProgramExtractor
                 || md.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType() != owner
                 || Body((MethodDefinitionHandle)constructor) is not [{ Op: ILOpCode.Ldarg_0 }, { Op: ILOpCode.Call } call, { Op: ILOpCode.Ret }]
                 || MetadataTokens.EntityHandle(call.Operand) is not { Kind: HandleKind.MemberReference } parent
-                || md.GetMemberReference((MemberReferenceHandle)parent).Parent is var type && !(kinds.IsCore(type) && kinds.Parent(type).Name == "System.Object"))
+                || !IsObjectConstructor((MemberReferenceHandle)parent))
             {
                 return null;
             }
@@ -1120,7 +1068,7 @@ public static class ProgramExtractor
         {
             uses ??= md.MethodDefinitions.Where(h => md.GetMethodDefinition(h) is { RelativeVirtualAddress: not 0 } m && (m.ImplAttributes & MethodImplAttributes.CodeTypeMask) == MethodImplAttributes.IL)
                 .Select(Body).SelectMany(code => code.Select((_, at) => (Code: code, At: at)))
-                .Where(u => u.Code[u.At].Op is ILOpCode.Stsfld or ILOpCode.Ldsflda or ILOpCode.Ldtoken).ToLookup(u => u.Code[u.At].Operand);
+                .Where(u => u.Code[u.At].Op is ILOpCode.Stsfld or ILOpCode.Ldsflda or ILOpCode.Ldtoken or ILOpCode.Stfld or ILOpCode.Ldflda).ToLookup(u => u.Code[u.At].Operand);
             var found = uses[field].ToList();
             return found.Exists(u => u.Code[u.At].Op != ILOpCode.Stsfld) ? null : found;
         }
@@ -1176,7 +1124,7 @@ public static class ProgramExtractor
 
             // An enum is the integer behind it: the type of its one instance field (ECMA-335 II.14.3).
             return BaseName(type) == "System.Enum"
-                ? type.GetFields().Select(reader.GetFieldDefinition).Single(f => (f.Attributes & FieldAttributes.Static) == 0).DecodeSignature(this, [])
+                ? type.GetFields().Select(reader.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) == 0).ToList() is [var value] ? value.DecodeSignature(this, []) : ProgramKind.Other
                 : IsStruct(MetadataTokens.GetToken(handle)) ? ProgramKind.Of(MetadataTokens.GetToken(handle)) : ProgramKind.Other;
         }
 
@@ -1282,9 +1230,7 @@ public static class ProgramExtractor
 
         public bool IsValueType(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) is "System.ValueType" or "System.Enum";
 
-        /// <summary>Whether every thread has the field for itself; only one of them runs the initializer.</summary>
-        public bool IsThreadStatic(CustomAttribute attribute)
-            => attribute.Constructor.Kind == HandleKind.MemberReference && Parent(md.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Parent).Name == "System.ThreadStaticAttribute";
+        public bool IsEnum(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) == "System.Enum";
 
         public bool IsDelegate(TypeDefinitionHandle handle) => BaseName(md.GetTypeDefinition(handle)) == "System.MulticastDelegate";
 
@@ -1339,6 +1285,26 @@ public static class ProgramExtractor
         public bool IsThreading(EntityHandle parent) => RuntimeScope(parent) is "System.Private.CoreLib" or "System.Runtime" or "System.Threading";
 
         public bool IsLinq(EntityHandle parent) => RuntimeScope(parent) == "System.Linq";
+
+        /// <summary>Whether the type comes from an assembly of .NET, by its name and the keys Microsoft signs these assemblies with.</summary>
+        public bool IsOfFramework(TypeReferenceHandle type)
+        {
+            var scope = md.GetTypeReference(type).ResolutionScope;
+            if (scope.Kind == HandleKind.TypeReference)
+            {
+                return IsOfFramework((TypeReferenceHandle)scope);
+            }
+
+            if (scope.Kind != HandleKind.AssemblyReference)
+            {
+                return false;
+            }
+
+            var reference = md.GetAssemblyReference((AssemblyReferenceHandle)scope);
+            var name = md.GetString(reference.Name);
+            return (name is "System" or "mscorlib" or "netstandard" or "Microsoft.CSharp" || name.StartsWith("System.", StringComparison.Ordinal) || name.StartsWith("Microsoft.Win32.", StringComparison.Ordinal))
+                && Convert.ToHexString(md.GetBlobBytes(reference.PublicKeyOrToken)) is "B03F5F7F11D50A3A" or "7CEC85D7BEA7798E" or "CC7B13FFCD2DDD51" or "B77A5C561934E089";
+        }
 
         private string? RuntimeScope(EntityHandle parent)
         {

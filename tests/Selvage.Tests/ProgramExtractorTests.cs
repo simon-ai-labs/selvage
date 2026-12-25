@@ -130,7 +130,7 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(int a) { Predicate<int> f = x => x > 1; return f(a) ? 1 : 0; }", "T::M makes a delegate of another type than Action, Func or one of the assembly", DisplayName = "delegate type of another assembly")]
     [DataRow("public static int M(int a) { Func<int, int> f = Math.Abs; return f(a); }", "or one to a method of another assembly", DisplayName = "delegate to foreign code")]
     [DataRow("public static int M() => new Func<int>(() => 1).GetHashCode();", "is not part of the assembly", DisplayName = "another method of a delegate")]
-    [DataRow("public static int M(int a) => Counter.Total;", "T::M uses the static field Counter::Total; outside the profile is every static field but a readonly one of a type whose static fields all get constants.")]
+    [DataRow("public static int M(int a) => Counter.Total;", "T::M uses the static field Counter::Total; outside the profile is every static field but a readonly one with a constant or a new object: it is not readonly.")]
     [DataRow("public static int M(int a) => int.MaxValue.CompareTo(a);", "T::M uses the address of a variable or a field for something else than reading a struct of the assembly or a Nullable<T> of an integer type, bool or an enum (IL offset 6)", DisplayName = "address of a local variable")]
     [DataRow("public static string M() => string.Empty;", "uses a static field of a generic type or of another assembly")]
     [DataRow("static int Id<X>(int a) => a; public static int M(int a) => Id<int>(a);", "uses a generic method")]
@@ -966,6 +966,484 @@ public sealed class ProgramExtractorTests
     [DataRow("public static int M(int a) => Late.F;", DisplayName = "with a static constructor in the source")]
     public void OtherStaticFieldStaysOutside(string members)
         => StringAssert.Contains(Texts(members, Types + "public static class Late { public static readonly int F = 7; static Late() { } }").Unsupported, "::F; outside the profile is every static field but a readonly one");
+
+    /* Objects in static fields (ADR-30) */
+
+    private const string Kept = Types + """
+        public class Node { public int V; public Node Next; public string Name; public long W = 4; public Node(int v) { V = v; } public Node(int v, Node next, string name) { V = v; Next = next; Name = name; } }
+        public sealed class Leaf : Node { public bool Big = true; public Leaf(int v) : base(v, null, "leaf") { } }
+        public class Self { public static readonly Self Only = new Self(); public static readonly int Limit = 3; }
+        public class Loud { public static int Seen; static Loud() { Seen = 1 / int.Parse("0"); } public int V; }
+        public class Louder : Loud { }
+        public class Calm { public static readonly int Zero = int.Parse("0"); public int V; }
+        public class Calling { public int V; public Calling() { V = System.Environment.ProcessId; } }
+        public class Property { public int V { get; set; } public Property() { V = 2; } }
+        public class Holder { public System.Collections.Generic.List<int> L = new(); }
+        public class Twice { public int V; public Twice() : this(1) { } public Twice(int v) { V = v; } }
+        public class Reader { public int V; public Reader() { V = Self.Limit; } }
+        public class Above : Calling { }
+        public class Oops : System.Exception { }
+        public class Box<X> { public X V; }
+        public struct Money { public int V; public Money(int v) { V = v; } }
+        public class Key { public override int GetHashCode() => throw new System.Exception(); }
+        """;
+
+    private static ProgramExtraction Constants(string members, OptimizationLevel optimization)
+    {
+        var image = Compile(members, Kept, optimization);
+        return ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: IrText.Number);
+    }
+
+    /// <summary>What may stand next to a constant. None of it can throw or run code that reads the constant.</summary>
+    [TestMethod]
+    [DataRow("static readonly Node Root = new Node(1);")]
+    [DataRow("static readonly Node Root = new Node(1, new Node(2), \"x\");", DisplayName = "an object in an object")]
+    [DataRow("static readonly Node Root = new Leaf(1);", DisplayName = "an object of a derived class")]
+    [DataRow("static readonly Node First = new Node(1); static readonly Node Next = new Node(F, First, null);", DisplayName = "fields that got their value before")]
+    [DataRow("static readonly Calm C = new Calm();", DisplayName = "a class whose own initializer does not run")]
+    [DataRow("static readonly object O = new object(); static readonly System.Threading.Lock L = new();")]
+    [DataRow("static readonly System.Collections.Generic.List<Node> L = new(); static readonly System.Collections.Generic.HashSet<Key> H = new(); static readonly System.Collections.Generic.Dictionary<Key, int> D = new();", DisplayName = "empty collections")]
+    [DataRow("static readonly System.Collections.Generic.HashSet<string> H = new(System.StringComparer.Ordinal); static readonly System.Collections.Generic.Dictionary<string, int> D = new(System.StringComparer.Ordinal);", DisplayName = "with StringComparer.Ordinal")]
+    [DataRow("static readonly System.Collections.Generic.Dictionary<int, string> D = new() { [1] = \"a\", [2] = \"b\", [1] = null };", DisplayName = "entries, two under one key")]
+    [DataRow("static readonly System.Collections.Generic.Dictionary<string, Node> D = new(System.StringComparer.Ordinal) { [\"a\"] = new Node(1), [\"\"] = null };", DisplayName = "entries under strings")]
+    [DataRow("static readonly System.Collections.Generic.Dictionary<Tone, long> D = new() { [Tone.High] = 1 }; static readonly System.Collections.Generic.Dictionary<Wide, bool> E = new() { [Wide.A] = true }; static readonly System.Collections.Generic.Dictionary<long, long> G = new() { [5000000000] = 5000000000 };", DisplayName = "entries under enums and long")]
+    [DataRow("static readonly Func<int, int> D = x => x + 1; static readonly Own O = x => x;", DisplayName = "lambdas")]
+    [DataRow("static readonly System.Collections.Generic.Dictionary<string, Func<int, int>> D = new() { [\"a\"] = x => x + 1, [\"b\"] = x => int.Parse(\"1\") };", DisplayName = "lambdas in a dictionary")]
+    [DataRow("static readonly DayOfWeek D = DayOfWeek.Friday; static int G = 4;", DisplayName = "an enum of .NET and a field that can change")]
+    public void ConstantCountsNextToWhatIsHarmless(string others)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var extraction = Constants($"public static readonly int F = 7; {others} static readonly long After = -7; public static long M(int a) => F + After;", optimization);
+            Assert.IsNull(extraction.Unsupported);
+            CollectionAssert.AreEqual(new[] { "0A1D2A", "121FF96A2A" }, extraction.Image!.Methods.Where(m => m.Token >> 24 == 0x04).OrderBy(m => m.Token).Select(m => Convert.ToHexString([.. m.Body])).ToArray(), string.Join(" ", extraction.Image.Methods.Select(m => Convert.ToHexString([.. m.Body]))));
+            Assert.IsEmpty(extraction.Image.Statics);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("static readonly int G = int.Parse(\"1\");", "use System.Int32::Parse (IL offset 11)", DisplayName = "a call into .NET")]
+    [DataRow("static int S() => F; static readonly int G = S();", "use T::S (IL offset 6)", DisplayName = "a method that reads the constant")]
+    [DataRow("static readonly int Z = 0; static readonly int G = 1 / Z;", "use div (IL offset 18)", DisplayName = "a division by zero")]
+    [DataRow("static readonly int G = F + 1;", "use add (IL offset 12)", DisplayName = "a sum")]
+    [DataRow("static readonly Node G = Later; static readonly Node Later = new Node(1);", "use T::Later before it has its value (IL offset 6)", DisplayName = "a field that gets its value later")]
+    [DataRow("static readonly int G = Counter.Total;", "use Counter::Total before it has its value (IL offset 6)", DisplayName = "a field of another type")]
+    [DataRow("static readonly System.Collections.Generic.Dictionary<int, int> G = new() { { 1, 1 }, { 1, 2 } };", "use System.Collections.Generic.Dictionary`2::Add", DisplayName = "a key added twice")]
+    [DataRow("static readonly System.Collections.Generic.HashSet<int> G = new() { 1 };", "use System.Collections.Generic.HashSet`1::Add", DisplayName = "a set with entries")]
+    [DataRow("static readonly System.Collections.Generic.List<int> G = [1];", "use jumps, protected regions, local variables or a special form", DisplayName = "a list with entries")]
+    [DataRow("static readonly System.Collections.Generic.Dictionary<string, int> G = new() { [null] = 1 };", "use System.Collections.Generic.Dictionary`2::set_Item", DisplayName = "null as a key")]
+    [DataRow("static readonly System.Collections.Generic.Dictionary<Key, int> G = new() { [new Key()] = 1 };", "use jumps, protected regions, local variables or a special form", DisplayName = "an object as a key")]
+    [DataRow("static readonly System.Collections.Generic.Dictionary<object, int> G = new() { [\"a\"] = 1 };", "use jumps, protected regions, local variables or a special form", DisplayName = "a key of type object")]
+    [DataRow("static readonly System.Collections.Generic.Dictionary<int, int> G = new() { [F] = 1 };", "use jumps, protected regions, local variables or a special form", DisplayName = "a field as a key")]
+    [DataRow("static readonly System.Collections.Generic.Dictionary<int, int> G = new(-1);", "use System.Collections.Generic.Dictionary`2::.ctor", DisplayName = "a capacity")]
+    [DataRow("static readonly System.Collections.Generic.Dictionary<string, int> G = new(System.StringComparer.OrdinalIgnoreCase);", "use System.StringComparer::get_OrdinalIgnoreCase", DisplayName = "another comparer")]
+    [DataRow("static readonly System.Collections.Generic.Dictionary<string, int> G = new((System.Collections.Generic.IEqualityComparer<string>)null);", "use System.Collections.Generic.Dictionary`2::.ctor", DisplayName = "no comparer")]
+    [DataRow("static readonly System.Collections.Generic.List<Money> G = new();", "use System.Collections.Generic.List`1::.ctor", DisplayName = "a list of a struct")]
+    [DataRow("static readonly System.Collections.Generic.Queue<int> G = new();", "use System.Collections.Generic.Queue`1::.ctor", DisplayName = "another collection")]
+    [DataRow("static readonly System.Text.StringBuilder G = new();", "use System.Text.StringBuilder::.ctor", DisplayName = "another class of .NET")]
+    [DataRow("static readonly int[] G = new int[3];", "use newarr", DisplayName = "an array")]
+    [DataRow("static readonly int[] G = [];", "use a generic method", DisplayName = "the empty array")]
+    [DataRow("static readonly double G = 1.5;", "use ldc.r8", DisplayName = "a floating-point number")]
+    [DataRow("static readonly decimal G = 1.5m;", "use System.Decimal::.ctor", DisplayName = "a decimal")]
+    [DataRow("static readonly bool Y = true; static readonly bool G = !Y;", "use ceq", DisplayName = "a comparison")]
+    [DataRow("static readonly Node G = F == 7 ? new Node(1) : new Node(2);", "use jumps, protected regions, local variables or a special form", DisplayName = "a decision")]
+    [DataRow("static int S(int a) => a; static readonly Func<int, int> G = S;", "use ldftn", DisplayName = "a delegate to a method")]
+    [DataRow("static readonly Predicate<int> G = x => x > 1;", "use T/<>c::<>9 before it has its value", DisplayName = "another delegate type of .NET")]
+    [DataRow("static readonly Loud G = new Loud();", "create an object with Loud::.ctor, and Loud has a static constructor, which runs first", DisplayName = "a class with a static constructor that throws")]
+    [DataRow("static readonly Louder G = new Louder();", "create an object with Louder::.ctor, and Loud has a static constructor, which runs first", DisplayName = "a base class with a static constructor")]
+    [DataRow("static readonly Calling G = new Calling();", "create an object with Calling::.ctor, and Calling::.ctor does more than fill the new object", DisplayName = "a constructor that calls something")]
+    [DataRow("static readonly Above G = new Above();", "create an object with Above::.ctor, and Calling::.ctor does more than fill the new object", DisplayName = "the constructor of the base class calls something")]
+    [DataRow("static readonly Reader G = new Reader();", "create an object with Reader::.ctor, and Reader::.ctor does more than fill the new object", DisplayName = "a constructor that reads a constant")]
+    [DataRow("static readonly Property G = new Property();", "create an object with Property::.ctor, and Property::.ctor does more than fill the new object", DisplayName = "a constructor that sets a property")]
+    [DataRow("static readonly Holder G = new Holder();", "create an object with Holder::.ctor, and Holder::.ctor does more than fill the new object", DisplayName = "a constructor that makes a list")]
+    [DataRow("static readonly Twice G = new Twice();", "create an object with Twice::.ctor, and Twice::.ctor does more than fill the new object", DisplayName = "a constructor that calls another one of its class")]
+    [DataRow("static readonly Oops G = new Oops();", "create an object with Oops::.ctor, which needs Oops, a type that is not simple", DisplayName = "a foreign base class")]
+    [DataRow("static readonly Box<int> G = new Box<int>();", "use a generic type of the assembly::.ctor", DisplayName = "a generic class")]
+    [DataRow("static readonly Money G = new Money(1);", "create an object with Money::.ctor, which needs Money, a type that is not simple", DisplayName = "a struct")]
+    public void ConstantIsRefusedNextToWhatMayThrowOrRunOtherCode(string others, string reason)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var unsupported = Constants($"public static readonly int F = 7; {others} public static int M(int a) => F;", optimization).Unsupported;
+            StringAssert.StartsWith(unsupported, "T::M uses the static field T::F; outside the profile is every static field but a readonly one with a constant or a new object: the initializers of its type " + reason);
+            StringAssert.EndsWith(unsupported, ", so they may throw or run other code.");
+        }
+    }
+
+    [TestMethod]
+    [DataRow("static readonly Node F = new Node(1); public static Node M(int a) => F;", "Node", DisplayName = "an object of the assembly")]
+    [DataRow("static readonly Node F = new Leaf(1); public static Node M(int a) => F;", "Leaf", DisplayName = "the class is that of the object, not that of the field")]
+    [DataRow("static readonly object F = new Node(1); public static bool M(int a) => F is Node;", "Node", DisplayName = "in a field of type object")]
+    [DataRow("public static Self M(int a) => Self.Only;", "Self", DisplayName = "of the class itself")]
+    [DataRow("static readonly object F = new object(); public static bool M(int a) => F == null;", null)]
+    [DataRow("static readonly System.Collections.Generic.Dictionary<int, int> F = new() { [1] = 2 }; public static bool M(int a) => F == null;", null, DisplayName = "a dictionary, of which nothing is known")]
+    public void ReadonlyFieldWithANewObjectIsNeverNull(string members, string? type)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var extraction = Constants(members, optimization);
+            Assert.IsNull(extraction.Unsupported);
+            var kept = extraction.Image!.Statics.Single();
+            Assert.AreEqual<(int, string?)>((0, type), (kept.Method, extraction.Image.Classes.SingleOrDefault(c => c.Token == kept.Class)?.Name));
+            StringAssert.Contains(ProgramText.Section(extraction, "M"), $"({ProgramText.Token(kept.Token)}, .instance {ProgramText.Token(kept.Class)})");
+        }
+    }
+
+    [TestMethod]
+    [DataRow("static Node F = new Node(1);", "it is not readonly")]
+    [DataRow("static readonly Node G = new Node(1), F = G;", "it gets neither a constant nor a new object", DisplayName = "the object of another field")]
+    [DataRow("static readonly Func<int, int> F = x => x;", "it gets neither a constant nor a new object", DisplayName = "a delegate")]
+    [DataRow("[ThreadStatic] static readonly Node F = new Node(1);", "every thread has it for itself")]
+    [DataRow("static readonly Node F;", "not exactly one instruction of the assembly stores to it, or something can take its address", DisplayName = "without an initializer")]
+    [DataRow("static readonly Node F = new Node(1); static ref readonly Node Out() => ref F;", "not exactly one instruction of the assembly stores to it, or something can take its address", DisplayName = "with its address taken")]
+    public void OtherFieldWithAnObjectStaysOutside(string members, string reason)
+        => Assert.AreEqual($"T::M uses the static field T::F; outside the profile is every static field but a readonly one with a constant or a new object: {reason}.",
+            Constants(members + " public static object M(int a) => F;", OptimizationLevel.Release).Unsupported);
+
+    /// <summary>Without its mark a static constructor in the source runs at another moment. With a mark put there afterwards, what is in it still has to be right.</summary>
+    [TestMethod]
+    [DataRow("public static readonly int F; static S() { F = 1; }", null)]
+    [DataRow("public static readonly int F; static S() { F = 1; F = 2; }", "not exactly one instruction", DisplayName = "two stores")]
+    [DataRow("public static readonly int F; static S() { F = 1; if (F > 0) Counter.Total = 1; }", "use jumps, protected regions, local variables or a special form")]
+    [DataRow("public static readonly int F; static S() { F = 1; Counter.Total = 1; }", "use stsfld", DisplayName = "a store to another type")]
+    [DataRow("public static readonly int F; static S() { F = 1; try { F.GetHashCode(); } finally { } }", "not exactly one instruction", DisplayName = "an address")]
+    [DataRow("public static readonly int F; static S() { F = 1; new Node(1); }", "use pop", DisplayName = "an object nobody keeps")]
+    [DataRow("public static readonly int F; static S() { F = 1; Node x = new Node(1), y = new Node(2); x.Next = y; y.Next = x; }", "use jumps, protected regions, local variables or a special form", DisplayName = "a local variable")]
+    [DataRow("public static readonly int F, G; static S() { F = G = 1; }", "it gets neither", DisplayName = "a constant for two fields")]
+    [DataRow("public static readonly int F; static S() { }", "not exactly one instruction", DisplayName = "no store")]
+    [DataRow("public static readonly int F = 1; public static void Set() { } static S() { System.Threading.Thread.Sleep(0); }", "use System.Threading.Thread::Sleep")]
+    public void StaticConstructorInTheSourceIsReadToo(string members, string? reason)
+    {
+        var image = Compile("public static int M(int a) => S.F;", $"{Kept} public static class S {{ {members} }}");
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, ": its type has a static constructor in the source, or is not marked beforefieldinit.");
+        var marked = TestAssemblies.WithTypeFlag(image, "S", TypeAttributes.BeforeFieldInit);
+        var unsupported = ProgramExtractor.Extract(marked, Token(marked, "T", "M"), []).Unsupported;
+        if (reason is null)
+        {
+            Assert.IsNull(unsupported);
+        }
+        else
+        {
+            StringAssert.Contains(unsupported, reason);
+        }
+    }
+
+    private const string Layouts = """
+        using System; using System.Runtime.InteropServices; using System.Runtime.CompilerServices; using System.Collections.Generic;
+        [StructLayout(LayoutKind.Explicit)] public class Shared { [FieldOffset(0)] public object O; [FieldOffset(0)] public int I; }
+        [StructLayout(LayoutKind.Explicit)] public struct Mixed { [FieldOffset(0)] public object O; [FieldOffset(0)] public int I; }
+        [StructLayout(LayoutKind.Sequential, Size = 1000000000)] public struct Huge { public int V; }
+        [InlineArray(1000000000)] public struct Many { public int V; }
+        public struct S0 { public long A, B, C, D, E, F, G, H; } public struct S1 { public S0 A, B, C, D, E, F, G, H; } public struct S2 { public S1 A, B, C, D, E, F, G, H; } public struct S3 { public S2 A, B, C, D, E, F, G, H; } public struct S4 { public S3 A, B, C, D, E, F, G, H; }
+        public class OfMixed { public Mixed M; } public class OfHuge { public Huge A, B, C; } public class OfMany { public Many M; } public class OfS4 { public S4 S; } public class Under : OfMixed { }
+        public interface I<X> { } public class A<X> : I<A<A<X>>> { } public class Endless : I<A<int>> { }
+        public class Ends { public static int N; ~Ends() { N++; } }
+        public struct Pair { public int A; public long B; } public class OfPair { public Pair P; public Pair? Q; public Guid G; public DateTime D; } public sealed record Line(int A, string B) : IComparable<Line> { public int CompareTo(Line o) => 0; }
+        public class Asks { public Asks(Shared s) { } } public class Writes { Shared s; public Writes() { s = null; } } public class Declares { public Shared S; } public class Passes : Asks { public Passes() : base(null) { } }
+        public struct Locked { [MethodImpl(MethodImplOptions.Synchronized)] public void X() { } } public class OfLocked { public Locked L; } public class Odd { [MethodImpl(MethodCodeType = MethodCodeType.Runtime)] public extern void X(); }
+        [StructLayout(LayoutKind.Sequential, Size = 9999)] public struct Large { }
+        public class Limits1 { void X<U>() where U : Shared { } } public class Limits2 { static void X<U, V>() where U : Pair2, IEquatable<U> where V : U { } } public class Pair2 { }
+        public class Wide1 { public virtual object X() => null; } public class Narrow1 : Wide1 { public override Shared X() => null; } public class Narrow2 : Wide1 { public override Pair2 X() => null; }
+        public record First(int A); public sealed record Second(int A, int B) : First(A);
+        public class Calls { [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); } public class Imports { [DllImport("x")] static extern void X(); extern void Y(); [MethodImpl(MethodImplOptions.Synchronized)] void Z() { } }
+        public class Around { Mixed M; public class Inner { } public enum Tone { Low } } public class AroundGood { public class Inner { } }
+        public class Result { public virtual Action<OfMixed> Go() => null; } public class Special : Result { public override Action<object> Go() => null; } public class Later : Special { }
+        public struct Tags { System.Buffers.StandardFormat A; public DateTime B; }
+        public delegate int Of(Mixed m); [StructLayout(LayoutKind.Sequential, Size = 64)] public class Sized { public int V; }
+        """;
+
+    private static string? Next(string field, string owner = "", string types = "", string constant = "public static readonly int F = 5;")
+    {
+        var image = Compile("public static int M(int a) => O.F;", $"{Layouts} {types} public {(owner.Length == 0 ? "class" : owner)} O {{ {constant} {field} }}");
+        return ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+    }
+
+    /// <summary>C# compiles types the runtime refuses to load. The first use of one throws, also next to a constant.</summary>
+    [TestMethod]
+    [DataRow("static readonly object G = new Shared();", "Shared, a type that is not simple", DisplayName = "fields that share their bytes")]
+    [DataRow("static readonly object G = new OfMixed();", "Mixed, a type that is not simple", DisplayName = "a struct in the class")]
+    [DataRow("static readonly object G = new Under();", "Mixed, a type that is not simple", DisplayName = "a struct in the base class")]
+    [DataRow("static readonly object G = new OfHuge();", "Huge, a type that is not simple", DisplayName = "a size of a gigabyte")]
+    [DataRow("static readonly object G = new OfMany();", "Many, a type that is not simple", DisplayName = "an inline array")]
+    [DataRow("static readonly object G = new OfS4();", "S4, a type that is not simple", DisplayName = "structs in structs in structs")]
+    [DataRow("static readonly object G = new Endless();", "Endless, a type that is not simple", DisplayName = "an endless generic type")]
+    [DataRow("static readonly object G = new List<Shared>();", "List`1::.ctor", DisplayName = "in a list")]
+    [DataRow("static readonly object G = new List<Shared[]>();", "List`1::.ctor", DisplayName = "in an array in a list")]
+    [DataRow("static readonly object G = new List<A<int>>();", "List`1::.ctor", DisplayName = "an endless generic type in a list")]
+    [DataRow("static readonly Func<Mixed, int> G = x => 1;", "O/<>c::<>9", DisplayName = "in a delegate type")]
+    [DataRow("static readonly Of G = x => 1;", "O/<>c::<>9", DisplayName = "in a delegate type of the assembly")]
+    [DataRow("static readonly object G = new Asks(null);", "and Asks::.ctor needs Shared, a type that is not simple", DisplayName = "the type of a parameter")]
+    [DataRow("static readonly object G = new Passes();", "and Asks::.ctor needs Shared, a type that is not simple", DisplayName = "the type of a parameter of the base class")]
+    [DataRow("static readonly object G = new Writes();", "Shared, a type that is not simple", DisplayName = "the type of a field that is written")]
+    [DataRow("static readonly Shared G = null;", "use stsfld", DisplayName = "the type of a static field that is written")]
+    [DataRow("static readonly object G = new Declares();", "Shared, a type that is not simple", DisplayName = "the type of a field that nobody writes")]
+    [DataRow("static readonly object G = new List<(Large, Large, Large, Large, Large, Large, Large)[]>();", "List`1::.ctor", DisplayName = "a large tuple in an array")]
+    [DataRow("static readonly object G = new List<int[,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,]>();", "List`1::.ctor", DisplayName = "an array with 33 dimensions")]
+    [DataRow("static readonly object G = new List<int[,,]>(); static (Pair, long) H;", "List`1::.ctor", DisplayName = "an array with 3 dimensions and a tuple")]
+    [DataRow("static readonly object G = new OfLocked();", "Locked, a type that is not simple", DisplayName = "a synchronized method in a struct")]
+    [DataRow("static readonly object G = new Odd();", "Odd, a type that is not simple", DisplayName = "a method the runtime would have to write")]
+    [DataRow("static readonly object G = new Limits1();", "Limits1, a type that is not simple", DisplayName = "a constraint of a generic method")]
+    [DataRow("static void X<U>() where U : List<Mixed> { }", "Mixed, a type that may not load", DisplayName = "a constraint in the class of the field")]
+    [DataRow("static readonly object G = new Limits2();", "Limits2, a type that is not simple", DisplayName = "a constraint that names the parameters")]
+    [DataRow("static readonly object G = new Narrow1();", "Narrow1, a type that is not simple", DisplayName = "a covariant result")]
+    [DataRow("static readonly object G = new Narrow2(); static readonly First H = new Second(1, 2);", "Narrow2, a type that is not simple", DisplayName = "covariant results that load")]
+    [DataRow("static readonly object G = new Calls();", "Calls, a type that is not simple", DisplayName = "a generic method of the runtime")]
+    [DataRow("static readonly object G = new Imports();", "Imports, a type that is not simple", DisplayName = "imported and synchronized methods")]
+    [DataRow("static readonly object G = new Around.Inner();", "Mixed, a type that is not simple", DisplayName = "the class around the class")]
+    [DataRow("static readonly object G = new Dictionary<Around.Tone, int>();", "Dictionary`2::.ctor", DisplayName = "the class around an enum")]
+    [DataRow("static readonly object G = new AroundGood.Inner();", null, DisplayName = "a nested class")]
+    [DataRow("static readonly object G = new Special();", "Special, a type that is not simple", DisplayName = "the result of an overridden method")]
+    [DataRow("static readonly object G = new Later();", "Special, a type that is not simple", DisplayName = "the same in a base class")]
+    [DataRow("static readonly List<Tags[]> G = new();", "List`1::.ctor", DisplayName = "small structs of .NET")]
+    [DataRow("static Mixed G;", "Mixed, a type that may not load", DisplayName = "in a static field nobody sets")]
+    [DataRow("static Huge? G;", "its type needs a type that may be too large to load", DisplayName = "in a nullable static field")]
+    [DataRow("static readonly object G = new Ends();", "Ends has a finalizer, which runs at some time", DisplayName = "a finalizer")]
+    [DataRow("static readonly object G = new OfPair(); static Pair P; static DateTime? D; static KeyValuePair<Pair, Line> K;", "OfPair::.ctor, which needs Pair, a type that is not simple", DisplayName = "ordinary structs")]
+    [DataRow("static readonly Line G = new Line(1, \"a\"); static readonly object H = new Sized();", "Line::.ctor, which needs Line, a type that is not simple", DisplayName = "a record and a fixed size")]
+    [DataRow("static O P; static readonly O Q = new O();", null, DisplayName = "the class itself")]
+    public void TypeThatMayNotLoadSpoilsTheConstantsNextToIt(string field, string? reason)
+    {
+        var unsupported = Next(field);
+        if (reason is null)
+        {
+            Assert.IsNull(unsupported);
+        }
+        else
+        {
+            StringAssert.Contains(unsupported, reason);
+        }
+    }
+
+    private const string Declared = """
+        namespace System.Runtime.InteropServices { [AttributeUsage(AttributeTargets.All)] class UnmanagedCallersOnlyAttribute(string s) : Attribute { public string S => s; } }
+        namespace System.Runtime.CompilerServices { [AttributeUsage(AttributeTargets.All)] class IsByRefLikeAttribute(string s) : Attribute { public string S => s; } }
+        namespace Other { [AttributeUsage(AttributeTargets.All)] class UnmanagedCallersOnlyAttribute : Attribute { } [AttributeUsage(AttributeTargets.All)] class IsByRefLikeAttribute : Attribute { } }
+        public class Outside { [AttributeUsage(AttributeTargets.All)] public class UnmanagedCallersOnlyAttribute : Attribute { } }
+        [IsByRefLike("x")] public enum Marked { A, B } [Other.IsByRefLike] public enum Plain { A, B } [IsByRefLike("x")] public struct Held { } [Other.IsByRefLike] public struct Free { }
+        """;
+
+    /// <summary>C# refuses to call a method marked for native callers, but only if the attribute is the one of .NET. The runtime throws for every one of that name.</summary>
+    [TestMethod]
+    [DataRow("[UnmanagedCallersOnly(\"x\")] static int S() => 1; public static int M(int a) => S();", false, DisplayName = "a call")]
+    [DataRow("[UnmanagedCallersOnly(\"x\")] public static int M(int a) => a;", false, DisplayName = "the method itself")]
+    [DataRow("class C { public int V; [UnmanagedCallersOnly(\"x\")] public C() { V = 1; } } public static int M(int a) => new C().V;", false, DisplayName = "a constructor")]
+    [DataRow("public static int M(int a) { Func<int> f = [UnmanagedCallersOnly(\"x\")] () => 5; return f(); }", false, DisplayName = "a lambda")]
+    [DataRow("[UnmanagedCallersOnly(\"x\")] static int S() => 1; public static int M(int a) { Func<int> f = S; return f(); }", false, DisplayName = "a method group")]
+    [DataRow("class C { [UnmanagedCallersOnly(\"x\")] public C() { } } class O { public static readonly int F = 5; static readonly C G = new C(); } public static int M(int a) => O.F;", false, DisplayName = "a constructor in an initializer")]
+    [DataRow("[UnmanagedCallersOnly(\"x\")] static int S() => 1; public static int M(int a) => a;", true, DisplayName = "a method nobody calls")]
+    [DataRow("[Other.UnmanagedCallersOnly] static int S() => 1; public static int M(int a) => S();", true, DisplayName = "the name in another namespace")]
+    [DataRow("[Outside.UnmanagedCallersOnly] static int S() => 1; public static int M(int a) => S();", true, DisplayName = "the name in another class")]
+    [DataRow("class O { public static readonly int F = 5; static readonly Marked G = Marked.B; } public static int M(int a) => O.F;", false, DisplayName = "an enum marked as a ref struct")]
+    [DataRow("class O { public static readonly int F = 5; static Marked G; } public static int M(int a) => O.F;", false, DisplayName = "the same, never set")]
+    [DataRow("class O { public static readonly int F = 5; static readonly Marked[] G = null; } public static int M(int a) => O.F;", false, DisplayName = "an array of it")]
+    [DataRow("class O { public static readonly int F = 5; static readonly object G = new Dictionary<Marked, int>(); } public static int M(int a) => O.F;", false, DisplayName = "a dictionary of it")]
+    [DataRow("class O { public static readonly int F = 5; Marked G; } public static int M(int a) => O.F;", false, DisplayName = "in an object")]
+    [DataRow("[IsByRefLike(\"x\")] struct O { public static readonly int F = 5; static readonly O[] G = null; } public static int M(int a) => O.F;", false, DisplayName = "the type of the field in its own initializer")]
+    [DataRow("class O { public static readonly int F = 5; static Held? G; } public static int M(int a) => O.F;", false, DisplayName = "a marked struct in a struct of .NET")]
+    [DataRow("struct W { (Held, int) G; } class O { public static readonly int F = 5; W G; } public static int M(int a) => O.F;", false, DisplayName = "the same in a struct of an object")]
+    [DataRow("class O : List<Held> { public static readonly int F = 5; } public static int M(int a) => O.F;", false, DisplayName = "in the base class")]
+    [DataRow("class O : List<Free> { public static readonly int F = 5; static Free? G; } public static int M(int a) => O.F;", true, DisplayName = "structs without the mark")]
+    [DataRow("class O { public static readonly int F = 5; static readonly Plain G = Plain.B; static readonly Plain[] H = null; } public static int M(int a) => O.F;", true, DisplayName = "an enum marked in another namespace")]
+    public void AttributeThatTheRuntimeReadsCountsWhoeverDeclaresIt(string members, bool accepted)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var image = Compile(members, "using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Runtime.CompilerServices;\n" + Declared, optimization);
+            var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+            Assert.AreEqual(accepted, unsupported is null, unsupported);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("ref struct Inner { public int V; } public ref struct O { Inner I; Span<int> S; public static readonly int F = 5; }", DisplayName = "a ref struct in a ref struct")]
+    public void RefStructMayHoldAConstant(string types)
+    {
+        var image = Compile("public static int M(int a) => O.F;", "using System;\n" + types);
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+    }
+
+    /// <summary>What a simple class is: the classes an initializer may create.</summary>
+    [TestMethod]
+    [DataRow("public class C { public int A; public string S; public object O; public C Next; public D Other; public Level L; public int P { get; set; } public virtual int V() => 1; public C(int a) { A = a; } } public class D : E { public override int V() => 3; } public abstract class E { public abstract int V(); } public class F : E { public override int V() => 2; }", "new C(1)", true)]
+    [DataRow("public enum Level { Low } public static class Outer { public const int K = 3; public class In { } public delegate int Of(In a); }", "new Outer.In()", true, DisplayName = "nested")]
+    [DataRow("public class C : System.IDisposable { public void Dispose() { } }", "new C()", false, DisplayName = "an interface")]
+    [DataRow("public class C { void X<U>() { } }", "new C()", false, DisplayName = "a generic method")]
+    [DataRow("public class C { void X<U>() where U : IEquatable<int[,]> { } }", "new C()", false, DisplayName = "an array with two dimensions in a constraint")]
+    [DataRow("public class C { public List<int> L; }", "new C()", true, DisplayName = "a list in a field")]
+    [DataRow("public class C { public int[] A; public Action<C> B; public System.IDisposable D; }", "new C()", true, DisplayName = "an array and types of .NET in fields")]
+    [DataRow("public class C { public int[,] A; }", "new C()", false, DisplayName = "an array with two dimensions in a field")]
+    [DataRow("public class C { public int? A; }", "new C()", false, DisplayName = "a struct of .NET in a field")]
+    [DataRow("public class B { } [StructLayout(LayoutKind.Sequential)] public class C : B { }", "new C()", false, DisplayName = "a sequential class on an ordinary one")]
+    [DataRow("[StructLayout(LayoutKind.Sequential)] public class C { }", "new C()", false, DisplayName = "a sequential class")]
+    [DataRow("public record C(int A);", "new C(1)", false, DisplayName = "a record")]
+    [DataRow("[System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeImport] public class C { }", "new C()", false, DisplayName = "a type of the Windows Runtime")]
+    [DataRow("public class Outer { Mixed M; public enum In { A } }", "new List<Outer.In>()", false, DisplayName = "an enum in a class that does not load")]
+    public void InitializerCreatesOnlySimpleClasses(string types, string created, bool accepted)
+    {
+        const string attribute = "namespace System.Runtime.InteropServices.WindowsRuntime { class WindowsRuntimeImportAttribute : Attribute { } }";
+        var unsupported = Next($"static readonly object G = {created};", types: types.Replace("public Level L;", "public Outer2.Level L;", StringComparison.Ordinal) + " public static class Outer2 { public enum Level { Low } } " + attribute);
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
+    /// <summary>The type with the fields may be any other one, as long as nothing speaks against it.</summary>
+    [TestMethod]
+    [DataRow("class O : IComparable<O>, IDisposable { %; public int CompareTo(O o) => 0; public void Dispose() { } int? N; Pair P; static (Pair, long)? Q; static DateTime D; int[,] A; List<Mixed> L; static T[] X<T>(T a) where T : IEquatable<T> => null; }", null)]
+    [DataRow("record O(int A) : First(A) { %; }", null, DisplayName = "a derived record")]
+    [DataRow("class O : Wide1 { %; public override Pair2 X() => null; [DllImport(\"x\")] static extern void Y(); [MethodImpl(MethodImplOptions.Synchronized)] void Z() { } }", null, DisplayName = "a covariant result that loads")]
+    [DataRow("[StructLayout(LayoutKind.Sequential, Size = 64)] class O { %; }", null, DisplayName = "sequential")]
+    [DataRow("struct O { %; public O(int a) { } static O P; static O? Q; }", null, DisplayName = "a struct that holds itself")]
+    [DataRow("static class O { %; static void X<U, V>() where U : Pair2, IEquatable<U> where V : U { } }", null, DisplayName = "constraints")]
+    [DataRow("class O : Under { %; }", "OfMixed")]
+    [DataRow("class O : OfHuge { %; }", "OfHuge")]
+    [DataRow("class O { %; OfS4 A; static S4 B; }", "S4")]
+    [DataRow("class O { %; static Many B; }", "Many")]
+    [DataRow("class O { %; Locked B; }", "Locked")]
+    [DataRow("class O { %; static void X<U>() where U : Shared { } }", "Shared")]
+    [DataRow("class O : Wide1 { %; public override Shared X() => null; }", "Shared")]
+    [DataRow("class O : Result { %; public override Action<object> Go() => null; }", "OfMixed")]
+    [DataRow("class O { %; [MethodImpl(MethodCodeType = MethodCodeType.Runtime)] extern void X(); }", "O")]
+    [DataRow("class O { %; [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); }", "O")]
+    [DataRow("[StructLayout(LayoutKind.Sequential)] class O : Pair2 { %; }", "O")]
+    [DataRow("class O : I<A<int>> { %; }", "a generic type of the assembly")]
+    [DataRow("class O { %; void X<U>() where U : IEquatable<int[,]> { } }", "a generic type of the assembly")]
+    public void OwnerOfAConstantIsCheckedAsFarAsItGoes(string owner, string? reason)
+    {
+        var image = Compile("public static int M(int a) => O.F;", $"{Layouts} {(owner[0] == '[' ? owner[..(owner.IndexOf(']', StringComparison.Ordinal) + 1)] + " public" + owner[(owner.IndexOf(']', StringComparison.Ordinal) + 1)..] : "public " + owner).Replace("%;", "public static readonly int F = 5;", StringComparison.Ordinal)}");
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        if (reason is null)
+        {
+            Assert.IsNull(unsupported);
+        }
+        else
+        {
+            StringAssert.Contains(unsupported, "its type needs " + reason);
+        }
+    }
+
+    [TestMethod]
+    public void OwnerThatMayNotLoadIsRefused()
+    {
+        StringAssert.Contains(Next("[FieldOffset(0)] public object A; [FieldOffset(0)] public int B;", "partial class",
+            "[StructLayout(LayoutKind.Explicit)] public partial class O { }"), "its type needs O, a type that may not load");
+        Assert.IsNull(Next("public object A; public int B;"));
+        Assert.IsNull(Next("public O(int a) { }", "struct"), "Neighbouring case: a struct.");
+    }
+
+    /// <summary>The runtime knows both attributes by their names, also when the assembly declares them itself.</summary>
+    [TestMethod]
+    [DataRow("namespace System { class ThreadStaticAttribute : Attribute { } }", "[ThreadStatic] public static readonly int F = 5;", "every thread has it for itself")]
+    [DataRow("namespace Other { class ThreadStaticAttribute : Attribute { } }", "[Other.ThreadStatic] public static readonly int F = 5;", null, DisplayName = "another attribute of that name")]
+    [DataRow("public static class Reach { [UnsafeAccessor(UnsafeAccessorKind.StaticField, Name = \"F\")] extern static ref int A(O o); public static void Pre() { A(null) = 7; } }", "public static readonly int F = 5;", "or something can take its address", DisplayName = "an accessor for the field")]
+    [DataRow("public static class Reach { [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = \".cctor\")] extern static void A(O o); public static void Pre() { A(null); } }", "public static readonly int F = 5;", "or something can take its address", DisplayName = "an accessor for the static constructor")]
+    [DataRow("public static class Reach { [UnsafeAccessor(UnsafeAccessorKind.StaticField)] extern static ref int F(O o); public static void Pre() { F(null) = 7; } }", "public static readonly int F = 5;", "or something can take its address", DisplayName = "an accessor that has the name of the field itself")]
+    [DataRow("public static class Reach { [UnsafeAccessor(UnsafeAccessorKind.Field, Name = \"V\")] extern static ref int A(Sized o); }", "public static readonly int F = 5;", null, DisplayName = "an accessor for another field")]
+    public void AttributeCountsByItsName(string types, string constant, string? reason)
+    {
+        var unsupported = Next("", "class", types, constant);
+        if (reason is null)
+        {
+            Assert.IsNull(unsupported);
+        }
+        else
+        {
+            StringAssert.Contains(unsupported, reason);
+        }
+    }
+
+    /// <summary>What a library declares is in another file; only its enums are read there.</summary>
+    [TestMethod]
+    [DataRow("static Lib.Bad G;")]
+    [DataRow("static readonly object G = new Holds(); class Holds { Lib.Bad B; }")]
+    [DataRow("static readonly object G = new Child(); class Child : Lib.Base { }")]
+    [DataRow("static readonly object G = new Has(); class Has : Lib.IBase { }")]
+    [DataRow("static readonly object G = new Takes(null); class Takes { public Takes(Lib.Base b) { } }")]
+    [DataRow("static readonly List<Lib.Base> G = new();")]
+    [DataRow("static readonly Lib.Base G = null;")]
+    [DataRow("static readonly Func<Lib.Bad> G = () => default;")]
+    [DataRow("static readonly object G = new Asks(); class Asks { void X<U>() where U : Lib.Base { } }")]
+    [DataRow("static readonly object G = new Names(); class Names { Lib.Base B; }", DisplayName = "a field that nobody writes")]
+    [DataRow("static readonly Lib.Tone G = Lib.Tone.High; static Lib.Base B; static Lib.Tone C;", true, DisplayName = "a constant of an enum, and a field that nobody writes")]
+    [DataRow("static readonly List<Lib.Tone> G = new();", DisplayName = "a list of an enum, with a type around it that is not known")]
+    public void TypeOfALibraryIsNotKnownToLoad(string field, bool accepted = false)
+    {
+        var library = TestAssemblies.Compile("Lib", "namespace Lib { public class Base { } public interface IBase { } public struct Bad { public int V; } public enum Tone { Low, High } }");
+        var image = TestAssemblies.Compile("App", $"using System; using System.Collections.Generic; public static class T {{ public static int M(int a) => O.F; }} public class O {{ public static readonly int F = 5; {field} }}", references: library);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), [], new Dictionary<string, ProgramKind> { ["Lib.Tone"] = ProgramKind.Int32 }).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
+    [TestMethod]
+    [DataRow(100, true)]
+    [DataRow(101, false)]
+    public void TypeArgumentsStandInEachOtherOnlySoDeep(int depth, bool accepted)
+    {
+        var unsupported = Next($"static readonly {string.Concat(Enumerable.Repeat("List<", depth))}int{new string('>', depth)} G = null;");
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
+    /// <summary>What a struct of .NET takes is not known here; it counts as the largest one.</summary>
+    [TestMethod]
+    [DataRow(31, true)]
+    [DataRow(32, false)]
+    public void StructsOfTheFrameworkCountAsLarge(int fields, bool accepted)
+    {
+        var unsupported = Next("static Wide2 G;", types: $"public struct Wide2 {{ {string.Concat(Enumerable.Range(0, fields).Select(i => $"System.Text.Rune R{i};"))} }}");
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
+    [TestMethod]
+    [DataRow(100, 1, true)]
+    [DataRow(101, 1, false)]
+    [DataRow(1, 6000, true)]
+    [DataRow(1, 7000, false, DisplayName = "21 000 instructions")]
+    public void CodeBeyondTheLimitsOfTheRuntimeIsRefused(int parameters, int objects, bool accepted)
+    {
+        var arguments = string.Join(", ", Enumerable.Repeat("1", parameters));
+        var unsupported = Next(string.Concat(Enumerable.Range(0, objects).Select(i => $"static readonly object G{i} = new Much({arguments});")),
+            types: $"public class Much {{ public Much({string.Join(", ", Enumerable.Range(0, parameters).Select(i => "int p" + i))}) {{ }} }}");
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
+    /// <summary>The runtime takes only so many members, and a long chain of base classes ends its process.</summary>
+    [TestMethod]
+    [DataRow(1, 99, true)]
+    [DataRow(1, 100, false, DisplayName = "101 classes in a row")]
+    [DataRow(4000, 1, true)]
+    [DataRow(4000, 2, false, DisplayName = "12 000 fields in three classes")]
+    public void TypeWithMoreThanACompilerIsMeantForIsRefused(int fields, int bases, bool accepted)
+    {
+        var body = string.Concat(Enumerable.Range(0, fields).Select(i => $"static int V{i};"));
+        var chain = string.Join("\n", Enumerable.Range(0, bases + 1).Select(i => $"public class C{i} {(i == 0 ? "" : ": C" + (i - 1))} {{ {body} }}"));
+        var unsupported = Next($"static readonly object G = new C{bases}();", types: chain);
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
+    /// <summary>All lambdas without captured variables of a class stand in one class of the compiler; one can keep it from loading.</summary>
+    [TestMethod]
+    [DataRow("MethodImplOptions.InternalCall", false)]
+    [DataRow("MethodImplOptions.Unmanaged", false)]
+    [DataRow("MethodImplOptions.NoInlining", true)]
+    public void AnotherLambdaCanSpoilTheClassOfALambda(string option, bool accepted)
+    {
+        var image = Compile($"public static int M(int a) {{ Func<int, int> f = x => x + 1; return f(a); }} static object Z() {{ Func<int> g = [MethodImpl({option})] () => 7; return g; }}", Layouts);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
+    /// <summary>.NET hands out the fields in which C# keeps delegates as well; their names are known.</summary>
+    [TestMethod]
+    [DataRow("Name = \"<>9__0_0\"", "UnsafeAccessorKind.StaticField", false)]
+    [DataRow("Name = \"<>9\"", "UnsafeAccessorKind.StaticField", false, DisplayName = "the object of the lambdas")]
+    [DataRow("Name = \".cctor\"", "UnsafeAccessorKind.StaticMethod", false, DisplayName = "the static constructor")]
+    [DataRow("Name = \"Other\"", "UnsafeAccessorKind.StaticField", false, DisplayName = "another static field")]
+    [DataRow("Name = \"<>9__0_0\\0x\"", "UnsafeAccessorKind.StaticField", false, DisplayName = "a name that the runtime reads only in part")]
+    [DataRow("Name = \"_target\"", "UnsafeAccessorKind.Field", true, DisplayName = "a field of an object")]
+    public void CacheOfADelegateThatAnAccessorReachesIsRefused(string name, string kind, bool accepted)
+    {
+        var image = Compile($"public static int M(int a) {{ Func<int, int> f = x => x + 1; return f(a); }} [UnsafeAccessor({kind}, {name})] extern static ref Func<int, int> A([UnsafeAccessorType(\"T+<>c\")] object o);", Layouts);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
 
     /* Protected regions (ADR-26) */
 
