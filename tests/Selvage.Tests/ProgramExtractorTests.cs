@@ -1475,7 +1475,19 @@ public sealed class ProgramExtractorTests
     [DataRow("class B<X> : IEquatable<B<X>> { public X V; public B<X> Next; public bool Equals(B<X> o) => true; } struct P<X> { public X V; public X W; } class H : IEquatable<B<int>> { public P<long> Q; public B<int> C; public int[,] A; public int N; public bool Equals(B<int> o) => o == null; } static int S(B<string> b) => 0; static int R() => new H().N + S(null);", true, null, DisplayName = "generic types of the assembly that need no others")]
     [DataRow("class B<X> : IEquatable<B<List<X>>> { public bool Equals(B<List<X>> o) => true; } class H : B<int> { public int N; } static int R() => new H().N;", false, "B`1", DisplayName = "a generic class that grows")]
     [DataRow("class B<X> where X : List<Mixed> { } class H : B<List<Mixed>> { public int N; } static int R() => new H().N;", false, "Mixed", DisplayName = "a constraint of a generic class")]
-    [DataRow("struct P<X> { public X V; } class H { public P<Mixed> Q; public int N; } static int R() => new H().N;", false, "a generic type of the assembly with a type argument", DisplayName = "a type argument")]
+    [DataRow("struct P<X> { public X V; } class H { public P<Mixed> Q; public int N; } static int R() => new H().N;", false, "H", DisplayName = "a type argument")]
+    [DataRow("struct A<X> { X[] v; } struct H { A<H?> a; public int N; } static int S(H h) => h.N; static int R() => S(default);", false, "H", DisplayName = "a struct that holds itself as a type argument")]
+    [DataRow("struct A<X> { X[] v; } struct H { A<Q> a; public int N; } struct Q { H h; } static int S(H h) => h.N; static int R() => S(default);", false, "H", DisplayName = "by way of another struct")]
+    [DataRow("struct A<X> { X[] v; } struct G<X> { A<G<int>> f; } class H { G<long> g; public int N; } static int R() => new H().N;", false, "G`1", DisplayName = "a generic struct with an instance of itself")]
+    [DataRow("struct A<X> { X[] v; } struct H { A<H> a; A<H[]> b; List<H?> c; static A<H?> d; public int N; } static int S(H h) => h.N; static int R() => S(default);", true, null, DisplayName = "a struct that holds itself without harm")]
+    [DataRow("interface I2<out X> { static void Of<U>(U x) where U : X { } } class H : I2<object> { public int N; } static int R() => new H().N;", false, "I2`1", DisplayName = "a constraint with a variant type parameter")]
+    [DataRow("interface I2<X> { static void Of<U>(U x) where U : X { } } class H : I2<object> { public int N; } static int R() => new H().N;", true, null, DisplayName = "one that is not variant")]
+    [DataRow("unsafe struct B { fixed byte b[30000]; } static int S(B a, B b, B c, B d) => 0; static int R() => S(default, default, default, default);", false, "arguments of more than 32000 bytes", DisplayName = "arguments of 120 000 bytes")]
+    [DataRow("static int[] Table = { 1, 2, 3, 4, 5 }; static int S(object o) => o switch { null => 0, Pair2 => 1 }; static int R() => S(null);", true, null, DisplayName = "a switch without a default next to a table")]
+    [DataRow("abstract record E<X>(X Id); sealed record H(int Id, int N) : E<int>(Id); static int S(H h) => h is null ? 0 : h.N; static int R() => S(null);", true, null, DisplayName = "a record with a generic base")]
+    [DataRow("struct Opt<X> { public X V; public bool Has; } class Cache<X> { public X V; } class H { Cache<Opt<Opt<int>>> A; Opt<KeyValuePair<string, (int, int)>> B; (int, (int, (int, int))) C; public int N; } static int R() => new H().N;", true, null, DisplayName = "generic types with structs in them")]
+    [DataRow("[StructLayout(LayoutKind.Explicit)] struct Color { [FieldOffset(0)] public uint All; [FieldOffset(3)] public byte Alpha; } [InlineArray(4)] struct Four { int a; } class H { Color C; Four F; public int N; } static int R() => new H().N;", true, null, DisplayName = "numbers that share their bytes, and a small inline array")]
+    [DataRow("struct Kids { ReadOnlyMemory<Kids> K; } class H { ReadOnlyMemory<Pair> M; Kids K; public int N; } static int R() => new H().N;", true, null, DisplayName = "structs of .NET")]
     [DataRow("class H { public static int N(int[,] a) => 0; } static int R() => H.N(null);", true, null, DisplayName = "an array with two dimensions")]
     [DataRow("class H { void X<U>() where U : IEquatable<int[,]> { } public int N; } static int R() => new H().N;", false, "H", DisplayName = "one in a constraint")]
     [DataRow("class H : IComparable<H> { public int CompareTo(H o) => 0; public DateTime D; public int? Q; public (int, long) T; public int N; } static int R() => new H().N;", true, null, DisplayName = "an ordinary class")]
@@ -1494,7 +1506,7 @@ public sealed class ProgramExtractorTests
             }
             else
             {
-                Assert.IsTrue(Assert.ThrowsExactly<TargetInvocationException>(() => method.Invoke(null, [7])).InnerException is TypeLoadException or BadImageFormatException);
+                Assert.IsTrue(Assert.ThrowsExactly<TargetInvocationException>(() => method.Invoke(null, [7])).InnerException is TypeLoadException or BadImageFormatException or InvalidProgramException);
             }
         }
     }

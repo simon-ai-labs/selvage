@@ -15,11 +15,14 @@ public static partial class ProgramExtractor
         /// <summary>How many type arguments and arrays stand in each other.</summary>
         public int Depth { get; } = Parts.IsEmpty ? 0 : Parts.Max(p => p.Depth) + 1;
 
-        /// <summary>Whether it is a type parameter of a generic type.</summary>
-        public bool IsVariable { get; init; }
+        /// <summary>The number of the type parameter of a generic type, if it is one.</summary>
+        public int? Variable { get; init; }
+
+        /// <summary>For a generic struct of another assembly how often it can hold each type argument.</summary>
+        public int Times { get; init; } = 1;
 
         /// <summary>Whether a type parameter stands in it, or is it.</summary>
-        public bool HasVariable => IsVariable || Parts.Any(p => p.HasVariable);
+        public bool HasVariable => Variable is not null || Parts.Any(p => p.HasVariable);
 
         public bool HasSeveralDimensions => Obstacle == MentionProvider.Several || Parts.Any(p => p.HasSeveralDimensions);
 
@@ -27,11 +30,11 @@ public static partial class ProgramExtractor
         /// Whether a generic type of the assembly in it stands with type arguments that are put together from type parameters, as <c>A&lt;A&lt;T&gt;&gt;</c> or <c>A&lt;List&lt;T&gt;&gt;</c>.
         /// In the definition of a generic type that can need ever new instances; the runtime loads no such type.
         /// </summary>
-        public bool Grows => (!Own.IsNil && Parts.Any(p => !p.IsVariable && p.HasVariable)) || Parts.Any(p => p.Grows);
+        public bool Grows => (!Own.IsNil && Parts.Any(p => p.Variable is null && p.HasVariable)) || Parts.Any(p => p.Grows);
     }
 
     /// <param name="bytes">The bytes a type of another assembly takes at most; 0 if the runtime is not known to load it.</param>
-    private sealed class MentionProvider(Func<TypeReferenceHandle, int> bytes) : ISignatureTypeProvider<Mention, object?>
+    private sealed class MentionProvider(Func<TypeReferenceHandle, (int Bytes, int Times)> bytes) : ISignatureTypeProvider<Mention, object?>
     {
         public const string Library = "a type of a library outside of .NET";
         public const string Generic = "a generic type of the assembly";
@@ -43,11 +46,12 @@ public static partial class ProgramExtractor
         public Mention GetPrimitiveType(PrimitiveTypeCode typeCode) => Plain(typeCode == PrimitiveTypeCode.TypedReference);
         public Mention GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => new(rawTypeKind == (byte)SignatureTypeKind.ValueType, handle, null, []);
         public Mention GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
-            => new(rawTypeKind == (byte)SignatureTypeKind.ValueType, default, bytes(handle) == 0 ? Library : null, [], bytes(handle));
+            => bytes(handle) is var (size, times) && size == 0 ? Plain(rawTypeKind == (byte)SignatureTypeKind.ValueType, Library)
+                : new(rawTypeKind == (byte)SignatureTypeKind.ValueType, default, null, [], size) { Times = times };
         public Mention GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind) => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
 
         public Mention GetGenericInstantiation(Mention genericType, ImmutableArray<Mention> typeArguments)
-            => new(genericType.IsValue, genericType.Own, genericType.Own.IsNil ? genericType.Obstacle : Generic, typeArguments);
+            => new(genericType.IsValue, genericType.Own, genericType.Own.IsNil ? genericType.Obstacle : Generic, typeArguments, genericType.Size) { Times = genericType.Times };
         public Mention GetSZArrayType(Mention elementType) => Plain(false, parts: [elementType]);
 
         /// <summary>The runtime of .NET 11 reads one wrongly in a constraint, and loads none with more than 32 dimensions.</summary>
@@ -58,7 +62,7 @@ public static partial class ProgramExtractor
         public Mention GetFunctionPointerType(MethodSignature<Mention> signature) => Plain(true, "a function pointer");
         // It stands only in the constraints of a generic method here, which are loaded without an argument for it.
         public Mention GetGenericMethodParameter(object? genericContext, int index) => Plain(false);
-        public Mention GetGenericTypeParameter(object? genericContext, int index) => new(true, default, null, [], MostOfAVariable) { IsVariable = true };
+        public Mention GetGenericTypeParameter(object? genericContext, int index) => new(true, default, null, [], MostOfAVariable) { Variable = index };
 
         /// <summary>The bytes that a type argument of a generic type of the assembly takes at most.</summary>
         public const int MostOfAVariable = 1024;
@@ -236,12 +240,12 @@ public static partial class ProgramExtractor
                     return (mention.Obstacle ?? "a type with too many type arguments") + ", which may not load";
                 }
 
-                if (mention.IsValue && mention.Own.IsNil && Bytes(mention, 0) > MostBytes)
+                if (mention.IsValue && mention.Own.IsNil && Bytes(mention, []) > MostBytes)
                 {
                     return "a type that may be too large to load";
                 }
 
-                if (!mention.Own.IsNil && mention.Parts.Any(p => p.IsValue && Bytes(p, 0) > MentionProvider.MostOfAVariable))
+                if (!mention.Own.IsNil && mention.Parts.Any(p => p.IsValue && !p.HasVariable && Bytes(p, []) > MentionProvider.MostOfAVariable))
                 {
                     return "a generic type of the assembly with a type argument that is large or may not load";
                 }
@@ -262,7 +266,8 @@ public static partial class ProgramExtractor
                     continue;
                 }
 
-                if (seen.Count > MostTypes || !IsLoadable(mention.Own, open, inMethods))
+                // An enum needs no other type but the one around it.
+                if (seen.Count(t => !kinds.IsEnum(t)) > MostTypes || !IsLoadable(mention.Own, open, inMethods))
                 {
                     return $"{kinds.NameOf(mention.Own)}, a type that may not load";
                 }
@@ -298,6 +303,13 @@ public static partial class ProgramExtractor
                     throw new Refused($"{name} needs {missing}; that is outside the profile.");
                 }
             }
+
+            // The compiler of the runtime takes about 64 KB of arguments.
+            if (code.Instructions.Where(i => i.Op is ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj).Select(i => Called(MetadataTokens.EntityHandle((int)i.Operand))).Prepend(signature)
+                .Any(s => s.ParameterTypes.Sum(p => (long)Bytes(p, [])) > MostBytes))
+            {
+                throw new Refused($"{name} has or passes arguments of more than {MostBytes.ToString(CultureInfo.InvariantCulture)} bytes together; that is outside the profile.");
+            }
         }
 
         /// <summary>The types that a token of an instruction names: a type itself, or the type and the signature of a member.</summary>
@@ -324,6 +336,13 @@ public static partial class ProgramExtractor
             }
         }
 
+        private MethodSignature<Mention> Called(EntityHandle method) => method.Kind switch
+        {
+            HandleKind.MethodDefinition => md.GetMethodDefinition((MethodDefinitionHandle)method).DecodeSignature(Mentions, null),
+            HandleKind.MethodSpecification => Called(md.GetMethodSpecification((MethodSpecificationHandle)method).Method),
+            _ => md.GetMemberReference((MemberReferenceHandle)method).DecodeMethodSignature(Mentions, null),
+        };
+
         private static IEnumerable<Mention> Signed(MethodSignature<Mention> signature) => signature.ParameterTypes.Append(signature.ReturnType);
 
         /// <summary>Looks at the type alone and puts what it needs into the queue.</summary>
@@ -339,7 +358,7 @@ public static partial class ProgramExtractor
                 return false;
             }
 
-            if ((type.GetGenericParameters().Count > 0 && !inMethods) || Bytes(handle, 0) > MostBytes || type.GetMethods().Any(m => !IsOrdinary(md.GetMethodDefinition(m), handle))
+            if ((type.GetGenericParameters().Count > 0 && !inMethods) || Bytes(handle, []) > MostBytes || (kinds.IsValueType(handle) && HoldsItself(handle)) || type.GetMethods().Any(m => !IsOrdinary(md.GetMethodDefinition(m), handle))
                 || ((type.Attributes & TypeAttributes.Abstract) == 0 && type.GetMethods().Any(m => (md.GetMethodDefinition(m).Attributes & MethodAttributes.Abstract) != 0)))
             {
                 return false;
@@ -347,9 +366,8 @@ public static partial class ProgramExtractor
 
             var ancestors = new HashSet<TypeDefinitionHandle> { handle };
             var members = type.GetMethods().Count + type.GetFields().Count + type.GetInterfaceImplementations().Count;
-            for (var at = type; at.BaseType.Kind == HandleKind.TypeDefinition && !at.BaseType.IsNil;)
+            for (var at = type; !at.BaseType.IsNil && Mentioned(at.BaseType).Own is { IsNil: false } parent;)
             {
-                var parent = (TypeDefinitionHandle)at.BaseType;
                 at = md.GetTypeDefinition(parent);
                 members += at.GetMethods().Count + at.GetFields().Count + at.GetInterfaceImplementations().Count;
                 if (!ancestors.Add(parent) || ancestors.Count > MostTypes || (at.Attributes & (TypeAttributes.Sealed | TypeAttributes.Interface)) != 0)
@@ -374,6 +392,14 @@ public static partial class ProgramExtractor
                 defined.Add(Mentioned(needed));
             }
 
+            // C# looks only at the members of an object there, the runtime also at a static method.
+            if ((type.Attributes & TypeAttributes.Interface) != 0 && type.GetGenericParameters().Any(p => (md.GetGenericParameter(p).Attributes & GenericParameterAttributes.VarianceMask) != 0)
+                && type.GetMethods().SelectMany(m => md.GetMethodDefinition(m).GetGenericParameters()).SelectMany(p => md.GetGenericParameter(p).GetConstraints())
+                    .Any(c => Mentioned(md.GetGenericParameterConstraint(c).Type).HasVariable))
+            {
+                return false;
+            }
+
             // The runtime also loads what a generic method asks of its type arguments, and the result of a method that overrides one with a more general result.
             var asked = type.GetMethods().SelectMany(m => md.GetMethodDefinition(m).GetGenericParameters()).Concat(type.GetGenericParameters()).SelectMany(p => md.GetGenericParameter(p).GetConstraints())
                 .Select(c => Mentioned(md.GetGenericParameterConstraint(c).Type)).ToList();
@@ -394,11 +420,6 @@ public static partial class ProgramExtractor
                         defined.Add(compared.DecodeSignature(Mentions, null).ReturnType);
                     }
 
-                    // The methods of a generic base class are not compared here.
-                    if (ancestors.Any(a => md.GetTypeDefinition(a).BaseType.Kind == HandleKind.TypeSpecification))
-                    {
-                        return false;
-                    }
                 }
             }
 
@@ -429,17 +450,24 @@ public static partial class ProgramExtractor
         {
             HandleKind.TypeDefinition => new Mention(false, (TypeDefinitionHandle)type, null, []),
             HandleKind.TypeSpecification => md.GetTypeSpecification((TypeSpecificationHandle)type).DecodeSignature(Mentions, null),
-            _ => new Mention(false, default, Known((TypeReferenceHandle)type) == 0 ? MentionProvider.Library : null, []),
+            _ => new Mention(false, default, Known((TypeReferenceHandle)type).Bytes == 0 ? MentionProvider.Library : null, []),
         };
 
         /// <summary>
         /// Whether a type of another assembly is one of .NET, which its own tests have loaded, or an enum that was read from its DLL. What a library declares is not looked at here.
         /// </summary>
-        /// <returns>The bytes a value of it takes at most; 0 if it is none of them.</returns>
-        private int Known(TypeReferenceHandle type) => foreign.ContainsKey(kinds.Parent(type).Name) ? 8 : !kinds.IsOfFramework(type) ? 0
-            : kinds.Parent(type).Name is "System.DateTime" or "System.DateTimeOffset" or "System.DateOnly" or "System.TimeOnly" or "System.TimeSpan" or "System.Guid" or "System.Decimal" or "System.Threading.CancellationToken" ? 16
-            // The largest public struct of .NET 11 without type arguments takes 768 bytes (FileSystemEntry).
-            : 1024;
+        /// <returns>The bytes a value of it takes at most beside its type arguments, 0 if it is none of them, and how often it can hold each argument.</returns>
+        private (int Bytes, int Times) Known(TypeReferenceHandle type)
+        {
+            var name = kinds.Parent(type).Name;
+            return foreign.ContainsKey(name) ? (8, 1) : !kinds.IsOfFramework(type) ? (0, 1)
+                : name is "System.DateTime" or "System.DateTimeOffset" or "System.DateOnly" or "System.TimeOnly" or "System.TimeSpan" or "System.Guid" or "System.Decimal" or "System.Threading.CancellationToken"
+                    or "System.Nullable`1" or "System.Collections.Generic.KeyValuePair`2" || name.StartsWith("System.ValueTuple`", StringComparison.Ordinal) ? (16, 1)
+                // The largest public generic struct of .NET 11 takes 128 bytes beside its arguments (the enumerator of ImmutableHashSet); an InlineArray16 holds its argument 16 times.
+                : name.Contains('`', StringComparison.Ordinal) ? (256, name.Contains("InlineArray", StringComparison.Ordinal) ? 16 : 2)
+                // The largest public struct without type arguments takes 768 bytes (FileSystemEntry).
+                : (1024, 1);
+        }
 
         /// <summary>Whether the runtime accepts the flags of the method (ECMA-335 II.23.1.11); with others it does not load the type. Those of a delegate are its own.</summary>
         private bool IsOrdinary(MethodDefinition method, TypeDefinitionHandle type)
@@ -451,9 +479,18 @@ public static partial class ProgramExtractor
             return kinds.IsDelegate(type) || ((method.ImplAttributes & ~allowed) == 0 && ((method.Attributes & MethodAttributes.PinvokeImpl) == 0 || method.GetGenericParameters().Count == 0));
         }
 
+        /// <summary>The generic types and structs whose size is being estimated. Only a reference can lead from one back to itself.</summary>
+        private readonly HashSet<TypeDefinitionHandle> measured = [];
+
         /// <summary>At least as many bytes as a value of the type, or a reference to an object of it, takes.</summary>
-        private int Bytes(Mention type, int depth)
+        /// <param name="arguments">The type arguments of the type it stands in.</param>
+        private int Bytes(Mention type, ImmutableArray<Mention> arguments)
         {
+            if (type.Variable is { } at)
+            {
+                return at < arguments.Length && !arguments[at].HasVariable ? Bytes(arguments[at], []) : MentionProvider.MostOfAVariable;
+            }
+
             if (!type.IsValue)
             {
                 return 8;
@@ -461,40 +498,105 @@ public static partial class ProgramExtractor
 
             if (!type.Own.IsNil)
             {
-                return Bytes(type.Own, depth + 1);
+                return Bytes(type.Own, [.. type.Parts.Select(p => p.Variable is { } own && own < arguments.Length ? arguments[own] : p)]);
             }
 
-            // An InlineArray16 holds its argument 16 times, a Vector512 always takes 64 bytes.
             var count = (long)type.Size;
             foreach (var part in type.Parts)
             {
-                count += 16L * (depth > 20 ? MostBytes : Bytes(part, depth + 1));
+                // Eight more, because every field starts at its own boundary.
+                count += type.Times * (8L + Bytes(part, arguments));
             }
 
             return (int)Math.Min(count, MostBytes + 1);
         }
 
-        /// <summary>At least as many bytes as the fields of the type take; more than <see cref="MostBytes"/> if its layout is none of its own.</summary>
-        private int Bytes(TypeDefinitionHandle handle, int depth)
+        /// <summary>At least as many bytes as the fields of the type take; more than <see cref="MostBytes"/> if they do not have a place each.</summary>
+        private int Bytes(TypeDefinitionHandle handle, ImmutableArray<Mention> arguments)
         {
             var type = md.GetTypeDefinition(handle);
             var size = type.GetLayout().Size;
-            if (depth > 20 || size > MostBytes || !MetadataFlags.HasPlainLayout((int)type.Attributes) || CilExtractor.HasAttribute(md, type.GetCustomAttributes(), Services, "InlineArrayAttribute"))
+            var fields = type.GetFields().Select(md.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) == 0).ToList();
+            var times = Repeated(type, fields.Count, size);
+            if (size > MostBytes || times is null || measured.Count > MostTypes || !(MetadataFlags.HasPlainLayout((int)type.Attributes) || HoldsOnlyNumbers(type, fields)))
             {
                 return MostBytes + 1;
             }
 
-            var count = Math.Max(size, 1);
-            foreach (var field in type.GetFields().Select(md.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) == 0))
+            if (!measured.Add(handle))
             {
-                count += Bytes(field.DecodeSignature(Mentions, null), depth);
+                return 8;
+            }
+
+            var count = Math.Max(size, 1L);
+            foreach (var field in fields)
+            {
+                count += Math.Max(field.GetOffset(), 0) + 8L + Bytes(field.DecodeSignature(Mentions, null), arguments);
                 if (count > MostBytes)
                 {
-                    return MostBytes + 1;
+                    break;
                 }
             }
 
-            return count;
+            measured.Remove(handle);
+            return (int)Math.Min(count * times.Value, MostBytes + 1);
+        }
+
+        /// <summary>With an explicit layout fields can share their bytes. That does no harm if there are none, or only numbers, <c>bool</c> and enums. The extended layout is another one.</summary>
+        private bool HoldsOnlyNumbers(TypeDefinition type, List<FieldDefinition> fields)
+            => (type.Attributes & TypeAttributes.LayoutMask) == TypeAttributes.ExplicitLayout && fields.TrueForAll(f => f.DecodeSignature(kinds, []) is { IsInteger: true } or { Shape: ProgramShape.Bool });
+
+        /// <summary>How often the one field of an inline array stands in it; 1 for any other type, null for an inline array that .NET does not load or that has an attribute of its own.</summary>
+        private int? Repeated(TypeDefinition type, int fields, int size)
+        {
+            var attribute = type.GetCustomAttributes().Where(a => CilExtractor.IsNamed(md, a, Services, "InlineArrayAttribute")).Select(md.GetCustomAttribute).ToList();
+            if (attribute.Count == 0)
+            {
+                return 1;
+            }
+
+            var value = md.GetBlobReader(attribute[0].Value);
+            return attribute.Count == 1 && fields == 1 && size == 0 && MetadataFlags.HasPlainLayout((int)type.Attributes) && attribute[0].Constructor.Kind == HandleKind.MemberReference
+                && md.GetMemberReference((MemberReferenceHandle)attribute[0].Constructor).Parent is { Kind: HandleKind.TypeReference } declared && kinds.IsOfFramework((TypeReferenceHandle)declared)
+                && value.Length >= 6 && value.ReadUInt16() == 1 && value.ReadInt32() is > 0 and <= MostBytes and var length ? length : null;
+        }
+
+        /// <summary>
+        /// Whether a struct stands in its own fields as a type argument, as in <c>struct S { A&lt;S?&gt; a; }</c> or by way of another struct. C# allows it, the runtime loads none of them,
+        /// except where a struct without type parameters is itself the argument (<c>A&lt;S&gt;</c>).
+        /// </summary>
+        private bool HoldsItself(TypeDefinitionHandle type)
+        {
+            var open = new Stack<TypeDefinitionHandle>([type]);
+            var seen = new HashSet<TypeDefinitionHandle>();
+            while (open.TryPop(out var at))
+            {
+                foreach (var held in StructsIn(at))
+                {
+                    if (held == type)
+                    {
+                        return true;
+                    }
+
+                    if (seen.Add(held))
+                    {
+                        open.Push(held);
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>The structs of the assembly that the values in the fields of a struct name, but not the struct itself where that does no harm.</summary>
+        private IEnumerable<TypeDefinitionHandle> StructsIn(TypeDefinitionHandle type)
+        {
+            static IEnumerable<TypeDefinitionHandle> Structs(Mention held)
+                => held.IsValue ? held.Parts.SelectMany(Structs).Concat(held.Own.IsNil ? [] : [held.Own]) : [];
+            var definition = md.GetTypeDefinition(type);
+            var isGeneric = definition.GetGenericParameters().Count > 0;
+            return definition.GetFields().Select(md.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) == 0).Select(f => f.DecodeSignature(Mentions, null)).Where(f => f.IsValue)
+                .SelectMany(f => f.Parts.Where(p => isGeneric || p.Own != type).SelectMany(Structs).Concat(f.Own.IsNil ? [] : [f.Own]));
         }
 
         /// <summary>

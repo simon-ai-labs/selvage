@@ -58,6 +58,9 @@ handlers name. A method that needs a type with a known obstacle is `SEL1101`, wi
   A type argument may take 1024 bytes. Arrays with up to 32 dimensions pass outside of constraints.
 - **Types of libraries outside .NET** pass. Only their names are known here; that they load is what is left of assumption A28.
 
+The causes found with it count everywhere: a struct that stands in its own fields as a type argument (`struct S { A<S?> a; }`), also by way of another one; an interface with a variant type parameter in the constraint of
+a method; more than 32 000 bytes of arguments, and more than 100 parameters. Numbers that share their bytes, structs without fields of their own and small inline arrays load and pass.
+
 Measured on the Release DLLs of Selvage and of all samples: 2567 of 5978 methods are accepted before and after. Refusing the types of libraries as well would cost 98 of them.
 
 ## Limits
