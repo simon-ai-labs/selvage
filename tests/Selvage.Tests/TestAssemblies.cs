@@ -38,6 +38,20 @@ internal static class TestAssemblies
         return stream.ToArray();
     }
 
+    /// <summary>A directory with these libraries, each under its own name, as it is next to a DLL that uses them. The caller removes it.</summary>
+    public static TempDirectory Beside(params byte[][] libraries)
+    {
+        var directory = new TempDirectory();
+        foreach (var library in libraries)
+        {
+            using var pe = new PEReader(new MemoryStream(library, writable: false));
+            var md = pe.GetMetadataReader();
+            File.WriteAllBytes($"{directory.Path}{Path.DirectorySeparatorChar}{md.GetString(md.GetAssemblyDefinition().Name)}.dll", library);
+        }
+
+        return directory;
+    }
+
     /// <summary>
     /// The image with another CLI header (ECMA-335 II.25.3.3): its flags, and the size of the managed native header,
     /// the directory in which a ReadyToRun image names its native code.

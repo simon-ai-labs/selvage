@@ -254,7 +254,7 @@ public static partial class ProgramExtractor
         /// </summary>
         private bool Framework(IlInstruction i, Stack<Made> stack, TypeDefinitionHandle owner)
         {
-            if (i.Op is not (ILOpCode.Newobj or ILOpCode.Call or ILOpCode.Callvirt) || Entity(i.Operand) is not { Kind: HandleKind.MemberReference } handle)
+            if (i.Op is not (ILOpCode.Newobj or ILOpCode.Call or ILOpCode.Callvirt) || Entity(i.Operand) is not { Kind: HandleKind.MemberReference } handle || referenced.Lacks((MemberReferenceHandle)handle, i.Op == ILOpCode.Newobj ? ProgramOp.Newobj : ProgramOp.Call) is not null)
             {
                 return false;
             }

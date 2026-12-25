@@ -17,7 +17,8 @@ public static class CilExtractor
     /// <c>null</c> with a reason when the bytes are no assembly, the token names no method
     /// definition, the method has no body, or the body does not fit into its section.
     /// </summary>
-    public static (CilExtraction? Extraction, string? Reason) Extract(byte[] image, int methodToken)
+    /// <param name="beside">The directory of the DLL, in which the libraries it refers to are.</param>
+    public static (CilExtraction? Extraction, string? Reason) Extract(byte[] image, int methodToken, string? beside = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         var sha = Convert.ToHexStringLower(SHA256.HashData(image));
@@ -57,7 +58,7 @@ public static class CilExtractor
             // An abstract method has no body.
             var unknown = MetadataFlags.UnknownOfMethod((int)method.Attributes) | (int)(method.Attributes & MethodAttributes.Abstract);
             var reason = RunsOnlyItsIl(md, method) ? Unknown("method", unknown) ?? Unknown("type", UnknownOfPlace(md.GetTypeDefinition(method.GetDeclaringType())))
-                    ?? (ProgramExtractor.UnknownRow(md, method) is { } other ? $"{other.Name} has metadata flags the model does not know (0x{other.Flags.ToString("X", CultureInfo.InvariantCulture)})." : null) ?? CodeBefore(md, method) ?? NotLoaded(pe, md, method)
+                    ?? (ProgramExtractor.UnknownRow(md, method) is { } other ? $"{other.Name} has metadata flags the model does not know (0x{other.Flags.ToString("X", CultureInfo.InvariantCulture)})." : null) ?? CodeBefore(md, method) ?? NotLoaded(pe, md, method, beside)
                 : "The method is synchronized or has another special form; the runtime does more than its IL says.";
             var decoding = reason is null ? CilDecoder.Decode(body) : new CilDecoding(null, reason);
             return (new CilExtraction(sha, methodToken, body, decoding), null);
@@ -112,8 +113,8 @@ public static class CilExtractor
         return md.StringComparer.Equals(found, name) && md.StringComparer.Equals(within, space);
     }
 
-    private static string? NotLoaded(PEReader pe, MetadataReader md, MethodDefinition method)
-        => ProgramExtractor.MayNotLoad(pe, md, method.GetDeclaringType());
+    private static string? NotLoaded(PEReader pe, MetadataReader md, MethodDefinition method, string? beside)
+        => ProgramExtractor.MayNotLoad(pe, md, method.GetDeclaringType(), beside);
 
     /// <summary>
     /// Code that the runtime runs before the first instruction of the method and that can throw: the

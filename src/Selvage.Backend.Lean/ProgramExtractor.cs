@@ -34,7 +34,8 @@ public static partial class ProgramExtractor
     /// <param name="counts">Whether it compares in any order, so that a loop in a called method may count (ADR-14).</param>
     /// <param name="texts">The number that stands for a string (ADR-21). Without it nothing is known about strings.</param>
     /// <param name="throws">Whether the contract names exceptions, so that it matters how the method comes to one (ADR-12).</param>
-    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null, bool throws = false)
+    /// <param name="beside">The directory of the DLL, in which the libraries it refers to are. Without it none of them is there.</param>
+    public static ProgramExtraction Extract(byte[] image, int methodToken, IEnumerable<FieldName> named, IReadOnlyDictionary<string, ProgramKind>? foreign = null, bool loops = false, bool counts = false, Func<string, long>? texts = null, bool throws = false, string? beside = null)
     {
         ArgumentNullException.ThrowIfNull(image);
         ArgumentNullException.ThrowIfNull(named);
@@ -42,10 +43,11 @@ public static partial class ProgramExtractor
         try
         {
             using var pe = new PEReader(new MemoryStream(image, writable: false));
+            var referenced = new ReferencedAssemblies(pe, beside);
             var fields = named.Distinct().ToList();
             (Reader Reader, ProgramImage Program, Dictionary<FieldName, int> Tokens, ProgramAnalysis Analysis) Read(Func<string, long>? numbers)
             {
-                var reader = new Reader(pe, pe.GetMetadataReader(), foreign ?? new Dictionary<string, ProgramKind>(), numbers);
+                var reader = new Reader(pe, pe.GetMetadataReader(), foreign ?? new Dictionary<string, ProgramKind>(), numbers, referenced);
                 var (program, tokens) = reader.Read(methodToken, fields);
                 return (reader, program, tokens, ProgramPaths.Analyze(program, loops, counts));
             }
@@ -107,7 +109,7 @@ public static partial class ProgramExtractor
         return false;
     }
 
-    private sealed partial class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts)
+    private sealed partial class Reader(PEReader pe, MetadataReader md, IReadOnlyDictionary<string, ProgramKind> foreign, Func<string, long>? texts, ReferencedAssemblies referenced)
     {
         private readonly KindProvider kinds = new(md, foreign, texts is not null, new ProgramTypes());
         private readonly Dictionary<long, string> literals = [];
@@ -711,15 +713,15 @@ public static partial class ProgramExtractor
                 return;
             }
 
-            if (handle.Kind == HandleKind.MethodSpecification && i.Op == ProgramOp.Call && (statics.ContainsKey(token) || Empty((MethodSpecificationHandle)handle, token)))
-            {
-                return;
-            }
-
             if (handle.Kind == HandleKind.MethodSpecification && i.Op == ProgramOp.Call)
             {
-                externals[token] = Linq((MethodSpecificationHandle)handle, token)
-                    ?? throw new Refused($"{from} uses a generic method outside the profile (IL offset {i.Offset}). SequenceEqual needs an explicit supported comparer or two Reverse<int> calls on int arrays.");
+                if (!statics.ContainsKey(token) && !Empty((MethodSpecificationHandle)handle, token))
+                {
+                    externals[token] = Linq((MethodSpecificationHandle)handle, token)
+                        ?? throw new Refused($"{from} uses a generic method outside the profile (IL offset {i.Offset}). SequenceEqual needs an explicit supported comparer or two Reverse<int> calls on int arrays.");
+                }
+
+                RequireDeclared((MemberReferenceHandle)md.GetMethodSpecification((MethodSpecificationHandle)handle).Method, i, from);
                 return;
             }
 
@@ -732,16 +734,15 @@ public static partial class ProgramExtractor
             var name = md.GetString(member.Name);
             var (type, arguments) = kinds.Parent(member.Parent);
             var signature = member.DecodeMethodSignature(kinds, arguments);
+            RequireDeclared((MemberReferenceHandle)handle, i, from);
             if (name == ".ctor" && i.Op == ProgramOp.Call && type == "System.Object" && kinds.IsCore(member.Parent))
             {
-                RequireDeclared(member, i, from);
                 externals[token] = new ProgramExternal(token, ExternalKind.ObjectInit, [], null, "System.Object::.ctor");
                 return;
             }
 
             if (IsActionOrFunc(type) && kinds.IsCore(member.Parent) && name is ".ctor" or "Invoke")
             {
-                RequireDeclared(member, i, from);
                 Delegate(token, name, signature, Invoked(member.Parent));
                 return;
             }
@@ -754,7 +755,6 @@ public static partial class ProgramExtractor
 
             if (type == "System.IDisposable" && name == "Dispose" && i.Op == ProgramOp.Callvirt && kinds.IsCore(member.Parent) && signature.ParameterTypes.Length == 0)
             {
-                RequireDeclared(member, i, from);
                 disposes.Add(token);
                 methods.TryAdd(token, new ProgramMethod(token, 0, false, true, [ProgramKind.Object with { Type = kinds.TypeOf(member.Parent).Type }], null, 0, [], [], new ProgramCode(0, []), $"{type}::{name}"));
                 return;
@@ -776,7 +776,6 @@ public static partial class ProgramExtractor
                 && i.Op == (name == ".ctor" && i.Op == ProgramOp.Newobj ? ProgramOp.Newobj : ProgramOp.Call)
                 && ProgramOptional.Method(token, optional.Class, name, signature.ParameterTypes.Length) is { } method)
             {
-                RequireDeclared(member, i, from);
                 Class(optional.Class);
                 methods[token] = method;
                 if (name == "get_Value")
@@ -792,7 +791,6 @@ public static partial class ProgramExtractor
                 var strings = member.DecodeMethodSignature(new KindProvider(md, foreign, true, Types), []);
                 if (ProgramStrings.Method(token, name, !strings.Header.IsInstance, strings.ParameterTypes) is { } described)
                 {
-                    RequireDeclared(member, i, from);
                     AsksForTexts |= texts is null;
                     if (texts is not null)
                     {
@@ -804,7 +802,6 @@ public static partial class ProgramExtractor
 
                 if (i.Op == ProgramOp.Call && ProgramStrings.Join(token, name, !strings.Header.IsInstance, strings.ParameterTypes) is { } join)
                 {
-                    RequireDeclared(member, i, from);
                     JoinsTexts = true;
                     if (texts is not null)
                     {
@@ -816,7 +813,6 @@ public static partial class ProgramExtractor
 
                 if (name == "get_Chars" && strings.Header.IsInstance && strings.ParameterTypes is [{ Shape: ProgramShape.Int32 }])
                 {
-                    RequireDeclared(member, i, from);
                     AsksForTexts |= texts is null;
                     if (texts is not null)
                     {
@@ -845,39 +841,22 @@ public static partial class ProgramExtractor
             externals[token] = external;
             if (i.Op == ProgramOp.Newobj && Exceptions.TryGetValue(type, out var exception) && kinds.IsCore(member.Parent) && external.Parameters.All(p => p.Shape == ProgramShape.Reference))
             {
-                RequireDeclared(member, i, from);
                 externals[token] = external with { Kind = ExternalKind.Exception, Exception = exception };
             }
         }
 
         /// <summary>
-        /// The runtime looks for a member of .NET by its name and its whole signature, without the type arguments, and throws a <c>MissingMethodException</c> where there is none. The model describes
-        /// the member that is there, so a reference to another one is refused. The other members it describes are compared where they are found.
+        /// The runtime looks for a member of another assembly by its name and its whole signature, without the type arguments, and throws a <c>MissingMethodException</c> where there is none, whether the code comes to it or not.
+        /// The model describes the member that is there, or takes its types from the reference, so a reference to one that is not there is refused.
         /// </summary>
-        private void RequireDeclared(MemberReference member, ProgramInstruction i, string from)
+        private void RequireDeclared(MemberReferenceHandle handle, ProgramInstruction i, string from)
         {
-            var (type, name) = (kinds.Parent(member.Parent).Name, md.GetString(member.Name));
-            if (typeof(object).Assembly.GetType(type)?.GetMember(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static).OfType<MethodBase>().Any(m => IsSignatureOf(member.Signature, m)) != true)
+            if (referenced.Lacks(handle, i.Op) is { } lacks)
             {
-                throw new Refused($"{from} uses {type}::{name} with parameters or a result that .NET does not have there (IL offset {i.Offset}); the runtime throws there.");
+                var member = md.GetMemberReference(handle);
+                throw new Refused($"{from} uses {kinds.Parent(member.Parent).Name}::{md.GetString(member.Name)}{lacks} (IL offset {i.Offset}); {(lacks.Contains(", but ", StringComparison.Ordinal) ? "that is outside the profile" : "the runtime throws there")}.");
             }
         }
-
-        /// <summary>Whether the signature (ECMA-335 II.23.2.2) is that of the method. One with addresses, generic types or arrays of several dimensions in it is none here; no described member has them.</summary>
-        private bool IsSignatureOf(BlobHandle handle, MethodBase method)
-        {
-            var signature = md.GetBlobReader(handle);
-            var parameters = method.GetParameters();
-            return Bytes(ref signature, (byte)(method.IsStatic ? 0 : 0x20), (byte)parameters.Length)
-                && Names(ref signature, method is MethodInfo { ReturnType: var returned } ? returned : typeof(void)) && parameters.All(p => Names(ref signature, p.ParameterType)) && signature.RemainingBytes == 0;
-        }
-
-        /// <summary>Whether the next type in the signature is this one of the core library.</summary>
-        private bool Names(ref BlobReader signature, Type type)
-            => type.IsSZArray ? Bytes(ref signature, 0x1D) && Names(ref signature, type.GetElementType()!)
-                : type.IsGenericTypeParameter ? Bytes(ref signature, 0x13, (byte)type.GenericParameterPosition)
-                : type.Namespace == "System" && Enum.TryParse<PrimitiveTypeCode>(type.Name, out var code) ? Bytes(ref signature, (byte)code)
-                : Bytes(ref signature, (byte)(type.IsValueType ? 0x11 : 0x12)) && signature.ReadTypeHandle() is { Kind: HandleKind.TypeReference } named && kinds.IsCollections(named) && kinds.Parent(named).Name == type.FullName;
 
         /// <summary>Whether it is the signature of the constructor of a delegate: <c>void .ctor(object, native int)</c>.</summary>
         private static bool MakesOne(BlobReader signature) => Bytes(ref signature, 0x20, 2, 0x01, 0x1C, 0x18) && signature.RemainingBytes == 0;

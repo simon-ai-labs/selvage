@@ -803,12 +803,14 @@ public static class VerifyPipeline
             return Fail(ResultStatus.Error, Codes.SubjectMismatch, "The DLL declares other parameter or return types than the contract.");
         }
 
+        var beside = Path.GetDirectoryName(Path.GetFullPath(assemblyPath));
+
         // Hull theorem: the required type is derived from the bound contract, Selvage generates the proof itself.
         // There is no handwritten proof as a fallback.
         inputs.Sources.TryGetValue(rule.Id, out var source);
         if (!isContract)
         {
-            if (ProgramExtractor.Extract(image, Token(resolution.Subject), [], texts: IrText.Number).Unsupported is { } beyond)
+            if (ProgramExtractor.Extract(image, Token(resolution.Subject), [], texts: IrText.Number, beside: beside).Unsupported is { } beyond)
             {
                 return Fail(ResultStatus.Unsupported, Codes.UnsupportedExtraction, "The method lies outside the CIL model: " + beyond);
             }
@@ -817,7 +819,7 @@ public static class VerifyPipeline
         }
 
         // A method outside the model or the automation gets no proof file, but the search below may still refute it.
-        var plan = ProofPlan.For(bound!, source, image, Token(resolution.Subject), facts.Enums, rule.Examples, m => LoopPlaces.Find(assemblyPath, m, source!.Loops));
+        var plan = ProofPlan.For(bound!, source, image, Token(resolution.Subject), facts.Enums, beside, rule.Examples, m => LoopPlaces.Find(assemblyPath, m, source!.Loops));
         var uncovered = plan.Unsupported is { } outside ? "The method lies outside the CIL model: " + outside
             : source is null ? $"Proof open: {plan.Uncovered}." : $"Proof open: the automation does not cover this method yet ({plan.Uncovered}).";
         var hull = plan.Hull;
@@ -1010,7 +1012,7 @@ public static class VerifyPipeline
 
         if (verified.Value.Report is { Verified: false, FailureKind: "unsolved-goal" or "elaboration-error" })
         {
-            evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, plan, jobDirectory, ct).ConfigureAwait(false) };
+            evidence = evidence with { Open = await OpenPartsAsync(o, runner, bound!, source!, image, Token(resolution.Subject), facts.Enums, beside, plan, jobDirectory, ct).ConfigureAwait(false) };
         }
 
         if (module is not null && verified.Value.Report.Verified)
@@ -1090,14 +1092,14 @@ public static class VerifyPipeline
     /// Asks the prover about the parts of an open rule one by one: whether the method returns at all, and every postcondition; and for
     /// each open part, decision after decision, on which path. The answers only name what is open; the rule stays unproven whatever they are.
     /// </summary>
-    private static async Task<OpenParts?> OpenPartsAsync(VerifyOptions o, LeanRunner runner, IrRule bound, CodeRule source, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums, ProofPlan plan, string jobDirectory, CancellationToken ct)
+    private static async Task<OpenParts?> OpenPartsAsync(VerifyOptions o, LeanRunner runner, IrRule bound, CodeRule source, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums, string? beside, ProofPlan plan, string jobDirectory, CancellationToken ct)
     {
         var loops = plan.Loops;
         var path = Path.Combine(jobDirectory, "part.lean");
         var questions = PathQuestions;
         async Task<bool> Shown(IrRule part)
         {
-            if (ProofPlan.For(part, source, image, token, enums, places: _ => (loops, null)).Hull is not { } hull)
+            if (ProofPlan.For(part, source, image, token, enums, beside, places: _ => (loops, null)).Hull is not { } hull)
             {
                 return false;
             }
@@ -1262,7 +1264,7 @@ public static class VerifyPipeline
 
             if (AssemblyInspector.Resolve(facts, rule.Target.Signature, bound.Target.IsInstance).Subject is { } subject
                 && facts.Sha256 == Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(dll.Image))
-                && ProofPlan.For(bound, source, dll.Image, Token(subject), facts.Enums, rule.Examples, _ => (recorded.GetValueOrDefault(rule.Id), null)) is { Hull: { } hull } plan)
+                && ProofPlan.For(bound, source, dll.Image, Token(subject), facts.Enums, Path.GetDirectoryName(Path.GetFullPath(dll.Path)), rule.Examples, _ => (recorded.GetValueOrDefault(rule.Id), null)) is { Hull: { } hull } plan)
             {
                 expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(hull), LeanEmitter.ProofDigest(hull))
                 {
