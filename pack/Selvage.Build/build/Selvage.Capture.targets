@@ -1,7 +1,8 @@
 <Project>
   <!--
-    Records what source generators added to the compilation. Their output is in no Compile item, only the
-    compiler knows it, so the compiler of this very build writes it to a directory of its own.
+    Records what source generators added to the compilation, and the options whose text is not yet what the
+    compiler gets. The output of generators is in no Compile item, only the compiler knows it, so the compiler
+    of this very build writes it to a directory of its own.
     Imported by Selvage.Build.targets, and by the CLI (CustomAfterMicrosoftCSharpTargets) into the project
     it builds or reads itself; the first import wins.
   -->
@@ -43,6 +44,16 @@
       <_SelvageToCopy Include="$(_SelvageGeneratedDirectory)/**/*" />
     </ItemGroup>
     <Copy SourceFiles="@(_SelvageToCopy)" DestinationFiles="@(_SelvageToCopy->'$(_SelvageProjectGenerated)/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+  </Target>
+
+  <!-- A property may hold an item list, @(...), as text. MSBuild puts the items in only where a target uses the property, as for the
+       compiler, and neither a property function nor a question for the property does. So the list is resolved here, once and directly
+       after the compiler, and both readers take these two values. -->
+  <Target Name="_SelvageCompilerOptions" AfterTargets="CoreCompile">
+    <PropertyGroup>
+      <_SelvageDefineConstants>$(DefineConstants)</_SelvageDefineConstants>
+      <_SelvageCheckedArithmetic>$(CheckForOverflowUnderflow)</_SelvageCheckedArithmetic>
+    </PropertyGroup>
   </Target>
 
   <Target Name="_SelvageCollectGenerated" DependsOnTargets="_SelvageCapturePaths">

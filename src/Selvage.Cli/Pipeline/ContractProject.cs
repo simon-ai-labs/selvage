@@ -91,6 +91,18 @@ public sealed record CompilationInputs
     public required IReadOnlyList<string> References { get; init; }
 
     /// <summary>
+    /// The symbols the compiler gets for a value of <c>DefineConstants</c>, taken apart as the Csc task of MSBuild does it: split at comma,
+    /// semicolon and space, without what is no identifier. Nothing is trimmed: a name with a line break or tab at it is not defined.
+    /// </summary>
+    public static IEnumerable<string> Symbols(string constants) => constants.Split([',', ';', ' ']).Where(SyntaxFacts.IsValidIdentifier);
+
+    /// <summary>
+    /// Whether MSBuild hands the value of a property to a switch of the Csc task as <c>true</c>. It knows six spellings, and the task fails
+    /// for a value that is no truth value at all, so there is no DLL of such a build.
+    /// </summary>
+    public static bool IsTrue(string value) => new[] { "true", "on", "yes", "!false", "!off", "!no" }.Contains(value, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Reads the file that the build target writes after the compilation, one <c>key=value</c> per line.
     /// A missing key or a listed file that does not exist is an error: the contract would be bound
     /// against something else than the build compiled.
@@ -126,7 +138,7 @@ public sealed record CompilationInputs
                 CheckedArithmetic = One("checked"),
                 SdkVersion = One("sdk"),
                 Interceptors = string.Join(';', values["interceptors"]),
-                Defines = values["define"].Where(d => d.Length > 0).ToList(),
+                Defines = values["define"].SelectMany(Symbols).ToList(),
                 Sources = values["compile"].ToList(),
                 References = values["reference"].ToList(),
             }, null);
@@ -204,7 +216,7 @@ public static class ContractProject
         // The kind of output has no influence on a contract, but only an executable may have top-level statements.
         var program = trees.Any(t => t.GetCompilationUnitRoot(ct).Members.Any(m => m is Microsoft.CodeAnalysis.CSharp.Syntax.GlobalStatementSyntax));
         var options = new CSharpCompilationOptions(program ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary,
-            checkOverflow: string.Equals(checkedArithmetic, "true", StringComparison.OrdinalIgnoreCase),
+            checkOverflow: CompilationInputs.IsTrue(checkedArithmetic),
             allowUnsafe: true, // The compiler of the build decided about it; generated code may need it.
             nullableContextOptions: NullableContextOptions.Enable);
         var compilation = CSharpCompilation.Create(assemblyName, trees, references.Select(r => MetadataReference.CreateFromFile(r)), options);
@@ -343,17 +355,18 @@ public static class ContractProject
         {
             "msbuild", Path.GetFullPath(projectPath), "-restore", "-nologo", "-v:q", "-p:Configuration=" + configuration,
             "-getItem:Compile", "-getItem:ReferencePath",
-            "-getProperty:AssemblyName", "-getProperty:DefineConstants", "-getProperty:LangVersion",
-            "-getProperty:CheckForOverflowUnderflow", "-getProperty:Nullable", "-getProperty:TargetPath",
+            "-getProperty:AssemblyName", "-getProperty:_SelvageDefineConstants", "-getProperty:LangVersion",
+            "-getProperty:_SelvageCheckedArithmetic", "-getProperty:Nullable", "-getProperty:TargetPath",
             "-getItem:_SelvageGenerated", "-getProperty:NETCoreSdkVersion", "-getProperty:InterceptorsNamespaces", "-getProperty:InterceptorsPreviewNamespaces",
             "-p:CustomAfterMicrosoftCSharpTargets=" + Path.Combine(AppContext.BaseDirectory, "Selvage.Capture.targets"),
             "-p:_SelvageCaptureProject=" + Path.GetFullPath(projectPath),
         };
 
         // The steps of Build without Build itself: the verification hangs on Build and is what is running here.
+        // _SelvageCompilerOptions is named although it follows the compiler anyway: without it MSBuild fails instead of returning empty values.
         arguments.AddRange(build
-            ? ["-t:BeforeBuild;CoreBuild;AfterBuild;_SelvageCollectGenerated"]
-            : ["-t:Compile;_SelvageCollectGenerated", "-p:SkipCompilerExecution=true", "-p:ProvideCommandLineArgs=true", "-p:BuildProjectReferences=false"]);
+            ? ["-t:BeforeBuild;CoreBuild;AfterBuild;_SelvageCollectGenerated;_SelvageCompilerOptions"]
+            : ["-t:Compile;_SelvageCollectGenerated;_SelvageCompilerOptions", "-p:SkipCompilerExecution=true", "-p:ProvideCommandLineArgs=true", "-p:BuildProjectReferences=false"]);
         var workingDirectory = Path.GetDirectoryName(Path.GetFullPath(projectPath));
         if (targetFramework is not null)
         {
@@ -391,9 +404,9 @@ public static class ContractProject
                 Interceptors = properties.GetProperty("InterceptorsNamespaces").GetString() + ";" + properties.GetProperty("InterceptorsPreviewNamespaces").GetString(),
                 References = Paths("ReferencePath"),
                 AssemblyName = properties.GetProperty("AssemblyName").GetString()!,
-                Defines = (properties.GetProperty("DefineConstants").GetString() ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+                Defines = CompilationInputs.Symbols(properties.GetProperty("_SelvageDefineConstants").GetString() ?? "").ToList(),
                 LangVersion = properties.GetProperty("LangVersion").GetString() ?? "",
-                CheckedArithmetic = properties.GetProperty("CheckForOverflowUnderflow").GetString() ?? "",
+                CheckedArithmetic = properties.GetProperty("_SelvageCheckedArithmetic").GetString() ?? "",
                 TargetPath = properties.GetProperty("TargetPath").GetString() ?? "",
             }, null);
         }
