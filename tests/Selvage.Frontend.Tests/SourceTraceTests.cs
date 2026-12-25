@@ -1060,4 +1060,72 @@ public sealed class SourceTraceTests
         Assert.IsNull(Leaves("Outer", 1), "The value of the return was computed before the finally.");
         Assert.AreEqual("return a;", Leaves("Caught", 1), "Behind a catch only the one return of the method is known.");
     }
+
+    /// <summary>An operator on a value that is missing gives no value, a comparison gives false, and the walk goes on as C# does (issue 251).</summary>
+    [TestMethod]
+    [DataRow("int?", "", "-a == null", new object?[] { null, 5, int.MinValue }, "12?", DisplayName = "minus: the least value wraps, which is not computed")]
+    [DataRow("long?", "", "-a < 0", new object?[] { null, 5L, -5L, long.MinValue }, "212?", DisplayName = "minus of long?")]
+    [DataRow("bool?", "", "!a == null", new object?[] { null, true, false }, "122", DisplayName = "not")]
+    [DataRow("bool?", "", "!a ?? true", new object?[] { null, true, false }, "121", DisplayName = "not, with a value for the missing one")]
+    [DataRow("int?", "", "~a == null", new object?[] { null, 5 }, "??", DisplayName = "complement is not computed")]
+    [DataRow("int?", "", "-a != 5", new object?[] { null, 5, -5 }, "112", DisplayName = "minus, compared for a difference")]
+    [DataRow("int?", "var b = ++a;", "b == a", new object?[] { null, 5 }, "11", DisplayName = "increment before the use")]
+    [DataRow("int?", "", "a is > 3", new object?[] { null, 3, 4 }, "221", DisplayName = "relational pattern")]
+    [DataRow("int?", "", "a is not > 3", new object?[] { null, 3, 4 }, "112", DisplayName = "negated relational pattern")]
+    [DataRow("int?", "", "-new int?(5) == a", new object?[] { null, 5, -5 }, "221", DisplayName = "made with a value")]
+    [DataRow("int?", "", "new int?() == a", new object?[] { null, 0 }, "12", DisplayName = "made without a value")]
+    [DataRow("bool?", "", "!new bool?(a == null) == true", new object?[] { null, true }, "21", DisplayName = "bool? made with a value")]
+    [DataRow("bool?", "", "(a & false) == false", new object?[] { null }, "1", DisplayName = "null & false")]
+    [DataRow("bool?", "", "(false & a) == false", new object?[] { null }, "1", DisplayName = "false & null")]
+    [DataRow("bool?", "", "(a & true) == null", new object?[] { null }, "1", DisplayName = "null & true")]
+    [DataRow("bool?", "", "(a | true) == true", new object?[] { null }, "1", DisplayName = "null | true")]
+    [DataRow("bool?", "", "(a | false) == null", new object?[] { null }, "1", DisplayName = "null | false")]
+    [DataRow("int?", "", "(a | 1) == null", new object?[] { null }, "1", DisplayName = "null | 1")]
+    [DataRow("int?", "a += 1;", "a == null", new object?[] { null, 5 }, "12", DisplayName = "compound assignment")]
+    [DataRow("int?", "a += 1;", "a < 0", new object?[] { null, 5, -5, int.MaxValue }, "221?", DisplayName = "compound assignment stays in the range of the value")]
+    [DataRow("int?", "var b = a--;", "b == null && a == null", new object?[] { null, 5 }, "12", DisplayName = "decrement")]
+    [DataRow("sbyte?", "a++;", "a < 0", new object?[] { null, (sbyte)5, sbyte.MaxValue }, "22?", DisplayName = "increment stays in the range of the value")]
+    public void OperatorOnAMissingValueIsFollowedAsCSharpDoes(string type, string before, string condition, object?[] values, string returns)
+    {
+        var source = "public static class Sums { public static int M(" + type + " a) { " + before + " if (" + condition + ") { return 1; } return 2; } }";
+        var trace = Trace(source, "Sums", "M");
+        foreach (var (value, expected) in values.Zip(returns))
+        {
+            var held = value is null ? null : new IrObject(0, "System.Nullable`1<T>")
+            {
+                Fields = { [new IrField("System.Nullable`1<T>", "value")] = value is bool flag ? IrValue.Of(flag) : IrValue.Of(Convert.ToInt64(value, System.Globalization.CultureInfo.InvariantCulture)) },
+            };
+            var place = trace.Leaves([held], true);
+            if (expected == '?')
+            {
+                Assert.IsNull(place, $"{value ?? "null"}: the source does not say it clearly.");
+            }
+            else
+            {
+                At(place, source, $"return {expected};");
+            }
+        }
+    }
+
+    /// <summary>What is no number, truth value or object of the assembly here leaves the return open; it must not end the walk with an exception.</summary>
+    [TestMethod]
+    [DataRow("", "a is { Length: 1 }", DisplayName = "property of a string in a pattern")]
+    [DataRow("", "-new double() == a.Length", DisplayName = "number that is not modelled")]
+    [DataRow("var x = new System.Data.SqlTypes.SqlBoolean(true); var both = x && x;", "both.IsTrue", DisplayName = "&& of a type of .NET")]
+    [DataRow("var x = new System.Data.SqlTypes.SqlBoolean(true); var one = x || x;", "one.IsTrue", DisplayName = "|| of a type of .NET")]
+    public void ValueThatIsNotModelledLeavesTheReturnOpen(string before, string condition)
+    {
+        var source = "public static class Sums { public static int M(string a) { " + before + " if (" + condition + ") { return 1; } return 2; } }";
+        Assert.IsNull(Trace(source, "Sums", "M").Leaves([new IrObject(0, "System.String") { Fields = { [IrText.Field] = IrValue.Of(IrType.Int64, IrText.Number("x")) } }], true));
+    }
+
+    /// <summary>A method that calls itself in the condition of <c>?:</c> is followed only so far as one that does it elsewhere.</summary>
+    [TestMethod]
+    [DataRow(3, "return 2;")]
+    [DataRow(20000, null)]
+    public void RecursionInAConditionIsNotFollowedWithoutEnd(int value, string? expected)
+    {
+        const string source = "public static class Sums { static int F(int a) => (a == 0 || F(a - 1) == 0) ? 0 : 1; public static int M(int a) { if (F(a) == 1) { return 1; } return 2; } }";
+        Assert.AreEqual(expected, Trace(source, "Sums", "M").Leaves([IrValue.Of(IrType.Int32, value)], true)?.Text);
+    }
 }

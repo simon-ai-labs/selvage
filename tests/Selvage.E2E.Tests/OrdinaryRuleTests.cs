@@ -208,6 +208,32 @@ public sealed class OrdinaryRuleTests
         Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Proven), proven.ToString());
     }
 
+    /// <summary>The message names the return that an input without a value reaches, also behind an operator on it (issue 251).</summary>
+    [TestMethod]
+    public async Task OperatorOnAMissingValueShowsItsCounterexample()
+    {
+        const string Methods = """
+            [Verify] public static int Minus(int? a) { Spec.Ensures((int r) => r == 2); if (-a == null) { return 1; } return 2; }
+            [Verify] public static int Not(bool? b) { Spec.Ensures((int r) => r == 2); if ((!b).HasValue) { return 2; } return 3; }
+            """;
+        var wrong = Fixture.Create("Ordinary", Class(Methods));
+        var refuted = await wrong.RunAsync("verify", wrong.NewOut(), "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        var lines = await File.ReadAllLinesAsync(wrong.SourcePath);
+        foreach (var (method, input, value) in new[] { ("Minus", "a = null", 1), ("Not", "b = null", 3) })
+        {
+            var (line, text) = lines.Index().Single(l => l.Item.Contains($" {method}(", StringComparison.Ordinal));
+            var reached = $"{wrong.SourcePath}({line + 1},{text.IndexOf($"return {value};", StringComparison.Ordinal) + 1})";
+            StringAssert.Contains(refuted.All, $"{reached}: error SEL2001: Method {method} is refuted. Input ({input}): the DLL returns {value}.");
+        }
+
+        var (proven, correct) = await VerifyAsync(Methods.Replace("Ensures((int r) => r == 2); if (-a", "Ensures((int r) => r == (a == null ? 1 : 2)); if (-a", StringComparison.Ordinal)
+            .Replace("Ensures((int r) => r == 2); if ((!b)", "Ensures((int r) => r == (b == null ? 3 : 2)); if ((!b)", StringComparison.Ordinal));
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        Assert.HasCount(2, correct);
+        Assert.IsTrue(correct.Values.All(r => r.Status == ResultStatus.Proven), proven.ToString());
+    }
+
     /// <summary>A member of an extension block can be called like the one of Nullable and does something else: the clause is refused where it calls it.</summary>
     [TestMethod]
     public async Task ExtensionMemberNamedLikeOneOfNullableIsACall()
