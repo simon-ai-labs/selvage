@@ -33,7 +33,11 @@ asks for `Length` or `Value` of a null it writes itself. Such a rule has to be a
 ([ADR-31](adr/ADR-31-joined-texts.md)). **This changes the trusted part of the proof library:** the model gives `string.Concat` a meaning; a world has two functions that say what a joined text is and which characters a text has behind the first one, about which nothing is
 assumed; the image of a program names the texts of the program and the rule, and Lean refuses it if two of them have the same number; and a rule can read a joined text (assumption A29). The extractor describes the three methods of .NET, and the frontend says how `+` and interpolation in a
 clause become this call. The axioms and the lock are unchanged. A clause that throws in C# is violated, see above, and an operator or a conversion of the user on a string is refused in a clause (`SEL1001`). The four ways to make and ask for a text of a rule are proven, so 118 rules about Selvage itself.
-@@RUN@@
+Three rounds of an independent review tried to get false rules proven. The first found some, all in the translation of clauses and closed since; the second and the third, with 498 rules, found none. After the third only the refusal of an assembly with a type `System.String` of its own and the merge with issues 110 and 113 were added.
+Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build Selvage` and both conformance libraries, the Release build with 118 of 118 rules about Selvage itself, all acceptance scripts, among them `samples/Programs` (40 of 40 proven) and
+`samples/Refuted` (106 of 106 refuted), and the unit tests (1337 of 1337 in `Selvage.Tests`, 646 of 646 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`, 16 of 16 for `samples/Payments`). Of the end-to-end tests, `JoinedTextTests`, `ProgramModelTests`,
+`ProgramRuleTests` and `CatalogModeTests` ran on this state (37 of 37). All 254 ran before the merges, and one failed because it took a joined string as its example of what is not covered; it was corrected and passes. The coverage of that run was 97.5 % of the lines and 91.5 % of the branches.
+Not run: the other end-to-end tests and the coverage after the merges, Windows, macOS and the container images.
 Not covered: five and more parts, `string.Concat` of an array, numbers, characters and formats in a joined text, the same text joined in two ways, and its characters behind the first one.
 
 **`1.1.0` can prove a false rule in three more cases (found with issue 113, 2026-12-24).** All were reproduced with the package from nuget.org on

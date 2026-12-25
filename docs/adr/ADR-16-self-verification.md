@@ -41,8 +41,8 @@ Most of these decisions stood inside longer methods and were moved out to be pro
 
 ## What is not proven
 
-**Not every method can carry a rule.** Counted on 2026-12-24 with the extraction of `1.1.0`: of 915 handwritten methods and getters in the five projects, counted as `SelfVerificationTests` finds them,
-it accepts 144 and refuses 771. A constructor cannot carry a rule. Marking the others would leave the build open for good, because an open proof cannot
+**Not every method can carry a rule.** Counted on 2026-12-25 with the extraction of `1.1.0`: of 972 handwritten methods and getters in the five projects, counted as `SelfVerificationTests` finds them,
+it accepts 146 and refuses 826. A constructor cannot carry a rule. Marking the others would leave the build open for good, because an open proof cannot
 be let through (AGENTS.md, section 3). The reasons are limits of Selvage: strings that are put together, most type tests and
 static fields, generic methods, interfaces, and calls into other assemblies such as Roslyn.
 
