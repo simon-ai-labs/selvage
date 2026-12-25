@@ -951,6 +951,29 @@ theorem exec_sound (instr : Instr)
         simpa only [SFrame.den, List.map_cons, e3] using this
     · exact h.elim
   | rethrow => exact h.elim
+  | caughtIs t =>
+    simp only [execVC] at h
+    split at h
+    · rename_i e _ s hp
+      split at h
+      · rename_i b hb
+        simp only [exec, SFrame.den, List.map_cons, hp, hb]
+        cases b <;> exact go (AllOk.cons (v := .i32 (.lit _)) (by simp [SVal.Ok, Env.int, In32]) hs.tail) h
+      · exact h.elim
+    · exact h.elim
+  | endfilter =>
+    simp only [execVC] at h
+    split at h
+    · rename_i e a r hp hf
+      obtain ⟨b, w', h1, h2, hb, h⟩ := branch_sound hr.path h
+      split at h
+      · rename_i ht
+        have ha1 : E.int a = 1 := by have := hb.mp ht; rw [prop_mkEq] at this; simpa [Env.int] using this
+        simp only [exec, SFrame.den, List.map_cons, List.map_nil, SVal.den, hp, hf, ha1]
+        exact .next ⟨m, _, args, locals, [.code 0], _⟩ w' W (hr.same h1 h2) (by rw [h1.news]; exact ⟨ha, hl, AllOk.cons (v := .code 0) trivial (by intro v hv; cases hv)⟩)
+          (by rw [h1.news]; exact Nat.le_refl _) h
+      · exact h.elim
+    · exact h.elim
   | leave t => exact .next ⟨m, _, args, locals, [], _⟩ w W hr ⟨ha, hl, by intro v hv; cases hv⟩ (Nat.le_refl _) h
   | endfinally =>
     simp only [execVC] at h

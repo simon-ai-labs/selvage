@@ -234,6 +234,8 @@ def Term.mkEq (a b : Term) : Term :=
 
 def Term.mkLt : Term → Term → Term
   | .lit m, .lit n => if m < n then .tt else .ff
+  -- `cgt.un` against zero, with which C# ends every exception filter.
+  | .lit 0, .flag p => p
   | a, b => .lt a b
 
 def Term.mkLe : Term → Term → Term
@@ -428,6 +430,7 @@ open Classical in
 @[simp] theorem prop_mkLt (a b : Term) : E.prop (a.mkLt b) ↔ E.int a < E.int b := by
   unfold Term.mkLt; split
   · split <;> simp_all [Env.int, Env.prop]
+  · rename_i p; by_cases h : E.prop p <;> simp [h, Env.int]
   · simp [Env.prop]
 @[simp] theorem prop_mkLe (a b : Term) : E.prop (a.mkLe b) ↔ E.int a ≤ E.int b := by
   unfold Term.mkLe; split

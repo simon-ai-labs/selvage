@@ -794,6 +794,15 @@ def execVC (f : SFrame) (w : SWorld) (next : Nat) (instr : Instr) (goOn : SFrame
       goOn { f with code := to.1, pc := to.2, stack := [] } w
     | _ => .fail
   | .rethrow => .fail
+  | .caughtIs t => match f.code.pending, f.stack with
+    | some (.filtering e), _ :: s => match p.image.isOf t e with
+      | some b => go next (.i32 (.lit (if b then 1 else 0)) :: s) w
+      | none => .fail
+    | _, _ => .fail
+  | .endfilter => match f.code.pending, f.stack, f.code.regions.find? (·.filters f.pc) with
+    | some (.filtering e), [.i32 a], some r => branch (a.mkEq (.lit 1)) w fun b w =>
+      if b then goOn { f with code := { f.code with pending := some (.caught e) }, pc := r.handler, stack := [.code 0] } w else .fail
+    | _, _, _ => .fail
   | .address _ => .fail
   | .noValue | .target | .nothing => go next (.null :: f.stack) w
   | .dropTarget => match f.stack with

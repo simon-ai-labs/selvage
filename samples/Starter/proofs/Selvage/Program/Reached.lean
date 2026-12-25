@@ -67,7 +67,7 @@ where
   handled (f : Frame) (fuel : Nat) : Res → StateM (List Nat) Res
     | .threw e w => match f.code.land p.image f.pc e with
       | .handler code pc exception => visit p method fuel { f with code := code, pc := pc, stack := if exception then [.code 0] else [] } w
-      | .out => return .threw e w
+      | .out e => return .threw e w
       | .unknown => return .stuck
     | r => return r
 

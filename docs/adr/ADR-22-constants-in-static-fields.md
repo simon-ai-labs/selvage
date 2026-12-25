@@ -14,7 +14,7 @@ one was `SEL1101` ([issue 79](https://github.com/simon-ai-labs/selvage/issues/79
    ([ADR-21](ADR-21-strings-by-content.md)) and `null`. Such a constructor calls nothing and cannot throw, so no code reads the field before the store, on no thread:
    the runtime runs the initializer before the first access and lets other threads wait
    ([ECMA-335, II.10.5.3](https://www.ecma-international.org/publications-and-standards/standards/ecma-335/)).
-2. **The extractor reads the value from the DLL, not from the source.** It requires that the field is `initonly` and not `[ThreadStatic]`, that the type is not generic and has no
+2. **The extractor reads the value from the DLL, not from the source.** It requires that the field is `initonly` and has no attribute with the name `System.ThreadStaticAttribute`, whichever assembly declares it, that the type is not generic and has no
    static constructor in the source, and that the store in the initializer is the only instruction in the assembly that stores to the field or takes its address or token.
 3. **In the model a load is the call of a described method** that has the token of the field and returns the constant with the instructions of the initializer. Lean replaces the load
    itself when it decodes (`markConstants` in `Decode.lean`). No method of an assembly has the token of a field.

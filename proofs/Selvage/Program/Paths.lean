@@ -173,6 +173,10 @@ def follow (i : Image) (m : Method) (next : Nat) (stack : List Shape) : Instr �
     | _, _ => none
   | .leave t => some [(t, [])]
   | .endfinally | .rethrow => some []
+  | .caughtIs t => match assoc i.caught t, stack with
+    | some _, .ref :: s => some [(next, .i32 :: s)]
+    | _, _ => none
+  | .endfilter => if stack = [.i32] then some [] else none
   | .address _ => none
   | .noValue => some [(next, .optional :: stack)]
   | .target => some [(next, .address :: stack)]
@@ -250,11 +254,14 @@ def shapes (i : Image) (m : Method) (c : Code) : Nat → List (Nat × List Shape
 /-- The stack a handler starts with. -/
 def Region.shape (r : Region) : List Shape := if r.catches.isSome then [.ref] else []
 
+/-- Where the runtime enters the handler and the filter in front of it. The type test at the start of a filter is always the same code: it needs two places on the stack. -/
+def Region.entries (r : Region) : List (Nat × List Shape) := (r.handler, r.shape) :: match r.filter with | some f => [(f.2, [.ref])] | none => []
+
 /-- As in `Selvage.Cil.consistent`: a wrong table makes a valid method fail, never an invalid one pass. -/
 def consistent (i : Image) (m : Method) (c : Code) (table : Shapes) : Bool :=
   assoc table 0 == some [] &&
   -- A `try` is entered, and its `finally` started, with nothing on the stack, a `catch` with the exception (ECMA-335 III.1.7.5 and I.12.4.2.8).
-  c.regions.all (fun r => (assoc table r.start).all (· == []) && assoc table r.handler == some r.shape) &&
+  c.regions.all (fun r => (assoc table r.start).all (· == []) && r.entries.all (fun e => assoc table e.1 == some e.2) && r.filter.all (fun f => f.1 == f.2 || decide (2 ≤ c.maxStack))) &&
   table.all fun (pc, stack) => match followAt i m c pc stack with
     | none => false
     | some after => after.all fun (pc', stack') => decide (stack'.length ≤ c.maxStack) && (assoc table pc').any (covers · stack')
@@ -270,7 +277,7 @@ def successors : List (Nat × Instr × Nat) → Nat
 def Program.valid (p : Program) : Bool :=
   let codes := (loadAll p.image p.image.methods).getD []
   p.image.methods.all fun m => m.body == [] || match assoc codes m.token with
-    | some c => consistent p.image m c (shapes p.image m c ((successors c.instrs + c.regions.length) * (c.maxStack + 1)) ((0, []) :: c.regions.map fun r => (r.handler, r.shape)) [])
+    | some c => consistent p.image m c (shapes p.image m c ((successors c.instrs + 2 * c.regions.length) * (c.maxStack + 1)) ((0, []) :: c.regions.flatMap Region.entries) [])
     | none => false
 
 end Selvage.Program

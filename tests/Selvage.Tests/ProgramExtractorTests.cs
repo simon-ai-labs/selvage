@@ -143,7 +143,7 @@ public sealed class ProgramExtractorTests
     [DataRow("[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] static int S() => 1; public static int M() => S();", "T::S is generic, synchronized")]
     [DataRow("[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] static int S() => 1; public static int M() => S();", null)]
     [DataRow("[System.Runtime.InteropServices.DllImport(\"x\")] static extern int S(); public static int M() => S();", "T::S has no body.")]
-    [DataRow("static int S(int a) { try { return checked(a + 1); } catch (OverflowException) when (a > 3) { return 0; } } public static int M(int a) => S(a);", "T::S: The method has an exception handler outside the profile: a catch and a finally are in it, a filter (when) is not.")]
+    [DataRow("static int S(int a) { try { return checked(a + 1); } catch (OverflowException) when (a > 3) { return 0; } } public static int M(int a) => S(a);", null, DisplayName = "an exception filter")]
     [DataRow("[System.Runtime.CompilerServices.SkipLocalsInit] public static int M(int a) { int b = a + 1; if (b > 3) b = b * 2; return b + a + b; }", "SkipLocalsInit")]
     [DataRow("public static int M(string a) => a.Length;", "T::M uses System.String::get_Length, which is not part of the assembly (IL offset 1).")]
     [DataRow("public static bool M(Cell c) => c is Sub;", null, DisplayName = "test for a class")]
@@ -598,7 +598,8 @@ public sealed class ProgramExtractorTests
         Refused("cut off", Fat(0x1B, 1, 0x2A, 0, 0));
         Refused("other sections", Fat(0x1B, 1, 0x2A, 0, 0, 0, 0x02, 4, 0, 0));
         Refused("cut off", Fat(0x1B, 1, 0x2A, 0, 0, 0, 0x01, 8, 0, 0, 2, 0, 0, 0));
-        Refused("a filter (when) is not", Fat(0x1B, 1, 0x2A, 0, 0, 0, 0x01, 16, 0, 0, 1, 0, 0, 0, 1, 2, 0, 1, 0, 0, 0, 0));
+        Refused("a catch and a finally are in it, a fault block is not", Fat(0x1B, 1, 0x2A, 0, 0, 0, 0x01, 16, 0, 0, 4, 0, 0, 0, 1, 2, 0, 1, 0, 0, 0, 0));
+        Refused("has a catch without a type; the runtime does not run such a method", Fat(0x1B, 1, 0x2A, 0, 0, 0, 0x01, 16, 0, 0, 0, 0, 0, 0, 1, 2, 0, 1, 0, 0, 0, 0));
         Refused("flag that ECMA-335 does not know", Fat(0x17, 1, 0x2A));
         Refused("SkipLocalsInit", Fat(0x03, 1, 0x2A), locals: true);
         Assert.IsNull(ProgramDecoder.Decode(Fat(0x03, 1, 0x2A), false).Reason, "Without local variables there is nothing to initialize.");
@@ -1488,6 +1489,9 @@ public sealed class ProgramExtractorTests
     [DataRow("struct Opt<X> { public X V; public bool Has; } class Cache<X> { public X V; } class H { Cache<Opt<Opt<int>>> A; Opt<KeyValuePair<string, (int, int)>> B; (int, (int, (int, int))) C; public int N; } static int R() => new H().N;", true, null, DisplayName = "generic types with structs in them")]
     [DataRow("[StructLayout(LayoutKind.Explicit)] struct Color { [FieldOffset(0)] public uint All; [FieldOffset(3)] public byte Alpha; } [InlineArray(4)] struct Four { int a; } class H { Color C; Four F; public int N; } static int R() => new H().N;", true, null, DisplayName = "numbers that share their bytes, and a small inline array")]
     [DataRow("struct Kids { ReadOnlyMemory<Kids> K; } class H { ReadOnlyMemory<Pair> M; Kids K; public int N; } static int R() => new H().N;", true, null, DisplayName = "structs of .NET")]
+    [DataRow("class X : InvalidOperationException { public Mixed M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (X) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", false, "T/X", DisplayName = "the type of a catch")]
+    [DataRow("class X : InvalidOperationException { public Mixed M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (Exception e) when (e is X) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", false, "T/X", DisplayName = "a type in a filter")]
+    [DataRow("class X : InvalidOperationException { public Pair M; } static int S(int a) { try { if (a > 0) throw new InvalidOperationException(); return 0; } catch (X) when (a > 1) { return 1; } catch (InvalidOperationException) { return 0; } } static int R() => S(1);", true, null, DisplayName = "a catch of a type that loads")]
     [DataRow("class H { public static int N(int[,] a) => 0; } static int R() => H.N(null);", true, null, DisplayName = "an array with two dimensions")]
     [DataRow("class H { void X<U>() where U : IEquatable<int[,]> { } public int N; } static int R() => new H().N;", false, "H", DisplayName = "one in a constraint")]
     [DataRow("class H : IComparable<H> { public int CompareTo(H o) => 0; public DateTime D; public int? Q; public (int, long) T; public int N; } static int R() => new H().N;", true, null, DisplayName = "an ordinary class")]
@@ -1568,6 +1572,180 @@ public sealed class ProgramExtractorTests
     {
         StringAssert.Contains(ProgramText.Section(Extract("public static int M(int a) { try { return checked(a + 1); } catch (OverflowException) { return 1; } }"), "M"), "caught := [");
         Assert.IsFalse(Extract("public static int M(int a) => a;").Image!.HasCatch);
+    }
+
+    /* Exception filters (ADR-37) */
+
+    private const string Failures = Types + """
+        public interface IMine { }
+        public class Mine : Exception, IMine { public int Code; }
+        public static class Store { public static int Limit; public static readonly int Fixed = 5; }
+        """;
+
+    private static ProgramExtraction Filtered(string members, bool debug)
+    {
+        var image = Compile(members, Failures, debug ? OptimizationLevel.Debug : OptimizationLevel.Release);
+        return ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+    }
+
+    [TestMethod]
+    [DataRow("catch (OverflowException) when (a < 3) { return 1; }", 1, 0)]
+    [DataRow("catch when (a < 3) { return 1; }", 1, 0, DisplayName = "without a type")]
+    [DataRow("catch (Exception e) when (e is OverflowException or FormatException) { return 1; }", 1, 2, DisplayName = "one of two types")]
+    [DataRow("catch (Exception e) when (e is not Mine && a != 7) { return 1; }", 1, 1, DisplayName = "not a type, and a value")]
+    [DataRow("catch (ArithmeticException e) when (e is OverflowException) { return 1; } catch (Exception) when (a > 5) { return 2; } catch (FormatException) { return 3; }", 2, 1, DisplayName = "more than one clause")]
+    [DataRow("catch (Exception) when (a switch { 1 => true, 2 => a > 9, _ => false }) { return 1; }", 1, 0, DisplayName = "a switch, whose value has a variable of its own")]
+    [DataRow("catch (Exception) when (checked(a + 1) > 5) { return 1; }", 1, 0, DisplayName = "an exception in the filter")]
+    [DataRow("catch (OverflowException) when (a < 3) { throw; } finally { a = 0; }", 1, 0, DisplayName = "with a finally of the same try")]
+    public void FilterIsAPartOfTheProgram(string clauses, int filters, int tests)
+    {
+        foreach (var debug in new[] { false, true })
+        {
+            var extraction = Filtered("public static int M(int a) { try { return checked(a + 1); } " + clauses + " }", debug);
+            Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+            var code = extraction.Image!.Methods[0].Code;
+            Assert.AreEqual(filters, code.Regions.Count(r => r.Filter is not null));
+            Assert.AreEqual(filters, code.Instructions.Count(i => i.Op == ProgramOp.Endfilter));
+            Assert.AreEqual(tests, code.Instructions.Count(i => i.Op == ProgramOp.CaughtIs));
+            Assert.IsTrue(ProgramRegions.IsTidy(code));
+        }
+    }
+
+    [TestMethod]
+    public void FilterWithoutATypeAsksForEveryException()
+    {
+        var image = Filtered("public static int M(int a) { try { return checked(a + 1); } catch when (a > 3) { return 1; } }", false).Image!;
+        var (type, exceptions) = image.Caught.Single();
+        Assert.AreEqual(ProgramFilters.AnyType, type);
+        CollectionAssert.IsSubsetOf(new[] { "overflow", "nullReference", "other" }, exceptions.ToArray());
+    }
+
+    private const string UsesMore = "An exception filter (when) uses the exception for something else than asking for its type, or a field, an element, a string or a call (IL offset ";
+    private const string IsReadElsewhere = "An exception filter (when) stores to a variable that is read elsewhere. The runtime can run a filter more than once, and the handler cannot use the exception.";
+    private const string IsChanged = "An exception filter (when) reads a variable that a finally inside of the try changes. The runtime runs the filter before that finally; a value it needs has to be in a local variable before the try.";
+
+    [TestMethod]
+    [DataRow("try { return checked(a + 1); } catch (Exception e) when (e.Message == null) { return 1; }", UsesMore, DisplayName = "the message of the exception")]
+    [DataRow("try { return checked(a + 1); } catch (Exception e) when (e != null) { return 1; }", UsesMore, DisplayName = "the exception compared with null")]
+    [DataRow("try { return checked(a + 1); } catch (Mine e) when (e.Code == 3) { return 1; }", UsesMore, DisplayName = "a field of the exception")]
+    [DataRow("try { return checked(a + 1); } catch (Exception e) when (e is Mine { Code: 3 }) { return 1; }", UsesMore, DisplayName = "a field behind a type test")]
+    [DataRow("try { return checked(a + 1); } catch (Exception) when (Store.Limit > a) { return 1; }", UsesMore, DisplayName = "a static field")]
+    [DataRow("try { return checked(a + 1); } catch (Exception) when (Store.Fixed > a) { return 1; }", UsesMore, DisplayName = "a readonly static field")]
+    [DataRow("var c = new Cell { A = a }; try { return checked(a + 1); } catch (Exception) when (c.A > 3) { return 1; }", UsesMore, DisplayName = "a field of an object")]
+    [DataRow("try { return checked(a + 1); } catch (Exception) when (Small(a)) { return 1; }", UsesMore, DisplayName = "a call")]
+    [DataRow("try { return checked(a + 1); } catch (Exception) when (t[0] == 0) { return 1; }", UsesMore, DisplayName = "an element of an array")]
+    [DataRow("string s = a > 3 ? \"x\" : null; try { return checked(a + 1); } catch (Exception) when (s == \"x\") { return 1; }", UsesMore, DisplayName = "a string")]
+    [DataRow("int? n = a > 3 ? a : null; try { return checked(a + 1); } catch (Exception) when (n.HasValue) { return 1; }", UsesMore, DisplayName = "a value that can be missing")]
+    [DataRow("try { return checked(a + 1); } catch (Exception e) when (e is System.Runtime.Serialization.ISerializable) { return 1; }", UsesMore, DisplayName = "an interface every exception has")]
+    [DataRow("int c = 0; try { return checked(a + 1); } catch (Exception) when (++c > 1) { return 1; }", IsReadElsewhere, DisplayName = "a filter that counts its runs")]
+    [DataRow("int c = 0; try { return checked(a + 1); } catch (Exception) when ((c = a) > 1) { return c; }", IsReadElsewhere, DisplayName = "a variable of the handler")]
+    [DataRow("int c = 0; try { return checked(a + 1); } catch (Exception) when ((c = a) > 9) { return 1; } catch (Exception) when (c > 1) { return 2; }", IsReadElsewhere, DisplayName = "a variable of the next filter")]
+    [DataRow("try { return checked(a + 1); } catch (Exception) when ((a = 5) > a - 1) { return a; }", UsesMore, DisplayName = "a parameter that is set")]
+    [DataRow("try { return checked(a + 1); } catch (Exception e) when (e is OverflowException) { return e.HResult; }", IsReadElsewhere, DisplayName = "a handler that uses the exception")]
+    [DataRow("try { return checked(a + 1); } catch (Exception e) when (e is OverflowException) { return e == null ? 1 : 2; }", IsReadElsewhere, DisplayName = "a handler that compares the exception")]
+    [DataRow("int c = 0; try { try { return checked(a + 1); } finally { c = 5; } } catch (Exception) when (c == 0) { return 1; }", IsChanged, DisplayName = "a finally that changes what the filter reads")]
+    [DataRow("try { try { return checked(a + 1); } finally { a = 5; } } catch (Exception) when (a != 5) { return 1; }", IsChanged, DisplayName = "a finally that changes a parameter")]
+    [DataRow("int c = 0; try { try { return checked(a + 1); } catch (OverflowException) { try { throw; } finally { c = 5; } } } catch (Exception) when (c == 0) { return 1; }", IsChanged, DisplayName = "a finally in a handler inside of the try")]
+    public void FilterWhoseOrderOrValueTheModelDoesNotHaveIsRefused(string body, string reason)
+    {
+        foreach (var debug in new[] { false, true })
+        {
+            var actual = Filtered("static bool Small(int a) => a < 3; public static int M(int a, int[] t) { " + body + " }", debug).Unsupported;
+            StringAssert.Contains(actual, reason);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("IMine", "IMine", DisplayName = "an interface of the assembly")]
+    [DataRow("System.ComponentModel.Win32Exception", "System.ComponentModel.Win32Exception", DisplayName = "a class of another assembly")]
+    public void FilterMayOnlyAskForClassesItKnows(string type, string name)
+    {
+        var actual = Filtered($"public static int M(int a) {{ try {{ return checked(a + 1); }} catch (Exception e) when (e is {type}) {{ return 1; }} }}", false).Unsupported;
+        StringAssert.Contains(actual, $"asks in an exception filter (when) for {name}. Known there are the exceptions of System.Runtime and the classes of the assembly, no interfaces and no types of other assemblies");
+    }
+
+    /// <summary>A class the model has no exception for answers no: no exception of the model derives from it, and an interface is not among them.</summary>
+    [TestMethod]
+    public void ExceptionsOfTheCoreLibraryAreClassesAndTheModelThrowsNone()
+    {
+        var known = Extract("public static int M(int a) { try { return checked(a + 1); } catch (Exception) { return 1; } }").Image!.Caught.Single().Value;
+        Assert.HasCount(69, ProgramFilters.CoreExceptions);
+        foreach (var name in ProgramFilters.CoreExceptions)
+        {
+            var type = Assembly.Load("System.Runtime").GetType(name, throwOnError: true)!;
+            Assert.IsTrue(type.IsClass && type.IsSubclassOf(typeof(Exception)), name);
+            Assert.DoesNotContain(char.ToLowerInvariant(type.Name[0]) + type.Name[1..].Replace("Exception", "", StringComparison.Ordinal), known, name);
+        }
+    }
+
+    /// <summary>
+    /// The number 0 stands for a <c>catch when</c> without a type. A clause of the assembly that names it is no such one, and neither is one with a type that is not there: the runtime does not
+    /// run the method.
+    /// </summary>
+    [TestMethod]
+    [DataRow(0, typeof(InvalidProgramException), "T::M: The table of exception handlers has a catch without a type", DisplayName = "no type")]
+    [DataRow(0x02000000, typeof(TypeLoadException), "T::M has a catch for something that is no type of the assembly (token 0x02000000)", DisplayName = "row 0")]
+    [DataRow(0x02000FFF, typeof(TypeLoadException), "T::M has a catch for something that is no type of the assembly (token 0x02000FFF)", DisplayName = "a class that is not there")]
+    [DataRow(0x01000FFF, typeof(TypeLoadException), "T::M has a catch for something that is no type of the assembly (token 0x01000FFF)", DisplayName = "a type of another assembly that is not there")]
+    [DataRow(0x72000001, typeof(BadImageFormatException), "T::M has a catch for something that is no type of the assembly (token 0x72000001)", DisplayName = "something that is no type")]
+    public void ClauseThatNamesNoTypeIsRefused(int token, Type runtime, string reason)
+    {
+        var image = Compile("public static int M(int a) { try { return checked(a + 1); } catch (OverflowException) { return -1; } }");
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        using (var pe = new PEReader(new MemoryStream(image, writable: false)))
+        {
+            var method = pe.GetMetadataReader().GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(Token(image, "T", "M")));
+            var body = pe.GetMethodBody(method.RelativeVirtualAddress);
+            Assert.IsTrue(pe.PEHeaders.TryGetDirectoryOffset(new DirectoryEntry(method.RelativeVirtualAddress, body.Size), out var at));
+            // The type stands in the last four bytes of the only clause.
+            Assert.AreEqual(MetadataTokens.GetToken(body.ExceptionRegions.Single().CatchType), BitConverter.ToInt32(image, at + body.Size - 4));
+            BitConverter.TryWriteBytes(image.AsSpan(at + body.Size - 4), token);
+        }
+
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, reason);
+        var run = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.CreateDelegate<Func<int, int>>();
+        Assert.IsInstanceOfType(Assert.Throws<Exception>(() => run(1)), runtime);
+    }
+
+    // The IL of `try { leave } filter { isinst T; dup; brtrue; pop; ldc.i4.0; br; pop; ldc.i4.1; endfilter } handler { pop; leave } ret`, and what no compiler makes of it.
+    [TestMethod]
+    [DataRow(new byte[] { 0xDE, 0x07, 0x26, 0x17, 0xFE, 0x11, 0x26, 0xDE, 0x00, 0x2A }, 2, 6, true, DisplayName = "as C# writes it")]
+    [DataRow(new byte[] { 0xDE, 0x07, 0x00, 0x17, 0xFE, 0x11, 0x26, 0xDE, 0x00, 0x2A }, 2, 6, false, DisplayName = "a filter that starts in another way")]
+    [DataRow(new byte[] { 0xDE, 0x07, 0x26, 0x17, 0x00, 0x00, 0x26, 0xDE, 0x00, 0x2A }, 2, 6, false, DisplayName = "a filter without its end")]
+    [DataRow(new byte[] { 0xDE, 0x07, 0x26, 0xDE, 0x04, 0x00, 0x26, 0xDE, 0x00, 0x2A }, 2, 6, false, DisplayName = "leave in a filter")]
+    [DataRow(new byte[] { 0xDE, 0x0A, 0x26, 0x17, 0x2D, 0xFD, 0x17, 0xFE, 0x11, 0x26, 0xDE, 0x00, 0x2A }, 2, 9, false, DisplayName = "a loop in a filter")]
+    [DataRow(new byte[] { 0xDE, 0x13, 0x75, 1, 0, 0, 1, 0x25, 0x2D, 0x04, 0x26, 0x16, 0x2B, 0x02, 0x26, 0x17, 0xFE, 0x11, 0x26, 0xDE, 0x00, 0x2A }, 2, 18, true, DisplayName = "a type at the start")]
+    [DataRow(new byte[] { 0xDE, 0x13, 0x75, 0, 0, 0, 0, 0x25, 0x2D, 0x04, 0x26, 0x16, 0x2B, 0x02, 0x26, 0x17, 0xFE, 0x11, 0x26, 0xDE, 0x00, 0x2A }, 2, 18, false, DisplayName = "no type at the start")]
+    [DataRow(new byte[] { 0xDE, 0x19, 0x75, 1, 0, 0, 1, 0x25, 0x2D, 0x04, 0x26, 0x16, 0x2B, 0x08, 0x75, 1, 0, 0, 1, 0x14, 0xFE, 0x03, 0xFE, 0x11, 0x26, 0xDE, 0x00, 0x2A }, 2, 24, true, DisplayName = "a test for a type")]
+    [DataRow(new byte[] { 0xDE, 0x19, 0x75, 1, 0, 0, 1, 0x25, 0x2D, 0x04, 0x26, 0x16, 0x2B, 0x08, 0x75, 0, 0, 0, 0, 0x14, 0xFE, 0x03, 0xFE, 0x11, 0x26, 0xDE, 0x00, 0x2A }, 2, 24, false, DisplayName = "a test for no type")]
+    [DataRow(new byte[] { 0xDE, 0x1B, 0x75, 1, 0, 0, 1, 0x25, 0x2D, 0x04, 0x26, 0x16, 0x2B, 0x0A, 0x0A, 0x06, 0x75, 0, 0, 0, 0, 0x14, 0xFE, 0x03, 0xFE, 0x11, 0x26, 0xDE, 0x00, 0x2A }, 2, 26, false, DisplayName = "a test for no type by name")]
+    public void FilterThatNoCompilerWritesIsRefused(byte[] il, int filter, int handler, bool read)
+    {
+        var size = il.Length;
+        byte[] body = [0x1B, 0x30, 2, 0, (byte)size, 0, 0, 0, 0, 0, 0, 0, .. il, .. new byte[(4 - (size % 4)) % 4],
+            0x01, 16, 0, 0, 1, 0, 0, 0, (byte)filter, (byte)handler, 0, 3, (byte)filter, 0, 0, 0];
+        var (code, _) = ProgramDecoder.Decode(body, false);
+        var marked = code is not null && ProgramFilters.Types(code.Instructions, code.Regions) is { } typed && ProgramRegions.IsTidy(code with { Regions = typed })
+            && ProgramFilters.Mark(code with { Regions = typed }).Code is not null;
+        Assert.AreEqual(read, marked);
+    }
+
+    /// <summary>The test of a type at the start of a filter is not in the program, so the room it needs is asked for by itself. A <c>catch when</c> has none.</summary>
+    [TestMethod]
+    public void TypeTestOfAFilterNeedsItsPlaceOnTheStack()
+    {
+        // try { leave } filter { pop; ldc.i4.1; endfilter } handler { pop; leave } ldc.i4.0; ret
+        var body = Tiny(0xDE, 0x07, 0x26, 0x17, 0xFE, 0x11, 0x26, 0xDE, 0x00, 0x16, 0x2A);
+        var code = ProgramDecoder.Decode(body, false).Code! with { MaxStack = 1 };
+        ProgramAnalysis Paths(int filter, int start)
+        {
+            var region = new ProgramRegion(0, 2, 6, 9, ProgramFilters.AnyType, filter, start);
+            var method = new ProgramMethod(0x06000001, 0x02000002, true, false, [], ProgramKind.Int32, 0, [], body, code with { Regions = [region] }, "T::M");
+            return ProgramPaths.Analyze(new ProgramImage(method.Token, [method], [], [], [], [], []));
+        }
+
+        Assert.IsNull(Paths(2, 2).Invalid);
+        StringAssert.Contains(Paths(1, 2).Invalid, "the test of the type at the start of a filter needs two places on the stack");
     }
 
     private const string Resources = Types + """
