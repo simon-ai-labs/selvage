@@ -437,6 +437,11 @@ public enum ProgramOp
     /// <summary>Stores a number; the fixed operand says whether it takes 64 bits.</summary>
     Stelem,
     StelemRef,
+
+    /// <summary>
+    /// Takes the value from a variable whose new one a constructor is about to write in place. It is in no assembly; <see cref="ProgramAddresses"/> puts it there.
+    /// </summary>
+    Unset,
 }
 
 /// <summary>One instruction. The operand is an index, a constant, a branch target or a metadata token; a <c>switch</c> has targets instead.</summary>

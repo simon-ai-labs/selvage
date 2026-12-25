@@ -232,25 +232,26 @@ def Address.slot : Address → Nat
 /-- The token of the constructor that stands for `initobj`: the same row in a table that metadata does not have. Its body does nothing. -/
 def zeroOf (type : Nat) : Nat := type + 0x78000000
 
-/-- `new T?(v)` in place, behind the address of a variable: makes the value and stores it with `store`. Null has stood on the stack for the
-    address. The five bytes of the call are three instructions then. -/
-def storeNew (constructors jumped : List Nat) (store : Instr) : List (Nat × Instr × Nat) → Option (List (Nat × Instr × Nat))
+/-- `new T?(v)` in place, behind the address of the variable `place`: makes the value and stores it with `store`. Null has stood on the stack for the
+    address. The five bytes of the call are four instructions then. The variable loses its value first: if the constructor of a struct throws, IL leaves there
+    what it has written so far, and the model does not say what that is. The arguments lie on the stack before, so they still see the old value. -/
+def storeNew (constructors jumped : List Nat) (place : Address) (store : Instr) : List (Nat × Instr × Nat) → Option (List (Nat × Instr × Nat))
   | [] => none
   | (o, i, next) :: rest => if jumped.contains o then none else match i with
-    | .call t => if constructors.contains t then some ((o, .newobj t, o + 1) :: (o + 1, store, o + 2) :: (o + 2, .dropTarget, next) :: rest)
-      else (storeNew constructors jumped store rest).map ((o, i, next) :: ·)
-    | i => if i.goesOn then (storeNew constructors jumped store rest).map ((o, i, next) :: ·) else none
+    | .call t => if constructors.contains t then some ((o, .unset place, o + 1) :: (o + 1, .newobj t, o + 2) :: (o + 2, store, o + 3) :: (o + 3, .dropTarget, next) :: rest)
+      else (storeNew constructors jumped place store rest).map ((o, i, next) :: ·)
+    | i => if i.goesOn then (storeNew constructors jumped place store rest).map ((o, i, next) :: ·) else none
 
 /-- `structs` says which parameters hold a struct; only those are set in place, so that the address of another one is still read. -/
 def markNew (constructors jumped : List Nat) (structs : Nat → Bool) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)
   | [] => []
   | (o, i, next) :: rest =>
     let rest := markNew constructors jumped structs rest
-    let store : Option Instr := match i with
-      | .address (.loc n) => some (.stloc n)
-      | .address (.arg n) => if structs n then some (.starg n) else none
+    let made := match i with
+      | .address (.loc n) => storeNew constructors jumped (.loc n) (.stloc n) rest
+      | .address (.arg n) => if structs n then storeNew constructors jumped (.arg n) (.starg n) rest else none
       | _ => none
-    match store.bind (storeNew constructors jumped · rest) with
+    match made with
     | some stored => (o, .target, next) :: stored
     | none => (o, i, next) :: rest
 

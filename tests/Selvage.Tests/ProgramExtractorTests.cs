@@ -1234,6 +1234,66 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(refused, analysis.Invalid is not null);
     }
 
+    /* A constructor in place that throws (issue 140) */
+
+    private const string Halves = StructTypes + "public readonly struct Half { public readonly int A; public readonly int B; public Half(int a) { A = 1; B = checked(a + a); } }";
+
+    /// <summary>
+    /// IL writes the fields one after the other into the variable. If the constructor throws, the first of them stands there, and the model said that the old value does: a rule that says so was proven.
+    /// C# does not write such code. Here another variable is put in the place of the one in the <c>try</c> or in that of the one behind it.
+    /// </summary>
+    [TestMethod]
+    [DataRow("public static int M(int a) { Half t = default; try { var s = new Half(a); return s.A + s.B; } catch (OverflowException) { return t.A; } }", "1201>1200 077B>067B", "a local variable that it has not set on every path", 33, DisplayName = "set before and read in the handler")]
+    [DataRow("public static int M(int a) { Half t = default; try { var s = new Half(a); return s.A + s.B; } catch (OverflowException) { return t.A; } }", "067B>077B", "a local variable that it has not set on every path", 33, DisplayName = "not set before")]
+    [DataRow("public static int M(int a) { var n = 0; Half t = default; try { var s = new Half(a); n = s.A + s.B; } catch (OverflowException) { } return n + t.A; }", "1202>1201 087B>077B", "a local variable that it has not set on every path", 38, DisplayName = "read behind the handler")]
+    [DataRow("public static int M(int a) { var n = 0; Half t = default; try { var s = new Half(a); n = s.A + s.B; } finally { n += t.A; } return n; }", "1202>1201 087B>077B", "a local variable that it has not set on every path", 35, DisplayName = "read in a finally")]
+    [DataRow("public static int M(Half p, int a) { try { var s = new Half(a); return s.A + s.B; } catch (OverflowException) { return p.A; } }", "1200>0F00 067B>027B", "a parameter that a constructor may have left half written", 25, DisplayName = "a parameter")]
+    public void VariableAConstructorHasLeftHalfWrittenIsNotRead(string method, string changes, string what, int offset)
+    {
+        var image = Compile(method, Halves);
+        Assert.IsNull(Reason(image));
+        foreach (var change in changes.Split(' '))
+        {
+            image = TestAssemblies.WithCode(image, Token(image, "T", "M"), change[..4], change[5..]);
+        }
+
+        Assert.AreEqual($"The method T::M reads a struct in {what} (IL offset {offset}).", Reason(image));
+    }
+
+    /// <summary>C# writes in place in a <c>try</c> only where nobody can see the variable after an exception; otherwise it makes the value and stores it.</summary>
+    [TestMethod]
+    [DataRow("(int a) { try { var s = new Half(a); return s.A; } catch (OverflowException) { return -1; } }", false, true, DisplayName = "declared in the try")]
+    [DataRow("(int a) { try { var s = new Half(a); return s.A + s.B; } catch (OverflowException) { return -1; } }", true, true, DisplayName = "declared in the try and read twice")]
+    [DataRow("(int a) { Half s = default; try { s = new Half(a); return s.A; } catch (OverflowException) { return s.A; } }", false, false, DisplayName = "set before and read in the handler")]
+    [DataRow("(int a) { Half s; try { s = new Half(a); } catch (OverflowException) { return -1; } return s.A + s.B; }", false, false, DisplayName = "read behind the try")]
+    [DataRow("(int a, Half s) { try { s = new Half(a); return s.A + s.B; } catch (OverflowException) { return s.A; } }", false, false, DisplayName = "a parameter")]
+    [DataRow("(int a, Half s) { s = new Half(s.A + a); return s.A + s.B; }", true, true, DisplayName = "a parameter without a try, made from its old value")]
+    public void ConstructorInPlaceIsAcceptedWhereNobodyReadsTheRest(string method, bool release, bool debug)
+    {
+        foreach (var (optimization, inPlace) in new[] { (OptimizationLevel.Release, release), (OptimizationLevel.Debug, debug) })
+        {
+            var image = Compile("public static int M" + method, Halves, optimization);
+            var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+            Assert.IsNull(extraction.Unsupported);
+            Assert.IsNull(extraction.Uncovered);
+            Assert.AreEqual(inPlace, extraction.Image!.Methods[0].Code.Instructions.Any(i => i.Op == ProgramOp.Unset), optimization.ToString());
+        }
+    }
+
+    /// <summary>The arguments lie on the stack when the variable loses its value. The four instructions stand in the five bytes of the call.</summary>
+    [TestMethod]
+    [DataRow((byte)0x12, ProgramOp.Stloc, 6L, DisplayName = "a local variable")]
+    [DataRow((byte)0x0F, ProgramOp.Starg, 7L, DisplayName = "a parameter")]
+    public void ConstructorInPlaceTakesTheOldValueFirst(byte address, ProgramOp store, long variable)
+    {
+        var structs = new ProgramAddresses.Structs(new HashSet<int> { 9 }, new HashSet<int>(), new HashSet<int> { 5 }, [.. Enumerable.Repeat(ProgramKind.Of(9), 4)], [.. Enumerable.Repeat(ProgramKind.Of(9), 4)]);
+        var (code, left) = ProgramAddresses.Resolve(ProgramDecoder.Decode(Tiny([address, 3, 0x03, 0x28, 5, 0, 0, 0, 0x2A]), false).Code!, new HashSet<int>(), new HashSet<int>(), structs);
+        Assert.IsNull(left);
+        CollectionAssert.AreEqual(
+            new[] { (0, ProgramOp.Ldnull, ProgramAddresses.Target, 2), (2, ProgramOp.Core, 1L, 3), (3, ProgramOp.Unset, variable, 4), (4, ProgramOp.Newobj, 5L, 5), (5, store, 3L, 6), (6, ProgramOp.Core, ProgramAddresses.Target, 8), (8, ProgramOp.Core, 0L, 9) },
+            code.Instructions.Select(i => (i.Offset, i.Op, i.Operand, i.Next)).ToArray());
+    }
+
     [TestMethod]
     public void AddressIsReplacedOnlyWhereItsUseFollowsAtOnce()
     {
@@ -2617,12 +2677,12 @@ public sealed class ProgramExtractorTests
     /// </summary>
     [TestMethod]
     [DataRow(ProgramOp.Call, 2, "public static long M(int? a) => a.GetValueOrDefault(); public static long D(long? a) => a.GetValueOrDefault();", DisplayName = "a method of a Nullable")]
-    [DataRow(ProgramOp.Call, 4, "public static int M(int a) { int? n = a; return n.GetValueOrDefault() + n.GetValueOrDefault(1); } public static uint D(uint a) { uint? n = a; return n.GetValueOrDefault() + n.GetValueOrDefault(1); }", DisplayName = "the constructor of a Nullable, in place")]
+    [DataRow(ProgramOp.Call, 5, "public static int M(int a) { int? n = a; return n.GetValueOrDefault() + n.GetValueOrDefault(1); } public static uint D(uint a) { uint? n = a; return n.GetValueOrDefault() + n.GetValueOrDefault(1); }", DisplayName = "the constructor of a Nullable, in place")]
     [DataRow(ProgramOp.Newobj, 6, "public static int? M(int a) => a; public static uint? D(uint a) => a;", DisplayName = "a Nullable as the result")]
     [DataRow(ProgramOp.Call, 1, "static int I(int? a) => 1; static int U(uint? a) => 1; public static int M(int? a) => I(a); public static int D(uint? a) => U(a);", DisplayName = "a Nullable as an argument")]
     [DataRow(ProgramOp.Call, 5, "static int? I() => 1; static uint? U() => 1; public static int M() { var n = I(); return n.GetValueOrDefault(); } public static uint D() { var n = U(); return n.GetValueOrDefault(); }", DisplayName = "a Nullable in a local variable")]
     [DataRow(ProgramOp.Stfld, 2, "public static void M(Places p, int? a) { p.I = a; } public static void D(Places p, uint? a) { p.U = a; }", DisplayName = "a Nullable in a field")]
-    [DataRow(ProgramOp.Call, 4, "public static int M(int a) { var s = new Small(a); return s.Get() + s.X; } public static int D(int a) { var s = new Big(a); return s.Get() + s.C; }", DisplayName = "the constructor of a struct, in place")]
+    [DataRow(ProgramOp.Call, 5, "public static int M(int a) { var s = new Small(a); return s.Get() + s.X; } public static int D(int a) { var s = new Big(a); return s.Get() + s.C; }", DisplayName = "the constructor of a struct, in place")]
     [DataRow(ProgramOp.Call, 2, "public static int M(Small s) => s.Get(); public static int D(Big s) => s.Get();", DisplayName = "a method of a struct")]
     [DataRow(ProgramOp.Ldfld, 1, "public static int M(Small s) => s.X; public static int D(Big s) => s.C;", DisplayName = "a field of a struct")]
     [DataRow(ProgramOp.Ldfld, 9, "public static int M(int a) { var s = new Small(a); return s.X + s.Get(); } public static int D(Big s) => s.C;", DisplayName = "a field of a struct in a local variable")]

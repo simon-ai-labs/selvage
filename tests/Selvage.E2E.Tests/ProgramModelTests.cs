@@ -56,6 +56,7 @@ public sealed class ProgramModelTests
             public static readonly System.Collections.Generic.Dictionary<Tone, Cell> Cells = new() { [Tone.High] = new Cell(Limit, Other), [Tone.High] = null }; public static readonly System.Collections.Generic.HashSet<string> Names = new(StringComparer.Ordinal);
             public static readonly System.Collections.Generic.List<Cell> Row = new(); public static readonly System.Threading.Lock Lock = new(); public static readonly Func<int, int> Less = x => x - 1; public static readonly long After = -6;
         }
+        public readonly struct Half { public readonly int A; public readonly int B; public Half(int a) { A = 1; B = checked(a + a); } }
         public struct Open { public int A; public int? N; public Open(int a) { A = a; N = a > 3 ? a : null; } public int Sum() => unchecked(A + (N ?? 1)); }
         """;
 
@@ -147,6 +148,12 @@ public sealed class ProgramModelTests
             public static int OpenSum(int a) { var o = new Open(a); var p = o; o = new Open(unchecked(a + 1)); return unchecked(o.Sum() - p.Sum()); }
             public static int LabelText(int a, bool b) { var l = new Label(b ? "x" : "y", a).Up(); Label none = default; return l.Is("x") ? l.Rank : none.Is(l.Name) ? 1 : 2; }
             public static int LabelFinally(int a, bool b) { var l = new Label("x", a); var n = 0; try { n = l.Up().Rank; } finally { n = unchecked(n + 1); } return b ? n : l.Rank; }
+            public static int HalfCaught(int a) { try { var s = new Half(a); return s.A; } catch (OverflowException) { return -1; } }
+            public static int HalfInPlace(int a) { try { var s = new Half(a); return unchecked(s.A + s.B); } catch (OverflowException) { return -1; } }
+            public static int HalfBefore(int a) { Half s = default; try { s = new Half(a); return s.A; } catch (OverflowException) { return unchecked(s.A - 1); } }
+            public static int HalfArgument(int a) { return Renewed(new Half(3), a); }
+            static int Renewed(Half s, int a) { try { s = new Half(unchecked(s.B + a)); } catch (OverflowException) { return unchecked(s.B + 1); } s = new Half(unchecked(s.B + 2)); return unchecked(s.A + s.B); }
+            public static int HalfLoop(int a) { int n = 0; for (int i = 0; i < 4; i++) { try { var s = new Half(unchecked(a + i)); n = unchecked(n + s.A + s.B); } catch (OverflowException) { n = unchecked(n - 1); } } return n; }
             public static int OpenZero(bool b) { var o = b ? new Open(9) : new Open(); return o.N.HasValue ? o.Sum() : o.A; }
             public static int Chain(int a) => new Cell(2, new Cell(5, null)).Add(a).Add(1).Sum();
             public static long Property(int a) { var c = new Cell { Twice = a }; c.Twice += 3; return c.Twice; }

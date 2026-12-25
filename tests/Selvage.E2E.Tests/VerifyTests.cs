@@ -960,6 +960,82 @@ public sealed class VerifyTests
         }
     }
 
+    /// <summary>
+    /// In the DLL the constructor in the <c>try</c> writes to the variable the handler reads. It stores 1 in <c>A</c> and then throws. The model said that the old value stays: both rules were proven, and
+    /// for 1234003719 the methods return 1 on .NET. The search does not come to that input.
+    /// </summary>
+    [TestMethod]
+    public async Task VariableAConstructorHasLeftHalfWrittenIsRefused()
+    {
+        var fixture = Fixture.Create("Halves", """
+            using System;
+            using Selvage;
+
+            public readonly struct Half { public readonly int A; public readonly int B; public Half(int a) { A = 1; B = checked(a + a); } }
+
+            public static class Shop
+            {
+                [Verify]
+                public static int Local(int a)
+                {
+                    Spec.Ensures((int r) => r == 0);
+                    if (a % 1000003 != 17 || a / 1000003 != 1234) return 0;
+                    Half t = default;
+                    try { var s = new Half(int.MaxValue); return s.A - s.B; } catch (OverflowException) { return t.A; }
+                }
+
+                [Verify]
+                public static int Parameter(Half p, int a)
+                {
+                    Spec.Ensures((int r) => r == 0 || r == p.A);
+                    if (a % 1000003 != 17 || a / 1000003 != 1234) return 0;
+                    try { var s = new Half(int.MaxValue); return s.A - s.B; } catch (OverflowException) { return p.A; }
+                }
+            }
+            """);
+        string[] Statuses(string outDir) => E2E.ReadResult(outDir).Results.Select(r => $"{r.Title} {r.Status}").ToArray();
+        var (compiledOut, changedOut) = (fixture.NewOut("compiled"), fixture.NewOut("changed"));
+        var compiled = await fixture.RunAsync("verify", compiledOut);
+        CollectionAssert.AreEquivalent(new[] { "Local Proven", "Parameter Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        var shop = System.Reflection.Assembly.Load(image).GetType("Shop")!;
+        // The address in front of the constructor, and the loads in front of the two fields.
+        void Replace(string method, byte[] address, byte load, byte[] otherAddress, byte otherLoad)
+        {
+            var code = shop.GetMethod(method)!.GetMethodBody()!.GetILAsByteArray()!;
+            var body = image.AsSpan(image.AsSpan().IndexOf(code), code.Length);
+            byte[] call = [.. address, 0x20, 0xFF, 0xFF, 0xFF, 0x7F], field = [load, 0x7B];
+            otherAddress.CopyTo(body[body.IndexOf(call)..]);
+            for (var next = body.IndexOf(field); next >= 0; next = body.IndexOf(field))
+            {
+                body[next] = otherLoad;
+            }
+        }
+
+        Replace("Local", [0x12, 1], 0x07, [0x12, 0], 0x06);
+        Replace("Parameter", [0x12, 0], 0x06, [0x0F, 0], 0x02);
+        var changed = Path.Combine(E2E.NewDirectory("halves"), "Halves.dll");
+        File.WriteAllBytes(changed, image);
+        var other = System.Reflection.Assembly.Load(image).GetType("Shop")!;
+        Assert.AreEqual(1, other.GetMethod("Local")!.Invoke(null, [1234003719]), "The rule is false for the changed DLL.");
+        Assert.AreEqual(1, other.GetMethod("Parameter")!.Invoke(null, [null, 1234003719]), "The rule is false for the changed DLL.");
+
+        var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "Halves=" + changed);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Local Unsupported", "Parameter Unsupported" }, Statuses(changedOut), run.ToString());
+        var lines = run.Out.Split('\n').Where(l => l.Contains("SEL1101", StringComparison.Ordinal)).ToList();
+        foreach (var (place, reason) in new[]
+        {
+            ("(9,23)", "The method Shop::Local reads a struct in a local variable that it has not set on every path (IL offset 64)."),
+            ("(18,23)", "The method Shop::Parameter reads a struct in a parameter that a constructor may have left half written (IL offset 57)."),
+        })
+        {
+            Assert.IsTrue(lines.Exists(l => l.StartsWith(fixture.SourcePath + place, StringComparison.Ordinal) && l.Contains(reason, StringComparison.Ordinal)), place + " " + run);
+        }
+    }
+
     [TestMethod]
     public async Task ProjectInTheNewestLanguageWithMethodsOfTheSameNameIsProven()
     {

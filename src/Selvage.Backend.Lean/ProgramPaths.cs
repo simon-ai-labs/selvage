@@ -384,6 +384,8 @@ public static class ProgramPaths
                 return [];
             case ProgramOp.Throw:
                 return Top(Slot.Ref) ? [] : null;
+            case ProgramOp.Unset:
+                return Next(0);
             case ProgramOp.AsThis:
                 return stack.Length > 0 && stack[^1] is >= Slot.Value and < Slot.Optional ? Next(1, Slot.This + (int)i.Operand) : null;
             case ProgramOp.Newobj:
@@ -412,13 +414,16 @@ public static class ProgramPaths
 
     /// <summary>
     /// A local variable that holds a struct starts with zeros, which the model does not say: there it would be null. C# sets every variable before
-    /// it reads it; code that does not is refused.
+    /// it reads it; code that does not is refused. The same holds for any variable whose new value a constructor writes in place: if it throws, a part of the
+    /// new value stands there, and the model does not say which. C# writes in place inside a <c>try</c> only where nobody can read that.
     /// </summary>
     private static void Assigned(ProgramImage image, Flow flow)
     {
-        var locals = flow.Method.Locals.Select((k, i) => (Kind: k, Index: (long)i)).Where(l => Shape(image, l.Kind, Detail.Shapes) == Slot.Value).Select(l => l.Index).ToHashSet();
+        IEnumerable<long> Structs(IReadOnlyList<ProgramKind> kinds, Func<long, long> number) => kinds.Select((k, i) => (Kind: k, Index: (long)i)).Where(v => Shape(image, v.Kind, Detail.Shapes) == Slot.Value).Select(v => number(v.Index));
+        var parameters = Structs(flow.Method.Parameters, ProgramAddresses.OfParameter).ToHashSet();
+        var structs = Structs(flow.Method.Locals, ProgramAddresses.OfLocal).Concat(parameters).ToHashSet();
         var known = new Dictionary<int, HashSet<long>>();
-        var work = new Stack<(int Offset, HashSet<long> Set)>(locals.Count == 0 ? [] : [(0, [])]);
+        var work = new Stack<(int Offset, HashSet<long> Set)>(structs.Count == 0 ? [] : [(0, parameters)]);
         while (work.TryPop(out var at))
         {
             // Only what every path to the instruction has set counts.
@@ -434,14 +439,32 @@ public static class ProgramPaths
 
             known[at.Offset] = at.Set;
             var i = flow.Code[at.Offset];
-            if (i.Op == ProgramOp.Ldloc && locals.Contains(i.Operand) && !at.Set.Contains(i.Operand))
+            var variable = i.Op switch
             {
-                throw new Stop($"The method {flow.Method.Name} reads a struct in a local variable that it has not set on every path (IL offset {Text(at.Offset)}).", null);
+                ProgramOp.Unset => i.Operand,
+                ProgramOp.Ldloc or ProgramOp.Stloc => ProgramAddresses.OfLocal(i.Operand),
+                ProgramOp.Starg => ProgramAddresses.OfParameter(i.Operand),
+                ProgramOp.Core when i.Core == CilOp.Ldarg => ProgramAddresses.OfParameter(i.Operand),
+                _ => -1,
+            };
+            if (i.Op is ProgramOp.Ldloc or ProgramOp.Core && structs.Contains(variable) && !at.Set.Contains(variable))
+            {
+                throw new Stop($"The method {flow.Method.Name} reads a struct in {(i.Op == ProgramOp.Ldloc ? "a local variable that it has not set on every path" : "a parameter that a constructor may have left half written")} (IL offset {Text(at.Offset)}).", null);
+            }
+
+            HashSet<long> after = [.. at.Set];
+            if (i.Op is ProgramOp.Stloc or ProgramOp.Starg)
+            {
+                after.Add(variable);
+            }
+            else if (i.Op == ProgramOp.Unset)
+            {
+                after.Remove(variable);
             }
 
             foreach (var next in flow.Successors[at.Offset])
             {
-                work.Push((next, i.Op == ProgramOp.Stloc ? [.. at.Set, i.Operand] : [.. at.Set]));
+                work.Push((next, [.. after]));
             }
 
             // An exception comes before the instruction has stored anything.

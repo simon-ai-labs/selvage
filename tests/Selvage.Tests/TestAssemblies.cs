@@ -66,20 +66,40 @@ internal static class TestAssemblies
     /// <summary>The image with another token for the local variables in the header of a method (ECMA-335 II.25.4.3).</summary>
     public static byte[] WithLocals(byte[] image, int methodToken, int token) => WithBytes(image, methodToken, _ => 8, _ => token);
 
-    private static byte[] WithBytes(byte[] image, int methodToken, Func<byte[], int> place, Func<int, int> token)
+    /// <summary>The image with other bytes in the place of every such sequence in the body of a method.</summary>
+    public static byte[] WithCode(byte[] image, int methodToken, string from, string to)
     {
-        using var pe = new PEReader(new MemoryStream(image, writable: false));
-        var address = pe.GetMetadataReader().GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(methodToken & 0xFFFFFF)).RelativeVirtualAddress;
-        var size = pe.GetMethodBody(address).Size;
-        if (!pe.PEHeaders.TryGetDirectoryOffset(new DirectoryEntry(address, size), out var at))
+        var (at, size) = Body(image, methodToken);
+        var (old, replacement) = (Convert.FromHexString(from), Convert.FromHexString(to));
+        var changed = (byte[])image.Clone();
+        var body = changed.AsSpan(at, size);
+        var count = 0;
+        for (var next = body.IndexOf(old); next >= 0; next = body.IndexOf(old))
         {
-            throw new InvalidOperationException("The body is not in the file.");
+            replacement.CopyTo(body[next..]);
+            body = body[(next + old.Length)..];
+            count++;
         }
 
+        return count > 0 && old.Length == replacement.Length ? changed : throw new InvalidOperationException($"The body has no {from}.");
+    }
+
+    private static byte[] WithBytes(byte[] image, int methodToken, Func<byte[], int> place, Func<int, int> token)
+    {
+        var (at, size) = Body(image, methodToken);
         var changed = (byte[])image.Clone();
         var operand = changed.AsSpan(at + place(image[at..(at + size)]), 4);
         BinaryPrimitives.WriteInt32LittleEndian(operand, token(BinaryPrimitives.ReadInt32LittleEndian(operand)));
         return changed;
+    }
+
+    /// <summary>Where the body of a method stands in the file, with its header.</summary>
+    private static (int At, int Size) Body(byte[] image, int methodToken)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var address = pe.GetMetadataReader().GetMethodDefinition(MetadataTokens.MethodDefinitionHandle(methodToken & 0xFFFFFF)).RelativeVirtualAddress;
+        var size = pe.GetMethodBody(address).Size;
+        return pe.PEHeaders.TryGetDirectoryOffset(new DirectoryEntry(address, size), out var at) ? (at, size) : throw new InvalidOperationException("The body is not in the file.");
     }
 
     /// <summary>The image with a further flag at one type (ECMA-335 II.22.37).</summary>
