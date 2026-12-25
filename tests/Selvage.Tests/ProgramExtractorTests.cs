@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Selvage.Tests;
 
 /// <summary>
@@ -215,6 +217,119 @@ public sealed class ProgramExtractorTests
         Assert.IsNotNull(extraction.Image, "The search for counterexamples needs them.");
         Assert.AreEqual(reason, extraction.Uncovered);
         Assert.AreEqual(reason is null, extraction.Fuel > 0);
+    }
+
+    /// <summary>
+    /// The caller asks the method ten times, one after the other. If the paths of a call are joined (ADR-38), each question adds one path, otherwise it multiplies
+    /// them. They are joined only for a method that answers yes or no and only reads.
+    /// </summary>
+    [TestMethod]
+    [DataRow("static bool Is(int n, int k) => n > k && n < k + 5;", true, DisplayName = "a condition with two parts")]
+    [DataRow("static bool Is(int n, int k) { switch (n - k) { case 0: case 2: case 3: return true; default: return false; } }", true, DisplayName = "a switch")]
+    [DataRow("static bool Is(int n, int k) => (uint)n > (uint)k && n < 7;", true, DisplayName = "an unsigned comparison")]
+    [DataRow("static bool Is(int n, int k) => n > 3 && Next(n) > k; static int Next(int n) => n + 1;", true, DisplayName = "one that calls another method")]
+    [DataRow("static bool Is(int n, int k) => n > 3 && A(n, k); static bool A(int n, int k) => n > 4 && B(n, k); static bool B(int n, int k) => n > k;", true, DisplayName = "three calls inside each other")]
+    [DataRow("static bool Is(int n, int k) => n > 3 && A(n, k); static bool A(int n, int k) => n > 4 && B(n, k); static bool B(int n, int k) => n > 5 && D(n, k); static bool D(int n, int k) => n > k;", false, DisplayName = "four calls inside each other")]
+    [DataRow("static bool Is(int n, int k) => n > k && checked(n + 1) < 500;", false, DisplayName = "arithmetic that can overflow")]
+    [DataRow("static bool Is(int n, int k) => n > k && checked((uint)n + (uint)k) < 500;", false, DisplayName = "unsigned arithmetic that can overflow")]
+    [DataRow("static bool Is(int n, int k) => n > k && checked((byte)n) < 50;", false, DisplayName = "a checked conversion")]
+    [DataRow("static bool Is(int n, int k) => n > 0 && k / n < 5;", false, DisplayName = "a division")]
+    [DataRow("static bool Is(int n, int k) => n > k && new Cell { A = n }.A < 50;", false, DisplayName = "one that makes an object")]
+    [DataRow("static bool Is(int n, int k) => (n > k ? n : k) < 50;", true, DisplayName = "a number chosen on the way")]
+    public void OnlyTheCallOfAMethodThatReadsAndAnswersYesOrNoIsJoined(string method, bool joined)
+    {
+        var questions = string.Join(" || ", Enumerable.Range(1, 10).Select(k => $"Is(n, {k})"));
+
+        Assert.AreEqual(joined ? null : "the method has more than 512 paths", Extract($"{method} public static bool M(int n) => {questions};").Uncovered);
+    }
+
+    /// <summary>The same for a method that asks an object. It may read the fields; if it stores one, or an override could answer, its paths stay apart.</summary>
+    [TestMethod]
+    [DataRow("public bool Is(int k) => A > k && A < 50;", null, DisplayName = "one that reads a field")]
+    [DataRow("public bool Is(int k) { A = k; return k > 3 && k < 50; }", "the method has more than 512 paths", DisplayName = "one that stores a field")]
+    [DataRow("public virtual bool Is(int k) => A > k && A < 50;", "the method has more than 512 paths", DisplayName = "a virtual one")]
+    [DataRow("public bool Is(int k) => k > 3 && Asks(k); public virtual bool Asks(int k) => A > k;", "the method has more than 512 paths", DisplayName = "one that calls a virtual one")]
+    public void PathsOfAMethodThatStoresOrCanBeOverriddenStayApart(string method, string? reason)
+    {
+        var questions = string.Join(" || ", Enumerable.Range(1, 10).Select(k => $"b.Is(n + {k})"));
+        var image = Compile($"public static bool M(int n) {{ var b = new Box {{ A = n }}; return {questions}; }}", $"class Box {{ public int A; {method} }}");
+
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+
+        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        Assert.AreEqual(reason, extraction.Uncovered);
+    }
+
+    /// <summary>A method that returns a number stays on its paths, and so does the caller that does something else on each of them.</summary>
+    [TestMethod]
+    [DataRow("static int Is(int n, int k) => n > k ? 2 : 0;", " == 2", " || ", "the method has more than 512 paths", DisplayName = "a number")]
+    [DataRow("static bool Is(int n, int k) => n > k && n < 50;", "", " || ", null, DisplayName = "or")]
+    [DataRow("static bool Is(int n, int k) => n > k && n < 50;", "", " && ", null, DisplayName = "and")]
+    [DataRow("static bool Is(int n, int k) => n > k && n < 50;", " ? 2 : 0", " + ", "the method has more than 512 paths", DisplayName = "a sum of what each answer counts")]
+    public void PathsOfTheCallerStayApart(string method, string use, string between, string? reason)
+    {
+        var questions = string.Join(between, Enumerable.Range(1, 10).Select(k => $"(Is(n, {k}){use})"));
+
+        Assert.AreEqual(reason, Extract($"{method} public static {(between == " + " ? "int" : "bool")} M(int n) => {questions};").Uncovered);
+    }
+
+    [TestMethod]
+    [DataRow(9, null, DisplayName = "512 paths")]
+    [DataRow(10, "the method has more than 512 paths", DisplayName = "1024 paths")]
+    public void PathsInsideAJoinedCallCountAsWell(int conditions, string? reason)
+    {
+        var steps = string.Concat(Enumerable.Range(1, conditions).Select(k => $"if (n > {k}) s++; "));
+
+        Assert.AreEqual(reason, Extract($"static bool Is(int n) {{ var s = 0; {steps}return s == 3; }} public static bool M(int n) => Is(n);").Uncovered);
+    }
+
+    /// <summary>
+    /// A null reference is one more thing to show at the call and not one more path that goes on, so these ten questions are joined. In a <c>try</c> each way out of
+    /// a question can end in the handler; the handler here has 64 paths, and they count for each of the two ways through <c>Is</c>.
+    /// </summary>
+    [TestMethod]
+    [DataRow("return {0};", 10, null, DisplayName = "no handler")]
+    [DataRow("try {{ return {0}; }} catch (System.NullReferenceException) {{ return false; }}", 10, null, DisplayName = "a handler with one path")]
+    [DataRow("try {{ return {0}; }} catch (System.NullReferenceException) {{ {1}return n == 3; }}", 3, null, DisplayName = "three questions, a handler with 64 paths")]
+    [DataRow("try {{ return {0}; }} catch (System.NullReferenceException) {{ {1}return n == 3; }}", 4, "the method has more than 512 paths", DisplayName = "four questions, a handler with 64 paths")]
+    public void QuestionThatCanMeetNullIsJoinedAndItsHandlerCounts(string body, int count, string? reason)
+    {
+        var questions = string.Join(" || ", Enumerable.Range(1, count).Select(k => $"Is(o, {k})"));
+        var steps = string.Concat(Enumerable.Range(1, 6).Select(k => $"if (k > {k}) n++; "));
+        var image = Compile($"static bool Is(Item o, int k) => o.Size > k && o.Size < k + 5; public static bool M(Item o, int k) {{ var n = 0; {string.Format(CultureInfo.InvariantCulture, body, questions, steps)} }}",
+            "public sealed class Item { public int Size; }");
+
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+
+        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        Assert.AreEqual(reason, extraction.Uncovered);
+    }
+
+    /// <summary>The paths of a method that handles an exception itself stay apart: one of them goes on in its handler.</summary>
+    [TestMethod]
+    public void QuestionThatHandlesAnExceptionIsNotJoined()
+    {
+        var questions = string.Join(" || ", Enumerable.Range(1, 10).Select(k => $"Is(o, {k})"));
+        var image = Compile($"static bool Is(Item o, int k) {{ try {{ return o.Size > k && o.Size < k + 5; }} catch (System.NullReferenceException) {{ return false; }} }} public static bool M(Item o) => {questions};",
+            "public sealed class Item { public int Size; }");
+
+        var extraction = ProgramExtractor.Extract(image, Token(image, "T", "M"), []);
+
+        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        Assert.AreEqual("the method has more than 512 paths", extraction.Uncovered);
+    }
+
+    [TestMethod]
+    [DataRow("string.IsNullOrEmpty(s) || s == \"a\" || s == \"b\" || s == \"c\" || s == \"d\" || s == \"e\" || s == \"f\" || s == \"g\" || s == \"h\" || s == \"i\"", DisplayName = "==")]
+    [DataRow("string.Equals(s, \"a\") || string.Equals(s, \"b\") || string.Equals(s, \"c\") || string.Equals(s, \"d\") || string.Equals(s, \"e\") || string.Equals(s, \"f\")", DisplayName = "Equals")]
+    [DataRow("string.Equals(s, \"a\", StringComparison.Ordinal) || string.Equals(s, \"b\", StringComparison.Ordinal) || string.Equals(s, \"c\", StringComparison.Ordinal) || string.Equals(s, \"d\", StringComparison.Ordinal) || string.Equals(s, \"e\", StringComparison.Ordinal)", DisplayName = "Equals, ordinal")]
+    [DataRow("s != \"a\" && s != \"b\" && s != \"c\" && s != \"d\" && s != \"e\" && Other(s)", DisplayName = "!= and another method that compares")]
+    public void ChainOfComparedStringsIsCovered(string condition)
+    {
+        var extraction = Texts($"static bool Other(string s) => s != \"x\" && s != \"y\" && s != \"z\"; public static bool M(string s) => {condition};");
+
+        Assert.IsNull(extraction.Unsupported, extraction.Unsupported);
+        Assert.IsNull(extraction.Uncovered);
     }
 
     /// <summary>The runtime refuses access that is not allowed; <c>IlVerificationTests</c> holds such code. What C# allows has to pass.</summary>

@@ -138,6 +138,12 @@ theorem ofClass_iff {l : Loc} {a cls : Nat} {exact : Option Nat} {types : List N
   simp only [ofClass, Env.prop, Env.int, Env.slot, hl, ho, hf', Bool.false_eq_true, ite_false]
   cases types.contains cls <;> simp [Value.int]
 
+theorem VC.holds.first {w : SWorld} {l : Loc} {f : Nat} {p : Term} {rest : VC} (h : (firstRead w l f p rest).holds E) (hp : E.prop p) : rest.holds E := by
+  unfold firstRead at h
+  split at h
+  · exact h
+  · exact h hp
+
 theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Field} {exact : Option Nat} {types : List Nat}
     {values : Nat → Value} {w : SWorld} {k : SVal → SWorld → VC} (hf : E.image.field f = some fd) (hl : E.loc l = some a)
     (ho : E.world.heap[a]? = some (.inst exact types values)) (h : (readBase l fd w k).holds E) :
@@ -153,15 +159,15 @@ theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Fie
     subst hw'; split
     · exact ⟨.refl w, rfl⟩
     · exact ⟨⟨rfl, rfl, rfl, rfl⟩, rfl⟩
-  have cong1 : E.prop (congruence (priorReads w l f) l f (.field · f)) :=
+  have cong1 : E.prop (congruence w.reads l f (.field · f)) :=
     congruence_holds fun l' e => by simp only [Env.int, e]
-  have cong2 : E.prop (congruence (priorReads w l f) l f (fun l => .addr (.field l f))) :=
+  have cong2 : E.prop (congruence w.reads l f (fun l => .addr (.field l f))) :=
     congruence_holds fun l' e => by simp only [Env.int, Env.loc, e]
   split at h
   · rename_i hkind; rw [hkind] at hk; simp only [HasKind] at hk
     have hr : E.int (.field l f) = 0 ∨ E.int (.field l f) = 1 := by
       simp only [Env.int, hs]; rcases hk with hk | hk <;> simp [hk, Value.int]
-    refine ⟨_, w', same.1, same.2, ?_, ?_, h cong1 ?_⟩
+    refine ⟨_, w', same.1, same.2, ?_, ?_, (h.first cong1).first ?_⟩
     · simp only [SVal.den, Env.int, Env.prop, hs]
       rcases hk with hk | hk <;> rw [hk] <;> simp [Value.int]
     · intro n; simp only [SVal.Ok, Env.int]; split <;> simp [In32]
@@ -171,14 +177,14 @@ theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Fie
   · rename_i hkind; rw [hkind] at hk; obtain ⟨b, hb⟩ := hk
     have hr : E.int (.field l f) = b.toInt := by simp only [Env.int, hs, hb, Value.int]
     have hr' : In32 (E.int (.field l f)) := by rw [hr]; exact in32_toInt b
-    exact ⟨.i32 (.field l f), w', same.1, same.2, by rw [den_i32 hr, hb], fun _ => hr', h cong1 (by simpa using hr')⟩
+    exact ⟨.i32 (.field l f), w', same.1, same.2, by rw [den_i32 hr, hb], fun _ => hr', (h.first cong1).first (by simpa using hr')⟩
   · rename_i hkind; rw [hkind] at hk; obtain ⟨b, hb⟩ := hk
     have hr : E.int (.field l f) = b.toInt := by simp only [Env.int, hs, hb, Value.int]
     have hr' : In64 (E.int (.field l f)) := by rw [hr]; exact in64_toInt b
-    exact ⟨.i64 (.field l f), w', same.1, same.2, by rw [den_i64 hr, hb], fun _ => hr', h cong1 (by simpa using hr')⟩
+    exact ⟨.i64 (.field l f), w', same.1, same.2, by rw [den_i64 hr, hb], fun _ => hr', (h.first cong1).first (by simpa using hr')⟩
   · rename_i t hkind; rw [hkind] at hk; obtain ⟨b, hb, hw, hlo, hhi⟩ := hk
     have hr : E.int (.field l f) = signed b := by simp only [Env.int, hs, hb]; cases b <;> rfl
-    have h := h cong1 (by rw [prop_between, hr]; exact ⟨hlo, hhi⟩)
+    have h := (h.first cong1).first (by rw [prop_between, hr]; exact ⟨hlo, hhi⟩)
     cases b with
     | i32 b =>
       have hw : t.wide = false := hw.symm
@@ -190,7 +196,7 @@ theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Fie
       exact ⟨.i64 (.field l f), w', same.1, same.2, by rw [den_i64 hr, hb], fun _ => by simp only [SVal.Ok, hr]; exact in64_toInt b, h⟩
   · rename_i c hkind; rw [hkind] at hk; obtain ⟨r, hr, href⟩ := hk
     have hloc : E.loc (.field l f) = r := by simp only [Env.loc, hs, hr, Value.address]
-    refine ⟨.loc (.field l f), w', same.1, same.2, by simp [SVal.den, hloc, hr], fun _ => ?_, h cong2 ?_⟩
+    refine ⟨.loc (.field l f), w', same.1, same.2, by simp [SVal.den, hloc, hr], fun _ => ?_, (h.first cong2).first ?_⟩
     · obtain ⟨t', o', k'⟩ := fd
       cases hkind
       refine ⟨by simp only [locClass, hf, hloc]; exact href, ?_⟩
@@ -198,7 +204,7 @@ theorem readBase_sound (hE : E.world.Ok E.image) {l : Loc} {a f : Nat} {fd : Fie
     · simp only [Env.prop, Env.int]; cases E.loc (.field l f) <;> simp [number] <;> omega
   · rename_i b e hkind; rw [hkind] at hk; obtain ⟨r, hr, harr⟩ := hk
     have hloc : E.loc (.field l f) = r := by simp only [Env.loc, hs, hr, Value.address]
-    refine ⟨.loc (.field l f), w', same.1, same.2, by simp [SVal.den, hloc, hr], fun _ => ?_, h cong2 ?_⟩
+    refine ⟨.loc (.field l f), w', same.1, same.2, by simp [SVal.den, hloc, hr], fun _ => ?_, (h.first cong2).first ?_⟩
     · obtain ⟨t', o', k'⟩ := fd
       cases hkind
       refine ⟨?_, ?_⟩

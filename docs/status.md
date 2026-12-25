@@ -23,8 +23,19 @@ be proven although a call throws a `TypeLoadException` (assumption A28).
 **Objects in static fields (issue 113, 2026-12-24), in no published version yet:** a `static readonly` constant counts also next to fields that get objects, if every initializer of the type is on a list
 of harmless ones, and a field with a new object is known to be never `null` and always the same object ([ADR-30](adr/ADR-30-objects-in-static-fields.md)). What is in the object stays unknown. **This
 changes the trusted extractor:** it accepts more static constructors and checks that the types they need load; assumption A23 says more, and A28 is new. No definition of the proof library changed, only
-two comments; the axioms and the lock are unchanged. ROUNDS
-RUNS
+two comments; the axioms and the lock are unchanged. Methods marked `UnmanagedCallersOnly` are outside the model now. Seven rounds of an independent review tried to get false rules proven, and each found some. Their
+causes are closed for the types an initializer names; for the type that holds the field and the types in a method body A28 stays. After the last fix, 453 random programs showed no difference between extractor and runtime.
+Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build Selvage` and both conformance libraries, the Release build with 114 of 114 rules about Selvage itself, all acceptance scripts, among them
+`samples/Programs` (37 of 37 proven) and `samples/Refuted` (103 of 103 refuted), and the unit tests (1316 of 1316 in `Selvage.Tests`, 597 of 597 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`). Of the
+end-to-end tests, all 254 ran before issue 110 was merged in, with a coverage of 97.3 % of the lines and 91.4 % of the branches together with the unit tests; after it `ProgramRuleTests` and `ProgramModelTests` ran again.
+Not run: Windows, macOS and the container images.
+
+**Questions in a called method ([issue 110](https://github.com/simon-ai-labs/selvage/issues/110), 2026-12-24), in no published version yet:** a called method that returns `bool` and only reads no longer multiplies the
+paths of its caller ([ADR-38](adr/ADR-38-joined-calls.md)), so a chain of string comparisons, also through a called method, is proven. The limit of 512 paths and its message stay. The trusted part of the proof library, the axioms and the
+lock are unchanged; the digest of the library is new. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build`, the Release build of the
+command-line tool and what it needs, the acceptance of every sample (`samples/Programs` with 34 of 34 proven, `samples/Refuted` with 100 of 100 refuted), the unit tests (1105 of 1105 in `Selvage.Tests`, 597 of 597 in `Selvage.Frontend.Tests`),
+and the end-to-end tests of `ProgramRuleTests`, `ExceptionRuleTests`, `HintTests` and `LoopRuleTests`.
+The other end-to-end tests and the coverage were left to the CI. `AttributeContracts.IsClauseName` gets its rule when a published package can prove it.
 
 **Rules at the static members of a struct (issue 111, 2026-12-24), in no published version yet:** a static getter can carry `[Verify]`, in a struct, a class or an interface; its counterexample is the one
 run it has. Instance members of a struct stay `SEL1009`, and the message now says why: in a struct no lambda can read `this` ([ADR-23](adr/ADR-23-structs.md)). Every member of a `ref struct` and of an
@@ -331,7 +342,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 36 of 36 methods proven |
+| `samples/Programs` | 37 of 37 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

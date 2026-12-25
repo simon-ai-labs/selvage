@@ -98,6 +98,7 @@ Programs	System.Int32 Programs.Levels::Below(System.Int32)	proven	-	-
 Programs	Programs.Folder Programs.Levels::Home(Programs.Folder,System.Boolean)	proven	-	-
 Programs	System.Boolean Programs.Levels::SameHome(System.Boolean)	proven	-	-
 Programs	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	proven	-	-
+Programs	System.Boolean Programs.Deliveries::CanTrack(System.String)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -208,3 +209,4 @@ Refuted	System.Int32 Programs.Levels::Below(System.Int32)	refuted	Levels.cs:36	l
 Refuted	Programs.Folder Programs.Levels::Home(Programs.Folder,System.Boolean)	refuted	Levels.cs:51	chosen = null, reset = true
 Refuted	System.Boolean Programs.Levels::SameHome(System.Boolean)	refuted	Levels.cs:65	reset = true
 Refuted	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	refuted	Weights.cs:17	goods = new, goods.Grams = 0, goods.Fragile = false, boxes = 2
+Refuted	System.Boolean Programs.Deliveries::CanTrack(System.String)	refuted	Deliveries.cs:56	carrier = "gls"

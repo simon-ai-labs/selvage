@@ -43,4 +43,21 @@ public static class Deliveries
         return code != null && code.Length == 8 && code[0] == 'P';
 #endif
     }
+
+    // 35 · One question after the other, some of them in a method of its own: the ways through each question meet again.
+    [Verify]
+    public static bool CanTrack(string? carrier)
+    {
+        Spec.Ensures((bool can) => can == (carrier == "dhl" || carrier == "ups" || carrier == "dpd" || carrier == "gls" || carrier == "fedex"
+            || carrier == "royal mail" || carrier == "la poste" || carrier == "post"));
+
+#if REFUTED
+        // Broken variant: one of the texts is missing.
+        return carrier == "dhl" || carrier == "ups" || carrier == "dpd" || carrier == "fedex" || IsPost(carrier);
+#else
+        return carrier == "dhl" || carrier == "ups" || carrier == "dpd" || carrier == "gls" || carrier == "fedex" || IsPost(carrier);
+#endif
+    }
+
+    private static bool IsPost(string? carrier) => carrier == "royal mail" || carrier == "la poste" || carrier == "post";
 }

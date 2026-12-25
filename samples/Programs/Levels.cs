@@ -24,7 +24,7 @@ public static class Levels
     public static readonly Folder Root = new Folder(1, null);
     private static readonly Dictionary<string, Func<int, int>> Moves = new(StringComparer.Ordinal) { ["up"] = level => level - 1, ["down"] = level => level + 1 };
 
-    // 35 · A constant next to static readonly fields with objects.
+    // 36 · A constant next to static readonly fields with objects.
     [Verify]
     public static int Below(int level)
     {
@@ -39,7 +39,7 @@ public static class Levels
 #endif
     }
 
-    // 36 · The object of a static readonly field: never null. What is in it is not known.
+    // 37 · The object of a static readonly field: never null. What is in it is not known.
     [Verify]
     public static Folder Home(Folder? chosen, bool reset)
     {
@@ -54,7 +54,7 @@ public static class Levels
 #endif
     }
 
-    // 37 · Every use of the field gives the same object.
+    // 38 · Every use of the field gives the same object.
     [Verify]
     public static bool SameHome(bool reset)
     {

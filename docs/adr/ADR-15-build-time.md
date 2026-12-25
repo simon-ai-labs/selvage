@@ -38,5 +38,6 @@ Where the rest of the time goes, and how the tools next to Selvage deal with it,
   evidence of an earlier version is not kept (`--reuse`) but proven again.
 - `DurationMs` in the evidence is the time of a rule next to others. The sum over all rules is more than the time of the build.
 - Projects that MSBuild builds in parallel do not know of each other; each runs as many rules at once as if it were alone. `LEAN_NUM_THREADS` limits it.
-- A method with many independent branches still takes exponential time, because its proof goes through every path. This stays open.
+- A method with many independent branches still takes exponential time, because its proof goes through every path. This stays open. Since
+  [ADR-38](ADR-38-joined-calls.md) the branches of a called method that answers yes or no and only reads are the exception.
 - Also open: the compiler in the tool is compiled anew at every start, because its package holds no ReadyToRun code. That would need a package for each platform.
