@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{25\,Dec\,2026, revision 35}
+\docdate{25\,Dec\,2026, revision 36}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -418,7 +418,7 @@ shown, or \code{SEL1101} if the method is outside the model:
 Outside the model, reported as \code{SEL1101} or already in the contract, are structs of .NET other than \code{Nullable<T>} and \code{BigInteger}, generic structs, a struct that is changed in place, stands in a field or has an explicit or extended layout, interfaces,
 work on strings other than comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md}, new arrays of another length than a constant up to 256, with three or more constants in one initializer, or of structs or floating point, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
 anything but a class of the assembly, these and \code{using} also with such a class where a value of a library type outside the core library of .NET was put into a place of another type (\repodoc{adr/ADR-14-lists-comparers-any-order.md}), equality of two records,
-static fields other than \code{static readonly} ones with a constant or a new object (whose content stays unknown), exception filters that use more than the type of the exception and local values (\repodoc{adr/ADR-37-exception-filters.md}), types of the assembly that .NET may not load (\repodoc{adr/ADR-30-objects-in-static-fields.md}), and results that are exceptions other than twelve of the namespace \code{System}. A library whose types or methods a method names has to lie next to the verified DLL and has to have them; for the packages of a class library \code{CopyLocalLockFileAssemblies} puts them there (\repodoc{adr/ADR-14-lists-comparers-any-order.md}). A rule about a method with \code{lock} says nothing about other threads. The full list is in
+static fields other than \code{static readonly} ones with a constant or a new object (whose content stays unknown), exception filters that use more than the type of the exception and local values (\repodoc{adr/ADR-37-exception-filters.md}), types of the assembly that .NET may not load (\repodoc{adr/ADR-30-objects-in-static-fields.md}), and results that are exceptions other than twelve of the namespace \code{System}. A library whose types or methods a method names has to lie next to the verified DLL and has to have them, and the types of the assembly have to load with it; for the packages of a class library \code{CopyLocalLockFileAssemblies} puts them there (\repodoc{adr/ADR-14-lists-comparers-any-order.md}). A rule about a method with \code{lock} says nothing about other threads. The full list is in
 \repodoc{adr/ADR-05-objects-enums-lambdas.md}; arrays and lists are described in \repodoc{adr/ADR-10-arrays-and-loops.md}
 and \repodoc{adr/ADR-14-lists-comparers-any-order.md}, new arrays and their limits in \repodoc{adr/ADR-29-new-arrays.md}, the comparison of two reversed arrays in
 \repodoc{adr/ADR-13-finite-traversal.md}.
@@ -596,7 +596,7 @@ input per rule confirmed on the DLL.
   The CIL model says what ECMA-335 says, and the extractor reads the body of the named method. & Tests and self-tests; not proven.\\
   The program model says what ECMA-335 says about objects and calls, and its tables say what the metadata of the DLL says. & The same methods run in the model and on the .NET runtime; not proven.\\
   The memory suffices for every new array of a method, and the stack for every call (added since \code{1.1.0}). & Only constant array lengths up to 256 are accepted; the stack is not checked.\\
-  The process runs with the .NET and the libraries whose files were looked at, their types load, and nothing but the known causes keeps a type of the assembly from loading (added since \code{1.1.0}). & A type or member that is not there and the known causes are refused with \code{SEL1101}; the rest is not proven.\\
+  The process runs with the .NET and the libraries whose files were looked at, their types load, and nothing but the known causes keeps a type of the assembly from loading (added since \code{1.1.0}). & A type or member that is not there, a type of a library that no longer fits the assembly, and the known causes are refused with \code{SEL1101}; the rest is not proven.\\
   Nothing else changes the objects during the call: no other thread, no reflection. & Not checked.\\
   The .NET runtime executes the instructions as ECMA-335 describes them. & Runtime cross-checks as a sample.\\
   The shipped DLL is byte-identical to the verified one. & \code{selvage check --delivered} (\code{SEL4002}).\\
