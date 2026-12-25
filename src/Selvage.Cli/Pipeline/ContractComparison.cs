@@ -222,7 +222,7 @@ public static class ContractComparison
         var directory = Directory.CreateDirectory(workDirectory).FullName;
         async Task<bool> ProvenAsync(IrRule stronger, IrRule than)
         {
-            var file = Path.Combine(directory, "comparison.lean");
+            var file = Path.Combine(directory, JobFile.Comparison);
             await File.WriteAllTextAsync(file, Theorem(stronger, than), ct).ConfigureAwait(false);
             try
             {

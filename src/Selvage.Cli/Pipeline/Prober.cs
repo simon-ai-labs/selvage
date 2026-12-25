@@ -239,7 +239,7 @@ public static class Prober
     internal static async Task<(string[]? Lines, string? Error)> RunAsync(IReadOnlyList<string> target, IReadOnlyList<string> input, int expected,
         string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null)
     {
-        var inputFile = Path.Combine(workDirectory, "probe-input.txt");
+        var inputFile = Path.Combine(workDirectory, JobFile.ProbeInput);
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the work directory of the tool
         await File.WriteAllLinesAsync(inputFile, input, ct).ConfigureAwait(false);
         var self = typeof(Prober).Assembly.Location;

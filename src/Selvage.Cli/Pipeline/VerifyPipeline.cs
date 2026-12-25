@@ -200,9 +200,9 @@ public static class VerifyPipeline
         foreach (var run in runs)
         {
             DeleteDecision(run);
-            foreach (var job in JobDirectories(ProfileDirectory(run)))
+            foreach (var job in JobFile.Directories(ProfileDirectory(run)))
             {
-                DeleteJob(job);
+                JobFile.Delete(job);
             }
         }
 
@@ -507,7 +507,7 @@ public static class VerifyPipeline
 
         var names = (current.Target.IsInstance ? new[] { "this" } : []).Concat(source?.Trace?.ParameterNames ?? current.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
         return await ContractComparison.VerdictAsync(ContractComparison.Recorded(approved.Contract, approved.ContractSha256!), current, names, lean, o.ProofRoot,
-            Path.Combine(ProfileDirectory(o), "comparison"), toolLock?.AllowedAxioms ?? [], ct).ConfigureAwait(false);
+            Path.Combine(ProfileDirectory(o), JobFile.ComparisonDirectory), toolLock?.AllowedAxioms ?? [], ct).ConfigureAwait(false);
     }
 
     /// <summary>What makes a toolchain lock unusable for this version of Selvage, the same for setup, doctor, verify and check.</summary>
@@ -611,9 +611,9 @@ public static class VerifyPipeline
         if (o.Projects.Count > 0 && Directory.Exists(directory))
         {
             var current = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
-            foreach (var stale in JobDirectories(directory).Where(d => !current.Contains(Path.GetFileName(d))))
+            foreach (var stale in JobFile.Directories(directory).Where(d => !current.Contains(Path.GetFileName(d))))
             {
-                DeleteJob(stale);
+                JobFile.Delete(stale);
             }
         }
 
@@ -627,18 +627,18 @@ public static class VerifyPipeline
             var kept = reusable.GetValueOrDefault(rule.Id);
             if (kept is { SameBytes: true })
             {
-                await File.WriteAllTextAsync(Path.Combine(jobDirectory, "evidence.json"), EvidenceJson.Write(kept.Evidence with { Run = o.RunId, DurationMs = watch.ElapsedMilliseconds }), token).ConfigureAwait(false);
+                await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(kept.Evidence with { Run = o.RunId, DurationMs = watch.ElapsedMilliseconds }), token).ConfigureAwait(false);
                 return;
             }
 
-            DeleteJob(jobDirectory);
+            JobFile.Delete(jobDirectory);
             Directory.CreateDirectory(jobDirectory);
             var evidence = await RunJobAsync(o, inputs, rule, profile, runner, version, tool, proofTree, inspected, adapted, jobDirectory, kept, token).ConfigureAwait(false);
             evidence = evidence with { DurationMs = watch.ElapsedMilliseconds };
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "evidence.json"), EvidenceJson.Write(evidence), token).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(evidence), token).ConfigureAwait(false);
             if (evidence.Subject is not null)
             {
-                await File.WriteAllTextAsync(Path.Combine(jobDirectory, "subject.json"), EvidenceJson.Write(evidence.Subject), token).ConfigureAwait(false);
+                await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Subject), EvidenceJson.Write(evidence.Subject), token).ConfigureAwait(false);
             }
         }).ConfigureAwait(false);
 
@@ -864,7 +864,7 @@ public static class VerifyPipeline
 
         // Lean checks the file in the output of this run. A place shared through the proof package could be
         // overwritten by another run between writing and checking.
-        var hullPath = Path.Combine(jobDirectory, "hull.lean");
+        var hullPath = Path.Combine(jobDirectory, JobFile.Hull);
         if (hull is not null)
         {
             await File.WriteAllTextAsync(hullPath, hull, ct).ConfigureAwait(false);
@@ -972,10 +972,10 @@ public static class VerifyPipeline
         // The DLL is another one, but the proof file for it is the one Lean accepted: the same theorem. What was observed above, was observed on the new DLL.
         if (kept is { Evidence: var proof } && proof.HullSha256 == evidence.HullSha256)
         {
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "lean.raw.json"), kept.RawReport, ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.RawReport), kept.RawReport, ct).ConfigureAwait(false);
             return evidence with
             {
-                RawReport = "lean.raw.json",
+                RawReport = JobFile.RawReport,
                 RawReportSha256 = proof.RawReportSha256,
                 Verifier = proof.Verifier,
                 SecondKernel = proof.SecondKernel,
@@ -988,17 +988,17 @@ public static class VerifyPipeline
             };
         }
 
-        var module = o.SecondKernel ? Path.Combine(jobDirectory, "hull.olean") : null;
+        var module = o.SecondKernel ? Path.Combine(jobDirectory, JobFile.Module) : null;
         var verified = await runner.CheckAsync(o.ProofRoot, hullPath, LeanEmitter.HullTheorem(rule.Id), ct, module).ConfigureAwait(false);
         if (verified.Value is { } check)
         {
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "lean.raw.json"), check.Raw, ct).ConfigureAwait(false);
-            evidence = evidence with { RawReport = "lean.raw.json", RawReportSha256 = Hashing.Sha256Hex(check.Raw) };
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.RawReport), check.Raw, ct).ConfigureAwait(false);
+            evidence = evidence with { RawReport = JobFile.RawReport, RawReportSha256 = Hashing.Sha256Hex(check.Raw) };
         }
 
         if (verified.Process is { Started: true, StandardError.Length: > 0 } process)
         {
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, LeanRunner.ErrorFile), process.StandardError, ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.StandardError), process.StandardError, ct).ConfigureAwait(false);
         }
 
         if (verified.Value is null)
@@ -1015,7 +1015,7 @@ public static class VerifyPipeline
         if (o.Probe && !verified.Value.Report.Verified && plan.Strategy == ProofPlan.ProgramStrategy && bound!.Target.IsScalar && !LeanEmitter.Asks(bound) && plan.Loops is null)
         {
             // The search found nothing and neither did the prover. A solver may know an input that ties the parameters together; the DLL decides whether it counts.
-            var question = Path.Combine(jobDirectory, "question.lean");
+            var question = Path.Combine(jobDirectory, JobFile.Question);
             try
             {
                 await File.WriteAllTextAsync(question, LeanEmitter.Question(hull), ct).ConfigureAwait(false);
@@ -1101,7 +1101,7 @@ public static class VerifyPipeline
         List<int> unreached = [];
         if (blocks.Count > 0)
         {
-            var path = Path.Combine(jobDirectory, "hints.lean");
+            var path = Path.Combine(jobDirectory, JobFile.Hints);
             try
             {
                 await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, program.Entry, blocks, plan.Fuel, plan.Strategy == ProofPlan.CasesStrategy, inputs), ct).ConfigureAwait(false);
@@ -1127,7 +1127,7 @@ public static class VerifyPipeline
     private static async Task<OpenParts?> OpenPartsAsync(VerifyOptions o, LeanRunner runner, IrRule bound, CodeRule source, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums, string? beside, ProofPlan plan, string jobDirectory, CancellationToken ct)
     {
         var loops = plan.Loops;
-        var path = Path.Combine(jobDirectory, "part.lean");
+        var path = Path.Combine(jobDirectory, JobFile.Part);
         var questions = PathQuestions;
         async Task<bool> Shown(IrRule part)
         {
@@ -1260,34 +1260,6 @@ public static class VerifyPipeline
             ? [.. result.Results.Select(r => $"{run} {result.Profile} {r.Subject!.AssemblyName} {r.Subject.AssemblySha256}").Distinct(StringComparer.Ordinal)]
             : null;
 
-    /// <summary>Everything a run writes for one rule.</summary>
-    private static readonly string[] JobFiles = ["evidence.json", "subject.json", "hull.lean", "hull.olean", "kernel.export", "kernel.json", "part.lean", "lean.raw.json", LeanRunner.ErrorFile, "probe-input.txt"];
-
-    /// <summary>The directories in which a run left evidence.</summary>
-    private static List<string> JobDirectories(string profileDirectory)
-        => Directory.Exists(profileDirectory)
-            ? Directory.EnumerateDirectories(profileDirectory).Where(d => File.Exists(Path.Combine(d, "evidence.json"))).ToList()
-            : [];
-
-    /// <summary>Removes the output for one rule. Only files that Selvage writes are deleted; a directory with anything else in it stays.</summary>
-    private static void DeleteJob(string jobDirectory)
-    {
-        if (!Directory.Exists(jobDirectory))
-        {
-            return;
-        }
-
-        foreach (var name in JobFiles)
-        {
-            File.Delete(Path.Combine(jobDirectory, name));
-        }
-
-        if (!Directory.EnumerateFileSystemEntries(jobDirectory).Any())
-        {
-            Directory.Delete(jobDirectory);
-        }
-    }
-
     /// <summary>
     /// The proof file each rule must have for the current contract and the delivered bytes, generated
     /// anew and independently of the evidence. Rules without one are missing from the result.
@@ -1418,7 +1390,7 @@ public static class VerifyPipeline
         {
             foreach (var jobDirectory in Directory.EnumerateDirectories(directory).Order(StringComparer.Ordinal))
             {
-                var file = Path.Combine(jobDirectory, "evidence.json");
+                var file = Path.Combine(jobDirectory, JobFile.Evidence);
                 if (!File.Exists(file))
                 {
                     continue;
@@ -1437,7 +1409,7 @@ public static class VerifyPipeline
                 }
                 catch (System.Text.Json.JsonException e)
                 {
-                    problems.Add($"{Codes.ReportInvalid}: {Path.GetFileName(jobDirectory)}/evidence.json is invalid: {e.Message}");
+                    problems.Add($"{Codes.ReportInvalid}: {Path.GetFileName(jobDirectory)}/{JobFile.Evidence} is invalid: {e.Message}");
                 }
             }
         }
