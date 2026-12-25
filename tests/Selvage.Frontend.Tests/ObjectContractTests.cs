@@ -913,6 +913,13 @@ public sealed class ObjectContractTests
     [DataRow("string.Concat(a, null, \"\")", "[[0, null], \"\"]", DisplayName = "Concat as it is written")]
     [DataRow("string.Concat(str1: a, str0: b)", "[0, 1]", DisplayName = "named arguments")]
     [DataRow("a + \"1\" + b + \"2\" + a", "[[[[0, \"1\"], 1], \"2\"], 2]", DisplayName = "more parts than one call of the code takes")]
+    [DataRow("$\"{a}-{b}-{a}\"", "[[[[0, \"-\"], 1], \"-\"], 2]", DisplayName = "an interpolation that is built")]
+    [DataRow("$\"{a}-{\"x\"}-{b}\"", "[[[[0, \"-\"], \"x\"], \"-\"], 1]", DisplayName = "a constant in a hole of one that is built")]
+    [DataRow("$\"{a}{\"x\"}-{b}\"", "[[0, \"x-\"], 1]", DisplayName = "a constant in a hole of one that is joined")]
+    [DataRow("$\"{a}{null}{b}\"", "[[0, \"\"], 1]", DisplayName = "null in a hole")]
+    [DataRow("$\"{a}\" + $\"-{b}-\" + $\"{a}\"", "[[[[0, \"-\"], 1], \"-\"], 2]", DisplayName = "a sum of interpolations that is built")]
+    [DataRow("a + $\"{b}-{a}-{b}\"", "[0, [[[[1, \"-\"], 2], \"-\"], 3]]", DisplayName = "one that is built in a sum")]
+    [DataRow("$\"{a}-{$\"{b}{a}\"}-{b}\"", "[[[[0, \"-\"], [1, 2]], \"-\"], 3]", DisplayName = "one that is joined in one that is built")]
     public void JoinedTextIsWrittenInTheStepsOfTheCompiler(string text, string steps)
     {
         var rule = StringRule(text + " == b");

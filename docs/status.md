@@ -11,12 +11,17 @@ refuses everything else (`SEL1101`). The proof library, the axioms and the lock 
 Linux x64 with Lean 4.37.1: the Release build with 88 of 88 rules about Selvage itself, the unit tests (1046 of 1046 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`), the end-to-end test
 with that rule, and the comparison of the model with the .NET runtime. The other end-to-end tests, the acceptance scripts and the coverage were left to the CI.
 
+**Interpolation with five and more parts (issue 248, 2026-12-25), in no published version yet:** C# builds the text of `$"{a}-{b}-{c}"` piece by piece in a `DefaultInterpolatedStringHandler`. Such a text is now proven like one with fewer parts, also with a choice in a hole and as the message of an
+exception, as long as every hole is a string without an alignment and a format ([ADR-40](adr/ADR-40-built-texts.md)). **This changes the trusted part of the proof library:** the model gets the address of a local variable as a value, a variable that holds a text being built, and the meaning of four members of
+that type (assumption A36). The axioms and the lock are unchanged.
+The independent review and the full end-to-end run with coverage are still in progress; until then this entry claims no numbers.
+
 **Five and more strings joined with `+` (issue 247, 2026-12-25), in no published version yet:** for `a + b + c + d + e` C# puts the parts into an array and calls `string.Concat(string[])`. This call is described where the array was made in the method or one it calls, also for the message of an
 exception in a rule with `Spec.Throws` ([ADR-31](adr/ADR-31-joined-texts.md)). **This changes the trusted part of the proof library:** the model gives the call a meaning, as the joins of its entries from the left (assumption A29). The axioms and the lock are unchanged.
 An independent review with 459 rules, made before the merge with main, tried to get a false rule proven and found none.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1 on the state with issues 130, 148, 151, 153 and 154: `lake build Selvage` and both conformance libraries, the Release build with 125 of 125 rules about Selvage itself, all acceptance scripts, among them `samples/Programs` (56 of 56 proven) and `samples/Refuted` (122 of 122 refuted),
 and 16 of 16 tests for `samples/Payments`. With issue 284, which changes tests only: the unit tests (2028 of 2028 in `Selvage.Tests`, 1069 of 1069 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`) and all 385 end-to-end tests, with a coverage of 97.7 % of the lines (9972/10205) and 94.2 % of the branches (12917/13712).
-Not run: Windows, macOS and the container images. Not covered: an array of the caller (`SEL3001`), `string.Concat` with five or more arguments written out, and an interpolation with five or more parts.
+Not run: Windows, macOS and the container images. Not covered: an array of the caller (`SEL3001`), and `string.Concat` with five or more arguments written out.
 
 **Strings joined from two to four strings (issue 114, first part, 2026-12-25), in no published version yet:** `a + b`, `$"{a}: {b}"` and `string.Concat` with two to four strings are proven, and a clause may join strings the same way
 ([ADR-31](adr/ADR-31-joined-texts.md)). **This changes the trusted part of the proof library:** the model gives `string.Concat` a meaning; a world has two functions that say what a joined text is and which characters a text has behind the first one, about which nothing is
@@ -26,7 +31,7 @@ Three rounds of an independent review tried to get false rules proven. The first
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1, all on the state with these merges: `lake build Selvage` and both conformance libraries, the Release build with 124 of 124 rules about Selvage itself, all acceptance scripts, among them `samples/Programs` (55 of 55 proven) and
 `samples/Refuted` (121 of 121 refuted), the unit tests (1584 of 1584 in `Selvage.Tests`, 973 of 973 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`, 16 of 16 for `samples/Payments`) and all 303 end-to-end tests, with a coverage of 97.5 % of the lines (9326/9566) and 94.0 % of the branches (11778/12535).
 Not run: Windows, macOS and the container images.
-Not covered: an interpolation with five or more parts, numbers, characters and formats in a joined text, the same text joined in two ways, and its characters behind the first one.
+Not covered: numbers, characters and formats in a joined text, the same text joined in two ways, and its characters behind the first one.
 
 **`1.1.0` can prove a false rule in three more cases (found with issue 113, 2026-12-24).** All were reproduced with the package from nuget.org on
 Linux x64 with the SDK 11.0.101. An `UnsafeAccessor` of the same assembly that names the field in which C# keeps a delegate can put another one there: `r == 5` was proven, and the DLL returned 6 after such
@@ -539,7 +544,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 56 of 56 methods proven |
+| `samples/Programs` | 57 of 57 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |
