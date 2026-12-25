@@ -26,7 +26,7 @@ public sealed class BuildTests
         """;
 
     /// <summary>A project on the layout of the SDK package, with the command-line tool of this test run.</summary>
-    internal static Fixture Create(string source)
+    internal static Fixture Create(string source, string framework = "")
     {
         var sdk = E2E.NewDirectory("sdk");
         E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "Selvage.Sdk", "Sdk"), Path.Combine(sdk, "Sdk"), _ => true);
@@ -39,6 +39,7 @@ public sealed class BuildTests
             <Project>
               <Import Project="{sdk}/Sdk/Sdk.props" />
               <PropertyGroup>
+                {framework}
                 <SelvageCommand>dotnet exec --roll-forward LatestMajor "{Path.Combine(AppContext.BaseDirectory, "selvage.dll")}"</SelvageCommand>
                 <SelvageLock>{E2E.LockPath}</SelvageLock>
                 <SelvageProofs>{E2E.ProofRoot}</SelvageProofs>
@@ -804,6 +805,97 @@ public sealed class BuildTests
         StringAssert.Contains(switchedOff.StandardOutput, "error SEL4020");
     }
 
+    /// <summary>
+    /// Selvage.Sdk sets net11.0 before the project is read. A list of frameworks takes the place of that default, wherever it stands,
+    /// and also of a single one next to it or in Directory.Build.props.
+    /// </summary>
+    [TestMethod]
+    [DataRow("<TargetFrameworks>net10.0;net11.0</TargetFrameworks>", "")]
+    [DataRow("<TargetFramework>net11.0</TargetFramework><TargetFrameworks>net10.0;net11.0</TargetFrameworks>", "")]
+    [DataRow("", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    [DataRow("<TargetFrameworks>net10.0;net11.0</TargetFrameworks>", "<TargetFramework>net10.0</TargetFramework>")]
+    public async Task SdkBuildsAndPacksEveryFrameworkOfTheList(string project, string directory)
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "1L", StringComparison.Ordinal), project);
+        SetDirectoryProperties(fixture, directory);
+
+        var refuted = await BuildAsync(fixture, "-c", "Release");
+
+        Assert.AreNotEqual(0, refuted.ExitCode, refuted.StandardOutput);
+        StringAssert.Contains(refuted.StandardOutput, $"{fixture.SourcePath}(13,9): error SEL2001", "net11.0 is one of the frameworks and is verified.");
+        Assert.AreEqual("net10.0 net11.0", Built(fixture, "Release"));
+        Assert.IsFalse(File.Exists(Receipt(fixture)));
+
+        File.WriteAllText(fixture.SourcePath, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        var packed = E2E.NewDirectory("packed");
+        var pack = await DotnetAsync("pack", fixture, "-c", "Release", "-o", packed);
+
+        Assert.AreEqual(0, pack.ExitCode, pack.StandardOutput);
+        StringAssert.Contains(pack.StandardOutput, "are proven");
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(Directory.GetFiles(packed, "*.nupkg").Single()))
+        {
+            CollectionAssert.AreEquivalent(new[] { "lib/net10.0/Delivery.dll", "lib/net11.0/Delivery.dll" },
+                archive.Entries.Select(e => e.FullName).Where(n => n.EndsWith("/Delivery.dll", StringComparison.Ordinal)).ToList());
+        }
+
+        Assert.AreEqual(Hashing.Sha256File(fixture.AssemblyPath), PackedSha256(packed));
+        StringAssert.EndsWith(File.ReadAllText(Receipt(fixture)).TrimEnd(), PackedSha256(packed));
+    }
+
+    [TestMethod]
+    [DataRow("<TargetFrameworks>net10.0</TargetFrameworks>", "")]
+    [DataRow("<TargetFramework>net10.0</TargetFramework>", "")]
+    [DataRow("<TargetFramework>net10.0</TargetFramework>", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    public async Task SdkRefusesAReleaseBuildOfAnotherFrameworkAlone(string project, string directory)
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), project);
+        SetDirectoryProperties(fixture, directory);
+
+        var release = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreNotEqual(0, release.ExitCode, release.StandardOutput);
+        StringAssert.Contains(release.StandardOutput, "error SEL4021: Selvage: this project builds net10.0");
+        Assert.AreEqual("", Built(fixture, "Release"));
+
+        var debug = await BuildAsync(fixture, "-c", "Debug");
+        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+        Assert.AreEqual("net10.0", Built(fixture, "Debug"));
+    }
+
+    /// <summary>
+    /// net11.0 is the default as long as no list is named, also below a Directory.Build.props with another single framework.
+    /// A project that names net11.0 leaves the list it inherits, as with Microsoft.NET.Sdk, and can be published without a framework on the command line.
+    /// </summary>
+    [TestMethod]
+    [DataRow("", "")]
+    [DataRow("", "<TargetFramework>net10.0</TargetFramework>")]
+    [DataRow("<TargetFramework>net11.0</TargetFramework>", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    [DataRow("<TargetFrameworks></TargetFrameworks>", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    public async Task SdkBuildsAndPublishesNet11Alone(string project, string directory)
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), project);
+        SetDirectoryProperties(fixture, directory);
+
+        var publish = await DotnetAsync("publish", fixture, "-c", "Release");
+
+        Assert.AreEqual(0, publish.ExitCode, publish.StandardOutput);
+        StringAssert.Contains(publish.StandardOutput, "are proven");
+        Assert.AreEqual("net11.0", Built(fixture, "Release"));
+        Assert.AreEqual(Hashing.Sha256File(fixture.AssemblyPath), Hashing.Sha256File(Path.Combine(fixture.Directory, "bin", "Release", "net11.0", "publish", "Delivery.dll")));
+    }
+
+    /// <summary>What every project below the directory gets before its own file is read.</summary>
+    private static void SetDirectoryProperties(Fixture fixture, string properties)
+    {
+        if (properties.Length > 0)
+        {
+            File.WriteAllText(Path.Combine(fixture.Directory, "Directory.Build.props"), $"<Project><PropertyGroup>{properties}</PropertyGroup></Project>");
+        }
+    }
+
+    /// <summary>The frameworks for which the DLL lies in the output directory.</summary>
+    private static string Built(Fixture fixture, string configuration)
+        => string.Join(' ', new[] { "net10.0", "net11.0" }.Where(f => File.Exists(Path.Combine(fixture.Directory, "bin", configuration, f, "Delivery.dll"))));
+
     /// <summary>One rule about numbers and one about an object, for which the child process is called in different ways.</summary>
     private static string TwoSearches(string number, string held) => $$"""
         using Selvage;
@@ -917,12 +1009,13 @@ public sealed class BuildTests
 
     [TestMethod]
     [DataRow("Selvage.Sdk", "")]
+    [DataRow("Selvage.Sdk", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
     [DataRow("Selvage.Build", "<TargetFramework>net11.0</TargetFramework>")]
     [DataRow("Selvage.Build", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
     public async Task DeliveryWithoutABuildNeedsTheProofOfItsBytes(string package, string framework)
     {
         var refuted = Conditional.Replace("RESULT", "1L", StringComparison.Ordinal);
-        var fixture = package == "Selvage.Sdk" ? Create(refuted) : CreateWithPackage(refuted, framework: framework);
+        var fixture = package == "Selvage.Sdk" ? Create(refuted, framework) : CreateWithPackage(refuted, framework: framework);
 
         var broken = await BuildAsync(fixture, "-c", "Release");
         StringAssert.Contains(broken.StandardOutput, "error SEL2001");
@@ -1097,11 +1190,14 @@ public sealed class BuildTests
     }
 
     [TestMethod]
-    [DataRow("<TargetFramework>net11.0</TargetFramework>")]
-    [DataRow("<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
-    public async Task PackageOnBuildIsMadeAfterTheProof(string framework)
+    [DataRow("Selvage.Build", "<TargetFramework>net11.0</TargetFramework>")]
+    [DataRow("Selvage.Build", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    [DataRow("Selvage.Sdk", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    public async Task PackageOnBuildIsMadeAfterTheProof(string package, string framework)
     {
-        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "1L", StringComparison.Ordinal), framework: framework + "<GeneratePackageOnBuild>true</GeneratePackageOnBuild>");
+        var source = Conditional.Replace("RESULT", "1L", StringComparison.Ordinal);
+        framework += "<GeneratePackageOnBuild>true</GeneratePackageOnBuild>";
+        var fixture = package == "Selvage.Sdk" ? Create(source, framework) : CreateWithPackage(source, framework: framework);
         var output = Path.Combine(fixture.Directory, "bin", "Release");
 
         var refuted = await BuildAsync(fixture, "-c", "Release");

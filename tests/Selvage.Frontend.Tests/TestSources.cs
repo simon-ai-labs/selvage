@@ -15,10 +15,11 @@ internal static class TestSources
     /// With <paramref name="valid"/> the source must compile without errors; otherwise it stands for code that is still being typed.
     /// The <paramref name="symbols"/> are the preprocessor symbols of the project.
     /// </summary>
-    public static CSharpCompilation Compile(string source, string path = "Code.cs", bool valid = true, bool contracts = true, string[]? symbols = null, params MetadataReference[] references)
+    public static CSharpCompilation Compile(string source, string path = "Code.cs", bool valid = true, bool contracts = true, string[]? symbols = null,
+        LanguageVersion language = LanguageVersion.Default, params MetadataReference[] references)
     {
         var platform = contracts ? Platform.Value : Platform.Value.Take(Platform.Value.Length - 1);
-        var compilation = CSharpCompilation.Create("Sample", [CSharpSyntaxTree.ParseText(source, CSharpParseOptions.Default.WithPreprocessorSymbols(symbols ?? []), path)], platform.Concat(references),
+        var compilation = CSharpCompilation.Create("Sample", [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(language, preprocessorSymbols: symbols), path)], platform.Concat(references),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         if (valid)
         {

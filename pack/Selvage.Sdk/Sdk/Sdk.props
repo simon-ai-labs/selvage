@@ -14,8 +14,11 @@
   </PropertyGroup>
   <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
   <PropertyGroup>
-    <!-- Only this target framework has evidence; the project may override it. -->
-    <TargetFramework>net11.0</TargetFramework>
+    <!-- Only this target framework has evidence. The project may name another one or several. A list in Directory.Build.props is known
+         here and leaves no default, so a single framework of the project overrides it, as with Microsoft.NET.Sdk. A list in the project
+         itself is known only in Sdk.targets, which takes the default back. -->
+    <_SelvageDefaultFramework Condition="'$(TargetFrameworks)' == ''">net11.0</_SelvageDefaultFramework>
+    <TargetFramework Condition="'$(_SelvageDefaultFramework)' != ''">$(_SelvageDefaultFramework)</TargetFramework>
     <SelvageVerifyOnBuild>true</SelvageVerifyOnBuild>
     <SelvageCommand>dotnet "$(SelvageSdkRoot)tools/selvage.dll"</SelvageCommand>
     <SelvageLock>$(SelvageSdkRoot)tools/toolchain.lock.json</SelvageLock>
