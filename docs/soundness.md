@@ -17,7 +17,7 @@
 6. The Selvage code that generates the proof files, computes hashes, reads Lean's output and compares.
 7. The rules at the methods.
 
-Not trusted: the C# decoder and path check, except for one question about a program (see "The tables of a program" below). The proof file contains the method it read as a readable program, and
+Not trusted: the C# decoder and path check, except for two questions about a program (see "The tables of a program" below). The proof file contains the method it read as a readable program, and
 Lean checks that the bytes decode to exactly this program and that every path of it is valid code. The proof tactics are not trusted
 either; whatever they produce is checked by the kernel. The symbolic execution of programs is not trusted: `conditions_sound`
 in `proofs/Selvage/Program/Conditions.lean` proves that what it leaves to show implies the rule.
@@ -85,6 +85,11 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   as many bytes as the type has. The extractor compares the type of `initobj` with that of the variable, and `ProgramPaths.cs` those of every other use. The type of a delegate is not in the tables that Lean gets either, and `SequenceEqual`
   calls a delegate as well: a call is refused if the program makes a delegate that takes another `Nullable<T>` or struct there, unless `ProgramPaths.cs` can follow the types of all delegates
   ([ADR-20](adr/ADR-20-nullable-values.md), [ADR-23](adr/ADR-23-structs.md)). Up to and including 1.1.0 nothing did, and false rules about code that no C# compiler writes were proven.
+  The tables do not say either what an array, a list or a comparer is one of: for Lean `Row[]` and `Cell[]` are arrays of objects, and `IEnumerable<Row>` is an object. `Enumerable.SequenceEqual<T>` depends on exactly that: for a comparer or a `List` of
+  another class the runtime does not find the interface and throws `EntryPointNotFoundException`, and arrays of another class .NET 11.0.1 hands to the comparer, whose method then runs on objects it was not compiled for. In a program that calls it, `ProgramPaths.cs` follows the exact types of arrays, lists, their interfaces, comparers and delegates through local variables, parameters, results, fields, entries of arrays, the object a delegate is made on and what the initializers of static fields store, and
+  `ProgramTypes.cs` says which converts to which without a cast. Where one is known to be used as another, or one whose type is not known comes to `SequenceEqual`, a comparer or the call of a delegate, the rule ends in `SEL1101` ([ADR-14](adr/ADR-14-lists-comparers-any-order.md)). Both are trusted in that. The published 1.0.1 and 1.1.0 have no such check and prove a false rule about code that no C# compiler writes.
+  For a member of .NET the tables say what it takes and returns, but not that .NET has it. The runtime looks for it by its whole signature and throws a `MissingMethodException` where there is none, so the extractor compares the signature of every described member with the one .NET has ([ADR-14](adr/ADR-14-lists-comparers-any-order.md), decision 9). The published 1.1.0 does not and proves a false rule about such code, which no C# compiler writes.
+  It does not for a member that is known by its types alone, in front of a `throw`: that .NET or the library has it is part of assumption A28.
 - **Structural comparison depends on field discovery.** For [`Spec.SameValues`](structural-comparison.md),
   the binder enumerates stored fields using Roslyn. The contract digest includes each structural type
   and its complete projected layout. Before generating or reusing a proof, the CLI independently
