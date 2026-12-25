@@ -1094,4 +1094,68 @@ public sealed class VerifyTests
         StringAssert.Contains(changed.Out, Codes.ContractMismatch + ": The contract of F");
         StringAssert.Contains(changed.Out, "or the way this version of Selvage reads them. It is at least as strong: Lean proved");
     }
+
+    /// <summary>One rule about the identity, in a class named like its project.</summary>
+    private static string Identity(string name, string result) => $$"""
+        using Selvage;
+
+        public static class {{name}}
+        {
+            [Verify]
+            public static int Id(int x)
+            {
+                Spec.Ensures((int r) => r == x);
+
+                return {{result}};
+            }
+        }
+        """;
+
+    [TestMethod]
+    public async Task RuleNextToALibraryWithItsOwnVerifyAttributeIsChecked()
+    {
+        // The library carries a merged, internal copy of the attribute (issue 137).
+        var library = Fixture.Create("Dep", "namespace Selvage { [System.AttributeUsage(System.AttributeTargets.Method)] internal sealed class VerifyAttribute : System.Attribute { } }");
+        var app = Fixture.Create("App", Identity("App", "x + 1"));
+        File.WriteAllText(app.ProjectPath, File.ReadAllText(app.ProjectPath).Replace("<ItemGroup>", $"<ItemGroup><ProjectReference Include=\"{library.ProjectPath}\" />", StringComparison.Ordinal));
+        var other = Fixture.Create("Ext", Identity("Ext", "x"));
+        var outDir = app.NewOut();
+
+        var run = await app.RunAsync("verify", outDir, "--project", other.ProjectPath, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SEL2001");
+        StringAssert.StartsWith(line, $"{app.SourcePath}(10,9)");
+        StringAssert.Contains(line, "Method Id is refuted. Input (x = ");
+        Assert.DoesNotContain("carries [Verify]", run.Out, "Both projects have a rule.");
+        var results = E2E.ReadResult(outDir).Results;
+        Assert.AreEqual(ResultStatus.Refuted, results.Single(r => r.Subject!.AssemblyName == "App").Status);
+        Assert.AreEqual(ResultStatus.Proven, results.Single(r => r.Subject!.AssemblyName == "Ext").Status);
+    }
+
+    [TestMethod]
+    public async Task ProjectWithoutARuleIsNamedAndDecidesNothing()
+    {
+        var unmarked = Fixture.Create("Unmarked", Sources.Unmarked);
+        var marked = Fixture.Create("Marked", Identity("Marked", "x"));
+        var outDir = marked.NewOut();
+        const string note = "Selvage: no method in Unmarked.csproj carries [Verify].";
+
+        var run = await marked.RunAsync("verify", outDir, "--project", unmarked.ProjectPath);
+        var catalog = await Cli.RunAsync("catalog", "--project", unmarked.ProjectPath, "--project", marked.ProjectPath);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual(1, run.Out.Split('\n').Count(l => l.TrimEnd() == note), run.Out);
+        Assert.DoesNotContain("Marked.csproj carries", run.Out);
+        var result = E2E.ReadResult(outDir);
+        Assert.IsTrue(result.Released);
+        Assert.AreEqual("Id", result.Results.Single().Title);
+        Assert.IsEmpty(result.Problems);
+        Assert.IsFalse(result.Notes.Any(n => n.Contains("Unmarked", StringComparison.Ordinal)), "The note is no part of the decision.");
+
+        // Standard output is the catalog alone, so the note stands on standard error.
+        Assert.AreEqual(0, catalog.ExitCode, catalog.ToString());
+        Assert.HasCount(1, CatalogLoader.Load(catalog.Out).Catalog!.Rules);
+        Assert.AreEqual(note, catalog.Error.Trim());
+    }
 }

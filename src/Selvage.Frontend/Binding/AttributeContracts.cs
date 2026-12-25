@@ -228,7 +228,8 @@ namespace Selvage.Frontend.Binding
             var declared = ImmutableArray.CreateBuilder<DeclaredRule>();
             var segments = new List<Lowering.Segment>();
             var direct = new List<BoundRule>();
-            if (compilation.GetTypeByMetadataName("Selvage.VerifyAttribute") is null)
+            // All types of this name: the singular form answers null as soon as a second assembly has one, whether it is accessible or not.
+            if (!compilation.GetTypesByMetadataName("Selvage.VerifyAttribute").Any(t => t.ContainingAssembly?.Name == Contracts))
             {
                 return new Lowering(compilation, null, segments, declared.ToImmutable(), direct);
             }

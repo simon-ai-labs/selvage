@@ -37,7 +37,10 @@ the contract ([spec/contract-ir-v1.md](../../spec/contract-ir-v1.md)), and the p
 have exactly this type. Rules about state machines are also written in the method, as
 `[Transition]` with `Spec.State` and `Spec.Step`.
 
-**Technique.** The binder lowers the Spec calls into the same call chain that it already
+**Technique.** `[Verify]`, `[Transition]` and `Spec` are recognised by their symbol in the assembly `Selvage.Contracts`, never by name alone.
+A referenced library can have types of the same names, for example a merged, internal copy; they mark no rule and hide none.
+In `1.0.0`, `1.0.1` and `1.1.0` such a library made every rule of the project disappear (issue 137).
+The binder lowers the Spec calls into the same call chain that it already
 understands for the second notation, and maps every diagnostic back to the position in the
 expression. A clause of a rule about values is judged where it is written and then copied as text into
 that chain, where a name can mean something else, so a constant is written there as its value *and* its type:

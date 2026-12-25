@@ -66,6 +66,11 @@ packages from nuget.org. **In no published version yet:** the rule consists of w
 SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1561 of 1561 in `Selvage.Tests`, 977 of 977 in `Selvage.Frontend.Tests`), and the end-to-end tests with such rules. The other end-to-end tests, the acceptance of
 the samples and the coverage were left to the CI.
 
+**All published versions can skip the rules of a whole project without a word ([issue 137](https://github.com/simon-ai-labs/selvage/issues/137), 2026-12-25).** Look for a referenced DLL that contains a type `Selvage.VerifyAttribute` of its own, for example because `Selvage.Contracts` was merged into it. No rule of the
+project was found then. Alone such a project ended in a false `SEL4019`; in a run over several projects, of which another one has rules, the run was released. `1.1.0` was run with the package from nuget.org; the same line is in the source of `1.0.1` and `1.0.0`. **In no published version yet:** the rules
+are found, and a run over several projects names every project without a rule in a line of its own, which decides nothing ([ADR-03](adr/ADR-03-release.md)). The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the
+command-line tool and what it needs, the unit tests (1561 of 1561 in `Selvage.Tests`, 981 of 981 in `Selvage.Frontend.Tests`), and the end-to-end tests with such projects. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 
