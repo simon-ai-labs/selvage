@@ -451,6 +451,17 @@ example : True := by fail_if_success (refine refused ((guardedRule same).Throwin
 example : True := by fail_if_success (refine refused ((guardedRule same).Throwing [(.argumentOutOfRange, bin .le (.param 0 .int32) (i32 0))] guarded) ?_; sel_outcomes 20 []; done)
                      trivial
 
+/-- `static int M(string s, int n) { if (n < 0) throw new ArgumentOutOfRangeException(s, "n"); return n; }`: the text is one of the input, and a literal
+    comes after it. -/
+def guardedText (arguments : Nat) : Image := { numbers [.ref none, .int32] .int32 [0x4A, 0x03, 0x16, 0x2F, 0x0C, 0x02, 0x72, 0x01, 0x00, 0x00, 0x70, 0x73, 0x01, 0x00, 0x00, 0x0A, 0x7A, 0x03, 0x2A] with
+  externals := [(0x0A000001, .exception .argumentOutOfRange arguments)] }
+def guardedTextRule : Contract := ⟨[.ref none, .int32], some .int32, [.value ⟨.arg 1, [], true⟩ .int32], [], .const (.bool true), same⟩
+example : guardedTextRule.Throwing [(.argumentOutOfRange, negative)] (guardedText 2) := by sel_outcomes 20 []
+example : True := by fail_if_success (refine refused (guardedTextRule.Throwing [(.argument, negative)] (guardedText 2)) ?_; sel_outcomes 20 []; done)
+                     trivial
+/-- A constructor that takes more than lies on the stack makes the method invalid, whatever `markThrows` puts there. -/
+example : (load (guardedText 2)).any (·.valid) = true ∧ (load (guardedText 3)).any (·.valid) = false := by decide +kernel
+
 /-! ## Nullable (ADR-20) -/
 
 /-- 40 `HasValue`, 41 `GetValueOrDefault(d)`, 42 `.ctor`, as the extractor describes them, and one method that uses them. -/
@@ -773,13 +784,6 @@ example : start (guarding 0 0 [0x26, 0xFE, 0x1A, 0x00, 0x00, 0x00, 0xDE] 1) [] [
 example : reads (guarding 2 0 [0xFE, 0x1A, 0x00, 0x00, 0x00, 0x00, 0x00]) = false := by decide +kernel
 example : reads (guarding 0 0 [0x26, 0xDC, 0x00, 0x00, 0x00, 0x00, 0xDE] 1) = false := by decide +kernel
 
-/-! A path that cannot be taken can know `n = n + 1` next to the answer of a joined call. Rewriting with it never ends; the path is decided by its contradiction. -/
-
-example (n a b : Int) (_answer : ¬(a = b ∧ 0 ≤ n)) (_never : n = n + 1) : a = 0 := by
-  first
-    | sel_answers
-    | omega
-
 /-! ## Exception filters (ADR-37) -/
 
 /-- `try { x = checked(a + 1); } catch when (<filter>) { x = 9; } return x;`. The filter is code that starts with the exception on the stack. -/
@@ -901,5 +905,22 @@ example : acceptedText (handing row [0x02, 0x2A]) = true := by decide +kernel
 example : acceptedText (handing (.ref none) [0x02, 0x16, 0x9A, 0x2A]) = false := by decide +kernel
 /-- Two methods with one token: the image is not valid, because the first would hide the second. -/
 example : valid { numbers [.int32] .int32 [0x0A, 0x02, 0x2A] with methods := (numbers [.int32] .int32 [0x0A, 0x02, 0x2A]).methods ++ (numbers [.int32] .int32 [0x0A, 0x17, 0x2A]).methods } = false := by decide +kernel
+
+/-! ## What the path has answered -/
+
+-- The answer of a joined call is found in the rule with its sides exchanged and written in another way, whether it is yes or no. Everything else the path knows is left out.
+example (a b x y : Int) (_ : ¬(a % 8 = b % 8 ∧ (a % 8 = 0 ∨ x = y))) : ¬(b % 8 = a % 8 ∧ (b % 8 = 0 ∨ ¬b % 8 = 0 ∧ y = x)) := by sel_answered
+example (a b x y : Int) (_ : a % 8 = b % 8 ∧ (a % 8 = 0 ∨ x = y)) : b % 8 = a % 8 ∧ (b % 8 = 0 ∨ ¬b % 8 = 0 ∧ y = x) := by sel_answered
+-- A part about other values than the answer stays open.
+example (a b c : Int) (_ : a = b ∨ a = c) (_ : b = 0) (_ : c = 0) : a = b ∨ a = 0 := by
+  fail_if_success sel_answered
+  omega
+
+/-! A path that cannot be taken can know `n = n + 1` next to the answer of a joined call. Rewriting with it never ends; the path is decided by its contradiction. -/
+
+example (n a b : Int) (_answer : ¬(a = b ∧ 0 ≤ n)) (_never : n = n + 1) : a = 0 := by
+  first
+    | sel_or_fail simp_all only []
+    | omega
 
 end Selvage.Program.Examples

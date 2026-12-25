@@ -392,6 +392,66 @@ public sealed class VerifyTests
         Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(proven).Results.Single().Status);
     }
 
+    /// <summary>
+    /// 1.1.0 proved this rule about the second DLL too, although the runtime throws: its catch names a class called System.OverflowException in a library with the
+    /// name mscorlib (issue 142). The compiler writes that only with an alias, so the DLL is compiled here from another source than the project.
+    /// </summary>
+    [TestMethod]
+    public async Task CatchOfAClassNamedLikeOneOfDotNetIsUnsupportedAndNeverProven()
+    {
+        static string Source(string alias, string rule, string type) => $$"""
+            {{alias}}
+            namespace Impostor;
+            public static class P
+            {
+                {{rule}}
+                public static int Next(int a)
+                {
+                    {{(rule.Length > 0 ? "Selvage.Spec.Ensures((int r) => r >= 0);" : "")}}
+                    if ((a ^ (a >> 7)) * 16777619 != 445640477) return 0;
+                    try { return checked(a + int.MaxValue); } catch ({{type}}) { return 0; }
+                }
+            }
+            """;
+        var fixture = Fixture.Create("Impostor", Source("", "[Selvage.Verify]", "System.OverflowException"));
+        var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, the catch of the class of .NET: " + proven);
+
+        var core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+        byte[] Compile(string name, string source, params MetadataReference[] references)
+        {
+            using var image = new MemoryStream();
+            var result = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(source)], [core, .. references],
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)).Emit(image);
+            Assert.IsTrue(result.Success, string.Join("\n", result.Diagnostics));
+            return image.ToArray();
+        }
+
+        var library = Compile("mscorlib", "[assembly: System.Reflection.AssemblyVersion(\"99.0.0.0\")] namespace System { public class OverflowException : Exception { } }");
+        const string framework = "[assembly: System.Runtime.Versioning.TargetFramework(\".NETCoreApp,Version=v11.0\")]";
+        var subject = Compile("Impostor", Source("extern alias Other; " + framework, "", "Other::System.OverflowException"), MetadataReference.CreateFromImage(library).WithAliases(["Other"]));
+
+        // The runtime takes the class from the library, so its own exception passes the catch. The search does not find this input.
+        var context = new AssemblyLoadContext("Impostor", isCollectible: true);
+        context.Resolving += (at, name) => name.Name == "mscorlib" ? at.LoadFromStream(new MemoryStream(library)) : null;
+        var next = context.LoadFromStream(new MemoryStream(subject)).GetType("Impostor.P")!.GetMethod("Next")!;
+        Assert.IsInstanceOfType<OverflowException>(Assert.ThrowsExactly<TargetInvocationException>(() => next.Invoke(null, [123456789])).InnerException);
+        context.Unload();
+
+        var directory = E2E.NewDirectory("impostor");
+        await File.WriteAllBytesAsync(Path.Combine(directory, "mscorlib.dll"), library);
+        var dll = Path.Combine(directory, "Impostor.dll");
+        await File.WriteAllBytesAsync(dll, subject);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Impostor=" + dll);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SEL1101");
+        StringAssert.StartsWith(line, fixture.SourcePath + "(6,23)", "The diagnostic points at the method.");
+        StringAssert.Contains(line, "Impostor.P::Next has a catch for System.OverflowException, which is not that of the core library; that is outside the profile.");
+        Assert.AreEqual(ResultStatus.Unsupported, E2E.ReadResult(outDir).Results.Single().Status);
+    }
+
     [TestMethod]
     public async Task MethodTheRuntimeLocksIsUnsupportedWhateverProvesIt()
     {
@@ -491,15 +551,15 @@ public sealed class VerifyTests
     public async Task LanguageVersionSelvageCannotReadStopsTheRun()
     {
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
-        // The compiler ran with a known version; afterwards the project reports one from the future.
-        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>",
-            "<Target Name=\"Future\" AfterTargets=\"CoreBuild\"><PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup></Target></Project>"));
-        var outDir = fixture.NewOut();
+        Assert.AreEqual(0, (await fixture.RunAsync("verify", fixture.NewOut())).ExitCode);
+        // The DLL is there; now the project asks for a version from the future. It is read without being built.
+        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>", "<PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup></Project>"));
 
-        var run = await fixture.RunAsync("verify", outDir);
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Ledger=" + fixture.AssemblyPath);
 
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
-        StringAssert.Contains(run.All, "The project uses C# 99.0, which this version of Selvage cannot read; it supports up to C# 15.0.");
+        StringAssert.Contains(run.All, $"{Codes.CatalogInvalid}: The compiler inputs of '{fixture.ProjectPath}' cannot be read as the compiler reads them: error CS1617");
+        StringAssert.Contains(run.All, "This version of Selvage reads up to C# 15.0.");
     }
 
     [TestMethod]
@@ -957,5 +1017,145 @@ public sealed class VerifyTests
         StringAssert.Contains(foreignLock.Out, "selvage.toolchain-lock/0");
         StringAssert.Contains(nothing.Out, Codes.CatalogInvalid);
         Assert.IsFalse(Directory.Exists(outDir), "Without loadable inputs nothing is written.");
+    }
+
+    /// <summary>A rule whose clause has a condition under a symbol that only the file defines; the return statement is line 16.</summary>
+    private static string Defines(string requires, string body) => $$"""
+        #define STRICT
+        using Selvage;
+
+        public static class Defines
+        {
+            [Verify]
+            public static int F(int x)
+            {
+                {{requires}}
+                Spec.Ensures((int r) => r >= 0
+        #if STRICT
+                    && r == x
+        #endif
+                    && r <= 100);
+
+                {{body}}
+            }
+        }
+        """;
+
+    [TestMethod]
+    public async Task ConditionUnderASymbolOfTheFileIsPartOfTheRule()
+    {
+        // Without "r == x" the constant 7 would satisfy the rule (issue 132).
+        var fixture = Fixture.Create("Defines", Defines("", "return 7;"));
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Refuted, rule.Status);
+        var input = int.Parse(rule.Counterexample!.Args.Single(), System.Globalization.CultureInfo.InvariantCulture);
+        Assert.AreNotEqual(7, input);
+        var line = DiagnosticLine(run, "SEL2001");
+        StringAssert.StartsWith(line, $"{fixture.SourcePath}(16,9)");
+        StringAssert.Contains(line, $"Input (x = {input})");
+    }
+
+    [TestMethod]
+    public async Task RuleWithAConditionUnderASymbolOfTheFileIsProvenWhereItHolds()
+    {
+        var fixture = Fixture.Create("DefinesKept", Defines("Spec.Requires(x >= 0 && x <= 100);", "return x;"));
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir);
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(outDir).Results.Single().Status);
+    }
+
+    [TestMethod]
+    public async Task ApprovalWithoutTheConditionUnderASymbolIsRejectedAndNamesNoWrongReason()
+    {
+        // 1.1.0 did not see the #define of the file: its approval has the clauses of the file and the contract that the file has here without the #define (issue 132).
+        var strict = Defines("Spec.Requires(x >= 0 && x <= 100);", "return x;");
+        var fixture = Fixture.Create("DefinesApproved", strict);
+        async Task<RequiredSet> ApprovedAsync(string source, string name)
+        {
+            fixture.WriteSource(source);
+            var file = Path.Combine(fixture.Directory, name);
+            var approve = await fixture.RunAsync("approve", fixture.NewOut(name), "--required", file);
+            Assert.AreEqual(0, approve.ExitCode, approve.ToString());
+            return EvidenceJson.Read<RequiredSet>(File.ReadAllText(file));
+        }
+
+        var without = await ApprovedAsync(strict.Replace("#define STRICT", "", StringComparison.Ordinal), "without.json");
+        var kept = await ApprovedAsync(strict, "with.json");
+        Assert.AreNotEqual(kept.Rules.Single().ContractSha256, without.Rules.Single().ContractSha256);
+        var old = Path.Combine(fixture.Directory, "selvage.required.json");
+        File.WriteAllText(old, EvidenceJson.Write(without with { Rules = [without.Rules.Single() with { Clauses = kept.Rules.Single().Clauses }] }));
+
+        var changed = await fixture.RunAsync("check", fixture.NewOut("changed"), "--required", old);
+        Assert.AreEqual(ExitCodes.TechnicalError, changed.ExitCode, changed.ToString());
+        StringAssert.Contains(changed.Out, Codes.ContractMismatch + ": The contract of F");
+        StringAssert.Contains(changed.Out, "or the way this version of Selvage reads them. It is at least as strong: Lean proved");
+    }
+
+    /// <summary>One rule about the identity, in a class named like its project.</summary>
+    private static string Identity(string name, string result) => $$"""
+        using Selvage;
+
+        public static class {{name}}
+        {
+            [Verify]
+            public static int Id(int x)
+            {
+                Spec.Ensures((int r) => r == x);
+
+                return {{result}};
+            }
+        }
+        """;
+
+    [TestMethod]
+    public async Task RuleNextToALibraryWithItsOwnVerifyAttributeIsChecked()
+    {
+        // The library carries a merged, internal copy of the attribute (issue 137).
+        var library = Fixture.Create("Dep", "namespace Selvage { [System.AttributeUsage(System.AttributeTargets.Method)] internal sealed class VerifyAttribute : System.Attribute { } }");
+        var app = Fixture.Create("App", Identity("App", "x + 1"));
+        File.WriteAllText(app.ProjectPath, File.ReadAllText(app.ProjectPath).Replace("<ItemGroup>", $"<ItemGroup><ProjectReference Include=\"{library.ProjectPath}\" />", StringComparison.Ordinal));
+        var other = Fixture.Create("Ext", Identity("Ext", "x"));
+        var outDir = app.NewOut();
+
+        var run = await app.RunAsync("verify", outDir, "--project", other.ProjectPath, "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SEL2001");
+        StringAssert.StartsWith(line, $"{app.SourcePath}(10,9)");
+        StringAssert.Contains(line, "Method Id is refuted. Input (x = ");
+        Assert.DoesNotContain("carries [Verify]", run.Out, "Both projects have a rule.");
+        var results = E2E.ReadResult(outDir).Results;
+        Assert.AreEqual(ResultStatus.Refuted, results.Single(r => r.Subject!.AssemblyName == "App").Status);
+        Assert.AreEqual(ResultStatus.Proven, results.Single(r => r.Subject!.AssemblyName == "Ext").Status);
+    }
+
+    [TestMethod]
+    public async Task ProjectWithoutARuleIsNamedAndDecidesNothing()
+    {
+        var unmarked = Fixture.Create("Unmarked", Sources.Unmarked);
+        var marked = Fixture.Create("Marked", Identity("Marked", "x"));
+        var outDir = marked.NewOut();
+        const string note = "Selvage: no method in Unmarked.csproj carries [Verify].";
+
+        var run = await marked.RunAsync("verify", outDir, "--project", unmarked.ProjectPath);
+        var catalog = await Cli.RunAsync("catalog", "--project", unmarked.ProjectPath, "--project", marked.ProjectPath);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        Assert.AreEqual(1, run.Out.Split('\n').Count(l => l.TrimEnd() == note), run.Out);
+        Assert.DoesNotContain("Marked.csproj carries", run.Out);
+        var result = E2E.ReadResult(outDir);
+        Assert.IsTrue(result.Released);
+        Assert.AreEqual("Id", result.Results.Single().Title);
+        Assert.IsEmpty(result.Problems);
+        Assert.IsFalse(result.Notes.Any(n => n.Contains("Unmarked", StringComparison.Ordinal)), "The note is no part of the decision.");
+
+        // Standard output is the catalog alone, so the note stands on standard error.
+        Assert.AreEqual(0, catalog.ExitCode, catalog.ToString());
+        Assert.HasCount(1, CatalogLoader.Load(catalog.Out).Catalog!.Rules);
+        Assert.AreEqual(note, catalog.Error.Trim());
     }
 }

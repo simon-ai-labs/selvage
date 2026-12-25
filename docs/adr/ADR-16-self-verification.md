@@ -24,7 +24,7 @@ the DLLs of its packages into its output directory (`CopyLocalLockFileAssemblies
 
 ## What is proven
 
-124 rules: 37 in the frontend, 10 in the evidence, 56 in the backend, 2 in the reports and 17 in the command-line tool.
+124 rules: 37 in the frontend, 10 in the evidence, 58 in the backend, 2 in the reports and 17 in the command-line tool.
 
 | Class | Decisions |
 |---|---|
@@ -43,15 +43,15 @@ Most of these decisions stood inside longer methods and were moved out to be pro
 
 ## What is not proven
 
-**Not every method can carry a rule.** Counted on 2026-12-25 with the extraction of `1.1.0`: of 972 handwritten methods and getters in the five projects, counted as `SelfVerificationTests` finds them,
-it accepts 146 and refuses 826. A constructor cannot carry a rule. Marking the others would leave the build open for good, because an open proof cannot
+**Not every method can carry a rule.** Counted on 2026-12-25 with the extraction of `1.1.0`: of 1032 handwritten methods and getters in the five projects, counted as `SelfVerificationTests` finds them,
+it accepts 154 and refuses 878. A constructor cannot carry a rule. Marking the others would leave the build open for good, because an open proof cannot
 be let through (AGENTS.md, section 3). The reasons are limits of Selvage: strings that are put together, most type tests and
 static fields, generic methods, interfaces, and calls into other assemblies such as Roslyn.
 
 **What the extraction accepts and still has no rule** stands in `SelfVerificationTests` with the reason. Instance members of a struct and constructors cannot carry one; the static getters of `ProgramKind` get theirs after the next release ([issue 111](https://github.com/simon-ai-labs/selvage/issues/111)), because the published `1.1.0` still refuses them, and its three static methods get theirs together with them. Ten methods join two to four strings, which this checkout describes and `1.1.0` does not
 ([ADR-31](ADR-31-joined-texts.md)). As soon as a later version is referenced, a test fails until all of these have a rule or another reason. Some take lists of any
 objects or structs of .NET. Some only return a field or a constant, so a rule would repeat the body. Some make an array, which the extraction of this checkout accepts since [ADR-29](ADR-29-new-arrays.md) and the published `1.1.0` does not. Two were tried with `1.1.0` and are not proven: `IrField.Equals`, whose proof becomes too large
-for the prover, and `IrTarget.Returns`, whose proof about the exception stays open.
+for the prover in that version (the library of this checkout proves the same shape, [ADR-28](ADR-28-length-and-characters.md), so its rule waits for the next release), and `IrTarget.Returns`, whose proof about the exception stays open.
 
 `SelfVerificationTests` fails when any other method or getter that the extraction accepts has neither a rule nor an entry with a reason there, so a new one
 cannot be forgotten.

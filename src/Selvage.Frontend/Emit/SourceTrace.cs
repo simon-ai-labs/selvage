@@ -678,13 +678,15 @@ namespace Selvage.Frontend.Emit
                     var before = Evaluate(step.Target, environment, depth);
                     var after = Assign(step.Target, Operate(step.Kind == OperationKind.Increment ? BinaryOperatorKind.Add : BinaryOperatorKind.Subtract, before, 1L, step.Type, step.IsChecked), environment, depth);
                     return step.IsPostfix ? before : after;
-                case IPropertyReferenceOperation { Property: { Name: "HasValue" }, Instance: { } asked } when Binding.ContractBinder.OptionalValue(asked.Type) != null:
+                case IPropertyReferenceOperation { Instance: { } asked } has when Binding.ObjectTranslator.IsOptional(has.Property, "HasValue"):
                     return !ReferenceEquals(Evaluate(asked, environment, depth), Null);
-                case IPropertyReferenceOperation { Property: { Name: "Value" }, Instance: { } taken } when Binding.ContractBinder.OptionalValue(taken.Type) != null:
+                case IPropertyReferenceOperation { Instance: { } taken } value when Binding.ObjectTranslator.IsOptional(value.Property, "Value"):
                     return Evaluate(taken, environment, depth) is var there && ReferenceEquals(there, Null) ? throw new Stop() : there;
-                case IInvocationOperation { TargetMethod: { Name: "GetValueOrDefault" }, Instance: { } read } call when Binding.ContractBinder.OptionalValue(read.Type) is { } type:
-                    return Evaluate(read, environment, depth) is var some && !ReferenceEquals(some, Null) ? some
-                        : call.Arguments.Length == 1 ? Evaluate(call.Arguments[0].Value, environment, depth) : Binding.ContractBinder.MapNumber(type) is null ? false : (object)0L;
+                case IInvocationOperation { Instance: { } read } call when Binding.ObjectTranslator.IsOptional(call.TargetMethod, "GetValueOrDefault"):
+                    // The argument is evaluated before the call, also where the value is there.
+                    var (some, otherwise) = (Evaluate(read, environment, depth),
+                        call.Arguments.Length == 1 ? Evaluate(call.Arguments[0].Value, environment, depth) : Binding.ContractBinder.MapNumber(Binding.ContractBinder.OptionalValue(read.Type)) is null ? false : (object)0L);
+                    return ReferenceEquals(some, Null) ? otherwise : some;
                 case IInvocationOperation { TargetMethod: { Name: "Equals", ContainingType.SpecialType: SpecialType.System_String } } same when Binding.ObjectTranslator.IsOrdinal(same):
                     var texts = (same.Instance is { } text ? new[] { text } : new IOperation[0]).Concat(same.Arguments.Select(a => a.Value)).Select(o => Evaluate(o, environment, depth)).ToList();
                     return same.Instance != null && ReferenceEquals(texts[0], Null) ? throw new Stop() : texts[0].Equals(texts[1]);
@@ -707,7 +709,7 @@ namespace Selvage.Frontend.Emit
                 case IConversionOperation { OperatorMethod: null, Conversion.IsReference: true, Type: { } cast, IsTryCast: var quiet } narrowing:
                     var whole = Evaluate(narrowing.Operand, environment, depth);
                     return ReferenceEquals(whole, Null) || IsA(whole, cast) ? whole : quiet ? Null : throw new Stop();
-                case IConversionOperation conversion:
+                case IConversionOperation { OperatorMethod: null } conversion:
                     // Only what keeps the value; a narrowed or foreign value would lead to the wrong return.
                     var converted = Evaluate(conversion.Operand, environment, depth);
                     var target = Binding.ContractBinder.OptionalValue(conversion.Type);
@@ -720,6 +722,9 @@ namespace Selvage.Frontend.Emit
                     return Binding.ContractBinder.MapNumber(target) is { } into
                         ? converted is long number && into.Contains(number) ? converted : throw new Stop()
                         : converted is bool && Binding.ContractBinder.MapType(target) == Ir.IrType.Bool ? converted : throw new Stop();
+                case IUnaryOperation { OperatorMethod: { } }:
+                    // What an operator of the user does is not followed.
+                    throw new Stop();
                 case IUnaryOperation not when not.OperatorKind == UnaryOperatorKind.Not:
                     return !(bool)Evaluate(not.Operand, environment, depth);
                 case IUnaryOperation minus when minus.OperatorKind == UnaryOperatorKind.Minus:
@@ -729,8 +734,8 @@ namespace Selvage.Frontend.Emit
                     return operand == least ? throw Outside(minus.IsChecked) : -operand;
                 case IConditionalOperation choice when choice.WhenFalse != null:
                     return Evaluate((bool)Evaluate(choice.Condition, environment) ? choice.WhenTrue : choice.WhenFalse, environment, depth);
-                case IBinaryOperation { OperatorMethod.ContainingType.TypeKind: TypeKind.Struct } operators when Binding.ContractBinder.IsStruct(operators.OperatorMethod.ContainingType, method.ContainingAssembly):
-                    // Two structs with the same content are two objects here.
+                case IBinaryOperation { OperatorMethod: { } written } operators when SymbolEqualityComparer.Default.Equals(written.ContainingAssembly, method.ContainingAssembly) && !Binding.ObjectTranslator.AsksForNull(operators):
+                    // Nor is what this one does, and whether two objects are the same does not answer it.
                     throw new Stop();
                 case IBinaryOperation binary:
                     if (binary.OperatorKind == BinaryOperatorKind.ConditionalAnd)

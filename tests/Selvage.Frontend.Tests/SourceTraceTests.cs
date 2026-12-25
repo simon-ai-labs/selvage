@@ -248,6 +248,77 @@ public sealed class SourceTraceTests
         Assert.IsNull(Leaves("Fresh", Of("Pole")), "Nothing is known about a new object.");
     }
 
+    [TestMethod]
+    public void PartialPropertyOfAConstructedTypeIsReadAsItsImplementingHalfSays()
+    {
+        const string Source = """
+            public partial class Holder<T>
+            {
+                public partial int Computed { get; set; } = 0;
+                public partial int Computed { get => field + 1; set => field = value; }
+                public partial int Stored { get; set; }
+                public partial int Stored { get; set => field = value; }
+            }
+            public class Tens : Holder<int>
+            {
+                public int AskComputed() { if (Computed == 1) { return 10; } return 11; }
+                public int AskStored() { if (Stored == 1) { return 20; } return 21; }
+            }
+            """;
+        var one = new IrObject(1, "Tens") { Fields = { [new("Holder`1", "<Computed>k__BackingField")] = IrValue.Of(1L), [new("Holder`1", "<Stored>k__BackingField")] = IrValue.Of(1L) } };
+
+        Assert.IsNull(Trace(Source, "Tens", "AskComputed").Leaves([one], true), "The getter returns 2, not the hidden field, and is code of its own.");
+        At(Trace(Source, "Tens", "AskStored").Leaves([one], true), Source, "return 20;");
+    }
+
+    /// <summary>For a class without a value the operator still runs, and its result decides.</summary>
+    [TestMethod]
+    [DataRow("public static implicit operator int?(Money? m) => 7;", "(int?)m", null, DisplayName = "user-defined conversion of null")]
+    [DataRow("public int? Cents;", "(int?)(object?)null", "return 1;", DisplayName = "conversion of the language")]
+    public void NullStaysNullOnlyInAConversionOfTheLanguage(string member, string value, string? expected)
+    {
+        var source = "#nullable enable\npublic sealed class Money { " + member + " }\npublic static class Sums { public static int M(Money? m) { int? v = " + value + "; if (v == null) { return 1; } return 2; } }";
+        var place = Trace(source, "Sums", "M").Leaves([null], true);
+        if (expected is null)
+        {
+            Assert.IsNull(place, "The DLL returns 2; what the operator does is not followed.");
+        }
+        else
+        {
+            At(place, source, expected);
+        }
+    }
+
+    /// <summary>A member of an extension block with the name of the one of <c>Nullable</c> does what its own code says.</summary>
+    [TestMethod]
+    [DataRow("a.GetValueOrDefault(5, 6) == 78", "return 1;")]
+    [DataRow("a.GetValueOrDefault(5L) == 3", "return 2;")]
+    [DataRow("a.GetValueOrDefault(5) == 3", "return 1;")]
+    public void ExtensionMemberIsFollowedAndNotTakenForTheMemberOfNullable(string condition, string expected)
+    {
+        var source = "public static class Ext { extension(int? x) { public int GetValueOrDefault(int a, int b) => 78; public int GetValueOrDefault(long d) => 79; } }\n"
+            + "public static class Sums { public static int M(int? a) { if (" + condition + ") { return 1; } return 2; } }";
+        var three = new IrObject(0, "System.Nullable`1<System.Int32>") { Fields = { [new IrField("System.Nullable`1<System.Int32>", "value")] = IrValue.Of(3) } };
+        Assert.AreEqual(expected, Trace(source, "Sums", "M").Leaves([three], true)?.Text);
+    }
+
+    /// <summary>What an operator of the assembly answers is its own business; the one the compiler writes for a sealed record asks for null.</summary>
+    [TestMethod]
+    [DataRow("sealed record Coin;", "a == null", "return 2;", DisplayName = "record")]
+    [DataRow("sealed record Coin { public bool Equals(Coin? o) => true; public override int GetHashCode() => 0; }", "a == null", null, DisplayName = "record with an Equals of its own")]
+    [DataRow("sealed record Coin { public bool Equals(Coin? o) => true; public override int GetHashCode() => 0; }", "a is null", "return 2;", DisplayName = "is null")]
+    [DataRow("record Coin;", "a == null", null, DisplayName = "record that is not sealed")]
+    [DataRow("sealed record Coin;", "a == new Coin()", null, DisplayName = "two records, by content")]
+    [DataRow("sealed class Coin;", "a == null", "return 2;", DisplayName = "class")]
+    [DataRow("sealed class Coin { public static bool operator ==(Coin? a, Coin? b) => true; public static bool operator !=(Coin? a, Coin? b) => false; }", "a == null", null, DisplayName = "class with an operator of its own")]
+    [DataRow("sealed class Coin { public static bool operator !(Coin? a) => true; }", "!a", null, DisplayName = "operator on one object")]
+    [DataRow("sealed class Coin { public static int operator -(Coin? a) => 1; }", "-a == 1", null, DisplayName = "minus of an object")]
+    public void OperatorOfTheAssemblyIsNotTakenForTheTestOfTheReference(string type, string condition, string? expected)
+    {
+        var source = "#nullable enable\npublic " + type + "\npublic static class Coins { public static int M(Coin? a) { if (" + condition + ") { return 1; } return 2; } }";
+        Assert.AreEqual(expected, Trace(source, "Coins", "M").Leaves([new IrObject(0, "Coin")], true)?.Text);
+    }
+
     private static readonly IrField Count = new("Box", "_count"), Mode = new("Box", "Mode"), Next = new("Box", "<Next>k__BackingField");
 
     private static IrObject Box(int id, long count = 0, long mode = 0, IrObject? next = null)
@@ -883,6 +954,7 @@ public sealed class SourceTraceTests
                 public static int Lifted(int? a) { if (a + 1 == 4) { return 1; } if (a == null) { return 2; } if (a < 0) { return 3; } if (a != 7) { return 4; } return 5; }
                 public static int Pattern(int? a) { switch (a) { case null: return 1; case > 5: return 2; case int x when x == 3: return 3; default: return 4; } }
                 public static int Field(Offer o) { if (o.Limit is int x && x > 2) { o.Limit = null; } if (o.Limit is null) { return 1; } return 2; }
+                public static int Next(int? a) { if (a.GetValueOrDefault(checked((a ?? 0) + 2147483647)) == 2) { return 1; } return 2; }
                 public static int Flag(bool? a) { if (a.GetValueOrDefault()) { return 1; } if (a != null) { return 2; } return 3; }
                 public static int Thrown(int? a) { if (a.Value > 0) { return 1; } return 2; }
                 public static Rank? Named(Rank? a) => a;
@@ -910,6 +982,8 @@ public sealed class SourceTraceTests
         Assert.AreEqual("return 1;", Leaves("Flag", Held("Boolean", true))!.Text);
         Assert.AreEqual("return 2;", Leaves("Flag", Held("Boolean", false))!.Text);
         Assert.AreEqual("return 3;", Leaves("Flag", null)!.Text);
+        Assert.AreEqual("return 2;", Leaves("Next", Held("Int32", 0))!.Text);
+        Assert.IsNull(Leaves("Next", Held("Int32", 2)), "The argument is evaluated before the call, also where the value is there, and this one throws.");
         Assert.IsNull(Leaves("Thrown", null), "Reading a value that is not there reaches no return.");
         Assert.AreEqual("High (1)", Trace(source, "Offers", "Named").DisplayArgument(0, "1"));
         Assert.AreEqual("null", Trace(source, "Offers", "Named").DisplayResult("null"));

@@ -664,6 +664,14 @@ public sealed class ReleaseDecisionTests
             Open(new OpenParts(false, [new OpenClause(place, new OpenPath([Step(14, "a > 0", "is false"), Step(17, "case 2:", "is matched")], 18))]), 0).Reason);
         Assert.AreEqual("Proof open: not shown is that the method returns for every admitted input, without an overflow or another exception on the path where a > 0 is true (line 14).",
             Open(new OpenParts(true, []) { Path = new OpenPath([Step(14, "a > 0", "is true")], null) }, 0).Reason);
+
+        // What the model does not describe is named as a possible reason: the open path need not come to it.
+        const string Throws = "Proof open: not shown is that the method throws exactly the exceptions that Spec.Throws names and returns for every other admitted input.";
+        Assert.AreEqual(Throws + " The model does not describe System.String::Concat, System.Int32::ToString and a caught exception that the code uses: an input for which the code comes to one of them leaves the rule open. None of the 3 inputs tried violates the rule, which proves nothing.",
+            Open(new OpenParts(true, []) { Exceptions = true, Undescribed = ["System.String::Concat", "System.Int32::ToString", "a caught exception that the code uses"] }, 3).Reason);
+        Assert.AreEqual(Throws + " The model does not describe System.String::Concat: an input for which the code comes to it leaves the rule open.",
+            Open(new OpenParts(true, []) { Exceptions = true, Undescribed = ["System.String::Concat"] }, 0).Reason);
+        Assert.AreEqual(Throws, Open(new OpenParts(true, []) { Exceptions = true, Undescribed = [] }, 0).Reason);
     }
 
     [TestMethod]

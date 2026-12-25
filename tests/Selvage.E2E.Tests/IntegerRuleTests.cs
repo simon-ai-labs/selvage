@@ -6,11 +6,11 @@ public sealed class IntegerRuleTests
 {
     private static string Class(string members) => "using Selvage;\nnamespace Numbers;\n[System.Flags] public enum Color : byte { Red = 1, Green = 2, Blue = 4 }\n" + members;
 
-    private static async Task<(CliResult Run, Dictionary<string, RuleResult> Results)> VerifyAsync(string name, string members)
+    private static async Task<(CliResult Run, Dictionary<string, RuleResult> Results)> VerifyAsync(string name, string members, params string[] extra)
     {
         var fixture = Fixture.Create(name, Class(members));
         var outDir = fixture.NewOut();
-        var run = await fixture.RunAsync("verify", outDir);
+        var run = await fixture.RunAsync("verify", outDir, extra);
         var result = E2E.ReadResult(outDir);
         return (run, result.Results.ToDictionary(r => new string(r.Rule.TakeWhile(c => !char.IsDigit(c)).ToArray()), StringComparer.Ordinal));
     }
@@ -119,6 +119,74 @@ public sealed class IntegerRuleTests
         StringAssert.Contains(results["SHARE"].Counterexample!.Actual, "System.DivideByZeroException");
         Assert.IsTrue(int.Parse(results["SIGNED"].Counterexample!.Args[0]) < 0);
         Assert.AreEqual("18446744073709551615", results["TOP"].Counterexample!.Args[0]);
+    }
+
+    [TestMethod]
+    public async Task ClauseWithANarrowSignedConstantIsTheOneOfCSharp()
+    {
+        // uint and a constant of type short or sbyte meet in long: below the constant the difference is negative, it does not wrap around (issue 131).
+        const string members = """
+            public static class M
+            {
+                private const short Step = 1;
+                private const sbyte Three = 3;
+                private const short Fee = 5;
+
+                [Verify] public static uint Down(uint x)
+                {
+                    Spec.Ensures((uint r) => r - Step >= 0);
+
+                    return x; // Down
+                }
+                [Verify] public static uint Tiny(uint x) { Spec.Ensures((uint r) => r - Three >= 0); return x; }
+                [Verify] public static uint Platform(uint x) { Spec.Ensures((uint r) => r - short.MaxValue >= 0); return x; }
+                [Verify] public static uint Net(uint gross) { Spec.Ensures((uint r) => r == gross - Fee); return unchecked(gross - 5u); }
+                [Verify] public static uint Low(uint x) { Spec.Requires(x - Step < 5); Spec.Ensures((uint r) => r >= 1u); return x; }
+            }
+            """;
+        var (run, results) = await VerifyAsync("Narrow", members, "--format", "msbuild");
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        Assert.HasCount(5, results);
+        Assert.IsTrue(results.Values.All(r => r.Status == ResultStatus.Refuted), run.ToString());
+        // The hash behind the name can start with a letter, so only the start of the key is known.
+        uint Input(string name) => uint.Parse(results.Single(r => r.Key.StartsWith(name, StringComparison.Ordinal)).Value.Counterexample!.Args.Single());
+        Assert.AreEqual(0u, Input("DOWN"));
+        Assert.IsLessThan(3u, Input("TINY"));
+        Assert.IsLessThan(32767u, Input("PLATFORM"));
+        Assert.IsLessThan(5u, Input("NET"));
+        Assert.AreEqual(0u, Input("LOW"), "The only input that satisfies the precondition and not the postcondition.");
+        var before = Class(members).Split("return x; // Down")[0].Split('\n');
+        StringAssert.Contains(run.Out, $"Code.cs({before.Length},{before[^1].Length + 1}): error SEL2001: Method Down is refuted. Input (x = 0)");
+    }
+
+    [TestMethod]
+    public Task ClauseWithANarrowSignedConstantIsProvenWhereItHolds()
+        => ProvenAsync("NarrowKept", """
+            public static class M
+            {
+                private const short Step = 1;
+                private const short Fee = 5;
+                [Verify] public static uint Down(uint x) { Spec.Requires(x >= 1); Spec.Ensures((uint r) => r - Step >= 0); return x; }
+                [Verify] public static uint Net(uint gross) { Spec.Requires(gross >= 5); Spec.Ensures((uint r) => r == gross - Fee); return unchecked(gross - 5u); }
+            }
+            """);
+
+    [TestMethod]
+    public async Task ApprovalOfTheOldReadingIsRejectedWithoutBlamingAnotherValue()
+    {
+        // 1.1.0 read "short Step = 1" as the literal 1, so its approval has the contract that a constant of type int has here (issue 131).
+        static string Quotient(string type) => Class($"public static class M {{ private const {type} Step = 1; [Verify] public static uint Whole(uint x) {{ Spec.Ensures((uint r) => r / Step == x); return x; }} }}");
+        var fixture = Fixture.Create("NarrowApproved", Quotient("int"));
+        var required = Path.Combine(fixture.Directory, "selvage.required.json");
+        var approve = await fixture.RunAsync("approve", fixture.NewOut(), "--required", required);
+        Assert.AreEqual(0, approve.ExitCode, approve.ToString());
+
+        fixture.WriteSource(Quotient("short"));
+        var changed = await fixture.RunAsync("check", fixture.NewOut("changed"), "--required", required);
+        Assert.AreEqual(ExitCodes.TechnicalError, changed.ExitCode, changed.ToString());
+        StringAssert.Contains(changed.Out, Codes.ContractMismatch + ": The contract of Whole");
+        StringAssert.Contains(changed.Out, "or the way this version of Selvage reads them. It is equivalent: Lean proved");
+        Assert.DoesNotContain("another value", changed.Out);
     }
 
     [TestMethod]

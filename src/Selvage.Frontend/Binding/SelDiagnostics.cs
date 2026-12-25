@@ -41,7 +41,7 @@ namespace Selvage.Frontend.Binding
             "Rule {0}: {1}");
 
         public static readonly DiagnosticDescriptor OverloadedOperator = D("SEL1010", "Overloaded operator in contract",
-            "Rule {0}: the user-defined operator '{1}' is not allowed");
+            "Rule {0}: the user-defined operator '{1}' is not allowed{2}");
 
         public static readonly DiagnosticDescriptor MisplacedClause = D("SEL1012", "Clause outside the contract block",
             "Rule {0}: Spec.{1} must be a statement of its own at the start of {2}");

@@ -440,9 +440,10 @@ public static class ReleaseEvaluator
     {
         List<string> parts = e.Open is null ? [] : [.. e.Open.Return ? [(e.Open.Exceptions ? "that the method throws exactly the exceptions that Spec.Throws names and returns for every other admitted input" : "that the method returns for every admitted input, without an overflow or another exception") + (e.Open.Loops ? ", and that every loop keeps its Spec.Invariant and lowers its Spec.Decreases" : "") + Along(e.Open.Path)] : Array.Empty<string>(),
             .. e.Open.Clauses.Select(c => $"{c.Place.Text} in {c.Place.File}({c.Place.Line},{c.Place.Column}){Along(c.Path)}")];
+        var beyond = e.Open?.Undescribed is { Count: > 0 } calls ? $" The model does not describe {(calls.Count == 1 ? calls[0] : string.Join(", ", calls.SkipLast(1)) + " and " + calls[^1])}: an input for which the code comes to {(calls.Count == 1 ? "it" : "one of them")} leaves the rule open." : "";
         var tried = e.Observations is { InDomain: > 0 and var count, Counterexample: null }
             ? $" None of the {count.ToString(System.Globalization.CultureInfo.InvariantCulture)} inputs tried violates the rule, which proves nothing." : "";
-        return $"Proof open: not shown is {(parts.Count == 0 ? "that all clauses hold for every admitted input" : string.Join("; ", parts))}.{tried}";
+        return $"Proof open: not shown is {(parts.Count == 0 ? "that all clauses hold for every admitted input" : string.Join("; ", parts))}.{beyond}{tried}";
     }
 
     /// <summary>The path of an open part. It lies in the method the diagnostic is about, so a line is enough.</summary>

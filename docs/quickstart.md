@@ -154,7 +154,7 @@ dotnet build -c Release
 ```
 
 Selvage generates the proof, Lean checks it against the built DLL. Results are under
-`obj/selvage/net11-release/` (`result.json` in schema 4, `report.md`, the evidence per rule).
+`obj/selvage/net11-release/` (`result.json` in schema 6, `report.md`, the evidence per rule).
 Debug builds do not verify. A Release build with the verification switched off fails (`SEL4020`),
 and so does one of a project that builds no `net11.0` (`SEL4021`). `dotnet publish --no-build` and
 `dotnet pack --no-build` deliver only the DLL that the last verification proved (`SEL4024`), also when the published project only references the one with the rules.
@@ -185,7 +185,8 @@ dotnet selvage check --project MyProject.csproj --proofs proofs --out obj/selvag
 - `accept` performs two separate fresh runs over all rules, never with a kept proof, has every proof checked by a second kernel as well ([ADR-11](adr/ADR-11-second-kernel.md)), and writes `acceptance.json`. Its exit code is `0` for a release and `4` for everything else, also for a refuted or open rule; the code of each run is in `acceptance.json`.
 - `check` repeats only the decision over the evidence in `--out` and compares the shipped bytes (`SEL4002`). It builds nothing. If the
   build got properties on the command line, add `--compilation obj/selvage/<Project>.compilation.txt`:
-  the file with the compiler inputs that this build left behind.
+  the file with the compiler inputs that this build left behind. A signed project needs its key file (`AssemblyOriginatorKeyFile`) there as well, although nothing is signed:
+  the key decides which internal members of other assemblies a clause can name. Without it `check` ends with `SEL4019`.
 
 ## First run
 

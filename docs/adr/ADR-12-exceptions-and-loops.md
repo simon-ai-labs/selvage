@@ -1,6 +1,6 @@
 # ADR-12 - Exceptions as a result, and loops with an invariant
 
-**Status:** accepted and implemented (2026-12-23). It extends the program model of [ADR-05](ADR-05-objects-enums-lambdas.md) with the kind of
+**Status:** accepted and implemented (2026-12-23), point 3 extended on 2026-12-25 to arguments that are no literals ([issue 109](https://github.com/simon-ai-labs/selvage/issues/109)). It extends the program model of [ADR-05](ADR-05-objects-enums-lambdas.md) with the kind of
 an exception and adds the meaning of a rule with `Spec.Throws`, so it needs a full acceptance run (AGENTS.md, section 3).
 
 ## Context
@@ -17,8 +17,10 @@ to exclude that input with `Spec.Requires`, and that it is refused, and with whi
    rule: it cannot say two things.
 2. **Twelve exceptions**, those of the namespace `System` that the instructions of the model raise themselves and those that code
    usually throws. Any other type is `SEL1016`. The model gives every exception it raises one of these kinds, or "another one".
-3. **A `new` of such an exception counts only directly before `throw`** and with literals or `null` as arguments. Its constructor belongs to .NET and is not
-   run in the model; that it returns is assumption A19 in [assumptions.md](../assumptions.md).
+3. **A `new` of such an exception counts only directly before `throw`.** Its constructor belongs to .NET and is not run in the model; that it returns, whatever it is given, is assumption A19 in
+   [assumptions.md](../assumptions.md). The model first runs what stands before the `new`, so the arguments can be literals, `null`, parameters, fields and what methods of the assembly return, and an exception on the way to
+   them comes first: `throw new InvalidOperationException(slot.Name)` throws a `NullReferenceException` for a null `slot`. Every argument has to be a reference. An exception can be an argument if it is read from a field, but not if the method makes it or has caught it; see the limits below. Literals at the end of the arguments are skipped together with the `new` (`markThrows` in `Decode.lean`),
+   because the model has no meaning for `ldstr` where nothing describes strings; for a rule with `Spec.Throws` a literal in front of another argument, or a join of strings ([ADR-31](ADR-31-joined-texts.md)), asks the extractor to describe them ([ADR-21](ADR-21-strings-by-content.md)), unless the method would be outside the model then. Until issue 109 all arguments had to be literals, and a rule about `value ?? throw new InvalidOperationException(name)` stayed open.
 4. **Another statement.** A rule with `Spec.Throws` is proven as `contract.Throwing asked Extracted.body` instead of `contract.Obligation Extracted.body`. The
    decision about a release derives from the contract which of the two it demands, so a proof of the weaker one is refused (`SEL4012`). Rules without `Spec.Throws` keep their statement
    and their digest.
@@ -40,7 +42,7 @@ to exclude that input with `Spec.Requires`, and that it is refused, and with whi
 - **Compared with the runtime.** The search runs the DLL, compares the type of the exception and reports a deviation as `SEL2001`. `ExceptionRuleTests` and `LoopRuleTests` prove, refute and leave open with
   the real prover.
 - **Covered:** loops of the marked method that follow each other, whose clauses read numbers, `bool`, enums and fields.
-- **Still outside:** `ArgumentNullException.ThrowIfNull` and the other helpers of .NET, messages put together at run time, exceptions of the assembly, `try`, `catch` and `finally`; `Spec.Throws` in a
+- **Still outside:** `ArgumentNullException.ThrowIfNull` and the other helpers of .NET, messages made by a call of .NET that the model does not describe, as in `new ArgumentException(name.Trim())`; an exception that is made and not thrown at once, which is an inner one as in `throw new InvalidOperationException("w", new FormatException())`, one kept in a variable, and one of the two in `throw c ? new ArgumentException(x) : new FormatException(x)`; a caught exception that the code uses, as in `catch (FormatException e) { throw new InvalidOperationException("w", e); }`, whereas a `catch` that does not use it is covered ([ADR-26](ADR-26-protected-regions.md)); exceptions of the assembly. Only the inputs that come to one of these are open, and `SEL3001` names them all as possible reasons. Also outside: `Spec.Throws` in a
   `[Transition]` or with a comparison of two arrays or lists; a loop inside another one, `foreach`, loops in called methods; a loop before or in which an object is made or a field is written; reading the entries of an array in such a loop;
   a method whose local variables are not all numbers or `bool`.
 - **Less is said about such rules.** They have no hints (`SEL5001`, `SEL5002`) where these would need the invariant or an exception, the SAT solver is not asked for an input, and `SEL4004` does not say whether a changed `Spec.Throws` is weaker.

@@ -851,7 +851,7 @@ namespace Selvage.Frontend.Binding
         {
             if (unary.OperatorMethod != null)
             {
-                _report(Diagnostic.Create(SelDiagnostics.OverloadedOperator, unary.Syntax.GetLocation(), _rule, unary.OperatorMethod.Name));
+                _report(Diagnostic.Create(SelDiagnostics.OverloadedOperator, unary.Syntax.GetLocation(), _rule, unary.OperatorMethod.Name, ""));
                 return null;
             }
 
@@ -894,7 +894,7 @@ namespace Selvage.Frontend.Binding
         {
             if (binary.OperatorMethod != null)
             {
-                _report(Diagnostic.Create(SelDiagnostics.OverloadedOperator, binary.Syntax.GetLocation(), _rule, binary.OperatorMethod.Name));
+                _report(Diagnostic.Create(SelDiagnostics.OverloadedOperator, binary.Syntax.GetLocation(), _rule, binary.OperatorMethod.Name, ""));
                 return null;
             }
 

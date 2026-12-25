@@ -56,12 +56,13 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   References, fields, arrays, lists, calls, `new`, virtual calls and delegates are new. `ProgramModelTests` compiles generated and handwritten
   C# methods in Release and Debug, runs them on the .NET runtime and in the model, and compares the results and the kind of every exception;
   `Program/Examples.lean` holds self-tests and refused programs. The IL tests of ILVerify (513 methods in 40 files of
-  `dotnet/runtime`, imported by `eng/conformance/ilverify.py`) go through the extractor: of the 310 called invalid, 280 are refused, and
+  `dotnet/runtime`, imported by `eng/conformance/ilverify.py`, which adds the version and the key of .NET to their references) go through the extractor: of the 310 called invalid, 280 are refused, and
   `IlVerificationTests` gives a reason for each of the other 30. ILVerify asks for type safety, which is more than the runtime asks. Lean refuses what the C# path check refuses,
   and an accepted method without a loop that the runtime can load ends in the model as on the runtime, or gets stuck. There are no laws for this model as there are for
   the CIL model, and these runs are samples, not a proof.
 - **The tables of a program are not checked by Lean.** Lean decodes the bytes, but what a metadata token names comes from the
   extractor. A mistake there makes proofs wrong; the runs of `ProgramModelTests` and the unit tests of the extractor are the countermeasure.
+  A type of .NET is recognised by the name, the version and the key of the assembly the DLL refers to (A13).
   Two things only the extractor checks, because the tables do not say them: that a method has access to the members it uses, and that `newobj` names
   a constructor of a class that is not abstract.
 - **Structural comparison depends on field discovery.** For [`Spec.SameValues`](structural-comparison.md),
@@ -83,7 +84,7 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   modeled in `Finite.lean`. The correspondence to framework code, including the empty-array shortcut, is trusted.
   Changing the verifier's CoreLib or LINQ binary changes the generated proof file. Deployment still has to preserve these semantics.
 - **Exceptions as a result have a meaning of their own.** What `Spec.Throws` asks for is defined by `outcome`, `EndsAs`, `HoldsT` and `Contract.Throwing` in `Invariants.lean`, and
-  which exception an instruction raises in `Model.lean`; both are trusted ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). The constructors of .NET are not looked at (A19).
+  which exception an instruction raises in `Model.lean`; both are trusted ([ADR-12](adr/ADR-12-exceptions-and-loops.md)). The constructors of .NET are not run, whatever their arguments are (A19).
 - **Clauses at loops are not trusted.** `Spec.Invariant`, `Spec.Decreases`, the offset of the loop and the slots of its variables only choose how the proof is led. The statement does not
   contain them, and the theorem that a loop with them ends and keeps the rule is proven in `Invariants.lean`.
 - **Objects do not keep promises.** A rule about an object holds for every value of its fields, also for those a constructor
@@ -126,6 +127,19 @@ is allowed (the Filing proof and every generated theorem of a rule raise `maxHea
   does not say which SDK built it; its portable PDB does, and where that is present a difference in the compiler, its options or the
   sources is refused (SEL4027). The PDB is data next to the DLL and not signed: it uncovers a mistake, not an attack. The proof is
   about the bytes either way.
+- **The contract is read with the command line of the compiler, and with the files as they are then.** Options come from
+  the command line itself, with response files ([ADR-03](adr/ADR-03-release.md)). The files it names are read after the compilation:
+  a source, reference or response file that changes in between is read in its new state. The same holds for a wildcard or `/recurse`
+  in a response file, which can then match a further file. The PDB uncovers a changed source or symbol for a DLL that is handed over,
+  as in a build (SEL4027), but no changed reference; without a PDB nothing does.
+- **A target of the project can replace the DLL after the compiler.** If a target after `CoreCompile` calls the compiler again with other
+  options and the same output file, or has a tool rewrite the IL there, the contract is still read with the command line of the first
+  call. A clause can then mean something else than in the DLL, for example below an `#if`. A build compares the DLL with its portable PDB (SEL4027),
+  which finds other symbols, arithmetic, language version or source files with code. Not found is a difference that the PDB does not show or the
+  comparison does not cover (assumption A12), anything without a PDB (`DebugType=none`), and
+  anything for a project that `selvage verify --project` builds itself, because only a DLL that is handed over is compared.
+- **The severities of an `.editorconfig` are not read.** An error that only such a file switches off, for example for the
+  use of an experimental class, is reported although the project builds. `NoWarn` in the project is read.
 - **Generated sources are compared by method.** That a method of the DLL is missing in the recorded sources is
   noticed (SEL4019). `[Verify]` is not compiled into the DLL, so only the capture from the compiler run
   tells which of them are marked.

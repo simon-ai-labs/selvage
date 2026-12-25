@@ -26,7 +26,7 @@ public sealed class BuildTests
         """;
 
     /// <summary>A project on the layout of the SDK package, with the command-line tool of this test run.</summary>
-    private static Fixture Create(string source)
+    internal static Fixture Create(string source)
     {
         var sdk = E2E.NewDirectory("sdk");
         E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "Selvage.Sdk", "Sdk"), Path.Combine(sdk, "Sdk"), _ => true);
@@ -58,7 +58,7 @@ public sealed class BuildTests
         return fixture;
     }
 
-    private static Task<ProcessResult> BuildAsync(Fixture fixture, params string[] extra) => DotnetAsync("build", fixture, extra);
+    internal static Task<ProcessResult> BuildAsync(Fixture fixture, params string[] extra) => DotnetAsync("build", fixture, extra);
 
     /// <summary>
     /// Without node reuse: a build of several frameworks starts a worker process of MSBuild that otherwise outlives
@@ -68,17 +68,18 @@ public sealed class BuildTests
         => Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", [command, fixture.ProjectPath, "-nologo", "-v:m", .. extra], fixture.Directory, TimeSpan.FromMinutes(10),
             new Dictionary<string, string?> { ["MSBUILDDISABLENODEREUSE"] = "1" }));
 
-    private static string OutDir(Fixture fixture) => Path.Combine(fixture.Directory, "obj", "selvage");
+    internal static string OutDir(Fixture fixture) => Path.Combine(fixture.Directory, "obj", "selvage");
 
     [TestMethod]
     public async Task ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild()
     {
         var digests = new HashSet<string>();
-        foreach (var (strict, value, line) in new[] { (true, "1L", 0), (true, "0L", 9), (false, "0L", 0), (false, "1L", 11) })
+        // %3B is how two symbols are given on the command line. MSBuild leaves the semicolon in the value, the compiler gets two names.
+        foreach (var (symbols, value, line) in new[] { ("STRICT", "1L", 0), ("A%3BSTRICT", "1L", 0), ("STRICT", "0L", 9), ("", "0L", 0), ("", "1L", 11) })
         {
             var fixture = Create(Conditional.Replace("RESULT", value, StringComparison.Ordinal));
 
-            var build = await BuildAsync(fixture, strict ? ["-c", "Release", "-p:DefineConstants=STRICT"] : ["-c", "Release"]);
+            var build = await BuildAsync(fixture, symbols.Length > 0 ? ["-c", "Release", "-p:DefineConstants=" + symbols] : ["-c", "Release"]);
 
             var result = E2E.ReadResult(OutDir(fixture)).Results.Single();
             Assert.AreEqual(Hashing.Sha256File(fixture.AssemblyPath), result.Subject!.AssemblySha256, "The DLL in the output directory is the one that was checked.");
@@ -99,6 +100,101 @@ public sealed class BuildTests
         }
 
         Assert.HasCount(2, digests);
+    }
+
+    /// <summary>Adds properties at the end of the project file, so that they see what the SDK has set.</summary>
+    internal static void AddProperties(Fixture fixture, string properties, string items = "")
+        => File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath)
+            .Replace("</Project>", $"<PropertyGroup>{properties}</PropertyGroup><ItemGroup>{items}</ItemGroup></Project>", StringComparison.Ordinal));
+
+    /// <summary>The symbols that the compiler wrote into the PDB are the measure, for the inputs a build hands over and for those the tool asks MSBuild for.</summary>
+    [TestMethod]
+    [DataRow("X_A;X_B", "X_A X_B")]
+    [DataRow("X_A%3BX_B", "X_A X_B")]
+    [DataRow("X_A,X_B", "X_A X_B")]
+    [DataRow("X_A X_B", "X_A X_B")]
+    [DataRow("X_A;X_B;X_C=1", "X_A X_B")]
+    [DataRow("X_A;\n      X_B\n    ", "X_A")]
+    [DataRow("X_A;X_B&#9;", "X_A")]
+    [DataRow("X_A;*.cs;'X_B'", "X_A")]
+    [DataRow("@(Symbol)", "X_A X_B")]
+    [DataRow("@(Symbol)", "X_A X_B", true)]
+    [DataRow("@(Symbol->'%(Identity)_1');@(Nothing)", "X_A_1 X_B_1", true)]
+    [DataRow("X_A;@(Text)", "X_A", true)]
+    [DataRow(";X_A;, X_B ", "X_A X_B")]
+    [DataRow("1X_A;X_B", "X_B")]
+    [DataRow("\"X_A\";X_B", "X_B")]
+    [DataRow("", "")]
+    public async Task SymbolsAreReadAsTheCompilerGotThem(string value, string expected, bool untouched = false)
+    {
+        var fixture = Create("public static class Empty { }\n");
+        // The SDK assigns the value again in a target and thereby resolves item lists, unless the project turns its own symbols off.
+        AddProperties(fixture, $"<DisableImplicitFrameworkDefines>{untouched}</DisableImplicitFrameworkDefines><DefineConstants>$(DefineConstants);{value}</DefineConstants>",
+            """<Symbol Include="X_A;X_B" /><Text Include="%40(Symbol)" />""");
+
+        var build = await BuildAsync(fixture, "-c", "Release", "-t:CoreBuild;_SelvageCaptureCompilation");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        var (captured, problem) = CompilationInputs.Read(Path.Combine(OutDir(fixture), "Delivery.compilation.txt"));
+        Assert.IsNotNull(captured, problem);
+        Assert.IsTrue(File.Exists(Path.ChangeExtension(fixture.AssemblyPath, ".pdb")), "Without a PDB the comparison says nothing.");
+
+        foreach (var inputs in new[] { captured, null })
+        {
+            var bound = await Cli.InToolEnvironmentAsync(() => ContractProject.BindAsync(fixture.ProjectPath, "Release", null, inputs, ProjectAccess.Build));
+
+            Assert.IsEmpty(bound.Errors, string.Join("\n", bound.Errors));
+            Assert.IsNull(Selvage.Cli.Identity.PdbOrigin.Difference(fixture.AssemblyPath, bound.Compilation!, null));
+            var read = bound.Compilation!.SyntaxTrees.First().Options.PreprocessorSymbolNames.Where(n => n.StartsWith("X_", StringComparison.Ordinal)).Order(StringComparer.Ordinal);
+            Assert.AreEqual(expected, string.Join(' ', read));
+        }
+    }
+
+    /// <summary>
+    /// The compiler does not define a name with a line break at it, and it defines the names of an item list. The clause below <c>#if</c>
+    /// belongs to the rule of this DLL accordingly. Without a PDB nothing but the reading of the symbols tells it.
+    /// </summary>
+    [TestMethod]
+    [DataRow("$(DefineConstants);\n      DRAFT\n    ", "!DRAFT", true, DisplayName = "a line of its own")]
+    [DataRow("$(DefineConstants);DRAFT", "!DRAFT", false, DisplayName = "one line")]
+    [DataRow("$(DefineConstants);@(Symbol)", "DRAFT", true, DisplayName = "an item list")]
+    [DataRow("$(DefineConstants);@(Symbol)", "!DRAFT", false, DisplayName = "an item list, negated")]
+    public async Task ClauseTheCompilerSawIsPartOfTheRule(string symbols, string condition, bool seen)
+    {
+        var fixture = Create("""
+            using Selvage;
+
+            public static class Discount
+            {
+                [Verify]
+                public static int Percent(int years)
+                {
+                    Spec.Ensures((int r) => r >= 0);
+            #if CONDITION
+                    Spec.Ensures((int r) => r <= 20);
+            #endif
+                    return years > 10 ? 50 : 5;
+                }
+            }
+            """.Replace("CONDITION", condition, StringComparison.Ordinal));
+        AddProperties(fixture, $"<DebugType>none</DebugType><DisableImplicitFrameworkDefines>true</DisableImplicitFrameworkDefines><DefineConstants>{symbols}</DefineConstants>",
+            """<Symbol Include="DRAFT" />""");
+        var outDir = fixture.NewOut();
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+        var run = await fixture.RunAsync("verify", outDir);
+
+        foreach (var (exitCode, output, results) in new[] { (build.ExitCode, build.StandardOutput, OutDir(fixture)), (run.ExitCode, run.ToString(), outDir) })
+        {
+            var result = E2E.ReadResult(results).Results.Single();
+            Assert.AreEqual(seen ? ResultStatus.Refuted : ResultStatus.Proven, result.Status, result.Reason);
+            Assert.AreEqual(!seen, exitCode == 0, output);
+            Assert.AreEqual(seen, output.Contains(Codes.Refuted, StringComparison.Ordinal), output);
+        }
+
+        if (seen)
+        {
+            StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}(10,", "The violated clause is the one that was not read before.");
+        }
     }
 
     /// <summary>
@@ -218,7 +314,7 @@ public sealed class BuildTests
         return fixture;
     }
 
-    private static void SetGenerator(Fixture fixture, string returns)
+    internal static void SetGenerator(Fixture fixture, string returns)
     {
         var project = File.ReadAllText(fixture.ProjectPath);
         var start = project.IndexOf("<ItemGroup Label=\"generator\">", StringComparison.Ordinal);
@@ -362,6 +458,45 @@ public sealed class BuildTests
         Assert.AreEqual(0, plain.ExitCode, plain.StandardOutput);
         Assert.AreEqual(0, strict.ExitCode, strict.StandardOutput);
         Assert.AreNotEqual(wrapping, File.ReadAllText(ir));
+    }
+
+    /// <summary>
+    /// MSBuild knows more words for true than one, and the compiler gets the same switch for each. The sum in the clause then has no value
+    /// for the greatest number; read as wrapping arithmetic, the rule would hold.
+    /// </summary>
+    [TestMethod]
+    [DataRow("on", true)]
+    [DataRow("off", false)]
+    [DataRow("@(Flag)", true)]
+    [DataRow("@(Nothing)", false)]
+    public async Task CheckedArithmeticIsReadAsMSBuildReadsIt(string value, bool isChecked)
+    {
+        var fixture = Create("""
+            using Selvage;
+
+            public static class Delivery
+            {
+                [Verify]
+                public static int Next(int a)
+                {
+                    Spec.Ensures((int r) => r == a + 1);
+                    return unchecked(a + 1);
+                }
+            }
+            """);
+        AddProperties(fixture, $"<DebugType>none</DebugType><CheckForOverflowUnderflow>{value}</CheckForOverflowUnderflow>", """<Flag Include="true" />""");
+        var outDir = fixture.NewOut();
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(!isChecked, build.ExitCode == 0, build.StandardOutput);
+        Assert.AreEqual(isChecked ? ExitCodes.Refuted : 0, run.ExitCode, run.ToString());
+        foreach (var results in new[] { OutDir(fixture), outDir })
+        {
+            var result = E2E.ReadResult(results).Results.Single();
+            Assert.AreEqual(isChecked ? ResultStatus.Refuted : ResultStatus.Proven, result.Status, result.Reason);
+        }
     }
 
     [TestMethod]

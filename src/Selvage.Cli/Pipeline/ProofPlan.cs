@@ -55,7 +55,7 @@ internal sealed record ProofPlan(string? Hull, string Strategy, string? Unsuppor
             // What is joined is read by the number and the length of its parts.
             .Concat(bound.Observed.Any(o => o.Text is not null) ? [IrText.Field, IrText.Length] : Array.Empty<IrField>()).Distinct().ToDictionary(f => f, f => new FieldName(f.DeclaringType, f.Name));
         var program = ProgramExtractor.Extract(image, methodToken, named.Values,
-            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares || source.Loops.Count > 0, bound.Observed.Any(o => o.AnyOrder), IrText.Number);
+            enums.Where(e => e.Value.File is not null).ToDictionary(e => e.Key, e => ProgramKind.Integer(e.Value.Underlying)!.Value, StringComparer.Ordinal), compares || source.Loops.Count > 0, bound.Observed.Any(o => o.AnyOrder), IrText.Number, bound.Throws.Count > 0);
         if (program.Image is not { } read)
         {
             return new ProofPlan(null, "", program.Unsupported, null);

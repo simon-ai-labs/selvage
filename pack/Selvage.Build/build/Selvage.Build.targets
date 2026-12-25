@@ -46,28 +46,12 @@
   </Target>
 
   <!--
-    What the compiler of this build received: sources including generated and conditional ones, references,
-    symbols, language version and checked arithmetic. A second evaluation of the project would not know
-    properties from the command line and could bind another contract than the one compiled.
+    What the compiler of this build received: its command line and the files of its source generators
+    (Selvage.Capture.targets). A second evaluation of the project would not know properties from the
+    command line of the build and could bind another contract than the one compiled.
   -->
-  <Target Name="_SelvageCaptureCompilation" DependsOnTargets="_SelvageArguments;_SelvageCollectGenerated">
-    <ItemGroup>
-      <_SelvageDefine Remove="@(_SelvageDefine)" />
-      <_SelvageDefine Include="$(DefineConstants)" />
-      <_SelvageCaptured Remove="@(_SelvageCaptured)" />
-      <_SelvageCaptured Include="project=$(MSBuildProjectFullPath)" />
-      <_SelvageCaptured Include="assemblyName=$(AssemblyName)" />
-      <_SelvageCaptured Include="targetPath=$(TargetPath)" />
-      <_SelvageCaptured Include="langVersion=$(LangVersion)" />
-      <_SelvageCaptured Include="checked=$(CheckForOverflowUnderflow)" />
-      <_SelvageCaptured Include="sdk=$(NETCoreSdkVersion)" />
-      <_SelvageCaptured Include="interceptors=$([MSBuild]::Escape('$(InterceptorsNamespaces);$(InterceptorsPreviewNamespaces)'))" />
-      <_SelvageCaptured Include="@(_SelvageDefine->'define=%(Identity)')" />
-      <_SelvageCaptured Include="@(Compile->'compile=%(FullPath)')" />
-      <_SelvageCaptured Include="@(_SelvageGenerated->'compile=%(FullPath)')" />
-      <_SelvageCaptured Include="@(ReferencePath->'reference=%(FullPath)')" />
-    </ItemGroup>
-    <WriteLinesToFile File="$(_SelvageCompilation)" Lines="@(_SelvageCaptured)" Overwrite="true" Encoding="UTF-8" />
+  <Target Name="_SelvageCaptureCompilation" DependsOnTargets="_SelvageArguments;_SelvageCollectInputs">
+    <WriteLinesToFile File="$(_SelvageCompilation)" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" />
   </Target>
 
   <!-- Where the verifier leaves its receipt. The checks of a delivery need this and no other argument. -->

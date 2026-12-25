@@ -37,9 +37,20 @@ the contract ([spec/contract-ir-v1.md](../../spec/contract-ir-v1.md)), and the p
 have exactly this type. Rules about state machines are also written in the method, as
 `[Transition]` with `Spec.State` and `Spec.Step`.
 
-**Technique.** The binder lowers the Spec calls into the same call chain that it already
+**Technique.** `[Verify]`, `[Transition]` and `Spec` are recognised by their symbol in the assembly `Selvage.Contracts`, never by name alone.
+A referenced library can have types of the same names, for example a merged, internal copy; they mark no rule and hide none.
+In `1.0.0`, `1.0.1` and `1.1.0` such a library made every rule of the project disappear (issue 137).
+The binder lowers the Spec calls into the same call chain that it already
 understands for the second notation, and maps every diagnostic back to the position in the
-expression. The build explicitly passes the verification the DLL that it produced itself.
+expression. A clause of a rule about values is judged where it is written and then copied as text into
+that chain, where a name can mean something else, so a constant is written there as its value *and* its type:
+C# computes `uint - short` in `long` and `uint - 1` in `uint`. In `1.0.1` and `1.1.0` a constant of type `short`
+or `sbyte` lost its type there, and a false rule about a `uint` could be proven (issue 131). Only the tokens that
+the compiler has chosen are copied, not the directives between them: a `#define` or `#undef` holds only in the file it stands in,
+so an `#if` in the copy could choose others. In `1.0.0`, `1.0.1` and `1.1.0` the copy kept the `#if`, a condition could disappear
+from a clause or come into it, and a false rule could be proven (issue 132). A rule about objects
+or with `Spec.Throws` is bound where it is written and is not copied. The build explicitly passes the
+verification the DLL that it produced itself.
 
 **Cross-checks.** `samples/Invoice/Acceptance/run.sh` (every broken variant aborts the build with a
 counterexample), `tests/Selvage.Tests/EvaluatorTests.cs`

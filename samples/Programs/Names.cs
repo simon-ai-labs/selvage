@@ -52,7 +52,7 @@ public sealed class Names
 #endif
     }
 
-    // 53 · Five parts: C# puts them into an array and joins that.
+    // 56 · Five parts: C# puts them into an array and joins that.
     [Verify]
     public static string Label(string? code, string? zone, string? name)
     {

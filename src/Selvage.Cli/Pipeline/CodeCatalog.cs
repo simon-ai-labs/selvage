@@ -13,6 +13,9 @@ public sealed record CodeCatalogResult(
 
     /// <summary>DLLs handed over whose PDB names other sources or options than those read, each with its code. They refuse the release, but not the run.</summary>
     public IReadOnlyList<string> ForeignAssemblies { get; init; } = [];
+
+    /// <summary>The given projects that contribute no rule to a required set, one sentence each. That can be meant, so it is said and decides nothing.</summary>
+    public IReadOnlyList<string> Notes { get; init; } = [];
 }
 
 /// <summary>
@@ -51,8 +54,14 @@ public static class CodeCatalog
         var sources = new Dictionary<string, CodeRule>(StringComparer.Ordinal);
         var sdks = new Dictionary<string, string>(StringComparer.Ordinal);
         var foreign = new List<string>();
+        var notes = new List<string>();
         var entries = new List<CatalogRule>();
         var captured = Captured(projects, "--project", access, errors);
+        if (errors.Count > 0)
+        {
+            return new CodeCatalogResult(null, empty, assemblies, sources, errors);
+        }
+
         foreach (var project in projects)
         {
             var bound = await ContractProject.BindAsync(project, facts.Configuration, facts.TargetFramework,
@@ -77,6 +86,11 @@ public static class CodeCatalog
                 }
 
                 foreign.AddRange(OfAnotherSource(name, compilation, bound.SdkVersion, access));
+            }
+
+            if (bound.CodeRules.Count == 0)
+            {
+                notes.Add($"no method in {Path.GetFileName(project)} carries [Verify].");
             }
 
             foreach (var (id, rule) in bound.Rules)
@@ -130,7 +144,7 @@ public static class CodeCatalog
         // The same check as for a catalog from a file.
         var loaded = CatalogLoader.Load(EvidenceJson.Write(catalog));
         errors.AddRange(loaded.Errors.Select(e => $"{Codes.CatalogInvalid}: {e}"));
-        return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors) { Sdks = sdks, ForeignAssemblies = foreign };
+        return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors) { Sdks = sdks, ForeignAssemblies = foreign, Notes = notes };
     }
 
     /// <summary>
@@ -192,7 +206,7 @@ public static class CodeCatalog
     private static string? Undeclared(string assembly, Microsoft.CodeAnalysis.Compilation compilation, string? targetPath, ProjectAccess access, CancellationToken ct)
         => (access.Supplied.GetValueOrDefault(assembly) ?? targetPath) is { } dll ? ContractProject.UndeclaredMethod(compilation, dll, ct) : null;
 
-    /// <summary>Compares sources and compiler options with those the PDB of a DLL handed over for the assembly records. The DLL a project builds itself is compiled from what was read.</summary>
+    /// <summary>Compares sources and compiler options with those the PDB of a DLL handed over for the assembly records. The DLL a project builds itself counts as the output of the command line that was read; a target can break that (docs/soundness.md).</summary>
     private static IReadOnlyList<string> OfAnotherSource(string assembly, Microsoft.CodeAnalysis.Compilation compilation, string? sdkVersion, ProjectAccess access)
         => access.Supplied.TryGetValue(assembly, out var dll) && File.Exists(dll) && PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(sdkVersion)) is { } difference
             ? [$"{Codes.SourceMismatch}: The DLL '{dll}' does not come from the project as it was read: {difference}."] : [];

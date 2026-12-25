@@ -293,6 +293,28 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
 
     /// <summary>The texts the rule names, in the same way. Lean gets both and checks that different ones have different numbers (ADR-31).</summary>
     public IReadOnlyDictionary<long, string> RuleTexts { get; init; } = new Dictionary<long, string>();
+    /// <summary>
+    /// What the program does before a throw and the model has no meaning for: calls of .NET that are known by their types alone, exceptions that are not thrown
+    /// at once, and the use of a caught exception (ADR-12). It is about the whole program, so an open path need not come to any of it.
+    /// </summary>
+    public IReadOnlyList<string> Undescribed => [.. Externals.Where(e => e.Kind == ExternalKind.Opaque).Select(e => e.Name).Concat(Methods.SelectMany(m => Exceptions(m.Code))).Distinct()];
+
+    private IEnumerable<string> Exceptions(ProgramCode code)
+    {
+        foreach (var (made, next) in code.Instructions.Zip(code.Instructions.Skip(1)))
+        {
+            if (made.Op == ProgramOp.Newobj && next.Op != ProgramOp.Throw && Externals.FirstOrDefault(e => e.Token == made.Operand) is { Exception: not null } exception)
+            {
+                yield return $"a new {exception.Name.Split("::")[0]} that is not thrown at once";
+            }
+        }
+
+        // C# drops the exception first where a catch does not use it.
+        if (code.Regions.Any(r => r.Catches is not null && code.Instructions.Any(i => i.Offset == r.Handler && i is not { Op: ProgramOp.Core, Core: CilOp.Pop })))
+        {
+            yield return "a caught exception that the code uses";
+        }
+    }
 
     /// <summary>The types a <c>catch</c> or a type test in an exception filter names, and the exceptions of the model that are of each (ADR-26, ADR-37).</summary>
     public IReadOnlyDictionary<int, IReadOnlyList<string>> Caught { get; init; } = new Dictionary<int, IReadOnlyList<string>>();

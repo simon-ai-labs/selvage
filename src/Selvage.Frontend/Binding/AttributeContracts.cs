@@ -228,7 +228,8 @@ namespace Selvage.Frontend.Binding
             var declared = ImmutableArray.CreateBuilder<DeclaredRule>();
             var segments = new List<Lowering.Segment>();
             var direct = new List<BoundRule>();
-            if (compilation.GetTypeByMetadataName("Selvage.VerifyAttribute") is null)
+            // All types of this name: the singular form answers null as soon as a second assembly has one, whether it is accessible or not.
+            if (!compilation.GetTypesByMetadataName("Selvage.VerifyAttribute").Any(t => t.ContainingAssembly?.Name == Contracts))
             {
                 return new Lowering(compilation, null, segments, declared.ToImmutable(), direct);
             }
@@ -732,7 +733,8 @@ namespace Selvage.Frontend.Binding
         /// The expression as text for transfer into the contract. The contract is bound outside the class,
         /// where a name can be missing or mean something else. Therefore no name but that of a parameter is
         /// taken over: constants are replaced by their value, types by their full name and
-        /// optionally a lambda parameter by a parameter of the method. An enum constant keeps its type.
+        /// optionally a lambda parameter by a parameter of the method. A constant keeps its type.
+        /// The tokens are those the compiler has chosen; no <c>#if</c> between them is decided again.
         /// <c>null</c> if a name cannot be replaced; it is handed to <paramref name="refuse"/>.
         /// </summary>
         private static (string Text, bool Changed)? Inline(Compilation compilation, SemanticModel model, ExpressionSyntax expression, string? from, string to, System.Action<SyntaxNode> refuse)
@@ -782,15 +784,24 @@ namespace Selvage.Frontend.Binding
 
             if (replacements.Count == 0)
             {
-                return (expression.ToString(), false);
+                return (WithoutDirectives(expression).ToString(), false);
             }
 
             // Outer matches first; a replaced node contains no further matches.
             var outer = replacements.Keys.Where(n => !n.Ancestors().Any(replacements.ContainsKey)).ToList();
-            return (expression.ReplaceNodes(outer, (node, _) =>
+            return (WithoutDirectives(expression.ReplaceNodes(outer, (node, _) =>
                 (SyntaxFacts.IsInTypeOnlyContext((ExpressionSyntax)node) ? SyntaxFactory.ParseTypeName(replacements[node]) : SyntaxFactory.ParseExpression(replacements[node]))
-                    .WithTriviaFrom(node)).ToString(), true);
+                    .WithTriviaFrom(node))).ToString(), true);
         }
+
+        /// <summary>
+        /// The expression with spaces in place of the directives and of the text that they switch off. A <c>#define</c> holds only in the file
+        /// it stands in, so the generated file could choose other tokens than the compiler did. Every token keeps its position.
+        /// A <c>#pragma</c> chooses no tokens and stays: the warnings it switches off can be errors in the project.
+        /// </summary>
+        private static ExpressionSyntax WithoutDirectives(ExpressionSyntax expression)
+            => expression.ReplaceTrivia(expression.DescendantTrivia().Where(t => t.IsKind(SyntaxKind.DisabledTextTrivia) || t.IsDirective && !t.IsKind(SyntaxKind.PragmaWarningDirectiveTrivia)),
+                (trivia, _) => SyntaxFactory.Whitespace(new string(' ', trivia.FullSpan.Length)));
 
         /// <summary>The value of a constant expression as a literal of its type, or of the type its position gives it; <c>null</c> if there is none.</summary>
         private static string? Literal(Compilation compilation, SemanticModel model, ExpressionSyntax expression)
@@ -809,7 +820,8 @@ namespace Selvage.Frontend.Binding
 
             // A character is the number behind it wherever a number is expected.
             var digits = System.Convert.ToString(value is char letter ? (int)letter : value, CultureInfo.InvariantCulture)!;
-            if (type.TypeKind == TypeKind.Enum)
+            // No literal has one of these types, and the type decides which operator is meant: uint - short is computed in long, uint - 1 in uint.
+            if (type.TypeKind == TypeKind.Enum || kind == IrType.Int32 && type.SpecialType != SpecialType.System_Int32)
             {
                 return Visible(compilation, type) ? "((" + type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")(" + digits + "))" : null;
             }
