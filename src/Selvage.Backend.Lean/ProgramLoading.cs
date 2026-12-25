@@ -1,46 +1,67 @@
 namespace Selvage.Backend.Lean;
 
 /// <summary>
-/// Whether the runtime can load the types an initializer needs (ADR-30). C# compiles types that no runtime loads, for example with overlapping fields or of a gigabyte;
-/// the first use of such a type throws, and in an initializer that spoils every static field next to it.
+/// Whether the runtime can load the types an initializer or a method needs (ADR-30). C# compiles types that no runtime loads, for example with overlapping fields or of a gigabyte;
+/// the first use of such a type throws, wherever it stands. In an initializer that spoils every static field next to it.
 /// </summary>
 public static partial class ProgramExtractor
 {
     /// <summary>A type in a signature, with what it is made of.</summary>
     /// <param name="Own">The type of the assembly it names, if it does.</param>
     /// <param name="Size">For a value of another assembly without type arguments: at least the bytes it takes.</param>
-    /// <param name="IsOpen">Whether it is or names a generic type of the assembly, or something else that is not looked into.</param>
-    private sealed record Mention(bool IsValue, TypeDefinitionHandle Own, bool IsOpen, ImmutableArray<Mention> Parts, int Size = 64)
+    /// <param name="Obstacle">What it is or names, if that is not looked into, for example a generic type of the assembly.</param>
+    private sealed record Mention(bool IsValue, TypeDefinitionHandle Own, string? Obstacle, ImmutableArray<Mention> Parts, int Size = 64)
     {
         /// <summary>How many type arguments and arrays stand in each other.</summary>
         public int Depth { get; } = Parts.IsEmpty ? 0 : Parts.Max(p => p.Depth) + 1;
+
+        /// <summary>Whether it is a type parameter of a generic type.</summary>
+        public bool IsVariable { get; init; }
+
+        /// <summary>Whether a type parameter stands in it, or is it.</summary>
+        public bool HasVariable => IsVariable || Parts.Any(p => p.HasVariable);
+
+        public bool HasSeveralDimensions => Obstacle == MentionProvider.Several || Parts.Any(p => p.HasSeveralDimensions);
+
+        /// <summary>
+        /// Whether a generic type of the assembly in it stands with type arguments that are put together from type parameters, as <c>A&lt;A&lt;T&gt;&gt;</c> or <c>A&lt;List&lt;T&gt;&gt;</c>.
+        /// In the definition of a generic type that can need ever new instances; the runtime loads no such type.
+        /// </summary>
+        public bool Grows => (!Own.IsNil && Parts.Any(p => !p.IsVariable && p.HasVariable)) || Parts.Any(p => p.Grows);
     }
 
     /// <param name="bytes">The bytes a type of another assembly takes at most; 0 if the runtime is not known to load it.</param>
     private sealed class MentionProvider(Func<TypeReferenceHandle, int> bytes) : ISignatureTypeProvider<Mention, object?>
     {
-        private static Mention Plain(bool isValue, bool isOpen = false, params ImmutableArray<Mention> parts) => new(isValue, default, isOpen, parts);
+        public const string Library = "a type of a library outside of .NET";
+        public const string Generic = "a generic type of the assembly";
+        public const string Several = "an array with several dimensions";
+
+        private static Mention Plain(bool isValue, string? obstacle = null, params ImmutableArray<Mention> parts) => new(isValue, default, obstacle, parts);
 
         // A number is as small as a reference, and it needs no other type.
         public Mention GetPrimitiveType(PrimitiveTypeCode typeCode) => Plain(typeCode == PrimitiveTypeCode.TypedReference);
-        public Mention GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => new(rawTypeKind == (byte)SignatureTypeKind.ValueType, handle, false, []);
+        public Mention GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => new(rawTypeKind == (byte)SignatureTypeKind.ValueType, handle, null, []);
         public Mention GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
-            => new(rawTypeKind == (byte)SignatureTypeKind.ValueType, default, bytes(handle) == 0, [], bytes(handle));
+            => new(rawTypeKind == (byte)SignatureTypeKind.ValueType, default, bytes(handle) == 0 ? Library : null, [], bytes(handle));
         public Mention GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind) => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
 
-        /// <summary>Instances of a generic type of the assembly can need ever new ones of each other; such a type does not load.</summary>
-        public Mention GetGenericInstantiation(Mention genericType, ImmutableArray<Mention> typeArguments) => Plain(genericType.IsValue, genericType.IsOpen || !genericType.Own.IsNil, typeArguments);
+        public Mention GetGenericInstantiation(Mention genericType, ImmutableArray<Mention> typeArguments)
+            => new(genericType.IsValue, genericType.Own, genericType.Own.IsNil ? genericType.Obstacle : Generic, typeArguments);
         public Mention GetSZArrayType(Mention elementType) => Plain(false, parts: [elementType]);
 
         /// <summary>The runtime of .NET 11 reads one wrongly in a constraint, and loads none with more than 32 dimensions.</summary>
-        public Mention GetArrayType(Mention elementType, ArrayShape shape) => Plain(false, true);
+        public Mention GetArrayType(Mention elementType, ArrayShape shape) => Plain(false, shape.Rank > 32 ? "an array with more than 32 dimensions" : Several, [elementType]);
 
         public Mention GetByReferenceType(Mention elementType) => Plain(true, parts: [elementType]);
         public Mention GetPointerType(Mention elementType) => Plain(true, parts: [elementType]);
-        public Mention GetFunctionPointerType(MethodSignature<Mention> signature) => Plain(true, true);
+        public Mention GetFunctionPointerType(MethodSignature<Mention> signature) => Plain(true, "a function pointer");
         // It stands only in the constraints of a generic method here, which are loaded without an argument for it.
         public Mention GetGenericMethodParameter(object? genericContext, int index) => Plain(false);
-        public Mention GetGenericTypeParameter(object? genericContext, int index) => Plain(true, true);
+        public Mention GetGenericTypeParameter(object? genericContext, int index) => new(true, default, null, [], MostOfAVariable) { IsVariable = true };
+
+        /// <summary>The bytes that a type argument of a generic type of the assembly takes at most.</summary>
+        public const int MostOfAVariable = 1024;
 
         [Verify]
         public Mention GetPinnedType(Mention elementType)
@@ -60,8 +81,17 @@ public static partial class ProgramExtractor
         }
     }
 
+    /// <summary>Why the runtime may not load the type a method stands in; null if nothing speaks against it.</summary>
+    internal static string? MayNotLoad(PEReader pe, MetadataReader md, TypeDefinitionHandle type) => new Reader(pe, md, new Dictionary<string, ProgramKind>(), null).MayNotLoad(type);
+
     private sealed partial class Reader
     {
+        /// <summary>The same as <see cref="loads"/> for the types of methods.</summary>
+        private readonly Dictionary<TypeDefinitionHandle, string?> loadsInMethods = [];
+
+        public string? MayNotLoad(TypeDefinitionHandle type)
+            => loadsInMethods.TryGetValue(type, out var known) ? known : loadsInMethods[type] = Loads([new Mention(false, type, null, [])], inMethods: true);
+
         /// <summary>The namespace of the attributes the runtime reads.</summary>
         private const string Services = "System.Runtime.CompilerServices";
 
@@ -96,7 +126,7 @@ public static partial class ProgramExtractor
             var members = 0;
             while (open.TryDequeue(out var mention))
             {
-                if (mention.IsOpen || mention.Depth > MostTypes || (mention.IsValue && mention.Own.IsNil))
+                if (mention.Obstacle is not null || mention.Depth > MostTypes || (mention.IsValue && mention.Own.IsNil))
                 {
                     return "a type that is not simple";
                 }
@@ -126,7 +156,7 @@ public static partial class ProgramExtractor
                 // The runtime loads the type around a nested one as well.
                 if (!type.GetDeclaringType().IsNil)
                 {
-                    open.Enqueue(new Mention(false, type.GetDeclaringType(), false, []));
+                    open.Enqueue(new Mention(false, type.GetDeclaringType(), null, []));
                 }
             }
 
@@ -169,7 +199,7 @@ public static partial class ProgramExtractor
 
             if (type.BaseType.Kind == HandleKind.TypeDefinition)
             {
-                open.Enqueue(new Mention(false, (TypeDefinitionHandle)type.BaseType, false, []));
+                open.Enqueue(new Mention(false, (TypeDefinitionHandle)type.BaseType, null, []));
             }
 
             foreach (var field in type.GetFields())
@@ -189,22 +219,31 @@ public static partial class ProgramExtractor
         }
 
         /// <summary>Why the type may not load; null if it does. That holds for all types it needs: its base classes, its interfaces, and the types of the values it holds.</summary>
-        private string? Loads(TypeDefinitionHandle type) => loads.TryGetValue(type, out var known) ? known : loads[type] = Loads([new Mention(false, type, false, [])]);
+        private string? Loads(TypeDefinitionHandle type) => loads.TryGetValue(type, out var known) ? known : loads[type] = Loads([new Mention(false, type, null, [])]);
 
-        private string? Loads(IEnumerable<Mention> needed)
+        /// <param name="inMethods">
+        /// Whether the types are those of a method and not those around a constant. Then a type of a library counts as one that loads, because nothing but its name is known here, and generic types of the
+        /// assembly and arrays with several dimensions are looked into.
+        /// </param>
+        private string? Loads(IEnumerable<Mention> needed, bool inMethods = false)
         {
             var open = new Queue<Mention>(needed);
             var seen = new HashSet<TypeDefinitionHandle>();
             while (open.TryDequeue(out var mention))
             {
-                if (mention.IsOpen || mention.Depth > MostTypes)
+                if ((mention.Obstacle is not null && !(inMethods && mention.Obstacle is MentionProvider.Library or MentionProvider.Generic or MentionProvider.Several)) || mention.Depth > MostTypes)
                 {
-                    return "a generic type of the assembly, a type of a library outside of .NET, a function pointer or an array with several dimensions, which may not load";
+                    return (mention.Obstacle ?? "a type with too many type arguments") + ", which may not load";
                 }
 
                 if (mention.IsValue && mention.Own.IsNil && Bytes(mention, 0) > MostBytes)
                 {
                     return "a type that may be too large to load";
+                }
+
+                if (!mention.Own.IsNil && mention.Parts.Any(p => p.IsValue && Bytes(p, 0) > MentionProvider.MostOfAVariable))
+                {
+                    return "a generic type of the assembly with a type argument that is large or may not load";
                 }
 
                 foreach (var part in mention.Parts)
@@ -223,7 +262,7 @@ public static partial class ProgramExtractor
                     continue;
                 }
 
-                if (seen.Count > MostTypes || !IsLoadable(mention.Own, open))
+                if (seen.Count > MostTypes || !IsLoadable(mention.Own, open, inMethods))
                 {
                     return $"{kinds.NameOf(mention.Own)}, a type that may not load";
                 }
@@ -232,10 +271,66 @@ public static partial class ProgramExtractor
             return null;
         }
 
+        /// <summary>
+        /// Refuses a method that names a type the runtime may not load: the type it stands in, those of its parameters, result and variables, and those its instructions and handlers name.
+        /// </summary>
+        private void RequireLoaded(MethodDefinition method, ProgramCode code, int localsToken, string name)
+        {
+            var signature = method.DecodeSignature(Mentions, null);
+            List<Mention> needed = [new Mention(false, method.GetDeclaringType(), null, []), signature.ReturnType, .. signature.ParameterTypes];
+            if (localsToken != 0)
+            {
+                needed.AddRange(md.GetStandaloneSignature((StandaloneSignatureHandle)MetadataTokens.EntityHandle(localsToken)).DecodeLocalSignature(Mentions, null));
+            }
+
+            foreach (var token in code.Instructions.Where(i => i.Op is >= ProgramOp.Ldfld and <= ProgramOp.Ldftn or ProgramOp.Ldflda or ProgramOp.Isinst or ProgramOp.Castclass or ProgramOp.Initobj).Select(i => (int)i.Operand)
+                .Concat(code.Regions.Where(r => r.Catches is not null).Select(r => r.Catches!.Value)))
+            {
+                needed.AddRange(Named(MetadataTokens.EntityHandle(token)));
+            }
+
+            // Each for itself: together they can be more than one type may need.
+            foreach (var mention in needed)
+            {
+                var missing = !mention.Own.IsNil && mention.Parts.IsEmpty ? MayNotLoad(mention.Own) : Loads([mention], inMethods: true);
+                if (missing is not null)
+                {
+                    throw new Refused($"{name} needs {missing}; that is outside the profile.");
+                }
+            }
+        }
+
+        /// <summary>The types that a token of an instruction names: a type itself, or the type and the signature of a member.</summary>
+        private IEnumerable<Mention> Named(EntityHandle token)
+        {
+            switch (token.Kind)
+            {
+                case HandleKind.MethodDefinition:
+                    // The method itself is looked at when it joins the program.
+                    var method = md.GetMethodDefinition((MethodDefinitionHandle)token);
+                    return Signed(method.DecodeSignature(Mentions, null)).Prepend(Mentioned(method.GetDeclaringType()));
+                case HandleKind.FieldDefinition:
+                    var field = md.GetFieldDefinition((FieldDefinitionHandle)token);
+                    return [Mentioned(field.GetDeclaringType()), field.DecodeSignature(Mentions, null)];
+                case HandleKind.MemberReference:
+                    var member = md.GetMemberReference((MemberReferenceHandle)token);
+                    IEnumerable<Mention> signed = member.GetKind() == MemberReferenceKind.Field ? [member.DecodeFieldSignature(Mentions, null)] : Signed(member.DecodeMethodSignature(Mentions, null));
+                    return member.Parent.Kind == HandleKind.MethodDefinition ? signed : signed.Prepend(Mentioned(member.Parent));
+                case HandleKind.MethodSpecification:
+                    var specification = md.GetMethodSpecification((MethodSpecificationHandle)token);
+                    return Named(specification.Method).Concat(specification.DecodeSignature(Mentions, null));
+                default:
+                    return [Mentioned(token)];
+            }
+        }
+
+        private static IEnumerable<Mention> Signed(MethodSignature<Mention> signature) => signature.ParameterTypes.Append(signature.ReturnType);
+
         /// <summary>Looks at the type alone and puts what it needs into the queue.</summary>
-        private bool IsLoadable(TypeDefinitionHandle handle, Queue<Mention> open)
+        private bool IsLoadable(TypeDefinitionHandle handle, Queue<Mention> open, bool inMethods)
         {
             var type = md.GetTypeDefinition(handle);
+            var defined = new List<Mention>();
             // .NET loads no type of the Windows Runtime, and a class with a sequential layout only if that of its base class is, too.
             var isSequential = (type.Attributes & TypeAttributes.LayoutMask) == TypeAttributes.SequentialLayout && !kinds.IsValueType(handle);
             if ((type.Attributes & TypeAttributes.WindowsRuntime) != 0 || (isSequential && !IsObject(type.BaseType)
@@ -244,7 +339,7 @@ public static partial class ProgramExtractor
                 return false;
             }
 
-            if (type.GetGenericParameters().Count > 0 || Bytes(handle, 0) > MostBytes || type.GetMethods().Any(m => !IsOrdinary(md.GetMethodDefinition(m), handle))
+            if ((type.GetGenericParameters().Count > 0 && !inMethods) || Bytes(handle, 0) > MostBytes || type.GetMethods().Any(m => !IsOrdinary(md.GetMethodDefinition(m), handle))
                 || ((type.Attributes & TypeAttributes.Abstract) == 0 && type.GetMethods().Any(m => (md.GetMethodDefinition(m).Attributes & MethodAttributes.Abstract) != 0)))
             {
                 return false;
@@ -266,7 +361,7 @@ public static partial class ProgramExtractor
             // Before a nested type the runtime loads the one around it. The class C# writes for lambdas is used only in there.
             if (!type.GetDeclaringType().IsNil && !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal))
             {
-                open.Enqueue(new Mention(false, type.GetDeclaringType(), false, []));
+                open.Enqueue(new Mention(false, type.GetDeclaringType(), null, []));
             }
 
             if (members > MostMembers)
@@ -276,23 +371,33 @@ public static partial class ProgramExtractor
 
             foreach (var needed in type.GetInterfaceImplementations().Select(i => md.GetInterfaceImplementation(i).Interface).Append(type.BaseType).Where(t => !t.IsNil))
             {
-                open.Enqueue(Mentioned(needed));
+                defined.Add(Mentioned(needed));
             }
 
             // The runtime also loads what a generic method asks of its type arguments, and the result of a method that overrides one with a more general result.
+            var asked = type.GetMethods().SelectMany(m => md.GetMethodDefinition(m).GetGenericParameters()).Concat(type.GetGenericParameters()).SelectMany(p => md.GetGenericParameter(p).GetConstraints())
+                .Select(c => Mentioned(md.GetGenericParameterConstraint(c).Type)).ToList();
+            // The runtime of .NET 11 reads an array with several dimensions wrongly there.
+            if (asked.Exists(c => c.HasSeveralDimensions))
+            {
+                return false;
+            }
+
+            defined.AddRange(asked);
             foreach (var method in type.GetMethods().Select(md.GetMethodDefinition))
             {
-                foreach (var constraint in method.GetGenericParameters().SelectMany(p => md.GetGenericParameter(p).GetConstraints()).Select(c => md.GetGenericParameterConstraint(c).Type))
-                {
-                    open.Enqueue(Mentioned(constraint));
-                }
-
                 if (CilExtractor.HasAttribute(md, method.GetCustomAttributes(), Services, "PreserveBaseOverridesAttribute"))
                 {
                     // It compares the result with those of the methods it overrides.
                     foreach (var compared in ancestors.SelectMany(a => md.GetTypeDefinition(a).GetMethods()).Select(md.GetMethodDefinition).Where(m => md.GetString(m.Name) == md.GetString(method.Name)))
                     {
-                        open.Enqueue(compared.DecodeSignature(Mentions, null).ReturnType);
+                        defined.Add(compared.DecodeSignature(Mentions, null).ReturnType);
+                    }
+
+                    // The methods of a generic base class are not compared here.
+                    if (ancestors.Any(a => md.GetTypeDefinition(a).BaseType.Kind == HandleKind.TypeSpecification))
+                    {
+                        return false;
                     }
                 }
             }
@@ -309,11 +414,12 @@ public static partial class ProgramExtractor
                         return false;
                     }
 
-                    open.Enqueue(held);
+                    defined.Add(held);
                 }
             }
 
-            return true;
+            defined.ForEach(open.Enqueue);
+            return !defined.Exists(d => d.Grows);
         }
 
         /// <summary>Whether the type has the mark of a ref struct, which the runtime also reads on an enum.</summary>
@@ -321,9 +427,9 @@ public static partial class ProgramExtractor
 
         private Mention Mentioned(EntityHandle type) => type.Kind switch
         {
-            HandleKind.TypeDefinition => new Mention(false, (TypeDefinitionHandle)type, false, []),
+            HandleKind.TypeDefinition => new Mention(false, (TypeDefinitionHandle)type, null, []),
             HandleKind.TypeSpecification => md.GetTypeSpecification((TypeSpecificationHandle)type).DecodeSignature(Mentions, null),
-            _ => new Mention(false, default, Known((TypeReferenceHandle)type) == 0, []),
+            _ => new Mention(false, default, Known((TypeReferenceHandle)type) == 0 ? MentionProvider.Library : null, []),
         };
 
         /// <summary>

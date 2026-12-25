@@ -17,14 +17,15 @@ a write. And an attribute `System.ThreadStaticAttribute` that the assembly decla
 thread. Third, a method with an attribute `System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute` that the assembly declares itself, with another constructor than that of .NET: the runtime throws when
 such a method is called, and a rule about a caller was proven where the search did not reach the call. Assemblies with none of the three are not affected. **In no published version yet:** all three are refused (`SEL1101`).
 
-**A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
-be proven although a call throws a `TypeLoadException` (assumption A28).
+**A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), `1.1.0` is affected:** if a method uses such a type on a path the search does not reach, `1.1.0` can
+prove a rule although a call throws a `TypeLoadException`. **In no published version yet:** such a method is refused (`SEL1101`, [ADR-30](adr/ADR-30-objects-in-static-fields.md)). For types of libraries outside .NET it stays an
+assumption (A28).
 
 **Objects in static fields (issue 113, 2026-12-24), in no published version yet:** a `static readonly` constant counts also next to fields that get objects, if every initializer of the type is on a list
 of harmless ones, and a field with a new object is known to be never `null` and always the same object ([ADR-30](adr/ADR-30-objects-in-static-fields.md)). What is in the object stays unknown. **This
 changes the trusted extractor:** it accepts more static constructors and checks that the types they need load; assumption A23 says more, and A28 is new. No definition of the proof library changed, only
 two comments; the axioms and the lock are unchanged. Methods marked `UnmanagedCallersOnly` are outside the model now. Seven rounds of an independent review tried to get false rules proven, and each found some. Their
-causes are closed for the types an initializer names; for the type that holds the field and the types in a method body A28 stays. After the last fix, 453 random programs showed no difference between extractor and runtime.
+causes are closed for the types an initializer names; for the type that holds the field and the types in a method body the known causes are refused, and A28 says what is left. After the last fix, 453 random programs showed no difference between extractor and runtime.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build Selvage` and both conformance libraries, the Release build with 114 of 114 rules about Selvage itself, all acceptance scripts, among them
 `samples/Programs` (37 of 37 proven) and `samples/Refuted` (103 of 103 refuted), and the unit tests (1316 of 1316 in `Selvage.Tests`, 597 of 597 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`). Of the
 end-to-end tests, all 254 ran before issue 110 was merged in, with a coverage of 97.3 % of the lines and 91.4 % of the branches together with the unit tests; after it `ProgramRuleTests` and `ProgramModelTests` ran again.

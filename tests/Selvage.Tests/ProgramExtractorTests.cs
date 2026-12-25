@@ -1305,7 +1305,7 @@ public sealed class ProgramExtractorTests
     [DataRow("class O { %; [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); }", "O")]
     [DataRow("[StructLayout(LayoutKind.Sequential)] class O : Pair2 { %; }", "O")]
     [DataRow("class O : I<A<int>> { %; }", "a generic type of the assembly")]
-    [DataRow("class O { %; void X<U>() where U : IEquatable<int[,]> { } }", "a generic type of the assembly")]
+    [DataRow("class O { %; void X<U>() where U : IEquatable<int[,]> { } }", "O")]
     public void OwnerOfAConstantIsCheckedAsFarAsItGoes(string owner, string? reason)
     {
         var image = Compile("public static int M(int a) => O.F;", $"{Layouts} {(owner[0] == '[' ? owner[..(owner.IndexOf(']', StringComparison.Ordinal) + 1)] + " public" + owner[(owner.IndexOf(']', StringComparison.Ordinal) + 1)..] : "public " + owner).Replace("%;", "public static readonly int F = 5;", StringComparison.Ordinal)}");
@@ -1443,6 +1443,75 @@ public sealed class ProgramExtractorTests
         var image = Compile($"public static int M(int a) {{ Func<int, int> f = x => x + 1; return f(a); }} [UnsafeAccessor({kind}, {name})] extern static ref Func<int, int> A([UnsafeAccessorType(\"T+<>c\")] object o);", Layouts);
         var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
         Assert.AreEqual(accepted, unsupported is null, unsupported);
+    }
+
+    /* Types that do not load (ADR-30, issue 130) */
+
+    /// <summary>
+    /// What a method needs beside its own code. The runtime has to agree in both directions: a method that is refused throws there, one that is accepted does not. The bad path is one
+    /// among others, as in the rule that was proven although it is false.
+    /// </summary>
+    [TestMethod]
+    [DataRow("class H { public Mixed V; public int N; } static int R() => new H().N;", false, "H", DisplayName = "a struct in a new object")]
+    [DataRow("class H { public Pair V; public int N; } static int R() => new H().N;", true, null, DisplayName = "the same with a struct that loads")]
+    [DataRow("class H : OfMixed { public int N; } static int R() => new H().N;", false, "OfMixed", DisplayName = "in the base class")]
+    [DataRow("static int R() { Mixed m = default; return m.I; }", false, "Mixed", DisplayName = "a variable")]
+    [DataRow("static int S(Mixed m) => m.I; static int R() => S(default);", false, "Mixed", DisplayName = "a parameter")]
+    [DataRow("static Mixed S() => default; static int R() => S().I;", false, "Mixed", DisplayName = "a result")]
+    [DataRow("class H { public static Mixed V; public static int N() => 0; } static int R() => H.N();", false, "Mixed", DisplayName = "a static field of the class with the method")]
+    [DataRow("class H { public static void X<U>() where U : Shared { } public static int N() => 0; } static int R() => H.N();", false, "Shared", DisplayName = "a constraint in the class with the method")]
+    [DataRow("class H { [MethodImpl(MethodImplOptions.InternalCall)] static extern void X<U>(); public static int N() => 0; } static int R() => H.N();", false, "H", DisplayName = "a generic method of the runtime beside it")]
+    [DataRow("class H : Wide1 { public override Shared X() => null; public int N; } static int R() => new H().N;", false, "Shared", DisplayName = "a covariant result")]
+    [DataRow("class H : Wide1 { public override Pair2 X() => null; public int N; } static int R() => new H().N;", true, null, DisplayName = "one that loads")]
+    [DataRow("[StructLayout(LayoutKind.Sequential)] class H : Pair2 { public int N; } static int R() => new H().N;", false, "H", DisplayName = "a sequential class on an ordinary one")]
+    [DataRow("class H { public Huge A, B, C; public int N; } static int R() => new H().N;", false, "H", DisplayName = "a size of a gigabyte")]
+    [DataRow("class H { public Many A; public int N; } static int R() => new H().N;", false, "H", DisplayName = "an inline array")]
+    [DataRow("class H { public Locked A; public int N; } static int R() => new H().N;", false, "Locked", DisplayName = "a synchronized method in a struct")]
+    [DataRow("class H { public class In { public int N; } Mixed M; } static int R() => new H.In().N;", false, "H", DisplayName = "the class around the class")]
+    [DataRow("class H : I<A<int>> { public int N; } static int R() => new H().N;", false, "A`1", DisplayName = "an endless generic interface")]
+    [DataRow("static int R() { object o = null; return o is Shared ? 1 : 0; }", false, "Shared", DisplayName = "a test for a class")]
+    [DataRow("static int R() { Func<int> f = () => { Mixed m = default; return m.I; }; return f(); }", false, "Mixed", DisplayName = "a variable of a lambda")]
+    [DataRow("class H { public Shared S; public List<Mixed> L; public int N; } static int R() => new H().N;", true, null, DisplayName = "classes in fields that nobody touches")]
+    [DataRow("class B<X> : IEquatable<B<X>> { public X V; public B<X> Next; public bool Equals(B<X> o) => true; } struct P<X> { public X V; public X W; } class H : IEquatable<B<int>> { public P<long> Q; public B<int> C; public int[,] A; public int N; public bool Equals(B<int> o) => o == null; } static int S(B<string> b) => 0; static int R() => new H().N + S(null);", true, null, DisplayName = "generic types of the assembly that need no others")]
+    [DataRow("class B<X> : IEquatable<B<List<X>>> { public bool Equals(B<List<X>> o) => true; } class H : B<int> { public int N; } static int R() => new H().N;", false, "B`1", DisplayName = "a generic class that grows")]
+    [DataRow("class B<X> where X : List<Mixed> { } class H : B<List<Mixed>> { public int N; } static int R() => new H().N;", false, "Mixed", DisplayName = "a constraint of a generic class")]
+    [DataRow("struct P<X> { public X V; } class H { public P<Mixed> Q; public int N; } static int R() => new H().N;", false, "a generic type of the assembly with a type argument", DisplayName = "a type argument")]
+    [DataRow("class H { public static int N(int[,] a) => 0; } static int R() => H.N(null);", true, null, DisplayName = "an array with two dimensions")]
+    [DataRow("class H { void X<U>() where U : IEquatable<int[,]> { } public int N; } static int R() => new H().N;", false, "H", DisplayName = "one in a constraint")]
+    [DataRow("class H : IComparable<H> { public int CompareTo(H o) => 0; public DateTime D; public int? Q; public (int, long) T; public int N; } static int R() => new H().N;", true, null, DisplayName = "an ordinary class")]
+    public void MethodThatNeedsATypeTheRuntimeDoesNotLoadIsRefused(string members, bool accepted, string? missing)
+    {
+        foreach (var optimization in new[] { OptimizationLevel.Release, OptimizationLevel.Debug })
+        {
+            var image = Compile($"{members} public static int M(int a) => a == 7 ? R() : 0;", Layouts, optimization);
+            var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+            Assert.AreEqual(accepted, unsupported is null, unsupported);
+            StringAssert.Contains(unsupported ?? "", missing ?? "");
+            var method = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!;
+            if (accepted)
+            {
+                Assert.AreEqual(0, method.Invoke(null, [7]));
+            }
+            else
+            {
+                Assert.IsTrue(Assert.ThrowsExactly<TargetInvocationException>(() => method.Invoke(null, [7])).InnerException is TypeLoadException or BadImageFormatException);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(100, null)]
+    [DataRow(101, "T::S has more than 100 parameters; that is outside the profile.")]
+    public void MethodWithMoreParametersThanTheRuntimeIsSureToTakeIsRefused(int parameters, string? reason)
+        => Assert.AreEqual(reason, Extract($"static int S({string.Join(", ", Enumerable.Range(0, parameters).Select(i => "int p" + i))}) => 1; public static int M(int a) => S({string.Join(", ", Enumerable.Repeat("a", parameters))});").Unsupported);
+
+    /// <summary>Of a type of a library only the name is known here. That it loads is an assumption (A28).</summary>
+    [TestMethod]
+    public void TypeOfALibraryInAMethodIsAssumedToLoad()
+    {
+        var library = TestAssemblies.Compile("Lib", "namespace Lib { public class Base { } public struct Value { public int V; } }");
+        var image = TestAssemblies.Compile("App", "public class H { public Lib.Value V; public Lib.Base B; public int N; } public static class T { public static int M(int a, Lib.Base b) => new H().N; }", references: library);
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
     }
 
     /* Protected regions (ADR-26) */

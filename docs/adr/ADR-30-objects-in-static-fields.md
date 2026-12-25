@@ -48,6 +48,18 @@ outside (`SEL1101`), also the constants ([issue 113](https://github.com/simon-ai
 **This also changes what counts as the code of a method anywhere, not only here:** a method, constructor or lambda with an attribute of the name `UnmanagedCallersOnly` is outside the model (`SEL1101`). The runtime throws when managed
 code calls it. C# refuses such a call itself, but not if the assembly declares the attribute with another constructor.
 
+## Types in method bodies
+
+Until [issue 130](https://github.com/simon-ai-labs/selvage/issues/130) nothing looked at the types a method uses. A rule about a method that creates an object of a type that does not load was proven although the call throws, if the search
+did not reach that path. So the check for the type that holds a field now covers every method the program reaches: the type around it, the types of its parameters, result and variables, and those its instructions and
+handlers name. A method that needs a type with a known obstacle is `SEL1101`, with the type as the reason. Two things differ from the check around a constant, so that no ordinary method is lost:
+
+- **Generic types of the assembly** pass, unless their definition names one of them with a type argument put together from type parameters (`A<A<T>>`, `A<List<T>>`): such a type can need ever new instances and does not load.
+  A type argument may take 1024 bytes. Arrays with up to 32 dimensions pass outside of constraints.
+- **Types of libraries outside .NET** pass. Only their names are known here; that they load is what is left of assumption A28.
+
+Measured on the Release DLLs of Selvage and of all samples: 2567 of 5978 methods are accepted before and after. Refusing the types of libraries as well would cost 98 of them.
+
 ## Limits
 
 - An initializer with more than 20 000 instructions and a constructor with more than 100 parameters: the compiler of the runtime has limits.
@@ -57,9 +69,8 @@ code calls it. C# refuses such a call itself, but not if the assembly declares t
 - An object of any other class: with an interface, a record, one with a struct such as `int?` or `DateTime` in a field, a `[Serializable]` one. A list, a set or a dictionary of structs or of enums of .NET or a library.
 - A constant in a type with a base class, an interface or a struct field from a generic type of the assembly or from a library outside of .NET.
 - Every static field, also those with the delegates of lambdas, in an assembly with an `UnsafeAccessor` for a static field or a static method, whichever it names. Accessors for members of an object do no harm.
-- Like everywhere, an exception for want of memory is not considered (A25). That the types of an initializer load follows from the list. For the type with the field, the type of a method and those it uses in its body it is an assumption (A28): a rule about such a method can be
-  proven although a call throws, also with `1.1.0` ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)).
-  Flags and tables of metadata that contradict each other, a private type named from outside, and a class that lacks a method its interface asks for are not looked for: no compiler writes them, and the runtime
+- Like everywhere, an exception for want of memory is not considered (A25). That the types of an initializer load follows from the list. For the type with the field and the types in method bodies only the known causes are
+  looked for (A28). Flags and tables of metadata that contradict each other, a private type named from outside, and a class that lacks a method its interface asks for are not: no compiler writes them, and the runtime
   throws where the type is used.
 - Code that changes a string or the inside of a delegate, for example through `MemoryMarshal.AsMemory` or an `UnsafeAccessor` for a private field of .NET, writes to memory that .NET does not hand out. It is not considered,
   as in [ADR-22](ADR-22-constants-in-static-fields.md) (A23).

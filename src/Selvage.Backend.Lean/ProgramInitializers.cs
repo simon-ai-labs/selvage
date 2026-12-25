@@ -346,7 +346,7 @@ public static partial class ProgramExtractor
             if (handle.Kind == HandleKind.MethodDefinition)
             {
                 var definition = md.GetMethodDefinition((MethodDefinitionHandle)handle);
-                return md.StringComparer.Equals(definition.Name, ".ctor") && Simple([new Mention(false, definition.GetDeclaringType(), false, [])], owner) is null;
+                return md.StringComparer.Equals(definition.Name, ".ctor") && Simple([new Mention(false, definition.GetDeclaringType(), null, [])], owner) is null;
             }
 
             var member = md.GetMemberReference((MemberReferenceHandle)handle);
@@ -367,7 +367,7 @@ public static partial class ProgramExtractor
                 return "which is no constructor of a class that can have objects";
             }
 
-            if (Simple([new Mention(false, md.GetMethodDefinition(constructor).GetDeclaringType(), false, [])], owner) is { } missing)
+            if (Simple([new Mention(false, md.GetMethodDefinition(constructor).GetDeclaringType(), null, [])], owner) is { } missing)
             {
                 return "which needs " + missing;
             }
