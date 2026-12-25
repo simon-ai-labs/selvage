@@ -24,11 +24,16 @@ public sealed class ForeignEnumTests
         }
         """;
 
-    private static (Fixture Api, Fixture Domain) Create(string last)
+    private static (Fixture Api, Fixture Domain) Create(string last, string platform = "AnyCPU")
     {
         var domain = Fixture.Create("Domain", Domain);
         var api = Fixture.Create("Api", Mapping(last));
         File.WriteAllText(api.ProjectPath, File.ReadAllText(api.ProjectPath).Replace("<ItemGroup>", $"<ItemGroup><ProjectReference Include=\"{domain.ProjectPath}\" />", StringComparison.Ordinal));
+        foreach (var fixture in new[] { api, domain })
+        {
+            BuildTests.AddProperties(fixture, $"<PlatformTarget>{platform}</PlatformTarget>");
+        }
+
         return (api, domain);
     }
 
@@ -50,6 +55,25 @@ public sealed class ForeignEnumTests
         var rule = E2E.ReadResult(outDir).Results.Single();
         Assert.AreEqual(Codes.SubjectMismatch, rule.Code, rule.Reason);
         StringAssert.Contains(rule.Reason, "Domain.dll");
+    }
+
+    /// <summary>Both DLLs are built for the architecture this machine does not have. The type of the parameter comes from the second one (ADR-39).</summary>
+    [TestMethod]
+    [DataRow("409", true)]
+    [DataRow("200", false)]
+    public async Task EnumOfADllForTheOtherArchitectureIsSearched(string last, bool correct)
+    {
+        var (api, _) = Create(last, BuildTests.Architectures.Other);
+        var outDir = api.NewOut();
+        var run = await api.RunAsync("verify", outDir, "--format", "msbuild");
+
+        Assert.AreEqual(correct ? ExitCodes.Fulfilled : ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var result = E2E.ReadResult(outDir);
+        Assert.AreEqual(1, result.Notes.Count(n => n == $"The search ran the IL of Api.dll on {BuildTests.Architectures.Own}; the DLL is built for {BuildTests.Architectures.Other}."), string.Join('\n', result.Notes));
+        if (!correct)
+        {
+            StringAssert.Contains(run.Out, "the DLL returns 200. Violated: (int r) => r == (outcome == Outcome.Ok");
+        }
     }
 
     [TestMethod]
