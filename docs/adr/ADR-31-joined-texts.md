@@ -39,7 +39,8 @@ If the search finds no input that meets the precondition, the rule ends in `SEL1
 ## Limits
 
 - Only strings are joined: a `char` variable, a number, an enum or an object as a part stays outside, also in a hole. A constant character is part of the constant text.
-- In the code at most four parts, constants included; C# joins five and more through an array or `DefaultInterpolatedStringHandler`. An alignment, a format, `string.Join`, `Substring`, `Replace` and `StringBuilder` stay outside.
+- In the code at most four parts, constants included. Five and more with `+` go through an array ([issue 247](https://github.com/simon-ai-labs/selvage/issues/247)); an interpolation with five or more goes through a `DefaultInterpolatedStringHandler`,
+  a struct of .NET that is changed in place ([issue 248](https://github.com/simon-ai-labs/selvage/issues/248)). Interpolation from five parts on is what issue 114 leaves out. An alignment, a format, `string.Join`, `Substring`, `Replace` and `StringBuilder` stay outside.
 - What depends on how texts are made of characters stays open: the two ways to join one text, `a + b == a + c` with the conclusion `b == c`, and any character of a joined text but the first. A literal is a text like any other here: that `"sys" + "."` is `"sys."` is not known.
 - A choice inside a clause is moved out of the join. Where a choice in the code contains a join of its own and is not its first part, the steps differ and the rule stays open.
 - An exception whose message is joined is not followed by `Spec.Throws`; its arguments have to be literals ([ADR-12](ADR-12-exceptions-and-loops.md)).
