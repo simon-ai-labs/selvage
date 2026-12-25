@@ -54,6 +54,12 @@ extension member is refused (`SEL1002`, [ADR-20](adr/ADR-20-nullable-values.md))
 Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1561 of 1561 in `Selvage.Tests`, 924 of 924 in `Selvage.Frontend.Tests`), which compare such clauses with compiled C#, and the end-to-end tests with
 these forms. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
+**`1.1.0` and `1.0.1` can prove a false rule that combines a `uint` with a constant of type `short` or `sbyte` ([issue 131](https://github.com/simon-ai-labs/selvage/issues/131), 2026-12-25).** Look for such a constant next to a `uint` in a clause, as in
+`r - Step >= 0` with `const short Step = 1`: C# computes this in `long`, and the rule computed it in `uint`, where it never falls below 0. Rules about objects and rules with `Spec.Throws` are not affected. Both versions were run with the
+packages from nuget.org; `1.0.0` refuses `uint` parameters. **In no published version yet:** a constant keeps its type in the rule ([ADR-01](adr/ADR-01-contract-language.md)). The proof library, the axioms and the lock are unchanged. An approved rule with such a
+constant, and in rare cases one that chooses between constants narrower than `int`, needs a new approval (`SEL4004`). The message for it no longer claims that a constant has another value. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release
+build of the command-line tool and what it needs, the unit tests (1561 of 1561 in `Selvage.Tests`, 949 of 949 in `Selvage.Frontend.Tests`), and the end-to-end tests with such rules. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 

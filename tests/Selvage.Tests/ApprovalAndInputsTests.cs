@@ -59,7 +59,9 @@ public sealed class ApprovalAndInputsTests
 
         Assert.HasCount(5, changes, string.Join("\n", changes));
         Assert.AreEqual("changed (changed). Approved and now missing: y Not approved: z Verdict on changed.", changes[0]);
-        StringAssert.Contains(changes[1], "a constant they use has another value");
+        // The digests alone do not say why, and an upgrade of Selvage can be the reason (issue 131): none is claimed.
+        Assert.AreEqual("constant (constant). The clauses read the same. What changed is their order, something they use, for example the value or type of a constant "
+            + "or the overflow check of the project, or the way this version of Selvage reads them. Verdict on constant.", changes[1]);
         StringAssert.Contains(changes[2], "not recorded before");
         StringAssert.Contains(changes[3], "is new");
         StringAssert.Contains(changes[4], "no longer required");
