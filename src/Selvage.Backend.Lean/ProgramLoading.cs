@@ -46,8 +46,11 @@ public static partial class ProgramExtractor
         public Mention GetPrimitiveType(PrimitiveTypeCode typeCode) => Plain(typeCode == PrimitiveTypeCode.TypedReference);
         public Mention GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => new(rawTypeKind == (byte)SignatureTypeKind.ValueType, handle, null, []);
         public Mention GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
-            => bytes(handle) is var (size, times) && size == 0 ? Plain(rawTypeKind == (byte)SignatureTypeKind.ValueType, Library)
-                : new(rawTypeKind == (byte)SignatureTypeKind.ValueType, default, null, [], size) { Times = times };
+        {
+            var isValue = rawTypeKind == (byte)SignatureTypeKind.ValueType;
+            var (size, times) = bytes(handle);
+            return size == 0 ? Plain(isValue, Library) : new(isValue, default, null, [], size) { Times = times };
+        }
         public Mention GetTypeFromSpecification(MetadataReader reader, object? genericContext, TypeSpecificationHandle handle, byte rawTypeKind) => reader.GetTypeSpecification(handle).DecodeSignature(this, genericContext);
 
         public Mention GetGenericInstantiation(Mention genericType, ImmutableArray<Mention> typeArguments)
