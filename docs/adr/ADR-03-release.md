@@ -11,6 +11,9 @@ evidence, for example before delivery with `--delivered`.
 - The required set comes from the source code (every method with `[Verify]`), never from the existing results. A missing result is
   an error (SEL4018); so is an empty required set (SEL4019). A rule from
   `selvage.required.json` that is missing in the source code blocks with SEL4003.
+- Several projects have one required set together, and one of them may have no rule on purpose. The run names every such project
+  ("no method in ... carries [Verify]"), so that a project whose rules were not found is noticed. This is a note and
+  decides nothing; only a required set that is empty as a whole is an error.
 - Every piece of evidence must match the catalog version, contract version, contract hash,
   required type, proof lemma, DLL hash, profile, toolchain state and proof tree.
 - The decision generates the proof file of every rule anew from the bound contract and the delivered

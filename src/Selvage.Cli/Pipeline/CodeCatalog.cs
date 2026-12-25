@@ -13,6 +13,9 @@ public sealed record CodeCatalogResult(
 
     /// <summary>DLLs handed over whose PDB names other sources or options than those read, each with its code. They refuse the release, but not the run.</summary>
     public IReadOnlyList<string> ForeignAssemblies { get; init; } = [];
+
+    /// <summary>The given projects that contribute no rule to a required set, one sentence each. That can be meant, so it is said and decides nothing.</summary>
+    public IReadOnlyList<string> Notes { get; init; } = [];
 }
 
 /// <summary>
@@ -51,6 +54,7 @@ public static class CodeCatalog
         var sources = new Dictionary<string, CodeRule>(StringComparer.Ordinal);
         var sdks = new Dictionary<string, string>(StringComparer.Ordinal);
         var foreign = new List<string>();
+        var notes = new List<string>();
         var entries = new List<CatalogRule>();
         var captured = Captured(projects, "--project", access, errors);
         foreach (var project in projects)
@@ -77,6 +81,11 @@ public static class CodeCatalog
                 }
 
                 foreign.AddRange(OfAnotherSource(name, compilation, bound.SdkVersion, access));
+            }
+
+            if (bound.CodeRules.Count == 0)
+            {
+                notes.Add($"no method in {Path.GetFileName(project)} carries [Verify].");
             }
 
             foreach (var (id, rule) in bound.Rules)
@@ -130,7 +139,7 @@ public static class CodeCatalog
         // The same check as for a catalog from a file.
         var loaded = CatalogLoader.Load(EvidenceJson.Write(catalog));
         errors.AddRange(loaded.Errors.Select(e => $"{Codes.CatalogInvalid}: {e}"));
-        return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors) { Sdks = sdks, ForeignAssemblies = foreign };
+        return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors) { Sdks = sdks, ForeignAssemblies = foreign, Notes = notes };
     }
 
     /// <summary>

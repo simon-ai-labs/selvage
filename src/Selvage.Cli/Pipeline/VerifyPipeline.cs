@@ -336,6 +336,11 @@ public static class VerifyPipeline
             code = await CodeCatalog.BuildAsync(o.Projects, o.Profile, access, ct).ConfigureAwait(false);
             errors.AddRange(code.Errors);
             catalog = code.Catalog;
+            foreach (var note in code.Notes)
+            {
+                o.Out.WriteLine("Selvage: " + note);
+            }
+
             foreach (var (name, path) in code.Assemblies)
             {
                 o.Assemblies.TryAdd(name, path);
