@@ -34,6 +34,62 @@ public sealed class OracleTests
         Assert.IsTrue(a - b == 4_321L && b >= 100_000L, run.ToString());
     }
 
+    /// <summary>In place of Lake: Lean ends without a message for the proof file of a rule; everything else goes to the real one.</summary>
+    private static string LakeWhoseLeanCrashes(string says)
+    {
+        var directory = E2E.NewDirectory("crash");
+        File.WriteAllText(Path.Combine(directory, "says.txt"), says);
+        if (OperatingSystem.IsWindows())
+        {
+            var command = Path.Combine(directory, "crash.cmd");
+            File.WriteAllText(command, "@echo off\r\necho %*| findstr /e hull.lean >nul || goto lake\r\ntype \"%~dp0says.txt\" 1>&2\r\nexit 134\r\n:lake\r\nlake %*\r\n");
+            return command;
+        }
+
+        var script = Path.Combine(directory, "crash");
+        File.WriteAllText(script, "#!/bin/sh\ncase \"$*\" in\n*hull.lean) cat \"$(dirname \"$0\")/says.txt\" >&2; exit 134 ;;\nesac\nexec lake \"$@\"\n");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return script;
+    }
+
+    [TestMethod]
+    public async Task CrashOfLeanIsExplainedAndHidesNoCounterexample()
+    {
+        const string says = "libc++abi: terminating due to uncaught exception of type lean::throwable: deep recursion was detected at 'interpreter'\n2\n3\n4\nlast\n";
+        const string said = "Lean exited with code 134: libc++abi: terminating due to uncaught exception of type lean::throwable: deep recursion was detected at 'interpreter' | 2 | 3 | 4 ... (all of it is in lean.stderr.txt in the output directory of the rule)";
+        var fixture = Fixture.Create("Rare", Source() + """
+
+            public static class Single
+            {
+                [Verify]
+                public static long Same(long a)
+                {
+                    Spec.Ensures((long r) => r == a);
+                    return a;
+                }
+            }
+            """);
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--lake", LakeWhoseLeanCrashes(says));
+
+        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, $"Code.cs(16,24): error SEL4010: Method Same cannot be checked. {said}{Environment.NewLine}");
+        var results = E2E.ReadResult(outDir).Results;
+        var refuted = results.Single(r => r.Title == "Rare");
+        Assert.AreEqual(Codes.Refuted, refuted.Code, run.ToString());
+        Assert.AreEqual("sat-solver", refuted.Counterexample!.Source);
+        var crashed = results.Single(r => r.Title == "Same");
+        Assert.AreEqual(ResultStatus.Error, crashed.Status);
+        var directory = Path.Combine(E2E.ProfileDirectory(outDir), crashed.Rule);
+        Assert.AreEqual(says, File.ReadAllText(Path.Combine(directory, "lean.stderr.txt")));
+        Assert.AreEqual(134, E2E.ReadJson(Path.Combine(directory, "lean.raw.json"))["exitCode"]!.GetValue<int>());
+
+        var check = await fixture.RunAsync("check", outDir);
+        Assert.AreEqual(ExitCodes.TechnicalError, check.ExitCode, check.ToString());
+        StringAssert.Contains(check.Out, said, "The decision from the evidence says the same as the run.");
+    }
+
     [TestMethod]
     public async Task NoAnswerOfTheSolverLeavesTheRuleOpen()
     {

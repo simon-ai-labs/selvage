@@ -28,6 +28,19 @@ public sealed class LeanRunnerTests
         var call = await new SecondKernel("lake-does-not-exist-" + Guid.NewGuid().ToString("N"), TimeSpan.FromSeconds(5)).CheckAsync(Path.GetTempPath(), Path.Combine(Path.GetTempPath(), "hull.olean"), [], []);
         Assert.AreEqual(ToolOutcome.NotFound, call.Outcome);
         Assert.IsNull(call.Value);
+        StringAssert.StartsWith(call.Diagnostic, "The second kernel could not be run: lean --print-prefix was not found: ");
+    }
+
+    [TestMethod]
+    public async Task SecondKernelThatFailsNamesNoGeneratedFile()
+    {
+        using var tool = new FakeTool();
+        var module = Path.Combine(tool.Home, "hull.olean");
+        tool.Complains($"unknown module prefix 'hull'\nfailed to read file '{module}', invalid header\n");
+        var call = await new SecondKernel(tool.Executable, TimeSpan.FromMinutes(1), FakeTool.ExitCode(1)).CheckAsync(tool.Home, module, [], []);
+        Assert.AreEqual(ToolOutcome.Failed, call.Outcome);
+        Assert.AreEqual("The second kernel could not be run: lean --print-prefix exited with code 1: "
+            + "unknown module prefix the generated proof file | failed to read file 'the generated proof file', invalid header", call.Diagnostic);
     }
 
     [TestMethod]
@@ -70,7 +83,7 @@ public sealed class LeanRunnerTests
         var result = await tool.Runner(exitCode: 3).ToolchainAsync(tool.Home);
         Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
         Assert.IsNull(result.Value, "Readable output does not turn an error code into a success.");
-        Assert.AreEqual("lake env lean --version exited with code 3: first | second | third | fourth", result.Diagnostic);
+        Assert.AreEqual("lake env lean --version exited with code 3: first | second | third | fourth ...", result.Diagnostic);
         Assert.AreEqual(3, result.Process!.ExitCode);
     }
 
@@ -87,6 +100,26 @@ public sealed class LeanRunnerTests
         Assert.AreEqual(ToolOutcome.Failed, failed.Outcome);
         Assert.IsFalse(failed.Value);
         Assert.AreEqual("lake build Selvage exited with code 1: only on standard output", failed.Diagnostic);
+    }
+
+    [TestMethod]
+    public async Task FailedLibraryBuildNamesTheErrorsThatLakePrints()
+    {
+        // As Lake 5 of Lean 4.37.1 writes it: the reason in its output, no more than the last line to standard error.
+        using var tool = new FakeTool()
+            .Prints("✖ [3/7] Building Selvage.A (275ms)\ntrace: .> LEAN_PATH=/home/me/lib lean A.lean\nerror: Selvage/A.lean:1:0: Type mismatch\n  rfl\nSome required targets logged failures:\n- Selvage.A\n")
+            .Complains("error: build failed\n");
+        var failed = await tool.Runner(exitCode: 1).BuildLibraryAsync(tool.Home);
+        Assert.AreEqual("lake build Selvage exited with code 1: error: Selvage/A.lean:1:0: Type mismatch | error: build failed", failed.Diagnostic);
+    }
+
+    [TestMethod]
+    public async Task CommandLineWithTheEnvironmentIsNotRepeated()
+    {
+        using var tool = new FakeTool().Prints("trace: .> LEAN_PATH=/home/me/lib lean A.lean\nkilled\n");
+        Assert.AreEqual("lake build Selvage exited with code 1: killed", (await tool.Runner(exitCode: 1).BuildLibraryAsync(tool.Home)).Diagnostic);
+        tool.Prints("trace: .> LEAN_PATH=/home/me/lib lean A.lean\n");
+        Assert.AreEqual("lake build Selvage exited with code 1 without an error message.", (await tool.Runner(exitCode: 1).BuildLibraryAsync(tool.Home)).Diagnostic);
     }
 
     [TestMethod]
@@ -139,10 +172,73 @@ public sealed class LeanRunnerTests
     }
 
     [TestMethod]
+    [DataRow("unsolved-goal", 1, "unsolved-goal", DisplayName = "failed proof")]
+    [DataRow("tool-error", 137, "memory-limit", DisplayName = "ended by the system")]
+    public async Task StandardErrorDoesNotTurnAnotherFailureIntoOneOfTheTool(string output, int exitCode, string expected)
+    {
+        using var tool = new FakeTool().Prints(Output(EvaluatorTests.Raw(failureKind: output))).Complains("also something here\n");
+        var result = await tool.Runner(exitCode).CheckAsync(tool.Home, Package(tool), Theorem);
+        Assert.AreEqual(ToolOutcome.Ok, result.Outcome, result.Diagnostic);
+        Assert.AreEqual(expected, result.Value!.Report.FailureKind);
+    }
+
+    private static async Task<ToolCall<LeanCheck>> EndsWithoutAMessageAsync(FakeTool tool, string standardError, string? module = null)
+    {
+        var result = await tool.Complains(standardError).Runner(exitCode: 134).CheckAsync(tool.Home, Package(tool), Theorem, module: module);
+        Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
+        Assert.AreEqual("tool-error", result.Value!.Report.FailureKind, "The report stays with the failure.");
+        Assert.AreEqual(standardError, result.Process!.StandardError);
+        return result;
+    }
+
+    [TestMethod]
+    [DataRow("first\nsecond\nthird\nfourth\n", ": first | second | third | fourth", DisplayName = "four lines")]
+    [DataRow("first\n\nsecond\n  third\nfourth\nfifth\n", ": first | second | third | fourth ... (all of it is in lean.stderr.txt in the output directory of the rule)", DisplayName = "five lines")]
+    [DataRow("", " without an error message.", DisplayName = "nothing")]
+    [DataRow(" \n\n", " without an error message.", DisplayName = "only blanks")]
+    public async Task EndWithoutAMessageIsExplainedByStandardError(string standardError, string expected)
+    {
+        using var tool = new FakeTool();
+        Assert.AreEqual("Lean exited with code 134" + expected, (await EndsWithoutAMessageAsync(tool, standardError)).Diagnostic);
+    }
+
+    [TestMethod]
+    public async Task GeneratedFilesAreNotNamedHoweverLeanWritesTheirPath()
+    {
+        using var tool = new FakeTool();
+        var hull = Package(tool);
+        var module = Path.Combine(tool.Home, "with blank", "hull.olean");
+        var result = await EndsWithoutAMessageAsync(tool, $"  file: SelvageGenerated/Proof.lean\n{hull}:3:4: stopped\nin /private/link/Proof.lean:7:1\nfailed to write '{module}'\n", module);
+        Assert.AreEqual("Lean exited with code 134: file: the generated proof file | the generated proof file:3:4: stopped | in the generated proof file | failed to write 'the generated proof file'", result.Diagnostic);
+    }
+
+    [TestMethod]
+    [DataRow(400, false)]
+    [DataRow(401, true)]
+    public async Task RepeatedTextIsBounded(int length, bool cut)
+    {
+        // One character outside the basic plane is two units of a string and is never cut in half.
+        using var tool = new FakeTool();
+        var said = string.Concat(Enumerable.Repeat("\U0001F980", length));
+        Assert.AreEqual("Lean exited with code 134: " + said[..800] + (cut ? " ... (all of it is in lean.stderr.txt in the output directory of the rule)" : ""),
+            (await EndsWithoutAMessageAsync(tool, said + "\n")).Diagnostic);
+    }
+
+    [TestMethod]
+    public async Task RepeatedTextIsOneLineWithoutControlCharacters()
+    {
+        using var tool = new FakeTool();
+        var result = await EndsWithoutAMessageAsync(tool, "a\u2028b\u0085c\td\u000be\u001b[31m\u202ef\n");
+        Assert.AreEqual("Lean exited with code 134: a | b | c d e [31m f", result.Diagnostic);
+    }
+
+    [TestMethod]
     public async Task ErrorCodeOverridesACompleteReport()
     {
         using var tool = new FakeTool().Prints(Output(EvaluatorTests.Raw()));
         var result = await tool.Runner(exitCode: 1).CheckAsync(tool.Home, Package(tool), Theorem);
+        Assert.AreEqual(ToolOutcome.Failed, result.Outcome);
+        Assert.AreEqual("Lean exited with code 1 without an error message.", result.Diagnostic);
         Assert.IsFalse(result.Value!.Report.Verified);
         Assert.AreEqual("tool-error", result.Value.Report.FailureKind);
     }
