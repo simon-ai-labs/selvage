@@ -337,7 +337,7 @@ public static partial class ProgramExtractor
         /// </summary>
         private bool MakesDelegate(int token, TypeDefinitionHandle owner)
         {
-            if (!IsDelegateConstructor(token))
+            if (DelegateMade(token) is null)
             {
                 return false;
             }

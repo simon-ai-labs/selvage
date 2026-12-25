@@ -1121,6 +1121,7 @@ public sealed class ProgramExtractorTests
     [DataRow("static int S(ref int a) => a; public static int M(int a) => S(ref a);", "uses the address of a variable or a field (IL offset 0)", DisplayName = "reference to a parameter")]
     [DataRow("public static object M(int? a) => a;", "opcode 0x8C", DisplayName = "boxed")]
     [DataRow("public static TimeSpan M() { TimeSpan t = default; return t; }", "invalid path", DisplayName = "initobj of another struct")]
+    [DataRow("public static void M(ref int? a) { a = null; }", "uses the address of a variable or a field (IL offset 1)", DisplayName = "initobj behind something else than an address")]
     public void OtherUsesOfAddressesAreRefused(string members, string reason)
     {
         var extraction = Extract(members);
@@ -2552,6 +2553,197 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(Reason(TestAssemblies.WithToken(lambda, Token(lambda, "<>c", ".cctor"), ProgramOp.Newobj, _ => token)), "uses the static field T/<>c::<>9__0_0");
         StringAssert.Contains(Reason(TestAssemblies.WithToken(lambda, Token(lambda, "<>c", ".ctor"), ProgramOp.Call, _ => token)), "uses the static field T/<>c::<>9__0_0");
         StringAssert.Contains(Reason(TestAssemblies.WithToken(lambda, method, ProgramOp.Ldftn, _ => 0x7A000004)), "makes a delegate of another type than Action, Func or one of the assembly");
+    }
+
+    /* The type of a Nullable and of a struct. No C# compiler writes such code either. */
+
+    private const string Lengths = StructTypes + """
+        public struct Small { public int X; public Small(int x) { X = x; } public int Get() => X; }
+        public struct Big { public int A; public int B; public int C; public Big(int a) { A = a; B = a; C = a; } public int Get() => C; }
+        public class Places { public int? I; public uint? U; public byte? Y; public Small S; }
+        public delegate int OfInt(int? x, int y); public delegate int OfUInt(uint? x, int y); public delegate int OfSmall(Small x, int y); public delegate int OfObject(object x, int y); public delegate int OfBig(Big x, int y);
+        public class Handlers { public Func<int?, int> I; public Func<uint?, int> U; public object O; }
+        """;
+
+    /// <summary>The image in which the first instruction of its kind in <c>M</c> names what the first one in <c>D</c> names.</summary>
+    private static byte[] AsIn(byte[] image, ProgramOp op)
+    {
+        var operand = 0;
+        TestAssemblies.WithToken(image, Token(image, "T", "D"), op, token => operand = token);
+        return TestAssemblies.WithToken(image, Token(image, "T", "M"), op, _ => operand);
+    }
+
+    private static string? Reason(byte[] image) => ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+
+    /// <summary>It writes as many zeros as its type is long. Of an <c>int?</c> that a <c>byte?</c> clears the value stays, and a rule that says 0 was proven.</summary>
+    [TestMethod]
+    [DataRow("public static int M(int a) { int? n = a; n = null; return n.GetValueOrDefault(); }", "byte?", 10, DisplayName = "a local variable")]
+    [DataRow("public static int M(int? n) { n = null; return n.GetValueOrDefault(); }", "byte?", 2, DisplayName = "a parameter")]
+    [DataRow("public static void M(Places p) { p.I = null; }", "byte?", 6, DisplayName = "a field")]
+    [DataRow("public static int M(int? n) { n = null; return n.GetValueOrDefault(); }", "long?", 2, DisplayName = "a longer Nullable")]
+    [DataRow("public static int M(int? n) { n = null; return n.GetValueOrDefault(); }", "double?", 2, DisplayName = "a Nullable outside the profile")]
+    [DataRow("public static int M(int? n) { n = null; return n.GetValueOrDefault(); }", "TimeSpan", 2, DisplayName = "a struct of .NET")]
+    [DataRow("public static int M(int? n) { n = null; return n.GetValueOrDefault(); }", "Small", 2, DisplayName = "a struct of the assembly on a Nullable")]
+    [DataRow("public static int M(int? n) { n = null; return n.GetValueOrDefault(); }", "System.Numerics.BigInteger", 2, DisplayName = "a BigInteger on a Nullable")]
+    [DataRow("public static bool M(System.Numerics.BigInteger n) { n = default; return n.IsZero; }", "int?", 2, DisplayName = "a Nullable on a BigInteger")]
+    [DataRow("public static int M(Big b) { b = default; return b.C; }", "Small", 2, DisplayName = "a shorter struct")]
+    [DataRow("public static int M(Big b) { b = default; return b.C; }", "int?", 2, DisplayName = "a Nullable on a struct")]
+    public void InitobjOfAnotherTypeThanTheVariableIsRefused(string method, string other, int offset)
+    {
+        var image = Compile($"{method} public static void D({other} x) {{ x = default; }}", Lengths);
+        Assert.IsNull(Reason(image));
+        Assert.AreEqual($"T::M clears a variable with an initobj for another type (IL offset {offset}); that is outside the profile.", Reason(AsIn(image, ProgramOp.Initobj)));
+    }
+
+    /// <summary>An enum is the integer behind it, and <c>initobj</c> writes as many zeros for one as for the other.</summary>
+    [TestMethod]
+    [DataRow("public static bool M(Tone? t) { t = null; return t.HasValue; }", "int?", DisplayName = "an enum")]
+    [DataRow("public static bool M(Wide? t) { t = null; return t.HasValue; }", "long?", DisplayName = "an enum over long")]
+    [DataRow("public static bool M(int? t) { t = null; return t.HasValue; }", "Tone?", DisplayName = "an integer")]
+    public void InitobjOfATypeWithTheSameValuesIsAccepted(string method, string other)
+    {
+        var image = Compile($"{method} public static void D({other} x) {{ x = default; }}", Lengths);
+        Assert.IsNull(Reason(image));
+        Assert.IsNull(Reason(AsIn(image, ProgramOp.Initobj)));
+    }
+
+    [TestMethod]
+    public void InitobjOfAStructInAFieldKeepsItsReason()
+        => StringAssert.StartsWith(Reason(Compile("public static void M(Places p) { p.S = default; }", Lengths)), "The method T::M has an invalid path: the instruction finds other values than it needs");
+
+    /// <summary>
+    /// Lean knows that a value is a <c>Nullable</c> or a struct, and not which one. The runtime reads and copies as many bytes as the type has: false rules about an empty <c>int?</c>
+    /// read as a <c>long?</c>, and about a longer struct stored to the variable of a shorter one, were proven.
+    /// </summary>
+    [TestMethod]
+    [DataRow(ProgramOp.Call, 2, "public static long M(int? a) => a.GetValueOrDefault(); public static long D(long? a) => a.GetValueOrDefault();", DisplayName = "a method of a Nullable")]
+    [DataRow(ProgramOp.Call, 4, "public static int M(int a) { int? n = a; return n.GetValueOrDefault() + n.GetValueOrDefault(1); } public static uint D(uint a) { uint? n = a; return n.GetValueOrDefault() + n.GetValueOrDefault(1); }", DisplayName = "the constructor of a Nullable, in place")]
+    [DataRow(ProgramOp.Newobj, 6, "public static int? M(int a) => a; public static uint? D(uint a) => a;", DisplayName = "a Nullable as the result")]
+    [DataRow(ProgramOp.Call, 1, "static int I(int? a) => 1; static int U(uint? a) => 1; public static int M(int? a) => I(a); public static int D(uint? a) => U(a);", DisplayName = "a Nullable as an argument")]
+    [DataRow(ProgramOp.Call, 5, "static int? I() => 1; static uint? U() => 1; public static int M() { var n = I(); return n.GetValueOrDefault(); } public static uint D() { var n = U(); return n.GetValueOrDefault(); }", DisplayName = "a Nullable in a local variable")]
+    [DataRow(ProgramOp.Stfld, 2, "public static void M(Places p, int? a) { p.I = a; } public static void D(Places p, uint? a) { p.U = a; }", DisplayName = "a Nullable in a field")]
+    [DataRow(ProgramOp.Call, 4, "public static int M(int a) { var s = new Small(a); return s.Get() + s.X; } public static int D(int a) { var s = new Big(a); return s.Get() + s.C; }", DisplayName = "the constructor of a struct, in place")]
+    [DataRow(ProgramOp.Call, 2, "public static int M(Small s) => s.Get(); public static int D(Big s) => s.Get();", DisplayName = "a method of a struct")]
+    [DataRow(ProgramOp.Ldfld, 1, "public static int M(Small s) => s.X; public static int D(Big s) => s.C;", DisplayName = "a field of a struct")]
+    [DataRow(ProgramOp.Ldfld, 9, "public static int M(int a) { var s = new Small(a); return s.X + s.Get(); } public static int D(Big s) => s.C;", DisplayName = "a field of a struct in a local variable")]
+    [DataRow(ProgramOp.Call, 5, "static Small S() => new Small(1); static Big B() => new Big(1); public static int M() { var s = S(); return s.X; } public static int D() { var s = B(); return s.C; }", DisplayName = "a struct in a local variable")]
+    public void NullableOrStructInThePlaceOfAnotherIsRefused(ProgramOp op, int offset, string members)
+    {
+        var image = Compile(members, Lengths);
+        Assert.IsNull(Reason(image));
+        var extraction = ProgramExtractor.Extract(AsIn(image, op), Token(image, "T", "M"), []);
+        Assert.AreEqual($"The method T::M uses a Nullable or a struct as one of another type (IL offset {offset}); that is outside the profile.", extraction.Unsupported);
+        Assert.IsNull(extraction.Image);
+    }
+
+    /// <summary>The model does not know the type of a delegate, and the runtime does not ask for it: the method takes its arguments from where it expects them.</summary>
+    [TestMethod]
+    [DataRow(ProgramOp.Ldftn, "OfInt f = T.I; return f(null, a);", "OfUInt f = T.U; return f(null, a);", DisplayName = "made for a method with another Nullable")]
+    [DataRow(ProgramOp.Call, "return RunI(T.I, a);", "return RunU(T.U, a);", DisplayName = "called as another delegate")]
+    [DataRow(ProgramOp.Ldftn, "OfInt f = T.I; return f(null, a);", "OfObject f = T.O; return f(null, a);", DisplayName = "an object in the place of a Nullable")]
+    [DataRow(ProgramOp.Ldftn, "OfSmall f = T.S; return f(new Small(a), a);", "OfObject f = T.O; return f(null, a);", DisplayName = "an object in the place of a struct")]
+    public void DelegateForAnotherNullableOrStructIsRefused(ProgramOp op, string body, string other)
+    {
+        var image = Compile($"static int I(int? x, int y) => y; static int U(uint? x, int y) => y; static int S(Small x, int y) => y; static int O(object x, int y) => y; static int RunI(OfInt f, int y) => f(null, y); static int RunU(OfUInt f, int y) => f(null, y); "
+            + $"public static int M(int a) {{ {body} }} public static int D(int a) {{ {other} }}", Lengths);
+        Assert.IsNull(Reason(image));
+        var reason = Reason(AsIn(image, op));
+        StringAssert.Contains(reason, op == ProgramOp.Call ? "The method T::RunU calls a delegate, and the program makes one of T::I, which takes another Nullable or struct (IL offset " : "The method T::M calls a delegate, and the program makes one of T::");
+        StringAssert.EndsWith(reason, "); the model does not tell the two apart.");
+    }
+
+    [TestMethod]
+    [DataRow("Func<int?, int, int> f = (x, y) => y; Func<int, int, int> g = (x, y) => y; return f(null, a) + g(a, a);", false, DisplayName = "a number, which the model tells apart")]
+    [DataRow("Func<int?, int, int> f = (x, y) => y; Func<uint?, int> g = x => 1; return f(null, a) + g(null);", false, DisplayName = "another count")]
+    [DataRow("Func<int?, int, int> f = (x, y) => y; Func<uint?, int, bool> g = (x, y) => true; return f(null, a) + (g(null, a) ? 1 : 0);", false, DisplayName = "another result")]
+    [DataRow("Func<Cell, int, int> f = (x, y) => y; Func<object, int, int> g = (x, y) => y; return f(null, a) + g(null, a);", false, DisplayName = "two classes")]
+    [DataRow("Func<int?, int, int> f = (x, y) => y; Func<uint?, int, int> g = (x, y) => y; return f(null, a) + g(null, a);", false, DisplayName = "another Nullable")]
+    [DataRow("Func<Small, int> f = x => x.X; Func<Cell, int> g = x => x.A; return f(new Small(a)) + g(new Cell());", false, DisplayName = "a struct and a class")]
+    [DataRow("Func<int?, int> f = x => a; Func<uint?, int> g = x => a; Func<int?, int> h = a > 0 ? f : null; return h == null ? g(null) : h(null);", false, DisplayName = "null as a delegate, and lambdas with a variable")]
+    [DataRow("Func<int?, int> f = x => 1; if (a > 0) f = x => 2; Func<uint?, int> g = x => 1; return f(null) + g(null);", false, DisplayName = "one of two delegates of a type")]
+    [DataRow("return RunI(T.I, a) + RunU(T.U, a) + RunI(MadeI(), a);", false, DisplayName = "delegates of the assembly, as arguments and as a result")]
+    [DataRow("var h = new Handlers(); h.I = x => 1; h.U = x => 2; return h.I(null) + h.U(null);", false, DisplayName = "delegates in fields")]
+    [DataRow("Func<object, int> f = x => 1; Func<Cell, int> g = f; Func<uint?, int> h = x => 1; return g(new Cell()) + h(null);", false, DisplayName = "a delegate as one of a type C# converts it to")]
+    [DataRow("Func<int?, Func<uint?, int>> f = x => y => 1; Action<Cell> g = x => { }; Action<Small> h = x => { }; g(null); h(new Small(a)); return f(null)(null);", false, DisplayName = "a delegate that returns one, and actions")]
+    [DataRow("Again f = x => 1; Func<uint?, int> g = x => 1; Func<Again, int> h = x => 1; return f(null) + g(null) + h(f);", false, DisplayName = "a delegate that takes one of its own type")]
+    [DataRow("Action f = () => { }; Func<int?, int> g = x => 1; Func<uint?, int> h = x => 1; f(); return g(null) + h(null);", false, DisplayName = "an action without parameters")]
+    [DataRow("Func<int?, int> g = x => 1; Func<uint?, int> h = x => 1; return Many(null) + g(null) + h(null);", true, DisplayName = "a delegate out of an array, whose type is not followed")]
+    public void ProgramWithTwoKindsOfDelegates(string body, bool refused)
+    {
+        var reason = Reason(Compile($"delegate int Again(Again again); static int I(int? x, int y) => y; static int U(uint? x, int y) => y; static OfInt MadeI() => T.I; static int RunI(OfInt f, int y) => f(null, y); static int RunU(OfUInt f, int y) => f(null, y); "
+            + $"static int Many(Func<int?, int>[] many) => many[0](null); public static int M(int a) {{ {body} }}", Lengths));
+        if (refused)
+        {
+            StringAssert.EndsWith(reason, "the model does not tell the two apart.");
+        }
+        else
+        {
+            Assert.IsNull(reason);
+        }
+    }
+
+    /// <summary>The program has delegates of two types, and one token brings one to a call of the other. That is what the third pass has to find.</summary>
+    [TestMethod]
+    [DataRow(ProgramOp.Call, "return RunI(I1) + RunU(U1);", "return RunU(U1);", DisplayName = "the method it is given to")]
+    [DataRow(ProgramOp.Newobj, "var f = new Func<int?, int>(I1); var g = new Func<uint?, int>(U1); return f(null) + g(null);", "var g = new Func<uint?, int>(U1); return g(null);", DisplayName = "the constructor")]
+    [DataRow(ProgramOp.Ldftn, "OfInt f = new OfInt(I); OfUInt g = new OfUInt(U); return f(null, a) + g(null, a);", "OfUInt g = new OfUInt(U); return g(null, a);", DisplayName = "the method")]
+    [DataRow(ProgramOp.Stfld, "var h = new Handlers(); h.I = I1; h.U = U1; return h.I(null) + h.U(null);", "var h = new Handlers(); h.U = U1; return h.U(null);", DisplayName = "the field it is stored to")]
+    [DataRow(ProgramOp.Ldfld, "var h = new Handlers(); h.I = I1; h.U = U1; return h.I(null) + h.U(null);", "var h = new Handlers(); h.U = U1; return h.U(null);", DisplayName = "the field it is read from")]
+    [DataRow(ProgramOp.Ldfld, "var h = new Handlers(); h.I = I1; h.U = U1; h.O = h; return h.I(null) + h.U(null);", "var h = new Handlers(); return h.O == null ? 1 : 2;", DisplayName = "a field of an unknown type")]
+    [DataRow(ProgramOp.Call, "return RunI(MadeI()) + RunU(MadeU());", "return RunU(MadeU());", DisplayName = "the method that returns it")]
+    [DataRow(ProgramOp.Ldsfld, "Func<int?, int> f = x => 1; Func<uint?, int> g = x => 2; return f(null) + g(null);", "Func<uint?, int> g = x => 3; return g(null);", DisplayName = "the static field that keeps it")]
+    public void DelegateThatComesToACallOfAnotherTypeIsRefused(ProgramOp op, string body, string other)
+    {
+        var image = Compile("static int I(int? x, int y) => y; static int U(uint? x, int y) => y; [System.Runtime.CompilerServices.MethodImpl(256)] static int I1(int? x) => 1; static int U1(uint? x) => 2; "
+            + "static Func<int?, int> MadeI() => I1; static Func<uint?, int> MadeU() => U1; static int RunI(Func<int?, int> f) => f(null); static int RunU(Func<uint?, int> f) => f(null); "
+            + $"public static int M(int a) {{ {body} }} public static int D(int a) {{ {other} }}", Lengths);
+        Assert.IsNull(Reason(image));
+        StringAssert.EndsWith(Reason(AsIn(image, op)), "); the model does not tell the two apart.");
+    }
+
+    /// <summary>The reference to <c>Invoke</c> has a signature of its own. One that asks for another result than the type gives says nothing about the type.</summary>
+    [TestMethod]
+    public void CallOfADelegateWithAnotherSignatureThanItsTypeIsRefused()
+    {
+        var image = Compile("public static int M(int a) { Func<int?, bool, int> f = (x, y) => 1; Func<uint?, bool, bool> g = (x, y) => y; return f(null, true) + (g(null, true) ? 1 : 0); }", Lengths);
+        Assert.IsNull(Reason(image));
+        // An instance method with two parameters: the result !2, then !0 and !1 (ECMA-335 II.23.2.2). Both calls use it.
+        byte[] signature = [0x20, 2, 0x13, 2, 0x13, 0, 0x13, 1];
+        image[image.AsSpan().IndexOf(signature) + 3] = 1;
+        Assert.AreEqual(-1, image.AsSpan().IndexOf(signature));
+        StringAssert.EndsWith(Reason(image), "; the model does not tell the two apart.");
+    }
+
+    /// <summary>Nothing but the signature of the delegate names the type. It was missing in the table of classes, counted as a reference, and a false rule was proven.</summary>
+    [TestMethod]
+    [DataRow("OfBig", "default", DisplayName = "a struct")]
+    [DataRow("OfUInt", "null", DisplayName = "a Nullable")]
+    public void DelegateThatTakesATypeNothingElseUsesIsRefused(string other, string value)
+    {
+        var image = Compile($"static int First(object x, int y) => y; public static int M(int a) {{ OfObject f = First; return f(null, a); }} public static int D({other} f, int a) => f({value}, a);", Lengths);
+        Assert.IsNull(Reason(image));
+        var extraction = ProgramExtractor.Extract(AsIn(image, ProgramOp.Callvirt), Token(image, "T", "M"), []);
+        StringAssert.StartsWith(extraction.Unsupported, "The method T::M has an invalid path: the instruction finds other values than it needs");
+        var taken = extraction.Rejected!.Externals.Single(e => e.Kind == ExternalKind.DelegateInvoke).Parameters[0].Class;
+        Assert.IsTrue(extraction.Rejected.Classes.Any(c => c.Token == taken), "Lean needs the class in the table to refuse the path.");
+    }
+
+    /// <summary><c>SequenceEqual</c> calls the delegate a comparer was made of, with two entries.</summary>
+    [TestMethod]
+    [DataRow("long?", DisplayName = "a Nullable")]
+    [DataRow("Small", DisplayName = "a struct")]
+    public void ComparerThatTakesANullableOrAStructIsRefused(string type)
+    {
+        const string equal = "System.Linq.Enumerable.SequenceEqual(a, a, System.Collections.Generic.EqualityComparer<";
+        var image = Compile($"static bool Same(Loner x, Loner y) => true; static bool Other({type} x, {type} y) => true; public static bool M(Loner[] a) => {equal}Loner>.Create(Same)); public static bool D({type}[] a) => {equal}{type}>.Create(Other));", Lengths);
+        Assert.IsNull(Reason(image));
+        // EqualityComparer.Create is the first call.
+        StringAssert.Contains(Reason(AsIn(image, ProgramOp.Call)), "The method T::M uses System.Collections.Generic.EqualityComparer`1::Create, which is not part of the assembly");
+        // No array the model describes has such entries, so neither is there a comparer for them.
+        StringAssert.StartsWith(ProgramExtractor.Extract(image, Token(image, "T", "D"), []).Unsupported, "T::D uses a generic method outside the profile");
+        StringAssert.EndsWith(Reason(AsIn(image, ProgramOp.Ldftn)), "calls a delegate, and the program makes one of T::Other, which takes another Nullable or struct (IL offset 35); the model does not tell the two apart.");
+        // A comparison and another lambda, each for its own type.
+        Assert.IsNull(Reason(Compile($"public static bool M(Loner[] a) {{ Func<{type}, {type}, bool> f = (x, y) => true; return f(default, default) && {equal}Loner>.Create((x, y) => true)); }}", Lengths)));
     }
 
     /* Types of .NET (A13) */

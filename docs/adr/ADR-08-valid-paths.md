@@ -26,6 +26,7 @@ a body. A C# compiler rarely writes one, but it does: that of SDK 11.0.100 ends 
    `shapes` can only reject a valid method.
 4. **Diagnostic.** `CilPaths` in C# does the same check before Lean runs and names the reason and the IL
    offset as `SEL1101`. It is not trusted; the generated proof contains the check as `by decide +kernel`.
+   For programs `ProgramPaths` does it, and it also tells one `Nullable<T>` or struct from another, and one delegate type from another where a delegate could bring one to a wrong place. Lean does not; in that it is trusted ([ADR-20](ADR-20-nullable-values.md)).
 
 ## Consequences
 
