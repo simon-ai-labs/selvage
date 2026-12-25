@@ -1105,7 +1105,7 @@ public sealed class DoctorTests
         var lines = Lines(run.Out);
         StringAssert.StartsWith(lines[0], "  MISSING  Toolchain lock is not readable: ");
         StringAssert.StartsWith(lines[1], "  MISSING  Lean was not found: ");
-        Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009 or SEL4010.", lines[^1]);
+        Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009, SEL4010 or SEL4029.", lines[^1]);
         Assert.AreEqual(3, lines.Length, "Without a lock there is nothing to compare.");
     }
 
@@ -1174,7 +1174,7 @@ public sealed class DoctorTests
         // Whether the pinned SDK is selected depends on the machine; the last line follows exactly from that.
         var sdkPresent = lines[2].StartsWith("  ok       ", StringComparison.Ordinal);
         Assert.AreEqual(sdkPresent ? 0 : ExitCodes.TechnicalError, exit);
-        Assert.AreEqual(sdkPresent ? "Environment complete." : "Environment incomplete; verification runs would end with SEL4009 or SEL4010.", lines[3]);
+        Assert.AreEqual(sdkPresent ? "Environment complete." : "Environment incomplete; verification runs would end with SEL4009, SEL4010 or SEL4029.", lines[3]);
         Assert.AreEqual("env lean --version", tool.Arguments);
     }
 
@@ -1185,7 +1185,7 @@ public sealed class DoctorTests
         var (exit, lines) = Doctor(tool, throughEnvironment: false);
         Assert.AreEqual(ExitCodes.TechnicalError, exit);
         Assert.AreEqual($"  MISSING  Lean toolchain leanprover/lean4:v4.36.0 (pinned {Lock.LeanToolchain})", lines[1]);
-        Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009 or SEL4010.", lines[^1]);
+        Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009, SEL4010 or SEL4029.", lines[^1]);
     }
 
     [TestMethod]
@@ -1208,7 +1208,7 @@ public sealed class DoctorTests
             var (exit, lines) = Doctor(tool, throughEnvironment: false, "--proofs", proofs);
             Assert.AreEqual(ExitCodes.TechnicalError, exit);
             CollectionAssert.Contains(lines, "  MISSING  proofs/lakefile.toml present");
-            CollectionAssert.Contains(lines, "  MISSING  Selvage library of this version present (otherwise: 'selvage init')");
+            CollectionAssert.Contains(lines, "  MISSING  Selvage library present; not compared, because this tool brings none");
             CollectionAssert.Contains(lines, "  MISSING  Open.lean:2: 'sorry' is not allowed in proof modules.");
             Assert.AreEqual(Path.GetFileName(proofs), Path.GetFileName(tool.WorkingDirectory), "The version is asked for where the proofs are checked.");
 
@@ -1217,11 +1217,11 @@ public sealed class DoctorTests
             Directory.CreateDirectory(Path.Combine(proofs, "Selvage"));
             File.WriteAllText(Path.Combine(proofs, "Selvage.lean"), "");
             CollectionAssert.Contains(Doctor(tool, throughEnvironment: false, "--proofs", proofs).Lines,
-                "  MISSING  Selvage library of this version present (otherwise: 'selvage init')", "A library from before the program model, as in version 1.0.0, is outdated.");
+                "  MISSING  Selvage library present; not compared, because this tool brings none", "A library from before the program model, as in version 1.0.0, is outdated.");
             File.WriteAllText(Path.Combine(proofs, "Selvage", "Program.lean"), "");
             var complete = Doctor(tool, throughEnvironment: false, "--proofs", proofs).Lines;
             CollectionAssert.Contains(complete, "  ok       proofs/lakefile.toml present");
-            CollectionAssert.Contains(complete, "  ok       Selvage library of this version present (otherwise: 'selvage init')");
+            CollectionAssert.Contains(complete, "  ok       Selvage library present; not compared, because this tool brings none");
             CollectionAssert.Contains(complete, "  ok       Source rules of the proof modules observed");
         }
         finally
@@ -1245,7 +1245,7 @@ public sealed class DoctorTests
         Assert.AreEqual(5, lines.Length, string.Join('\n', lines));
         Assert.AreEqual($"  ok       Lean toolchain {Lock.LeanToolchain} (pinned {Lock.LeanToolchain})", lines[1]);
         Assert.AreEqual("  MISSING  proof directory present (otherwise: 'selvage init')", lines[3]);
-        Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009 or SEL4010.", lines[4]);
+        Assert.AreEqual("Environment incomplete; verification runs would end with SEL4009, SEL4010 or SEL4029.", lines[4]);
     }
 
     [TestMethod]

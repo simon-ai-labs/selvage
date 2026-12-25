@@ -49,7 +49,7 @@ dotnet build -c Release
 ```
 
 Der Befehl `selvage` fuer `doctor` und die Freigabe ist ab Version `1.0.1` ein .NET-Tool, die Projektvorlage steckt im
-selben Paket:
+selben Paket. Es braucht dieselbe Version wie `Selvage.Build`; mit einer Beweisbibliothek einer anderen Version enden `verify`, `accept`, `check` und `approve` mit `SEL4029`:
 
 ```powershell
 dotnet new tool-manifest
