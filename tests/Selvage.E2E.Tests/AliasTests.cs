@@ -80,6 +80,35 @@ public sealed class AliasTests
     }
 
     /// <summary>
+    /// MSBuild builds several libraries with worker processes. Below <c>dotnet test</c> a new worker holds the output of the build, and the tool must
+    /// not wait until it ends. The salt keeps workers of other builds away, so that new ones have to start.
+    /// </summary>
+    [TestMethod]
+    public async Task ToolDoesNotWaitForTheWorkersOfMSBuild()
+    {
+        var references = string.Concat(Enumerable.Range(1, 8).Select(i => Reference("Part" + i, $"public static class Part{i};")));
+        var fixture = CompilerOptionTests.Create("""
+            using Selvage;
+
+            public static class Delivery
+            {
+                [Verify]
+                public static int Same(int x)
+                {
+                    Spec.Ensures((int r) => r == x);
+                    return x;
+                }
+            }
+            """, items: references);
+        var below = new Dictionary<string, string?> { ["MSBUILDENSURESTDOUTFORTASKPROCESSES"] = "1", ["MSBUILDNODEHANDSHAKESALT"] = fixture.Directory };
+
+        var run = await Cli.RunAsync(below, "catalog", "--project", fixture.ProjectPath);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, "Delivery.Same");
+    }
+
+    /// <summary>
     /// The same without an alias: the project hides the enum of the library, and only a constant of the library still has its type. No name in
     /// the rule leads to it, so the clause is refused. With the enum of the project the wrong body would be proven.
     /// </summary>

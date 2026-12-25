@@ -451,6 +451,12 @@ public static class ContractProject
     private static string Escaped(string path) => path.Replace("%", "%25", StringComparison.Ordinal).Replace(";", "%3B", StringComparison.Ordinal).Replace(",", "%2C", StringComparison.Ordinal);
 
     /// <summary>
+    /// The worker processes of MSBuild end with the build. Otherwise they wait 15 minutes for the next one, and below <c>dotnet test</c>, which sets
+    /// MSBUILDENSURESTDOUTFORTASKPROCESSES, they keep the output of the build open, so that the tool waits as long.
+    /// </summary>
+    private static readonly Dictionary<string, string?> WithoutWorkers = new(StringComparer.Ordinal) { ["MSBUILDDISABLENODEREUSE"] = "1" };
+
+    /// <summary>
     /// Asks MSBuild for the compiler inputs of the project. With <paramref name="build"/> the project is
     /// built; without it all steps up to the compiler run, the compiler itself and every step that writes
     /// to the output directory do not. Referenced projects are then used as they were built.
@@ -475,7 +481,7 @@ public static class ContractProject
             // Restore without a target framework first: as a global property it would also be passed
             // on to referenced projects (netstandard2.0) and corrupt their restore.
             var restore = await ProcessRunner.RunAsync(Tools.Dotnet, ["restore", Path.GetFullPath(projectPath), "-nologo", "-v:q"], workingDirectory,
-                TimeSpan.FromMinutes(10), null, ct).ConfigureAwait(false);
+                TimeSpan.FromMinutes(10), WithoutWorkers, ct).ConfigureAwait(false);
             if (!restore.Started || restore.TimedOut || restore.ExitCode != 0)
             {
                 return (null, "The project cannot be restored: " + Tail(restore.StandardOutput + restore.StandardError));
@@ -485,7 +491,7 @@ public static class ContractProject
             arguments.Add("-p:TargetFramework=" + targetFramework);
         }
 
-        var run = await ProcessRunner.RunAsync(Tools.Dotnet, arguments, workingDirectory, TimeSpan.FromMinutes(10), null, ct).ConfigureAwait(false);
+        var run = await ProcessRunner.RunAsync(Tools.Dotnet, arguments, workingDirectory, TimeSpan.FromMinutes(10), WithoutWorkers, ct).ConfigureAwait(false);
         if (!run.Started || run.TimedOut || run.ExitCode != 0)
         {
             return (null, "The contract project cannot be built: " + Tail(run.StandardOutput + run.StandardError));
