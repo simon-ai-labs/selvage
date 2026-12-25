@@ -89,88 +89,230 @@ public sealed class ApprovalAndInputsTests
     public void SummaryCountsTheApprovedRules(int proven, int? open, string expected)
         => Assert.AreEqual(expected, ApprovedContracts.Summary(proven, open, "f.json"));
 
+    /// <summary>A directory with the lines a build hands over. The command line is that of the Csc task for one source and one reference.</summary>
+    private sealed class Handover : IDisposable
+    {
+        public string Root { get; } = Directory.CreateTempSubdirectory("selvage-inputs-").FullName;
+        public string Source => Path.Combine(Root, "A=B.cs");
+        public string Library => Path.Combine(Root, "L.dll");
+
+        public Handover()
+        {
+            File.WriteAllText(Source, "");
+            File.WriteAllText(Library, "");
+        }
+
+        public string[] Lines(params string[] last) =>
+        [
+            "project=" + Path.Combine(Root, "A.csproj"), "assemblyName=A", "targetPath=A.dll", "sdk=11.0.100", "output=" + Path.Combine(Root, "obj", "A.dll"),
+            "generatedDirectory=" + Path.Combine(Root, "obj", "generated"),
+            "argument=/noconfig", "argument=/checked-", "argument=/define:STRICT;TRACE", "argument=/reference:L.dll",
+            "argument=/generatedfilesout:" + Path.Combine("obj", "generated"), "argument=/out:obj/A.dll", "argument=/target:library", "argument=A=B.cs",
+            .. last.Where(l => l.StartsWith("argument=@", StringComparison.Ordinal)).Select(l => l.Replace("argument=@", "responseFile=", StringComparison.Ordinal)), .. last,
+        ];
+
+        public (CompilationInputs? Inputs, string? Problem) Read(params string[] lines)
+        {
+            var file = Path.Combine(Root, "compilation.txt");
+            File.WriteAllLines(file, lines);
+            return CompilationInputs.Read(file);
+        }
+
+        public string Write(string name, string text)
+        {
+            var file = Path.Combine(Root, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, text);
+            return file;
+        }
+
+        public void Dispose() => Directory.Delete(Root, recursive: true);
+    }
+
     [TestMethod]
     public void CompilerInputsMustBeCompleteAndExist()
     {
-        var directory = Directory.CreateTempSubdirectory("selvage-inputs-").FullName;
-        try
-        {
-            var source = Path.Combine(directory, "A=B.cs");
-            File.WriteAllText(source, "");
-            string[] lines = ["project=" + Path.Combine(directory, "A.csproj"), "assemblyName=A", "targetPath=A.dll", "langVersion=", "checked=true", "sdk=11.0.100",
-                "define=STRICT", "define=", "compile=" + source, "reference=" + source];
-            var file = Path.Combine(directory, "compilation.txt");
-            (CompilationInputs? Inputs, string? Problem) Read(params string[] content)
-            {
-                File.WriteAllLines(file, content);
-                return CompilationInputs.Read(file);
-            }
+        using var build = new Handover();
+        var generated = build.Write("obj/generated/G.g.cs", "");
+        var lines = build.Lines("generated=" + generated);
 
-            var read = Read(lines).Inputs!;
-            CollectionAssert.AreEqual(new[] { "STRICT" }, read.Defines.ToList());
-            CollectionAssert.AreEqual(new[] { source }, read.Sources.ToList());
-            Assert.AreEqual("true", read.CheckedArithmetic);
-            Assert.AreEqual("11.0.100", read.SdkVersion);
-            foreach (var key in new[] { "project", "assemblyName", "targetPath", "langVersion", "checked", "sdk", "compile", "reference" })
-            {
-                Assert.IsNotNull(Read([.. lines.Where(l => !l.StartsWith(key + "=", StringComparison.Ordinal))]).Problem, key);
-            }
-
-            StringAssert.Contains(Read([.. lines, "checked=false"]).Problem, "2 times");
-            StringAssert.Contains(Read([.. lines, "compile=" + source + ".gone"]).Problem, "does not exist");
-            StringAssert.Contains(CompilationInputs.Read(file + ".gone").Problem, "not found");
-        }
-        finally
+        var read = build.Read(lines).Inputs!;
+        CollectionAssert.AreEqual(new[] { "STRICT", "TRACE" }, read.Compiler.ParseOptions.PreprocessorSymbolNames.ToList());
+        CollectionAssert.AreEqual(new[] { build.Source }, read.Sources.ToList());
+        CollectionAssert.AreEqual(new[] { generated }, read.Generated.ToList());
+        Assert.AreEqual(build.Library, read.References.Single().Path);
+        Assert.IsFalse(read.Compiler.CompilationOptions.CheckOverflow);
+        Assert.AreEqual("11.0.100", read.SdkVersion);
+        Assert.AreEqual("A", read.AssemblyName);
+        foreach (var key in new[] { "project", "assemblyName", "targetPath", "sdk", "output", "generatedDirectory" })
         {
-            Directory.Delete(directory, recursive: true);
+            string[] others = [.. lines.Where(l => !l.StartsWith(key + "=", StringComparison.Ordinal))];
+            StringAssert.Contains(build.Read(others).Problem, $"'{key}' 0 times", key);
+            StringAssert.Contains(build.Read([.. lines, key + "=x"]).Problem, $"'{key}' 2 times", key);
+            Assert.AreEqual(key == "targetPath", build.Read([.. others, key + "="]).Inputs is not null, key + ": only a project without a DLL has no path of it.");
         }
+
+        StringAssert.Contains(build.Read([.. lines.Where(l => !l.StartsWith("argument=", StringComparison.Ordinal))]).Problem, "it did not run in this build");
+        StringAssert.Contains(build.Read([.. lines, "define=STRICT"]).Problem, "unknown entry 'define'");
+        StringAssert.Contains(build.Read([.. lines, "nonsense"]).Problem, "unknown entry 'nonsense'");
+        StringAssert.Contains(build.Read([.. lines, "ambiguous=c%42.cs"]).Problem, "'c%42.cs'");
+        StringAssert.Contains(build.Read([.. lines, "generated=" + generated + ".gone"]).Problem, "does not exist");
+        StringAssert.Contains(CompilationInputs.Read(Path.Combine(build.Root, "none.txt")).Problem, "not found");
+        File.Delete(build.Library);
+        StringAssert.Contains(build.Read(lines).Problem, $"'{build.Library}', which does not exist");
     }
 
-    /// <summary>As the Csc task takes the value apart: split at comma, semicolon and space, nothing trimmed, and only what is an identifier.</summary>
     [TestMethod]
-    [DataRow("A;B", "A|B")]
-    [DataRow("A,B", "A|B")]
-    [DataRow("A B", "A|B")]
-    [DataRow(";A;, B ", "A|B")]
-    [DataRow("A;B;C=1", "A|B")]
-    [DataRow("1A", "")]
-    [DataRow("A\t", "")]
-    [DataRow("A;\n  B\n", "A")]
-    [DataRow("A;B\r\n;C", "A|C")]
-    [DataRow("\"A\";B", "B")]
-    [DataRow("", "")]
-    public void SymbolsAreTakenApartAsTheCompilerTaskDoes(string constants, string expected)
-        => Assert.AreEqual(expected, string.Join('|', CompilationInputs.Symbols(constants)));
-
-    [TestMethod]
-    public void WholeValueOfDefineConstantsOnOneLineIsRead()
+    [DataRow("argument=/unheard", "CS2007", DisplayName = "an option the parser does not know")]
+    [DataRow("argument=@none.rsp", "CS2011", DisplayName = "a response file that does not exist")]
+    [DataRow("argument=/langversion:99.0", "CS1617", DisplayName = "a language version from the future")]
+    public void CommandLineTheParserRejectsIsNotRead(string line, string code)
     {
-        var directory = Directory.CreateTempSubdirectory("selvage-inputs-").FullName;
-        try
-        {
-            var file = Path.Combine(directory, "compilation.txt");
-            File.WriteAllLines(file, ["project=A.csproj", "assemblyName=A", "targetPath=A.dll", "langVersion=", "checked=", "sdk=11.0.100",
-                "define=TRACE;A,B C=1;||      DRAFT|", "compile=" + file, "reference=" + file]);
+        using var build = new Handover();
+        var place = line.StartsWith("argument=@", StringComparison.Ordinal) ? build.Lines(line) : [.. build.Lines().Prepend(line)];
 
-            CollectionAssert.AreEqual(new[] { "TRACE", "A", "B" }, CompilationInputs.Read(file).Inputs!.Defines.ToList());
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
+        var (inputs, problem) = build.Read(place);
+
+        Assert.IsNull(inputs);
+        StringAssert.Contains(problem, code);
+        StringAssert.Contains(problem, "reads up to C# 15.0");
+        Assert.IsNotNull(build.Read([.. build.Lines().Prepend("argument=/langversion:15.0")]).Inputs, "Neighbouring case");
+    }
+
+    /// <summary>The parser would mix the options of two calls. What the task never writes in this order comes from a second one.</summary>
+    [TestMethod]
+    [DataRow("/out:obj/B.dll", false, false)]
+    [DataRow("/define:SECOND", false, false)]
+    [DataRow("/define:SECOND|A=B.cs", true, false)]
+    [DataRow("@b.rsp", true, false)]
+    [DataRow("A=B.cs|/define:SECOND", false, false)]
+    [DataRow("/warnaserror+:NU1605|/warnaserror-:CS1|@b.rsp", false, true)]
+    [DataRow("@b.rsp|/warnaserror+:NU1605", false, false)]
+    [DataRow("@b.rsp|A=B.cs", false, false)]
+    public void ArgumentsOfTwoCallsAreNotRead(string further, bool before, bool one)
+    {
+        using var build = new Handover();
+        build.Write("b.rsp", "/define:RESPONSE");
+        string[] added = [.. further.Split('|').Select(a => "argument=" + a)];
+
+        var (inputs, problem) = build.Read(before ? [.. added, .. build.Lines()] : build.Lines(added));
+
+        Assert.AreEqual(one, inputs is not null, problem);
+        Assert.AreEqual(!one, problem?.Contains("exactly one command line", StringComparison.Ordinal) ?? false, problem);
+    }
+
+    /// <summary>A second call that passes nothing but a response file looks like one more of the project. The project did not give it, though.</summary>
+    [TestMethod]
+    public void ResponseFileTheProjectDidNotGiveIsNotRead()
+    {
+        using var build = new Handover();
+        build.Write("b.rsp", "/define:RESPONSE");
+        var one = build.Lines("argument=@b.rsp");
+
+        Assert.IsNotNull(build.Read(one).Inputs);
+        Assert.IsNotNull(build.Read(build.Lines("argument=@b.rsp", "argument=@b.rsp")).Inputs);
+        StringAssert.Contains(build.Read([.. one, "argument=@b.rsp"]).Problem, "exactly one command line");
+        StringAssert.Contains(build.Read([.. build.Lines(), "argument=@b.rsp"]).Problem, "exactly one command line");
+        StringAssert.Contains(build.Read([.. build.Lines(), "responseFile=b.rsp"]).Problem, "exactly one command line");
     }
 
     [TestMethod]
-    [DataRow("true", true)]
-    [DataRow("True", true)]
-    [DataRow("on", true)]
-    [DataRow("YES", true)]
-    [DataRow("!false", true)]
-    [DataRow("!off", true)]
-    [DataRow("!no", true)]
-    [DataRow("false", false)]
-    [DataRow("off", false)]
-    [DataRow("!true", false)]
-    [DataRow("", false)]
-    public void SwitchIsReadAsMSBuildReadsIt(string value, bool expected) => Assert.AreEqual(expected, CompilationInputs.IsTrue(value));
+    public void OutputHasToBeThatOfTheProject()
+    {
+        using var build = new Handover();
+        build.Write("out.rsp", "/out:obj/B.dll");
+        StringAssert.Contains(build.Read(build.Lines("argument=@out.rsp")).Problem, "the compiler writes 'B.dll'");
+        build.Write("out.rsp", "/out:obj/A.dll");
+        Assert.IsNotNull(build.Read(build.Lines("argument=@out.rsp")).Inputs);
+    }
+
+    /// <summary>The compiler starts from the directory of the project, whatever directory a response file is in.</summary>
+    [TestMethod]
+    public void ResponseFileIsReadAsTheCompilerReadsIt()
+    {
+        using var build = new Handover();
+        var near = build.Write("lib/Near.dll", "");
+        var further = build.Write("more/Further.dll", "");
+        build.Write("rsp/Near.dll", "");
+        build.Write("rsp/a.rsp", "# comment\n/checked+ /define:FIRST\n/reference:lib/Near.dll\n@rsp/b.rsp\n");
+        build.Write("rsp/b.rsp", "/define:\"SECOND\"\n/lib:more\n/reference:other=Further.dll\n");
+
+        var read = build.Read(build.Lines("argument=@rsp/a.rsp")).Inputs!;
+
+        Assert.IsTrue(read.Compiler.CompilationOptions.CheckOverflow, "The response file comes after the option of the project.");
+        CollectionAssert.AreEquivalent(new[] { "STRICT", "TRACE", "FIRST", "SECOND" }, read.Compiler.ParseOptions.PreprocessorSymbolNames.ToList());
+        CollectionAssert.AreEqual(new[] { build.Library, near, further }, read.References.Select(r => r.Path).ToList());
+        CollectionAssert.AreEqual(new[] { "", "", "other" }, read.References.Select(r => string.Join(',', r.Properties.Aliases)).ToList());
+    }
+
+    /// <summary>The key is looked for as the compiler does it. Without it the internal members a clause can name are not known, and "no key" would be another answer.</summary>
+    [TestMethod]
+    public async Task KeyOfASignedProjectHasToExist()
+    {
+        using var build = new Handover();
+        var project = build.Write("A.csproj", "<Project />");
+        string[] lines = [.. build.Lines().Prepend("argument=/keyfile:keys/key.snk")];
+        Assert.IsNull(build.Read(build.Lines()).Inputs!.KeyFile);
+
+        var nextToTheOutput = build.Write("obj/keys/key.snk", "");
+        Assert.AreEqual(nextToTheOutput, build.Read(lines).Inputs!.KeyFile);
+        var key = build.Write("keys/key.snk", "");
+        var inputs = build.Read(lines).Inputs!;
+        Assert.AreEqual(key, inputs.KeyFile, "The directory of the project comes first.");
+        Assert.IsNull(inputs.Missing);
+
+        File.Delete(nextToTheOutput);
+        File.Delete(key);
+        var bound = await ContractProject.BindAsync(project, "Release", null, inputs, ProjectAccess.Build);
+
+        StringAssert.Contains(build.Read(lines).Problem, $"'{key}', which does not exist. The project is signed with this key.");
+        StringAssert.StartsWith(bound.Errors.Single(), $"{Codes.CatalogInvalid}: The project '{project}' needs '{key}', which does not exist. The project is signed with this key.");
+        File.Delete(build.Library);
+        StringAssert.EndsWith(build.Read(lines).Problem, $"'{build.Library}', which does not exist. Build the project first.");
+    }
+
+    /// <summary>The compiler reads a path once and does not look at case.</summary>
+    [TestMethod]
+    public void SourceNamedTwiceIsReadOnce()
+    {
+        using var build = new Handover();
+        var other = build.Write("C.cs", "");
+
+        var read = build.Read(build.Lines("argument=A=B.cs", "argument=a=b.CS", "argument=" + build.Source, "argument=C.cs")).Inputs!;
+
+        CollectionAssert.AreEqual(new[] { build.Source, other }, read.Sources.ToList());
+    }
+
+    [TestMethod]
+    public void GeneratedFilesHaveToBeInTheDirectoryOfTheBuild()
+    {
+        using var build = new Handover();
+        build.Write("g.rsp", "/generatedfilesout:" + Directory.CreateDirectory(Path.Combine(build.Root, "elsewhere")).FullName);
+        StringAssert.Contains(build.Read(build.Lines("argument=@g.rsp")).Problem, "Remove /generatedfilesout");
+        StringAssert.Contains(build.Read([.. build.Lines().Where(l => !l.Contains("/generatedfilesout", StringComparison.Ordinal))]).Problem, "Remove /generatedfilesout");
+        build.Write("g.rsp", "/generatedfilesout:" + Directory.CreateDirectory(Path.Combine(build.Root, "obj", "generated")).FullName);
+        var (inputs, problem) = build.Read(build.Lines("argument=@g.rsp"));
+        Assert.IsNotNull(inputs, problem);
+    }
+
+    [TestMethod]
+    [DataRow("<configuration />", true)]
+    [DataRow("no configuration", false)]
+    public async Task ApplicationConfigurationHasToBeReadable(string text, bool readable)
+    {
+        using var build = new Handover();
+        var project = build.Write("A.csproj", "<Project />");
+        var configuration = build.Write("app.config", text);
+        File.Copy(typeof(object).Assembly.Location, build.Library, overwrite: true);
+        var inputs = build.Read([.. build.Lines().Prepend("argument=/appconfig:app.config")]).Inputs!;
+        CollectionAssert.Contains(inputs.Files.ToList(), configuration);
+
+        var bound = await ContractProject.BindAsync(project, "Release", null, inputs, ProjectAccess.Build);
+
+        Assert.AreEqual(readable, bound.Errors.Count == 0, string.Join('\n', bound.Errors));
+        if (!readable)
+        {
+            StringAssert.StartsWith(bound.Errors.Single(), $"{Codes.CatalogInvalid}: The project '{project}' hands the compiler '{configuration}'");
+        }
+    }
 }

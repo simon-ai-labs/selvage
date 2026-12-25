@@ -1,8 +1,8 @@
 <Project>
   <!--
-    Records what source generators added to the compilation, and the options whose text is not yet what the
-    compiler gets. The output of generators is in no Compile item, only the compiler knows it, so the compiler
-    of this very build writes it to a directory of its own.
+    Records what the compiler receives: its command line, as the Csc task made it, and what source generators
+    added to the compilation. Their output is in no Compile item, only the compiler knows it, so the compiler of
+    this very build writes it to a directory of its own.
     Imported by Selvage.Build.targets, and by the CLI (CustomAfterMicrosoftCSharpTargets) into the project
     it builds or reads itself; the first import wins.
   -->
@@ -20,8 +20,8 @@
     </PropertyGroup>
   </Target>
 
-  <!-- The marker is newer than every output, so the compiler really runs and the directory holds the
-       files of this compilation and no older ones. The compiler is deterministic: the DLL stays the same. -->
+  <!-- The marker is newer than every output, so the compiler really runs, the task returns its command line and the
+       directory holds the files of this compilation and no older ones. The compiler is deterministic: the DLL stays the same. -->
   <Target Name="_SelvagePrepareGenerated" BeforeTargets="CreateCompilerGeneratedFilesOutputPath;CoreCompile" DependsOnTargets="_SelvageCapturePaths"
           Condition="'$(SkipCompilerExecution)' != 'true' and ('$(_SelvageCaptureProject)' == '$(MSBuildProjectFullPath)'
                      or ('$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)' and '$(Configuration)' == 'Release'))">
@@ -29,12 +29,47 @@
       <_SelvageProjectGenerated Condition="'$(EmitCompilerGeneratedFiles)' == 'true'">$(CompilerGeneratedFilesOutputPath)</_SelvageProjectGenerated>
       <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
       <CompilerGeneratedFilesOutputPath>$(_SelvageGeneratedDirectory)</CompilerGeneratedFilesOutputPath>
+      <ProvideCommandLineArgs>true</ProvideCommandLineArgs>
     </PropertyGroup>
     <RemoveDir Directories="$(_SelvageGeneratedDirectory)" />
     <MakeDir Directories="$(_SelvageGeneratedDirectory)" />
     <WriteLinesToFile File="$(_SelvageCompileMarker)" Lines="$([System.Guid]::NewGuid())" Overwrite="true" />
     <ItemGroup>
       <CustomAdditionalCompileInputs Include="$(_SelvageCompileMarker)" />
+      <_SelvageEarlierCommandLine Include="@(CscCommandLineArgs)" />
+      <CscCommandLineArgs Remove="@(CscCommandLineArgs)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The CLI reads a project whose DLL it must not write: the task only returns its command line. An output that never
+       exists makes the target run although everything is up to date. -->
+  <Target Name="_SelvagePrepareReading" BeforeTargets="CoreCompile" DependsOnTargets="_SelvageCapturePaths"
+          Condition="'$(SkipCompilerExecution)' == 'true' and '$(_SelvageCaptureProject)' == '$(MSBuildProjectFullPath)'">
+    <PropertyGroup>
+      <CompilerGeneratedFilesOutputPath>$(_SelvageGeneratedDirectory)</CompilerGeneratedFilesOutputPath>
+      <ProvideCommandLineArgs>true</ProvideCommandLineArgs>
+    </PropertyGroup>
+    <ItemGroup>
+      <CustomAdditionalCompileOutputs Include="$(_SelvageCompileMarker).none" />
+      <_SelvageEarlierCommandLine Include="@(CscCommandLineArgs)" />
+      <CscCommandLineArgs Remove="@(CscCommandLineArgs)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Taken right after the compilation: another call of the Csc task, as the Razor SDK makes them, can add its command line
+       to the same item. What was in the item before is put back. -->
+  <Target Name="_SelvageKeepCommandLine" AfterTargets="CoreCompile" Condition="'$(_SelvageCompileMarker)' != ''">
+    <ItemGroup>
+      <_SelvageCommandLine Remove="@(_SelvageCommandLine)" />
+      <_SelvageCommandLine Include="@(CscCommandLineArgs)" />
+      <CscCommandLineArgs Include="@(_SelvageEarlierCommandLine)" />
+      <!-- What the compiler was given as response files. One more in the command line is that of another call. -->
+      <_SelvageResponseFile Remove="@(_SelvageResponseFile)" />
+      <_SelvageResponseFile Include="$(CompilerResponseFile)" />
+      <!-- MSBuild decodes %42 in what a task returns, so such a name is another one in the item than for the compiler. -->
+      <_SelvageCompilerPath Include="@(Compile);@(ReferencePathWithRefAssemblies);@(AddModules)" />
+      <_SelvageCompilerPath Include="$(CompilerResponseFile);$(KeyOriginatorFile);$(AdditionalLibPaths);$(AppConfigForCompiler);$(PathMap)" />
+      <_SelvageAmbiguousPath Include="@(_SelvageCompilerPath)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '%25[0-9A-Fa-f]{2}'))" />
     </ItemGroup>
   </Target>
 
@@ -46,20 +81,30 @@
     <Copy SourceFiles="@(_SelvageToCopy)" DestinationFiles="@(_SelvageToCopy->'$(_SelvageProjectGenerated)/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 
-  <!-- A property may hold an item list, @(...), as text. MSBuild puts the items in only where a target uses the property, as for the
-       compiler, and neither a property function nor a question for the property does. So the list is resolved here, once and directly
-       after the compiler, and both readers take these two values. -->
-  <Target Name="_SelvageCompilerOptions" AfterTargets="CoreCompile">
-    <PropertyGroup>
-      <_SelvageDefineConstants>$(DefineConstants)</_SelvageDefineConstants>
-      <_SelvageCheckedArithmetic>$(CheckForOverflowUnderflow)</_SelvageCheckedArithmetic>
-    </PropertyGroup>
-  </Target>
-
   <Target Name="_SelvageCollectGenerated" DependsOnTargets="_SelvageCapturePaths">
     <ItemGroup>
       <_SelvageGenerated Remove="@(_SelvageGenerated)" />
       <_SelvageGenerated Include="$(_SelvageGeneratedDirectory)/**/*.cs" />
+    </ItemGroup>
+  </Target>
+
+  <!--
+    The compiler inputs, one key=value each (CompilationInputs in the CLI). The build writes them to a file, the CLI asks for
+    the item. What the options mean is not worked out here: the CLI has the parser of the compiler read the command line.
+  -->
+  <Target Name="_SelvageCollectInputs" DependsOnTargets="_SelvageCollectGenerated">
+    <ItemGroup>
+      <_SelvageInput Remove="@(_SelvageInput)" />
+      <_SelvageInput Include="project=$(MSBuildProjectFullPath)" />
+      <_SelvageInput Include="assemblyName=$(AssemblyName)" />
+      <_SelvageInput Include="targetPath=$(TargetPath)" />
+      <_SelvageInput Include="sdk=$(NETCoreSdkVersion)" />
+      <_SelvageInput Include="@(IntermediateAssembly->'output=%(FullPath)')" />
+      <_SelvageInput Include="generatedDirectory=$(_SelvageGeneratedDirectory)" />
+      <_SelvageInput Include="@(_SelvageAmbiguousPath->'ambiguous=%(Identity)')" />
+      <_SelvageInput Include="@(_SelvageResponseFile->'responseFile=%(Identity)')" />
+      <_SelvageInput Include="@(_SelvageCommandLine->'argument=%(Identity)')" />
+      <_SelvageInput Include="@(_SelvageGenerated->'generated=%(FullPath)')" />
     </ItemGroup>
   </Target>
 </Project>
