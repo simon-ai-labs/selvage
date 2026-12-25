@@ -214,6 +214,63 @@ public sealed class ObjectContractTests
         TestSources.AssertAt(diagnostic, "X", occurrence: 1);
     }
 
+    /* Partial properties: a clause names the half without code, and the getter stands in the other one */
+
+    /// <summary>The rule names <c>X</c> once, in its clause; the two halves stand in the given order.</summary>
+    private static CSharpCompilation Partial(string first, string second) => TestSources.Compile($$"""
+        using Selvage;
+        public sealed partial class Box
+        {
+            private int _x;
+            public int Raw { get => _x; set => _x = value; }
+            public partial int X {{first}}
+            public partial int X {{second}}
+            [Verify]
+            public void Set(int v) { Spec.Ensures(() => this.X == v); Raw = v; }
+        }
+        """);
+
+    [TestMethod]
+    [DataRow("{ get; set; } = 0;", "{ get => field + 1; set => field = value; }", DisplayName = "getter that computes, initializer at the declaring half")]
+    [DataRow("{ get; set; } = 0;", "{ get => 7; set => field = value; }", DisplayName = "getter that returns a constant, initializer at the declaring half")]
+    [DataRow("{ get; set; } = 0;", "{ get { return 7; } set { field = value; } }", DisplayName = "the same with a block")]
+    [DataRow("{ get; } = 3;", "{ get => field + 1; }", DisplayName = "property without a setter")]
+    [DataRow("{ get; } = 3;", "=> field + 1;", DisplayName = "property with an expression body")]
+    [DataRow("{ get; set; }", "{ get => field + 1; set => field = value; }", DisplayName = "without an initializer")]
+    [DataRow("{ get; set; }", "{ get => field + 1; set => field = value; } = 0;", DisplayName = "initializer at the implementing half")]
+    [DataRow("{ get; set; } = 0;", "{ get => field; set => field = value; }", DisplayName = "getter that returns field, as for a property that is not partial")]
+    public void PartialPropertyWithCodeInItsGetterIsNoPlace(string declaring, string implementing)
+    {
+        foreach (var compilation in new[] { Partial(declaring, implementing), Partial(implementing, declaring) })
+        {
+            var result = ContractBinder.Bind(compilation);
+
+            Assert.IsEmpty(result.Rules);
+            var diagnostic = result.Diagnostics.Single();
+            Assert.AreEqual("SEL1002", diagnostic.Id, diagnostic.ToString());
+            TestSources.AssertAt(diagnostic, "this.X");
+        }
+    }
+
+    [TestMethod]
+    [DataRow("{ get; set; } = 0;", "{ get => _x; set => field = value; }", "_x", DisplayName = "getter that names a field, initializer at the declaring half")]
+    [DataRow("{ get; set; } = 0;", "{ get { return this._x; } set => field = value; }", "_x", DisplayName = "the same with a block")]
+    [DataRow("{ get; }", "=> _x;", "_x", DisplayName = "property with an expression body")]
+    [DataRow("{ get; set; }", "{ get => _x; set => _x = value; }", "_x", DisplayName = "without a hidden field")]
+    [DataRow("{ get; set; } = 0;", "{ get; set => field = value; }", "<X>k__BackingField", DisplayName = "automatic getter, initializer at the declaring half")]
+    [DataRow("{ get; set; }", "{ get; set => field = value; } = 0;", "<X>k__BackingField", DisplayName = "automatic getter, initializer at the implementing half")]
+    [DataRow("{ get; set; }", "{ get; set => field = value; }", "<X>k__BackingField", DisplayName = "automatic getter without an initializer")]
+    public void PartialPropertyIsTheFieldItsImplementingHalfReturns(string declaring, string implementing, string field)
+    {
+        foreach (var compilation in new[] { Partial(declaring, implementing), Partial(implementing, declaring) })
+        {
+            var result = ContractBinder.Bind(compilation);
+
+            Assert.IsEmpty(result.Diagnostics, TestSources.Show(result.Diagnostics));
+            CollectionAssert.AreEqual(new[] { "Value arg0." + field + " Int32" }, result.Rules.Single().Rule.Observed.Where(o => o.Places.All(p => p.Root == 0)).Select(Show).ToArray());
+        }
+    }
+
     [TestMethod]
     public void ContractRepresentationAndLeanTextNameTheObservations()
     {

@@ -103,7 +103,17 @@ public static partial class ProgramExtractor
     }
 
     /// <summary>Why the runtime may not load the type a method stands in; null if nothing speaks against it.</summary>
-    internal static string? MayNotLoad(PEReader pe, MetadataReader md, TypeDefinitionHandle type) => new Reader(pe, md, new Dictionary<string, ProgramKind>(), null).MayNotLoad(type);
+    internal static string? MayNotLoad(PEReader pe, MetadataReader md, TypeDefinitionHandle type)
+    {
+        try
+        {
+            return new Reader(pe, md, new Dictionary<string, ProgramKind>(), null).MayNotLoad(type) is { } missing ? $"The type of the method needs {missing}." : null;
+        }
+        catch (Refused e)
+        {
+            return e.Message;
+        }
+    }
 
     private sealed partial class Reader
     {

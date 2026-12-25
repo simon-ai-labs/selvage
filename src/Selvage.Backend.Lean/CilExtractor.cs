@@ -96,7 +96,7 @@ public static class CilExtractor
     }
 
     private static string? NotLoaded(PEReader pe, MetadataReader md, MethodDefinition method)
-        => ProgramExtractor.MayNotLoad(pe, md, method.GetDeclaringType()) is { } missing ? $"The type of the method needs {missing}." : null;
+        => ProgramExtractor.MayNotLoad(pe, md, method.GetDeclaringType());
 
     /// <summary>
     /// Code that the runtime runs before the first instruction of the method and that can throw: the

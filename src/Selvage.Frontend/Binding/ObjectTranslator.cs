@@ -641,7 +641,11 @@ namespace Selvage.Frontend.Binding
                 return null;
             }
 
-            switch (property.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax())
+            // A clause names the declaring half of a partial property, whose accessors have no code; what the getter does stands in the
+            // implementing half. The property of a constructed type does not know its halves.
+            var declared = property.OriginalDefinition;
+            var written = declared.PartialImplementationPart ?? declared;
+            switch (written.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax())
             {
                 case PropertyDeclarationSyntax { ExpressionBody: { } arrow }:
                     return Named(property, arrow.Expression);
@@ -651,9 +655,11 @@ namespace Selvage.Frontend.Binding
                     return Named(property, getter.ExpressionBody?.Expression
                         ?? (getter.Body!.Statements.Count == 1 && getter.Body.Statements[0] is ReturnStatementSyntax { Expression: { } returned } ? returned : null));
 
-                // A property of a primary constructor of a record is declared by the parameter itself.
+                // A property of a primary constructor of a record is declared by the parameter itself. The one hidden field of a partial
+                // property belongs to the half with the initializer, and without one to the implementing half.
                 default:
-                    return property.ContainingType.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(f => SymbolEqualityComparer.Default.Equals(f.AssociatedSymbol, property));
+                    return property.ContainingType.GetMembers().OfType<IFieldSymbol>().FirstOrDefault(f => f.AssociatedSymbol?.OriginalDefinition is { } owner
+                        && (SymbolEqualityComparer.Default.Equals(owner, declared) || SymbolEqualityComparer.Default.Equals(owner, written)));
             }
         }
 

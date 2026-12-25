@@ -58,7 +58,8 @@ with every method, constructor, override and lambda it can reach in the same ass
 
 - **Contract.** A clause reads *places*: a parameter, `this` or the result, and from there fields. It can compare a
   reference with `null` and two references with each other (`ReferenceEquals`, or `==` where the class has no operator of
-  its own). A property counts as its field if it is an auto-property or only returns a field of the same type.
+  its own). A property counts as its field if it is an auto-property or only returns a field of the same type;
+  what a partial property does stands in its implementing part.
   `Spec.Old(place)` reads the fields before the call. `Spec.SameValues(a, b)` is expanded by the frontend into these reads,
   for all stored fields of a sealed class ([structural comparison](../structural-comparison.md)). `Spec.Ensures(() => ...)` is for methods without a result.
 - **Start.** The theorem quantifies over every heap of the right types: any field values, `null` wherever a reference is,
@@ -91,6 +92,9 @@ with every method, constructor, override and lambda it can reach in the same ass
   underlying type, so the extractor reads it from the DLL next to it. The values stand in the contract as the compiler saw
   them; if the DLL has other members, the rule is refused (SEL1101). The evidence records the hash of that DLL, and
   the decision compares it (SEL4002). Enums of .NET itself stay outside: their file is not delivered with the application.
+- **Types of .NET.** What an exception, `object`, `Action`, `Func` or `IDisposable` means, and whether a type is a struct, an enum or a delegate, follows from a type of .NET.
+  The extractor compares the name, the version and the key of the assembly the reference names, as it does for lists and `Nullable<T>`; up to and including 1.1.0 it
+  compared the name alone. A type whose base only has the name `System.ValueType`, `System.Enum` or `System.MulticastDelegate` is refused and does not count as a class.
 - **Multiplication.** `*` is allowed in a clause since then. Multiplication by a constant is linear arithmetic. A product of two
   variables is one unknown number to the proof: it can be compared with the same product, and nothing else is known about it.
 - **Cached lambdas.** The compiler keeps a lambda that captures nothing in a static field. The model accepts such a field

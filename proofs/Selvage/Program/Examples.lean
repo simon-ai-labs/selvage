@@ -679,13 +679,6 @@ example : start (guarding 0 0 [0x26, 0xFE, 0x1A, 0x00, 0x00, 0x00, 0xDE] 1) [] [
 example : reads (guarding 2 0 [0xFE, 0x1A, 0x00, 0x00, 0x00, 0x00, 0x00]) = false := by decide +kernel
 example : reads (guarding 0 0 [0x26, 0xDC, 0x00, 0x00, 0x00, 0x00, 0xDE] 1) = false := by decide +kernel
 
-/-! A path that cannot be taken can know `n = n + 1` next to the answer of a joined call. Rewriting with it never ends; the path is decided by its contradiction. -/
-
-example (n a b : Int) (_answer : ¬(a = b ∧ 0 ≤ n)) (_never : n = n + 1) : a = 0 := by
-  first
-    | sel_answers
-    | omega
-
 /-! ## Exception filters (ADR-37) -/
 
 /-- `try { x = checked(a + 1); } catch when (<filter>) { x = 9; } return x;`. The filter is code that starts with the exception on the stack. -/
@@ -807,5 +800,22 @@ example : acceptedText (handing row [0x02, 0x2A]) = true := by decide +kernel
 example : acceptedText (handing (.ref none) [0x02, 0x16, 0x9A, 0x2A]) = false := by decide +kernel
 /-- Two methods with one token: the image is not valid, because the first would hide the second. -/
 example : valid { numbers [.int32] .int32 [0x0A, 0x02, 0x2A] with methods := (numbers [.int32] .int32 [0x0A, 0x02, 0x2A]).methods ++ (numbers [.int32] .int32 [0x0A, 0x17, 0x2A]).methods } = false := by decide +kernel
+
+/-! ## What the path has answered -/
+
+-- The answer of a joined call is found in the rule with its sides exchanged and written in another way, whether it is yes or no. Everything else the path knows is left out.
+example (a b x y : Int) (_ : ¬(a % 8 = b % 8 ∧ (a % 8 = 0 ∨ x = y))) : ¬(b % 8 = a % 8 ∧ (b % 8 = 0 ∨ ¬b % 8 = 0 ∧ y = x)) := by sel_answered
+example (a b x y : Int) (_ : a % 8 = b % 8 ∧ (a % 8 = 0 ∨ x = y)) : b % 8 = a % 8 ∧ (b % 8 = 0 ∨ ¬b % 8 = 0 ∧ y = x) := by sel_answered
+-- A part about other values than the answer stays open.
+example (a b c : Int) (_ : a = b ∨ a = c) (_ : b = 0) (_ : c = 0) : a = b ∨ a = 0 := by
+  fail_if_success sel_answered
+  omega
+
+/-! A path that cannot be taken can know `n = n + 1` next to the answer of a joined call. Rewriting with it never ends; the path is decided by its contradiction. -/
+
+example (n a b : Int) (_answer : ¬(a = b ∧ 0 ≤ n)) (_never : n = n + 1) : a = 0 := by
+  first
+    | sel_or_fail simp_all only []
+    | omega
 
 end Selvage.Program.Examples

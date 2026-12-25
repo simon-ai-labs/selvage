@@ -54,6 +54,50 @@ public sealed class OrdinaryRuleTests
         StringAssert.Contains(refuted.All, "error SEL2001: Method set_Limit is refuted.");
     }
 
+    /// <summary>What a partial property reads stands in its implementing half; <c>get;</c> of the declaring half says nothing about it.</summary>
+    [TestMethod]
+    public async Task PartialPropertyIsReadWhereItsGetterStands()
+    {
+        static string Box(string name, string declaring, string implementing) => $$"""
+            public sealed partial class {{name}}
+            {
+                private int _x;
+                public int Raw() => _x;
+                public partial int X {{declaring}}
+                public partial int X {{implementing}}
+                [Verify]
+                public void Set{{name}}(int v)
+                {
+                    Spec.Ensures(() => X == v);
+                    X = v;
+                }
+            }
+
+            """;
+
+        // After Set(5) the first X is 6 and the second one 7.
+        var wrong = Fixture.Create("Partial", Class(Box("Plus", "{ get; set; } = 0;", "{ get => field + 1; set => field = value; }") + Box("Constant", "{ get; set; } = 0;", "{ get => 7; set => field = value; }")));
+        var refused = await wrong.RunAsync("verify", wrong.NewOut(), "--format", "msbuild");
+        Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+        var lines = await File.ReadAllLinesAsync(wrong.SourcePath);
+        var clauses = lines.Index().Where(l => l.Item.Contains("X == v", StringComparison.Ordinal)).Select(l => $"{wrong.SourcePath}({l.Index + 1},{l.Item.IndexOf('X', StringComparison.Ordinal) + 1}): error SEL1002").ToArray();
+        Assert.HasCount(2, clauses);
+        foreach (var clause in clauses)
+        {
+            StringAssert.Contains(refused.All, clause);
+        }
+
+        var correct = Box("Declared", "{ get; set; } = 0;", "{ get; set => field = value; }") + Box("Implemented", "{ get; set; }", "{ get; set => field = value; }") + Box("Named", "{ get; set; }", "{ get => _x; set => _x = value; }");
+        var (proven, _) = await VerifyAsync(correct);
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+
+        // The getter names another field than the setter writes: the rule is read, and it is false.
+        var (refuted, results) = await VerifyAsync(correct.Replace("set => field = value;", "set => field = value + 1;", StringComparison.Ordinal) + Box("Other", "{ get; set; } = 0;", "{ get => _x; set => field = value; }"));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        CollectionAssert.AreEquivalent(new[] { "SetDeclared", "SetImplemented", "SetOther" }, results.Where(r => r.Value.Status == ResultStatus.Refuted).Select(r => r.Key).ToArray(), refuted.ToString());
+        Assert.AreEqual(ResultStatus.Proven, results["SetNamed"].Status);
+    }
+
     /// <summary>Static members of a struct (ADR-23): with the struct as parameter and result, and getters, which have no input at all.</summary>
     [TestMethod]
     public async Task StaticMembersOfAStructAreProvenAndWrongOnesAreRefuted()
@@ -133,6 +177,45 @@ public sealed class OrdinaryRuleTests
 
         Assert.AreEqual(0, run.ExitCode, run.ToString());
         Assert.AreEqual(ResultStatus.Proven, results["Computes"].Status);
+    }
+
+    /// <summary>
+    /// Every text that is read may be the same object as an earlier one. The rule repeats the comparisons of the method, in the other order here, and asks
+    /// for more than the first difference.
+    /// </summary>
+    [TestMethod]
+    public async Task ObjectsWithSeveralStringsAreComparedAndAForgottenOneIsRefuted()
+    {
+        const string Correct = """
+            public sealed class Place
+            {
+                public string? Street { get; private set; }
+                public int Number { get; private set; }
+                public string? Town { get; private set; }
+                public string? Country { get; private set; }
+
+                [Verify] public bool Equals(Place? other)
+                {
+                    Spec.Ensures((bool r) => r == (other != null && other.Country == Country && other.Town == Town && Number == other.Number && other.Street == Street));
+                    return other != null && Street == other.Street && Number == other.Number && Country == other.Country && Town == other.Town;
+                }
+
+                [Verify] public bool Differs(Place? other)
+                {
+                    Spec.Ensures((bool r) => r == (other == null || Street != other.Street || Town != other.Town));
+                    if (ReferenceEquals(this, other)) return false;
+                    return other is null || Street != other.Street || Town != other.Town;
+                }
+            }
+            """;
+        var (proven, results) = await VerifyAsync(Correct);
+        Assert.AreEqual(0, proven.ExitCode, proven.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Equals", "Differs" }, results.Keys.ToArray());
+
+        var (refuted, _) = await VerifyAsync(Correct.Replace(" && Town == other.Town;", ";", StringComparison.Ordinal).Replace("|| Town != other.Town;", "|| Town == other.Town;", StringComparison.Ordinal));
+        Assert.AreEqual(ExitCodes.Refuted, refuted.ExitCode, refuted.ToString());
+        StringAssert.Contains(refuted.All, "error SEL2001: Method Equals is refuted.");
+        StringAssert.Contains(refuted.All, "error SEL2001: Method Differs is refuted.");
     }
 
     [TestMethod]

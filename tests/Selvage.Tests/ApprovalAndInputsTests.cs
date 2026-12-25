@@ -123,4 +123,52 @@ public sealed class ApprovalAndInputsTests
             Directory.Delete(directory, recursive: true);
         }
     }
+
+    /// <summary>As the Csc task takes the value apart: split at comma, semicolon and space, nothing trimmed, and only what is an identifier.</summary>
+    [TestMethod]
+    [DataRow("A;B", "A|B")]
+    [DataRow("A,B", "A|B")]
+    [DataRow("A B", "A|B")]
+    [DataRow(";A;, B ", "A|B")]
+    [DataRow("A;B;C=1", "A|B")]
+    [DataRow("1A", "")]
+    [DataRow("A\t", "")]
+    [DataRow("A;\n  B\n", "A")]
+    [DataRow("A;B\r\n;C", "A|C")]
+    [DataRow("\"A\";B", "B")]
+    [DataRow("", "")]
+    public void SymbolsAreTakenApartAsTheCompilerTaskDoes(string constants, string expected)
+        => Assert.AreEqual(expected, string.Join('|', CompilationInputs.Symbols(constants)));
+
+    [TestMethod]
+    public void WholeValueOfDefineConstantsOnOneLineIsRead()
+    {
+        var directory = Directory.CreateTempSubdirectory("selvage-inputs-").FullName;
+        try
+        {
+            var file = Path.Combine(directory, "compilation.txt");
+            File.WriteAllLines(file, ["project=A.csproj", "assemblyName=A", "targetPath=A.dll", "langVersion=", "checked=", "sdk=11.0.100",
+                "define=TRACE;A,B C=1;||      DRAFT|", "compile=" + file, "reference=" + file]);
+
+            CollectionAssert.AreEqual(new[] { "TRACE", "A", "B" }, CompilationInputs.Read(file).Inputs!.Defines.ToList());
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("true", true)]
+    [DataRow("True", true)]
+    [DataRow("on", true)]
+    [DataRow("YES", true)]
+    [DataRow("!false", true)]
+    [DataRow("!off", true)]
+    [DataRow("!no", true)]
+    [DataRow("false", false)]
+    [DataRow("off", false)]
+    [DataRow("!true", false)]
+    [DataRow("", false)]
+    public void SwitchIsReadAsMSBuildReadsIt(string value, bool expected) => Assert.AreEqual(expected, CompilationInputs.IsTrue(value));
 }

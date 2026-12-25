@@ -392,6 +392,66 @@ public sealed class VerifyTests
         Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(proven).Results.Single().Status);
     }
 
+    /// <summary>
+    /// 1.1.0 proved this rule about the second DLL too, although the runtime throws: its catch names a class called System.OverflowException in a library with the
+    /// name mscorlib (issue 142). The compiler writes that only with an alias, so the DLL is compiled here from another source than the project.
+    /// </summary>
+    [TestMethod]
+    public async Task CatchOfAClassNamedLikeOneOfDotNetIsUnsupportedAndNeverProven()
+    {
+        static string Source(string alias, string rule, string type) => $$"""
+            {{alias}}
+            namespace Impostor;
+            public static class P
+            {
+                {{rule}}
+                public static int Next(int a)
+                {
+                    {{(rule.Length > 0 ? "Selvage.Spec.Ensures((int r) => r >= 0);" : "")}}
+                    if ((a ^ (a >> 7)) * 16777619 != 445640477) return 0;
+                    try { return checked(a + int.MaxValue); } catch ({{type}}) { return 0; }
+                }
+            }
+            """;
+        var fixture = Fixture.Create("Impostor", Source("", "[Selvage.Verify]", "System.OverflowException"));
+        var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, the catch of the class of .NET: " + proven);
+
+        var core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+        byte[] Compile(string name, string source, params MetadataReference[] references)
+        {
+            using var image = new MemoryStream();
+            var result = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(source)], [core, .. references],
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)).Emit(image);
+            Assert.IsTrue(result.Success, string.Join("\n", result.Diagnostics));
+            return image.ToArray();
+        }
+
+        var library = Compile("mscorlib", "[assembly: System.Reflection.AssemblyVersion(\"99.0.0.0\")] namespace System { public class OverflowException : Exception { } }");
+        const string framework = "[assembly: System.Runtime.Versioning.TargetFramework(\".NETCoreApp,Version=v11.0\")]";
+        var subject = Compile("Impostor", Source("extern alias Other; " + framework, "", "Other::System.OverflowException"), MetadataReference.CreateFromImage(library).WithAliases(["Other"]));
+
+        // The runtime takes the class from the library, so its own exception passes the catch. The search does not find this input.
+        var context = new AssemblyLoadContext("Impostor", isCollectible: true);
+        context.Resolving += (at, name) => name.Name == "mscorlib" ? at.LoadFromStream(new MemoryStream(library)) : null;
+        var next = context.LoadFromStream(new MemoryStream(subject)).GetType("Impostor.P")!.GetMethod("Next")!;
+        Assert.IsInstanceOfType<OverflowException>(Assert.ThrowsExactly<TargetInvocationException>(() => next.Invoke(null, [123456789])).InnerException);
+        context.Unload();
+
+        var directory = E2E.NewDirectory("impostor");
+        await File.WriteAllBytesAsync(Path.Combine(directory, "mscorlib.dll"), library);
+        var dll = Path.Combine(directory, "Impostor.dll");
+        await File.WriteAllBytesAsync(dll, subject);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Impostor=" + dll);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SEL1101");
+        StringAssert.StartsWith(line, fixture.SourcePath + "(6,23)", "The diagnostic points at the method.");
+        StringAssert.Contains(line, "Impostor.P::Next has a catch for System.OverflowException, which is not that of the core library; that is outside the profile.");
+        Assert.AreEqual(ResultStatus.Unsupported, E2E.ReadResult(outDir).Results.Single().Status);
+    }
+
     [TestMethod]
     public async Task MethodTheRuntimeLocksIsUnsupportedWhateverProvesIt()
     {

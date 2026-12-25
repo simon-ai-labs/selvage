@@ -1,6 +1,6 @@
 # State of the pilot against the implementation plan
 
-As of: 2026-12-24, published is version `1.1.0`; the release before it is `1.0.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
+As of: 2026-12-25, published is version `1.1.0`; the release before it is `1.0.1`. `1.0.1` is `1.0.0` with the rules about objects of [ADR-05](adr/ADR-05-objects-enums-lambdas.md). The runs below were made on the branches `release/candidate-2` and `test/cil-model`, before the version number was raised, unless a row says otherwise. This page names what is built and verified and
 what is missing.
 
 **`1.1.0` can prove a false rule about a struct with `[ExtendedLayout]` ([issue 122](https://github.com/simon-ai-labs/selvage/issues/122), 2026-12-24).** The fields of a struct with
@@ -17,9 +17,38 @@ a write. And an attribute `System.ThreadStaticAttribute` that the assembly decla
 thread. Third, a method with an attribute `System.Runtime.InteropServices.UnmanagedCallersOnlyAttribute` that the assembly declares itself, with another constructor than that of .NET: the runtime throws when
 such a method is called, and a rule about a caller was proven where the search did not reach the call. Assemblies with none of the three are not affected. **In no published version yet:** all three are refused (`SEL1101`).
 
+**All published versions can prove a false rule if the compiler and Selvage read `DefineConstants` or `CheckForOverflowUnderflow` differently ([issue 226](https://github.com/simon-ai-labs/selvage/issues/226),
+2026-12-25).** Look for two patterns in the project file. First, a line break or a tab next to a name in `DefineConstants`, which the compiler reports with the warning `MSB3052`: it leaves the name out, and Selvage
+defined it, so that a clause below `#if` was missing in the rule. `1.1.0` was run with the package from nuget.org; for `1.0.1` and `1.0.0` only the contract was looked at, and it has the same gap. Second,
+`CheckForOverflowUnderflow` with `on`, `yes`, `!false`, `!off` or `!no`: the compiler checks, and Selvage read the arithmetic of the contract as wrapping. This was reproduced with the unchanged code of `main` only. A build with a PDB
+stopped at the first pattern (`SEL4027`); `selvage verify --project` did not. **In no published version yet:** both values are taken as MSBuild takes them, item lists included
+([ADR-03](adr/ADR-03-release.md)). A symbol that reaches the compiler in another way is still not seen ([soundness](soundness.md)). The proof library, the axioms and the lock are unchanged. Such a rule can need a new
+approval (`SEL4004`). Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, and the unit tests (1545 of 1545 in `Selvage.Tests`, 676 of 676 in
+`Selvage.Frontend.Tests`). The end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
+**`1.1.0` and `1.0.1` can prove a false rule about a partial property ([issue 133](https://github.com/simon-ai-labs/selvage/issues/133), 2026-12-25).** Look for a clause that names a partial property whose initializer stands at
+the declaring part, while the getter in the implementing part has code of its own, as in `get => field + 1`: the clause spoke about the stored value and not about what the getter returns. Both versions were run
+with the packages from nuget.org; `1.0.0` has no rules about objects. **In no published version yet:** what the implementing part does counts, and a getter with code is refused (`SEL1002`). A partial property with an automatic
+getter is accepted also where its initializer stands at the implementing part or is missing. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build
+of the command-line tool and what it needs, the unit tests (1545 of 1545 in `Selvage.Tests`, 692 of 692 in `Selvage.Frontend.Tests`), and the end-to-end test with such properties. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
+**`1.1.0` can prove a false rule about a DLL that refers to another library with the name of a core library of .NET ([issue 142](https://github.com/simon-ai-labs/selvage/issues/142), 2026-12-25).** Look for a reference to a library
+called `mscorlib`, `netstandard`, `System.Runtime` or `System.Private.CoreLib` that is not the one of .NET. If it declares, for example, its own `System.OverflowException`, a `catch` for that class was read as one for the class
+of .NET. C# writes such code only with `extern alias`; a DLL from another compiler or from a tool that rewrites IL can contain it. Reproduced with the unchanged code of `main`. **In no published version yet:** exceptions, `object`,
+`Action`, `Func`, `IDisposable` and the bases of structs, enums and delegates count as those of .NET only with its version and key, and everything else is refused (`SEL1101`). The proof library, the axioms and the lock are unchanged. The
+tests of ILVerify were assembled again with version and key in their references; their methods are the same. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the
+unit tests (1561 of 1561 in `Selvage.Tests`, 692 of 692 in `Selvage.Frontend.Tests`), the end-to-end test with such a library, and the comparison of the model with the .NET runtime (`ProgramModelTests`). The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), `1.1.0` is affected:** if a method uses such a type on a path the search does not reach, `1.1.0` can
 prove a rule although a call throws a `TypeLoadException`. **In no published version yet:** such a method is refused (`SEL1101`, [ADR-30](adr/ADR-30-objects-in-static-fields.md)). For types of libraries outside .NET it stays an
 assumption (A28).
+
+**Objects with several strings (issue 108, 2026-12-25), in no published version yet:** an `Equals` that compares several strings of two objects ended in `SEL3002`. With up to three pairs of strings it is proven now, also with
+numbers between and behind them; with four Lean still reaches its limit ([ADR-28](adr/ADR-28-length-and-characters.md)). **This changes the proof library**, but only how a proof is found (`Tactic.lean`): what the path already says is
+looked up, and what two references may have in common is given to `omega` only where it is needed. The model and what a rule means, the statements proven, the axioms and the lock are unchanged. `IrField.Equals` itself has
+no rule yet, because Selvage is verified with the published `1.1.0`. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build` with both conformance libraries, the Release build of the command-line tool and what it needs, the unit tests (1522 of 1522 in `Selvage.Tests`, 676 of 676 in `Selvage.Frontend.Tests`),
+the end-to-end tests of `OrdinaryRuleTests`, `ProgramRuleTests`, `HintTests`, `LoopRuleTests` and `ExceptionRuleTests`, and the acceptance of every sample (`samples/Programs` with 52 of 52 proven, `samples/Refuted` with 118 of 118 refuted).
+Checking one proof file took Lean 4 to 9 seconds for the two methods with two strings in `samples/Programs`, 22 to 25 seconds for three strings, and 25 to 29 seconds with three numbers behind them, on a machine that did other work at the same time. The other end-to-end tests and the coverage were left to the CI.
 
 **Exceptions with a text of the input (issue 109, 2026-12-25), in no published version yet:** a rule with `Spec.Throws` is proven also if the exception gets something else than literals, as in
 `Tariff.Zone ?? throw new InvalidOperationException(Tariff.Name)`. An exception on the way to the arguments comes first. Texts joined with `+`, an exception made but not thrown at once and a caught exception that the code
@@ -368,7 +397,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 50 of 50 methods proven |
+| `samples/Programs` | 52 of 52 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

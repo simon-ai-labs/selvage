@@ -855,6 +855,23 @@ public sealed class ProgramExtractorTests
         return ProgramExtractor.Extract(image, Token(image, "T", "M"), [], texts: number ?? IrText.Number);
     }
 
+    /// <summary>A comparison of two strings adds its paths once (ADR-38), so what stands before or behind it does not matter. An own comparison that returns a number multiplies them.</summary>
+    [TestMethod]
+    [DataRow("a.A == b.A && a.B == b.B && a.C == b.C && a.N == b.N && a.M == b.M && a.K == b.K", null, DisplayName = "three strings and three numbers")]
+    [DataRow("a.N == b.N && a.M == b.M && a.K == b.K && a.A == b.A && a.B == b.B && a.C == b.C", null, DisplayName = "three numbers and three strings")]
+    [DataRow("a.A == b.A && a.B == b.B && a.C == b.C && a.D == b.D && a.E == b.E && a.F == b.F", null, DisplayName = "six strings")]
+    [DataRow("Order(a.A, b.A) + Order(a.B, b.B) == 0", null, DisplayName = "two strings compared by a method that returns a number")]
+    [DataRow("Order(a.A, b.A) + Order(a.B, b.B) + Order(a.C, b.C) + Order(a.D, b.D) == 0", "the method has more than 512 paths", DisplayName = "four strings compared by a method that returns a number")]
+    public void SeveralStringsOfTwoObjectsAreCoveredUpToTheNumberOfPaths(string comparison, string? reason)
+    {
+        var extraction = Texts("public class P { public string? A, B, C, D, E, F; public int N, M, K; } static int Order(string? x, string? y) => x == y ? 0 : 1; " +
+            "public static bool M(P a, P? b) => b != null && " + comparison + ";");
+
+        Assert.IsNull(extraction.Unsupported);
+        Assert.IsNotNull(extraction.Image, "The search for counterexamples needs it.");
+        Assert.AreEqual(reason, extraction.Uncovered);
+    }
+
     [TestMethod]
     [DataRow("public static bool M(string a) => a == \"x\";", "op_Equality")]
     [DataRow("public static bool M(string a, string b) => a != b;", "op_Inequality")]
@@ -1898,6 +1915,75 @@ public sealed class ProgramExtractorTests
         StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "Hidden implements IDisposable.Dispose explicitly");
         var open = Compile("public static int M(Plain p) { using (p) { return p.N; } }", Resources);
         StringAssert.Contains(ProgramExtractor.Extract(open, Token(open, "T", "M"), []).Unsupported, "Dispose, which a derived class can override");
+    }
+
+    /* Types of .NET (A13) */
+
+    private const string Core = "System.Private.CoreLib";
+    private const string CatchesOverflow = "public static int M(int a) { try { return checked(a + 1); } catch (OverflowException) { return 1; } }";
+
+    /// <summary>The same code with a reference to another assembly of the same name: with another version or key it need not be the one of .NET.</summary>
+    [TestMethod]
+    [DataRow(CatchesOverflow, "T::M has a catch for System.OverflowException, which is not that of the core library", DisplayName = "catch")]
+    [DataRow("public static int M(int a) { try { return checked(a + 1); } catch (Exception) { return 1; } }", "T::M has a catch for System.Exception, which is not that of the core library", DisplayName = "catch of every exception")]
+    [DataRow("public static int M(int a) => unchecked(new Loner().V + a);", "uses System.Object::.ctor, which is not part of the assembly", DisplayName = "new")]
+    [DataRow("public static int M(int a) { Func<int, int> f = x => x; return f(a); }", "uses the static field T/<>c::<>9__0_0", DisplayName = "lambda")]
+    [DataRow("static int Same(int a) => a; public static int M(int a) { Func<int, int> f = new Func<int, int>(Same); return f(a); }", "The method T::M has an invalid path", DisplayName = "delegate of a method")]
+    [DataRow("public static int M(int a, Func<int, int> f) => f(a);", "uses System.Func`2::Invoke, which is not part of the assembly", DisplayName = "call of a delegate")]
+    [DataRow("public static int M(Single p) { using (p) { return p.N; } }", "uses System.IDisposable::Dispose, which is not part of the assembly", DisplayName = "using")]
+    [DataRow("public static int M(Point p) => p.X;", "Point derives from System.ValueType, which is not that of the core library; that is outside the profile.", DisplayName = "struct")]
+    [DataRow("public static bool M(Tone t) => t == Tone.High;", "Tone derives from System.Enum, which is not that of the core library; that is outside the profile.", DisplayName = "enum")]
+    [DataRow("static int Same(int a) => a; public static int M(int a) { Own f = new Own(Same); return f(a); }", "Own derives from System.MulticastDelegate, which is not that of the core library; that is outside the profile.", DisplayName = "delegate of the assembly")]
+    public void TypeOfDotNetIsRecognisedByNameVersionAndKeyOfItsAssembly(string members, string reason)
+    {
+        var image = Compile(members, Resources);
+        var token = Token(image, "T", "M");
+        var compiled = ProgramExtractor.Extract(image, token, []);
+        Assert.IsNull(compiled.Unsupported);
+        Assert.IsNotNull(compiled.Image);
+        foreach (var changed in new[] { TestAssemblies.WithReference(image, Core, version: "99.0.0.0"), TestAssemblies.WithReference(image, Core, version: "9.0.0.0"), TestAssemblies.WithReference(image, Core, key: "7CEC85D7BEA7798F") })
+        {
+            var extraction = ProgramExtractor.Extract(changed, token, []);
+            Assert.IsNull(extraction.Image);
+            StringAssert.Contains(extraction.Unsupported, reason);
+        }
+    }
+
+    /// <summary>Such an exception may be thrown, but it is none a rule can name: the model follows it as <c>other</c>.</summary>
+    [TestMethod]
+    public void ExceptionOfAnotherAssemblyIsNotTheOneOfDotNet()
+    {
+        var image = Compile("public static int M(int a) => a > 0 ? a : throw new OverflowException();");
+        var token = Token(image, "T", "M");
+        ProgramExternal Thrown(byte[] dll) => ProgramExtractor.Extract(dll, token, []).Image!.Externals.Single();
+
+        Assert.AreEqual((ExternalKind.Exception, "overflow"), (Thrown(image).Kind, Thrown(image).Exception));
+        foreach (var changed in new[] { TestAssemblies.WithReference(image, Core, version: "99.0.0.0"), TestAssemblies.WithReference(image, Core, key: "7CEC85D7BEA7798F") })
+        {
+            Assert.AreEqual((ExternalKind.Opaque, null), (Thrown(changed).Kind, Thrown(changed).Exception));
+        }
+    }
+
+    /// <summary>An assembly for .NET 10 or 11 refers to System.Runtime. The other names are refused even with a version and a key of .NET.</summary>
+    [TestMethod]
+    [DataRow("System.Runtime", true)]
+    [DataRow("mscorlib", false)]
+    [DataRow("netstandard", false)]
+    public void CoreLibraryHasTwoNames(string name, bool accepted)
+    {
+        var image = Compile(CatchesOverflow, Types + $"public class {name.Replace('.', '_')} {{ }}");
+        var token = Token(image, "T", "M");
+        if (accepted)
+        {
+            image.AsSpan()[image.AsSpan().IndexOf("System_Runtime"u8)..][6] = (byte)'.';
+        }
+
+        var extraction = ProgramExtractor.Extract(TestAssemblies.WithReference(image, Core, key: "B03F5F7F11D50A3A", renamed: name), token, []);
+        Assert.AreEqual(accepted, extraction.Image is not null, extraction.Unsupported);
+        if (!accepted)
+        {
+            StringAssert.Contains(extraction.Unsupported, "T::M has a catch for System.OverflowException, which is not that of the core library");
+        }
     }
 
     [TestMethod]

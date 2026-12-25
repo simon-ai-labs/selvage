@@ -364,4 +364,14 @@ public sealed partial class CilExtractorTests
         var image = TestAssemblies.Compile("Held", $"using System.Runtime.InteropServices; [StructLayout(LayoutKind.Explicit)] public struct Mixed {{ [FieldOffset(0)] public object O; [FieldOffset(0)] public int I; }} public struct Plain {{ public object O; public int I; }} public static class T {{ {field} public static int Id(int a) => a; }}");
         Assert.AreEqual(reason, CilExtractor.Extract(image, Token(image, "T", "Id")).Extraction!.Decoding.Reason);
     }
+
+    /// <summary>What a type derived from another <c>System.ValueType</c> is, nobody knows here (A13).</summary>
+    [TestMethod]
+    public void MethodInATypeWithAStructOfAnotherCoreLibraryIsRefused()
+    {
+        var image = TestAssemblies.Compile("Held", "public struct Plain { public int I; } public static class T { static Plain Held; public static int Id(int a) => a; }");
+        Assert.IsNull(CilExtractor.Extract(image, Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+        Assert.AreEqual("Plain derives from System.ValueType, which is not that of the core library; that is outside the profile.",
+            CilExtractor.Extract(TestAssemblies.WithReference(image, "System.Private.CoreLib", version: "99.0.0.0"), Token(image, "T", "Id")).Extraction!.Decoding.Reason);
+    }
 }
