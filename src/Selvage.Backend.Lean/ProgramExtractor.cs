@@ -1321,12 +1321,15 @@ public static partial class ProgramExtractor
         private List<IlInstruction> Body(MethodDefinitionHandle handle)
             => IlReader.Read(pe.GetMethodBody(md.GetMethodDefinition(handle).RelativeVirtualAddress).GetILReader()).Where(i => i.Op != ILOpCode.Nop).ToList();
 
-        /// <summary>Every store to a static field in the assembly; <c>null</c> if anything else than a load or a store names the field.</summary>
+        /// <summary>
+        /// Every store to a static field in the assembly; <c>null</c> if anything else than <c>ldsfld</c> or <c>stsfld</c> names the field by its own token. The instructions for the
+        /// fields of objects reach a static one too and ignore the object. A method that is not marked as IL does not run, whatever stands in it.
+        /// </summary>
         private List<(List<IlInstruction> Code, int At)>? Stores(int field)
         {
             uses ??= md.MethodDefinitions.Where(h => md.GetMethodDefinition(h) is { RelativeVirtualAddress: not 0 } m && (m.ImplAttributes & MethodImplAttributes.CodeTypeMask) == MethodImplAttributes.IL)
                 .Select(Body).SelectMany(code => code.Select((_, at) => (Code: code, At: at)))
-                .Where(u => u.Code[u.At].Op is ILOpCode.Stsfld or ILOpCode.Ldsflda or ILOpCode.Ldtoken or ILOpCode.Stfld or ILOpCode.Ldflda).ToLookup(u => u.Code[u.At].Operand);
+                .Where(u => u.Code[u.At] is { Literal: null, Op: not ILOpCode.Ldsfld } i && i.Operand >> 24 == (int)HandleKind.FieldDefinition).ToLookup(u => u.Code[u.At].Operand);
             var found = uses[field].ToList();
             return found.Exists(u => u.Code[u.At].Op != ILOpCode.Stsfld) ? null : found;
         }
