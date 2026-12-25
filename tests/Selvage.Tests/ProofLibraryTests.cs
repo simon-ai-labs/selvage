@@ -176,6 +176,45 @@ public sealed class ProofLibraryTests
         Assert.DoesNotContain(ProofWorkspace.NotCompared, output, "It was compared.");
     }
 
+    /// <summary>
+    /// Lean follows links, so the comparison, the source rules and the digest see what lies behind them (issue 231): behind one to the whole
+    /// package, to the library or to a file of it.
+    /// </summary>
+    [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    [DataRow("proofs")]
+    [DataRow("proofs/Selvage")]
+    [DataRow("proofs/Selvage/Expr.lean")]
+    public async Task LibraryBehindALinkIsTheOneThatLeanReads(string linked)
+    {
+        var digest = VerifyPipeline.ProofTreeDigest(Proofs);
+        var link = Path.Join(_directory.Path, linked);
+        var target = Path.Combine(Directory.CreateDirectory(Path.Combine(_directory.Path, "store", "deep")).FullName, "real");
+        Directory.Move(link, target);
+        File.CreateSymbolicLink(link, target);
+
+        var same = string.Join('\n', (await RunAsync("check")).Lines);
+
+        StringAssert.Contains(same, "SEL4018", "The run goes on until the evidence that was never written.");
+        Assert.DoesNotContain(Codes.LibraryMismatch, same);
+        Assert.AreEqual(digest, VerifyPipeline.ProofTreeDigest(Proofs));
+        Assert.AreEqual(0, VerifyPipeline.ApplicationProofFiles(Proofs));
+
+        var real = linked switch { "proofs" => Path.Combine(target, Expr), "proofs/Selvage" => Path.Combine(target, "Expr.lean"), _ => target };
+        File.AppendAllText(real, "axiom b : False\n");
+        var handwritten = Directory.CreateDirectory(Path.Combine(_directory.Path, "store", "handwritten")).FullName;
+        File.WriteAllText(Path.Combine(handwritten, "Own.lean"), "\naxiom c : False\n");
+        Directory.CreateSymbolicLink(Path.Combine(Proofs, "Own"), handwritten);
+
+        var (exit, lines) = await RunAsync("verify");
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        const string Forbidden = "The declaration 'axiom' is not allowed in proof modules.";
+        CollectionAssert.AreEqual(new[] { $"Selvage: error SEL4029: {Changed}", $"Selvage: error SEL4011: Own/Own.lean:2: {Forbidden}", $"Selvage: error SEL4011: Selvage/Expr.lean:3: {Forbidden}" }, lines);
+        Assert.AreNotEqual(digest, VerifyPipeline.ProofTreeDigest(Proofs));
+        Assert.AreEqual(1, VerifyPipeline.ApplicationProofFiles(Proofs));
+    }
+
     [TestMethod]
     public async Task ApprovalNeedsNoLibrary()
     {

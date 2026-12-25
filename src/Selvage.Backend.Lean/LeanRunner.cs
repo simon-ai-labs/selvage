@@ -128,9 +128,11 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
 
         var file = Path.GetRelativePath(proofRoot, hullPath).Replace('\\', '/');
+        // Lean gets the full path: if the package is a link, the system takes ".." from its target, and another project's proof file may lie there.
+        var full = Path.GetFullPath(hullPath);
         // A compiled file needs a module name: its path below the root.
-        string[] compiled = module is null ? [] : ["--root=" + Path.GetDirectoryName(Path.GetFullPath(hullPath)), "-o", Path.GetFullPath(module)];
-        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. compiled, module is null ? file : Path.GetFullPath(hullPath)], proofRoot, ct).ConfigureAwait(false);
+        string[] compiled = module is null ? [] : ["--root=" + Path.GetDirectoryName(full), "-o", Path.GetFullPath(module)];
+        var p = await Run(["env", "lean", "--json", "--memory=" + MemoryLimit.ToString(CultureInfo.InvariantCulture), .. compiled, full], proofRoot, ct).ConfigureAwait(false);
         if (!p.Started || p.TimedOut)
         {
             return Classify<LeanCheck>(p, "lean");
@@ -145,7 +147,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
             ["exitCode"] = p.ExitCode,
             ["output"] = p.StandardOutput,
         }.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
-        string[] generated = module is null ? [Path.GetFullPath(hullPath), file] : [Path.GetFullPath(hullPath), file, Path.GetFullPath(module)];
+        string[] generated = module is null ? [full, file] : [full, file, Path.GetFullPath(module)];
         try
         {
             var check = new LeanCheck(raw, Decode(raw));

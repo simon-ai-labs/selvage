@@ -108,6 +108,48 @@ public sealed class VerifyTests
         }
     }
 
+    /// <summary>
+    /// The proof package is a link to the one of another project at another depth (issue 231). That project has a method with the same
+    /// identifier and contract, and its proof file lies where the relative path of the own one leads from the target of the link.
+    /// </summary>
+    [TestMethod]
+    [OSCondition(ConditionMode.Exclude, OperatingSystems.Windows)]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task ProofPackageMayBeALinkToTheOneOfAnotherProject(bool otherHasAProofFile)
+    {
+        var otherOut = E2E.NewDirectory("linked");
+        if (otherHasAProofFile)
+        {
+            var other = await Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerCorrectOtherBody)).RunAsync("verify", otherOut);
+            Assert.AreEqual(0, other.ExitCode, other.ToString());
+        }
+
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var deep = Directory.CreateDirectory(Path.Combine(fixture.Directory, "deep")).FullName;
+        var link = Path.Combine(deep, "proofs");
+        Directory.CreateSymbolicLink(link, E2E.ProofRoot);
+        var outDir = Path.Combine(deep, Path.GetFileName(otherOut));
+        string[] args = ["verify", "--project", fixture.ProjectPath, "--lock", E2E.LockPath, "--proofs", link, "--out", outDir];
+
+        var run = await Cli.RunAsync(args);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        var rule = E2E.ReadResult(outDir).Results.Single();
+        Assert.AreEqual(ResultStatus.Proven, rule.Status, rule.Reason);
+        var evidence = ReadEvidence(outDir, rule.Rule);
+        var own = File.ReadAllText(Path.Combine(E2E.ProfileDirectory(outDir), rule.Rule, "hull.lean"));
+        Assert.AreEqual(Selvage.Frontend.Emit.LeanEmitter.ProofDigest(own), evidence.Verifier!.ProofSha256, "Lean read the proof file of this project.");
+        var there = Path.Combine(E2E.ProofRoot, "..", Path.GetFileName(otherOut), E2E.Profile, rule.Rule, "hull.lean");
+        Assert.AreEqual(otherHasAProofFile, File.Exists(there) && File.ReadAllText(there) != own, "The file that the relative path led to.");
+
+        fixture.WriteSource(Sources.Ledger(Sources.LedgerBroken));
+        var broken = await Cli.RunAsync([.. args, "--format", "msbuild"]);
+
+        Assert.AreEqual(ExitCodes.Refuted, broken.ExitCode, broken.ToString());
+        StringAssert.StartsWith(DiagnosticLine(broken, "SEL2001"), $"{fixture.SourcePath}(14,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1): the DLL returns -1.");
+    }
+
     [TestMethod]
     [DataRow("..")]
     [DataRow("../victim")]

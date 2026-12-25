@@ -6,7 +6,8 @@ public static class DoctorCommand
     public static async Task<int> RunAsync(Arguments a)
     {
         var lockPath = ToolchainLockFile.Choose(a, AppContext.BaseDirectory);
-        var proofRoot = a.Single(OptionNames.Proofs);
+        // The full path, as verify takes it: Lean started behind a link followed by ".." would be asked in another directory than the one checked below.
+        var proofRoot = a.Single(OptionNames.Proofs) is { } named ? Path.GetFullPath(named) : null;
         var lake = a.Single(OptionNames.Lake) ?? Environment.GetEnvironmentVariable(EnvironmentVariables.SelvageLake) ?? Tools.Lake;
         a.RejectUnused();
 
