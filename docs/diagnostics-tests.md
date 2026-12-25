@@ -3,7 +3,9 @@
 For every diagnostic in [diagnostics.md](diagnostics.md): the test that produces it, the test that shows a
 neighbouring case without it, and the position that is asserted. `DiagnosticInventoryTests` compares this
 table with the codes in the source, the build targets and `diagnostics.md`, and checks that every test
-named here exists. That the tests pass is shown by a run, not by this table.
+named here exists. It also checks that every code has its anchor in `diagnostics.md` and that the links of the analyzer lead
+to these anchors; `DocumentationLinkTests` does the same for the links between the documents. That GitHub shows the page at
+the anchor is not tested. That the tests pass is shown by a run, not by this table.
 
 *Method* means the name of the marked method, *line* the source line of the `return` or clause, *run* a
 message without a source position because it concerns the whole run, *result* an assertion on the

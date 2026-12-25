@@ -22,10 +22,16 @@ public sealed partial class DiagnosticInventoryTests
     [GeneratedRegex(@"^(?:The summary diagnostics .*)$", RegexOptions.Multiline)]
     private static partial Regex SummaryLine();
 
+    [GeneratedRegex("""(SEL\d{4}) \| <a name="(\w+)"></a>|<a name="(\w+)"></a>`(SEL\d{4})`""")]
+    private static partial Regex Anchored();
+
+    [GeneratedRegex(@"^https://github\.com/simon-ai-labs/selvage/blob/(?:main|v[^/]+)/([^#]+)#(.+)$")]
+    private static partial Regex HelpLink();
+
     [GeneratedRegex(@"class (\w+)|public (?:async )?(?:static )?(?:void|Task) (\w+)\(")]
     private static partial Regex Declaration();
 
-    private static string Root { get; } = FindRoot();
+    internal static string Root { get; } = FindRoot();
 
     private static string FindRoot()
     {
@@ -67,6 +73,47 @@ public sealed partial class DiagnosticInventoryTests
         var tested = Row().Matches(Read("docs", "diagnostics-tests.md")).Select(m => m.Groups[1].Value).ToList();
         CollectionAssert.AreEqual(source, tested, "docs/diagnostics-tests.md");
     }
+
+    /// <summary>The anchor of a code is its name in small letters and stands where the code is explained. Installed packages link to it.</summary>
+    [TestMethod]
+    public void EveryDocumentedCodeHasOneAnchorAtItsPlace()
+    {
+        var documentation = Read("docs", "diagnostics.md");
+        var anchored = Anchored().Matches(documentation)
+            .Select(m => m.Groups[1].Success ? (Code: m.Groups[1].Value, Anchor: m.Groups[2].Value) : (Code: m.Groups[4].Value, Anchor: m.Groups[3].Value))
+            .OrderBy(x => x.Code, StringComparer.Ordinal).ToList();
+
+        CollectionAssert.AreEqual(InSource().ToList(), anchored.Select(x => x.Code).ToList(), "docs/diagnostics.md");
+        CollectionAssert.AreEqual(anchored.Select(x => x.Code.ToLowerInvariant()).ToList(), anchored.Select(x => x.Anchor).ToList(), "The anchor is that of its row.");
+    }
+
+    [TestMethod]
+    public void EveryHelpLinkLeadsToAnAnchorOfThePage()
+    {
+        var descriptors = typeof(SelDiagnostics).GetFields(BindingFlags.Public | BindingFlags.Static).Select(f => f.GetValue(null)).OfType<DiagnosticDescriptor>().ToList();
+        Assert.IsGreaterThan(10, descriptors.Count, "The search found the descriptors.");
+        foreach (var descriptor in descriptors)
+        {
+            Assert.AreEqual(SelDiagnostics.HelpLink(descriptor.Id), descriptor.HelpLinkUri);
+            var link = HelpLink().Match(descriptor.HelpLinkUri);
+            Assert.IsTrue(link.Success, descriptor.HelpLinkUri);
+            var page = Path.Combine(Root, link.Groups[1].Value);
+            Assert.IsTrue(File.Exists(page), descriptor.HelpLinkUri);
+            Assert.Contains(link.Groups[2].Value, DocumentationLinkTests.Anchors(File.ReadAllText(page)), descriptor.HelpLinkUri);
+        }
+    }
+
+    /// <summary>Only a release has a tag; the commit after the plus is not part of it.</summary>
+    [TestMethod]
+    [DataRow("1.2.0", "v1.2.0")]
+    [DataRow("1.2.0+0123abc", "v1.2.0")]
+    [DataRow("1.2.0+topic-dev", "v1.2.0")]
+    [DataRow("0.1.0-pilot.3+0123abc", "v0.1.0-pilot.3")]
+    [DataRow("1.2.1-dev", "main")]
+    [DataRow("1.2.1-dev+0123abc", "main")]
+    [DataRow(null, "main")]
+    public void HelpLinkNamesTheTagOfTheVersion(string? version, string state)
+        => Assert.AreEqual($"https://github.com/simon-ai-labs/selvage/blob/{state}/docs/diagnostics.md#sel1013", SelDiagnostics.HelpLink("SEL1013", version));
 
     [TestMethod]
     public void EveryTestNamedInTheTableExists()
