@@ -215,6 +215,7 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
   | .dropTarget => match stack with
     | .address :: s => some [(next, s)]
     | _ => none
+  | .unset _ => some [(next, stack)]
   | .asThis slot => match stack with
     | .value :: s => some [(next, .this slot :: s)]
     | _ => none

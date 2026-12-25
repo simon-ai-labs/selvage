@@ -193,6 +193,9 @@ inductive Instr where
   | noValue
   | target
   | dropTarget
+  /-- What `markAddresses` puts directly before the constructor of a new value that is made in place (ADR-23): the variable has no value until the store behind it.
+      IL writes the fields one after the other, and an exception of the constructor leaves what it has written so far. -/
+  | unset (place : Address)
   /-- `ldnull` directly before a comparison, where the image describes strings. Apart from what counts as valid code it is `ldnull`. -/
   | nothing
   /-- Makes a struct on the stack the address of its variable, on which its method is called (ADR-23). Apart from what counts as valid code it is
@@ -990,6 +993,10 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .dropTarget => match f.stack with
     | _ :: s => go next s
     | [] => stuck
+  -- No slot takes this value and no instruction computes with it (`Kind.accepts`): whoever reads the variable now and uses what is in it is `stuck`.
+  | .unset (.arg n) => .next { f with pc := next, args := f.args.set n (.code 0) } w
+  | .unset (.loc n) => .next { f with pc := next, locals := f.locals.set n (.code 0) } w
+  | .unset _ => stuck
   | .asThis _ => go next f.stack
   | .newobj t => match p.image.method t with
     | some m => match p.image.cls m.owner, popArgs (m.params.length - 1) f.stack with

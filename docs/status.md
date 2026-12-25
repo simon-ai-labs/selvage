@@ -132,6 +132,13 @@ example because it comes out of an array; and an `EqualityComparer` or `Sequence
 261](https://github.com/simon-ai-labs/selvage/issues/261)). The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1746 of 1746 in `Selvage.Tests`, 1037 of 1037 in
 `Selvage.Frontend.Tests`), and the end-to-end tests with such a DLL. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
+**`1.1.0` can prove a false rule if the constructor of a struct throws inside a `try` ([issue 140](https://github.com/simon-ai-labs/selvage/issues/140), 2026-12-25).** Look for a DLL in which the constructor writes to a variable in place (`ldloca`, then `call .ctor`) and a handler or the
+code after it reads that variable. The C# compiler writes this only for variables that are declared in the same `try`, as far as looked at, and then nothing outside can read them. .NET leaves in the variable what the constructor has written so far; the model kept the old value. `1.1.0` was
+run with the package from nuget.org and proves two such rules; older versions were not run. **In no published version yet:** the model takes the value from the variable before the constructor runs, so nothing can be proven about a run that reads it, and the method ends in `SEL1101`
+([ADR-23](adr/ADR-23-structs.md)). **The proof library changes, and with it what a proof means:** a new instruction `unset` in `Model.lean`, made only by the decoding of such a call. Fewer runs have a result, none has another one. The axioms and the lock are unchanged. Every kept proof is
+made again once. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build Selvage` and both conformance libraries, the Release build of the command-line tool and what it needs, the unit tests (1759 of 1759 in `Selvage.Tests`, 1037 of 1037 in `Selvage.Frontend.Tests`), and the end-to-end
+tests with such a DLL. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 

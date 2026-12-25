@@ -1175,6 +1175,16 @@ theorem exec_sound (instr : Instr)
     split at h
     · exact go hs.tail h
     · exact h.elim
+  | unset place =>
+    have e : Value.code 0 = SVal.den E (.code 0) := rfl
+    cases place with
+    | arg n =>
+      simp only [exec, SFrame.den, e, ← List.map_set]
+      exact .next ⟨m, code, args.set n (.code 0), locals, stack, next⟩ w W hr ⟨ha.set (v := .code 0) trivial, hl, hs⟩ (Nat.le_refl _) h
+    | loc n =>
+      simp only [exec, SFrame.den, e, ← List.map_set]
+      exact .next ⟨m, code, args, locals.set n (.code 0), stack, next⟩ w W hr ⟨ha, hl.set (v := .code 0) trivial, hs⟩ (Nat.le_refl _) h
+    | field _ | init _ => exact h.elim
   | castclass t =>
     simp only [execVC] at h
     split at h

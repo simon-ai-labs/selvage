@@ -15,7 +15,7 @@ public static class ProgramAddresses
     /// <summary>The operand of the <c>ldnull</c> that stands for the address of a variable about to be set, and of the <c>pop</c> that removes it.</summary>
     public const int Target = 2;
 
-    /// <summary>The operand of <see cref="ProgramOp.AsThis"/> for a local variable: the even numbers.</summary>
+    /// <summary>The operand of <see cref="ProgramOp.AsThis"/> and <see cref="ProgramOp.Unset"/> for a local variable: the even numbers.</summary>
     [Verify]
     public static long OfLocal(long index)
     {
@@ -25,7 +25,7 @@ public static class ProgramAddresses
         return 2 * index;
     }
 
-    /// <summary>The operand of <see cref="ProgramOp.AsThis"/> for a parameter: the odd numbers.</summary>
+    /// <summary>The operand of <see cref="ProgramOp.AsThis"/> and <see cref="ProgramOp.Unset"/> for a parameter: the odd numbers.</summary>
     [Verify]
     public static long OfParameter(long index)
     {
@@ -166,8 +166,8 @@ public static class ProgramAddresses
     }
 
     /// <summary>
-    /// <c>ldloca n; ...; call .ctor</c> without a jump between: makes the value and stores it. The five bytes of the call are three instructions then.
-    /// The same for a parameter that holds a struct.
+    /// <c>ldloca n; ...; call .ctor</c> without a jump between: makes the value and stores it. The five bytes of the call are four instructions then.
+    /// The same for a parameter that holds a struct. The variable loses its value first: a constructor that throws leaves there what it has written so far.
     /// </summary>
     private static void Store(List<ProgramInstruction> code, int at, IReadOnlySet<int> constructors, Structs structs, HashSet<long> jumped)
     {
@@ -183,11 +183,13 @@ public static class ProgramAddresses
             if (IsCall(i, constructors))
             {
                 code[at] = address with { Op = ProgramOp.Ldnull, Operand = Target };
-                code[use] = i with { Op = ProgramOp.Newobj, Next = i.Offset + 1 };
+                var (store, variable) = address.Op == ProgramOp.Ldarga ? (ProgramOp.Starg, OfParameter(address.Operand)) : (ProgramOp.Stloc, OfLocal(address.Operand));
+                code[use] = i with { Op = ProgramOp.Unset, Operand = variable, Next = i.Offset + 1 };
                 code.InsertRange(use + 1,
                 [
-                    new ProgramInstruction(i.Offset + 1, address.Op == ProgramOp.Ldarga ? ProgramOp.Starg : ProgramOp.Stloc, default, address.Operand, [], i.Offset + 2),
-                    new ProgramInstruction(i.Offset + 2, ProgramOp.Core, CilOp.Pop, Target, [], i.Next),
+                    i with { Offset = i.Offset + 1, Op = ProgramOp.Newobj, Next = i.Offset + 2 },
+                    new ProgramInstruction(i.Offset + 2, store, default, address.Operand, [], i.Offset + 3),
+                    new ProgramInstruction(i.Offset + 3, ProgramOp.Core, CilOp.Pop, Target, [], i.Next),
                 ]);
                 return;
             }
