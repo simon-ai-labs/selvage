@@ -163,15 +163,15 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **The recorded SDK is that of the compiler inputs.** In a build it is the SDK that compiled the DLL. For a
   DLL handed over with `--assembly` or `--delivered` it is the SDK its project was read with. The DLL itself
   does not say which SDK built it; its portable PDB does, and a difference in the compiler, its options or the
-  sources is refused (SEL4027). `verify` and `accept` also refuse a DLL that is handed over without one. `check` does not: it relies on evidence for this
+  sources is refused (SEL4027). `verify` and `accept` also refuse a DLL without one. `check` does not: it relies on evidence for this
   DLL and this contract, and the evidence does not say whether the run that made it compared a PDB. Versions up to 1.1.0 proved without one. The DLL is looked up under the name the compiler gave the assembly,
   and a rule is proven only about the assembly of the project it was read from (SEL4019). The PDB is data next to the DLL and not signed: it uncovers a mistake, not an attack. The proof is
   about the bytes either way.
 - **The contract is read with the command line of the compiler, and with the files as they are then.** Options come from
   the command line itself, with response files ([ADR-03](adr/ADR-03-release.md)). The files it names are read after the compilation:
   a source, reference or response file that changes in between is read in its new state. The same holds for a wildcard or `/recurse`
-  in a response file, which can then match a further file. The PDB uncovers a changed source or symbol for a DLL that is handed over,
-  as in a build (SEL4027), but no changed reference.
+  in a response file, which can then match a further file. The PDB uncovers a source that was changed, added or taken away
+  (SEL4027), in a build, for a DLL that is handed over and for one that `selvage verify --project` builds itself, but no changed reference.
 - **A source file is read with the characters the compiler had, or not at all.** A byte order mark decides, then the code page of the project, then
   UTF-8, then the code page of the system ([ADR-03](adr/ADR-03-release.md)). If only the system decides, the DLL must be the one this build compiled, otherwise the
   run stops (SEL4019). A DLL compiled with another `CodePage` is found through its PDB (SEL4027). The PDB
@@ -181,9 +181,15 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
 - **A target of the project can replace the DLL after the compiler.** If a target after `CoreCompile` calls the compiler again with other
   options and the same output file, or has a tool rewrite the IL there, the contract is still read with the command line of the first
   call. A clause can then mean something else than in the DLL, for example below an `#if`. A build compares the DLL with its portable PDB (SEL4027),
-  which finds other symbols, arithmetic, language version, code page or source files with code. Not found is a difference that the PDB does not show or the
-  comparison does not cover (assumption A12), and
-  anything for a project that `selvage verify --project` builds itself, because only a DLL that is handed over is compared.
+  which finds other symbols, arithmetic, language version, code page or source files, and so does `selvage verify --project`. Not found is a difference that the PDB does not show or the
+  comparison does not cover (assumption A12).
+- **Every file that is read has to be one that was compiled, and the other way round.** The compiler lists its source files as the first documents of the PDB and says how
+  many they are. Both lists are compared by checksum, each file once, whatever its name and place. The one exception is a file that holds only attributes of the
+  assembly: the texts in those that describe the assembly are replaced by the values the DLL has, and then the checksum has to fit. So a DLL of another commit is accepted, and what differs
+  are texts no clause can name. A file of attributes that was built on a system with other line endings, that has another line (as after a property was set for the first time), another
+  `AssemblyVersion` with a `*`, or a text that is written otherwise than by the SDK or as a plain C# string, is refused.
+- **A project whose DLL is rewritten after the compiler by a tool such as Fody is refused** (SEL4027), also if it is correct. Such a tool writes the PDB again and leaves out the files without code. The SDK adds
+  one with attributes to every project, and a file of constants is one as well, so what was compiled from it is not known ([ADR-03](adr/ADR-03-release.md)). The same happens if a `PathMap` gives two source files one path, because the compiler then lists only one of them.
 - **The severities of an `.editorconfig` are not read.** An error that only such a file switches off, for example for the
   use of an experimental class, is reported although the project builds. `NoWarn` in the project is read.
 - **Generated sources are compared by method.** That a method of the DLL is missing in the recorded sources is

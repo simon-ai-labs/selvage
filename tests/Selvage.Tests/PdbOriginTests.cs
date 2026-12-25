@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace Selvage.Tests;
 
 /// <summary>The comparison of a DLL with its project through the portable PDB: what differs, and what is left out of it.</summary>
@@ -295,6 +297,287 @@ public sealed class PdbOriginTests
 
         var dll = Emit(Both("1.0+a"), directory);
         Assert.AreEqual(ignored, PdbOrigin.Difference(dll, Both("1.0+b"), null) is null);
+    }
+
+    private const string Attribute = "[assembly: System.Reflection.AssemblyTrademark(\"T\")]\n";
+    private const string Far = "namespace Rules { public static class Limits { public const int Max = 100; } }\n";
+    private const string Near = "namespace N { public static class Limits { public const int Max = 100; } }\n";
+
+    /// <summary>Stands for the attributes that name a key: a real one needs the key.</summary>
+    private const string Key = " namespace System.Reflection { public class OwnKeyAttribute : Attribute { public OwnKeyAttribute(string s) { } } }";
+
+    /// <summary>A compilation of the files, each written as "path|text" and parsed as the tool reads it.</summary>
+    private static CSharpCompilation Files(string directory, params string[] files)
+    {
+        SyntaxTree Tree(string file)
+        {
+            var (name, text) = (file.Split('|')[0], file[(file.IndexOf('|', StringComparison.Ordinal) + 1)..]);
+            var path = Path.Combine(directory, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, text);
+            var bytes = File.ReadAllBytes(path);
+            return CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length, checksumAlgorithm: SourceHashAlgorithm.Sha256), path: path);
+        }
+
+        return CSharpCompilation.Create("Pdb", files.Select(Tree).ToList(), TestAssemblies.Runtime, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+    }
+
+    /// <summary>What was read without having been compiled can change the meaning of a rule, as a nearer class of constants does (issue 238).</summary>
+    [TestMethod]
+    [DataRow(new[] { "T.cs|" + Code }, new[] { "T.cs|" + Code, "Near.cs|" + Near },
+        "it was compiled from 1 source file, the rules were read from 2, for example 'Near.cs', which its PDB does not list", DisplayName = "a new file")]
+    [DataRow(new[] { "T.cs|" + Code, "Info.cs|" + Attribute }, new[] { "T.cs|" + Code, "Info.cs|" + Attribute, "Near.txt|// nothing" },
+        "it was compiled from 2 source files, the rules were read from 3, for example 'Near.txt', which its PDB does not list", DisplayName = "a new file without code")]
+    [DataRow(new[] { "T.cs|" + Code, "Near.cs|" + Near }, new[] { "T.cs|" + Code },
+        "it was compiled from another state of 'Near.cs' than the one the rules were read from", DisplayName = "a file that is gone")]
+    [DataRow(new[] { "T.cs|" + Code, "Rules/Limits.cs|" + Far, "Properties/Limits.cs|" + Attribute }, new[] { "T.cs|" + Code, "Rules/Limits.cs|" + Far + "\n", "Properties/Limits.cs|" + Attribute },
+        "it was compiled from another state of 'Limits.cs' than the one the rules were read from", DisplayName = "changed, and another file with its name holds only attributes")]
+    [DataRow(new[] { "T.cs|" + Code, "Near.cs|" + Near }, new[] { "T.cs|" + Code, "Near.cs|// " + Near },
+        "it was compiled from another state of 'Near.cs' than the one the rules were read from", DisplayName = "commented out")]
+    [DataRow(new[] { "T.cs|" + Code, "Near.cs|" + Attribute + Near }, new[] { "T.cs|" + Code, "Near.cs|" + Attribute },
+        "it was compiled from another state of 'Near.cs' than the one the rules were read from", DisplayName = "attributes that had a type next to them")]
+    [DataRow(new[] { "T.cs|" + Code, "Info.cs|global using Limits = System.Math;\n" + Attribute }, new[] { "T.cs|" + Code, "Info.cs|" + Attribute },
+        "it was compiled from another state of 'Info.cs' than the one the rules were read from", DisplayName = "attributes that had a global using above them")]
+    [DataRow(new[] { "T.cs|" + Code, "Limits.txt|" + Far }, new[] { "T.cs|" + Code, "Limits.txt|" + Far + "\n" },
+        "it was compiled from another state of 'Limits.txt' than the one the rules were read from", DisplayName = "another ending than .cs")]
+    [DataRow(new[] { "T.cs|" + Code, "A.cs|// a", "B.cs|// a" }, new[] { "T.cs|" + Code, "A.cs|// a", "B.cs|// b" },
+        "it was compiled from another state of 'B.cs' than the one the rules were read from", DisplayName = "one of two files with the same content")]
+    [DataRow(new[] { "T.cs|" + Code + Key, "Info.cs|[assembly: System.Reflection.OwnKey(\"a\")]" }, new[] { "T.cs|" + Code + Key, "Info.cs|[assembly: System.Reflection.OwnKey(\"b\")]" },
+        "it was compiled from another state of 'Info.cs' than the one the rules were read from", DisplayName = "the name of a key")]
+    [DataRow(new[] { "T.cs|" + Code, "Info.cs|[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"a\")]" }, new[] { "T.cs|" + Code, "Info.cs|[assembly: System.Runtime.CompilerServices.InternalsVisibleTo(\"b\")]" },
+        "it was compiled from another state of 'Info.cs' than the one the rules were read from", DisplayName = "an attribute that does not describe the assembly")]
+    [DataRow(new[] { "T.cs|" + Code, "Info.cs|" + Attribute }, new[] { "T.cs|" + Code, "Info.cs|\n" + Attribute },
+        "it was compiled from another state of 'Info.cs' than the one the rules were read from", DisplayName = "attributes with another line above them")]
+    public void EveryFileThatWasReadHasToBeOneThatWasCompiled(string[] compiled, string[] read, string expected)
+    {
+        var directory = NewDirectory();
+        var dll = Emit(Files(directory, compiled), directory);
+        Assert.IsNull(PdbOrigin.Difference(dll, Files(directory, [.. compiled.Reverse()]), null, required: true), "Neighbouring case, the same files in another order.");
+
+        Assert.AreEqual(expected, PdbOrigin.Difference(dll, Files(directory, read), null, required: true));
+        Assert.AreEqual(expected, PdbOrigin.Difference(dll, Files(directory, read), null), "The same without the demand for a PDB.");
+    }
+
+    /// <summary>The SDK writes version and source revision into attributes, and a text next to them may be another one as well.</summary>
+    [TestMethod]
+    [DataRow("a \"quoted\" \\ title", "a title", "2.0.0.0")]
+    [DataRow("a title", "a \"quoted\" \\ title", "1.0.0.0")]
+    public void AttributesWithOtherValuesAreNoDifference(string built, string now, string version)
+    {
+        var directory = NewDirectory();
+        static string Info(string title, string version) => $"""
+            Info.cs|using System.Reflection;
+            [assembly: AssemblyTitle({SymbolDisplay.FormatLiteral(title, quote: true)})]
+            [assembly: AssemblyVersion("{version}"), AssemblyFileVersion(version: "{version}")]
+            [assembly: AssemblyMetadata("Same", "0"), AssemblyMetadata(nameof(System), "0")]
+            [assembly: AssemblyMetadata("Commit", "{title.Length}")]
+            [assembly: System.CLSCompliant(false)] // §
+            """;
+        var dll = Emit(Files(directory, "T.cs|" + Code, Info(built, "1.0.0.0")), directory);
+
+        Assert.IsNull(PdbOrigin.Difference(dll, Files(directory, "T.cs|" + Code, Info(now, version)), null, required: true));
+    }
+
+    /// <summary>Text of n characters.</summary>
+    private static string Of(int n) => new('x', n);
+
+    /// <summary>A text and how the SDK writes it, by a name for the test.</summary>
+    private static readonly Dictionary<string, (string Value, string Written)> TextsOfTheSdk = new()
+    {
+        ["escapes"] = ("The team's \"\\\t\r\n\0\u0085\u2028\u2029 ä", """
+            "The team\'s \"\\\t\r\n\0\u0085\u2028\u2029 ä"
+            """),
+        ["81 characters"] = (Of(81), $"\"{Of(81)}\""),
+        ["82 characters"] = (Of(82), $"(\"{Of(81)}\" +\n    \"x\")"),
+        ["162 characters"] = (Of(162), $"(\"{Of(81)}\" +\n    \"{Of(80)}\" +\n    \"x\")"),
+        ["surrogates at the end of a line"] = (Of(80) + "\U0001F600", $"\"{Of(80)}\U0001F600\""),
+        ["surrogates before a new line"] = (Of(80) + "\U0001F600y", $"(\"{Of(80)}\U0001F600\" +\n    \"y\")"),
+        ["255 characters"] = (Of(254) + "'", $"(\"{Of(81)}\" +\n    \"{Of(80)}\" +\n    \"{Of(80)}\" +\n    \"{Of(13)}\\'\")"),
+        ["256 characters"] = (Of(253) + "'\"\\", $"@\"{Of(253)}'\"\"\\\""),
+        ["1500 characters"] = (Of(1500), $"@\"{Of(1500)}\""),
+        ["1501 characters"] = (Of(1501), "(\"" + Of(81) + string.Concat(Enumerable.Repeat($"\" +\n    \"{Of(80)}", 17)) + $"\" +\n    \"{Of(60)}\")"),
+        ["256 characters with a zero"] = ("\0" + Of(255), $"(\"\\0{Of(80)}\" +\n    \"{Of(80)}\" +\n    \"{Of(80)}\" +\n    \"{Of(15)}\")"),
+    };
+
+    /// <summary>The SDK writes a long text in several lines or as a verbatim string, and an apostrophe with a backslash. The way back to a short text is one as well.</summary>
+    [TestMethod]
+    [DataRow("escapes")]
+    [DataRow("81 characters")]
+    [DataRow("82 characters")]
+    [DataRow("162 characters")]
+    [DataRow("surrogates at the end of a line")]
+    [DataRow("surrogates before a new line")]
+    [DataRow("255 characters")]
+    [DataRow("256 characters")]
+    [DataRow("1500 characters")]
+    [DataRow("1501 characters")]
+    [DataRow("256 characters with a zero")]
+    public void TextsAreReplacedInTheFormTheSdkWrites(string text)
+    {
+        var (value, written) = TextsOfTheSdk[text];
+        Assert.AreEqual(value, CSharpSyntaxTree.ParseText($"[assembly: A({written})]").GetRoot().DescendantTokens().Where(t => t.IsKind(SyntaxKind.StringLiteralToken)).Aggregate("", (all, t) => all + t.ValueText));
+        var directory = NewDirectory();
+        foreach (var newLine in new[] { "\n", "\r\n" })
+        {
+            string[] With(string literal, string end = "") => ["T.cs|" + Code, "Info.cs|" + $"using System.Reflection;\n[assembly: AssemblyTitle({literal})]\n{end}".Replace("\n", newLine, StringComparison.Ordinal)];
+            var dll = Emit(Files(directory, With(written)), directory);
+            Assert.IsNull(PdbOrigin.Difference(dll, Files(directory, With("\"short\"")), null, required: true));
+            Assert.AreEqual("it was compiled from another state of 'Info.cs' than the one the rules were read from",
+                PdbOrigin.Difference(dll, Files(directory, With("\"short\"", "// §")), null, required: true), "Neighbouring case, another line in the file.");
+
+            dll = Emit(Files(directory, With("\"short\"")), directory);
+            Assert.IsNull(PdbOrigin.Difference(dll, Files(directory, With(written)), null, required: true));
+        }
+    }
+
+    /// <summary>The DLL always has a version of four parts, and the project can name fewer. Then only parts that are 0 are missing.</summary>
+    [TestMethod]
+    [DataRow("1.2", "1.3", true)]
+    [DataRow("1.2", "1.3.4.5", true)]
+    [DataRow("1", "2", true)]
+    [DataRow("1.0.3", "1.0.4", true)]
+    [DataRow("0.0.0.0", "1.2", true)]
+    [DataRow("1.2", "1.2", true)]
+    [DataRow("01.2", "01.2", true)]
+    [DataRow("01.2", "1.3", false)]
+    public void VersionMayHaveFewerPartsThanTheOneOfTheDll(string built, string now, bool accepted)
+    {
+        var directory = NewDirectory();
+        static string[] With(string version, string commit) => ["T.cs|" + Code, $"Info.cs|using System.Reflection;\n[assembly: AssemblyVersion(\"{version}\")]\n[assembly: AssemblyInformationalVersion(\"{commit}\")]"];
+        var dll = Emit(Files(directory, With(built, "a")), directory);
+
+        Assert.AreEqual(accepted ? null : "it was compiled from another state of 'Info.cs' than the one the rules were read from",
+            PdbOrigin.Difference(dll, Files(directory, With(now, "b")), null, required: true));
+    }
+
+    /// <summary>The file of attributes keeps its byte order mark and its encoding.</summary>
+    [TestMethod]
+    [DataRow("utf-8")]
+    [DataRow("utf-16")]
+    public void AttributesWithAByteOrderMarkMayHaveOtherValues(string encoding)
+    {
+        var directory = NewDirectory();
+        CSharpCompilation With(string title)
+        {
+            var path = Path.Combine(directory, "T.cs");
+            File.WriteAllText(path, $"[assembly: System.Reflection.AssemblyTitle(\"{title}\")]", Encoding.GetEncoding(encoding));
+            return Compilation(directory, File.ReadAllBytes(path));
+        }
+
+        var dll = Emit(With("ä"), directory);
+        Assert.IsNull(PdbOrigin.Difference(dll, With("b"), null, required: true));
+    }
+
+    /// <summary>A module holds no values of an assembly that could take the place of others.</summary>
+    [TestMethod]
+    public void AttributesOfAModuleHaveNoOtherValues()
+    {
+        var directory = NewDirectory();
+        CSharpCompilation With(string title)
+        {
+            var files = Files(directory, "T.cs|" + Code, $"Info.cs|[assembly: System.Reflection.AssemblyTitle(\"{title}\")]");
+            return files.WithOptions(files.Options.WithOutputKind(OutputKind.NetModule));
+        }
+
+        var module = Emit(With("a"), directory);
+        Assert.IsNull(PdbOrigin.Difference(module, With("a"), null, required: true));
+        Assert.AreEqual("it was compiled from another state of 'Info.cs' than the one the rules were read from", PdbOrigin.Difference(module, With("b"), null, required: true));
+    }
+
+    /// <summary>A type of the project can have a name in System.Reflection and be used without arguments or with others than one text.</summary>
+    [TestMethod]
+    public void AttributesOfAnyShapeAreCompared()
+    {
+        const string own = "Own.cs|namespace System.Reflection { [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)] public class OwnAttribute : Attribute { public OwnAttribute(params string[] s) { } public OwnAttribute() { } public OwnAttribute(int n) { } } }";
+        var directory = NewDirectory();
+        static string Info(string value) => $"Info.cs|[assembly: System.Reflection.Own]\n[assembly: System.Reflection.Own(1)]\n[assembly: System.Reflection.Own(\"a\", \"b\")]\n[assembly: System.Reflection.AssemblyTitle(\"{value}\")]";
+        var dll = Emit(Files(directory, own, Info("a")), directory);
+
+        Assert.IsNull(PdbOrigin.Difference(dll, Files(directory, own, Info("b")), null, required: true));
+        Assert.IsNotNull(PdbOrigin.Difference(dll, Files(directory, own, Info("b").Replace("\"a\", \"b\"", "\"a\", \"c\"", StringComparison.Ordinal)), null, required: true));
+    }
+
+    /// <summary>Behind the source files the PDB lists templates with a checksum, as Razor names them, and embedded files. The compiler compiled none of them.</summary>
+    [TestMethod]
+    public void DocumentsThatAreNoSourceFilesAreLeftOut()
+    {
+        var directory = NewDirectory();
+        const string page = "#pragma checksum \"Page.cs\" \"{8829d00f-11b8-4213-878b-770e8597ac16}\" \"00000000000000000000000000000000000000000000000000000000000000ff\"\n";
+        var compilation = Files(directory, "T.cs|" + page + Code.Replace("public static int M", "\n#line 1 \"Page.cs\"\npublic static int M", StringComparison.Ordinal), "Same/T.cs|// a");
+        var dll = Path.Combine(directory, "Pdb.dll");
+        using (var image = File.Create(dll))
+        {
+            var notes = Path.Combine(directory, "Notes.cs");
+            var embedded = EmbeddedText.FromSource(notes, SourceText.From("no code", Encoding.UTF8));
+            var options = new EmitOptions(debugInformationFormat: DebugInformationFormat.Embedded, pdbFilePath: "Pdb.pdb");
+            Assert.IsTrue(compilation.Emit(image, options: options, embeddedTexts: [embedded]).Success);
+        }
+
+        using (var pe = new PEReader(File.OpenRead(dll)))
+        {
+            using var pdb = pe.ReadEmbeddedPortablePdbDebugDirectoryData(pe.ReadDebugDirectory().Single(e => e.Type == DebugDirectoryEntryType.EmbeddedPortablePdb));
+            var names = pdb.GetMetadataReader().Documents.Select(d => Path.GetFileName(pdb.GetMetadataReader().GetString(pdb.GetMetadataReader().GetDocument(d).Name))).ToList();
+            CollectionAssert.AreEquivalent(new[] { "T.cs", "T.cs", "Page.cs", "Notes.cs" }, names);
+            CollectionAssert.AreEqual(new[] { "T.cs", "T.cs" }, names.Take(2).ToList(), "The source files are the first ones.");
+        }
+
+        Assert.IsNull(PdbOrigin.Difference(dll, compilation, null, required: true));
+    }
+
+    /// <summary>What is compared with the PDB is the text the rules were read from, and not what stands in the file by then.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void FileThatIsWrittenAgainAfterItWasReadIsADifference(bool there)
+    {
+        var directory = NewDirectory();
+        var dll = Emit(Files(directory, "T.cs|" + Code, "Limits.cs|" + Far), directory);
+        var read = Files(directory, "T.cs|" + Code, "Limits.cs|" + Far.Replace("100", "1000", StringComparison.Ordinal));
+        var limits = Path.Combine(directory, "Limits.cs");
+        if (there)
+        {
+            File.WriteAllText(limits, Far); // What was compiled is back, so the file alone would say nothing.
+        }
+        else
+        {
+            File.Delete(limits);
+        }
+
+        Assert.AreEqual("'Limits.cs' was changed after the rules had been read from it", PdbOrigin.Difference(dll, read, null));
+    }
+
+    /// <summary>
+    /// A tool that rewrites the DLL after the compiler, such as Fody, leaves out the files without code. The number of files stays in the options. The last document of the
+    /// PDB is taken away as such a tool does it: nothing refers to it.
+    /// </summary>
+    [TestMethod]
+    public void PdbThatListsFewerFilesThanWereCompiledIsADifference()
+    {
+        var directory = NewDirectory();
+        var compilation = Files(directory, "T.cs|" + Code, "Limits.cs|" + Far);
+        var dll = Emit(compilation, directory);
+        Assert.IsNull(PdbOrigin.Difference(dll, compilation, null, required: true));
+        var path = Path.Combine(directory, "Pdb.pdb");
+        File.WriteAllBytes(path, TestAssemblies.WithoutLastDocument(File.ReadAllBytes(path)));
+
+        Assert.AreEqual("its PDB does not list 'Limits.cs', so what was compiled from this file is not known. A tool that rewrites the DLL after the compiler can leave files out",
+            PdbOrigin.Difference(dll, compilation, null, required: true));
+        Assert.AreEqual("it was compiled from 2 source files, the rules were read from 1", PdbOrigin.Difference(dll, Files(directory, "T.cs|" + Code), null, required: true));
+    }
+
+    /// <summary>A map of paths can give two files one name. The compiler then lists only one of them, and nothing says what the other held. With a name for each there is no difference.</summary>
+    [TestMethod]
+    [DataRow("/_/", false)]
+    [DataRow("/_1/", true)]
+    public void MappedPathsAreNoDifferenceUnlessTwoFilesGetOne(string second, bool same)
+    {
+        var directory = NewDirectory();
+        var compilation = Files(directory, "a/T.cs|" + Code, "b/T.cs|" + Far);
+        var map = ImmutableArray.Create(KeyValuePair.Create(Path.Combine(directory, "a") + "/", "/_/"), KeyValuePair.Create(Path.Combine(directory, "b") + "/", second));
+        var dll = Emit(compilation.WithOptions(compilation.Options.WithSourceReferenceResolver(new SourceFileResolver([], directory, map))), directory);
+
+        Assert.AreEqual(same ? null : "its PDB does not list 'T.cs', so what was compiled from this file is not known. A tool that rewrites the DLL after the compiler can leave files out",
+            PdbOrigin.Difference(dll, compilation, null, required: true));
     }
 
     [TestMethod]
