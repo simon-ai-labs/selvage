@@ -17,11 +17,16 @@ internal static class TestAssemblies
     /// <param name="references">Libraries; a source can also name them through the alias <c>Lib</c>, which tells their types from its own.</param>
     public static byte[] Compile(string name, string source, OutputKind kind = OutputKind.DynamicallyLinkedLibrary,
         OptimizationLevel optimization = OptimizationLevel.Release, params byte[][] references)
+        => Compile(name, source, Platform.AnyCpu, kind, optimization, references);
+
+    /// <param name="platform">The architecture for the header, as <c>PlatformTarget</c> gives it.</param>
+    public static byte[] Compile(string name, string source, Platform platform, OutputKind kind = OutputKind.DynamicallyLinkedLibrary,
+        OptimizationLevel optimization = OptimizationLevel.Release, params byte[][] references)
     {
         var compilation = CSharpCompilation.Create(name,
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))],
             [.. Runtime, .. references.Select(r => MetadataReference.CreateFromImage(r).WithAliases(["global", "Lib"]))],
-            new CSharpCompilationOptions(kind, optimizationLevel: optimization, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
+            new CSharpCompilationOptions(kind, optimizationLevel: optimization, platform: platform, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);
         if (!result.Success)
@@ -44,6 +49,15 @@ internal static class TestAssemblies
         var changed = (byte[])image.Clone();
         BitConverter.GetBytes((int)flags).CopyTo(changed, header + 16);
         BitConverter.GetBytes(nativeHeaderSize).CopyTo(changed, header + 68);
+        return changed;
+    }
+
+    /// <summary>The image with another architecture in its header (ECMA-335 II.25.2.2), also one that no compiler writes there.</summary>
+    public static byte[] WithMachine(byte[] image, int machine)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var changed = (byte[])image.Clone();
+        BitConverter.GetBytes((ushort)machine).CopyTo(changed, pe.PEHeaders.CoffHeaderStartOffset);
         return changed;
     }
 

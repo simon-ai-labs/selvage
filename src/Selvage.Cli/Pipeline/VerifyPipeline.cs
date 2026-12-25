@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace Selvage.Cli.Pipeline;
 
 public sealed record VerifyOptions
@@ -575,6 +577,7 @@ public static class VerifyPipeline
         }
 
         var inspected = new ConcurrentDictionary<string, Lazy<AssemblyFacts>>(StringComparer.Ordinal);
+        var adapted = new ConcurrentDictionary<string, string>(StringComparer.Ordinal);
 
         // The run itself clears away evidence of rules that no longer exist in the source code
         // (renamed, removed). Only when the required set is derived from the project: there a removal
@@ -604,7 +607,7 @@ public static class VerifyPipeline
 
             DeleteJob(jobDirectory);
             Directory.CreateDirectory(jobDirectory);
-            var evidence = await RunJobAsync(o, inputs, rule, profile, runner, version, tool, proofTree, inspected, jobDirectory, kept, token).ConfigureAwait(false);
+            var evidence = await RunJobAsync(o, inputs, rule, profile, runner, version, tool, proofTree, inspected, adapted, jobDirectory, kept, token).ConfigureAwait(false);
             evidence = evidence with { DurationMs = watch.ElapsedMilliseconds };
             await File.WriteAllTextAsync(Path.Combine(jobDirectory, "evidence.json"), EvidenceJson.Write(evidence), token).ConfigureAwait(false);
             if (evidence.Subject is not null)
@@ -627,7 +630,7 @@ public static class VerifyPipeline
             }
         }
 
-        return await DecideAsync(o, inputs, ct, ownRun: true).ConfigureAwait(false);
+        return await DecideAsync(o, inputs, ct, ownRun: true, adapted.Values).ConfigureAwait(false);
     }
 
     /// <summary>A proof of an earlier run that holds for this one.</summary>
@@ -696,7 +699,7 @@ public static class VerifyPipeline
 
     private static async Task<JobEvidence> RunJobAsync(VerifyOptions o, Inputs inputs, CatalogRule rule, string profile, LeanRunner runner,
         ToolCall<string> version, ToolIdentity? tool, string proofTree,
-        ConcurrentDictionary<string, Lazy<AssemblyFacts>> inspected, string jobDirectory, KeptProof? kept, CancellationToken ct)
+        ConcurrentDictionary<string, Lazy<AssemblyFacts>> inspected, ConcurrentDictionary<string, string> adapted, string jobDirectory, KeptProof? kept, CancellationToken ct)
     {
         var isContract = rule.Statement.Kind == "contract";
         inputs.Contracts.Rules.TryGetValue(rule.Id, out var bound);
@@ -916,6 +919,11 @@ public static class VerifyPipeline
             }
 
             evidence = evidence with { Observations = observations };
+            if (ProbeImage.Note(Path.GetFileName(assemblyPath), image, RuntimeInformation.ProcessArchitecture) is { } note)
+            {
+                adapted.TryAdd(assemblyPath, note);
+            }
+
             if (divergence is not null)
             {
                 return Fail(ResultStatus.Error, Codes.RuntimeDiverges, divergence);
@@ -1283,10 +1291,12 @@ public static class VerifyPipeline
         => int.Parse(subject.MethodToken.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
 
     /// <param name="ownRun">True if the evidence was just produced by this run; only then a receipt is written.</param>
-    private static async Task<int> DecideAsync(VerifyOptions o, Inputs inputs, CancellationToken ct, bool ownRun = false)
+    /// <param name="searches">What this run says about its searches: that they ran an image whose architecture was adapted.</param>
+    private static async Task<int> DecideAsync(VerifyOptions o, Inputs inputs, CancellationToken ct, bool ownRun = false, IEnumerable<string>? searches = null)
     {
         var directory = ProfileDirectory(o);
         var (result, _) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
+        result.Notes.AddRange((searches ?? []).Order(StringComparer.Ordinal));
         if (result.Results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false }) is > 0 and var reused)
         {
             result.Notes.Add($"{reused} of {result.Results.Count} proofs were not run again: an earlier run made them for the same method, contract and tools, and their evidence was checked again.");

@@ -788,6 +788,90 @@ public sealed class BuildTests
         StringAssert.Contains(switchedOff.StandardOutput, "error SEL4020");
     }
 
+    /// <summary>One rule about numbers and one about an object, for which the child process is called in different ways.</summary>
+    private static string TwoSearches(string number, string held) => $$"""
+        using Selvage;
+
+        public static class A
+        {
+            [Verify]
+            public static int Id(int x)
+            {
+                Spec.Ensures((int r) => r == x);
+                return {{number}};
+            }
+        }
+
+        public sealed class Box
+        {
+            private readonly int _held;
+
+            public Box(int held) => _held = held;
+
+            [Verify]
+            public int Read()
+            {
+                Spec.Ensures((int r) => r == _held);
+                return {{held}};
+            }
+        }
+        """;
+
+    /// <summary>The architecture this machine does not have, as <c>PlatformTarget</c> names it, and its own (ADR-39).</summary>
+    internal static (string Other, string Own) Architectures { get; } =
+        System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.Arm64 ? ("x64", "arm64") : ("arm64", "x64");
+
+    [TestMethod]
+    public async Task DllForTheOtherArchitectureIsSearchedOnThisMachineAndProven()
+    {
+        var note = $"The search ran the IL of Delivery.dll on {Architectures.Own}; the DLL is built for {Architectures.Other}.";
+        foreach (var platform in new[] { Architectures.Other, "AnyCPU" })
+        {
+            var fixture = Create(TwoSearches("x", "_held"));
+
+            var build = await BuildAsync(fixture, "-c", "Release", "-p:PlatformTarget=" + platform);
+
+            Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+            var result = E2E.ReadResult(OutDir(fixture));
+            Assert.HasCount(2, result.Results);
+            Assert.IsTrue(result.Results.All(r => r.Status == ResultStatus.Proven && r.Subject!.AssemblySha256 == Hashing.Sha256File(fixture.AssemblyPath)), "The proof is about the file, not about an image in memory.");
+            StringAssert.EndsWith(File.ReadAllText(Receipt(fixture)).TrimEnd(), Hashing.Sha256File(fixture.AssemblyPath));
+            Assert.AreEqual(platform == "AnyCPU" ? 0 : 1, result.Notes.Count(n => n == note), string.Join('\n', result.Notes));
+            Assert.AreEqual(platform != "AnyCPU", build.StandardOutput.Contains(note, StringComparison.Ordinal), build.StandardOutput);
+            Assert.AreEqual(platform != "AnyCPU", result.Notes.Any(n => n.Contains("The search ran", StringComparison.Ordinal)));
+        }
+    }
+
+    [TestMethod]
+    public async Task WrongMethodInADllForTheOtherArchitectureIsRefutedWithAnInput()
+    {
+        var fixture = Create(TwoSearches("x == 7 ? 8 : x", "_held == 7 ? 8 : _held"));
+
+        var build = await BuildAsync(fixture, "-c", "Release", "-p:PlatformTarget=" + Architectures.Other);
+
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}(9,9): error SEL2001: Method Id is refuted. Input (x = 7): the DLL returns 8. Violated: (int r) => r == x");
+        StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}(23,9): error SEL2001: Method Read is refuted. Input (this = new, this._held = 7): the DLL returns 8. Violated: (int r) => r == _held");
+    }
+
+    [TestMethod]
+    public async Task DllFor32BitsCannotBeSearchedAndIsNotProven()
+    {
+        var fixture = Create(TwoSearches("x", "_held"));
+
+        var build = await BuildAsync(fixture, "-c", "Release", "-p:PlatformTarget=x86");
+
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        foreach (var (place, method) in new[] { ("(6,23)", "Id"), ("(20,16)", "Read") })
+        {
+            StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}{place}: error SEL4010: Method {method} cannot be checked. The probe process failed: probe: Delivery.dll is built for x86 and cannot be run in this process "
+                + $"({Architectures.Own}), so no counterexample can be searched. Set <PlatformTarget>AnyCPU</PlatformTarget> in its project.");
+        }
+
+        Assert.IsFalse(File.Exists(Receipt(fixture)), "Nothing was accepted.");
+        Assert.IsTrue(E2E.ReadResult(OutDir(fixture)).Results.All(r => r.Status == ResultStatus.Error));
+    }
+
     private static string Receipt(Fixture fixture) => Path.Combine(E2E.ProfileDirectory(OutDir(fixture)), "verified.txt");
 
     /// <summary>The digest of the net11.0 DLL in the package in this directory.</summary>

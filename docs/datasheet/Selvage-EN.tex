@@ -630,6 +630,8 @@ The rule is read from the source text and bound to a contract representation (IR
 Selvage generates the statement the proof must have, and the proof. It reads the bytes of the
 method from the built DLL, Lean checks the proof, and the comparison of required and actual decides
 the status. Examples and the counterexample search run the DLL in a separate child process.
+A DLL built for arm64 is searched on x64 with its own architecture in the header, in memory only, and
+the other way round. One built for 32 bits cannot be searched; its rules end in \code{SEL4010}.
 
 \subsection{Projects}
 

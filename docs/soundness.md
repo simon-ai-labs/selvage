@@ -175,9 +175,14 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   its method: the search calls the method with inputs its precondition admits, and with it everything the method
   calls and the static constructors and module initialiser before it, including their effects on files or the
   network. Verify foreign DLLs only in an isolated environment (`eng/docker/`).
+- **The search runs on the build machine, also for a DLL of another architecture.** If the DLL, or one next to it, is built for arm64 and the search runs on x64, or
+  the other way round, the child process loads the same IL with its own architecture in the header, in memory only ([ADR-39](adr/ADR-39-other-architectures.md)). The result says so in a note if that is the verified DLL; for one next to it there is no note. Digest, proof
+  and receipt are about the file. What the runtime of the target does differently is not observed (assumption A3). In such an image `Assembly.Location` is empty. A DLL with native
+  code is never adapted, and a DLL for 32 bits cannot be searched (`SEL4010`).
 - **A counterexample is an observation in the probe process.** A method that depends on more than its
   arguments (static state, time, environment) can behave differently elsewhere. A library that is missing next
-  to the DLL is reported as a failed search (`SEL4010`), not as a counterexample.
+  to the DLL or is built for an architecture that cannot run here, and a native library that is not found, are reported as a failed search (`SEL4010`), not as a
+  counterexample, unless the method itself catches the exception.
 - **Coverage.** The models contain `int32` and `int64` arithmetic, comparisons, branches, local variables, classes with their
   fields, calls within the assembly, `new` and lambdas made in the method, `Nullable<T>` of numbers, `bool` and enums, structs of the assembly that no code changes in place ([ADR-23](adr/ADR-23-structs.md)), the comparisons, the length and characters of strings, two to four strings joined ([ADR-31](adr/ADR-31-joined-texts.md)), constants, sums, products, comparisons and conversions of `BigInteger` ([ADR-36](adr/ADR-36-biginteger-values.md)), `catch`, `finally`, `using` ([ADR-26](adr/ADR-26-protected-regions.md)), exception filters over the type of the exception and local values ([ADR-37](adr/ADR-37-exception-filters.md)) and `lock` in a single thread ([ADR-27](adr/ADR-27-lock.md)). Exceptions are covered as the end of the marked method. Other exception filters, other structs of .NET, everything else about strings and `BigInteger`, other collections,
   other calls into .NET and floating point are outside and are reported as `SEL1101`, never proven. The complete list is in
