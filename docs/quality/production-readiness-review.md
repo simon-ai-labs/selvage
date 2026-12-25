@@ -31,7 +31,7 @@ that were run again are closed. What blocks is the release itself: B7 and B8, an
 | B13 | the corrections are merged with their tests; no probe of its own |
 | B6, B11 | closed in the workflows, not yet run on GitHub |
 | B7, B8, B14 | open |
-| B12 | open. `install.ps1` is gone; both images still run the elan installer from the branch `master` |
+| B12 | open. `install.ps1` is gone, and both images install the Lean archive of the toolchain lock and compare its SHA-256; packages are still unsigned, and there is no SBOM |
 
 Not run on the merged state: GitHub Actions, Linux, the containers, the download of Lean by the build, Trivy.
 Diagnostic codes: `SIZ4021` belongs to the package check of `83a6b22`; an unusable argument is `SIZ4022`, a missing
