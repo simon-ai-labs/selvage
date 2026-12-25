@@ -55,6 +55,27 @@ public sealed class CatalogTests
     public void RuleWithoutAdmissibleExampleIsRejected()
         => Assert.IsFalse(CatalogLoader.Load(Json(Rule(examples: "{ \"args\": [\"1\", \"2\"], \"expect\": null }"))).Ok);
 
+    /// <summary>The reader of the runtime refuses a null as a property, but not in a list or in the profiles.</summary>
+    [TestMethod]
+    [DataRow("null", null, null, DisplayName = "a rule")]
+    [DataRow(null, "null", null, DisplayName = "the profile of a rule")]
+    [DataRow(null, null, "null", DisplayName = "an example")]
+    [DataRow(null, null, "{ \"args\": [null], \"expect\": \"1\" }", DisplayName = "an argument of an example")]
+    public void NullAsAnEntryIsRejected(string? rule, string? profiles, string? examples)
+    {
+        var loaded = CatalogLoader.Load(Json(rule ?? (profiles is not null ? Rule(profiles: profiles) : Rule(examples: examples!))));
+        Assert.IsNull(loaded.Catalog);
+        Assert.AreEqual("The catalog is not a valid document: a list or the profiles have null as an entry.", loaded.Errors.Single());
+    }
+
+    [TestMethod]
+    public void NullInPlaceOfAProfileIsRejected()
+    {
+        var catalog = System.Text.Json.Nodes.JsonNode.Parse(Json(Rule()))!;
+        catalog["profiles"]!["p"] = null;
+        Assert.AreEqual("The catalog is not a valid document: a list or the profiles have null as an entry.", CatalogLoader.Load(catalog.ToJsonString()).Errors.Single());
+    }
+
     [TestMethod]
     public void WrongSchemaIsRejected() => Assert.IsFalse(CatalogLoader.Load(Json(Rule()).Replace("catalog/1", "catalog/2")).Ok);
 
@@ -436,6 +457,25 @@ public sealed class ReportTests
 internal static class Repo
 {
     public static string Root { get; } = Find();
+
+    /// <summary>
+    /// Writes the lock of the repository with the SDK that a build in <paramref name="build"/> uses, and returns its path. For tests about
+    /// what comes after the question for the SDK: they hold with every SDK this machine may have.
+    /// </summary>
+    public static string LockWithTheSdkOf(string build, string directory)
+    {
+        var run = Backend.Lean.ProcessRunner.RunAsync("dotnet", ["--version"], build, TimeSpan.FromMinutes(1)).GetAwaiter().GetResult();
+        Assert.AreEqual(0, run.ExitCode, run.StandardError);
+        return LockWithSdk(run.StandardOutput.Trim(), directory);
+    }
+
+    public static string LockWithSdk(string sdk, string directory)
+    {
+        var pinned = EvidenceJson.Read<ToolchainLock>(File.ReadAllText(Path.Combine(Root, "eng", "toolchain.lock.json")));
+        var path = Path.Join(directory, "lock-" + sdk + ".json");
+        File.WriteAllText(path, EvidenceJson.Write(pinned with { VerifierSdk = pinned.VerifierSdk with { Version = sdk } }));
+        return path;
+    }
 
     private static string Find()
     {

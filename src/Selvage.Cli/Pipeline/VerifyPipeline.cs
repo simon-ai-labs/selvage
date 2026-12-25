@@ -72,7 +72,7 @@ public static class VerifyPipeline
     public static string ToolVersion { get; } =
         typeof(VerifyPipeline).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
-    /// <summary>Written by a run after which every rule is proven, with the evidence of this run: run, profile, and per assembly name and digest. The build target demands it.</summary>
+    /// <summary>Written by a run after which every rule is proven, with the evidence of this run: run, profile, and per assembly name and digest. The build target demands it, and so does a delivery.</summary>
     public const string ReceiptFile = "verified.txt";
 
     public static string ProfileDirectory(VerifyOptions o) => Path.Combine(o.OutDir, o.Profile);
@@ -126,7 +126,7 @@ public static class VerifyPipeline
     /// <summary>Record the rules of the project as the approved required set (selvage.required.json).</summary>
     public static async Task<int> ApproveAsync(VerifyOptions o, CancellationToken ct = default)
     {
-        var path = o.RequiredPath ?? throw new ArgumentException("approve needs --required <file>.");
+        var path = o.RequiredPath ?? throw new UsageException("approve needs --required <file>.");
         if (RejectProfile(o))
         {
             return ExitCodes.TechnicalError;
@@ -147,17 +147,22 @@ public static class VerifyPipeline
                 Signature = r.Target.Signature,
                 Title = r.Title,
                 ContractSha256 = inputs.Contracts.Rules.TryGetValue(r.Id, out var rule) ? ApprovedContracts.Digest(rule) : null,
-                Contract = rule is null ? null : System.Text.Json.Nodes.JsonNode.Parse(ApprovedContracts.Text(rule)),
+                Contract = rule is null ? null : JsonElement.Parse(ApprovedContracts.Text(rule)),
                 Clauses = inputs.Sources.TryGetValue(r.Id, out var source) ? source.Clauses : [],
             }).ToList();
         if (File.Exists(path))
         {
             // Approving again is a decision about the change, so the change is shown.
-            var (previous, _) = ApprovedContracts.Read(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), path, o.Profile);
+            var (previous, problem) = ApprovedContracts.Read(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), path, o.Profile);
             foreach (var change in previous is null ? [] : await ApprovedContracts.ChangesAsync(previous, rules, (before, now) => VerdictAsync(o, inputs.Lock, before,
                 inputs.Contracts.Rules[now.Id], inputs.Sources.GetValueOrDefault(now.Id), ct)).ConfigureAwait(false))
             {
                 o.Out.WriteLine("Selvage: newly approved: " + change);
+            }
+
+            if (problem is not null)
+            {
+                o.Out.WriteLine("Selvage: what changed is not known, because the earlier approval cannot be used: " + problem);
             }
         }
 
@@ -174,12 +179,12 @@ public static class VerifyPipeline
     {
         if (o.OnlyRules is not null)
         {
-            throw new ArgumentException("accept checks every required rule; --rule is only allowed with verify.");
+            throw new UsageException("accept checks every required rule; --rule is only allowed with verify.");
         }
 
         if (o.Reuse)
         {
-            throw new ArgumentException("accept proves every rule from scratch; --reuse is only allowed with verify.");
+            throw new UsageException("accept proves every rule from scratch; --reuse is only allowed with verify.");
         }
 
         if (RejectProfile(o))
@@ -200,9 +205,9 @@ public static class VerifyPipeline
         foreach (var run in runs)
         {
             DeleteDecision(run);
-            foreach (var job in JobDirectories(ProfileDirectory(run)))
+            foreach (var job in JobFile.Directories(ProfileDirectory(run)))
             {
-                DeleteJob(job);
+                JobFile.Delete(job);
             }
         }
 
@@ -438,6 +443,8 @@ public static class VerifyPipeline
 
         var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
         var toolLock = read.Lock;
+        List<string> lockErrors = (toolLock is null ? read.Message : LockProblem(toolLock)) is { } unusable ? [unusable]
+            : mayBuild && needsProofs ? [.. RefusedSdks(o, toolLock!, catalog, code)] : [];
         RequiredSet? approved = null;
 
         // Approved required set: a required rule that disappeared is noticed, even if the code builds, and
@@ -462,7 +469,7 @@ public static class VerifyPipeline
 
                 if (code is not null)
                 {
-                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, Path.GetFileName(o.RequiredPath), (before, now, source) => VerdictAsync(o, libraryErrors.Count == 0 ? toolLock : null, before, now, source, ct)).ConfigureAwait(false));
+                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, Path.GetFileName(o.RequiredPath), (before, now, source) => VerdictAsync(o, libraryErrors.Count + lockErrors.Count == 0 ? toolLock : null, before, now, source, ct)).ConfigureAwait(false));
                     if (required.Schema == RequiredSet.LegacySchemaId)
                     {
                         o.Out.WriteLine($"Selvage: {Path.GetFileName(o.RequiredPath)} has the old schema and protects only the presence of the rules, not their contracts. Record them with 'selvage approve', see the quickstart.");
@@ -471,10 +478,7 @@ public static class VerifyPipeline
             }
         }
 
-        if ((toolLock is null ? read.Message : LockProblem(toolLock)) is { } lockProblem)
-        {
-            errors.Add($"{Codes.ToolchainMismatch}: {lockProblem}");
-        }
+        errors.AddRange(lockErrors.Select(p => $"{Codes.ToolchainMismatch}: {p}"));
 
         var contracts = new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), [], "");
         if (code is not null)
@@ -508,15 +512,42 @@ public static class VerifyPipeline
 
         var names = (current.Target.IsInstance ? new[] { "this" } : []).Concat(source?.Trace?.ParameterNames ?? current.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
         return await ContractComparison.VerdictAsync(ContractComparison.Recorded(approved.Contract, approved.ContractSha256!), current, names, lean, o.ProofRoot,
-            Path.Combine(ProfileDirectory(o), "comparison"), toolLock?.AllowedAxioms ?? [], ct).ConfigureAwait(false);
+            Path.Combine(ProfileDirectory(o), JobFile.ComparisonDirectory), toolLock?.AllowedAxioms ?? [], ct).ConfigureAwait(false);
     }
 
-    /// <summary>What makes a toolchain lock unusable for this version of Selvage, the same for doctor, verify and check.</summary>
+    /// <summary>What makes a toolchain lock unusable for this version of Selvage, the same for setup, doctor, verify and check.</summary>
     public static string? LockProblem(ToolchainLock toolLock)
         => toolLock.Schema != ToolchainLock.SchemaId ? $"Unknown schema of the toolchain lock '{toolLock.Schema}'."
             : toolLock.VerifyReportSchema != LeanRunner.ReportSchema ? $"The toolchain lock demands reports in the schema '{toolLock.VerifyReportSchema}'; this version writes {LeanRunner.ReportSchema}."
             : !toolLock.VerifierSdk.Accepts(toolLock.VerifierSdk.Version) ? $"The toolchain lock pins no readable .NET SDK version: '{toolLock.VerifierSdk.Version}'."
             : null;
+
+    /// <summary>
+    /// Why the SDK of a build is refused, null if the lock admits it. Setup and verify ask before Lean is fetched or started;
+    /// the decision asks again for every rule, about the SDK its evidence names.
+    /// </summary>
+    public static string? SdkProblem(ToolchainLock toolLock, string sdk)
+        => toolLock.VerifierSdk.Accepts(sdk) ? null
+            : $"This build runs with the .NET SDK {(sdk.Length > 0 ? sdk : "(not recorded)")}; the toolchain lock admits {toolLock.VerifierSdk.Version} (rollForward {toolLock.VerifierSdk.RollForward}). {SdkAdvice(toolLock)}";
+
+    /// <summary>How a build gets an SDK that the lock admits. The values mean the same in the lock and in global.json.</summary>
+    public static string SdkAdvice(ToolchainLock toolLock)
+        => "Install such an SDK if there is none, and select it with a global.json: "
+            + $$"""{ "sdk": { "version": "{{toolLock.VerifierSdk.Version}}", "rollForward": "{{toolLock.VerifierSdk.RollForward}}" } }.""";
+
+    /// <summary>
+    /// Every SDK that the evidence of this run would name and the lock does not admit, each once. A check does not ask: it proves nothing,
+    /// and its evidence names the SDK it was produced with.
+    /// </summary>
+    private static IEnumerable<string> RefusedSdks(VerifyOptions o, ToolchainLock toolLock, Catalog? catalog, CodeCatalogResult? code)
+        => catalog is null || code is null ? []
+            : CatalogLoader.RequiredSet(catalog, o.Profile).Where(r => o.OnlyRules is null || o.OnlyRules.Contains(r.Rule.Id))
+                .Select(r => Sdk(code.Sdks, code.Contracts, r.Rule.Target.Assembly)).OfType<string>().Distinct(StringComparer.Ordinal)
+                .Select(sdk => SdkProblem(toolLock, sdk)).OfType<string>();
+
+    /// <summary>The .NET SDK that supplied the compiler inputs of an assembly.</summary>
+    private static string? Sdk(IReadOnlyDictionary<string, string> sdks, BoundContracts contracts, string assembly)
+        => sdks.GetValueOrDefault(assembly) ?? contracts.SdkVersion;
 
     public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct = default)
     {
@@ -585,9 +616,9 @@ public static class VerifyPipeline
         if (o.Projects.Count > 0 && Directory.Exists(directory))
         {
             var current = CatalogLoader.RequiredSet(inputs.Catalog, o.Profile).Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
-            foreach (var stale in JobDirectories(directory).Where(d => !current.Contains(Path.GetFileName(d))))
+            foreach (var stale in JobFile.Directories(directory).Where(d => !current.Contains(Path.GetFileName(d))))
             {
-                DeleteJob(stale);
+                JobFile.Delete(stale);
             }
         }
 
@@ -601,18 +632,18 @@ public static class VerifyPipeline
             var kept = reusable.GetValueOrDefault(rule.Id);
             if (kept is { SameBytes: true })
             {
-                await File.WriteAllTextAsync(Path.Combine(jobDirectory, "evidence.json"), EvidenceJson.Write(kept.Evidence with { Run = o.RunId, DurationMs = watch.ElapsedMilliseconds }), token).ConfigureAwait(false);
+                await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(kept.Evidence with { Run = o.RunId, DurationMs = watch.ElapsedMilliseconds }), token).ConfigureAwait(false);
                 return;
             }
 
-            DeleteJob(jobDirectory);
+            JobFile.Delete(jobDirectory);
             Directory.CreateDirectory(jobDirectory);
             var evidence = await RunJobAsync(o, inputs, rule, profile, runner, version, tool, proofTree, inspected, adapted, jobDirectory, kept, token).ConfigureAwait(false);
             evidence = evidence with { DurationMs = watch.ElapsedMilliseconds };
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "evidence.json"), EvidenceJson.Write(evidence), token).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(evidence), token).ConfigureAwait(false);
             if (evidence.Subject is not null)
             {
-                await File.WriteAllTextAsync(Path.Combine(jobDirectory, "subject.json"), EvidenceJson.Write(evidence.Subject), token).ConfigureAwait(false);
+                await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Subject), EvidenceJson.Write(evidence.Subject), token).ConfigureAwait(false);
             }
         }).ConfigureAwait(false);
 
@@ -667,7 +698,7 @@ public static class VerifyPipeline
         }).ConfigureAwait(false);
         var proven = result.Results.Where(r => r.Status == ResultStatus.Proven).Select(r => r.Rule).ToHashSet(StringComparer.Ordinal);
         return bundles.Where(b => b.Evidence.Profile == o.Profile && proven.Contains(b.Evidence.Rule)
-            && b.Evidence.Tool == tool with { SdkVersion = inputs.Sdks.GetValueOrDefault(b.Evidence.Subject!.AssemblyName) ?? inputs.Contracts.SdkVersion })
+            && b.Evidence.Tool == tool with { SdkVersion = Sdk(inputs.Sdks, inputs.Contracts, b.Evidence.Subject!.AssemblyName) })
             .ToDictionary(b => b.Evidence.Rule, b => new KeptProof(b.Evidence with
             {
                 FreshProof = false,
@@ -716,7 +747,7 @@ public static class VerifyPipeline
             ProofModule = rule.Proof.Module,
             ProofTheorem = rule.Proof.Theorem,
             ProofTreeSha256 = proofTree,
-            Tool = tool is null ? null : tool with { SdkVersion = inputs.Sdks.GetValueOrDefault(rule.Target.Assembly) ?? inputs.Contracts.SdkVersion },
+            Tool = tool is null ? null : tool with { SdkVersion = Sdk(inputs.Sdks, inputs.Contracts, rule.Target.Assembly) },
         };
         JobEvidence Fail(ResultStatus status, string code, string message) => evidence with { Failure = new PipelineFailure(status, code, message) };
 
@@ -838,7 +869,7 @@ public static class VerifyPipeline
 
         // Lean checks the file in the output of this run. A place shared through the proof package could be
         // overwritten by another run between writing and checking.
-        var hullPath = Path.Combine(jobDirectory, "hull.lean");
+        var hullPath = Path.Combine(jobDirectory, JobFile.Hull);
         if (hull is not null)
         {
             await File.WriteAllTextAsync(hullPath, hull, ct).ConfigureAwait(false);
@@ -946,10 +977,10 @@ public static class VerifyPipeline
         // The DLL is another one, but the proof file for it is the one Lean accepted: the same theorem. What was observed above, was observed on the new DLL.
         if (kept is { Evidence: var proof } && proof.HullSha256 == evidence.HullSha256)
         {
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "lean.raw.json"), kept.RawReport, ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.RawReport), kept.RawReport, ct).ConfigureAwait(false);
             return evidence with
             {
-                RawReport = "lean.raw.json",
+                RawReport = JobFile.RawReport,
                 RawReportSha256 = proof.RawReportSha256,
                 Verifier = proof.Verifier,
                 SecondKernel = proof.SecondKernel,
@@ -962,17 +993,17 @@ public static class VerifyPipeline
             };
         }
 
-        var module = o.SecondKernel ? Path.Combine(jobDirectory, "hull.olean") : null;
+        var module = o.SecondKernel ? Path.Combine(jobDirectory, JobFile.Module) : null;
         var verified = await runner.CheckAsync(o.ProofRoot, hullPath, LeanEmitter.HullTheorem(rule.Id), ct, module).ConfigureAwait(false);
         if (verified.Value is { } check)
         {
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, "lean.raw.json"), check.Raw, ct).ConfigureAwait(false);
-            evidence = evidence with { RawReport = "lean.raw.json", RawReportSha256 = Hashing.Sha256Hex(check.Raw) };
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.RawReport), check.Raw, ct).ConfigureAwait(false);
+            evidence = evidence with { RawReport = JobFile.RawReport, RawReportSha256 = Hashing.Sha256Hex(check.Raw) };
         }
 
         if (verified.Process is { Started: true, StandardError.Length: > 0 } process)
         {
-            await File.WriteAllTextAsync(Path.Combine(jobDirectory, LeanRunner.ErrorFile), process.StandardError, ct).ConfigureAwait(false);
+            await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.StandardError), process.StandardError, ct).ConfigureAwait(false);
         }
 
         if (verified.Value is null)
@@ -989,7 +1020,7 @@ public static class VerifyPipeline
         if (o.Probe && !verified.Value.Report.Verified && plan.Strategy == ProofPlan.ProgramStrategy && bound!.Target.IsScalar && !LeanEmitter.Asks(bound) && plan.Loops is null)
         {
             // The search found nothing and neither did the prover. A solver may know an input that ties the parameters together; the DLL decides whether it counts.
-            var question = Path.Combine(jobDirectory, "question.lean");
+            var question = Path.Combine(jobDirectory, JobFile.Question);
             try
             {
                 await File.WriteAllTextAsync(question, LeanEmitter.Question(hull), ct).ConfigureAwait(false);
@@ -1075,7 +1106,7 @@ public static class VerifyPipeline
         List<int> unreached = [];
         if (blocks.Count > 0)
         {
-            var path = Path.Combine(jobDirectory, "hints.lean");
+            var path = Path.Combine(jobDirectory, JobFile.Hints);
             try
             {
                 await File.WriteAllTextAsync(path, Hints.Questions(plan.Hull!, rule, program.Entry, blocks, plan.Fuel, plan.Strategy == ProofPlan.CasesStrategy, inputs), ct).ConfigureAwait(false);
@@ -1101,7 +1132,7 @@ public static class VerifyPipeline
     private static async Task<OpenParts?> OpenPartsAsync(VerifyOptions o, LeanRunner runner, IrRule bound, CodeRule source, byte[] image, int token, IReadOnlyDictionary<string, EnumFact> enums, string? beside, ProofPlan plan, string jobDirectory, CancellationToken ct)
     {
         var loops = plan.Loops;
-        var path = Path.Combine(jobDirectory, "part.lean");
+        var path = Path.Combine(jobDirectory, JobFile.Part);
         var questions = PathQuestions;
         async Task<bool> Shown(IrRule part)
         {
@@ -1176,7 +1207,8 @@ public static class VerifyPipeline
 
     /// <summary>
     /// The release decision. Reads the evidence again, computes the digests of the delivery itself
-    /// and passes everything to the pure <see cref="ReleaseEvaluator"/>.
+    /// and passes everything to the pure <see cref="ReleaseEvaluator"/>. It proves nothing and never makes a receipt: it keeps the one of the
+    /// run whose evidence it confirms, and every other end takes it away.
     /// </summary>
     public static async Task<int> DecideAsync(VerifyOptions o, CancellationToken ct = default)
     {
@@ -1185,57 +1217,53 @@ public static class VerifyPipeline
             return ExitCodes.TechnicalError;
         }
 
-        DeleteDecision(o);
-        var (inputs, errors) = await LoadAsync(o, mayBuild: false, needsProofs: true, ct).ConfigureAwait(false);
-        if (inputs is null)
+        DeleteOutput(o, Reported);
+        var decided = false;
+        try
         {
-            WriteLoadErrors(o, errors);
-
-            return ExitCodes.TechnicalError;
-        }
-
-        return await DecideAsync(o, inputs, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>A run that ends early must not leave the decision of an earlier run behind.</summary>
-    private static void DeleteDecision(VerifyOptions o)
-    {
-        if (Directory.Exists(ProfileDirectory(o)))
-        {
-            foreach (var name in new[] { "result.json", "report.md", "report.sarif", ReceiptFile })
+            var (inputs, errors) = await LoadAsync(o, mayBuild: false, needsProofs: true, ct).ConfigureAwait(false);
+            if (inputs is null)
             {
-                File.Delete(Path.Combine(ProfileDirectory(o), name));
+                WriteLoadErrors(o, errors);
+
+                return ExitCodes.TechnicalError;
+            }
+
+            var exit = await DecideAsync(o, inputs, ct).ConfigureAwait(false);
+            decided = true;
+            return exit;
+        }
+        finally
+        {
+            if (!decided)
+            {
+                DeleteOutput(o, ReceiptFile);
             }
         }
     }
 
-    /// <summary>Everything a run writes for one rule.</summary>
-    private static readonly string[] JobFiles = ["evidence.json", "subject.json", "hull.lean", "hull.olean", "kernel.export", "kernel.json", "part.lean", "lean.raw.json", LeanRunner.ErrorFile, "probe-input.txt"];
+    /// <summary>The files in which a decision is reported. The receipt is not one of them: it permits a delivery.</summary>
+    private static readonly string[] Reported = ["result.json", "report.md", "report.sarif"];
 
-    /// <summary>The directories in which a run left evidence.</summary>
-    private static List<string> JobDirectories(string profileDirectory)
-        => Directory.Exists(profileDirectory)
-            ? Directory.EnumerateDirectories(profileDirectory).Where(d => File.Exists(Path.Combine(d, "evidence.json"))).ToList()
-            : [];
+    /// <summary>A run that ends early must not leave the decision of an earlier run behind.</summary>
+    private static void DeleteDecision(VerifyOptions o) => DeleteOutput(o, [.. Reported, ReceiptFile]);
 
-    /// <summary>Removes the output for one rule. Only files that Selvage writes are deleted; a directory with anything else in it stays.</summary>
-    private static void DeleteJob(string jobDirectory)
+    private static void DeleteOutput(VerifyOptions o, params string[] names)
     {
-        if (!Directory.Exists(jobDirectory))
+        if (Directory.Exists(ProfileDirectory(o)))
         {
-            return;
-        }
-
-        foreach (var name in JobFiles)
-        {
-            File.Delete(Path.Combine(jobDirectory, name));
-        }
-
-        if (!Directory.EnumerateFileSystemEntries(jobDirectory).Any())
-        {
-            Directory.Delete(jobDirectory);
+            foreach (var name in names)
+            {
+                File.Delete(Path.Join(ProfileDirectory(o), name));
+            }
         }
     }
+
+    /// <summary>What the receipt of this run says after this decision. Null if the release is refused or a proof carries the identifier of another run.</summary>
+    public static List<string>? Receipt(ResultDocument result, string? run)
+        => result.Released && result.Results.All(r => r.Run == run)
+            ? [.. result.Results.Select(r => $"{run} {result.Profile} {r.Subject!.AssemblyName} {r.Subject.AssemblySha256}").Distinct(StringComparer.Ordinal)]
+            : null;
 
     /// <summary>
     /// The proof file each rule must have for the current contract and the delivered bytes, generated
@@ -1298,7 +1326,7 @@ public static class VerifyPipeline
     private static int Token(SubjectIdentity subject)
         => int.Parse(subject.MethodToken.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <param name="ownRun">True if the evidence was just produced by this run; only then a receipt is written.</param>
+    /// <param name="ownRun">True if the evidence was just produced by this run; only then a receipt is written. Otherwise one is at most kept.</param>
     /// <param name="searches">What this run says about its searches: that they ran an image whose architecture was adapted.</param>
     private static async Task<int> DecideAsync(VerifyOptions o, Inputs inputs, CancellationToken ct, bool ownRun = false, IEnumerable<string>? searches = null)
     {
@@ -1327,13 +1355,22 @@ public static class VerifyPipeline
         }
 
         Directory.CreateDirectory(directory);
+
+        // Only the receipt of the run whose evidence was just confirmed stays, and only if it says what that run proved. Any other one goes
+        // before the decision is written, so that no refused release lies next to a receipt, wherever the tool is stopped.
+        var receiptFile = Path.Join(directory, ReceiptFile);
+        var receipt = Receipt(result, ownRun ? o.RunId : result.Results.FirstOrDefault()?.Run);
+        if (receipt is null || !File.Exists(receiptFile) || !(await File.ReadAllLinesAsync(receiptFile, ct).ConfigureAwait(false)).SequenceEqual(receipt, StringComparer.Ordinal))
+        {
+            File.Delete(receiptFile);
+        }
+
         await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, ToolVersion), ct).ConfigureAwait(false);
-        if (ownRun && result.Released && result.Results.All(r => r.Run == o.RunId))
+        if (ownRun && receipt is not null)
         {
-            var proven = result.Results.Select(r => $"{o.RunId} {o.Profile} {r.Subject!.AssemblyName} {r.Subject.AssemblySha256}").Distinct(StringComparer.Ordinal);
-            await File.WriteAllLinesAsync(Path.Combine(directory, ReceiptFile), proven, ct).ConfigureAwait(false);
+            await File.WriteAllLinesAsync(receiptFile, receipt, ct).ConfigureAwait(false);
         }
 
         if (o.Format == Formats.MsBuild)
@@ -1358,7 +1395,7 @@ public static class VerifyPipeline
         {
             foreach (var jobDirectory in Directory.EnumerateDirectories(directory).Order(StringComparer.Ordinal))
             {
-                var file = Path.Combine(jobDirectory, "evidence.json");
+                var file = Path.Combine(jobDirectory, JobFile.Evidence);
                 if (!File.Exists(file))
                 {
                     continue;
@@ -1377,7 +1414,7 @@ public static class VerifyPipeline
                 }
                 catch (System.Text.Json.JsonException e)
                 {
-                    problems.Add($"{Codes.ReportInvalid}: {Path.GetFileName(jobDirectory)}/evidence.json is invalid: {e.Message}");
+                    problems.Add($"{Codes.ReportInvalid}: {Path.GetFileName(jobDirectory)}/{JobFile.Evidence} is invalid: {e.Message}");
                 }
             }
         }
@@ -1589,8 +1626,11 @@ public sealed record RequiredRule
     /// <summary>Digest of target and contract without the rule ID. Required since version 2.</summary>
     public string? ContractSha256 { get; init; }
 
-    /// <summary>The contract behind the digest. It only serves the message about a change.</summary>
-    public System.Text.Json.Nodes.JsonNode? Contract { get; init; }
+    /// <summary>
+    /// The contract behind the digest. It only serves the message about a change. It is no <see cref="JsonNode"/>: for that the reader
+    /// ends with an <see cref="ArgumentException"/> instead of a <see cref="JsonException"/> if a name stands twice in an object.
+    /// </summary>
+    public JsonElement? Contract { get; init; }
 
     /// <summary>The clauses as written, for the reader and for the message about a change. The digest decides.</summary>
     public List<string> Clauses { get; init; } = [];

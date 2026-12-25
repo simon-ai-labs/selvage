@@ -1813,6 +1813,108 @@ public sealed class VerifyTests
         Assert.IsTrue(Directory.Exists(unrelated), "Only evidence directories are cleaned up.");
     }
 
+    /// <summary>What a process leaves that is stopped while it works on a rule: any of its files, and what Lean had not finished writing.</summary>
+    private static string Interrupt(string profile, string directory, bool evidence = false)
+    {
+        var job = Directory.CreateDirectory(Path.Combine(profile, directory)).FullName;
+        foreach (var name in JobFile.All.Where(n => evidence || n != JobFile.Evidence).Append("hull.olean.tmp.4711"))
+        {
+            File.AppendAllText(Path.Combine(job, name), "");
+        }
+
+        return job;
+    }
+
+    [TestMethod]
+    public async Task InterruptedRunOfARenamedRuleLeavesNothingBehind()
+    {
+        var fixture = Fixture.Create("Ledger", Sources.Ledger(Sources.LedgerBroken));
+        var outDir = fixture.NewOut();
+        Assert.AreEqual(ExitCodes.Refuted, (await fixture.RunAsync("verify", outDir)).ExitCode);
+        var profile = E2E.ProfileDirectory(outDir);
+        var renamed = Interrupt(profile, E2E.ReadResult(outDir).Results.Single().Rule, evidence: true);
+        var interrupted = Interrupt(profile, "OLD123");
+        var comparison = Directory.CreateDirectory(Path.Combine(profile, "comparison")).FullName;
+        File.WriteAllText(Path.Combine(comparison, "comparison.lean"), "");
+        var empty = Directory.CreateDirectory(Path.Combine(profile, "EMPTY1")).FullName;
+        string[] foreign = [Path.Combine(profile, "NOTES1", "notes.txt"), Path.Combine(profile, "mine", "subject.json")];
+        foreach (var file in foreign)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            File.WriteAllText(file, "keep");
+        }
+
+        fixture.WriteSource(Sources.Ledger(Sources.LedgerBroken, method: "Remaining"));
+        Assert.AreEqual(ExitCodes.Refuted, (await fixture.RunAsync("verify", outDir)).ExitCode);
+
+        foreach (var directory in new[] { renamed, interrupted, comparison })
+        {
+            Assert.IsFalse(Directory.Exists(directory), directory);
+        }
+
+        Assert.IsTrue(Directory.Exists(empty), "Nobody can tell whose an empty directory is.");
+        Assert.IsTrue(foreign.All(f => File.ReadAllText(f) == "keep"), "What no run wrote stays.");
+        Assert.IsEmpty(E2E.ReadResult(outDir).Problems);
+    }
+
+    [TestMethod]
+    public async Task ReleaseRunClearsInterruptedRunsBeforeItReadsTheProject()
+    {
+        var fixture = Fixture.Create("Uncompilable", Sources.Uncompilable);
+        var outDir = fixture.NewOut();
+        var interrupted = new[] { "run-1", "run-2" }.Select(run => Interrupt(E2E.ProfileDirectory(Path.Combine(outDir, run)), "OLD123")).ToList();
+
+        var accept = await fixture.RunAsync("accept", outDir);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, accept.ExitCode, accept.ToString());
+        Assert.IsFalse(interrupted.Any(Directory.Exists));
+    }
+
+    [TestMethod]
+    public async Task EveryFileInTheDirectoryOfARuleIsKnownToTheCleanUp()
+    {
+        // One rule is proven and has branches the prover is asked about. The other is right, but stays open: the solver and the parts are asked as well.
+        var fixture = Fixture.Create("Files", """
+            using Selvage;
+
+            namespace Files;
+
+            public static class Amounts
+            {
+                [Verify]
+                public static long Outstanding(long total, long paid)
+                {
+                    Spec.Requires(total >= 0L && paid >= 0L);
+                    Spec.Ensures((long result) => result >= 0L);
+
+                    return total > paid ? checked(total - paid) : 0L;
+                }
+
+                [Verify]
+                public static bool Square(long a, long b)
+                {
+                    Spec.Requires(a >= 0L && a <= 1000L && b >= 0L && b <= 1000L);
+                    Spec.Ensures((bool r) => r);
+
+                    return checked((a - b) * (a - b)) >= 0L;
+                }
+            }
+            """);
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir, "--second-kernel");
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var results = E2E.ReadResult(outDir).Results;
+        CollectionAssert.AreEquivalent(new[] { ("Outstanding", ResultStatus.Proven), ("Square", ResultStatus.Unknown) }, results.Select(r => (r.Title, r.Status)).ToArray());
+        foreach (var rule in results.Select(r => r.Rule))
+        {
+            var files = Directory.EnumerateFileSystemEntries(Path.Combine(E2E.ProfileDirectory(outDir), rule)).Select(f => Path.GetFileName(f)!).ToList();
+            CollectionAssert.IsSubsetOf(files, JobFile.All.ToList());
+            CollectionAssert.IsSubsetOf(new[] { "evidence.json", "subject.json", "hull.lean", "lean.raw.json", "probe-input.txt" }, files);
+        }
+    }
+
     [TestMethod]
     public async Task TransitionMethodIsProven()
     {

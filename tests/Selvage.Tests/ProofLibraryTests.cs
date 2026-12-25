@@ -2,7 +2,8 @@ namespace Selvage.Tests;
 
 /// <summary>
 /// The library in <c>--proofs</c> has to be the one of the tool, because it defines what a rule means. No test needs Lean: a run with
-/// another library stops before it, and the neighbouring cases name a tool that does not exist or a stand-in.
+/// another library stops before it, and the neighbouring cases name a tool that does not exist or a stand-in. The same holds for a run with
+/// an SDK that the toolchain lock does not admit.
 /// </summary>
 [TestClass]
 [DoNotParallelize]
@@ -12,15 +13,16 @@ public sealed class ProofLibraryTests
     private const string Expr = "Selvage/Expr.lean";
     private const string Original = "-- One.\ndef a := 1\n";
 
-    private static readonly string LockPath = Path.Combine(Repo.Root, "eng", "toolchain.lock.json");
-    private static readonly string LeanVersion = EvidenceJson.Read<ToolchainLock>(File.ReadAllText(LockPath)).LeanToolchain.Split(":v")[1];
+    private static readonly string LeanVersion = EvidenceJson.Read<ToolchainLock>(File.ReadAllText(Path.Combine(Repo.Root, "eng", "toolchain.lock.json"))).LeanToolchain.Split(":v")[1];
 
     private TempDirectory _directory = null!;
+    private string _lock = "";
 
     [TestInitialize]
     public void WriteLibraryAndPackage()
     {
         _directory = new TempDirectory();
+        _lock = Repo.LockWithTheSdkOf(_directory.Path, _directory.Path);
         foreach (var directory in new[] { Library, Proofs })
         {
             Directory.CreateDirectory(Path.Combine(directory, "Selvage"));
@@ -82,7 +84,7 @@ public sealed class ProofLibraryTests
         var options = new VerifyOptions
         {
             Projects = [Path.Combine(_directory.Path, "Rules.csproj")],
-            LockPath = LockPath,
+            LockPath = _lock,
             Profile = ProfileName,
             ProofRoot = Proofs,
             Library = library ?? Library,
@@ -213,6 +215,50 @@ public sealed class ProofLibraryTests
         CollectionAssert.AreEqual(new[] { $"Selvage: error SEL4029: {Changed}", $"Selvage: error SEL4011: Own/Own.lean:2: {Forbidden}", $"Selvage: error SEL4011: Selvage/Expr.lean:3: {Forbidden}" }, lines);
         Assert.AreNotEqual(digest, VerifyPipeline.ProofTreeDigest(Proofs));
         Assert.AreEqual(1, VerifyPipeline.ApplicationProofFiles(Proofs));
+    }
+
+    /// <summary>
+    /// The decision would refuse every rule for this SDK, so nothing is proven for it, and Lean is not asked about the changed contract either:
+    /// the stand-in stays untouched.
+    /// </summary>
+    [TestMethod]
+    [DataRow("verify", "text")]
+    [DataRow("verify", "msbuild")]
+    [DataRow("accept", "msbuild")]
+    public async Task SdkTheLockDoesNotAdmitStopsTheRunBeforeLean(string command, string format)
+    {
+        Assert.AreEqual(0, (await RunAsync("approve", required: Required)).Exit);
+        WriteRule("result >= value");
+        var sdk = EvidenceJson.Read<ToolchainLock>(File.ReadAllText(_lock)).VerifierSdk.Version;
+        _lock = Repo.LockWithSdk("99.0.100", _directory.Path);
+
+        using var tool = new FakeTool().Prints("");
+        var (exit, lines) = await RunAsync(command, format, tool.Executable, required: Required);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, exit);
+        var expected = (format == "msbuild" ? "Selvage: error SEL4009: " : "Error: SEL4009: ")
+            + $"This build runs with the .NET SDK {sdk}; the toolchain lock admits 99.0.100 (rollForward patch). Install such an SDK if there is none, and select it with a global.json: "
+            + """{ "sdk": { "version": "99.0.100", "rollForward": "patch" } }.""";
+        CollectionAssert.AreEqual(Enumerable.Repeat(expected, command == "accept" ? 2 : 1).ToArray(), lines.Where(l => l.Contains(Codes.ToolchainMismatch, StringComparison.Ordinal)).ToArray(),
+            "accept says it in each of its two runs.\n" + string.Join('\n', lines));
+        Assert.IsFalse(tool.WasAsked);
+        Assert.IsEmpty(Directory.GetFiles(_directory.Path, "result.json", SearchOption.AllDirectories));
+    }
+
+    /// <summary>A check asks for the SDK of the evidence, which is missing here. An approval proves nothing.</summary>
+    [TestMethod]
+    [DataRow("check", "SEL4018")]
+    [DataRow("approve", null)]
+    public async Task SdkTheLockDoesNotAdmitIsNoErrorWhereNothingIsProven(string command, string? next)
+    {
+        _lock = Repo.LockWithSdk("99.0.100", _directory.Path);
+
+        var (exit, lines) = await RunAsync(command, required: command == "approve" ? Required : null);
+
+        var output = string.Join('\n', lines);
+        Assert.AreEqual(next is null ? 0 : ExitCodes.TechnicalError, exit, output);
+        StringAssert.Contains(output, next ?? "1 required rules recorded");
+        Assert.DoesNotContain(Codes.ToolchainMismatch, output);
     }
 
     [TestMethod]

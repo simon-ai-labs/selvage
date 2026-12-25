@@ -38,7 +38,9 @@ Stand: veroeffentlicht ist Version `1.1.0`, dieser Checkout ist `1.1.1-dev`, ohn
 
 ## Installation
 
-Voraussetzung ist das [.NET SDK 11](https://dotnet.microsoft.com/download/dotnet/11.0); das Projekt muss `net11.0` bauen.
+Voraussetzung ist das [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0) ab 11.0.100; das Projekt muss `net11.0` bauen.
+Mit einem spaeteren Feature-Band (ab 11.0.2xx) haelt der Release-Build mit `SEL4009` an, bevor er Lean laedt. Eine `global.json`
+waehlt das richtige SDK: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`.
 Mit einem aelteren SDK haelt der Build an: Bei einem `net11.0`-Projekt mit dem Paket erscheint die eigene Meldung des SDK,
 `NETSDK1045`, weil schon der Restore scheitert und keine Ziele eines Pakets laedt; gelingt der Restore, und mit
 `Selvage.Sdk`, ist es `SEL4001`.

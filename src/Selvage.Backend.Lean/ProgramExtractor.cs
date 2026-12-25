@@ -314,7 +314,7 @@ public static partial class ProgramExtractor
             var isStatic = (definition.Attributes & MethodAttributes.Static) != 0;
             var type = isStatic && !IsClass(definition.GetDeclaringType()) ? Place(definition.GetDeclaringType()) : Class(owner);
             var isAbstract = (definition.Attributes & MethodAttributes.Abstract) != 0;
-            if (definition.RelativeVirtualAddress == 0 && !isAbstract)
+            if (definition.RelativeVirtualAddress == 0 && (!isAbstract || token == entry))
             {
                 throw new Refused($"{name} has no body.");
             }
@@ -326,7 +326,7 @@ public static partial class ProgramExtractor
             }
 
             RequireKnown(MetadataFlags.UnknownOfMethod((int)definition.Attributes), name);
-            if (isAbstract && (definition.RelativeVirtualAddress != 0 || token == entry || (definition.Attributes & MethodAttributes.Virtual) == 0))
+            if (isAbstract && (definition.RelativeVirtualAddress != 0 || (definition.Attributes & MethodAttributes.Virtual) == 0))
             {
                 throw new Refused($"{name} is abstract, but has a body or cannot be overridden; that is not valid code.");
             }
@@ -1206,6 +1206,12 @@ public static partial class ProgramExtractor
                 fields[ProgramStrings.Field] = ProgramStrings.Content;
                 fields[ProgramStrings.Measure.Token] = ProgramStrings.Measure;
                 return classes[token] = new ProgramClass(token, [token], true, ProgramStrings.Name);
+            }
+
+            // List without its type argument is a kind of its own and no row of metadata. C# writes no such signature.
+            if (token >> 24 != (int)HandleKind.TypeDefinition)
+            {
+                throw new Refused("A signature names List`1 without its type argument; that is not valid code.");
             }
 
             var handle = (TypeDefinitionHandle)MetadataTokens.EntityHandle(token);

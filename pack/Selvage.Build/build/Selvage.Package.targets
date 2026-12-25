@@ -141,16 +141,17 @@
     <Touch Files="@(_SelvagePacked)" />
   </Target>
 
-  <!-- Installs Lean on the first verification on this machine; afterwards it only looks whether it is there.
+  <!-- Refuses an SDK that the toolchain lock does not admit (SEL4009), before Lean is fetched and anything is proven.
+       Installs Lean on the first verification on this machine; afterwards it only looks whether it is there.
        SelvageLeanArchive names an archive fetched beforehand, for machines without network access. -->
   <Target Name="SelvageSetup" BeforeTargets="SelvageVerify">
     <PropertyGroup>
       <_SelvageArchive Condition="'$(SelvageLeanArchive)' != ''"> --archive "$(SelvageLeanArchive)"</_SelvageArchive>
     </PropertyGroup>
-    <Exec Command="$(SelvageCommand) setup --lock &quot;$(SelvageLock)&quot;$(_SelvageArchive)" StandardOutputImportance="high" IgnoreExitCode="true">
+    <Exec Command="$(SelvageCommand) setup --lock &quot;$(SelvageLock)&quot; --sdk &quot;$(NETCoreSdkVersion)&quot;$(_SelvageArchive)" StandardOutputImportance="high" IgnoreExitCode="true">
       <Output TaskParameter="ExitCode" PropertyName="_SelvageSetupExitCode" />
     </Exec>
-    <Error Condition="'$(_SelvageSetupExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run, because Lean is not available." />
+    <Error Condition="'$(_SelvageSetupExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
   </Target>
 
   <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Selvage library), and

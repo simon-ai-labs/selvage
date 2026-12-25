@@ -391,6 +391,10 @@ public sealed class IdentityAndSerializationTests
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>(json.Replace("\"proofModule\"", "\"proofModul\"")));
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>("{ \"schema\": \"selvage.evidence/2\" }"));
         Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>(json.Replace("\"rule\": \"I01\"", "\"rule\": \"I01\", \"rule\": \"I02\"")));
+        // A null for the axioms would otherwise be found only where they are compared, and end the tool.
+        var evidence = System.Text.Json.Nodes.JsonNode.Parse(json)!;
+        evidence["verifier"]!["axioms"] = null;
+        Assert.ThrowsExactly<System.Text.Json.JsonException>(() => EvidenceJson.Read<JobEvidence>(evidence.ToJsonString()));
     }
 }
 

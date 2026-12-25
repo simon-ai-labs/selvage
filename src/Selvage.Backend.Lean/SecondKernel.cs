@@ -12,6 +12,10 @@ public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnl
 {
     public const string Name = "nanoda";
 
+    /// <summary>The proof as text, and what the kernel is told about it. Both lie next to the compiled proof file while the kernel runs.</summary>
+    public const string ExportFile = "kernel.export";
+    public const string ConfigurationFile = "kernel.json";
+
     [GeneratedRegex(@"^nanoda_bin (\d+\.\d+\.\d+\S*)\s*$", RegexOptions.Multiline)]
     private static partial Regex VersionLine();
 
@@ -23,8 +27,8 @@ public sealed partial class SecondKernel(string lake, TimeSpan timeout, IReadOnl
     public async Task<ToolCall<KernelReport>> CheckAsync(string proofRoot, string module, IReadOnlyList<string> shown, IReadOnlyList<string> axioms, CancellationToken ct = default)
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(module))!;
-        var export = Path.Combine(directory, "kernel.export");
-        var config = Path.Combine(directory, "kernel.json");
+        var export = Path.Combine(directory, ExportFile);
+        var config = Path.Combine(directory, ConfigurationFile);
         // Lean names the module after its file.
         string[] generated = [Path.GetFullPath(module), $"'{Path.GetFileNameWithoutExtension(module)}'", export, config];
         ToolCall<KernelReport> Failed(ProcessResult p, string what) => p.TimedOut

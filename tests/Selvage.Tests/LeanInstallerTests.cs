@@ -306,6 +306,42 @@ public sealed class LeanInstallerTests
             Assert.IsFalse(Directory.Exists(Path.Combine(home, "lean")));
         });
 
+    /// <summary>The archive is at hand each time, so only the SDK decides whether Lean is unpacked.</summary>
+    [TestMethod]
+    [DataRow("11.0.200", false)]
+    [DataRow("11.0.200", true)]
+    [DataRow("10.0.405", false)]
+    [DataRow("", false)]
+    public void SetupRefusesTheSdkOfTheBuildBeforeItInstallsLean(string sdk, bool ownLake)
+        => WithHome((home, state) =>
+        {
+            Environment.SetEnvironmentVariable("SELVAGE_LAKE", ownLake ? Path.Combine(home, "own-lake") : null);
+            var file = Path.Combine(home, "fetched.zip");
+            File.WriteAllBytes(file, Lean());
+
+            Assert.AreEqual(ExitCodes.TechnicalError, Setup("--lock", WriteLock(home), "--archive", file, "--sdk", sdk));
+
+            Assert.AreEqual($$"""
+                Selvage: error SEL4009: This build runs with the .NET SDK {{(sdk.Length > 0 ? sdk : "(not recorded)")}}; the toolchain lock admits 11.0.100 (rollForward patch). Install such an SDK if there is none, and select it with a global.json: { "sdk": { "version": "11.0.100", "rollForward": "patch" } }.
+
+                """.ReplaceLineEndings("\n"), state.Out);
+            Assert.IsFalse(Directory.Exists(Path.Combine(home, "lean")));
+        });
+
+    [TestMethod]
+    [DataRow("11.0.100")]
+    [DataRow("11.0.199")]
+    public void SetupInstallsLeanForAnSdkTheLockAdmits(string sdk)
+        => WithHome((home, state) =>
+        {
+            var file = Path.Combine(home, "fetched.zip");
+            File.WriteAllBytes(file, Lean());
+
+            Assert.AreEqual(0, Setup("--lock", WriteLock(home), "--archive", file, "--sdk", sdk), state.Out);
+
+            Assert.IsNotNull(Toolchain.FindLean("leanprover/lean4:v9.9.9"));
+        });
+
     [TestMethod]
     public void SetupReportsEveryFailureAsABuildError()
         => WithHome((home, state) =>
@@ -316,6 +352,7 @@ public sealed class LeanInstallerTests
             [
                 (() => Path.Combine(home, "absent.json"), [], "Selvage: error SEL4009: The toolchain lock"),
                 (() => WriteLock(home, o => o["unknown"] = 1), [], "Selvage: error SEL4009: The toolchain lock"),
+                (() => WriteLock(home, o => o["schema"] = "selvage.toolchain-lock/0"), [], "Selvage: error SEL4009: Unknown schema of the toolchain lock 'selvage.toolchain-lock/0'."),
                 (() => WriteLock(home, toolchain: "leanprover/lean4:../../x"), [], "Selvage: error SEL4009: The toolchain lock names no release of Lean"),
                 (() => WriteLock(home, url: "http://lean.invalid/lean.zip"), [], "Selvage: error SEL4009: The toolchain lock names no https address"),
                 (() => WriteLock(home, url: "lean.zip"), [], "Selvage: error SEL4009: The toolchain lock names no https address"),

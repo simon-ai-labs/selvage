@@ -57,8 +57,18 @@
   <!-- Where the verifier leaves its receipt. The checks of a delivery need this and no other argument. -->
   <Target Name="_SelvageReceiptPath">
     <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(SelvageProfile)', '^[A-Za-z0-9._-]+$'))" Code="SEL4022" Text="SelvageProfile must be a plain name: '$(SelvageProfile)'." />
+    <!-- A receipt is about the bytes of one DLL, so each platform and runtime identifier has a directory of its own, as it has one below
+         obj. The path below obj decides, not the property: the SDK can be told to use one directory for all of them, and an identifier that
+         it infers only for publishing is not in every path. A build and a later delivery then read the same receipt. -->
+    <PropertyGroup Condition="'$(SelvageOutput)' == ''">
+      <!-- With a slash at both ends, so that the last directory is found like any other: without the framework in the path it is the configuration. -->
+      <_SelvageBuilt>/$(IntermediateOutputPath.Replace('\', '/').TrimEnd('/').ToLowerInvariant())/</_SelvageBuilt>
+      <_SelvagePlatform Condition="'$(Platform)' != '' and '$(Platform)' != 'AnyCPU' and $(_SelvageBuilt.Contains('/$(Platform.ToLowerInvariant())/$(Configuration.ToLowerInvariant())/'))">/$(Platform)</_SelvagePlatform>
+      <!-- '_' stands before it in the layout with one artifacts directory. -->
+      <_SelvageIdentifier Condition="'$(RuntimeIdentifier)' != '' and $(_SelvageBuilt.Replace('_', '/').EndsWith('/$(RuntimeIdentifier.ToLowerInvariant())/'))">/$(RuntimeIdentifier)</_SelvageIdentifier>
+      <SelvageOutput>$(MSBuildProjectDirectory)/obj/selvage$(_SelvagePlatform)$(_SelvageIdentifier)</SelvageOutput>
+    </PropertyGroup>
     <PropertyGroup>
-      <SelvageOutput Condition="'$(SelvageOutput)' == ''">$(MSBuildProjectDirectory)/obj/selvage</SelvageOutput>
       <_SelvageReceiptFile>$(SelvageOutput)/$(SelvageProfile)/verified.txt</_SelvageReceiptFile>
     </PropertyGroup>
   </Target>

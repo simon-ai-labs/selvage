@@ -220,6 +220,9 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
     }
 
+    /// <summary>A name that stands twice in an object is no JSON here. Otherwise the object would throw only when it is read.</summary>
+    private static readonly JsonDocumentOptions Once = new() { AllowDuplicateProperties = false };
+
     private static List<JsonObject> Messages(string output)
     {
         var messages = new List<JsonObject>();
@@ -227,7 +230,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         {
             try
             {
-                messages.Add(JsonNode.Parse(line) as JsonObject ?? throw new FormatException("A message of Lean is not an object."));
+                messages.Add(JsonNode.Parse(line, documentOptions: Once) as JsonObject ?? throw new FormatException("A message of Lean is not an object."));
             }
             catch (JsonException e)
             {
@@ -258,7 +261,7 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         JsonObject root;
         try
         {
-            root = JsonNode.Parse(raw, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false }) as JsonObject
+            root = JsonNode.Parse(raw, documentOptions: Once) as JsonObject
                 ?? throw new FormatException("The report is not an object.");
         }
         catch (JsonException e)

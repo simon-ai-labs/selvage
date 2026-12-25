@@ -188,7 +188,7 @@ public sealed class MetadataFlagsTests
         var area = Method(image, "Shape", "Area");
         const string refused = "Shape::Area is abstract, but has a body or cannot be overridden; that is not valid code.";
         Assert.AreEqual(refused, Unsupported(TestAssemblies.WithMethodFlags(image, area, MethodImplAttributes.IL, removed: MethodAttributes.Virtual), "M"));
-        Assert.AreEqual(refused, ProgramExtractor.Extract(image, area, []).Unsupported);
+        Assert.AreEqual("Shape::Area has no body.", ProgramExtractor.Extract(image, area, []).Unsupported);
     }
 
     /// <summary>The one way in which C# gives code with IL a flag outside of the lists: <c>HasSecurity</c>.</summary>

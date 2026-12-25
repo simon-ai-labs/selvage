@@ -155,7 +155,7 @@ public static partial class ProofWorkspace
     {
         if (!Brings(library))
         {
-            throw new ArgumentException($"Lean library Selvage not found under '{library}' (--library).");
+            throw new UsageException($"Lean library Selvage not found under '{library}' (--library).");
         }
 
         Directory.CreateDirectory(proofs);

@@ -651,7 +651,9 @@ public static partial class ProgramExtractor
         {
             HandleKind.TypeDefinition => new Mention(false, (TypeDefinitionHandle)type, null, []),
             HandleKind.TypeSpecification => md.GetTypeSpecification((TypeSpecificationHandle)type).DecodeSignature(Mentions, null),
-            _ => new Mention(false, default, Known((TypeReferenceHandle)type).Bytes == 0 ? MentionProvider.Library : null, []) { Foreign = Known((TypeReferenceHandle)type), Reference = ((TypeReferenceHandle)type, SignatureTypeKind.Unknown), Form = $"@{MetadataTokens.GetRowNumber(type)}" },
+            HandleKind.TypeReference => new Mention(false, default, Known((TypeReferenceHandle)type).Bytes == 0 ? MentionProvider.Library : null, []) { Foreign = Known((TypeReferenceHandle)type), Reference = ((TypeReferenceHandle)type, SignatureTypeKind.Unknown), Form = $"@{MetadataTokens.GetRowNumber(type)}" },
+            // The parent of a member can also be a module (ECMA-335 II.22.25).
+            _ => throw new Refused("The code names a member of another module of the assembly, which has no type; that is outside the profile."),
         };
 
         /// <summary>

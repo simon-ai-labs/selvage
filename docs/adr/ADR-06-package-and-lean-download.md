@@ -8,7 +8,9 @@ are outside it:
 
 - **The .NET SDK 11 is a precondition.** It runs the build, so no package can bring it. A build with an older
   SDK stops with `SEL4001`, or, when a `net11.0` project uses `Selvage.Build`, with the SDK's own `NETSDK1045`: that comes
-  from the restore, which loads no targets of a package.
+  from the restore, which loads no targets of a package. A later one that the toolchain lock does not admit, such as another feature band, stops a
+  Release build with `SEL4009`: the build names its SDK to `selvage setup` (`--sdk`), which refuses it before Lean is fetched. The rule is only in
+  the tool (`LockedSdk.Accepts`); the targets do not read the lock. `selvage doctor` does not start Lean with such an SDK either, because elan would fetch it.
 - **Lean is fetched by the first Release build on a machine.** Its archive (about 860 MB) is too large for a
   package. `selvage setup`, which the build calls before every verification, takes the address and the SHA-256
   from `toolchain.lock.json` and unpacks nothing with another digest.

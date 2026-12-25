@@ -5,10 +5,10 @@ public static class BindCommand
 {
     public static async Task<int> RunAsync(Arguments a)
     {
-        var project = Path.GetFullPath(a.Required(OptionNames.Contracts));
+        var project = Path.GetFullPath(a.RequiredPath(OptionNames.Contracts));
         var configuration = a.Single(OptionNames.Configuration) ?? Defaults.Configuration;
         var framework = a.Single(OptionNames.Framework);
-        var output = a.Single(OptionNames.Out);
+        var output = a.SinglePath(OptionNames.Out);
         a.RejectUnused();
 
         var contracts = await ContractProject.BindAsync(project, configuration, framework).ConfigureAwait(false);

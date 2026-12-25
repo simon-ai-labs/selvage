@@ -244,7 +244,7 @@ public sealed class BigIntegerTests
     {
         var sum = IrExpr.Binary(IrOp.Add, IrType.BigInteger, false, IrExpr.Param(0, IrType.BigInteger), IrExpr.WidenBig(IrExpr.Param(1, IrType.Int64)));
         var rule = new IrRule("R", new IrTarget("A", "T", "M", [IrType.BigInteger, IrType.Int64], IrType.BigInteger), null, IrExpr.Binary(IrOp.Eq, IrType.Bool, false, IrExpr.Result(IrType.BigInteger), sum));
-        var read = ContractComparison.Recorded(JsonNode.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule))!;
+        var read = ContractComparison.Recorded(JsonElement.Parse(ApprovedContracts.Text(rule)), ApprovedContracts.Digest(rule))!;
         Assert.AreEqual(ApprovedContracts.Text(rule), ApprovedContracts.Text(read));
         Assert.IsTrue(read.HasBigInteger);
         Assert.AreEqual(IrType.BigInteger, read.Target.Declared[0].Scalar);

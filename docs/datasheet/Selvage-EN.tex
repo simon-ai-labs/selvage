@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{25\,Dec\,2026, revision 31}
+\docdate{25\,Dec\,2026, revision 33}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -179,7 +179,7 @@ Chapter~\ref{sec:claims} lists this trust base and the remaining risks.
 \begin{labstable}{P{38mm}P{48mm}L}
   \labsheadrow\thc{Component} & \thc{Pinned state} & \thc{Note}\\
   Lean\,4       & \code{leanprover/lean4:v4.37.1}, Lake 5.0.0 & Fetched by the first Release build and compared with the pinned SHA-256.\\
-  .NET SDK      & 11.0.100 for the verifier & Precondition, installed by the user. Only \code{net11.0} in Release is verified.\\
+  .NET SDK      & 11.0.1xx, from 11.0.100 on & Precondition, installed by the user. Another feature band is refused before Lean is fetched (\code{SEL4009}). Only \code{net11.0} in Release is verified.\\
   Platform      & Windows (native) or Linux x64 (container) & See the setups below.\\
 \end{labstable}
 
@@ -246,7 +246,7 @@ dotnet new selvage -n MyProject
 
 The package \code{Selvage.Templates} holds the same template; install only one of the two.
 The template creates a class library with the package \code{Selvage.Build}, a \code{global.json}
-that asks for the SDK 11, and one proven example method.
+that asks for the SDK 11.0.1xx, and one proven example method.
 
 \subsection{Existing project}
 
@@ -261,7 +261,8 @@ dotnet build -c Release
 \end{codeblock}
 
 Selvage generates the proof, and Lean checks it against the built DLL. Results are written to
-\code{obj/selvage/net11-release/}: \code{result.json} in schema 6, \code{report.md} and the
+\code{obj/selvage/net11-release/}, with a runtime identifier or a platform one directory deeper for each
+(\code{obj/selvage/linux-x64/net11-release/}): \code{result.json} in schema 6, \code{report.md} and the
 evidence per rule. Debug builds do not verify. As long as no required rules are recorded with
 \code{selvage approve}, the build says that a removed or changed rule is not noticed; afterwards it names every rule that is not approved yet. A Release build with the verification switched off
 fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}).
@@ -488,7 +489,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4003} & A required rule from \code{selvage.required.json} is no longer marked in the project.\\
   \code{SEL4004} & The contract differs from the bound hash or from the approved contract. In the second case the message says whether it is weaker (with an input), at least as strong or equivalent (proven), or not decided.\\
   \code{SEL4008} & The proof uses an axiom that is not allowed.\\
-  \code{SEL4009} & The tool state differs from \code{toolchain.lock.json}, or the Lean archive has another SHA-256.\\
+  \code{SEL4009} & The tool state differs from \code{toolchain.lock.json}: another Lean, a Lean archive with another SHA-256, or a .NET SDK the lock does not admit. A build, \code{verify} and \code{accept} report the SDK once, before Lean is fetched or started.\\
   \code{SEL4011} & The proof directory contains an application-specific Lean file, or a file violates the source rule.\\
   \code{SEL4012} & A different theorem was checked than the one required.\\
   \code{SEL4017} & The evidence was altered.\\
@@ -757,7 +758,7 @@ The state against the implementation plan is kept in \repodoc{status.md}.
 \subsection{Recommended workflow}
 
 \begin{steps}
-  \item Install the .NET SDK 11.
+  \item Install the .NET SDK 11.0.1xx.
   \item Create a project from the template, or add \code{Selvage.Build} to an existing one.
   \item Mark a method with \code{[Verify]} and write \code{Spec.Requires} and
         \code{Spec.Ensures} at the start of its body.

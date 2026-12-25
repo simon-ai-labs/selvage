@@ -101,6 +101,7 @@ public sealed class SelfVerificationTests
         ["SignatureTexts.GetByReferenceType/1"] = JoinsStrings,
         ["SignatureTexts.GetPointerType/1"] = JoinsStrings,
         ["SignatureTexts.GetPinnedType/1"] = JoinsStrings,
+        ["ContractComparison.Required/1"] = "takes and returns an object of .NET, and a rule can only name classes of its own assembly (SEL1009)",
     };
 
     private static readonly string[] Assemblies = ["Selvage.Frontend", "Selvage.Evidence", "Selvage.Backend.Lean", "Selvage.Reporting", "Selvage.Cli"];
