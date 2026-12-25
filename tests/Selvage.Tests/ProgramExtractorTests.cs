@@ -1234,6 +1234,13 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(refused, analysis.Invalid is not null);
     }
 
+    /// <summary>C# asks for a store before every read, except for a struct without fields, or with only such structs in it: all of its fields are set.</summary>
+    [TestMethod]
+    [DataRow("public static int M() { Nil n; return n.Seven(); }", "The method T::M reads a struct in a local variable that it has not set on every path (IL offset 0).", DisplayName = "not set")]
+    [DataRow("public static int M() { Nil n = default; return n.Seven(); }", null, DisplayName = "set")]
+    public void StructWithoutFieldsIsSetBeforeItIsReadAsWell(string method, string? reason)
+        => Assert.AreEqual(reason, Reason(Compile(method, "public readonly struct Nil { public int Seven() => 7; }")));
+
     /* A constructor in place that throws (issue 140) */
 
     private const string Halves = StructTypes + "public readonly struct Half { public readonly int A; public readonly int B; public Half(int a) { A = 1; B = checked(a + a); } }";

@@ -927,6 +927,56 @@ public sealed class ProgramModelTests
     }
 
     /// <summary>
+    /// A struct that is read before anything is stored to its variable (ADR-23, issue 148). The runtime finds zeros there. The check in C# refuses the program, and nothing rests on that: Lean accepts every path,
+    /// and the run gets stuck. In the model the variable held null before, so the same run ended in a <c>NullReferenceException</c>.
+    /// </summary>
+    [TestMethod]
+    public async Task StructNobodyHasStoredHasNoValueInTheModel()
+    {
+        var image = Compile("""
+            public readonly struct Point { public readonly int X; public Point(int x) { X = x; } public int Own() => X; }
+            public static class T
+            {
+                static int Given(Point p) => p.X;
+                public static int Field(int a) { var p = new Point(a); return p.X; }
+                public static int Call(int a) { var p = new Point(a); return p.Own(); }
+                public static int Copy(int a) { var p = new Point(a); var q = p; return q.X; }
+                public static int Pass(int a) { var p = new Point(a); return Given(p); }
+                public static int Branch(int a) { Point p; if (a > 5) p = new Point(a); else p = new Point(5); return p.X; }
+            }
+            """, OptimizationLevel.Debug);
+        var changed = (byte[])image.Clone();
+        var lean = new StringBuilder(Prelude);
+        var expected = new List<string>();
+        MethodInfo[] Methods(byte[] of) => Assembly.Load(of).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly);
+        void Add(string space, MethodInfo method, ProgramExtraction extraction, params string[] ends)
+        {
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {space}{method.Name}\n{ProgramText.Section(extraction, space + method.Name)}\n#eval report \"{space}{method.Name}\" Extracted.body [[{Lean(5)}], [{Lean(8)}]]\nend {space}{method.Name}\n\n");
+            expected.AddRange(ends.Select(e => $"{space}{method.Name}: {e}"));
+        }
+
+        foreach (var method in Methods(image))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, []);
+            Assert.IsNull(extraction.Unsupported);
+            Add("Set", method, extraction, "5", "8");
+            // ldloca.s 0; ldarg.0; call .ctor
+            var il = method.GetMethodBody()!.GetILAsByteArray()!;
+            changed.AsSpan(image.AsSpan().IndexOf(il) + il.AsSpan().IndexOf((byte[])[0x12, 0x00, 0x02, 0x28]), 8).Clear();
+        }
+
+        foreach (var method in Methods(changed))
+        {
+            var extraction = ProgramExtractor.Extract(changed, method.MetadataToken, []);
+            StringAssert.Contains(extraction.Unsupported, $"The method T::{method.Name} reads a struct in a local variable that it has not set on every path (IL offset ");
+            Assert.AreEqual("0", Run(method, [8]));
+            Add("Unset", method, extraction with { Image = extraction.Rejected, Unsupported = null }, method.Name == "Branch" ? "5" : "stuck", "stuck");
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
+    }
+
+    /// <summary>
     /// What ADR-37 rests on: the runtime runs a filter before the <c>finally</c> further in, and again if that <c>finally</c> ends in an exception. The extractor refuses both methods;
     /// the model, which runs the filter once and afterwards, would return something else.
     /// </summary>

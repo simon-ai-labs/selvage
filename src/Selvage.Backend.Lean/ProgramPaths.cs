@@ -413,8 +413,8 @@ public static class ProgramPaths
     private static ProgramField? Field(ProgramImage image, ProgramInstruction i) => image.Fields.FirstOrDefault(f => f.Token == i.Operand);
 
     /// <summary>
-    /// A local variable that holds a struct starts with zeros, which the model does not say: there it would be null. C# sets every variable before
-    /// it reads it; code that does not is refused. The same holds for any variable whose new value a constructor writes in place: if it throws, a part of the
+    /// A local variable that holds a struct starts with zeros, which the model does not say: there it has no value, and a run that uses it gets stuck (<c>Image.unset</c> in
+    /// <c>Model.lean</c>). So this check is not trusted; it gives the reason. C# sets every variable before it reads it, except one without any number or reference in it; code that does not is refused. The same holds for any variable whose new value a constructor writes in place: if it throws, a part of the
     /// new value stands there, and the model does not say which. C# writes in place inside a <c>try</c> only where nobody can read that.
     /// </summary>
     private static void Assigned(ProgramImage image, Flow flow)
