@@ -118,9 +118,8 @@ public sealed class ApprovalAndInputsTests
             return CompilationInputs.Read(file);
         }
 
-        public string Write(string name, string text)
+        public static string Write(string file, string text)
         {
-            var file = Path.Combine(Root, name);
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             File.WriteAllText(file, text);
             return file;
@@ -133,7 +132,7 @@ public sealed class ApprovalAndInputsTests
     public void CompilerInputsMustBeCompleteAndExist()
     {
         using var build = new Handover();
-        var generated = build.Write("obj/generated/G.g.cs", "");
+        var generated = Handover.Write(Path.Combine(build.Root, "obj", "generated", "G.g.cs"), "");
         var lines = build.Lines("generated=" + generated);
 
         var read = build.Read(lines).Inputs!;
@@ -192,7 +191,7 @@ public sealed class ApprovalAndInputsTests
     public void ArgumentsOfTwoCallsAreNotRead(string further, bool before, bool one)
     {
         using var build = new Handover();
-        build.Write("b.rsp", "/define:RESPONSE");
+        Handover.Write(Path.Combine(build.Root, "b.rsp"), "/define:RESPONSE");
         string[] added = [.. further.Split('|').Select(a => "argument=" + a)];
 
         var (inputs, problem) = build.Read(before ? [.. added, .. build.Lines()] : build.Lines(added));
@@ -206,7 +205,7 @@ public sealed class ApprovalAndInputsTests
     public void ResponseFileTheProjectDidNotGiveIsNotRead()
     {
         using var build = new Handover();
-        build.Write("b.rsp", "/define:RESPONSE");
+        Handover.Write(Path.Combine(build.Root, "b.rsp"), "/define:RESPONSE");
         var one = build.Lines("argument=@b.rsp");
 
         Assert.IsNotNull(build.Read(one).Inputs);
@@ -220,9 +219,9 @@ public sealed class ApprovalAndInputsTests
     public void OutputHasToBeThatOfTheProject()
     {
         using var build = new Handover();
-        build.Write("out.rsp", "/out:obj/B.dll");
+        Handover.Write(Path.Combine(build.Root, "out.rsp"), "/out:obj/B.dll");
         StringAssert.Contains(build.Read(build.Lines("argument=@out.rsp")).Problem, "the compiler writes 'B.dll'");
-        build.Write("out.rsp", "/out:obj/A.dll");
+        Handover.Write(Path.Combine(build.Root, "out.rsp"), "/out:obj/A.dll");
         Assert.IsNotNull(build.Read(build.Lines("argument=@out.rsp")).Inputs);
     }
 
@@ -231,11 +230,11 @@ public sealed class ApprovalAndInputsTests
     public void ResponseFileIsReadAsTheCompilerReadsIt()
     {
         using var build = new Handover();
-        var near = build.Write("lib/Near.dll", "");
-        var further = build.Write("more/Further.dll", "");
-        build.Write("rsp/Near.dll", "");
-        build.Write("rsp/a.rsp", "# comment\n/checked+ /define:FIRST\n/reference:lib/Near.dll\n@rsp/b.rsp\n");
-        build.Write("rsp/b.rsp", "/define:\"SECOND\"\n/lib:more\n/reference:other=Further.dll\n");
+        var near = Handover.Write(Path.Combine(build.Root, "lib", "Near.dll"), "");
+        var further = Handover.Write(Path.Combine(build.Root, "more", "Further.dll"), "");
+        Handover.Write(Path.Combine(build.Root, "rsp", "Near.dll"), "");
+        Handover.Write(Path.Combine(build.Root, "rsp", "a.rsp"), "# comment\n/checked+ /define:FIRST\n/reference:lib/Near.dll\n@rsp/b.rsp\n");
+        Handover.Write(Path.Combine(build.Root, "rsp", "b.rsp"), "/define:\"SECOND\"\n/lib:more\n/reference:other=Further.dll\n");
 
         var read = build.Read(build.Lines("argument=@rsp/a.rsp")).Inputs!;
 
@@ -250,13 +249,13 @@ public sealed class ApprovalAndInputsTests
     public async Task KeyOfASignedProjectHasToExist()
     {
         using var build = new Handover();
-        var project = build.Write("A.csproj", "<Project />");
+        var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
         string[] lines = [.. build.Lines().Prepend("argument=/keyfile:keys/key.snk")];
         Assert.IsNull(build.Read(build.Lines()).Inputs!.KeyFile);
 
-        var nextToTheOutput = build.Write("obj/keys/key.snk", "");
+        var nextToTheOutput = Handover.Write(Path.Combine(build.Root, "obj", "keys", "key.snk"), "");
         Assert.AreEqual(nextToTheOutput, build.Read(lines).Inputs!.KeyFile);
-        var key = build.Write("keys/key.snk", "");
+        var key = Handover.Write(Path.Combine(build.Root, "keys", "key.snk"), "");
         var inputs = build.Read(lines).Inputs!;
         Assert.AreEqual(key, inputs.KeyFile, "The directory of the project comes first.");
         Assert.IsNull(inputs.Missing);
@@ -276,7 +275,7 @@ public sealed class ApprovalAndInputsTests
     public void SourceNamedTwiceIsReadOnce()
     {
         using var build = new Handover();
-        var other = build.Write("C.cs", "");
+        var other = Handover.Write(Path.Combine(build.Root, "C.cs"), "");
 
         var read = build.Read(build.Lines("argument=A=B.cs", "argument=a=b.CS", "argument=" + build.Source, "argument=C.cs")).Inputs!;
 
@@ -287,10 +286,10 @@ public sealed class ApprovalAndInputsTests
     public void GeneratedFilesHaveToBeInTheDirectoryOfTheBuild()
     {
         using var build = new Handover();
-        build.Write("g.rsp", "/generatedfilesout:" + Directory.CreateDirectory(Path.Combine(build.Root, "elsewhere")).FullName);
+        Handover.Write(Path.Combine(build.Root, "g.rsp"), "/generatedfilesout:" + Directory.CreateDirectory(Path.Combine(build.Root, "elsewhere")).FullName);
         StringAssert.Contains(build.Read(build.Lines("argument=@g.rsp")).Problem, "Remove /generatedfilesout");
         StringAssert.Contains(build.Read([.. build.Lines().Where(l => !l.Contains("/generatedfilesout", StringComparison.Ordinal))]).Problem, "Remove /generatedfilesout");
-        build.Write("g.rsp", "/generatedfilesout:" + Directory.CreateDirectory(Path.Combine(build.Root, "obj", "generated")).FullName);
+        Handover.Write(Path.Combine(build.Root, "g.rsp"), "/generatedfilesout:" + Directory.CreateDirectory(Path.Combine(build.Root, "obj", "generated")).FullName);
         var (inputs, problem) = build.Read(build.Lines("argument=@g.rsp"));
         Assert.IsNotNull(inputs, problem);
     }
@@ -301,8 +300,8 @@ public sealed class ApprovalAndInputsTests
     public async Task ApplicationConfigurationHasToBeReadable(string text, bool readable)
     {
         using var build = new Handover();
-        var project = build.Write("A.csproj", "<Project />");
-        var configuration = build.Write("app.config", text);
+        var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
+        var configuration = Handover.Write(Path.Combine(build.Root, "app.config"), text);
         File.Copy(typeof(object).Assembly.Location, build.Library, overwrite: true);
         var inputs = build.Read([.. build.Lines().Prepend("argument=/appconfig:app.config")]).Inputs!;
         CollectionAssert.Contains(inputs.Files.ToList(), configuration);
