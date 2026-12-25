@@ -1490,6 +1490,130 @@ public sealed class ProgramExtractorTests
         }
     }
 
+    private const string StoredOtherwise = "outside the profile is every static field but a readonly one with a constant or a new object: not exactly one instruction of the assembly stores to it, or something can take its address.";
+
+    /// <summary>Another method of the assembly names the field with an instruction for the fields of objects, which ignores the object, or takes its token (ECMA-335 III.4.10 to III.4.17). No compiler writes that.</summary>
+    [TestMethod]
+    [DataRow("static void P(Cell c) { c.A = 9; }", ILOpCode.Stfld)]
+    [DataRow("static int S(ref int a) => a; static int P(Cell c) => S(ref c.A);", ILOpCode.Ldflda)]
+    [DataRow("static int P(Cell c) => c.A;", ILOpCode.Ldfld)]
+    [DataRow("static object P(Cell c) => typeof(Cell);", ILOpCode.Ldtoken)]
+    [DataRow("static int S(ref int a) => a; static int P(Cell c) => S(ref Counter.Total);", ILOpCode.Ldsflda)]
+    [DataRow("static void P(Cell c) => Counter.Total = 9;", ILOpCode.Stsfld)]
+    [DataRow("static int P(Cell c) => Counter.Total;", ILOpCode.Ldsfld, true, DisplayName = "a load")]
+    [DataRow("static int P(Cell c) => 0x02000001;", ILOpCode.Ldc_i4, true, DisplayName = "a number that looks like the token")]
+    public void FieldThatAnotherMethodCanWriteIsNoConstant(string method, ILOpCode code, bool accepted = false)
+    {
+        foreach (var field in new[] { "int F = 7", "Kept F = new Kept()", "string F = \"a\"" })
+        {
+            var type = field.Split(' ')[0];
+            var image = Compile($"public static {type} M(int a) => O.F; {method}", $"{Types} public class Kept {{ }} public class O {{ public static readonly {field}; }}");
+            Assert.AreEqual(null, Unsupported(image, "M"), "Neighbouring case: the method names another field.");
+
+            var unsupported = Unsupported(TestAssemblies.WithInstruction(image, Token(image, "T", "P"), code, code, Field(image, "O", "F")), "M");
+            Assert.AreEqual(accepted ? null : "T::M uses the static field O::F; " + StoredOtherwise, unsupported, field);
+        }
+    }
+
+    /// <summary>
+    /// A reference to a member can name a field of the assembly itself: with its own name as the assembly, or with that of a library in which the type once was and which forwards it today.
+    /// C# compiles both like any other reference if it gets the library as it was.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Lib::Its.O.F = 9;", "Its.O", true, DisplayName = "a store")]
+    [DataRow("S(ref Lib::Its.O.F);", "Its.O", true, DisplayName = "the address")]
+    [DataRow("a = Lib::Its.O.F;", "Its.O", true, DisplayName = "a load")]
+    [DataRow("Lib::Its.O.In.F = 9;", "Its.O.In", true, DisplayName = "a store to a field of a nested type")]
+    [DataRow("Lib::Its.O.In.F = 9;", "Its.O", false, DisplayName = "a store to a field of the type in it")]
+    [DataRow("Lib::Its.O.F = 9;", "Its.O.In", false, DisplayName = "a store to a field of the type around it")]
+    [DataRow("Lib::Its.O.G = 9;", "Its.O", false, DisplayName = "a store to another field")]
+    [DataRow("Lib::Its.P.F = 9;", "Its.O", false, DisplayName = "a store to another type")]
+    [DataRow("Lib::Its.Box<int>.F = 9;", "Its.O", false, DisplayName = "a store to a generic type")]
+    [DataRow("Its.Q.F = 9;", "Its.O", false, DisplayName = "a store to another type of the assembly")]
+    [DataRow("Its.Cube<int>.F = 9;", "Its.O", false, DisplayName = "a store to a generic type of the assembly")]
+    public void ReferenceThatCanNameTheFieldIsAStore(string statement, string type, bool refused)
+    {
+        foreach (var library in new[] { "Facade", "Extract" })
+        {
+            Assert.AreEqual(refused ? $"T::M uses the static field {type.Replace("O.", "O/", StringComparison.Ordinal)}::F; {StoredOtherwise}" : null, Unsupported(Forwarded(statement, type, library), "M"), library);
+        }
+    }
+
+    /// <summary>The same with instructions and references that C# does not write.</summary>
+    [TestMethod]
+    [DataRow(ILOpCode.Stfld)]
+    [DataRow(ILOpCode.Ldflda)]
+    [DataRow(ILOpCode.Ldsflda)]
+    [DataRow(ILOpCode.Ldtoken)]
+    public void InstructionDoesNotMatterForAReference(ILOpCode to)
+    {
+        byte[] Image(string type)
+        {
+            var image = Forwarded($"Lib::Its.{type}.F = 9;", "Its.O", "Facade");
+            return TestAssemblies.WithInstruction(image, Token(image, "T", "P"), ILOpCode.Stsfld, to);
+        }
+
+        Assert.AreEqual("T::M uses the static field Its.O::F; " + StoredOtherwise, Unsupported(Image("O"), "M"));
+        Assert.IsNull(Unsupported(Image("P"), "M"), "Neighbouring case: a field of another type.");
+    }
+
+    /// <summary>Behind a reference can also stand a type of the assembly itself or a specification of one that is not generic. What it means is not looked at.</summary>
+    [TestMethod]
+    public void ReferenceWithAnotherParentIsAStore()
+    {
+        var image = Forwarded("Its.Cube<int>.F = new int[a, a].Length;", "Its.O", "Facade");
+        Assert.IsNull(Unsupported(image, "M"), "Neighbouring case: the parent is a generic type.");
+
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        var type = md.TypeDefinitions.Single(t => md.GetString(md.GetTypeDefinition(t).Name) == "O");
+        var array = Enumerable.Range(1, md.GetTableRowCount(TableIndex.TypeSpec)).Select(MetadataTokens.TypeSpecificationHandle)
+            .Single(t => md.GetBlobReader(md.GetTypeSpecification(t).Signature).ReadSignatureTypeCode() == SignatureTypeCode.Array);
+        foreach (var parent in new EntityHandle[] { type, array })
+        {
+            Assert.AreEqual("T::M uses the static field Its.O::F; " + StoredOtherwise, Unsupported(TestAssemblies.WithParent(image, "F", parent), "M"));
+        }
+    }
+
+    /// <summary>The same holds for the fields in which C# keeps the object of its lambdas and the delegate (ADR-05).</summary>
+    [TestMethod]
+    [DataRow("<>9")]
+    [DataRow("<>9__0_0")]
+    public void CacheOfALambdaThatAnotherMethodCanWriteIsRefused(string field)
+    {
+        var image = Compile("public static int M(int a) { Func<int, int> f = x => x + 1; return f(a); } static void P(Cell c) { c.Next = null; }", Types);
+        Assert.IsNull(Unsupported(image, "M"), "Neighbouring case: the method writes a field of an object.");
+        Assert.AreEqual($"T::M uses the static field T/<>c::{field}; outside the profile is every static field but a readonly one with a constant or a new object: "
+            + (field == "<>9" ? "not exactly one instruction of the assembly stores to it, or something can take its address." : "it is not readonly."),
+            Unsupported(TestAssemblies.WithInstruction(image, Token(image, "T", "P"), ILOpCode.Stfld, ILOpCode.Stfld, Field(image, "<>c", field)), "M"));
+    }
+
+    /// <summary>An assembly with the type <paramref name="type"/> and its field F, whose other method uses a library that has the type as well.</summary>
+    private static byte[] Forwarded(string statement, string type, string library)
+    {
+        var lib = TestAssemblies.Compile(library, "namespace Its { public class O { public static int F, G; public class In { public static int F; } } public class P { public static int F; } public class Box<X> { public static int F; } }");
+        return TestAssemblies.Compile("Extract", $$"""
+            extern alias Lib;
+            namespace Its
+            {
+                public class O { public static readonly int F = 7; public class In { public static readonly int F = 7; } }
+                public class Q { public static int F; }
+                public class Cube<X> { public static int F; }
+            }
+            public static class T { public static int M(int a) => {{type}}.F; static void S(ref int a) { } static void P(int a) { {{statement}} } }
+            """, references: lib);
+    }
+
+    private static string? Unsupported(byte[] image, string method) => ProgramExtractor.Extract(image, Token(image, "T", method), [], texts: IrText.Number).Unsupported;
+
+    private static int Field(byte[] image, string type, string field)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        return MetadataTokens.GetToken(md.TypeDefinitions.Select(md.GetTypeDefinition).Single(t => md.GetString(t.Name) == type)
+            .GetFields().Single(f => md.GetString(md.GetFieldDefinition(f).Name) == field));
+    }
+
     /// <summary>What a library declares is in another file; only its enums are read there.</summary>
     [TestMethod]
     [DataRow("static Lib.Bad G;")]

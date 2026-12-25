@@ -99,6 +99,13 @@ with `extern alias` build now, which stopped with `SEL4010` before. The proof li
 that the project cannot be restored or built. A run of the end-to-end tests in the CI failed this way. `1.1.0` was run with the package from nuget.org on a project with eight references: it gave up after 911 seconds, and with the change the same call took 12 seconds. **In no published
 version yet:** the workers end with the build. No verdict was concerned, because such a run proves nothing. The end-to-end test `ToolDoesNotWaitForTheWorkersOfMSBuild` covers it.
 
+**A false rule can be proven if another method of the DLL writes a `static readonly` field ([issue 139](https://github.com/simon-ai-labs/selvage/issues/139), 2026-12-25).** Such a field counts as a fixed value. An instruction can still write it from outside of its initializer: `ldsflda`,
+`ldflda`, `stfld`, or a store through a reference that leads back to the same DLL. For most of them another compiler or an IL rewriter is needed; the last one C# can write itself, with `extern alias` and a type that moved out of a library which now forwards it. All published versions were
+run with the packages from nuget.org. `1.1.0` proves such a rule in each of these ways. `1.0.1` refuses a method that reads a static field, but both versions prove a false rule if the field in which C# keeps a lambda is written this way. `1.0.0` proves none of the examples of static
+fields, because it does not cover them; it was not run on the lambda. **In no published version yet:** a field counts as fixed only if nothing but `ldsfld` and the one store of its initializer names it, and a reference counts by the full name of the type, whatever assembly it gives
+([ADR-22](adr/ADR-22-constants-in-static-fields.md)). Everything else ends in `SEL1101`. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1611 of 1611 in
+`Selvage.Tests`, 1037 of 1037 in `Selvage.Frontend.Tests`), and the end-to-end tests with such a DLL. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 

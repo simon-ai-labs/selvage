@@ -452,6 +452,70 @@ public sealed class VerifyTests
         Assert.AreEqual(ResultStatus.Unsupported, E2E.ReadResult(outDir).Results.Single().Status);
     }
 
+    /// <summary>
+    /// Selvage once proved this rule about the second DLL too, although Next returns 9 after a call of Set: the type was in a library before, which forwards it to the DLL today,
+    /// and Set still writes the field through the library (issue 139). The compiler writes that only with an alias, so the DLL is compiled here from another source than the project.
+    /// </summary>
+    [TestMethod]
+    public async Task ReadonlyFieldWrittenThroughAForwarderIsUnsupportedAndNeverProven()
+    {
+        static string Source(string alias, string rule, string set) => $$"""
+            {{alias}}
+            namespace Moved;
+            public static class Limits
+            {
+                {{rule}}
+                public static int Next(int a)
+                {
+                    {{(rule.Length > 0 ? "Selvage.Spec.Ensures((int r) => r == 7);" : "")}}
+                    return Most;
+                }
+                public static readonly int Most = 7;
+                public static void Set() { {{set}} }
+            }
+            """;
+        var fixture = Fixture.Create("Moved", Source("", "[Selvage.Verify]", ""));
+        var proven = await fixture.RunAsync("verify", fixture.NewOut("proven"));
+        Assert.AreEqual(0, proven.ExitCode, "Neighbouring case, nothing writes the field: " + proven);
+
+        var core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);
+        byte[] Compile(string name, string source, params MetadataReference[] references)
+        {
+            using var image = new MemoryStream();
+            var result = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(source)], [core, .. references],
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, optimizationLevel: OptimizationLevel.Release)).Emit(image);
+            Assert.IsTrue(result.Success, string.Join("\n", result.Diagnostics));
+            return image.ToArray();
+        }
+
+        var before = Compile("Library", "namespace Moved { public static class Limits { public static int Most; } }");
+        const string framework = "[assembly: System.Runtime.Versioning.TargetFramework(\".NETCoreApp,Version=v11.0\")]";
+        var subject = Compile("Moved", Source("extern alias Old; " + framework, "", "Old::Moved.Limits.Most = 9;"), MetadataReference.CreateFromImage(before).WithAliases(["Old"]));
+        var today = Compile("Library", "[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Moved.Limits))]", MetadataReference.CreateFromImage(subject));
+
+        // The search does not find that, because it calls only Next.
+        var context = new AssemblyLoadContext("Moved", isCollectible: true);
+        var moved = context.LoadFromStream(new MemoryStream(subject));
+        context.Resolving += (at, name) => name.Name == "Library" ? at.LoadFromStream(new MemoryStream(today)) : name.Name == "Moved" ? moved : null;
+        var limits = moved.GetType("Moved.Limits")!;
+        Assert.AreEqual(7, limits.GetMethod("Next")!.Invoke(null, [0]));
+        limits.GetMethod("Set")!.Invoke(null, null);
+        Assert.AreEqual(9, limits.GetMethod("Next")!.Invoke(null, [0]));
+        context.Unload();
+
+        var dll = Path.Combine(E2E.NewDirectory("moved"), "Moved.dll");
+        await File.WriteAllBytesAsync(dll, subject);
+        var outDir = fixture.NewOut();
+        var run = await fixture.RunAsync("verify", outDir, "--format", "msbuild", "--assembly", "Moved=" + dll);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        var line = DiagnosticLine(run, "SEL1101");
+        StringAssert.StartsWith(line, fixture.SourcePath + "(6,23)", "The diagnostic points at the method.");
+        StringAssert.Contains(line, "Moved.Limits::Next uses the static field Moved.Limits::Most; outside the profile is every static field but a readonly one with a constant or a new object: "
+            + "not exactly one instruction of the assembly stores to it, or something can take its address.");
+        Assert.AreEqual(ResultStatus.Unsupported, E2E.ReadResult(outDir).Results.Single().Status);
+    }
+
     [TestMethod]
     public async Task MethodTheRuntimeLocksIsUnsupportedWhateverProvesIt()
     {
