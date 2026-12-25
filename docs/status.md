@@ -32,6 +32,13 @@ with the packages from nuget.org; `1.0.0` has no rules about objects. **In no pu
 getter is accepted also where its initializer stands at the implementing part or is missing. The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build
 of the command-line tool and what it needs, the unit tests (1545 of 1545 in `Selvage.Tests`, 692 of 692 in `Selvage.Frontend.Tests`), and the end-to-end test with such properties. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
+**`1.1.0` can prove a false rule about a DLL that refers to another library with the name of a core library of .NET ([issue 142](https://github.com/simon-ai-labs/selvage/issues/142), 2026-12-25).** Look for a reference to a library
+called `mscorlib`, `netstandard`, `System.Runtime` or `System.Private.CoreLib` that is not the one of .NET. If it declares, for example, its own `System.OverflowException`, a `catch` for that class was read as one for the class
+of .NET. C# writes such code only with `extern alias`; a DLL from another compiler or from a tool that rewrites IL can contain it. Reproduced with the unchanged code of `main`. **In no published version yet:** exceptions, `object`,
+`Action`, `Func`, `IDisposable` and the bases of structs, enums and delegates count as those of .NET only with its version and key, and everything else is refused (`SEL1101`). The proof library, the axioms and the lock are unchanged. The
+tests of ILVerify were assembled again with version and key in their references; their methods are the same. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the
+unit tests (1561 of 1561 in `Selvage.Tests`, 692 of 692 in `Selvage.Frontend.Tests`), the end-to-end test with such a library, and the comparison of the model with the .NET runtime (`ProgramModelTests`). The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 
