@@ -24,7 +24,7 @@ the DLLs of its packages into its output directory (`CopyLocalLockFileAssemblies
 
 ## What is proven
 
-114 rules: 32 in the frontend, 10 in the evidence, 53 in the backend, 2 in the reports and 17 in the command-line tool.
+117 rules: 32 in the frontend, 10 in the evidence, 56 in the backend, 2 in the reports and 17 in the command-line tool.
 
 | Class | Decisions |
 |---|---|
@@ -33,6 +33,7 @@ the DLLs of its packages into its output directory (`CopyLocalLockFileAssemblies
 | `ReleaseDecisions` | exit codes and their precedence, when a delivery may be released, whether a proven level suffices, which other SDK counts |
 | `MethodFormat`, `ToolRun` | the header and operands of a method body, which flags leave a call to its IL; what the end of a tool run means |
 | `MetadataFlags` | which access a type, field or method gives and from where it can be used, whether an initializer can run before a method, and what single flags of types, methods and fields say |
+| `ProgramFilters` | whether an instruction belongs to an exception filter, whether it leaves the heap alone, which local variable or parameter it reads or stores |
 | `RunDecisions` | the exit code of `accept`, the limits of `--timeout`, native code in a DLL, the status of a rule without an answer of the prover, whether a type of the contract is the one of the DLL, whether a method is of the kind the contract names and has a body, which proof a release run counts |
 | `Toolchain` | how many rules are checked at the same time, from the setting, the cores and the memory |
 

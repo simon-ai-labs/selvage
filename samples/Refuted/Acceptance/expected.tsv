@@ -99,6 +99,8 @@ Programs	Programs.Folder Programs.Levels::Home(Programs.Folder,System.Boolean)	p
 Programs	System.Boolean Programs.Levels::SameHome(System.Boolean)	proven	-	-
 Programs	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	proven	-	-
 Programs	System.Boolean Programs.Deliveries::CanTrack(System.String)	proven	-	-
+Programs	System.Int32 Programs.Retries::Price(System.Int32,System.Int32)	proven	-	-
+Programs	System.Int32 Programs.Retries::Attempt(System.Int32,System.Int32,System.Int32)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameAmounts(System.Int64[],System.Int64[])	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLine(Reconciliation.Line,Reconciliation.Line)	proven	-	-
 Reconciliation	System.Boolean Reconciliation.Comparison::SameLines(Reconciliation.Line[],Reconciliation.Line[])	proven	-	-
@@ -210,3 +212,5 @@ Refuted	Programs.Folder Programs.Levels::Home(Programs.Folder,System.Boolean)	re
 Refuted	System.Boolean Programs.Levels::SameHome(System.Boolean)	refuted	Levels.cs:65	reset = true
 Refuted	Programs.Weight Programs.Weight::Packed(Programs.Weight,System.Int32)	refuted	Weights.cs:17	goods = new, goods.Grams = 0, goods.Fragile = false, boxes = 2
 Refuted	System.Boolean Programs.Deliveries::CanTrack(System.String)	refuted	Deliveries.cs:56	carrier = "gls"
+Refuted	System.Int32 Programs.Retries::Price(System.Int32,System.Int32)	refuted	Retries.cs:27	seats = 1073741823, free = 1073741823
+Refuted	System.Int32 Programs.Retries::Attempt(System.Int32,System.Int32,System.Int32)	refuted	Retries.cs:49	seats = 251, free = 0, attempt = 3

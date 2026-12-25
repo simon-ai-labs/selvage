@@ -176,6 +176,31 @@ public sealed class ProgramModelTests
             public static int CatchNested(int a, int b) { int x = 0; try { try { x = Div(a, b); } catch (OverflowException) { x = 5; throw; } finally { x = unchecked(x * 3 + 1); } } catch (ArithmeticException) { x = unchecked(x + 1000); } return x; }
             public static int CatchThenThrow(int a) { int x = 0; try { try { x = checked(a + 1); } catch (OverflowException) { x = 9; throw new InvalidOperationException(); } } catch (InvalidOperationException) { x++; } return x; }
             public static int CatchLoop(int a) { int n = 0; for (int i = 0; i < 4; i++) { try { if (i == 2) continue; if (i == a) break; n = checked(n + a); } catch (OverflowException) { n = -1; } finally { n = unchecked(n + 10); } } return n; }
+            public static int WhenType(int a, int b) { try { return Div(a, b); } catch (Exception e) when (e is DivideByZeroException or FormatException) { return -1; } }
+            public static int WhenValue(int a, int b) { try { return Div(a, b); } catch (ArithmeticException) when (a > 2) { return -1; } }
+            public static int WhenAny(int a, int b) { try { return Div(a, b); } catch when (b == 0 && a != 3) { return -1; } }
+            public static int WhenNot(int a, int b, bool c) { try { return Div(a, b); } catch (Exception e) when (e is not (ArgumentException or OverflowException) && c) { return -1; } }
+            public static int WhenOrder(int a, int b) { try { return Div(a, b); } catch (Exception) when (a == 3) { return -1; } catch (ArithmeticException e) when (a > 5 || e is OverflowException) { return -2; } catch (OverflowException) { return -3; } catch (Exception) when (a < 0) { return -4; } }
+            public static int WhenThrown(int a) { try { if (a > 3) throw new ArgumentOutOfRangeException(nameof(a)); if (a < 0) throw new InvalidOperationException("less"); if (a == 2) throw new FormatException(); return a; } catch (ArgumentException e) when (e is ArgumentNullException || a == 7) { return 50; } catch (Exception) when (a != 100 && a > 1) { return 60; } }
+            public static int WhenOwn(int a, int b) { try { return Div(a, b); } catch (Exception e) when (e is Oops) { return -1; } catch (SystemException e) when (e is ArithmeticException == a > 5) { return -2; } }
+            public static int WhenRaises(int a, int b) { try { return Div(a, b); } catch (OverflowException) when (checked(a + b) > 5) { return -1; } catch (Exception) when (100 / b < 9) { return -2; } catch (DivideByZeroException) when (unchecked((byte)a) == 0) { return -3; } }
+            static int Raises(int a, int b) { if (a < 0) throw new FormatException(); return checked(a + b); }
+            public static int WhenRaisesOther(int a, int b) { try { return Raises(a, b); } catch (Exception) when (100 / (b - 7) > 3 || checked(b + 5) < 0) { return -1; } catch (OverflowException) when (a / (b - 7) == 2) { return -2; } }
+            public static int WhenRaisesCaught(int a, int b) { try { return WhenRaisesOther(a, b); } catch (FormatException) { return -3; } catch (DivideByZeroException) { return -4; } catch (OverflowException) { return -5; } }
+            public static int WhenRaisesNested(int a, int b) { int x = 1; try { try { x = Raises(a, b); } catch (FormatException) when (1 / (b - 7) == 3) { x = 5; } finally { x = unchecked(x * 3); } } catch (DivideByZeroException) { return -6; } catch (Exception e) when (e is FormatException && checked(a - 5) < 0) { return x; } return x; }
+            public static int WhenSwitch(int a, int b) { try { return Div(a, b); } catch (Exception) when (a switch { 0 => true, 1 => false, 2 => b > 0, 3 => true, _ => a > 100 }) { return -1; } }
+            public static int WhenRange(int a, long b) { try { return checked((int)b + a); } catch (Exception e) when (a is > -2 and < 50 or int.MinValue) { return -1; } }
+            public static int WhenLocal(int a, int b) { int x = 1; try { x = 2; Div(a, b); x = 3; Div(b, a); x = 4; Div(a, 0); return 0; } catch (Exception) when (x >= 3) { return x; } }
+            public static int WhenFinally(int a, int b) { int x = 1, y = 0; try { x = 2; try { x = a; return Div(a, b); } finally { y = unchecked(x * 3); } } catch (ArithmeticException) when (x > 1) { return unchecked(x + y); } finally { y++; } }
+            public static int WhenFinallyThrows(int a, int b) { int x = 1; try { try { x = Div(a, b); } finally { x = 5; if (a > 2) throw new ArgumentException("late"); } } catch (Exception e) when (e is ArgumentException) { return -1; } catch (Exception e) when (e is OverflowException) { return -2; } return x; }
+            static int Late(int a, int b) { try { return Div(a, b); } finally { if (a > 2) throw new ArgumentException("late"); } }
+            public static int WhenCalled(int a, int b) { int n = 0; try { n = 1; return Late(a, b); } catch (Exception e) when (n == 1 && e is ArgumentException) { return -1; } catch when (a < 0) { return -2; } }
+            public static int WhenNested(int a, int b) { int x = 0; try { try { x = Div(a, b); } catch (OverflowException) when (a > 5) { x = 5; throw; } catch (DivideByZeroException) when (a > 0) { x = 6; throw new InvalidOperationException(); } finally { x = unchecked(x * 3 + 1); } } catch (Exception e) when (e is ArithmeticException && b < 100) { x = unchecked(x + 1000); } catch (InvalidOperationException) when (a < 7) { x = unchecked(x + 2000); } return x; }
+            public static int WhenHandlerThrows(int a, int b) { try { try { return Div(a, b); } catch (Exception) when (a > 0) { return Div(b, a); } } catch (OverflowException) when (a < 7) { return -9; } }
+            public static int WhenInHandler(int a, int b) { int x = 0; try { x = Div(a, b); } catch (ArithmeticException) { try { x = Div(b, a); } catch (Exception) when (a > 1 || b == 0) { x = -1; } } return x; }
+            public static int WhenRetried(int a) { int n = 0; for (int i = 0; i < 4; i++) { try { n = checked(n + a); } catch (OverflowException) when (i < 3) { n = i; } } return n; }
+            public static int WhenHeap(int a, bool b) { var c = new Cell(a, null); try { c.Add(5); c.B = 7; c.Add(int.MaxValue); } catch (Exception e) when (e is OverflowException && b) { return unchecked(c.A + (int)c.B); } return c.A; }
+            public static int WhenNull(int a, bool b) { Cell c = a > 3 ? null : new Cell(a, null); string s = b ? "x" : null; try { return c.Add(int.MaxValue).A; } catch (Exception) when (c == null && s != null) { return -1; } catch (NullReferenceException) when (s is null) { return -2; } }
             public static int FinallyReturn(int a) { var c = new Cell(a, null); int r = FinallyReturn(c); return unchecked(r + c.A); }
             static int FinallyReturn(Cell c) { try { if (c.A > 5) return c.A; c.A = 3; } finally { c.A = unchecked(c.A + 1); } return 9; }
             public static int FinallyThrows(int a) { int x = 0; try { x = checked(a + 1); } finally { x = 7 / a; } return x; }
@@ -365,6 +390,9 @@ public sealed class ProgramModelTests
         await AgreeAsync(lean.ToString(), expected);
         Assert.Contains(l => l.Contains(": threw ", StringComparison.Ordinal), expected);
         Assert.Contains(l => l.StartsWith('G') && !l.Contains(": threw ", StringComparison.Ordinal), expected);
+        // The filter raises a DivideByZeroException, and the FormatException it was asked about goes on.
+        Assert.Contains("WhenRaisesOther: threw format", expected);
+        Assert.Contains("WhenRaisesCaught: -3", expected);
     }
 
     /// <summary>
@@ -659,6 +687,31 @@ public sealed class ProgramModelTests
         Assert.Contains("SequenceThrows: threw nullReference", expected);
         Assert.Contains("At: threw nullReference", expected);
         Assert.Contains("At: threw argumentOutOfRange", expected);
+    }
+
+    /// <summary>
+    /// What ADR-37 rests on: the runtime runs a filter before the <c>finally</c> further in, and again if that <c>finally</c> ends in an exception. The extractor refuses both methods;
+    /// the model, which runs the filter once and afterwards, would return something else.
+    /// </summary>
+    [TestMethod]
+    [DataRow(OptimizationLevel.Release)]
+    [DataRow(OptimizationLevel.Debug)]
+    public void TheRuntimeRunsAFilterBeforeTheFinallyAndTwice(OptimizationLevel optimization)
+    {
+        var image = Compile("""
+            using System;
+            public static class T
+            {
+                public static int Before(int a) { int x = 1; try { try { throw new ArgumentException(); } finally { x = 2; } } catch (Exception) when (x == 1) { return x; } }
+                public static int Twice(int a) { int n = 0; try { try { throw new ArgumentException(); } finally { if (a > 0) throw new InvalidOperationException(); } } catch (Exception) when (++n > 0) { return n; } }
+            }
+            """, optimization);
+        var type = Assembly.Load(image).GetType("T")!;
+        Assert.AreEqual(2, type.GetMethod("Before")!.Invoke(null, [1]), "The filter still saw 1, the handler sees 2.");
+        Assert.AreEqual(1, type.GetMethod("Twice")!.Invoke(null, [0]));
+        Assert.AreEqual(2, type.GetMethod("Twice")!.Invoke(null, [1]), "Once for each exception.");
+        StringAssert.Contains(ProgramExtractor.Extract(image, type.GetMethod("Before")!.MetadataToken, []).Unsupported, "reads a variable that a finally inside of the try changes");
+        StringAssert.Contains(ProgramExtractor.Extract(image, type.GetMethod("Twice")!.MetadataToken, []).Unsupported, "stores to a variable that is read elsewhere");
     }
 
     private static async Task<List<string>> ItemsAgreeAsync(string source, OptimizationLevel optimization, ProgramShape shape)

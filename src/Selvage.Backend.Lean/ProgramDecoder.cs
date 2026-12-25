@@ -90,6 +90,7 @@ public static class ProgramDecoder
         (0xFE03, "cgt.un", ProgramOp.CgtUn, 0, CilOperand.None),
         (0xFE05, "clt.un", ProgramOp.CltUn, 0, CilOperand.None),
         (0xFE06, "ldftn", ProgramOp.Ldftn, 0, CilOperand.Int32),
+        (0xFE11, "endfilter", ProgramOp.Endfilter, 0, CilOperand.None),
         (0xFE1A, "rethrow", ProgramOp.Rethrow, 0, CilOperand.None),
         (0xFE15, "initobj", ProgramOp.Initobj, 0, CilOperand.Int32),
     ];
@@ -159,8 +160,7 @@ public static class ProgramDecoder
             var value = il[offset] == 0xFE && offset + 1 < il.Length ? 0xFE00 | il[offset + 1] : il[offset];
             if (!ByCode.TryGetValue(value, out var entry))
             {
-                // endfilter: the table of the handlers behind the code would say the same.
-                return value == 0xFE11 ? (null, ProgramRegions.Filter) : (null, $"The opcode 0x{value.ToString("X2", CultureInfo.InvariantCulture)} at IL offset {Text(offset)} is outside the profile.");
+                return (null, $"The opcode 0x{value.ToString("X2", CultureInfo.InvariantCulture)} at IL offset {Text(offset)} is outside the profile.");
             }
 
             var start = offset + MethodFormat.OpcodeSize(value);

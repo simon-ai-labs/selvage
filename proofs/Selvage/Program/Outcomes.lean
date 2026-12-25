@@ -85,6 +85,9 @@ def raises (p : Program) (pending : Option Pending) (stack : List SVal) : Instr 
   | .rethrow => match pending with
     | some (.caught e) => [⟨.tt, true, e⟩]
     | _ => []
+  | .endfilter => match pending, stack with
+    | some (.filtering e), [.i32 a] => [⟨a.mkEq (.lit 0), true, e⟩]
+    | _, _ => []
   | _ => []
 
 /-- The first entry whose term has its value decides. -/
@@ -262,6 +265,13 @@ theorem raise_sound {m : Method} {code : Code} {args locals stack : List SVal} {
   · split at h
     · rename_i hp; rw [h.one.1]; simp only [exec, SFrame.den, hp]
     · exact h.nil.elim
+  · split at h
+    · rename_i a hp
+      obtain ⟨he, h⟩ := h.one
+      have h0 : E.int a = 0 := by have := h.mp rfl; rw [prop_mkEq] at this; simpa [Env.int] using this
+      simp only [exec, SFrame.den, List.map_cons, List.map_nil, SVal.den, hp, h0, he]
+      rfl
+    · exact h.nil.elim
   · exact h.nil.elim
 end
 
@@ -290,8 +300,8 @@ theorem Throws.run {p : Program} {f : Frame} {w w1 : World} {e : Exn} (h : Throw
     obtain ⟨_, n, he⟩ := he
     exact ⟨n, fun m => by simp only [Program.run, h, ends_more m n (by simp) he]⟩
 
-theorem Throws.out {p : Program} {f : Frame} {w w1 : World} {e : Exn} (h : Throws p f w e w1) (hl : f.code.land p.image f.pc e = .out) :
-    Ends p f w (.threw e w1) := by
+theorem Throws.out {p : Program} {f : Frame} {w w1 : World} {e e1 : Exn} (h : Throws p f w e w1) (hl : f.code.land p.image f.pc e = .out e1) :
+    Ends p f w (.threw e1 w1) := by
   obtain ⟨n, h⟩ := h.run
   exact ⟨by simp, n + 0 + 1, (h 0).trans (by simp only [Frame.handle, hl])⟩
 
@@ -330,11 +340,11 @@ def runX (params : List Kind) (p : Program) : (wanted : Exn → Bool) → (throw
     | none => .fail
     | some (instr, next) =>
       let wants (e : Exn) : Bool := match f.code.land p.image f.pc e with
-        | .out => wanted e
+        | .out e => wanted e
         | .handler .. => true
         | .unknown => false
       let caught (e : Exn) (w : SWorld) : VC := match f.code.land p.image f.pc e with
-        | .out => thrown e w
+        | .out e => thrown e w
         | .handler code pc x => runX params p wanted thrown head cut false fuel { f with code := code, pc := pc, stack := if x then [.code 0] else [] } w k
         | .unknown => .fail
       let go (w : SWorld) : VC := execVC params p f w next instr
@@ -384,12 +394,12 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
     -- An exception of this instruction or of the method it calls.
     have land : ∀ e w1 W1, Throws p (f.den E) W e W1 → Rep E w1 W1 → w.news.length ≤ w1.news.length →
         (match f.code.land p.image f.pc e with
-          | .out => thrown e w1
+          | .out e => thrown e w1
           | .handler code pc x => runX E.params p wanted thrown head cut false fuel { f with code := code, pc := pc, stack := if x then [.code 0] else [] } w1 k
           | .unknown => .fail).holds E → Ran E p thrown cut k w.news.length (f.den E) W := by
       intro e w1 W1 ht hr1 hn h
       split at h
-      · rename_i hl; exact .threw e w1 W1 (ht.out hl) hr1 hn h
+      · rename_i e1 hl; exact .threw e1 w1 W1 (ht.out hl) hr1 hn h
       · rename_i code pc x hl
         refine (ih (f := { f with code := code, pc := pc, stack := if x then [.code 0] else [] }) hr1 ⟨hf.args.mono hn, hf.locals.mono hn, ?_⟩ h).before hn fun r he => ht.handled hl ?_
         · cases x
@@ -401,11 +411,11 @@ theorem runX_sound (hi : p.image = E.image) (hE : E.world.Ok E.image) (hR : E.Ru
         (fun f w => runX E.params p wanted thrown head cut false fuel f w k)
         (fun callee w resume made => joinVC p callee w (runVC E.params p fuel callee w)
           (fun w => runX E.params p wants (fun e w => match f.code.land p.image f.pc e with
-            | .out => thrown e w
+            | .out e => thrown e w
             | .handler code pc x => runX E.params p wanted thrown head cut false fuel { f with code := code, pc := pc, stack := if x then [.code 0] else [] } w k
             | .unknown => .fail) (fun _ => false) (fun _ _ => .fail) false fuel callee w fun _ _ => .fail)
           (fun _ => runX E.params p wants (fun e w => match f.code.land p.image f.pc e with
-            | .out => thrown e w
+            | .out e => thrown e w
             | .handler code pc x => runX E.params p wanted thrown head cut false fuel { f with code := code, pc := pc, stack := if x then [.code 0] else [] } w k
             | .unknown => .fail) (fun _ => false) (fun _ _ => .fail) false fuel callee w fun v w =>
           runX E.params p wanted thrown head cut false fuel (resume.push (made.or v)) w k) fun v w =>

@@ -645,4 +645,51 @@ example (n a b : Int) (_answer : ¬(a = b ∧ 0 ≤ n)) (_never : n = n + 1) : a
     | sel_answers
     | omega
 
+/-! ## Exception filters (ADR-37) -/
+
+/-- `try { x = checked(a + 1); } catch when (<filter>) { x = 9; } return x;`. The filter is code that starts with the exception on the stack. -/
+def filtering (filter : List Nat) : Image := { numbers [.int32] .int32 [] with
+  methods := [⟨1, 9, true, false, [.int32], some .int32, 0x11000001, [.int32],
+    [0x1B, 0x30, 2, 0, 14 + filter.length, 0, 0, 0, 1, 0, 0, 0x11, 0x02, 0x17, 0xD6, 0x0A, 0xDE, 6 + filter.length] ++ filter ++ [0x26, 0x1F, 0x09, 0x0A, 0xDE, 0x00, 0x06, 0x2A] ++
+      List.replicate ((4 - (14 + filter.length) % 4) % 4) 0 ++ [0x01, 0x10, 0, 0, 1, 0, 0, 0, 6, 6 + filter.length, 0, 6, 6, 0, 0, 0]⟩]
+  caught := [(0, [.overflow, .other]), (1, [.overflow, .other]), (2, [.overflow]), (3, [.divideByZero])] }
+/-- The test of a type in front of a filter, as C# writes it. -/
+def typed (type : Nat) (filter : List Nat) : List Nat := [0x75, type, 0, 0, 0, 0x25, 0x2D, 0x04, 0x26, 0x16, 0x2B, filter.length] ++ filter ++ [0xFE, 0x11]
+/-- `a > 0` and `a < 0`, behind the `pop` of the exception. -/
+def aboveZero : List Nat := [0x26, 0x02, 0x16, 0xFE, 0x02]
+def belowZero : List Nat := [0x26, 0x02, 0x16, 0xFE, 0x04]
+example : reads (filtering (aboveZero ++ [0xFE, 0x11])) = true := by decide +kernel
+example : reads (filtering (typed 2 aboveZero)) = true := by decide +kernel
+example : start (filtering (aboveZero ++ [0xFE, 0x11])) [] [.num (.i32 2)] = .inr 3 := by decide +kernel
+example : start (filtering (aboveZero ++ [0xFE, 0x11])) [] [.num (.i32 2147483647)] = .inr 9 := by decide +kernel
+example : start (filtering (belowZero ++ [0xFE, 0x11])) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+example : start (filtering (typed 2 aboveZero)) [] [.num (.i32 2147483647)] = .inr 9 := by decide +kernel
+example : start (filtering (typed 2 belowZero)) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+example : start (filtering (typed 3 aboveZero)) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+/-- `e is T`: the exception that is raised, and another one. A type nothing is said about has no meaning. -/
+def whenOf (type : Nat) : List Nat := typed 1 [0x75, type, 0, 0, 0, 0x14, 0xFE, 0x03]
+example : start (filtering (whenOf 2)) [] [.num (.i32 2147483647)] = .inr 9 := by decide +kernel
+example : start (filtering (whenOf 3)) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+example : reads (filtering (whenOf 2)) = true := by decide +kernel
+example : reads (filtering (whenOf 4)) = false := by decide +kernel
+example : start (filtering (typed 4 aboveZero)) [] [.num (.i32 2147483647)] = .inl "stuck" := by decide +kernel
+/-- An exception in the filter, here `1 / 0`, is the answer no. -/
+example : start (filtering [0x26, 0x17, 0x16, 0x5B, 0xFE, 0x11]) [] [.num (.i32 2147483647)] = .inl "threw" := by decide +kernel
+/-- What goes on then is the exception the filter was asked about, not the one of the filter. -/
+def raised (i : Image) (args : List Value) : Option Exn :=
+  match (load i).bind fun p => (enter p i.entry args).map fun f => run p 40 f ⟨[], fun _ => .ref none⟩ with
+  | some (.threw e _) => some e
+  | _ => none
+example : raised (filtering [0x26, 0x17, 0x16, 0x5B, 0xFE, 0x11]) [.num (.i32 2147483647)] = some .overflow := by decide +kernel
+example : raised (filtering (belowZero ++ [0xFE, 0x11])) [.num (.i32 2147483647)] = some .overflow := by decide +kernel
+example : reads { guarding 0 0 catches 1 with caught := [(0, [.overflow, .other])] } = true := by decide +kernel
+/-- The type 0 stands for a `catch when` without a type. In the metadata it names nothing: neither a clause nor a type test can have it. -/
+example : reads (filtering (typed 0 aboveZero)) = false := by decide +kernel
+example : reads (filtering (whenOf 0)) = false := by decide +kernel
+example : reads { guarding 0 0 catches 0 with caught := [(0, [.overflow, .other])] } = false := by decide +kernel
+/-- The exception compared with null, `x++` in the filter, and a filter that ends in another way are not read. -/
+example : reads (filtering [0x14, 0xFE, 0x03, 0xFE, 0x11]) = false := by decide +kernel
+example : reads (filtering [0x26, 0x06, 0x17, 0x58, 0x0A, 0x17, 0xFE, 0x11]) = false := by decide +kernel
+example : reads (filtering [0x26, 0x17, 0x26, 0x2B, 0xFD]) = false := by decide +kernel
+
 end Selvage.Program.Examples

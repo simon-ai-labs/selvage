@@ -6,7 +6,9 @@ namespace Selvage.Backend.Lean;
 /// An entry of the table of protected regions: a <c>try</c> from <see cref="Start"/> to <see cref="Stop"/> and its handler from <see cref="Handler"/> to <see cref="Last"/>.
 /// </summary>
 /// <param name="Catches">The token of the type a <c>catch</c> names; null for a <c>finally</c>.</param>
-public sealed record ProgramRegion(int Start, int Stop, int Handler, int Last, int? Catches = null)
+/// <param name="Filter">Where the filter of a <c>catch</c> starts, which ends at <paramref name="Handler"/>; null without one (ADR-37).</param>
+/// <param name="Body">Where the filter goes on if the exception is of the type.</param>
+public sealed record ProgramRegion(int Start, int Stop, int Handler, int Last, int? Catches = null, int? Filter = null, int Body = 0)
 {
     /// <summary>Whether the instruction lies in the <c>try</c>.</summary>
     [Verify]
@@ -33,7 +35,7 @@ public sealed record ProgramRegion(int Start, int Stop, int Handler, int Last, i
 /// </summary>
 public static class ProgramRegions
 {
-    internal const string Filter = "The method has an exception handler outside the profile: a catch and a finally are in it, a filter (when) is not.";
+    internal const string Fault = "The method has an exception handler outside the profile: a catch and a finally are in it, a fault block is not.";
 
     /// <summary>The bytes from the end of the code to the next multiple of four, where the sections start.</summary>
     [Verify]
@@ -73,9 +75,9 @@ public static class ProgramRegions
             var (kind, start, size, handler, length) = fat
                 ? (Number(rest), Number(rest[4..]), Number(rest[8..]), Number(rest[12..]), Number(rest[16..]))
                 : (Short(rest), Short(rest[2..]), rest[4], Short(rest[5..]), rest[7]);
-            if (kind is not (0 or 2))
+            if (kind is not (0 or 1 or 2))
             {
-                return (null, Filter);
+                return (null, Fault);
             }
 
             if (start + size > int.MaxValue || handler + length > int.MaxValue)
@@ -83,7 +85,13 @@ public static class ProgramRegions
                 return (null, "The table of exception handlers names a place behind the end of the code.");
             }
 
-            regions.Add(new ProgramRegion((int)start, (int)(start + size), (int)handler, (int)(handler + length), kind == 0 ? (int)Number(rest[(fat ? 20 : 8)..]) : null));
+            var named = (int)Number(rest[(fat ? 20 : 8)..]);
+            if (kind == 0 && named == ProgramFilters.AnyType)
+            {
+                return (null, "The table of exception handlers has a catch without a type; the runtime does not run such a method.");
+            }
+
+            regions.Add(new ProgramRegion((int)start, (int)(start + size), (int)handler, (int)(handler + length), kind == 2 ? null : named, kind == 1 ? named : null, named));
         }
 
         return (regions, null);
@@ -99,13 +107,24 @@ public static class ProgramRegions
         ArgumentNullException.ThrowIfNull(code);
         return code.Regions.Select((r, at) => (Region: r, Behind: code.Regions.Skip(at + 1))).All(e =>
             Closed(code, e.Region.Start, e.Region.Stop, e.Region.Start, true) && Closed(code, e.Region.Handler, e.Region.Last, null, e.Region.Catches is not null)
-            && e.Region.Start < e.Region.Stop && e.Region.Handler > 0 && e.Region.Handler < e.Region.Last && (e.Region.Stop <= e.Region.Handler || e.Region.Last <= e.Region.Start)
+            && e.Region.Start < e.Region.Stop && Own(e.Region) is (> 0, _) own && e.Region.Handler < e.Region.Last && (e.Region.Stop <= own.Start || e.Region.Last <= e.Region.Start)
             && e.Behind.All(s => Follows(e.Region, s))) && code.Instructions.All(i => IsPlaced(code, i));
     }
 
-    /// <summary>Whether <c>endfinally</c> stands in a <c>finally</c> itself, not in a region inside of it, and <c>rethrow</c> in a <c>catch</c> and in no other handler inside of it.</summary>
+    /// <summary>The whole handler, with the filter in front of it.</summary>
+    private static (int Start, int Stop) Own(ProgramRegion region) => (region.Filter ?? region.Handler, region.Last);
+
+    /// <summary>
+    /// Whether <c>endfinally</c> stands in a <c>finally</c> itself, not in a region inside of it, and <c>rethrow</c> in a <c>catch</c> and in no other handler inside of it;
+    /// <c>endfilter</c> is the last instruction of a filter.
+    /// </summary>
     private static bool IsPlaced(ProgramCode code, ProgramInstruction i)
     {
+        if (i.Op == ProgramOp.Endfilter)
+        {
+            return code.Regions.Any(r => i.Offset >= r.Filter && i.Next == r.Handler);
+        }
+
         bool ends = i.Op == ProgramOp.Endfinally;
         return (!ends && i.Op != ProgramOp.Rethrow) || code.Regions.Any(r => r.Catches is null == ends && r.Handles(i.Offset) && code.Regions.All(s =>
             (!ends || !s.Guards(i.Offset) || (s.Start <= r.Handler && r.Last <= s.Stop)) && (!s.Handles(i.Offset) || (s.Handler <= r.Handler && r.Last <= s.Last))));
@@ -114,8 +133,8 @@ public static class ProgramRegions
     /// <summary>Whether <paramref name="after"/> may come behind <paramref name="region"/> in the table.</summary>
     private static bool Follows(ProgramRegion region, ProgramRegion after)
     {
-        var own = new[] { (region.Start, region.Stop), (region.Handler, region.Last) };
-        var others = new[] { (after.Start, after.Stop), (after.Handler, after.Last) };
+        var own = new[] { (region.Start, region.Stop), Own(region) };
+        var others = new[] { (after.Start, after.Stop), Own(after) };
         return own.All(a => others.All(b => Nested(a, b))) && (own[0] == others[0] || !(region.Start <= after.Start && after.Stop <= region.Stop));
     }
 
@@ -123,7 +142,7 @@ public static class ProgramRegions
         => a.Stop <= b.Start || b.Stop <= a.Start || (a.Start <= b.Start && b.Stop <= a.Stop) || (b.Start <= a.Start && a.Stop <= b.Stop);
 
     /// <summary>Whether a piece of the code is entered only at <paramref name="entry"/>, and left only by an exception, by <c>leave</c> if that is allowed, or by its last instruction.</summary>
-    private static bool Closed(ProgramCode code, int start, int stop, int? entry, bool leaves)
+    internal static bool Closed(ProgramCode code, int start, int stop, int? entry, bool leaves)
     {
         bool Within(int offset) => offset >= start && offset < stop;
         return code.Instructions.Any(i => i.Offset == start) && code.Instructions.Any(i => i.Next == stop) && code.Instructions.All(i => Within(i.Offset)
@@ -135,9 +154,9 @@ public static class ProgramRegions
     private static bool EndsBlock(ProgramInstruction i)
     {
         Spec.Requires(i != null);
-        Spec.Ensures((bool r) => r == (i.Op == ProgramOp.Core ? i.Core == CilOp.Br : i.Op == ProgramOp.Throw || i.Op == ProgramOp.Rethrow || i.Op == ProgramOp.Leave || i.Op == ProgramOp.Endfinally));
+        Spec.Ensures((bool r) => r == (i.Op == ProgramOp.Core ? i.Core == CilOp.Br : i.Op == ProgramOp.Throw || i.Op == ProgramOp.Rethrow || i.Op == ProgramOp.Leave || i.Op == ProgramOp.Endfinally || i.Op == ProgramOp.Endfilter));
 
-        return i is { Op: ProgramOp.Throw or ProgramOp.Leave or ProgramOp.Endfinally or ProgramOp.Rethrow } or { Op: ProgramOp.Core, Core: CilOp.Br };
+        return i is { Op: ProgramOp.Throw or ProgramOp.Leave or ProgramOp.Endfinally or ProgramOp.Rethrow or ProgramOp.Endfilter } or { Op: ProgramOp.Core, Core: CilOp.Br };
     }
 
     /// <summary>Where an instruction jumps to. A <c>leave</c> names its target, whatever runs before it gets there.</summary>
@@ -147,7 +166,7 @@ public static class ProgramRegions
         return i.Op == ProgramOp.Switch ? i.Targets : i.Op == ProgramOp.Leave || ProgramAddresses.IsBranch(i.Op, i.Core) ? [(int)i.Operand] : [];
     }
 
-    /// <summary>Where an instruction goes on by itself; after a <c>finally</c> that depends on what led to it.</summary>
+    /// <summary>Where an instruction goes on by itself; after a <c>finally</c> that depends on what led to it. Behind a filter comes its handler.</summary>
     public static IReadOnlyList<int> Successors(ProgramInstruction i)
     {
         ArgumentNullException.ThrowIfNull(i);
@@ -188,9 +207,12 @@ public static class ProgramRegions
     public static IEnumerable<int> Handlers(ProgramCode code, int offset)
     {
         ArgumentNullException.ThrowIfNull(code);
-        foreach (var region in code.Regions.Where(r => r.Guards(offset)))
+        // Behind a filter that says no, or that raises an exception itself, the search goes on with the next clause.
+        var filter = code.Regions.TakeWhile(r => !(offset >= r.Filter && offset < r.Handler)).Count();
+        var (from, start) = filter < code.Regions.Count ? (filter + 1, code.Regions[filter].Start) : (0, offset);
+        foreach (var region in code.Regions.Skip(from).Where(r => r.Guards(start)))
         {
-            yield return region.Handler;
+            yield return region.Filter is null ? region.Handler : region.Body;
             if (region.Catches is null)
             {
                 yield break;

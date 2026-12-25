@@ -20,6 +20,12 @@ such a method is called, and a rule about a caller was proven where the search d
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).
 
+**Exception filters (issue 120, 2026-12-24), in no published version yet:** methods with `catch ... when` are proven if the filter uses the type of the exception, parameters, local variables and
+constants only ([ADR-37](adr/ADR-37-exception-filters.md)). **This changes the trusted part of the proof library:** the model runs filters (assumption A35). It runs one once and behind the `finally`
+blocks further in, .NET before them and possibly twice; every filter that could tell the difference is refused (`SEL1101`). The axioms and the lock are unchanged.
+Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build Selvage` and both conformance libraries, the Release build of the command-line tool and what it needs with 117 of 117 rules about Selvage itself (three are new), the unit tests (1365 of 1365 in `Selvage.Tests`, 597 of 597 in `Selvage.Frontend.Tests`), the comparison of the model with the .NET runtime (`ProgramModelTests`), and the acceptance of every sample (`samples/Programs` with 39 of 39 proven, `samples/Refuted` with 105 of 105 refuted).
+The other end-to-end tests and the coverage were left to the CI.
+
 **Objects in static fields (issue 113, 2026-12-24), in no published version yet:** a `static readonly` constant counts also next to fields that get objects, if every initializer of the type is on a list
 of harmless ones, and a field with a new object is known to be never `null` and always the same object ([ADR-30](adr/ADR-30-objects-in-static-fields.md)). What is in the object stays unknown. **This
 changes the trusted extractor:** it accepts more static constructors and checks that the types they need load; assumption A23 says more, and A28 is new. No definition of the proof library changed, only
@@ -80,7 +86,7 @@ The axioms and the lock file are unchanged. The search for proofs decides many c
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: `lake build Selvage` and both conformance libraries, the Release build with its 69 rules about Selvage itself, the unit tests
 (1042 of 1042 in `Selvage.Tests`, 568 of 568 in `Selvage.Frontend.Tests`, 47 of 47 in `Selvage.Filing.Tests`, 16 of 16 for `samples/Payments`), the comparison of the model with the .NET runtime
 (`ProgramsEndInTheModelAsOnTheRuntime` for Release and Debug, and the IL tests of ILVerify), and all acceptance scripts, among them `samples/Programs` (32 of 32 proven) and `samples/Refuted` (98 of 98 refuted).
-The other end-to-end tests and the coverage of both kinds together were left to the job `proofs` in the CI. Not run: Windows, macOS and the container images. Not covered: exception filters, what a caught exception
+The other end-to-end tests and the coverage of both kinds together were left to the job `proofs` in the CI. Not run: Windows, macOS and the container images. Not covered in `1.1.0`: exception filters, what a caught exception
 says, `using` with an interface type, `foreach` over a list, statements about several threads, characters at variable indices, and everything that puts strings together.
 
 **Structs of the assembly (issue 78) and issues 93, 94 and 95 (2026-12-24), published in `1.1.0`:** a struct of the assembly can be a parameter, a result or a
@@ -130,7 +136,7 @@ the first build. Not run: Windows and the container images. The PDF of the data 
 ([ADR-18](adr/ADR-18-classes-of-objects.md)). **This changes the trusted part of the proof library:** the model of programs has the instructions `isinst` and `castclass`. The
 statements, the lock and the axioms are unchanged. The search tries objects of the classes the code asks for. Of issue 79 exception
 handlers are still missing. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: 1408 of 1408 tests of `Selvage.Tests` (903) and `Selvage.Frontend.Tests` (505), the
-comparison of the model with the .NET runtime (`ProgramsEndInTheModelAsOnTheRuntime` for Release and Debug, and the IL tests of ILVerify), the Release build with its 54 rules about
+comparison of the model with the .NET runtime (`ProgramsEndInTheModelAsOnTheRuntime` for Release and Debug, and the IL tests of ILVerify), the Release build with its own rules about
 Selvage itself, and the acceptance of `samples/Programs` (18 of 18 proven) and `samples/Refuted` (84 of 84 refuted). The other end-to-end tests, the other acceptance scripts and the coverage were left to CI. Not
 run: Windows, macOS and the container images.
 
@@ -139,7 +145,7 @@ lambda and the other places where the compiler lets it stand it is `SEL1009`; be
 theorem of a rule is 1000000 instead of 200000, so the method with 113 open goals from issue 81 is proven, in 36 s on one machine; a rule beyond the limit now takes longer until it
 ends as `SEL3002`. The compiled Lean library is shared between the projects of a machine ([ADR-17](adr/ADR-17-shared-library.md)). The proof library, the lock and the axioms are
 unchanged. Run on Linux x64 with the SDK 11.0.100 and Lean 4.37.1: 1398 of 1398 tests of `Selvage.Tests` (894) and `Selvage.Frontend.Tests` (504), 13 end-to-end tests about
-these changes, and the Release build with its 54 rules about Selvage itself. The other end-to-end tests, the acceptance scripts and the coverage were left to the job `proofs` in
+these changes, and the Release build with its own rules about Selvage itself. The other end-to-end tests, the acceptance scripts and the coverage were left to the job `proofs` in
 CI. Not run: Windows, macOS and the container images.
 
 **Issues 77, 82, 83, 84 and 86 (2026-12-24), published in `1.1.0`:** the checkout has a version of its own, and a test fails while it has the number of the published
@@ -342,7 +348,7 @@ CIL model ([ADR-04](adr/ADR-04-own-cil-model.md)), unless a row says otherwise.
 | `samples/Examples` | 10 of 10 methods proven |
 | `samples/Objects` | 30 of 30 methods proven |
 | `samples/Enums` | 6 of 6 methods proven |
-| `samples/Programs` | 37 of 37 methods proven |
+| `samples/Programs` | 39 of 39 methods proven |
 | `samples/Payments` | 3 of 3 methods proven. The list code around them (`PaymentAllocator`) is not proven but tested: 16 of 16 tests in `tests/Payments` passed, and seven defects put into the list code one at a time were all noticed (not in the repository). These tests are not part of the coverage measurement, which covers product code |
 | `samples/Native` (examples from package 2.1) | 5 of 5 methods proven |
 | `samples/Refuted/Acceptance/run.sh` | passed: the seven samples (Starter, Examples, Objects, Enums, Programs, Payments, Native) are proven, and with one defect in each method (`#if REFUTED`) 74 of 74 methods are refuted (2026-12-23). Every method, its source line and its inputs are compared with `expected.tsv`. The parts were run separately in a copy. Without the lines for Payments in `expected.tsv` the script failed |

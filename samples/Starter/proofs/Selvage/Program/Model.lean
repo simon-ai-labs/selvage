@@ -152,6 +152,10 @@ inductive Instr where
   | endfinally
   /-- `throw;` in a `catch`. -/
   | rethrow
+  /-- `is` in an exception filter: drops the caught exception from the stack and says whether it is of the type; see `markFilters`. -/
+  | caughtIs (type : Nat)
+  /-- The end of an exception filter: with 1 the handler runs, with 0 the search for one goes on. -/
+  | endfilter
   /-- `throw new E(…)` with literals as arguments, at the offset where the first of them is pushed; see `markThrows`. -/
   | throwNew (exn : Exn)
   | ldlen
@@ -256,18 +260,21 @@ structure Image where
   text : Option Nat := none
   /-- The structs of the assembly (ADR-23). An instance method of one is called on an address; one without a result is a constructor. -/
   structs : List Nat := []
-  /-- The types a `catch` names, and the exceptions each one catches. One that has `other` catches everything (ADR-26). -/
+  /-- The types a `catch` or a type test in an exception filter names, and the exceptions of each. One that has `other` has them all (ADR-26). For a type a filter
+      names it says which exceptions are of the type, so the type is known to be a class (ADR-37). -/
   caught : List (Nat × List Exn) := []
   deriving DecidableEq, Repr
 
 /-- One entry of the table of protected regions: the `try` from `start` to `stop`, its handler from `handler` to `last`, and the type the handler catches;
-    `none` for a `finally`. -/
+    `none` for a `finally`. An exception filter starts at the first number of `filter` and ends where the handler starts; the second one is where it goes on if the
+    exception is of the type `catches` (ADR-37). -/
 structure Region where
   start : Nat
   stop : Nat
   handler : Nat
   last : Nat
   catches : Option Nat
+  filter : Option (Nat × Nat) := none
   deriving DecidableEq, Repr
 
 /-- What a handler goes on with when it ends: where `leave` was going, or the exception. -/
@@ -275,6 +282,8 @@ inductive Pending where
   | goto (target : Nat)
   | raising (exn : Exn)
   | caught (exn : Exn)
+  /-- A filter decides about this exception. -/
+  | filtering (exn : Exn)
   deriving DecidableEq, Repr
 
 /-- A decoded body. `pending` changes while it runs; a body as decoded has none. -/
@@ -316,24 +325,45 @@ def Code.leave (c : Code) (pc target : Nat) : Code × Nat :=
 
 /-- Where an exception goes. -/
 inductive Landing where
-  /-- Out of the method. -/
-  | out
+  /-- This exception goes out of the method. It is not the one that was raised if a filter raised that. -/
+  | out (exn : Exn)
   /-- To the handler at this offset; a `catch` finds the exception on the stack. -/
   | handler (code : Code) (pc : Nat) (exception : Bool)
   /-- The model does not say whether the clause catches this exception. -/
   | unknown
 
-def Code.land (i : Image) (c : Code) (pc : Nat) (e : Exn) : Landing := go c.regions
+/-- Whether the instruction lies in the filter of the clause. -/
+def Region.filters (r : Region) (pc : Nat) : Bool := r.filter.any fun f => decide (f.1 ≤ pc ∧ pc < r.handler)
+
+/-- For an instruction in a filter the start of its `try` and the clauses behind it: there the search goes on if the filter says no. -/
+def filterAt (pc : Nat) : List Region → Option (Nat × List Region)
+  | [] => none
+  | r :: rest => if r.filters pc then some (r.start, rest) else filterAt pc rest
+
+/-- An exception that leaves a filter is dropped, and the filter has said no (ECMA-335 I.12.4.2.5; `ExceptionHandling.cs` of the runtime): the search goes on
+    with the exception the filter was asked about. `endfilter` with 0 is the same. -/
+def Code.land (i : Image) (c : Code) (pc : Nat) (e : Exn) : Landing := match filterAt pc c.regions with
+  | none => go pc e c.regions
+  | some (start, rest) => match c.pending with
+    | some (.filtering e) => go start e rest
+    | _ => .unknown
 where
-  go : List Region → Landing
-    | [] => .out
+  go (pc : Nat) (e : Exn) : List Region → Landing
+    | [] => .out e
     | r :: rest => if r.guards pc then match r.catches with
         | none => .handler { c with pending := some (.raising e) } r.handler false
         | some type => match assoc i.caught type with
           | none => .unknown
-          | some es => if es.contains e || es.contains .other then .handler { c with pending := some (.caught e) } r.handler true
-            else if e = .other then .unknown else go rest
-      else go rest
+          | some es => if es.contains e || es.contains .other then match r.filter with
+                | none => .handler { c with pending := some (.caught e) } r.handler true
+                | some (_, body) => .handler { c with pending := some (.filtering e) } body true
+            else if e = .other then .unknown else go pc e rest
+      else go pc e rest
+
+/-- Whether the exception is of the type; `none` if the model does not say it. -/
+def Image.isOf (i : Image) (type : Nat) (e : Exn) : Option Bool := match assoc i.caught type with
+  | none => none
+  | some es => if es.contains e || es.contains .other then some true else if e = .other then none else some false
 
 /-- An object. `exact` is its class if the assembly defines it; `types` are all classes of the assembly it is an
     instance of. A delegate has the object it is called on and its method. -/
@@ -732,6 +762,17 @@ def exec (p : Program) (f : Frame) (w : World) (next : Nat) (instr : Instr) : St
   | .rethrow => match f.code.pending with
     | some (.caught e) => .done (.threw e w)
     | _ => stuck
+  | .caughtIs t => match f.code.pending, f.stack with
+    | some (.filtering e), _ :: s => match p.image.isOf t e with
+      | some b => go next (.num (.i32 (if b then 1 else 0)) :: s)
+      | none => stuck
+    | _, _ => stuck
+  -- ECMA-335 III.3.34 knows the answers 0 and 1 only. `Code.land` goes on behind the filter with the exception it was asked about.
+  | .endfilter => match f.code.pending, f.stack with
+    | some (.filtering e), [.num (.i32 v)] => if v = 0 then .done (.threw e w) else match f.code.regions.find? (·.filters f.pc) with
+      | some r => if v = 1 then .next { f with code := { f.code with pending := some (.caught e) }, pc := r.handler, stack := [.code 0] } w else stuck
+      | none => stuck
+    | _, _ => stuck
   | .address _ => stuck
   | .noValue | .target | .nothing => go next (.ref none :: f.stack)
   | .dropTarget => match f.stack with
@@ -838,7 +879,7 @@ def runAll (go : Frame → World → Res) : List Frame → World → Res
 def Frame.handle (f : Frame) (p : Program) (go : Frame → World → Res) : Res → Res
   | .threw e w => match f.code.land p.image f.pc e with
     | .handler code pc exception => go { f with code := code, pc := pc, stack := if exception then [.code 0] else [] } w
-    | .out => .threw e w
+    | .out e => .threw e w
     | .unknown => .stuck
   | r => r
 
