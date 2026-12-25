@@ -263,7 +263,7 @@ return Enumerable.SequenceEqual(Enumerable.Reverse(expected), Enumerable.Reverse
 [ADR-13](adr/ADR-13-finite-traversal.md) describes the exact Release instruction sequence, termination
 and disposal. The CLI binds the framework assembly identities and records hashes of the verification
 runtime in the generated proof file. Lists represent entries from zero up to Count, regardless of capacity.
-Use ordinary lists with valid storage. Aliases are allowed. No thread or callback may modify the
+A result of `Reverse` goes directly into `SequenceEqual`; any other use of it is `SEL1101`. Use ordinary lists with valid storage. Aliases are allowed. No thread or callback may modify the
 collections or their elements during comparison. The LINQ path assumes no derived list replaces interface methods.
 
 ## What remains

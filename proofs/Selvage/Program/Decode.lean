@@ -277,11 +277,6 @@ def markEmpty (structs zeros jumped : List Nat) : List (Nat × Instr × Nat) →
   | e :: rest => e :: markEmpty structs zeros jumped rest
   | [] => []
 
-/-- Whether the kind is a struct of the assembly. -/
-def Kind.isStruct (structs : List Nat) : Kind → Bool
-  | .ref (some c) => structs.contains c
-  | _ => false
-
 /-- The value of a parameter or a local variable that holds a struct, in place of its address. The two bytes of the instruction are two
     instructions then. With `next` only where a field or a method of it is read at once; the others can be the place of a new value. -/
 def markThis (i : Image) (m : Method) (readers : List Nat) (next : Bool) : List (Nat × Instr × Nat) → List (Nat × Instr × Nat)

@@ -416,7 +416,7 @@ shown, or \code{SEL1101} if the method is outside the model:
 Outside the model, reported as \code{SEL1101} or already in the contract, are structs of .NET other than \code{Nullable<T>} and \code{BigInteger}, generic structs, a struct that is changed in place, stands in a field or has an explicit or extended layout, interfaces,
 work on strings other than comparisons, \code{Length}, characters at constant indices and joining two to four of them, new arrays of another length than a constant up to 256, with three or more constants in one initializer, or of structs or floating point, other collections, \code{Func} parameters, other calls into .NET, \code{is}, \code{as} and casts with
 anything but a class of the assembly, equality of two records,
-static fields other than \code{static readonly} ones with a constant or a new object (whose content stays unknown), exception filters that use more than the type of the exception and local values (\repodoc{adr/ADR-37-exception-filters.md}), and results that are exceptions other than twelve of the namespace \code{System}. A rule about a method with \code{lock} says nothing about other threads. The full list is in
+static fields other than \code{static readonly} ones with a constant or a new object (whose content stays unknown), exception filters that use more than the type of the exception and local values (\repodoc{adr/ADR-37-exception-filters.md}), types of the assembly that .NET may not load (\repodoc{adr/ADR-30-objects-in-static-fields.md}), and results that are exceptions other than twelve of the namespace \code{System}. A rule about a method with \code{lock} says nothing about other threads. The full list is in
 \repodoc{adr/ADR-05-objects-enums-lambdas.md}; arrays and lists are described in \repodoc{adr/ADR-10-arrays-and-loops.md}
 and \repodoc{adr/ADR-14-lists-comparers-any-order.md}, new arrays and their limits in \repodoc{adr/ADR-29-new-arrays.md}, the comparison of two reversed arrays in
 \repodoc{adr/ADR-13-finite-traversal.md}.
@@ -590,7 +590,8 @@ input per rule confirmed on the DLL.
   The Lean kernel and the three allowed axioms are correct. & Not checked; the state is pinned.\\
   The CIL model says what ECMA-335 says, and the extractor reads the body of the named method. & Tests and self-tests; not proven.\\
   The program model says what ECMA-335 says about objects and calls, and its tables say what the metadata of the DLL says. & The same methods run in the model and on the .NET runtime; not proven.\\
-  The memory suffices for every new array of a method (added since \code{1.1.0}). & Only constant lengths up to 256 are accepted; not proven.\\
+  The memory suffices for every new array of a method, and the stack for every call (added since \code{1.1.0}). & Only constant array lengths up to 256 are accepted; the stack is not checked.\\
+  Types of libraries outside .NET load, and nothing but the known causes keeps a type of the assembly from loading (added since \code{1.1.0}). & The known causes are refused with \code{SEL1101}; not proven.\\
   Nothing else changes the objects during the call: no other thread, no reflection. & Not checked.\\
   The .NET runtime executes the instructions as ECMA-335 describes them. & Runtime cross-checks as a sample.\\
   The shipped DLL is byte-identical to the verified one. & \code{selvage check --delivered} (\code{SEL4002}).\\

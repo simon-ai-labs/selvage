@@ -490,7 +490,7 @@ def acceptAll : List Kind → List Value → Bool
   | k :: ks, v :: vs => k.accepts v && acceptAll ks vs
   | _, _ => false
 
-/-- The value of a slot before the first store. -/
+/-- The value of a slot before the first store. For a local variable that holds a struct see `Image.unset`. -/
 def Kind.zero : Kind → Value
   | .bool | .int32 => .num (.i32 0)
   | .int64 => .num (.i64 0)
@@ -499,6 +499,15 @@ def Kind.zero : Kind → Value
   | .other => .code 0
   | .big => .big 0
 
+/-- Whether the kind is a struct of the assembly. -/
+def Kind.isStruct (structs : List Nat) : Kind → Bool
+  | .ref (some c) => structs.contains c
+  | _ => false
+
+/-- What a local variable of a new frame holds. IL starts one that holds a struct with zeros in all fields, which `Kind.zero` does not say: that would be null.
+    The variable has no value then, the same as behind `Instr.unset`: whoever uses what is in it before the first store is `stuck`. -/
+def Image.unset (i : Image) (k : Kind) : Value := if k.isStruct i.structs then .code 0 else k.zero
+
 /-- The arguments of a call in the order of the parameters, and the rest of the stack. -/
 def popArgs (n : Nat) (stack : List Value) : Option (List Value × List Value) :=
   if n ≤ stack.length then some ((stack.take n).reverse, stack.drop n) else none
@@ -506,7 +515,7 @@ def popArgs (n : Nat) (stack : List Value) : Option (List Value × List Value) :
 def enter (p : Program) (t : Nat) (args : List Value) : Option Frame :=
   match p.image.method t, assoc p.codes t with
   | some m, some c =>
-    if acceptAll m.params args then some ⟨m, c, args, m.locals.map Kind.zero, [], 0⟩ else none
+    if acceptAll m.params args then some ⟨m, c, args, m.locals.map p.image.unset, [], 0⟩ else none
   | _, _ => none
 
 /-- A new object of the class: every field holds the zero of its type. -/

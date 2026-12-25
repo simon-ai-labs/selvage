@@ -329,6 +329,9 @@ def szero : Kind → SVal
   | .other => .code 0
   | .big => .big (.lit 0)
 
+/-- `Image.unset`. -/
+def sunset (i : Image) (k : Kind) : SVal := if k.isStruct i.structs then .code 0 else szero k
+
 /-! ### BigInteger (ADR-36) -/
 
 /-- An operand of a comparison: a `long` with `isLong`, otherwise a `BigInteger`. -/
@@ -582,7 +585,7 @@ variable (p : Program)
 def enterVC (t : Nat) (args : List SVal) (k : SFrame → VC) : VC :=
   match p.image.method t, assoc p.codes t with
   | some m, some c => match acceptAllTerm m.params args with
-    | some ok => need ok (k ⟨m, c, args, m.locals.map szero, [], 0⟩)
+    | some ok => need ok (k ⟨m, c, args, m.locals.map (sunset p.image), [], 0⟩)
     | none => .fail
   | _, _ => .fail
 

@@ -21,9 +21,12 @@ and copies the whole value where a class copies a reference. [ADR-20](ADR-20-nul
    written so far, and the model does not say what that is: the variable loses its value directly before the constructor runs (`unset` in `Model.lean`), and code that
    reads it before the next store is `SEL1101`. The arguments of the constructor still see the old value.
 4. **A struct is never null.** Each rule gets this as a precondition for its parameters, and the search tries no `null`. A local variable must be set on every path before it is
-   read: the runtime would start it with zeros, the model with nothing. C# demands this anyway.
+   read. The runtime would start it with zeros; in the model it starts without a value, the same as in point 3 (`Image.unset` in `Model.lean`): every access to a field, store, call and
+   result that uses it gets stuck, and nothing can be proven about such a run. The check in C# makes that `SEL1101` with the reason. C# demands a store before every read anyway, except for a
+   struct without fields and one whose fields are all such structs.
 5. **Nobody sees the reference.** As for `Nullable<T>`, a struct has shapes of its own on the stack, so a comparison, a branch or a cast on the reference
-   makes the method invalid. Lean checks all of this itself in `Program.valid`; the same check in C# only gives the reason. Which struct it is Lean does not check, as for `Nullable<T>`
+   makes the method invalid. Lean checks this point and points 2 and 3 itself in `Program.valid`. It does not ask whether a variable has a value when it is read,
+   and accepts such a method; there the run gets stuck (points 3 and 4), so no rule about it is proven. The same checks in C# only give the reason. Which struct it is Lean does not check, as for `Nullable<T>`
    ([ADR-20](ADR-20-nullable-values.md), decision 4). The C# side refuses one in the place of another, and it is trusted in that.
 6. **A static member of a struct can carry a rule, an instance member cannot** ([issue 111](https://github.com/simon-ai-labs/selvage/issues/111)). A clause of a static method or getter
    needs no `this`. The struct is only the place where the method is written; it may be the type of a parameter or of the result as well. In a struct no lambda can read `this`
@@ -51,6 +54,13 @@ the compiler made a value in place only if the variable is declared in the same 
 optimization). The runtime runs it. **The trusted model changes:** `markNew` in `Decode.lean` puts `unset` in front of the constructor, and `Model.lean` says what it does. A run that uses such a
 variable gets stuck where it ended before.
 
+## Correction (issue 148)
+
+In `1.1.0` a local variable with a struct started as null in the model. Lean accepted a method that reads one before the first store, and its run ended in a `NullReferenceException`, where .NET finds zeros:
+`Spec.Throws<NullReferenceException>(true)` was provable for `ldloca.s 0; ldfld; ret`. Only the check in C# kept such a method out, although this page called it a mere reason. No false rule is known: that check
+refused these methods. **The trusted model changes:** `enter` in `Model.lean` starts the variable with `Image.unset`, so the run gets stuck. Fewer runs have a result, none has another one. A data flow check in `Program.valid`
+would have been a second analysis over paths and handlers in the trusted part, and an object with zeros as the start would have made the heap of every proof larger.
+
 ## Limits
 
 - `[Verify]` at an instance member of a struct stays `SEL1009`, also if its clauses do not speak about `this`.
@@ -66,6 +76,7 @@ variable gets stuck where it ended before.
 
 The soundness proof of the execution covers the new instructions like all others. `ProgramModelTests` runs methods with structs in the model and on the .NET runtime, compiled
 with and without optimization, and compares every result and every exception. `Examples.lean` shows images that Lean refuses, among them a write outside
-the constructor and a store under an address in use, and one that gets stuck because a constructor in place has thrown. What the model leaves to C# is assumption A24. `samples/Programs/Amounts.cs` has two methods, proven, and with one defect
+the constructor and a store under an address in use, and some that get stuck because a constructor in place has thrown or nothing has been stored to the variable yet.
+`ProgramModelTests` takes the constructor out of compiled methods and shows that Lean accepts what is left and the run gets stuck, where .NET returns 0. What the model leaves to C# is assumption A24. `samples/Programs/Amounts.cs` has two methods, proven, and with one defect
 each refuted, `samples/Programs/Weights.cs` one in the struct itself. `OrdinaryRuleTests` proves and refutes static methods and getters of a readonly struct and of one that is not, and shows
 those that stay `SEL1101`; `ObjectContractTests` checks every case that stays `SEL1009` with its place.

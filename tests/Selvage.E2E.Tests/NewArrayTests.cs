@@ -119,7 +119,8 @@ public sealed class NewArrayTests
     {
         var (run, results) = await VerifyAsync("""
             [Verify] public static int Caller(int[] xs) { Spec.Requires(xs != null && xs.Length > 0); Spec.Ensures((int r) => r == 1); xs[0] = 1; return xs[0]; }
-            [Verify] public static int Lazy(int a) { Spec.Ensures((int r) => r == 1); var x = new[] { 1, 2 }; var z = Enumerable.Reverse(x); x[0] = 9; return Enumerable.SequenceEqual(z, Enumerable.Reverse(new[] { 9, 2 })) ? 1 : 2; }
+            static int[] AfterStore(int[] x, int[] y) { x[0] = 9; return y; }
+            [Verify] public static int Lazy(int a) { Spec.Ensures((int r) => r == 1); var x = new[] { 1, 2 }; return Enumerable.SequenceEqual(Enumerable.Reverse(x), Enumerable.Reverse(AfterStore(x, new[] { 9, 2 }))) ? 1 : 2; }
             [Verify] public static int Behind(int a) { Spec.Throws<IndexOutOfRangeException>(true); var x = new int[1]; x[1] = a; return 1; }
             [Verify] public static int Read(int a) { Spec.Throws<IndexOutOfRangeException>(a == 0); Spec.Ensures((int r) => r == a); var x = a == 0 ? new int[1] : new[] { 0, a }; return x[1]; }
             [Verify] public static int Null(int a) { Spec.Throws<NullReferenceException>(true); int[] x = null; return x[0]; }

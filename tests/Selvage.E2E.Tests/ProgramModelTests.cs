@@ -762,6 +762,7 @@ public sealed class ProgramModelTests
             static int Fault(int a) => throw new InvalidOperationException();
             static bool Alike(int a, int b) => a == b;
             static int[] Row(int a, int b) => new[] { a, b };
+            static int[] AfterStore(int[] x, int[] y) { x[0] = 1; return y; }
             public static long OfSbyte(long v) { var x = new sbyte[3]; x[1] = unchecked((sbyte)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
             public static long OfByte(long v) { var x = new byte[3]; x[1] = unchecked((byte)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
             public static long OfShort(long v) { var x = new short[3]; x[1] = unchecked((short)v); x[2] = x[1]; return unchecked((long)x[1] * 3 + (long)x[2] + (long)x[0]); }
@@ -800,8 +801,8 @@ public sealed class ProgramModelTests
             public static bool OtherEmpty(bool a) => (object)Array.Empty<int>() == (object)Array.Empty<long>();
             public static int EmptyText(bool a) { var x = a ? Array.Empty<string>() : new string[1]; return x == null ? -1 : x.Length; }
             public static int EmptyLoad(int i) => Array.Empty<long>().Length + (Array.Empty<long>()[i] > 3 ? 1 : 0);
-            // Reverse copies the entries when it is read, not when it is called.
-            public static bool LazyReverse(int a) { var x = new[] { a, 2 }; var y = new[] { 1, 2 }; var z = Enumerable.Reverse(x); x[0] = 1; return Enumerable.SequenceEqual(z, Enumerable.Reverse(y)); }
+            // Reverse copies the entries when it is read, not when it is called: the store comes after the first call. No variable takes what it returns (ADR-13).
+            public static bool LazyReverse(int a) { var x = new[] { a, 2 }; var y = new[] { 1, 2 }; return Enumerable.SequenceEqual(Enumerable.Reverse(x), Enumerable.Reverse(AfterStore(x, y))); }
             public static bool Compared(bool a, int b) => Enumerable.SequenceEqual(new[] { b, a ? 2 : 3 }, new[] { b, 2 }, EqualityComparer<int>.Create(Alike));
             // The comparer sees references: .NET shares the literal, and the model says nothing.
             public static bool TextsCompared(bool a) => Enumerable.SequenceEqual(new[] { "a" }, new[] { "a" }, EqualityComparer<object>.Create((x, y) => ReferenceEquals(x, y)));
@@ -924,6 +925,56 @@ public sealed class ProgramModelTests
         Assert.Contains("SequenceThrows: threw nullReference", expected);
         Assert.Contains("At: threw nullReference", expected);
         Assert.Contains("At: threw argumentOutOfRange", expected);
+    }
+
+    /// <summary>
+    /// A struct that is read before anything is stored to its variable (ADR-23, issue 148). The runtime finds zeros there. The check in C# refuses the program, and nothing rests on that: Lean accepts every path,
+    /// and the run gets stuck. In the model the variable held null before, so the same run ended in a <c>NullReferenceException</c>.
+    /// </summary>
+    [TestMethod]
+    public async Task StructNobodyHasStoredHasNoValueInTheModel()
+    {
+        var image = Compile("""
+            public readonly struct Point { public readonly int X; public Point(int x) { X = x; } public int Own() => X; }
+            public static class T
+            {
+                static int Given(Point p) => p.X;
+                public static int Field(int a) { var p = new Point(a); return p.X; }
+                public static int Call(int a) { var p = new Point(a); return p.Own(); }
+                public static int Copy(int a) { var p = new Point(a); var q = p; return q.X; }
+                public static int Pass(int a) { var p = new Point(a); return Given(p); }
+                public static int Branch(int a) { Point p; if (a > 5) p = new Point(a); else p = new Point(5); return p.X; }
+            }
+            """, OptimizationLevel.Debug);
+        var changed = (byte[])image.Clone();
+        var lean = new StringBuilder(Prelude);
+        var expected = new List<string>();
+        MethodInfo[] Methods(byte[] of) => Assembly.Load(of).GetType("T")!.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.DeclaredOnly);
+        void Add(string space, MethodInfo method, ProgramExtraction extraction, params string[] ends)
+        {
+            lean.Append(CultureInfo.InvariantCulture, $"namespace {space}{method.Name}\n{ProgramText.Section(extraction, space + method.Name)}\n#eval report \"{space}{method.Name}\" Extracted.body [[{Lean(5)}], [{Lean(8)}]]\nend {space}{method.Name}\n\n");
+            expected.AddRange(ends.Select(e => $"{space}{method.Name}: {e}"));
+        }
+
+        foreach (var method in Methods(image))
+        {
+            var extraction = ProgramExtractor.Extract(image, method.MetadataToken, []);
+            Assert.IsNull(extraction.Unsupported);
+            Add("Set", method, extraction, "5", "8");
+            // ldloca.s 0; ldarg.0; call .ctor
+            var il = method.GetMethodBody()!.GetILAsByteArray()!;
+            changed.AsSpan(image.AsSpan().IndexOf(il) + il.AsSpan().IndexOf((byte[])[0x12, 0x00, 0x02, 0x28]), 8).Clear();
+        }
+
+        foreach (var method in Methods(changed))
+        {
+            var extraction = ProgramExtractor.Extract(changed, method.MetadataToken, []);
+            StringAssert.Contains(extraction.Unsupported, $"The method T::{method.Name} reads a struct in a local variable that it has not set on every path (IL offset ");
+            Assert.AreEqual("0", Run(method, [8]));
+            Add("Unset", method, extraction with { Image = extraction.Rejected, Unsupported = null }, method.Name == "Branch" ? "5" : "stuck", "stuck");
+        }
+
+        await AgreeAsync(lean.ToString(), expected);
     }
 
     /// <summary>
