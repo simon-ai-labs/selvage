@@ -435,11 +435,10 @@ public sealed class VerifyTests
         var subject = Compile("Impostor", Source("extern alias Other; " + framework, "", "Other::System.OverflowException"), MetadataReference.CreateFromImage(library).WithAliases(["Other"]));
 
         // The runtime takes the class from the library, so its own exception passes the catch. The search does not find this input.
-        var context = new AssemblyLoadContext("Impostor", isCollectible: true);
+        var context = E2E.NewLoadContext("Impostor");
         context.Resolving += (at, name) => name.Name == "mscorlib" ? at.LoadFromStream(new MemoryStream(library)) : null;
         var next = context.LoadFromStream(new MemoryStream(subject)).GetType("Impostor.P")!.GetMethod("Next")!;
         Assert.IsInstanceOfType<OverflowException>(Assert.ThrowsExactly<TargetInvocationException>(() => next.Invoke(null, [123456789])).InnerException);
-        context.Unload();
 
         var directory = E2E.NewDirectory("impostor");
         await File.WriteAllBytesAsync(Path.Combine(directory, "mscorlib.dll"), library);
@@ -497,14 +496,13 @@ public sealed class VerifyTests
         var today = Compile("Library", "[assembly: System.Runtime.CompilerServices.TypeForwardedTo(typeof(Moved.Limits))]", MetadataReference.CreateFromImage(subject));
 
         // The search does not find that, because it calls only Next.
-        var context = new AssemblyLoadContext("Moved", isCollectible: true);
+        var context = E2E.NewLoadContext("Moved");
         var moved = context.LoadFromStream(new MemoryStream(subject));
         context.Resolving += (at, name) => name.Name == "Library" ? at.LoadFromStream(new MemoryStream(today)) : name.Name == "Moved" ? moved : null;
         var limits = moved.GetType("Moved.Limits")!;
         Assert.AreEqual(7, limits.GetMethod("Next")!.Invoke(null, [0]));
         limits.GetMethod("Set")!.Invoke(null, null);
         Assert.AreEqual(9, limits.GetMethod("Next")!.Invoke(null, [0]));
-        context.Unload();
 
         var dll = Path.Combine(E2E.NewDirectory("moved"), "Moved.dll");
         await File.WriteAllBytesAsync(dll, subject);
@@ -564,12 +562,11 @@ public sealed class VerifyTests
         }
 
         // The search does not find that, because it never calls Set.
-        var context = new AssemblyLoadContext("Shared", isCollectible: true);
+        var context = E2E.NewLoadContext("Shared");
         var boxes = context.LoadFromStream(new MemoryStream(image)).GetType("Shared.Boxes")!;
         boxes.GetMethod("Set")!.Invoke(null, [5]);
         Assert.AreEqual(5, boxes.GetMethod("Fresh")!.Invoke(null, [0]));
         Assert.AreEqual(5, boxes.GetMethod("Next")!.Invoke(null, [0]));
-        context.Unload();
 
         var dll = Path.Combine(E2E.NewDirectory("shared"), "Shared.dll");
         await File.WriteAllBytesAsync(dll, image);
@@ -634,10 +631,9 @@ public sealed class VerifyTests
         }
 
         // The search does not find the number.
-        var context = new AssemblyLoadContext("Tied", isCollectible: true);
+        var context = E2E.NewLoadContext("Tied");
         var tied = context.LoadFromStream(new MemoryStream(image));
         Assert.AreEqual(2, tied.GetType("Tied.Calls")!.GetMethod("Above")!.Invoke(null, [Activator.CreateInstance(tied.GetType("Tied.B")!), 123456789]));
-        context.Unload();
 
         var dll = Path.Combine(E2E.NewDirectory("tied"), "Tied.dll");
         await File.WriteAllBytesAsync(dll, image);

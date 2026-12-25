@@ -479,7 +479,7 @@ public sealed class ProgramModelTests
 
     private static string EndOnTheRuntime(IlCase subject)
     {
-        var context = new AssemblyLoadContext("IL tests", isCollectible: true);
+        var context = E2E.NewLoadContext("IL tests");
         try
         {
             var method = context.LoadFromStream(new MemoryStream(subject.Assembly)).ManifestModule.ResolveMethod(subject.Token)!;
@@ -499,10 +499,6 @@ public sealed class ProgramModelTests
         catch (TypeLoadException)
         {
             return "not loadable";
-        }
-        finally
-        {
-            context.Unload();
         }
     }
 

@@ -773,21 +773,15 @@ public sealed class ProgramExtractorTests
 
     private static object? RunMethod(byte[] image, string method, byte[]? library = null)
     {
-        var context = new System.Runtime.Loader.AssemblyLoadContext("Overrides", isCollectible: true);
-        try
+        // Never unloaded: on Linux the collector of the coverage closes the standard input of the process then, or the file that has its number by that time.
+        var context = new System.Runtime.Loader.AssemblyLoadContext("Overrides", isCollectible: false);
+        if (library is not null)
         {
-            if (library is not null)
-            {
-                context.LoadFromStream(new MemoryStream(library));
-            }
+            context.LoadFromStream(new MemoryStream(library));
+        }
 
-            return context.LoadFromStream(new MemoryStream(image)).GetType("T")!.GetMethod(method) is { } called
-                ? called.Invoke(null, [.. called.GetParameters().Select(p => Activator.CreateInstance(p.ParameterType))]) : throw new InvalidOperationException(method);
-        }
-        finally
-        {
-            context.Unload();
-        }
+        return context.LoadFromStream(new MemoryStream(image)).GetType("T")!.GetMethod(method) is { } called
+            ? called.Invoke(null, [.. called.GetParameters().Select(p => Activator.CreateInstance(p.ParameterType))]) : throw new InvalidOperationException(method);
     }
 
     [TestMethod]
