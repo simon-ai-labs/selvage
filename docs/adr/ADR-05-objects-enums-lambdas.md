@@ -98,6 +98,11 @@ with every method, constructor, override and lambda it can reach in the same ass
 - **Types of .NET.** What an exception, `object`, `Action`, `Func` or `IDisposable` means, and whether a type is a struct, an enum or a delegate, follows from a type of .NET.
   The extractor compares the name, the version and the key of the assembly the reference names, as it does for lists and `Nullable<T>`; up to and including 1.1.0 it
   compared the name alone. A type whose base only has the name `System.ValueType`, `System.Enum` or `System.MulticastDelegate` is refused and does not count as a class.
+- **The class of an object** (2026-12-25, [issue 280](https://github.com/simon-ai-labs/selvage/issues/280)). In the model a value is a reference, and every question about its class goes to the object. The runtime does not check either which object comes to a parameter, a result, a field or a local variable, but its optimizing
+  compiler believes the class the DLL names there. For a sealed class it calls the method of that class directly, it answers `is` without a look at the object, and it reads a field where that class has it. So for a DLL in which one token had been changed after the compilation, a false rule was proven, and what the method returned depended on whether the runtime had
+  compiled it with optimization. The published 1.0.1 and 1.1.0 prove such a rule; 1.0.0 refuses the parameter (`SEL1009`). No C# compiler writes such code.
+  Now a value goes only where its class is known to fit, and one whose class is not known may not be asked for it; everything else is `SEL1101`. The check is the last pass of `ProgramPaths.cs`, trusted and described in [ADR-14](ADR-14-lists-comparers-any-order.md), decision 8.
+  An array entry stays a question to the array: a store of an object that does not fit has no result in the model.
 - **Multiplication.** `*` is allowed in a clause since then. Multiplication by a constant is linear arithmetic. A product of two
   variables is one unknown number to the proof: it can be compared with the same product, and nothing else is known about it.
 - **Cached lambdas.** The compiler keeps a lambda that captures nothing in a static field. The model accepts such a field
@@ -195,6 +200,8 @@ reproduced with Selvage.
   - delegates: as parameters or in fields of a parameter, of another type than `Action`, `Func` or one of the assembly, or
     to a method of another assembly; local functions that capture variables;
   - patterns: `is`, `as` and casts with anything but an ordinary class of the assembly ([ADR-18](ADR-18-classes-of-objects.md)), equality of two records;
+    `is`, `as`, casts and `using` also with such a class, where a value of a type of a library other than the core library of .NET was put into a place of another type:
+    `e is Tick` for a parameter `EventArgs e` that gets the content of a field of type `PropertyChangedEventArgs` ([ADR-14](ADR-14-lists-comparers-any-order.md), decision 8);
   - numbers: about a product of two variables, a quotient by a variable and `&`, `|`, `^` only what follows from the facts below; a quotient whose
     dividend can be negative or whose divisor can be below 1; floating point, `char`, `decimal`;
   - state: static fields other than those of [ADR-22](ADR-22-constants-in-static-fields.md) and [ADR-30](ADR-30-objects-in-static-fields.md), static constructors, a module initialiser, explicit field layout, `SkipLocalsInit`.

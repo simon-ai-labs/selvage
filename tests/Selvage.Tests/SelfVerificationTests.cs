@@ -68,8 +68,6 @@ public sealed class SelfVerificationTests
         ["Reader.get_Types/0"] = "returns a field, so a rule would repeat the body",
         ["KindProvider.get_Types/0"] = "returns a field, so a rule would repeat the body",
         ["ProgramTypes.get_Count/0"] = "returns the length of a list in a field, so a rule would repeat the body",
-        ["ProgramTypes.TokenOf/1"] = "returns a field of an entry of a list, so a rule would repeat the body",
-        ["ProgramTypes.EntryOf/1"] = "compares a field of an entry of a list with a string and returns another one, so a rule would repeat the body",
         ["ProgramTypes.Members/1"] = MakesAnArray,
         ["ProgramPaths.Exact/2"] = "a table from one number to another, so a rule would repeat the body",
         ["ProgramPaths.Plain/1"] = "a table from one number to another, so a rule would repeat the body",

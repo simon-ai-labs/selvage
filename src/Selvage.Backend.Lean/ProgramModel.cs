@@ -275,7 +275,7 @@ public sealed record ProgramExternal(int Token, ExternalKind Kind, IReadOnlyList
     /// </summary>
     public int Delegate { get; init; }
 
-    /// <summary>The delegate type in the same way, as in <see cref="ProgramKind.Type"/>.</summary>
+    /// <summary>The delegate type in the same way, as in <see cref="ProgramKind.Type"/>; for <see cref="ExternalKind.Opaque"/> the type that has the method, which a constructor makes.</summary>
     public int Type { get; init; }
 
     /// <summary>For <see cref="ExternalKind.BigInteger"/> the member as <c>Selvage.Program.BigOp</c>.</summary>
@@ -357,6 +357,9 @@ public sealed record ProgramImage(int Entry, IReadOnlyList<ProgramMethod> Method
 
     /// <summary>The types a <c>catch</c> or a type test in an exception filter names, and the exceptions of the model that are of each (ADR-26, ADR-37).</summary>
     public IReadOnlyDictionary<int, IReadOnlyList<string>> Caught { get; init; } = new Dictionary<int, IReadOnlyList<string>>();
+
+    /// <summary>The numbers of the same types, as in <see cref="ProgramKind.Type"/>.</summary>
+    public IReadOnlyDictionary<int, int> CaughtTypes { get; init; } = new Dictionary<int, int>();
 
     /// <summary>The exact types behind <see cref="ProgramKind.Type"/>.</summary>
     public ProgramTypes Types { get; init; } = new();

@@ -199,32 +199,30 @@ public static partial class ProgramExtractor
 
             return (new ProgramImage(entry, [.. methods.Values.OrderBy(m => m.Token != entry).ThenBy(m => m.Token)], [.. externals.Values.OrderBy(e => e.Token)],
                 [.. fields.Values.OrderBy(f => f.Token)], [.. classes.Values.OrderBy(c => c.Token)],
-                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)]) { Texts = literals, Caught = caught, Entries = entries, Types = Related(), Puts = puts }, tokens);
+                [.. overrides.OrderBy(o => o.Key).Select(o => new ProgramOverride(o.Key.Class, o.Key.Method, o.Value))], [.. statics.Values.OrderBy(s => s.Token)]) { Texts = literals, Caught = caught, CaughtTypes = CaughtTypes(), Entries = entries, Types = Related(), Puts = puts }, tokens);
         }
 
-        /// <summary>The exact types, for a program that calls <c>SequenceEqual</c> with what those of the assembly derive from. Nothing else asks for that.</summary>
+        private Dictionary<int, int> CaughtTypes() => caught.Keys.ToDictionary(t => t, t => t == ProgramFilters.AnyType ? Types.Object : kinds.TypeOf(MetadataTokens.EntityHandle(t)).Type);
+
+        /// <summary>The exact types with what those of the assembly derive from.</summary>
         private ProgramTypes Related()
         {
-            if (!externals.Values.Any(e => e.Kind == ExternalKind.SequenceEqual))
-            {
-                return Types;
-            }
-
             // The enums it comes across are none the tables take over.
             var named = new KindProvider(md, foreign, false, Types);
-            int Named(EntityHandle type) => named.TypeOf(type).Type;
-
             foreach (var token in classes.Keys.Where(t => t >> 24 == (int)HandleKind.TypeDefinition))
             {
-                Named(MetadataTokens.EntityHandle(token));
+                named.TypeOf(MetadataTokens.EntityHandle(token));
             }
 
             // It names more types on the way.
             for (var number = 1; number <= Types.Count; number++)
             {
-                if (Types.TokenOf(number) is not 0 and var token && (TypeDefinitionHandle)MetadataTokens.EntityHandle(token) is var handle && md.GetTypeDefinition(handle) is var type && type.GetGenericParameters().Count == 0)
+                if (Types.TokenOf(number) is not 0 and var token && (TypeDefinitionHandle)MetadataTokens.EntityHandle(token) is var handle && md.GetTypeDefinition(handle) is var type)
                 {
-                    Types.Derives(number, [.. type.GetInterfaceImplementations().Select(i => md.GetInterfaceImplementation(i).Interface).Append(type.BaseType).Where(b => !b.IsNil).Select(Named)], IsClass(handle) && !kinds.IsDelegate(handle), kinds.IsDelegate(handle));
+                    var parameters = type.GetGenericParameters().Select(p => md.GetGenericParameter(p).Attributes & GenericParameterAttributes.VarianceMask).ToList();
+                    ImmutableArray<ProgramKind> context = [.. parameters.Select((_, at) => ProgramKind.Object with { Type = Types.OfParameter(at) })];
+                    Types.Derives(number, [.. type.GetInterfaceImplementations().Select(i => md.GetInterfaceImplementation(i).Interface).Append(type.BaseType).Where(b => !b.IsNil).Select(b => named.TypeOf(b, context).Type)],
+                        IsClass(handle) && !kinds.IsDelegate(handle), [.. parameters.Select(p => p == GenericParameterAttributes.Covariant ? true : p == GenericParameterAttributes.Contravariant ? false : (bool?)null)]);
                 }
             }
 
@@ -685,8 +683,7 @@ public static partial class ProgramExtractor
                         throw new Refused($"{from} uses {Name(token)}, a constructor of a delegate that does not take an object and the address of a method; that is outside the profile.");
                     }
 
-                    var invoked = md.GetTypeDefinition(owner).GetMethods().Select(md.GetMethodDefinition).Where(m => md.StringComparer.Equals(m.Name, "Invoke")).Select(m => m.DecodeSignature(kinds, [])).ToList();
-                    Delegate(token, md.GetString(definition.Name), definition.DecodeSignature(kinds, []), invoked is [var invoke] ? (kinds.DelegateTypeOf(owner), invoke.ParameterTypes, Returned(invoke)) : default);
+                    Delegate(token, md.GetString(definition.Name), definition.DecodeSignature(kinds, []), Invoked(owner));
                     return;
                 }
 
@@ -745,8 +742,7 @@ public static partial class ProgramExtractor
             if (IsActionOrFunc(type) && kinds.IsCore(member.Parent) && name is ".ctor" or "Invoke")
             {
                 RequireDeclared(member, i, from);
-                var isAction = type.StartsWith("System.Action", StringComparison.Ordinal);
-                Delegate(token, name, signature, isAction || arguments.Length > 0 ? (kinds.DelegateTypeOf(member.Parent), isAction ? arguments : arguments[..^1], isAction ? null : arguments[^1]) : default);
+                Delegate(token, name, signature, Invoked(member.Parent));
                 return;
             }
 
@@ -760,7 +756,7 @@ public static partial class ProgramExtractor
             {
                 RequireDeclared(member, i, from);
                 disposes.Add(token);
-                methods.TryAdd(token, new ProgramMethod(token, 0, false, true, [ProgramKind.Object], null, 0, [], [], new ProgramCode(0, []), $"{type}::{name}"));
+                methods.TryAdd(token, new ProgramMethod(token, 0, false, true, [ProgramKind.Object with { Type = kinds.TypeOf(member.Parent).Type }], null, 0, [], [], new ProgramCode(0, []), $"{type}::{name}"));
                 return;
             }
 
@@ -840,7 +836,7 @@ public static partial class ProgramExtractor
             }
 
             ProgramKind[] self = signature.Header.IsInstance && i.Op != ProgramOp.Newobj ? [ProgramKind.Object] : [];
-            var external = new ProgramExternal(token, ExternalKind.Opaque, [.. self, .. signature.ParameterTypes], Returned(signature), $"{type}::{name}");
+            var external = new ProgramExternal(token, ExternalKind.Opaque, [.. self, .. signature.ParameterTypes], Returned(signature), $"{type}::{name}") { Type = kinds.TypeOf(member.Parent).Type };
             if (externals.TryGetValue(token, out var earlier) && earlier.Parameters.Count != external.Parameters.Count)
             {
                 throw new Refused($"{from} uses {external.Name} both as a call and to create an object; that is outside the profile.");
@@ -1133,6 +1129,20 @@ public static partial class ProgramExtractor
         }
 
         private static bool IsActionOrFunc(string type) => type == "System.Action" || type.StartsWith("System.Action`", StringComparison.Ordinal) || type.StartsWith("System.Func`", StringComparison.Ordinal);
+
+        /// <summary>A delegate type of the assembly, or an <c>Action</c> or a <c>Func</c>, with the parameters and the result of its <c>Invoke</c>; a mere object if the metadata does not say them.</summary>
+        private (ProgramKind Type, ImmutableArray<ProgramKind> Parameters, ProgramKind? Returns) Invoked(EntityHandle type)
+        {
+            if (type.Kind == HandleKind.TypeDefinition)
+            {
+                var invoked = md.GetTypeDefinition((TypeDefinitionHandle)type).GetMethods().Select(md.GetMethodDefinition).Where(m => md.StringComparer.Equals(m.Name, "Invoke")).Select(m => m.DecodeSignature(kinds, [])).ToList();
+                return invoked is [var invoke] ? (kinds.DelegateTypeOf(type), invoke.ParameterTypes, Returned(invoke)) : (ProgramKind.Object, [], null);
+            }
+
+            var (name, arguments) = kinds.Parent(type);
+            var isAction = name.StartsWith("System.Action", StringComparison.Ordinal);
+            return isAction || arguments.Length > 0 ? (kinds.DelegateTypeOf(type), isAction ? arguments : arguments[..^1], isAction ? null : arguments[^1]) : (ProgramKind.Object, [], null);
+        }
 
         /// <param name="type">The delegate type with the parameters and the result of its <c>Invoke</c>; a mere object if the metadata does not say them.</param>
         private void Delegate(int token, string name, MethodSignature<ProgramKind> signature, (ProgramKind Type, ImmutableArray<ProgramKind> Parameters, ProgramKind? Returns) type)
@@ -1499,7 +1509,7 @@ public static partial class ProgramExtractor
                     throw refused;
                 }
 
-                statics[token] = new ProgramStatic(token, 0, false, MetadataTokens.GetToken(owner), name);
+                statics[token] = new ProgramStatic(token, 0, false, MetadataTokens.GetToken(owner), name) { Type = kinds.TypeOf(owner).Type };
                 Class(MetadataTokens.GetToken(owner));
                 return;
             }
@@ -1631,11 +1641,13 @@ public static partial class ProgramExtractor
         public ProgramKind DelegateTypeOf(EntityHandle type) => TypeOf(type) is { Delegate: > 0 } known ? known : ProgramKind.Object;
 
         /// <summary>A class or an interface, as a signature names it.</summary>
-        public ProgramKind TypeOf(EntityHandle type) => type.Kind switch
+        /// <param name="context">What stands for the type parameters in it.</param>
+        public ProgramKind TypeOf(EntityHandle type, ImmutableArray<ProgramKind>? context = null) => type.Kind switch
         {
             HandleKind.TypeDefinition => GetTypeFromDefinition(md, (TypeDefinitionHandle)type, 0),
             HandleKind.TypeReference => GetTypeFromReference(md, (TypeReferenceHandle)type, (byte)SignatureTypeKind.Class),
-            _ => GetTypeFromSpecification(md, [], (TypeSpecificationHandle)type, 0),
+            HandleKind.TypeSpecification => GetTypeFromSpecification(md, context ?? [], (TypeSpecificationHandle)type, 0),
+            _ => ProgramKind.Object,
         };
 
         /// <summary>

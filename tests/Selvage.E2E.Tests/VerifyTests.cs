@@ -1310,7 +1310,7 @@ public sealed class VerifyTests
         foreach (var (place, method) in new[] { ("(15,24)", "Entries"), ("(24,24)", "Compared"), ("(33,24)", "Made"), ("(42,24)", "Handed") })
         {
             Assert.IsTrue(lines.Exists(l => l.StartsWith(fixture.SourcePath + place, StringComparison.Ordinal)
-                && l.Contains($"The method Shop::{method} uses an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset ", StringComparison.Ordinal)), place + " " + run);
+                && l.Contains($"The method Shop::{method} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset ", StringComparison.Ordinal)), place + " " + run);
         }
     }
 
@@ -1374,7 +1374,91 @@ public sealed class VerifyTests
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
         Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith(fixture.SourcePath + "(20,24)", StringComparison.Ordinal)
-            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("The method Shop::Bound uses an array, a list, a comparer or a delegate as one of another type", StringComparison.Ordinal)), run.ToString());
+            && l.Contains("SEL1101", StringComparison.Ordinal) && l.Contains("The method Shop::Bound uses an object, an array, a list, a comparer or a delegate as one of another type", StringComparison.Ordinal)), run.ToString());
+    }
+
+    /// <summary>
+    /// One changed token hands an object of one sealed class to a method for another one. The optimizing compiler of the runtime believes the signature: it calls the method of the other class, and answers <c>is</c>
+    /// without a look at the object. The model asks the object, so the rules were proven and are false for 123456789. The DLL of the compiler stays proven.
+    /// </summary>
+    [TestMethod]
+    public async Task ObjectOfAnotherClassIsRefused()
+    {
+        var fixture = Fixture.Create("Sealed", """
+            using System.Runtime.CompilerServices;
+            using Selvage;
+
+            public abstract class Shape { public int Id; public abstract int Get(); }
+            public sealed class One : Shape { public override int Get() => 1; }
+            public sealed class Two : Shape { public override int Get() => 2; }
+
+            public static class Case
+            {
+                const MethodImplOptions Optimized = MethodImplOptions.NoInlining | MethodImplOptions.AggressiveOptimization;
+                [MethodImpl(Optimized)] static int OfOne(One s) => s.Get();
+                [MethodImpl(Optimized)] static int OfTwo(Two s) => s.Get();
+                [MethodImpl(Optimized)] static int AsOne(One s) => (object)s is Two ? 2 : 1;
+                [MethodImpl(Optimized)] static int AsTwo(Two s) => (object)s is Two ? 2 : 1;
+
+                [Verify]
+                public static int Virtual(Two? t, int n)
+                {
+                    Spec.Requires(t is not null);
+                    Spec.Ensures((int r) => r == 2);
+
+                    // An input the search does not find: only n = 123456789 gets to the call.
+                    if (unchecked(n * 7) != 864197523) return 2;
+                    return OfTwo(t!);
+                }
+
+                [Verify]
+                public static int Asked(Two? t, int n)
+                {
+                    Spec.Requires(t is not null);
+                    Spec.Ensures((int r) => r == 2);
+
+                    if (unchecked(n * 7) != 864197523) return 2;
+                    return AsTwo(t!);
+                }
+
+                public static int Others(One o) => OfOne(o) + AsOne(o);
+            }
+            """);
+        string[] Statuses(string outDir) => E2E.ReadResult(outDir).Results.Select(r => $"{r.Title} {r.Status}").ToArray();
+        var (compiledOut, changedOut) = (fixture.NewOut("compiled"), fixture.NewOut("changed"));
+        var compiled = await fixture.RunAsync("verify", compiledOut);
+        Assert.AreEqual(ExitCodes.Fulfilled, compiled.ExitCode, compiled.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Virtual Proven", "Asked Proven" }, Statuses(compiledOut), "Neighbouring case, the DLL of the compiler: " + compiled);
+
+        var image = File.ReadAllBytes(fixture.AssemblyPath);
+        var type = System.Reflection.Assembly.Load(image).GetType("Case")!;
+        byte[] Call(string name) => [0x28, .. BitConverter.GetBytes(type.GetMethod(name, System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.MetadataToken)];
+        int Replace(string method, string from, string to)
+        {
+            var code = type.GetMethod(method)!.GetMethodBody()!.GetILAsByteArray()!;
+            var at = code.AsSpan().IndexOf(Call(from));
+            Call(to).CopyTo(image, image.AsSpan().IndexOf(code) + at);
+            return at;
+        }
+
+        var offsets = new[] { ("(17,", "Virtual", Replace("Virtual", "OfTwo", "OfOne")), ("(28,", "Asked", Replace("Asked", "AsTwo", "AsOne")) };
+        var changed = Path.Combine(E2E.NewDirectory("sealed"), "Sealed.dll");
+        File.WriteAllBytes(changed, image);
+        var loaded = System.Reflection.Assembly.Load(image);
+        foreach (var name in new[] { "Virtual", "Asked" })
+        {
+            Assert.AreEqual(1, loaded.GetType("Case")!.GetMethod(name)!.Invoke(null, [Activator.CreateInstance(loaded.GetType("Two")!), 123456789]), $"The rule of {name} is false for the changed DLL.");
+        }
+
+        var run = await fixture.RunAsync("verify", changedOut, "--format", "msbuild", "--assembly", "Sealed=" + changed);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        CollectionAssert.AreEquivalent(new[] { "Virtual Unsupported", "Asked Unsupported" }, Statuses(changedOut), run.ToString());
+        foreach (var (line, method, offset) in offsets)
+        {
+            Assert.IsTrue(run.Out.Split('\n').Any(l => l.StartsWith(fixture.SourcePath + line, StringComparison.Ordinal) && l.Contains("SEL1101", StringComparison.Ordinal)
+                && l.Contains($"The method Case::{method} uses an object, an array, a list, a comparer or a delegate as one of another type, or one whose type is not known (IL offset {offset})", StringComparison.Ordinal)), method + " " + run);
+        }
     }
 
     /// <summary>
