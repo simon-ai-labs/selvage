@@ -55,12 +55,14 @@ did not reach that path. So the check for the type that holds a field now covers
 handlers name. A method that needs a type with a known obstacle is `SEL1101`, with the type as the reason. Two things differ from the check around a constant, so that no ordinary method is lost:
 
 - **Generic types of the assembly** pass, unless their definition names one of them with a type argument put together from type parameters (`A<A<T>>`, `A<List<T>>`): such a type can need ever new instances and does not load.
+  One type may do so if that ends: in its base class, an interface or a constraint, with an argument that becomes at most about twice as large, and with no way from there back to it (`class Table<K, V> : Items<KeyValuePair<K, V>>`).
+  A second one next to it is refused, also where the runtime would load both.
   A type argument may take 1024 bytes. Arrays with up to 32 dimensions pass outside of constraints.
 - **Types of libraries outside .NET** pass. Only their names are known here; that they load is what is left of assumption A28.
 
 The causes found with it count everywhere: a struct that stands in its own fields as a type argument (`struct S { A<S?> a; }`), also by way of another one; an interface with a variant type parameter in the constraint of
 a static method; an explicit layout in a generic type or one nested in it; more than 32 000 bytes of arguments, and more than 100 parameters. A struct may name itself only where the runtime was seen to load it: directly as the
-argument of `ImmutableArray`, `ArraySegment`, `Memory` or `ReadOnlyMemory`, or of a generic struct whose own values do not depend on the type argument. An explicit layout passes if no reference is in it, and an inline array if
+argument of `ImmutableArray`, `ArraySegment`, `Memory` or `ReadOnlyMemory`, or of a generic struct whose own values, beside addresses, do not depend on the type argument. An explicit layout passes if no reference is in it, and an inline array if
 it is small.
 
 Measured on the Release DLLs of Selvage and of all samples: 2632 of 6106 methods are accepted, with the check and without it. Refusing the types of libraries as well would have cost 98 of 2567 in an earlier measurement.

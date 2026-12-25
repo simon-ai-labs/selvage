@@ -250,6 +250,7 @@ public static partial class ProgramExtractor
         {
             var open = new Queue<Mention>(needed);
             var seen = new HashSet<TypeDefinitionHandle>();
+            var named = new Dictionary<TypeDefinitionHandle, List<Mention>>();
             while (open.TryDequeue(out var mention))
             {
                 if ((mention.Obstacle is not null && !(inMethods && mention.Obstacle is MentionProvider.Library or MentionProvider.Generic or MentionProvider.Several or MentionProvider.Function)) || mention.Depth > MostTypes)
@@ -284,13 +285,45 @@ public static partial class ProgramExtractor
                 }
 
                 // An enum needs no other type but the one around it.
-                if (seen.Count(t => !kinds.IsEnum(t)) > MostTypes || !IsLoadable(mention.Own, open, inMethods))
+                if (seen.Count(t => !kinds.IsEnum(t)) > MostTypes || !IsLoadable(mention.Own, open, named, inMethods))
                 {
                     return $"{kinds.NameOf(mention.Own)}, a type that may not load";
                 }
             }
 
-            return null;
+            var growing = named.Where(n => n.Value.Exists(m => m.Grows)).Select(n => n.Key).ToList();
+            return growing.Count == 0 || (growing.Count == 1 && GrowsOnce(growing[0], named)) ? null : $"{kinds.NameOf(growing[0])}, a type that may not load";
+        }
+
+        /// <summary>
+        /// Whether a type whose definition puts type arguments together from its type parameters does so only once, as in <c>class Table&lt;K, V&gt; : Items&lt;KeyValuePair&lt;K, V&gt;&gt;</c>: in its base
+        /// class, an interface or a constraint, and with no way from there back to it. An argument may become twice as large by that; <see cref="MostBytes"/> is less than half of what the runtime takes.
+        /// </summary>
+        /// <param name="named">What the definition of each type names.</param>
+        private bool GrowsOnce(TypeDefinitionHandle type, Dictionary<TypeDefinitionHandle, List<Mention>> named)
+        {
+            var growing = named[type].Where(m => m.Grows).ToList();
+            if (growing.Exists(m => m.IsValue || m.Own.IsNil || m.Parts.Any(p => p.Grows || Bytes(p, []) > (2 * MentionProvider.MostOfAVariable) + 32)))
+            {
+                return false;
+            }
+
+            var open = new Stack<Mention>(growing);
+            var seen = new HashSet<TypeDefinitionHandle>();
+            while (open.TryPop(out var at))
+            {
+                if (at.Own == type)
+                {
+                    return false;
+                }
+
+                foreach (var next in !at.Own.IsNil && seen.Add(at.Own) ? at.Parts.Concat(named[at.Own]) : at.Parts)
+                {
+                    open.Push(next);
+                }
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -371,7 +404,8 @@ public static partial class ProgramExtractor
         private static IEnumerable<Mention> Signed(MethodSignature<Mention> signature) => signature.ParameterTypes.Append(signature.ReturnType);
 
         /// <summary>Looks at the type alone and puts what it needs into the queue.</summary>
-        private bool IsLoadable(TypeDefinitionHandle handle, Queue<Mention> open, bool inMethods)
+        /// <param name="named">Takes the same for each type.</param>
+        private bool IsLoadable(TypeDefinitionHandle handle, Queue<Mention> open, Dictionary<TypeDefinitionHandle, List<Mention>> named, bool inMethods)
         {
             var type = md.GetTypeDefinition(handle);
             var defined = new List<Mention>();
@@ -404,7 +438,7 @@ public static partial class ProgramExtractor
             // Before a nested type the runtime loads the one around it. The class C# writes for lambdas is used only in there.
             if (!type.GetDeclaringType().IsNil && !md.GetString(type.Name).StartsWith("<>", StringComparison.Ordinal))
             {
-                open.Enqueue(new Mention(false, type.GetDeclaringType(), null, []));
+                defined.Add(new Mention(false, type.GetDeclaringType(), null, []));
             }
 
             if (members > MostMembers)
@@ -465,7 +499,8 @@ public static partial class ProgramExtractor
             }
 
             defined.ForEach(open.Enqueue);
-            return !defined.Exists(d => d.Grows);
+            named[handle] = defined;
+            return true;
         }
 
         /// <summary>Whether the type has the mark of a ref struct, which the runtime also reads on an enum.</summary>
@@ -591,9 +626,19 @@ public static partial class ProgramExtractor
         private bool HoldsOnlyBits(TypeDefinition type, List<FieldDefinition> fields)
             => (type.Attributes & TypeAttributes.LayoutMask) == TypeAttributes.ExplicitLayout && type.GetGenericParameters().Count == 0 && fields.TrueForAll(f => HasOnlyBits(f.DecodeSignature(Mentions, null), 0));
 
+        /// <summary>What <see cref="HasOnlyBits"/> found for a struct of the assembly. Without it structs in structs would be looked at again and again.</summary>
+        private readonly Dictionary<TypeDefinitionHandle, bool> onlyBits = [];
+
         private bool HasOnlyBits(Mention held, int depth)
-            => held.IsBits || (held.IsValue && !held.Own.IsNil && held.Parts.IsEmpty && depth < 10 && (kinds.IsEnum(held.Own)
-                || md.GetTypeDefinition(held.Own).GetFields().Select(md.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) == 0).All(f => HasOnlyBits(f.DecodeSignature(Mentions, null), depth + 1))));
+        {
+            if (held.IsBits || !held.IsValue || held.Own.IsNil || !held.Parts.IsEmpty || depth >= 10)
+            {
+                return held.IsBits;
+            }
+
+            return onlyBits.TryGetValue(held.Own, out var known) ? known : onlyBits[held.Own] = kinds.IsEnum(held.Own)
+                || md.GetTypeDefinition(held.Own).GetFields().Select(md.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) == 0).All(f => HasOnlyBits(f.DecodeSignature(Mentions, null), depth + 1));
+        }
 
         /// <summary>How often the one field of an inline array stands in it; 1 for any other type, null for an inline array that .NET does not load or that has an attribute of its own.</summary>
         private int? Repeated(TypeDefinition type, int fields, int size)
@@ -647,8 +692,8 @@ public static partial class ProgramExtractor
                 .SelectMany(f => f.Parts.Where(p => isGeneric || p.Own != type || !IsDistant(f)).SelectMany(Structs).Concat(f.Own.IsNil ? [] : [f.Own]));
         }
 
-        /// <summary>Whether a value holds its type arguments only behind a reference.</summary>
-        private bool IsDistant(Mention held) => held.Own.IsNil ? held.Foreign.IsDistant : ValuesIn(held.Own).All(f => !f.HasVariable);
+        /// <summary>Whether a value holds its type arguments only behind a reference or an address.</summary>
+        private bool IsDistant(Mention held) => held.Own.IsNil ? held.Foreign.IsDistant : ValuesIn(held.Own).All(f => f.IsAddress || !f.HasVariable);
 
         /// <summary>The values in the fields of the objects of a type.</summary>
         private IEnumerable<Mention> ValuesIn(TypeDefinitionHandle type)

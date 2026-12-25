@@ -1475,6 +1475,11 @@ public sealed class ProgramExtractorTests
     [DataRow("class H { public Shared S; public List<Mixed> L; public int N; } static int R() => new H().N;", true, null, DisplayName = "classes in fields that nobody touches")]
     [DataRow("class B<X> : IEquatable<B<X>> { public X V; public B<X> Next; public bool Equals(B<X> o) => true; } struct P<X> { public X V; public X W; } class H : IEquatable<B<int>> { public P<long> Q; public B<int> C; public int[,] A; public int N; public bool Equals(B<int> o) => o == null; } static int S(B<string> b) => 0; static int R() => new H().N + S(null);", true, null, DisplayName = "generic types of the assembly that need no others")]
     [DataRow("class B<X> : IEquatable<B<List<X>>> { public bool Equals(B<List<X>> o) => true; } class H : B<int> { public int N; } static int R() => new H().N;", false, "B`1", DisplayName = "a generic class that grows")]
+    [DataRow("class B<X> { public X V; } class C<K, V> : B<KeyValuePair<K, V>> where V : IEquatable<List<K>> { } class E : IEquatable<List<int>> { public bool Equals(List<int> o) => true; } class D : C<int, E> { public static int N() => 0; } static int S(D d) => d == null ? 0 : 1; static int R() => D.N() + S(null);", true, null, DisplayName = "a generic class that puts an argument together once")]
+    [DataRow("interface IK<X> { } struct A<X> : IK<X[]> { X[] v; } struct H { A<H> a; public int N; } static int S(H h) => h.N; static int R() => S(default);", true, null, DisplayName = "a struct with such an interface")]
+    [DataRow("class A<X> : IEquatable<B<X[]>> { public int N; public bool Equals(B<X[]> o) => true; } class B<X> : IEquatable<A<X>> { public bool Equals(A<X> o) => true; } static int S(A<int> a) => 0; static int R() => S(null);", false, "`1", DisplayName = "two generic classes that grow by way of each other")]
+    [DataRow("unsafe struct Ptr<X> where X : unmanaged { X* p; delegate*<X, void> f; } unsafe struct H { Ptr<H> a; Ptr<H> b; public int N; } static int S(H h) => h.N; static int R() => S(default);", true, null, DisplayName = "a struct with addresses of itself")]
+    [DataRow("unsafe struct Ptr<X> where X : unmanaged { X* p; } struct H { Ptr<Q> a; public int N; } struct Q { Ptr<H> a; } static int S(H h) => h.N; static int R() => S(default);", false, "H", DisplayName = "two structs with addresses of each other")]
     [DataRow("class B<X> where X : List<Mixed> { } class H : B<List<Mixed>> { public int N; } static int R() => new H().N;", false, "Mixed", DisplayName = "a constraint of a generic class")]
     [DataRow("struct P<X> { public X V; } class H { public P<Mixed> Q; public int N; } static int R() => new H().N;", false, "H", DisplayName = "a type argument")]
     [DataRow("struct A<X> { X[] v; } struct H { A<H?> a; public int N; } static int S(H h) => h.N; static int R() => S(default);", false, "H", DisplayName = "a struct that holds itself as a type argument")]
@@ -1546,6 +1551,29 @@ public sealed class ProgramExtractorTests
         {
             Assert.IsInstanceOfType<TypeLoadException>(Assert.ThrowsExactly<TargetInvocationException>(() => method.Invoke(null, [7])).InnerException);
         }
+    }
+
+    /// <summary>What grows a second time, by more than twice, or in the field of a struct is refused without need: how large its instances get is not followed.</summary>
+    [TestMethod]
+    [DataRow("class B<X> { } class C<X> : B<List<X>> { } class H : C<int> { public static int N() => 0; }", true)]
+    [DataRow("class B<X> { } class C<X> : B<List<X>> { } class D<X> : C<List<X>> { } class H : D<int> { public static int N() => 0; }", false)]
+    [DataRow("class B<X> { } class C<X> : B<(X, X, X)> { } class H : C<int> { public static int N() => 0; }", false)]
+    [DataRow("struct B<X> { X V; } struct C<X> { B<(X, X)> V; } class H { C<int> V; public static int N() => 0; }", false)]
+    [DataRow("class A<X> { } class B<X> { } class C<X> : B<A<List<X>>> { } class H : C<int> { public static int N() => 0; }", false)]
+    public void TypeThatPutsAnArgumentTogetherPassesOnlyOnce(string types, bool accepted)
+    {
+        var image = Compile($"{types} public static int M(int a) => a == 7 ? H.N() : 0;", Layouts);
+        Assert.AreEqual(accepted, ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported is null);
+        Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+    }
+
+    /// <summary>Eight structs in each other with seven fields each have millions of ways from the outermost to the innermost.</summary>
+    [TestMethod]
+    public void StructThatStandsInManyFieldsIsLookedAtOnce()
+    {
+        var types = string.Concat(Enumerable.Range(0, 9).Select(i => $"struct S{i} {{ {(i == 0 ? "public int V;" : string.Concat(Enumerable.Range(0, 7).Select(f => $"S{i - 1} F{f};")))} }} "));
+        var image = Compile($"{types} [StructLayout(LayoutKind.Explicit)] struct U {{ [FieldOffset(0)] S8 A; }} static int S(List<U> u) => 0; public static int M(int a) => S(null);", Layouts);
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "a type that may not load");
     }
 
     /// <summary>Of a type of a library only the name is known here. That it loads is an assumption (A28).</summary>
