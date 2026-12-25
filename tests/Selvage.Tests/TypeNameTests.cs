@@ -239,4 +239,24 @@ public sealed class TypeNameTests
             Assert.IsEmpty(odd, file);
         }
     }
+
+    /// <summary>C# allows it. A contract writes the name like that of .NET, so the method is there, and the answer must not be that it is missing.</summary>
+    [TestMethod]
+    [DataRow("System.Int32 T::M(System.String,System.String)", "System.String")]
+    [DataRow("System.Object T::N(System.Int32)", "System.Object")]
+    [DataRow("System.Int32 T::K(System.Text)", null, DisplayName = "a name in System that no primitive type has")]
+    [DataRow("System.Int32 T::L(System.String)", null, DisplayName = "the string of .NET")]
+    public void OwnTypeWithTheNameOfAPrimitiveOneIsNamedAsTheReason(string signature, string? own)
+    {
+        using var directory = new TempDirectory();
+        var dll = Path.Combine(directory.Path, "Own.dll");
+        File.WriteAllBytes(dll, TestAssemblies.Compile("Own", "namespace System { public class String { } public class Object { } public class Text { } } "
+            + "public static class T { public static int M(System.String o, string a) => 0; public static System.Object N(int a) => null; public static int K(System.Text o) => 0; public static int L(string a) => 0; }"));
+
+        var resolution = AssemblyInspector.Resolve(AssemblyInspector.Inspect(dll), signature);
+
+        Assert.AreEqual(own is null ? null : Codes.UnsupportedExtraction, resolution.Code);
+        Assert.AreEqual(own is null ? null : $"The signature of the method has a type {own} of its own, which could not be told from the one of .NET; that is outside the profile.", resolution.Message);
+        Assert.AreEqual(Codes.TargetNotFound, AssemblyInspector.Resolve(AssemblyInspector.Inspect(dll), signature.Replace("T::", "T::Not", StringComparison.Ordinal)).Code, "Neighbouring case: no such method.");
+    }
 }

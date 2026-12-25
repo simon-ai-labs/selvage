@@ -258,6 +258,13 @@ public static class AssemblyInspector
         var matches = facts.Methods.Where(m => m.Signature == signature).ToList();
         if (matches.Count == 0)
         {
+            // C# lets a project declare a System.String of its own, and a contract writes its name like that of .NET.
+            if (facts.Methods.FirstOrDefault(m => m.Signature.Contains(@"\System.", StringComparison.Ordinal) && m.Signature.Replace(@"\System.", "System.", StringComparison.Ordinal) == signature) is { } marked)
+            {
+                var own = marked.Signature[(marked.Signature.IndexOf(@"\System.", StringComparison.Ordinal) + 1)..].Split('(', ')', ',', ' ', '[', '&')[0];
+                return new Resolution(null, Codes.UnsupportedExtraction, $"The signature of the method has a type {own} of its own, which could not be told from the one of .NET; that is outside the profile.");
+            }
+
             var method = signature.Contains("::", StringComparison.Ordinal) ? signature[(signature.IndexOf("::", StringComparison.Ordinal) + 2)..] : signature;
             var simple = method.Split('(')[0];
             var near = facts.Methods.Where(m => m.Signature.Contains("::" + simple + "(", StringComparison.Ordinal)).Select(m => m.Signature).Take(3).ToList();
