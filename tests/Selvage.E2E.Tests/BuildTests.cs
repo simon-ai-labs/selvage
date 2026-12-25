@@ -1090,6 +1090,13 @@ public sealed class BuildTests
         Assert.AreEqual(0, proven.ExitCode, proven.StandardOutput);
         var receipt = File.ReadAllText(Receipt(fixture));
         await Delivered("Release", "--no-build");
+
+        // A check that confirms the evidence of the build changes nothing about what may be delivered.
+        async Task<CliResult> Check() => await fixture.RunAsync("check", OutDir(fixture), "--assembly", "Delivery=" + fixture.AssemblyPath);
+        var confirmed = await Check();
+        Assert.AreEqual(0, confirmed.ExitCode, confirmed.ToString());
+        Assert.AreEqual(receipt, File.ReadAllText(Receipt(fixture)));
+        await Delivered("Release", "--no-build");
         File.WriteAllText(fixture.SourcePath, refuted);
         await Delivered("Debug");
         Assert.AreNotEqual(Hashing.Sha256File(fixture.AssemblyPath), PackedSha256(packed));
@@ -1099,7 +1106,18 @@ public sealed class BuildTests
         StringAssert.EndsWith(receipt.TrimEnd(), Hashing.Sha256File(Path.Combine(published, "Delivery.dll")));
         StringAssert.EndsWith(receipt.TrimEnd(), PackedSha256(packed));
 
-        File.Delete(Receipt(fixture));
+        // Refused, because the source is no longer the one of the DLL. The bytes are the same, and yet they are not delivered any more.
+        var refused = await Check();
+        Assert.AreNotEqual(0, refused.ExitCode, refused.ToString());
+        StringAssert.Contains(refused.Out, Codes.SourceMismatch);
+        Assert.IsFalse(File.Exists(Receipt(fixture)));
+        await DeliveryRefusedAsync(fixture);
+
+        // A check proves nothing, so one that says yes later does not bring the receipt back.
+        File.WriteAllText(fixture.SourcePath, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        var again = await Check();
+        Assert.AreEqual(0, again.ExitCode, again.ToString());
+        Assert.IsFalse(File.Exists(Receipt(fixture)));
         await DeliveryRefusedAsync(fixture);
     }
 

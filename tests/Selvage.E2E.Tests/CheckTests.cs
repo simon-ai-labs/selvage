@@ -32,6 +32,37 @@ public sealed class CheckTests
         Assert.AreEqual(code, rejected.Code, rejected.Reason);
         Assert.AreEqual(EvidenceLevel.None, rejected.Level);
         StringAssert.Contains(run.Out, code);
+        Assert.IsFalse(File.Exists(Receipt(outDir)), "What is refused here may not be delivered by a build either.");
+    }
+
+    private static string Receipt(string outDir) => Path.Combine(E2E.ProfileDirectory(outDir), VerifyPipeline.ReceiptFile);
+
+    /// <summary>The digest in it says what may be delivered without a build. So it has to be exactly the one of the evidence just confirmed.</summary>
+    [TestMethod]
+    public async Task ConfirmedCheckKeepsOnlyTheReceiptOfTheRunItConfirms()
+    {
+        var (sample, outDir, _, _) = await EvidenceCopyAsync("receipt");
+        var receipt = File.ReadAllBytes(Receipt(outDir));
+        async Task<bool> Kept()
+        {
+            var run = await sample.Fixture.RunAsync("check", outDir);
+            Assert.AreEqual(0, run.ExitCode, run.ToString());
+            Assert.IsTrue(E2E.ReadResult(outDir).Released);
+            return File.Exists(Receipt(outDir));
+        }
+
+        Assert.IsTrue(await Kept());
+        CollectionAssert.AreEqual(receipt, File.ReadAllBytes(Receipt(outDir)));
+
+        var line = File.ReadAllText(Receipt(outDir)).TrimEnd();
+        var words = line.Split(' ');
+        foreach (var altered in new[] { line[..^64] + new string('0', 64), line + "\n" + line[..^64] + new string('0', 64), "other " + string.Join(' ', words[1..]), "" })
+        {
+            File.WriteAllText(Receipt(outDir), altered);
+            Assert.IsFalse(await Kept(), altered);
+        }
+
+        Assert.IsFalse(await Kept(), "Where there is none, none is written.");
     }
 
     [TestMethod]
@@ -475,6 +506,7 @@ public sealed class CheckTests
         var (sample, outDir, _, _) = await EvidenceCopyAsync("stale-decision");
         var result = Path.Combine(E2E.ProfileDirectory(outDir), "result.json");
         Assert.IsTrue(File.Exists(result));
+        Assert.IsTrue(File.Exists(Receipt(outDir)));
 
         var run = await sample.Fixture.RunAsync("check", outDir, "--required", Path.Combine(outDir, "missing.required.json"));
 
@@ -482,6 +514,7 @@ public sealed class CheckTests
         StringAssert.Contains(run.Out, Codes.CatalogInvalid);
         StringAssert.Contains(run.Out, "missing.required.json");
         Assert.IsFalse(File.Exists(result));
+        Assert.IsFalse(File.Exists(Receipt(outDir)));
     }
 
     [TestMethod]

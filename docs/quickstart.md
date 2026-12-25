@@ -187,7 +187,9 @@ dotnet selvage check --project MyProject.csproj --proofs proofs --out obj/selvag
   of their contracts changes. The message says whether the new contract is weaker (with an input that shows it), at least as strong
   or equivalent (proven by Lean), or that this is not decided; it blocks in every case. Approving again prints what changed.
 - `accept` performs two separate fresh runs over all rules, never with a kept proof, has every proof checked by a second kernel as well ([ADR-11](adr/ADR-11-second-kernel.md)), and writes `acceptance.json`. Its exit code is `0` for a release and `4` for everything else, also for a refuted or open rule; the code of each run is in `acceptance.json`.
-- `check` repeats only the decision over the evidence in `--out` and compares the shipped bytes (`SEL4002`). It builds nothing. If the
+- `check` repeats only the decision over the evidence in `--out` and compares the shipped bytes (`SEL4002`). It builds nothing. It replaces the result files in `--out` (`result.json`, `report.md`, `report.sarif`).
+  On the directory of the build, `obj/selvage`, it also decides whether the DLL can still be delivered without a new build: if it confirms the release, `dotnet publish` and
+  `dotnet pack` with `--no-build` work as before; if not, they are refused (`SEL4024`) until the next Release build proves the rules. If the
   build got properties on the command line, add `--compilation obj/selvage/<Project>.compilation.txt`:
   the file with the compiler inputs that this build left behind. A signed project needs its key file (`AssemblyOriginatorKeyFile`) there as well, although nothing is signed:
   the key decides which internal members of other assemblies a clause can name. Without it `check` ends with `SEL4019`.

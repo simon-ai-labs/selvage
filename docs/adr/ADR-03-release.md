@@ -46,6 +46,11 @@ evidence, for example before delivery with `--delivered`.
   DLL (SEL4023). An exit code alone, or the success of an earlier build, does not count.
 - Publishing and packing a Release output demand an entry with the digest of the DLL they take, whichever run
   wrote it (SEL4024); this holds with `--no-build` too. Every Release build deletes the receipt before it compiles.
+- `selvage check` proves nothing, so it never writes a receipt. It replaces `result.json`, `report.md` and `report.sarif`. If it confirms
+  the release, it leaves the receipt as it is, provided that the receipt says exactly what follows from the evidence just confirmed: one run,
+  the profile, and name and digest of each DLL. Any other end takes the receipt away: a refusal, a decision that cannot be made, a cancellation or an exception,
+  and a receipt that says something else. After a refusal it goes before the new result is written. Only a check that is killed before it has decided leaves it;
+  it then still says what the last run proved. A receipt that is gone comes back only with a new run.
 - The library in the directory of the proofs says what a rule means, and the digest of the proof tree in the evidence is compared only with
   that same directory. `verify`, both runs of `accept`, `check` and `approve` therefore demand the library that came with the tool, file by file
   (SEL4029). They do not renew it: a decision about a release does not change the project it judges. The build with `Selvage.Build` or `Selvage.Sdk` does, before it calls the

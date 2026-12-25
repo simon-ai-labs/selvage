@@ -158,7 +158,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   receipt per project and profile, so after builds for several runtime identifiers only the last one can be
   delivered without a build. `selvage check --delivered` with the published file refuses a ReadyToRun DLL (SEL4025).
 - **The receipt of the build is not signed.** `verified.txt` protects against a run that checked nothing
-  and against old results, not against someone who writes the file.
+  and against old results, not against someone who writes the file. `selvage check` keeps it only if it says exactly what follows from the evidence it confirms, but publishing and packing do not run a check.
 - **The recorded SDK is that of the compiler inputs.** In a build it is the SDK that compiled the DLL. For a
   DLL handed over with `--assembly` or `--delivered` it is the SDK its project was read with. The DLL itself
   does not say which SDK built it; its portable PDB does, and where that is present a difference in the compiler, its options or the

@@ -72,7 +72,7 @@ public static class VerifyPipeline
     public static string ToolVersion { get; } =
         typeof(VerifyPipeline).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
 
-    /// <summary>Written by a run after which every rule is proven, with the evidence of this run: run, profile, and per assembly name and digest. The build target demands it.</summary>
+    /// <summary>Written by a run after which every rule is proven, with the evidence of this run: run, profile, and per assembly name and digest. The build target demands it, and so does a delivery.</summary>
     public const string ReceiptFile = "verified.txt";
 
     public static string ProfileDirectory(VerifyOptions o) => Path.Combine(o.OutDir, o.Profile);
@@ -1202,7 +1202,8 @@ public static class VerifyPipeline
 
     /// <summary>
     /// The release decision. Reads the evidence again, computes the digests of the delivery itself
-    /// and passes everything to the pure <see cref="ReleaseEvaluator"/>.
+    /// and passes everything to the pure <see cref="ReleaseEvaluator"/>. It proves nothing and never makes a receipt: it keeps the one of the
+    /// run whose evidence it confirms, and every other end takes it away.
     /// </summary>
     public static async Task<int> DecideAsync(VerifyOptions o, CancellationToken ct = default)
     {
@@ -1211,29 +1212,53 @@ public static class VerifyPipeline
             return ExitCodes.TechnicalError;
         }
 
-        DeleteDecision(o);
-        var (inputs, errors) = await LoadAsync(o, mayBuild: false, needsProofs: true, ct).ConfigureAwait(false);
-        if (inputs is null)
+        DeleteOutput(o, Reported);
+        var decided = false;
+        try
         {
-            WriteLoadErrors(o, errors);
-
-            return ExitCodes.TechnicalError;
-        }
-
-        return await DecideAsync(o, inputs, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>A run that ends early must not leave the decision of an earlier run behind.</summary>
-    private static void DeleteDecision(VerifyOptions o)
-    {
-        if (Directory.Exists(ProfileDirectory(o)))
-        {
-            foreach (var name in new[] { "result.json", "report.md", "report.sarif", ReceiptFile })
+            var (inputs, errors) = await LoadAsync(o, mayBuild: false, needsProofs: true, ct).ConfigureAwait(false);
+            if (inputs is null)
             {
-                File.Delete(Path.Combine(ProfileDirectory(o), name));
+                WriteLoadErrors(o, errors);
+
+                return ExitCodes.TechnicalError;
+            }
+
+            var exit = await DecideAsync(o, inputs, ct).ConfigureAwait(false);
+            decided = true;
+            return exit;
+        }
+        finally
+        {
+            if (!decided)
+            {
+                DeleteOutput(o, ReceiptFile);
             }
         }
     }
+
+    /// <summary>The files in which a decision is reported. The receipt is not one of them: it permits a delivery.</summary>
+    private static readonly string[] Reported = ["result.json", "report.md", "report.sarif"];
+
+    /// <summary>A run that ends early must not leave the decision of an earlier run behind.</summary>
+    private static void DeleteDecision(VerifyOptions o) => DeleteOutput(o, [.. Reported, ReceiptFile]);
+
+    private static void DeleteOutput(VerifyOptions o, params string[] names)
+    {
+        if (Directory.Exists(ProfileDirectory(o)))
+        {
+            foreach (var name in names)
+            {
+                File.Delete(Path.Join(ProfileDirectory(o), name));
+            }
+        }
+    }
+
+    /// <summary>What the receipt of this run says after this decision. Null if the release is refused or a proof carries the identifier of another run.</summary>
+    public static List<string>? Receipt(ResultDocument result, string? run)
+        => result.Released && result.Results.All(r => r.Run == run)
+            ? [.. result.Results.Select(r => $"{run} {result.Profile} {r.Subject!.AssemblyName} {r.Subject.AssemblySha256}").Distinct(StringComparer.Ordinal)]
+            : null;
 
     /// <summary>Everything a run writes for one rule.</summary>
     private static readonly string[] JobFiles = ["evidence.json", "subject.json", "hull.lean", "hull.olean", "kernel.export", "kernel.json", "part.lean", "lean.raw.json", LeanRunner.ErrorFile, "probe-input.txt"];
@@ -1324,7 +1349,7 @@ public static class VerifyPipeline
     private static int Token(SubjectIdentity subject)
         => int.Parse(subject.MethodToken.AsSpan(2), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <param name="ownRun">True if the evidence was just produced by this run; only then a receipt is written.</param>
+    /// <param name="ownRun">True if the evidence was just produced by this run; only then a receipt is written. Otherwise one is at most kept.</param>
     /// <param name="searches">What this run says about its searches: that they ran an image whose architecture was adapted.</param>
     private static async Task<int> DecideAsync(VerifyOptions o, Inputs inputs, CancellationToken ct, bool ownRun = false, IEnumerable<string>? searches = null)
     {
@@ -1353,13 +1378,22 @@ public static class VerifyPipeline
         }
 
         Directory.CreateDirectory(directory);
+
+        // Only the receipt of the run whose evidence was just confirmed stays, and only if it says what that run proved. Any other one goes
+        // before the decision is written, so that no refused release lies next to a receipt, wherever the tool is stopped.
+        var receiptFile = Path.Join(directory, ReceiptFile);
+        var receipt = Receipt(result, ownRun ? o.RunId : result.Results.FirstOrDefault()?.Run);
+        if (receipt is null || !File.Exists(receiptFile) || !(await File.ReadAllLinesAsync(receiptFile, ct).ConfigureAwait(false)).SequenceEqual(receipt, StringComparer.Ordinal))
+        {
+            File.Delete(receiptFile);
+        }
+
         await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, ToolVersion), ct).ConfigureAwait(false);
-        if (ownRun && result.Released && result.Results.All(r => r.Run == o.RunId))
+        if (ownRun && receipt is not null)
         {
-            var proven = result.Results.Select(r => $"{o.RunId} {o.Profile} {r.Subject!.AssemblyName} {r.Subject.AssemblySha256}").Distinct(StringComparer.Ordinal);
-            await File.WriteAllLinesAsync(Path.Combine(directory, ReceiptFile), proven, ct).ConfigureAwait(false);
+            await File.WriteAllLinesAsync(receiptFile, receipt, ct).ConfigureAwait(false);
         }
 
         if (o.Format == Formats.MsBuild)
