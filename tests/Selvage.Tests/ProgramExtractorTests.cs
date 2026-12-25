@@ -1598,7 +1598,8 @@ public sealed class ProgramExtractorTests
     {
         var image = TestAssemblies.Compile("Kept", $"using System.Collections.Generic; using System.Collections.Immutable; {types} public static class T {{ static int S(List<H> t) => 0; static int R() => S(null); public static int M(int a) => a == 7 ? R() : 0; }}",
             references: File.ReadAllBytes(typeof(System.Collections.Immutable.ImmutableArray).Assembly.Location));
-        Assert.AreEqual(accepted, ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported is null);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
         var method = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!;
         if (accepted)
         {
@@ -1620,7 +1621,8 @@ public sealed class ProgramExtractorTests
     public void TypeThatPutsAnArgumentTogetherPassesOnlyOnce(string types, bool accepted)
     {
         var image = Compile($"{types} public static int M(int a) => a == 7 ? H.N() : 0;", Layouts);
-        Assert.AreEqual(accepted, ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported is null);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
         Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
     }
 
@@ -1631,6 +1633,59 @@ public sealed class ProgramExtractorTests
         var types = string.Concat(Enumerable.Range(1, 40).Select(i => $"struct S{i} {{ A<S{i - 1}> X; A<S{i - 1}> Y; }} "));
         var image = Compile($"struct A<X> {{ X[] V; }} struct S0 {{ }} {types} static int S(List<S40> p) => 0; public static int M(int a) => S(null);", Layouts);
         Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+    }
+
+    /// <summary>Each struct names the next one twice with other type arguments, so that there are more sizes than anybody can measure. None of them loads, and that is known without the sizes.</summary>
+    [TestMethod]
+    [DataRow("int", "Guid", DisplayName = "one argument more")]
+    [DataRow("(P0, int)", "(P0, Guid)", DisplayName = "an argument put together")]
+    public void StructWithEverNewArgumentsIsNotMeasured(string first, string second)
+    {
+        const int Parameters = 40;
+        var names = string.Join(", ", Enumerable.Range(0, Parameters).Select(p => "P" + p));
+        var rest = string.Join(", ", Enumerable.Range(1, Parameters - 1).Select(p => "P" + p));
+        var types = string.Concat(Enumerable.Range(0, Parameters).Select(i => $"struct S{i}<{names}> {{ E<S{i + 1}<{rest}, {first}>> A; E<S{i + 1}<{rest}, {second}>> B; }} "));
+        var arguments = string.Join(", ", Enumerable.Repeat("int", Parameters));
+        var image = Compile($"struct E<X> {{ }} {types} struct S{Parameters}<{names}> {{ }} static int S(List<S0<{arguments}>> p) => 0; public static int M(int a) => S(null);", Layouts);
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "a type that may not load");
+    }
+
+    /// <summary>An argument takes eight bytes on the stack, however small it is. The runtime compiles no method that passes 8198 of them.</summary>
+    [TestMethod]
+    [DataRow("struct E { }", 4000, true)]
+    [DataRow("struct E { }", 4001, false)]
+    [DataRow("struct E { byte V; }", 4001, false)]
+    [DataRow("struct E { }", 8198, false)]
+    public void SmallArgumentsCountWithTheirPlaceOnTheStack(string type, int count, bool accepted)
+    {
+        var parameters = string.Join(", ", Enumerable.Range(0, count).Select(i => "E p" + i));
+        var image = Compile($"{type} delegate int D({parameters}); static int S(D d) {{ E e = default; return d != null ? d({string.Join(", ", Enumerable.Repeat("e", count))}) : 5; }} public static int M(int a) => S(null);", Layouts);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
+        if (!accepted)
+        {
+            StringAssert.Contains(unsupported, "arguments of more than 32000 bytes");
+        }
+
+        var method = System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!;
+        if (count > 8000)
+        {
+            Assert.IsInstanceOfType<InvalidProgramException>(Assert.ThrowsExactly<System.Reflection.TargetInvocationException>(() => method.Invoke(null, [7])).InnerException);
+        }
+        else
+        {
+            Assert.AreEqual(5, method.Invoke(null, [7]));
+        }
+    }
+
+    /// <summary>A limit ADR-30 names: the runtime loads the struct.</summary>
+    [TestMethod]
+    public void StructBehindAnImmutableArrayInAStructOfTheAssemblyIsRefused()
+    {
+        var image = TestAssemblies.Compile("Kept", "using System.Collections.Generic; using System.Collections.Immutable; public struct H { Items<H> A; } public struct Items<X> { ImmutableArray<X> A; } public static class T { static int S(List<H> t) => 0; public static int M(int a) => S(null); }",
+            references: File.ReadAllBytes(typeof(System.Collections.Immutable.ImmutableArray).Assembly.Location));
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported, "H, a type that may not load");
         Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
     }
 
@@ -1645,10 +1700,16 @@ public sealed class ProgramExtractorTests
     [DataRow("ref struct Ref { int V; }", "Predicate<Ref>", false)]
     [DataRow("ref struct Ref { int V; } class G<X> where X : allows ref struct { }", "G<Ref>", false)]
     [DataRow("ref struct Ref : IEquatable<Ref> { public bool Equals(Ref o) => true; }", "Ref", false)]
+    [DataRow("class Page<X> { X V; } struct Order { decimal F0; decimal F1; decimal F2; decimal F3; decimal F4; decimal F5; decimal F6; decimal F7; decimal F8; decimal F9; decimal F10; decimal F11; }", "Page<Order>", true, DisplayName = "12 decimals")]
+    [DataRow("class Page<X> { X V; } struct Order { decimal F0; decimal F1; decimal F2; decimal F3; decimal F4; decimal F5; decimal F6; decimal F7; decimal F8; decimal F9; decimal F10; decimal F11; decimal F12; }", "Page<Order>", false, DisplayName = "13 decimals")]
+    [DataRow("class Page<X> { X V; } struct Order { decimal F0; decimal F1; decimal F2; decimal F3; decimal F4; decimal F5; decimal F6; decimal F7; decimal F8; decimal F9; decimal F10; decimal F11; decimal F12; }", "List<Order>", true, DisplayName = "13 decimals in a list")]
+    [DataRow("class Page<X> { X V; } struct Order { int F0; int F1; int F2; int F3; int F4; int F5; int F6; int F7; int F8; int F9; int F10; int F11; int F12; int F13; int F14; int F15; int F16; int F17; int F18; int F19; int F20; int F21; int F22; int F23; int F24; int F25; int F26; int F27; int F28; int F29; int F30; int F31; int F32; int F33; int F34; int F35; int F36; int F37; int F38; int F39; int F40; int F41; int F42; int F43; int F44; int F45; int F46; int F47; int F48; int F49; int F50; int F51; int F52; int F53; int F54; int F55; int F56; int F57; int F58; int F59; int F60; int F61; int F62; }", "Page<Order>", true, DisplayName = "63 numbers")]
+    [DataRow("class Page<X> { X V; } struct Order { int F0; int F1; int F2; int F3; int F4; int F5; int F6; int F7; int F8; int F9; int F10; int F11; int F12; int F13; int F14; int F15; int F16; int F17; int F18; int F19; int F20; int F21; int F22; int F23; int F24; int F25; int F26; int F27; int F28; int F29; int F30; int F31; int F32; int F33; int F34; int F35; int F36; int F37; int F38; int F39; int F40; int F41; int F42; int F43; int F44; int F45; int F46; int F47; int F48; int F49; int F50; int F51; int F52; int F53; int F54; int F55; int F56; int F57; int F58; int F59; int F60; int F61; int F62; int F63; }", "Page<Order>", false, DisplayName = "64 numbers")]
     public void SomeTypesThatLoadAreRefused(string types, string parameter, bool accepted)
     {
         var image = Compile($"{types} static int S({parameter} p) => 0; public static int M(int a) => a == 7 ? S(default) : 0;", Layouts);
-        Assert.AreEqual(accepted, ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported is null);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        Assert.AreEqual(accepted, unsupported is null, unsupported);
         Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
     }
 

@@ -57,11 +57,11 @@ handlers name. A method that needs a type with a known obstacle is `SEL1101`, wi
 - **Generic types of the assembly** pass, unless their definition names one of them with a type argument put together from type parameters (`A<A<T>>`, `A<List<T>>`): such a type can need ever new instances and does not load.
   One type may do so if that ends: in its base class, an interface or a constraint, with an argument that becomes at most about twice as large, and with no way from there back to it (`class Table<K, V> : Items<KeyValuePair<K, V>>`).
   A second one next to it is refused, also where the runtime would load both. So is a type that names itself in a generic interface or base class of the assembly (`struct Id<T> : IValue<Id<T>>`); with an interface of .NET, such as `IEquatable<Id<T>>`, it passes.
-  A type argument may take 1024 bytes. Arrays with up to 32 dimensions pass outside of constraints.
+  A type argument may take 1024 bytes, estimated from above: each field counts eight bytes more than it takes, and one with a struct 64 more. Arrays with up to 32 dimensions pass outside of constraints.
 - **Types of libraries outside .NET** pass. Only their names are known here; that they load is what is left of assumption A28.
 
 The causes found with it count everywhere: a struct that stands in its own fields as a type argument (`struct S { A<S?> a; }`), also by way of another one; an interface with a variant type parameter in the constraint of
-a static method; an explicit layout in a generic type or one nested in it; more than 32 000 bytes of arguments, and more than 100 parameters. A struct may name itself only where the runtime was seen to load it: directly as the
+a static method; an explicit layout in a generic type or one nested in it; more than 32 000 bytes of arguments, where each counts at least eight, and more than 100 parameters. A struct may name itself only where the runtime was seen to load it: directly as the
 argument of `ImmutableArray`, `ArraySegment`, `Memory` or `ReadOnlyMemory`, or of a generic struct whose own values, beside addresses, do not depend on the type argument. An explicit layout passes if no reference is in it, and an inline array if
 it is small.
 
@@ -78,6 +78,8 @@ Measured on the Release DLLs of Selvage and of all samples: 2799 of 6343 methods
 - In method bodies some types are refused though the runtime loads them (`SEL1101`). An explicit layout with a struct of .NET in it passes only for `DateTime`, `DateTimeOffset`, `DateOnly`, `TimeOnly`, `TimeSpan`, `Guid`, `decimal`,
   `Half`, `Int128` and `UInt128`, not for others such as `FILETIME`, `Vector4`, `Index` or `Range`. A ref struct of the assembly as a type argument passes only for `Func` and `Action`, not for `Predicate`, `Comparison`,
   `IEnumerable`, `IEquatable` (`ref struct R : IEquatable<R>`) or a generic type of the assembly, also where that says `allows ref struct`.
+  A struct with 13 fields of `decimal` or `DateTime`, or with 64 of `int`, is too large by the estimate to be a type argument of a generic type of the assembly (`Page<Order>`); for one of .NET (`List<Order>`) it passes.
+  A struct that stands in its own fields behind an `ImmutableArray` in a generic struct of the assembly (`struct Items<T> { ImmutableArray<T> a; }`) is refused, too.
 - Every static field, also those with the delegates of lambdas, in an assembly with an `UnsafeAccessor` for a static field or a static method, whichever it names. Accessors for members of an object do no harm.
 - Like everywhere, an exception for want of memory is not considered (A25). That the types of an initializer load follows from the list. For the type with the field and the types in method bodies only the known causes are
   looked for (A28). Flags and tables of metadata that contradict each other, a private type named from outside, and a class that lacks a method its interface asks for are not: no compiler writes them, and the runtime

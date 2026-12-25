@@ -57,7 +57,7 @@ public static partial class ProgramExtractor
         private static Mention Plain(bool isValue, string? obstacle = null, params ImmutableArray<Mention> parts) => new(isValue, default, obstacle, parts);
 
         // A number is as small as a reference, and it needs no other type.
-        public Mention GetPrimitiveType(PrimitiveTypeCode typeCode) => Plain(typeCode == PrimitiveTypeCode.TypedReference) with { IsBits = typeCode is not (PrimitiveTypeCode.String or PrimitiveTypeCode.Object or PrimitiveTypeCode.TypedReference) };
+        public Mention GetPrimitiveType(PrimitiveTypeCode typeCode) => Plain(typeCode == PrimitiveTypeCode.TypedReference) with { IsBits = typeCode is not (PrimitiveTypeCode.String or PrimitiveTypeCode.Object or PrimitiveTypeCode.TypedReference), Foreign = new(typeCode == PrimitiveTypeCode.TypedReference ? 16 : 0) };
         public Mention GetTypeFromDefinition(MetadataReader reader, TypeDefinitionHandle handle, byte rawTypeKind) => new(rawTypeKind == (byte)SignatureTypeKind.ValueType, handle, null, []);
         public Mention GetTypeFromReference(MetadataReader reader, TypeReferenceHandle handle, byte rawTypeKind)
         {
@@ -364,9 +364,9 @@ public static partial class ProgramExtractor
                 }
             }
 
-            // The compiler of the runtime takes about 64 KB of arguments.
+            // The compiler of the runtime takes about 64 KB of arguments. Each of them begins at a multiple of eight, also one of a single byte.
             if (code.Instructions.Where(i => i.Op is ProgramOp.Call or ProgramOp.Callvirt or ProgramOp.Newobj).Select(i => Called(MetadataTokens.EntityHandle((int)i.Operand))).Prepend((signature, []))
-                .Any(s => s.Signature.ParameterTypes.Sum(p => (long)Bytes(p, s.Arguments)) > MostBytes))
+                .Any(s => s.Signature.ParameterTypes.Sum(p => (Bytes(p, s.Arguments) + 7L) / 8 * 8) > MostBytes))
             {
                 throw new Refused($"{name} has or passes arguments of more than {MostBytes.ToString(CultureInfo.InvariantCulture)} bytes together; that is outside the profile.");
             }
@@ -630,6 +630,13 @@ public static partial class ProgramExtractor
             foreach (var field in fields)
             {
                 var held = field.DecodeSignature(Mentions, null);
+                // Loads refuses a type with such a field. Through several types it would be measured with ever new sizes.
+                if (held.IsValue && held.Grows)
+                {
+                    count = MostBytes + 1;
+                    break;
+                }
+
                 // Before a struct there can be up to 64 bytes without use, and as many behind it.
                 count += Math.Max(field.GetOffset(), 0) + (held.IsValue && !held.IsAddress ? 64L : 8L) + Bytes(held, arguments);
                 if (count > MostBytes)
