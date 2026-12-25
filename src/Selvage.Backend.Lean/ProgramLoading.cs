@@ -326,7 +326,9 @@ public static partial class ProgramExtractor
 
         /// <summary>
         /// Whether the types need only so many instances of generic types as the runtime can load. If each type names the next one twice, as in
-        /// <c>struct A&lt;X, Y&gt; { static B&lt;Y, int&gt; a; static B&lt;Y, string&gt; b; }</c>, their number doubles with every type, although no type argument grows.
+        /// <c>struct A&lt;X, Y, Z&gt; { static B&lt;Y, Z, int&gt; a; static B&lt;Y, Z, string&gt; b; }</c>, their number doubles with every type as long as there are type parameters left, although no type
+        /// argument grows. The definitions themselves count as well, with their own type parameters as arguments: a type that names itself with these in another order has few instances if all
+        /// arguments are <c>int</c>, but the runtime goes through every order.
         /// </summary>
         /// <param name="named">What the definition of each type names.</param>
         private static bool HasFewInstances(List<Mention> needed, Dictionary<TypeDefinitionHandle, List<Mention>> named)
@@ -337,7 +339,7 @@ public static partial class ProgramExtractor
                 return true;
             }
 
-            var open = new Stack<Mention>(needed);
+            var open = new Stack<Mention>(needed.Concat(named.Keys.Select(k => new Mention(false, k, null, []))));
             var seen = new HashSet<string>();
             while (open.TryPop(out var at))
             {

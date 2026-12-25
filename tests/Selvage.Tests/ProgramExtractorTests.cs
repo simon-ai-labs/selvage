@@ -1631,11 +1631,11 @@ public sealed class ProgramExtractorTests
     /// come to an end; so only the accepted ones run here.
     /// </summary>
     [TestMethod]
-    [DataRow("struct", 7, true)]
-    [DataRow("struct", 8, false)]
+    [DataRow("struct", 6, true)]
+    [DataRow("struct", 7, false)]
     [DataRow("struct", 12, false)]
-    [DataRow("interface", 7, true)]
-    [DataRow("interface", 8, false)]
+    [DataRow("interface", 6, true)]
+    [DataRow("interface", 7, false)]
     [DataRow("interface", 12, false)]
     public void TypeThatNeedsTooManyInstancesIsRefused(string kind, int levels, bool accepted)
     {
@@ -1657,6 +1657,41 @@ public sealed class ProgramExtractorTests
         {
             StringAssert.Contains(unsupported, "too many instances of generic types");
         }
+    }
+
+    /// <summary>
+    /// A struct that names itself with its type parameters in another order: with <c>int</c> for each there is one instance, but the runtime goes through all orders of the definition (120, 720, 40320).
+    /// With eight parameters it ends the process, so only the accepted one runs here.
+    /// </summary>
+    [TestMethod]
+    [DataRow(5, true)]
+    [DataRow(6, false)]
+    [DataRow(8, false)]
+    public void OrdersOfTheTypeParametersOfADefinitionCount(int parameters, bool accepted)
+    {
+        var names = Enumerable.Range(0, parameters).Select(p => "P" + p).ToList();
+        var swapped = string.Join(", ", names.Skip(2).Prepend(names[0]).Prepend(names[1]));
+        var turned = string.Join(", ", names.Skip(1).Append(names[0]));
+        var image = Compile($"struct S<{string.Join(", ", names)}> {{ static S<{swapped}>? A; static S<{turned}>? B; }} static int F(S<{string.Join(", ", names.Select(_ => "int"))}>[] p) => p == null ? 5 : 1; public static int M(int a) => F(null);", Layouts);
+        var unsupported = ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported;
+        if (accepted)
+        {
+            Assert.IsNull(unsupported);
+            Assert.AreEqual(5, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+        }
+        else
+        {
+            StringAssert.Contains(unsupported, "too many instances of generic types");
+        }
+    }
+
+    /// <summary>A field for which the runtime needs only one instance more; the limit ADR-30 names.</summary>
+    [TestMethod]
+    public void FieldWithAnArgumentPutTogetherIsRefusedThoughItLoads()
+    {
+        var image = Compile("struct Option<X> { X V; } class Cache<K, V> { Option<(K, V)> Last; } static int S(Cache<int, string> p) => p == null ? 5 : 1; public static int M(int a) => S(new Cache<int, string>()); public static int N(int a) => S(null);", Layouts);
+        StringAssert.Contains(ProgramExtractor.Extract(image, Token(image, "T", "N"), []).Unsupported, "a type that may not load");
+        Assert.AreEqual(1, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
     }
 
     /// <summary>The same instance again does not count, however many ways lead to it: here 2 to the power of 14.</summary>
