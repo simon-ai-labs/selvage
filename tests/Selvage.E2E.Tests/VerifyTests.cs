@@ -551,15 +551,15 @@ public sealed class VerifyTests
     public async Task LanguageVersionSelvageCannotReadStopsTheRun()
     {
         var fixture = Fixture.Create("Ledger", Sources.Ledger());
-        // The compiler ran with a known version; afterwards the project reports one from the future.
-        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>",
-            "<Target Name=\"Future\" AfterTargets=\"CoreBuild\"><PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup></Target></Project>"));
-        var outDir = fixture.NewOut();
+        Assert.AreEqual(0, (await fixture.RunAsync("verify", fixture.NewOut())).ExitCode);
+        // The DLL is there; now the project asks for a version from the future. It is read without being built.
+        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("</Project>", "<PropertyGroup><LangVersion>99.0</LangVersion></PropertyGroup></Project>"));
 
-        var run = await fixture.RunAsync("verify", outDir);
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Ledger=" + fixture.AssemblyPath);
 
         Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
-        StringAssert.Contains(run.All, "The project uses C# 99.0, which this version of Selvage cannot read; it supports up to C# 15.0.");
+        StringAssert.Contains(run.All, $"{Codes.CatalogInvalid}: The compiler inputs of '{fixture.ProjectPath}' cannot be read as the compiler reads them: error CS1617");
+        StringAssert.Contains(run.All, "This version of Selvage reads up to C# 15.0.");
     }
 
     [TestMethod]

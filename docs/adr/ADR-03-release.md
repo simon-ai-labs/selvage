@@ -44,18 +44,32 @@ evidence, for example before delivery with `--delivered`.
   only evidence that carries the identifiers of its own two runs.
 - The original report of the Lean run is stored with its hash and decoded again during the comparison.
   Normalized fields that the original report does not carry do not count (SEL4017).
-- The build hands its compiler inputs (sources, symbols, references, checked arithmetic) to the
-  verification. The contract is bound against exactly these; the project is not built a second time.
-  The output of source generators belongs to them: the compiler of this build writes it to
+- The build hands its compiler inputs to the verification. The contract is bound against exactly these; the
+  project is not built a second time. What is handed over is the command line of the compiler as the Csc task
+  returns it (`ProvideCommandLineArgs`, `@(CscCommandLineArgs)`), taken right after `CoreCompile`. The parser of the
+  compiler itself, [`CSharpCommandLineParser`](https://github.com/dotnet/dotnet/blob/d203efbcc95e6e682202de9bfe890a1bfd20a3f9/src/roslyn/src/Compilers/CSharp/Portable/CommandLine/CSharpCommandLineParser.cs),
+  reads it, with all response files. So symbols, language version, checked arithmetic, references with their aliases,
+  added modules, the code page of the sources and the signing key, on which access to internal members of
+  another assembly depends, mean what they meant for the DLL. One function reads the lines of a build and those the tool asks MSBuild for.
+  Selvage does not interpret properties of the project itself: each of them can reach the compiler in more ways than one.
+  Three things are set on purpose: the nullable context is always on, no warning is an error,
+  and references are not searched in the directories of the variable `LIB` (one found only there is missing, SEL4019).
+- The output of source generators belongs to the compiler inputs: the compiler of this build writes it to
   `obj/.../selvage-generated`; no generator is run a second time. As a cross-check, every method of the DLL
   that the recorded sources do not contain is an error (SEL4019).
-  The value of `DefineConstants` is handed over whole, and one function takes it apart as the
-  [Csc task](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/Core/MSBuildTask/Csc.cs#L474-L516)
-  does: at comma, semicolon and space, without trimming, and without what is no identifier. The same function
-  reads the value MSBuild returns when the tool builds the project itself. `CheckForOverflowUnderflow` counts as set for
-  every word that MSBuild takes for true, not only for `true`. Both properties can hold an item list, `@(...)`, that MSBuild
-  resolves only where a target uses the property. The target `_SelvageCompilerOptions` therefore resolves them directly after the
-  compiler run, and both readers take its two values.
+- What cannot be read as the compiler read it is an error, never a guess (SEL4019): an argument the parser of
+  this version rejects; not exactly one command line, because a target of the project put that of another call into the same
+  item (the task names one output, keeps an order, and passes exactly the response files of `CompilerResponseFile`); an output
+  other than that of the project; generated files sent elsewhere by `/generatedfilesout`; and a file or directory whose
+  name contains a percent sign with two hexadecimal digits, because MSBuild decodes it in what a task returns.
+- An incremental build has no command line to return if the compiler does not run. The Release build therefore
+  always runs it, as it does for the generated files. A project the tool only reads (`check`, `verify --assembly`) is
+  asked with `SkipCompilerExecution`: the task returns its command line and writes nothing.
+- The command line is not tied to the bytes of the DLL. A target of the project that writes the DLL again after `CoreCompile`, with
+  another call of the compiler or with a tool that rewrites IL, is seen only by the comparison with the PDB (SEL4027), and
+  what it cannot see is a limit ([soundness](../soundness.md)).
+- To read a signed project, its key file must be there, also where nothing is built (`check`). A missing one is an error
+  (SEL4019) and not read as "no key", because then a clause could name another member than the compiler saw.
 - Observations on the DLL can refute, never prove. At least one admissible input must be
   confirmed on the DLL (SEL1003).
 - Precedence of the exit codes: 4 before 2 before 3 before 0.

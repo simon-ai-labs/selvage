@@ -22,7 +22,7 @@ such a method is called, and a rule about a caller was proven where the search d
 defined it, so that a clause below `#if` was missing in the rule. `1.1.0` was run with the package from nuget.org; for `1.0.1` and `1.0.0` only the contract was looked at, and it has the same gap. Second,
 `CheckForOverflowUnderflow` with `on`, `yes`, `!false`, `!off` or `!no`: the compiler checks, and Selvage read the arithmetic of the contract as wrapping. This was reproduced with the unchanged code of `main` only. A build with a PDB
 stopped at the first pattern (`SEL4027`); `selvage verify --project` did not. **In no published version yet:** both values are taken as MSBuild takes them, item lists included
-([ADR-03](adr/ADR-03-release.md)). A symbol that reaches the compiler in another way is still not seen ([soundness](soundness.md)). The proof library, the axioms and the lock are unchanged. Such a rule can need a new
+([ADR-03](adr/ADR-03-release.md)). For options that reach the compiler in another way see issue 237 below. The proof library, the axioms and the lock are unchanged. Such a rule can need a new
 approval (`SEL4004`). Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, and the unit tests (1545 of 1545 in `Selvage.Tests`, 676 of 676 in
 `Selvage.Frontend.Tests`). The end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
@@ -70,6 +70,14 @@ the samples and the coverage were left to the CI.
 project was found then. Alone such a project ended in a false `SEL4019`; in a run over several projects, of which another one has rules, the run was released. `1.1.0` was run with the package from nuget.org; the same line is in the source of `1.0.1` and `1.0.0`. **In no published version yet:** the rules
 are found, and a run over several projects names every project without a rule in a line of its own, which decides nothing ([ADR-03](adr/ADR-03-release.md)). The proof library, the axioms and the lock are unchanged. Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the
 command-line tool and what it needs, the unit tests (1561 of 1561 in `Selvage.Tests`, 981 of 981 in `Selvage.Frontend.Tests`), and the end-to-end tests with such projects. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
+
+**All published versions can prove a false rule if an option reaches the compiler that Selvage did not read ([issue 237](https://github.com/simon-ai-labs/selvage/issues/237), 2026-12-25).** Look for these in a project: a response file (`CompilerResponseFile`) with
+`/define`, `/reference` or `/generatedfilesout`; a signed project that uses internal members of another signed library; `AddModules`; a reference with the metadata `ReferenceAssembly`; two source files whose names differ only in case, of which the compiler leaves
+out the second one. A clause could then mean something else than in the DLL. The packages `1.0.0`, `1.0.1` and `1.1.0` from nuget.org were run with these projects. `1.1.0` and `1.0.1` also misread `/checked+` in a response file, and `1.1.0` misread a `CodePage` with texts in a clause
+(the other two have no rules about texts). A build with a PDB stops at some of them (`SEL4027`), at the signed project it does not. **In no published version yet:** the contract is read with the exact command line the compiler got ([ADR-03](adr/ADR-03-release.md)). If the build has none,
+or two, it stops (`SEL4019`), and `selvage check` of a signed project needs the key file. A target of the project that replaces the DLL after the compiler is still not noticed without a PDB, nor by `selvage verify --project` ([soundness](soundness.md)). The proof library, the axioms and the lock are unchanged.
+A rule that was read wrongly can need a new approval (`SEL4004`). Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: the Release build of the command-line tool and what it needs, the unit tests (1557 of 1557 in `Selvage.Tests`, 981 of 981 in `Selvage.Frontend.Tests`), and the
+end-to-end tests `CompilerOptionTests`. The other end-to-end tests, the acceptance of the samples and the coverage were left to the CI.
 
 **A type the runtime cannot load ([issue 130](https://github.com/simon-ai-labs/selvage/issues/130)), open, also in `1.1.0`:** if a method uses such a type on a path the search does not reach, its rule can
 be proven although a call throws a `TypeLoadException` (assumption A28).

@@ -26,7 +26,7 @@ public sealed class BuildTests
         """;
 
     /// <summary>A project on the layout of the SDK package, with the command-line tool of this test run.</summary>
-    private static Fixture Create(string source)
+    internal static Fixture Create(string source)
     {
         var sdk = E2E.NewDirectory("sdk");
         E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "Selvage.Sdk", "Sdk"), Path.Combine(sdk, "Sdk"), _ => true);
@@ -58,7 +58,7 @@ public sealed class BuildTests
         return fixture;
     }
 
-    private static Task<ProcessResult> BuildAsync(Fixture fixture, params string[] extra) => DotnetAsync("build", fixture, extra);
+    internal static Task<ProcessResult> BuildAsync(Fixture fixture, params string[] extra) => DotnetAsync("build", fixture, extra);
 
     /// <summary>
     /// Without node reuse: a build of several frameworks starts a worker process of MSBuild that otherwise outlives
@@ -68,7 +68,7 @@ public sealed class BuildTests
         => Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", [command, fixture.ProjectPath, "-nologo", "-v:m", .. extra], fixture.Directory, TimeSpan.FromMinutes(10),
             new Dictionary<string, string?> { ["MSBUILDDISABLENODEREUSE"] = "1" }));
 
-    private static string OutDir(Fixture fixture) => Path.Combine(fixture.Directory, "obj", "selvage");
+    internal static string OutDir(Fixture fixture) => Path.Combine(fixture.Directory, "obj", "selvage");
 
     [TestMethod]
     public async Task ContractOfTheActiveBuildIsProvenAboutTheDllOfThisBuild()
@@ -103,7 +103,7 @@ public sealed class BuildTests
     }
 
     /// <summary>Adds properties at the end of the project file, so that they see what the SDK has set.</summary>
-    private static void AddProperties(Fixture fixture, string properties, string items = "")
+    internal static void AddProperties(Fixture fixture, string properties, string items = "")
         => File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath)
             .Replace("</Project>", $"<PropertyGroup>{properties}</PropertyGroup><ItemGroup>{items}</ItemGroup></Project>", StringComparison.Ordinal));
 
@@ -121,6 +121,10 @@ public sealed class BuildTests
     [DataRow("@(Symbol)", "X_A X_B", true)]
     [DataRow("@(Symbol->'%(Identity)_1');@(Nothing)", "X_A_1 X_B_1", true)]
     [DataRow("X_A;@(Text)", "X_A", true)]
+    [DataRow(";X_A;, X_B ", "X_A X_B")]
+    [DataRow("1X_A;X_B", "X_B")]
+    [DataRow("\"X_A\";X_B", "X_B")]
+    [DataRow("", "")]
     public async Task SymbolsAreReadAsTheCompilerGotThem(string value, string expected, bool untouched = false)
     {
         var fixture = Create("public static class Empty { }\n");
@@ -310,7 +314,7 @@ public sealed class BuildTests
         return fixture;
     }
 
-    private static void SetGenerator(Fixture fixture, string returns)
+    internal static void SetGenerator(Fixture fixture, string returns)
     {
         var project = File.ReadAllText(fixture.ProjectPath);
         var start = project.IndexOf("<ItemGroup Label=\"generator\">", StringComparison.Ordinal);

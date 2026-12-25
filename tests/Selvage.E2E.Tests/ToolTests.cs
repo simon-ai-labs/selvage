@@ -102,9 +102,8 @@ public sealed class ToolTests
     }
 
     [TestMethod]
-    public async Task ProjectThatBuildsButNeedsCompilerSwitchesTheBinderDoesNotApplyIsReported()
+    public async Task ProjectWhoseSourceNamesAReferenceByItsAliasIsRead()
     {
-        // An alias of a reference is not recorded with the compiler inputs.
         var fixture = Fixture.Create("Raw", """
             extern alias terminal;
             using Selvage;
@@ -134,11 +133,48 @@ public sealed class ToolTests
 
         var run = await Cli.RunAsync("catalog", "--project", fixture.ProjectPath);
 
-        Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
-        Assert.AreEqual("", run.Out);
-        StringAssert.Contains(run.Error, "CS0430");
-        StringAssert.Contains(run.Error, fixture.SourcePath + "(1,14)");
+        Assert.AreEqual(ExitCodes.Fulfilled, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, "System.Int64 Raw.Numbers::Twice(System.Int64)");
+    }
+
+    [TestMethod]
+    [DataRow("editorconfig", DisplayName = "switched off in .editorconfig, which is not read")]
+    [DataRow("project", DisplayName = "switched off in the project")]
+    public async Task ProjectThatBuildsButCannotBeReadIsReportedWithThePlace(string where)
+    {
+        // The use of an experimental class is an error unless it is switched off.
+        var fixture = Fixture.Create("Raw", """
+            using Selvage;
+
+            namespace Raw;
+
+            [System.Diagnostics.CodeAnalysis.Experimental("RAW001")]
+            public static class Limits { public const long Max = 1000L; }
+
+            public static class Numbers
+            {
+                [Verify]
+                public static long Twice(long x)
+                {
+                    Spec.Requires(x >= 0L && x <= Limits.Max);
+                    Spec.Ensures((long result) => result == x + x);
+                    return x + x;
+                }
+            }
+            """);
+        var project = where == "project";
+        await File.WriteAllTextAsync(Path.Combine(fixture.Directory, ".editorconfig"), project ? "" : "root = true\n[*.cs]\ndotnet_diagnostic.RAW001.severity = none\n");
+        if (project)
+        {
+            File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("<Nullable>", "<NoWarn>$(NoWarn);RAW001</NoWarn><Nullable>", StringComparison.Ordinal));
+        }
+
+        var run = await Cli.RunAsync("catalog", "--project", fixture.ProjectPath);
+
         Assert.IsTrue(File.Exists(fixture.AssemblyPath), "The build itself succeeded.");
+        Assert.AreEqual(project ? ExitCodes.Fulfilled : ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        Assert.AreEqual(project, run.Out.Contains("Raw.Numbers::Twice", StringComparison.Ordinal), run.ToString());
+        Assert.AreEqual(!project, run.Error.Contains(fixture.SourcePath + "(13,39): error RAW001", StringComparison.Ordinal), run.ToString());
     }
 
     [TestMethod]
