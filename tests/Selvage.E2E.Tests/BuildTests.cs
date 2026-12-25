@@ -26,7 +26,7 @@ public sealed class BuildTests
         """;
 
     /// <summary>A project on the layout of the SDK package, with the command-line tool of this test run.</summary>
-    internal static Fixture Create(string source, string framework = "")
+    internal static Fixture Create(string source, string framework = "", string name = "Delivery")
     {
         var sdk = E2E.NewDirectory("sdk");
         E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "Selvage.Sdk", "Sdk"), Path.Combine(sdk, "Sdk"), _ => true);
@@ -34,7 +34,7 @@ public sealed class BuildTests
         E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "skills"), Path.Combine(sdk, "skills"), _ => true);
         Directory.CreateDirectory(Path.Combine(sdk, "contracts"));
         File.Copy(E2E.ContractsDll, Path.Combine(sdk, "contracts", "Selvage.Contracts.dll"));
-        var fixture = Fixture.Create("Delivery", source);
+        var fixture = Fixture.Create(name, source);
         File.WriteAllText(fixture.ProjectPath, $"""
             <Project>
               <Import Project="{sdk}/Sdk/Sdk.props" />
@@ -239,14 +239,7 @@ public sealed class BuildTests
         var init = await Cli.RunAsync("init", "--proofs", proofs, "--name", "Delivery", "--lock", E2E.LockPath, "--library", earlier);
         Assert.AreEqual(0, init.ExitCode, init.ToString());
 
-        // The targets and the tool find the library of their own version next to themselves, as in the package.
-        var project = File.ReadAllText(fixture.ProjectPath);
-        var package = project.Split("<Import Project=\"")[1].Split("/Sdk/Sdk.props")[0];
-        E2E.CopyTree(AppContext.BaseDirectory, Path.Combine(package, "tools"), _ => true);
-        E2E.CopyTree(E2E.NewLibrary(), Path.Combine(package, "lean"), _ => true);
-        File.WriteAllText(fixture.ProjectPath, project
-            .Replace(Path.Combine(AppContext.BaseDirectory, "selvage.dll"), Path.Combine(package, "tools", "selvage.dll"), StringComparison.Ordinal)
-            .Replace($"<SelvageProofs>{E2E.ProofRoot}</SelvageProofs>", $"<SelvageProofs>{proofs}</SelvageProofs>", StringComparison.Ordinal));
+        var package = AsPackage(fixture, proofs);
 
         var build = await BuildAsync(fixture, "-c", "Release");
 
@@ -258,6 +251,61 @@ public sealed class BuildTests
         var again = await BuildAsync(fixture, "-c", "Release");
         Assert.AreEqual(0, again.ExitCode, again.StandardOutput);
         Assert.DoesNotContain("Building the Lean library", again.StandardOutput);
+    }
+
+    /// <summary>The targets and the tool find the library of their own version next to themselves, as in the package. Returns the directory of the package.</summary>
+    private static string AsPackage(Fixture fixture, string proofs)
+    {
+        var project = File.ReadAllText(fixture.ProjectPath);
+        var package = project.Split("<Import Project=\"")[1].Split("/Sdk/Sdk.props")[0];
+        E2E.CopyTree(AppContext.BaseDirectory, Path.Combine(package, "tools"), _ => true);
+        E2E.CopyTree(E2E.NewLibrary(), Path.Combine(package, "lean"), _ => true);
+        File.WriteAllText(fixture.ProjectPath, project
+            .Replace(Path.Combine(AppContext.BaseDirectory, "selvage.dll"), Path.Combine(package, "tools", "selvage.dll"), StringComparison.Ordinal)
+            .Replace($"<SelvageProofs>{E2E.ProofRoot}</SelvageProofs>", $"<SelvageProofs>{proofs}</SelvageProofs>", StringComparison.Ordinal));
+        return package;
+    }
+
+    /// <summary>The first Release build of a project creates its Lean package, whatever the project is called. A false rule stays refuted at its line.</summary>
+    [TestMethod]
+    [DataRow("my-app", true)]
+    [DataRow("my-app", false)]
+    [DataRow("1st app", true)]
+    [DataRow("Lean.Tools", true)]
+    public async Task ProjectIsVerifiedWhateverItIsCalled(string name, bool holds)
+    {
+        var fixture = Create($$"""
+            using Selvage;
+
+            public static class Hyphen
+            {
+                [Verify]
+                public static int Same(int x)
+                {
+                    Spec.Ensures((int r) => r == x);
+                    return {{(holds ? "x" : "0")}};
+                }
+            }
+            """, name: name);
+        var proofs = Path.Combine(fixture.Directory, "proofs");
+        AsPackage(fixture, proofs);
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+
+        var result = E2E.ReadResult(OutDir(fixture)).Results.Single();
+        Assert.AreEqual(name, result.Subject!.AssemblyName);
+        Assert.IsTrue(File.Exists(Path.Combine(proofs, "lakefile.toml")), "The build created the package.");
+        if (holds)
+        {
+            Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+            Assert.AreEqual(ResultStatus.Proven, result.Status, result.Reason);
+        }
+        else
+        {
+            Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+            Assert.AreEqual(ResultStatus.Refuted, result.Status, result.Reason);
+            StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}(9,9): error SEL2001: Method Same is refuted. Input (x = ");
+        }
     }
 
     /// <summary>A handwritten rule next to the one a source generator adds.</summary>

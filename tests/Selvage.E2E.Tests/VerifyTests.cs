@@ -2355,4 +2355,81 @@ public sealed class VerifyTests
         Assert.HasCount(1, CatalogLoader.Load(catalog.Out).Catalog!.Rules);
         Assert.AreEqual(note, catalog.Error.Trim());
     }
+
+    /// <summary>
+    /// Letters outside ASCII, also written as an escape, which C# allows and a catalog does not, and keywords with '@', in a namespace, a nested type, a field and a
+    /// parameter. The first method starts at line 10, each of the others is one line from 21 on.
+    /// </summary>
+    private static string Named(string relation) => $$"""
+        using Selvage;
+
+        namespace Bücher.@event;
+
+        public sealed class Konto
+        {
+            private int größe;
+
+            [Verify]
+            public void Überweisen(int @int)
+            {
+                Spec.Ensures(() => größe {{relation}} @int);
+                größe = @int;
+            }
+        }
+
+        public static class Hülle
+        {
+            public static class Äußere
+            {
+                [Verify] public static int Größe(int maß) { Spec.Ensures((int r) => r {{relation}} maß); return maß; }
+                [Verify] public static int Grüße(int maß) { Spec.Ensures((int r) => r {{relation}} maß); return maß; }
+                [Verify] public static int Caf\u00e9(int x) { Spec.Ensures((int r) => r {{relation}} x); return x; }
+                [Verify] public static int @end(int @class) { Spec.Ensures((int r) => r {{relation}} @class); return @class; }
+            }
+        }
+        """;
+
+    [TestMethod]
+    public async Task NamesThatACatalogDoesNotAdmitAreProvenEachWithATheoremOfItsOwn()
+    {
+        var fixture = Fixture.Create("Names", Named("=="));
+        var outDir = fixture.NewOut();
+
+        var run = await fixture.RunAsync("verify", outDir);
+
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        var results = E2E.ReadResult(outDir).Results;
+        Assert.HasCount(5, results);
+        foreach (var result in results)
+        {
+            Assert.AreEqual(ResultStatus.Proven, result.Status, result.Reason);
+            var evidence = ReadEvidence(outDir, result.Rule);
+            Assert.AreEqual(result.Title == "end" ? "Names.end.obligation" : evidence.HullTheorem, evidence.ProofTheorem);
+            Assert.AreEqual(evidence.ProofTheorem![..evidence.ProofTheorem.LastIndexOf('.')], evidence.ProofModule);
+        }
+
+        Assert.HasCount(5, results.Select(r => ReadEvidence(outDir, r.Rule).ProofModule).Distinct().ToList());
+        var check = await fixture.RunAsync("check", outDir);
+        Assert.AreEqual(0, check.ExitCode, check.ToString());
+    }
+
+    [TestMethod]
+    public async Task FalseRulesWithNamesThatACatalogDoesNotAdmitAreRefuted()
+    {
+        var fixture = Fixture.Create("my-names", Named(">"));
+
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild");
+
+        Assert.AreEqual(ExitCodes.Refuted, run.ExitCode, run.ToString());
+        var lines = run.Out.Split('\n').Where(l => l.Contains("error SEL2001", StringComparison.Ordinal)).ToList();
+        Assert.HasCount(5, lines, run.ToString());
+        foreach (var (line, column, method, input) in new[]
+        {
+            (10, 17, "Überweisen", "int = "), (21, 87, "Größe", "maß = "), (22, 87, "Grüße", "maß = "), (23, 87, "Café", "x = "), (24, 92, "end", "class = "),
+        })
+        {
+            Assert.HasCount(1, lines.Where(l => l.StartsWith($"{fixture.SourcePath}({line},{column}): error SEL2001: Method {method} is refuted. Input (", StringComparison.Ordinal)
+                && l.Contains(input, StringComparison.Ordinal)).ToList(), $"{method} at line {line}: {run}");
+        }
+    }
 }

@@ -58,6 +58,34 @@ public sealed class BinderTests
         Assert.AreEqual("System.Int64 Other.Calc::Diff(System.Int64,System.Int64)", rule.Target.Signature);
     }
 
+    /// <summary>The '@' before a keyword belongs to the source text of C#. The assembly has the name without it, and only that one is found there.</summary>
+    [TestMethod]
+    public void KeywordsAsNamesAreBoundAsTheAssemblyHasThem()
+    {
+        var result = ContractBinder.Bind(TestCompilation.Create("""
+            namespace Bücher.@event.@class
+            {
+                public class @new { public class @if { public int @void; } }
+
+                public static class @static
+                {
+                    [Selvage.Verify]
+                    public static int @return(@new.@if @this)
+                    {
+                        Selvage.Spec.Requires(@this != null);
+                        Selvage.Spec.Ensures((int r) => r == @this.@void);
+                        return @this.@void;
+                    }
+                }
+            }
+            """));
+
+        Assert.IsEmpty(result.Diagnostics, string.Join("; ", result.Diagnostics));
+        var rule = result.Rules.Single().Rule;
+        Assert.AreEqual("System.Int32 Bücher.event.class.static::return(Bücher.event.class.new/if)", rule.Target.Signature);
+        Assert.DoesNotContain("@", IrJsonWriter.WriteRule(rule));
+    }
+
     [TestMethod]
     public void IgnoresLookalikeApiFromOtherNamespace()
     {

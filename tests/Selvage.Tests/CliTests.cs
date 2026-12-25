@@ -1799,6 +1799,73 @@ public sealed class ContractCommandTests
         Assert.AreEqual("", catalog.Out);
     }
 
+    /// <summary>A project below the directory of the test, for the framework of the profile.</summary>
+    private static string Project(string assembly, string source)
+    {
+        var directory = Directory.CreateTempSubdirectory("selvage-names").FullName;
+        File.WriteAllText(Path.Combine(directory, "Code.cs"), source);
+        var path = Path.Combine(directory, "Code.csproj");
+        File.WriteAllText(path, File.ReadAllText(_project).Replace("<TargetFramework>net10.0", $"<AssemblyName>{assembly}</AssemblyName><TargetFramework>net11.0", StringComparison.Ordinal));
+        return path;
+    }
+
+    /// <summary>
+    /// The names a project had stay, because its evidence names them. Where a catalog does not admit the assembly or the method as a name, the rule gets the theorem
+    /// that is generated for it. Replaced characters would give Größe and Grüße, or my-app and my_app, one name.
+    /// </summary>
+    [TestMethod]
+    public void CatalogNamesATheoremOfItsOwnForEveryRule()
+    {
+        static string Rule(string method) => $"[Selvage.Verify] public static int {method}(int x) {{ Selvage.Spec.Ensures((int r) => r == x); return x; }}\n";
+        var plain = Project("my_app", $"public static class Plain {{ {Rule("Same")}{Rule("Größe")}{Rule("Grüße")}{Rule("Gr__e")}{Rule("@return")}{Rule("Caf\\u00e9")} }}");
+        var hyphen = Project("my-app", $"public static class Hyphen {{ {Rule("Same")} }}");
+        try
+        {
+            var run = ProcessState.Run("catalog", "--project", plain, "--project", hyphen);
+
+            Assert.AreEqual(0, run.Exit, run.Error);
+            var loaded = CatalogLoader.Load(run.Out);
+            Assert.IsTrue(loaded.Ok, string.Join("; ", loaded.Errors));
+            var names = loaded.Catalog!.Rules.ToDictionary(r => r.Target.Assembly + " " + r.Title, r => (r.Id, r.Proof.Module, r.Proof.Theorem));
+            CollectionAssert.AreEquivalent(new[] { "my_app Same", "my_app Größe", "my_app Grüße", "my_app Gr__e", "my_app return", "my_app Café", "my-app Same" }, names.Keys);
+            foreach (var (name, (id, module, theorem)) in names)
+            {
+                var kept = name is "my_app Same" or "my_app Gr__e" or "my_app return";
+                Assert.AreEqual(kept ? name.Replace(' ', '.') : "SelvageGenerated." + id, module);
+                Assert.AreEqual(module + (kept ? ".obligation" : ".required"), theorem);
+            }
+
+            Assert.HasCount(names.Count, names.Values.Select(n => n.Id).Distinct().ToList());
+            Assert.HasCount(names.Count, names.Values.Select(n => n.Module).Distinct().ToList());
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(plain)!, recursive: true);
+            Directory.Delete(Path.GetDirectoryName(hyphen)!, recursive: true);
+        }
+    }
+
+    /// <summary>The rule ID comes from type and method. Two assemblies with the same ones cannot both be in one required set, however they are named.</summary>
+    [TestMethod]
+    public void CatalogRejectsOneRuleIdFromTwoAssemblies()
+    {
+        const string source = "public static class Shared { [Selvage.Verify] public static int Same(int x) { Selvage.Spec.Ensures((int r) => r == x); return x; } }\n";
+        var (first, second) = (Project("one-app", source), Project("one+app", source));
+        try
+        {
+            var run = ProcessState.Run("catalog", "--project", first, "--project", second);
+
+            Assert.AreEqual(ExitCodes.TechnicalError, run.Exit);
+            StringAssert.Matches(run.Error, new System.Text.RegularExpressions.Regex("SEL4019: The rule ID SAME[0-9A-F]{8} is assigned in several projects\\."));
+            Assert.AreEqual("", run.Out);
+        }
+        finally
+        {
+            Directory.Delete(Path.GetDirectoryName(first)!, recursive: true);
+            Directory.Delete(Path.GetDirectoryName(second)!, recursive: true);
+        }
+    }
+
     [TestMethod]
     public void EmitLeanNeedsARule()
     {

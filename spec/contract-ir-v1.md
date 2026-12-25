@@ -16,7 +16,7 @@ rule) is recorded as `contractSha256` in the derived required set and in every p
 |---|---|
 | `rule` | Rule ID, for example `I01` |
 | `target.assembly` | Simple assembly name |
-| `target.type`, `target.method` | Declaring type and method name |
+| `target.type`, `target.method` | Declaring type and method name as the assembly has them, without the `@` that C# demands before a keyword |
 | `target.instance` | Only with `observe`: whether the method is an instance method |
 | `target.parameters`, `target.returns` | Types from `Bool`, `Int32`, `Int64`, `UInt32`, `UInt64`, and for a parameter or result also `SByte`, `Byte`, `Int16`, `UInt16`, which expressions read as `Int32`, and `BigInteger`; with `observe` also `Ref` for a class of the assembly, an array as its type of entry and `[]`, for example `Int32[]`, `Bool[]` and `Ref[]`, `List<Int32>`, `List<Int64>` and `List<Ref>` for a list as a parameter, and `Void` as the result |
 | `target.signature` | CLR signature, for example `System.Int64 Invoice.Amounts::Outstanding(System.Int64,System.Int64)` |

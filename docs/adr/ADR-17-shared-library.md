@@ -19,7 +19,14 @@ times. The packages themselves cannot be shared, because projects that MSBuild b
    what does not fit.
 5. **One build at a time** prepares the library; others wait, behind the same kind of lock as the download of Lean.
 6. **The packages have one name**, `selvage_proofs`, because Lake takes the name into its traces. A package from an earlier version keeps its
-   lakefile and its name; it compiles its own library as before. To share, delete its `lakefile.toml` and build again.
+   lakefile and its name (but see item 8); it compiles its own library as before. To share, delete its `lakefile.toml` and build again.
+7. **The name of the project decides nothing.** The lakefile also names a library for the assembly, which is always empty since no proof is written
+   by hand. It stays for the projects that had one, because the lakefile belongs to the proof tree in the evidence. Where the name is outside the plain ASCII
+   form that a catalog admits, as with `my-app` or `Größe`, or a library of that name is there already (`Selvage`, `Init`, `Lean`, `Std`), it is left out. `init` therefore works
+   for every name and without `--name`.
+8. **A lakefile with which the library cannot be built is renewed.** Up to 1.1.0 `init` named a library `Lean`, `Init` or `Std` for an assembly such as `Lean.Tools`, until 1.0.1 also a
+   second `Selvage`. Lake then looks for the modules of Lean in the package and fails, or refuses the second name. No evidence that still counts is bound to such a file, so
+   `init` replaces it, but only if it is unchanged. An edited one stays; delete it and build again.
 
 If the directory cannot be used, for example because it is read-only, the build says so and the package compiles its own library.
 

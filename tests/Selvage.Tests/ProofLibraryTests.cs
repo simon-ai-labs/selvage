@@ -413,6 +413,53 @@ public sealed class ProofLibraryTests
         Assert.IsNull(ProofWorkspace.LibraryProblem(Proofs, None, "1.0.0", mayLack: false));
     }
 
+    /// <summary>The lakefile as 1.1.0 wrote it, or 1.0.1, which named the package after the assembly.</summary>
+    private static string Written(string name, string root, bool shared) => $"""
+        # Lean package of the evidence for {name}. Created by 'selvage init'.
+        {(shared ? "# The name is the same for every project: only then can they share the compiled library.\nname = \"selvage_proofs\"" : $"name = \"{root.ToLowerInvariant()}_proofs\"")}
+        version = "0.1.0"
+        defaultTargets = ["Selvage"]
+
+        # Contract semantics, CIL model and tactics. Do not change; comes from the Selvage SDK.
+        [[lean_lib]]
+        name = "Selvage"
+
+        # Proofs about the methods of {name}: {root}/<Method>.lean, theorem {root}.<Method>.obligation.
+        # They are built only by the verification.
+        [[lean_lib]]
+        name = "{root}"
+        defaultFacets = []
+
+        """.ReplaceLineEndings("\n");
+
+    /// <summary>Only a lakefile that names a library a second time is replaced, and only as it was written: evidence is bound to every other one, or it belongs to the user.</summary>
+    [TestMethod]
+    [DataRow("Lean.Tools", "Lean", true)]
+    [DataRow("Init", "Init", true)]
+    [DataRow("Std.Größe", "Std", true)]
+    [DataRow("Selvage.Evidence", "Selvage", true)]
+    [DataRow("Ledger", "Ledger", false)]
+    [DataRow("Leaner.Tools", "Leaner", false)]
+    [DataRow("selvage.Tools", "selvage", false)]
+    [DataRow("Ledger.Lean", "Ledger", false)]
+    public void OnlyALakefileWithWhichTheLibraryCannotBeBuiltIsReplaced(string name, string root, bool replaced)
+    {
+        foreach (var written in new[] { Written(name, root, shared: true), Written(name, root, shared: false) })
+        {
+            Assert.AreEqual(replaced, ProofWorkspace.CannotBuild(written), written);
+            Assert.AreEqual(replaced, ProofWorkspace.CannotBuild(written.Replace("\n", "\r\n", StringComparison.Ordinal)), "Git may have changed the line endings.");
+            Assert.IsFalse(ProofWorkspace.CannotBuild(written + "# mine\n"), "A file that somebody has edited stays.");
+            Assert.IsFalse(ProofWorkspace.CannotBuild("# mine\n" + written), "A file that somebody has edited stays.");
+        }
+
+        Assert.IsFalse(ProofWorkspace.CannotBuild(ProofWorkspace.Lakefile(name)), "What this version writes stays.");
+    }
+
+    /// <summary>The lakefile is part of the proof tree that evidence is bound to, so the text stays the one of 1.1.0.</summary>
+    [TestMethod]
+    public void LakefileOfAnOrdinaryAssemblyIsTheOneOfTheVersionBefore()
+        => Assert.AreEqual(Written("Orders.Core", "Orders", shared: true), ProofWorkspace.Lakefile("Orders.Core").ReplaceLineEndings("\n"));
+
     [TestMethod]
     public void DoctorSaysWhetherTheLibraryWasCompared()
     {
