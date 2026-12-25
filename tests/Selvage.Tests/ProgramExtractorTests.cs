@@ -1506,6 +1506,10 @@ public sealed class ProgramExtractorTests
     [DataRow("static int R() => new Pair2[3].Length - 3;", true, null, DisplayName = "one of a class that loads")]
     [DataRow("static int R() => Array.Empty<Shared>().Length;", false, "Shared", DisplayName = "an empty array of a class")]
     [DataRow("static int R() => Array.Empty<Pair2>().Length;", true, null, DisplayName = "an empty one of a class that loads")]
+    [DataRow("struct Q<X> { public X A, B, C, D; } static int R() => Array.Empty<Q<Q<Q<Q<Q<Q<Q<Q<int>>>>>>>>[]>().Length;", false, "large", DisplayName = "an array of a generic struct in itself")]
+    [DataRow("[InlineArray(12)] struct Q<X> { X v; } class H { Q<Q<Q<Q<Q<Q<Q<Q<int>>>>>>>> V; public int N; } static int R() => new H().N;", false, "H", DisplayName = "a field with a generic inline array in itself")]
+    [DataRow("struct Q<X> { public X A, B, C, D, E, F, G, H; } static int S(Q<Q<Q<Q<int>>>> a, Q<Q<Q<Q<int>>>> b, Q<Q<Q<Q<int>>>> c, Q<Q<Q<Q<int>>>> d, Q<Q<Q<Q<int>>>> e) => 0; static int R() => S(default, default, default, default, default);", false, "large", DisplayName = "arguments of a generic struct in itself")]
+    [DataRow("struct Q<X> { public X A, B; } class H { Q<Q<Q<int>>> V; public int N; } static int R() => new H().N;", true, null, DisplayName = "a small generic struct in itself")]
     [DataRow("static int R() { object o = null; return o is Shared ? 1 : 0; }", false, "Shared", DisplayName = "a test for a class")]
     [DataRow("static int R() { Func<int> f = () => { Mixed m = default; return m.I; }; return f(); }", false, "Mixed", DisplayName = "a variable of a lambda")]
     [DataRow("class H { public Shared S; public List<Mixed> L; public int N; } static int R() => new H().N;", true, null, DisplayName = "classes in fields that nobody touches")]
@@ -1603,11 +1607,23 @@ public sealed class ProgramExtractorTests
         Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
     }
 
+    /// <summary>Forty structs, each with two fields that name the one before as a type argument. Without the sizes found so far, that is 2 to the power of 40 ways.</summary>
+    [TestMethod]
+    public void SizeOfAStructIsMeasuredOnce()
+    {
+        var types = string.Concat(Enumerable.Range(1, 40).Select(i => $"struct S{i} {{ A<S{i - 1}> X; A<S{i - 1}> Y; }} "));
+        var image = Compile($"struct A<X> {{ X[] V; }} struct S0 {{ }} {types} static int S(List<S40> p) => 0; public static int M(int a) => S(null);", Layouts);
+        Assert.IsNull(ProgramExtractor.Extract(image, Token(image, "T", "M"), []).Unsupported);
+        Assert.AreEqual(0, System.Reflection.Assembly.Load(image).GetType("T")!.GetMethod("M")!.Invoke(null, [7]));
+    }
+
     /// <summary>The limits ADR-30 names: the runtime loads all of these, the refused ones are only not on a list.</summary>
     [TestMethod]
     [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] Guid B; }", "List<H>", true)]
     [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] System.Runtime.InteropServices.ComTypes.FILETIME B; }", "List<H>", false)]
     [DataRow("[StructLayout(LayoutKind.Explicit)] struct H { [FieldOffset(0)] long A; [FieldOffset(8)] Range B; }", "List<H>", false)]
+    [DataRow("struct Id<X> : IEquatable<Id<X>> { public bool Equals(Id<X> o) => true; }", "List<Id<int>>", true)]
+    [DataRow("interface IValue<X> { } struct Id<X> : IValue<Id<X>> { }", "List<Id<int>>", false)]
     [DataRow("ref struct Ref { int V; }", "Action<Ref>", true)]
     [DataRow("ref struct Ref { int V; }", "Predicate<Ref>", false)]
     [DataRow("ref struct Ref { int V; } class G<X> where X : allows ref struct { }", "G<Ref>", false)]

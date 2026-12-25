@@ -56,7 +56,7 @@ handlers name. A method that needs a type with a known obstacle is `SEL1101`, wi
 
 - **Generic types of the assembly** pass, unless their definition names one of them with a type argument put together from type parameters (`A<A<T>>`, `A<List<T>>`): such a type can need ever new instances and does not load.
   One type may do so if that ends: in its base class, an interface or a constraint, with an argument that becomes at most about twice as large, and with no way from there back to it (`class Table<K, V> : Items<KeyValuePair<K, V>>`).
-  A second one next to it is refused, also where the runtime would load both.
+  A second one next to it is refused, also where the runtime would load both. So is a type that names itself in a generic interface or base class of the assembly (`struct Id<T> : IValue<Id<T>>`); with an interface of .NET, such as `IEquatable<Id<T>>`, it passes.
   A type argument may take 1024 bytes. Arrays with up to 32 dimensions pass outside of constraints.
 - **Types of libraries outside .NET** pass. Only their names are known here; that they load is what is left of assumption A28.
 

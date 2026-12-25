@@ -258,12 +258,12 @@ public static partial class ProgramExtractor
                     return (mention.Obstacle ?? "a type with too many type arguments") + ", which may not load";
                 }
 
-                if (mention.IsValue && mention.Own.IsNil && Bytes(mention, []) > MostBytes)
+                if (mention.IsValue && mention.Own.IsNil && Bytes(mention, ImmutableArray<int>.Empty) > MostBytes)
                 {
                     return "a type that may be too large to load";
                 }
 
-                if (!mention.Own.IsNil && mention.Parts.Any(p => p.IsValue && !p.HasVariable && Bytes(p, []) > MentionProvider.MostOfAVariable))
+                if (!mention.Own.IsNil && mention.Parts.Any(p => p.IsValue && !p.HasVariable && Bytes(p, ImmutableArray<int>.Empty) > MentionProvider.MostOfAVariable))
                 {
                     return "a generic type of the assembly with a type argument that is large or may not load";
                 }
@@ -303,7 +303,7 @@ public static partial class ProgramExtractor
         private bool GrowsOnce(TypeDefinitionHandle type, Dictionary<TypeDefinitionHandle, List<Mention>> named)
         {
             var growing = named[type].Where(m => m.Grows).ToList();
-            if (growing.Exists(m => m.IsValue || m.Own.IsNil || m.Parts.Any(p => p.Grows || Bytes(p, []) > (2 * MentionProvider.MostOfAVariable) + 32)))
+            if (growing.Exists(m => m.IsValue || m.Own.IsNil || m.Parts.Any(p => p.Grows || Bytes(p, ImmutableArray<int>.Empty) > (2 * MentionProvider.MostOfAVariable) + 32)))
             {
                 return false;
             }
@@ -545,16 +545,22 @@ public static partial class ProgramExtractor
             return kinds.IsDelegate(type) || ((method.ImplAttributes & ~allowed) == 0 && ((method.Attributes & MethodAttributes.PinvokeImpl) == 0 || method.GetGenericParameters().Count == 0));
         }
 
-        /// <summary>The generic types and structs whose size is being estimated. Only a reference can lead from one back to itself.</summary>
+        /// <summary>The types whose size is being estimated.</summary>
         private readonly HashSet<TypeDefinitionHandle> measured = [];
+
+        /// <summary>The sizes found, for each type and the sizes of its type arguments.</summary>
+        private readonly Dictionary<(TypeDefinitionHandle Type, string Arguments), int> sizes = [];
 
         /// <summary>At least as many bytes as a value of the type, or a reference to an object of it, takes.</summary>
         /// <param name="arguments">The type arguments of the type it stands in.</param>
-        private int Bytes(Mention type, ImmutableArray<Mention> arguments)
+        private int Bytes(Mention type, ImmutableArray<Mention> arguments) => Bytes(type, [.. arguments.Select(a => Bytes(a, ImmutableArray<int>.Empty))]);
+
+        /// <param name="arguments">The bytes of the type arguments of the type it stands in. They are measured first, because one can be an instance of that type itself, as in <c>A&lt;A&lt;int&gt;&gt;</c>.</param>
+        private int Bytes(Mention type, ImmutableArray<int> arguments)
         {
             if (type.Variable is { } at)
             {
-                return at < arguments.Length && !arguments[at].HasVariable ? Bytes(arguments[at], []) : MentionProvider.MostOfAVariable;
+                return at < arguments.Length ? arguments[at] : MentionProvider.MostOfAVariable;
             }
 
             if (!type.IsValue)
@@ -564,7 +570,7 @@ public static partial class ProgramExtractor
 
             if (!type.Own.IsNil)
             {
-                return Bytes(type.Own, [.. type.Parts.Select(p => p.Variable is { } own && own < arguments.Length ? arguments[own] : p)]);
+                return Bytes(type.Own, [.. type.Parts.Select(p => Bytes(p, arguments))]);
             }
 
             if (type.IsAddress || type.Foreign.IsDistant)
@@ -587,7 +593,13 @@ public static partial class ProgramExtractor
         }
 
         /// <summary>At least as many bytes as the fields of the type take; more than <see cref="MostBytes"/> if they do not have a place each.</summary>
-        private int Bytes(TypeDefinitionHandle handle, ImmutableArray<Mention> arguments)
+        private int Bytes(TypeDefinitionHandle handle, ImmutableArray<int> arguments)
+        {
+            var key = (handle, string.Join(' ', arguments));
+            return sizes.TryGetValue(key, out var known) ? known : sizes[key] = Measure(handle, arguments);
+        }
+
+        private int Measure(TypeDefinitionHandle handle, ImmutableArray<int> arguments)
         {
             var type = md.GetTypeDefinition(handle);
             var size = type.GetLayout().Size;
@@ -598,9 +610,10 @@ public static partial class ProgramExtractor
                 return MostBytes + 1;
             }
 
+            // A struct can come back to itself only as a type argument that is behind a reference, and then nobody asks for this size.
             if (!measured.Add(handle))
             {
-                return 8;
+                return MostBytes + 1;
             }
 
             var count = Math.Max(size, 1L);
