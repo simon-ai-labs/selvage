@@ -1,8 +1,8 @@
 <Project>
   <!--
     Records what the compiler receives: its command line, as the Csc task made it, and what source generators
-    added to the compilation. Their output is in no Compile item, only the compiler knows it, so the compiler of
-    this very build writes it to a directory of its own.
+    added to the compilation. Their output is in no Compile item, only the compiler knows it, so the compiler
+    writes it to a directory of its own, in this build or in the one that made the DLL.
     Imported by Selvage.Build.targets, and by the CLI (CustomAfterMicrosoftCSharpTargets) into the project
     it builds or reads itself; the first import wins.
 
@@ -98,44 +98,49 @@
 
   <!--
     Keeps what the next build needs to do without the compiler: its command line in a file, because the task returns none if it does not run, and the marker
-    with everything the compilation depended on and all it wrote. If the compiler did not run, the files and the command line of the last one are put back,
+    with everything the compilation depended on and all it wrote. If the compiler did not run, the command line of the last one is read back,
     but only if what it wrote is still there unchanged. Otherwise there is no command line, and the verification stops (SEL4019). It stops too if another
     call of the compiler has left its command line: that one stays beside the kept one, as it does in a build that compiles.
+
+    No marker is written if the DLL may be that of other inputs: a file changed after the decision, or another build with other inputs compiled into the same directory.
+    That one has put its own hash into the file .compiling, or finds that of this build there. Whoever finds another hash at the end takes the marker away
+    and replaces the hash, so that the other one does not write a marker either.
   -->
   <Target Name="_SelvageKeepCompilation" AfterTargets="CoreCompile" DependsOnTargets="_SelvageKeepCommandLine" Condition="'$(_SelvagePrepared)' == 'true'">
-    <ItemGroup>
-      <_SelvageToRestore Include="$(_SelvageGeneratedDirectory).before/**/*" Condition="'$(_SelvageCompiled)' != 'true'" />
-    </ItemGroup>
-    <Move SourceFiles="@(_SelvageToRestore)" DestinationFiles="@(_SelvageToRestore->'$(_SelvageGeneratedDirectory)/%(RecursiveDir)%(Filename)%(Extension)')" />
-    <RemoveDir Directories="$(_SelvageGeneratedDirectory).before" />
-    <WriteLinesToFile Condition="'$(_SelvageCompiled)' == 'true'" File="$(_SelvageCommandLineFile)" Lines="@(_SelvageCommandLine)" Overwrite="true" Encoding="UTF-8" />
+    <WriteLinesToFile Condition="'$(_SelvageCompiled)' == 'true'" File="$(_SelvageCommandLineFile)" Lines="@(_SelvageCommandLine)" Overwrite="true" Encoding="UTF-8" ContinueOnError="WarnAndContinue" />
     <ReadLinesFromFile Condition="'$(_SelvageCompiled)' != 'true'" File="$(_SelvageCommandLineFile)">
       <Output TaskParameter="Lines" ItemName="_SelvageKeptLine" />
     </ReadLinesFromFile>
-    <Delete Files="$(_SelvageCompileMarker).now" />
     <ItemGroup>
       <_SelvageOutput Include="@(_SelvageOutputFile);$(_SelvageGeneratedDirectory)/**/*" />
       <_SelvageOutput Remove="@(_SelvageOutput)" Condition="!Exists('%(FullPath)')" />
       <!-- A target that came in behind the decision gave the compiler one more file. -->
       <_SelvageInputUnseen Include="@(Compile);@(ReferencePathWithRefAssemblies);@(AddModules);@(Analyzer);@(AdditionalFiles);@(EditorConfigFiles);@(EmbeddedFiles);@(_CoreCompileResourceInputs);@(LinkResource)" Exclude="@(_SelvageInputFile)" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageOutput)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Files="@(_SelvageOutput)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="Items" ItemName="_SelvageOutputHash" />
     </GetFileHash>
-    <WriteLinesToFile Condition="'$(_SelvageCompiled)$(_SelvageMaySkipCompiler)' != '' and '@(_SelvageInputUnseen)' == ''"
-                      File="$(_SelvageCompileMarker)" Overwrite="true" Encoding="UTF-8" Lines="$(_SelvageInputs);@(_SelvageOutputHash->'output %(FileHash) %(Identity)')" />
-    <GetFileHash Condition="'$(_SelvageCompiled)' != 'true' and Exists('$(_SelvageCompileMarker)')" Files="$(_SelvageCompileMarker)" Algorithm="SHA256" HashEncoding="hex">
-      <Output TaskParameter="Hash" PropertyName="_SelvageKeptHash" />
-    </GetFileHash>
+    <ReadLinesFromFile Condition="'$(_SelvageCompiled)' == 'true'" File="$(_SelvageCompileMarker).compiling" ContinueOnError="WarnAndContinue">
+      <Output TaskParameter="Lines" ItemName="_SelvageCompiling" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <_SelvageCompilationText>$(_SelvageInputs);@(_SelvageOutputHash->'output %(FileHash) %(Identity)')</_SelvageCompilationText>
+      <_SelvageCompilationHash>$([MSBuild]::StableStringHash('$(_SelvageCompilationText)', 'Sha256'))</_SelvageCompilationHash>
+      <_SelvageCompiledAlone Condition="'$(_SelvageCompiled)' == 'true' and '@(_SelvageCompiling)' == '$(_SelvageInputsHash)'">true</_SelvageCompiledAlone>
+      <_SelvageInputTimesNow>@(_SelvageInputFile->'%(ModifiedTime)')</_SelvageInputTimesNow>
+      <_SelvageWriteMarker Condition="'$(_SelvageCompiledAlone)' == 'true' and '$(_SelvageMaySkipCompiler)' != 'true' and '@(_SelvageInputUnseen)' == '' and '$(_SelvageInputTimes)' == '$(_SelvageInputTimesNow)'">true</_SelvageWriteMarker>
+    </PropertyGroup>
     <PropertyGroup Condition="'$(_SelvageCompiled)' != 'true' and '$(_SelvageMaySkipCompiler)' == 'true'">
       <_SelvageKept>false</_SelvageKept>
-      <_SelvageKept Condition="'$(_SelvageKeptHash)' == '$(_SelvageNowHash)'">true</_SelvageKept>
+      <_SelvageKept Condition="'$(_SelvageCompilationHash)' == '$(_SelvageNowHash)' and '@(_SelvageInputUnseen)' == ''">true</_SelvageKept>
     </PropertyGroup>
     <ItemGroup>
       <_SelvageCommandLine Include="@(_SelvageKeptLine)" Condition="'$(_SelvageKept)' == 'true'" />
       <_SelvageCommandLine Remove="@(_SelvageCommandLine)" Condition="'$(_SelvageKept)' == 'false'" />
     </ItemGroup>
-    <Delete Condition="'$(_SelvageKept)' == 'false'" Files="$(_SelvageCompileMarker)" />
+    <WriteLinesToFile Condition="'$(_SelvageWriteMarker)' == 'true'" File="$(_SelvageCompileMarker)" Lines="sha256 $(_SelvageCompilationHash);$(_SelvageCompilationText)" Overwrite="true" Encoding="UTF-8" ContinueOnError="WarnAndContinue" />
+    <Delete Condition="'$(_SelvageKept)' == 'false' or ('$(_SelvageCompiled)' == 'true' and '$(_SelvageWriteMarker)' != 'true')" Files="$(_SelvageCompileMarker)" />
+    <WriteLinesToFile Condition="'$(_SelvageCompiled)' == 'true' and '$(_SelvageCompiledAlone)' != 'true'" File="$(_SelvageCompileMarker).compiling" Lines="several" Overwrite="true" ContinueOnError="WarnAndContinue" />
   </Target>
 
   <!-- A project that asked for the generated files itself still finds them where it wants them. -->

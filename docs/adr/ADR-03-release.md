@@ -153,6 +153,10 @@ evidence, for example before delivery with `--delivered`.
   every source, reference, module, analyzer, additional and configuration file, resource and key, and of everything the compilation wrote. The compiler is skipped only if all of it is as it was.
   Only the reference assemblies of .NET itself are compared by path and time, because reading more than a hundred of them costs much of what is saved; their path has the version, and the PDB names the module version id of each.
   - The marker is deleted before the compilation and written after it. A build that fails or is stopped in between is followed by one that compiles.
+  - Several builds of one project can share the directory, for example if two projects build it with different properties. A build that skips the compiler moves and writes nothing there.
+    One that compiles leaves the hash of its inputs in `selvage-generated.marker.compiling` and writes the marker only if it still finds it there at the end; otherwise it takes the marker away, and the other build
+    writes none either. So a marker does not name the DLL of other inputs. Not covered is a build that is killed in the moment between writing its DLL and this check while another one ends.
+  - A file that got another time between the decision and the end of the compilation leaves no marker, because the compiler may have read another content than the one that was hashed.
   - The compiler always runs with a `CompilerResponseFile`, `KeyContainerName`, `CscToolPath` or `CscToolExe`, because what it then reads is not known; for a DLL in the output directory that
     is not the compiled one; for a file that is not where its name says; and where a target adds a file behind the last import of the SDK. If such a target adds one for the first time while the compiler
     is skipped, there is no command line and the build stops (SEL4019); the next one compiles.

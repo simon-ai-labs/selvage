@@ -408,6 +408,85 @@ public sealed class CompilerSkipTests
         await AssertBuildAsync(fixture, compiles: false, proven: true, "without the second call");
     }
 
+    /// <summary>
+    /// Several projects can build one with other properties at the same time, and all these builds share its directory. Here the second one runs inside the first, right after its
+    /// compilation, so that the DLL there is that of the second. The marker of the first must not name it: its options are others, and the PDB fits the files of the second.
+    /// </summary>
+    [TestMethod]
+    public async Task DllOfAnotherBuildInTheSameDirectoryIsNotKept()
+    {
+        var fixture = BuildTests.Create(Limited);
+        BuildTests.UseGenerator(fixture, BuildTests.GeneratorOf("limit.txt", "Limits.g.cs"));
+        BuildTests.AddProperties(fixture, "", "<AdditionalFiles Include=\"$(Folder)limit.txt\" />");
+        AddFiles(fixture, ("limit.txt", Limits(50)), (Path.Combine("right", "limit.txt"), Limits(100)), ("Directory.Build.props", """
+            <Project><Target Name="Inner" AfterTargets="CoreCompile" Condition="'$(Inner)' == 'yes'">
+              <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="CoreBuild" Properties="Inner=no;Folder=right/" />
+            </Target></Project>
+            """));
+
+        var both = await BuildTests.BuildAsync(fixture, "-c", "Release", "-v:d", "-p:Inner=yes");
+        Assert.HasCount(2, Regex.Matches(both.StandardOutput, "Task \"Csc\""), both.StandardOutput);
+
+        await AssertBuildAsync(fixture, compiles: true, proven: false, "the build of the project as it is");
+        await AssertBuildAsync(fixture, compiles: false, proven: false, "nothing changed");
+    }
+
+    /// <summary>
+    /// A build that skips the compiler moves no file of the last one: another build of the same project may be reading them. The inner build stands for that one.
+    /// </summary>
+    [TestMethod]
+    public async Task FilesOfTheLastCompilationStayInPlaceWhileTheCompilerIsSkipped()
+    {
+        var fixture = BuildTests.Create(BuildTests.First);
+        BuildTests.SetGenerator(fixture, "!b");
+        AddFiles(fixture, ("Directory.Build.targets", """
+            <Project><Target Name="Look" AfterTargets="_SelvageDecideCompile" Condition="'$(Inner)' == 'yes'">
+              <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="CoreBuild" Properties="Inner=no" />
+            </Target></Project>
+            """));
+        await AssertBuildAsync(fixture, compiles: true, proven: true, "first");
+
+        await AssertBuildAsync(fixture, compiles: false, proven: true, "another build between the decision and the compilation", "-p:Inner=yes");
+        await AssertBuildAsync(fixture, compiles: false, proven: true, "nothing changed");
+    }
+
+    /// <summary>The compiler reads a file after the marker has its hash. If it was saved in between and then put back with its old time, the DLL is that of the other content.</summary>
+    [TestMethod]
+    public async Task FileChangedBetweenTheDecisionAndTheCompilerIsNotKept()
+    {
+        var fixture = BuildTests.Create(Limited);
+        BuildTests.UseGenerator(fixture, BuildTests.GeneratorOf("limit.txt", "Limits.g.cs"));
+        BuildTests.AddProperties(fixture, "", "<AdditionalFiles Include=\"limit.txt\" />");
+        AddFiles(fixture, ("Directory.Build.targets", $"""
+            <Project><Target Name="Save" AfterTargets="_SelvageDecideCompile" Condition="'$(Save)' == 'yes'">
+              <WriteLinesToFile File="limit.txt" Lines="{Limits(100).Replace(";", "%3B", StringComparison.Ordinal)}" Overwrite="true" />
+            </Target></Project>
+            """));
+        var file = Path.Combine(fixture.Directory, "limit.txt");
+        WriteOlder(file, Encoding.UTF8.GetBytes(Limits(50)));
+        await AssertBuildAsync(fixture, compiles: true, proven: true, "saved in between", "-p:Save=yes");
+        WriteOlder(file, Encoding.UTF8.GetBytes(Limits(50)));
+
+        await AssertBuildAsync(fixture, compiles: true, proven: false, "put back");
+        await AssertBuildAsync(fixture, compiles: false, proven: false, "nothing changed");
+    }
+
+    /// <summary>MSBuild compiles if a file is newer than the DLL, also if its content is the same. The directory of the generated files is empty then as well.</summary>
+    [TestMethod]
+    public async Task TouchedFileCompiles()
+    {
+        var fixture = BuildTests.Create(BuildTests.First);
+        BuildTests.SetGenerator(fixture, "!b");
+        await AssertBuildAsync(fixture, compiles: true, proven: true, "first");
+        var files = GeneratedFiles(fixture);
+
+        fixture.WriteSource(BuildTests.First);
+
+        await AssertBuildAsync(fixture, compiles: true, proven: true, "saved again");
+        CollectionAssert.AreEqual(files, GeneratedFiles(fixture));
+        await AssertBuildAsync(fixture, compiles: false, proven: true, "nothing changed");
+    }
+
     [TestMethod]
     public async Task ProjectFindsItsGeneratedFilesWithAndWithoutTheCompiler()
     {

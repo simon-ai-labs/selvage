@@ -22,7 +22,7 @@
     </PropertyGroup>
   </Target>
 
-  <Target Name="_SelvageDecideCompile" BeforeTargets="CoreCompile" Condition="'$(_SelvagePrepared)' == 'true'">
+  <Target Name="_SelvageCompileInputs">
     <!-- Every property that the target CoreCompile hands to the compiler, except those that only change how it talks. A test compares the list with the SDK.
          The code page of the system is that of a file without another one; the machine stands for what else is different on another one. -->
     <PropertyGroup>
@@ -114,13 +114,6 @@
       <_SelvageInputOfDotnet Include="@(_SelvageInputFile)" Condition="'%(_SelvageInputFile.Role)' == 'reference' and '%(_SelvageInputFile.FrameworkReferenceName)' != ''" />
       <_SelvageInputToHash Include="@(_SelvageInputFile)" />
       <_SelvageInputToHash Remove="@(_SelvageInputOfDotnet)" />
-
-      <!-- What the last compilation left. The files of the source generators are looked for on the disk: one too many is a difference as well. -->
-      <_SelvageOutputFile Include="@(IntermediateAssembly);@(_DebugSymbolsIntermediatePath);@(IntermediateRefAssembly);@(DocFileItem);$(_SelvageCommandLineFile)" />
-      <_SelvageOutputNow Include="@(_SelvageOutputFile);$(_SelvageGeneratedDirectory)/**/*" />
-      <_SelvageOutputNow Remove="@(_SelvageOutputNow)" Condition="!Exists('%(FullPath)')" />
-      <_SelvageCopied Include="$(TargetPath);@(_DebugSymbolsOutputPath)" />
-      <_SelvageCopied Remove="@(_SelvageCopied)" Condition="!Exists('%(FullPath)')" />
     </ItemGroup>
     <GetFileHash Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageInputHash" />
@@ -128,39 +121,68 @@
     <PropertyGroup>
       <_SelvageInputs>$(_SelvageOptions);@(_SelvageInputHash->'%(Role) %(FileHash) %(Identity) Aliases=%(Aliases) EmbedInteropTypes=%(EmbedInteropTypes) LogicalName=%(LogicalName) Access=%(Access)');@(_SelvageInputOfDotnet->'.NET %(ModifiedTime) %(Identity) Aliases=%(Aliases) EmbedInteropTypes=%(EmbedInteropTypes)')</_SelvageInputs>
     </PropertyGroup>
-    <GetFileHash Files="@(_SelvageOutputNow)" Algorithm="SHA256" HashEncoding="hex">
+    <!-- The time of each file, to see later whether one changed between this and the compiler. Upper and lower case count in the hash, not in a condition. -->
+    <PropertyGroup>
+      <_SelvageInputsHash>$([MSBuild]::StableStringHash('$(_SelvageInputs)', 'Sha256'))</_SelvageInputsHash>
+      <_SelvageInputTimes>@(_SelvageInputFile->'%(ModifiedTime)')</_SelvageInputTimes>
+    </PropertyGroup>
+    <ItemGroup>
+      <_SelvageOutputFile Include="@(IntermediateAssembly);@(_DebugSymbolsIntermediatePath);@(IntermediateRefAssembly);@(DocFileItem);$(_SelvageCommandLineFile)" />
+      <_SelvageOtherOutput Include="@(CustomAdditionalCompileOutputs)" Exclude="$(_SelvageCompileMarker).none" />
+    </ItemGroup>
+  </Target>
+
+  <!-- MSBuild compiles if a file is newer than the DLL, also if its content is the same. That has to be known before, because the directory of the generated files has to be
+       empty then. A property group would take effect in a skipped target too, the output of this task does not. -->
+  <Target Name="_SelvageCompileInputIsNewer" Inputs="@(_SelvageInputFile);$(MSBuildAllProjects);@(EmbeddedDocumentation);@(CustomAdditionalCompileInputs)"
+          Outputs="@(DocFileItem);@(IntermediateAssembly);@(IntermediateRefAssembly);@(_DebugSymbolsIntermediatePath);$(NonExistentFile);@(_SelvageOtherOutput)">
+    <CreateProperty Value="true">
+      <Output TaskParameter="ValueSetByTask" PropertyName="_SelvageInputIsNewer" />
+    </CreateProperty>
+  </Target>
+
+  <!-- Another build of this project can run in the same directory, for example if several projects build it with different properties. So nothing is moved or written where the
+       compiler is skipped, and what vanishes while it is read is a warning and a difference. -->
+  <Target Name="_SelvageDecideCompile" BeforeTargets="CoreCompile" DependsOnTargets="_SelvageCompileInputs;_SelvageCompileInputIsNewer" Condition="'$(_SelvagePrepared)' == 'true'">
+    <!-- What the last compilation left. The files of the source generators are looked for on the disk: one too many is a difference as well. -->
+    <ItemGroup Condition="Exists('$(_SelvageCompileMarker)')">
+      <_SelvageOutputNow Include="@(_SelvageOutputFile);$(_SelvageGeneratedDirectory)/**/*" />
+      <_SelvageOutputNow Remove="@(_SelvageOutputNow)" Condition="!Exists('%(FullPath)')" />
+      <_SelvageCopied Include="$(TargetPath);@(_DebugSymbolsOutputPath)" />
+      <_SelvageCopied Remove="@(_SelvageCopied)" Condition="!Exists('%(FullPath)')" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvageOutputNow)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="Items" ItemName="_SelvageOutputNowHash" />
     </GetFileHash>
     <GetFileHash Files="@(_SelvageCopied)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageCopiedHash" />
     </GetFileHash>
-    <WriteLinesToFile File="$(_SelvageCompileMarker).now" Overwrite="true" Encoding="UTF-8" Lines="$(_SelvageInputs);@(_SelvageOutputNowHash->'output %(FileHash) %(Identity)')" />
-    <GetFileHash Files="$(_SelvageCompileMarker).now" Algorithm="SHA256" HashEncoding="hex">
-      <Output TaskParameter="Hash" PropertyName="_SelvageNowHash" />
-    </GetFileHash>
-    <GetFileHash Condition="Exists('$(_SelvageCompileMarker)')" Files="$(_SelvageCompileMarker)" Algorithm="SHA256" HashEncoding="hex">
-      <Output TaskParameter="Hash" PropertyName="_SelvageMarkerHash" />
-    </GetFileHash>
+    <PropertyGroup>
+      <_SelvageNow>$(_SelvageInputs);@(_SelvageOutputNowHash->'output %(FileHash) %(Identity)')</_SelvageNow>
+      <_SelvageNowHash>$([MSBuild]::StableStringHash('$(_SelvageNow)', 'Sha256'))</_SelvageNowHash>
+    </PropertyGroup>
+    <ReadLinesFromFile File="$(_SelvageCompileMarker)" ContinueOnError="WarnAndContinue">
+      <Output TaskParameter="Lines" ItemName="_SelvageMarkerLine" />
+    </ReadLinesFromFile>
     <ItemGroup>
       <!-- A DLL that was put into the output directory. A new compilation replaces it, a copy that MSBuild takes for up to date would not. -->
+      <_SelvageMarkerFits Include="@(_SelvageMarkerLine)" Condition="'%(Identity)' == 'sha256 $(_SelvageNowHash)'" />
       <_SelvageCopiedOther Include="@(_SelvageCopiedHash->'%(Filename)%(Extension) %(FileHash)')" Exclude="@(_SelvageOutputNowHash->'%(Filename)%(Extension) %(FileHash)')" />
     </ItemGroup>
     <!-- Not where the compiler reads something that is not looked at here: what a response file names, a key in the store of the system, another compiler. -->
-    <PropertyGroup Condition="'$(_SelvageNowHash)' == '$(_SelvageMarkerHash)' and '@(_SelvageInputElsewhere)' == '' and '@(_SelvageCopiedOther)' == ''
+    <PropertyGroup Condition="'@(_SelvageMarkerFits)' != '' and '$(_SelvageInputIsNewer)' != 'true' and '@(_SelvageInputElsewhere)' == '' and '@(_SelvageCopiedOther)' == ''
                               and '$(CompilerResponseFile)$(KeyContainerName)$(CscToolPath)$(CscToolExe)' == ''">
       <_SelvageMaySkipCompiler>true</_SelvageMaySkipCompiler>
     </PropertyGroup>
 
-    <!-- From here to the end of the compilation there is no marker: a build that stops in between is followed by one that compiles. -->
-    <Delete Files="$(_SelvageCompileMarker)" />
-    <RemoveDir Directories="$(_SelvageGeneratedDirectory).before" />
     <ItemGroup Condition="'$(_SelvageMaySkipCompiler)' == 'true'">
       <CustomAdditionalCompileOutputs Remove="$(_SelvageCompileMarker).none" />
-      <_SelvageGeneratedBefore Include="$(_SelvageGeneratedDirectory)/**/*" />
     </ItemGroup>
-    <!-- MSBuild can still decide to compile, and then the directory has to be empty as well. -->
-    <Move SourceFiles="@(_SelvageGeneratedBefore)" DestinationFiles="@(_SelvageGeneratedBefore->'$(_SelvageGeneratedDirectory).before/%(RecursiveDir)%(Filename)%(Extension)')" />
-    <RemoveDir Directories="$(_SelvageGeneratedDirectory)" />
+    <!-- From here to the end of the compilation there is no marker: a build that stops in between is followed by one that compiles. The other file says for whom the compiler
+         runs, so that a build notices one with other inputs that wrote to the same directory in the meantime (_SelvageKeepCompilation). -->
+    <Delete Condition="'$(_SelvageMaySkipCompiler)' != 'true'" Files="$(_SelvageCompileMarker)" />
+    <WriteLinesToFile Condition="'$(_SelvageMaySkipCompiler)' != 'true'" File="$(_SelvageCompileMarker).compiling" Lines="$(_SelvageInputsHash)" Overwrite="true" ContinueOnError="WarnAndContinue" />
+    <RemoveDir Condition="'$(_SelvageMaySkipCompiler)' != 'true'" Directories="$(_SelvageGeneratedDirectory)" />
     <MakeDir Directories="$(_SelvageGeneratedDirectory)" />
   </Target>
 </Project>
