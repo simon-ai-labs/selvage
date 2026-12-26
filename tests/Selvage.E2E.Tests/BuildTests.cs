@@ -992,6 +992,76 @@ public sealed class BuildTests
         }
     }
 
+    /// <summary>The names of the two files that make up Roslyn, in the packages and in the build output.</summary>
+    private static readonly string[] Roslyn = ["Microsoft.CodeAnalysis.CSharp.dll", "Microsoft.CodeAnalysis.dll"];
+
+    /// <summary>
+    /// The three packages with the tool, packed here from this checkout: Roslyn lies in them as IL and with native code for the platforms of the
+    /// toolchain lock, and nothing else has native code. The .NET host takes the file of its platform and, where there is none, the IL (ADR-15).
+    /// </summary>
+    [TestMethod]
+    public async Task PackagesHoldRoslynPrecompiledForThePlatformsOfTheLock()
+    {
+        var platforms = E2E.ReadJson(E2E.LockPath)["leanArchives"]!.AsObject().Select(p => p.Key).ToList();
+        var tool = "";
+        foreach (var (project, directory) in new[] { ("pack/Selvage.Build", "tools"), ("pack/Selvage.Sdk", "tools"), ("src/Selvage.Cli", "tools/net11.0/any") })
+        {
+            var output = E2E.NewDirectory("packages");
+            var pack = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", ["pack", project, "-c", "Release", "-o", output, "-nologo", "-v:m"], E2E.RepoRoot, TimeSpan.FromMinutes(20),
+                new Dictionary<string, string?> { ["MSBUILDDISABLENODEREUSE"] = "1" }));
+            Assert.AreEqual(0, pack.ExitCode, pack.StandardOutput + pack.StandardError);
+            var package = E2E.NewDirectory("package");
+            System.IO.Compression.ZipFile.ExtractToDirectory(Directory.GetFiles(output, "*.nupkg").Single(), package);
+            Directory.Delete(output, recursive: true);
+            tool = Path.Combine(package, directory);
+
+            var expected = platforms.SelectMany(platform => Roslyn.Select(file => (Path: $"runtimes/{platform}/lib/net10.0/{file}", Platform: platform, File: file))).ToList();
+            var named = E2E.ReadJson(Path.Combine(tool, "selvage.deps.json"))["targets"]!.AsObject().Single().Value!.AsObject()
+                .SelectMany(library => library.Value!["runtimeTargets"]?.AsObject().Select(f => $"{f.Value!["rid"]} {f.Value["assetType"]} {f.Key}") ?? []).ToList();
+            CollectionAssert.AreEquivalent(expected.Select(e => $"{e.Platform} runtime {e.Path}").ToList(), named, project);
+            CollectionAssert.AreEquivalent(expected.Select(e => Path.GetFullPath(Path.Combine(tool, e.Path))).ToList(),
+                Directory.GetFiles(package, "*.dll", SearchOption.AllDirectories).Where(f => Image(f).Native).ToList(), project);
+            foreach (var (path, platform, file) in expected)
+            {
+                var precompiled = Image(Path.Combine(tool, path));
+                Assert.AreEqual(Image(Path.Combine(tool, file)).Mvid, precompiled.Mvid, path);
+                // The runtime tells the operating systems apart by the machine: 0x7B79 stands for Linux (IMAGE_FILE_MACHINE_NATIVE_OS_OVERRIDE), Windows changes nothing.
+                Assert.AreEqual(platform == "linux-x64" ? 0x8664 ^ 0x7B79 : 0x8664, precompiled.Machine, path);
+            }
+        }
+
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        var ir = Path.Combine(fixture.Directory, "contract.ir.json");
+        Assert.AreEqual(0, (await Cli.RunAsync("bind", "--contracts", fixture.ProjectPath, "--out", ir)).ExitCode);
+        var own = (OperatingSystem.IsWindows() ? "win-" : "linux-") + System.Runtime.InteropServices.RuntimeInformation.OSArchitecture.ToString().ToLowerInvariant();
+        await Starts(platforms.Contains(own) ? $"runtimes/{own}/lib/net10.0/" : "");
+        // The same package on a platform it has no file for.
+        var deps = Path.Combine(tool, "selvage.deps.json");
+        File.WriteAllText(deps, File.ReadAllText(deps).Replace($"\"rid\": \"{own}\"", "\"rid\": \"other-x64\"", StringComparison.Ordinal));
+        await Starts("");
+
+        async Task Starts(string directory)
+        {
+            var (trace, written) = (Path.Combine(E2E.NewDirectory("trace"), "host.txt"), Path.Combine(E2E.NewDirectory("bind"), "contract.ir.json"));
+            var run = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", [Path.Combine(tool, "selvage.dll"), "bind", "--contracts", fixture.ProjectPath, "--out", written], fixture.Directory, TimeSpan.FromMinutes(10),
+                new Dictionary<string, string?> { ["DOTNET_HOST_TRACE"] = "1", ["DOTNET_HOST_TRACEFILE"] = trace, ["DOTNET_HOST_TRACE_VERBOSITY"] = "4" }));
+
+            Assert.AreEqual(0, run.ExitCode, run.StandardOutput + run.StandardError);
+            // The builds the tool starts write into the same file; they load no DLL from the directory of the tool.
+            var loaded = Regex.Matches(File.ReadAllText(trace), "Adding tpa entry: ([^,\r\n]+)").Select(m => Path.GetFullPath(m.Groups[1].Value))
+                .Where(f => f.StartsWith(Path.GetFullPath(tool), StringComparison.Ordinal) && Roslyn.Contains(Path.GetFileName(f)));
+            CollectionAssert.AreEquivalent(Roslyn.Select(f => Path.GetFullPath(Path.Combine(tool, directory + f))).ToList(), loaded.ToList());
+            Assert.AreEqual(File.ReadAllText(ir), File.ReadAllText(written));
+        }
+    }
+
+    private static (bool Native, Guid Mvid, int Machine) Image(string path)
+    {
+        using var pe = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(path));
+        var metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+        return (pe.PEHeaders.CorHeader!.ManagedNativeHeaderDirectory.Size > 0, metadata.GetGuid(metadata.GetModuleDefinition().Mvid), (ushort)pe.PEHeaders.CoffHeader.Machine);
+    }
+
     [TestMethod]
     public async Task PackageRefusesABuildInWhichNothingCanBeProven()
     {

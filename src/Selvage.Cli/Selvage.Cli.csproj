@@ -45,4 +45,30 @@
     <None Include="$(RepoRoot)proofs\Selvage\**\*.lean" Exclude="$(RepoRoot)proofs\Selvage\**\Conformance*.lean" Pack="true" PackagePath="$(ToolContent)/lean/Selvage" Visible="false" />
     <None Include="$(RepoRoot)pack\Selvage.Templates\content\**\*" Exclude="$(RepoRoot)pack\Selvage.Templates\content\**\bin\**;$(RepoRoot)pack\Selvage.Templates\content\**\obj\**" Pack="true" PackagePath="content" Visible="false" />
   </ItemGroup>
+  <!--
+    Publishing is what the three packages with the tool are made of. It adds Roslyn with native code for the platforms of the toolchain lock, below
+    runtimes/, and names the files in selvage.deps.json: the .NET host takes the one of its platform, and the IL next to selvage.dll where none is
+    named. An ordinary build does not get here. The host does not look for another file if a named one is missing, so both come from one list.
+  -->
+  <Target Name="AddPrecompiledRoslyn" BeforeTargets="_ComputeResolvedCopyLocalPublishAssets">
+    <PropertyGroup>
+      <_Precompiled>$(RepoRoot)pack/Precompiled/Precompiled.csproj</_Precompiled>
+      <!-- A change there writes selvage.deps.json anew. -->
+      <MSBuildAllProjects>$(MSBuildAllProjects);$(_Precompiled)</MSBuildAllProjects>
+      <!-- What the command line says about the package or about this project does not hold for the other one. -->
+      <_OfThisProject>TargetFramework;NoBuild;PublishDir;OutputPath;PackageOutputPath;_IsPacking</_OfThisProject>
+    </PropertyGroup>
+    <!-- The property makes MSBuild read the project again after the restore, which writes files it imports. -->
+    <MSBuild Projects="$(_Precompiled)" Targets="Restore" Properties="Configuration=Release;MSBuildRestoreSessionId=Precompiled" RemoveProperties="$(_OfThisProject)" />
+    <MSBuild Projects="$(_Precompiled)" Targets="PublishPrecompiled" Properties="Configuration=Release;RuntimeIdentifier=win-x64" RemoveProperties="$(_OfThisProject)">
+      <Output TaskParameter="TargetOutputs" ItemName="_PrecompiledRoslyn" />
+    </MSBuild>
+    <MSBuild Projects="$(_Precompiled)" Targets="PublishPrecompiled" Properties="Configuration=Release;RuntimeIdentifier=linux-x64" RemoveProperties="$(_OfThisProject)">
+      <Output TaskParameter="TargetOutputs" ItemName="_PrecompiledRoslyn" />
+    </MSBuild>
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Include="@(_PrecompiledRoslyn)" />
+      <ResolvedFileToPublish Include="@(_PrecompiledRoslyn)" RelativePath="%(PathInPackage)" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 </Project>

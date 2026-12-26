@@ -31,12 +31,14 @@
   <!-- The build outputs are collected when packing, after the referenced projects are built. Collected
        during evaluation, a clean checkout would yield a package without the CLI. -->
   <Target Name="_SelvageCollectBuildOutput" BeforeTargets="_GetPackageFiles">
+    <!-- The tool as the package Selvage has it: with Roslyn precompiled, which its build output is not. -->
+    <MSBuild Projects="$(RepoRoot)src\Selvage.Cli\Selvage.Cli.csproj" Targets="Publish" RemoveProperties="TargetFramework" />
     <ItemGroup>
       <None Include="$(ArtifactsPath)\bin\Selvage.Analyzers\$(Cfg)\Selvage.Analyzers.dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
       <!-- Not under lib/: the targets reference it, so that no project gets it twice or passes it on. -->
       <None Include="$(ArtifactsPath)\bin\Selvage.Contracts\$(Cfg)\Selvage.Contracts.dll" Pack="true" PackagePath="contracts" Visible="false" />
-      <None Include="$(ArtifactsPath)\bin\Selvage.Cli\$(Cfg)\**" Exclude="$(ArtifactsPath)\bin\Selvage.Cli\$(Cfg)\**\*.pdb" Pack="true" PackagePath="tools" Visible="false" />
+      <None Include="$(ArtifactsPath)\publish\Selvage.Cli\$(Cfg)\**" Exclude="$(ArtifactsPath)\publish\Selvage.Cli\$(Cfg)\**\*.pdb" Pack="true" PackagePath="tools" Visible="false" />
     </ItemGroup>
-    <Error Condition="!Exists('$(ArtifactsPath)\bin\Selvage.Cli\$(Cfg)\selvage.dll')" Text="The Selvage CLI was not built; the package would not be usable." />
+    <Error Condition="!Exists('$(ArtifactsPath)\publish\Selvage.Cli\$(Cfg)\selvage.dll')" Text="The Selvage CLI was not published; the package would not be usable." />
   </Target>
 </Project>

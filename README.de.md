@@ -72,7 +72,7 @@ Lean ist fuer ein Paket zu gross: Der erste Build laedt die festgelegte Version 
 (rund 860 MB, entpackt 3,3 GB) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`. Ohne Netz gibt
 `-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Die Pakete liegen auf
 [nuget.org](https://www.nuget.org/packages/Selvage.Build); der Autor hat sie nicht signiert. Aus dem Stand dieses
-Repositorys baut `bash eng/release/pack.sh` sie nach `artifacts/release`.
+Repositorys baut `bash eng/release/pack.sh` sie nach `artifacts/release` (unter Windows oder Linux, x64).
 
 Fuer KI-Assistenten bringt das Paket einen Skill mit, [`SKILL.md`](pack/skills/selvage/SKILL.md) (englisch): wann sich eine
 Regel lohnt, was beweisbar ist, wie man sie schreibt und was bei einer Diagnose zu tun ist. Der erste Build

@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{26\,Dec\,2026, revision 48}
+\docdate{26\,Dec\,2026, revision 49}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -191,7 +191,7 @@ dotnet add package Selvage.Build
 \end{codeblockt}
 
 The package holds the attributes, the analyzer, the command-line tool, the build targets and the
-Lean library. Lean itself is too large for a package: the first build on a machine
+Lean library. It has about 29 MB, because it brings the C\# compiler precompiled for Windows and Linux on x64. Lean itself is too large for a package: the first build on a machine
 downloads the pinned archive (about 860 MB), compares its SHA-256 with the toolchain lock and
 unpacks it to \texttt{.selvage\textbackslash lean} in the user profile (3.3 GB). Another file than
 the pinned one is rejected (\code{SEL4009}). Without network access,
