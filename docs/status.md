@@ -471,7 +471,7 @@ acceptance scripts and the coverage were left to the job `proofs` in CI, which h
 rebuilt, with its code in Liberation Mono.
 
 **Path of an open rule (issue 28, 2026-12-23), published in `1.0.1`:** `SEL3001` names for each open part a path on which it is open. For
-this Lean is asked again, at most 32 times for one rule; the answers only serve the message. The proof library, the lock and the statements proven are unchanged.
+this Lean is asked again: once whether the method returns, once for each postcondition if there are several, and at most 32 times more to find the paths; the answers only serve the message. The proof library, the lock and the statements proven are unchanged.
 Run on Linux x64 with the SDK 11.0.101 and Lean 4.37.1: Release build without warnings, `lake build Selvage Selvage.Cil.Conformance`, 1120 of 1120 unit
 tests (677 + 380 + 47, and 16 for `samples/Payments`), 189 of 189 end-to-end tests, coverage of these runs 97.1 % lines (5949/6129) and 93.6 % branches
 (5977/6389), and the acceptance scripts of Invoice, Filing and Refuted. One further end-to-end test, about the path of a rule about objects, was added after

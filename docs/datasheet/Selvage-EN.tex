@@ -78,7 +78,7 @@ hash, not about the source text.
   \labsheadrow\thc{Component} & \thc{Form} & \thc{Purpose}\\
   Contract language & \code{[Verify]}, \code{Spec.Requires}, \code{Spec.Ensures} & Write the rule at the method, in ordinary C\#.\\
   Workflows         & \code{[Transition]}, \code{Spec.State}, \code{Spec.Step} & Declare a method as the transition of a finite workflow.\\
-  Proof generation  & Three general strategies & Generate the proof from signature and body; nothing is written by hand.\\
+  Proof generation  & Four general strategies & Generate the proof from signature and body; nothing is written by hand.\\
   Proof checking    & Lean\,4 with a CIL model & Check a theorem over the bytes of the method in the built DLL.\\
   Build integration & \code{dotnet build -c Release} & Report every result as a diagnostic at the source line.\\
   Analyzer          & Roslyn analyzer & Report invalid contracts in the editor while typing.\\
@@ -130,7 +130,7 @@ Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0
 \subsection{Key figures of the design}
 
 \noindent
-\begin{minipage}[t]{.235\linewidth}\statbox{3}{general proof strategies, chosen by signature and body}\end{minipage}\hfill
+\begin{minipage}[t]{.235\linewidth}\statbox{4}{general proof strategies, chosen by signature and body}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{3}{axioms a generated proof may use: \texttt{propext}, \texttt{Quot.sound}, \texttt{Classical.choice}}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{0}{proof files in the user's project, and no handwritten proof as a fallback}\end{minipage}\hfill
 \begin{minipage}[t]{.235\linewidth}\statbox{64\,\texttimes\,64}{largest state space of a workflow: states times actions}\end{minipage}
@@ -180,7 +180,7 @@ Chapter~\ref{sec:claims} lists this trust base and the remaining risks.
   \labsheadrow\thc{Component} & \thc{Pinned state} & \thc{Note}\\
   Lean\,4       & \code{leanprover/lean4:v4.37.1}, Lake 5.0.0 & Fetched by the first Release build and compared with the pinned SHA-256.\\
   .NET SDK      & 11.0.1xx, from 11.0.100 on & Precondition, installed by the user. Another feature band is refused before Lean is fetched (\code{SEL4009}). Only optimised builds of \code{net11.0} are verified.\\
-  Platform      & Windows (native) or Linux x64 (container) & See the setups below.\\
+  Platform      & Windows or Linux on x64; Linux also in a container & See the setups below.\\
 \end{labstable}
 
 \subsection{Package}
@@ -191,8 +191,8 @@ dotnet add package Selvage.Build
 
 The package holds the attributes, the analyzer, the command-line tool, the build targets and the
 Lean library. It has about 29 MB, because it brings the C\# compiler precompiled for Windows and Linux on x64. Lean itself is too large for a package: the first Release build on a machine
-downloads the pinned archive (about 860 MB), compares its SHA-256 with the toolchain lock and
-unpacks it to \texttt{.selvage\textbackslash lean} in the user profile (3.3 GB). Another file than
+downloads the pinned archive (about 1\,GB: Windows 992 MB, Linux 1,018 MB), compares its SHA-256 with the toolchain lock and
+unpacks it to \texttt{.selvage\textbackslash lean} in the user profile (3.8 GB on Windows, 3.7 GB on Linux). Another file than
 the pinned one is rejected (\code{SEL4009}). Without network access,
 \code{-p:SelvageLeanArchive=<file>} names an archive fetched elsewhere; the same digest is required.
 
@@ -231,7 +231,7 @@ came with it applies. A project cannot reference the tool package (\code{NU1212}
 
 \begin{labsnote}[First run]
 The first Release build on a machine also fetches Lean; the terminal then names the step \code{SelvageDownloadsLean}. \code{selvage setup} fetches it before. A terminal shows of Selvage only errors, warnings and the result behind the DLL; \code{-tl:off} shows every line. The first Release build compiles the Lean library as well; measured on
-one machine, this took about 15 seconds. The library is kept under \texttt{\textasciitilde/.selvage/library}, and every further project gets a copy in its \texttt{proofs} folder.
+4 cores with Lean 4.37.1, this took 1 minute 42 seconds. The library is kept under \texttt{\textasciitilde/.selvage/library}, and every further project gets a copy in its \texttt{proofs} folder.
 \end{labsnote}
 
 % =============================================================================
@@ -286,8 +286,8 @@ The rule is written inside the method, at the start of its body.
   \code{Spec.Ensures((T r) => condition)} & Postcondition over the parameters, the return value and their fields after the call. Several are allowed.\\
   \code{Spec.Ensures(() => condition)} & The same for a method that returns nothing.\\
   \code{Spec.Old(value)} & Only in \code{Spec.Ensures}: the fields named in it as they were before the call.\\
-  \code{Spec.SameValues(a, b)} & All stored fields of two objects of a sealed class agree, or two array or \code{List<T>} parameters agree entry by entry, for every length. Not in the published \code{1.0.0}.\\
-  \code{Spec.SameValuesInAnyOrder(a, b)} & Two array or \code{List<T>} parameters contain every entry equally often. Not in the published \code{1.0.0}.\\
+  \code{Spec.SameValues(a, b)} & All stored fields of two objects of a sealed class agree, or two array or \code{List<T>} parameters agree entry by entry, for every length. From \code{1.0.1} on.\\
+  \code{Spec.SameValuesInAnyOrder(a, b)} & Two array or \code{List<T>} parameters contain every entry equally often. From \code{1.0.1} on.\\
   \code{[Transition(InitialState, StateCount, ActionCount)]} & The method \code{int Decide(int state, int action)} is the transition of a finite workflow with 1 to 64 states and 1 to 64 actions.\\
   \code{Spec.State((int s) => ...)} & Only with \code{[Transition]}: which states within the bounds are valid. It works like a precondition; the initial state must be valid, and no step may lead to an excluded state.\\
   \code{Spec.Step(expression)} & Only with \code{[Transition]}: the expected next value for valid pairs of state and action.\\
@@ -353,7 +353,8 @@ The accessor of a property can carry a rule as well: \code{[Verify]} stands befo
 A contract is an expression over the parameters, the return value and their instance fields. A property
 counts as its field if it only returns it. Added since \code{1.1.0}: the length of an array and its entries at a constant index from 0 to 255, for example
 \code{r.Length == 2 \&\& r[0] == a}. References are compared with \code{null} and with
-\code{ReferenceEquals}. A contract may use
+\code{ReferenceEquals}. Strings are compared with \code{==}, \code{!=}, \code{string.Equals} and \code{string.IsNullOrEmpty}, measured with \code{Length} and joined;
+a \code{Nullable<T>} is asked for \code{HasValue}, \code{Value} and \code{GetValueOrDefault}. A contract may use
 addition, subtraction and multiplication, with \code{checked} or without, division, remainder, the bitwise
 operators, comparisons, logical and, or and not, the conditional operator, literals, constants and enum members. Shifts and conversions
 that can change the number are not allowed; a clause that throws in C\#, for example by dividing by zero or reading a field of null, counts as violated. A limit that comes from the business belongs into the clause as a literal: a
@@ -371,7 +372,7 @@ The analyzer reports what it cannot bind, at the position in the expression:
   \code{SEL1001} & Unsupported construct or type in the contract.\\
   \code{SEL1002} & Unknown call, or a call that is not allowed in a contract.\\
   \code{SEL1004} & Access to data outside the contract, such as static fields or captured variables.\\
-  \code{SEL1005} & Incomplete rule, for example \code{[Verify]} without \code{Spec.Ensures}.\\
+  \code{SEL1005} & Incomplete rule, for example \code{[Verify]} without \code{Spec.Ensures} and \code{Spec.Throws}.\\
   \code{SEL1006} & Unsupported conversion in the contract.\\
   \code{SEL1009} & Target method outside the profile, with the reason.\\
   \code{SEL1010} & Overloaded operator in the contract, except those of \code{BigInteger}.\\
@@ -406,8 +407,8 @@ input that the DLL confirms is reported, as \code{SEL2001}. The following stays 
 shown, or \code{SEL1101} if the method is outside the model:
 
 \begin{itemize}
-  \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands, or needs more than 25000 new linear constraints in one step
-        and a few further proven facts;
+  \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands
+        and a few further proven facts, or needs more than 25000 new linear constraints in one step;
   \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 names) and into other assemblies;
   \item structs other than \code{BigInteger}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, other collections, and floating point;
   \item an exception that an array instruction raises, for example one for an index behind the end, a store into an array of the caller, and \code{SequenceEqual} on a new array;
@@ -445,7 +446,8 @@ in the project: \code{samples/Examples} (ten methods), \code{samples/Objects} (t
 \section{Results and diagnostics}\label{sec:diagnostics}
 
 The boundary for every failure is the \term{diagnostic}: a stable code, a status and the
-matching exit code. Every diagnostic blocks the build.
+matching exit code. Every diagnostic blocks the build, except the warning \code{SEL1102} and the information
+\code{SEL5001} and \code{SEL5002}.
 
 \subsection{Status and exit codes}
 
@@ -539,7 +541,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
   \code{provenIn}              & For a proof kept from an earlier run: the name of that run.\\
 \end{labstable}
 
-Further commands: \code{setup}, \code{init}, \code{verify}, \code{catalog}, \code{emit-lean},
+Further commands: \code{setup}, \code{init}, \code{verify}, \code{catalog}, \code{bind}, \code{emit-lean},
 \code{doctor}, \code{inspect}.
 
 % =============================================================================
@@ -553,8 +555,8 @@ When a rule is reported as \code{Proven}, Lean has accepted a theorem that
   \item quantifies over \term{all} inputs that satisfy the precondition,
   \item refers to the instructions of the method in \term{exactly the DLL} whose SHA-256 is in
         the evidence,
-  \item has as its statement exactly the type generated from the \code{Spec.Requires} and
-        \code{Spec.Ensures} of the method,
+  \item has as its statement exactly the type generated from the \code{Spec.Requires},
+        \code{Spec.Ensures} and \code{Spec.Throws} of the method,
   \item uses only the axioms \code{propext}, \code{Quot.sound} and \code{Classical.choice},
   \item was generated by Selvage itself.
 \end{steps}
@@ -653,7 +655,7 @@ Each project has exactly one job. The command-line tool is the only composition 
   \code{pack/Selvage.Sdk}           & The same content as an MSBuild project SDK.\\
   \code{pack/Selvage.Templates}     & Project template for \code{dotnet new selvage}.\\
   \code{proofs/}                   & Lean library \code{Selvage} with contract semantics, CIL model and tactics; no proofs of individual methods.\\
-  \code{samples/}, \code{tests/}   & Sample projects and unit tests; acceptance scripts are under \code{samples/*/Acceptance}.\\
+  \code{samples/}, \code{tests/}   & Sample projects, unit and end-to-end tests; acceptance scripts are under \code{samples/*/Acceptance}.\\
 \end{labstable}
 
 \subsection{Pinned components}
@@ -808,7 +810,7 @@ public static long ApplyDiscount(long amount, long discount)
   \item Whatever lies outside the four strategies stays open and blocks the build.
   \item Only optimised builds of \code{net11.0} are verified, so no Debug build.
   \item A rule is released only with a proof that its precondition can be met. The input for it comes from a search; \code{SEL1003} is therefore no proof that the precondition is contradictory.
-  \item Loops over more than a small range, other than the comparison of two arrays or lists, structs in fields or changed in place, work on strings other than comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, arrays beyond \repodoc{adr/ADR-29-new-arrays.md}, other collections, other calls into .NET and floating point are not covered.
+  \item Loops over more than a small range, other than the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, structs in fields or changed in place, work on strings other than comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, arrays beyond \repodoc{adr/ADR-29-new-arrays.md}, other collections, other calls into .NET and floating point are not covered.
   \item A rule at a virtual method is about its own body, not about an override in a subclass.
   \item The author has not signed the packages; they carry the repository signature of nuget.org.
   \item A required rule is protected by a file in the project; there is no approval authority
@@ -862,7 +864,7 @@ rules by the people responsible for the subject matter.
   Postcondition     & What a method guarantees about its result\\
   Precondition      & What a method assumes about its inputs\\
   Required rule     & A rule recorded in \code{selvage.required.json} that must not disappear\\
-  Strategy          & One of the three general ways in which Selvage generates a proof\\
+  Strategy          & One of the four general ways in which Selvage generates a proof\\
   Transition        & A method that maps a state and an action of a finite workflow to the next value\\
 \end{labstable}
 
