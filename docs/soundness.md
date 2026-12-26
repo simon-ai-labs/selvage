@@ -174,6 +174,9 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   a source, reference or response file that changes in between is read in its new state. The same holds for a wildcard or `/recurse`
   in a response file, which can then match a further file. The PDB uncovers a source that was changed, added or taken away
   (SEL4027), in a build, for a DLL that is handed over and for one that `selvage verify --project` builds itself, but no changed reference.
+- **A DLL that is written again during the run is not released.** The hash of the DLL that was compared with the sources, the one in the evidence and the one of the delivery have to be the same (SEL4002,
+  [ADR-03](adr/ADR-03-release.md)). This holds for several projects in one run and for another process. Not noticed is a file that another process replaces and puts back between two reads. For the DLL this can only change what the search for
+  counterexamples runs, examples of a catalog included, and the lines of a message; the proof is about the bytes with the hash either way. The hash of a library next to the DLL is that of the bytes its enums are read from; whether it has the members a method names is asked in a read of its own (assumption A28).
 - **A source file is read with the characters the compiler had, or not at all.** A byte order mark decides, then the code page of the project, then
   UTF-8, then the code page of the system ([ADR-03](adr/ADR-03-release.md)). If only the system decides, the DLL must be the one this build compiled, otherwise the
   run stops (SEL4019). A DLL compiled with another `CodePage` is found through its PDB (SEL4027). The PDB

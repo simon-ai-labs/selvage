@@ -221,7 +221,7 @@ When several are present, `4` takes precedence over `2`, and `2` over `3`. `selv
 | `SEL20xx` | Verification result, refuted | `SEL2001` counterexample with concrete inputs |
 | `SEL30xx` | Verification result, open | `SEL3001` proof open, `SEL3002` resource limit of Lean reached |
 | `SEL1102` | Build, warning | the project builds only a framework without evidence |
-| `SEL40xx` | Technical and evidence errors | `SEL4001` verifier component missing, `SEL4002` evidence belongs to another DLL, `SEL4003` required rule removed, `SEL4008` axiom not allowed, `SEL4012` a different theorem was checked, `SEL4017` evidence altered, `SEL4025` DLL with native code (ReadyToRun) |
+| `SEL40xx` | Technical and evidence errors | `SEL4001` verifier component missing, `SEL4002` evidence belongs to another DLL, or the DLL was written again after it was compared with its sources, `SEL4003` required rule removed, `SEL4008` axiom not allowed, `SEL4012` a different theorem was checked, `SEL4017` evidence altered, `SEL4025` DLL with native code (ReadyToRun) |
 
 The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 

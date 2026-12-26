@@ -63,6 +63,185 @@ public sealed class HintTests
     }
 
     [TestMethod]
+    public async Task MethodOnNumbersThatReturnsNoneIsAskedAboutLikeAnyOther()
+    {
+        var fixture = Fixture.Create("Terms", """
+            using Selvage;
+            namespace Terms;
+            public static class Term
+            {
+                [Verify]
+                public static int? Quarter(int month)
+                {
+                    Spec.Requires(month >= 1 && month <= 6);
+                    Spec.Ensures((int? r) => r.GetValueOrDefault() >= 1 && r.GetValueOrDefault() <= 2);
+                    if (month > 9)
+                    {
+                        return 4;
+                    }
+
+                    if (month > 3)
+                    {
+                        return 2;
+                    }
+
+                    return 1;
+                }
+            }
+            """);
+        var (lake, asked) = LakeThatKeepsTheQuestions();
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild", "--lake", lake);
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, fixture.SourcePath + "(12,13): message SEL5001: This statement is never reached under Spec.Requires.");
+        Assert.AreEqual(1, run.Out.Split("message SEL5001").Length - 1, "The branch at line 17 is taken for 4. " + run);
+
+        // The hints are the same without the inputs, only later. So what Lean was given is looked at.
+        var question = File.ReadAllLines(asked).Single(l => l.StartsWith("sel_never ", StringComparison.Ordinal));
+        var inputs = question.Split('"')[1].Split(';').Select(i => int.Parse(i, CultureInfo.InvariantCulture)).ToList();
+        CollectionAssert.IsSubsetOf(new[] { 1, 4, 6 }, inputs, question);
+        Assert.IsTrue(inputs.TrueForAll(i => i is >= 1 and <= 6), "Only inputs that the precondition admits. " + question);
+    }
+
+    /// <summary>In place of Lake: the real one gets every call, and the file with the questions for the hints stays under the second path.</summary>
+    private static (string Lake, string Asked) LakeThatKeepsTheQuestions()
+    {
+        var directory = E2E.NewDirectory("asked");
+        var asked = Path.Combine(directory, "asked.lean");
+        if (OperatingSystem.IsWindows())
+        {
+            var command = Path.Combine(directory, "keep.cmd");
+            File.WriteAllText(command, "@echo off\r\necho %*| findstr /e hints.lean >nul || goto lake\r\nfor %%a in (%*) do set last=%%~a\r\ncopy /y \"%last%\" \"%~dp0asked.lean\" >nul\r\n:lake\r\nlake %*\r\n");
+            return (command, asked);
+        }
+
+        var script = Path.Combine(directory, "keep");
+        File.WriteAllText(script, "#!/bin/sh\nfor last; do :; done\ncase \"$last\" in\n*hints.lean) cp \"$last\" \"$(dirname \"$0\")/asked.lean\" ;;\nesac\nexec lake \"$@\"\n");
+        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        return (script, asked);
+    }
+
+    /// <summary>
+    /// <c>sel_never</c> starts with null in every static field, and no input finds that in one that always holds an object. Its runs would take the first branch and hide the hint,
+    /// both for a result that is a number and for one that is none.
+    /// </summary>
+    [TestMethod]
+    public async Task BranchForNullInAStaticFieldWithAnObjectIsNamed()
+    {
+        var fixture = Fixture.Create("Items", """
+            using Selvage;
+            namespace Items;
+            public sealed class Item { }
+            public static class Store
+            {
+                private static readonly Item Default = new Item();
+                [Verify]
+                public static Item Get(int i)
+                {
+                    Spec.Ensures((Item r) => r != null);
+                    if (Default is null)
+                    {
+                        return new Item();
+                    }
+
+                    return i > 1 ? Default : new Item();
+                }
+
+                [Verify]
+                public static int Count(int i)
+                {
+                    Spec.Ensures((int r) => r >= 1 && r <= 2);
+                    if (Default is null)
+                    {
+                        return 1;
+                    }
+
+                    return i > 1 ? 2 : 1;
+                }
+            }
+            """);
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild");
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, fixture.SourcePath + "(13,13): message SEL5001: This statement is never reached for any input.");
+        StringAssert.Contains(run.Out, fixture.SourcePath + "(25,13): message SEL5001: This statement is never reached for any input.");
+        Assert.AreEqual(2, run.Out.Split("message SEL5001").Length - 1, "The branches of the last line are taken. " + run);
+    }
+
+    /// <summary>
+    /// The jump to the last arm is taken, for example for the kind 0, and Lean gives up on the question whether it is. The method takes an object, so no input is run in the model
+    /// and the question is asked.
+    /// </summary>
+    [TestMethod]
+    public async Task BranchOnWhichTheProverGivesUpIsNotCalledUnreached()
+    {
+        var fixture = Fixture.Create("Mapping", """
+            using Selvage;
+            namespace Mapping;
+            public enum Op { None, Not, Neg, Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, And, Or, BitAnd, BitOr, BitXor }
+            public sealed class Node { public int Kind; public bool Integers; }
+            public static class Map
+            {
+                [Verify]
+                public static Op? Of(Node n)
+                {
+                    Spec.Requires(n != null);
+                    Spec.Ensures((Op? r) => r.GetValueOrDefault() >= Op.None && r.GetValueOrDefault() <= Op.BitXor);
+                    Spec.Ensures((Op? r) => (r.GetValueOrDefault() == Op.Add) == (n.Kind == 1) && (r.GetValueOrDefault() == Op.Sub) == (n.Kind == 2)
+                        && (r.GetValueOrDefault() == Op.Mul) == (n.Kind == 3) && (r.GetValueOrDefault() == Op.Div) == (n.Kind == 4) && (r.GetValueOrDefault() == Op.Rem) == (n.Kind == 6));
+                    Spec.Ensures((Op? r) => (r.GetValueOrDefault() == Op.And) == (n.Kind == 14) && (r.GetValueOrDefault() == Op.Or) == (n.Kind == 15)
+                        && (r.GetValueOrDefault() == Op.BitAnd) == (n.Integers && n.Kind == 10) && (r.GetValueOrDefault() == Op.BitOr) == (n.Integers && n.Kind == 11)
+                        && (r.GetValueOrDefault() == Op.BitXor) == (n.Integers && n.Kind == 12));
+                    return n.Kind switch
+                    {
+                        1 => Op.Add, 2 => Op.Sub, 3 => Op.Mul, 16 => Op.Eq, 17 => Op.Ne, 20 => Op.Lt, 21 => Op.Le, 22 => Op.Gt, 23 => Op.Ge,
+                        14 => Op.And, 15 => Op.Or, 4 => Op.Div, 6 => Op.Rem,
+                        10 when n.Integers => Op.BitAnd, 11 when n.Integers => Op.BitOr, 12 when n.Integers => Op.BitXor,
+                        _ => null,
+                    };
+                }
+            }
+            """);
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild");
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, "1 rule proven.");
+        Assert.IsFalse(run.Out.Contains("SEL5001", StringComparison.Ordinal), run.Out);
+    }
+
+    /// <summary>
+    /// What Lean says about a theorem that did not get through, whatever the tactics of the library need: the heartbeats are used up by a tactic of the test. This test also shows when
+    /// another version of Lean no longer prints what a wrong answer rested on.
+    /// </summary>
+    [TestMethod]
+    public async Task TheoremThatTheKernelNeverGotIsNotProven()
+    {
+        string[] names = ["lost", "stuck", "refused", "assumed", "proven"];
+        var file = Path.Combine(E2E.NewDirectory("asked"), "asked.lean");
+        await File.WriteAllTextAsync(file, """
+            import Lean
+            open Lean Meta Elab Tactic
+            def Three (a : Nat) : Prop := a = 3
+            def Follows (a : Nat) : Prop := ∀ b, Three b → Three a
+            elab "exhaust" : tactic => do IO.addHeartbeats 1000000000
+            elab "another" : tactic => do (← getMainGoal).assign (← mkEqRefl (mkNatLit 1))
+            axiom four : Follows 4
+            theorem lost : Follows 1 := by intro b h; exhaust; omega
+            theorem stuck : Follows 1 := by intro b h; omega
+            theorem refused : Follows 1 := by another
+            theorem assumed : Follows 4 := four
+            theorem proven : Follows 3 := by intro b h; rfl
+
+            """.ReplaceLineEndings("\n") + string.Concat(names.Select(n => LeanRunner.Asking(n, n == "assumed" ? "Follows 4" : n == "proven" ? "Follows 3" : "Follows 1"))));
+        var run = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("lake", ["env", "lean", "--json", file], E2E.ProofRoot, TimeSpan.FromMinutes(10)));
+        StringAssert.Contains(run.StandardOutput, "'lost' does not depend on any axioms", run.StandardError);
+        StringAssert.Contains(run.StandardOutput, "maximum number of heartbeats (200000) has been reached");
+        bool Proven(string name, int number) => LeanRunner.Proves(run.StandardOutput, name, "Follows " + number.ToString(CultureInfo.InvariantCulture), ["propext"]);
+        Assert.IsFalse(Proven("lost", 1), run.StandardOutput);
+        Assert.IsFalse(Proven("stuck", 1), run.StandardOutput);
+        Assert.IsFalse(Proven("refused", 1), run.StandardOutput);
+        Assert.IsFalse(Proven("assumed", 4), run.StandardOutput);
+        Assert.IsTrue(Proven("proven", 3), run.StandardOutput);
+    }
+
+    [TestMethod]
     public async Task RulesSideBySideGiveTheSameAsOneAfterTheOther()
     {
         // Two proven rules with hints, and between them in the catalog one that is refuted.

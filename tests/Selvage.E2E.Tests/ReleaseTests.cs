@@ -101,6 +101,38 @@ public sealed class ReleaseTests
         StringAssert.Contains(again.Out, "It is weaker: for the input (");
     }
 
+    /// <summary>The missing clause forbids the result 7 for the kind 98765. The search does not try that kind, and Lean gives up on the comparison.</summary>
+    [TestMethod]
+    public async Task WeakerContractOnWhichTheProverGivesUpIsNotCalledEquivalent()
+    {
+        const string missing = "Spec.Ensures((int r) => kind * 7 != 691355 || r == 0);";
+        static string Source(string more) => $$"""
+            using Selvage;
+            namespace Mapping;
+            public static class Map
+            {
+                [Verify]
+                public static int Of(int kind)
+                {
+                    Spec.Ensures((int r) => (r == 3) == (kind == 1) && (r == 4) == (kind == 2) && (r == 5) == (kind == 3));
+                    {{more}}
+                    return kind == 1 ? 3 : kind == 2 ? 4 : kind == 3 ? 5 : 0;
+                }
+            }
+            """;
+        var fixture = Fixture.Create("Mapping", Source(missing));
+        var required = Path.Combine(fixture.Directory, "selvage.required.json");
+        var approve = await fixture.RunAsync("approve", fixture.NewOut(), "--required", required);
+        Assert.AreEqual(0, approve.ExitCode, approve.ToString());
+
+        fixture.WriteSource(Source(""));
+        var compared = await fixture.RunAsync("check", fixture.NewOut("compared"), "--required", required);
+        Assert.AreEqual(ExitCodes.TechnicalError, compared.ExitCode, compared.ToString());
+        StringAssert.Contains(compared.Out, Codes.ContractMismatch);
+        StringAssert.Contains(compared.Out, "Whether it is stronger or weaker is not decided.");
+        Assert.IsFalse(compared.Out.Contains("Lean proved", StringComparison.Ordinal), compared.Out);
+    }
+
     [TestMethod]
     public async Task AcceptTakesNoFilterAndNoResultOfAnEarlierRelease()
     {

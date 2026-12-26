@@ -53,7 +53,11 @@ between is Selvage's own code:
 6. **Prover run.** Selvage runs Lean itself (`lake env lean` on a generated check file) and
    reads the result from Lean's own output: errors, the axioms printed by `#print axioms`, and a
    type ascription that makes Lean confirm the exact statement. The original output is stored
-   with its hash, as before (ADR-03).
+   with its hash, as before (ADR-03). For a rule any error in this output is a failure. The questions that decide
+   no rule (the hint SEL5001 and the comparison of two contracts for SEL4004) are read in spite of an error, because
+   several of them share a file. There Lean also has to say that its kernel holds the theorem: after an error that ends
+   more than the proof, such as used-up heartbeats, `#check` still prints the statement, and `#print axioms` says that
+   there are no axioms, because it finds no theorem.
 
 ## Profile of the model
 

@@ -110,10 +110,26 @@ public static class Hints
     private const int MaxInputs = 256;
 
     /// <summary>
-    /// The proof file of the rule with one question per block in place of the required theorem. A block that the model reaches with one of the
-    /// inputs is not asked about (<c>sel_never</c>): the answer is known, and the prover would search for it in vain.
+    /// The inputs that the model can run for a hint: those of a method that takes only numbers and truth values, whatever it returns. A reference, also <c>this</c> or a
+    /// <c>Nullable</c>, is written as a place among the objects, which <c>sel_never</c> does not read; it would stop at the first such input.
+    /// It also starts every run with null in every static field. Only the compiler's cache of a delegate can hold that. With a field that always holds an object, such a run is
+    /// none of the program, may take a branch that no input takes, and would hide the hint.
     /// </summary>
-    /// <param name="inputs">Admitted inputs of a rule about values; none for a rule about objects.</param>
+    /// <param name="program">The method of the rule with everything it calls.</param>
+    /// <param name="admitted">The arguments of the inputs that the precondition admits, as the search writes them.</param>
+    public static IReadOnlyList<IReadOnlyList<string>> Inputs(ProgramImage program, IReadOnlyList<IReadOnlyList<string>> admitted)
+    {
+        ArgumentNullException.ThrowIfNull(program);
+        var entry = program.Methods.First(m => m.Token == program.Entry);
+        return entry.Parameters.All(k => k.IsInteger || k == ProgramKind.Bool) && program.Statics.All(s => s.Method != 0) ? admitted : [];
+    }
+
+    /// <summary>
+    /// The proof file of the rule with one question per block in place of the required theorem. A block that the model reaches with one of the
+    /// inputs is not asked about (<c>sel_never</c>): the answer is known, and the prover would search for it in vain. The questions keep the limit of Lean, 200000 heartbeats
+    /// each, and not the higher one of the proof: a question given up costs a hint and nothing else.
+    /// </summary>
+    /// <param name="inputs">Admitted inputs that the model can run (<see cref="Inputs"/>).</param>
     public static string Questions(string hull, string rule, int method, IReadOnlyList<int> offsets, int fuel, bool cases, IReadOnlyList<IReadOnlyList<string>> inputs)
     {
         ArgumentNullException.ThrowIfNull(hull);
@@ -126,7 +142,7 @@ public static class Hints
         sb.Append("end ").Append(Space(rule)).Append("\n\n");
         foreach (var offset in offsets)
         {
-            sb.Append(CultureInfo.InvariantCulture, $"#check ({Theorem(rule, offset)} : {Statement(rule, method, offset)})\n#print axioms {Theorem(rule, offset)}\n");
+            sb.Append(LeanRunner.Asking(Theorem(rule, offset), Statement(rule, method, offset)));
         }
 
         return sb.ToString();
