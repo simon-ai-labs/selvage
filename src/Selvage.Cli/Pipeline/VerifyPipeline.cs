@@ -344,7 +344,7 @@ public static class VerifyPipeline
         /// <summary>The DLLs the caller named with <c>--assembly</c>, without those the projects contributed.</summary>
         public IReadOnlyDictionary<string, string> DeclaredAssemblies { get; init; } = new Dictionary<string, string>();
 
-        /// <summary>What <see cref="CodeCatalogResult.ForeignAssemblies"/> says about the DLLs handed over.</summary>
+        /// <summary>What <see cref="CodeCatalogResult.ForeignAssemblies"/> says about the DLLs.</summary>
         public IReadOnlyList<string> ForeignAssemblies { get; init; } = [];
 
         /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name. From a contract project it holds for every assembly.</summary>

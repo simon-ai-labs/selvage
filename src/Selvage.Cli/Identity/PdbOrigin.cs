@@ -3,8 +3,8 @@ using Microsoft.CodeAnalysis.Text;
 namespace Selvage.Cli.Identity;
 
 /// <summary>
-/// What the portable PDB says about the origin of a DLL: the checksum of every source file with code, and the options the
-/// compiler ran with. It is compared with the sources and options the contract was read with. Without a PDB nothing ties the
+/// What the portable PDB says about the origin of a DLL: how many source files the compiler read, the checksum of each, and the options it
+/// ran with. It is compared with the sources and options the contract was read with. Without a PDB nothing ties the
 /// DLL to the sources, so it is refused where rules are proven. Where only existing evidence is decided on, it stays an assumption (A12).
 /// </summary>
 public static class PdbOrigin
@@ -22,10 +22,17 @@ public static class PdbOrigin
     private static readonly Dictionary<string, int[]> SharedNames = new(StringComparer.Ordinal) { ["euc-jp"] = [20932, 51932], ["iso-2022-jp"] = [50220, 50222] };
 
     private static readonly Guid CompilationOptions = new("B5FEEC05-8CD0-4A83-96DA-466284BB4BD8");
-    private static readonly Guid Sha1 = new("FF1816EC-AA5E-4D10-87F7-6F4963833460");
-    private static readonly Guid Sha256 = new("8829D00F-11B8-4213-878B-770E8597AC16");
-    private static readonly Guid Sha384 = new("D99CFEB1-8C43-444A-8A6C-B61269D2A0BF");
-    private static readonly Guid Sha512 = new("EF2D1AFC-6550-46D6-B14B-D70AFE9A5566");
+
+    /// <summary>The checksums the compiler can write, by the identifier the PDB has for them.</summary>
+    private static readonly Dictionary<Guid, Func<byte[], byte[]>> Checksums = new()
+    {
+        [new("8829D00F-11B8-4213-878B-770E8597AC16")] = SHA256.HashData,
+        [new("D99CFEB1-8C43-444A-8A6C-B61269D2A0BF")] = SHA384.HashData,
+        [new("EF2D1AFC-6550-46D6-B14B-D70AFE9A5566")] = SHA512.HashData,
+#pragma warning disable CA5350 // The oldest of them; it is compared here, not chosen.
+        [new("FF1816EC-AA5E-4D10-87F7-6F4963833460")] = SHA1.HashData,
+#pragma warning restore CA5350
+    };
 
     /// <summary>The first difference between the PDB of the DLL and what was read, or null.</summary>
     /// <param name="required">Whether it is a difference too if no portable PDB belongs to the DLL, or one without the options of the compiler. If not, only what is there is compared.</param>
@@ -36,7 +43,8 @@ public static class PdbOrigin
     {
         try
         {
-            using var pe = new PEReader(new MemoryStream(File.ReadAllBytes(dll), writable: false));
+            var image = File.ReadAllBytes(dll);
+            using var pe = new PEReader(new MemoryStream(image, writable: false));
             if (!pe.TryOpenAssociatedPortablePdb(dll, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p), writable: false) : null, out var provider, out _))
             {
                 return required ? NoPdb : null;
@@ -45,14 +53,25 @@ public static class PdbOrigin
             using (provider)
             {
                 var pdb = provider!.GetMetadataReader();
-                var read = compilation.SyntaxTrees.Where(t => File.Exists(t.FilePath)).Select(t => new SourceFile(t.FilePath, File.ReadAllBytes(t.FilePath), Generated: false)).ToList();
                 var options = Options(pdb);
-                if (required && options.Count == 0)
+                int? count = int.TryParse(options.GetValueOrDefault("source-file-count"), NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : null;
+                if (required && count is null)
                 {
                     return NoOptions;
                 }
 
-                return Option(options, compilation, compilerVersion, codePage?.WebName, read) ?? Source(pdb, compilation, read)
+                var read = new List<SourceFile>();
+                foreach (var tree in compilation.SyntaxTrees)
+                {
+                    if (AsParsed(tree) is not { } file)
+                    {
+                        return $"'{FileName(tree.FilePath)}' was changed after the rules had been read from it";
+                    }
+
+                    read.Add(file);
+                }
+
+                return Option(options, compilation, compilerVersion, codePage?.WebName, read) ?? Source(pdb, image, compilation, read, count)
                     ?? (ownCompilation || options.Count == 0 ? null : SharedName(codePage, read));
             }
         }
@@ -88,6 +107,19 @@ public static class PdbOrigin
         }
 
         return options;
+    }
+
+    /// <summary>The file of a tree, or null if it is no longer the one that was parsed. What is compared with the PDB has to be what the rules were read from.</summary>
+    private static SourceFile? AsParsed(SyntaxTree tree)
+    {
+        if (!File.Exists(tree.FilePath))
+        {
+            return null;
+        }
+
+        var file = new SourceFile(tree.FilePath, File.ReadAllBytes(tree.FilePath), Generated: false);
+        var text = tree.GetText();
+        return file.Text(null, Encoding.UTF8, text.ChecksumAlgorithm).GetChecksum().SequenceEqual(text.GetChecksum()) ? file : null;
     }
 
     /// <summary>The PDB can come from a build on another system, so both separators count.</summary>
@@ -138,44 +170,158 @@ public static class PdbOrigin
     }
 
     /// <summary>
-    /// Every C# file the compiler wrote into the PDB has to be one that was read, byte for byte. The path does not count: a build can
-    /// map it. A file without a checksum is one that <c>#line</c> names; the compiler never read it. A file of assembly attributes alone is
-    /// left out as well. A checksum of an algorithm that is not known here compares nothing, so it is a difference.
+    /// The files the compiler read have to be those the rules were read from, byte for byte and each once. The compiler writes them as the first
+    /// documents of the PDB and says how many they are (MetadataWriter.BuildMetadataAndIL and source-file-count in Roslyn). What follows is no source
+    /// file: a template that <c>#line</c> or <c>#pragma checksum</c> names, or another file that was embedded. The path does not count: a build can map it.
+    /// A file of assembly attributes may have other values, see <see cref="WithValuesOf"/>. A tool that writes the PDB again can leave documents out;
+    /// then nothing says what was compiled from these files. A checksum of an algorithm that is not known here compares nothing, so it is a difference.
     /// </summary>
-    private static string? Source(MetadataReader pdb, Compilation compilation, IReadOnlyList<SourceFile> read)
+    private static string? Source(MetadataReader pdb, byte[] image, Compilation compilation, List<SourceFile> read, int? count)
     {
-        var known = new Dictionary<Guid, HashSet<string>>
+        var trees = compilation.SyntaxTrees.ToList();
+        var known = Checksums.ToDictionary(c => c.Key, c => read.Select(f => Convert.ToHexString(c.Value(f.Bytes))).ToList());
+        var left = Enumerable.Range(0, read.Count).ToList();
+        foreach (var document in pdb.Documents.Take(count ?? int.MaxValue).Select(pdb.GetDocument).Where(d => !d.Hash.IsNil))
         {
-            [Sha256] = read.Select(f => Convert.ToHexString(SHA256.HashData(f.Bytes))).ToHashSet(StringComparer.Ordinal),
-            [Sha384] = read.Select(f => Convert.ToHexString(SHA384.HashData(f.Bytes))).ToHashSet(StringComparer.Ordinal),
-            [Sha512] = read.Select(f => Convert.ToHexString(SHA512.HashData(f.Bytes))).ToHashSet(StringComparer.Ordinal),
-#pragma warning disable CA5350 // The oldest of the checksums the compiler can write; it is compared here, not chosen.
-            [Sha1] = read.Select(f => Convert.ToHexString(SHA1.HashData(f.Bytes))).ToHashSet(StringComparer.Ordinal),
-#pragma warning restore CA5350
-        };
-        // The SDK writes version and source revision into a file of assembly attributes. They change without any code.
-        var attributes = compilation.SyntaxTrees.Where(t => t.GetRoot() is CompilationUnitSyntax { Members.Count: 0 } unit && unit.Usings.All(u => !u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword)))
-            .Select(t => FileName(t.FilePath)).ToHashSet(StringComparer.Ordinal);
-        foreach (var handle in pdb.Documents)
+            var name = FileName(pdb.GetString(document.Name));
+            var algorithm = pdb.GetGuid(document.HashAlgorithm);
+            if (!known.TryGetValue(algorithm, out var checksums))
+            {
+                return $"its PDB records the checksum of '{name}' with an algorithm that this version of Selvage does not know";
+            }
+
+            var compiled = Convert.ToHexString(pdb.GetBlobBytes(document.Hash));
+            var same = left.FindIndex(i => checksums[i] == compiled);
+            if (same < 0)
+            {
+                same = left.FindIndex(i => IsAttributesAlone(trees[i]) && WithValuesOf(image, compilation, trees[i], read[i].Bytes).Any(f => Convert.ToHexString(Checksums[algorithm](f)) == compiled));
+            }
+
+            if (same < 0)
+            {
+                return $"it was compiled from another state of '{name}' than the one the rules were read from";
+            }
+
+            left.RemoveAt(same);
+        }
+
+        var unlisted = left.Count > 0 ? FileName(read[left[0]].Path) : null;
+        if (count is { } number && number != read.Count)
         {
-            var document = pdb.GetDocument(handle);
-            var name = pdb.GetString(document.Name);
-            if (document.Hash.IsNil || attributes.Contains(FileName(name)) || !name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            return $"it was compiled from {number} source file{(number == 1 ? "" : "s")}, the rules were read from {read.Count}" + (unlisted is null ? "" : $", for example '{unlisted}', which its PDB does not list");
+        }
+
+        return unlisted is null ? null
+            : $"its PDB does not list '{unlisted}', so what was compiled from this file is not known. A tool that rewrites the DLL after the compiler can leave files out";
+    }
+
+    /// <summary>Whether a file holds nothing but attributes of the assembly.</summary>
+    private static bool IsAttributesAlone(SyntaxTree tree)
+        => tree.GetRoot() is CompilationUnitSyntax { Members.Count: 0 } unit && unit.Usings.All(u => !u.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword));
+
+    /// <summary>
+    /// What the file would hold if the DLL had been compiled from it with other values only. The SDK writes version and source revision into the attributes
+    /// of the assembly, so for a DLL of another commit the file is another one, and no rule depends on it. The strings in the attributes that describe the
+    /// assembly get the values the DLL has. If a result has the checksum in the PDB, nothing else in the file was different. A key is left alone:
+    /// it decides which internal members of other assemblies a clause can name. There are several results, because the DLL has the values and not how they were written.
+    /// </summary>
+    private static IEnumerable<byte[]> WithValuesOf(byte[] image, Compilation compilation, SyntaxTree tree, byte[] bytes)
+    {
+        // Under another name, or the two assemblies would be one for the compiler.
+        var reference = MetadataReference.CreateFromImage(image);
+        if (compilation.RemoveAllSyntaxTrees().WithAssemblyName("Origin").AddReferences(reference).GetAssemblyOrModuleSymbol(reference) is not IAssemblySymbol built)
+        {
+            return []; // A module has no attributes of an assembly.
+        }
+
+        // The compiler writes the version of the assembly not as an attribute but into its identity, and always with four parts. The project can name fewer. Null leaves it as it is.
+        var versions = new List<string?> { null, built.Identity.Version.ToString() };
+        while (versions[^1]!.EndsWith(".0", StringComparison.Ordinal))
+        {
+            versions.Add(versions[^1]![..^2]);
+        }
+
+        var text = tree.GetText();
+        var newLine = text.ToString().Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        Func<string, string>[] styles = [value => SymbolDisplay.FormatLiteral(value, quote: true), value => AsTheSdkWrites(value, newLine)];
+        return from version in versions
+               from style in styles
+               select With(Values(built, version), style);
+
+        byte[] With(ILookup<string, IEnumerable<string?>> values, Func<string, string> write)
+        {
+            var changes = new List<TextChange>();
+            foreach (var kind in compilation.Assembly.GetAttributes().Where(Describes).GroupBy(a => a.AttributeClass!.Name, StringComparer.Ordinal))
+            {
+                foreach (var (attribute, strings) in kind.Zip(values[kind.Key]).Where(p => p.First.ApplicationSyntaxReference?.SyntaxTree == tree))
+                {
+                    var arguments = ((AttributeSyntax)attribute.ApplicationSyntaxReference!.GetSyntax()).ArgumentList?.Arguments ?? [];
+                    changes.AddRange(arguments.Zip(Strings(attribute), strings).Where(p => p.Second is not null && p.Third is not null && p.Second != p.Third)
+                        .Select(p => new TextChange(p.First.Expression.Span, write(p.Third!))));
+                }
+            }
+
+            var encoding = text.Encoding!;
+            return [.. bytes.AsSpan().StartsWith(encoding.Preamble) ? encoding.Preamble : [], .. encoding.GetBytes(text.WithChanges(changes).ToString())];
+        }
+    }
+
+    private static bool Describes(AttributeData attribute)
+        => attribute.AttributeClass is { } type && type.ContainingNamespace.ToDisplayString() == "System.Reflection" && !type.Name.Contains("Key", StringComparison.Ordinal);
+
+    /// <summary>The arguments of an attribute; null for one that is no string.</summary>
+    private static IEnumerable<string?> Strings(AttributeData attribute) => attribute.ConstructorArguments.Select(v => v.Kind == TypedConstantKind.Primitive ? v.Value as string : null);
+
+    /// <summary>The strings in the attributes that describe an assembly, by the name of the attribute, and its version if there is one to compare.</summary>
+    private static ILookup<string, IEnumerable<string?>> Values(IAssemblySymbol built, string? version)
+        => built.GetAttributes().Where(Describes).Select(a => (a.AttributeClass!.Name, Strings: Strings(a)))
+            .Concat(version is null ? [] : [(nameof(AssemblyVersionAttribute), [version])]).ToLookup(a => a.Name, a => a.Strings, StringComparer.Ordinal);
+
+    /// <summary>
+    /// A string as the task WriteCodeFragment of the SDK writes it into a file of attributes
+    /// (<see href="https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/runtime/src/libraries/System.CodeDom/src/Microsoft/CSharp/CSharpCodeGenerator.cs#L91-L200">CSharpCodeGenerator</see>):
+    /// with an escaped apostrophe, in a new line after every 80 characters, and from 256 to 1500 characters as a verbatim string.
+    /// </summary>
+    private static string AsTheSdkWrites(string value, string newLine)
+    {
+        const int line = 80;
+        if (value.Length is >= 256 and <= 1500 && !value.Contains('\0', StringComparison.Ordinal))
+        {
+            return "@\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";
+        }
+
+        var text = new StringBuilder("\"");
+        var lines = 1;
+        for (var i = 0; i < value.Length; i++)
+        {
+            text.Append(value[i] switch
+            {
+                '\r' => "\\r",
+                '\n' => "\\n",
+                '\t' => "\\t",
+                '\0' => "\\0",
+                '"' or '\'' or '\\' => $"\\{value[i]}",
+                '\u2028' or '\u2029' or '\u0085' => $"\\u{(int)value[i]:X4}",
+                _ => value[i].ToString(),
+            });
+            if (i == 0 || i % line != 0)
             {
                 continue;
             }
 
-            if (!known.TryGetValue(pdb.GetGuid(document.HashAlgorithm), out var checksums))
+            if (char.IsSurrogatePair(value, i))
             {
-                return $"its PDB records the checksum of '{FileName(name)}' with an algorithm that this version of Selvage does not know";
+                text.Append(value[++i]);
             }
 
-            if (!checksums.Contains(Convert.ToHexString(pdb.GetBlobBytes(document.Hash))))
+            if (i < value.Length - 1)
             {
-                return $"it was compiled from another state of '{FileName(name)}' than the one the rules were read from";
+                text.Append("\" +").Append(newLine).Append("    \"");
+                lines++;
             }
         }
 
-        return null;
+        text.Append('"');
+        return lines > 1 ? $"({text})" : text.ToString();
     }
 }

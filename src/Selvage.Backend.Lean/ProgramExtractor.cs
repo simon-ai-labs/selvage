@@ -198,6 +198,7 @@ public static partial class ProgramExtractor
                 RequireKnown(row.Flags, row.Name);
             }
 
+            RequireLibraries();
             foreach (var (token, indices) in reads)
             {
                 methods[token] = ProgramStrings.Read(token, indices, literals);
@@ -422,7 +423,7 @@ public static partial class ProgramExtractor
                 throw new Refused($"{name} has more than {MostParameters} parameters; that is outside the profile.");
             }
 
-            RequireLoaded(definition, code, localsToken, name);
+            RequireLoaded((MethodDefinitionHandle)MetadataTokens.EntityHandle(token), definition, code, localsToken, name);
             var monitors = externals.Values.ToLookup(e => e.Kind, e => e.Token);
             code = ProgramRegions.Locks(code, monitors[ExternalKind.MonitorEnter].ToHashSet(), monitors[ExternalKind.MonitorExit].ToHashSet());
             if (code.Instructions.FirstOrDefault(i => i.Op == ProgramOp.Call && externals.TryGetValue((int)i.Operand, out var e) && e.Kind is ExternalKind.MonitorEnter or ExternalKind.MonitorExit) is { } open)

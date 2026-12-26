@@ -367,6 +367,7 @@ public sealed class CompilerOptionTests
     [DataRow("interceptors by Features")]
     [DataRow("text in a code page")]
     [DataRow("the same source twice")]
+    [DataRow("a file without code twice")]
     public async Task ProjectTheCompilerAcceptsIsProven(string option)
     {
         var fixture = option switch
@@ -376,6 +377,7 @@ public sealed class CompilerOptionTests
                 Far.Replace("public static", "[System.Diagnostics.CodeAnalysis.Experimental(\"SHOP001\")] public static", StringComparison.Ordinal)))),
             "interceptors by Features" => WithInterceptor(),
             "text in a code page" => Create("", "<CodePage>1252</CodePage>"),
+            "a file without code twice" => Create(Percent.Replace("BOUND", "20", StringComparison.Ordinal), items: "<Compile Include=\"Notes.cs\" /><Compile Include=\"./Notes.cs\" />"),
             _ => Create(Percent.Replace("BOUND", "20", StringComparison.Ordinal), items: "<Compile Include=\"../$(MSBuildProjectDirectory.Substring($([MSBuild]::Add($(MSBuildProjectDirectory.LastIndexOf('/')), 1))))/Code.cs\" />"),
         };
         if (option == "text in a code page")
@@ -383,11 +385,12 @@ public sealed class CompilerOptionTests
             File.WriteAllText(fixture.SourcePath, City.Replace("r != \"Zürich\" || amount >= 1000", "amount <= 100 || r == \"Zürich\"", StringComparison.Ordinal).Replace("BOUND", "100", StringComparison.Ordinal), Encoding.Latin1);
         }
 
+        File.WriteAllText(Path.Combine(fixture.Directory, "Notes.cs"), "// nothing\n");
         var build = await BuildTests.BuildAsync(fixture, "-c", "Release");
 
         Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
         Assert.AreEqual(ResultStatus.Proven, E2E.ReadResult(BuildTests.OutDir(fixture)).Results.Single().Status);
-        Assert.AreEqual(option == "the same source twice", build.StandardOutput.Contains("CS2002", StringComparison.Ordinal), build.StandardOutput);
+        Assert.AreEqual(option.EndsWith("twice", StringComparison.Ordinal), build.StandardOutput.Contains("CS2002", StringComparison.Ordinal), build.StandardOutput);
     }
 
     /// <summary>The call of Two in the source is intercepted; the compiler allows it only for a namespace that is named to it.</summary>

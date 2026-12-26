@@ -7,7 +7,7 @@ namespace Selvage.Tests;
 /// Each case with another library also runs, so that the answer of the extractor stands next to that of the runtime.
 /// </summary>
 [TestClass]
-public sealed class ReferencedAssembliesTests
+public sealed partial class ReferencedAssembliesTests
 {
     /// <summary>What the subjects use; every case changes a part of it.</summary>
     private const string Library = """

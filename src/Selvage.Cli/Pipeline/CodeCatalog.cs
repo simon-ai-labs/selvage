@@ -11,7 +11,7 @@ public sealed record CodeCatalogResult(
     /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name.</summary>
     public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
 
-    /// <summary>DLLs handed over whose PDB names other sources or options than those read, or that have none although one is needed, each with its code. They refuse the release, but not the run.</summary>
+    /// <summary>DLLs whose PDB names other sources or options than those read, or that have none although one is needed, each with its code. They refuse the release, but not the run.</summary>
     public IReadOnlyList<string> ForeignAssemblies { get; init; } = [];
 
     /// <summary>The given projects that contribute no rule to a required set, one sentence each. That can be meant, so it is said and decides nothing.</summary>
@@ -222,9 +222,9 @@ public static class CodeCatalog
     private static string? Undeclared(string assembly, Microsoft.CodeAnalysis.Compilation compilation, string? targetPath, ProjectAccess access, CancellationToken ct)
         => (access.Supplied.GetValueOrDefault(assembly) ?? targetPath) is { } dll ? ContractProject.UndeclaredMethod(compilation, dll, ct) : null;
 
-    /// <summary>Compares sources and compiler options with those the PDB of a DLL handed over for the assembly records. Without a PDB a DLL is refused, except for a check: that proves nothing and accepts only evidence for this DLL and this contract. The DLL a project builds itself counts as the output of the command line that was read; a target can break that (docs/soundness.md).</summary>
+    /// <summary>Compares sources and compiler options with those the PDB of the DLL records: the DLL handed over for the assembly, otherwise the one the project builds. The files are read after the build, so a target of the project or an editor can have changed them in between, and the list of them. Without a PDB a DLL is refused, except for a check: that proves nothing and accepts only evidence for this DLL and this contract.</summary>
     private static IReadOnlyList<string> OfAnotherSource(string assembly, Microsoft.CodeAnalysis.Compilation compilation, BoundContracts bound, ProjectAccess access)
-        => access.Supplied.TryGetValue(assembly, out var dll) && File.Exists(dll) && PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(bound.SdkVersion), bound.CodePage, bound.OwnCompilation, required: access.MayBuild) is { } difference
+        => (access.Supplied.GetValueOrDefault(assembly) ?? bound.TargetPath) is { } dll && File.Exists(dll) && PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(bound.SdkVersion), bound.CodePage, bound.OwnCompilation, required: access.MayBuild) is { } difference
             ? [$"{Codes.SourceMismatch}: The DLL '{dll}' does not come from the project as it was read: {difference}."] : [];
 
     private static CatalogRule? Entry(CodeRule code, string profile, Dictionary<string, string> digests, List<string> errors)
