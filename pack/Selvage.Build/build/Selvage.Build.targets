@@ -71,6 +71,9 @@
     command line of the build and could bind another contract than the one compiled.
   -->
   <Target Name="_SelvageCaptureCompilation" DependsOnTargets="_SelvageArguments;_SelvageCollectInputs">
+    <!-- The first file that is written outside of the obj of the build, for example in a read-only source directory with its artifacts elsewhere. -->
+    <MakeDir Directories="$(_SelvageRunDirectory)" ContinueOnError="WarnAndContinue" />
+    <Error Condition="!Exists('$(_SelvageRunDirectory)')" Code="SEL4010" Text="Selvage: the directory for the evidence, $(SelvageOutput), cannot be created; the warning before this one names the reason. If the project directory is read-only, name writable ones in the properties SelvageOutput and SelvageProofs, and set SelvageSkill to false." />
     <WriteLinesToFile File="$(_SelvageRunDirectory)/compilation.txt" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" />
     <!-- For a run by hand (quickstart). Another build of this project may write it at the same time, so this one does not read it. -->
     <WriteLinesToFile File="$(_SelvageCompilation)" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" ContinueOnError="WarnAndContinue" />
@@ -175,11 +178,11 @@
     </ItemGroup>
   </Target>
 
+  <!-- An editor, or a tool that reads a project as one does (Buildalyzer, Stryker.NET), may ask for the target Build too. With both properties the compiler does not run: there is no
+       DLL to verify, nothing is said about the rules, and _SelvageForgetReceipt has taken the receipt away, so nothing can be delivered after it. -->
   <Target Name="_SelvageVerifyAfterBuild" AfterTargets="Build"
           Condition="'$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)' and !('$(DesignTimeBuild)' == 'true' and '$(SkipCompilerExecution)' == 'true')">
     <CallTarget Targets="SelvageVerify" />
-  <!-- An editor, or a tool that reads a project as one does (Buildalyzer, Stryker.NET), may ask for the target Build too. With both properties the compiler does not run: there is no
-       DLL to verify, nothing is said about the rules, and _SelvageForgetReceipt has taken the receipt away, so nothing can be delivered after it. -->
   </Target>
 
   <!-- Publishing writes its own 'project -> directory', which takes the place of the line above. The result is repeated only if this build proved

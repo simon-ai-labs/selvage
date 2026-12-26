@@ -20,7 +20,7 @@
 
   <!-- The skill tells an AI assistant when and how to write rules. It goes to the two places assistants read, at the root of
        the Git repository, or next to the project where there is none. A file that is there is never touched, so it may be
-       edited; SelvageSkill=false leaves it out. It has no part in the verification: if it cannot be written, that is a warning. -->
+       edited; SelvageSkill=false leaves it out. It has no part in the verification: if it cannot be written, that is a warning. The task would try ten times, a second apart. -->
   <Target Name="_SelvageSkill" BeforeTargets="BeforeBuild"
           Condition="'$(SelvageSkill)' != 'false' and '$(DesignTimeBuild)' != 'true' and '$(_SelvageCaptureProject)' == ''">
     <PropertyGroup>
@@ -35,7 +35,7 @@
       <_SelvageSkillFile Include="$(_SelvageSkillRoot)/.claude/skills/selvage/SKILL.md;$(_SelvageSkillRoot)/.agents/skills/selvage/SKILL.md" />
       <_SelvageSkillFile Remove="@(_SelvageSkillFile)" Condition="Exists('%(FullPath)')" />
     </ItemGroup>
-    <Copy Condition="'@(_SelvageSkillFile)' != ''" SourceFiles="$(_SelvageSkillSource)" DestinationFiles="%(_SelvageSkillFile.FullPath)" ContinueOnError="WarnAndContinue">
+    <Copy Condition="'@(_SelvageSkillFile)' != ''" SourceFiles="$(_SelvageSkillSource)" DestinationFiles="%(_SelvageSkillFile.FullPath)" Retries="2" RetryDelayMilliseconds="200" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="CopiedFiles" ItemName="_SelvageSkillWritten" />
     </Copy>
     <Message Condition="'@(_SelvageSkillWritten)' != ''" Importance="high" Text="Selvage: wrote the skill for AI assistants to @(_SelvageSkillWritten, ' and '). Commit it with the project." />
