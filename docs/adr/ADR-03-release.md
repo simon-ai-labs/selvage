@@ -114,7 +114,7 @@ evidence, for example before delivery with `--delivered`.
   Normalized fields that the original report does not carry do not count (SEL4017).
 - The build hands its compiler inputs to the verification. The contract is bound against exactly these; the
   project is not built a second time. What is handed over is the command line of the compiler as the Csc task
-  returns it (`ProvideCommandLineArgs`, `@(CscCommandLineArgs)`), taken right after `CoreCompile`. The parser of the
+  returns it (`ProvideCommandLineArgs`, `@(CscCommandLineArgs)`), taken right after `CoreCompile`, or as it was kept from the compilation that made the DLL (below). The parser of the
   compiler itself, [`CSharpCommandLineParser`](https://github.com/dotnet/dotnet/blob/d203efbcc95e6e682202de9bfe890a1bfd20a3f9/src/roslyn/src/Compilers/CSharp/Portable/CommandLine/CSharpCommandLineParser.cs),
   reads it, with all response files. So symbols, language version, checked arithmetic, references with their aliases,
   added modules, the code page of the sources and the signing key, on which access to internal members of
@@ -125,8 +125,8 @@ evidence, for example before delivery with `--delivered`.
   Selvage does not interpret properties of the project itself: each of them can reach the compiler in more ways than one.
   Three things are set on purpose: the nullable context is always on, no warning is an error,
   and references are not searched in the directories of the variable `LIB` (one found only there is missing, SEL4019).
-- The output of source generators belongs to the compiler inputs: the compiler of this build writes it to
-  `obj/.../selvage-generated`; no generator is run a second time. As a cross-check, every method of the DLL
+- The output of source generators belongs to the compiler inputs: the compiler writes it to
+  `obj/.../selvage-generated`, in this build or, if nothing changed since, in the one that made the DLL; no generator is run a second time. As a cross-check, every method of the DLL
   that the recorded sources do not contain is an error (SEL4019).
 - A source file is read with the characters the compiler had, in the order of
   [`EncodedStringText`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/Core/Portable/EncodedStringText.cs#L27-L42):
@@ -146,8 +146,23 @@ evidence, for example before delivery with `--delivered`.
   item (the task names one output, keeps an order, and passes exactly the response files of `CompilerResponseFile`); an output
   other than that of the project; generated files sent elsewhere by `/generatedfilesout`; and a file or directory whose
   name contains a percent sign with two hexadecimal digits, because MSBuild decodes it in what a task returns.
-- An incremental build has no command line to return if the compiler does not run. The Release build therefore
-  always runs it, as it does for the generated files. A project the tool only reads (`check`, `verify --assembly`) is
+- **A build in which nothing changed does not run the compiler** ([issue 186](https://github.com/simon-ai-labs/selvage/issues/186)). The verification still runs and
+  decides on the DLL in the output directory. The rules are then read with the command line of the compilation that made this DLL, which is kept in `obj/.../selvage-generated.arguments`,
+  and with the files its generators wrote. So DLL, PDB, generated files and options always belong to one compilation, and **the PDB cannot show that an option has changed since**.
+  Only the decision whether to compile stands against that, so it is not left to MSBuild, which compares the times of files and does not notice an option of the command line such as `-p:CheckForOverflowUnderflow=true`.
+  `Selvage.Compile.targets` writes down in `selvage-generated.marker` every property the SDK hands to the compiler, version and place of the SDK, the machine, and name and SHA-256 of
+  every source, reference, module, analyzer, additional and configuration file, resource and key, and of everything the compilation wrote. The compiler is skipped only if all of it is as it was.
+  Only the reference assemblies of .NET itself are compared by path and time, because reading more than a hundred of them costs much of what is saved; their path has the version, and the PDB names the module version id of each.
+  - The marker is deleted before the compilation and written after it. A build that fails or is stopped in between is followed by one that compiles.
+  - The compiler always runs with a `CompilerResponseFile`, `KeyContainerName`, `CscToolPath` or `CscToolExe`, because what it then reads is not known; for a DLL in the output directory that
+    is not the compiled one; for a file that is not where its name says; and where a target adds a file behind the last import of the SDK. If such a target adds one for the first time while the compiler
+    is skipped, there is no command line and the build stops (SEL4019); the next one compiles.
+  - `AfterMicrosoftNETSdkTargets` imports the decision as the last file of the SDK, because the SDK adds files and symbols in targets before `CoreCompile`. Where it is not imported, for a project that sets
+    this property to something else, the compiler runs in every build. So it does for a project the tool builds itself, unless that project has the package.
+  - Not noticed, as in every .NET build: a source generator that reads something the project does not name, such as a file by its path, a variable or the clock; a property that a target behind that last import sets
+    to a value from the command line; and a file with the DLL of an analyzer's own library that is no analyzer itself. DLL and rules then agree with each other and are older than the project.
+  - Warnings of the compiler appear only in builds that compile, as without Selvage.
+- A project the tool only reads (`check`, `verify --assembly`) is
   asked with `SkipCompilerExecution`: the task returns its command line and writes nothing.
 - The command line is not tied to the bytes of the DLL. A target of the project that writes the DLL again after `CoreCompile`, with
   another call of the compiler or with a tool that rewrites IL, is seen only by the comparison with the PDB (SEL4027), and

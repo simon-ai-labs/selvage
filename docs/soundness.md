@@ -183,6 +183,9 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   a source, reference or response file that changes in between is read in its new state. The same holds for a wildcard or `/recurse`
   in a response file, which can then match a further file. The PDB uncovers a source or reference that was changed, added or taken away
   (SEL4027), in a build, for a DLL that is handed over and for one that `selvage verify --project` builds itself.
+- **A build in which nothing changed verifies the DLL of an earlier compilation.** The proof is about its bytes, and the rules are read with the command line that made it. The compiler is skipped only if every option and
+  the content of every file it got are the same, for the reference assemblies of .NET path and time ([ADR-03](adr/ADR-03-release.md)). A source generator that reads something else, such as a file the project does not name, a variable or the clock, is not run again for it, as in every .NET build:
+  DLL and rules then agree, and both are older than what the generator would write now. `dotnet build --no-incremental` compiles in every case.
 - **A run by hand has to read the references the DLL was compiled with.** If the project takes a library from a place that depends on a property, and the run by hand does not repeat the property,
   a constant in a clause has another value than in the DLL. The build of another project can also write a library again with other options after the DLL was compiled. The PDB names every reference with its file name, aliases, `EmbedInteropTypes` and module version id, and a difference is refused (SEL4027,
   [ADR-03](adr/ADR-03-release.md)). A path does not count. The module version id is what the compiler of the library wrote: a tool that changes a library and keeps this id is not noticed.

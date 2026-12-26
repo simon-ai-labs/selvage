@@ -17,5 +17,7 @@
   </ItemGroup>
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
   <Import Project="$(SelvageSdkRoot)targets/Selvage.Build.targets" />
+  <!-- The package Selvage.Build comes before the SDK of .NET, which then imports it as its last file. -->
+  <Import Project="$(SelvageSdkRoot)targets/Selvage.Compile.targets" Condition="'$(_SelvageCompileImported)' != 'true'" />
   <Import Project="$(SelvageSdkRoot)targets/Selvage.Package.targets" />
 </Project>

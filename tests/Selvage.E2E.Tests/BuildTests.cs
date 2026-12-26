@@ -382,7 +382,7 @@ public sealed class BuildTests
     }
 
     /// <summary>A handwritten rule next to the one a source generator adds.</summary>
-    private const string First = """
+    internal const string First = """
         using Selvage;
 
         public static class First
@@ -397,7 +397,7 @@ public sealed class BuildTests
         """;
 
     /// <summary>A generator that adds <c>Second.Flip</c> with this return expression in line 9.</summary>
-    private static string Generator(string returns)
+    internal static string Generator(string returns)
     {
         var generated = $$"""
             using Selvage;
@@ -416,7 +416,7 @@ public sealed class BuildTests
     }
 
     /// <summary>A generator that adds one file. The text is an expression: a string, which becomes UTF-8 with a byte order mark, or a SourceText with another encoding.</summary>
-    internal static string Generator(string file, string text)
+    internal static string Generator(string file, string text, string assembly = "Rules")
     {
         var source = $$"""
             [Microsoft.CodeAnalysis.Generator]
@@ -426,10 +426,31 @@ public sealed class BuildTests
                     => context.RegisterPostInitializationOutput(c => c.AddSource("{{file}}", {{text}}));
             }
             """;
+        return CompiledGenerator(source, assembly);
+    }
+
+    /// <summary>A generator that adds the text of an additional file under this name.</summary>
+    internal static string GeneratorOf(string additionalFile, string name) => CompiledGenerator($$"""
+        [Microsoft.CodeAnalysis.Generator]
+        public sealed class Rules : Microsoft.CodeAnalysis.IIncrementalGenerator
+        {
+            public void Initialize(Microsoft.CodeAnalysis.IncrementalGeneratorInitializationContext context)
+                => context.RegisterSourceOutput(context.AdditionalTextsProvider, (c, f) =>
+                {
+                    if (f.Path.EndsWith("{{Path.GetFileName(additionalFile)}}"))
+                    {
+                        c.AddSource("{{name}}", f.GetText()!.ToString());
+                    }
+                });
+        }
+        """);
+
+    private static string CompiledGenerator(string source, string assembly = "Rules")
+    {
         var runtime = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         var references = new[] { typeof(object).Assembly.Location, Path.Combine(runtime, "System.Runtime.dll"), Path.Combine(runtime, "netstandard.dll"), typeof(ISymbol).Assembly.Location };
-        var library = Path.Combine(E2E.NewDirectory("generator"), "Rules.dll");
-        var emit = CSharpCompilation.Create("Rules", [CSharpSyntaxTree.ParseText(source)], references.Select(r => MetadataReference.CreateFromFile(r)),
+        var library = Path.Combine(E2E.NewDirectory("generator"), assembly + ".dll");
+        var emit = CSharpCompilation.Create(assembly, [CSharpSyntaxTree.ParseText(source)], references.Select(r => MetadataReference.CreateFromFile(r)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)).Emit(library);
         Assert.IsTrue(emit.Success, string.Join("\n", emit.Diagnostics));
         return library;
@@ -892,7 +913,7 @@ public sealed class BuildTests
     /// A project as 'dotnet add package Selvage.Build' leaves it: its own SDK, and the two files that NuGet imports
     /// from the package before and after the project file.
     /// </summary>
-    private static Fixture CreateWithPackage(string source, string sdk = "Microsoft.NET.Sdk", string framework = "<TargetFramework>net11.0</TargetFramework>")
+    internal static Fixture CreateWithPackage(string source, string sdk = "Microsoft.NET.Sdk", string framework = "<TargetFramework>net11.0</TargetFramework>")
     {
         var package = E2E.NewDirectory("package");
         E2E.CopyTree(Path.Combine(E2E.RepoRoot, "pack", "Selvage.Build", "nuget"), Path.Combine(package, "build"), _ => true);

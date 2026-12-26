@@ -1,0 +1,166 @@
+<Project>
+  <!--
+    Decides whether the compiler has to run. Without this file it runs in every build that is verified (Selvage.Capture.targets).
+
+    The rules are read with the command line of the compilation that made the DLL. If the compiler is skipped although an option has changed, the
+    PDB, the DLL and that command line still agree with each other, and the proof would be about a program that the project no longer describes. For the
+    options nothing but this file stands against that. So it writes down everything that decides about the DLL, the options as text and each file by the digest of its
+    content, and the compiler is skipped only if all of it is as it was. MSBuild looks at the times of the files as well and may still compile.
+
+    Imported by the SDK as its last file (AfterMicrosoftNETSdkTargets), so that this target stands behind the other ones that are hooked before CoreCompile:
+    the SDK adds files and symbols there.
+  -->
+  <PropertyGroup>
+    <_SelvageCompileImported>true</_SelvageCompileImported>
+    <TargetsTriggeredByCompilation>$(TargetsTriggeredByCompilation);_SelvageCompilerRan</TargetsTriggeredByCompilation>
+  </PropertyGroup>
+
+  <!-- CoreCompile calls it after its own call of the compiler and only then. The command line says less: another call of the Csc task can leave one too. -->
+  <Target Name="_SelvageCompilerRan">
+    <PropertyGroup>
+      <_SelvageCompiled>true</_SelvageCompiled>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_SelvageDecideCompile" BeforeTargets="CoreCompile" Condition="'$(_SelvagePrepared)' == 'true'">
+    <!-- Every property that the target CoreCompile hands to the compiler, except those that only change how it talks. A test compares the list with the SDK.
+         The code page of the system is that of a file without another one; the machine stands for what else is different on another one. -->
+    <PropertyGroup>
+      <_SelvageOptions>
+        AdditionalLibPaths=$(AdditionalLibPaths)
+        AllowUnsafeBlocks=$(AllowUnsafeBlocks)
+        AppConfig=$(AppConfig)
+        AppConfigForCompiler=$(AppConfigForCompiler)
+        ApplicationIcon=$(ApplicationIcon)
+        BaseAddress=$(BaseAddress)
+        CheckForOverflowUnderflow=$(CheckForOverflowUnderflow)
+        ChecksumAlgorithm=$(ChecksumAlgorithm)
+        CodePage=$(CodePage)
+        CompilerGeneratedFilesOutputPath=$(CompilerGeneratedFilesOutputPath)
+        CompilerResponseFile=$(CompilerResponseFile)
+        CscEnvironment=$(CscEnvironment)
+        CscToolExe=$(CscToolExe)
+        CscToolPath=$(CscToolPath)
+        DebugSymbols=$(DebugSymbols)
+        DebugType=$(DebugType)
+        DefineConstants=$(DefineConstants)
+        DelaySign=$(DelaySign)
+        Deterministic=$(Deterministic)
+        DisableSdkPath=$(DisableSdkPath)
+        EmbedAllSources=$(EmbedAllSources)
+        ErrorLog=$(ErrorLog)
+        Features=$(Features)
+        FileAlignment=$(FileAlignment)
+        HighEntropyVA=$(HighEntropyVA)
+        Instrument=$(Instrument)
+        InterceptorsNamespaces=$(InterceptorsNamespaces)
+        InterceptorsPreviewNamespaces=$(InterceptorsPreviewNamespaces)
+        KeyContainerName=$(KeyContainerName)
+        KeyOriginatorFile=$(KeyOriginatorFile)
+        LangVersion=$(LangVersion)
+        ModuleAssemblyName=$(ModuleAssemblyName)
+        NoCompilerStandardLib=$(NoCompilerStandardLib)
+        NoWarn=$(NoWarn)
+        NoWin32Manifest=$(NoWin32Manifest)
+        Nullable=$(Nullable)
+        Optimize=$(Optimize)
+        OutputType=$(OutputType)
+        PathMap=$(PathMap)
+        PdbFile=$(PdbFile)
+        PlatformTarget=$(PlatformTarget)
+        Prefer32Bit=$(Prefer32Bit)
+        ProduceOnlyReferenceAssembly=$(ProduceOnlyReferenceAssembly)
+        PublicSign=$(PublicSign)
+        ResolvedCodeAnalysisRuleSet=$(ResolvedCodeAnalysisRuleSet)
+        RuntimeMetadataVersion=$(RuntimeMetadataVersion)
+        SourceLink=$(SourceLink)
+        StartupObject=$(StartupObject)
+        SubsystemVersion=$(SubsystemVersion)
+        TargetFramework=$(TargetFramework)
+        TargetFrameworkIdentifier=$(TargetFrameworkIdentifier)
+        TreatWarningsAsErrors=$(TreatWarningsAsErrors)
+        UseAppConfigForCompiler=$(UseAppConfigForCompiler)
+        WarningLevel=$(WarningLevel)
+        WarningsAsErrors=$(WarningsAsErrors)
+        WarningsNotAsErrors=$(WarningsNotAsErrors)
+        Win32Manifest=$(Win32Manifest)
+        Win32Resource=$(Win32Resource)
+        _SkipAnalyzers=$(_SkipAnalyzers)
+        project=$(MSBuildProjectFullPath)
+        sdk=$(NETCoreSdkVersion)
+        compiler=$(RoslynTargetsPath)
+        LIB=$(LIB)
+        machine=$([System.Environment]::MachineName)
+        codePageOfTheSystem=$(Registry:HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Nls\CodePage@ACP)
+      </_SelvageOptions>
+    </PropertyGroup>
+    <ItemGroup>
+      <_SelvageInputFile Include="@(Compile)" Role="source" />
+      <_SelvageInputFile Include="@(ReferencePathWithRefAssemblies)" Role="reference" />
+      <_SelvageInputFile Include="@(AddModules)" Role="module" />
+      <_SelvageInputFile Include="@(Analyzer)" Role="analyzer" />
+      <_SelvageInputFile Include="@(AdditionalFiles)" Role="additional" />
+      <_SelvageInputFile Include="@(EditorConfigFiles)" Role="config" />
+      <_SelvageInputFile Include="@(EmbeddedFiles)" Role="embedded" />
+      <_SelvageInputFile Include="@(_CoreCompileResourceInputs);@(CompiledLicenseFile)" Role="resource" />
+      <_SelvageInputFile Include="@(LinkResource)" Role="linked" />
+      <_SelvageInputFile Include="$(KeyOriginatorFile);$(AppConfigForCompiler);$(SourceLink);$(ResolvedCodeAnalysisRuleSet);$(ApplicationIcon);$(Win32Manifest);$(Win32Resource)" Role="option" />
+      <_SelvageInputFile Include="$(AppConfig)" Condition="'$(UseAppConfigForCompiler)' == 'true'" Role="option" />
+      <!-- The compiler finds it in another directory, or not at all. -->
+      <_SelvageInputElsewhere Include="@(_SelvageInputFile)" Condition="!Exists('%(FullPath)')" />
+      <_SelvageInputFile Remove="@(_SelvageInputElsewhere)" />
+      <!-- The more than a hundred reference assemblies of .NET itself lie in a directory with their version. To read them all takes a large part of the time that is
+           saved here, so their time has to do. The PDB names the module version id of each as well (SEL4027). -->
+      <_SelvageInputOfDotnet Include="@(_SelvageInputFile)" Condition="'%(_SelvageInputFile.Role)' == 'reference' and '%(_SelvageInputFile.FrameworkReferenceName)' != ''" />
+      <_SelvageInputToHash Include="@(_SelvageInputFile)" />
+      <_SelvageInputToHash Remove="@(_SelvageInputOfDotnet)" />
+
+      <!-- What the last compilation left. The files of the source generators are looked for on the disk: one too many is a difference as well. -->
+      <_SelvageOutputFile Include="@(IntermediateAssembly);@(_DebugSymbolsIntermediatePath);@(IntermediateRefAssembly);@(DocFileItem);$(_SelvageCommandLineFile)" />
+      <_SelvageOutputNow Include="@(_SelvageOutputFile);$(_SelvageGeneratedDirectory)/**/*" />
+      <_SelvageOutputNow Remove="@(_SelvageOutputNow)" Condition="!Exists('%(FullPath)')" />
+      <_SelvageCopied Include="$(TargetPath);@(_DebugSymbolsOutputPath)" />
+      <_SelvageCopied Remove="@(_SelvageCopied)" Condition="!Exists('%(FullPath)')" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageInputHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_SelvageInputs>$(_SelvageOptions);@(_SelvageInputHash->'%(Role) %(FileHash) %(Identity) Aliases=%(Aliases) EmbedInteropTypes=%(EmbedInteropTypes) LogicalName=%(LogicalName) Access=%(Access)');@(_SelvageInputOfDotnet->'.NET %(ModifiedTime) %(Identity) Aliases=%(Aliases) EmbedInteropTypes=%(EmbedInteropTypes)')</_SelvageInputs>
+    </PropertyGroup>
+    <GetFileHash Files="@(_SelvageOutputNow)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageOutputNowHash" />
+    </GetFileHash>
+    <GetFileHash Files="@(_SelvageCopied)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageCopiedHash" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(_SelvageCompileMarker).now" Overwrite="true" Encoding="UTF-8" Lines="$(_SelvageInputs);@(_SelvageOutputNowHash->'output %(FileHash) %(Identity)')" />
+    <GetFileHash Files="$(_SelvageCompileMarker).now" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_SelvageNowHash" />
+    </GetFileHash>
+    <GetFileHash Condition="Exists('$(_SelvageCompileMarker)')" Files="$(_SelvageCompileMarker)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_SelvageMarkerHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <!-- A DLL that was put into the output directory. A new compilation replaces it, a copy that MSBuild takes for up to date would not. -->
+      <_SelvageCopiedOther Include="@(_SelvageCopiedHash->'%(Filename)%(Extension) %(FileHash)')" Exclude="@(_SelvageOutputNowHash->'%(Filename)%(Extension) %(FileHash)')" />
+    </ItemGroup>
+    <!-- Not where the compiler reads something that is not looked at here: what a response file names, a key in the store of the system, another compiler. -->
+    <PropertyGroup Condition="'$(_SelvageNowHash)' == '$(_SelvageMarkerHash)' and '@(_SelvageInputElsewhere)' == '' and '@(_SelvageCopiedOther)' == ''
+                              and '$(CompilerResponseFile)$(KeyContainerName)$(CscToolPath)$(CscToolExe)' == ''">
+      <_SelvageMaySkipCompiler>true</_SelvageMaySkipCompiler>
+    </PropertyGroup>
+
+    <!-- From here to the end of the compilation there is no marker: a build that stops in between is followed by one that compiles. -->
+    <Delete Files="$(_SelvageCompileMarker)" />
+    <RemoveDir Directories="$(_SelvageGeneratedDirectory).before" />
+    <ItemGroup Condition="'$(_SelvageMaySkipCompiler)' == 'true'">
+      <CustomAdditionalCompileOutputs Remove="$(_SelvageCompileMarker).none" />
+      <_SelvageGeneratedBefore Include="$(_SelvageGeneratedDirectory)/**/*" />
+    </ItemGroup>
+    <!-- MSBuild can still decide to compile, and then the directory has to be empty as well. -->
+    <Move SourceFiles="@(_SelvageGeneratedBefore)" DestinationFiles="@(_SelvageGeneratedBefore->'$(_SelvageGeneratedDirectory).before/%(RecursiveDir)%(Filename)%(Extension)')" />
+    <RemoveDir Directories="$(_SelvageGeneratedDirectory)" />
+    <MakeDir Directories="$(_SelvageGeneratedDirectory)" />
+  </Target>
+</Project>
