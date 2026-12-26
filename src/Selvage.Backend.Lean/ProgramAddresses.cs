@@ -132,6 +132,7 @@ public static class ProgramAddresses
         Spec.Requires(address != null);
         Spec.Ensures((ProgramInstruction r) => r.Operand == address.Operand && r.Offset == address.Offset && r.Next == address.Next);
         Spec.Ensures((ProgramInstruction r) => r.Op == (address.Op == ProgramOp.Ldarga ? ProgramOp.Core : address.Op == ProgramOp.Ldloca ? ProgramOp.Ldloc : ProgramOp.Ldfld));
+        Spec.Ensures((ProgramInstruction r) => address.Op != ProgramOp.Ldarga || r.Core == CilOp.Ldarg);
 
         return address.Op switch
         {

@@ -138,7 +138,7 @@ public static class ProgramPaths
         [Verify]
         public static Place Result(int method)
         {
-            Spec.Ensures((Place r) => r.Owner == method && r.At == ResultAt);
+            Spec.Ensures((Place r) => r.Owner == method && r.At == -1);
 
             return new(method, ResultAt);
         }
@@ -856,10 +856,11 @@ public static class ProgramPaths
     private static bool CanRaise(ProgramInstruction i)
     {
         Spec.Requires(i != null);
-        // Not named here is what never throws.
-        Spec.Ensures((bool r) => !r || (i.Op != ProgramOp.Starg && i.Op != ProgramOp.Ldloc && i.Op != ProgramOp.Stloc && i.Op != ProgramOp.Ldnull && i.Op != ProgramOp.Conv && i.Op != ProgramOp.Isinst && i.Op != ProgramOp.Leave));
-        Spec.Ensures((bool r) => r || (i.Op != ProgramOp.Call && i.Op != ProgramOp.Newobj && i.Op != ProgramOp.Throw && i.Op != ProgramOp.Rethrow && i.Op != ProgramOp.Endfinally && i.Op != ProgramOp.Endfilter));
         Spec.Ensures((bool r) => i.Op != ProgramOp.Core || r == (i.Core == CilOp.AddOvf || i.Core == CilOp.SubOvf || i.Core == CilOp.MulOvf));
+        // The enum lists together: Newobj, Call and Callvirt; Throw, Ldlen and the three LdelemI4, LdelemI8, LdelemRef; Rethrow, ThrowNull and Endfilter; Newarr, Ldelem, Stelem and StelemRef.
+        Spec.Ensures((bool r) => i.Op == ProgramOp.Core || r == (i.Op == ProgramOp.Num || i.Op == ProgramOp.NumOvf || i.Op == ProgramOp.ConvOvf || i.Op == ProgramOp.Ldfld || i.Op == ProgramOp.Stfld
+            || (i.Op >= ProgramOp.Newobj && i.Op <= ProgramOp.Callvirt) || (i.Op >= ProgramOp.Throw && i.Op <= ProgramOp.LdelemRef) || i.Op == ProgramOp.Castclass || i.Op == ProgramOp.Endfinally
+            || (i.Op >= ProgramOp.Rethrow && i.Op <= ProgramOp.Endfilter) || (i.Op >= ProgramOp.Newarr && i.Op <= ProgramOp.StelemRef)));
 
         return i.Op switch
         {

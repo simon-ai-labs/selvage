@@ -121,6 +121,7 @@ public static class MetadataFlags
     {
         Spec.Ensures((int r) => (r == 0) == ((attributes & ~1_254_799) == 0 && (attributes & 196_608) != 196_608));
         Spec.Ensures((int r) => (r & ~196_608) == (attributes & ~1_254_799));
+        Spec.Ensures((int r) => (r & 196_608) == 0 || r == 196_608);
 
         const int known = (int)(TypeAttributes.VisibilityMask | TypeAttributes.SequentialLayout | TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.SpecialName | TypeAttributes.UnicodeClass
             | TypeAttributes.AutoClass | TypeAttributes.BeforeFieldInit) | Serializable;
@@ -143,6 +144,7 @@ public static class MetadataFlags
     {
         Spec.Ensures((int r) => (r == 0) == ((attributes & ~4_775) == 0 && (attributes & 7) != 7));
         Spec.Ensures((int r) => (r & ~7) == (attributes & ~4_775));
+        Spec.Ensures((int r) => (r & 7) == 0 || r == 7);
 
         const int known = (int)(FieldAttributes.FieldAccessMask | FieldAttributes.InitOnly | FieldAttributes.SpecialName | FieldAttributes.HasFieldMarshal) | NotSerialized;
         var unknown = attributes & ~known;
@@ -189,6 +191,7 @@ public static class MetadataFlags
     {
         Spec.Ensures((int r) => (r == 0) == ((attributes & ~8_183) == 0 && (attributes & 7) != 7));
         Spec.Ensures((int r) => (r & ~7) == (attributes & ~8_183));
+        Spec.Ensures((int r) => (r & 7) == 0 || r == 7);
 
         const int known = (int)(MethodAttributes.MemberAccessMask | MethodAttributes.Static | MethodAttributes.Final | MethodAttributes.Virtual | MethodAttributes.HideBySig | MethodAttributes.NewSlot
             | MethodAttributes.CheckAccessOnOverride | MethodAttributes.Abstract | MethodAttributes.SpecialName | MethodAttributes.RTSpecialName);
@@ -205,13 +208,15 @@ public static class MetadataFlags
     /// <remarks>
     /// ECMA-335 II.23.1.11. Known are <c>NoInlining</c> (0x8), <c>ForwardRef</c> (0x10), <c>Synchronized</c> (0x20) in a class, <c>NoOptimization</c> (0x40), <c>PreserveSig</c> (0x80), <c>AggressiveInlining</c> (0x100),
     /// <c>AggressiveOptimization</c> (0x200), and <c>Async</c> (0x2000) of .NET 11 at a method that returns a task. All others are for methods of .NET itself, or for code that is no IL; the methods of a delegate type are
-    /// <c>Runtime</c> (3) and nothing else.
+    /// <c>Runtime</c> (3) and nothing else. For one of those the result has every bit in which the flags differ from that, so also one that is missing: 3 for a method without any flag.
     /// </remarks>
     [Verify]
     public static int UnknownOfImplementation(int implementation, bool ofDelegate, bool ofValue, bool returnsTask)
     {
-        Spec.Ensures((int r) => !ofDelegate || (r == 0) == (implementation == 3));
-        Spec.Ensures((int r) => ofDelegate || (r == 0) == ((implementation & ~9_208) == 0 && (!ofValue || (implementation & 32) == 0) && (returnsTask || (implementation & 8_192) == 0)));
+        Spec.Ensures((int r) => !ofDelegate || (r ^ 3) == implementation);
+        Spec.Ensures((int r) => ofDelegate || (r & ~8_224) == (implementation & ~9_208));
+        Spec.Ensures((int r) => ofDelegate || ((r & 32) != 0) == (ofValue && (implementation & 32) != 0));
+        Spec.Ensures((int r) => ofDelegate || ((r & 8_192) != 0) == (!returnsTask && (implementation & 8_192) != 0));
 
         if (ofDelegate)
         {
@@ -256,7 +261,7 @@ public static class MetadataFlags
     [Verify]
     public static bool IsStaticReadonly(int fieldAttributes)
     {
-        Spec.Ensures((bool r) => r == ((fieldAttributes & ~4_743) == 48));
+        Spec.Ensures((bool r) => r == ((fieldAttributes & 16) != 0 && (fieldAttributes & 32) != 0 && (fieldAttributes & ~4_791) == 0));
 
         const int other = (int)(FieldAttributes.FieldAccessMask | FieldAttributes.SpecialName | FieldAttributes.HasFieldMarshal) | NotSerialized;
         return (fieldAttributes & ~other) == (int)(FieldAttributes.Static | FieldAttributes.InitOnly);

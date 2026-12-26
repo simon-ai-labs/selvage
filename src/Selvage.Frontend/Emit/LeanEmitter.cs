@@ -221,6 +221,7 @@ namespace Selvage.Frontend.Emit
             return char.ToLowerInvariant(name[0]) + name.Substring(1);
         }
 
+        /// <summary>The name of the type in <c>Selvage.Ty</c> (<c>proofs/Selvage/Expr.lean</c>).</summary>
         [Verify]
         internal static string Ty(IrType type)
         {

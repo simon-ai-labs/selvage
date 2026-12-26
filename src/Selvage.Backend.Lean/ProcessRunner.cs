@@ -4,13 +4,16 @@ public sealed record ProcessResult(int ExitCode, string StandardOutput, string S
 {
     public bool Started { get; init; } = true;
 
-    /// <summary>Whether the tool was found, ran to its end and reported success.</summary>
+    /// <summary>How the run ended: <c>Ok</c> only if the tool was found, ran to its end and reported success.</summary>
     public ToolOutcome Outcome
     {
         [Verify]
         get
         {
             Spec.Ensures((ToolOutcome r) => (r == ToolOutcome.Ok) == (Started && !TimedOut && ExitCode == 0));
+            Spec.Ensures((ToolOutcome r) => (r == ToolOutcome.NotFound) == !Started);
+            Spec.Ensures((ToolOutcome r) => (r == ToolOutcome.TimedOut) == (Started && TimedOut));
+            Spec.Ensures((ToolOutcome r) => (r == ToolOutcome.Failed) == (Started && !TimedOut && ExitCode != 0));
 
             return ToolRun.Outcome(Started, TimedOut, ExitCode);
         }

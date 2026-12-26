@@ -164,16 +164,21 @@ public static class ProgramFilters
         return (result, 0);
     }
 
-    /// <summary>Whether the instruction uses nothing but the stack, parameters and local variables.</summary>
+    /// <summary>
+    /// Whether the instruction only calculates, jumps, reads a parameter, reads or writes a local variable, or ends the filter. Everything else is not quiet, also what needs neither the heap nor a call:
+    /// <c>starg</c>, <c>throw</c>, <c>leave</c> and <c>ret</c>.
+    /// </summary>
     [Verify]
     private static bool IsQuiet(ProgramInstruction i)
     {
         Spec.Requires(i != null);
-        // Not named here is what else needs neither the heap nor a call.
         Spec.Ensures((bool r) => !r || (i.Op != ProgramOp.Call && i.Op != ProgramOp.Callvirt && i.Op != ProgramOp.Newobj && i.Op != ProgramOp.Ldfld && i.Op != ProgramOp.Stfld && i.Op != ProgramOp.Ldsfld && i.Op != ProgramOp.Stsfld));
         Spec.Ensures((bool r) => !r || (i.Op != ProgramOp.Starg && i.Op != ProgramOp.Ldarga && i.Op != ProgramOp.Ldloca && i.Op != ProgramOp.Ldstr && i.Op != ProgramOp.Isinst && i.Op != ProgramOp.Throw && i.Op != ProgramOp.Leave));
         Spec.Ensures((bool r) => r || (i.Op != ProgramOp.Ldloc && i.Op != ProgramOp.Stloc && i.Op != ProgramOp.Switch && i.Op != ProgramOp.Endfilter));
         Spec.Ensures((bool r) => i.Op != ProgramOp.Core || r == (i.Core != CilOp.Ret));
+        // The enum lists from Ldnull to Switch what only calculates, with Ldstr in between, and from Ldfld on what does more, except for Endfilter.
+        Spec.Ensures((bool r) => !r || i.Op < ProgramOp.Ldfld || i.Op == ProgramOp.Endfilter);
+        Spec.Ensures((bool r) => r || i.Op < ProgramOp.Ldnull || i.Op == ProgramOp.Ldstr || i.Op > ProgramOp.Switch);
 
         return i.Op switch
         {
@@ -238,6 +243,8 @@ public static class ProgramFilters
         Spec.Ensures((long? r) => i.Op != ProgramOp.Stloc || (r.HasValue == stores && (!stores || r.GetValueOrDefault() == i.Operand + i.Operand)));
         Spec.Ensures((long? r) => i.Op != ProgramOp.Core || i.Core != CilOp.Ldarg || (r.HasValue == !stores && (stores || r.GetValueOrDefault() == i.Operand + i.Operand + 1L)));
         Spec.Ensures((long? r) => i.Op != ProgramOp.Ldloc || (r.HasValue == !stores && (stores || r.GetValueOrDefault() == i.Operand + i.Operand)));
+        Spec.Ensures((long? r) => !r.HasValue || i.Op == ProgramOp.Ldarga || i.Op == ProgramOp.Ldloca || i.Op == ProgramOp.Starg || i.Op == ProgramOp.Stloc || i.Op == ProgramOp.Ldloc
+            || (i.Op == ProgramOp.Core && i.Core == CilOp.Ldarg));
 
         return i switch
         {
