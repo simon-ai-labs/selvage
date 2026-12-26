@@ -948,6 +948,30 @@ public sealed class ReportFormatTests
         Assert.IsFalse(text.Contains("Counterexample", StringComparison.Ordinal));
     }
 
+    /// <summary>issue 364: in a build without Optimize another DLL of the same name lies in bin, so refutation, next step and report name the optimised form.</summary>
+    [TestMethod]
+    [DataRow(false, "the DLL", "on the DLL.", "net11.0/Release")]
+    [DataRow(true, "the optimised form", "on the optimised form.", "net11.0/Release, the optimised form of the build and not the DLL in its output directory")]
+    public void MessagesNameTheOptimisedForm(bool optimised, string subject, string where, string assembly)
+    {
+        var expectations = EvaluatorTests.Expectations() with { OptimisedForms = optimised ? new HashSet<string> { "Invoice" } : new HashSet<string> { "Other" } };
+        var proven = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "p", expectations, [EvaluatorTests.Bundle()], VerifyPipeline.DecodeRaw);
+        var bundle = EvaluatorTests.Bundle();
+        var refuted = ReleaseEvaluator.Evaluate(EvaluatorTests.Catalog("I01"), "p", expectations,
+            [bundle with { Evidence = bundle.Evidence with { Observations = new Observations { Counterexample = new Counterexample { Args = ["0", "1"], Actual = "-1", Source = "boundary-search" } } } }], VerifyPipeline.DecodeRaw);
+
+        Assert.AreEqual(ResultStatus.Proven, proven.Results.Single().Status, proven.Results.Single().Reason);
+        StringAssert.Contains(Reports.Markdown(proven), $", {assembly}\n");
+        var rule = refuted.Results.Single();
+        Assert.AreEqual($"Input (0, 1): expected the postcondition, {subject} returns -1.", rule.Reason);
+        StringAssert.EndsWith(Reports.NextStep(rule), where);
+        StringAssert.Contains(Reports.Markdown(refuted), $"- Counterexample: input `(0, 1)`, {subject} returns `-1` (source: boundary-search)\n");
+        StringAssert.Contains(Reports.Markdown(refuted), $", {assembly}\n");
+        StringAssert.Contains(Reports.Console(refuted), where);
+        StringAssert.Contains(Reports.Sarif(refuted, "1"), $"{subject} returns -1.");
+        Assert.DoesNotContain("optimisedForm", EvidenceJson.Write(refuted));
+    }
+
     [TestMethod]
     public void MarkdownOfRejectedRulesShowsCounterexampleAndNextStepOnly()
     {

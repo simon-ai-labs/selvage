@@ -33,7 +33,7 @@ $ dotnet build
 
 # after a defect in the code (the clamp to zero removed):
 Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1):
-  the DLL returns -1. Violated: (long result) => result >= 0L in Amounts.cs(18,22).
+  the optimised form returns -1. Violated: (long result) => result >= 0L in Amounts.cs(18,22).
 ```
 
 A rule can also be about objects. `Spec.Old` is the value before the call:
@@ -121,7 +121,7 @@ dotnet build
 
 Selvage generates the proof and Lean checks it against the built DLL. A rule that is refuted, open or not covered stops the build in every configuration; `dotnet test` and `dotnet run` build first and stop there too.
 
-A Debug build is not optimised, and the compiler writes other instructions for it than for what is shipped. So Selvage has the compiler of the build compile the same sources once more as a Release build would: with optimisation, without the symbol `DEBUG` and with `RELEASE`. The rules are proven for this **optimised form**, and the build says so. The DLL in `bin/Debug` stays the one of the compiler, byte for byte, for running and debugging; what stands below `#if DEBUG` is not part of the proof ([ADR-41](docs/adr/ADR-41-every-build.md)). Version `1.1.0` verifies only builds that set `Optimize`, as Release does.
+A Debug build is not optimised, and the compiler writes other instructions for it than for what is shipped. So Selvage has the compiler of the build compile the same sources once more with the command line of the build, but with optimisation, without the symbol `DEBUG` and with `RELEASE`. The rules are proven for this **optimised form**, and the build says so. The DLL in `bin/Debug` stays the one of the compiler, byte for byte, for running and debugging; what stands below `#if DEBUG` is not part of the proof ([ADR-41](docs/adr/ADR-41-every-build.md)). Version `1.1.0` verifies only builds that set `Optimize`, as Release does.
 
 Results are written to `obj/selvage-Debug/net11-release/`, those of a Release build to `obj/selvage/net11-release/`, with a runtime identifier to `obj/selvage/<identifier>/net11-release/` and with a platform to `obj/selvage/<platform>/net11-release/`: `result.json` (schema 6), `report.md` and the evidence per rule. A configuration of your own, such as `Production`, has its results in `obj/selvage-Production/`. If it sets `Optimize`, its own DLL is verified, as in Release; if not, its optimised form. Only a DLL that was itself proven can be published or packed, so none of a build without `Optimize`.
 

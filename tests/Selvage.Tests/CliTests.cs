@@ -460,8 +460,8 @@ public sealed class ProberDetailTests
         var (first, _) = await Execute("Setting", [IrType.Int32], TimeSpan.FromMinutes(2), null, inputs);
         var (second, _) = await Execute("Setting", [IrType.Int32], TimeSpan.FromMinutes(2), Prober.Optimised, inputs);
 
-        string? Compare(IReadOnlyList<Prober.Outcome>? a, IReadOnlyList<Prober.Outcome>? b) => Prober.Divergence(inputs.Select(i => i[0]), a!.Select(o => o.Text), b!.Select(o => o.Text));
-        StringAssert.StartsWith(Compare(first, second), "Input (2): the DLL returns 2 with the default settings of the runtime and returns 0 with optimised code.");
+        string? Compare(IReadOnlyList<Prober.Outcome>? a, IReadOnlyList<Prober.Outcome>? b) => Prober.Divergence(inputs.Select(i => i[0]), a!.Select(o => o.Text), b!.Select(o => o.Text), "the optimised form"); // issue 364
+        StringAssert.StartsWith(Compare(first, second), "Input (2): the optimised form returns 2 with the default settings of the runtime and returns 0 with optimised code.");
         Assert.IsNull(Compare(second, second));
     }
 

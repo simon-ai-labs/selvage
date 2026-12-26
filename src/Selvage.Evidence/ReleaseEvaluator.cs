@@ -53,6 +53,9 @@ public sealed record ReleaseExpectations
     /// <summary>Errors found while reading declared inputs, each starting with its code. They refuse the release.</summary>
     public IReadOnlyList<string> InputProblems { get; init; } = [];
 
+    /// <summary>The assemblies whose DLL is the optimised form of a build without Optimize (ADR-41). The messages say so, because another DLL of that name lies in the output directory.</summary>
+    public IReadOnlySet<string> OptimisedForms { get; init; } = new HashSet<string>();
+
     /// <summary>Digest of the proof tree that is to be released. Null: not checked.</summary>
     public string? ProofTreeSha256 { get; init; }
 }
@@ -100,7 +103,7 @@ public static class ReleaseEvaluator
                 0 => Fail(rule, profile, ResultStatus.Error, Codes.MissingResult, "There is no result for this required rule."),
                 1 => EvaluateRule(catalog, rule, profile, catalogProfile, expectations, matching[0], decodeRaw),
                 _ => Fail(rule, profile, ResultStatus.Error, Codes.MissingResult, $"There are {matching.Count} results for this required rule; the assignment is ambiguous."),
-            });
+            } with { OptimisedForm = expectations.OptimisedForms.Contains(rule.Target.Assembly) });
         }
 
         var exit = problems.Count > 0 ? ExitCodes.TechnicalError : ExitCodes.From(results.Select(r => r.Status));
@@ -264,7 +267,7 @@ public static class ReleaseEvaluator
             var expected = counterexample.Expected is not { } wanted ? counterexample.Violated is null ? "the postcondition" : "what " + counterexample.Violated.Text + " says"
                 : wanted.StartsWith(Counterexample.Throw, StringComparison.Ordinal) ? Counterexample.Wanted(wanted) : "value " + wanted;
             return Fail(rule, profile, ResultStatus.Refuted, code,
-                $"Input ({string.Join(", ", counterexample.Args)}): expected {expected}, the DLL {Counterexample.Does(counterexample.Actual)}.", e, bundle.Location) with { Counterexample = counterexample };
+                $"Input ({string.Join(", ", counterexample.Args)}): expected {expected}, {Counterexample.Subject(expectations.OptimisedForms.Contains(rule.Target.Assembly))} {Counterexample.Does(counterexample.Actual)}.", e, bundle.Location) with { Counterexample = counterexample };
         }
 
         // 6. Original report: present, unchanged, decodable and consistent with the normalized fields.

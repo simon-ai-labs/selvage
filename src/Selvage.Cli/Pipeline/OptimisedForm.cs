@@ -24,8 +24,8 @@ public static class OptimisedForm
     };
 
     /// <summary>
-    /// CS8784 and CS8785: a source generator failed, and what it would have written is missing. For the compiler that is a warning. Here nobody would see it, and the rules in the missing files
-    /// would be gone without a word, so it is an error. Level 0 would hide these two as well, whatever else is said about them, so the other warnings of the compiler are switched off one by one.
+    /// CS8784 and CS8785: a source generator failed, and what it would have written is missing. For the compiler that is a warning, but the rules in the missing files would be gone, so it is an error
+    /// here as in the compilation of every verified build (Selvage.Capture.targets). Level 0 would hide these two as well, whatever else is said about them, so the other warnings of the compiler are switched off one by one.
     /// </summary>
     private static readonly string[] Warnings =
         ["/warn:1", "/nowarn:" + string.Join(',', Enumerable.Range(1, 9999).Where(n => n is not (8784 or 8785))), "/warnaserror+:CS8784,CS8785"];
@@ -61,6 +61,13 @@ public static class OptimisedForm
         rest.InsertRange(first < 0 ? rest.Count : first, own);
         return rest;
     }
+
+    /// <summary>
+    /// Whether the compiler would do its work although a source generator fails. The build sets the two diagnostics as errors, but what stands behind that, such as a response file, wins. The parser
+    /// of the compiler says what is left of it; an <c>.editorconfig</c> does not change an error that the command line names.
+    /// </summary>
+    public static bool HidesFailedGenerators(CSharpCompilationOptions options)
+        => options.WarningLevel < 1 || !new[] { "CS8784", "CS8785" }.All(id => options.SpecificDiagnosticOptions.GetValueOrDefault(id, options.GeneralDiagnosticOption) == ReportDiagnostic.Error);
 
     /// <summary>What a response file of the project makes of the form, as the end of a sentence; null if it is optimised, without DEBUG and with a PDB that can be read.</summary>
     public static string? Problem(CSharpCommandLineArguments compiler)

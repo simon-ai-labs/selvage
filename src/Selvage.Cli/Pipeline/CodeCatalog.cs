@@ -23,6 +23,9 @@ public sealed record CodeCatalogResult(
     /// <summary>For the DLL a project built, by full path, the directory with the DLLs it refers to (<see cref="CompilationInputs.Beside"/>). One that somebody handed over from another place is not here.</summary>
     public IReadOnlyDictionary<string, string> Besides { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>The assemblies that are the optimised form of a build without Optimize (<see cref="OptimisedForm"/>), by name.</summary>
+    public IReadOnlySet<string> OptimisedForms { get; init; } = new HashSet<string>();
+
     /// <summary>The given projects that contribute no rule to a required set, one sentence each. That can be meant, so it is said and decides nothing.</summary>
     public IReadOnlyList<string> Notes { get; init; } = [];
 }
@@ -65,6 +68,7 @@ public static class CodeCatalog
         var foreign = new List<string>();
         var compared = new Dictionary<string, string>(StringComparer.Ordinal);
         var besides = new Dictionary<string, string>(StringComparer.Ordinal);
+        var forms = new HashSet<string>(StringComparer.Ordinal);
         var notes = new List<string>();
         var entries = new List<CatalogRule>();
         var captured = Captured(projects, "--project", access, errors);
@@ -92,6 +96,10 @@ public static class CodeCatalog
             }
 
             AddBeside(bound, besides);
+            if (bound is { IsOptimisedForm: true, AssemblyName: { } optimised })
+            {
+                forms.Add(optimised);
+            }
 
             if (bound is { AssemblyName: { } name, Compilation: { } compilation })
             {
@@ -160,7 +168,7 @@ public static class CodeCatalog
         // The same check as for a catalog from a file.
         var loaded = CatalogLoader.Load(EvidenceJson.Write(catalog));
         errors.AddRange(loaded.Errors.Select(e => $"{Codes.CatalogInvalid}: {e}"));
-        return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors) { Sdks = sdks, ForeignAssemblies = foreign, Compared = compared, Besides = besides, Notes = notes };
+        return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors) { Sdks = sdks, ForeignAssemblies = foreign, Compared = compared, Besides = besides, OptimisedForms = forms, Notes = notes };
     }
 
     /// <summary>
@@ -207,7 +215,7 @@ public static class CodeCatalog
         var sources = bound.Errors.Count > 0 ? [] : bound.CodeRules.ToDictionary(r => r.Id, StringComparer.Ordinal);
         var besides = new Dictionary<string, string>(StringComparer.Ordinal);
         AddBeside(bound, besides);
-        return new CodeCatalogResult(catalog, bound, new Dictionary<string, string>(), sources, errors) { ForeignAssemblies = foreign, Compared = compared, Besides = besides };
+        return new CodeCatalogResult(catalog, bound, new Dictionary<string, string>(), sources, errors) { ForeignAssemblies = foreign, Compared = compared, Besides = besides, OptimisedForms = bound is { IsOptimisedForm: true, AssemblyName: { } optimised } ? new HashSet<string> { optimised } : new HashSet<string>() };
     }
 
     private static void AddBeside(BoundContracts bound, Dictionary<string, string> besides)

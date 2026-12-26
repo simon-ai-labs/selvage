@@ -42,7 +42,7 @@ public static class Reports
     public static string NextStep(RuleResult r) => r.Status switch
     {
         ResultStatus.Proven => "",
-        ResultStatus.Refuted => "Correct the implementation or the contract; the counterexample is reproducible on the DLL.",
+        ResultStatus.Refuted => $"Correct the implementation or the contract; the counterexample is reproducible on {Counterexample.Subject(r.OptimisedForm)}.",
         ResultStatus.Unknown => "Narrow Spec.Requires, split or simplify the clauses, or simplify the method; no release without a proof.",
         ResultStatus.Unsupported => "Bring the core method into the approved profile or split off a pure core method.",
         _ => r.Code switch
@@ -147,7 +147,8 @@ public static class Reports
             if (r.Subject is { } s)
             {
                 sb.Append("- Method: `").Append(s.Signature).Append("`\n");
-                sb.Append("- Assembly: `").Append(s.AssemblyName).Append("`, SHA-256 `").Append(s.AssemblySha256).Append("`, ").Append(s.TargetFramework).Append('/').Append(s.Configuration).Append('\n');
+                sb.Append("- Assembly: `").Append(s.AssemblyName).Append("`, SHA-256 `").Append(s.AssemblySha256).Append("`, ").Append(s.TargetFramework).Append('/').Append(s.Configuration)
+                  .Append(r.OptimisedForm ? ", the optimised form of the build and not the DLL in its output directory" : "").Append('\n');
             }
 
             if (r.Theorem is not null)
@@ -162,7 +163,7 @@ public static class Reports
 
             if (r.Counterexample is { } c)
             {
-                sb.Append("- Counterexample: input `(").Append(string.Join(", ", c.Args)).Append(")`, the DLL ").Append(Counterexample.Does(c.Actual).Replace(c.Actual.Split(' ')[^1], "`" + c.Actual.Split(' ')[^1] + "`"));
+                sb.Append("- Counterexample: input `(").Append(string.Join(", ", c.Args)).Append(")`, ").Append(Counterexample.Subject(r.OptimisedForm)).Append(' ').Append(Counterexample.Does(c.Actual).Replace(c.Actual.Split(' ')[^1], "`" + c.Actual.Split(' ')[^1] + "`"));
                 sb.Append(c.Expected is null ? "" : ", expected `" + c.Expected + "`").Append(" (source: ").Append(c.Source).Append(")\n");
             }
 
