@@ -80,6 +80,8 @@ public sealed class MetadataFlagsTests
             Assert.AreEqual(unknown != 0 ? $"The method has metadata flags the model does not know (0x{unknown:X})."
                 : special ? "The method is synchronized or has another special form; the runtime does more than its IL says."
                 : flag == MethodAttributes.Abstract ? "The method has metadata flags the model does not know (0x400)."
+                // The runtime loads no class with a static method that is virtual (see AStaticMethodOfAClassIsNotVirtual).
+                : flag == MethodAttributes.Virtual ? "The type of the method needs T, whose Q has flags in the assembly that .NET does not take there."
                 : null, Plain(TestAssemblies.WithMethodFlags(Image, Method(Image, "T", "Q"), MethodImplAttributes.IL, flag), "Q"), $"bit {bit}");
         }
     }
@@ -204,9 +206,25 @@ public sealed class MetadataFlagsTests
     public void TypeOfAMethodOverPlainValuesIsCheckedAsWell()
     {
         Assert.AreEqual("The type has metadata flags the model does not know (0x4000).", Plain(TestAssemblies.WithTypeFlag(Image, "T", (TypeAttributes)0x4000), "Q"));
-        // No object takes part, so the layout does not count.
-        Assert.IsNull(Plain(TestAssemblies.WithTypeFlag(Image, "T", TypeAttributes.ExplicitLayout), "Q"));
+        // No object takes part, so an explicit layout does not count, if the runtime loads it. Without a place for the field it does not, and no compiler writes that.
+        var placed = Compile("[System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Explicit)] public class T { [System.Runtime.InteropServices.FieldOffset(3)] public int A; public static bool Q(int a) => a == 7; }");
+        Assert.IsNull(Plain(placed, "Q"));
+        Assert.AreEqual(true, Call(placed));
+        var without = TestAssemblies.WithTypeFlag(Image, "T", TypeAttributes.ExplicitLayout);
+        Assert.AreEqual("The type of the method needs T, which may be too large to load.", Plain(without, "Q"));
+        Assert.ThrowsExactly<TypeLoadException>(() => Call(without));
     }
+
+    [TestMethod]
+    public void AStaticMethodOfAClassIsNotVirtual()
+    {
+        Assert.AreEqual(true, Call(Image));
+        Assert.ThrowsExactly<TypeLoadException>(() => Call(TestAssemblies.WithMethodFlags(Image, Method(Image, "T", "Q"), MethodImplAttributes.IL, MethodAttributes.Virtual)));
+    }
+
+    /// <summary>What .NET itself does with <c>Q(7)</c>.</summary>
+    private static object? Call(byte[] image)
+        => new System.Runtime.Loader.AssemblyLoadContext("flags", isCollectible: false).LoadFromStream(new MemoryStream(image)).GetType("T", throwOnError: true)!.GetMethod("Q")!.Invoke(null, [7]);
 
     /// <summary>
     /// The runtime loads a type with all its fields and methods. With an unknown flag at one that no instruction names it loads none of it, and the call throws. Each source has one public field Spare and one method Idle

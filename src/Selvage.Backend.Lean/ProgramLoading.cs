@@ -6,6 +6,18 @@ namespace Selvage.Backend.Lean;
 /// </summary>
 public static partial class ProgramExtractor
 {
+    /// <summary>The flags that a method of any type can have. All others are for methods of .NET itself, or for code that is no IL.</summary>
+    internal const MethodImplAttributes Harmless = MethodImplAttributes.NoInlining | MethodImplAttributes.NoOptimization | MethodImplAttributes.AggressiveInlining | MethodImplAttributes.AggressiveOptimization
+        | MethodImplAttributes.PreserveSig | MethodImplAttributes.ForwardRef | MethodImplAttributes.Async;
+
+    /// <summary>
+    /// The bytes an object or a value may take here at most. The runtime makes no array whose entries are larger than 64 KB, and has a much higher limit for fields.
+    /// </summary>
+    internal const int MostBytes = 32_000;
+
+    /// <summary>The members of a type with its base classes. The runtime takes about 65 000 and fails with some thousand base classes.</summary>
+    internal const int MostMembers = 10_000;
+
     /// <summary>What is known of a type of another assembly.</summary>
     /// <param name="Bytes">The bytes a value of it takes at most beside its type arguments; 0 if the runtime is not known to load it.</param>
     /// <param name="Times">How often it can hold each type argument.</param>
@@ -148,14 +160,6 @@ public static partial class ProgramExtractor
         private MentionProvider? mentions;
 
         private MentionProvider Mentions => mentions ??= new(Known);
-
-        /// <summary>
-        /// The bytes an object or a value may take here at most. The runtime makes no array whose entries are larger than 64 KB, and has a much higher limit for fields.
-        /// </summary>
-        private const int MostBytes = 32_000;
-
-        /// <summary>The members of a type with its base classes. The runtime takes about 65 000 and fails with some thousand base classes.</summary>
-        private const int MostMembers = 10_000;
 
         /// <summary>The types that one needs, its base classes, and the type arguments in each other.</summary>
         private const int MostTypes = 100;
@@ -477,6 +481,13 @@ public static partial class ProgramExtractor
                     throw new Refused($"{Name(MetadataTokens.GetToken(handle))} needs {unloaded}; that is outside the profile.");
                 }
             }
+
+            // Such a method is compiled with the code of the short ones it calls, and .NET itself can call further ones of the DLL there, such as the Equals of a struct. Without the mark, the first compilation takes in none.
+            if (naming.Exists(n => n.Tokens.Any(t => t.Kind is HandleKind.MemberReference or HandleKind.MethodSpecification))
+                && naming.Select(n => n.Method).FirstOrDefault(m => (md.GetMethodDefinition(m).ImplAttributes & MethodImplAttributes.AggressiveOptimization) != 0) is { IsNil: false } optimized && referenced.EarlyImport() is { } file)
+            {
+                throw new Refused($"{Name(MetadataTokens.GetToken(optimized))} is marked AggressiveOptimization, and {file} has a native method with SuppressGCTransition, for which .NET can look before the call; that is outside the profile.");
+            }
         }
 
         /// <summary>The types that a token of an instruction names: a type itself, or the type and the signature of a member.</summary>
@@ -601,7 +612,7 @@ public static partial class ProgramExtractor
             defined.AddRange(Compared(md, type, Mentions));
 
             // The class of an object in a field is loaded when somebody makes one, the type of a value together with the type that holds it.
-            foreach (var field in type.GetFields().Select(md.GetFieldDefinition))
+            foreach (var field in type.GetFields().Select(md.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Literal) == 0))
             {
                 var held = field.DecodeSignature(Mentions, null);
                 if (held.IsValue)
@@ -699,10 +710,8 @@ public static partial class ProgramExtractor
         /// <summary>Whether the runtime accepts the flags of the method (ECMA-335 II.23.1.11); with others it does not load the type. Those of a delegate are its own.</summary>
         private bool IsOrdinary(MethodDefinition method, TypeDefinitionHandle type)
         {
-            // All others are for methods of .NET itself, or for code that is no IL. A delegate has methods without a body.
-            const MethodImplAttributes harmless = MethodImplAttributes.NoInlining | MethodImplAttributes.NoOptimization | MethodImplAttributes.AggressiveInlining | MethodImplAttributes.AggressiveOptimization
-                | MethodImplAttributes.PreserveSig | MethodImplAttributes.ForwardRef | MethodImplAttributes.Async;
-            var allowed = kinds.IsValueType(type) ? harmless : harmless | MethodImplAttributes.Synchronized;
+            // A delegate has methods without a body.
+            var allowed = kinds.IsValueType(type) ? Harmless : Harmless | MethodImplAttributes.Synchronized;
             return kinds.IsDelegate(type) || ((method.ImplAttributes & ~allowed) == 0 && ((method.Attributes & MethodAttributes.PinvokeImpl) == 0 || method.GetGenericParameters().Count == 0));
         }
 
