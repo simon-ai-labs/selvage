@@ -85,9 +85,11 @@ public sealed class EveryBuildTests
     [DataRow("Production", "<Optimize>true</Optimize>")]
     public async Task RuleThatIsNotProvenStopsTheBuild(string configuration, string properties)
     {
+        // issue 364: the DLL in the output directory is not the one that was refuted, unless the build optimises.
+        var subject = properties.Length > 0 ? "the DLL" : "the optimised form";
         foreach (var (source, code, line, text) in new[]
         {
-            (Wrong, "SEL2001", 9, "Method Next is refuted. Input (a = -2147483648): the DLL returns -2147483646. Violated: "),
+            (Wrong, "SEL2001", 9, $"Method Next is refuted. Input (a = -2147483648): {subject} returns -2147483646. Violated: "),
             (Sources.Uncovered("int s = a; for (int i = 0; i < 1; i++) { s = unchecked(s + 1); } return s;", "a >= 0 && a <= 1000"), "SEL3001", 0, "Proof open: the automation does not cover this method yet ("),
             (Sources.OutsideTheModel("Same(a) && b"), "SEL1101", 8, ""),
         })
@@ -102,6 +104,8 @@ public sealed class EveryBuildTests
             StringAssert.Contains(error, text);
             Assert.DoesNotContain("are proven", build.StandardOutput);
             Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(Evidence(fixture, configuration)), "verified.txt")));
+            var report = File.ReadAllText(Path.Combine(E2E.ProfileDirectory(Evidence(fixture, configuration)), "report.md"));
+            Assert.AreEqual(properties.Length == 0, report.Contains("net11.0/Release, the optimised form of the build and not the DLL in its output directory\n", StringComparison.Ordinal), report);
         }
     }
 
@@ -221,7 +225,7 @@ public sealed class EveryBuildTests
     /// <summary>Without DEBUG a variable or a field can be unused. The build has given its warnings; those of the second compilation concern nobody and stop nothing.</summary>
     [TestMethod]
     [DataRow("")]
-    [DataRow("[*.cs]\ndotnet_diagnostic.CS0169.severity = error\ndotnet_diagnostic.CS0219.severity = error\n")]
+    [DataRow("[*.cs]\ndotnet_diagnostic.CS0169.severity = error\ndotnet_diagnostic.CS0219.severity = error\ndotnet_diagnostic.CS1998.severity = error\n")]
     public async Task WarningsOfTheOptimisedFormStopNothing(string editorconfig)
     {
         var fixture = Create(Right + """
@@ -232,6 +236,13 @@ public sealed class EveryBuildTests
             #if DEBUG
                 public int Calls => calls++;
             #endif
+                public static async System.Threading.Tasks.Task WaitAsync()
+                {
+            #if DEBUG
+                    await System.Threading.Tasks.Task.Yield();
+            #endif
+                }
+
                 public static void Run()
                 {
                     int only = 1;
@@ -248,7 +259,138 @@ public sealed class EveryBuildTests
         Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
         Assert.DoesNotContain("CS0169", build.StandardOutput);
         Assert.DoesNotContain("CS0219", build.StandardOutput);
+        Assert.DoesNotContain("CS1998", build.StandardOutput);
         StringAssert.Contains(build.StandardOutput, "are proven");
+    }
+
+    /// <summary>
+    /// A source generator that fails is only a warning for the compiler, and its files are missing. If it fails in the second compilation alone, its rules are in the DLL of the build and not in the one that
+    /// is verified, so nobody would hear of them.
+    /// </summary>
+    [TestMethod]
+    [DataRow("throw new System.InvalidOperationException(\"only here\");", false)]
+    [DataRow("", true)]
+    public async Task GeneratorThatFailsInTheOptimisedFormStopsTheBuild(string whenOptimised, bool proven)
+    {
+        var rule = Right.Replace("Delivery", "Generated", StringComparison.Ordinal).Replace("\r\n", "\n", StringComparison.Ordinal);
+        var fixture = BuildTests.Create(Right);
+        BuildTests.UseGenerator(fixture, BuildTests.CompiledGenerator($$"""
+            [Microsoft.CodeAnalysis.Generator]
+            public sealed class Rules : Microsoft.CodeAnalysis.IIncrementalGenerator
+            {
+                public void Initialize(Microsoft.CodeAnalysis.IncrementalGeneratorInitializationContext context)
+                    => context.RegisterSourceOutput(context.CompilationProvider, (c, p) =>
+                    {
+                        if (p.Options.OptimizationLevel == Microsoft.CodeAnalysis.OptimizationLevel.Release)
+                        {
+                            {{whenOptimised}}
+                        }
+
+                        c.AddSource("Generated.g.cs", {{SymbolDisplay.FormatLiteral(rule, quote: true)}});
+                    });
+            }
+            """));
+
+        for (var i = 0; i < 2; i++)
+        {
+            var build = await BuildTests.BuildAsync(fixture);
+
+            Assert.AreEqual(proven, build.ExitCode == 0, build.StandardOutput);
+            Assert.AreEqual(!proven, build.StandardOutput.Contains("error CS8785: Generator 'Rules' failed to generate source.", StringComparison.Ordinal), build.StandardOutput);
+            Assert.AreEqual(!proven, build.StandardOutput.Contains("error SEL4030", StringComparison.Ordinal), build.StandardOutput);
+            Assert.AreEqual(proven, build.StandardOutput.Contains("2 rules proven", StringComparison.Ordinal), build.StandardOutput);
+            Assert.AreEqual(proven, File.Exists(Path.Combine(E2E.ProfileDirectory(Evidence(fixture)), "verified.txt")));
+        }
+    }
+
+    /// <summary>
+    /// issue 364: a source generator that fails stops every build that verifies, whatever the project says about the warnings CS8784 and CS8785, because the rules in its files would be missing without a word.
+    /// One that works, or that only warns itself, stops nothing, also if the project has switched the warnings of the compiler off and makes errors of them.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Release", "fails", "", "CS8785")]
+    [DataRow("Release", "fails at the start", "", "CS8784")]
+    [DataRow("Release", "fails", "<NoWarn>$(NoWarn);cs8784,CS8785;08785</NoWarn>", "CS8785")]
+    [DataRow("Release", "fails", "<TreatWarningsAsErrors>true</TreatWarningsAsErrors><WarningsNotAsErrors>CS8784;CS8785</WarningsNotAsErrors>", "CS8785")]
+    [DataRow("Release", "fails", "<TreatWarningsAsErrors>false</TreatWarningsAsErrors><WarningLevel>0</WarningLevel>", "CS8785")]
+    [DataRow("Debug", "fails", "<NoWarn>8784;8785</NoWarn>", "CS8785")]
+    [DataRow("Debug", "fails if optimised", "<NoWarn>8784;8785</NoWarn><WarningLevel>0</WarningLevel>", "CS8785")]
+    [DataRow("Release", "warns", "", null)]
+    [DataRow("Release", "warns", "<TreatWarningsAsErrors>true</TreatWarningsAsErrors><WarningLevel>0</WarningLevel>", null)]
+    [DataRow("Debug", "warns", "<TreatWarningsAsErrors>true</TreatWarningsAsErrors><WarningLevel>0</WarningLevel>", null)]
+    public async Task GeneratorThatFailsStopsEveryVerifiedBuild(string configuration, string generator, string properties, string? error)
+    {
+        var fixture = Create(Right + "\npublic static class Waiting\n{\n    public static async System.Threading.Tasks.Task WaitAsync()\n    {\n    }\n}\n", framework: "<TargetFramework>net11.0</TargetFramework>" + properties);
+        AddFile(fixture, ".editorconfig", "root = true\n[*]\ndotnet_diagnostic.CS8784.severity = none\ndotnet_diagnostic.CS8785.severity = none\n");
+        BuildTests.UseGenerator(fixture, FailingGenerator(generator));
+
+        var build = await BuildTests.BuildAsync(fixture, "-c", configuration);
+
+        Assert.AreEqual(error is null, build.ExitCode == 0, build.StandardOutput);
+        Assert.AreEqual(error is null, build.StandardOutput.Contains("2 rules proven", StringComparison.Ordinal), build.StandardOutput);
+        Assert.DoesNotContain("1 rule proven", build.StandardOutput);
+        if (error is not null)
+        {
+            StringAssert.Contains(build.StandardOutput, $"error {error}: Generator 'Rules' failed to ");
+        }
+        else
+        {
+            StringAssert.Contains(build.StandardOutput, "warning GEN001");
+            Assert.DoesNotContain("CS1998", build.StandardOutput, "The project has switched the warnings of the compiler off.");
+        }
+    }
+
+    /// <summary>issue 364: where nothing is verified, a source generator that fails is the warning that the project made of it.</summary>
+    [TestMethod]
+    [DataRow("", true)]
+    [DataRow("<NoWarn>CS8785</NoWarn>", false)]
+    public async Task GeneratorThatFailsIsAWarningWhereNothingIsVerified(string properties, bool shown)
+    {
+        var fixture = Create(Right, framework: "<TargetFramework>net11.0</TargetFramework>" + properties);
+        BuildTests.UseGenerator(fixture, FailingGenerator("fails"));
+
+        var build = await BuildTests.BuildAsync(fixture, "-c", "Release", "-t:Compile", "-p:SelvageVerifyOnBuild=false");
+
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.AreEqual(shown, build.StandardOutput.Contains("warning CS8785", StringComparison.Ordinal), build.StandardOutput);
+    }
+
+    private static string FailingGenerator(string how)
+    {
+        var rule = SymbolDisplay.FormatLiteral(Right.Replace("Delivery", "Generated", StringComparison.Ordinal).Replace("\r\n", "\n", StringComparison.Ordinal), quote: true);
+        return BuildTests.CompiledGenerator($$"""
+            using Microsoft.CodeAnalysis;
+
+            [Generator]
+            public sealed class Rules : IIncrementalGenerator
+            {
+                private const string How = "{{how}}";
+                private static readonly DiagnosticDescriptor Own = new DiagnosticDescriptor("GEN001", "own", "own", "own", DiagnosticSeverity.Warning, true);
+
+                public void Initialize(IncrementalGeneratorInitializationContext context)
+                {
+                    if (How == "fails at the start")
+                    {
+                        throw new System.InvalidOperationException("start");
+                    }
+
+                    context.RegisterSourceOutput(context.CompilationProvider, (c, p) =>
+                    {
+                        if (How == "fails" || (How == "fails if optimised" && p.Options.OptimizationLevel == OptimizationLevel.Release))
+                        {
+                            throw new System.InvalidOperationException("work");
+                        }
+
+                        if (How == "warns")
+                        {
+                            c.ReportDiagnostic(Diagnostic.Create(Own, null));
+                        }
+
+                        c.AddSource("Generated.g.cs", {{rule}});
+                    });
+                }
+            }
+            """);
     }
 
     [TestMethod]
@@ -459,7 +601,7 @@ public sealed class EveryBuildTests
 
         Assert.HasCount(4, Regex.Matches(both.StandardOutput, "Task \"Csc\""), both.StandardOutput);
         Assert.AreEqual(proven, both.ExitCode == 0, both.StandardOutput);
-        Assert.AreEqual(!proven, both.StandardOutput.Contains("error SEL2001: Method Clamp is refuted. Input (a = 101): the DLL returns 101.", StringComparison.Ordinal), both.StandardOutput);
+        Assert.AreEqual(!proven, both.StandardOutput.Contains("error SEL2001: Method Clamp is refuted. Input (a = 101): the optimised form returns 101.", StringComparison.Ordinal), both.StandardOutput);
         var subject = E2E.ReadResult(Evidence(fixture)).Results.Single().Subject!.AssemblySha256;
         Assert.HasCount(1, Directory.EnumerateFiles(Form(fixture), "Delivery.dll", SearchOption.AllDirectories).Where(f => Hashing.Sha256File(f) == subject), "The last verification is that of this build.");
 
@@ -701,7 +843,7 @@ public sealed class EveryBuildTests
         var build = await BuildTests.BuildAsync(fixture);
 
         Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
-        StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}(9,9): error SEL2001: Method Next is refuted. Input (a = -2147483648): the DLL returns -2147483648.");
+        StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}(9,9): error SEL2001: Method Next is refuted. Input (a = -2147483648): the optimised form returns -2147483648.");
     }
 
     /// <summary>The tool builds a further project itself, in the configuration of the build, and verifies its optimised form as well.</summary>
@@ -721,6 +863,35 @@ public sealed class EveryBuildTests
             Assert.AreEqual(proven, build.ExitCode == 0, build.StandardOutput);
             StringAssert.Contains(build.StandardOutput, proven ? "2 rules proven" : $"{other.SourcePath}(12,9): error SEL2001");
         }
+    }
+
+    /// <summary>
+    /// issue 364: the tool builds a further project without the package. A file that is written while its first compiler runs, and put back to its old time, stops that build as well: the two DLLs are of
+    /// other sources.
+    /// </summary>
+    [TestMethod]
+    [DataRow("true", true)]
+    [DataRow("false", false)]
+    public async Task FileOfAFurtherProjectWrittenBetweenTheCompilersStopsTheBuild(string saves, bool stops)
+    {
+        var right = Right.Replace("Delivery", "Other", StringComparison.Ordinal);
+        var other = Fixture.Create("Other", stops ? Wrong.Replace("Delivery", "Other", StringComparison.Ordinal) : right);
+        File.SetLastWriteTimeUtc(other.SourcePath, new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        var saved = AddFile(other, "saved.txt", right);
+        File.WriteAllText(other.ProjectPath, File.ReadAllText(other.ProjectPath).Replace("</Project>", $"""
+            <Target Name="Save" AfterTargets="CoreCompile" Condition="{saves} and '$(SkipCompilerExecution)' != 'true'">
+              <Copy SourceFiles="{saved}" DestinationFiles="{other.SourcePath}" />
+              <Touch Files="{other.SourcePath}" Time="2001-01-01" />
+            </Target></Project>
+            """, StringComparison.Ordinal));
+        var fixture = Create(Right);
+        BuildTests.AddProperties(fixture, "", $"<SelvageProject Include=\"{other.ProjectPath}\" />");
+
+        // The tool asks for the output of the project first, without the compiler; the file is only written once a compiler runs.
+        var build = await BuildTests.BuildAsync(fixture);
+
+        Assert.AreEqual(stops, build.ExitCode != 0, build.StandardOutput);
+        Assert.AreEqual(stops, build.StandardOutput.Contains("SEL4027: Selvage: a file that the compiler reads was written while this build ran", StringComparison.Ordinal), build.StandardOutput);
     }
 
     /// <summary>A response file stands last and wins over the options of the optimised form, so the build says that it cannot be made.</summary>

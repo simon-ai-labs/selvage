@@ -158,6 +158,17 @@ public sealed record Counterexample
     /// <summary>The expected outcome for the reader.</summary>
     public static string Wanted(string expected) => expected.StartsWith(Throw, StringComparison.Ordinal) ? "the exception " + expected[Throw.Length..] : expected;
 
+    /// <summary>
+    /// The name of the DLL in a message. The rules of a build without Optimize are proven for its optimised form (ADR-41), while the reader of the message looks at the DLL in the output directory.
+    /// </summary>
+    [Verify]
+    public static string Subject(bool optimisedForm)
+    {
+        Spec.Ensures((string r) => (r == "the optimised form") == optimisedForm && (r == "the DLL") == !optimisedForm);
+
+        return optimisedForm ? "the optimised form" : "the DLL";
+    }
+
     /// <summary>What the DLL does, as a verb with its object: it returns a value or throws an exception.</summary>
     public static string Does(string actual)
         => actual.StartsWith(Throw, StringComparison.Ordinal) ? "throws " + actual[Throw.Length..] : "returns " + actual;
@@ -264,6 +275,9 @@ public sealed record RuleResult
 
     /// <summary>The time from the evidence: that of the run <see cref="ProvenIn"/> if the proof is not fresh, otherwise that of <see cref="Run"/>.</summary>
     public long DurationMs { get; init; }
+
+    /// <summary>The DLL is the optimised form of a build without Optimize (ADR-41) and not the one in the output directory. Only for the messages: which DLL it is, its hash says.</summary>
+    [JsonIgnore] public bool OptimisedForm { get; init; }
 
     // Evidence that the proof was produced automatically.
 

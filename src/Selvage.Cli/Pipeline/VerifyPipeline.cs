@@ -397,6 +397,9 @@ public static class VerifyPipeline
         /// <summary><see cref="CodeCatalogResult.Besides"/>.</summary>
         public IReadOnlyDictionary<string, string> Besides { get; init; } = new Dictionary<string, string>();
 
+        /// <summary><see cref="CodeCatalogResult.OptimisedForms"/>.</summary>
+        public IReadOnlySet<string> OptimisedForms { get; init; } = new HashSet<string>();
+
         /// <summary>The directory in which the DLLs lie that this one refers to: its own, unless the build that compiled it says another one.</summary>
         public string Beside(string assembly) => Path.GetFullPath(assembly) is var full && Besides.TryGetValue(full, out var directory) ? directory : Path.GetDirectoryName(full)!;
 
@@ -551,7 +554,7 @@ public static class VerifyPipeline
         }
 
         return errors.Count == 0 && catalog is not null && toolLock is not null
-            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Compared = code?.Compared ?? new Dictionary<string, string>(), Besides = code?.Besides ?? new Dictionary<string, string>(), LibrarySources = about.Sources, Approved = approved, ApprovedSha256 = approvedSha256 }, errors)
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Compared = code?.Compared ?? new Dictionary<string, string>(), Besides = code?.Besides ?? new Dictionary<string, string>(), OptimisedForms = code?.OptimisedForms ?? new HashSet<string>(), LibrarySources = about.Sources, Approved = approved, ApprovedSha256 = approvedSha256 }, errors)
             : (null, errors);
     }
 
@@ -914,6 +917,7 @@ public static class VerifyPipeline
         }
 
         var beside = inputs.Beside(assemblyPath);
+        var subject = Counterexample.Subject(inputs.OptimisedForms.Contains(rule.Target.Assembly));
 
         // Hull theorem: the required type is derived from the bound contract, Selvage generates the proof itself.
         // There is no handwritten proof as a fallback.
@@ -929,7 +933,7 @@ public static class VerifyPipeline
         }
 
         // A method outside the model or the automation gets no proof file, but the search below may still refute it.
-        var plan = ProofPlan.For(bound!, source, image, Token(resolution.Subject), facts.Enums, beside, rule.Examples, m => LoopPlaces.Find(assemblyPath, m, source!.Loops));
+        var plan = ProofPlan.For(bound!, source, image, Token(resolution.Subject), facts.Enums, beside, rule.Examples, m => LoopPlaces.Find(assemblyPath, m, source!.Loops, subject));
         var uncovered = plan.Unsupported is { } outside ? "The method lies outside the CIL model: " + outside
             : source is null ? $"Proof open: {plan.Uncovered}." : $"Proof open: the automation does not cover this method yet ({plan.Uncovered}).";
         var hull = plan.Hull;
@@ -994,7 +998,7 @@ public static class VerifyPipeline
                         return Broken(optimisedError!);
                     }
 
-                    divergence = Prober.Divergence(candidates.Select(c => string.Join(", ", c)), outcomes.Select(r => r.Text), optimised.Select(r => r.Text));
+                    divergence = Prober.Divergence(candidates.Select(c => string.Join(", ", c)), outcomes.Select(r => r.Text), optimised.Select(r => r.Text), subject);
                 }
             }
             else if (rule.Examples.Count > 0)
@@ -1021,7 +1025,7 @@ public static class VerifyPipeline
                         return Broken(optimisedError!);
                     }
 
-                    divergence = Prober.Divergence(candidates.Select(ObjectProber.Shown), outputs.Select(ObjectProber.Shown), optimised.Select(ObjectProber.Shown));
+                    divergence = Prober.Divergence(candidates.Select(ObjectProber.Shown), outputs.Select(ObjectProber.Shown), optimised.Select(ObjectProber.Shown), subject);
                 }
             }
             else
@@ -1565,6 +1569,7 @@ public static class VerifyPipeline
             NativeCode = delivered.Where(d => HasNativeCode(d.Value.Image)).Select(d => d.Key).ToHashSet(StringComparer.Ordinal),
             ExpectedProofs = ExpectedProofs(o, inputs, delivered, bundles),
             InputProblems = problems,
+            OptimisedForms = inputs.OptimisedForms,
             SecondKernel = o.SecondKernel,
             Lock = inputs.Lock,
             ContractDigests = inputs.Contracts.Digests,
@@ -1598,7 +1603,7 @@ public static class VerifyPipeline
             var reason = r.Reason.ReplaceLineEndings(" ");
             if (r.Status == ResultStatus.Refuted && r.Counterexample is { } known && inputs.Contracts.Rules.TryGetValue(r.Rule, out var about) && !about.Target.IsScalar)
             {
-                reason = $"Input ({string.Join(", ", known.Args)}): the DLL {Counterexample.Does(known.Actual)}" + (known.Expected is { } wanted ? $", expected {Counterexample.Wanted(wanted)}." : ".");
+                reason = $"Input ({string.Join(", ", known.Args)}): {Counterexample.Subject(r.OptimisedForm)} {Counterexample.Does(known.Actual)}" + (known.Expected is { } wanted ? $", expected {Counterexample.Wanted(wanted)}." : ".");
                 if (known.Violated is { } clause)
                 {
                     reason += Violated(clause.Text, $"{clause.File}({clause.Line},{clause.Column})", known.ClauseOverflows == true);
@@ -1616,7 +1621,7 @@ public static class VerifyPipeline
                 var inputs2 = string.Join(", ", counter.Args.Select((a, i) => i < names.Count ? names[i] + " = " + trace.DisplayArgument(i, a) : a));
                 var why = trace.Explain(counter.Args, counter.Actual);
                 var expected = counter.Violated is not null ? counter.Expected is { } wanted ? Counterexample.Wanted(wanted) : null : why.Expected ?? counter.Expected;
-                reason = $"Input ({inputs2}): the DLL {Counterexample.Does(trace.DisplayResult(counter.Actual))}" + (expected is null ? "." : $", expected {expected}.");
+                reason = $"Input ({inputs2}): {Counterexample.Subject(r.OptimisedForm)} {Counterexample.Does(trace.DisplayResult(counter.Actual))}" + (expected is null ? "." : $", expected {expected}.");
                 if (counter.Violated is { } asked)
                 {
                     reason += Violated(asked.Text, $"{asked.File}({asked.Line},{asked.Column})", counter.ClauseOverflows == true);

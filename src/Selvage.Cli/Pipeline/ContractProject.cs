@@ -22,6 +22,9 @@ public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, I
     /// <summary>Where the DLLs lie that the one at <see cref="TargetPath"/> refers to (<see cref="CompilationInputs.Beside"/>).</summary>
     public string? Beside { get; init; }
 
+    /// <summary><see cref="CompilationInputs.IsOptimisedForm"/>.</summary>
+    public bool IsOptimisedForm { get; init; }
+
     /// <summary>What was bound; compared with the methods of the DLL.</summary>
     public Compilation? Compilation { get; init; }
 
@@ -120,6 +123,9 @@ public sealed record CompilationInputs
     /// (<see cref="OptimisedForm"/>), and nothing lies next to it.
     /// </summary>
     public required string Beside { get; init; }
+
+    /// <summary>Whether <see cref="Output"/> is the optimised form of the build and not its own DLL.</summary>
+    public required bool IsOptimisedForm { get; init; }
 
     /// <summary>The command line of <see cref="Output"/>: that of the build, or the one of its optimised form.</summary>
     public required IReadOnlyList<string> Arguments { get; init; }
@@ -239,6 +245,12 @@ public sealed record CompilationInputs
             return (null, $"{origin} have a response file that {other}. The rules are proven for the optimised form of this build, and a response file overrides what makes it one. Remove the option from the file in CompilerResponseFile, or set it in the project.");
         }
 
+        if (OptimisedForm.HidesFailedGenerators(compiler.CompilationOptions))
+        {
+            return (null, $"{origin} have an option that hides that a source generator fails (CS8784, CS8785). Its files would be missing, and with them the rules it writes. "
+                + "A response file (CompilerResponseFile) or a target of the project sets it: /nowarn for one of the two, /warnaserror- or /warn:0. Remove it there.");
+        }
+
         if (!SamePath(Path.Combine(compiler.OutputDirectory, compiler.OutputFileName!), One("output")))
         {
             return (null, $"{origin} are not those of '{One("output")}': the compiler writes '{compiler.OutputFileName}' to '{compiler.OutputDirectory}'.");
@@ -258,6 +270,7 @@ public sealed record CompilationInputs
             SdkVersion = One("sdk"),
             CompilerPath = One("compilerPath"),
             Beside = Path.GetFullPath(One("beside")),
+            IsOptimisedForm = isOptimisedForm,
             Arguments = arguments,
             Compiler = compiler,
             Sources = compiler.SourceFiles.Select(f => Path.GetFullPath(f.Path)).Distinct(StringComparer.OrdinalIgnoreCase).Except(values["generated"], StringComparer.Ordinal).ToList(),
@@ -381,7 +394,7 @@ public static class ContractProject
             return new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), errors, "");
         }
 
-        return FromCompilation(compilation, ct) with { TargetPath = inputs.TargetPath.Length == 0 ? null : inputs.TargetPath, AssemblyName = inputs.AssemblyName, SdkVersion = inputs.SdkVersion, CompilerPath = inputs.CompilerPath, Beside = inputs.Beside, Compilation = compilation, CodePage = inputs.Compiler.Encoding, OwnCompilation = ownCompilation };
+        return FromCompilation(compilation, ct) with { TargetPath = inputs.TargetPath.Length == 0 ? null : inputs.TargetPath, AssemblyName = inputs.AssemblyName, SdkVersion = inputs.SdkVersion, CompilerPath = inputs.CompilerPath, Beside = inputs.Beside, IsOptimisedForm = inputs.IsOptimisedForm, Compilation = compilation, CodePage = inputs.Compiler.Encoding, OwnCompilation = ownCompilation };
     }
 
     /// <summary>

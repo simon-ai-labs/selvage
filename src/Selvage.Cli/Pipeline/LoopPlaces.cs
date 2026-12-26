@@ -20,7 +20,8 @@ public static class LoopPlaces
     }
 
     /// <summary>The places for the loops of the source text, or why there are none. Names of variables come from the PDB of the DLL.</summary>
-    public static (IReadOnlyList<LoopPlace>? Places, string? Problem) Find(string dll, ProgramMethod method, IReadOnlyList<IrLoop> loops)
+    /// <param name="subject">The name of the DLL in a message (<see cref="Counterexample.Subject"/>).</param>
+    public static (IReadOnlyList<LoopPlace>? Places, string? Problem) Find(string dll, ProgramMethod method, IReadOnlyList<IrLoop> loops, string subject)
     {
         ArgumentNullException.ThrowIfNull(loops);
         var heads = Heads(method);
@@ -50,7 +51,7 @@ public static class LoopPlaces
                 var kept = names.Where(n => n.Name == local && n.Start <= head && head < n.End).OrderByDescending(n => n.Start).ToList();
                 if (kept.Count == 0)
                 {
-                    return (null, $"the DLL does not keep the variable {local} that Spec.Invariant or Spec.Decreases names");
+                    return (null, $"{subject} does not keep the variable {local} that Spec.Invariant or Spec.Decreases names");
                 }
 
                 slots.Add(kept[0].Slot);

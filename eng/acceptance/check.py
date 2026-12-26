@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compares one acceptance build with what is expected of every single method.
 
-  check.py <expected.tsv> <variant> <output directory> <exit code of the build> <project name> [--record]
+  check.py <expected.tsv> <variant> <output directory> <exit code of the build> <project name> [--record] [--optimised]
 
 <output directory> holds build.log and net11-release/result.json of the build. expected.tsv has one line per
 method of the project, separated by tabs:
@@ -17,6 +17,9 @@ verdict, if every refutation has these inputs and stands in the build log at thi
 inputs, if the log contains no other error, and if exit code and release decision fit. A number of messages
 that happens to be right proves nothing.
 
+--optimised is for a build without Optimize, such as Debug: its messages must speak of "the optimised form", those of
+every other build of "the DLL" (ADR-41).
+
 --record prints the lines of this build in the format of expected.tsv, for review; it accepts nothing.
 Exit code 0 only if everything matches.
 """
@@ -28,7 +31,7 @@ import sys
 PROFILE = "net11-release"
 ERROR = re.compile(r"^\s*(?:\d+>)?(?P<origin>.*?)\s*:\s*(?:[\w ]+ )?error (?P<code>[A-Z]+\d+)\s*:\s*(?P<text>.*?)\s*(?:\[[^\[\]]*proj(?:::[^\[\]]*)?\])?\s*$")
 PLACE = re.compile(r"^(?P<file>.*)\((?P<line>\d+),\d+\)$")
-REFUTED = re.compile(r"^Method (?P<title>\S+) is refuted\. Input \((?P<input>.*?)\): the DLL ")
+REFUTED = re.compile(r"^Method (?P<title>\S+) is refuted\. Input \((?P<input>.*?)\): (?P<form>the DLL|the optimised form) ")
 # The summary errors of the build target itself: SEL2000 follows from the refuted methods.
 SUMMARY = "SEL2000"
 
@@ -71,12 +74,12 @@ def title_of(signature):
     return signature.split("::", 1)[-1].split("(", 1)[0]
 
 
-def refutations_of(errors):
-    """Splits the errors into refuted methods (title, file:line, input) and everything else."""
+def refutations_of(errors, form):
+    """Splits the errors into refuted methods (title, file:line, input) and everything else, also a refutation of another form."""
     refuted, other = [], []
     for origin, code, text in errors:
         place, message = PLACE.match(origin), REFUTED.match(text)
-        if code == "SEL2001" and place and message:
+        if code == "SEL2001" and place and message and message["form"] == form:
             refuted.append((message["title"], f"{source_name(place['file'])}:{place['line']}", message["input"]))
         elif code != SUMMARY:
             other.append(f"{origin}: {code}: {text}")
@@ -95,10 +98,10 @@ def same_value(shown, raw):
     return shown.lower() == raw.lower() or shown.endswith(f"({raw})") or shown.startswith(f"{raw} (no name in ")
 
 
-def compare(expected, result, log, exit_code, project):
+def compare(expected, result, log, exit_code, project, form="the DLL"):
     """All deviations of a build from what is expected; an empty list accepts it."""
     problems = []
-    refuted, other = refutations_of(errors_of(log))
+    refuted, other = refutations_of(errors_of(log), form)
     results = {}
     for entry in result.get("results", []):
         signature = (entry.get("subject") or {}).get("signature") or f"(no subject: {entry.get('title') or entry.get('rule')})"
@@ -141,9 +144,9 @@ def compare(expected, result, log, exit_code, project):
     return problems
 
 
-def record(variant, result, log):
+def record(variant, result, log, form):
     """The lines of expected.tsv that this build would satisfy."""
-    refuted, _ = refutations_of(errors_of(log))
+    refuted, _ = refutations_of(errors_of(log), form)
     lines = []
     for entry in result["results"]:
         signature = entry["subject"]["signature"]
@@ -160,7 +163,8 @@ def record(variant, result, log):
 
 def main(arguments):
     recording = "--record" in arguments
-    arguments = [a for a in arguments if a != "--record"]
+    form = "the optimised form" if "--optimised" in arguments else "the DLL"
+    arguments = [a for a in arguments if a not in ("--record", "--optimised")]
     if len(arguments) != 5:
         print(__doc__, file=sys.stderr)
         return 1
@@ -174,10 +178,10 @@ def main(arguments):
         print(f"FAIL {project} {variant}: no result ({error})")
         return 1
     if recording:
-        print("\n".join(record(variant, result, log)))
+        print("\n".join(record(variant, result, log, form)))
         return 0
     expected, problems = read_expected(path, variant)
-    problems += compare(expected, result, log, int(exit_code), project)
+    problems += compare(expected, result, log, int(exit_code), project, form)
     if problems:
         print(f"FAIL {project} {variant}:")
         print("\n".join("  " + p for p in problems))

@@ -217,9 +217,10 @@ public static class Prober
     /// <param name="inputs">The inputs as the reader sees them.</param>
     /// <param name="unoptimised">How the method ended with the default settings, in the order of the inputs.</param>
     /// <param name="optimised">How it ended with <see cref="Optimised"/>.</param>
-    public static string? Divergence(IEnumerable<string> inputs, IEnumerable<string> unoptimised, IEnumerable<string> optimised)
+    /// <param name="subject">The name of what ran (<see cref="Counterexample.Subject"/>).</param>
+    public static string? Divergence(IEnumerable<string> inputs, IEnumerable<string> unoptimised, IEnumerable<string> optimised, string subject)
         => inputs.Zip(unoptimised, optimised).Where(r => r.Second != r.Third).Select(r =>
-            $"Input ({r.First}): the DLL {Counterexample.Does(r.Second)} with the default settings of the runtime and {Counterexample.Does(r.Third)} with optimised code. "
+            $"Input ({r.First}): {subject} {Counterexample.Does(r.Second)} with the default settings of the runtime and {Counterexample.Does(r.Third)} with optimised code. "
             + "The runtime does not execute the instructions as ECMA-335 describes them, or the method depends on more than its input; no proof about it can be relied on.").FirstOrDefault();
 
     /// <summary>Executes the target method for all inputs in a child process.</summary>

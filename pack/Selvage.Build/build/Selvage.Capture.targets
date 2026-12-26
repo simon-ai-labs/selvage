@@ -42,10 +42,36 @@
     </PropertyGroup>
   </Target>
 
+  <!--
+    A source generator that fails is a warning for the compiler (CS8784, CS8785), and its files are missing, with the rules in them. In every build that verifies it is an error, whatever the project
+    says about the two. What wins over these properties, a response file or a target behind this one, the CLI finds in the command line (OptimisedForm.HidesFailedGenerators) and refuses.
+    Level 0 hides both. Then it is level 1 without the other warnings of the compiler, each switched off by its number from 0000 to 9999, and none of an analyzer becomes an error by it.
+  -->
+  <Target Name="_SelvageStopAtFailedGenerator">
+    <PropertyGroup>
+      <_SelvageFailedGenerator>(?i)(?&lt;![0-9a-z])(CS)?0*878[45](?![0-9a-z])</_SelvageFailedGenerator>
+      <NoWarn>$([System.Text.RegularExpressions.Regex]::Replace('$(NoWarn)', '$(_SelvageFailedGenerator)', ''))</NoWarn>
+      <WarningsNotAsErrors>$([System.Text.RegularExpressions.Regex]::Replace('$(WarningsNotAsErrors)', '$(_SelvageFailedGenerator)', ''))</WarningsNotAsErrors>
+      <WarningsAsErrors>$(WarningsAsErrors);CS8784;CS8785</WarningsAsErrors>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(WarningLevel)' == '0'">
+      <WarningLevel>1</WarningLevel>
+      <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+      <WarningsAsErrors>CS8784;CS8785</WarningsAsErrors>
+      <!-- Every digit gets every digit behind it, then every pair every pair. -->
+      <_SelvageNumbers>0,1,2,3,4,5,6,7,8,9,</_SelvageNumbers>
+      <_SelvageEndings>$([System.Text.RegularExpressions.Regex]::Replace('$(_SelvageNumbers)', '([0-9]+)', '$${1}$1'))</_SelvageEndings>
+      <_SelvageNumbers>$([System.Text.RegularExpressions.Regex]::Replace('$(_SelvageNumbers)', '([0-9]+),', '$(_SelvageEndings)'))</_SelvageNumbers>
+      <_SelvageEndings>$([System.Text.RegularExpressions.Regex]::Replace('$(_SelvageNumbers)', '([0-9]+)', '$${1}$1'))</_SelvageEndings>
+      <_SelvageNumbers>$([System.Text.RegularExpressions.Regex]::Replace('$(_SelvageNumbers)', '([0-9]+),', '$(_SelvageEndings)'))</_SelvageNumbers>
+      <NoWarn>$(NoWarn);$([System.Text.RegularExpressions.Regex]::Replace('$(_SelvageNumbers)', '878[45],', ''))</NoWarn>
+    </PropertyGroup>
+  </Target>
+
   <!-- The compiler of a verified build writes the files of its source generators and returns its command line. An output that never exists makes it run,
        so that both belong to the DLL. Selvage.Compile.targets takes that output away if the last compilation was the same as this one would be.
        In a build without Optimize the compilation is only recorded: the place of the generated files stands in the PDB, and through it in the DLL. -->
-  <Target Name="_SelvagePrepareGenerated" BeforeTargets="CreateCompilerGeneratedFilesOutputPath;CoreCompile" DependsOnTargets="_SelvageCapturePaths"
+  <Target Name="_SelvagePrepareGenerated" BeforeTargets="CreateCompilerGeneratedFilesOutputPath;CoreCompile" DependsOnTargets="_SelvageCapturePaths;_SelvageStopAtFailedGenerator"
           Condition="'$(SkipCompilerExecution)' != 'true' and ('$(_SelvageCaptureProject)' == '$(MSBuildProjectFullPath)'
                      or ('$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)'))">
     <PropertyGroup Condition="'$(_SelvageOptimisedForm)' != 'true'">
@@ -67,9 +93,25 @@
     </ItemGroup>
   </Target>
 
+  <!-- What the second compilation of a build without Optimize compares, where Selvage.Compile.targets does not note it: in a project that the CLI builds without the package. -->
+  <Target Name="_SelvageNoteInputs" BeforeTargets="CoreCompile" DependsOnTargets="_SelvagePrepareGenerated"
+          Condition="'$(_SelvageCompileImported)' != 'true' and '$(SkipCompilerExecution)' != 'true' and '$(_SelvageCaptureProject)' == '$(MSBuildProjectFullPath)'">
+    <ItemGroup Condition="'$(_SelvageOptimisedForm)' == 'true'">
+      <_SelvageInputTimed Include="@(Compile);@(Analyzer);@(AdditionalFiles);@(EditorConfigFiles);@(EmbeddedFiles);@(_CoreCompileResourceInputs)" />
+      <_SelvageInputToHash Include="@(_SelvageInputTimed);@(ReferencePathWithRefAssemblies);@(AddModules)" />
+      <_SelvageInputToHash Remove="@(_SelvageInputToHash)" Condition="!Exists('%(FullPath)')" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageInputHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_SelvageTimesBefore>@(_SelvageInputTimed->'%(ModifiedTime)')</_SelvageTimesBefore>
+    </PropertyGroup>
+  </Target>
+
   <!-- The CLI reads a project whose DLL it must not write: the task only returns its command line. An output that never
        exists makes the target run although everything is up to date. -->
-  <Target Name="_SelvagePrepareReading" BeforeTargets="CoreCompile" DependsOnTargets="_SelvageCapturePaths"
+  <Target Name="_SelvagePrepareReading" BeforeTargets="CoreCompile" DependsOnTargets="_SelvageCapturePaths;_SelvageStopAtFailedGenerator"
           Condition="'$(SkipCompilerExecution)' == 'true' and '$(_SelvageCaptureProject)' == '$(MSBuildProjectFullPath)'">
     <PropertyGroup>
       <CompilerGeneratedFilesOutputPath>$(_SelvageGeneratedDirectory)</CompilerGeneratedFilesOutputPath>
@@ -213,7 +255,7 @@
     <Csc ResponseFiles="$(_SelvageFormDirectory)/compiler.rsp" NoConfig="true" EnvironmentVariables="$(CscEnvironment)" ToolExe="$(CscToolExe)" ToolPath="$(CscToolPath)" Utf8Output="$(Utf8Output)"
          UseSharedCompilation="$(UseSharedCompilation)" SharedCompilationId="$(SharedCompilationId)" ContinueOnError="ErrorAndContinue" />
     <Error Condition="'$(MSBuildLastTaskResult)' == 'false'" Code="SEL4030"
-           Text="Selvage verifies the optimised form of this build, without the symbol DEBUG, and it does not compile. The errors of the compiler before this one name the lines; a Release build would end with them too. Move what those lines miss out of '#if DEBUG', or put the lines into it." />
+           Text="Selvage verifies the optimised form of this build, without the symbol DEBUG, and it does not compile. The errors of the compiler before this one name the lines; a Release build without that symbol would end with them too. Move what those lines miss out of '#if DEBUG', or put the lines into it." />
     <!-- The second compiler reads every file again. One that was changed since the first one read it, or changed and put back, is in one DLL and not in the other, and the PDB does
          not name a file for a source generator. The time shows it, or the content; the reference assemblies of .NET have only a time. -->
     <GetFileHash Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">

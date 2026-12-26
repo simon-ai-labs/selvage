@@ -132,7 +132,7 @@ public sealed class ApprovalAndInputsTests
             "project=" + Path.Combine(Root, "A.csproj"), "configuration=Release", "assemblyName=A", "targetPath=A.dll", "sdk=11.0.100", "compilerPath=" + Compiler, "output=" + Path.Combine(Root, "obj", "A.dll"),
             "generatedDirectory=" + Path.Combine(Root, "obj", "generated"), "form=build", "beside=" + Path.Combine(Root, "bin"),
             "argument=/noconfig", "argument=/checked-", "argument=/define:STRICT;TRACE", "argument=/reference:L.dll",
-            "argument=/generatedfilesout:" + Path.Combine("obj", "generated"), "argument=/out:obj/A.dll", "argument=/target:library", "argument=A=B.cs",
+            "argument=/generatedfilesout:" + Path.Combine("obj", "generated"), "argument=/out:obj/A.dll", "argument=/target:library", "argument=/warnaserror+:CS8784,CS8785", "argument=A=B.cs",
             .. last.Where(l => l.StartsWith("argument=@", StringComparison.Ordinal)).Select(l => l.Replace("argument=@", "responseFile=", StringComparison.Ordinal)), .. last,
         ];
 
@@ -166,6 +166,34 @@ public sealed class ApprovalAndInputsTests
         var (inputs, problem) = build.Read([.. lines]);
 
         Assert.AreEqual(expected, inputs?.AssemblyName, problem);
+    }
+
+    /// <summary>
+    /// issue 364: for the compiler a source generator that fails is a warning, and its files are missing with the rules in them. The build makes it an error. Whatever the project puts behind that, in a
+    /// response file or a target, and hides the failure with, is refused, and nothing else is.
+    /// </summary>
+    [TestMethod]
+    [DataRow("/nowarn:CS8785", true)]
+    [DataRow("/nowarn:1701,8784", true)]
+    [DataRow("/warnaserror-", true)]
+    [DataRow("/warnaserror-:CS8785", true)]
+    [DataRow("/warn:0", true)]
+    [DataRow("/checked+ /nowarn:CS0168 /warnaserror-:CS0618 /warn:4", false)]
+    [DataRow("/warnaserror+", false)]
+    public void GeneratorThatFailsCannotBeHidden(string option, bool hides)
+    {
+        using var build = new Handover();
+        var responseFile = Handover.Write(Path.Combine(build.Root, "own.rsp"), option.Replace(' ', '\n'));
+        foreach (var form in new[] { "build", "optimised:RELEASE" })
+        {
+            var (inputs, problem) = build.Read([.. build.Lines("argument=@" + responseFile).Select(l => l.Replace("form=build", "form=" + form, StringComparison.Ordinal))]);
+
+            Assert.AreEqual(hides, inputs is null, form + ": " + problem);
+            Assert.AreEqual(hides, problem?.Contains("hides that a source generator fails (CS8784, CS8785)", StringComparison.Ordinal) ?? false, problem);
+        }
+
+        // Without a response file: a target of the project behind that of Selvage.
+        Assert.IsNull(build.Read([.. build.Lines().Where(l => !l.Contains("CS8784", StringComparison.Ordinal))]).Inputs);
     }
 
     [TestMethod]

@@ -39,7 +39,7 @@ public sealed class LoopPlacesTests
         {
             var dll = Write(body, optimization, pdb: true);
             var method = Method(dll);
-            var (places, problem) = LoopPlaces.Find(dll, method, [Loop("i")]);
+            var (places, problem) = LoopPlaces.Find(dll, method, [Loop("i")], "the DLL");
             Assert.IsNull(problem);
             var head = places!.Single().Head;
             var jumps = method.Code.Instructions.Any(i => i is { Op: ProgramOp.Core, Core: CilOp.Br } && i.Operand == head && i.Offset < head);
@@ -52,7 +52,7 @@ public sealed class LoopPlacesTests
     public void VariablesOfTheSameNameAreTakenFromTheLoopTheyBelongTo()
     {
         var dll = Write("var r = 0; for (int i = 0; i < n; i++) r++; for (int i = 0; i < n; i++) r++; return r;", OptimizationLevel.Debug, pdb: true);
-        var (places, _) = LoopPlaces.Find(dll, Method(dll), [Loop("i", "r"), Loop("i")]);
+        var (places, _) = LoopPlaces.Find(dll, Method(dll), [Loop("i", "r"), Loop("i")], "the DLL");
         Assert.IsLessThan(places![1].Head, places[0].Head);
         Assert.AreEqual(0, places[0].Slots[1]);
         Assert.AreNotEqual(places[0].Slots[0], places[1].Slots[0]);
@@ -63,10 +63,11 @@ public sealed class LoopPlacesTests
     {
         const string up = "int i = 0; while (i < n) { i++; } return i;";
         var without = Write(up, OptimizationLevel.Release, pdb: false);
-        StringAssert.Contains(LoopPlaces.Find(without, Method(without), [Loop("i")]).Problem, "there is no PDB");
-        Assert.HasCount(1, LoopPlaces.Find(without, Method(without), [Loop()]).Places!, "Without local variables no PDB is needed.");
+        StringAssert.Contains(LoopPlaces.Find(without, Method(without), [Loop("i")], "the DLL").Problem, "there is no PDB");
+        Assert.HasCount(1, LoopPlaces.Find(without, Method(without), [Loop()], "the DLL").Places!, "Without local variables no PDB is needed.");
         var symbols = Write(up, OptimizationLevel.Release, pdb: true);
-        StringAssert.Contains(LoopPlaces.Find(symbols, Method(symbols), [Loop("gone")]).Problem, "does not keep the variable gone");
-        StringAssert.Contains(LoopPlaces.Find(symbols, Method(symbols), [Loop("i"), Loop("i")]).Problem, "made 1 loops of the 2");
+        StringAssert.Contains(LoopPlaces.Find(symbols, Method(symbols), [Loop("gone")], "the DLL").Problem, "the DLL does not keep the variable gone");
+        StringAssert.Contains(LoopPlaces.Find(symbols, Method(symbols), [Loop("gone")], "the optimised form").Problem, "the optimised form does not keep the variable gone"); // issue 364
+        StringAssert.Contains(LoopPlaces.Find(symbols, Method(symbols), [Loop("i"), Loop("i")], "the DLL").Problem, "made 1 loops of the 2");
     }
 }

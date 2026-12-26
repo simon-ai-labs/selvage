@@ -161,7 +161,7 @@ A rule that is refuted, open or not covered stops this build like a syntax error
 refuted one, the inputs:
 
 ```text
-Amounts.cs(13,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1): the DLL returns -1. Violated: (long result) => result >= 0L in Amounts.cs(11,22).
+Amounts.cs(13,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1): the optimised form returns -1. Violated: (long result) => result >= 0L in Amounts.cs(11,22).
 ```
 
 In a terminal the line with the result of the project says that everything is proven:
@@ -178,7 +178,7 @@ verified the rules (not with `--no-build`) and the DLL there has the proven byte
 The project needs at least one method with `[Verify]`: without one the build stops with `SEL4019`, because a rule that was removed by mistake would look the same. It does so before it fetches Lean. So reference the package only in projects that have rules, not in a test
 project and not in a `Directory.Build.props` for all of them.
 
-**What a Debug build proves.** Without optimisation the compiler writes other instructions than for the DLL that is shipped. So Selvage has the same sources compiled once more as a Release build would do it: with the
+**What a Debug build proves.** Without optimisation the compiler writes other instructions than for the DLL that is shipped. So Selvage has the same sources compiled once more, with the
 command line of this build, but with optimisation, without the symbol `DEBUG` and with `RELEASE` in its place. The rules are proven for this optimised form, and the build says so. The DLL in `bin/Debug` stays the one of the
 compiler, byte for byte, and is the one you run and debug. Code below `#if DEBUG` is not part of the proof, code below `#if RELEASE` is. Code that compiles only with `DEBUG` stops the build (`SEL4030`). If nothing changed, neither compiler runs
 ([ADR-41](adr/ADR-41-every-build.md)). Version `1.1.0` verifies only builds that set `Optimize`.

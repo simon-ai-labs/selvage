@@ -190,7 +190,7 @@ dotnet build
 Every build proves, in every configuration, and `dotnet test` builds first. A rule that is refuted, open or not covered is an error at its line:
 
 ```text
-Amounts.cs(13,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1): the DLL returns -1. Violated: (long result) => result >= 0L in Amounts.cs(11,22).
+Amounts.cs(13,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1): the optimised form returns -1. Violated: (long result) => result >= 0L in Amounts.cs(11,22).
 ```
 
 Read it from left to right: the `return` the input reaches, the input, what the method did, and the clause it broke, with its place. Correct the code and build again.
@@ -201,20 +201,21 @@ every line with `-tl:off`. With `-v q` a proven build prints nothing, like one t
 
 Reference the package only in projects with rules, never in a `Directory.Build.props` for the whole repository: a project without any `[Verify]`, such as a test project, stops with `SEL4019`.
 
-A Debug build proves the **optimised form** of the code: the same sources compiled as Release does, without the symbol `DEBUG`. So do not put what a rule
+A Debug build proves the **optimised form** of the code: the same sources compiled with optimisation and without the symbol `DEBUG`. So do not put what a rule
 depends on below `#if DEBUG`. Publish and pack with `-c Release`; the output of a Debug build is refused (`SEL4024`).
 
 Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/selvage/net11-release/report.md`, with a runtime identifier in a directory of that name between the two. If the build notes that no approved rules are recorded, pass that on to the user.
 
 | Diagnostic | Meaning | What to do |
 |---|---|---|
-| `SEL2001` | Refuted. The message names an input, what the DLL returns and the violated clause | Follow that input through the code. Normally the **code** is wrong. If the input cannot occur, make sure the callers rule it out before adding it to `Spec.Requires` |
+| `SEL2001` | Refuted. The message names an input, what the DLL returns (in Debug: its optimised form) and the violated clause | Follow that input through the code. Normally the **code** is wrong. If the input cannot occur, make sure the callers rule it out before adding it to `Spec.Requires` |
 | `SEL3001` | Open: not refuted, but not proven either. **Not a success** | Read the clause and path in the message. For a loop, say more in `Spec.Invariant`. For `Spec.Throws`, a text from a call of .NET that is not covered, such as `name.Trim()`, and an inner exception that is made or caught in the method keep the rule open: pass a constant or a value to the exception. Otherwise move the hard part out and prove the decision that remains |
 | `SEL3002` | A limit of the prover was reached | Split the method, or use fewer branches and clauses |
 | `SEL1101` | The method or one it calls is outside what can be proven | Move that call or type out of the method and pass its result in |
 | `SEL1001`, `SEL1002`, `SEL1004` | The condition uses something not allowed | Rewrite it with the elements above |
 | `SEL1003` | No tried input satisfies `Spec.Requires` | The precondition contradicts itself; correct it |
 | `SEL1005` | Incomplete rule, for example no `Spec.Ensures` | Add what must hold afterwards |
+| `CS8784`, `CS8785` | A source generator failed, so its files, and the rules in them, are missing. That is an error here and not only a warning | Correct what the generator reads, or the generator (update its package). Do not hide the two with `NoWarn` or a response file: the build stops all the same |
 | `SEL1009` | Signature not supported | See the table above; make a `private` static method `internal` |
 | `SEL1016` | `Spec.Throws` names an exception that cannot be told apart | Throw a specific exception of .NET such as `ArgumentException` or `InvalidOperationException`, not a base class or your own |
 | `SEL1012`, `SEL1013` | `Spec` call in the wrong place, or `[Verify]` missing | Move it to the start of the body; add `[Verify]` |

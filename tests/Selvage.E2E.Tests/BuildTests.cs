@@ -463,7 +463,7 @@ public sealed class BuildTests
         }
         """);
 
-    private static string CompiledGenerator(string source, string assembly = "Rules")
+    internal static string CompiledGenerator(string source, string assembly = "Rules")
     {
         var runtime = Path.GetDirectoryName(typeof(object).Assembly.Location)!;
         var references = new[] { typeof(object).Assembly.Location, Path.Combine(runtime, "System.Runtime.dll"), Path.Combine(runtime, "netstandard.dll"), typeof(ISymbol).Assembly.Location };
