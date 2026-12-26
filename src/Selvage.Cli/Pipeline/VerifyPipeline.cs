@@ -146,6 +146,27 @@ public static class VerifyPipeline
         return count;
     }
 
+    /// <summary>
+    /// Asked by the build before it fetches Lean or compiles its library, with the arguments of the verification: whether that would end at once because no project has a rule.
+    /// It reads the rules as the verification does, and brings forward this one error alone. Whatever else is wrong, the verification says.
+    /// </summary>
+    public static async Task<int> AnyRuleAsync(VerifyOptions o, CancellationToken ct = default)
+    {
+        if (o.Projects.Count == 0)
+        {
+            return 0;
+        }
+
+        var code = await CodeCatalog.BuildAsync(o.Projects, o.Profile, o.Configuration, new ProjectAccess(true, o.Assemblies, o.Compilations), ct).ConfigureAwait(false);
+        if (!code.NoRule)
+        {
+            return 0;
+        }
+
+        WriteLoadErrors(o, code.Errors);
+        return ExitCodes.TechnicalError;
+    }
+
     /// <summary>Record the rules of the project as the approved required set (selvage.required.json).</summary>
     public static async Task<int> ApproveAsync(VerifyOptions o, CancellationToken ct = default)
     {

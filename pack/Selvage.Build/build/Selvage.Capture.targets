@@ -255,7 +255,7 @@
     <Csc ResponseFiles="$(_SelvageFormDirectory)/compiler.rsp" NoConfig="true" EnvironmentVariables="$(CscEnvironment)" ToolExe="$(CscToolExe)" ToolPath="$(CscToolPath)" Utf8Output="$(Utf8Output)"
          UseSharedCompilation="$(UseSharedCompilation)" SharedCompilationId="$(SharedCompilationId)" ContinueOnError="ErrorAndContinue" />
     <Error Condition="'$(MSBuildLastTaskResult)' == 'false'" Code="SEL4030"
-           Text="Selvage verifies the optimised form of this build, without the symbol DEBUG, and it does not compile. The errors of the compiler before this one say why; a Release build without that symbol would end with them too." />
+           Text="Selvage verifies the optimised form of this build, without the symbol DEBUG, and it does not compile. The errors of the compiler before this one name the lines; a Release build without that symbol would end with them too. Move what those lines miss out of '#if DEBUG', or put the lines into it." />
     <!-- The second compiler reads every file again. One that was changed since the first one read it, or changed and put back, is in one DLL and not in the other, and the PDB does
          not name a file for a source generator. The time shows it, or the content; the reference assemblies of .NET have only a time. -->
     <GetFileHash Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">

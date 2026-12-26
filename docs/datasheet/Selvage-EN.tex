@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{26\,Dec\,2026, revision 51}
+\docdate{26\,Dec\,2026, revision 53}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -200,8 +200,10 @@ the pinned one is rejected (\code{SEL4009}). Without network access,
 The package also brings a skill for AI assistants: when a rule is worth writing, what can be proven, how to write it, and
 what to do about a diagnostic. The first build writes it to \code{.claude/skills/selvage/SKILL.md} and
 \code{.agents/skills/selvage/SKILL.md} at the root of the Git repository, or next to the project where there is none. An
-existing file is never touched, and \code{SelvageSkill=false} leaves it out. It has no part in the verification: if it
-cannot be written, that is a warning. The packages contain it from \code{1.0.1} on.
+update of the package replaces the file if its text is newer, which the number in its last line says, and the build names
+the file. Instructions of your own belong in a file of their own. \code{SelvageSkill=false} writes and replaces nothing.
+The skill has no part in the verification: if a file cannot be read or written, that is a warning. The packages contain it
+from \code{1.0.1} on; those up to \code{1.1.0} never replace a file that is there.
 
 \subsection{Container}
 
@@ -497,7 +499,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4012} & A different theorem was checked than the one required.\\
   \code{SEL4017} & The evidence was altered.\\
   \code{SEL4018} & The result for a required rule is missing.\\
-  \code{SEL4019} & The required set is invalid or empty (no method with \code{[Verify]}), or the profile or the compiler inputs are unusable.\\
+  \code{SEL4019} & The required set is invalid or empty (no method with \code{[Verify]}), or the profile or the compiler inputs are unusable. Or the build is an app of a single file (\code{dotnet run app.cs}), which has no project to verify.\\
   \code{SEL4020} & The verification of a build was switched off by a property, in whichever configuration.\\
   \code{SEL4021} & The build makes no \code{net11.0}, also where a single framework takes the place of a list that names it, so nothing could be proven.\\
   \code{SEL4022} & Unusable argument or property, for example a timeout that is no number, or \code{--contracts} next to \code{--project}.\\

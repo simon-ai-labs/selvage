@@ -4,6 +4,13 @@
     Lean at the pinned version, the Lean package of the project, and the skill for AI assistants.
   -->
 
+  <!-- The approved rules are visible in the project and not delivered: a web or worker project takes every JSON file beside it for content. -->
+  <ItemGroup>
+    <Content Remove="selvage.required.json" />
+    <None Remove="selvage.required.json" />
+    <None Include="selvage.required.json" Condition="Exists('$(MSBuildProjectDirectory)/selvage.required.json')" />
+  </ItemGroup>
+
   <!-- The .NET SDK 11 is a precondition. It runs the build, so no package can bring it. An older SDK reports net11.0
        as NETSDK1045 in _CheckForUnsupportedNETCoreVersion, which already runs in the restore. Only Selvage.Sdk is
        there in time: the restore does not import the targets of a package reference such as Selvage.Build. -->
@@ -13,27 +20,88 @@
            Text="Selvage needs the .NET SDK 11; this build runs with $(NETCoreSdkVersion). Install it from https://dotnet.microsoft.com/download/dotnet/11.0 and check that global.json does not select an older one." />
   </Target>
 
+  <!-- 'dotnet run app.cs' with '#:package Selvage.Build' builds a project that is only in memory. The verifier reads the project from its file. -->
+  <Target Name="_SelvageRequiresProject" BeforeTargets="BeforeBuild" Condition="'$(FileBasedProgram)' == 'true'">
+    <Error Code="SEL4019" Text="Selvage: this is an app of a single file without a project, and only the rules of a project can be verified. Make one of it with 'dotnet project convert &quot;$(EntryPointFilePath)&quot;', or take Selvage out of the file." />
+  </Target>
+
   <!-- The skill tells an AI assistant when and how to write rules. It goes to the two places assistants read, at the root of
-       the Git repository, or next to the project where there is none. A file that is there is never touched, so it may be
-       edited; SelvageSkill=false leaves it out. It has no part in the verification: if it cannot be written, that is a warning. -->
-  <Target Name="_SelvageSkill" BeforeTargets="BeforeBuild"
-          Condition="'$(SelvageSkill)' != 'false' and '$(DesignTimeBuild)' != 'true' and '$(_SelvageCaptureProject)' == ''">
+       the Git repository, or next to the project where there is none. A copy with a lower revision than the one of the package is
+       replaced, and one with the same or a higher revision stays as it is, edited or not. The revision is a line of the text,
+       'Skill revision: 2'; without it, as in the versions up to 1.1.0 or in a file that was cut off, the copy is older than every
+       revision. SelvageSkill=false writes and replaces nothing. The skill has no part in the verification: if it cannot be read or
+       written, that is a warning. -->
+  <Target Name="_SelvageSkillFiles">
     <PropertyGroup>
       <_SelvageSkillSource>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'skills', 'selvage', 'SKILL.md'))</_SelvageSkillSource>
       <!-- .git is a directory, or a file in a worktree or submodule. -->
       <_SelvageSkillRoot>$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git'))</_SelvageSkillRoot>
       <_SelvageSkillRoot Condition="'$(_SelvageSkillRoot)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git/HEAD'))</_SelvageSkillRoot>
       <_SelvageSkillRoot Condition="'$(_SelvageSkillRoot)' == ''">$(MSBuildProjectDirectory)</_SelvageSkillRoot>
+      <_SelvageSkillPattern>^Skill revision: [1-9][0-9]{0,8}$</_SelvageSkillPattern>
     </PropertyGroup>
     <ItemGroup>
       <_SelvageSkillFile Remove="@(_SelvageSkillFile)" />
       <_SelvageSkillFile Include="$(_SelvageSkillRoot)/.claude/skills/selvage/SKILL.md;$(_SelvageSkillRoot)/.agents/skills/selvage/SKILL.md" />
-      <_SelvageSkillFile Remove="@(_SelvageSkillFile)" Condition="Exists('%(FullPath)')" />
+      <_SelvageSkillSourceLine Remove="@(_SelvageSkillSourceLine)" />
+      <_SelvageSkillSourceRevision Remove="@(_SelvageSkillSourceRevision)" />
     </ItemGroup>
-    <Copy Condition="'@(_SelvageSkillFile)' != ''" SourceFiles="$(_SelvageSkillSource)" DestinationFiles="%(_SelvageSkillFile.FullPath)" ContinueOnError="WarnAndContinue">
-      <Output TaskParameter="CopiedFiles" ItemName="_SelvageSkillWritten" />
-    </Copy>
-    <Message Condition="'@(_SelvageSkillWritten)' != ''" Importance="high" Text="Selvage: wrote the skill for AI assistants to @(_SelvageSkillWritten, ' and '). Commit it with the project." />
+    <!-- The task knows every kind of line end, and a file that is not there has no lines. The text never becomes a property: a
+         detailed log shows the value of every property that changes, and the skill quotes error messages. -->
+    <ReadLinesFromFile File="$(_SelvageSkillSource)">
+      <Output TaskParameter="Lines" ItemName="_SelvageSkillSourceLine" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_SelvageSkillSourceRevision Include="@(_SelvageSkillSourceLine)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '$(_SelvageSkillPattern)'))" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_SelvageSkillRevision>0</_SelvageSkillRevision>
+      <_SelvageSkillRevision Condition="'@(_SelvageSkillSourceRevision)' != ''">$([System.String]::Copy('%(_SelvageSkillSourceRevision.Identity)').Substring(16))</_SelvageSkillRevision>
+    </PropertyGroup>
+  </Target>
+
+  <!-- Runs once for each of the two files. Other projects of a solution may do the same at the same time, so the text is written
+       next to the copy and then takes its name: nobody ever reads half a text. The task Move does that in one step only on Windows;
+       elsewhere it deletes the old file first, and the move of another project fails if a new one is there again. -->
+  <Target Name="_SelvageSkill" BeforeTargets="BeforeBuild" DependsOnTargets="_SelvageSkillFiles" Outputs="%(_SelvageSkillFile.FullPath)"
+          Condition="'$(SelvageSkill)' != 'false' and '$(DesignTimeBuild)' != 'true' and '$(_SelvageCaptureProject)' == ''">
+    <PropertyGroup>
+      <_SelvageSkillCopy>@(_SelvageSkillFile->'%(FullPath)')</_SelvageSkillCopy>
+      <_SelvageSkillVerb>wrote the skill for AI assistants to</_SelvageSkillVerb>
+      <_SelvageSkillVerb Condition="Exists('$(_SelvageSkillCopy)')">updated the skill for AI assistants in</_SelvageSkillVerb>
+      <_SelvageSkillNew />
+    </PropertyGroup>
+    <ItemGroup>
+      <_SelvageSkillLine Remove="@(_SelvageSkillLine)" />
+      <_SelvageSkillLineRevision Remove="@(_SelvageSkillLineRevision)" />
+    </ItemGroup>
+    <ReadLinesFromFile File="$(_SelvageSkillCopy)" ContinueOnError="WarnAndContinue">
+      <Output TaskParameter="Lines" ItemName="_SelvageSkillLine" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <_SelvageSkillLineRevision Include="@(_SelvageSkillLine)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '$(_SelvageSkillPattern)'))" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_SelvageSkillCopyRevision>0</_SelvageSkillCopyRevision>
+      <!-- The last line of this form counts. Something may have been added below it. -->
+      <_SelvageSkillCopyRevision Condition="'@(_SelvageSkillLineRevision)' != ''">$([System.String]::Copy('%(_SelvageSkillLineRevision.Identity)').Substring(16))</_SelvageSkillCopyRevision>
+    </PropertyGroup>
+    <!-- What could not be read may be newer. -->
+    <PropertyGroup Condition="'$(MSBuildLastTaskResult)' == 'true'">
+      <_SelvageSkillNew Condition="!Exists('$(_SelvageSkillCopy)') or $(_SelvageSkillRevision) &gt; $(_SelvageSkillCopyRevision)">$(_SelvageSkillCopy).$([System.Guid]::NewGuid().ToString('N')).tmp</_SelvageSkillNew>
+      <_SelvageSkillByMove>true</_SelvageSkillByMove>
+      <_SelvageSkillByMove Condition="$([MSBuild]::IsOSUnixLike()) and !$([System.IO.Directory]::Exists('$(_SelvageSkillCopy)'))">false</_SelvageSkillByMove>
+    </PropertyGroup>
+    <Copy Condition="'$(_SelvageSkillNew)' != ''" SourceFiles="$(_SelvageSkillSource)" DestinationFiles="$(_SelvageSkillNew)" Retries="0" ContinueOnError="WarnAndContinue" />
+    <PropertyGroup>
+      <_SelvageSkillThere>false</_SelvageSkillThere>
+      <_SelvageSkillThere Condition="'$(_SelvageSkillNew)' != '' and '$(MSBuildLastTaskResult)' == 'true'">true</_SelvageSkillThere>
+    </PropertyGroup>
+    <Move Condition="'$(_SelvageSkillThere)' == 'true' and '$(_SelvageSkillByMove)' == 'true'" SourceFiles="$(_SelvageSkillNew)" DestinationFiles="$(_SelvageSkillCopy)" ContinueOnError="WarnAndContinue" />
+    <Exec Condition="'$(_SelvageSkillThere)' == 'true' and '$(_SelvageSkillByMove)' != 'true'" Command="mv -f &quot;$SELVAGE_SKILL_NEW&quot; &quot;$SELVAGE_SKILL_COPY&quot;"
+          EnvironmentVariables="SELVAGE_SKILL_NEW=$(_SelvageSkillNew);SELVAGE_SKILL_COPY=$(_SelvageSkillCopy)" ContinueOnError="WarnAndContinue" />
+    <Message Condition="'$(_SelvageSkillThere)' == 'true' and '$(MSBuildLastTaskResult)' == 'true'" Importance="high" Text="Selvage: $(_SelvageSkillVerb) $(_SelvageSkillCopy). Commit it with the project." />
+    <Delete Condition="'$(_SelvageSkillNew)' != '' and Exists('$(_SelvageSkillNew)')" Files="$(_SelvageSkillNew)" ContinueOnError="WarnAndContinue" />
   </Target>
 
   <!-- Whether net11.0 is built next to this framework: the list names it, and the project builds the list. A TargetFramework that the
@@ -50,7 +118,7 @@
   <!-- Rules in a project that builds no net11.0 would never be proven; its build says so and stops. -->
   <Target Name="_SelvageRequiresFramework" BeforeTargets="BeforeBuild"
           Condition="'$(TargetFramework)' != 'net11.0' and '$(_SelvageNet11Beside)' != 'true'">
-    <Error Code="SEL4021" Text="Selvage: this project builds $(TargetFramework), but only net11.0 can be verified. Its rules are not proven; add net11.0 to its target frameworks, or remove Selvage from the project." />
+    <Error Code="SEL4021" Text="Selvage: this project builds $(TargetFramework), but only net11.0 can be verified. Its rules are not proven; add net11.0 to its target frameworks, or move the methods with rules into a project that builds net11.0 and remove Selvage from this one." />
   </Target>
 
   <!-- Every build is a verified build, whatever its configuration is called. No property may turn that off without a word. -->
@@ -330,6 +398,16 @@
     <Error Condition="'$(_SelvageLeanExitCode)' != '0' and '$(_SelvageLeanExitCode)' != '3'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
   </Target>
 
+  <!-- A project without a rule ends with SEL4019. It is asked before one of the steps that take minutes, not after it. The compiler leaves [Verify] out of the DLL, so the tool
+       reads the sources, with those of the generators and of the projects in SelvageProject, as the verification does. Only this one error comes earlier: a project in
+       which anything else is wrong goes on. Without the arguments of a verification, as for the target SelvageSetup alone, there is nothing to ask. -->
+  <Target Name="_SelvageLooksForRules" Condition="'@(_SelvageArgument)' != '' and ('$(_SelvageLeanExitCode)' == '3' or !Exists('$(SelvageProofs)/lakefile.toml') or !Exists('$(SelvageProofs)/Selvage.lean') or '@(_SelvageLibraryOutdated)' != '')">
+    <Exec Command="$(SelvageCommand) any-rule @(_SelvageArgument, ' ')" WorkingDirectory="$(MSBuildProjectDirectory)" IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
+      <Output TaskParameter="ExitCode" PropertyName="_SelvageRulesExitCode" />
+    </Exec>
+    <Error Condition="'$(_SelvageRulesExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
+  </Target>
+
   <!-- Installs Lean on the first verification on this machine.
        SelvageLeanArchive names an archive fetched beforehand, for machines without network access. -->
   <Target Name="SelvageDownloadsLean" DependsOnTargets="_SelvageLookForLean" Condition="'$(_SelvageLeanExitCode)' == '3'">
@@ -344,7 +422,7 @@
 
   <!-- After this target Lean is there. -->
   <Target Name="SelvageSetup" BeforeTargets="SelvageVerify">
-    <CallTarget Targets="_SelvageLookForLean;SelvageDownloadsLean" />
+    <CallTarget Targets="_SelvageLookForLean;_SelvageLooksForRules;SelvageDownloadsLean" />
   </Target>
 
   <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Selvage library), and
@@ -379,6 +457,6 @@
 
   <!-- After this target the Lean package of the project is there, with the library of this version. -->
   <Target Name="SelvageInit" BeforeTargets="SelvageVerify" DependsOnTargets="_SelvageCompareLibrary">
-    <CallTarget Targets="SelvagePreparesLeanLibrary" />
+    <CallTarget Targets="_SelvageLooksForRules;SelvagePreparesLeanLibrary" />
   </Target>
 </Project>

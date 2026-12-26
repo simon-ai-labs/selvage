@@ -112,6 +112,13 @@ function Assert-Proven([string]$project, [string]$form, [string[]]$options) {
   }
 }
 
+# The skill as a version up to 1.1.0 left it, without a revision. The first build has to replace both copies.
+$skills = 'FromPackage\.claude\skills\selvage\SKILL.md', 'FromPackage\.agents\skills\selvage\SKILL.md'
+foreach ($skill in $skills) {
+  New-Item -ItemType Directory (Split-Path $skill) -Force | Out-Null
+  Set-Content $skill 'The text of an earlier version.'
+}
+
 $body = 'return total > paid ? checked(total - paid) : 0L;'
 foreach ($project in 'FromPackage', 'FromTemplate') {
   # The first build is the one everybody types: Debug, which proves the optimised form of the build.
@@ -119,6 +126,11 @@ foreach ($project in 'FromPackage', 'FromTemplate') {
   Assert-Proven $project '.*Release' @('-c', 'Release')
 
   if ($project -eq 'FromPackage') {
+    foreach ($skill in $skills) {
+      $text = Get-Content $skill -Raw
+      if ($text -match 'earlier version' -or $text -notmatch '(?m)^Skill revision: \d+') { throw "The build did not replace the older $skill." }
+      if (@(Get-ChildItem (Split-Path $skill) -Force).Count -ne 1) { throw "The build left more than the skill beside $skill." }
+    }
     Invoke-Dotnet selvage doctor --proofs FromPackage\proofs
     Invoke-Dotnet selvage approve @toolArguments --out tool\approve
     Invoke-Dotnet selvage accept @toolArguments --out tool\accept

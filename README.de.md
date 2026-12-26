@@ -77,8 +77,10 @@ Repositorys baut `bash eng/release/pack.sh` sie nach `artifacts/release` (unter 
 Fuer KI-Assistenten bringt das Paket einen Skill mit, [`SKILL.md`](pack/skills/selvage/SKILL.md) (englisch): wann sich eine
 Regel lohnt, was beweisbar ist, wie man sie schreibt und was bei einer Diagnose zu tun ist. Der erste Build
 legt ihn unter `.claude/skills/selvage/` und `.agents/skills/selvage/` im Wurzelverzeichnis des Git-Repositorys ab,
-ohne Git neben dem Projekt; er gehoert eingecheckt. Eine vorhandene Datei bleibt unveraendert; nach einem Update des Pakets
-loescht man sie, um die neue zu bekommen. `SelvageSkill=false` laesst ihn weg. Die Pakete enthalten ihn ab `1.0.1`.
+ohne Git neben dem Projekt; er gehoert eingecheckt. **Ein Update des Pakets ersetzt die Datei**, wenn
+sein Text neuer ist: In der letzten Zeile, `Skill revision:`, steht dann eine hoehere Zahl. Der Build meldet das. Eigene
+Aenderungen stehen danach nur noch in Git; eigene Anweisungen gehoeren deshalb in eine eigene Datei. `SelvageSkill=false`
+schreibt und ersetzt nichts. Die Pakete enthalten ihn ab `1.0.1`; die bis `1.1.0` ersetzen eine vorhandene Datei nie.
 
 ## Selvage als Sprache
 

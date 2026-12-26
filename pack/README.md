@@ -25,7 +25,8 @@ a `global.json` selects the right SDK: `{ "sdk": { "version": "11.0.100", "rollF
 (about 1 GB, unpacked 3.8 GB on Windows and 3.7 GB on Linux) and checks its SHA-256.
 
 The first build also puts a skill for AI assistants into the repository (`.claude/skills/selvage/SKILL.md` and
-`.agents/skills/selvage/SKILL.md`): when and how to write rules. An existing file is never touched; `SelvageSkill=false` leaves it out.
+`.agents/skills/selvage/SKILL.md`): when and how to write rules. An update of the package replaces the file if its text is newer, and the build says so;
+put instructions of your own into a file of their own. `SelvageSkill=false` writes and replaces nothing.
 
 ```csharp
 [Verify]
@@ -43,7 +44,7 @@ public static long Outstanding(long total, long paid)
 Amounts.cs(13,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1): the optimised form returns -1. Violated: (long result) => result >= 0L in Amounts.cs(11,22).
 ```
 
-A project with the package needs at least one `[Verify]` (`SEL4019`), so leave the package out of projects without rules, such as test projects.
+A project with the package needs at least one `[Verify]` (`SEL4019`), so leave the package out of projects without rules, such as test projects, and do not put it into a `Directory.Build.props` for a whole repository. With `-v q` a proven build prints nothing.
 
 A Debug build proves its optimised form, the same sources compiled with optimisation and without the symbol `DEBUG`, and says so. Only a DLL that was itself proven can be published or packed: `dotnet publish -c Debug` is refused.
 

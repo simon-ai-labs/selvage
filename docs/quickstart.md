@@ -16,7 +16,7 @@ The package holds the attributes, the analyzer, the command-line tool, the build
 
 **Lean** is not in the package, because it is too large for one. The first build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](../eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 1 GB (Windows 992 MB, Linux 1,018 MB), unpacked it takes 3.8 GB on Windows and 3.7 GB on Linux. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported; elsewhere Lean has to be installed with elan. A pinned Lean that elan already installed is used.
 
-**For AI assistants** the package brings a skill, [`SKILL.md`](../pack/skills/selvage/SKILL.md): when a rule is worth writing, what can be proven, how to write it, and what to do about a diagnostic. The first build writes it to `.claude/skills/selvage/` and `.agents/skills/selvage/` at the root of the Git repository, or next to the project where there is none; commit it. An existing file is never touched, so it can be edited; after an update of the package, delete it to get the new one. `-p:SelvageSkill=false`, or the property in the project, leaves it out. It has no part in the verification: if it cannot be written, the build gives a warning of MSBuild and goes on. The packages contain it from `1.0.1` on.
+**For AI assistants** the package brings a skill, [`SKILL.md`](../pack/skills/selvage/SKILL.md): when a rule is worth writing, what can be proven, how to write it, and what to do about a diagnostic. The first build writes it to `.claude/skills/selvage/` and `.agents/skills/selvage/` at the root of the Git repository, or next to the project where there is none; commit it. **An update of the package replaces the file** if its text is newer: the last line, `Skill revision:`, has a higher number. The build says so, and an edit is then only in Git, so put instructions of your own into a file of their own. `-p:SelvageSkill=false`, or the property in the project, writes and replaces nothing. It has no part in the verification: if it cannot be read or written, the build gives a warning of MSBuild and goes on. The packages contain it from `1.0.1` on; those up to `1.1.0` never replace a file that is there.
 
 **Without network access:** fetch the archive named in the lock on another machine and build with `-p:SelvageLeanArchive=<file>`. The same digest is required.
 
@@ -175,7 +175,7 @@ are not approved, `SEL5001` and `SEL5002`. `dotnet build -tl:off` shows every li
 lines anyway, among them `Selvage: all rules of MyProject are proven for the optimised form of this build, <DLL>.`, and in Release `... are proven for <DLL>.` After `dotnet publish` the text stands behind the directory, if the same command
 verified the rules (not with `--no-build`) and the DLL there has the proven bytes; a DLL changed by trimming or ReadyToRun, or packed into a single file, gets no such line. Where the text is missing after a build, `-tl:off` tells why.
 
-The project needs at least one method with `[Verify]`: without one the build stops with `SEL4019`, because a rule that was removed by mistake would look the same. So reference the package only in projects that have rules, not in a test
+The project needs at least one method with `[Verify]`: without one the build stops with `SEL4019`, because a rule that was removed by mistake would look the same. It does so before it fetches Lean. So reference the package only in projects that have rules, not in a test
 project and not in a `Directory.Build.props` for all of them.
 
 **What a Debug build proves.** Without optimisation the compiler writes other instructions than for the DLL that is shipped. So Selvage has the same sources compiled once more, with the
@@ -210,7 +210,7 @@ In `Directory.Build.props` the same line has no effect: `Optimize` is still empt
 
 **Then record the rules.** A green build does not notice that somebody removed a `[Verify]` or changed rule and code together.
 As long as no set is recorded, the build says so. As soon as the first rules are proven, run `selvage approve` (section 5) and
-commit `selvage.required.json`. The build finds the file by this name next to the project, and next to each project in `SelvageProject`; `SelvageRequired` names another file in place of all of them. When rules are added later, the build counts the approved ones and names those that are not approved yet.
+commit `selvage.required.json`. The build finds the file by this name next to the project, and next to each project in `SelvageProject`; `SelvageRequired` names another file in place of all of them. The file beside the project is not delivered, also not with a web project, which takes other JSON files for content. When rules are added later, the build counts the approved ones and names those that are not approved yet.
 
 A build without `Optimize`, such as Debug, keeps
 the proof of every rule whose method, contract, library and tools are still the same ([ADR-09](adr/ADR-09-reuse-of-proofs.md),
