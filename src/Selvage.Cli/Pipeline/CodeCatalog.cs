@@ -25,6 +25,9 @@ public sealed record CodeCatalogResult(
 
     /// <summary>The given projects that contribute no rule to a required set, one sentence each. That can be meant, so it is said and decides nothing.</summary>
     public IReadOnlyList<string> Notes { get; init; } = [];
+
+    /// <summary>Every project was read without an error, and none has a rule. Whatever could not be read may have one, so this is false then.</summary>
+    public bool NoRule { get; init; }
 }
 
 /// <summary>
@@ -144,7 +147,7 @@ public static class CodeCatalog
         if (entries.Count == 0)
         {
             errors.Add($"{Codes.CatalogInvalid}: No method in the given projects carries a [Verify] attribute, so there is nothing to prove. Write a rule at a method, or take Selvage out of a project that has none.");
-            return new CodeCatalogResult(null, contracts, assemblies, sources, errors);
+            return new CodeCatalogResult(null, contracts, assemblies, sources, errors) { NoRule = true };
         }
 
         entries.Sort((a, b) => string.CompareOrdinal(a.Id, b.Id));

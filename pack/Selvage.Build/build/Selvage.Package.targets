@@ -4,6 +4,13 @@
     Lean at the pinned version, the Lean package of the project, and the skill for AI assistants.
   -->
 
+  <!-- The approved rules are visible in the project and not delivered: a web or worker project takes every JSON file beside it for content. -->
+  <ItemGroup>
+    <Content Remove="selvage.required.json" />
+    <None Remove="selvage.required.json" />
+    <None Include="selvage.required.json" Condition="Exists('$(MSBuildProjectDirectory)/selvage.required.json')" />
+  </ItemGroup>
+
   <!-- The .NET SDK 11 is a precondition. It runs the build, so no package can bring it. An older SDK reports net11.0
        as NETSDK1045 in _CheckForUnsupportedNETCoreVersion, which already runs in the restore. Only Selvage.Sdk is
        there in time: the restore does not import the targets of a package reference such as Selvage.Build. -->
@@ -11,6 +18,11 @@
           Condition="'$(DesignTimeBuild)' != 'true' and '$(NETCoreSdkVersion)' != ''">
     <Error Condition="$([MSBuild]::VersionLessThan('$(NETCoreSdkVersion)', '11.0.100'))" Code="SEL4001"
            Text="Selvage needs the .NET SDK 11; this build runs with $(NETCoreSdkVersion). Install it from https://dotnet.microsoft.com/download/dotnet/11.0 and check that global.json does not select an older one." />
+  </Target>
+
+  <!-- 'dotnet run app.cs' with '#:package Selvage.Build' builds a project that is only in memory. The verifier reads the project from its file. -->
+  <Target Name="_SelvageRequiresProject" BeforeTargets="BeforeBuild" Condition="'$(FileBasedProgram)' == 'true'">
+    <Error Code="SEL4019" Text="Selvage: this is an app of a single file without a project, and only the rules of a project can be verified. Make one of it with 'dotnet project convert &quot;$(EntryPointFilePath)&quot;', or take Selvage out of the file." />
   </Target>
 
   <!-- The skill tells an AI assistant when and how to write rules. It goes to the two places assistants read, at the root of
@@ -106,7 +118,7 @@
   <!-- Rules in a project that builds no net11.0 would never be proven; its build says so and stops. -->
   <Target Name="_SelvageRequiresFramework" BeforeTargets="BeforeBuild"
           Condition="'$(TargetFramework)' != 'net11.0' and '$(_SelvageNet11Beside)' != 'true'">
-    <Error Code="SEL4021" Text="Selvage: this project builds $(TargetFramework), but only net11.0 can be verified. Its rules are not proven; add net11.0 to its target frameworks, or remove Selvage from the project." />
+    <Error Code="SEL4021" Text="Selvage: this project builds $(TargetFramework), but only net11.0 can be verified. Its rules are not proven; add net11.0 to its target frameworks, or move the methods with rules into a project that builds net11.0 and remove Selvage from this one." />
   </Target>
 
   <!-- Every build is a verified build, whatever its configuration is called. No property may turn that off without a word. -->
@@ -386,6 +398,16 @@
     <Error Condition="'$(_SelvageLeanExitCode)' != '0' and '$(_SelvageLeanExitCode)' != '3'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
   </Target>
 
+  <!-- A project without a rule ends with SEL4019. It is asked before one of the steps that take minutes, not after it. The compiler leaves [Verify] out of the DLL, so the tool
+       reads the sources, with those of the generators and of the projects in SelvageProject, as the verification does. Only this one error comes earlier: a project in
+       which anything else is wrong goes on. Without the arguments of a verification, as for the target SelvageSetup alone, there is nothing to ask. -->
+  <Target Name="_SelvageLooksForRules" Condition="'@(_SelvageArgument)' != '' and ('$(_SelvageLeanExitCode)' == '3' or !Exists('$(SelvageProofs)/lakefile.toml') or !Exists('$(SelvageProofs)/Selvage.lean') or '@(_SelvageLibraryOutdated)' != '')">
+    <Exec Command="$(SelvageCommand) any-rule @(_SelvageArgument, ' ')" WorkingDirectory="$(MSBuildProjectDirectory)" IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
+      <Output TaskParameter="ExitCode" PropertyName="_SelvageRulesExitCode" />
+    </Exec>
+    <Error Condition="'$(_SelvageRulesExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
+  </Target>
+
   <!-- Installs Lean on the first verification on this machine.
        SelvageLeanArchive names an archive fetched beforehand, for machines without network access. -->
   <Target Name="SelvageDownloadsLean" DependsOnTargets="_SelvageLookForLean" Condition="'$(_SelvageLeanExitCode)' == '3'">
@@ -400,7 +422,7 @@
 
   <!-- After this target Lean is there. -->
   <Target Name="SelvageSetup" BeforeTargets="SelvageVerify">
-    <CallTarget Targets="_SelvageLookForLean;SelvageDownloadsLean" />
+    <CallTarget Targets="_SelvageLookForLean;_SelvageLooksForRules;SelvageDownloadsLean" />
   </Target>
 
   <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Selvage library), and
@@ -435,6 +457,6 @@
 
   <!-- After this target the Lean package of the project is there, with the library of this version. -->
   <Target Name="SelvageInit" BeforeTargets="SelvageVerify" DependsOnTargets="_SelvageCompareLibrary">
-    <CallTarget Targets="SelvagePreparesLeanLibrary" />
+    <CallTarget Targets="_SelvageLooksForRules;SelvagePreparesLeanLibrary" />
   </Target>
 </Project>

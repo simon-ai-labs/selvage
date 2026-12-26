@@ -4,12 +4,13 @@ namespace Selvage.Cli;
 public static class Constants
 {
     /// <summary>
-    /// The first argument. Two are internal: with <c>probe</c> the tool starts itself to run the DLL under test, and with <c>optimised-form</c> a build asks for the command line
-    /// of its second compilation (ADR-41).
+    /// The first argument. Three are internal: with <c>probe</c> the tool starts itself to run the DLL under test, with <c>optimised-form</c> a build asks for the command line
+    /// of its second compilation (ADR-41), and with <c>any-rule</c> whether there is anything to prove, before it fetches Lean.
     /// </summary>
     public static class CommandNames
     {
         public const string Accept = "accept";
+        public const string AnyRule = "any-rule";
         public const string Approve = "approve";
         public const string Bind = "bind";
         public const string Catalog = "catalog";

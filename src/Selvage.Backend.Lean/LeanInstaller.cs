@@ -74,7 +74,10 @@ public sealed class LeanInstaller(HttpMessageHandler? handler = null)
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            return new LeanInstallResult(LeanInstallOutcome.Unavailable, $"Lean could not be installed in '{target}': {e.Message}");
+            // A full or read-only disk is the case of the user's own directory; an archive that is missing or broken says all in its message.
+            var remedy = e is UnauthorizedAccessException or (IOException and not (FileNotFoundException or DirectoryNotFoundException))
+                ? " About 5 GB have to be free there while Lean is unpacked. The environment variable SELVAGE_HOME names another directory." : "";
+            return new LeanInstallResult(LeanInstallOutcome.Unavailable, $"Lean could not be installed in '{target}': {e.Message.TrimEnd('.')}.{remedy}");
         }
     }
 
@@ -87,7 +90,8 @@ public sealed class LeanInstaller(HttpMessageHandler? handler = null)
             output.WriteLine($"Selvage: downloading Lean from {url} (once for this machine) ...");
             if (await DownloadAsync(url, archive, ct).ConfigureAwait(false) is { } problem)
             {
-                return new LeanInstallResult(LeanInstallOutcome.Unavailable, $"Lean could not be downloaded from {url}: {problem}");
+                return new LeanInstallResult(LeanInstallOutcome.Unavailable, $"Lean could not be downloaded from {url}: {problem.TrimEnd('.')}. The next build tries again. "
+                    + "Without network access, fetch the file elsewhere and set the property SelvageLeanArchive to it.");
             }
         }
 
