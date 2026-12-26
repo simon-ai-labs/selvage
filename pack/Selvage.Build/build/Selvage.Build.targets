@@ -26,7 +26,11 @@
   <Import Project="$(MSBuildThisFileDirectory)Selvage.Capture.targets" Condition="'$(_SelvageCaptureImported)' != 'true'" />
 
   <Target Name="SelvageVerify" DependsOnTargets="_SelvageArguments;_SelvageCaptureCompilation;_SelvageApprovedSets">
-    <Exec Command="$(SelvageCommand) verify @(_SelvageArgument, ' ')" WorkingDirectory="$(MSBuildProjectDirectory)"
+    <PropertyGroup>
+      <_SelvageMode>debug</_SelvageMode>
+      <_SelvageMode Condition="'$(Optimize)' == 'true'">release</_SelvageMode>
+    </PropertyGroup>
+    <Exec Command="$(SelvageCommand) build-verify $(_SelvageMode) @(_SelvageArgument, ' ')" WorkingDirectory="$(MSBuildProjectDirectory)"
           IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
       <Output TaskParameter="ExitCode" PropertyName="SelvageExitCode" />
     </Exec>
@@ -38,22 +42,25 @@
     </PropertyGroup>
     <Error Condition="'$(SelvageExitCode)' == '2'" Code="SEL2000" Text="Selvage: at least one rule is refuted. $(_SelvageReport)" />
     <Error Condition="'$(SelvageExitCode)' == '3'" Code="SEL3000" Text="Selvage: at least one rule is not proven. $(_SelvageReport)" />
-    <Error Condition="'$(SelvageExitCode)' != '0' and '$(SelvageExitCode)' != '2' and '$(SelvageExitCode)' != '3'" Code="SEL4000" Text="Selvage: verification could not be run (code $(SelvageExitCode)). $(_SelvageReport)" />
-    <!-- An exit code alone is no proof. The run writes a receipt only after it proved every rule itself; it must
-         name this run, the profile and the bytes of the DLL that was handed over. An older receipt names another run. -->
-    <GetFileHash Condition="'$(SelvageExitCode)' == '0'" Files="$(_SelvageVerifiedFile)" Algorithm="SHA256" HashEncoding="hex">
+    <Error Condition="'$(SelvageExitCode)' != '0' and '$(SelvageExitCode)' != '2' and '$(SelvageExitCode)' != '3' and '$(SelvageExitCode)' != '5'" Code="SEL4000" Text="Selvage: verification could not be run (code $(SelvageExitCode)). $(_SelvageReport)" />
+    <!-- Exit 5 is reserved for a completed run with open rules and a warning policy.
+         Check its marked receipt against exactly the same bytes and approved sets. -->
+    <PropertyGroup>
+      <_SelvageMark Condition="'$(SelvageExitCode)' == '5'">!open! </_SelvageMark>
+    </PropertyGroup>
+    <GetFileHash Files="$(_SelvageVerifiedFile)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Hash" PropertyName="_SelvageHash" />
     </GetFileHash>
-    <ReadLinesFromFile Condition="'$(SelvageExitCode)' == '0' and Exists('$(_SelvageRunDirectory)/verified.txt')" File="$(_SelvageRunDirectory)/verified.txt">
+    <ReadLinesFromFile Condition="Exists('$(_SelvageRunDirectory)/verified.txt')" File="$(_SelvageRunDirectory)/verified.txt">
       <Output TaskParameter="Lines" ItemName="_SelvageReceipt" />
     </ReadLinesFromFile>
     <RemoveDir Directories="$(_SelvageRunDirectory)" ContinueOnError="WarnAndContinue" />
     <ItemGroup>
-      <_SelvageConfirmed Include="@(_SelvageReceipt)" Condition="'%(Identity)' == '$(_SelvageRun)$(_SelvageRunConfiguration) $(SelvageProfile) $(AssemblyName) $(_SelvageHash)'" />
+      <_SelvageConfirmed Include="@(_SelvageReceipt)" Condition="'%(Identity)' == '$(_SelvageRun)$(_SelvageRunConfiguration) $(_SelvageMark)$(SelvageProfile) $(AssemblyName) $(_SelvageHash)'" />
       <_SelvageUnconfirmed Include="@(_SelvageApproved->'$(_SelvageRun)$(_SelvageRunConfiguration) approved %(FileHash)')" Exclude="@(_SelvageReceipt)" />
     </ItemGroup>
-    <Error Condition="'$(SelvageExitCode)' == '0' and '@(_SelvageConfirmed)' == ''" Code="SEL4023" Text="Selvage: the verifier ended without an error, but left no receipt that this run proved $(_SelvageVerifiedFile). The rules are not proven." />
-    <Error Condition="'$(SelvageExitCode)' == '0' and '@(_SelvageUnconfirmed)' != ''" Code="SEL4023" Text="Selvage: the verifier ended without an error, but left no receipt that this run compared the approved rules in @(_SelvageUnconfirmed->'%(Approved)', ', ')." />
+    <Error Condition="'@(_SelvageConfirmed)' == ''" Code="SEL4023" Text="Selvage: the verifier ended without an error, but left no receipt that this run proved $(_SelvageVerifiedFile). The rules are not proven." />
+    <Error Condition="'@(_SelvageUnconfirmed)' != ''" Code="SEL4023" Text="Selvage: the verifier ended without an error, but left no receipt that this run compared the approved rules in @(_SelvageUnconfirmed->'%(Approved)', ', ')." />
     <Message Condition="'$(SelvageExitCode)' == '0' and '$(_SelvageOptimisedForm)' != 'true'" Importance="high" Text="Selvage: all rules of $(MSBuildProjectName) are proven for $(TargetPath)." />
     <Message Condition="'$(SelvageExitCode)' == '0' and '$(_SelvageOptimisedForm)' == 'true'" Importance="high" Text="Selvage: all rules of $(MSBuildProjectName) are proven for the optimised form of this build, $(_SelvageVerifiedFile)." />
     <!-- The terminal logger of dotnet build shows no message, only what follows the arrow in the last one of the form 'project -> path': in the

@@ -216,6 +216,20 @@ A build without `Optimize`, such as Debug, keeps
 the proof of every rule whose method, contract, library and tools are still the same ([ADR-09](adr/ADR-09-reuse-of-proofs.md),
 [ADR-19](adr/ADR-19-reuse-per-method.md)). A changed method costs its own proof and those of the rules that call it. A new method or class can move
 the metadata tokens of those after it, and rules whose proof names them are proven again; at the end of the last file it moves none. The build says how many were kept.
+### selvage.config
+
+To run tests while a rule is open, create this file beside the project or in a parent directory.
+
+```json
+{"debug":"warning","release":"error","publish":"error"}
+```
+
+The nearest file replaces the whole policy. Each omitted key defaults to `error`, also when there is no file. Use `debug` without `Optimize` and `release` with it, regardless of the configuration name. The warning keeps the input, location and [code](diagnostics.md). Check the open count and the named file in the build output.
+
+For `dotnet publish` and `dotnet pack`, `publish` applies separately, including with `--no-build`. Set it to `warning` only if you intend to ship the checked bytes with open rules. A preceding build must itself succeed. A changed or unchecked DLL still fails, including the unoptimised Debug DLL. Direct calls to `verify`, `check` and `accept` ignore this file.
+
+### Reusing proofs
+
 An optimised build, whose DLL can be shipped, proves all rules again. If that takes too long, `<SelvageReuseProofs>true</SelvageReuseProofs>` in the project keeps proofs there too; with `false` every build proves everything.
 
 ## 5. Release

@@ -38,6 +38,8 @@ public static class CommandLine
         CommandNames.Inspect => InspectCommand.Run(Arguments.Parse(rest)),
         CommandNames.Bind => await BindCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
         CommandNames.EmitLean => await EmitLeanCommand.RunAsync(Arguments.Parse(rest)).ConfigureAwait(false),
+        "build-verify" when rest is ["debug" or "release", ..] => await BuildPolicy.RunAsync(rest[0], rest[1..]).ConfigureAwait(false),
+        "publish-open" => await BuildPolicy.RunAsync("publish", rest).ConfigureAwait(false),
         CommandNames.Verify => await VerifyPipeline.RunAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
         CommandNames.Check => await VerifyPipeline.DecideAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),
         CommandNames.Accept => await VerifyPipeline.AcceptAsync(PipelineOptions.Read(Arguments.Parse(rest))).ConfigureAwait(false),

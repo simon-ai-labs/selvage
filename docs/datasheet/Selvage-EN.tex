@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{26\,Dec\,2026, revision 53}
+\docdate{26\,Dec\,2026, revision 54}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -119,8 +119,7 @@ Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0
         generates the proof and Lean checks it. There is no handwritten proof as a fallback.
   \item \term{A proof is about the assembly.} The method is extracted from the built DLL, and
         the evidence carries the SHA-256 of exactly that DLL.
-  \item \term{Soundness before a green build.} An open, missing or mismatched proof blocks the
-        build. There is no switch, property or default that lets it pass, and no status is ever
+  \item \term{Soundness before a green build.} An open rule blocks the build by default. Missing or mismatched evidence always blocks. No status is ever
         upgraded to \enquote{proven}.
   \item \term{Observations refute, they never prove.} Examples and the counterexample search
         can refute a rule. A counterexample is reported only with concrete inputs.
@@ -269,7 +268,7 @@ Selvage generates the proof, and Lean checks it against the built DLL. Results a
 evidence per rule. A configuration of your own that sets \code{Optimize}, such as \code{Production}, is verified like Release, with its results in \code{obj/selvage-Production}. A build without \code{Optimize}, such as Debug, is verified in its \term{optimised form}: the compiler compiles the same sources once more with the command line of the build, but with optimisation, without the symbol \code{DEBUG} and with \code{RELEASE} in its place, and the rules are proven for this second DLL. The DLL in the output directory stays, byte for byte, the one of the compiler. Code that does not compile without \code{DEBUG} stops the build (\code{SEL4030}). A source generator that fails stops every build, because the rules in its files would be missing. If nothing changed, neither compiler runs (\repodoc{adr/ADR-41-every-build.md}). As long as no required rules are recorded with
 \code{selvage approve}, the build says that a removed or changed rule is not noticed; afterwards it names every rule that is not approved yet. A build with the verification switched off
 fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}) or, optimised, writes no portable PDB (\code{SEL4027}): only the PDB shows from which sources the DLL was compiled. The SDK writes one by default. An optimised build whose DLL a tool such as Fody rewrites after the compiler is refused in the same way; the optimised form of another build does not contain what such a tool adds.
-\code{dotnet publish} and \code{dotnet pack} deliver only a DLL that the last verification
+By default, \code{dotnet publish} and \code{dotnet pack} deliver only a DLL that the last verification
 proved (\code{SEL4024}), in every configuration. \code{dotnet publish -c Debug} is therefore refused, also when the published project only references the one with the rules. The same holds for the DLLs of the projects in \code{SelvageProject}. A package that another project makes and puts the DLL into is not checked.
 
 A build without \code{Optimize} keeps the proofs that still fit. An optimised build, whose DLL can be delivered, proves every rule again. With the property \code{SelvageReuseProofs} set to
@@ -284,7 +283,7 @@ The rule is written inside the method, at the start of its body.
 
 \begin{labstable}{P{62mm}L}
   \labsheadrow\thc{Element} & \thc{Meaning}\\
-  \code{[Verify]} & This method is proven in every build.\\
+  \code{[Verify]} & Every build checks this method.\\
   \code{Spec.Requires(condition)} & Precondition over the parameters and the fields of \code{this} and of parameters.\\
   \code{Spec.Ensures((T r) => condition)} & Postcondition over the parameters, the return value and their fields after the call. Several are allowed.\\
   \code{Spec.Ensures(() => condition)} & The same for a method that returns nothing.\\
@@ -433,9 +432,8 @@ methods of .NET behave as their sources say is an assumption. The proof file rec
 the CoreLib and LINQ files of the runtime that ran the verification. An assembly in which the name of
 a type could stand for two types is refused with \code{SEL1101}; no compiler writes such names.
 
-\begin{labswarn}[Open means blocked]
-Whatever the automation does not cover stays open and is reported as open. An open proof blocks
-the build exactly like a refuted one.
+\begin{labswarn}[Open rules]
+The nearest \code{selvage.config} beside the project or above it sets \code{debug} for builds without optimisation, \code{release} for optimised builds and \code{publish} for delivery. Each defaults to \code{error}. With \code{warning}, open rules keep their status and delivery still requires the checked bytes. Tool failures always block. Manual verification ignores this file.
 \end{labswarn}
 
 \subsection{Samples}
@@ -504,7 +502,8 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
   \code{SEL4021} & The build makes no \code{net11.0}, also where a single framework takes the place of a list that names it, so nothing could be proven.\\
   \code{SEL4022} & Unusable argument or property, for example a timeout that is no number, or \code{--contracts} next to \code{--project}.\\
   \code{SEL4023} & The build has no receipt that this run proved the DLL of this build, or that it compared the approved rules.\\
-  \code{SEL4024} & Publishing or packing was refused: the last verification did not prove the DLL. This holds in every configuration, so also for Debug.\\
+  \code{SEL4031} & Unreadable or invalid \code{selvage.config}.\\
+  \code{SEL4024} & Unchecked DLL or open rules on delivery. Only the latter can be a warning.\\
   \code{SEL4027} & The DLL has no portable PDB, or its PDB names other sources, compiler options, references or another compiler than the project as it was read. Or a library shows its internal members to only one of the DLL and the project as it was read, because of the name or the key. A compiler from the package \code{Microsoft.Net.Compilers.Toolset} is another one. Or a file was written while a build without \code{Optimize} compiled its two DLLs; build again.\\
   \code{SEL4029} & The proof library in the project is not the one that came with the tool.\\
   \code{SEL4030} & A build without \code{Optimize}: its optimised form does not compile, usually because the code needs the symbol \code{DEBUG}.\\

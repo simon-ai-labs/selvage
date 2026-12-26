@@ -72,6 +72,9 @@ public sealed record VerifyOptions
     /// </summary>
     public string RunId => string.Equals(Configuration, Defaults.Configuration, StringComparison.OrdinalIgnoreCase) ? RunName : RunName + "@" + Hashing.Sha256Hex(string.Concat(Configuration.Select(c => char.IsAsciiLetterLower(c) ? char.ToUpperInvariant(c) : c)));
 
+    /// <summary>Nearest policy allowing warnings for this build only.</summary>
+    public string? WarningFile { get; init; }
+
     /// <summary>A second place for the receipt, in a directory of this run alone. Another run may already have replaced the receipt beside the evidence when the build looks for that of this one.</summary>
     public string? OwnReceipt { get; init; }
 
@@ -1456,6 +1459,17 @@ public static class VerifyPipeline
         await File.WriteAllTextAsync(Path.Combine(directory, "result.json"), EvidenceJson.Write(result), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.md"), Reports.Markdown(result), ct).ConfigureAwait(false);
         await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, ToolVersion), ct).ConfigureAwait(false);
+        // The build may accept open rules. Mark every DLL separately so even a partial write can never
+        // supply a proof receipt. Only the bytes compared with the sources of this run are eligible.
+        var warn = ownRun && o.WarningFile is not null && o.OwnReceipt is not null && o.Format == Formats.MsBuild
+            && BuildPolicy.CanWarn(result, o.RunId)
+            && result.Results.All(r => inputs.Compared.GetValueOrDefault(r.Subject!.AssemblyName) == r.Subject.AssemblySha256);
+        if (warn)
+        {
+            receipt = [.. result.Results.Select(r => $"{run} !open! {result.Profile} {r.Subject!.AssemblyName} {r.Subject.AssemblySha256}").Distinct(StringComparer.Ordinal),
+                .. result.Results.Where(r => r.Status != ResultStatus.Proven).Select(r => $"{run} !rule! {r.Title ?? r.Rule}")];
+        }
+
         if (ownRun && receipt is not null)
         {
             string[] written = [.. inputs.ApprovedSha256.Select(s => $"{run} {ApprovedMark} {s}"), .. receipt];
@@ -1468,7 +1482,12 @@ public static class VerifyPipeline
 
         if (o.Format == Formats.MsBuild)
         {
-            WriteBuildDiagnostics(o, inputs, result);
+            WriteBuildDiagnostics(o, inputs, result, warn);
+            if (warn)
+            {
+                o.Out.WriteLine($"Selvage: {result.Results.Count(r => r.Status != ResultStatus.Proven)} open rule(s). Warnings requested by {o.WarningFile}.");
+                return 5;
+            }
         }
         else
         {
@@ -1582,7 +1601,7 @@ public static class VerifyPipeline
     /// Messages in MSBuild format, so that editor and build show them at the method. Proven
     /// rules produce no line except hints.
     /// </summary>
-    private static void WriteBuildDiagnostics(VerifyOptions o, Inputs inputs, ResultDocument result)
+    private static void WriteBuildDiagnostics(VerifyOptions o, Inputs inputs, ResultDocument result, bool warn)
     {
         foreach (var r in result.Results)
         {
@@ -1596,7 +1615,7 @@ public static class VerifyPipeline
                 continue;
             }
 
-            const string severity = "error";
+            var severity = warn ? "warning" : "error";
             var origin = inputs.Sources.TryGetValue(r.Rule, out var source) && source.File.Length > 0
                 ? $"{source.File}({source.Line},{source.Column})"
                 : "Selvage";
