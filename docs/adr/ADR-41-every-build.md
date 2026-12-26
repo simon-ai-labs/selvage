@@ -41,15 +41,15 @@ The DLL of such a build cannot simply be verified in place of the optimised one.
 
 ## Measured
 
-One project with 40 rules in four files, `dotnet build` in Debug with the finished package, SDK 11.0.101, Lean 4.37.1, four cores that other work used at the same time (load 10 to 14), 2026-12-26. The times are therefore upper ones; without that load they were not measured.
+One project with 40 rules in four files, `dotnet build` in Debug with the finished package, SDK 11.0.101, Lean 4.37.1, four cores that other work used at the same time (load 4 to 6), 2026-12-26. Without that load they were not measured.
 
 | Build | Without Selvage | With Selvage |
 |---|---:|---:|
-| the first one, Lean and its library already on the machine | 1.0 s | 66.8 s |
-| nothing changed | 0.5 s to 0.6 s | 5.4 s to 6.5 s |
-| one method changed, 39 of 40 proofs kept | 0.8 s to 1.1 s | 14.6 s to 21.0 s |
+| the first one, Lean and its library already on the machine | 0.4 s | 35.0 s |
+| nothing changed | 0.3 s to 0.4 s | 2.9 s to 3.2 s |
+| one method changed, 39 of 40 proofs kept | 0.4 s | 7.5 s to 7.7 s |
 
-The second compilation took 0.4 s of it. Most of the rest is the verification, which tries the inputs of every rule again on a changed DLL. The very first build on a machine, with the download of Lean and the compilation of the library, took 3 min 29 s for a project with one rule.
+Most of the rest is the verification, which tries the inputs of every rule again on a changed DLL. The very first build on a machine, with the download of Lean and the compilation of the library, took 2 min 51 s for a project with one rule.
 
 ## Consequences
 
