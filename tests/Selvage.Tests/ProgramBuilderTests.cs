@@ -167,6 +167,24 @@ public sealed class ProgramBuilderTests
         Assert.AreEqual(valid, Extract(TestAssemblies.WithCode(image, token, from, to)).Unsupported is null);
     }
 
+    /// <summary>The builder is a struct. Only creating it is an exception from the rule for the structs of other assemblies, not a call through a table of methods it does not have.</summary>
+    [TestMethod]
+    [DataRow("28", null, DisplayName = "call")]
+    [DataRow("6F", "DefaultInterpolatedStringHandler::AppendLiteral, but its type is a struct in .NET", DisplayName = "callvirt")]
+    public void MemberOfTheBuilderIsNotCalledThroughATable(string opcode, string? reason)
+    {
+        var image = Emit("Built", "public static class T { public static string M(string a, string b) => $\"x{a}y{b}z\"; }");
+        using var pe = new PEReader(new MemoryStream(image));
+        var md = pe.GetMetadataReader();
+        var method = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == "M"));
+        var literal = Convert.ToHexString(BitConverter.GetBytes(MetadataTokens.GetToken(md.MemberReferences.Single(m => md.GetString(md.GetMemberReference(m).Name) == "AppendLiteral"))));
+
+        var unsupported = Extract(TestAssemblies.WithCode(image, method, "28" + literal, opcode + literal)).Unsupported;
+
+        Assert.AreEqual(reason is null, unsupported is null, unsupported);
+        StringAssert.Contains(unsupported ?? "", reason ?? "");
+    }
+
     /// <summary>The runtime looks up the namespace and the name of a type, not the two as one text. A reference that splits them elsewhere finds nothing and throws.</summary>
     [TestMethod]
     [DataRow("public static string M(string a, string b) => $\"x{a}y{b}z\";", "System.Runtime", "CompilerServices.DefaultInterpolatedStringHandler", DisplayName = "the builder")]
