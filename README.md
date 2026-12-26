@@ -9,7 +9,7 @@ German version: [README.de.md](README.de.md). The documents under [docs/](docs) 
 Selvage supports:
 
 - Contracts in ordinary C# at the method: `[Verify]`, `Spec.Requires`, `Spec.Ensures`, and `[Transition]` with `Spec.State` and `Spec.Step` for finite workflows
-- Automatic proof generation by three general strategies; the project contains no Lean file and there is no handwritten proof as a fallback
+- Automatic proof generation by four general strategies; the project contains no Lean file and there is no handwritten proof as a fallback
 - Proof checking with Lean 4 (`v4.37.1`) over the bytes of the method in the built assembly, bound to its SHA-256; what the instructions mean is defined by a CIL model in Lean that is part of Selvage. Beyond .NET and Lean nothing is needed
 - Verification inside every `dotnet build`, Debug as well as Release; a refuted, open or missing proof is a build error at the source line, as with a compiler
 - A Roslyn analyzer that reports invalid contracts in the editor, at the position in the expression
@@ -67,7 +67,7 @@ dotnet add package Selvage.Build
 
 The package holds the attributes, the analyzer, the command-line tool, the build targets and the Lean library. It has about 29 MB, because it brings the C# compiler precompiled for Windows and Linux on x64. The project keeps its own SDK, so this also works for `Microsoft.NET.Sdk.Web`.
 
-**Lean** is not in the package, because it is too large for one. The first build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 860 MB, unpacked it takes 3.3 GB. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported; elsewhere Lean has to be installed with elan. A pinned Lean that elan already installed is used.
+**Lean** is not in the package, because it is too large for one. The first build on a machine downloads the version pinned in [`eng/toolchain.lock.json`](eng/toolchain.lock.json), compares its SHA-256 with the lock and unpacks it to `%USERPROFILE%\.selvage\lean` (`SELVAGE_HOME` moves it). The download has about 1 GB (Windows 992 MB, Linux 1,018 MB), unpacked it takes 3.8 GB on Windows and 3.7 GB on Linux. Another file than the pinned one is rejected (`SEL4009`). Windows and Linux on x64 are supported; elsewhere Lean has to be installed with elan. A pinned Lean that elan already installed is used.
 
 **For AI assistants** the package brings a skill, [`SKILL.md`](pack/skills/selvage/SKILL.md): when a rule is worth writing, what can be proven, how to write it, and what to do about a diagnostic. The first build writes it to `.claude/skills/selvage/` and `.agents/skills/selvage/` at the root of the Git repository, or next to the project where there is none; commit it. An existing file is never touched, so it can be edited; after an update of the package, delete it to get the new one. `-p:SelvageSkill=false`, or the property in the project, leaves it out. It has no part in the verification: if it cannot be written, the build gives a warning of MSBuild and goes on. The packages contain it from `1.0.1` on.
 
@@ -94,7 +94,7 @@ dotnet selvage doctor
 
 `dotnet add package selvage` does not work: NuGet refuses a tool as a package reference (`NU1212`). A project references `Selvage.Build`.
 
-The first build on a machine compiles the Lean library (measured on one machine: about 15 seconds). It is kept under `~/.selvage/library`, and every further project gets a copy in its `proofs` folder ([ADR-17](docs/adr/ADR-17-shared-library.md)).
+The first build on a machine compiles the Lean library (measured on 4 cores with Lean 4.37.1: 1 minute 42 seconds). It is kept under `~/.selvage/library`, and every further project gets a copy in its `proofs` folder ([ADR-17](docs/adr/ADR-17-shared-library.md)).
 
 ## Projects
 
@@ -129,7 +129,7 @@ A green build shows that code and rule agree. That nobody removed a rule or chan
 
 A terminal shows the result behind the DLL, as above. `dotnet build -tl:off` shows every line of Selvage, and so does output that goes to a file. The first build on a machine also fetches Lean; `dotnet selvage setup` does that before.
 
-A build without `Optimize` keeps the proof of an earlier build whose evidence still fits: same method, contract, library and tools ([ADR-09](docs/adr/ADR-09-reuse-of-proofs.md), [ADR-19](docs/adr/ADR-19-reuse-per-method.md)). An optimised build, whose DLL can be shipped, proves all rules again unless `SelvageReuseProofs` is `true`; with `false` a Debug build does so too. `selvage accept` always proves from scratch.
+A build without `Optimize` keeps the proof of every rule whose method, with everything it calls, contract, library and tools are the same as in an earlier build ([ADR-09](docs/adr/ADR-09-reuse-of-proofs.md), [ADR-19](docs/adr/ADR-19-reuse-per-method.md)). The rest of the DLL may have changed. An optimised build, whose DLL can be shipped, proves all rules again unless `SelvageReuseProofs` is `true`; with `false` a Debug build does so too. `selvage accept` always proves from scratch.
 
 ## Contract language
 
@@ -172,11 +172,11 @@ A clause may use:
 | Logic | `&&`, `\|\|`, `!`, `?:` |
 | Values | parameters, the result, fields as described above, the length of an array and its entries at a constant index (`r.Length`, `r[0]`, [ADR-29](docs/adr/ADR-29-new-arrays.md)), literals, constants, enum members, conversions that keep the number (`int` or `uint` to `long`, `uint` to `ulong`, a smaller type to `int`) and those between an enum and its number |
 
-Everything else is `SEL1001`, for example shifts, `char`, a conversion to a smaller type and the one from `byte` or `ushort` to `uint` or `ulong` (`SEL1006`).
+Everything else is refused: other constructs, for example shifts, with `SEL1001`, any other call with `SEL1002`, and conversions that are not named here with `SEL1006`, for example to a smaller type, from `byte` or `ushort` to `uint` or `ulong`, and from a `char` of a string.
 
 A method with `[Verify]` has at most five parameters, `this` not counted. A static method on values has at least one (a static getter has none; version `1.1.0` still refuses it), and it and its class are at least `internal`; a `private` one is refused (`SEL1009`).
 
-The accessor of a property or an indexer can carry `[Verify]` as well: it stands before `get`, `set` or `init`, and the clauses are the first statements of its body. Reports call it `get_Name` and `set_Name`. An operator, a local function or a lambda cannot; `[Verify]` on one is `SEL1009`. Version `1.0.1` does not have this yet: it reports the clauses in an accessor as `SEL1013`, and `[Verify]` in such a place without a clause not at all.
+The accessor of a property or an indexer can carry `[Verify]` as well: it stands before `get`, `set` or `init`, and the clauses are the first statements of its body. Reports call it `get_Name` and `set_Name`. An operator, a local function or a lambda cannot; `[Verify]` on one is `SEL1009`. This works from `1.1.0` on. `1.0.1` reports the clauses in an accessor as `SEL1013`, and `[Verify]` in such a place without a clause not at all.
 
 **A proven method also says something about its code.** A branch that no admitted input takes is named at its line (`SEL5001`), and so is checked arithmetic that never overflows (`SEL5002`). That is information only and never changes a result; `<SelvageHints>false</SelvageHints>` or `--no-hints` switches it off. Guards that throw are not reported.
 
@@ -195,7 +195,7 @@ Selvage chooses a strategy by signature and body, never by a method, type or sam
 | `small-range` | Static methods on numbers and `bool` whose types and precondition leave at most 256 inputs, for example `month >= 1 && month <= 12`; the method and those it calls touch no objects | Runs the compiled method in the kernel for every input. Loops, recursion and products are fine here ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 | `program` | Everything else: numbers and enums as parameters or result, instance methods, classes, branches, local variables, `switch`, calls within the assembly, `new`, lambdas made in the method | Runs the method with every method it reaches symbolically, over all heaps and at most 512 paths; what is left is linear arithmetic ([ADR-05](docs/adr/ADR-05-objects-enums-lambdas.md)) |
 
-Outside the automation, where the build reports `SEL3001`: loops and recursion over more than a small range (other than the comparison of two arrays or lists with `Spec.SameValues` or `Spec.SameValuesInAnyOrder`), and statements about whole event sequences (each single transition is proven). About a product of two variables, a quotient and `&` the proof uses a fixed set of proven facts: bounds that follow from the bounds of the operands, `x * (y + z)` as two products, `q * b <= a < q * b + b` for `q = a / b` with `a >= 0` and `b >= 1`. What needs more stays open, for example that swapping the two bytes of a `ushort` swaps them. A path also stays open when the facts about its products lead to more than 25000 new linear constraints in one step, for example `x * x - 2 * x * y + y * y >= 0`; the limit counts constraints and not time, so the answer is the same on every machine.
+Outside the automation, where the build reports `SEL3001`: loops and recursion over more than a small range (other than the comparison of two arrays or lists with `Spec.SameValues` or `Spec.SameValuesInAnyOrder`, and loops of the marked method with `Spec.Invariant` and `Spec.Decreases`, [ADR-12](docs/adr/ADR-12-exceptions-and-loops.md)), and statements about whole event sequences (each single transition is proven). About a product of two variables, a quotient and `&` the proof uses a fixed set of proven facts: bounds that follow from the bounds of the operands, `x * (y + z)` as two products, `q * b <= a < q * b + b` for `q = a / b` with `a >= 0` and `b >= 1`. What needs more stays open, for example that swapping the two bytes of a `ushort` swaps them. A path also stays open when the facts about its products lead to more than 25000 new linear constraints in one step, for example `x * x - 2 * x * y + y * y >= 0`; the limit counts constraints and not time, so the answer is the same on every machine.
 
 The counterexample search runs for such a method too: a violation it finds is reported as `SEL2001`; without one the rule stays `SEL3001`. Where a proof about numbers stays open, the SAT solver that comes with Lean is asked as well: an input it names is run on the DLL, and only what the DLL confirms is reported. That it names none is never used. If the search itself fails or does not end within 60 seconds, for example in a loop without an upper bound, the result is `SEL4010`. The search runs the DLL. One built for arm64 is searched on x64 and the other way round, with a note in the result; one for 32 bits (`win-x86`, `linux-arm`) cannot be searched and is `SEL4010` as well. Set `PlatformTarget` to `AnyCPU` for it.
 
@@ -205,7 +205,7 @@ Every proven method also has a falsification: under `#if REFUTED` it has a body 
 
 ## Diagnostics
 
-Every diagnostic blocks the build. There is no switch, property or default that lets an open proof pass.
+Every diagnostic blocks the build, except the warning `SEL1102` and the information `SEL5001` and `SEL5002`. There is no switch, property or default that lets an open proof pass.
 
 ### Status and exit codes
 
@@ -223,11 +223,13 @@ When several are present, `4` takes precedence over `2`, and `2` over `3`. `selv
 
 | Range | Raised by | Examples |
 |---|---|---|
-| `SEL10xx`, `SEL1101` | Contract binding; analyzer in the editor and in the build | `SEL1001` unsupported construct or type, `SEL1002` call that is not allowed, `SEL1005` incomplete rule |
+| `SEL10xx` | Contract binding; analyzer in the editor and in the build, except `SEL1003`, which only the verification finds | `SEL1001` unsupported construct or type, `SEL1002` call that is not allowed, `SEL1005` incomplete rule |
+| `SEL1101` | Verification, never the editor | the method, or one it calls, is outside the CIL model |
 | `SEL20xx` | Verification result, refuted | `SEL2001` counterexample with concrete inputs |
 | `SEL30xx` | Verification result, open | `SEL3001` proof open, `SEL3002` resource limit of Lean reached |
 | `SEL1102` | Build, warning | the project builds only a framework without evidence |
 | `SEL40xx` | Technical and evidence errors | `SEL4001` verifier component missing, `SEL4002` evidence belongs to another DLL, or the DLL was written again after it was compared with its sources, `SEL4003` required rule removed, `SEL4008` axiom not allowed, `SEL4012` a different theorem was checked, `SEL4017` evidence altered, `SEL4025` DLL with native code (ReadyToRun) |
+| `SEL50xx` | Information about a proven method | `SEL5001` branch that no admitted input takes, `SEL5002` checked arithmetic that never overflows |
 
 The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 
@@ -280,7 +282,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 
 `result.json` has schema 6 and carries `proofSource`, `strategy`, `strategySha256`, `applicationProofFiles`, `openGoals`, `kernelChecked`, `goalMatched`, `freshProof` and, for a proof kept from an earlier run, `provenIn` with the name of that run. `run` in the head is the run that made the decision and wrote the file, `run` of a rule that of its evidence. The two differ after `verify --rule` and after `check`. In a configuration other than Release both end with `@` and a hash of its name.
 
-Further commands: `selvage verify`, `catalog`, `emit-lean`, `doctor`, `inspect`.
+Further commands: `selvage setup`, `init`, `verify`, `catalog`, `bind`, `emit-lean`, `doctor`, `inspect`.
 
 `selvage catalog` writes the required set as a file. `selvage verify --catalog <file> --contracts <Project.csproj> --assembly <Name>=<built.dll> ...` proves the project against that file: a contract or method that differs from it, or a `[Verify]` method for which it requires no rule in the profile of the run, blocks. Without `--contracts` there is no source code to generate a proof from.
 
@@ -316,14 +318,14 @@ Observations such as examples and the counterexample search can refute a rule bu
 - If a method with a rule, or one it calls, names a type or a method of a library, the DLL of this library has to lie next to the verified DLL and has to have it; otherwise the rule ends in `SEL1101`. In a class library, `CopyLocalLockFileAssemblies` puts the DLLs of its packages there ([ADR-14](docs/adr/ADR-14-lists-comparers-any-order.md), decision 10).
 - A rule at a virtual method is about its own body, not about an override in a subclass.
 - A rule is released only with a proof that its precondition can be met. The input for it comes from a search over trial inputs, so `SEL1003` does not prove that the precondition is contradictory.
-- The CIL model covers integer arithmetic, bits, shifts and conversions of every width and sign, comparisons, branches, local variables, objects, and calls within the assembly. Exception handlers and floating point are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
+- The CIL model covers integer arithmetic, bits, shifts and conversions of every width and sign, comparisons, branches, local variables, objects, and calls within the assembly. Floating point and exception filters other than those of [ADR-37](docs/adr/ADR-37-exception-filters.md) are outside it (`SEL1101`), and so is a method with a path that is not valid code, which no compiler writes. The model is Selvage's own code and has no outside review ([docs/soundness.md](docs/soundness.md)).
 - The counterexample search runs the assembly under test in a child process: every `[Verify]` method, also one outside the automation, usually up to 4096 times with inputs its precondition admits, and up to 4096 times more with the constants written in the code, and with whatever that method calls. Verify foreign assemblies only in an isolated environment (`eng/docker/`).
 - The author has not signed the packages; they carry only the repository signature of nuget.org. The open items are listed in [docs/status.md](docs/status.md).
 
 ## Recommended workflow
 
 1. Set up the verifier and confirm it with `selvage doctor`.
-2. Create a project from the template, or switch an existing project to `Selvage.Sdk`.
+2. Create a project from the template, or add `Selvage.Build` to an existing project.
 3. Mark a method with `[Verify]` and write `Spec.Requires` and `Spec.Ensures` at the start of its body.
 4. Run `dotnet build` and correct the code or the rule until every rule is proven.
 5. Record the required rules with `selvage approve`, as soon as the first ones are proven.
@@ -331,7 +333,7 @@ Observations such as examples and the counterexample search can refute a rule bu
 
 ## Selvage on itself
 
-Selvage uses the published `Selvage.Build` `1.1.0` on its own code: a Release build of the command-line tool proves 136 rules about its decisions, such as
+Selvage uses the published `Selvage.Build` `1.1.0` on its own code: a Release build of the command-line tool proves 137 rules about its decisions, such as
 the exit codes, the condition for a release and the typing rules of contracts. Most methods are outside what Selvage can prove, among them
 everything that joins strings (which `1.1.0` does not describe), uses LINQ or calls Roslyn. What is covered and what is not is in
 [ADR-16](docs/adr/ADR-16-self-verification.md).
@@ -346,7 +348,7 @@ everything that joins strings (which `1.1.0` does not describe), uses LINQ or ca
 | `src/Selvage.Backend.Lean` | Extracts the method body from the DLL, runs Lean and decodes its output |
 | `src/Selvage.Evidence` | Evidence format, comparison of required and actual, release decision |
 | `src/Selvage.Reporting` | Reports from the results |
-| `src/Selvage.Cli` | `selvage setup / verify / accept / approve / check / catalog / emit-lean / doctor / inspect` |
+| `src/Selvage.Cli` | `selvage setup / init / verify / accept / approve / check / catalog / bind / emit-lean / doctor / inspect` |
 | `pack/Selvage.Build` | The package for any project: attributes, analyzer, CLI, build targets and Lean library |
 | `pack/Selvage.Sdk` | The same content as an MSBuild SDK (`<Project Sdk="Selvage.Sdk" />`); the samples use it |
 | `src/Selvage.Cli` as a package | `Selvage`: the .NET tool and the project template, `dotnet tool install selvage` and `dotnet new install selvage` |
@@ -355,7 +357,7 @@ everything that joins strings (which `1.1.0` does not describe), uses LINQ or ca
 | `eng/release`, `eng/docker` | Building and trying the packages; build containers |
 | `proofs/` | Lean library `Selvage` (contract semantics, CIL model, tactics); no proofs of individual methods |
 | `samples/` | Sample projects: Starter, Examples, Objects, Enums, Programs, Payments, Reconciliation, Native, Refuted (their broken variants), Invoice, Filing |
-| `tests/` | Unit tests; acceptance scripts are under `samples/*/Acceptance` |
+| `tests/` | Unit and end-to-end tests; acceptance scripts are under `samples/*/Acceptance` |
 
 Getting started step by step: [docs/quickstart.md](docs/quickstart.md).
 

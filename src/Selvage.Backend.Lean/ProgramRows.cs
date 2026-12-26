@@ -70,7 +70,7 @@ public static partial class ProgramExtractor
 
             var type = md.GetTypeDefinition(handle);
             var name = new Lazy<string>(() => new KindProvider(md, new Dictionary<string, ProgramKind>(), false, new ProgramTypes()).NameOf(handle));
-            // Interfaces and layouts are looked at where an object or a value of the type takes part. That they fit the rest of the metadata is assumption A28.
+            // Interfaces and layouts are looked at where an object or a value of the type takes part. That they fit the rest of the metadata is asked with the loading (ReferencedAssemblies.RequireFlags).
             var unknown = CilExtractor.UnknownOfLoaded(md, type);
             if (unknown != 0)
             {

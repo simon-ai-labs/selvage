@@ -294,14 +294,14 @@ public sealed partial class ReferencedAssembliesTests
 
     /// <summary>Flags of a method that contradict each other, its body or its type; no compiler writes them.</summary>
     [TestMethod]
-    [DataRow("Top", "A", (MethodAttributes)0, MethodAttributes.Virtual | MethodAttributes.NewSlot, true, DisplayName = "abstract and not virtual")]
-    [DataRow("Top", "Kept", MethodAttributes.Abstract, (MethodAttributes)0, true, DisplayName = "abstract with a body")]
-    [DataRow("Top", ".ctor", MethodAttributes.Virtual, (MethodAttributes)0, true, DisplayName = "a virtual constructor")]
-    [DataRow("High", "S", MethodAttributes.Virtual, (MethodAttributes)0, true, DisplayName = "a static virtual method in a class")]
-    [DataRow("High", "D", MethodAttributes.Virtual, (MethodAttributes)0, true, DisplayName = "a static virtual native method")]
-    [DataRow("Top", "Kept", MethodAttributes.PinvokeImpl, (MethodAttributes)0, true, DisplayName = "a virtual native method")]
-    [DataRow("High", "S", MethodAttributes.Final, (MethodAttributes)0, false, DisplayName = "a static method with a flag that says nothing there")]
-    public void AMethodWhoseFlagsContradictEachOtherIsRefused(string type, string method, MethodAttributes added, MethodAttributes removed, bool isRefused)
+    [DataRow("Top", "A", (MethodAttributes)0, MethodAttributes.Virtual | MethodAttributes.NewSlot, "is abstract and has a body, is not virtual or is in a class that is not abstract", DisplayName = "abstract and not virtual")]
+    [DataRow("Top", "Kept", MethodAttributes.Abstract, (MethodAttributes)0, "is abstract and has a body, is not virtual or is in a class that is not abstract", DisplayName = "abstract with a body")]
+    [DataRow("Top", ".ctor", MethodAttributes.Virtual, (MethodAttributes)0, "is a constructor with the flags or the signature of another method", DisplayName = "a virtual constructor")]
+    [DataRow("High", "S", MethodAttributes.Virtual, (MethodAttributes)0, "is virtual and also static or native", DisplayName = "a static virtual method in a class")]
+    [DataRow("High", "D", MethodAttributes.Virtual, (MethodAttributes)0, "is virtual and also static or native", DisplayName = "a static virtual native method")]
+    [DataRow("Top", "Kept", MethodAttributes.PinvokeImpl, (MethodAttributes)0, "is virtual and also static or native", DisplayName = "a virtual native method")]
+    [DataRow("High", "S", MethodAttributes.Final, (MethodAttributes)0, null, DisplayName = "a static method with a flag that says nothing there")]
+    public void AMethodWhoseFlagsContradictEachOtherIsRefused(string type, string method, MethodAttributes added, MethodAttributes removed, string? reason)
     {
         var library = Changed(High, "public class High : Low { public static void S() { } [System.Runtime.InteropServices.DllImport(\"x\")] public static extern void D(); }");
         using var pe = new PEReader(new MemoryStream(library, writable: false));
@@ -311,8 +311,8 @@ public sealed partial class ReferencedAssembliesTests
         var image = Loading($"public abstract class K : Its.{type} {{ ");
 
         Assert.IsNull(Reason(image, library), Reason(image, library));
-        Assert.AreEqual(isRefused ? $"T::M needs Its.{type}, whose {method} has flags in Lib.dll that .NET does not take there; that is outside the profile." : null, Reason(image, changed));
-        Assert.AreEqual(isRefused ? "TypeLoadException" : "True", Run(image, changed));
+        Assert.AreEqual(reason is null ? null : $"T::M needs Its.{type}, whose {method} {reason} in Lib.dll, as no compiler writes it; that is outside the profile.", Reason(image, changed));
+        Assert.AreEqual(reason is null ? "True" : "TypeLoadException", Run(image, changed));
     }
 
     /// <summary>A generic type has no native method. C# refuses to compile one, so an internal one gets the flag here.</summary>
@@ -370,7 +370,7 @@ public sealed partial class ReferencedAssembliesTests
     /// <summary>A type of COM has no code. C# refuses to compile one with a body.</summary>
     [TestMethod]
     [DataRow("", null)]
-    [DataRow("int Text() => 1;", "T::M needs Its.ICom, whose Text has flags in Lib.dll that .NET does not take there; that is outside the profile.")]
+    [DataRow("int Text() => 1;", "T::M needs Its.ICom, whose Text has a body in a type of COM in Lib.dll, as no compiler writes it; that is outside the profile.")]
     public void ATypeOfComHasNoCode(string body, string? reason)
     {
         var library = Changed(High, $"{High} public interface ICom {{ {body} }}");

@@ -88,8 +88,8 @@ Measured on the Release DLLs of Selvage and of all samples: 2969 of 6778 methods
   A struct that stands in its own fields behind an `ImmutableArray` in a generic struct of the assembly (`struct Items<T> { ImmutableArray<T> a; }`) is refused, too.
 - Every static field, also those with the delegates of lambdas, in an assembly with an `UnsafeAccessor` for a static field or a static method, whichever it names. Accessors for members of an object do no harm.
 - Like everywhere, an exception for want of memory is not considered, and neither is the end of the stack (A25): a method that passes a struct of 31 000 bytes 270 times needs more than the 8 MB a thread has on Linux. That the types of an initializer load follows from the list. For the type with the field and the types in method bodies only the known causes are
-  looked for (A28). A class that lacks a method its interface asks for is refused since [ADR-14](ADR-14-lists-comparers-any-order.md), decision 10. Flags and tables of metadata that contradict each other and a private type named from outside are not looked for: no compiler writes them, and the runtime
-  throws where the type is used.
+  looked for (A28). A class that lacks a method its interface asks for is refused since [ADR-14](ADR-14-lists-comparers-any-order.md), decision 10. Flags and tables of metadata that contradict each other, and a base class, an interface, a constraint or a struct in a field
+  that is private somewhere else, are refused there as well; no compiler writes them.
 - Code that changes a string or the inside of a delegate, for example through `MemoryMarshal.AsMemory` or an `UnsafeAccessor` for a private field of .NET, writes to memory that .NET does not hand out. It is not considered,
   as in [ADR-22](ADR-22-constants-in-static-fields.md) (A23).
 - The search runs one process for many inputs. If a method depends on what an earlier call wrote into such an object, a counterexample can need that call as well.
