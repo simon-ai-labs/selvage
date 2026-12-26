@@ -588,6 +588,9 @@ public static class VerifyPipeline
     private static string? Sdk(IReadOnlyDictionary<string, string> sdks, BoundContracts contracts, string assembly)
         => sdks.GetValueOrDefault(assembly) ?? contracts.SdkVersion;
 
+    private static Task<FileStream> EnterAsync(VerifyOptions o, CancellationToken ct)
+        => DirectoryLock.EnterAsync(Path.Join(o.OutDir, LockFile), "Selvage: another run writes its evidence to the same directory; waiting for it ...", o.Out, ct);
+
     public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct = default)
     {
         if (RejectProfile(o))
@@ -595,8 +598,9 @@ public static class VerifyPipeline
             return ExitCodes.TechnicalError;
         }
 
-        // Two builds of one project can end up here at the same time. Each writes and reads the same files of evidence, so one waits for the other.
-        using var only = await DirectoryLock.EnterAsync(Path.Join(Directory.CreateDirectory(o.OutDir).FullName, LockFile), "Selvage: another run writes its evidence to the same directory; waiting for it ...", o.Out, ct).ConfigureAwait(false);
+        // Two builds of one project can end up here at the same time. Each writes and reads the same files of evidence, so one waits for the other. Where there is no
+        // directory yet, there is no decision to delete either, and none is made before the inputs are known to load.
+        using var earlier = Directory.Exists(o.OutDir) ? await EnterAsync(o, ct).ConfigureAwait(false) : null;
         if (o.OwnReceipt is not null)
         {
             BuildDirectories.Clean(Path.GetDirectoryName(o.OwnReceipt)!);
@@ -619,6 +623,12 @@ public static class VerifyPipeline
 
         var directory = ProfileDirectory(o);
         Directory.CreateDirectory(directory);
+        using var first = earlier is null ? await EnterAsync(o, ct).ConfigureAwait(false) : null;
+        if (first is not null)
+        {
+            DeleteDecision(o);
+        }
+
         await File.WriteAllTextAsync(Path.Combine(directory, "contract.ir.json"), inputs.Contracts.IrJson, ct).ConfigureAwait(false);
         if (o.Projects.Count > 0)
         {

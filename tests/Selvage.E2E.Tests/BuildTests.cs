@@ -2268,7 +2268,8 @@ public sealed class BuildTests
         StringAssert.Contains(publish.StandardOutput, "error SEL4024");
         Assert.IsFalse(File.Exists(Path.Combine(refused, "Delivery.dll")), "The refuted DLL is not delivered.");
 
-        // Nor is one of a configuration without Optimize, also not through another project.
+        // Nor is one of a configuration without Optimize, also not through another project. The rule holds here; otherwise the build would stop first.
+        File.WriteAllText(library.SourcePath, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
         foreach (var configuration in new[] { "Debug", "Production" })
         {
             publish = await DotnetAsync("publish", application, "-c", configuration, "-o", refused);
