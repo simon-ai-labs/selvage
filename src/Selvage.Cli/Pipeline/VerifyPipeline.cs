@@ -72,6 +72,9 @@ public sealed record VerifyOptions
     /// </summary>
     public string RunId => string.Equals(Configuration, Defaults.Configuration, StringComparison.OrdinalIgnoreCase) ? RunName : RunName + "@" + Hashing.Sha256Hex(string.Concat(Configuration.Select(c => char.IsAsciiLetterLower(c) ? char.ToUpperInvariant(c) : c)));
 
+    /// <summary>A second place for the receipt, in a directory of this run alone. Another run may already have replaced the receipt beside the evidence when the build looks for that of this one.</summary>
+    public string? OwnReceipt { get; init; }
+
     public TextWriter Out { get; init; } = Console.Out;
 }
 
@@ -88,6 +91,9 @@ public static class VerifyPipeline
 
     /// <summary>Written by a run after which every rule is proven, with the evidence of this run: run, profile, and per assembly name and digest. The build target demands it, and so does a delivery.</summary>
     public const string ReceiptFile = "verified.txt";
+
+    /// <summary>Held open by the run that writes to the directory.</summary>
+    private const string LockFile = ".lock";
 
     /// <summary>Stands in the receipt behind the run and before the digest of a file with approved rules that the run compared.</summary>
     public const string ApprovedMark = "approved";
@@ -587,6 +593,13 @@ public static class VerifyPipeline
         if (RejectProfile(o))
         {
             return ExitCodes.TechnicalError;
+        }
+
+        // Two builds of one project can end up here at the same time. Each writes and reads the same files of evidence, so one waits for the other.
+        using var only = await DirectoryLock.EnterAsync(Path.Join(Directory.CreateDirectory(o.OutDir).FullName, LockFile), "Selvage: another run writes its evidence to the same directory; waiting for it ...", o.Out, ct).ConfigureAwait(false);
+        if (o.OwnReceipt is not null)
+        {
+            BuildDirectories.Clean(Path.GetDirectoryName(o.OwnReceipt)!);
         }
 
         DeleteDecision(o);
@@ -1410,7 +1423,12 @@ public static class VerifyPipeline
         await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, ToolVersion), ct).ConfigureAwait(false);
         if (ownRun && receipt is not null)
         {
-            await File.WriteAllLinesAsync(receiptFile, [.. inputs.ApprovedSha256.Select(s => $"{run} {ApprovedMark} {s}"), .. receipt], ct).ConfigureAwait(false);
+            string[] written = [.. inputs.ApprovedSha256.Select(s => $"{run} {ApprovedMark} {s}"), .. receipt];
+            await File.WriteAllLinesAsync(receiptFile, written, ct).ConfigureAwait(false);
+            if (o.OwnReceipt is not null)
+            {
+                await File.WriteAllLinesAsync(o.OwnReceipt, written, ct).ConfigureAwait(false);
+            }
         }
 
         if (o.Format == Formats.MsBuild)

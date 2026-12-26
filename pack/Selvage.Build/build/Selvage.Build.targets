@@ -38,9 +38,10 @@
     <GetFileHash Condition="'$(SelvageExitCode)' == '0'" Files="$(_SelvageVerifiedFile)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Hash" PropertyName="_SelvageHash" />
     </GetFileHash>
-    <ReadLinesFromFile Condition="'$(SelvageExitCode)' == '0' and Exists('$(_SelvageReceiptFile)')" File="$(_SelvageReceiptFile)">
+    <ReadLinesFromFile Condition="'$(SelvageExitCode)' == '0' and Exists('$(_SelvageRunDirectory)/verified.txt')" File="$(_SelvageRunDirectory)/verified.txt">
       <Output TaskParameter="Lines" ItemName="_SelvageReceipt" />
     </ReadLinesFromFile>
+    <RemoveDir Directories="$(_SelvageRunDirectory)" ContinueOnError="WarnAndContinue" />
     <ItemGroup>
       <_SelvageConfirmed Include="@(_SelvageReceipt)" Condition="'%(Identity)' == '$(_SelvageRun)$(_SelvageRunConfiguration) $(SelvageProfile) $(AssemblyName) $(_SelvageHash)'" />
       <_SelvageUnconfirmed Include="@(_SelvageApproved->'$(_SelvageRun)$(_SelvageRunConfiguration) approved %(FileHash)')" Exclude="@(_SelvageReceipt)" />
@@ -64,7 +65,13 @@
     command line of the build and could bind another contract than the one compiled.
   -->
   <Target Name="_SelvageCaptureCompilation" DependsOnTargets="_SelvageArguments;_SelvageCollectInputs">
-    <WriteLinesToFile File="$(_SelvageCompilation)" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" />
+    <WriteLinesToFile File="$(_SelvageRunDirectory)/compilation.txt" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" />
+    <!-- For a run by hand (quickstart). Another build of this project may write it at the same time, so this one does not read it. -->
+    <WriteLinesToFile File="$(_SelvageCompilation)" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" ContinueOnError="WarnAndContinue" />
+    <ItemGroup>
+      <!-- Exactly the DLL that this build produced is verified, with all of its properties, or that of its optimised form. -->
+      <_SelvageArgument Include="--assembly &quot;$(AssemblyName)=$(_SelvageVerifiedFile)&quot;" />
+    </ItemGroup>
   </Target>
 
   <!-- Where the verifier leaves its receipt. The checks of a delivery need this and no other argument. -->
@@ -136,13 +143,14 @@
            Text="Selvage: this build writes no portable PDB (DebugType is '$(DebugType)'), and without one nothing shows that $(TargetPath) was compiled from the sources that were read. Use DebugType portable or embedded; CopyOutputSymbolsToPublishDirectory=false keeps the PDB out of a publish." />
     <PropertyGroup>
       <_SelvageRun>$([System.Guid]::NewGuid().ToString('N'))</_SelvageRun>
+      <!-- What this run alone reads and writes: several builds of one project can run side by side and have the rest of the directory together. -->
+      <_SelvageRunDirectory>$(SelvageOutput)/runs/$(_SelvageRun)</_SelvageRunDirectory>
       <_SelvageCompilation>$(SelvageOutput)/$(MSBuildProjectName).compilation.txt</_SelvageCompilation>
     </PropertyGroup>
     <ItemGroup>
-      <_SelvageArgument Include="--compilation &quot;$(_SelvageCompilation)&quot;" />
+      <_SelvageArgument Include="--compilation &quot;$(_SelvageRunDirectory)/compilation.txt&quot;" />
+      <_SelvageArgument Include="--receipt &quot;$(_SelvageRunDirectory)/verified.txt&quot;" />
       <_SelvageArgument Include="--project &quot;$(MSBuildProjectFullPath)&quot;" />
-      <!-- Exactly the DLL that this build produced is verified, with all of its properties, or that of its optimised form. -->
-      <_SelvageArgument Include="--assembly &quot;$(AssemblyName)=$(_SelvageVerifiedFile)&quot;" />
       <_SelvageArgument Include="@(SelvageProject->'--project &quot;%(FullPath)&quot;')" />
       <!-- Those are built by the CLI: in the configuration of this build, so that their rules are read with its symbols. -->
       <_SelvageArgument Include="--configuration &quot;$(Configuration)&quot;" />

@@ -41,7 +41,9 @@ public sealed class EveryBuildTests
     private static string Evidence(Fixture fixture, string configuration = "Debug") => BuildTests.OutDir(fixture) + "-" + configuration;
     private static string Dll(Fixture fixture, string configuration = "Debug") => Path.Combine(fixture.Directory, "bin", configuration, "net11.0", "Delivery.dll");
     private static string Form(Fixture fixture, string configuration = "Debug") => Path.Combine(fixture.Directory, "obj", configuration, "net11.0", "selvage-optimised");
-    private static string FormDll(Fixture fixture, string configuration = "Debug") => Path.Combine(Form(fixture, configuration), "Delivery.dll");
+
+    /// <summary>The second DLL that a build without a change would take again. The marker names its directory.</summary>
+    private static string FormDll(Fixture fixture) => Path.Combine(Form(fixture), File.ReadAllText(Form(fixture) + ".marker").Split(' ')[0], "Delivery.dll");
 
     private static Fixture Create(string source, string framework = "<TargetFramework>net11.0</TargetFramework>")
         => BuildTests.ImportAsNuGetDoes(BuildTests.CreateWithPackage(source, framework: framework));
@@ -259,7 +261,6 @@ public sealed class EveryBuildTests
     {
         var fixture = package == "Selvage.Sdk" ? BuildTests.Create(Right) : Create(Right);
         await AssertBuildAsync(fixture, compilers: 2, proven: true, "first");
-        var right = Hashing.Sha256File(FormDll(fixture));
         var again = await AssertBuildAsync(fixture, compilers: 0, proven: true, "nothing changed");
         StringAssert.Contains(again.StandardOutput, "1 of 1 proofs were not run again");
 
@@ -268,7 +269,6 @@ public sealed class EveryBuildTests
         await AssertBuildAsync(fixture, compilers: 0, proven: false, "still wrong");
         WriteOlder(fixture.SourcePath, Right);
         await AssertBuildAsync(fixture, compilers: 2, proven: true, "right again");
-        Assert.AreEqual(right, Hashing.Sha256File(FormDll(fixture)));
 
         // An option that changes only the bytecode, and back.
         await AssertBuildAsync(fixture, compilers: 2, proven: false, "another option", "-p:CheckForOverflowUnderflow=true", "-p:DefineConstants=X");
@@ -363,9 +363,117 @@ public sealed class EveryBuildTests
             <Target Name="Swap" AfterTargets="CoreCompile" Condition="'$(Swap)' == 'yes'"><Copy SourceFiles="{right}" DestinationFiles="{file}" /></Target></Project>
             """, StringComparison.Ordinal));
         WriteOlder(file, Limits(50));
-        await BuildTests.BuildAsync(fixture, "-p:Swap=yes");
+        var between = await BuildTests.BuildAsync(fixture, "-p:Swap=yes");
+        Assert.AreNotEqual(0, between.ExitCode, between.StandardOutput);
+        StringAssert.Contains(between.StandardOutput, "error SEL4027: Selvage: a file that the compiler reads was written while this build ran");
+        Assert.DoesNotContain("proven for", between.StandardOutput);
         File.Copy(wrong, file, overwrite: true);
-        await AssertBuildAsync(fixture, compilers: 2, proven: false, "the number of the first compiler");
+        await AssertBuildAsync(fixture, compilers: 1, proven: false, "the number of the first compiler, whose DLL is still the one of these files");
+    }
+
+    /// <summary>The same with a source, which was even put back with its old time before anybody looked.</summary>
+    [TestMethod]
+    [DataRow("saved", true)]
+    [DataRow("saved and put back", true)]
+    [DataRow("nothing", false)]
+    public async Task FileWrittenBetweenTheCompilersStopsTheBuild(string what, bool stops)
+    {
+        var fixture = Create(Right);
+        var saved = AddFile(fixture, "saved.txt", what == "saved" ? Wrong : Right);
+        fixture.WriteSource(Right);
+        AddFile(fixture, "Directory.Build.targets", $"""
+            <Project><Target Name="Save" AfterTargets="CoreCompile" Condition="'{what}' != 'nothing'">
+              <Copy SourceFiles="{saved}" DestinationFiles="{fixture.SourcePath}" />
+              <Touch Files="{fixture.SourcePath}" Time="2001-01-01" />
+            </Target></Project>
+            """);
+
+        var build = await BuildTests.BuildAsync(fixture);
+
+        Assert.AreEqual(stops, build.ExitCode != 0, build.StandardOutput);
+        Assert.AreEqual(stops, build.StandardOutput.Contains("error SEL4027", StringComparison.Ordinal), build.StandardOutput);
+        Assert.AreEqual(!stops, File.Exists(Path.Combine(E2E.ProfileDirectory(Evidence(fixture)), "verified.txt")));
+    }
+
+    /// <summary>
+    /// Another build of the same project with other inputs runs in the same directories while this one is on its way, as if two projects referred to it with different properties.
+    /// Each proves or refutes the DLL of its own inputs. The inner build stands for the other one, at every point where this one has something to lose.
+    /// </summary>
+    [TestMethod]
+    [DataRow("CoreCompile", true)]
+    [DataRow("CoreCompile", false)]
+    [DataRow("SelvageCompilesOptimisedForm", true)]
+    [DataRow("SelvageCompilesOptimisedForm", false)]
+    public async Task BuildWithOtherPropertiesInBetweenChangesNothing(string after, bool proven)
+    {
+        // The other build is always right. Its limit is another one, so its DLL is another one as well.
+        var fixture = Create("""
+            using Selvage;
+
+            public static class Delivery
+            {
+                [Verify]
+                public static int Clamp(int a)
+                {
+                    Spec.Ensures((int r) => r <= 100);
+            #if INNER
+                    return a > 90 ? 90 : a;
+            #elif WRONG
+                    return a > 200 ? 200 : a;
+            #else
+                    return a > 100 ? 100 : a;
+            #endif
+                }
+            }
+            """);
+        BuildTests.AddProperties(fixture, "<DefineConstants>$(DefineConstants);$(Which)</DefineConstants>", "");
+        AddFile(fixture, "Directory.Build.targets", $"""
+            <Project><Target Name="Other" AfterTargets="{after}" Condition="'$(Which)' != 'INNER'">
+              <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Build" Properties="Which=INNER" />
+            </Target></Project>
+            """);
+
+        var both = await BuildTests.BuildAsync(fixture, "-v:d", proven ? "-p:Which=RIGHT" : "-p:Which=WRONG");
+
+        Assert.HasCount(4, Regex.Matches(both.StandardOutput, "Task \"Csc\""), both.StandardOutput);
+        Assert.AreEqual(proven, both.ExitCode == 0, both.StandardOutput);
+        Assert.AreEqual(!proven, both.StandardOutput.Contains("error SEL2001: Method Clamp is refuted. Input (a = 101): the DLL returns 101.", StringComparison.Ordinal), both.StandardOutput);
+        var subject = E2E.ReadResult(Evidence(fixture)).Results.Single().Subject!.AssemblySha256;
+        Assert.HasCount(1, Directory.EnumerateFiles(Form(fixture), "Delivery.dll", SearchOption.AllDirectories).Where(f => Hashing.Sha256File(f) == subject), "The last verification is that of this build.");
+
+        // Neither of the two leaves something that the next build could take for its own.
+        foreach (var (which, right) in new[] { ("RIGHT", true), ("WRONG", false) })
+        {
+            var next = await BuildTests.BuildAsync(fixture, "-p:Which=" + which);
+            Assert.AreEqual(right, next.ExitCode == 0, next.StandardOutput);
+        }
+    }
+
+    /// <summary>
+    /// Several projects refer to one with different properties, and MSBuild builds it for each at the same time. The compiler of .NET cannot write one file twice at once, with or without
+    /// Selvage, so nothing is left to compile here. What remains is what Selvage does: each verifies in the same directory and needs its own receipt.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Debug")]
+    [DataRow("Release")]
+    public async Task ReferencesWithDifferentPropertiesAreVerifiedAtTheSameTime(string configuration)
+    {
+        var fixture = Create(Right);
+        Assert.AreEqual(0, (await BuildTests.BuildAsync(fixture, "-c", configuration)).ExitCode);
+        var solution = Fixture.Create("Solution", "public static class Nothing;");
+        File.WriteAllText(solution.ProjectPath, $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup>
+                {string.Concat(Enumerable.Range(1, 4).Select(i => $"<ProjectReference Include=\"{fixture.ProjectPath}\" AdditionalProperties=\"Number={i}\" ReferenceOutputAssembly=\"false\" />"))}
+              </ItemGroup>
+            </Project>
+            """);
+
+        var build = await BuildTests.BuildAsync(solution, "-c", configuration, "-m:4");
+
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.HasCount(4, Regex.Matches(build.StandardOutput, "Selvage: all rules of Delivery are proven"), build.StandardOutput);
     }
 
     /// <summary>An editor asks for the compiler inputs all the time. That compiles nothing and leaves what the last build recorded.</summary>

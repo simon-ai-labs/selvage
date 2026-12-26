@@ -25,6 +25,7 @@ public static class OptimisedFormCommand
         }
 
         await File.WriteAllLinesAsync(target, lines).ConfigureAwait(false);
+        BuildDirectories.Clean(Path.GetDirectoryName(target)!);
         return 0;
     }
 }

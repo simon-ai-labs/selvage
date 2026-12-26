@@ -2599,7 +2599,9 @@ public sealed class BuildTests
 
     /// <summary>The archive comes from a target that is hooked before SelvageSetup, as a project does it that fetches it itself.</summary>
     [TestMethod]
-    public async Task BuildWithoutLeanStopsBeforeTheVerification()
+    [DataRow("Release", "")]
+    [DataRow("Debug", "-Debug")]
+    public async Task BuildWithoutLeanStopsBeforeTheVerification(string configuration, string evidence)
     {
         var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
         var absent = Path.Combine(fixture.Directory, "absent.zip");
@@ -2619,14 +2621,14 @@ public sealed class BuildTests
                 Environment.SetEnvironmentVariable(name, empty);
             }
 
-            var build = await BuildAsync(fixture, "-c", "Release", "-v:d", "-p:SelvageLeanArchive=" + absent + ".other");
+            var build = await BuildAsync(fixture, "-c", configuration, "-v:d", "-p:SelvageLeanArchive=" + absent + ".other");
 
             Assert.AreNotEqual(0, build.ExitCode);
             Assert.IsTrue(Ran(build, "SelvageDownloadsLean"), build.StandardOutput);
             StringAssert.Contains(build.StandardOutput, "error SEL4001: Lean could not be installed");
             StringAssert.Contains(build.StandardOutput, $"--archive \"{absent}\"");
             StringAssert.Contains(build.StandardOutput, "error SEL4000");
-            Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(OutDir(fixture))), "The verification did not start.");
+            Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(OutDir(fixture) + evidence)), "The verification did not start.");
         }
         finally
         {

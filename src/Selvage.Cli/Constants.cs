@@ -49,6 +49,7 @@ public static class Constants
         public const string Profile = "profile";
         public const string Project = "project";
         public const string Proofs = "proofs";
+        public const string Receipt = "receipt";
         public const string Required = "required";
         public const string Reuse = "reuse";
         public const string Sdk = "sdk";

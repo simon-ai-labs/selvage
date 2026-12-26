@@ -20,7 +20,7 @@ The DLL of such a build cannot simply be verified in place of the optimised one.
    | `/optimize` | `/optimize+` |
    | `/debug` | `/debug-` and `/debug:portable`, as in Release. With `/debug+` the compiler writes slightly other instructions |
    | `DEBUG` in `/define` | removed; in the configuration `Debug` `RELEASE` takes its place, unless the project sets `DisableImplicitConfigurationDefines`. The symbol of another configuration, such as `STAGING`, stays |
-   | `/out`, `/pdb`, `/generatedfilesout` | a directory below `obj` that only Selvage uses, `selvage-optimised` |
+   | `/out`, `/pdb`, `/generatedfilesout` | a directory of this compilation alone, `obj/<configuration>/net11.0/selvage-optimised/<identifier>` |
    | `/refout`, `/doc`, `/errorlog`, `/warnaserror`, `/warn` | removed, with `/warn:0`: the build has given its warnings, and without `DEBUG` a field can be unused |
    | | `/skipanalyzers+`; the source generators run |
 
@@ -29,8 +29,12 @@ The DLL of such a build cannot simply be verified in place of the optimised one.
 6. **Code that does not compile in this form stops the build** with the errors of the compiler and `SEL4030`. A Release build would end the same way.
 7. **The DLL in the output directory is not touched.** It and its PDB are, byte for byte, those of a build without Selvage. That is why the build does not ask the compiler to keep the generated files there: their place would stand in the PDB. It is not the proven one, so it is neither published nor packed (SEL4024), and every
    message says what was proven: `all rules of ... are proven for the optimised form of this build`.
-8. **The second DLL is taken again only if it belongs to the compilation of this build.** The compiler of the build must not have run, because nothing it reads has changed (by content, [ADR-03](ADR-03-release.md)), and a record written behind the second compilation must name the digest of the record of the first one, the form, and the bytes of the DLL, its PDB and every generated file. Before the second
-   compilation starts the old record and the old files are deleted. So one that failed or was stopped leaves nothing that could be taken. If an input of the compiler has another content after the second compilation than before the first, neither record stays and the next build compiles both again. The time of a file decides nothing.
+8. **Each second compilation writes to a new directory**, and nobody else writes there. Several builds of one project can run at the same time in the same `obj`, for example if two projects refer to it with different properties, so none of them can verify the DLL of another one. The last eight stay for
+   builds that still read them, the older ones are deleted. A build takes a directory again only if its own compiler did not run, because nothing it reads has changed (by content, [ADR-03](ADR-03-release.md)), and a record written behind the second compilation names the digest of the first one, the form, and the bytes of the DLL, its PDB and every generated file. A second
+   compilation that failed or was stopped has no record.
+   **A file that is written between the two compilations stops the build** (SEL4027): one compiler may have read it before and the other one after. After the second compilation the contents have to be those of the decision before the first one, and the times too, because a file can be changed and put back. For a referenced library the content
+   is enough: another build can copy the same one again.
+   **The runs of the verifier in one evidence directory follow each other.** Each gets the recorded command line from a directory of its own (`runs`), and the build reads its receipt there, because the next run may already have replaced the one beside the evidence. This holds for optimised builds too.
 9. **Such a build keeps proofs** ([ADR-09](ADR-09-reuse-of-proofs.md), [ADR-19](ADR-19-reuse-per-method.md)) unless `SelvageReuseProofs` is `false`. It runs all day, and nothing is delivered from it. An optimised build proves every rule, as before.
 10. **Its evidence has a directory of its own**, `obj/selvage-Debug`, also below a `SelvageOutput` that the project sets (`<SelvageOutput>/Debug`). A Debug build leaves the receipt of a Release build alone, and that one stays deliverable.
 11. **A Release build whose `Optimize` is switched off stops** with SEL4016, as before. Release is what people deliver, and its DLL could not be.
@@ -56,6 +60,7 @@ The second compilation took 0.4 s of it. Most of the rest is the verification, w
 - The design-time builds of an editor compile nothing (`SkipCompilerExecution`) and so verify nothing.
 - A project that is compiled twice runs its source generators twice. One that gives another text each time is proven for the second one.
 - A tool that rewrites the DLL of the build after the compiler, such as Fody, does not see the second DLL. An optimised build of such a project is refused (SEL4027).
+- Builds of one project with different properties that run at the same time and write different files into `obj`, such as another `Version` in the generated assembly attributes, can stop each other with SEL4027. Give each its own `IntermediateOutputPath`. The compiler of .NET can stop there as well, because two of them write the same DLL.
 - The DLLs that the project refers to lie beside the DLL of the build and not beside the second one. The build names that directory, and the tool looks there.
 - Selvage uses its published version on itself. When that is one with this decision, the Debug builds of this repository have to leave the package out, because its unit tests run without the prover ([ADR-16](ADR-16-self-verification.md)).
 

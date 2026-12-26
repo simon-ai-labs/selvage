@@ -30,7 +30,10 @@
       <_SelvageContractGenerated>$(_SelvageGeneratedDirectory)</_SelvageContractGenerated>
     </PropertyGroup>
     <PropertyGroup Condition="'$(_SelvageOptimisedForm)' == 'true'">
-      <_SelvageFormDirectory>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'selvage-optimised'))</_SelvageFormDirectory>
+      <_SelvageForms>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'selvage-optimised'))</_SelvageForms>
+      <!-- A new directory for each second compilation, so that builds of one project that run side by side neither read nor write that of another one.
+           _SelvageLookForOptimisedForm takes the one of an earlier build instead if nothing has changed since. -->
+      <_SelvageFormDirectory>$(_SelvageForms)/$([System.Guid]::NewGuid().ToString('N'))</_SelvageFormDirectory>
       <_SelvageVerifiedFile>$(_SelvageFormDirectory)/$(TargetName)$(TargetExt)</_SelvageVerifiedFile>
       <_SelvageContractGenerated>$(_SelvageFormDirectory)/generated</_SelvageContractGenerated>
       <!-- The SDK defines the name of the configuration as a symbol. In place of Debug that is Release; the symbol of any other one stays. -->
@@ -122,6 +125,9 @@
       <!-- A target that came in behind the decision gave the compiler one more file. -->
       <_SelvageInputUnseen Include="@(Compile);@(ReferencePathWithRefAssemblies);@(AddModules);@(Analyzer);@(AdditionalFiles);@(EditorConfigFiles);@(EmbeddedFiles);@(_CoreCompileResourceInputs);@(LinkResource)" Exclude="@(_SelvageInputFile)" />
     </ItemGroup>
+    <PropertyGroup>
+      <_SelvageUnseenTimes>@(_SelvageInputUnseen->'%(ModifiedTime)')</_SelvageUnseenTimes>
+    </PropertyGroup>
     <GetFileHash Files="@(_SelvageOutput)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="Items" ItemName="_SelvageOutputHash" />
     </GetFileHash>
@@ -158,31 +164,35 @@
 
   <!--
     The second compilation of a build without Optimize. It is left out only if the compiler of the build did not run either, everything that decided about the
-    last one is as it was (_SelvageKept), and the marker of the second one names that very compilation and the files that are there now. The marker goes first and comes
-    last, so a second compilation that failed or was stopped runs again in the next build. Whether the DLL comes from the sources is not taken from here: its PDB
-    shows it to the verifier (SEL4027).
+    last one is as it was (_SelvageKept), and the marker of the second one names that very compilation and the files that are there now. The marker is one line: the directory
+    of the second compilation and the hash of what it came from and of all it wrote. It is written last, so a second compilation that failed or was stopped runs again in the
+    next build. Nobody else writes to that directory, so it does not matter whose marker comes last when several builds run: each one names a DLL and its own inputs.
+    Whether the DLL comes from the sources is not taken from here: its PDB shows it to the verifier (SEL4027).
   -->
   <Target Name="_SelvageLookForOptimisedForm" DependsOnTargets="_SelvageCapturePaths" Condition="'$(_SelvagePrepared)' == 'true' and '$(_SelvageOptimisedForm)' == 'true'">
-    <ItemGroup>
-      <_SelvageFormFile Include="$(_SelvageFormDirectory)/**/*" />
+    <ReadLinesFromFile File="$(_SelvageForms).marker" Condition="'$(_SelvageCompiled)' != 'true' and '$(_SelvageKept)' == 'true'" ContinueOnError="WarnAndContinue">
+      <Output TaskParameter="Lines" PropertyName="_SelvageFormMarker" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <_SelvageFormOf>form $(_SelvageForm);targets $(MSBuildThisFileDirectory);compilation $(_SelvageCompilationHash)</_SelvageFormOf>
+      <_SelvageFormOutdated>true</_SelvageFormOutdated>
+      <_SelvageFormEarlier Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(_SelvageFormMarker)', '^[0-9a-f]{32} [0-9A-Fa-f]{64}$'))">$(_SelvageForms)/$(_SelvageFormMarker.Substring(0, 32))</_SelvageFormEarlier>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_SelvageFormEarlier)' != ''">
+      <_SelvageFormFile Include="$(_SelvageFormEarlier)/**/*" />
     </ItemGroup>
-    <GetFileHash Files="@(_SelvageFormFile)" Algorithm="SHA256" HashEncoding="hex">
+    <GetFileHash Files="@(_SelvageFormFile)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="Items" ItemName="_SelvageFormHash" />
     </GetFileHash>
-    <PropertyGroup>
-      <_SelvageFormOf>form $(_SelvageForm);targets $(MSBuildThisFileDirectory);compilation $(_SelvageKeptHash)</_SelvageFormOf>
-      <_SelvageFormOutdated>true</_SelvageFormOutdated>
+    <PropertyGroup Condition="'$(_SelvageFormEarlier)' != ''">
+      <_SelvageFormNow>$(_SelvageFormOf);@(_SelvageFormHash->'output %(FileHash) %(Identity)')</_SelvageFormNow>
+      <_SelvageFormNowHash>$([MSBuild]::StableStringHash('$(_SelvageFormNow)', 'Sha256'))</_SelvageFormNowHash>
+      <_SelvageFormOutdated Condition="'$(_SelvageFormMarker.Substring(33))' == '$(_SelvageFormNowHash)'">false</_SelvageFormOutdated>
     </PropertyGroup>
-    <WriteLinesToFile File="$(_SelvageFormDirectory).now" Overwrite="true" Encoding="UTF-8" Lines="$(_SelvageFormOf);@(_SelvageFormHash->'output %(FileHash) %(Identity)')" />
-    <GetFileHash Files="$(_SelvageFormDirectory).now" Algorithm="SHA256" HashEncoding="hex">
-      <Output TaskParameter="Hash" PropertyName="_SelvageFormNow" />
-    </GetFileHash>
-    <GetFileHash Condition="Exists('$(_SelvageFormDirectory).marker')" Files="$(_SelvageFormDirectory).marker" Algorithm="SHA256" HashEncoding="hex">
-      <Output TaskParameter="Hash" PropertyName="_SelvageFormKept" />
-    </GetFileHash>
-    <Delete Files="$(_SelvageFormDirectory).now" />
-    <PropertyGroup Condition="'$(_SelvageCompiled)' != 'true' and '$(_SelvageKept)' == 'true' and '$(_SelvageFormNow)' == '$(_SelvageFormKept)'">
-      <_SelvageFormOutdated>false</_SelvageFormOutdated>
+    <PropertyGroup Condition="'$(_SelvageFormOutdated)' == 'false'">
+      <_SelvageFormDirectory>$(_SelvageFormEarlier)</_SelvageFormDirectory>
+      <_SelvageVerifiedFile>$(_SelvageFormDirectory)/$(TargetName)$(TargetExt)</_SelvageVerifiedFile>
+      <_SelvageContractGenerated>$(_SelvageFormDirectory)/generated</_SelvageContractGenerated>
     </PropertyGroup>
   </Target>
 
@@ -193,36 +203,46 @@
       <!-- In a build that the CLI started it names itself. -->
       <_SelvageFormTool Condition="'$(_SelvageCaptureTool)' != ''">"$(_SelvageCaptureHost)" exec --roll-forward LatestMajor "$(_SelvageCaptureTool)"</_SelvageFormTool>
     </PropertyGroup>
-    <Delete Files="$(_SelvageFormDirectory).marker" />
-    <RemoveDir Directories="$(_SelvageFormDirectory)" />
     <MakeDir Directories="$(_SelvageContractGenerated)" />
-    <WriteLinesToFile File="$(_SelvageFormDirectory).request" Lines="@(_SelvageDescription)" Overwrite="true" Encoding="UTF-8" />
-    <Exec Command="$(_SelvageFormTool) optimised-form --compilation &quot;$(_SelvageFormDirectory).request&quot; --out &quot;$(_SelvageFormDirectory).rsp&quot;" IgnoreExitCode="true">
+    <WriteLinesToFile File="$(_SelvageFormDirectory)/compiler.request" Lines="@(_SelvageDescription)" Overwrite="true" Encoding="UTF-8" />
+    <Exec Command="$(_SelvageFormTool) optimised-form --compilation &quot;$(_SelvageFormDirectory)/compiler.request&quot; --out &quot;$(_SelvageFormDirectory)/compiler.rsp&quot;" IgnoreExitCode="true">
       <Output TaskParameter="ExitCode" PropertyName="_SelvageFormExitCode" />
     </Exec>
     <Error Condition="'$(_SelvageFormExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
     <!-- Everything stands in the response file, only what concerns the process of the compiler does not. The task writes the errors of the compiler. -->
-    <Csc ResponseFiles="$(_SelvageFormDirectory).rsp" NoConfig="true" EnvironmentVariables="$(CscEnvironment)" ToolExe="$(CscToolExe)" ToolPath="$(CscToolPath)" Utf8Output="$(Utf8Output)"
+    <Csc ResponseFiles="$(_SelvageFormDirectory)/compiler.rsp" NoConfig="true" EnvironmentVariables="$(CscEnvironment)" ToolExe="$(CscToolExe)" ToolPath="$(CscToolPath)" Utf8Output="$(Utf8Output)"
          UseSharedCompilation="$(UseSharedCompilation)" SharedCompilationId="$(SharedCompilationId)" ContinueOnError="ErrorAndContinue" />
     <Error Condition="'$(MSBuildLastTaskResult)' == 'false'" Code="SEL4030"
            Text="Selvage verifies the optimised form of this build, without the symbol DEBUG, and it does not compile. The errors of the compiler before this one name the lines; a Release build would end with them too." />
-    <!-- A file that was changed while the two compilers ran is in one DLL and not in the other. Changed back, it would look as if nothing had happened, and a file for a
-         source generator is not in the PDB. So neither marker stays, and the next build compiles both again. -->
-    <GetFileHash Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex" Condition="Exists('$(_SelvageCompileMarker)')">
+    <!-- The second compiler reads every file again. One that was changed since the first one read it, or changed and put back, is in one DLL and not in the other, and the PDB does
+         not name a file for a source generator. The time shows it, or the content; the reference assemblies of .NET have only a time. -->
+    <GetFileHash Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="Items" ItemName="_SelvageInputAgain" />
     </GetFileHash>
-    <Delete Condition="'@(_SelvageInputAgain->'%(FileHash) %(Identity)')' != '@(_SelvageInputHash->'%(FileHash) %(Identity)')'" Files="$(_SelvageCompileMarker)" />
-    <GetFileHash Condition="Exists('$(_SelvageCompileMarker)')" Files="$(_SelvageCompileMarker)" Algorithm="SHA256" HashEncoding="hex">
-      <Output TaskParameter="Hash" PropertyName="_SelvageFormFrom" />
-    </GetFileHash>
+    <PropertyGroup>
+      <_SelvageInputHashes>@(_SelvageInputHash->'%(FileHash) %(Identity)')</_SelvageInputHashes>
+      <_SelvageInputHashesNow>@(_SelvageInputAgain->'%(FileHash) %(Identity)')</_SelvageInputHashesNow>
+      <!-- Names of files, with an apostrophe perhaps, stand in no condition. -->
+      <_SelvageInputHashes>$([MSBuild]::StableStringHash('$(_SelvageInputHashes)', 'Sha256'))</_SelvageInputHashes>
+      <_SelvageInputHashesNow>$([MSBuild]::StableStringHash('$(_SelvageInputHashesNow)', 'Sha256'))</_SelvageInputHashesNow>
+      <_SelvageInputTimesBehind>@(_SelvageInputTimed->'%(ModifiedTime)')</_SelvageInputTimesBehind>
+      <_SelvageUnseenTimesBehind>@(_SelvageInputUnseen->'%(ModifiedTime)')</_SelvageUnseenTimesBehind>
+    </PropertyGroup>
+    <Error Condition="'$(_SelvageInputHashes)' != '$(_SelvageInputHashesNow)'
+                      or '$(_SelvageTimesBefore)' != '$(_SelvageInputTimesBehind)' or '$(_SelvageUnseenTimes)' != '$(_SelvageUnseenTimesBehind)'" Code="SEL4027"
+           Text="Selvage: a file that the compiler reads was written while this build ran, so the DLL that would be verified may have been compiled from another content than that of the build. Build again." />
     <ItemGroup>
       <_SelvageFormWritten Include="$(_SelvageFormDirectory)/**/*" />
     </ItemGroup>
     <GetFileHash Files="@(_SelvageFormWritten)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Items" ItemName="_SelvageFormWrittenHash" />
     </GetFileHash>
-    <WriteLinesToFile Condition="'$(_SelvageFormFrom)' != ''" File="$(_SelvageFormDirectory).marker" Overwrite="true" Encoding="UTF-8"
-                      Lines="form $(_SelvageForm);targets $(MSBuildThisFileDirectory);compilation $(_SelvageFormFrom);@(_SelvageFormWrittenHash->'output %(FileHash) %(Identity)')" />
+    <PropertyGroup>
+      <_SelvageFormText>$(_SelvageFormOf);@(_SelvageFormWrittenHash->'output %(FileHash) %(Identity)')</_SelvageFormText>
+      <_SelvageFormLine>$([System.IO.Path]::GetFileName('$(_SelvageFormDirectory)')) $([MSBuild]::StableStringHash('$(_SelvageFormText)', 'Sha256'))</_SelvageFormLine>
+    </PropertyGroup>
+    <WriteLinesToFile Condition="'$(_SelvageWriteMarker)' == 'true' or '$(_SelvageKept)' == 'true'" File="$(_SelvageForms).marker" Overwrite="true" ContinueOnError="WarnAndContinue"
+                      Lines="$(_SelvageFormLine)" />
   </Target>
 
   <Target Name="_SelvageCollectGenerated" DependsOnTargets="_SelvageCapturePaths;_SelvageLookForOptimisedForm;SelvageCompilesOptimisedForm">
