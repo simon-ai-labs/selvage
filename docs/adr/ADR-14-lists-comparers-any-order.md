@@ -81,7 +81,18 @@ compiler emits in [dotnet/roslyn](https://github.com/dotnet/roslyn) and in compi
         The runtime then loads neither, and no type that needs one of them. The DLL can be one of the two, and an interface that moved can lead back to itself by the note of where it is now. For base classes and structs in fields the same circle was refused before. One by way of type arguments, constraints, static fields or nested types loads.
       - The interfaces a type names stay different ones with its type arguments. `class K<T> : I<T>, J<string>` stops loading as `K<string>` when `I<T>` gets the base interface `J<T>`. What only its base class names does not count.
       - The flags of a method are ones the runtime takes there: no `Synchronized` in a struct, no `InternalCall` in a generic type, for a generic method or with a body, no `Native`, `Unmanaged` or `OPTIL`, `Runtime` only with `InternalCall`, no native method and no `ComImport` in a generic type.
-        Neither do they contradict each other, the body or the type, as an abstract method with a body would; no compiler writes that.
+        `Async` only at a method with a body that gives back a `Task` or `ValueTask` of .NET.
+      - The metadata does not contradict itself ([issue 324](https://github.com/simon-ai-labs/selvage/issues/324)). No compiler writes that, but a tool that changes the DLL afterwards can, and the DLL keeps its PDB. The extractor
+        says what is allowed (`ReferencedFlags.cs`), so it also refuses some forms that .NET 11.0.1 loads, such as a constructor without the flag `RTSpecialName`:
+        - a type: the visibility of a nested type exactly at a nested one, no unknown flag, a base class where one has to be; an interface is abstract and has no base class; a delegate is sealed and has the methods of one and no fields;
+          an enum has one number, constants and no methods, layout or type parameters of its own; a packing is a power of two up to 128
+        - a type parameter: numbered in order, `in` or `out` but not both and only at an interface or a delegate, and never itself as a constraint, also not by way of others
+        - a field: an access, a signature that is one, not both a constant and `readonly`, `static` in an interface, as a constant and as data in the file, that data is there and holds no object, a reference only in an object of a `ref struct`
+        - a method: an access, a signature that is one to its last byte, `static` exactly if the signature says so, as many type parameters as there; `virtual`, `abstract`, `static` and native only together where .NET knows that; the name
+          and the flag of a constructor only together, a static one without parameters; no body in a type of COM
+        - an explicit override: with a method of the type itself that has the same signature
+        - the module itself (the first type) has only static members
+        - the tables of the whole assembly: sorted where ECMA-335 asks for it, one row for one place, no two types of a library with one name, every type behind the one it is nested in.
       - One method has at most one override in a row of a class. Two get the same signature if a type in it moved to the assembly that already had one of its name. The same holds for a static method without a body: `class K : I<La::X>, I<Lb::X>` with a method for each stops loading when both `X` are one.
         If two static methods of one interface become the same, .NET takes the last one for the class and not the first, as it does for methods of an object. A row for one of them is refused in either order.
       - An interface or an abstract class as a type argument has exactly one answer to every static method without a body of the interface that the constraint names. .NET looks for it when it loads the type: `C<Q>` with `where T : I` does not load if two interfaces of `Q` have code for `I.G`, or one says again that there is none (`static abstract int I.G();`),

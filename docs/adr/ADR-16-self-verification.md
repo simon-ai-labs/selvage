@@ -67,8 +67,8 @@ a flag that got a meaning later went through, as the extended layout of .NET 11 
   such a class or a delegate type that is abstract. It refuses an abstract method where one would have to run; before, it stopped there with an exception.
 - **Measured on 2026-12-25** in the DLLs of Selvage, of `Invoice` and of `Filing`: no row there has a flag outside of the lists, apart from those with a message or a rule of their own (interfaces, explicit layouts, constants, data in the file, the number of an enum).
   In the shared frameworks of .NET 10.0.16 and 11.0.1 there are besides these `HasSecurity` at 6 classes, `RequireSecObject` at 44 methods with a body, `Import` at interfaces, and native imports.
-- **Not looked for** are known flags that contradict each other or the rest of the metadata, such as the visibility of a nested type at one that is none, or `RTSpecialName` at an ordinary method. In a test with every single
-  bit of a small DLL, the runtime then loaded no such type (`TypeLoadException` or `BadImageFormatException`) wherever its result was not the one of the tables. That is assumption A28.
+- **Asked elsewhere** is, since issue 324, whether known flags contradict each other or the rest of the metadata, such as the visibility of a nested type at one that is none, or `RTSpecialName` at an ordinary method. In a test with every single
+  bit of a small DLL, the runtime then loaded no such type (`TypeLoadException` or `BadImageFormatException`) wherever its result was not the one of the tables. Such a type is refused with those that do not load ([ADR-14](ADR-14-lists-comparers-any-order.md), decision 10).
 
 `MethodFormat.RunsOnlyItsIl` stays as it is approved and still asks for `PinvokeImpl` itself. Writing the words themselves into the proof file, so that Lean can check them, would change every obligation and is not done.
 

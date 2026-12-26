@@ -44,6 +44,11 @@ public static partial class ProgramExtractor
         {
             using var pe = new PEReader(new MemoryStream(image, writable: false));
             var referenced = new ReferencedAssemblies(pe, beside);
+            if (referenced.Disorder() is { } disorder)
+            {
+                return empty with { Unsupported = disorder };
+            }
+
             var fields = named.Distinct().ToList();
             (Reader Reader, ProgramImage Program, Dictionary<FieldName, int> Tokens, ProgramAnalysis Analysis) Read(Func<string, long>? numbers)
             {
