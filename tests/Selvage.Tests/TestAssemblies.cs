@@ -14,10 +14,17 @@ internal static class TestAssemblies
         MetadataReference.CreateFromFile(Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "System.Runtime.dll")),
     ];
 
-    /// <param name="references">Libraries; a source can also name them through the alias <c>Lib</c>, which tells their types from its own.</param>
+    /// <param name="references">Libraries; a source can also name them through the alias <c>Lib</c>, which tells their types from its own, and each one through its name.</param>
     public static byte[] Compile(string name, string source, OutputKind kind = OutputKind.DynamicallyLinkedLibrary,
         OptimizationLevel optimization = OptimizationLevel.Release, params byte[][] references)
         => Compile(name, source, Platform.AnyCpu, kind, optimization, references);
+
+    private static string NameOf(byte[] image)
+    {
+        using var pe = new PEReader(new MemoryStream(image, writable: false));
+        var md = pe.GetMetadataReader();
+        return md.GetString(md.GetAssemblyDefinition().Name);
+    }
 
     /// <param name="platform">The architecture for the header, as <c>PlatformTarget</c> gives it.</param>
     public static byte[] Compile(string name, string source, Platform platform, OutputKind kind = OutputKind.DynamicallyLinkedLibrary,
@@ -25,7 +32,7 @@ internal static class TestAssemblies
     {
         var compilation = CSharpCompilation.Create(name,
             [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Latest))],
-            [.. Runtime, .. references.Select(r => MetadataReference.CreateFromImage(r).WithAliases(["global", "Lib"]))],
+            [.. Runtime, .. references.Select(r => MetadataReference.CreateFromImage(r).WithAliases(["global", "Lib", NameOf(r)]))],
             new CSharpCompilationOptions(kind, optimizationLevel: optimization, platform: platform, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Disable));
         using var stream = new MemoryStream();
         var result = compilation.Emit(stream);

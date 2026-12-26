@@ -20,6 +20,9 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
     /// <summary>The namespace of the attributes the runtime reads.</summary>
     private const string Services = "System.Runtime.CompilerServices";
 
+    /// <summary>The namespace of the attributes for native methods.</summary>
+    private const string Native = "System.Runtime.InteropServices";
+
     /// <summary>What the files of .NET are called in a message.</summary>
     private const string OfNet = ".NET";
 
@@ -38,6 +41,9 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
     private readonly Module own = new(pe.GetMetadataReader(), "the assembly", pe: pe);
     private readonly Dictionary<(TypeReferenceHandle, SignatureTypeKind, int), string?> types = [];
     private readonly Lazy<ReferencedAssemblies> withInstalled = new(() => new(pe, beside, takesInstalled: true));
+
+    /// <summary>What <see cref="EarlyImport"/> found for an assembly.</summary>
+    private readonly Dictionary<Module, string?> earlyImports = [];
 
     /// <summary>The files next to the DLL.</summary>
     private Dictionary<string, Lazy<Module>>? neighbours;
@@ -59,6 +65,14 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
 
         private readonly Lazy<Dictionary<(string Space, string Name), EntityHandle>> types = new(() => Outer(md!));
 
+        /// <summary>The notes for nested types, by the note for the type around them.</summary>
+        private readonly Lazy<Dictionary<(ExportedTypeHandle Outer, string Name), ExportedTypeHandle>> inner = new(() => md!.ExportedTypes.Where(t => md.GetExportedType(t).Implementation.Kind == HandleKind.ExportedType)
+            .DistinctBy(t => Nested(md, t)).ToDictionary(t => Nested(md, t)));
+
+        private readonly Lazy<bool> initializer = new(() => md!.GetTypeDefinition(MetadataTokens.TypeDefinitionHandle(1)).GetMethods().Any(m => md.StringComparer.Equals(md.GetMethodDefinition(m).Name, ".cctor")));
+
+        private readonly Lazy<bool> earlyImport = new(() => md!.MethodDefinitions.Select(md.GetMethodDefinition).Any(m => (m.Attributes & MethodAttributes.PinvokeImpl) != 0 && m.GetCustomAttributes().Any(a => IsWithoutTransition(md, a))));
+
         public MetadataReader Md { get; } = md!;
 
         public string Where { get; } = where;
@@ -71,8 +85,32 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
         /// <summary>If the file does not say it, the highest one, so that no other file counts in its place.</summary>
         public Version Version { get; } = md is { IsAssembly: true } ? md.GetAssemblyDefinition().Version : new Version(ushort.MaxValue, 0, 0, 0);
 
+        /// <summary>Whether it has a module initializer: a static constructor of the first type, which is always the module itself (ECMA-335 II.22.37).</summary>
+        public bool HasInitializer => initializer.Value;
+
+        /// <summary>
+        /// Whether it has a native method that the runtime looks for when it compiles a method that calls it, and not at the call (<c>PInvokeMethodDesc::TryGetResolvedPInvokeTarget</c>). If there is none, that method throws for every
+        /// call. Such a one is called without telling the garbage collector.
+        /// </summary>
+        public bool HasEarlyImport => earlyImport.Value;
+
         /// <summary>The type that no other one is around, or the note that another assembly has it.</summary>
         public EntityHandle Find(string space, string name) => types.Value.GetValueOrDefault((space, name));
+
+        /// <summary>Whether the assembly also has a note for each type nested in one that it says another assembly has. The runtime looks for the nested type there before it goes on.</summary>
+        /// <param name="nested">The names of the types, each one nested in the one before it.</param>
+        public bool Forwards(ExportedTypeHandle type, IEnumerable<string> nested)
+        {
+            var at = type;
+            return nested.All(name => inner.Value.TryGetValue((at, name), out at));
+        }
+
+        /// <summary><c>SuppressGCTransition</c>, also as a calling convention: the second attribute holds the names of types as text.</summary>
+        private static bool IsWithoutTransition(MetadataReader md, CustomAttributeHandle attribute) => CilExtractor.IsNamed(md, attribute, Native, "SuppressGCTransitionAttribute")
+            || (CilExtractor.IsNamed(md, attribute, Native, "UnmanagedCallConvAttribute") && md.GetBlobBytes(md.GetCustomAttribute(attribute).Value).AsSpan().IndexOf("CallConvSuppressGCTransition"u8) >= 0);
+
+        private static (ExportedTypeHandle Outer, string Name) Nested(MetadataReader md, ExportedTypeHandle handle)
+            => md.GetExportedType(handle) is var type ? ((ExportedTypeHandle)type.Implementation, md.GetString(type.Name)) : default;
 
         private static Dictionary<(string Space, string Name), EntityHandle> Outer(MetadataReader md)
         {
@@ -169,15 +207,16 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
 
     /// <summary>
     /// The file for a name. If .NET has one and the directory of the DLL, too, the runtime takes the latter only if it is higher and the application lists it with these versions in its <c>.deps.json</c> (sources of .NET 11.0.0,
-    /// <c>deps_resolver.cpp</c>). ASP.NET Core and the like count only if the application asks for them. Neither is known here.
+    /// <c>deps_resolver.cpp</c>). ASP.NET Core and the like count only if the application asks for them. Neither is known here. A library can name the DLL itself; that is the one that is looked at, and not a file next to it.
     /// </summary>
     private Module? Taken(string name, Version asked)
     {
         neighbours ??= beside is null ? [] : Files(beside, null, Unloadable);
         var ofNet = Framework.Value.GetValueOrDefault(name)?.Value;
         var installed = ofNet ?? Shared.Value.GetValueOrDefault(name)?.Value;
-        var other = neighbours.GetValueOrDefault(name)?.Value;
-        if (installed is null || other is null || (ofNet is not null && !IsHigher(other, ofNet)))
+        var isOwn = string.Equals(own.Name, name, StringComparison.OrdinalIgnoreCase);
+        var other = isOwn ? own : neighbours.GetValueOrDefault(name)?.Value;
+        if (installed is null || other is null || (ofNet is not null && !isOwn && !IsHigher(other, ofNet)))
         {
             return installed ?? other;
         }
@@ -185,6 +224,34 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
         isContested = true;
         return takesInstalled && installed.Version >= asked ? installed : other;
     }
+
+    /// <summary>
+    /// The file with a native method that the runtime looks for early, if the assembly has one or a library that it leads to; null if there is none. The runtime can take the code of a short method into the one that calls it, through any
+    /// number of libraries, and then looks for that native method already when it compiles the first one. Those of .NET itself are there.
+    /// </summary>
+    private string? EarlyImport(Module from)
+    {
+        if (!earlyImports.TryGetValue(from, out var known))
+        {
+            var (open, seen) = (new Queue<Module>([from]), new HashSet<Module>());
+            while (known is null && open.TryDequeue(out var at))
+            {
+                // One that is not there is never compiled.
+                if (at.Problem is null && at.Where != OfNet && seen.Add(at))
+                {
+                    known = at.HasEarlyImport ? at.Where : null;
+                    at.Md.AssemblyReferences.Select(r => Named(at, r)).ToList().ForEach(open.Enqueue);
+                }
+            }
+
+            earlyImports[from] = known;
+        }
+
+        return known;
+    }
+
+    /// <summary>The same for the DLL itself.</summary>
+    public string? EarlyImport() => Ask(r => r.EarlyImport(r.own));
 
     /// <summary>First the version of the assembly counts, then that of the file.</summary>
     private static bool IsHigher(Module file, Module than) => file.Version != than.Version ? file.Version > than.Version : FileVersion(file) > FileVersion(than);
@@ -246,13 +313,12 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
     private Declared Resolve(Module from, TypeReferenceHandle handle)
     {
         var reference = from.Md.GetTypeReference(handle);
-        var name = from.Md.GetString(reference.Name);
-        if (reference.ResolutionScope.Kind == HandleKind.TypeReference)
+        // The names of the types it is nested in and its own, but for that of the outermost one.
+        var nested = new Stack<string>();
+        while (reference.ResolutionScope.Kind == HandleKind.TypeReference && nested.Count < MostSteps)
         {
-            var outer = Resolve(from, (TypeReferenceHandle)reference.ResolutionScope);
-            return outer.Problem is not null ? outer
-                : outer.Definition.GetNestedTypes().FirstOrDefault(n => outer.Module.Md.StringComparer.Equals(outer.Module.Md.GetTypeDefinition(n).Name, name)) is { IsNil: false } nested ? outer with { Type = nested }
-                : Missing(outer.Module);
+            nested.Push(from.Md.GetString(reference.Name));
+            reference = from.Md.GetTypeReference((TypeReferenceHandle)reference.ResolutionScope);
         }
 
         if (reference.ResolutionScope.Kind != HandleKind.AssemblyReference)
@@ -260,21 +326,39 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
             return new(from, default, ", which is in no other assembly");
         }
 
-        var space = from.Md.GetString(reference.Namespace);
+        var (space, name) = (from.Md.GetString(reference.Namespace), from.Md.GetString(reference.Name));
         var at = Named(from, (AssemblyReferenceHandle)reference.ResolutionScope);
         for (var steps = 0; at.Problem is null && steps < MostSteps; steps++)
         {
             var found = at.Find(space, name);
             if (found.Kind != HandleKind.ExportedType)
             {
-                return found.IsNil ? Missing(at) : new(at, (TypeDefinitionHandle)found, null);
+                return Inner(at, found, nested);
+            }
+
+            var forwarded = (ExportedTypeHandle)found;
+            if (!at.Forwards(forwarded, nested))
+            {
+                return Missing(at);
             }
 
             // The library, or the facade of .NET, says that another assembly has the type now.
-            at = Named(at, (AssemblyReferenceHandle)at.Md.GetExportedType((ExportedTypeHandle)found).Implementation);
+            at = Named(at, (AssemblyReferenceHandle)at.Md.GetExportedType(forwarded).Implementation);
         }
 
         return new(at, default, at.Problem ?? ", which is forwarded without an end");
+    }
+
+    /// <summary>The type nested in one that the assembly declares, by the names from outside to inside.</summary>
+    private static Declared Inner(Module module, EntityHandle outer, IEnumerable<string> nested)
+    {
+        var type = outer.IsNil ? default : (TypeDefinitionHandle)outer;
+        foreach (var name in nested)
+        {
+            type = type.IsNil ? type : module.Md.GetTypeDefinition(type).GetNestedTypes().FirstOrDefault(n => module.Md.StringComparer.Equals(module.Md.GetTypeDefinition(n).Name, name));
+        }
+
+        return type.IsNil ? Missing(module) : new(module, type, null);
     }
 
     private static Declared Missing(Module module) => new(module, default, $", which {module.Where} does not have");
@@ -301,7 +385,7 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
             var visibility = at.Attributes & TypeAttributes.VisibilityMask;
             if (visibility is not (TypeAttributes.Public or TypeAttributes.NestedPublic)
                 && !(visibility is TypeAttributes.NotPublic or TypeAttributes.NestedAssembly or TypeAttributes.NestedFamORAssem && IsFriend(type.Module, from))
-                && !(visibility is TypeAttributes.NestedFamily or TypeAttributes.NestedFamORAssem && isUnder?.Invoke(type with { Type = at.GetDeclaringType() }) == true))
+                && !((visibility is TypeAttributes.NestedFamily or TypeAttributes.NestedFamORAssem || (visibility == TypeAttributes.NestedFamANDAssem && IsFriend(type.Module, from))) && isUnder?.Invoke(type with { Type = at.GetDeclaringType() }) == true))
             {
                 return false;
             }
@@ -384,11 +468,13 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
             foreach (var method in at.Definition.GetMethods().Select(reader.GetMethodDefinition).Where(m => reader.StringComparer.Equals(m.Name, name)))
             {
                 isNamed = true;
-                if (SignatureTexts.Of(method.DecodeSignature(texts, arguments)) == wanted)
+                var signature = method.DecodeSignature(texts, arguments);
+                if (SignatureTexts.Of(signature) == wanted)
                 {
                     return !IsOpen(at.Module, method.Attributes & MethodAttributes.MemberAccessMask) ? $", to which {at.Module.Where} gives no access"
                         : op == ProgramOp.Call && (method.Attributes & MethodAttributes.Abstract) != 0 ? $", which is abstract in {at.Module.Where}"
-                        : op is null && (method.Attributes & (MethodAttributes.Virtual | MethodAttributes.Final)) != MethodAttributes.Virtual ? $", which cannot be overridden in {at.Module.Where}" : null;
+                        : op is null && (method.Attributes & (MethodAttributes.Virtual | MethodAttributes.Final)) != MethodAttributes.Virtual ? $", which cannot be overridden in {at.Module.Where}"
+                        : op is null ? null : Uncompiled(at.Module, method, signature.Header);
                 }
             }
 
@@ -408,6 +494,15 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
 
         return at.Problem ?? (isNamed ? $" with parameters or a result that {first.Module.Where} does not have there" : $", which {first.Module.Where} does not have");
     }
+
+    /// <summary>
+    /// Why the runtime can throw when it compiles a call of a method that is there, whether the code comes to the call or not. It asks for the convention of a native method there, and throws for two of them at once or for a call by
+    /// <c>ThisCall</c> without an argument; as one of the DLL, none is a part of the model.
+    /// </summary>
+    private string? Uncompiled(Module module, MethodDefinition method, SignatureHeader signature)
+        => signature.CallingConvention != SignatureCallingConvention.Default ? ", but it takes any number of arguments (__arglist), which .NET supports only on Windows"
+            : (method.Attributes & MethodAttributes.PinvokeImpl) != 0 ? $", but it is a native method in {module.Where}"
+            : module != own && EarlyImport(module) is { } file ? $", but {file} has a native method with SuppressGCTransition, for which .NET looks before the call" : null;
 
     /// <summary>What another assembly lets the DLL use. For a member of the DLL itself the runtime asks at the call.</summary>
     private bool IsOpen(Module module, MethodAttributes access) => module == own || access is MethodAttributes.Public or MethodAttributes.Family or MethodAttributes.FamORAssem

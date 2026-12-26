@@ -5,19 +5,36 @@ namespace Selvage.Backend.Lean;
 /// or another constraint; the DLL is the same, and every call that needs its type throws.
 /// </summary>
 /// <remarks>
-/// The rules are those of the loader (sources of .NET 11.0.0: <c>methodtablebuilder.cpp</c>, <c>methodtable.cpp</c>, <c>typedesc.cpp</c>, <c>siginfo.cpp</c>, <c>class.cpp</c>). A generic type is looked at once, with its type parameters in
-/// the place of the arguments; whatever they stand for meets the constraints they have. The types of .NET itself count as loaded, the arguments they stand with do not.
+/// The rules are those of the loader (sources of .NET 11.0.0: <c>methodtablebuilder.cpp</c>, <c>methodtable.cpp</c>, <c>typedesc.cpp</c>, <c>siginfo.cpp</c>, <c>class.cpp</c>). The methods of a generic type are looked at once, with its
+/// type parameters in the place of the arguments; whatever they stand for meets the constraints they have. What it is built on, its interfaces and what its structs hold are looked at again with every arguments it stands with.
+/// The types of .NET itself count as loaded, the arguments they stand with do not.
 /// </remarks>
 internal sealed partial class ReferencedAssemblies
 {
     /// <summary>More base classes and interfaces than any type has. The tables can name a type as its own base, with ever larger type arguments.</summary>
     private const int MostParents = 1000;
 
+    /// <summary>The most dimensions an array can have.</summary>
+    private const int MostDimensions = 32;
+
     /// <summary>How deep the type arguments are compared when one type is looked for among the interfaces of another one.</summary>
     private const int MostDepth = 20;
 
-    /// <summary>How often a generic struct can stand in a field of itself, each time with other type arguments.</summary>
-    private const int MostOfAStruct = 8;
+    /// <summary>How often a generic type can need itself with ever larger type arguments.</summary>
+    private const int MostOfAType = 8;
+
+    /// <summary>
+    /// The most types that need each other in a row. The runtime loads the class in a type argument inside of the type with the argument, too. .NET 11.0.1 loaded 20 000 of them on a stack of 8 MB, and
+    /// 1000 on one of 1 MB, as a thread can have it, where it ended the process with 3000. Structs and interfaces need more of it, see <see cref="MostNestedInARow"/>; base classes too, but there are fewer than <see cref="MostSteps"/>.
+    /// </summary>
+    private const int MostInARow = 1000;
+
+    /// <summary>
+    /// How many structs and interfaces of the DLL and of libraries can be among them, structs also by way of static fields and type arguments. The runtime loads each of them inside the one before. On a stack of 1 MB, .NET 11.0.1 loaded
+    /// 300 structs, or 465 interfaces with the next one as their base interface, and ended the process with 480. A generic struct that names itself with its five type parameters in all their orders needs 120. For fields of an object,
+    /// where it lays one out inside the other, <see cref="MostSteps"/> counts.
+    /// </summary>
+    private const int MostNestedInARow = 200;
 
     private const MethodAttributes VirtualStatic = MethodAttributes.Virtual | MethodAttributes.Static;
 
@@ -37,6 +54,9 @@ internal sealed partial class ReferencedAssemblies
 
         /// <summary>Two shapes with the same key are the same type.</summary>
         public string Key { get; } = Parts.IsEmpty ? Form : $"{Form}<{string.Join(", ", Parts.Select(p => p.Key))}>";
+
+        /// <summary>How many types it is put together from.</summary>
+        public long Count { get; } = 1 + Parts.Sum(p => p.Count);
 
         public TypeDefinition Definition => Type!.Value.Definition;
 
@@ -88,11 +108,14 @@ internal sealed partial class ReferencedAssemblies
     /// <param name="Runs">The one that runs in the end.</param>
     private readonly record struct Entry(Slot Named, Slot Built, Slot Runs);
 
-    /// <summary>What is known to load, for types by their key and for those of the DLL and of libraries by their place.</summary>
-    private readonly HashSet<string> loaded = [];
+    /// <summary>What is known to load, by its key, with how many types at most need each other in a row from there on, itself included, and how many of them are structs or interfaces of the DLL or of a library.</summary>
+    private readonly Dictionary<string, (int Types, int Nested)> loaded = [];
 
-    /// <summary>The structs of which it is known that they do not hold themselves.</summary>
-    private readonly HashSet<string> ended = [];
+    /// <summary>The structs of which it is known that they do not need themselves, with how many of them hold each other.</summary>
+    private readonly Dictionary<string, int> ended = [];
+
+    /// <summary>What the definitions of the types of the DLL and of libraries need, by their place.</summary>
+    private readonly Dictionary<string, (List<Shape> Once, List<Shape> Always)> defined = [];
     private readonly Dictionary<string, (Shape? Base, List<Shape> Interfaces)> parents = [];
     private readonly Dictionary<string, List<Shape>> interfaces = [];
     private readonly Dictionary<string, ILookup<string, Slot>> virtuals = [];
@@ -118,45 +141,152 @@ internal sealed partial class ReferencedAssemblies
 
     private string? Unloaded(Func<IEnumerable<Shape>> needed)
     {
-        var seen = new HashSet<string>(loaded);
+        var needs = new Dictionary<string, (Shape Type, List<Shape> Next)>();
         try
         {
-            var open = new Stack<Shape>(needed());
+            var first = needed().ToList();
+            var open = new Stack<(Shape Type, ImmutableDictionary<string, Growth> Around)>(first.Select(t => (t, ImmutableDictionary<string, Growth>.Empty)));
             while (open.TryPop(out var at))
             {
-                if (seen.Add(at.Key))
+                if (!loaded.ContainsKey(at.Type.Key) && !needs.ContainsKey(at.Type.Key))
                 {
-                    Load(at, seen).ForEach(open.Push);
+                    var around = at.Around.SetItem(at.Type.Form, at.Around.GetValueOrDefault(at.Type.Form).With(at.Type));
+                    if (around[at.Type.Form].Times > MostOfAType)
+                    {
+                        throw new NotLoaded($"{at.Type}, which needs itself with ever larger type arguments");
+                    }
+
+                    needs[at.Type.Key] = (at.Type, Load(at.Type));
+                    needs[at.Type.Key].Next.ForEach(t => open.Push((t, around)));
                 }
             }
+
+            RequireShort(first, needs);
         }
         catch (NotLoaded e)
         {
             return e.Message;
         }
 
-        loaded.UnionWith(seen);
         return null;
     }
 
+    /// <summary>
+    /// Requires that not too many types need each other in a row, by the longest way from one to the next, whatever the runtime loads first. Those that need each other in a circle all count (the algorithm of Tarjan: they are found
+    /// together, after everything behind them).
+    /// </summary>
+    /// <param name="needs">All types that are not known to load yet, with those that each one needs. Afterwards they are.</param>
+    private void RequireShort(List<Shape> first, Dictionary<string, (Shape Type, List<Shape> Next)> needs)
+    {
+        var numbers = new Dictionary<string, int>();
+        var found = new Stack<string>();
+
+        // Gives back the lowest number of a type that this one leads back to, if it is not known to load.
+        int Visit(Shape type, int before)
+        {
+            if (loaded.ContainsKey(type.Key))
+            {
+                return int.MaxValue;
+            }
+
+            if (numbers.TryGetValue(type.Key, out var number))
+            {
+                return number;
+            }
+
+            if (before == MostInARow)
+            {
+                throw new NotLoaded($"{type}, which belongs to a chain of more than {MostInARow} types");
+            }
+
+            numbers[type.Key] = number = numbers.Count;
+            found.Push(type.Key);
+            var lowest = number;
+            foreach (var next in needs[type.Key].Next)
+            {
+                lowest = Math.Min(lowest, Visit(next, before + 1));
+            }
+
+            if (lowest == number)
+            {
+                List<string> circle = [];
+                do
+                {
+                    circle.Add(found.Pop());
+                }
+                while (circle[^1] != type.Key);
+                var behind = circle.SelectMany(k => needs[k].Next).Select(t => loaded.GetValueOrDefault(t.Key)).ToList();
+                var (types, nested) = (circle.Count + behind.Select(b => b.Types).DefaultIfEmpty().Max(), circle.Count(k => needs[k].Type is var member && (member.IsValue || member.IsInterface) && IsLookedAt(member)) + behind.Select(b => b.Nested).DefaultIfEmpty().Max());
+                if (nested > MostNestedInARow)
+                {
+                    throw new NotLoaded($"{type}, which belongs to a chain of more than {MostNestedInARow} structs or interfaces");
+                }
+
+                circle.ForEach(k => loaded[k] = types <= MostInARow ? (types, nested) : throw new NotLoaded($"{type}, which belongs to a chain of more than {MostInARow} types"));
+            }
+
+            return lowest;
+        }
+
+        first.ForEach(t => Visit(t, 0));
+    }
+
+    /// <summary>Whether what the type needs is looked at. The types of .NET count as loaded.</summary>
+    private static bool IsLookedAt(Shape type) => type.Type is { } declared && declared.Module.Where != OfNet;
+
+    /// <summary>
+    /// How often a type with the same name came on the way with more type arguments in it than ever before. If that never ends, the runtime loads them until its memory or its stack ends. Many different types can each stand in the same
+    /// generic one without that.
+    /// </summary>
+    private readonly record struct Growth(int Times, long Largest)
+    {
+        public Growth With(Shape type) => type.Count > Largest ? new(Times + 1, type.Count) : this;
+    }
+
     /// <summary>Looks at a type and gives back those that have to load with it.</summary>
-    private List<Shape> Load(Shape type, HashSet<string> seen)
+    private List<Shape> Load(Shape type)
     {
         List<Shape> needed = [.. type.Parts];
-        if (type.Type is { } declared)
+        if (type.Type is not null)
         {
             RequireSatisfied(type);
-            if (declared.Module.Where != OfNet && seen.Add(type.Form + " itself"))
+            if (IsLookedAt(type))
             {
-                needed.AddRange(Define(Open(declared)));
+                needed.AddRange(Needed(type));
+                RequirePlaces(type);
             }
+
+            RequireFit(type);
         }
-        else if (type.Form.StartsWith('[') && Plain(type.Parts[0]) is var entry && IsRefStruct(entry))
+        else if (type.Form.StartsWith('['))
         {
-            throw new NotLoaded($"{type}, an array of {entry}, which is a ref struct in {entry.Module.Where}");
+            // One dimension more than commas, between two brackets.
+            if (type.Form.Split(';')[0].Length > MostDimensions + 1)
+            {
+                throw new NotLoaded($"an array with more than {MostDimensions} dimensions");
+            }
+
+            if (Plain(type.Parts[0]) is var entry && IsRefStruct(entry))
+            {
+                throw new NotLoaded($"{type}, an array of {entry}, which is a ref struct in {entry.Module.Where}");
+            }
         }
 
         return needed;
+    }
+
+    /// <summary>What a type of the DLL or of a library needs: what its definition does, with its type arguments and with its own type parameters.</summary>
+    private IEnumerable<Shape> Needed(Shape type)
+    {
+        if (!defined.TryGetValue(type.Form, out var known))
+        {
+            defined[type.Form] = known = Define(Open(type.Type!.Value));
+        }
+
+        RequireApart(type);
+        RequireEnd(type, []);
+        // The definition is looked at before, as the last ones here: a message that names type parameters says more.
+        return known.Always.Select(n => Put(n, type)).Concat(known.Once).Concat(known.Always);
     }
 
     /// <summary>The types a token of an instruction names. No method of the DLL that is looked at has type parameters, and none stands in a generic type.</summary>
@@ -280,22 +410,31 @@ internal sealed partial class ReferencedAssemblies
         return known;
     }
 
-    /// <summary>What the definition of a type of the DLL or of a library asks for, and which types it needs.</summary>
-    private List<Shape> Define(Shape type)
+    /// <summary>What the definition of a type of the DLL or of a library asks for: the types it needs once, and those that it needs with every type arguments it stands with.</summary>
+    private (List<Shape> Once, List<Shape> Always) Define(Shape type)
     {
         var (definition, place) = (type.Definition, new Place(type.Parts, []));
-        List<Shape> needed = [];
-        if (!definition.GetDeclaringType().IsNil)
+        List<Shape> once = [], needed = [];
+        // It runs before the first method that has to do with a class of the library, as its base class or type argument, or calls one there. For what else the type is here is not asked.
+        if (type.Module != own && type.Module.HasInitializer)
         {
-            needed.Add(Open(type.Type!.Value with { Type = definition.GetDeclaringType() }));
+            throw new NotLoaded($"{type} in {type.Module.Where}, which has a module initializer; it can run before the method and throw");
         }
 
+        if (!definition.GetDeclaringType().IsNil)
+        {
+            once.Add(Open(type.Type!.Value with { Type = definition.GetDeclaringType() }));
+        }
+
+        RequireLayout(type);
         var (parent, declared) = Parents(type);
         if (parent is not null)
         {
             RequireParent(type, parent);
             needed.Add(parent);
         }
+
+        RequireFewMembers(type);
 
         needed.AddRange(declared);
         needed.AddRange(definition.GetGenericParameters().SelectMany(p => Asked(type.Module, p, place)).Select(Readable));
@@ -304,10 +443,11 @@ internal sealed partial class ReferencedAssemblies
         foreach (var method in definition.GetMethods().Select(type.Md.GetMethodDefinition).Where(m => m.GetGenericParameters().Count > 0))
         {
             var inMethod = place with { OfMethod = Variables(type.Module, method.GetGenericParameters()) };
-            needed.AddRange(method.GetGenericParameters().SelectMany(p => Asked(type.Module, p, inMethod)).Select(Readable));
+            once.AddRange(method.GetGenericParameters().SelectMany(p => Asked(type.Module, p, inMethod)).Select(Readable));
         }
 
-        foreach (var field in definition.GetFields().Select(type.Md.GetFieldDefinition).Where(f => HoldsAValue(type.Md.GetBlobReader(f.Signature))))
+        // The type of a constant is never loaded.
+        foreach (var field in definition.GetFields().Select(type.Md.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Literal) == 0 && HoldsAValue(type.Md.GetBlobReader(f.Signature))))
         {
             var held = Plain(field.DecodeSignature(new Shapes(this, type.Module), place));
             if (IsRefStruct(held) && (!IsRefStruct(type) || (field.Attributes & FieldAttributes.Static) != 0))
@@ -318,38 +458,77 @@ internal sealed partial class ReferencedAssemblies
             needed.Add(held);
         }
 
-        RequireEnd(type, []);
-        if (type.Module != own && needed.Find(n => !IsVisible(n, type)) is { } hidden)
+        if (type.Module != own && once.Concat(needed).FirstOrDefault(n => !IsVisible(n, type)) is { } hidden)
         {
             throw new NotLoaded($"{type}, which needs {hidden} without access to it");
         }
 
         RequireVariance(type);
         needed.AddRange(RequireMethods(type));
-        return needed;
+        return (once, needed);
     }
 
-    /// <summary>Requires that a struct does not hold one of its own type, also not in the field of another struct. With other type arguments, that can also go on without an end.</summary>
-    private void RequireEnd(Shape type, ImmutableList<Shape> around)
+    /// <summary>
+    /// Requires that the interfaces a type names stay different ones with its type arguments (<c>InterfacesAmbiguityCheck</c>): with <c>I&lt;T&gt; : J&lt;T&gt;</c>, a type that names <c>I&lt;T&gt;</c> and <c>J&lt;string&gt;</c> does
+    /// not load with <c>string</c>. C# asks that where the type is written, but an interface can get its base interface later. What only a base class names does not count.
+    /// </summary>
+    private void RequireApart(Shape type)
+    {
+        var seen = new HashSet<string>();
+        if (!type.Parts.IsEmpty && Parents(Open(type.Type!.Value)).Interfaces.SelectMany(Interfaces).DistinctBy(i => i.Key).FirstOrDefault(i => !seen.Add(Put(i, type).Key)) is { } same)
+        {
+            throw new NotLoaded($"{type}, which implements {same} twice with these type arguments");
+        }
+    }
+
+    /// <summary>
+    /// Requires that the runtime does not need the layout of a struct while it works that layout out: that the struct does not hold one of its own type, also not in the field of another struct, and that it is in no type argument of a
+    /// field whose layout has to be known (<c>ImmutableArray&lt;S?&gt;</c>). With other type arguments, that can also go on without an end.
+    /// </summary>
+    /// <param name="around">The structs whose layout needs this one, the outermost first.</param>
+    /// <returns>How many structs hold each other in it.</returns>
+    private int RequireEnd(Shape type, ImmutableList<Shape> around)
     {
         // The structs of .NET without type arguments hold only others of .NET.
-        if (!type.IsValue || (type.Module.Where == OfNet && type.Parts.IsEmpty) || ended.Contains(type.Key))
+        if (!type.IsValue || (type.Module.Where == OfNet && type.Parts.IsEmpty))
         {
-            return;
+            return 0;
         }
 
-        if (around.Exists(t => t.Key == type.Key) || around.Count(t => t.Form == type.Form) >= MostOfAStruct)
+        if (ended.TryGetValue(type.Key, out var known))
+        {
+            return known;
+        }
+
+        if (around.Exists(t => t.Key == type.Key) || around.Add(type).Where(t => t.Form == type.Form).Aggregate(default(Growth), (g, t) => g.With(t)).Times > MostOfAType)
         {
             throw new NotLoaded($"{type}, which holds itself in a field of {around[^1]} in {around[^1].Module.Where}");
         }
 
+        var (open, depth) = (Open(type.Type!.Value), 0);
         foreach (var field in type.Definition.GetFields().Select(type.Md.GetFieldDefinition).Where(f => (f.Attributes & FieldAttributes.Static) == 0))
         {
-            RequireEnd(Plain(field.DecodeSignature(new Shapes(this, type.Module), new(type.Parts, []))), around.Add(type));
+            var held = Held(open, field);
+            foreach (var needed in LaidOut(held, open).Prepend(held))
+            {
+                depth = Math.Max(depth, RequireEnd(Plain(Put(needed, type)), around.Add(type)));
+                if (Math.Max(depth, around.Count) >= MostSteps)
+                {
+                    // The runtime loads a struct in a field while it loads the type with the field. With some thousand in each other, its stack ends.
+                    throw new NotLoaded($"{type}, which belongs to a chain of more than {MostSteps} structs");
+                }
+            }
         }
 
-        ended.Add(type.Key);
+        return ended[type.Key] = depth + 1;
     }
+
+    /// <summary>
+    /// The structs among the type arguments of a struct in a field, which are laid out before it. The runtime leaves out the type that has the field, written with its own type parameters: it has a way of its own for that
+    /// (<c>RecursiveFieldGenericHandling</c>), as for every class.
+    /// </summary>
+    private static IEnumerable<Shape> LaidOut(Shape held, Shape self)
+        => held.IsValue ? held.Parts.Select(Plain).Where(p => p.IsValue && p.Key != self.Key).SelectMany(p => LaidOut(p, self).Prepend(p)) : [];
 
     private static void RequireParent(Shape type, Shape parent)
     {
@@ -370,8 +549,20 @@ internal sealed partial class ReferencedAssemblies
     private IEnumerable<Shape> Asked(Module module, GenericParameterHandle parameter, Place place)
         => module.Md.GetGenericParameter(parameter).GetConstraints().Select(c => Of(module, module.Md.GetGenericParameterConstraint(c).Type, place));
 
-    /// <summary>Whether the signature of a field says that it holds a struct (ECMA-335 II.23.2.4). The class of an object in a field is loaded when somebody makes one.</summary>
-    private static bool HoldsAValue(BlobReader signature)
+    /// <summary>Whether the signature of a field says that it holds a struct. The class of an object in a field is loaded when somebody makes one.</summary>
+    private static bool HoldsAValue(BlobReader signature) => Kind(signature) == (int)SignatureTypeKind.ValueType;
+
+    /// <summary>What a field of an object or a value holds. Of an object nothing but that it is one: its class can be one that is not there.</summary>
+    private Shape Held(Shape type, FieldDefinition field) => Kind(type.Md.GetBlobReader(field.Signature)) switch
+    {
+        (int)SignatureTypeKind.Class or (int)SignatureTypeCode.SZArray or (int)SignatureTypeCode.Array => Core("Object"),
+        (int)SignatureTypeCode.Pointer or (int)SignatureTypeCode.FunctionPointer => new("*", []),
+        (int)SignatureTypeCode.ByReference => new("&", []),
+        _ => Plain(field.DecodeSignature(new Shapes(this, type.Module), new(type.Parts, []))),
+    };
+
+    /// <summary>The kind of type in the signature of a field (ECMA-335 II.23.2.4), of a generic one whether it is a class.</summary>
+    private static int Kind(BlobReader signature)
     {
         signature.ReadByte();
         var code = signature.ReadCompressedInteger();
@@ -381,7 +572,7 @@ internal sealed partial class ReferencedAssemblies
             code = signature.ReadCompressedInteger();
         }
 
-        return (code == (int)SignatureTypeCode.GenericTypeInstance ? signature.ReadCompressedInteger() : code) == (int)SignatureTypeKind.ValueType;
+        return code == (int)SignatureTypeCode.GenericTypeInstance ? signature.ReadCompressedInteger() : code;
     }
 
     private bool IsVisible(Shape type, Shape from) => (type.Type is not { } declared || declared.Module == from.Module || IsVisible(declared, from.Module, outer => IsUnder(from, outer))) && type.Parts.All(p => IsVisible(p, from));
@@ -451,7 +642,17 @@ internal sealed partial class ReferencedAssemblies
 
     /// <summary>Whether it is no struct. The constraint <c>class</c> of another type parameter is not passed on.</summary>
     private bool IsReference(Shape type) => type.Variable is null ? !type.IsValue && !IsAddress(type)
-        : (Flags(type) & GenericParameterAttributes.ReferenceTypeConstraint) != 0 || Bounds(type).Exists(b => b.Variable is null && !b.IsInterface && !b.IsValue && !IsCore(b, "Object") && !IsCore(b, "ValueType") && !IsCore(b, "Enum"));
+        : (Flags(type) & GenericParameterAttributes.ReferenceTypeConstraint) != 0 || Bounds(type).Exists(IsClassAbove);
+
+    /// <summary>
+    /// The same where an entry or type argument is compared. A type parameter counts there only if it names a class itself (<c>TypeVarTypeDesc::ConstrainedAsObjRef</c>); with one that it has from another type parameter
+    /// (<c>where T : U where U : Class</c>), the runtime ends the process.
+    /// </summary>
+    private bool IsClass(Shape type) => IsReference(type)
+        && (type.Variable is not { } at || (Flags(type) & GenericParameterAttributes.ReferenceTypeConstraint) != 0 || Asked(at.Module, at.Handle, Around(at.Module, at.Handle)).Select(Plain).Any(IsClassAbove));
+
+    /// <summary>Whether a constraint says that the type argument is a class.</summary>
+    private static bool IsClassAbove(Shape asked) => asked.Variable is null && !asked.IsInterface && !asked.IsValue && !IsCore(asked, "Object") && !IsCore(asked, "ValueType") && !IsCore(asked, "Enum");
 
     [Verify]
     private static bool IsAddress(Shape type)
@@ -477,9 +678,26 @@ internal sealed partial class ReferencedAssemblies
     private bool Meets(Shape argument, Shape asked) => IsCore(asked, "Object")
         || (argument.Variable is null ? IsOne(argument, asked, MostDepth) && !LacksStatic(argument, asked) : IsCore(asked, "ValueType") && IsStruct(argument) || Bounds(argument).Exists(b => IsOne(b, asked, MostDepth)));
 
-    /// <summary>An interface or abstract class can leave a static method open. The runtime takes none of them as an argument then.</summary>
-    private bool LacksStatic(Shape argument, Shape asked) => argument.IsAbstract && asked.IsInterface
-        && Virtuals(asked).SelectMany(m => m).Any(m => (m.Attributes & VirtualStatic) == VirtualStatic && m.Has(MethodAttributes.Abstract) && !IsStated(m, argument.IsInterface ? [] : Classes(argument), Interfaces(argument)));
+    /// <summary>An interface or abstract class can leave a static method open, or have code for it that the runtime cannot decide between. It takes none of them as an argument then.</summary>
+    private bool LacksStatic(Shape argument, Shape asked)
+        => argument.IsAbstract && asked.IsInterface && Virtuals(asked).SelectMany(m => m).Where(IsOpenStatic).ToList() is [_, ..] methods && (StatedTwice(argument) is not null || !methods.TrueForAll(m => IsResolved(m, argument)));
+
+    private static bool IsOpenStatic(Slot method) => (method.Attributes & VirtualStatic) == VirtualStatic && method.Has(MethodAttributes.Abstract);
+
+    /// <summary>
+    /// Whether the runtime finds the one method that would run for a static method without code (<c>MethodTable::ResolveVirtualStaticMethod</c>): a row of the type argument itself or of a class above it, or else that in one of its
+    /// interfaces which has all others with such a row above it. If there are several without one like that, the runtime throws here, and not only at a call. A row that says there is no code counts like the others. A method that is
+    /// itself the body of such a row in the interface asked for has none in its place: C# has no words for one.
+    /// </summary>
+    private bool IsResolved(Slot method, Shape argument)
+    {
+        bool States(Shape type) => Rows(type).Exists(r => r.Declaration.Key == method.Key);
+        var stating = Interfaces(argument).Where(States).ToList();
+        return (argument.IsInterface ? [argument] : Classes(argument)).Exists(States) || stating.Exists(s => stating.TrueForAll(o => Interfaces(s).Exists(i => i.Key == o.Key)));
+    }
+
+    /// <summary>A static method without code that two rows of a type are for. The runtime looks for them only where it needs the method: in a class, and in a type argument (<c>TryResolveVirtualStaticMethodOnThisType</c>).</summary>
+    private Slot? StatedTwice(Shape type) => Rows(type).Select(r => r.Declaration).Where(IsOpenStatic).GroupBy(d => d.Key).FirstOrDefault(g => g.Skip(1).Any())?.First();
 
     /// <summary>Whether a value of the one type is one of the other (ECMA-335 I.8.7). No where that is not known.</summary>
     private bool IsOne(Shape from, Shape to, int depth)
@@ -503,7 +721,9 @@ internal sealed partial class ReferencedAssemblies
     }
 
     /// <summary>Whether an entry or type argument can stand for another one: the same type, or a class for one above it.</summary>
-    private bool AreOne(Shape from, Shape to, int depth) => from.Key == to.Key || (IsReference(from) && (from.Variable is null ? IsOne(from, to, depth - 1) : Bounds(from).Exists(b => IsOne(b, to, depth - 1))));
+    private bool AreOne(Shape from, Shape to, int depth) => from.Key == to.Key || (IsClass(from) && IsUnder(from, to, depth - 1));
+
+    private bool IsUnder(Shape from, Shape to, int depth) => from.Variable is null ? IsOne(from, to, depth) : Bounds(from).Exists(b => IsOne(b, to, depth));
 
     /// <summary>Whether the same generic interface with other arguments can take its place (<c>in</c> and <c>out</c>).</summary>
     private bool Varies(Shape from, Shape to, int depth)
@@ -647,9 +867,11 @@ internal sealed partial class ReferencedAssemblies
             {
                 // In the class the row names, one that is not virtual counts as well, and none can stand in its place.
                 var isNamed = at.Key == open.Key;
-                if (at.Definition.GetMethods().Select(m => new Slot(at, m)).Where(m => (isNamed || m.Has(MethodAttributes.Virtual)) && m.Name == name && Signature(m).IsSame(wanted)).Take(1).ToList() is [var found])
+                if (at.Definition.GetMethods().Select(m => new Slot(at, m)).Where(m => (isNamed || m.Has(MethodAttributes.Virtual)) && m.Name == name && Signature(m).IsSame(wanted)).ToList() is [var found, .. var others])
                 {
-                    return found with { Owner = Put(at, named) };
+                    // Two methods can have become one, because a type moved. The runtime takes the first one, but the last one if they are static (MemberLoader::FindMethod).
+                    return others.Count == 0 || !found.Has(MethodAttributes.Static) ? found with { Owner = Put(at, named) }
+                        : throw new NotLoaded($"{type}, which overrides {named}::{name}, of which there are two with these types in {declared.Module.Where}");
                 }
             }
         }
@@ -661,10 +883,14 @@ internal sealed partial class ReferencedAssemblies
     /// <param name="type">With its own type parameters: that is how the runtime sets up its methods, whatever type arguments it has later.</param>
     private List<Shape> RequireMethods(Shape type)
     {
+        RequireOrdinary(type);
         RequireRows(type);
         if (type.IsInterface)
         {
-            return [];
+            // One that it names can have become a class. For the other types that is asked with the methods of their interfaces. Two libraries can also each be compiled against a version of the other one whose interface had no base
+            // interface yet. The runtime then needs the interface while it loads it, whatever its type arguments are.
+            Interfaces(type);
+            return !Parents(type).Interfaces.SelectMany(Interfaces).Any(i => i.Form == type.Form) ? [] : throw new NotLoaded($"{type}, an interface that is above itself");
         }
 
         var (parent, declared) = Parents(type);
@@ -696,6 +922,39 @@ internal sealed partial class ReferencedAssemblies
         }
 
         return compared;
+    }
+
+    /// <summary>Requires that the runtime takes the flags of the methods (<c>EnumerateClassMethods</c> and <c>ValidateMethods</c>; ECMA-335 II.23.1.11). It sets up those of a delegate itself.</summary>
+    private void RequireOrdinary(Shape type)
+    {
+        if (Parents(type).Base is { } parent && IsCore(parent, "MulticastDelegate"))
+        {
+            return;
+        }
+
+        foreach (var method in type.Definition.GetMethods().Select(type.Md.GetMethodDefinition))
+        {
+            // A method that is a part of the runtime itself: those of other assemblies load as well, except in a generic type. COM on Windows is as strict with all methods of an imported type; on Linux .NET 11.0.1 took a generic interface of that kind.
+            var isInRuntime = (method.ImplAttributes & MethodImplAttributes.InternalCall) != 0;
+            var isGeneric = !type.Parts.IsEmpty || method.GetGenericParameters().Count > 0;
+            var allowed = ProgramExtractor.Harmless | (type.IsValue ? 0 : MethodImplAttributes.Synchronized) | (isInRuntime ? MethodImplAttributes.InternalCall : 0);
+            var other = method.ImplAttributes & ~allowed;
+            if (Contradicts(type, method) || (other != 0 && !(isInRuntime && other == MethodImplAttributes.Runtime)) || (isInRuntime && method.RelativeVirtualAddress != 0)
+                || (isGeneric && (isInRuntime || (method.Attributes & MethodAttributes.PinvokeImpl) != 0 || (type.Definition.Attributes & TypeAttributes.Import) != 0)))
+            {
+                throw new NotLoaded($"{type}, whose {type.Md.GetString(method.Name)} has flags in {type.Module.Where} that .NET does not take there");
+            }
+        }
+    }
+
+    /// <summary>Whether the flags of a method do not go with each other, with its body or with its type. No compiler writes such a method.</summary>
+    private static bool Contradicts(Shape type, MethodDefinition method)
+    {
+        bool Has(MethodAttributes flag) => (method.Attributes & flag) != 0;
+        var hasBody = method.RelativeVirtualAddress != 0;
+        return (Has(MethodAttributes.Abstract) && (!type.IsAbstract || hasBody || !Has(VirtualStatic)))
+            || (Has(MethodAttributes.Virtual) && (Has(MethodAttributes.PinvokeImpl) || (Has(MethodAttributes.Static) && !type.IsInterface) || type.Md.StringComparer.Equals(method.Name, ".ctor")))
+            || (hasBody && (type.Definition.Attributes & TypeAttributes.Import) != 0);
     }
 
     private static NotLoaded Without(Shape type, Slot method) => new($"{type}, which has no code for {method} in {method.Owner.Module.Where}");
@@ -790,7 +1049,7 @@ internal sealed partial class ReferencedAssemblies
     private List<Shape> RequireResult(Slot method, Slot above)
     {
         var (result, wanted) = (Signature(method).Returns, Signature(above).Returns);
-        if (!AreOne(result, wanted, MostDepth))
+        if (result.Key != wanted.Key && !(IsReference(result) && IsUnder(result, wanted, MostDepth)))
         {
             throw new NotLoaded($"{method.Owner}, whose {method.Name} overrides {above} in {above.Owner.Module.Where} with another result");
         }
@@ -863,6 +1122,20 @@ internal sealed partial class ReferencedAssemblies
     /// <summary>Requires that the methods of interfaces in whose place the rows of a type put others are ones of its interfaces, and that they can be overridden. Those of classes are looked at with the places.</summary>
     private void RequireRows(Shape type)
     {
+        // Two methods of the declared type can have become one, because a type moved to the assembly that already had one of its name. The runtime compares them with the type parameters of that type (AddMethodImplDispatchMapping).
+        if (!type.IsInterface && Rows(type).Where(r => !r.Declaration.Has(MethodAttributes.Static))
+            .Select(r => (Row: r, Signed: Signature(r.Declaration with { Owner = Open(r.Declaration.Owner.Type!.Value) }))).GroupBy(r => (r.Row.Declaration.Owner.Key, r.Row.Declaration.Name, r.Signed.Parameters, Result: r.Signed.Returns.Key), r => r.Row)
+            .FirstOrDefault(g => g.DistinctBy(r => r.Body.Key).Skip(1).Any())?.First() is { } twice)
+        {
+            throw new NotLoaded($"{type}, which overrides {twice.Declaration} in {twice.Declaration.Owner.Module.Where} with more than one method");
+        }
+
+        // For a static method it looks for the rows one by one, and takes no second one if the method has no code of its own. An abstract class loads; not so one below it.
+        if (!type.IsInterface && StatedTwice(type) is { } again)
+        {
+            throw new NotLoaded($"{type}, which overrides {again} in {again.Owner.Module.Where} more than once");
+        }
+
         foreach (var (body, declaration) in Rows(type).Where(r => r.Declaration.Owner.IsInterface))
         {
             RequireDeclared(body, declaration, Interfaces(type));
@@ -888,7 +1161,7 @@ internal sealed partial class ReferencedAssemblies
 
     /// <summary>
     /// Requires code for a method of an interface: its own, a row of the type, of a class above it or of another interface, or a public virtual method with the name and signature (<c>PlaceInterfaceMethods</c> and
-    /// <c>VerifyVirtualMethodsImplemented</c>). Which of several default implementations runs, the runtime asks at the call.
+    /// <c>VerifyVirtualMethodsImplemented</c>). Which of several default implementations runs in an object, or for a class that is not abstract, the runtime asks at the call; for static methods of a type argument see <see cref="IsResolved"/>.
     /// </summary>
     private void RequireImplemented(Shape type, Slot method)
     {
