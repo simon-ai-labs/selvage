@@ -61,8 +61,8 @@ Until now nothing changed an array, so it did not matter when .NET reads it. Now
 - As a parameter, a result or a field that a clause names an array has entries of `bool`, `byte`, `ushort`, `int`, `uint`, `long`, `ulong`, an enum over them, `string` or a sealed class of the assembly. `sbyte`, `short`, `char` and open classes stay outside there (`SEL1009`).
 - A comparison of a length with 0 by `==`, `!=` or `>` in the code of a method stays `SEL1101`: the compiler compares the length without converting it to `int`, and the model lets only a conversion read it (ADR-10). `xs.Length < 1` and `xs.Length >= 1` are within, and the
   message says so. In a clause all of them work.
-- **An exception of an array instruction is never proven.** The model says when an index lies outside or an array is null, but the automation goes on only where it can show that this does not happen. `Spec.Throws<IndexOutOfRangeException>(...)` and
-  `Spec.Throws<NullReferenceException>(...)` about such an instruction stay open (`SEL3001`), also if they are true. A rule that such an exception breaks is refuted.
+- **An exception of an instruction that reads or writes an entry is never proven.** The model says when an index lies outside or an array is null, but the automation goes on only where it can show that this does not happen. `Spec.Throws<IndexOutOfRangeException>(...)` and
+  `Spec.Throws<NullReferenceException>(...)` about such an instruction stay open (`SEL3001`), also if they are true. That `x.Length` of a null array throws is proven. A rule that such an exception breaks is refuted.
 - `Enumerable.SequenceEqual` with a comparer is proven only for two parameters that a rule compares with `Spec.SameValues` (ADR-14). With a new array, or with an array of strings, it stays open (`SEL3001`).
 - A store into an array of the caller stays open (`SEL3001`).
 - A clause takes no variable as an index. `Spec.Old` stands around the whole access: `Spec.Old(a.Items[0])`, not `Spec.Old(a.Items)[0]`. `Spec.SameValues` compares two parameters with the entries of ADR-10, as before.

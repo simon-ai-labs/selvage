@@ -23,6 +23,9 @@ exception, and `using` calls a method in its `finally` ([issue 99](https://githu
 ## Limits
 
 - A `fault` block stays outside (`SEL1101`), and so does everything that asks the caught exception for something, such as `e.Message`. Exception filters (`when`) are described in [ADR-37](ADR-37-exception-filters.md).
+- A `try`, `using` or `lock` directly inside a `finally` stays open (`SEL3001`). In a method that the `finally` calls they are proven, and so they are inside a `try`.
+- A loop with clauses is proven in a `try`, but stays open in a `catch` or a `finally`. In a method with `using` or `lock` it stays open wherever it stands, because C# keeps their object in a local variable and
+  [ADR-12](ADR-12-exceptions-and-loops.md) covers loops only where all local variables are numbers or `bool`.
 - `using` with a variable of an interface type, `await using`, and `foreach` over a list stay outside.
 - After an exception that leaves the method a rule still says nothing about the state.
 - That the runtime itself fails, for example for want of memory or stack, is not described, also not for a `catch` that would catch it (A25).
