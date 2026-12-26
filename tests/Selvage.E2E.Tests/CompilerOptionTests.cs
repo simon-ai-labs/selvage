@@ -113,7 +113,7 @@ public sealed class CompilerOptionTests
     }
 
     /// <summary>A key pair, and the public half as the attribute InternalsVisibleTo names it.</summary>
-    private static (string File, string Public) Key()
+    internal static (string File, string Public) Key()
     {
         using var rsa = new System.Security.Cryptography.RSACryptoServiceProvider(1024);
         var file = Path.Combine(E2E.NewDirectory("key"), "key.snk");

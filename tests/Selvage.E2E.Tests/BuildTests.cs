@@ -1380,6 +1380,46 @@ public sealed class BuildTests
         Assert.IsFalse(File.Exists(Path.Combine(refused, "Delivery.dll")), "The refuted DLL is not delivered.");
     }
 
+    /// <summary>The build refutes its DLL. A run by hand that reads another version of the library must not release it afterwards (issue 329).</summary>
+    [TestMethod]
+    public async Task RefutedDllIsNotDeliveredAfterARunByHandWithAnotherLibrary()
+    {
+        var libraries = E2E.NewDirectory("libraries");
+        CompilerOptionTests.Library(Path.Combine(libraries, "a"), "K", "public static class K { public const long E = 0; }");
+        CompilerOptionTests.Library(Path.Combine(libraries, "b"), "K", "public static class K { public const long E = 1; }");
+        var fixture = CreateWithPackage("""
+            using Selvage;
+
+            public static class Delivery
+            {
+                [Verify]
+                public static long Value(int amount)
+                {
+                    Spec.Ensures((long r) => r == K.E);
+                    return 0L;
+                }
+            }
+            """);
+        AddProperties(fixture, "<Flavor Condition=\"'$(Flavor)' == ''\">a</Flavor>", CompilerOptionTests.Reference(Path.Combine(libraries, "$(Flavor)", "K.dll")));
+        StringAssert.Contains((await BuildAsync(fixture, "-c", "Release", "-p:Flavor=b")).StandardOutput, "error SEL2001");
+        await DeliveryRefusedAsync(fixture, "-p:Flavor=b");
+
+        var byHand = await fixture.RunAsync("verify", OutDir(fixture), "--assembly", "Delivery=" + fixture.AssemblyPath);
+
+        Assert.AreEqual(ExitCodes.TechnicalError, byHand.ExitCode, byHand.ToString());
+        StringAssert.Contains(byHand.All, $"{Codes.SourceMismatch}: The DLL '{fixture.AssemblyPath}' does not come from the project as it was read: "
+            + "it was compiled with another version of the reference 'K.dll' than the one the rules were read with.");
+        Assert.IsFalse(File.Exists(Receipt(fixture)), "The receipt permits a delivery.");
+        await DeliveryRefusedAsync(fixture, "-p:Flavor=b");
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        byHand = await fixture.RunAsync("verify", OutDir(fixture), "--assembly", "Delivery=" + fixture.AssemblyPath);
+        Assert.AreEqual(0, byHand.ExitCode, "Neighbouring case, the library of the build. " + byHand);
+        var publish = await DotnetAsync("publish", fixture, "-c", "Release", "--no-build", "-o", E2E.NewDirectory("published"));
+        Assert.AreEqual(0, publish.ExitCode, publish.StandardOutput);
+    }
+
     [TestMethod]
     public async Task BuildKeepsAProofOnlyIfItIsAskedTo()
     {

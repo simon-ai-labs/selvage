@@ -125,6 +125,8 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Projekt baut kein `net11.0` | `SEL4021` |
 | Release-Build ohne portable PDB, oder ein Werkzeug wie Fody schreibt die DLL nach dem Compiler neu, sodass nichts zeigt, aus welchen Quellen die DLL kompiliert wurde | `SEL4027` |
 | Projekt nimmt seinen Compiler aus dem Paket `Microsoft.Net.Compilers.Toolset` statt aus dem .NET SDK | `SEL4027`; das Paket entfernen |
+| DLL wurde mit einer anderen Fassung einer Bibliothek kompiliert, als die Regeln sie lesen, zum Beispiel weil ein Lauf von Hand eine Eigenschaft des Builds nicht wiederholt | `SEL4027` mit dem Namen der Bibliothek |
+| Lauf von Hand mit einem anderen Signaturschluessel als der Build, wenn eine Bibliothek ihre internen Member nur einem der beiden zeigt | `SEL4027`; zum Beispiel `SignAssembly=true` wiederholen |
 | Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
 | Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SEL4023` |
 | Veroeffentlichen oder Packen eines Release-Stands, auch mit `--no-build`, dessen Bytes die letzte Pruefung nicht bewiesen hat | `SEL4024` |

@@ -1466,7 +1466,8 @@ public static class VerifyPipeline
         foreach (var name in inputs.Sources.Values.Select(s => s.Assembly).Distinct(StringComparer.Ordinal).Where(n => digests.TryGetValue(n, out var digest) && inputs.Compared.GetValueOrDefault(n) != digest))
         {
             problems.Add($"{Codes.SubjectMismatch}: The DLL '{delivered[name].Path}' is not the one that was compared with the sources of its project; it was written again after that, or was not there yet. "
-                + "The build of another project of the run does so if it compiles this project with other options. Verify each project in a run of its own, or build first and hand the DLLs over with --assembly.");
+                + "The build of another project of the run does so if it compiles this project with other options, for example because of a condition on TargetFramework, which not every build names. "
+                + "Give the project the same options in every build. If another process writes the file, let it end first.");
         }
 
         // Without a digest nothing would be compared, so an unreadable directory gets one that no evidence has.

@@ -161,6 +161,31 @@ evidence, for example before delivery with `--delivered`.
     the package 5.12.0 and the SDK 11.0.101 both say 5.12.0 and were built from different commits.
   - *The way out.* Remove the package.
   - *Rejected.* The version from `RoslynTargetsPath`: with the package the property still names the compiler of the SDK, so it does not say which one ran, and a project can set it to any other.
+- **The references of the compiler have to be those the rules are read with** (SEL4027, [issue 329](https://github.com/simon-ai-labs/selvage/issues/329)). A project can take a library from a place that depends on a property.
+  A run by hand without this property read a constant in the clause from another version of the library than the compiler had, proved a DLL the build had refuted, and its receipt let `dotnet publish --no-build` deliver it.
+  The same happened without such a property: if a DLL is handed over and its project refers to another project of the run, the build of that one can write the library again with other options, and every later run finds it like that.
+  The compiler writes every referenced assembly into the PDB
+  ([Compilation Metadata References](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/runtime/docs/design/specs/PortablePdb-Metadata.md#compilation-metadata-references-c-and-vb-compilers),
+  [`MetadataWriter`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/Core/Portable/PEWriter/MetadataWriter.PortablePdb.cs#L950-L1014)): file name, aliases,
+  a bit for `EmbedInteropTypes`, time stamp and size of the image, and the module version id. It has no path, so packages may lie anywhere. Time stamp and size are not compared; the id says more. A module that was added is missing there and
+  stands in the table of files of the DLL, with a hash. The compiler records what is left after it joined references to one assembly, so the other side of the comparison is written by the compiler as well: Selvage emits a DLL without sources
+  that has the references and options of the project, and reads its record in the same way.
+  `verify` and `accept` refuse a PDB without this record. `check` leaves the comparison out then.
+  - *What it costs.* A project reference that is compiled again can get another id, and then a correct DLL is refused. For a deterministic library with the default settings the id was the same in the same and in another directory. The same holds with
+    `Deterministic=false`, because the SDK hands over the reference assembly, which the compiler always writes deterministically. The id is another one if the library is compiled from another commit, because the SDK writes the commit into its attributes; with
+    an `AssemblyVersion` with a `*`; and with `ProduceReferenceAssembly=false`, the default for `netstandard2.0`, in another directory or, without `Deterministic`, at every compilation. Each of these was run. The build of the project itself is not affected, because it reads the files it has just compiled with.
+  - *The way out.* Repeat the properties of the build, check the DLL at its commit, or build it again.
+  - *Rejected.* To compare only the constants a clause names: a reference also decides which member a name means and how it is converted. To leave out project references: the constant can stand in such a library too.
+    To read the projects whose DLL is handed over before any other is built, or to refuse only a library that this run wrote: the next run finds the library as this one left it.
+- **No library may make a difference between the DLL and the project as it is read** (SEL4027, [issue 329](https://github.com/simon-ai-labs/selvage/issues/329)). A library can show its internal members to assemblies with one name and one key.
+  A build without `SignAssembly` refuted its DLL, because the constant in the clause was the public one of a library. A run by hand with `SignAssembly=true` read an internal constant of another library, which was nearer, proved this DLL and wrote its receipt.
+  The compiler does not write the key into the PDB, but the DLL has it. So each library is asked whether it shows its internal members to the DLL and to the project as it was read, with
+  [`GivesAccessTo`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/CSharp/Portable/Symbols/PublicModel/AssemblySymbol.cs#L63-L102), the rule of the compiler, which takes the name and the key.
+  This needs no PDB, so `check` asks it of every DLL.
+  - *What it costs.* A DLL is refused also if no clause names such a member. A project that only its release build signs is accepted, unless a library is open to this key alone.
+  - *The way out.* Repeat the properties the build signed with.
+  - *What is left.* If a tool signs the DLL after the compiler, its key is not the one the compiler had, and a run by hand with this key is accepted (assumption A12).
+  - *Rejected.* To compare the key itself: a project that only the CI signs could then not be checked elsewhere, although nothing depends on its key.
 - To read a signed project, its key file must be there, also where nothing is built (`check`). A missing one is an error
   (SEL4019) and not read as "no key", because then a clause could name another member than the compiler saw.
 - Observations on the DLL can refute, never prove. At least one admissible input must be

@@ -246,6 +246,8 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Project builds no `net11.0` | `SEL4021` |
 | Release build that writes no portable PDB, or in which a tool such as Fody rewrites the DLL after the compiler, so nothing shows from which sources the DLL was compiled | `SEL4027` |
 | Project that takes its compiler from the package `Microsoft.Net.Compilers.Toolset` instead of from the .NET SDK | `SEL4027`; remove the package |
+| DLL that was compiled with another version of a library than the one the rules are read with, for example because a run by hand does not repeat a property of the build | `SEL4027`, with the name of the library |
+| Run by hand with another signing key than the build, if a library shows its internal members to one of the two only | `SEL4027`; repeat for example `SignAssembly=true` |
 | Unusable argument or property, for example a timeout that is no number | `SEL4022` |
 | Verifier ended without an error but proved nothing in this run | `SEL4023` |
 | Publishing or packing a Release output, also with `--no-build`, whose bytes the last verification did not prove | `SEL4024` |
