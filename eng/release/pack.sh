@@ -31,7 +31,7 @@ done
 required() { # <directory of the CLI> <directory of the library>
   for file in selvage.dll selvage.runtimeconfig.json selvage.deps.json Selvage.Capture.targets toolchain.lock.json \
     Selvage.Frontend.dll Selvage.Evidence.dll Selvage.Backend.Lean.dll Selvage.Reporting.dll \
-    Microsoft.CodeAnalysis.dll Microsoft.CodeAnalysis.CSharp.dll; do echo "$1/$file"; done
+    {,runtimes/{win,linux}-x64/lib/net10.0/}Microsoft.CodeAnalysis{,.CSharp}.dll; do echo "$1/$file"; done
   printf '%s\n' "$2/Selvage.lean" "$2/lean-toolchain" "$2/lake-manifest.json"
   # The conformance cases are a self-test of this repository and stay out of the package.
   (cd proofs && find Selvage -name '*.lean' ! -path 'Selvage/*/Conformance*' | sed "s:^:$2/:")

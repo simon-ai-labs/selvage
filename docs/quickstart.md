@@ -20,7 +20,7 @@ The package holds the attributes, the analyzer, the command-line tool, the build
 
 **Without network access:** fetch the archive named in the lock on another machine and build with `-p:SelvageLeanArchive=<file>`. The same digest is required.
 
-The packages are on [nuget.org](https://www.nuget.org/packages/Selvage.Build); the author has not signed them. To use a state of this repository instead, `bash eng/release/pack.sh` builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
+The packages are on [nuget.org](https://www.nuget.org/packages/Selvage.Build); the author has not signed them. To use a state of this repository instead, `bash eng/release/pack.sh` (on Windows or Linux, x64) builds the packages into `artifacts/release`, and the project needs a `nuget.config` that names this directory as a source.
 
 **Container (Linux x64):**
 
