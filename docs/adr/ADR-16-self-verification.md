@@ -94,8 +94,9 @@ callers and is not checked at run time. The rules were written together with the
 
 ## Consequences
 
-- A Release build needs Lean, which the package fetches on the first build, and nuget.org. A Debug build proves nothing and needs neither. The
-  unit tests in CI therefore run in Debug; the job `acceptance` builds Release and so proves the rules.
+- A Release build needs Lean, which the package fetches on the first build, and nuget.org. A Debug build proves nothing and needs neither, because the version used here is 1.1.0, which
+  verifies only builds that optimise. From the next version on every build proves its rules ([ADR-41](ADR-41-every-build.md)). Whoever raises the reference to it has to leave the package out of the Debug builds of this repository, with a condition on the `PackageReference` in `SelfVerification.props`: its unit tests run without the prover (AGENTS.md, section 7). The
+  unit tests in CI run in Debug; the job `acceptance` builds Release and so proves the rules.
 - The first Release build on a machine also builds the proof library, once for all five projects ([ADR-17](ADR-17-shared-library.md)). Later builds keep
   proofs of methods that did not change ([ADR-19](ADR-19-reuse-per-method.md)).
 - After a release the version of this checkout is raised to the next one with the suffix `-dev`, so that no package made here carries a published number,

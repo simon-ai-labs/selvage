@@ -59,11 +59,11 @@ release is silent; a false alarm is loud.
 | `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance` | every PR, job `acceptance` | 1 min | recorded cases, bound to the library | PR blocked |
 | The rules of Selvage itself ([ADR-16](../adr/ADR-16-self-verification.md)) | every Release build of the command-line tool, so every PR in the jobs `acceptance` and `e2e` | not set | the published `Selvage.Build`, pinned by digest | PR blocked |
 | Semgrep, Trivy | every PR, `main`, daily | 1 min | rules and vulnerability data are always current | PR blocked; an unchanged commit can turn red |
-| `eng/release/try.ps1` | tag | 60 min limit | fresh Windows machine, only the release files | no draft release |
+| `eng/release/try.ps1` | every PR (job `windows`) and tag | 60 min limit | fresh Windows machine, only the packages of the commit | PR blocked; no draft release |
 
 The budgets are targets for the wall time in CI. No test asserts a duration (AGENTS 7).
 
-**Jobs.** `acceptance` and the three parts of `e2e` start after `tests` and run at the same time. `proofs` runs last, also when a job before it failed,
+**Jobs.** `acceptance`, the three parts of `e2e` and `packages` start after `tests` and run at the same time; `windows` uses the packages of `packages`. `proofs` runs last, also when a job before it failed,
 passes only if all of them succeeded, and checks the coverage over their reports together. `eng/coverage/run.sh` names the classes of the first two
 parts; the third runs every other class, so a new test class cannot be left out.
 

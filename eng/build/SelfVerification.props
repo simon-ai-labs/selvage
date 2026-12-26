@@ -3,7 +3,9 @@
     Selvage proves its own decisions with the published Selvage.Build (docs/adr/ADR-16-self-verification.md). The verifier is a
     release from nuget.org and never the code of this checkout, so a defect introduced here cannot approve itself.
     packages.lock.json holds the digest of that package: a package of the same version built from this checkout is refused by the restore.
-    A Release build proves the rules; a Debug build proves nothing and needs neither Lean nor a network.
+    With the version used here, 1.1.0, a Release build proves the rules; a Debug build proves nothing and needs neither Lean nor a network. Later versions
+    verify every build (docs/adr/ADR-41-every-build.md). Whoever raises the reference to one adds a condition on the configuration to the PackageReference below,
+    because the unit tests of this repository run in Debug and without the prover.
   -->
   <PropertyGroup>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>

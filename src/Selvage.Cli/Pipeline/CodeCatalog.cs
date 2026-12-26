@@ -143,7 +143,7 @@ public static class CodeCatalog
 
         if (entries.Count == 0)
         {
-            errors.Add($"{Codes.CatalogInvalid}: No method in the given projects carries a [Verify] attribute.");
+            errors.Add($"{Codes.CatalogInvalid}: No method in the given projects carries a [Verify] attribute, so there is nothing to prove. Write a rule at a method, or take Selvage out of a project that has none.");
             return new CodeCatalogResult(null, contracts, assemblies, sources, errors);
         }
 

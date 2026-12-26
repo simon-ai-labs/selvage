@@ -1,7 +1,7 @@
 # Selvage
 
 **Vibe coding in C# with a safety net.** Your AI assistant writes the code. You decide the rules that must never break, and
-`dotnet build -c Release` proves them for every input they admit, or stops with an error at the source line.
+every `dotnet build` proves them for every input they admit, or stops with an error at the source line.
 
 - **Tests try examples, a proof covers all admitted inputs.** A refuted rule comes with a concrete input, which the assistant can use to fix the code.
 - **The assistant learns it from the package.** The first build puts a skill into your repository that explains when and how to write rules.
@@ -20,8 +20,8 @@ dotnet add package Selvage.Build
   (`dotnet new install selvage`, then `dotnet new selvage -n MyProject`). A project cannot reference it; that is `Selvage.Build`.
 - `Selvage.Templates`: the same template on its own. Install only one of the two.
 
-The .NET SDK 11.0.1xx must be installed and selected. With a later feature band, such as 11.0.2xx, a Release build stops with `SEL4009`;
-a `global.json` selects the right SDK: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. The first Release build on a machine fetches the pinned version of Lean
+The .NET SDK 11.0.1xx must be installed and selected. With a later feature band, such as 11.0.2xx, the build stops with `SEL4009`;
+a `global.json` selects the right SDK: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`. The first build on a machine fetches the pinned version of Lean
 (about 860 MB, 3.3 GB unpacked) and checks its SHA-256.
 
 The first build also puts a skill for AI assistants into the repository (`.claude/skills/selvage/SKILL.md` and
@@ -37,7 +37,15 @@ public static long Outstanding(long total, long paid)
 }
 ```
 
-`dotnet build -c Release` proves the rule for all admissible inputs or fails at the source line.
+`dotnet build` proves the rule for all admissible inputs or fails at the source line, in Debug as in Release, and so does `dotnet test`, which builds first:
+
+```text
+Amounts.cs(13,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1): the DLL returns -1. Violated: (long result) => result >= 0L in Amounts.cs(11,22).
+```
+
+A project with the package needs at least one `[Verify]` (`SEL4019`), so leave the package out of projects without rules, such as test projects.
+
+A Debug build proves its optimised form, compiled from the same sources as a Release build would, and says so. Only a DLL that was itself proven can be published or packed: `dotnet publish -c Debug` is refused.
 
 Selvage has had no review by an outside party. What a proof claims and what it does not is in the
 [documentation](https://github.com/simon-ai-labs/selvage).

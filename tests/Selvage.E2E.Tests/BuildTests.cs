@@ -158,7 +158,7 @@ public sealed class BuildTests
 
         var publish = await DotnetAsync("publish", fixture, "-tl:on", "-c", configuration);
         Assert.AreNotEqual(0, publish.ExitCode, publish.StandardOutput);
-        Assert.DoesNotContain("rules proven", publish.StandardOutput);
+        Assert.DoesNotContain("rules proven)", publish.StandardOutput);
         StringAssert.Contains(publish.StandardOutput, "SEL4024");
     }
 
@@ -179,7 +179,7 @@ public sealed class BuildTests
 
             Assert.DoesNotContain("rules proven", run.StandardOutput);
             Assert.AreNotEqual(0, run.ExitCode, run.StandardOutput);
-            StringAssert.Contains(run.StandardOutput, command == "build" || !arguments.Contains("Debug") ? expected : "SEL4024");
+            StringAssert.Contains(run.StandardOutput, expected);
         }
     }
 
@@ -1956,7 +1956,12 @@ public sealed class BuildTests
         File.WriteAllText(fixture.SourcePath, refuted);
 
         // Debug delivers nothing and takes nothing away. A newer file of it lies in the place in which the Release is delivered below.
-        await RefusedAsync(fixture, "Debug", NotOptimised("Debug"));
+        foreach (var (command, target) in Deliveries(fixture))
+        {
+            StringAssert.Contains((await DotnetAsync(command, fixture, ["-c", "Debug", .. target])).StandardOutput, "error SEL2001");
+        }
+
+        await RefusedAsync(fixture, "Debug", NotOptimised("Debug"), "--no-build");
         File.Copy(DllOf(fixture, "Debug"), Path.Combine(published, "Delivery.dll"), overwrite: true);
         File.SetLastWriteTimeUtc(Path.Combine(published, "Delivery.dll"), DateTime.UtcNow);
 

@@ -1,13 +1,16 @@
 ---
 name: selvage
-description: How to write C# in a project that uses Selvage, where rules at methods ([Verify], Spec.Requires, Spec.Ensures) are proven by dotnet build -c Release. Use when writing or changing C# in a project that references Selvage.Build or Selvage.Sdk, above all decisions about amounts, limits, permissions, state transitions or object state, when a method carries [Verify] or a Spec call, and when a build reports a diagnostic with a SEL code.
+description: How to write C# in a project that uses Selvage, where rules at methods ([Verify], Spec.Requires, Spec.Ensures) are proven by every dotnet build, and a rule that does not hold stops it like a compiler error. Use when writing or changing C# in a project that references Selvage.Build or Selvage.Sdk, above all decisions about amounts, limits, permissions, state transitions or object state, when a method carries [Verify] or a Spec call, and when a build reports a diagnostic with a SEL code.
 ---
 
 # Writing code with Selvage
 
 Selvage proves in the build that a compiled C# method fulfils the rule written at its start, for every input the
 rule admits. You write the rule and the code. Selvage writes the proof. Never write Lean, and never edit anything
-under `proofs/` or `obj/selvage/`.
+under `proofs/` or `obj/`.
+
+**The way you work:** write the rule and the code, run `dotnet build`, read the message, correct the code, build again. A plain `dotnet build`
+or `dotnet test` is enough. If it succeeds, every rule is proven. If a rule does not hold, it fails and names the file, the line, the rule and the inputs that break it.
 
 ## The rule that comes first
 
@@ -171,13 +174,25 @@ Write good rules:
 ## Check it
 
 ```bash
-dotnet build -c Release
+dotnet build
 ```
 
-Only a build that optimises proves, as Release does; Debug and `dotnet test` in Debug prove nothing, and their output cannot be published or packed (`SEL4024`). The proof is done when the output says
-`all rules of <project> are proven`; a terminal shows `(Selvage: all rules proven)` behind the DLL instead, and every line with `-tl:off`. Say "proven" only then, and only about methods with `[Verify]`. Details are in
-`obj/selvage/net11-release/report.md`, after a build with a runtime identifier in
-`obj/selvage/<identifier>/net11-release/report.md`. If the build notes that no approved rules are recorded, pass that on to the user.
+Every build proves, in every configuration, and `dotnet test` builds first. A rule that is refuted, open or not covered is an error at its line:
+
+```text
+Amounts.cs(13,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1): the DLL returns -1. Violated: (long result) => result >= 0L in Amounts.cs(11,22).
+```
+
+Read it from left to right: the `return` the input reaches, the input, what the method did, and the clause it broke, with its place. Correct the code and build again.
+
+The proof is done when the output says `all rules of <project> are proven`; a terminal shows `(Selvage: all rules proven…)` behind the DLL instead, and
+every line with `-tl:off`. Say "proven" only then, and only about methods with `[Verify]`. `dotnet build --no-restore` proves as well; `dotnet test --no-build` and
+`dotnet run --no-build` prove nothing, so build before them. The first build on a machine downloads the prover (about 860 MB) and takes minutes: let it finish.
+
+A Debug build proves the **optimised form** of the code: the same sources compiled as Release does, without the symbol `DEBUG`. So do not put what a rule
+depends on below `#if DEBUG`. Publish and pack with `-c Release`; the output of a Debug build is refused (`SEL4024`).
+
+Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/selvage/net11-release/report.md`, with a runtime identifier in a directory of that name between the two. If the build notes that no approved rules are recorded, pass that on to the user.
 
 | Diagnostic | Meaning | What to do |
 |---|---|---|
@@ -193,6 +208,9 @@ Only a build that optimises proves, as Release does; Debug and `dotnet test` in 
 | `SEL1012`, `SEL1013` | `Spec` call in the wrong place, or `[Verify]` missing | Move it to the start of the body; add `[Verify]` |
 | `SEL1017` | A rule written as `Verify.For(...)`, which is not checked here | Write it in the method, with `[Verify]` and `Spec.Ensures` |
 | `SEL4003`, `SEL4004` | A rule approved by a person was removed or changed | Restore it. If the change is intended, tell the user; they approve it |
+| `SEL4030` | The code compiles only with the symbol `DEBUG` | The errors of the compiler before it name the lines. Move what they miss out of `#if DEBUG`, or what uses it into it |
+| `SEL4001` and "Lean could not be installed" | The prover is missing and could not be downloaded | Not your code. Tell the user: network access, or the archive with `-p:SelvageLeanArchive=<file>` |
+| `SEL4019`, "No method ... carries a [Verify] attribute" | The package is referenced, but the project has no rule | Write the rule. In a project that is to have none, such as a test project, tell the user that the reference to `Selvage.Build` does not belong there |
 | other `SEL40xx` | Setup or evidence, not your code | Report the message to the user. Do not switch the verification off |
 
 If a rule stays open after a real attempt, tell the user and leave the choice to them. Do not hide it.

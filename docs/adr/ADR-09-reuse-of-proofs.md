@@ -1,6 +1,6 @@
 # ADR-09 - Keeping the proof of an earlier run
 
-**Status:** accepted and implemented (2026-12-23); point 2 is extended by [ADR-19](ADR-19-reuse-per-method.md): the DLL may have changed where the proof file has not. It changes what a build may rely on; the default does not change.
+**Status:** accepted and implemented (2026-12-23); point 2 is extended by [ADR-19](ADR-19-reuse-per-method.md): the DLL may have changed where the proof file has not. It changes what a build may rely on; the default does not change, except for a build without `Optimize`, which keeps proofs since [ADR-41](ADR-41-every-build.md).
 
 ## Context
 
@@ -11,7 +11,7 @@ of the earlier run is still there, and `selvage check` already decides whether e
 ## Decision
 
 1. **Opt in.** `selvage verify --reuse`, in the build the property `SelvageReuseProofs=true`. Without it every run proves every
-   rule, as before.
+   rule, as before. Since [ADR-41](ADR-41-every-build.md) a build without `Optimize` keeps proofs unless the property is `false`: nothing is delivered from it, and it runs many times a day.
 2. **The rule for keeping a proof is the release decision.** Before proving, the run evaluates the evidence in its output
    directory exactly as `selvage check` does: contract, DLL and referenced enum DLLs by hash, the proof file generated anew, the
    original report of Lean decoded again, axioms, lock and proof library. A rule that is `Proven` there, and whose evidence names the
@@ -26,7 +26,7 @@ of the earlier run is still there, and `selvage check` already decides whether e
 ## Consequences
 
 - A run that keeps a proof trusts the evidence directory as `selvage check` does. The evidence is not signed: whoever may write to
-  it can invent a report. That is why it is off by default, and why a build agent that shares its `obj` directory with code
+  it can invent a report. That is why it is off by default in every build whose DLL can be delivered, and why a build agent that shares its `obj` directory with code
   it does not trust should leave it off ([soundness.md](../soundness.md)).
 - A kept rule is not tried against the DLL again either; its observations are those of the earlier run about the same bytes.
 - `Proven` keeps its meaning: Lean accepted this statement about these bytes. Only when it did so is different.

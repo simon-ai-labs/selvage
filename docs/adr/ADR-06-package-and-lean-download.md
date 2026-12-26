@@ -1,4 +1,4 @@
-# ADR-06 - One NuGet package, and Lean fetched by the first Release build
+# ADR-06 - One NuGet package, and Lean fetched by the first build
 
 **Status:** accepted (pilot)
 
@@ -9,9 +9,9 @@ are outside it:
 - **The .NET SDK 11 is a precondition.** It runs the build, so no package can bring it. A build with an older
   SDK stops with `SEL4001`, or, when a `net11.0` project uses `Selvage.Build`, with the SDK's own `NETSDK1045`: that comes
   from the restore, which loads no targets of a package. A later one that the toolchain lock does not admit, such as another feature band, stops a
-  Release build with `SEL4009`: the build names its SDK to `selvage setup --check` (`--sdk`), which refuses it before Lean is fetched. The rule is only in
+  build with `SEL4009`: the build names its SDK to `selvage setup --check` (`--sdk`), which refuses it before Lean is fetched. The rule is only in
   the tool (`LockedSdk.Accepts`); the targets do not read the lock. `selvage doctor` does not start Lean with such an SDK either, because elan would fetch it.
-- **Lean is fetched by the first Release build on a machine.** Its archive (about 860 MB) is too large for a
+- **Lean is fetched by the first build on a machine**, in whichever configuration (since [ADR-41](ADR-41-every-build.md); before, by the first optimised one). Its archive (about 860 MB) is too large for a
   package. Before every verification the build asks `selvage setup --check` whether the pinned Lean is there. Only if it is not (exit code 3), it calls
   `selvage setup`, which takes the address and the SHA-256 from `toolchain.lock.json` and unpacks nothing with another digest.
 
@@ -30,10 +30,10 @@ all projects of the machine share the result ([ADR-17](ADR-17-shared-library.md)
   `Directory.Build.props` names several in `TargetFrameworks`; it takes that default back where the project itself names several. A single
   `TargetFramework` in the project therefore overrides a list it inherits, but not a list next to it, because `net11.0` from the project
   looks like the default. A single one in `Directory.Build.props` is not taken: a project without a framework of its own is there to be
-  verified, and only `net11.0` can be. A Release build of a project that
-  builds no `net11.0`, or one of another configuration that optimises, therefore fails (`SEL4021`) instead of leaving its rules unproven, also where a single framework takes the place of a list with `net11.0`. In a project with
+  verified, and only `net11.0` can be. A build of a project that
+  builds no `net11.0` therefore fails (`SEL4021`) instead of leaving its rules unproven, also where a single framework takes the place of a list with `net11.0`. In a project with
   several target frameworks only the `net11.0` assembly is verified.
-- The first Release build needs the network, or the archive as a file (`SelvageLeanArchive`).
+- The first build needs the network, or the archive as a file (`SelvageLeanArchive`).
 - The toolchain lock names archives for Windows and Linux on x64. Elsewhere Lean has to come from elan.
 - The package is called `Selvage.Build`. The earlier name `Sizzle` belongs to a JavaScript library of somebody else on nuget.org.
 
@@ -71,7 +71,7 @@ result nor the download of Lean was visible ([issue 204](https://github.com/simo
 
 - **The text behind the arrow.** The last message of the form `project -> path` is shown in the line with the result of the project. After the line
   `all rules of ... are proven`, and under the same condition, the build writes `project -> DLL (Selvage: all rules proven)`. `Publish` writes such a message of its own
-  later, so a target after it repeats the text, if this build verified the rules and the published DLL has the proven bytes. A build that verifies nothing and is not called Debug ends in `(Selvage: nothing verified)`.
+  later, so a target after it repeats the text, if this build verified the rules and the published DLL has the proven bytes. For a build without `Optimize` the text is `(Selvage: all rules proven for the optimised form)`, because the DLL behind the arrow is not the proven one ([ADR-41](ADR-41-every-build.md)).
 - **The names of the targets.** The download and the compilation of the library are targets of their own, `SelvageDownloadsLean` and `SelvagePreparesLeanLibrary`, which run only when there is something to do.
   `SelvageSetup` and `SelvageInit` stay as the names to hook into: a target of the project with `BeforeTargets` on one of them runs before its step, so it can still set `SelvageLeanArchive`,
   and after them Lean and the Lean package of the project are there. They therefore call the new targets (`CallTarget`). With `DependsOnTargets` the step would come before such a target.
