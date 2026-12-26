@@ -1,2 +1,2 @@
-<!-- A Selvage project: rules are at the methods, proofs under proofs/, `dotnet build -c Release` verifies. -->
+<!-- A Selvage project: rules are at the methods, proofs under proofs/, `dotnet build` verifies. -->
 <Project Sdk="Selvage.Sdk" />

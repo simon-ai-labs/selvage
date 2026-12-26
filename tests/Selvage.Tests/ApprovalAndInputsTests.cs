@@ -130,7 +130,7 @@ public sealed class ApprovalAndInputsTests
         public string[] Lines(params string[] last) =>
         [
             "project=" + Path.Combine(Root, "A.csproj"), "configuration=Release", "assemblyName=A", "targetPath=A.dll", "sdk=11.0.100", "compilerPath=" + Compiler, "output=" + Path.Combine(Root, "obj", "A.dll"),
-            "generatedDirectory=" + Path.Combine(Root, "obj", "generated"),
+            "generatedDirectory=" + Path.Combine(Root, "obj", "generated"), "form=build", "beside=" + Path.Combine(Root, "bin"),
             "argument=/noconfig", "argument=/checked-", "argument=/define:STRICT;TRACE", "argument=/reference:L.dll",
             "argument=/generatedfilesout:" + Path.Combine("obj", "generated"), "argument=/out:obj/A.dll", "argument=/target:library", "argument=A=B.cs",
             .. last.Where(l => l.StartsWith("argument=@", StringComparison.Ordinal)).Select(l => l.Replace("argument=@", "responseFile=", StringComparison.Ordinal)), .. last,
@@ -185,7 +185,8 @@ public sealed class ApprovalAndInputsTests
         Assert.AreEqual(build.Compiler, read.CompilerPath);
         Assert.AreEqual("Release", read.Configuration);
         Assert.AreEqual("A", read.AssemblyName);
-        foreach (var key in new[] { "project", "configuration", "assemblyName", "targetPath", "sdk", "compilerPath", "output", "generatedDirectory" })
+        Assert.AreEqual(Path.Combine(build.Root, "bin"), read.Beside);
+        foreach (var key in new[] { "project", "configuration", "assemblyName", "targetPath", "sdk", "compilerPath", "output", "generatedDirectory", "form", "beside" })
         {
             string[] others = [.. lines.Where(l => !l.StartsWith(key + "=", StringComparison.Ordinal))];
             StringAssert.Contains(build.Read(others).Problem, $"'{key}' 0 times", key);
@@ -299,6 +300,80 @@ public sealed class ApprovalAndInputsTests
         CollectionAssert.AreEquivalent(new[] { "STRICT", "TRACE", "FIRST", "SECOND" }, read.Compiler.ParseOptions.PreprocessorSymbolNames.ToList());
         CollectionAssert.AreEqual(new[] { build.Library, near, further }, read.References.Select(r => r.Path).ToList());
         CollectionAssert.AreEqual(new[] { "", "", "other" }, read.References.Select(r => string.Join(',', r.Properties.Aliases)).ToList());
+    }
+
+    /// <summary>A build without Optimize hands over its own command line and says that its optimised form is meant. The rules are then read with that of the form.</summary>
+    [TestMethod]
+    [DataRow("optimised", "STRICT TRACE")]
+    [DataRow("optimised:RELEASE", "STRICT TRACE RELEASE")]
+    [DataRow("build", "STRICT TRACE DEBUG")]
+    public void InputsOfTheOptimisedFormAreReadAsThatFormIsCompiled(string form, string symbols)
+    {
+        using var build = new Handover();
+        var second = Path.Combine(build.Root, "obj", "form", "A.dll");
+        string[] lines = [.. build.Lines("argument=/warnaserror+").Select(l => l.Replace("STRICT;TRACE", "STRICT;TRACE;DEBUG", StringComparison.Ordinal))
+            .Select(l => form == "build" ? l : l.StartsWith("output=", StringComparison.Ordinal) ? "output=" + second : l.StartsWith("generatedDirectory=", StringComparison.Ordinal) ? "generatedDirectory=" + Path.Combine(build.Root, "form") : l)
+            .Select(l => l == "form=build" ? "form=" + form : l)];
+
+        var (inputs, problem) = build.Read(lines);
+
+        Assert.IsNotNull(inputs, problem);
+        CollectionAssert.AreEqual(symbols.Split(' '), inputs.Compiler.ParseOptions.PreprocessorSymbolNames.ToList());
+        Assert.AreEqual(form == "build" ? OptimizationLevel.Debug : OptimizationLevel.Release, inputs.Compiler.CompilationOptions.OptimizationLevel);
+        Assert.AreEqual(form == "build" ? Path.Combine(build.Root, "obj", "A.dll") : second, inputs.Output);
+        Assert.AreEqual(form == "build", inputs.Arguments.Contains("/warnaserror+"));
+        CollectionAssert.AreEqual(new[] { build.Source }, inputs.Sources.ToList());
+    }
+
+    /// <summary>A response file comes last and wins. A proof about code with DEBUG or without optimisation would not be the one of a Release build.</summary>
+    [TestMethod]
+    [DataRow("/optimize-", "switches the optimisation off")]
+    [DataRow("/define:DEBUG", "defines the symbol DEBUG")]
+    [DataRow("/debug-", "asks for another PDB than a portable one")]
+    [DataRow("/debug:full", "asks for another PDB than a portable one")]
+    [DataRow("/define:OTHER", null)]
+    public void ResponseFileMustNotUndoTheOptimisedForm(string option, string? expected)
+    {
+        using var build = new Handover();
+        Handover.Write(Path.Combine(build.Root, "a.rsp"), option);
+        string[] lines = [.. build.Lines("argument=@a.rsp").Select(l => l == "form=build" ? "form=optimised" : l)];
+
+        var (inputs, problem) = build.Read(lines);
+
+        // The compiler writes a portable PDB for 'full' everywhere but on Windows.
+        expected = option == "/debug:full" && !OperatingSystem.IsWindows() ? null : expected;
+        Assert.AreEqual(expected is null, inputs is not null, problem);
+        if (expected is not null)
+        {
+            StringAssert.Contains(problem, $"have a response file that {expected}.");
+        }
+
+        StringAssert.Contains(build.Read([.. lines.Select(l => l == "form=optimised" ? "form=other" : l)]).Problem, "name the unknown form 'other'.");
+    }
+
+    /// <summary>The build starts this command and shows what it says. Without a response file the form is not compiled, and the build stops.</summary>
+    [TestMethod]
+    [DataRow("optimised", 0)]
+    [DataRow("other", ExitCodes.TechnicalError)]
+    public async Task BuildGetsTheResponseFileOfTheForm(string form, int expected)
+    {
+        using var build = new Handover();
+        var (inputs, _) = build.Read([.. build.Lines().Select(l => l == "form=build" ? "form=" + form : l)]);
+        var target = Path.Combine(build.Root, "form.rsp");
+        using var state = new ProcessState();
+
+        var exit = await Selvage.Cli.Commands.OptimisedFormCommand.RunAsync(Arguments.Parse(["--compilation", Path.Combine(build.Root, "compilation.txt"), "--out", target]));
+
+        Assert.AreEqual(expected, exit, state.Out);
+        Assert.AreEqual(expected == 0, File.Exists(target));
+        if (inputs is not null)
+        {
+            CollectionAssert.AreEqual(inputs.Arguments.Where(a => a != "/noconfig").ToList(), await File.ReadAllLinesAsync(target));
+        }
+        else
+        {
+            StringAssert.StartsWith(state.Out, $"Selvage: error {Codes.CatalogInvalid}: ");
+        }
     }
 
     /// <summary>The key is looked for as the compiler does it. Without it the internal members a clause can name are not known, and "no key" would be another answer.</summary>

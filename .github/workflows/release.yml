@@ -85,4 +85,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" release-files/* \
             --draft $prerelease --verify-tag \
             --title "Selvage ${GITHUB_REF_NAME#v}" \
-            --notes "Needs the .NET SDK 11. In a net11.0 project: dotnet add package Selvage.Build${prerelease:+ --prerelease}, then dotnet build -c Release. The author has not signed the packages."
+            --notes "Needs the .NET SDK 11. In a net11.0 project: dotnet add package Selvage.Build${prerelease:+ --prerelease}, then dotnet build. The author has not signed the packages."

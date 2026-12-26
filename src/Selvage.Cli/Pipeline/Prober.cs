@@ -9,12 +9,20 @@ namespace Selvage.Cli.Pipeline;
 /// </summary>
 public static class Prober
 {
+    private const string BesideOption = "--beside";
+
     /// <summary>
     /// Entry point of the child process: <c>probe dll type method types inputfile</c>, or <c>probe dll token inputfile</c> for a method
-    /// that works on objects (<see cref="ObjectProber"/>).
+    /// that works on objects (<see cref="ObjectProber"/>). Before them can stand <c>--beside directory</c>: where the DLLs lie that this one refers to, if not next to it.
     /// </summary>
     public static int RunChild(string[] args)
     {
+        string? elsewhere = null;
+        if (args is [BesideOption, var directoryOfOthers, ..])
+        {
+            (elsewhere, args) = (directoryOfOthers, args[2..]);
+        }
+
         if (args.Length is not (3 or 5))
         {
             Console.Error.WriteLine("probe: three or five arguments expected.");
@@ -43,7 +51,7 @@ public static class Prober
         try
         {
             var context = new AssemblyLoadContext("probe", isCollectible: false);
-            var directory = Path.GetDirectoryName(Path.GetFullPath(args[0]))!;
+            var directory = elsewhere ?? Path.GetDirectoryName(Path.GetFullPath(args[0]))!;
             Func<AssemblyName, string> beside = name => Path.Combine(directory, name.Name + ".dll");
             Assembly? Load(string path)
             {
@@ -215,12 +223,13 @@ public static class Prober
             + "The runtime does not execute the instructions as ECMA-335 describes them, or the method depends on more than its input; no proof about it can be relied on.").FirstOrDefault();
 
     /// <summary>Executes the target method for all inputs in a child process.</summary>
+    /// <param name="beside">The directory of the DLLs that this one refers to; null if they are next to it.</param>
     public static async Task<(IReadOnlyList<Outcome>? Outcomes, string? Error)> ExecuteAsync(
         string assemblyPath, string declaringType, string method, IReadOnlyList<string> parameterTypes,
         IReadOnlyList<IReadOnlyList<string>> inputs, string workDirectory, TimeSpan timeout, CancellationToken ct,
-        IReadOnlyDictionary<string, string?>? environment = null)
+        IReadOnlyDictionary<string, string?>? environment = null, string? beside = null)
     {
-        var (lines, error) = await RunAsync([Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes)],
+        var (lines, error) = await RunAsync([.. Beside(beside), Path.GetFullPath(assemblyPath), declaringType, method, string.Join(',', parameterTypes)],
             inputs.Select(i => string.Join(' ', i)).ToList(), inputs.Count, workDirectory, timeout, ct, environment).ConfigureAwait(false);
         if (lines is null)
         {
@@ -235,6 +244,14 @@ public static class Prober
         return (lines.Select(l => l.StartsWith("ok ", StringComparison.Ordinal) ? new Outcome(true, l[3..]) : new Outcome(false, l)).ToList(), null);
     }
 
+    internal static IReadOnlyList<string> Beside(string? directory) => directory is null ? [] : [BesideOption, directory];
+
+    /// <summary>The DLL of this tool, for a process that starts it again.</summary>
+    internal static string Self => typeof(Prober).Assembly.Location;
+
+    /// <summary>The <c>dotnet</c> that runs this process, if one does.</summary>
+    internal static string Host => Environment.ProcessPath is { } p && Path.GetFileNameWithoutExtension(p).Equals(Tools.Dotnet, StringComparison.OrdinalIgnoreCase) ? p : Tools.Dotnet;
+
     /// <summary>Starts the child process with an input file; every input gives one line.</summary>
     internal static async Task<(string[]? Lines, string? Error)> RunAsync(IReadOnlyList<string> target, IReadOnlyList<string> input, int expected,
         string workDirectory, TimeSpan timeout, CancellationToken ct, IReadOnlyDictionary<string, string?>? environment = null)
@@ -242,15 +259,8 @@ public static class Prober
         var inputFile = Path.Combine(workDirectory, JobFile.ProbeInput);
         // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - fixed name in the work directory of the tool
         await File.WriteAllLinesAsync(inputFile, input, ct).ConfigureAwait(false);
-        var self = typeof(Prober).Assembly.Location;
-        var host = Environment.ProcessPath is { } p && Path.GetFileNameWithoutExtension(p).Equals(Tools.Dotnet, StringComparison.OrdinalIgnoreCase) ? p : Tools.Dotnet;
-        var arguments = new List<string>
-        {
-            "exec", "--roll-forward", "LatestMajor", self, CommandNames.Probe,
-        };
-        arguments.AddRange(target);
-        arguments.Add(inputFile);
-        var run = await ProcessRunner.RunAsync(host, arguments, workDirectory, timeout, environment ?? Standard, ct).ConfigureAwait(false);
+        List<string> arguments = ["exec", "--roll-forward", "LatestMajor", Self, CommandNames.Probe, .. target, inputFile];
+        var run = await ProcessRunner.RunAsync(Host, arguments, workDirectory, timeout, environment ?? Standard, ct).ConfigureAwait(false);
         if (!run.Started)
         {
             return (null, "The probe process could not be started: " + run.StandardError.Trim());

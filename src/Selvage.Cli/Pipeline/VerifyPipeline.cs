@@ -72,6 +72,9 @@ public sealed record VerifyOptions
     /// </summary>
     public string RunId => string.Equals(Configuration, Defaults.Configuration, StringComparison.OrdinalIgnoreCase) ? RunName : RunName + "@" + Hashing.Sha256Hex(string.Concat(Configuration.Select(c => char.IsAsciiLetterLower(c) ? char.ToUpperInvariant(c) : c)));
 
+    /// <summary>A second place for the receipt, in a directory of this run alone. Another run may already have replaced the receipt beside the evidence when the build looks for that of this one.</summary>
+    public string? OwnReceipt { get; init; }
+
     public TextWriter Out { get; init; } = Console.Out;
 }
 
@@ -88,6 +91,9 @@ public static class VerifyPipeline
 
     /// <summary>Written by a run after which every rule is proven, with the evidence of this run: run, profile, and per assembly name and digest. The build target demands it, and so does a delivery.</summary>
     public const string ReceiptFile = "verified.txt";
+
+    /// <summary>Held open by the run that writes to the directory.</summary>
+    private const string LockFile = ".lock";
 
     /// <summary>Stands in the receipt behind the run and before the digest of a file with approved rules that the run compared.</summary>
     public const string ApprovedMark = "approved";
@@ -367,6 +373,12 @@ public static class VerifyPipeline
         /// <summary><see cref="CodeCatalogResult.Compared"/>: the DLLs that were compared with the sources, by assembly name.</summary>
         public IReadOnlyDictionary<string, string> Compared { get; init; } = new Dictionary<string, string>();
 
+        /// <summary><see cref="CodeCatalogResult.Besides"/>.</summary>
+        public IReadOnlyDictionary<string, string> Besides { get; init; } = new Dictionary<string, string>();
+
+        /// <summary>The directory in which the DLLs lie that this one refers to: its own, unless the build that compiled it says another one.</summary>
+        public string Beside(string assembly) => Path.GetFullPath(assembly) is var full && Besides.TryGetValue(full, out var directory) ? directory : Path.GetDirectoryName(full)!;
+
         /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name. From a contract project it holds for every assembly.</summary>
         public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
 
@@ -459,7 +471,7 @@ public static class VerifyPipeline
         {
             errors.Add(File.Exists(o.ProofRoot)
                 ? $"{Codes.ToolFailure}: --proofs names the file '{o.ProofRoot}', not a directory. Name the directory that 'selvage init' created."
-                : $"{Codes.ToolFailure}: The proof directory '{o.ProofRoot}' was not found. Create it with 'selvage init --proofs \"{o.ProofRoot}\" --name <Assembly>'; a Release build with Selvage.Build creates the one of its project.");
+                : $"{Codes.ToolFailure}: The proof directory '{o.ProofRoot}' was not found. Create it with 'selvage init --proofs \"{o.ProofRoot}\" --name <Assembly>'; a build with Selvage.Build creates the one of its project.");
         }
 
         var read = await ToolchainLockFile.ReadAsync(o.LockPath, ct).ConfigureAwait(false);
@@ -518,7 +530,7 @@ public static class VerifyPipeline
         }
 
         return errors.Count == 0 && catalog is not null && toolLock is not null
-            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Compared = code?.Compared ?? new Dictionary<string, string>(), LibrarySources = about.Sources, Approved = approved, ApprovedSha256 = approvedSha256 }, errors)
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Compared = code?.Compared ?? new Dictionary<string, string>(), Besides = code?.Besides ?? new Dictionary<string, string>(), LibrarySources = about.Sources, Approved = approved, ApprovedSha256 = approvedSha256 }, errors)
             : (null, errors);
     }
 
@@ -576,11 +588,22 @@ public static class VerifyPipeline
     private static string? Sdk(IReadOnlyDictionary<string, string> sdks, BoundContracts contracts, string assembly)
         => sdks.GetValueOrDefault(assembly) ?? contracts.SdkVersion;
 
+    private static Task<FileStream> EnterAsync(VerifyOptions o, CancellationToken ct)
+        => DirectoryLock.EnterAsync(Path.Join(o.OutDir, LockFile), "Selvage: another run writes its evidence to the same directory; waiting for it ...", o.Out, ct);
+
     public static async Task<int> RunAsync(VerifyOptions o, CancellationToken ct = default)
     {
         if (RejectProfile(o))
         {
             return ExitCodes.TechnicalError;
+        }
+
+        // Two builds of one project can end up here at the same time. Each writes and reads the same files of evidence, so one waits for the other. Where there is no
+        // directory yet, there is no decision to delete either, and none is made before the inputs are known to load.
+        using var earlier = Directory.Exists(o.OutDir) ? await EnterAsync(o, ct).ConfigureAwait(false) : null;
+        if (o.OwnReceipt is not null)
+        {
+            BuildDirectories.Clean(Path.GetDirectoryName(o.OwnReceipt)!);
         }
 
         DeleteDecision(o);
@@ -600,6 +623,12 @@ public static class VerifyPipeline
 
         var directory = ProfileDirectory(o);
         Directory.CreateDirectory(directory);
+        using var first = earlier is null ? await EnterAsync(o, ct).ConfigureAwait(false) : null;
+        if (first is not null)
+        {
+            DeleteDecision(o);
+        }
+
         await File.WriteAllTextAsync(Path.Combine(directory, "contract.ir.json"), inputs.Contracts.IrJson, ct).ConfigureAwait(false);
         if (o.Projects.Count > 0)
         {
@@ -744,7 +773,7 @@ public static class VerifyPipeline
 
             try
             {
-                return AssemblyInspector.Resolve(Inspect(inspected, path), subject.Signature, bound.Target.IsInstance).Subject;
+                return AssemblyInspector.Resolve(Inspect(inputs, inspected, path), subject.Signature, bound.Target.IsInstance).Subject;
             }
             catch (Exception x) when (x is IOException or BadImageFormatException or UnauthorizedAccessException)
             {
@@ -753,8 +782,8 @@ public static class VerifyPipeline
         }
     }
 
-    private static AssemblyFacts Inspect(ConcurrentDictionary<string, Lazy<AssemblyFacts>> inspected, string assembly)
-        => inspected.GetOrAdd(assembly, path => new Lazy<AssemblyFacts>(() => AssemblyInspector.Inspect(path))).Value;
+    private static AssemblyFacts Inspect(Inputs inputs, ConcurrentDictionary<string, Lazy<AssemblyFacts>> inspected, string assembly)
+        => inspected.GetOrAdd(assembly, path => new Lazy<AssemblyFacts>(() => AssemblyInspector.Inspect(path, inputs.Beside(path)))).Value;
 
     private static async Task<JobEvidence> RunJobAsync(VerifyOptions o, Inputs inputs, CatalogRule rule, string profile, LeanRunner runner,
         ToolCall<string> version, ToolIdentity? tool, string proofTree,
@@ -798,7 +827,7 @@ public static class VerifyPipeline
         AssemblyFacts facts;
         try
         {
-            facts = Inspect(inspected, assemblyPath);
+            facts = Inspect(inputs, inspected, assemblyPath);
         }
         catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
         {
@@ -863,7 +892,7 @@ public static class VerifyPipeline
             return Fail(ResultStatus.Error, Codes.SubjectMismatch, "The DLL declares other parameter or return types than the contract.");
         }
 
-        var beside = Path.GetDirectoryName(Path.GetFullPath(assemblyPath));
+        var beside = inputs.Beside(assemblyPath);
 
         // Hull theorem: the required type is derived from the bound contract, Selvage generates the proof itself.
         // There is no handwritten proof as a fallback.
@@ -929,7 +958,7 @@ public static class VerifyPipeline
                 // The rule says nothing about other inputs, and a loop may never end for them.
                 var candidates = Prober.Candidates(bound, rule.Examples, members: Prober.Members(rule.Target.Signature, facts.Enums), code: CodeConstants.Of(image, Token(resolution.Subject))).Where(c => Prober.InDomain(bound, c)).ToList();
                 admitted = candidates;
-                var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
+                var (outcomes, probeError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct, beside: beside).ConfigureAwait(false);
                 if (outcomes is null)
                 {
                     return Broken(probeError!);
@@ -938,7 +967,7 @@ public static class VerifyPipeline
                 observations = Prober.Judge(bound, parameters!, returns, rule.Examples, candidates, outcomes, source?.Throws);
                 if (hull is not null && observations is { Counterexample: null, ExampleConflict: null })
                 {
-                    var (optimised, optimisedError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised).ConfigureAwait(false);
+                    var (optimised, optimisedError) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised, beside).ConfigureAwait(false);
                     if (optimised is null)
                     {
                         return Broken(optimisedError!);
@@ -956,7 +985,7 @@ public static class VerifyPipeline
                 var names = (bound.Target.IsInstance ? new[] { "this" } : []).Concat(source!.Trace?.ParameterNames ?? bound.Target.Declared.Select((_, i) => $"argument {i + 1}")).ToList();
                 var candidates = ObjectProber.Candidates(bound, program, names, code: CodeConstants.Of(image, Token(resolution.Subject)));
                 admitted = candidates.Select(c => c.Input.Arguments).ToList();
-                var (outputs, probeError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
+                var (outputs, probeError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, beside: beside).ConfigureAwait(false);
                 if (outputs is null)
                 {
                     return Broken(probeError!);
@@ -965,7 +994,7 @@ public static class VerifyPipeline
                 observations = ObjectProber.Judge(bound, names, source.Postconditions, source.Trace, candidates, outputs, source.Throws);
                 if (hull is not null && observations.Counterexample is null)
                 {
-                    var (optimised, optimisedError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised).ConfigureAwait(false);
+                    var (optimised, optimisedError) = await ObjectProber.ExecuteAsync(assemblyPath, Token(resolution.Subject), program, candidates, jobDirectory, o.ProbeTimeout, ct, Prober.Optimised, beside).ConfigureAwait(false);
                     if (optimised is null)
                     {
                         return Broken(optimisedError!);
@@ -1058,7 +1087,7 @@ public static class VerifyPipeline
                 if (answer is not null && Prober.InDomain(bound, answer))
                 {
                     var names = Prober.TypeNames(rule.Target.Signature).Select((n, i) => facts.Enums.ContainsKey(n) ? n : n == "System.Boolean" ? "Bool" : n["System.".Length..]).ToList();
-                    var (outcomes, _) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, [answer], jobDirectory, o.ProbeTimeout, ct).ConfigureAwait(false);
+                    var (outcomes, _) = await Prober.ExecuteAsync(assemblyPath, declaringType, method, names, [answer], jobDirectory, o.ProbeTimeout, ct, beside: beside).ConfigureAwait(false);
                     if (outcomes is not null && Prober.Judge(bound, parameters!, returns, [], [answer], outcomes).Counterexample is { } found)
                     {
                         return evidence with { Observations = evidence.Observations! with { CandidatesTried = evidence.Observations.CandidatesTried + 1, InDomain = evidence.Observations.InDomain + 1, Counterexample = found with { Source = "sat-solver" } } };
@@ -1318,7 +1347,7 @@ public static class VerifyPipeline
             {
                 try
                 {
-                    inspected[dll.Path] = facts = AssemblyInspector.Inspect(dll.Path);
+                    inspected[dll.Path] = facts = AssemblyInspector.Inspect(dll.Path, inputs.Beside(dll.Path));
                 }
                 catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
                 {
@@ -1328,7 +1357,7 @@ public static class VerifyPipeline
 
             if (AssemblyInspector.Resolve(facts, rule.Target.Signature, bound.Target.IsInstance).Subject is { } subject
                 && facts.Sha256 == Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(dll.Image))
-                && ProofPlan.For(bound, source, dll.Image, Token(subject), facts.Enums, Path.GetDirectoryName(Path.GetFullPath(dll.Path)), rule.Examples, _ => (recorded.GetValueOrDefault(rule.Id), null)) is { Hull: { } hull } plan)
+                && ProofPlan.For(bound, source, dll.Image, Token(subject), facts.Enums, inputs.Beside(dll.Path), rule.Examples, _ => (recorded.GetValueOrDefault(rule.Id), null)) is { Hull: { } hull } plan)
             {
                 expected[rule.Id] = new ExpectedProof(LeanEmitter.HullTheorem(rule.Id), Hashing.Sha256Hex(hull), LeanEmitter.ProofDigest(hull))
                 {
@@ -1404,7 +1433,12 @@ public static class VerifyPipeline
         await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, ToolVersion), ct).ConfigureAwait(false);
         if (ownRun && receipt is not null)
         {
-            await File.WriteAllLinesAsync(receiptFile, [.. inputs.ApprovedSha256.Select(s => $"{run} {ApprovedMark} {s}"), .. receipt], ct).ConfigureAwait(false);
+            string[] written = [.. inputs.ApprovedSha256.Select(s => $"{run} {ApprovedMark} {s}"), .. receipt];
+            await File.WriteAllLinesAsync(receiptFile, written, ct).ConfigureAwait(false);
+            if (o.OwnReceipt is not null)
+            {
+                await File.WriteAllLinesAsync(o.OwnReceipt, written, ct).ConfigureAwait(false);
+            }
         }
 
         if (o.Format == Formats.MsBuild)

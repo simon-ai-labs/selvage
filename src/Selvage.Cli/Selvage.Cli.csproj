@@ -23,7 +23,7 @@
     <PackageType>Template</PackageType>
     <!-- The template has files whose names begin with a dot. -->
     <NoDefaultExcludes>true</NoDefaultExcludes>
-    <Description>Command-line tool and project template of Selvage, for vibe coding in C# with a safety net: AI assistants write the code, the Release build proves its rules with Lean 4. The tool checks the setup, records the required rules and decides the release. The proofs in dotnet build come with the package Selvage.Build.</Description>
+    <Description>Command-line tool and project template of Selvage, for vibe coding in C# with a safety net: AI assistants write the code, every build proves its rules with Lean 4. The tool checks the setup, records the required rules and decides the release. The proofs in dotnet build come with the package Selvage.Build.</Description>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageProjectUrl>https://github.com/simon-ai-labs/selvage</PackageProjectUrl>
     <ToolContent>tools/$(TargetFramework)</ToolContent>

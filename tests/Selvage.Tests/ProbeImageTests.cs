@@ -127,6 +127,27 @@ public sealed class ProbeImageTests
         return (exit, state.Out, state.Error);
     }
 
+    /// <summary>The optimised form of a build lies in a directory of its own, and what it refers to lies in the output directory of the build.</summary>
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void ReferencedDllIsFoundInTheNamedDirectory(bool named)
+    {
+        var directory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "probe-image", Guid.NewGuid().ToString("N"))).FullName;
+        var form = Directory.CreateDirectory(Path.Combine(directory, "form")).FullName;
+        var output = Directory.CreateDirectory(Path.Combine(directory, "bin")).FullName;
+        var subject = Path.Combine(form, "Subject.dll");
+        File.WriteAllBytes(subject, SubjectFor(Platform.AnyCpu));
+        File.WriteAllBytes(Path.Combine(output, "Dep.dll"), Dep(Platform.AnyCpu));
+        var lines = Path.Combine(directory, "input.txt");
+        File.WriteAllLines(lines, ["1"]);
+        using var state = new ProcessState();
+
+        var exit = Prober.RunChild([.. named ? ["--beside", output] : Array.Empty<string>(), subject, "S", "Next", "Int32", lines]);
+
+        Assert.AreEqual(named ? 0 : ExitCodes.TechnicalError, exit, state.Out + state.Error);
+    }
+
     private static byte[] Dep(Platform platform, string version = "1.0.0.0") => TestAssemblies.Compile("Dep", $"[assembly: System.Reflection.AssemblyVersion(\"{version}\")] {Dependency}", platform);
 
     /// <summary>It asks for a later version of its neighbour than the one that is there.</summary>

@@ -47,37 +47,28 @@
     <_SelvageNet11Beside Condition="'$(_SelvageOwnFramework)' != 'true' and $([System.String]::new(';$(TargetFrameworks);').Replace(' ', '').Contains(';net11.0;'))">true</_SelvageNet11Beside>
   </PropertyGroup>
 
-  <!-- Rules in a project that builds no net11.0 would never be proven; a build that has to be verified says so and stops. -->
+  <!-- Rules in a project that builds no net11.0 would never be proven; its build says so and stops. -->
   <Target Name="_SelvageRequiresFramework" BeforeTargets="BeforeBuild"
-          Condition="('$(Optimize)' == 'true' or '$(Configuration)' == 'Release') and '$(TargetFramework)' != 'net11.0' and '$(_SelvageNet11Beside)' != 'true'">
-    <Error Code="SEL4021" Text="Selvage: this project builds $(TargetFramework), but only net11.0 can be verified. Its rules are not proven; add net11.0. Only a configuration other than Release that does not set Optimize builds without verification." />
+          Condition="'$(TargetFramework)' != 'net11.0' and '$(_SelvageNet11Beside)' != 'true'">
+    <Error Code="SEL4021" Text="Selvage: this project builds $(TargetFramework), but only net11.0 can be verified. Its rules are not proven; add net11.0 to its target frameworks, or remove Selvage from the project." />
   </Target>
 
-  <!-- A build that optimises is a verified build, whatever its configuration is called, and so is every Release build. No property
-       may turn that off without a word: builds without Optimize are the ones without verification. -->
+  <!-- Every build is a verified build, whatever its configuration is called. No property may turn that off without a word. -->
   <Target Name="_SelvageNotVerified" AfterTargets="Build"
-          Condition="('$(Optimize)' == 'true' or '$(Configuration)' == 'Release') and '$(TargetFramework)' == 'net11.0' and ('$(SelvageVerifyOnBuild)' != 'true' or '$(SelvageTargetFramework)' != 'net11.0')">
-    <Error Code="SEL4020" Text="Selvage: the verification of this $(Configuration) build was switched off (SelvageVerifyOnBuild, SelvageTargetFramework). Its rules are not proven. Only a configuration other than Release that does not set Optimize builds without verification." />
-  </Target>
-
-  <!-- Of Debug everybody knows that nothing is verified. Another name may be the one that is shipped, so its build says it, whatever
-       SelvageVerifyOnBuild says. The delivery below stops in every case. -->
-  <Target Name="_SelvageNothingVerified" AfterTargets="Build"
-          Condition="'$(Optimize)' != 'true' and '$(Configuration)' != 'Release' and '$(Configuration)' != 'Debug' and '$(TargetFramework)' == 'net11.0'">
-    <Message Importance="high" Text="Selvage: nothing was verified, because the configuration '$(Configuration)' does not set Optimize. The rules of $(MSBuildProjectName) are not proven, and this build is neither published nor packed." />
-    <!-- For the terminal, see SelvageVerify. -->
-    <Message Importance="high" Text="$(MSBuildProjectName) -> $(TargetPath) (Selvage: nothing verified)" />
+          Condition="'$(TargetFramework)' == 'net11.0' and ('$(SelvageVerifyOnBuild)' != 'true' or '$(SelvageTargetFramework)' != 'net11.0')">
+    <Error Code="SEL4020" Text="Selvage: the verification of this $(Configuration) build was switched off (SelvageVerifyOnBuild, SelvageTargetFramework). Its rules are not proven. Remove these properties; Selvage verifies every build." />
   </Target>
 
   <!--
     What is delivered, in every configuration, must be what the last verification proved, also when the delivery builds nothing
     (publish/pack with no-build): a refuted build leaves its DLL behind. The receipt decides, by the bytes.
     Publishing takes the DLL from obj, packing the one its own list names, normally from bin. A project that
-    builds no net11.0 has no receipt, and neither has a build without Optimize, Debug included. Both targets run after a build as well.
+    builds no net11.0 has no receipt. That of a build without Optimize, Debug included, names the optimised form and never the DLL in the output directory,
+    so that one is refused. Both targets run after a build as well.
 
     Some SDKs ask in every build what would be published, those for iOS, Mac Catalyst and macOS and the one for MSIX packages among them. Nothing is
-    delivered then, and a build that verifies nothing must not fail for it. In a build that is verified the check costs nothing, because its receipt
-    is there. In one without Optimize the question alone is no delivery: it is one if the command line says so (_SelvageDeliveryNamed, properties
+    delivered then, and a build whose own DLL is not the proven one must not fail for it. In an optimised build the check costs nothing, because its receipt
+    names the DLL. In one without Optimize the question alone is no delivery: it is one if the command line says so (_SelvageDeliveryNamed, properties
     that also reach the referenced projects: _IsPublishing and _IsPacking are set by 'dotnet publish' and 'dotnet pack'), or if files are copied
     outside of the target Build: the SDK of iOS uses the copy steps of a publish within its build, to fill the application bundle.
   -->
@@ -90,7 +81,7 @@
   </PropertyGroup>
 
   <!-- A build starts without the receipt of an earlier one, so none survives a build that stops before the verifier
-       runs. This holds for a build that verifies nothing too. A receipt of another configuration, in a SelvageOutput for all of them, stays:
+       runs. This holds for a build whose verification was switched off too. A receipt of another configuration, in a directory that both were given, stays:
        this one cannot deliver with it. The verifier itself builds the project too (_SelvageCaptureProject) and handles its receipt on its own. -->
   <Target Name="_SelvageForgetReceipt" BeforeTargets="BeforeBuild" DependsOnTargets="_SelvageReceiptPath"
           Condition="'$(TargetFramework)' == 'net11.0' and '$(_SelvageCaptureProject)' == ''">
@@ -120,9 +111,9 @@
       <_SelvageRead Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_SelvageProven.Identity)', '^$(SelvageProfile) '))">true</_SelvageRead>
       <_SelvageAdvice>Run 'dotnet build -c $(Configuration)' and correct what it reports.</_SelvageAdvice>
       <_SelvageUnoptimised Condition="'$(Optimize)' != 'true' and '$(Configuration)' != 'Release'">true</_SelvageUnoptimised>
-      <_SelvageAdvice Condition="'$(_SelvageUnoptimised)' == 'true'">The configuration '$(Configuration)' does not set Optimize, so its build is not verified and these bytes are not proven. Deliver a configuration that does, such as Release.</_SelvageAdvice>
+      <_SelvageAdvice Condition="'$(_SelvageUnoptimised)' == 'true'">The configuration '$(Configuration)' does not set Optimize: Selvage verifies the optimised form of such a build and never the bytes in its output directory. Deliver a configuration that sets it, such as Release.</_SelvageAdvice>
       <_SelvageNamedAdvice>$(_SelvageAdvice) A project in SelvageProject is verified in the configuration of this build, but without any other property of the command line: set such a property in that project or in a Directory.Build.props.</_SelvageNamedAdvice>
-      <_SelvagePackAdvice Condition="'$(_SelvageUnoptimised)' == 'true' and '$(GeneratePackageOnBuild)' == 'true'"> GeneratePackageOnBuild packs in every build; limit it to the verified ones with &lt;GeneratePackageOnBuild Condition="'%24(Optimize)' == 'true'"&gt;true&lt;/GeneratePackageOnBuild&gt;. This line belongs in the project file, below any line there that sets Optimize; in Directory.Build.props Optimize is still empty, and then no build packs.</_SelvagePackAdvice>
+      <_SelvagePackAdvice Condition="'$(_SelvageUnoptimised)' == 'true' and '$(GeneratePackageOnBuild)' == 'true'"> GeneratePackageOnBuild packs in every build; limit it to the optimised ones with &lt;GeneratePackageOnBuild Condition="'%24(Optimize)' == 'true'"&gt;true&lt;/GeneratePackageOnBuild&gt;. This line belongs in the project file, below any line there that sets Optimize; in Directory.Build.props Optimize is still empty, and then no build packs.</_SelvagePackAdvice>
     </PropertyGroup>
     <Error Condition="'$(_SelvageRead)' == 'true' and '@(_SelvageNotCompared)' != ''" Code="SEL4024" Text="Selvage: $(MSBuildProjectName) is neither published nor packed: the last verification did not compare the approved rules in @(_SelvageNotCompared->'%(Approved)', ', ') as they are now (receipt: $(_SelvageReceiptFile)). $(_SelvageAdvice) A run by hand takes the file next to each of its projects, or the one in --required." />
   </Target>

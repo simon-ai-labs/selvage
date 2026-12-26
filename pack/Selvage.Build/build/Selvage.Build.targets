@@ -16,14 +16,12 @@
       not proven          error SEL3001 at the method
       cannot be checked   error SEL40xx
 
-    The target runs only for the target framework $(SelvageTargetFramework) and for a build that optimises, because
-    evidence is possible only for that. The CLI does not build the project again: it receives the
-    compiler inputs of this build (_SelvageCaptureCompilation) and the DLL that came out of it.
+    The target runs in every configuration, for the target framework $(SelvageTargetFramework), because evidence is possible only for that. The CLI
+    does not build the project again: it receives the compiler inputs of this build (_SelvageCaptureCompilation) and the DLL to verify.
 
-    The configuration does not count, only what the compiler is told: a build with Optimize is verified, whatever its name. Release is
-    named beside it in these conditions for one case, a Release build whose Optimize was switched off: it is verified as well, and
-    stops with SEL4016, instead of becoming a build without verification. The conditions are those of targets and never a property
-    set here, because Directory.Build.targets is read after this file and can still change both.
+    That DLL is the one of the build itself if it optimises. A build without Optimize, such as Debug, is compiled once more with optimisation, and the rules are proven
+    for that form (Selvage.Capture.targets, ADR-41): the messages say so, and its own DLL is neither published nor packed. The conditions are those of targets and never a
+    property set here, because Directory.Build.targets is read after this file and can still change Optimize and the configuration.
   -->
   <Import Project="$(MSBuildThisFileDirectory)Selvage.Capture.targets" Condition="'$(_SelvageCaptureImported)' != 'true'" />
 
@@ -36,24 +34,27 @@
     <Error Condition="'$(SelvageExitCode)' == '3'" Code="SEL3000" Text="Selvage: at least one rule is not proven. Report: $(SelvageOutput)/$(SelvageProfile)/report.md" />
     <Error Condition="'$(SelvageExitCode)' != '0' and '$(SelvageExitCode)' != '2' and '$(SelvageExitCode)' != '3'" Code="SEL4000" Text="Selvage: verification could not be run (code $(SelvageExitCode)). Report: $(SelvageOutput)/$(SelvageProfile)/report.md" />
     <!-- An exit code alone is no proof. The run writes a receipt only after it proved every rule itself; it must
-         name this run, the profile and the bytes of the DLL of this build. An older receipt names another run. -->
-    <GetFileHash Condition="'$(SelvageExitCode)' == '0'" Files="$(TargetPath)" Algorithm="SHA256" HashEncoding="hex">
+         name this run, the profile and the bytes of the DLL that was handed over. An older receipt names another run. -->
+    <GetFileHash Condition="'$(SelvageExitCode)' == '0'" Files="$(_SelvageVerifiedFile)" Algorithm="SHA256" HashEncoding="hex">
       <Output TaskParameter="Hash" PropertyName="_SelvageHash" />
     </GetFileHash>
-    <ReadLinesFromFile Condition="'$(SelvageExitCode)' == '0' and Exists('$(_SelvageReceiptFile)')" File="$(_SelvageReceiptFile)">
+    <ReadLinesFromFile Condition="'$(SelvageExitCode)' == '0' and Exists('$(_SelvageRunDirectory)/verified.txt')" File="$(_SelvageRunDirectory)/verified.txt">
       <Output TaskParameter="Lines" ItemName="_SelvageReceipt" />
     </ReadLinesFromFile>
+    <RemoveDir Directories="$(_SelvageRunDirectory)" ContinueOnError="WarnAndContinue" />
     <ItemGroup>
       <_SelvageConfirmed Include="@(_SelvageReceipt)" Condition="'%(Identity)' == '$(_SelvageRun)$(_SelvageRunConfiguration) $(SelvageProfile) $(AssemblyName) $(_SelvageHash)'" />
       <_SelvageUnconfirmed Include="@(_SelvageApproved->'$(_SelvageRun)$(_SelvageRunConfiguration) approved %(FileHash)')" Exclude="@(_SelvageReceipt)" />
     </ItemGroup>
-    <Error Condition="'$(SelvageExitCode)' == '0' and '@(_SelvageConfirmed)' == ''" Code="SEL4023" Text="Selvage: the verifier ended without an error, but left no receipt that this run proved $(TargetPath). The rules are not proven." />
+    <Error Condition="'$(SelvageExitCode)' == '0' and '@(_SelvageConfirmed)' == ''" Code="SEL4023" Text="Selvage: the verifier ended without an error, but left no receipt that this run proved $(_SelvageVerifiedFile). The rules are not proven." />
     <Error Condition="'$(SelvageExitCode)' == '0' and '@(_SelvageUnconfirmed)' != ''" Code="SEL4023" Text="Selvage: the verifier ended without an error, but left no receipt that this run compared the approved rules in @(_SelvageUnconfirmed->'%(Approved)', ', ')." />
-    <Message Condition="'$(SelvageExitCode)' == '0'" Importance="high" Text="Selvage: all rules of $(MSBuildProjectName) are proven for $(TargetPath)." />
+    <Message Condition="'$(SelvageExitCode)' == '0' and '$(_SelvageOptimisedForm)' != 'true'" Importance="high" Text="Selvage: all rules of $(MSBuildProjectName) are proven for $(TargetPath)." />
+    <Message Condition="'$(SelvageExitCode)' == '0' and '$(_SelvageOptimisedForm)' == 'true'" Importance="high" Text="Selvage: all rules of $(MSBuildProjectName) are proven for the optimised form of this build, $(_SelvageVerifiedFile)." />
     <!-- The terminal logger of dotnet build shows no message, only what follows the arrow in the last one of the form 'project -> path': in the
          line with the result of the project. No slash after the DLL, because its link to the directory ends at the last one. -->
-    <Message Condition="'$(SelvageExitCode)' == '0'" Importance="high" Text="$(MSBuildProjectName) -> $(TargetPath) (Selvage: all rules proven)" />
-    <PropertyGroup Condition="'$(SelvageExitCode)' == '0'">
+    <Message Condition="'$(SelvageExitCode)' == '0' and '$(_SelvageOptimisedForm)' != 'true'" Importance="high" Text="$(MSBuildProjectName) -> $(TargetPath) (Selvage: all rules proven)" />
+    <Message Condition="'$(SelvageExitCode)' == '0' and '$(_SelvageOptimisedForm)' == 'true'" Importance="high" Text="$(MSBuildProjectName) -> $(TargetPath) (Selvage: all rules proven for the optimised form)" />
+    <PropertyGroup Condition="'$(SelvageExitCode)' == '0' and '$(_SelvageOptimisedForm)' != 'true'">
       <_SelvageProvenHash>$(_SelvageHash)</_SelvageProvenHash>
     </PropertyGroup>
   </Target>
@@ -64,7 +65,13 @@
     command line of the build and could bind another contract than the one compiled.
   -->
   <Target Name="_SelvageCaptureCompilation" DependsOnTargets="_SelvageArguments;_SelvageCollectInputs">
-    <WriteLinesToFile File="$(_SelvageCompilation)" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" />
+    <WriteLinesToFile File="$(_SelvageRunDirectory)/compilation.txt" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" />
+    <!-- For a run by hand (quickstart). Another build of this project may write it at the same time, so this one does not read it. -->
+    <WriteLinesToFile File="$(_SelvageCompilation)" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" ContinueOnError="WarnAndContinue" />
+    <ItemGroup>
+      <!-- Exactly the DLL that this build produced is verified, with all of its properties, or that of its optimised form. -->
+      <_SelvageArgument Include="--assembly &quot;$(AssemblyName)=$(_SelvageVerifiedFile)&quot;" />
+    </ItemGroup>
   </Target>
 
   <!-- Where the verifier leaves its receipt. The checks of a delivery need this and no other argument. -->
@@ -73,6 +80,9 @@
     <!-- A receipt is about the bytes of one DLL, so each platform and runtime identifier has a directory of its own, as it has one below
          obj. The path below obj decides, not the property: the SDK can be told to use one directory for all of them, and an identifier that
          it infers only for publishing is not in every path. A build and a later delivery then read the same receipt. -->
+    <PropertyGroup>
+      <_SelvageOutputIsOwn Condition="'$(SelvageOutput)' != ''">true</_SelvageOutputIsOwn>
+    </PropertyGroup>
     <PropertyGroup Condition="'$(SelvageOutput)' == ''">
       <!-- With a slash at both ends, so that the last directory is found like any other: without the framework in the path it is the configuration. -->
       <_SelvageBuilt>/$(IntermediateOutputPath.Replace('\', '/').TrimEnd('/').ToLowerInvariant())/</_SelvageBuilt>
@@ -83,7 +93,12 @@
       <_SelvageConfiguration Condition="'$(Configuration)' != 'Release'">-$(Configuration)</_SelvageConfiguration>
       <SelvageOutput>$(MSBuildProjectDirectory)/obj/selvage$(_SelvageConfiguration)$(_SelvagePlatform)$(_SelvageIdentifier)</SelvageOutput>
     </PropertyGroup>
-    <!-- With a SelvageOutput of the project all configurations have one receipt. The DLLs of two can be the same bytes although one run accepts them and
+    <!-- In a SelvageOutput of the project a build that verifies its optimised form has a directory of its own below it. Otherwise a Debug build, which every
+         'dotnet test' makes, would take away the evidence of the Release build and its receipt. -->
+    <PropertyGroup Condition="'$(_SelvageOutputIsOwn)' == 'true' and '$(Optimize)' != 'true' and '$(Configuration)' != 'Release'">
+      <SelvageOutput>$([System.IO.Path]::Combine('$(SelvageOutput)', '$(Configuration)'))</SelvageOutput>
+    </PropertyGroup>
+    <!-- Two configurations that optimise have one receipt in a SelvageOutput of the project. The DLLs of two can be the same bytes although one run accepts them and
          the other does not: what decides can lie outside the DLL and its PDB, for example the rules of a SelvageProject or the file in SelvageRequired. So
          the tool names the configuration in which it read the rules behind the run, for all but Release as a hash (VerifyOptions.RunId). This holds for
          a run by hand as well. Only the letters a to z are made upper case, one after the other: for others MSBuild and the tool have different tables. -->
@@ -117,23 +132,25 @@
     </ItemGroup>
   </Target>
 
-  <Target Name="_SelvageArguments" DependsOnTargets="_SelvageReceiptPath">
+  <Target Name="_SelvageArguments" DependsOnTargets="_SelvageReceiptPath;_SelvageCapturePaths">
     <Error Condition="'$(SelvageLock)' == ''" Code="SEL4009" Text="SelvageLock is not set (path to toolchain.lock.json)." />
     <Error Condition="'$(SelvageProofs)' == ''" Code="SEL4010" Text="SelvageProofs is not set (directory of the Lean proofs)." />
     <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(SelvageTimeoutSeconds)', '^[1-9][0-9]{0,4}$'))" Code="SEL4022" Text="SelvageTimeoutSeconds must be a whole number of seconds from 1 to 86400: '$(SelvageTimeoutSeconds)'." />
     <!-- The verifier refuses a DLL without a portable PDB. Said here, it comes before Lean is fetched and before the proofs. DebugSymbols alone says nothing: the SDK
-         sets it to false in Release and the compiler still writes a PDB, unless DebugType is empty. On Windows the compiler writes the old format for these three values. -->
-    <Error Condition="'$(DebugType)' == 'none' or ('$(DebugType)' == '' and '$(DebugSymbols)' != 'true') or ($([MSBuild]::IsOSPlatform('Windows')) and ('$(DebugType)' == '' or '$(DebugType)' == 'full' or '$(DebugType)' == 'pdbonly'))" Code="SEL4027"
+         sets it to false in Release and the compiler still writes a PDB, unless DebugType is empty. On Windows the compiler writes the old format for these three values.
+         The optimised form of a build without Optimize always gets one of its own. -->
+    <Error Condition="'$(_SelvageOptimisedForm)' != 'true' and ('$(DebugType)' == 'none' or ('$(DebugType)' == '' and '$(DebugSymbols)' != 'true') or ($([MSBuild]::IsOSPlatform('Windows')) and ('$(DebugType)' == '' or '$(DebugType)' == 'full' or '$(DebugType)' == 'pdbonly')))" Code="SEL4027"
            Text="Selvage: this build writes no portable PDB (DebugType is '$(DebugType)'), and without one nothing shows that $(TargetPath) was compiled from the sources that were read. Use DebugType portable or embedded; CopyOutputSymbolsToPublishDirectory=false keeps the PDB out of a publish." />
     <PropertyGroup>
       <_SelvageRun>$([System.Guid]::NewGuid().ToString('N'))</_SelvageRun>
+      <!-- What this run alone reads and writes: several builds of one project can run side by side and have the rest of the directory together. -->
+      <_SelvageRunDirectory>$(SelvageOutput)/runs/$(_SelvageRun)</_SelvageRunDirectory>
       <_SelvageCompilation>$(SelvageOutput)/$(MSBuildProjectName).compilation.txt</_SelvageCompilation>
     </PropertyGroup>
     <ItemGroup>
-      <_SelvageArgument Include="--compilation &quot;$(_SelvageCompilation)&quot;" />
+      <_SelvageArgument Include="--compilation &quot;$(_SelvageRunDirectory)/compilation.txt&quot;" />
+      <_SelvageArgument Include="--receipt &quot;$(_SelvageRunDirectory)/verified.txt&quot;" />
       <_SelvageArgument Include="--project &quot;$(MSBuildProjectFullPath)&quot;" />
-      <!-- Exactly the DLL that this build produced is verified, with all of its properties. -->
-      <_SelvageArgument Include="--assembly &quot;$(AssemblyName)=$(TargetPath)&quot;" />
       <_SelvageArgument Include="@(SelvageProject->'--project &quot;%(FullPath)&quot;')" />
       <!-- Those are built by the CLI: in the configuration of this build, so that their rules are read with its symbols. -->
       <_SelvageArgument Include="--configuration &quot;$(Configuration)&quot;" />
@@ -144,7 +161,7 @@
       <_SelvageArgument Include="--timeout $(SelvageTimeoutSeconds)" />
       <_SelvageArgument Include="--run $(_SelvageRun)" />
       <_SelvageArgument Include="--format msbuild" />
-      <_SelvageArgument Condition="'$(SelvageReuseProofs)' == 'true'" Include="--reuse" />
+      <_SelvageArgument Condition="'$(SelvageReuseProofs)' == 'true' or ('$(SelvageReuseProofs)' == '' and '$(_SelvageOptimisedForm)' == 'true')" Include="--reuse" />
       <_SelvageArgument Condition="'$(SelvageSecondKernel)' == 'true'" Include="--second-kernel" />
       <_SelvageArgument Condition="'$(SelvageHints)' == 'false'" Include="--no-hints" />
       <!-- Approved required set: none of its rules may disappear. Without this the tool takes the files that _SelvageApprovedSets names. -->
@@ -153,7 +170,7 @@
   </Target>
 
   <Target Name="_SelvageVerifyAfterBuild" AfterTargets="Build"
-          Condition="'$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)' and ('$(Optimize)' == 'true' or '$(Configuration)' == 'Release')">
+          Condition="'$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)'">
     <CallTarget Targets="SelvageVerify" />
   </Target>
 
@@ -173,6 +190,6 @@
   <!-- A project that builds only other frameworks gets no evidence. This is stated, not concealed. -->
   <Target Name="_SelvageNoEvidence" AfterTargets="Build"
           Condition="'$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFrameworks)' == '' and '$(TargetFramework)' != '$(SelvageTargetFramework)'">
-    <Warning Code="SEL1102" Text="Selvage: there is no evidence for $(TargetFramework); only an optimised build of $(SelvageTargetFramework) is verified. The rules of this build are unverified." />
+    <Warning Code="SEL1102" Text="Selvage: there is no evidence for $(TargetFramework); only $(SelvageTargetFramework) is verified. The rules of this build are unverified." />
   </Target>
 </Project>

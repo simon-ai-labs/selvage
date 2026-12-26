@@ -1,5 +1,6 @@
-# Fast tests without the verifier, then the full evidence in the verifier image: the acceptance runs and three
-# parts of the end-to-end tests side by side. The job proofs passes only if every one of them did.
+# Fast tests without the verifier, then the full evidence in the verifier image: the acceptance runs and five
+# parts of the end-to-end tests side by side, and the packages of this commit used on Windows as a user does. The job proofs
+# passes only if every one of them did.
 name: verify
 
 on:
@@ -81,7 +82,7 @@ jobs:
       # Every part runs to its end, so that one run names all failures.
       fail-fast: false
       matrix:
-        part: [e2e-1, e2e-2, e2e-3]
+        part: [e2e-1, e2e-2, e2e-3, e2e-4, e2e-5]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the verifier image
@@ -101,8 +102,45 @@ jobs:
             artifacts/coverage/**/*.trx
           if-no-files-found: error
 
+  # The packages are built where those of a release are built, and tried where most of their users are.
+  packages:
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 11.0.x
+      - name: Build the packages
+        run: bash eng/release/pack.sh
+      # Another name than in release.yml, which calls this workflow and keeps its release files in the same run.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: packages-to-try
+          path: artifacts/release/
+          if-no-files-found: error
+
+  windows:
+    needs: packages
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: packages-to-try
+          path: packages-to-try
+      # The .NET SDK 11 is what a user must have; Lean comes with the first build.
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 11.0.x
+      - name: Install and use the packages like a user
+        shell: powershell
+        run: eng\release\try.ps1 -Files packages-to-try
+
   proofs:
-    needs: [tests, acceptance, e2e]
+    needs: [tests, acceptance, e2e, windows]
     # GitHub counts a skipped job as passed for the ruleset. This one always runs and fails unless every job before it succeeded.
     if: always()
     runs-on: ubuntu-24.04
@@ -112,8 +150,8 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "tests, acceptance, e2e: $RESULTS"
-          [ "$RESULTS" = "success success success" ]
+          echo "tests, acceptance, e2e, windows: $RESULTS"
+          [ "$RESULTS" = "success success success success" ]
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:

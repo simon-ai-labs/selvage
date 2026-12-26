@@ -3,7 +3,10 @@ namespace Selvage.Cli;
 /// <summary>Fixed names and values of the command line that more than one place has to spell the same way.</summary>
 public static class Constants
 {
-    /// <summary>The first argument. <c>probe</c> is internal: the tool starts itself with it to run the DLL under test.</summary>
+    /// <summary>
+    /// The first argument. Two are internal: with <c>probe</c> the tool starts itself to run the DLL under test, and with <c>optimised-form</c> a build asks for the command line
+    /// of its second compilation (ADR-41).
+    /// </summary>
     public static class CommandNames
     {
         public const string Accept = "accept";
@@ -15,6 +18,7 @@ public static class Constants
         public const string EmitLean = "emit-lean";
         public const string Init = "init";
         public const string Inspect = "inspect";
+        public const string OptimisedForm = "optimised-form";
         public const string Probe = "probe";
         public const string Setup = "setup";
         public const string Verify = "verify";
@@ -45,6 +49,7 @@ public static class Constants
         public const string Profile = "profile";
         public const string Project = "project";
         public const string Proofs = "proofs";
+        public const string Receipt = "receipt";
         public const string Required = "required";
         public const string Reuse = "reuse";
         public const string Sdk = "sdk";

@@ -5,7 +5,7 @@ namespace SelvageLib;
 public static class Amounts
 {
     // [Verify] marks the method. Spec.Requires and Spec.Ensures are the rule.
-    // dotnet build -c Release proves it for all admissible inputs against the built DLL.
+    // dotnet build proves it for all admissible inputs against the built DLL.
     [Verify]
     public static long Outstanding(long total, long paid)
     {

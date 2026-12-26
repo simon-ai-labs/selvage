@@ -19,6 +19,9 @@ public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, I
     /// <summary>The compiler of this SDK (csc.dll).</summary>
     public string? CompilerPath { get; init; }
 
+    /// <summary>Where the DLLs lie that the one at <see cref="TargetPath"/> refers to (<see cref="CompilationInputs.Beside"/>).</summary>
+    public string? Beside { get; init; }
+
     /// <summary>What was bound; compared with the methods of the DLL.</summary>
     public Compilation? Compilation { get; init; }
 
@@ -87,7 +90,7 @@ public sealed record ProjectAccess(bool MayBuild, IReadOnlyDictionary<string, st
 /// </summary>
 public sealed record CompilationInputs
 {
-    private static readonly string[] Single = ["project", "configuration", "assemblyName", "targetPath", "sdk", "compilerPath", "output", "generatedDirectory"];
+    private static readonly string[] Single = ["project", "configuration", "assemblyName", "targetPath", "sdk", "compilerPath", "output", "generatedDirectory", "form", "beside"];
     private static readonly string[] Several = ["argument", "responseFile", "generated", "ambiguous"];
 
     public required string Project { get; init; }
@@ -111,6 +114,15 @@ public sealed record CompilationInputs
     /// the toolchain lock admits, and not always the one that ran: a project can take another one from a package, and its PDB then shows that.
     /// </summary>
     public required string CompilerPath { get; init; }
+
+    /// <summary>
+    /// The directory with the DLLs that this one refers to: that of the output of the build. The optimised form of a build is compiled to another place
+    /// (<see cref="OptimisedForm"/>), and nothing lies next to it.
+    /// </summary>
+    public required string Beside { get; init; }
+
+    /// <summary>The command line of <see cref="Output"/>: that of the build, or the one of its optimised form.</summary>
+    public required IReadOnlyList<string> Arguments { get; init; }
 
     /// <summary>The options as the compiler understands them, with those of response files.</summary>
     public required CSharpCommandLineArguments Compiler { get; init; }
@@ -190,7 +202,7 @@ public sealed record CompilationInputs
             return (null, $"{origin} name '{ambiguous}'. MSBuild reads the percent sign and the two digits after it as another character when it hands over the command line. Rename it.");
         }
 
-        var arguments = values["argument"].ToList();
+        IReadOnlyList<string> arguments = values["argument"].ToList();
         if (arguments.Count == 0)
         {
             return (null, $"{origin} have no command line of the compiler: it did not run in this build.");
@@ -201,6 +213,17 @@ public sealed record CompilationInputs
             return (null, $"{origin} do not have exactly one command line of the compiler. A target of the project may call the compiler a second time.");
         }
 
+        var (isOptimisedForm, symbol, unknownForm) = OptimisedForm.Read(One("form"));
+        if (unknownForm is not null)
+        {
+            return (null, $"{origin} {unknownForm}.");
+        }
+
+        if (isOptimisedForm)
+        {
+            arguments = OptimisedForm.Arguments(arguments, One("output"), One("generatedDirectory"), symbol);
+        }
+
         var project = Path.GetFullPath(One("project"));
         var directory = Path.GetDirectoryName(project)!;
 
@@ -209,6 +232,11 @@ public sealed record CompilationInputs
         if (compiler.Errors.FirstOrDefault(e => e.Severity == DiagnosticSeverity.Error) is { } error)
         {
             return (null, $"{origin} cannot be read as the compiler reads them: {error}. This version of Selvage reads up to C# {LanguageVersion.Latest.MapSpecifiedToEffectiveVersion().ToDisplayString()}.");
+        }
+
+        if (isOptimisedForm && OptimisedForm.Problem(compiler) is { } other)
+        {
+            return (null, $"{origin} have a response file that {other}. The rules are proven for the optimised form of this build, and a response file overrides what makes it one. Remove the option from the file in CompilerResponseFile, or set it in the project.");
         }
 
         if (!SamePath(Path.Combine(compiler.OutputDirectory, compiler.OutputFileName!), One("output")))
@@ -229,6 +257,8 @@ public sealed record CompilationInputs
             TargetPath = One("targetPath"),
             SdkVersion = One("sdk"),
             CompilerPath = One("compilerPath"),
+            Beside = Path.GetFullPath(One("beside")),
+            Arguments = arguments,
             Compiler = compiler,
             Sources = compiler.SourceFiles.Select(f => Path.GetFullPath(f.Path)).Distinct(StringComparer.OrdinalIgnoreCase).Except(values["generated"], StringComparer.Ordinal).ToList(),
             Generated = values["generated"].ToList(),
@@ -248,7 +278,7 @@ public sealed record CompilationInputs
                 .SkipWhile(a => a.StartsWith("/warnaserror", StringComparison.Ordinal)).SkipWhile(a => a.StartsWith('@')).Any();
 
     /// <summary>A path may start with a slash like an option, but then it has a second one before any colon. The task takes care of that.</summary>
-    private static bool IsSource(string argument) => !argument.StartsWith('@') && (!argument.StartsWith('/') || argument.IndexOfAny(['/', ':'], 1) is > 0 and var next && argument[next] == '/');
+    internal static bool IsSource(string argument) => !argument.StartsWith('@') && (!argument.StartsWith('/') || argument.IndexOfAny(['/', ':'], 1) is > 0 and var next && argument[next] == '/');
 
     /// <summary>
     /// Where the compiler looks for a file: in the directory of the project, then in further ones, those of <c>/lib</c> for a reference and that of
@@ -351,7 +381,7 @@ public static class ContractProject
             return new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), errors, "");
         }
 
-        return FromCompilation(compilation, ct) with { TargetPath = inputs.TargetPath.Length == 0 ? null : inputs.TargetPath, AssemblyName = inputs.AssemblyName, SdkVersion = inputs.SdkVersion, CompilerPath = inputs.CompilerPath, Compilation = compilation, CodePage = inputs.Compiler.Encoding, OwnCompilation = ownCompilation };
+        return FromCompilation(compilation, ct) with { TargetPath = inputs.TargetPath.Length == 0 ? null : inputs.TargetPath, AssemblyName = inputs.AssemblyName, SdkVersion = inputs.SdkVersion, CompilerPath = inputs.CompilerPath, Beside = inputs.Beside, Compilation = compilation, CodePage = inputs.Compiler.Encoding, OwnCompilation = ownCompilation };
     }
 
     /// <summary>
@@ -526,6 +556,8 @@ public static class ContractProject
             "-getItem:_SelvageInput",
             "-p:CustomAfterMicrosoftCSharpTargets=" + Escaped(Path.Combine(AppContext.BaseDirectory, "Selvage.Capture.targets")),
             "-p:_SelvageCaptureProject=" + Escaped(Path.GetFullPath(projectPath)),
+            // For the second compilation of a build without Optimize. MSBuild takes no property with a quote in its value from a command line.
+            "-p:_SelvageCaptureHost=" + Escaped(Prober.Host), "-p:_SelvageCaptureTool=" + Escaped(Prober.Self),
         };
 
         // The steps of Build without Build itself: the verification hangs on Build and is what is running here.

@@ -21,6 +21,7 @@ public static class PipelineOptions
             Assemblies = a.Pairs(OptionNames.Assembly),
             Delivered = a.Pairs(OptionNames.Delivered),
             RequiredPath = a.SinglePath(OptionNames.Required),
+            OwnReceipt = a.SinglePath(OptionNames.Receipt),
             Probe = !a.Flag(OptionNames.NoProbe),
             Reuse = a.Flag(OptionNames.Reuse),
             SecondKernel = a.Flag(OptionNames.SecondKernel),

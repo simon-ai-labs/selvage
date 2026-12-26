@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    The package for any C# project: 'dotnet add package Selvage.Build', then 'dotnet build -c Release' verifies.
+    The package for any C# project: 'dotnet add package Selvage.Build', then every 'dotnet build' verifies.
     nuget/ holds the two files that NuGet imports; build/ holds the targets shared with Selvage.Sdk.
   -->
   <PropertyGroup>
     <PackageId>Selvage.Build</PackageId>
-    <Description>Vibe coding in C# with a safety net: let your AI assistant write the code, and the Release build proves the rules you put on a method for every input they admit, or stops with an error at the source line. Brings a skill that teaches AI assistants how to write the rules. Checked with Lean 4 against the compiled DLL; you never write a proof. Needs the .NET SDK 11.0.1xx; Lean is fetched by the first Release build.</Description>
+    <Description>Vibe coding in C# with a safety net: let your AI assistant write the code, and every dotnet build, Debug included, proves the rules you put on a method for every input they admit, or stops with an error at the source line. Brings a skill that teaches AI assistants how to write the rules. Checked with Lean 4 against the compiled DLL; you never write a proof. Needs the .NET SDK 11.0.1xx; Lean is fetched by the first Release build.</Description>
     <!-- The project that verifies uses it; whoever references that project does not get it. -->
     <DevelopmentDependency>true</DevelopmentDependency>
   </PropertyGroup>
