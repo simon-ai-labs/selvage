@@ -543,6 +543,29 @@ public sealed class EveryBuildTests
         StringAssert.Contains(ordinary.StandardOutput, "error SEL4000");
     }
 
+    /// <summary>A web project publishes every JSON file below it that no exclusion names. With its obj somewhere else the SDK does not leave out the one with the evidence, which every Debug build writes.</summary>
+    [TestMethod]
+    public async Task EvidenceIsNotPublishedWithAWebProject()
+    {
+        var fixture = BuildTests.CreateWithPackage(Right, "Microsoft.NET.Sdk.Web");
+        AddFile(fixture, "Program.cs", "var app = WebApplication.Create(args); app.MapGet(\"/\", () => Delivery.Next(1)); app.Run();");
+        AddFile(fixture, "Directory.Build.props", $"<Project><PropertyGroup><BaseIntermediateOutputPath>{E2E.NewDirectory("elsewhere")}/</BaseIntermediateOutputPath></PropertyGroup></Project>");
+        var debug = await BuildTests.BuildAsync(fixture, "-p:OutputType=Exe");
+        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+        Assert.IsTrue(File.Exists(Path.Combine(E2E.ProfileDirectory(Evidence(fixture)), "result.json")));
+
+        var output = E2E.NewDirectory("published");
+        for (var i = 0; i < 2; i++)
+        {
+            var publish = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", ["publish", fixture.ProjectPath, "-c", "Release", "-p:OutputType=Exe", "-o", output], fixture.Directory, TimeSpan.FromMinutes(10)));
+            Assert.AreEqual(0, publish.ExitCode, publish.StandardOutput);
+        }
+
+        Assert.IsTrue(File.Exists(Path.Combine(output, "Delivery.dll")));
+        CollectionAssert.DoesNotContain(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Select(Path.GetFileName).ToList(), "result.json");
+        Assert.IsFalse(Directory.Exists(Path.Combine(output, "obj")));
+    }
+
     /// <summary>The DLL of the project and of what it refers to lie in different directories now. The runtime that tries the inputs still finds them.</summary>
     [TestMethod]
     public async Task ReferencedProjectIsFoundWhenInputsAreTried()
