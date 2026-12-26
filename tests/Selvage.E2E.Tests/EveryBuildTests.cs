@@ -105,6 +105,27 @@ public sealed class EveryBuildTests
         }
     }
 
+    /// <summary>The first build after 'dotnet add package' has no rule yet. Its errors say what to do and name no report, because there is none; those of a refuted rule name one that is there.</summary>
+    // issue 365
+    [TestMethod]
+    public async Task OnlyAReportThatExistsIsNamed()
+    {
+        foreach (var (source, code, summary) in new[] { ("public static class Delivery { }", "SEL4019", "SEL4000"), (Wrong, "SEL2001", "SEL2000") })
+        {
+            var fixture = Create(source);
+
+            var build = await BuildTests.BuildAsync(fixture);
+
+            Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+            StringAssert.Contains(build.StandardOutput, $"error {code}: ");
+            var line = build.StandardOutput.Split('\n').First(l => l.Contains($"error {summary}: ", StringComparison.Ordinal));
+            var report = Path.Combine(E2E.ProfileDirectory(Evidence(fixture)), "report.md");
+            Assert.AreEqual(File.Exists(report), code == "SEL2001");
+            StringAssert.Contains(line, File.Exists(report) ? "Report: " + report : "The error before this one names the reason.");
+            Assert.AreEqual(File.Exists(report), line.Contains("Report: ", StringComparison.Ordinal), line);
+        }
+    }
+
     /// <summary>The proof is one about the bytecode, so the same proof means that the second compilation gave the bytecode of a Release build. A Debug DLL has another one.</summary>
     [TestMethod]
     [DataRow("Programs/Deliveries.cs", "Days")]
@@ -245,6 +266,7 @@ public sealed class EveryBuildTests
             Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
             StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}(17,33): error CS0103");
             StringAssert.Contains(build.StandardOutput, "error SEL4030: Selvage verifies the optimised form of this build, without the symbol DEBUG, and it does not compile.");
+            StringAssert.Contains(build.StandardOutput, "Move what those lines miss out of '#if DEBUG', or put the lines into it."); // issue 365
             Assert.DoesNotContain("are proven", build.StandardOutput);
             Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(Evidence(fixture)), "verified.txt")));
         }
@@ -494,6 +516,178 @@ public sealed class EveryBuildTests
         await AssertBuildAsync(fixture, compilers: 2, proven: true, "first");
         await Ask();
         await AssertBuildAsync(fixture, compilers: 0, proven: true, "after the editor asked");
+    }
+
+    /// <summary>
+    /// Tools that read a project as an editor does, such as Buildalyzer and with it Stryker.NET, ask for the target Build. The compiler does not run there either, so there is nothing to verify.
+    /// Such a build says nothing about the rules and leaves no receipt. One in which only the compiler is switched off is an ordinary build, and it fails.
+    /// </summary>
+    // issue 365
+    [TestMethod]
+    public async Task DesignTimeBuildOfTheTargetBuildProvesNothingAndPermitsNothing()
+    {
+        string[] design = ["-v:d", "-c", "Release", "-p:SkipCompilerExecution=true", "-p:ProvideCommandLineArgs=true", "-p:SkipCopyBuildProduct=true", "-p:CopyBuildOutputToOutputDirectory=false", "-p:CopyOutputSymbolsToOutputDirectory=false"];
+        var fixture = Create(Right);
+        var receipt = Path.Combine(E2E.ProfileDirectory(BuildTests.OutDir(fixture)), "verified.txt");
+        Assert.AreEqual(0, (await BuildTests.BuildAsync(fixture, "-c", "Release")).ExitCode);
+        Assert.IsTrue(File.Exists(receipt));
+        fixture.WriteSource(Wrong);
+
+        var asked = await BuildTests.BuildAsync(fixture, [.. design, "-p:DesignTimeBuild=true"]);
+
+        Assert.AreEqual(0, asked.ExitCode, asked.StandardOutput);
+        Assert.DoesNotContain("Target \"SelvageVerify\"", asked.StandardOutput);
+        Assert.DoesNotContain("proven", asked.StandardOutput);
+        Assert.IsFalse(File.Exists(receipt));
+
+        var ordinary = await BuildTests.BuildAsync(fixture, design);
+        Assert.AreNotEqual(0, ordinary.ExitCode, ordinary.StandardOutput);
+        StringAssert.Contains(ordinary.StandardOutput, "error SEL4000");
+    }
+
+    /// <summary>A web project publishes every JSON file below it that no exclusion names. With its obj somewhere else the SDK does not leave out the one with the evidence, which every Debug build writes.</summary>
+    // issue 365
+    [TestMethod]
+    public async Task EvidenceIsNotPublishedWithAWebProject()
+    {
+        var fixture = BuildTests.CreateWithPackage(Right, "Microsoft.NET.Sdk.Web");
+        AddFile(fixture, "Program.cs", "var app = WebApplication.Create(args); app.MapGet(\"/\", () => Delivery.Next(1)); app.Run();");
+        AddFile(fixture, "Directory.Build.props", $"<Project><PropertyGroup><BaseIntermediateOutputPath>{E2E.NewDirectory("elsewhere")}/</BaseIntermediateOutputPath></PropertyGroup></Project>");
+        var debug = await BuildTests.BuildAsync(fixture, "-p:OutputType=Exe");
+        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+        Assert.IsTrue(File.Exists(Path.Combine(E2E.ProfileDirectory(Evidence(fixture)), "result.json")));
+
+        var output = E2E.NewDirectory("published");
+        for (var i = 0; i < 2; i++)
+        {
+            var publish = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", ["publish", fixture.ProjectPath, "-c", "Release", "-p:OutputType=Exe", "-o", output], fixture.Directory, TimeSpan.FromMinutes(10)));
+            Assert.AreEqual(0, publish.ExitCode, publish.StandardOutput);
+        }
+
+        Assert.IsTrue(File.Exists(Path.Combine(output, "Delivery.dll")));
+        CollectionAssert.DoesNotContain(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Select(Path.GetFileName).ToList(), "result.json");
+        Assert.IsFalse(Directory.Exists(Path.Combine(output, "obj")));
+    }
+
+    /// <summary>
+    /// Where a plain build worked before every build was verified and cannot be verified now, the message names the cause and the way out: an app of a single file ('dotnet run app.cs', which hands
+    /// over the first two properties), a project for a platform, and a directory for the evidence that cannot be created, as in a read-only project directory.
+    /// </summary>
+    // issue 365
+    [TestMethod]
+    [DataRow("SEL4019", "dotnet project convert \"app.cs\"", "-p:FileBasedProgram=true", "-p:EntryPointFilePath=app.cs")]
+    [DataRow("SEL4021", "move the methods with rules into a project that builds net11.0", "-p:TargetFramework=net10.0")]
+    [DataRow("SEL4010", "SelvageOutput and SelvageProofs", "-p:SelvageOutput=Code.cs/evidence")]
+    public async Task BuildThatCannotBeVerifiedSaysWhatToDo(string code, string advice, params string[] options)
+    {
+        var fixture = Create(Right);
+
+        var build = await BuildTests.BuildAsync(fixture, options);
+
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        var error = build.StandardOutput.Split('\n').First(l => l.Contains($"error {code}: ", StringComparison.Ordinal));
+        StringAssert.Contains(error, advice);
+        Assert.DoesNotContain("MSB4018", build.StandardOutput);
+        Assert.DoesNotContain("are proven", build.StandardOutput);
+
+        var neighbour = await BuildTests.BuildAsync(fixture);
+        Assert.AreEqual(0, neighbour.ExitCode, neighbour.StandardOutput);
+    }
+
+    /// <summary>
+    /// A machine without Lean, and a project without a Lean package. Without any rule the build says so and has fetched and written nothing. A rule that only a generator or a further project has
+    /// is one, so the build goes on to Lean: the archive that is named does not exist, and the message about it shows that.
+    /// </summary>
+    // issue 365
+    [TestMethod]
+    [DataRow("none", "Debug", "SEL4019")]
+    [DataRow("none", "Release", "SEL4019")]
+    [DataRow("own", "Debug", "SEL4001")]
+    [DataRow("generated", "Debug", "SEL4001")]
+    [DataRow("further", "Debug", "SEL4001")]
+    public async Task ProjectWithoutARuleStopsBeforeLeanIsFetched(string rule, string configuration, string expected)
+    {
+        var fixture = Create(rule == "own" ? Right : "public static class Delivery { public static bool Verify(bool a) => a; }");
+        if (rule == "generated")
+        {
+            BuildTests.SetGenerator(fixture, "!b");
+        }
+        else if (rule == "further")
+        {
+            var other = Fixture.Create("Other", Right.Replace("Delivery", "Other", StringComparison.Ordinal));
+            BuildTests.AddProperties(fixture, "", $"<SelvageProject Include=\"{other.ProjectPath}\" />");
+        }
+
+        var empty = E2E.NewDirectory("home");
+        var saved = new[] { "SELVAGE_HOME", "ELAN_HOME" }.ToDictionary(n => n, Environment.GetEnvironmentVariable);
+        ProcessResult build;
+        try
+        {
+            foreach (var name in saved.Keys)
+            {
+                Environment.SetEnvironmentVariable(name, empty);
+            }
+
+            build = await BuildTests.BuildAsync(fixture, "-c", configuration, "-p:SelvageProofs=" + Path.Combine(empty, "proofs"), "-p:SelvageLeanArchive=" + Path.Combine(empty, "absent.zip"));
+        }
+        finally
+        {
+            foreach (var (name, value) in saved)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+        }
+
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        var codes = Regex.Matches(build.StandardOutput, "error (SEL[0-9]+)").Select(m => m.Groups[1].Value).Distinct().Order(StringComparer.Ordinal).ToList();
+        CollectionAssert.AreEqual(new[] { "SEL4000", expected }, codes, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, "error SEL4000: Selvage: verification could not be run; the error before this one names the reason.");
+        Assert.IsFalse(Directory.Exists(Path.Combine(empty, "proofs")), "No Lean package was written.");
+        if (expected == "SEL4019")
+        {
+            Assert.IsEmpty(Directory.GetFileSystemEntries(empty), "Nothing was put where Lean belongs.");
+        }
+    }
+
+    /// <summary>Lean is on the machine and the project has no Lean package yet: compiling the library for it would take a minute, and the package would stay in the project.</summary>
+    // issue 365
+    [TestMethod]
+    public async Task ProjectWithoutARuleGetsNoLeanPackage()
+    {
+        var fixture = Create("public static class Delivery { }");
+        var proofs = Path.Combine(fixture.Directory, "proofs");
+
+        var build = await BuildTests.BuildAsync(fixture, "-p:SelvageProofs=" + proofs);
+
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, "error SEL4019: No method in the given projects carries a [Verify] attribute");
+        Assert.DoesNotContain("MSB3073", build.StandardOutput);
+        Assert.IsFalse(Directory.Exists(proofs));
+    }
+
+    /// <summary>A web project takes every JSON file beside it for content. The approved rules are for the people who work on the project; they stay visible in it and are not delivered.</summary>
+    // issue 365
+    [TestMethod]
+    public async Task ApprovedRulesAreNotDeliveredWithAWebProject()
+    {
+        var fixture = BuildTests.CreateWithPackage(Right, "Microsoft.NET.Sdk.Web");
+        AddFile(fixture, "Program.cs", "var app = WebApplication.Create(args); app.MapGet(\"/\", () => Delivery.Next(1)); app.Run();");
+        AddFile(fixture, "appsettings.json", "{ }");
+        var required = Path.Combine(fixture.Directory, "selvage.required.json");
+        Assert.AreEqual(0, (await BuildTests.BuildAsync(fixture, "-c", "Release", "-p:OutputType=Exe")).ExitCode);
+        var approve = await fixture.RunAsync("approve", fixture.NewOut("approve"), "--required", required);
+        Assert.AreEqual(0, approve.ExitCode, approve.ToString());
+        var output = E2E.NewDirectory("published");
+
+        var publish = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", ["publish", fixture.ProjectPath, "-c", "Release", "-p:OutputType=Exe", "-o", output], fixture.Directory, TimeSpan.FromMinutes(10)));
+
+        Assert.AreEqual(0, publish.ExitCode, publish.StandardOutput);
+        StringAssert.Contains(publish.StandardOutput, "all approved in selvage.required.json");
+        var delivered = Directory.EnumerateFiles(output, "*.json", SearchOption.AllDirectories).Concat(Directory.EnumerateFiles(Path.Combine(fixture.Directory, "bin"), "*.json", SearchOption.AllDirectories)).Select(Path.GetFileName).ToList();
+        CollectionAssert.Contains(delivered, "appsettings.json");
+        CollectionAssert.DoesNotContain(delivered, "selvage.required.json");
+        var items = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", ["msbuild", fixture.ProjectPath, "-nologo", "-getItem:None"], fixture.Directory, TimeSpan.FromMinutes(10)));
+        StringAssert.Contains(items.StandardOutput, "\"Identity\": \"selvage.required.json\"");
     }
 
     /// <summary>The DLL of the project and of what it refers to lie in different directories now. The runtime that tries the inputs still finds them.</summary>

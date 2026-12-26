@@ -30,9 +30,15 @@
           IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
       <Output TaskParameter="ExitCode" PropertyName="SelvageExitCode" />
     </Exec>
-    <Error Condition="'$(SelvageExitCode)' == '2'" Code="SEL2000" Text="Selvage: at least one rule is refuted. Report: $(SelvageOutput)/$(SelvageProfile)/report.md" />
-    <Error Condition="'$(SelvageExitCode)' == '3'" Code="SEL3000" Text="Selvage: at least one rule is not proven. Report: $(SelvageOutput)/$(SelvageProfile)/report.md" />
-    <Error Condition="'$(SelvageExitCode)' != '0' and '$(SelvageExitCode)' != '2' and '$(SelvageExitCode)' != '3'" Code="SEL4000" Text="Selvage: verification could not be run (code $(SelvageExitCode)). Report: $(SelvageOutput)/$(SelvageProfile)/report.md" />
+    <!-- A run that stops early, for example without any [Verify], writes no report, and the reader would look for a file that is not there. -->
+    <PropertyGroup>
+      <_SelvageReportFile>$(SelvageOutput)/$(SelvageProfile)/report.md</_SelvageReportFile>
+      <_SelvageReport>The error before this one names the reason.</_SelvageReport>
+      <_SelvageReport Condition="Exists('$(_SelvageReportFile)')">Report: $(_SelvageReportFile)</_SelvageReport>
+    </PropertyGroup>
+    <Error Condition="'$(SelvageExitCode)' == '2'" Code="SEL2000" Text="Selvage: at least one rule is refuted. $(_SelvageReport)" />
+    <Error Condition="'$(SelvageExitCode)' == '3'" Code="SEL3000" Text="Selvage: at least one rule is not proven. $(_SelvageReport)" />
+    <Error Condition="'$(SelvageExitCode)' != '0' and '$(SelvageExitCode)' != '2' and '$(SelvageExitCode)' != '3'" Code="SEL4000" Text="Selvage: verification could not be run (code $(SelvageExitCode)). $(_SelvageReport)" />
     <!-- An exit code alone is no proof. The run writes a receipt only after it proved every rule itself; it must
          name this run, the profile and the bytes of the DLL that was handed over. An older receipt names another run. -->
     <GetFileHash Condition="'$(SelvageExitCode)' == '0'" Files="$(_SelvageVerifiedFile)" Algorithm="SHA256" HashEncoding="hex">
@@ -65,6 +71,9 @@
     command line of the build and could bind another contract than the one compiled.
   -->
   <Target Name="_SelvageCaptureCompilation" DependsOnTargets="_SelvageArguments;_SelvageCollectInputs">
+    <!-- The first file that is written outside of the obj of the build, for example in a read-only source directory with its artifacts elsewhere. -->
+    <MakeDir Directories="$(_SelvageRunDirectory)" ContinueOnError="WarnAndContinue" />
+    <Error Condition="!Exists('$(_SelvageRunDirectory)')" Code="SEL4010" Text="Selvage: the directory for the evidence, $(SelvageOutput), cannot be created; the warning before this one names the reason. If the project directory is read-only, name writable ones in the properties SelvageOutput and SelvageProofs, and set SelvageSkill to false." />
     <WriteLinesToFile File="$(_SelvageRunDirectory)/compilation.txt" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" />
     <!-- For a run by hand (quickstart). Another build of this project may write it at the same time, so this one does not read it. -->
     <WriteLinesToFile File="$(_SelvageCompilation)" Lines="@(_SelvageInput)" Overwrite="true" Encoding="UTF-8" ContinueOnError="WarnAndContinue" />
@@ -169,8 +178,10 @@
     </ItemGroup>
   </Target>
 
+  <!-- An editor, or a tool that reads a project as one does (Buildalyzer, Stryker.NET), may ask for the target Build too. With both properties the compiler does not run: there is no
+       DLL to verify, nothing is said about the rules, and _SelvageForgetReceipt has taken the receipt away, so nothing can be delivered after it. -->
   <Target Name="_SelvageVerifyAfterBuild" AfterTargets="Build"
-          Condition="'$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)'">
+          Condition="'$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)' and !('$(DesignTimeBuild)' == 'true' and '$(SkipCompilerExecution)' == 'true')">
     <CallTarget Targets="SelvageVerify" />
   </Target>
 

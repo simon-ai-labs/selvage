@@ -376,6 +376,35 @@ public sealed class ApprovalAndInputsTests
         }
     }
 
+    /// <summary>
+    /// The build asks this before it fetches Lean. It brings one error forward and no other: a project in which anything else is wrong goes on to the verification, which says so.
+    /// The compiler leaves [Verify] out of the DLL, so the sources are what is read, with those of a generator (issue 365).
+    /// </summary>
+    [TestMethod]
+    [DataRow("public static class A { public static int Same(int a) => a; }", "", true)]
+    [DataRow("public static class A { public static void Verify() { } public static void Same() => Verify(); }", "", true)]
+    [DataRow("public static class A { [Selvage.Verify] public static int Same(int a) { Selvage.Spec.Ensures((int r) => r == a); return a; } }", "", false)]
+    [DataRow("public static class A { }", "public static class G { [Selvage.Verify] public static int Same(int a) { Selvage.Spec.Ensures((int r) => r == a); return a; } }", false)]
+    [DataRow("public static class A { [Selvage.Verify] public static int Same(int a) { return a; } }", "", false)]
+    [DataRow("public static class A { public static int Same(int a) => a; public static object R = Selvage.Contracts.Verify.For<int, int>(Same).Rule(\"I01\").Ensures((a, r) => r == a); }", "", false)]
+    public void ProjectWithoutARuleIsNamedBeforeLeanIsNeeded(string source, string generated, bool stops)
+    {
+        using var build = new Handover();
+        var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
+        File.WriteAllText(build.Source, source);
+        File.Copy(typeof(object).Assembly.Location, build.Library, overwrite: true);
+        var file = Handover.Write(Path.Combine(build.Root, "obj", "generated", "G.g.cs"), "\uFEFF" + generated);
+        var (inputs, problem) = build.Read([.. Handover.References, .. build.Lines("generated=" + file)]);
+        Assert.IsNotNull(inputs, problem);
+
+        var (exit, output, error) = ProcessState.Run("any-rule", "--project", project, "--lock", "toolchain.lock.json", "--compilation", Path.Combine(build.Root, "compilation.txt"), "--proofs", Path.Combine(build.Root, "proofs"),
+            "--out", Path.Combine(build.Root, "out"), "--format", "msbuild");
+
+        Assert.AreEqual(stops ? ExitCodes.TechnicalError : 0, exit, output + error);
+        Assert.AreEqual(stops ? "Selvage: error SEL4019: No method in the given projects carries a [Verify] attribute, so there is nothing to prove. Write a rule at a method, or take Selvage out of a project that has none.\n" : "", output);
+        Assert.IsFalse(Directory.Exists(Path.Combine(build.Root, "proofs")) || Directory.Exists(Path.Combine(build.Root, "out")), "It only looks.");
+    }
+
     /// <summary>The key is looked for as the compiler does it. Without it the internal members a clause can name are not known, and "no key" would be another answer.</summary>
     [TestMethod]
     public async Task KeyOfASignedProjectHasToExist()

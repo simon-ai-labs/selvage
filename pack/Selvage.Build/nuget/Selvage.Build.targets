@@ -4,6 +4,8 @@
     <SelvageProofs Condition="'$(SelvageProofs)' == ''">$(MSBuildProjectDirectory)/proofs</SelvageProofs>
     <!-- The Lean package is no part of the project; a web project would otherwise publish its JSON files. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);proofs/**</DefaultItemExcludes>
+    <!-- The evidence neither, wherever obj is: the SDK leaves out only the obj that BaseIntermediateOutputPath names, and the evidence is in the one of the project directory. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj/selvage/**;obj/selvage-*/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="Selvage.Contracts" HintPath="$(SelvagePackageRoot)contracts/Selvage.Contracts.dll" Private="false" />
