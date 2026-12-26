@@ -48,6 +48,11 @@ release is silent; a false alarm is loud.
 | R16 | Bad version is published | Return to the previous version | Drill with two versions | Gap: never done | RC | previous version proves again |
 | R17 | Known vulnerability in a package | No finding of any severity | Semgrep, Trivy, scope check | exists | PR, daily | no open finding, nothing left out |
 
+## Test first
+
+The definition of done of an issue is written as tests before the development starts ([AGENTS.md, section 11](../../AGENTS.md)). Each of them has to fail first, because the behaviour is missing, and
+carries the number of the issue. No check in the CI enforces this order. The pull request names the tests, and a review reads whether they test what the issue asks for.
+
 ## Test levels
 
 | Suite | Trigger | Budget | Data and isolation | When it fails |
