@@ -101,6 +101,7 @@ public sealed class SelfVerificationTests
         ["TypeTexts.GetPointerType/1"] = JoinsStrings,
         ["TypeTexts.GetPinnedType/1"] = JoinsStrings,
         ["VerifyPipeline.Violated/3"] = JoinsStrings,
+        ["LeanRunner.Asking/2"] = JoinsStrings,
         ["ProofWorkspace.OwnLibrary/2"] = JoinsStrings,
         ["ProofWorkspace.Lakefile/3"] = JoinsStrings,
         ["SignatureTexts.GetSZArrayType/1"] = JoinsStrings,

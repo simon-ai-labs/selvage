@@ -126,7 +126,8 @@ public static class Hints
 
     /// <summary>
     /// The proof file of the rule with one question per block in place of the required theorem. A block that the model reaches with one of the
-    /// inputs is not asked about (<c>sel_never</c>): the answer is known, and the prover would search for it in vain.
+    /// inputs is not asked about (<c>sel_never</c>): the answer is known, and the prover would search for it in vain. The questions keep the limit of Lean, 200000 heartbeats
+    /// each, and not the higher one of the proof: a question given up costs a hint and nothing else.
     /// </summary>
     /// <param name="inputs">Admitted inputs that the model can run (<see cref="Inputs"/>).</param>
     public static string Questions(string hull, string rule, int method, IReadOnlyList<int> offsets, int fuel, bool cases, IReadOnlyList<IReadOnlyList<string>> inputs)
@@ -141,7 +142,7 @@ public static class Hints
         sb.Append("end ").Append(Space(rule)).Append("\n\n");
         foreach (var offset in offsets)
         {
-            sb.Append(CultureInfo.InvariantCulture, $"#check ({Theorem(rule, offset)} : {Statement(rule, method, offset)})\n#print axioms {Theorem(rule, offset)}\n");
+            sb.Append(LeanRunner.Asking(Theorem(rule, offset), Statement(rule, method, offset)));
         }
 
         return sb.ToString();

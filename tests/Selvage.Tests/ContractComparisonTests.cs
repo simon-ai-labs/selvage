@@ -233,15 +233,37 @@ public sealed class ContractComparisonTests
 
     private const string Said = """{"severity":"information","data":"X.refines : A.Refines X.a\n  X.b"}""";
     private const string Axioms = """{"severity":"information","data":"'X.refines' depends on axioms: [propext]"}""";
+    private const string Held = "\n" + """{"severity":"information","data":"The kernel holds X.refines"}""";
 
     [TestMethod]
-    [DataRow(Said + "\n" + Axioms, true, DisplayName = "proven")]
-    [DataRow(Said, false, DisplayName = "no axioms reported")]
-    [DataRow(Axioms, false, DisplayName = "no statement")]
-    [DataRow(Said + "\n" + """{"severity":"information","data":"'X.refines' depends on axioms: [propext, sorryAx]"}""", false, DisplayName = "sorry")]
-    [DataRow(Said + "\n" + """{"severity":"error","data":"omega failed"}""" + "\n" + """{"severity":"information","data":"'X.other' depends on axioms: [propext]"}""", false, DisplayName = "axioms of another theorem")]
+    [DataRow(Said + "\n" + Axioms + Held, true, DisplayName = "proven")]
+    [DataRow(Said + "\n" + Axioms, false, DisplayName = "the kernel does not hold it")]
+    [DataRow(Said + "\n" + Axioms + "\n" + """{"severity":"information","data":"The kernel holds X.other"}""", false, DisplayName = "the kernel holds another theorem")]
+    [DataRow(Said + Held, false, DisplayName = "no axioms reported")]
+    [DataRow(Axioms + Held, false, DisplayName = "no statement")]
+    [DataRow(Said + Held + "\n" + """{"severity":"information","data":"'X.refines' depends on axioms: [propext, sorryAx]"}""", false, DisplayName = "sorry")]
+    [DataRow(Said + Held + "\n" + """{"severity":"error","data":"omega failed"}""" + "\n" + """{"severity":"information","data":"'X.other' depends on axioms: [propext]"}""", false, DisplayName = "axioms of another theorem")]
     [DataRow("no json", false, DisplayName = "unreadable")]
     [DataRow("[]", false, DisplayName = "no message")]
     public void OnlyAReportedProofWithAllowedAxiomsCounts(string output, bool expected)
         => Assert.AreEqual(expected, LeanRunner.Proves(output, "X.refines", "A.Refines X.a X.b", ["propext"]));
+
+    /// <summary>Lean gives up on the comparison, prints the statement nevertheless and finds no axioms, because the kernel has no such theorem.</summary>
+    [TestMethod]
+    [DataRow(false, ContractComparison.Undecided + ".")]
+    [DataRow(true, "It is equivalent: Lean proved that each of the two implies the other.")]
+    public async Task ComparisonOnWhichLeanGaveUpIsNotDecided(bool held, string expected)
+    {
+        List<string> messages =
+        [
+            EvaluatorTests.Message("information", 307, "SelvageComparison.refines : Selvage.Program.Refines SelvageComparison.stronger SelvageComparison.weaker"),
+            EvaluatorTests.Message("information", 308, "'SelvageComparison.refines' does not depend on any axioms"),
+            held ? EvaluatorTests.Message("information", 309, "The kernel holds SelvageComparison.refines")
+                : EvaluatorTests.Message("error", 304, "(deterministic) timeout at `whnf`, maximum number of heartbeats (200000) has been reached"),
+        ];
+        using var tool = new FakeTool().Prints(string.Join('\n', messages) + "\n");
+        var rule = Rule(5, Compare(IrOp.Gt, Result, 5));
+        Assert.AreEqual(expected, await ContractComparison.VerdictAsync(rule, rule, Names, tool.Runner(held ? 0 : 1), tool.Home, Path.Combine(tool.Home, "work"), [], CancellationToken.None));
+        StringAssert.EndsWith(ContractComparison.Theorem(rule, rule), LeanRunner.Asking("SelvageComparison.refines", "Selvage.Program.Refines SelvageComparison.stronger SelvageComparison.weaker"));
+    }
 }

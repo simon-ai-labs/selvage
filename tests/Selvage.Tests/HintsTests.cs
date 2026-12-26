@@ -72,6 +72,7 @@ public sealed class HintsTests
         var text = Hints.Questions(Hull, "R", 7, [2, 5], 9, cases: false, [["1", "true"], ["-3", "false"]]);
         StringAssert.Contains(text, "\nsel_never 7 9 \"1 true;-3 false\" [2, 5]\nend SelvageGenerated.R\n");
         StringAssert.Contains(text, "#print axioms SelvageGenerated.R.unreached5\n");
+        StringAssert.EndsWith(text, LeanRunner.Asking(Hints.Theorem("R", 2), Hints.Statement("R", 7, 2)) + LeanRunner.Asking(Hints.Theorem("R", 5), Hints.Statement("R", 7, 5)));
         Assert.IsFalse(text.Contains("theorem required", StringComparison.Ordinal), "The proof of the rule is not made again.");
         Assert.IsFalse(text.Contains("set_option", StringComparison.Ordinal), "The limit belongs to the proof.");
         StringAssert.Contains(Hints.Questions(Hull, "R", 7, [2], 9, cases: true, []), "\nsel_never 7 9 \"\" cases [2]\n");

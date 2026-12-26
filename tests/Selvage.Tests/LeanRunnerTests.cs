@@ -377,6 +377,34 @@ public sealed class LeanReportDecoderTests
         Assert.ThrowsExactly<FormatException>(() => LeanRunner.Decode(Report(more: once.Replace("\"data\"", "\"severity\": \"error\", \"data\""))));
     }
 
+    /// <summary>What Lean 4.37.1 printed for two questions of one command: the first ended with used-up heartbeats, and the kernel never got it.</summary>
+    [TestMethod]
+    public void QuestionOnWhichLeanGaveUpIsNotProvenAndItsNeighbourIs()
+    {
+        const string space = "SelvageGenerated.OF72991A6C";
+        static string Asked(int offset) => $"Program.NeverReached {space}.contract {space}.Extracted.body 100663298 {offset}";
+        static string Printed(int offset) => $"{space}.unreached{offset} : Program.NeverReached {space}.contract\n  {space}.Extracted.body 100663298 {offset}";
+        const string gaveUp = "(deterministic) timeout at `whnf`, maximum number of heartbeats (200000) has been reached\n\nNote: Use `set_option maxHeartbeats <num>` to set the limit.";
+        string[] messages =
+        [
+            EvaluatorTests.Message("error", 192, gaveUp),
+            EvaluatorTests.Message("information", 195, Printed(107)),
+            EvaluatorTests.Message("information", 196, $"'{space}.unreached107' does not depend on any axioms"),
+            EvaluatorTests.Message("information", 198, Printed(112)),
+            EvaluatorTests.Message("information", 199, $"'{space}.unreached112' does not depend on any axioms"),
+            EvaluatorTests.Message("information", 200, $"The kernel holds {space}.unreached112"),
+        ];
+        bool Proven(int offset, string output) => LeanRunner.Proves(output, $"{space}.unreached{offset}", Asked(offset), ["propext"]);
+        var printed = string.Join('\n', messages);
+        Assert.IsFalse(Proven(107, printed));
+        Assert.IsTrue(Proven(112, printed), "The error belongs to the other question.");
+    }
+
+    [TestMethod]
+    public void EveryQuestionEndsWithTheThreeCommandsWhoseOutputIsRead()
+        => Assert.AreEqual("#check (N.t : 1 = 1)\n#print axioms N.t\nrun_cmd if let some (.thmInfo _) := (← Lean.getEnv).checked.get.find? `N.t then Lean.logInfo \"The kernel holds N.t\"\n",
+            LeanRunner.Asking("N.t", "1 = 1"));
+
     [TestMethod]
     public void WarningsAndOtherLinesDoNotDisturbTheReport()
         => Assert.IsTrue(LeanRunner.Decode(Report(more:

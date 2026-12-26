@@ -166,6 +166,81 @@ public sealed class HintTests
         Assert.AreEqual(2, run.Out.Split("message SEL5001").Length - 1, "The branches of the last line are taken. " + run);
     }
 
+    /// <summary>
+    /// The jump to the last arm is taken, for example for the kind 0, and Lean gives up on the question whether it is. The method takes an object, so no input is run in the model
+    /// and the question is asked.
+    /// </summary>
+    [TestMethod]
+    public async Task BranchOnWhichTheProverGivesUpIsNotCalledUnreached()
+    {
+        var fixture = Fixture.Create("Mapping", """
+            using Selvage;
+            namespace Mapping;
+            public enum Op { None, Not, Neg, Add, Sub, Mul, Div, Rem, Eq, Ne, Lt, Le, Gt, Ge, And, Or, BitAnd, BitOr, BitXor }
+            public sealed class Node { public int Kind; public bool Integers; }
+            public static class Map
+            {
+                [Verify]
+                public static Op? Of(Node n)
+                {
+                    Spec.Requires(n != null);
+                    Spec.Ensures((Op? r) => r.GetValueOrDefault() >= Op.None && r.GetValueOrDefault() <= Op.BitXor);
+                    Spec.Ensures((Op? r) => (r.GetValueOrDefault() == Op.Add) == (n.Kind == 1) && (r.GetValueOrDefault() == Op.Sub) == (n.Kind == 2)
+                        && (r.GetValueOrDefault() == Op.Mul) == (n.Kind == 3) && (r.GetValueOrDefault() == Op.Div) == (n.Kind == 4) && (r.GetValueOrDefault() == Op.Rem) == (n.Kind == 6));
+                    Spec.Ensures((Op? r) => (r.GetValueOrDefault() == Op.And) == (n.Kind == 14) && (r.GetValueOrDefault() == Op.Or) == (n.Kind == 15)
+                        && (r.GetValueOrDefault() == Op.BitAnd) == (n.Integers && n.Kind == 10) && (r.GetValueOrDefault() == Op.BitOr) == (n.Integers && n.Kind == 11)
+                        && (r.GetValueOrDefault() == Op.BitXor) == (n.Integers && n.Kind == 12));
+                    return n.Kind switch
+                    {
+                        1 => Op.Add, 2 => Op.Sub, 3 => Op.Mul, 16 => Op.Eq, 17 => Op.Ne, 20 => Op.Lt, 21 => Op.Le, 22 => Op.Gt, 23 => Op.Ge,
+                        14 => Op.And, 15 => Op.Or, 4 => Op.Div, 6 => Op.Rem,
+                        10 when n.Integers => Op.BitAnd, 11 when n.Integers => Op.BitOr, 12 when n.Integers => Op.BitXor,
+                        _ => null,
+                    };
+                }
+            }
+            """);
+        var run = await fixture.RunAsync("verify", fixture.NewOut(), "--format", "msbuild");
+        Assert.AreEqual(0, run.ExitCode, run.ToString());
+        StringAssert.Contains(run.Out, "1 rule proven.");
+        Assert.IsFalse(run.Out.Contains("SEL5001", StringComparison.Ordinal), run.Out);
+    }
+
+    /// <summary>
+    /// What Lean says about a theorem that did not get through, whatever the tactics of the library need: the heartbeats are used up by a tactic of the test. This test also shows when
+    /// another version of Lean no longer prints what a wrong answer rested on.
+    /// </summary>
+    [TestMethod]
+    public async Task TheoremThatTheKernelNeverGotIsNotProven()
+    {
+        string[] names = ["lost", "stuck", "refused", "assumed", "proven"];
+        var file = Path.Combine(E2E.NewDirectory("asked"), "asked.lean");
+        await File.WriteAllTextAsync(file, """
+            import Lean
+            open Lean Meta Elab Tactic
+            def Three (a : Nat) : Prop := a = 3
+            def Follows (a : Nat) : Prop := ∀ b, Three b → Three a
+            elab "exhaust" : tactic => do IO.addHeartbeats 1000000000
+            elab "another" : tactic => do (← getMainGoal).assign (← mkEqRefl (mkNatLit 1))
+            axiom four : Follows 4
+            theorem lost : Follows 1 := by intro b h; exhaust; omega
+            theorem stuck : Follows 1 := by intro b h; omega
+            theorem refused : Follows 1 := by another
+            theorem assumed : Follows 4 := four
+            theorem proven : Follows 3 := by intro b h; rfl
+
+            """.ReplaceLineEndings("\n") + string.Concat(names.Select(n => LeanRunner.Asking(n, n == "assumed" ? "Follows 4" : n == "proven" ? "Follows 3" : "Follows 1"))));
+        var run = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("lake", ["env", "lean", "--json", file], E2E.ProofRoot, TimeSpan.FromMinutes(10)));
+        StringAssert.Contains(run.StandardOutput, "'lost' does not depend on any axioms", run.StandardError);
+        StringAssert.Contains(run.StandardOutput, "maximum number of heartbeats (200000) has been reached");
+        bool Proven(string name, int number) => LeanRunner.Proves(run.StandardOutput, name, "Follows " + number.ToString(CultureInfo.InvariantCulture), ["propext"]);
+        Assert.IsFalse(Proven("lost", 1), run.StandardOutput);
+        Assert.IsFalse(Proven("stuck", 1), run.StandardOutput);
+        Assert.IsFalse(Proven("refused", 1), run.StandardOutput);
+        Assert.IsFalse(Proven("assumed", 4), run.StandardOutput);
+        Assert.IsTrue(Proven("proven", 3), run.StandardOutput);
+    }
+
     [TestMethod]
     public async Task RulesSideBySideGiveTheSameAsOneAfterTheOther()
     {

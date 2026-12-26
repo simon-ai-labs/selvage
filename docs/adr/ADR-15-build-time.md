@@ -33,7 +33,8 @@ Where the rest of the time goes, and how the tools next to Selvage deal with it,
    starts with null in every static field, so it would take the branch behind `if (Default is null)`, which no input takes, and the hint would
    be lost. The field in which the compiler keeps a delegate can be null and does not matter. A lambda without captured variables also reads the
    one object of its class, so a method with one runs no input either.
-3. **A question ends at the first open path.** One such path is the answer; the others were tried as well before.
+3. **A question ends at the first open path.** One such path is the answer; the others were tried as well before. It also ends at the limit of Lean,
+   200,000 heartbeats, and not at the 1,000,000 of the proof of a rule. A question given up is no answer: there is no hint.
 4. **The library imports only what it uses of Lean**, not `import Lean`.
 5. **The tool runs without `TieredPGO`.** The process that calls the method under test gets `DOTNET_TieredPGO=1`, the default of the runtime, unless
    the user has set the variable. So the method runs with the same settings as before.

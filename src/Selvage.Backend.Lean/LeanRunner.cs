@@ -164,9 +164,21 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
     }
 
+    /// <summary>What <see cref="Asking"/> has Lean say about a theorem that its kernel accepted, followed by the name.</summary>
+    private const string Held = "The kernel holds ";
+
+    /// <summary>
+    /// The commands at the end of a question, whose output <see cref="Proves"/> reads. Lean elaborates a proof beside the file and knows the statement first. If an error ends
+    /// more than the proof, as used-up heartbeats do, the kernel never gets the theorem: <c>#check</c> still prints the statement, and <c>#print axioms</c> finds nothing and says
+    /// that there are no axioms. The last command asks the environment of the kernel, which <c>#print axioms</c> reads as well.
+    /// </summary>
+    public static string Asking(string theorem, string statement)
+        => $"#check ({theorem} : {statement})\n#print axioms {theorem}\nrun_cmd if let some (.thmInfo _) := (← Lean.getEnv).checked.get.find? `{theorem} then Lean.logInfo \"{Held}{theorem}\"\n";
+
     /// <summary>
     /// Which of these theorems Lean accepts with exactly this statement and allowed axioms only. For questions whose answer decides no
-    /// rule: every other outcome is a no. An error in one theorem says nothing about the others; a failed one rests on <c>sorryAx</c>.
+    /// rule: every other outcome is a no. The file ends with <see cref="Asking"/> for each of them. An error in one theorem says nothing about the others; a failed one
+    /// rests on <c>sorryAx</c> or on itself, or the kernel does not hold it.
     /// </summary>
     public async Task<IReadOnlyList<bool>> ProvenAsync(string proofRoot, string file, IReadOnlyList<(string Theorem, string Statement)> theorems, IReadOnlyCollection<string> allowedAxioms, CancellationToken ct = default)
     {
@@ -189,7 +201,8 @@ public sealed partial class LeanRunner(string lake, TimeSpan timeout, IReadOnlyD
         }
 
         var said = messages.Where(m => Text(m, "severity") == "information").Select(m => Text(m, "data") ?? "").ToList();
-        return said.Exists(d => Whitespace().Replace(d, " ") == $"{theorem} : {statement}")
+        return said.Contains(Held + theorem)
+            && said.Exists(d => Whitespace().Replace(d, " ") == $"{theorem} : {statement}")
             && said.Select(d => AxiomsMessage().Match(d)).FirstOrDefault(m => m.Success && m.Groups[1].Value == theorem) is { } axioms
             && axioms.Groups[2].Value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).All(allowedAxioms.Contains);
     }
