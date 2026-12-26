@@ -25,7 +25,8 @@ a `global.json` selects the right SDK: `{ "sdk": { "version": "11.0.100", "rollF
 (about 1 GB, unpacked 3.8 GB on Windows and 3.7 GB on Linux) and checks its SHA-256.
 
 The first build also puts a skill for AI assistants into the repository (`.claude/skills/selvage/SKILL.md` and
-`.agents/skills/selvage/SKILL.md`): when and how to write rules. An existing file is never touched; `SelvageSkill=false` leaves it out.
+`.agents/skills/selvage/SKILL.md`): when and how to write rules. An update of the package replaces the file if its text is newer, and the build says so;
+put instructions of your own into a file of their own. `SelvageSkill=false` writes and replaces nothing.
 
 ```csharp
 [Verify]

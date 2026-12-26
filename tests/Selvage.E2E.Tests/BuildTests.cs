@@ -853,25 +853,38 @@ public sealed class BuildTests
         Assert.HasCount(2, Directory.GetFiles(root, "SKILL.md", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }));
     }
 
+    /// <summary>What decides whether a copy is older has its tests in Selvage.Tests (SkillTests), without the prover.</summary>
+    // issue 222
     [TestMethod]
-    public async Task SkillThatExistsIsNotTouchedAndThePropertyLeavesItOut()
+    [DataRow("Debug")]
+    [DataRow("Release")]
+    public async Task BuildReplacesTheSkillOfAnEarlierVersionOnceAndCompilesNoSecondTime(string configuration)
     {
         var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        string[] copies = [Skill(fixture.Directory, ".claude"), Skill(fixture.Directory, ".agents")];
+        foreach (var copy in copies)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.WriteAllText(copy, "# Writing code with Selvage\n\nAll diagnostics and limits: https://github.com/simon-ai-labs/selvage\n");
+        }
 
-        var without = await BuildAsync(fixture, "-p:SelvageSkill=false");
-        Assert.AreEqual(0, without.ExitCode, without.StandardOutput);
-        Assert.IsFalse(File.Exists(Skill(fixture.Directory, ".claude")) || File.Exists(Skill(fixture.Directory, ".agents")));
+        var build = await BuildAsync(fixture, "-c", configuration, "-v:d");
 
-        Directory.CreateDirectory(Path.GetDirectoryName(Skill(fixture.Directory, ".claude"))!);
-        File.WriteAllText(Skill(fixture.Directory, ".claude"), "edited");
-        var build = await BuildAsync(fixture);
         Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
-        Assert.AreEqual("edited", File.ReadAllText(Skill(fixture.Directory, ".claude")));
-        Assert.IsTrue(File.Exists(Skill(fixture.Directory, ".agents")));
+        StringAssert.Contains(build.StandardOutput, "are proven for");
+        StringAssert.Contains(build.StandardOutput, "Task \"Csc\"");
+        var source = File.ReadAllText(Path.Combine(E2E.RepoRoot, "pack", "skills", "selvage", "SKILL.md"));
+        foreach (var copy in copies)
+        {
+            Assert.AreEqual(source, File.ReadAllText(copy));
+            StringAssert.Contains(build.StandardOutput, $"Selvage: updated the skill for AI assistants in {copy}. Commit it with the project.");
+        }
 
-        var again = await BuildAsync(fixture);
+        var again = await BuildAsync(fixture, "-c", configuration, "-v:d");
         Assert.AreEqual(0, again.ExitCode, again.StandardOutput);
-        Assert.DoesNotContain("wrote the skill", again.StandardOutput);
+        Assert.DoesNotContain("the skill for AI assistants", again.StandardOutput);
+        Assert.IsTrue(copies.All(c => File.ReadAllText(c) == source));
+        Assert.DoesNotContain("Task \"Csc\"", again.StandardOutput, "The compiler does not run again (issue 186).");
     }
 
     [TestMethod]

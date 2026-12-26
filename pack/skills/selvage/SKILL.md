@@ -231,3 +231,7 @@ Tell the user which methods are proven, what their rules say in plain words, wha
 which code around them is not proven. Whether a rule says what the business means is for a person to decide.
 
 All diagnostics and limits: https://github.com/simon-ai-labs/selvage
+
+An update of Selvage replaces this file. Instructions of the project belong in a file of their own.
+
+Skill revision: 2
