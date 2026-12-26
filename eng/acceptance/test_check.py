@@ -39,6 +39,12 @@ class RefutedBuild(unittest.TestCase):
         self.assertEqual([], self.deviations())
         self.assertEqual([], self.deviations(log=LOG + "\n  " + LOG))
 
+    def test_message_names_the_form_that_was_verified(self):  # issue 364
+        optimised = LOG.replace("): the DLL ", "): the optimised form ")
+        self.assertEqual([], check.compare(EXPECTED, result(), optimised, 1, "P", "the optimised form"))
+        self.assertTrue(check.compare(EXPECTED, result(), LOG, 1, "P", "the optimised form"))
+        self.assertTrue(self.deviations(log=optimised))
+
     def test_wrong_expected_line_is_rejected(self):
         problems = self.deviations(expected={**EXPECTED, FIRST: ("refuted", "T.cs:9", "a = -1, b = Red (0)")})
         self.assertTrue(any("does not report T.cs:9" in p for p in problems), problems)
