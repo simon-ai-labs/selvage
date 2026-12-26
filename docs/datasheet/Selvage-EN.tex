@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{26\,Dec\,2026, revision 39}
+\docdate{26\,Dec\,2026, revision 40}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -406,7 +406,7 @@ input that the DLL confirms is reported, as \code{SEL2001}. The following stays 
 shown, or \code{SEL1101} if the method is outside the model:
 
 \begin{itemize}
-  \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands
+  \item about products of two variables, quotients and bits, what does not follow from the bounds of the operands, or needs more than 25000 new linear constraints in one step
         and a few further proven facts;
   \item loops and recursion over more than a small range, except the comparison of two arrays or lists and loops of the marked method with \code{Spec.Decreases}, calls into .NET (except \code{List<T>.Count}, its indexer, \code{EqualityComparer<T>.Create}, \code{Enumerable.SequenceEqual}, \code{Enumerable.Reverse} on two \code{int} arrays, and the members of \code{BigInteger} that ADR-36 names) and into other assemblies;
   \item structs other than \code{BigInteger}, \code{Nullable<T>} of numbers, \code{bool} and enums and those of the assembly that no code changes in place, interfaces, everything about strings but comparisons, \code{Length}, characters at constant indices and joining them as in \repodoc{adr/ADR-31-joined-texts.md} and \repodoc{adr/ADR-40-built-texts.md}, other collections, and floating point;

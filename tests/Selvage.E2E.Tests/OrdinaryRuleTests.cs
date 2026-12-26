@@ -528,6 +528,49 @@ public sealed class OrdinaryRuleTests
         }
     }
 
+    private const string ProductsOfVariables = """
+            [Verify] public static int Distance(int x, int y)
+            {
+                Spec.Requires(x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000);
+                Spec.Ensures((int r) => r >= 0);
+                return x * x - 2 * x * y + y * y;
+            }
+
+            [Verify] public static int Bounded(int x, int y)
+            {
+                Spec.Requires(x >= -1000 && x <= 1000 && y >= -1000 && y <= 1000);
+                Spec.Ensures((int r) => r <= 4000000);
+                return x * x - 2 * x * y + y * y;
+            }
+
+            [Verify] public static int Spread(int a, int b, int c, int d)
+            {
+                Spec.Requires(a >= -1000 && a <= 1000 && b >= -100 && b <= 100 && c >= -1000 && c <= 1000 && d >= -100 && d <= 100);
+                Spec.Ensures((int r) => r <= 1110000);
+                return (a - b) * c + d * d;
+            }
+        """;
+
+    /// <summary>What is known about the three products leads to more linear constraints than the prover ever gets through. The rule is open with its clause, and the
+    /// other question about the same body is proven. So is <c>Spread</c>, which needs some thousands of constraints in one step.</summary>
+    [TestMethod]
+    public async Task TooManyConstraintsAboutProductsLeaveTheRuleOpenWithItsClause()
+    {
+        var (run, results) = await VerifyAsync(ProductsOfVariables);
+
+        Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
+        Assert.AreEqual(ResultStatus.Proven, results["Bounded"].Status, run.ToString());
+        Assert.AreEqual(ResultStatus.Proven, results["Spread"].Status, run.ToString());
+        var lines = Class(ProductsOfVariables).Split('\n').ToList();
+        int Line(string text) => lines.FindIndex(l => l.Contains(text, StringComparison.Ordinal)) + 1;
+        var open = run.Out.Split('\n').Single(l => l.Contains("SEL3001", StringComparison.Ordinal));
+        StringAssert.Contains(open, $"Code.cs({Line("int Distance")},");
+        StringAssert.Contains(open, "not shown is (int r) => r >= 0 in ");
+        StringAssert.Contains(open, $"Code.cs({Line("r >= 0")},22)");
+        Assert.DoesNotContain("Timeout", open);
+        Assert.AreEqual(Codes.ProofOpen, results["Distance"].Code);
+    }
+
     private const string OpenOnAPath = """
             [Verify] public static long Area(int a, int b)
             {

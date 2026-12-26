@@ -56,6 +56,7 @@ with every method, constructor, override and lambda it can reach in the same ass
 | `Values.lean`, `Observe.lean`, `Correct.lean`, `Sound.lean` | The proof that these conditions imply the obligation (`conditions_sound`) | no, checked by Lean |
 | `Loop.lean`, `Count.lean` | Loops over arrays and lists, and methods that count (ADR-10, ADR-14) | no, checked by Lean |
 | `Tactic.lean` | `sel_program n`: computes the conditions in the kernel, solves them with `omega` | no |
+| `Bounded.lean` | `sel_linear`: `omega` that gives up before a step with too many constraints | no |
 
 - **Contract.** A clause reads *places*: a parameter, `this` or the result, and from there fields. It can compare a
   reference with `null` and two references with each other (`ReferenceEquals`, or `==` where the class has no operator of
@@ -82,6 +83,11 @@ with every method, constructor, override and lambda it can reach in the same ass
   hypotheses or rewrite by theorems, so they can leave a goal open and never close a wrong one.
   A choice (`known ? price : 7`) inside such a term is hidden from `omega`, so `sel_choices` takes at most four of them apart per path and decides
   each case by itself. A quotient whose divisor becomes a constant only then stays open.
+  `omega` removes one unknown after the other, and a step can make as many new constraints as there are pairs of a lower and an upper bound. With the
+  facts about a few products that was more than two million for one question, and it never ended. For every generated goal the scripts therefore call
+  `sel_linear` (`Program/Bounded.lean`), which is `omega` with a limit of 25000 new constraints per step: a path that needs more is left open, and the
+  rule is reported with its clause. The limit counts constraints and not time, so the answer is the same on every machine. It is this high because ordinary
+  rules need some thousands: `(a - b) * c + d * d <= 1110000` for bounded numbers is proven with a step of 2006.
 - **Strategy.** Finite cases keep the strategies `bool-cases` and `transition-cases` of ADR-04. If the types and the precondition
   leave at most 256 inputs of a static method on numbers, `small-range` runs the program in the kernel for each of them
   (`Selvage.Program.byCases`). Lean computes the ranges from the precondition itself (`span`), and `run_free` shows that a program without
