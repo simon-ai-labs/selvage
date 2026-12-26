@@ -33,7 +33,7 @@ in addition, at least one admissible input per rule confirmed on the DLL.
   network, identity checks. See [assumptions.md](assumptions.md).
 - Nothing about other builds. A rebuilt DLL has another hash and needs a new
   run. With `SelvageReuseProofs` that run keeps a proof if the proof file for the new DLL is the same ([ADR-19](adr/ADR-19-reuse-per-method.md)). `selvage check --delivered` compares the shipped bytes.
-- Nothing about the profile `net10.0`. The only profile with evidence is optimised code for .NET 11, as Release makes it
+- Nothing about the profile `net10.0`. The only profile with evidence is optimised code for .NET 11, as Release makes it, and as Selvage has it made for a build without `Optimize` ([ADR-41](adr/ADR-41-every-build.md)): nothing about the DLL in `bin/Debug`
   ([ADR-02](adr/ADR-02-cil-binding.md)).
 - Nothing about the JIT, the runtime, the hardware, or the correctness of Lean and of the CIL model themselves
   ([soundness.md](soundness.md)).

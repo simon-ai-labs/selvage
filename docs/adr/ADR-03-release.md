@@ -55,7 +55,7 @@ evidence, for example before delivery with `--delivered`.
   A project without approved rules asks for no such line and takes a receipt with or without them.
 - Publishing and packing demand an entry with the digest of the DLL they take, in every configuration, whichever run of that configuration
   wrote it (SEL4024); this holds with `--no-build` too. Every build deletes the receipt with which its configuration could deliver before it compiles,
-  also a build that verifies nothing.
+  also a build whose verification was switched off.
 - **This holds for every DLL that the receipt names** (SEL4024, since 2026-12-26, [issue 330](https://github.com/simon-ai-labs/selvage/issues/330)), not only for the one of the project itself. A project can have further ones verified (`SelvageProject`) and
   deliver their DLLs. The verifier builds those itself, in the configuration of the build and without its other properties, so with `-p:Platform=x64` it proved one DLL and the SDK published another that nobody had checked; the versions
   up to 1.1.0 did the same, also with a further project that was built again after the verification. Now a file in the list of the SDK for the publish directory, or in the lists of NuGet for a package, that is called like a DLL in the receipt must have bytes
@@ -66,16 +66,15 @@ evidence, for example before delivery with `--delivered`.
   `Release`, with all that belongs to it: the capture of the compiler inputs, the setup of Lean, SEL4020, SEL4021 and the receipt. The contract is bound with the
   symbols of that very build, so a clause below `#if PRODUCTION` is the one the compiler saw. The profile keeps its name `net11-release`, and "Release" in the evidence
   means optimised code, as the DLL itself states it in its `DebuggableAttribute`. A Release build with `Optimize` switched off is verified too and stops (SEL4016).
-- **A build without `Optimize` is not verified yet, and that includes Debug builds as the SDK sets them up.** It succeeds as before; in a configuration other than `Debug` it says in one line that
-  nothing was verified. Its output is neither published nor packed, and `dotnet publish` of a project that references it is refused too. Another project that puts the DLL into its own package
+- **A build without `Optimize` is verified in its optimised form** ([ADR-41](ADR-41-every-build.md), since 2026-12-26; before, it was not verified), and that includes Debug builds as the SDK sets them up. The project is then compiled twice and its source generators
+  run twice, and the contract is read from the files of the second run. The receipt names the second DLL. The one in the output directory is neither published nor packed, and `dotnet publish` of a project that references it is refused too. Another project that puts the DLL into its own package
   is not stopped: `dotnet pack` asks the referenced project nothing that tells this package from one that only depends on it. Because `GeneratePackageOnBuild` packs in every
   build, such a project ends its Debug build with SEL4024 unless it limits packing to `Optimize`, in the project file and not in `Directory.Build.props`, which is read before `Optimize` is set. Whoever needs an unoptimised build on a test system copies the output
-  directory of the build. [Issue 197](https://github.com/simon-ai-labs/selvage/issues/197) will change this: a build without `Optimize` will be verified in its optimised form, and a
-  violated rule will stop it. The delivery will still demand the proven bytes.
+  directory of the build. The delivery demands the proven bytes, and those are not the ones of the second compilation either: nothing copies them to the output directory.
 - **To ask what would be published is no delivery.** The SDKs for iOS, Mac Catalyst and macOS and the one for MSIX packages do it in every build (`ComputeFilesToPublish`), and a Debug build must not fail
   for that. The project with the rules is therefore checked before a file is copied to the publish directory or bundled, however the target was called, unless the copy is a step
   of its own `Build` as in the SDK for iOS; a publish after such a build still fails. A target that the project hooks behind `Build` (`AfterTargets="Build"`) is no such step: a publish from there is checked like one of its own. A referenced project is only asked for its files
-  (`GetCopyToPublishDirectoryItems`) and cannot see what is done with them. In a verified configuration it checks every time. Without `Optimize` it checks if a property of the command line names a delivery, because
+  (`GetCopyToPublishDirectoryItems`) and cannot see what is done with them. In a configuration that optimises it checks every time. Without `Optimize` it checks if a property of the command line names a delivery, because
   these reach every project: `_IsPublishing` and `_IsPacking`, which the SDK sets for `dotnet publish` and `dotnet pack`, `NoBuild`, and `DeployOnBuild`. The SDK for MSIX packages sets `_IsPublishing` too, for a reference with `MsixSubfolder`, so that one is refused in Debug. `msbuild -t:Publish` on the referencing project, or a `Publish` that a target behind its build calls, sets none and is the gap
   that remains ([limits](../soundness.md)). To refuse every question would stop builds that deliver nothing; to look at the list of files instead would need a part of Selvage in the referencing project.
 - The build writes its evidence to `obj/selvage`, and for a platform or runtime identifier to a directory of its own below it, as in
@@ -84,9 +83,9 @@ evidence, for example before delivery with `--delivered`.
   whether or not the framework stands behind it (`AppendTargetFrameworkToOutputPath`). Builds that share their DLL
   (`AppendRuntimeIdentifierToOutputPath=false`) therefore share the evidence, and an identifier that the SDK infers only for publishing leads
   to the receipt of the build. There is no other place where a missing receipt is looked for; what an earlier version left in `obj/selvage` for a build with an identifier is
-  not read for it. `SelvageOutput` replaces the whole directory and is taken as it is.
+  not read for it. `SelvageOutput` replaces the whole directory and is taken as it is; only a build without `Optimize` writes to a directory below it with the name of its configuration ([ADR-41](ADR-41-every-build.md)).
 - A configuration other than Release has its evidence in `obj/selvage-<configuration>`, for example `obj/selvage-Production/linux-x64`, so no build takes away what another configuration
-  proved. The directory stands beside `obj/selvage` and not in it, where a platform may have the same name. With one `SelvageOutput` for all configurations there is
+  proved. The directory stands beside `obj/selvage` and not in it, where a platform may have the same name. With one `SelvageOutput` for all configurations those that optimise have
   one receipt, and two configurations can compile the same bytes although only one of them is accepted: the PDB records the symbols, but not the rules of a `SelvageProject` or which set `SelvageRequired` names. The tool therefore puts the configuration in which it read
   the rules into the identifier of the run, behind an `@` as a hash of its name (SHA-256 of the UTF-8 name with `a` to `z` in upper case; other letters stay as they are, because MSBuild and the tool do not agree on them), and a delivery takes only a receipt of its own configuration. A receipt without this mark is one of Release.
   This holds for a run by hand as for the build, and for `accept`. `--run` accepts no `@`, so the caller cannot name another configuration than the one that was read.
@@ -113,7 +112,7 @@ evidence, for example before delivery with `--delivered`.
 - The original report of the Lean run is stored with its hash and decoded again during the comparison.
   Normalized fields that the original report does not carry do not count (SEL4017).
 - The build hands its compiler inputs to the verification. The contract is bound against exactly these; the
-  project is not built a second time. What is handed over is the command line of the compiler as the Csc task
+  verification does not build the project a second time. (A build without `Optimize` compiles twice itself, [ADR-41](ADR-41-every-build.md).) What is handed over is the command line of the compiler as the Csc task
   returns it (`ProvideCommandLineArgs`, `@(CscCommandLineArgs)`), taken right after `CoreCompile`, or as it was kept from the compilation that made the DLL (below). The parser of the
   compiler itself, [`CSharpCommandLineParser`](https://github.com/dotnet/dotnet/blob/d203efbcc95e6e682202de9bfe890a1bfd20a3f9/src/roslyn/src/Compilers/CSharp/Portable/CommandLine/CSharpCommandLineParser.cs),
   reads it, with all response files. So symbols, language version, checked arithmetic, references with their aliases,
@@ -174,14 +173,14 @@ evidence, for example before delivery with `--delivered`.
 - **Without a portable PDB there is no proof** (SEL4027), neither of a DLL that is handed over nor of one that `verify --project` built. The bytes of the DLL are fixed by their hash, but the rule is read from the source files after the
   build, and only the PDB holds the checksums of the files the compiler read. Without it a file that was saved while the build ran, a target that changes
   a source, or an older DLL gave a proven build, and the proven rule was another one than the compiled one. A DLL whose origin is not shown is therefore not
-  released. `verify` and `accept` demand the PDB next to the DLL or inside it, with the options of the compiler. A Release build says it before Lean is looked for if
+  released. `verify` and `accept` demand the PDB next to the DLL or inside it, with the options of the compiler. An optimised build says it before Lean is looked for if
   `DebugType` is `none` or empty; `DebugSymbols=false` on the command line makes the SDK set `none`. On Windows it says so for `full` and `pdbonly` too, because the compiler then writes a PDB in the old format of Windows, which is not read; this was read in its source and not run on Windows
   ([`CSharpCommandLineParser`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/CSharp/Portable/CommandLine/CSharpCommandLineParser.cs#L824-L827)).
   `DebugSymbols=false` in the project file is no reason: the SDK sets it in every Release build, and the compiler still writes the PDB. What the build cannot see there, for example `/debug-` in a response file or
   `CopyOutputSymbolsToOutputDirectory=false`, the verification finds, after the proofs.
-  - *What it costs.* A project with such a setting cannot be built in Release until it changes one property, and a DLL handed over to `verify` or `accept` has to come with its PDB. The DLL
+  - *What it costs.* A project with such a setting cannot be built with `Optimize` until it changes one property, and a DLL handed over to `verify` or `accept` has to come with its PDB. The DLL
     then has a debug directory with the name of the PDB, for `portable` with its full path unless the build maps paths.
-  - *The way out.* `DebugType` `portable`, the default of the SDK, or `embedded`. Whoever wants to deliver no PDB sets `CopyOutputSymbolsToPublishDirectory` to `false`: `dotnet publish` then leaves it out. Debug builds are not affected.
+  - *The way out.* `DebugType` `portable`, the default of the SDK, or `embedded`. Whoever wants to deliver no PDB sets `CopyOutputSymbolsToPublishDirectory` to `false`: `dotnet publish` then leaves it out. A build without `Optimize` is not affected: its optimised form always gets a portable PDB.
   - *Which DLL is compared.* The one that is verified. DLLs are looked up by the name the compiler gives the assembly, which is that of the file it writes: `TargetName`, not the property `AssemblyName`. Looked up by the property, an
     older DLL of a project where the two differ was proven without any comparison. A catalog that names a rule for another assembly than that of its contract, and several projects that build an assembly with
     one name, are an error (SEL4019): the rule of one project would be proven about a DLL that is compared with the files of another one, or with none. This holds for `check` as well. A Release build names the DLL by `AssemblyName`, so it refuses a project where the two differ (SEL4002).

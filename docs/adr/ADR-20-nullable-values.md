@@ -44,6 +44,8 @@ the table of classes and counted as a reference. No C# compiler writes such code
 
 - `double?`, `decimal?`, `DateTime?`, `BigInteger?` and `Nullable` of any other struct stay outside, as do boxing (`object o = a`), `ToString`, `Equals`, `GetHashCode` and arrays or lists of `int?`.
 - `Spec.SameValues` does not compare a class with a `Nullable` field.
+- In the code `a ?? b` with a `b` of type `T` that is a single parameter or local variable is `SEL1101`: C# writes `a.GetValueOrDefault(b)` for it, and the load of `b` stands between the address and its use. The same holds for that call itself with
+  anything but a constant, and for a new value for a parameter (`a = 5`, `a ??= 5`). `a ?? 5`, `a ?? b + 1`, `a.HasValue ? a.Value : b` and a new value for a local variable are within, and so is `a ?? b` in a clause.
 - `a ?? b` with a `Nullable` on both sides, and `&` and `|` on `bool?`, are not in the contract language.
 - The model does not know the type of a delegate. Where the program also makes one of a method that has another `Nullable`, a struct or another object in the place of a `Nullable` or a struct, with as many
   parameters and the same result, `ProgramPaths.cs` follows the types: through local variables, parameters, results, fields and the static fields in which C# keeps delegates. If it finds that every delegate

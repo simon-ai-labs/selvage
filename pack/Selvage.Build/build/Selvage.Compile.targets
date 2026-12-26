@@ -121,6 +121,13 @@
     <PropertyGroup>
       <_SelvageInputs>$(_SelvageOptions);@(_SelvageInputHash->'%(Role) %(FileHash) %(Identity) Aliases=%(Aliases) EmbedInteropTypes=%(EmbedInteropTypes) LogicalName=%(LogicalName) Access=%(Access)');@(_SelvageInputOfDotnet->'.NET %(ModifiedTime) %(Identity) Aliases=%(Aliases) EmbedInteropTypes=%(EmbedInteropTypes)')</_SelvageInputs>
     </PropertyGroup>
+    <!-- For the second compilation of a build without Optimize. A reference may get another time there: another build can copy the same DLL again, and the PDB names what was read. -->
+    <ItemGroup>
+      <_SelvageInputTimed Include="@(_SelvageInputFile)" Condition="'%(_SelvageInputFile.Role)' != 'reference' or '%(_SelvageInputFile.FrameworkReferenceName)' != ''" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_SelvageTimesBefore>@(_SelvageInputTimed->'%(ModifiedTime)')</_SelvageTimesBefore>
+    </PropertyGroup>
     <!-- The time of each file, to see later whether one changed between this and the compiler. Upper and lower case count in the hash, not in a condition. -->
     <PropertyGroup>
       <_SelvageInputsHash>$([MSBuild]::StableStringHash('$(_SelvageInputs)', 'Sha256'))</_SelvageInputsHash>

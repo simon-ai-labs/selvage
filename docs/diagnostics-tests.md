@@ -58,8 +58,8 @@ structured result, where the build places the message at the method.
 | SEL4017 | `CheckTests.AlteredRawReportIsRejectedAsTampered` | `CheckTests.ExistingEvidenceIsAcceptedWithoutANewProof` | result |
 | SEL4018 | `CheckTests.WithoutEvidenceEveryRequiredRuleIsMissing` | `CheckTests.ExistingEvidenceIsAcceptedWithoutANewProof` | result |
 | SEL4019 | `ApprovalAndInputsTests.ApprovalWithoutRulesIsRejected` | `ApprovalAndInputsTests.ApprovalIsReadOnlyInItsSchemaForItsProfileAndWithEveryContract` | run |
-| SEL4020 | `BuildTests.ReleaseBuildWithoutVerificationFailsAndDebugStaysFree` | `BuildTests.ReleaseBuildWithoutVerificationFailsAndDebugStaysFree` | run |
-| SEL4021 | `BuildTests.PackageRefusesAReleaseBuildInWhichNothingCanBeProven` | `BuildTests.PackageRefusesAReleaseBuildInWhichNothingCanBeProven` | run |
+| SEL4020 | `BuildTests.BuildWithoutVerificationFailsInEveryConfiguration` | `BuildTests.BuildWithoutVerificationFailsInEveryConfiguration` | run |
+| SEL4021 | `BuildTests.PackageRefusesABuildInWhichNothingCanBeProven` | `BuildTests.PackageRefusesABuildInWhichNothingCanBeProven` | run |
 | SEL4022 | `CommandLineTests.EmptyPathIsAUsageErrorThatNamesTheOption` | `CommandLineTests.PathThatNamesNothingKeepsItsDiagnostic` | run |
 | SEL4023 | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | `BuildTests.OnlyAFreshProofOfThisBuildCounts` | run |
 | SEL4024 | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | `BuildTests.DeliveryWithoutABuildNeedsTheProofOfItsBytes` | run |
@@ -68,6 +68,7 @@ structured result, where the build places the message at the method.
 | SEL4027 | `OriginTests.DllThatIsHandedOverIsRefusedIfAnotherFileWasCompiled` | `OriginTests.DllOfAnotherCommitIsProven` | run |
 | SEL4028 | `ReuseTests.SecondKernelIsAskedOnlyOnRequestAndDemandedByTheDecision` | `ReuseTests.SecondKernelIsAskedOnlyOnRequestAndDemandedByTheDecision` | result |
 | SEL4029 | `ProofLibraryTests.AnotherLibraryStopsEveryCommandThatRestsOnIt` | `ProofLibraryTests.LineEndingsAndFurtherFilesMakeNoOtherLibrary` | run |
+| SEL4030 | `EveryBuildTests.CodeThatNeedsDebugStopsTheBuildAndIsNotProvenLater` | `EveryBuildTests.SymbolsAreThoseOfARelease` | run |
 | SEL5001 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | line |
 | SEL5002 | `HintTests.UnreachedBranchIsNamedAtItsLineAndOnlyThere` | `HintsTests.MessageNamesThePlaceAndTheReason` | line |
 

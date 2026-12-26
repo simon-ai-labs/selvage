@@ -17,8 +17,8 @@ public static long Outstanding(long total, long paid)
 ```
 
 ```text
-$ dotnet build -c Release
-  Invoice net11.0 succeeded (6.6s) → bin/Release/net11.0/Invoice.dll (Selvage: all rules proven)
+$ dotnet build
+  Invoice net11.0 succeeded → bin/Debug/net11.0/Invoice.dll (Selvage: all rules proven for the optimised form)
 
 # nach einem Fehler im Code (Begrenzung auf null entfernt):
 Amounts.cs(25,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1):
@@ -39,7 +39,7 @@ Stand: veroeffentlicht ist Version `1.1.0`, dieser Checkout ist `1.1.1-dev`, ohn
 ## Installation
 
 Voraussetzung ist das [.NET SDK 11.0.1xx](https://dotnet.microsoft.com/download/dotnet/11.0) ab 11.0.100; das Projekt muss `net11.0` bauen.
-Mit einem spaeteren Feature-Band (ab 11.0.2xx) haelt der Release-Build mit `SEL4009` an, bevor er Lean laedt. Eine `global.json`
+Mit einem spaeteren Feature-Band (ab 11.0.2xx) haelt der Build mit `SEL4009` an, bevor er Lean laedt. Eine `global.json`
 waehlt das richtige SDK: `{ "sdk": { "version": "11.0.100", "rollForward": "latestPatch" } }`.
 Mit einem aelteren SDK haelt der Build an: Bei einem `net11.0`-Projekt mit dem Paket erscheint die eigene Meldung des SDK,
 `NETSDK1045`, weil schon der Restore scheitert und keine Ziele eines Pakets laedt; gelingt der Restore, und mit
@@ -47,8 +47,14 @@ Mit einem aelteren SDK haelt der Build an: Bei einem `net11.0`-Projekt mit dem P
 
 ```powershell
 dotnet add package Selvage.Build
-dotnet build -c Release
+dotnet build
 ```
+
+Jeder Build prueft die Regeln, Debug wie Release, und haelt bei einer widerlegten, offenen oder nicht erfassten Regel an wie ein Compiler bei einem
+Syntaxfehler; `dotnet test` und `dotnet run` bauen vorher und halten also auch an. Weil ein Debug-Build nicht optimiert, laesst Selvage dieselben Quellen
+noch einmal so kompilieren, wie ein Release-Build es taete: mit Optimierung, ohne das Symbol `DEBUG`, mit `RELEASE`. Bewiesen wird diese **optimierte
+Form**, und der Build sagt das. Die DLL in `bin/Debug` bleibt Byte fuer Byte die des Compilers; was unter `#if DEBUG` steht, gehoert nicht zum Beweis
+([ADR-41](docs/adr/ADR-41-every-build.md)). Version `1.1.0` prueft nur Builds mit `Optimize`, wie Release es setzt.
 
 Der Befehl `selvage` fuer `doctor` und die Freigabe ist ab Version `1.0.1` ein .NET-Tool, die Projektvorlage steckt im
 selben Paket. Es braucht dieselbe Version wie `Selvage.Build`; mit einer Beweisbibliothek einer anderen Version enden `verify`, `accept`, `check` und `approve` mit `SEL4029`:
@@ -62,15 +68,15 @@ dotnet new install selvage
 `dotnet add package selvage` geht nicht: NuGet lehnt ein Tool als Paketverweis ab (`NU1212`). Ein Projekt verweist auf
 `Selvage.Build`. Tool und `Selvage.Build` muessen dieselbe Version haben.
 
-Lean ist fuer ein Paket zu gross: Der erste Release-Build laedt die festgelegte Version einmal je Rechner
+Lean ist fuer ein Paket zu gross: Der erste Build laedt die festgelegte Version einmal je Rechner
 (rund 1 GB: Windows 992 MB, Linux 1.018 MB; entpackt 3,8 GB unter Windows und 3,7 GB unter Linux) und vergleicht ihre SHA-256 mit `eng/toolchain.lock.json`. Ohne Netz gibt
 `-p:SelvageLeanArchive=<Datei>` ein vorher geladenes Archiv an. Die Pakete liegen auf
 [nuget.org](https://www.nuget.org/packages/Selvage.Build); der Autor hat sie nicht signiert. Aus dem Stand dieses
 Repositorys baut `bash eng/release/pack.sh` sie nach `artifacts/release` (unter Windows oder Linux, x64).
 
 Fuer KI-Assistenten bringt das Paket einen Skill mit, [`SKILL.md`](pack/skills/selvage/SKILL.md) (englisch): wann sich eine
-Regel lohnt, was beweisbar ist, wie man sie schreibt und was bei einer Diagnose zu tun ist. Der erste Build, Debug oder
-Release, legt ihn unter `.claude/skills/selvage/` und `.agents/skills/selvage/` im Wurzelverzeichnis des Git-Repositorys ab,
+Regel lohnt, was beweisbar ist, wie man sie schreibt und was bei einer Diagnose zu tun ist. Der erste Build
+legt ihn unter `.claude/skills/selvage/` und `.agents/skills/selvage/` im Wurzelverzeichnis des Git-Repositorys ab,
 ohne Git neben dem Projekt; er gehoert eingecheckt. Eine vorhandene Datei bleibt unveraendert; nach einem Update des Pakets
 loescht man sie, um die neue zu bekommen. `SelvageSkill=false` laesst ihn weg. Die Pakete enthalten ihn ab `1.0.1`.
 
@@ -80,7 +86,7 @@ Die Regel steht in der Methode, in gewoehnlichem C#:
 
 | Element | Bedeutung |
 |---|---|
-| `[Verify]` | Diese Methode wird beim Release-Build bewiesen |
+| `[Verify]` | Diese Methode wird bei jedem Build bewiesen |
 | `Spec.Requires(bedingung)` | Vorbedingung ueber die Parameter sowie die Felder von `this` und von Parametern |
 | `Spec.Ensures((T r) => bedingung)` | Nachbedingung ueber Parameter, Rueckgabewert und deren Felder nach dem Aufruf; mehrere sind erlaubt |
 | `Spec.Ensures(() => bedingung)` | dasselbe fuer eine Methode ohne Rueckgabewert |
@@ -124,9 +130,10 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Pflichtregel entfernt | `SEL4003`, wenn `selvage.required.json` sie nennt; `verify`, `accept` und `check` finden die Datei neben dem Projekt wie der Build |
 | Startzustand eines Ablaufs von `Spec.State` ausgeschlossen, oder ein Schritt in einen ausgeschlossenen Zustand | `SEL1014` an der Bedingung, `SEL1015` am Schritt |
 | Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln und der Angabe, ob der Vertrag schwaecher (mit Eingabe), staerker oder gleichwertig ist |
-| Pruefung in einem Build mit `Optimize` oder in Release abgeschaltet | `SEL4020` |
+| Pruefung durch eine Eigenschaft abgeschaltet, in welcher Konfiguration auch immer | `SEL4020` |
+| Code, der nur mit `DEBUG` kompiliert, in einem Build ohne `Optimize` | der Fehler des Compilers an seiner Zeile und `SEL4030` |
 | Projekt baut kein `net11.0` | `SEL4021` |
-| Release-Build ohne portable PDB, oder ein Werkzeug wie Fody schreibt die DLL nach dem Compiler neu, sodass nichts zeigt, aus welchen Quellen die DLL kompiliert wurde | `SEL4027` |
+| Optimierter Build ohne portable PDB, oder ein Werkzeug wie Fody schreibt die DLL nach dem Compiler neu, sodass nichts zeigt, aus welchen Quellen die DLL kompiliert wurde | `SEL4027` |
 | Projekt nimmt seinen Compiler aus dem Paket `Microsoft.Net.Compilers.Toolset` statt aus dem .NET SDK | `SEL4027`; das Paket entfernen |
 | DLL wurde mit einer anderen Fassung einer Bibliothek kompiliert, als die Regeln sie lesen, zum Beispiel weil ein Lauf von Hand eine Eigenschaft des Builds nicht wiederholt | `SEL4027` mit dem Namen der Bibliothek |
 | Lauf von Hand mit einem anderen Signaturschluessel als der Build, wenn eine Bibliothek ihre internen Member nur einem der beiden zeigt | `SEL4027`; zum Beispiel `SignAssembly=true` wiederholen |
@@ -216,7 +223,7 @@ Methode oder eine `[Verify]`-Methode, fuer die sie im Profil des Laufs keine Reg
 
 - Was ausserhalb der vier Verfahren liegt, bleibt offen und blockiert den Build. Einen Schalter,
   der offene Beweise durchlaesst, gibt es nicht.
-- Geprueft werden nur optimierte Builds von `net11.0`, also keine Debug-Builds ([ADR-02](docs/adr/ADR-02-cil-binding.md)).
+- Geprueft wird nur `net11.0` und nur optimierter Code ([ADR-02](docs/adr/ADR-02-cil-binding.md)): bei einem Build ohne `Optimize`, etwa Debug, die optimierte Form und nicht die DLL in `bin/Debug` ([ADR-41](docs/adr/ADR-41-every-build.md)).
 - Das CIL-Modell umfasst Arithmetik, Bits, Schiebeoperationen und Umwandlungen aller Ganzzahltypen, Vergleiche, Spruenge, lokale Variablen, Objekte und
   Aufrufe innerhalb der Assembly. `Nullable<T>` von Ganzzahlen, `bool` und Enums gehoert dazu ([ADR-20](docs/adr/ADR-20-nullable-values.md)), ebenso der Vergleich von Strings mit `==`, ihre `Length`, Zeichen an festen Stellen und das Zusammensetzen mit `+` und Interpolation aus beliebig vielen und mit `string.Concat` aus zwei bis vier Strings ([ADR-21](docs/adr/ADR-21-strings-by-content.md), [ADR-28](docs/adr/ADR-28-length-and-characters.md), [ADR-31](docs/adr/ADR-31-joined-texts.md), [ADR-40](docs/adr/ADR-40-built-texts.md); nicht in Version `1.1.0`). `catch`, `finally` und `using` sind erfasst ([ADR-26](docs/adr/ADR-26-protected-regions.md)), auch `lock`, wobei die Regel nichts ueber andere Threads sagt ([ADR-27](docs/adr/ADR-27-lock.md)). Structs der Assembly gehoeren als Parameter, Ergebnis und lokale Variable dazu, solange sie niemand an Ort und Stelle aendert ([ADR-23](docs/adr/ADR-23-structs.md)). `BigInteger` ist mit Summen, Produkten, Vergleichen und Umwandlungen von und nach `int` und `long` erfasst ([ADR-36](docs/adr/ADR-36-biginteger-values.md)). Ausserhalb liegen andere Structs von .NET, generische Structs, Structs in Feldern, Arrays und Listen, solche mit explizitem oder erweitertem Layout, Interfaces, alles Weitere an Strings, Collections, Listen ausser Parametern aus `int`, `long`, Enums darueber oder versiegelten Klassen, Arrays jenseits von [ADR-29](docs/adr/ADR-29-new-arrays.md) (etwa neue, deren Laenge keine Konstante ist, mit drei oder mehr Konstanten in einer Initialisierung oder aus Structs oder Gleitkommazahlen),
   `Func`-Parameter, Aufrufe in .NET ausser den Methoden aus [ADR-14](docs/adr/ADR-14-lists-comparers-any-order.md) und [ADR-13](docs/adr/ADR-13-finite-traversal.md) und den Membern von `BigInteger` aus [ADR-36](docs/adr/ADR-36-biginteger-values.md), `is`, `as` und Umwandlungen mit etwas anderem als einer Klasse der Assembly ([ADR-18](docs/adr/ADR-18-classes-of-objects.md)), und auch mit einer solchen, ebenso `using`, wenn ein Wert eines Bibliothekstyps ausserhalb der Kernbibliothek von .NET an die Stelle eines anderen Typs kam ([ADR-14](docs/adr/ADR-14-lists-comparers-any-order.md)), der Vergleich zweier Records, statische Felder ausser `static readonly` mit einer Konstante ([ADR-22](docs/adr/ADR-22-constants-in-static-fields.md)) oder einem neuen Objekt, dessen Inhalt unbekannt bleibt ([ADR-30](docs/adr/ADR-30-objects-in-static-fields.md)), ein Ergebnis, das eine andere Ausnahme als die zwoelf aus [ADR-12](docs/adr/ADR-12-exceptions-and-loops.md) ist, Typen der Assembly, die .NET vielleicht nicht laden kann (ebenfalls ADR-30), Aufrufe nativer Methoden (`DllImport`) einer Bibliothek und in eine Bibliothek, die eine mit `SuppressGCTransition` hat ([ADR-14](docs/adr/ADR-14-lists-comparers-any-order.md)),

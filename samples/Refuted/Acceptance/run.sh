@@ -4,6 +4,7 @@
 # must be refuted with a concrete counterexample (SEL2001) at its C# line.
 # expected.tsv next to this script names every method with its verdict and, if it is refuted, the C# line
 # and the inputs; eng/acceptance/check.py compares them with result.json and the log.
+# The part RefutedDebug builds samples/Refuted once more without optimisation: the same methods must be refuted with the same inputs at the same lines (ADR-41).
 # Every run keeps its build log and the complete evidence in artifacts/acceptance/<project>.
 # Run from the repository root; needs the .NET SDK 11, Lean, Python and the SDK package:
 #   dotnet pack pack/Selvage.Sdk -c Release -o artifacts/packages
@@ -25,9 +26,16 @@ marked=$(sources | xargs grep -hE '^ *\[Verify\]' | wc -l)
 listed=$(grep -c "^Refuted$(printf '\t')" "$expected")
 [ "$marked" -eq "$listed" ] || { echo "FAIL expected.tsv: $listed methods for Refuted, the sources mark $marked"; fail=1; }
 
-for part in ${*:-$samples Refuted}; do
+for part in ${*:-$samples Refuted RefutedDebug}; do
   dir=artifacts/acceptance/$part
   rm -rf "$dir"; mkdir -p "$dir"
+  if [ "$part" = RefutedDebug ]; then
+    # Such a build has its results in a directory with the name of its configuration below SelvageOutput.
+    mkdir "$dir/Debug"
+    (cd samples/Refuted && dotnet build Refuted.csproj -c Debug -v m -nologo "-p:SelvageOutput=$root/$dir") > "$dir/Debug/build.log" 2>&1
+    evaluate "$expected" Refuted "$dir/Debug" "$?" Refuted
+    continue
+  fi
   # The projects pin their SDK in global.json, which is found from the working directory.
   (cd "samples/$part" && dotnet build "$part.csproj" -c Release -v m -nologo "-p:SelvageOutput=$root/$dir") > "$dir/build.log" 2>&1
   status=$?

@@ -144,13 +144,31 @@ public sealed class BuildTests
         Assert.IsFalse(Ran(console, "SelvageDownloadsLean"), "Lean is there.");
     }
 
-    /// <summary>A refuted rule, a verification that was switched off, a configuration that is not verified, and no net11.0.</summary>
+    /// <summary>What was proven is another DLL than the one behind the arrow, and the line says so.</summary>
+    [TestMethod]
+    [DataRow("Production")]
+    [DataRow("Debug")]
+    public async Task TerminalNamesTheOptimisedForm(string configuration)
+    {
+        var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+
+        var build = await DotnetAsync("build", fixture, "-tl:on", "-c", configuration);
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, "Delivery.dll (Selvage: all rules proven for the optimised form)");
+
+        var publish = await DotnetAsync("publish", fixture, "-tl:on", "-c", configuration);
+        Assert.AreNotEqual(0, publish.ExitCode, publish.StandardOutput);
+        Assert.DoesNotContain("rules proven)", publish.StandardOutput);
+        StringAssert.Contains(publish.StandardOutput, "SEL4024");
+    }
+
+    /// <summary>A refuted rule, a verification that was switched off, and no net11.0.</summary>
     [TestMethod]
     [DataRow("1L", "SEL2001", "-c", "Release")]
     [DataRow("0L", "SEL4020", "-c", "Release", "-p:SelvageVerifyOnBuild=false")]
     [DataRow("0L", "SEL4021", "-c", "Release", "-p:TargetFramework=net10.0")]
-    [DataRow("0L", "Delivery.dll (Selvage: nothing verified)", "-c", "Production")]
-    [DataRow("0L", "succeeded", "-c", "Debug")]
+    [DataRow("1L", "SEL2001", "-c", "Debug")]
+    [DataRow("0L", "SEL4020", "-c", "Debug", "-p:SelvageVerifyOnBuild=false")]
     public async Task TerminalNamesNoProofWhereThereIsNone(string result, string expected, params string[] arguments)
     {
         var fixture = Create(Conditional.Replace("RESULT", result, StringComparison.Ordinal));
@@ -160,8 +178,8 @@ public sealed class BuildTests
             var run = await DotnetAsync(command, fixture, ["-tl:on", .. arguments]);
 
             Assert.DoesNotContain("rules proven", run.StandardOutput);
-            Assert.AreEqual(command == "build" && !expected.StartsWith("SEL", StringComparison.Ordinal), run.ExitCode == 0, run.StandardOutput);
-            StringAssert.Contains(run.StandardOutput, command == "build" || expected.StartsWith("SEL", StringComparison.Ordinal) ? expected : "SEL4024");
+            Assert.AreNotEqual(0, run.ExitCode, run.StandardOutput);
+            StringAssert.Contains(run.StandardOutput, expected);
         }
     }
 
@@ -725,22 +743,22 @@ public sealed class BuildTests
     }
 
     [TestMethod]
-    public async Task ReleaseBuildWithoutVerificationFailsAndDebugStaysFree()
+    [DataRow("Release")]
+    [DataRow("Debug")]
+    [DataRow("Production")]
+    public async Task BuildWithoutVerificationFailsInEveryConfiguration(string configuration)
     {
         var fixture = Create(Conditional.Replace("RESULT", "5L", StringComparison.Ordinal));
 
         foreach (var property in new[] { "-p:SelvageVerifyOnBuild=false", "-p:SelvageTargetFramework=net10.0" })
         {
-            var switchedOff = await BuildAsync(fixture, "-c", "Release", property);
+            var switchedOff = await BuildAsync(fixture, "-c", configuration, property);
             Assert.AreNotEqual(0, switchedOff.ExitCode, switchedOff.StandardOutput);
-            StringAssert.Contains(switchedOff.StandardOutput, "error SEL4020");
+            StringAssert.Contains(switchedOff.StandardOutput, $"error SEL4020: Selvage: the verification of this {configuration} build was switched off");
         }
 
-        var formerGuard = await BuildAsync(fixture, "-c", "Release", "-p:SELVAGE_INNER=1");
+        var formerGuard = await BuildAsync(fixture, "-c", configuration, "-p:SELVAGE_INNER=1");
         StringAssert.Contains(formerGuard.StandardOutput, "error SEL2001", "No property makes the build believe that it is an inner one.");
-
-        var debug = await BuildAsync(fixture, "-c", "Debug");
-        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
     }
 
     /// <summary>Without a PDB nothing shows that the DLL comes from the sources that were read (issue 239). The build says so before it looks for Lean.</summary>
@@ -748,7 +766,7 @@ public sealed class BuildTests
     [DataRow("-p:DebugType=none")]
     [DataRow("-p:DebugType=")]
     [DataRow("-p:DebugSymbols=false")]
-    public async Task ReleaseBuildWithoutAPdbIsRefusedAndDebugStaysFree(string property)
+    public async Task ReleaseBuildWithoutAPdbIsRefusedAndTheOptimisedFormHasOne(string property)
     {
         var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
 
@@ -760,6 +778,7 @@ public sealed class BuildTests
 
         var debug = await BuildAsync(fixture, "-c", "Debug", property);
         Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+        StringAssert.Contains(debug.StandardOutput, "are proven for the optimised form");
     }
 
     /// <summary>A response file and a PDB that is not copied are not seen by the build itself. The verifier refuses the DLL.</summary>
@@ -877,8 +896,8 @@ public sealed class BuildTests
         var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
 
         var other = await BuildAsync(fixture, "-c", "Debug", "-p:SelvageTargetFramework=net10.0");
-        Assert.AreEqual(0, other.ExitCode, other.StandardOutput);
         StringAssert.Contains(other.StandardOutput, "warning SEL1102");
+        StringAssert.Contains(other.StandardOutput, "error SEL4020", "The packages do not leave it at that.");
 
         var debug = await BuildAsync(fixture, "-c", "Debug");
         Assert.IsFalse(debug.StandardOutput.Contains("SEL1102", StringComparison.Ordinal), debug.StandardOutput);
@@ -936,6 +955,18 @@ public sealed class BuildTests
               <Import Project="{package}/build/Selvage.Build.targets" />
             </Project>
             """);
+        return fixture;
+    }
+
+    /// <summary>NuGet writes the import of the targets into this file, which the SDK reads in the middle of its own targets.</summary>
+    internal static Fixture ImportAsNuGetDoes(Fixture fixture)
+    {
+        var project = File.ReadAllText(fixture.ProjectPath);
+        var import = Regex.Match(project, "<Import Project=\"[^\"]*Selvage.Build.targets\" />").Value;
+        StringAssert.Contains(import, "Selvage.Build.targets");
+        File.WriteAllText(fixture.ProjectPath, project.Replace(import, "", StringComparison.Ordinal));
+        Directory.CreateDirectory(Path.Combine(fixture.Directory, "obj"));
+        File.WriteAllText(Path.Combine(fixture.Directory, "obj", Path.GetFileName(fixture.ProjectPath) + ".selvage.g.targets"), $"<Project>{import}</Project>");
         return fixture;
     }
 
@@ -1032,7 +1063,7 @@ public sealed class BuildTests
     }
 
     [TestMethod]
-    public async Task PackageRefusesAReleaseBuildInWhichNothingCanBeProven()
+    public async Task PackageRefusesABuildInWhichNothingCanBeProven()
     {
         var source = Conditional.Replace("RESULT", "5L", StringComparison.Ordinal);
         var other = CreateWithPackage(source, framework: "<TargetFramework>net10.0</TargetFramework>");
@@ -1045,9 +1076,9 @@ public sealed class BuildTests
         unproven = await BuildAsync(other, "-c", "Production", "-p:Optimize=true");
         Assert.AreNotEqual(0, unproven.ExitCode);
         StringAssert.Contains(unproven.StandardOutput, "error SEL4021");
-        var debug = await BuildAsync(other, "-c", "Debug");
-        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
-        await RefusedAsync(other, "Debug", NotOptimised("Debug"), "--no-build");
+        unproven = await BuildAsync(other, "-c", "Debug");
+        Assert.AreNotEqual(0, unproven.ExitCode);
+        StringAssert.Contains(unproven.StandardOutput, "error SEL4021");
 
         // The project or Directory.Build.props names one framework beside the list, and the build takes that one.
         var ofSdk = Create(source);
@@ -1115,19 +1146,18 @@ public sealed class BuildTests
     [DataRow("<TargetFrameworks>net10.0</TargetFrameworks>", "")]
     [DataRow("<TargetFramework>net10.0</TargetFramework>", "")]
     [DataRow("<TargetFramework>net10.0</TargetFramework>", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
-    public async Task SdkRefusesAReleaseBuildOfAnotherFrameworkAlone(string project, string directory)
+    public async Task SdkRefusesABuildOfAnotherFrameworkAlone(string project, string directory)
     {
         var fixture = Create(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), project);
         SetDirectoryProperties(fixture, directory);
 
-        var release = await BuildAsync(fixture, "-c", "Release");
-        Assert.AreNotEqual(0, release.ExitCode, release.StandardOutput);
-        StringAssert.Contains(release.StandardOutput, "error SEL4021: Selvage: this project builds net10.0");
-        Assert.AreEqual("", Built(fixture, "Release"));
-
-        var debug = await BuildAsync(fixture, "-c", "Debug");
-        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
-        Assert.AreEqual("net10.0", Built(fixture, "Debug"));
+        foreach (var configuration in new[] { "Release", "Debug" })
+        {
+            var build = await BuildAsync(fixture, "-c", configuration);
+            Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+            StringAssert.Contains(build.StandardOutput, "error SEL4021: Selvage: this project builds net10.0");
+            Assert.AreEqual("", Built(fixture, configuration));
+        }
     }
 
     /// <summary>
@@ -1282,7 +1312,7 @@ public sealed class BuildTests
     }
 
     /// <summary>What a refused delivery says in a configuration without Optimize.</summary>
-    private static string NotOptimised(string configuration) => $"The configuration '{configuration}' does not set Optimize, so its build is not verified and these bytes are not proven.";
+    private static string NotOptimised(string configuration) => $"The configuration '{configuration}' does not set Optimize: Selvage verifies the optimised form of such a build and never the bytes in its output directory.";
 
     /// <summary>Properties of the project that hold in one configuration.</summary>
     private static string In(string configuration, string properties) => string.Concat(properties.Split('|').Select(p => p.Split('=', 2))
@@ -1300,7 +1330,7 @@ public sealed class BuildTests
     private static string ReceiptOf(Fixture fixture, string configuration) => Path.Join(E2E.ProfileDirectory(OutDir(fixture) + "-" + configuration), "verified.txt");
 
     /// <summary>
-    /// Whether a build is verified follows from Optimize and not from the name of the configuration. The rule is the one the compiler saw, here
+    /// Whether the DLL of a build itself is verified follows from Optimize and not from the name of the configuration. The rule is the one the compiler saw, here
     /// below a symbol that only Production sets, and each configuration delivers with its own receipt alone.
     /// </summary>
     [TestMethod]
@@ -1353,12 +1383,12 @@ public sealed class BuildTests
         await Delivered("Production", ReceiptOf(fixture, "Production"), "--no-build");
     }
 
-    /// <summary>A build without Optimize verifies nothing. Another name than Debug says so, and neither of them delivers.</summary>
+    /// <summary>A build without Optimize verifies its optimised form. What lies in the output directory is another DLL, so it is not delivered.</summary>
     [TestMethod]
     [DataRow("Selvage.Sdk", "Production")]
     [DataRow("Selvage.Build", "Production")]
     [DataRow("Selvage.Build", "Debug")]
-    public async Task ConfigurationWithoutOptimizeIsBuiltAndNotDelivered(string package, string configuration)
+    public async Task ConfigurationWithoutOptimizeIsVerifiedAndNotDelivered(string package, string configuration)
     {
         var fixture = CreateFor(package, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), "");
 
@@ -1366,9 +1396,9 @@ public sealed class BuildTests
 
         Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
         Assert.IsTrue(File.Exists(DllOf(fixture, configuration)));
-        Assert.IsFalse(build.StandardOutput.Contains("are proven", StringComparison.Ordinal), build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, "Selvage: all rules of Delivery are proven for the optimised form of this build, ");
+        Assert.IsFalse(build.StandardOutput.Contains("are proven for " + DllOf(fixture, configuration), StringComparison.Ordinal), build.StandardOutput);
         Assert.IsFalse(build.StandardOutput.Contains("warning SEL", StringComparison.Ordinal), build.StandardOutput);
-        Assert.AreEqual(configuration != "Debug", build.StandardOutput.Contains($"Selvage: nothing was verified, because the configuration '{configuration}' does not set Optimize.", StringComparison.Ordinal), build.StandardOutput);
         await RefusedAsync(fixture, configuration, NotOptimised(configuration));
         await RefusedAsync(fixture, configuration, NotOptimised(configuration), "--no-build");
 
@@ -1376,7 +1406,7 @@ public sealed class BuildTests
         Assert.AreEqual(0, (await BuildAsync(fixture, "-c", "Release")).ExitCode);
         await RefusedAsync(fixture, configuration, NotOptimised(configuration));
 
-        // The same name with Optimize, wherever it is set, is a verified build.
+        // The same name with Optimize, wherever it is set, is delivered.
         File.WriteAllText(Path.Combine(fixture.Directory, "Directory.Build.targets"), "<Project><PropertyGroup><Optimize>true</Optimize></PropertyGroup></Project>");
         var optimised = await DotnetAsync("publish", fixture, "-c", configuration);
         Assert.AreEqual(0, optimised.ExitCode, optimised.StandardOutput);
@@ -1996,7 +2026,12 @@ public sealed class BuildTests
         File.WriteAllText(fixture.SourcePath, refuted);
 
         // Debug delivers nothing and takes nothing away. A newer file of it lies in the place in which the Release is delivered below.
-        await RefusedAsync(fixture, "Debug", NotOptimised("Debug"));
+        foreach (var (command, target) in Deliveries(fixture))
+        {
+            StringAssert.Contains((await DotnetAsync(command, fixture, ["-c", "Debug", .. target])).StandardOutput, "error SEL2001");
+        }
+
+        await RefusedAsync(fixture, "Debug", NotOptimised("Debug"), "--no-build");
         File.Copy(DllOf(fixture, "Debug"), Path.Combine(published, "Delivery.dll"), overwrite: true);
         File.SetLastWriteTimeUtc(Path.Combine(published, "Delivery.dll"), DateTime.UtcNow);
 
@@ -2127,7 +2162,9 @@ public sealed class BuildTests
     [DataRow("obj/selvage-x64", "-p:Configuration=x64", DisplayName = "a configuration with the name of a platform")]
     [DataRow("obj/selvage-Production/x64/linux-x64", "-p:Configuration=Production", "-p:Platform=x64", "-p:RuntimeIdentifier=linux-x64")]
     [DataRow("obj/selvage-Production/linux-x64", "-p:Configuration=Production", "-p:UseArtifactsOutput=true", "-p:RuntimeIdentifier=linux-x64")]
-    [DataRow("own", "-p:SelvageOutput=own", "-p:Configuration=Production", DisplayName = "a directory the project names for every configuration")]
+    [DataRow("own", "-p:SelvageOutput=own", "-p:Configuration=Production", "-p:Optimize=true", DisplayName = "a directory the project names for every configuration")]
+    [DataRow("own/Production", "-p:SelvageOutput=own", "-p:Configuration=Production", DisplayName = "beside the evidence of Release for a build that delivers nothing")]
+    [DataRow("own/Debug", "-p:SelvageOutput=own/", "-p:Configuration=Debug", DisplayName = "the same with a slash")]
     [DataRow("own", "-p:SelvageOutput=own", "-p:RuntimeIdentifier=linux-x64", "-p:Platform=x64", DisplayName = "a directory the project names")]
     public async Task EvidenceIsKeptApartWhereTheDllIs(string expected, params string[] properties)
     {
@@ -2231,7 +2268,8 @@ public sealed class BuildTests
         StringAssert.Contains(publish.StandardOutput, "error SEL4024");
         Assert.IsFalse(File.Exists(Path.Combine(refused, "Delivery.dll")), "The refuted DLL is not delivered.");
 
-        // Nor is one of a configuration that verifies nothing, also not through another project.
+        // Nor is one of a configuration without Optimize, also not through another project. The rule holds here; otherwise the build would stop first.
+        File.WriteAllText(library.SourcePath, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
         foreach (var configuration in new[] { "Debug", "Production" })
         {
             publish = await DotnetAsync("publish", application, "-c", configuration, "-o", refused);
@@ -2325,7 +2363,7 @@ public sealed class BuildTests
         + "<Target Name=\"_CreateAppBundle\" DependsOnTargets=\"ComputeFilesToPublish;CopyFilesToPublishDirectory\" />";
 
     /// <summary>
-    /// A build that verifies nothing and only asks what would be published delivers nothing, so it succeeds, in the project with the rules and in one that
+    /// A build without Optimize that only asks what would be published delivers nothing, so it succeeds, in the project with the rules and in one that
     /// references it. What copies the files is refused all the same: publishing, packing a tool, and in the project with the rules also a target named by hand.
     /// </summary>
     [TestMethod]
@@ -2531,7 +2569,7 @@ public sealed class BuildTests
         Assert.AreEqual(0, proven.ExitCode, proven.StandardOutput);
         Assert.AreEqual(Hashing.Sha256File(fixture.AssemblyPath), PackedSha256(output));
 
-        // Such a project packs in every build, also in one that verifies nothing.
+        // Such a project packs in every build, also in one whose DLL is not the proven one.
         var unverified = Path.Combine(fixture.Directory, "bin", "Debug");
         var debug = await BuildAsync(fixture, "-c", "Debug");
         Assert.AreNotEqual(0, debug.ExitCode, debug.StandardOutput);
@@ -2580,7 +2618,7 @@ public sealed class BuildTests
     }
 
     /// <summary>
-    /// The machine of the refused build has no Lean and the project no Lean package, as before the first Release build. The archive that is named does
+    /// The machine of the refused build has no Lean and the project no Lean package, as before the first build. The archive that is named does
     /// not exist, so an attempt to install Lean would say so.
     /// </summary>
     [TestMethod]
@@ -2622,7 +2660,8 @@ public sealed class BuildTests
         Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(OutDir(fixture))), "The verification did not start.");
 
         var debug = await BuildAsync(fixture, "-c", "Debug", "-p:NETCoreSdkVersion=" + Sdk(100));
-        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+        Assert.AreNotEqual(0, debug.ExitCode, debug.StandardOutput);
+        StringAssert.Contains(debug.StandardOutput, "error SEL4009");
 
         var admitted = await BuildAsync(fixture, "-c", "Release", "-p:NETCoreSdkVersion=" + Sdk(99));
         Assert.AreEqual(0, admitted.ExitCode, admitted.StandardOutput);
@@ -2631,7 +2670,9 @@ public sealed class BuildTests
 
     /// <summary>The archive comes from a target that is hooked before SelvageSetup, as a project does it that fetches it itself.</summary>
     [TestMethod]
-    public async Task BuildWithoutLeanStopsBeforeTheVerification()
+    [DataRow("Release", "")]
+    [DataRow("Debug", "-Debug")]
+    public async Task BuildWithoutLeanStopsBeforeTheVerification(string configuration, string evidence)
     {
         var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
         var absent = Path.Combine(fixture.Directory, "absent.zip");
@@ -2651,14 +2692,14 @@ public sealed class BuildTests
                 Environment.SetEnvironmentVariable(name, empty);
             }
 
-            var build = await BuildAsync(fixture, "-c", "Release", "-v:d", "-p:SelvageLeanArchive=" + absent + ".other");
+            var build = await BuildAsync(fixture, "-c", configuration, "-v:d", "-p:SelvageLeanArchive=" + absent + ".other");
 
             Assert.AreNotEqual(0, build.ExitCode);
             Assert.IsTrue(Ran(build, "SelvageDownloadsLean"), build.StandardOutput);
             StringAssert.Contains(build.StandardOutput, "error SEL4001: Lean could not be installed");
             StringAssert.Contains(build.StandardOutput, $"--archive \"{absent}\"");
             StringAssert.Contains(build.StandardOutput, "error SEL4000");
-            Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(OutDir(fixture))), "The verification did not start.");
+            Assert.IsFalse(Directory.Exists(E2E.ProfileDirectory(OutDir(fixture) + evidence)), "The verification did not start.");
         }
         finally
         {

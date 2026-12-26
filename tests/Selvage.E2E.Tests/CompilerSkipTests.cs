@@ -92,15 +92,7 @@ public sealed class CompilerSkipTests
     [DataRow("Selvage.Build", true)]
     public async Task SecondBuildVerifiesWithoutTheCompiler(string package, bool proven)
     {
-        var fixture = package == "Selvage.Sdk" ? BuildTests.Create(BuildTests.First) : BuildTests.CreateWithPackage(BuildTests.First);
-        if (package == "Selvage.Build")
-        {
-            // NuGet writes the import into this file, which the SDK reads in the middle of its own targets.
-            var import = Regex.Match(File.ReadAllText(fixture.ProjectPath), "<Import Project=\"[^\"]*Selvage.Build.targets\" />").Value;
-            ReplaceInProject(fixture, import, "");
-            AddFiles(fixture, (Path.Combine("obj", "Delivery.csproj.selvage.g.targets"), $"<Project>{import}</Project>"));
-        }
-
+        var fixture = package == "Selvage.Sdk" ? BuildTests.Create(BuildTests.First) : BuildTests.ImportAsNuGetDoes(BuildTests.CreateWithPackage(BuildTests.First));
         BuildTests.SetGenerator(fixture, proven ? "!b" : "b");
         var receipt = Path.Combine(E2E.ProfileDirectory(BuildTests.OutDir(fixture)), "verified.txt");
 
