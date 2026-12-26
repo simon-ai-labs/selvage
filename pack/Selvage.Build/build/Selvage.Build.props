@@ -7,9 +7,9 @@
     <!-- Only this target framework has CIL evidence at the pinned toolchain revision. -->
     <SelvageTargetFramework Condition="'$(SelvageTargetFramework)' == ''">net11.0</SelvageTargetFramework>
     <SelvageTimeoutSeconds Condition="'$(SelvageTimeoutSeconds)' == ''">900</SelvageTimeoutSeconds>
-    <!-- true: a proof of an earlier build is kept if DLL, contract, proof library and tools are the same (ADR-09).
-         By default every Release build has Lean check every rule. -->
-    <SelvageReuseProofs Condition="'$(SelvageReuseProofs)' == ''">false</SelvageReuseProofs>
+    <!-- SelvageReuseProofs, true: a proof of an earlier build is kept if its proof file, contract, proof library and tools are the same (ADR-09, ADR-19).
+         false: every build has Lean check every rule. Not set, an optimised build, which can be delivered, checks every rule, and one without
+         Optimize, such as Debug, keeps what is the same (ADR-41). -->
     <!-- true: a second kernel, independent of Lean, checks every finished proof as well (ADR-11). A release run always does. -->
     <SelvageSecondKernel Condition="'$(SelvageSecondKernel)' == ''">false</SelvageSecondKernel>
     <!-- false: no information about branches that no admitted input takes and checked arithmetic that never overflows (SEL5001, SEL5002).

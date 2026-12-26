@@ -2096,7 +2096,7 @@ public sealed class ProofDirectoryTests
     }
 
     private static string NotFound
-        => $"The proof directory '{Proofs("gone")}' was not found. Create it with 'selvage init --proofs \"{Proofs("gone")}\" --name <Assembly>'; a Release build with Selvage.Build creates the one of its project.";
+        => $"The proof directory '{Proofs("gone")}' was not found. Create it with 'selvage init --proofs \"{Proofs("gone")}\" --name <Assembly>'; a build with Selvage.Build creates the one of its project.";
 
     private static string NoDirectory => $"--proofs names the file '{Proofs("file")}', not a directory. Name the directory that 'selvage init' created.";
 

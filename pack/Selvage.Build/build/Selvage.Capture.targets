@@ -5,6 +5,10 @@
     this very build writes it to a directory of its own.
     Imported by Selvage.Build.targets, and by the CLI (CustomAfterMicrosoftCSharpTargets) into the project
     it builds or reads itself; the first import wins.
+
+    A build without Optimize, such as Debug, is compiled once more with optimisation, from the command line recorded here, and that DLL is the one that is verified
+    (ADR-41): _SelvageOptimisedForm is true then. The DLL of the build itself goes to the output directory as if Selvage were not there. A Release build whose Optimize was
+    switched off has no such form: it is verified as it is and stops with SEL4016, because Release is what people deliver.
   -->
   <PropertyGroup>
     <_SelvageCaptureImported>true</_SelvageCaptureImported>
@@ -20,18 +24,33 @@
       <_SelvageGeneratedDirectory>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'selvage-generated'))</_SelvageGeneratedDirectory>
       <_SelvageCompileMarker>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'selvage-generated.marker'))</_SelvageCompileMarker>
       <_SelvageCommandLineFile>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'selvage-generated.arguments'))</_SelvageCommandLineFile>
+      <_SelvageOptimisedForm Condition="'$(Optimize)' != 'true' and '$(Configuration)' != 'Release'">true</_SelvageOptimisedForm>
+      <_SelvageForm>build</_SelvageForm>
+      <_SelvageVerifiedFile>$(TargetPath)</_SelvageVerifiedFile>
+      <_SelvageContractGenerated>$(_SelvageGeneratedDirectory)</_SelvageContractGenerated>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_SelvageOptimisedForm)' == 'true'">
+      <_SelvageFormDirectory>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'selvage-optimised'))</_SelvageFormDirectory>
+      <_SelvageVerifiedFile>$(_SelvageFormDirectory)/$(TargetName)$(TargetExt)</_SelvageVerifiedFile>
+      <_SelvageContractGenerated>$(_SelvageFormDirectory)/generated</_SelvageContractGenerated>
+      <!-- The SDK defines the name of the configuration as a symbol. In place of Debug that is Release; the symbol of any other one stays. -->
+      <_SelvageForm>optimised</_SelvageForm>
+      <_SelvageForm Condition="'$(Configuration)' == 'Debug' and '$(DisableImplicitConfigurationDefines)' != 'true'">optimised:RELEASE</_SelvageForm>
     </PropertyGroup>
   </Target>
 
   <!-- The compiler of a verified build writes the files of its source generators and returns its command line. An output that never exists makes it run,
-       so that both belong to the DLL. Selvage.Compile.targets takes that output away if the last compilation was the same as this one would be. -->
+       so that both belong to the DLL. Selvage.Compile.targets takes that output away if the last compilation was the same as this one would be.
+       In a build without Optimize the compilation is only recorded: the place of the generated files stands in the PDB, and through it in the DLL. -->
   <Target Name="_SelvagePrepareGenerated" BeforeTargets="CreateCompilerGeneratedFilesOutputPath;CoreCompile" DependsOnTargets="_SelvageCapturePaths"
           Condition="'$(SkipCompilerExecution)' != 'true' and ('$(_SelvageCaptureProject)' == '$(MSBuildProjectFullPath)'
-                     or ('$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)' and ('$(Optimize)' == 'true' or '$(Configuration)' == 'Release')))">
-    <PropertyGroup>
+                     or ('$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)'))">
+    <PropertyGroup Condition="'$(_SelvageOptimisedForm)' != 'true'">
       <_SelvageProjectGenerated Condition="'$(EmitCompilerGeneratedFiles)' == 'true'">$(CompilerGeneratedFilesOutputPath)</_SelvageProjectGenerated>
       <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
       <CompilerGeneratedFilesOutputPath>$(_SelvageGeneratedDirectory)</CompilerGeneratedFilesOutputPath>
+    </PropertyGroup>
+    <PropertyGroup>
       <ProvideCommandLineArgs>true</ProvideCommandLineArgs>
       <_SelvagePrepared>true</_SelvagePrepared>
     </PropertyGroup>
@@ -127,10 +146,79 @@
     <Copy SourceFiles="@(_SelvageToCopy)" DestinationFiles="@(_SelvageToCopy->'$(_SelvageProjectGenerated)/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 
-  <Target Name="_SelvageCollectGenerated" DependsOnTargets="_SelvageCapturePaths">
+  <!--
+    The second compilation of a build without Optimize. It is left out only if the compiler of the build did not run either, everything that decided about the
+    last one is as it was (_SelvageKept), and the marker of the second one names that very compilation and the files that are there now. The marker goes first and comes
+    last, so a second compilation that failed or was stopped runs again in the next build. Whether the DLL comes from the sources is not taken from here: its PDB
+    shows it to the verifier (SEL4027).
+  -->
+  <Target Name="_SelvageLookForOptimisedForm" DependsOnTargets="_SelvageCapturePaths" Condition="'$(_SelvagePrepared)' == 'true' and '$(_SelvageOptimisedForm)' == 'true'">
+    <ItemGroup>
+      <_SelvageFormFile Include="$(_SelvageFormDirectory)/**/*" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvageFormFile)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageFormHash" />
+    </GetFileHash>
+    <PropertyGroup>
+      <_SelvageFormOf>form $(_SelvageForm);targets $(MSBuildThisFileDirectory);compilation $(_SelvageKeptHash)</_SelvageFormOf>
+      <_SelvageFormOutdated>true</_SelvageFormOutdated>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_SelvageFormDirectory).now" Overwrite="true" Encoding="UTF-8" Lines="$(_SelvageFormOf);@(_SelvageFormHash->'output %(FileHash) %(Identity)')" />
+    <GetFileHash Files="$(_SelvageFormDirectory).now" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_SelvageFormNow" />
+    </GetFileHash>
+    <GetFileHash Condition="Exists('$(_SelvageFormDirectory).marker')" Files="$(_SelvageFormDirectory).marker" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_SelvageFormKept" />
+    </GetFileHash>
+    <Delete Files="$(_SelvageFormDirectory).now" />
+    <PropertyGroup Condition="'$(_SelvageCompiled)' != 'true' and '$(_SelvageKept)' == 'true' and '$(_SelvageFormNow)' == '$(_SelvageFormKept)'">
+      <_SelvageFormOutdated>false</_SelvageFormOutdated>
+    </PropertyGroup>
+  </Target>
+
+  <!-- With a name that says what happens, because the terminal shows it. -->
+  <Target Name="SelvageCompilesOptimisedForm" DependsOnTargets="_SelvageDescribeCompilation" Condition="'$(_SelvageFormOutdated)' == 'true'">
+    <PropertyGroup>
+      <_SelvageFormTool>$(SelvageCommand)</_SelvageFormTool>
+      <!-- In a build that the CLI started it names itself. -->
+      <_SelvageFormTool Condition="'$(_SelvageCaptureTool)' != ''">"$(_SelvageCaptureHost)" exec --roll-forward LatestMajor "$(_SelvageCaptureTool)"</_SelvageFormTool>
+    </PropertyGroup>
+    <Delete Files="$(_SelvageFormDirectory).marker" />
+    <RemoveDir Directories="$(_SelvageFormDirectory)" />
+    <MakeDir Directories="$(_SelvageContractGenerated)" />
+    <WriteLinesToFile File="$(_SelvageFormDirectory).request" Lines="@(_SelvageDescription)" Overwrite="true" Encoding="UTF-8" />
+    <Exec Command="$(_SelvageFormTool) optimised-form --compilation &quot;$(_SelvageFormDirectory).request&quot; --out &quot;$(_SelvageFormDirectory).rsp&quot;" IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="_SelvageFormExitCode" />
+    </Exec>
+    <Error Condition="'$(_SelvageFormExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
+    <!-- Everything stands in the response file, only what concerns the process of the compiler does not. The task writes the errors of the compiler. -->
+    <Csc ResponseFiles="$(_SelvageFormDirectory).rsp" NoConfig="true" EnvironmentVariables="$(CscEnvironment)" ToolExe="$(CscToolExe)" ToolPath="$(CscToolPath)" Utf8Output="$(Utf8Output)"
+         UseSharedCompilation="$(UseSharedCompilation)" SharedCompilationId="$(SharedCompilationId)" ContinueOnError="ErrorAndContinue" />
+    <Error Condition="'$(MSBuildLastTaskResult)' == 'false'" Code="SEL4030"
+           Text="Selvage verifies the optimised form of this build, without the symbol DEBUG, and it does not compile. The errors of the compiler before this one name the lines; a Release build would end with them too." />
+    <!-- A file that was changed while the two compilers ran is in one DLL and not in the other. Changed back, it would look as if nothing had happened, and a file for a
+         source generator is not in the PDB. So neither marker stays, and the next build compiles both again. -->
+    <GetFileHash Files="@(_SelvageInputToHash)" Algorithm="SHA256" HashEncoding="hex" Condition="Exists('$(_SelvageCompileMarker)')">
+      <Output TaskParameter="Items" ItemName="_SelvageInputAgain" />
+    </GetFileHash>
+    <Delete Condition="'@(_SelvageInputAgain->'%(FileHash) %(Identity)')' != '@(_SelvageInputHash->'%(FileHash) %(Identity)')'" Files="$(_SelvageCompileMarker)" />
+    <GetFileHash Condition="Exists('$(_SelvageCompileMarker)')" Files="$(_SelvageCompileMarker)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Hash" PropertyName="_SelvageFormFrom" />
+    </GetFileHash>
+    <ItemGroup>
+      <_SelvageFormWritten Include="$(_SelvageFormDirectory)/**/*" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvageFormWritten)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageFormWrittenHash" />
+    </GetFileHash>
+    <WriteLinesToFile Condition="'$(_SelvageFormFrom)' != ''" File="$(_SelvageFormDirectory).marker" Overwrite="true" Encoding="UTF-8"
+                      Lines="form $(_SelvageForm);targets $(MSBuildThisFileDirectory);compilation $(_SelvageFormFrom);@(_SelvageFormWrittenHash->'output %(FileHash) %(Identity)')" />
+  </Target>
+
+  <Target Name="_SelvageCollectGenerated" DependsOnTargets="_SelvageCapturePaths;_SelvageLookForOptimisedForm;SelvageCompilesOptimisedForm">
     <ItemGroup>
       <_SelvageGenerated Remove="@(_SelvageGenerated)" />
-      <_SelvageGenerated Include="$(_SelvageGeneratedDirectory)/**/*.cs" />
+      <_SelvageGenerated Include="$(_SelvageContractGenerated)/**/*.cs" />
     </ItemGroup>
   </Target>
 
@@ -139,22 +227,35 @@
     the item. What the options mean is not worked out here: the CLI has the parser of the compiler read the command line.
     The compiler of the SDK is found next to the file that names the version of the SDK. RoslynTargetsPath does not say which one
     ran: with the package Microsoft.Net.Compilers.Toolset it still names that of the SDK, and a project can set it to another one. The PDB says it.
+
+    The arguments are always those of the compilation of the build. With 'form' the CLI makes those of its optimised form out of them (OptimisedForm in the CLI), for the
+    second compilation as well as for reading the rules, and 'output', 'targetPath' and the generated files are then those of that compilation.
   -->
-  <Target Name="_SelvageCollectInputs" DependsOnTargets="_SelvageCollectGenerated">
+  <Target Name="_SelvageCollectInputs" DependsOnTargets="_SelvageCollectGenerated;_SelvageDescribeCompilation">
     <ItemGroup>
       <_SelvageInput Remove="@(_SelvageInput)" />
-      <_SelvageInput Include="project=$(MSBuildProjectFullPath)" />
-      <_SelvageInput Include="configuration=$(Configuration)" />
-      <_SelvageInput Include="assemblyName=$(AssemblyName)" />
-      <_SelvageInput Include="targetPath=$(TargetPath)" />
-      <_SelvageInput Include="sdk=$(NETCoreSdkVersion)" />
-      <_SelvageInput Include="compilerPath=$([MSBuild]::NormalizePath('$(NETCoreSdkBundledVersionsProps)', '..', 'Roslyn', 'bincore', 'csc.dll'))" />
-      <_SelvageInput Include="@(IntermediateAssembly->'output=%(FullPath)')" />
-      <_SelvageInput Include="generatedDirectory=$(_SelvageGeneratedDirectory)" />
-      <_SelvageInput Include="@(_SelvageAmbiguousPath->'ambiguous=%(Identity)')" />
-      <_SelvageInput Include="@(_SelvageResponseFile->'responseFile=%(Identity)')" />
-      <_SelvageInput Include="@(_SelvageCommandLine->'argument=%(Identity)')" />
+      <_SelvageInput Include="@(_SelvageDescription)" />
       <_SelvageInput Include="@(_SelvageGenerated->'generated=%(FullPath)')" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_SelvageDescribeCompilation" DependsOnTargets="_SelvageCapturePaths">
+    <ItemGroup>
+      <_SelvageDescription Include="project=$(MSBuildProjectFullPath)" />
+      <_SelvageDescription Include="configuration=$(Configuration)" />
+      <_SelvageDescription Include="assemblyName=$(AssemblyName)" />
+      <_SelvageDescription Include="targetPath=$(_SelvageVerifiedFile)" />
+      <_SelvageDescription Include="sdk=$(NETCoreSdkVersion)" />
+      <_SelvageDescription Include="compilerPath=$([MSBuild]::NormalizePath('$(NETCoreSdkBundledVersionsProps)', '..', 'Roslyn', 'bincore', 'csc.dll'))" />
+      <_SelvageDescription Condition="'$(_SelvageOptimisedForm)' != 'true'" Include="@(IntermediateAssembly->'output=%(FullPath)')" />
+      <_SelvageDescription Condition="'$(_SelvageOptimisedForm)' == 'true'" Include="output=$(_SelvageVerifiedFile)" />
+      <_SelvageDescription Include="generatedDirectory=$(_SelvageContractGenerated)" />
+      <_SelvageDescription Include="form=$(_SelvageForm)" />
+      <!-- The DLLs that this one refers to lie where the build has put them. -->
+      <_SelvageDescription Include="beside=$([System.IO.Path]::GetDirectoryName('$(TargetPath)'))" />
+      <_SelvageDescription Include="@(_SelvageAmbiguousPath->'ambiguous=%(Identity)')" />
+      <_SelvageDescription Include="@(_SelvageResponseFile->'responseFile=%(Identity)')" />
+      <_SelvageDescription Include="@(_SelvageCommandLine->'argument=%(Identity)')" />
     </ItemGroup>
   </Target>
 </Project>

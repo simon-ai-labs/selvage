@@ -38,7 +38,9 @@ public sealed record Resolution(SubjectIdentity? Subject, string? Code, string? 
 /// </summary>
 public static class AssemblyInspector
 {
-    public static AssemblyFacts Inspect(string path)
+    /// <param name="path">The DLL.</param>
+    /// <param name="beside">The directory of the DLLs that it refers to; null if they are next to it.</param>
+    public static AssemblyFacts Inspect(string path, string? beside = null)
     {
         var bytes = File.ReadAllBytes(path);
         var sha = Hashing.Sha256Hex(bytes);
@@ -58,7 +60,7 @@ public static class AssemblyInspector
         var mvid = md.GetGuid(md.GetModuleDefinition().Mvid).ToString("D");
         var (framework, configuration) = ReadAssemblyAttributes(md);
         var references = new SortedDictionary<string, string>(StringComparer.Ordinal);
-        var directory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!;
+        var directory = beside ?? System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path))!;
         foreach (var handle in md.AssemblyReferences)
         {
             var file = md.GetString(md.GetAssemblyReference(handle).Name) + ".dll";
