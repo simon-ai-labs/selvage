@@ -26,22 +26,25 @@
       <_SelvageSkillRoot>$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git'))</_SelvageSkillRoot>
       <_SelvageSkillRoot Condition="'$(_SelvageSkillRoot)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git/HEAD'))</_SelvageSkillRoot>
       <_SelvageSkillRoot Condition="'$(_SelvageSkillRoot)' == ''">$(MSBuildProjectDirectory)</_SelvageSkillRoot>
-      <!-- The last line of this form. Something may have been added below it. -->
-      <_SelvageSkillPattern>^(?:[\s\S]*\n)?Skill revision: ([1-9][0-9]{0,8})(?:\n|$)</_SelvageSkillPattern>
+      <_SelvageSkillPattern>^Skill revision: [1-9][0-9]{0,8}$</_SelvageSkillPattern>
     </PropertyGroup>
     <ItemGroup>
       <_SelvageSkillFile Remove="@(_SelvageSkillFile)" />
       <_SelvageSkillFile Include="$(_SelvageSkillRoot)/.claude/skills/selvage/SKILL.md;$(_SelvageSkillRoot)/.agents/skills/selvage/SKILL.md" />
       <_SelvageSkillSourceLine Remove="@(_SelvageSkillSourceLine)" />
+      <_SelvageSkillSourceRevision Remove="@(_SelvageSkillSourceRevision)" />
     </ItemGroup>
-    <!-- The task knows every kind of line end, and a file that is not there has no lines. -->
+    <!-- The task knows every kind of line end, and a file that is not there has no lines. The text never becomes a property: a
+         detailed log shows the value of every property that changes, and the skill quotes error messages. -->
     <ReadLinesFromFile File="$(_SelvageSkillSource)">
       <Output TaskParameter="Lines" ItemName="_SelvageSkillSourceLine" />
     </ReadLinesFromFile>
+    <ItemGroup>
+      <_SelvageSkillSourceRevision Include="@(_SelvageSkillSourceLine)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '$(_SelvageSkillPattern)'))" />
+    </ItemGroup>
     <PropertyGroup>
-      <_SelvageSkillText>@(_SelvageSkillSourceLine, '%0a')</_SelvageSkillText>
-      <_SelvageSkillRevision>$([System.Text.RegularExpressions.Regex]::Match('$(_SelvageSkillText)', '$(_SelvageSkillPattern)').Groups[1].Value)</_SelvageSkillRevision>
-      <_SelvageSkillRevision Condition="'$(_SelvageSkillRevision)' == ''">0</_SelvageSkillRevision>
+      <_SelvageSkillRevision>0</_SelvageSkillRevision>
+      <_SelvageSkillRevision Condition="'@(_SelvageSkillSourceRevision)' != ''">$([System.String]::Copy('%(_SelvageSkillSourceRevision.Identity)').Substring(16))</_SelvageSkillRevision>
     </PropertyGroup>
   </Target>
 
@@ -58,15 +61,21 @@
     </PropertyGroup>
     <ItemGroup>
       <_SelvageSkillLine Remove="@(_SelvageSkillLine)" />
+      <_SelvageSkillLineRevision Remove="@(_SelvageSkillLineRevision)" />
     </ItemGroup>
     <ReadLinesFromFile File="$(_SelvageSkillCopy)" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="Lines" ItemName="_SelvageSkillLine" />
     </ReadLinesFromFile>
+    <ItemGroup>
+      <_SelvageSkillLineRevision Include="@(_SelvageSkillLine)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '$(_SelvageSkillPattern)'))" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_SelvageSkillCopyRevision>0</_SelvageSkillCopyRevision>
+      <!-- The last line of this form counts. Something may have been added below it. -->
+      <_SelvageSkillCopyRevision Condition="'@(_SelvageSkillLineRevision)' != ''">$([System.String]::Copy('%(_SelvageSkillLineRevision.Identity)').Substring(16))</_SelvageSkillCopyRevision>
+    </PropertyGroup>
     <!-- What could not be read may be newer. -->
     <PropertyGroup Condition="'$(MSBuildLastTaskResult)' == 'true'">
-      <_SelvageSkillText>@(_SelvageSkillLine, '%0a')</_SelvageSkillText>
-      <_SelvageSkillCopyRevision>$([System.Text.RegularExpressions.Regex]::Match('$(_SelvageSkillText)', '$(_SelvageSkillPattern)').Groups[1].Value)</_SelvageSkillCopyRevision>
-      <_SelvageSkillCopyRevision Condition="'$(_SelvageSkillCopyRevision)' == ''">0</_SelvageSkillCopyRevision>
       <_SelvageSkillNew Condition="!Exists('$(_SelvageSkillCopy)') or $(_SelvageSkillRevision) &gt; $(_SelvageSkillCopyRevision)">$(_SelvageSkillCopy).$([System.Guid]::NewGuid().ToString('N')).tmp</_SelvageSkillNew>
       <_SelvageSkillByMove>true</_SelvageSkillByMove>
       <_SelvageSkillByMove Condition="$([MSBuild]::IsOSUnixLike()) and !$([System.IO.Directory]::Exists('$(_SelvageSkillCopy)'))">false</_SelvageSkillByMove>

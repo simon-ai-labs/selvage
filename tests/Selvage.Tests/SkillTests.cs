@@ -171,6 +171,21 @@ public sealed partial class SkillTests
         Assert.DoesNotContain(repository.Copy(".claude"), build);
     }
 
+    /// <summary>The skill quotes messages such as 'error SEL2001'. In a detailed log they would look like errors of the build.</summary>
+    // issue 222
+    [TestMethod]
+    public async Task DetailedLogDoesNotRepeatTheTextOfTheSkill()
+    {
+        const string Quoted = "Amounts.cs(13,9): error SEL2001: quoted in the skill";
+        using var repository = new Repository(Text("2", Quoted));
+
+        Assert.DoesNotContain(Quoted, await repository.BuildAsync("-v:d"), "written");
+        Assert.DoesNotContain(Quoted, await repository.BuildAsync("-v:d"), "current");
+        repository.WriteCopies(Text("1", Quoted));
+        Assert.DoesNotContain(Quoted, await repository.BuildAsync("-v:d"), "replaced");
+        Assert.AreEqual(Text("2", Quoted), File.ReadAllText(repository.Copy(".claude")));
+    }
+
     // issue 222
     [TestMethod]
     [DataRow("-p:SelvageSkill=false")]
