@@ -252,7 +252,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Run by hand with another signing key than the build, if a library shows its internal members to one of the two only | `SEL4027`; repeat for example `SignAssembly=true` |
 | Unusable argument or property, for example a timeout that is no number | `SEL4022` |
 | Verifier ended without an error but proved nothing in this run | `SEL4023` |
-| Publishing or packing, in every configuration and also with `--no-build`, a DLL whose bytes the last verification did not prove; so also `dotnet publish -c Debug` | `SEL4024` |
+| Publishing or packing, in every configuration and also with `--no-build`, a DLL whose bytes the last verification did not prove, also one of a project in `SelvageProject`; so also `dotnet publish -c Debug` | `SEL4024` |
 | A DLL with native code besides its IL (ReadyToRun), at the verification or with `check --delivered` | `SEL4025` |
 
 A counterexample is reported only with concrete inputs; for an open proof none is invented.

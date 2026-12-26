@@ -129,7 +129,7 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Lauf von Hand mit einem anderen Signaturschluessel als der Build, wenn eine Bibliothek ihre internen Member nur einem der beiden zeigt | `SEL4027`; zum Beispiel `SignAssembly=true` wiederholen |
 | Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
 | Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SEL4023` |
-| Veroeffentlichen oder Packen einer DLL, deren Bytes die letzte Pruefung nicht bewiesen hat, in jeder Konfiguration und auch mit `--no-build`; also auch `dotnet publish -c Debug` | `SEL4024` |
+| Veroeffentlichen oder Packen einer DLL, deren Bytes die letzte Pruefung nicht bewiesen hat, auch die eines Projekts in `SelvageProject`, in jeder Konfiguration und auch mit `--no-build`; also auch `dotnet publish -c Debug` | `SEL4024` |
 | DLL mit Maschinencode neben dem IL (ReadyToRun), bei der Pruefung oder mit `check --delivered` | `SEL4025` |
 
 Ein fehlgeschlagener Build laesst seine DLL in `bin` und `obj` liegen. `dotnet publish --no-build` und

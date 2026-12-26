@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{26\,Dec\,2026, revision 44}
+\docdate{26\,Dec\,2026, revision 45}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -267,7 +267,7 @@ evidence per rule. A configuration of your own that sets \code{Optimize}, such a
 \code{selvage approve}, the build says that a removed or changed rule is not noticed; afterwards it names every rule that is not approved yet. A verified build with the verification switched off
 fails (\code{SEL4020}), and so does one that builds no \code{net11.0} (\code{SEL4021}) or writes no portable PDB (\code{SEL4027}): only the PDB shows from which sources the DLL was compiled. The SDK writes one by default. A project whose DLL a tool such as Fody rewrites after the compiler is refused in the same way.
 \code{dotnet publish} and \code{dotnet pack} deliver only a DLL that the last verification
-proved (\code{SEL4024}), in every configuration. \code{dotnet publish -c Debug} is therefore refused, also when the published project only references the one with the rules. A package that another project makes and puts the DLL into is not checked.
+proved (\code{SEL4024}), in every configuration. \code{dotnet publish -c Debug} is therefore refused, also when the published project only references the one with the rules. The same holds for the DLLs of the projects in \code{SelvageProject}. A package that another project makes and puts the DLL into is not checked.
 
 Every Release build proves every rule again. With the property \code{SelvageReuseProofs} set to
 \code{true} it keeps the proof of every rule whose method, with everything it calls, contract, library and tools

@@ -108,11 +108,15 @@
     <ItemGroup>
       <!-- Without the run: which one proved the bytes does not matter here, as long as it was one of this configuration. A line of another one keeps its run. -->
       <_SelvageProven Include="$([System.Text.RegularExpressions.Regex]::Replace('%(_SelvageReceiptLine.Identity)', '$(_SelvageRunPattern)', ''))" />
+      <!-- The same as a file: how one with this DLL is called, and its bytes. A line of another configuration names no file. -->
+      <_SelvageProvenFile Include="$([System.Text.RegularExpressions.Regex]::Replace('%(_SelvageProven.Identity)', '^$(SelvageProfile) (.*) [0-9a-f]{64}$', '$1.dll'))"
+                          FileHash="$([System.Text.RegularExpressions.Regex]::Replace('%(_SelvageProven.Identity)', '^$(SelvageProfile) .* ([0-9a-f]{64})$', '$1'))" />
     </ItemGroup>
     <PropertyGroup>
       <_SelvageAdvice>Run 'dotnet build -c $(Configuration)' and correct what it reports.</_SelvageAdvice>
       <_SelvageUnoptimised Condition="'$(Optimize)' != 'true' and '$(Configuration)' != 'Release'">true</_SelvageUnoptimised>
       <_SelvageAdvice Condition="'$(_SelvageUnoptimised)' == 'true'">The configuration '$(Configuration)' does not set Optimize, so its build is not verified and these bytes are not proven. Deliver a configuration that does, such as Release.</_SelvageAdvice>
+      <_SelvageNamedAdvice>$(_SelvageAdvice) A project in SelvageProject is verified in the configuration of this build, but without any other property of the command line: set such a property in that project or in a Directory.Build.props.</_SelvageNamedAdvice>
       <_SelvagePackAdvice Condition="'$(_SelvageUnoptimised)' == 'true' and '$(GeneratePackageOnBuild)' == 'true'"> GeneratePackageOnBuild packs in every build; limit it to the verified ones with &lt;GeneratePackageOnBuild Condition="'%24(Optimize)' == 'true'"&gt;true&lt;/GeneratePackageOnBuild&gt;. This line belongs in the project file, below any line there that sets Optimize; in Directory.Build.props Optimize is still empty, and then no build packs.</_SelvagePackAdvice>
     </PropertyGroup>
   </Target>
@@ -126,7 +130,9 @@
       <_SelvageInBuild>true</_SelvageInBuild>
     </PropertyGroup>
   </Target>
-  <Target Name="_SelvageBuildEnds" AfterTargets="Build">
+  <!-- BeforeTargets, although it is the end: MSBuild runs what is hooked there after all steps of Build and before every target that a project hooks
+       behind it. With AfterTargets the targets of the project file came first, and a publish from one of them counted as a step of the build. -->
+  <Target Name="_SelvageBuildEnds" BeforeTargets="Build">
     <PropertyGroup>
       <_SelvageInBuild>false</_SelvageInBuild>
     </PropertyGroup>
@@ -138,7 +144,7 @@
        condition than its own the hook would run without it. -->
   <Target Name="_SelvageBeforePublishCopy" DependsOnTargets="_SelvagePublishOnlyProven" Condition="'$(_SelvageDeliveryChecked)' == 'true' and '$(_SelvageInBuild)' != 'true'"
           BeforeTargets="_IncrementalCleanPublishDirectory;_CopyResolvedFilesToPublishPreserveNewest;_CopyResolvedFilesToPublishAlways;_CopyResolvedFilesToPublishIfDifferent;CopyFilesToPublishDirectory;_PublishBuildAlternative" />
-  <Target Name="_SelvageBeforePublishBundle" BeforeTargets="GenerateSingleFileBundle" DependsOnTargets="_SelvagePublishOnlyProven"
+  <Target Name="_SelvageBeforePublishBundle" BeforeTargets="GenerateSingleFileBundle" DependsOnTargets="_SelvagePublishNamedOnlyProven"
           Condition="'$(_SelvageDeliveryChecked)' == 'true' and '$(_SelvageInBuild)' != 'true' and '$(PublishSingleFile)' == 'true' and '$(PublishAot)' != 'true'" />
 
   <Target Name="_SelvagePublishOnlyProven" DependsOnTargets="_SelvageReadReceipt">
@@ -157,6 +163,46 @@
     <Touch Files="@(_SelvagePublished)" />
   </Target>
 
+  <!--
+    The receipt names every DLL of its run, also those of the projects in SelvageProject, and this project mostly delivers them with its own. So every
+    file that is delivered under the name of a DLL in the receipt must have bytes that the receipt names, wherever it comes from: a later build of that
+    project can have written it, or one with properties that the verifier did not know. Four targets see to it, for the files of a publish, for the
+    references of this project, for the files it hands on to another one, and for a package. Each takes the files with such a name out of its list and hashes only those.
+
+    Trimming, ReadyToRun and native compilation put files of their own into the list of a publish. What they were given is in the second target.
+    A publish without a build also comes by _PublishBuildAlternative, which it skips, before there is a list, so the first target waits for one.
+  -->
+  <Target Name="_SelvagePublishListed" AfterTargets="ComputeResolvedFilesToPublishList">
+    <PropertyGroup>
+      <_SelvageListed>true</_SelvageListed>
+    </PropertyGroup>
+  </Target>
+  <Target Name="_SelvageBeforePublishCopyNamed" DependsOnTargets="_SelvagePublishNamedOnlyProven" Condition="'$(_SelvageDeliveryChecked)' == 'true' and '$(_SelvageInBuild)' != 'true' and '$(_SelvageListed)' == 'true'"
+          BeforeTargets="_IncrementalCleanPublishDirectory;_CopyResolvedFilesToPublishPreserveNewest;_CopyResolvedFilesToPublishAlways;_CopyResolvedFilesToPublishIfDifferent;CopyFilesToPublishDirectory;_PublishBuildAlternative" />
+  <Target Name="_SelvagePublishNamedOnlyProven" DependsOnTargets="_SelvagePublishOnlyProven">
+    <ItemGroup>
+      <_SelvageToPublish Include="@(ResolvedFileToPublish);@(_FilesToBundle)" Exclude="$(IntermediateOutputPath)linked/**;$(IntermediateOutputPath)R2R/**;$(NativeBinary)" />
+      <_SelvageToPublishOther Include="@(_SelvageToPublish)" />
+      <_SelvageToPublishOther Remove="@(_SelvageProvenFile)" MatchOnMetadata="Filename;Extension" MatchOnMetadataOptions="CaseInsensitive" />
+      <!-- And by the name that a file gets there. This is asked of each item and not of the file, because one file can be published under two names. -->
+      <_SelvagePlaceOther Include="@(_SelvageToPublish->'%(RelativePath)')" />
+      <_SelvagePlaceOther Remove="@(_SelvageProvenFile)" MatchOnMetadata="Filename;Extension" MatchOnMetadataOptions="CaseInsensitive" />
+      <_SelvagePlaced Include="@(_SelvageToPublish)" />
+      <_SelvagePlaced Remove="@(_SelvagePlaceOther)" MatchOnMetadata="RelativePath" />
+      <_SelvagePublishFound Include="@(_SelvageToPublish->'%(FullPath)')" Exclude="@(_SelvageToPublishOther->'%(FullPath)')" />
+      <_SelvagePublishFound Include="@(_SelvagePlaced->'%(FullPath)')" />
+      <_SelvagePublishNamed Include="@(_SelvagePublishFound->Distinct())" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvagePublishNamed)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvagePublishNamedUnproven" />
+    </GetFileHash>
+    <ItemGroup>
+      <_SelvagePublishNamedUnproven Remove="@(_SelvageProvenFile)" MatchOnMetadata="FileHash" MatchOnMetadataOptions="CaseInsensitive" />
+    </ItemGroup>
+    <Error Condition="'@(_SelvagePublishNamedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvagePublishNamedUnproven, ', ') is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageNamedAdvice)" />
+    <Touch Files="@(_SelvagePublishNamed)" />
+  </Target>
+
   <!-- A project that references this one asks here, while it is published, what else to copy, and takes the DLL from
        bin. So the check runs in the project with the rules, and the publishing one needs nothing of Selvage. Nothing tells this
        project whether the other one copies the files, so without Optimize only a delivery that the command line names is refused. -->
@@ -173,6 +219,61 @@
     </ItemGroup>
     <Error Condition="'@(_SelvageReferencedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvageReferenced) is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageAdvice)" />
     <Touch Files="@(_SelvageReferenced)" />
+    <PropertyGroup>
+      <_SelvageNamesReferences Condition="'@(_SelvageProvenFile)' != '$(AssemblyName).dll'">true</_SelvageNamesReferences>
+    </PropertyGroup>
+  </Target>
+
+  <!-- The other project also takes what this one references, and only the receipt of this one names the DLLs among it that were proven here. The references are
+       asked for in an instance of their own that builds nothing, as NuGet does it: without a build the SDK has already looked for them in this one, too early.
+       A project that takes no transitive references (DisableTransitiveProjectReferences) finds the same DLLs beside the one of this project, where the build has
+       copied them, maybe before the verifier wrote them again. Nothing says which of the two it takes, so both are compared. -->
+  <Target Name="_SelvageListReferences" DependsOnTargets="ResolveReferences" Returns="@(ReferenceCopyLocalPaths->'%(FullPath)')" />
+  <Target Name="_SelvageReferencesOnlyProven" BeforeTargets="GetCopyToPublishDirectoryItems" Condition="'$(_SelvageNamesReferences)' == 'true'">
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="_SelvageListReferences" Properties="BuildProjectReferences=false">
+      <Output TaskParameter="TargetOutputs" ItemName="_SelvageReference" />
+    </MSBuild>
+    <ItemGroup>
+      <_SelvageReferenceOther Include="@(_SelvageReference)" />
+      <_SelvageReferenceOther Remove="@(_SelvageProvenFile)" MatchOnMetadata="Filename;Extension" MatchOnMetadataOptions="CaseInsensitive" />
+      <_SelvageReferenceFound Include="@(_SelvageReference)" Exclude="@(_SelvageReferenceOther)" />
+      <_SelvageBeside Include="@(_SelvageProvenFile->'$(TargetDir)%(Identity)')" RemoveMetadata="FileHash" />
+      <_SelvageBeside Remove="@(_SelvageBeside)" Condition="!Exists('%(FullPath)')" />
+      <_SelvageReferenceFound Include="@(_SelvageBeside)" />
+      <_SelvageReferenceNamed Include="@(_SelvageReferenceFound->Distinct())" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvageReferenceNamed)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageReferenceUnproven" />
+    </GetFileHash>
+    <ItemGroup>
+      <_SelvageReferenceUnproven Remove="@(_SelvageProvenFile)" MatchOnMetadata="FileHash" MatchOnMetadataOptions="CaseInsensitive" />
+    </ItemGroup>
+    <Error Condition="'@(_SelvageReferenceUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvageReferenceUnproven, ', ') is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageNamedAdvice)" />
+    <Touch Files="@(_SelvageReferenceNamed)" />
+  </Target>
+
+  <!-- And it takes the files that the items of this project publish, such as a plugin that lies in no reference. Behind the target, because only then the list is complete. -->
+  <Target Name="_SelvageHandedOnOnlyProven" AfterTargets="GetCopyToPublishDirectoryItems" DependsOnTargets="_SelvageReadReceipt"
+          Condition="'$(_SelvageDeliveryChecked)' == 'true' and ('$(Optimize)' == 'true' or '$(Configuration)' == 'Release' or '$(_SelvageDeliveryNamed)' == 'true')">
+    <ItemGroup>
+      <_SelvageHandedOnOther Include="@(AllPublishItemsFullPathWithTargetPath)" />
+      <_SelvageHandedOnOther Remove="@(_SelvageProvenFile)" MatchOnMetadata="Filename;Extension" MatchOnMetadataOptions="CaseInsensitive" />
+      <_SelvageHandedOnPlaceOther Include="@(AllPublishItemsFullPathWithTargetPath->'%(TargetPath)')" />
+      <_SelvageHandedOnPlaceOther Remove="@(_SelvageProvenFile)" MatchOnMetadata="Filename;Extension" MatchOnMetadataOptions="CaseInsensitive" />
+      <_SelvageHandedOnPlaced Include="@(AllPublishItemsFullPathWithTargetPath)" />
+      <_SelvageHandedOnPlaced Remove="@(_SelvageHandedOnPlaceOther)" MatchOnMetadata="TargetPath" />
+      <_SelvageHandedOnFound Include="@(AllPublishItemsFullPathWithTargetPath)" Exclude="@(_SelvageHandedOnOther)" />
+      <_SelvageHandedOnFound Include="@(_SelvageHandedOnPlaced)" />
+      <_SelvageHandedOnNamed Include="@(_SelvageHandedOnFound->Distinct())" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvageHandedOnNamed)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageHandedOnUnproven" />
+    </GetFileHash>
+    <ItemGroup>
+      <_SelvageHandedOnUnproven Remove="@(_SelvageProvenFile)" MatchOnMetadata="FileHash" MatchOnMetadataOptions="CaseInsensitive" />
+    </ItemGroup>
+    <Error Condition="'@(_SelvageHandedOnUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvageHandedOnUnproven, ', ') is not published: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageNamedAdvice)" />
+    <Touch Files="@(_SelvageHandedOnNamed)" />
   </Target>
 
   <Target Name="_SelvagePackOnlyProven" DependsOnTargets="_SelvageReadReceipt;BuiltProjectOutputGroup" Condition="'$(_SelvageDeliveryChecked)' == 'true'">
@@ -188,6 +289,34 @@
     </ItemGroup>
     <Error Condition="'@(_SelvagePackedUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvagePacked) is not packed: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageAdvice)$(_SelvagePackAdvice)" />
     <Touch Files="@(_SelvagePacked)" />
+  </Target>
+
+  <!-- When the lists of NuGet are complete: for one framework before the package is made, under the condition of that target, because this one would also run
+       without it. With several the package is made by a build that need not know Selvage, so the build of net11.0 looks at what it hands over. -->
+  <Target Name="_SelvageAfterPackContent" AfterTargets="_GetTfmSpecificContentForPackage" DependsOnTargets="_SelvagePackNamedOnlyProven"
+          Condition="'$(_SelvageDeliveryChecked)' == 'true' and '$(TargetFrameworks)' != ''" />
+  <Target Name="_SelvageBeforePackage" BeforeTargets="GenerateNuspec" DependsOnTargets="_SelvagePackNamedOnlyProven"
+          Condition="'$(_SelvageDeliveryChecked)' == 'true' and '$(TargetFrameworks)' == '' and '$(IsPackable)' == 'true' and '$(PackageReferenceCompatibleProjectStyle)' == 'true'" />
+
+  <!-- What a tool takes from the publish directory was compared before it was rewritten. In ref and for another framework in lib nothing is loaded by net11.0. -->
+  <Target Name="_SelvagePackNamedOnlyProven" DependsOnTargets="_SelvagePackOnlyProven;_GetPackageFiles">
+    <ItemGroup>
+      <_SelvageToPack Include="@(BuildOutputInPackage->'%(FinalOutputPath)');@(TfmSpecificPackageFile);@(_PackageFiles)" />
+      <_SelvageToPack Include="@(BuildOutputInPackage)" Condition="'%(BuildOutputInPackage.FinalOutputPath)' == ''" />
+      <_SelvageToPackOther Include="@(_SelvageToPack)" />
+      <_SelvageToPackOther Remove="@(_SelvageProvenFile)" MatchOnMetadata="Filename;Extension" MatchOnMetadataOptions="CaseInsensitive" />
+      <_SelvagePackNamed Include="@(_SelvageToPack)" Exclude="@(_SelvageToPackOther)" />
+      <_SelvagePackLoaded Include="@(_SelvagePackNamed)" Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('%(_SelvagePackNamed.PackagePath)', '^[/\\]?(ref[/\\]|(runtimes[/\\][^/\\;]+[/\\])?lib[/\\]net(?!11\.0)(standard|coreapp|[0-9]))[^;]*$'))" />
+      <_SelvagePackLoaded Remove="$(PublishDir)/**" Condition="'$(PackAsTool)' == 'true' and ('$(PublishTrimmed)' == 'true' or '$(PublishReadyToRun)' == 'true' or '$(PublishAot)' == 'true')" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvagePackLoaded)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvagePackUnproven" />
+    </GetFileHash>
+    <ItemGroup>
+      <_SelvagePackUnproven Remove="@(_SelvageProvenFile)" MatchOnMetadata="FileHash" MatchOnMetadataOptions="CaseInsensitive" />
+    </ItemGroup>
+    <Error Condition="'@(_SelvagePackUnproven)' != ''" Code="SEL4024" Text="Selvage: @(_SelvagePackUnproven->'%(FullPath)'->Distinct(), ', ') is not packed: the last verification did not prove these bytes (receipt: $(_SelvageReceiptFile)). $(_SelvageNamedAdvice)" />
+    <Touch Files="@(_SelvagePackLoaded)" />
   </Target>
 
   <!-- The terminal logger of dotnet build shows no output of the tools, only the name of the running target. So the two steps that take minutes

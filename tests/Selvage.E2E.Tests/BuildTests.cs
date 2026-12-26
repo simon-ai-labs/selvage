@@ -1467,6 +1467,247 @@ public sealed class BuildTests
         StringAssert.Contains(production.StandardOutput, "error SEL2001");
     }
 
+    /// <summary>A further project with rules. Under STRICT its method violates the rule.</summary>
+    private const string Further = """
+        using Selvage;
+
+        public static class Further
+        {
+            [Verify]
+            public static long Zero(long x)
+            {
+        #if STRICT
+                Spec.Ensures((long r) => r == 1L);
+        #else
+                Spec.Ensures((long r) => r == 0L);
+        #endif
+                return 0L;
+            }
+        }
+        """;
+
+    /// <summary>
+    /// A project that has a further one verified with its own rules, references it and delivers its DLL: in a publish, and in a package through these items or
+    /// else as the documentation of NuGet shows it. The last target stands for the tools of the SDK that publish another file than the one they were given.
+    /// </summary>
+    private static (Fixture Main, Fixture Other) CreateWithFurther(string framework, string packed = "")
+    {
+        var other = Fixture.Create("Further", Further);
+        File.WriteAllText(other.ProjectPath, File.ReadAllText(other.ProjectPath).Replace("<TargetFramework>net11.0</TargetFramework>", framework, StringComparison.Ordinal));
+        var main = CreateWithPackage(First, framework: framework);
+        AddProperties(main, "<BuildProjectReferences Condition=\"'$(NoBuild)' == 'true'\">false</BuildProjectReferences>"
+            + (packed.Length > 0 ? "" : "<TargetsForTfmSpecificBuildOutput>$(TargetsForTfmSpecificBuildOutput);PackReferences</TargetsForTfmSpecificBuildOutput>"),
+            $"""<ProjectReference Include="{other.ProjectPath}" /><SelvageProject Include="{other.ProjectPath}" />{packed}""");
+        File.WriteAllText(main.ProjectPath, File.ReadAllText(main.ProjectPath).Replace("</Project>", """
+              <Target Name="PackReferences" DependsOnTargets="ResolveReferences">
+                <ItemGroup><BuildOutputInPackage Include="@(ReferenceCopyLocalPaths->WithMetadataValue('ReferenceSourceTarget', 'ProjectReference'))" /></ItemGroup>
+              </Target>
+              <Target Name="PublishInstead" AfterTargets="ComputeResolvedFilesToPublishList" Condition="'$(Instead)' != ''">
+                <WriteLinesToFile File="$(IntermediateOutputPath)$(Instead)" Lines="another file" Overwrite="true" />
+                <ItemGroup>
+                  <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)' == 'Further'" />
+                  <ResolvedFileToPublish Include="$(IntermediateOutputPath)$(Instead)" RelativePath="Further.dll" CopyToPublishDirectory="Always" />
+                  <ResolvedFileToPublish Include="$(IntermediateOutputPath)$(Instead)" RelativePath="Another.dll" CopyToPublishDirectory="Always" Condition="'$(Twice)' == 'true'" />
+                </ItemGroup>
+              </Target>
+            </Project>
+            """, StringComparison.Ordinal));
+        return (main, other);
+    }
+
+    private static async Task<string> DeliveredAsync(string command, Fixture fixture, params string[] extra)
+    {
+        var output = E2E.NewDirectory("delivered");
+        var delivery = await DotnetAsync(command, fixture, ["-c", "Release", "-o", output, .. extra]);
+        Assert.AreEqual(0, delivery.ExitCode, command + string.Join(' ', extra) + delivery.StandardOutput);
+        return output;
+    }
+
+    /// <summary>The delivery ends with an error that names this DLL, and nothing is delivered.</summary>
+    private static async Task<string> RefusedForAsync(string dll, string command, Fixture fixture, params string[] extra)
+    {
+        var output = E2E.NewDirectory("refused");
+        var delivery = await DotnetAsync(command, fixture, ["-c", "Release", "-o", output, .. extra]);
+        Assert.AreNotEqual(0, delivery.ExitCode, command + string.Join(' ', extra) + delivery.StandardOutput);
+        StringAssert.Contains(delivery.StandardOutput, $"error SEL4024: Selvage: {dll} is not {(command == "pack" ? "packed" : "published")}: the last verification did not prove these bytes (receipt: ");
+        Assert.IsFalse(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Any(), command);
+        return delivery.StandardOutput;
+    }
+
+    /// <summary>A project without rules, and without Selvage, that references this one.</summary>
+    private static Fixture ApplicationOf(Fixture main, string properties = "")
+    {
+        var application = Fixture.Create("Application", "System.Console.WriteLine(First.Same(true));");
+        File.WriteAllText(application.ProjectPath, $"""
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType>{properties}</PropertyGroup>
+              <ItemGroup><ProjectReference Include="{main.ProjectPath}" /></ItemGroup>
+            </Project>
+            """);
+        return application;
+    }
+
+    /// <summary>The receipt names the DLL of a further project too, and what is delivered under its name has to be that DLL: also by a third project, which has no receipt.</summary>
+    [TestMethod]
+    public async Task DllOfAFurtherProjectIsDeliveredOnlyWithItsProvenBytes()
+    {
+        var (main, other) = CreateWithFurther("<TargetFramework>net11.0</TargetFramework>");
+        var application = ApplicationOf(main);
+        var build = await BuildAsync(application, "-c", "Release");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, "2 rules proven");
+        var proven = Hashing.Sha256File(other.AssemblyPath);
+        StringAssert.Contains(File.ReadAllText(Receipt(main)), $" {E2E.Profile} Further {proven}");
+
+        // A newer file of another build lies in the place in which the proven one is published.
+        var published = await DeliveredAsync("publish", main, "--no-build");
+        Assert.AreEqual(proven, Hashing.Sha256File(Path.Combine(published, "Further.dll")));
+        File.WriteAllBytes(Path.Combine(published, "Further.dll"), new byte[new FileInfo(other.AssemblyPath).Length]);
+        File.SetLastWriteTimeUtc(Path.Combine(published, "Further.dll"), DateTime.UtcNow);
+        var again = await DotnetAsync("publish", main, "-c", "Release", "--no-build", "-o", published);
+        Assert.AreEqual(0, again.ExitCode, again.StandardOutput);
+        Assert.AreEqual(proven, Hashing.Sha256File(Path.Combine(published, "Further.dll")));
+
+        Assert.AreEqual(proven, Hashing.Sha256File(Path.Combine(await DeliveredAsync("publish", application, "--no-build"), "Further.dll")));
+        var packed = await DeliveredAsync("pack", main, "--no-build");
+        using (var archive = System.IO.Compression.ZipFile.OpenRead(Directory.GetFiles(packed, "*.nupkg").Single()))
+        {
+            using var entry = archive.GetEntry("lib/net11.0/Further.dll")!.Open();
+            Assert.AreEqual(proven, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(entry)));
+        }
+
+        // Trimming and ReadyToRun write another DLL out of the proven one, to these directories. Any other file in its place is refused, however it is called there.
+        foreach (var rewritten in new[] { "linked", "R2R" })
+        {
+            await DeliveredAsync("publish", main, "--no-build", $"-p:Instead={rewritten}/Further.dll");
+        }
+
+        await RefusedForAsync(Path.Combine(main.Directory, "obj", "Release", "net11.0", "other", "Another.dll"), "publish", main, "--no-build", "-p:Instead=other/Another.dll");
+        await RefusedForAsync(Path.Combine(main.Directory, "obj", "Release", "net11.0", "other", "Another.dll"), "publish", main, "--no-build", "-p:Instead=other/Another.dll", "-p:Twice=true");
+
+        // The further project is changed and built alone, which verifies nothing.
+        other.WriteSource(Further.Replace("return 0L", "return 2L", StringComparison.Ordinal));
+        Assert.AreEqual(0, (await BuildAsync(other, "-c", "Release")).ExitCode);
+        Assert.AreNotEqual(proven, Hashing.Sha256File(other.AssemblyPath));
+        await RefusedForAsync(other.AssemblyPath, "publish", main, "--no-build");
+        await RefusedForAsync(other.AssemblyPath, "publish", application, "--no-build");
+        await RefusedForAsync(other.AssemblyPath, "pack", main, "--no-build");
+        await RefusedForAsync(other.AssemblyPath, "publish", main, "--no-build", "-p:Instead=R2R/Further.dll");
+
+        // What the message advises to do finds the reason.
+        var refuted = await BuildAsync(main, "-c", "Release");
+        Assert.AreNotEqual(0, refuted.ExitCode, refuted.StandardOutput);
+        StringAssert.Contains(refuted.StandardOutput, $"{other.SourcePath}(11,");
+        StringAssert.Contains(refuted.StandardOutput, "error SEL2001");
+    }
+
+    /// <summary>The verifier builds a further project without the properties of the command line, so it proves another DLL than the one that would be delivered.</summary>
+    [TestMethod]
+    [DataRow("publish")]
+    [DataRow("pack")]
+    public async Task DllOfAFurtherProjectWithOtherPropertiesIsNotDelivered(string command)
+    {
+        var (main, other) = CreateWithFurther("<TargetFramework>net11.0</TargetFramework>");
+
+        // For a publish the copy beside the DLL of the project counts as well, because another project can ask for the same.
+        var dlls = new[] { other, main }.Select(f => Path.Combine(f.Directory, "bin", "x64", "Release", "net11.0", "Further.dll")).Take(command == "publish" ? 2 : 1);
+        var output = await RefusedForAsync(string.Join(", ", dlls), command, main, "-p:Platform=x64", "-p:DefineConstants=STRICT");
+
+        StringAssert.Contains(output, "2 rules proven");
+        StringAssert.Contains(output, "A project in SelvageProject is verified in the configuration of this build, but without any other property of the command line");
+    }
+
+    /// <summary>
+    /// A project without transitive references takes the DLL of the further project from the directory of the one with the rules. The build copies it there
+    /// before the verifier runs, which then proves another one.
+    /// </summary>
+    [TestMethod]
+    public async Task CopyBesideTheVerifiedDllIsDeliveredOnlyWithItsProvenBytes()
+    {
+        var (main, other) = CreateWithFurther("<TargetFramework>net11.0</TargetFramework>");
+        File.WriteAllText(Path.Combine(main.Directory, "Uses.cs"), "public static class Uses { public static long Zero() => Further.Zero(1L); }\n");
+        var application = ApplicationOf(main, "<DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>");
+        var beside = Path.Combine(Path.GetDirectoryName(main.AssemblyPath)!, "Further.dll");
+
+        var output = await RefusedForAsync(beside, "publish", application, "-p:DefineConstants=STRICT");
+        StringAssert.Contains(output, "2 rules proven");
+        await RefusedForAsync(beside, "publish", application, "--no-build");
+
+        var published = await DeliveredAsync("publish", application);
+        Assert.AreEqual(Hashing.Sha256File(other.AssemblyPath), Hashing.Sha256File(Path.Combine(published, "Further.dll")));
+        File.WriteAllText(beside, "another file");
+        await RefusedForAsync(beside, "publish", application, "--no-build");
+    }
+
+    /// <summary>
+    /// The items of the project with the rules can hand a file on, to its own publish and to that of a project that references it. The name counts, where the
+    /// file lies and where it goes; one with the proven bytes or another name is no such file. A publish behind the build compares the same.
+    /// </summary>
+    [TestMethod]
+    public async Task FileThatIsHandedOnUnderTheNameOfAProvenDllHasItsBytes()
+    {
+        var (main, other) = CreateWithFurther("<TargetFramework>net11.0</TargetFramework>",
+            "<None Include=\"$(Handed)\" Condition=\"'$(Handed)' != ''\" Link=\"$(Place)\" CopyToPublishDirectory=\"PreserveNewest\" />");
+        File.WriteAllText(main.ProjectPath, File.ReadAllText(main.ProjectPath).Replace("<Import Project=\"Sdk.targets\"",
+            "<Target Name=\"Publishes\" AfterTargets=\"Build\" Condition=\"'$(PublishesBehindBuild)' == 'true'\"><CallTarget Targets=\"Publish\" /></Target><Import Project=\"Sdk.targets\"", StringComparison.Ordinal));
+        var application = ApplicationOf(main);
+        var build = await BuildAsync(application, "-c", "Release");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        var directory = E2E.NewDirectory("another");
+        var sameName = Path.Combine(directory, "Further.dll");
+        var otherName = Path.Combine(directory, "Another.dll");
+        File.WriteAllText(sameName, "another file");
+        File.WriteAllText(otherName, "another file");
+
+        foreach (var project in new[] { main, application })
+        {
+            foreach (var (file, place) in new[] { (sameName, "plugins/Further.dll"), (otherName, "plugins/Further.dll"), (otherName, "plugins\\further.dll") })
+            {
+                await RefusedForAsync(file, "publish", project, "--no-build", "-p:Handed=" + file, "-p:Place=" + place);
+            }
+
+            var published = await DeliveredAsync("publish", project, "--no-build", "-p:Handed=" + other.AssemblyPath, "-p:Place=plugins/Further.dll");
+            Assert.AreEqual(Hashing.Sha256File(other.AssemblyPath), Hashing.Sha256File(Path.Combine(published, "plugins", "Further.dll")));
+            published = await DeliveredAsync("publish", project, "--no-build", "-p:Handed=" + otherName, "-p:Place=plugins/Another.dll");
+            Assert.IsTrue(File.Exists(Path.Combine(published, "plugins", "Another.dll")));
+        }
+
+        await RefusedForAsync(sameName, "publish", application, "-p:Handed=" + sameName, "-p:Place=plugins/Further.dll");
+        var output = E2E.NewDirectory("refused");
+        var behind = await BuildAsync(main, "-c", "Release", $"-p:PublishDir={output}/", "-p:PublishesBehindBuild=true", "-p:Handed=" + sameName, "-p:Place=plugins/Further.dll");
+        Assert.AreNotEqual(0, behind.ExitCode, behind.StandardOutput);
+        StringAssert.Contains(behind.StandardOutput, $"error SEL4024: Selvage: {sameName} is not published");
+        Assert.IsEmpty(Directory.GetFiles(output, "*", SearchOption.AllDirectories));
+    }
+
+    /// <summary>A file that the items put into the package. What net11.0 does not load from there is not compared: a reference assembly, and the DLL of another framework.</summary>
+    [TestMethod]
+    [DataRow("<TargetFramework>net11.0</TargetFramework>")]
+    [DataRow("<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
+    public async Task FileInThePackageUnderTheNameOfAProvenDllHasItsBytes(string framework)
+    {
+        var (main, other) = CreateWithFurther(framework, "<None Include=\"$(Packed)\" Condition=\"'$(Packed)' != ''\" Pack=\"true\" PackagePath=\"$(Where)\" />");
+        var build = await BuildAsync(main, "-c", "Release");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        var another = Path.Combine(E2E.NewDirectory("another"), "Further.dll");
+        File.WriteAllText(another, "another file");
+
+        await DeliveredAsync("pack", main, "--no-build", "-p:Packed=" + other.AssemblyPath, "-p:Where=lib/net11.0/more");
+        foreach (var place in new[] { "lib/net11.0/more", "tools", "lib/net10.0%3Btools" })
+        {
+            await RefusedForAsync(another, "pack", main, "--no-build", "-p:Packed=" + another, "-p:Where=" + place);
+        }
+
+        foreach (var place in new[] { "ref/net11.0", "lib/net8.0", "lib\\netstandard2.0" })
+        {
+            await DeliveredAsync("pack", main, "--no-build", "-p:Packed=" + another, "-p:Where=" + place);
+        }
+
+        // Nothing is packed, so there is nothing to compare, also in a build that verifies nothing.
+        var none = await DotnetAsync("pack", main, "-c", "Debug", "-p:IsPackable=false", "-p:Packed=" + another, "-p:Where=tools");
+        Assert.AreEqual(0, none.ExitCode, none.StandardOutput);
+    }
+
     [TestMethod]
     [DataRow("Selvage.Sdk", "")]
     [DataRow("Selvage.Sdk", "<TargetFrameworks>net10.0;net11.0</TargetFrameworks>")]
@@ -1795,6 +2036,40 @@ public sealed class BuildTests
         Assert.AreEqual(0, byHand.ExitCode, "Neighbouring case, the library of the build. " + byHand);
         var publish = await DotnetAsync("publish", fixture, "-c", "Release", "--no-build", "-o", E2E.NewDirectory("published"));
         Assert.AreEqual(0, publish.ExitCode, publish.StandardOutput);
+    }
+
+    /// <summary>
+    /// A target that the project hooks behind the build is no step of it. A publish from there is a delivery like any other, also where the target only takes
+    /// the steps that copy the files, or asks for the same project once more.
+    /// </summary>
+    [TestMethod]
+    [DataRow("><CallTarget Targets=\"Publish\" /></Target>")]
+    [DataRow("><MSBuild Projects=\"$(MSBuildProjectFullPath)\" Targets=\"Publish\" /></Target>")]
+    [DataRow(" DependsOnTargets=\"ComputeFilesToPublish;CopyFilesToPublishDirectory\" />")]
+    public async Task PublishFromATargetAfterTheBuildIsADelivery(string publishes)
+    {
+        var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
+        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath)
+            .Replace("<Import Project=\"Sdk.targets\"", "<Target Name=\"Publishes\" AfterTargets=\"Build\"" + publishes + "<Import Project=\"Sdk.targets\"", StringComparison.Ordinal));
+        var output = E2E.NewDirectory("published");
+
+        var debug = await BuildAsync(fixture, "-c", "Debug", $"-p:PublishDir={output}/");
+        Assert.AreNotEqual(0, debug.ExitCode, debug.StandardOutput);
+        StringAssert.Contains(debug.StandardOutput, "error SEL4024");
+        StringAssert.Contains(debug.StandardOutput, NotOptimised("Debug"));
+        Assert.IsEmpty(Directory.GetFiles(output));
+
+        var release = await BuildAsync(fixture, "-c", "Release", $"-p:PublishDir={output}/");
+        Assert.AreEqual(0, release.ExitCode, release.StandardOutput);
+        StringAssert.Contains(release.StandardOutput, "are proven");
+        Assert.AreEqual(Hashing.Sha256File(fixture.AssemblyPath), Hashing.Sha256File(Path.Combine(output, "Delivery.dll")));
+
+        File.Delete(Path.Combine(output, "Delivery.dll"));
+        fixture.WriteSource(Conditional.Replace("RESULT", "1L", StringComparison.Ordinal));
+        var refuted = await BuildAsync(fixture, "-c", "Release", $"-p:PublishDir={output}/");
+        Assert.AreNotEqual(0, refuted.ExitCode, refuted.StandardOutput);
+        StringAssert.Contains(refuted.StandardOutput, "error SEL2001");
+        Assert.IsFalse(File.Exists(Path.Combine(output, "Delivery.dll")), "The refuted DLL is not delivered.");
     }
 
     /// <summary>

@@ -184,6 +184,8 @@ To publish without the PDB, set `<CopyOutputSymbolsToPublishDirectory>false</Cop
 
 **Delivery.** `dotnet publish` and `dotnet pack` take only the DLL that the last verification proved (`SEL4024`), in every configuration, with and without `--no-build`. `dotnet publish` refuses it as well when the published
 project only references the one with the rules; a package that another project makes and puts the DLL into is not checked. `dotnet publish -c Debug` and `dotnet pack -c Debug` are therefore refused; for a test system copy the output directory of the build.
+A project that also has others verified (`<SelvageProject Include="..." />`) delivers their DLLs only with the proven bytes. They are verified in the
+configuration of the build and without the other properties of the command line, so set `Platform` or `DefineConstants` in the projects or in a `Directory.Build.props`.
 A project with `GeneratePackageOnBuild` packs in every build. So that its Debug build does not fail, write in the project file, below any line there that sets `Optimize`:
 
 ```xml
