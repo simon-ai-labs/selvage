@@ -27,6 +27,12 @@ Where the rest of the time goes, and how the tools next to Selvage deal with it,
 2. **A branch that is reached is not asked about.** `sel_never` runs the model with up to 256 of the inputs of the counterexample search and leaves
    out every branch one of them gets to. For the others the statement and its proof are as before: a mistake in this step can hide a hint, never
    cause one.
+   The method may return anything, but it has to take only numbers and truth values: `sel_never` reads no objects. For a method with `this`, an
+   object, a string, an array or a `Nullable` among its arguments no input is run, and every branch is asked about.
+   The same holds if the method, or one it calls, reads a `static readonly` field with an object or `Array.Empty`, whatever it returns: `sel_never`
+   starts with null in every static field, so it would take the branch behind `if (Default is null)`, which no input takes, and the hint would
+   be lost. The field in which the compiler keeps a delegate can be null and does not matter. A lambda without captured variables also reads the
+   one object of its class, so a method with one runs no input either.
 3. **A question ends at the first open path.** One such path is the answer; the others were tried as well before.
 4. **The library imports only what it uses of Lean**, not `import Lean`.
 5. **The tool runs without `TieredPGO`.** The process that calls the method under test gets `DOTNET_TieredPGO=1`, the default of the runtime, unless

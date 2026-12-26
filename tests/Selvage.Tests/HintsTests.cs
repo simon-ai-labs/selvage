@@ -77,6 +77,85 @@ public sealed class HintsTests
         StringAssert.Contains(Hints.Questions(Hull, "R", 7, [2], 9, cases: true, []), "\nsel_never 7 9 \"\" cases [2]\n");
     }
 
+    private static readonly byte[] Subject = TestAssemblies.Compile("Asked", """
+        public enum Level : byte { Low, High }
+        public class Asked
+        {
+            public static int? Number(uint a, bool b) => a > 3u ? 1 : b ? 2 : null;
+            public static Level? Named(Level a) => a == Level.Low ? null : Level.High;
+            public static Asked Made(long a) => a > 3L ? new Asked() : null;
+            public static void Nothing(sbyte a) { }
+            public static int? Optional(int? a, bool b) => a.HasValue ? 1 : b ? 2 : null;
+            public static Asked Same(Asked a) => a;
+            public int? OfAnObject(uint a, bool b) => a > 3u ? 1 : b ? 2 : null;
+        }
+        public static class Held
+        {
+            private static readonly Asked Default = new Asked();
+            private static int One(int a) => 1;
+            public static int? WithAnObject(uint a, bool b) => Default is null ? null : a > 3u ? 1 : 2;
+            public static int? CallsWithAnObject(uint a, bool b) => WithAnObject(a, b);
+            public static int? WithNoEntries(uint a, bool b) => System.Array.Empty<int>() is null ? null : a > 3u ? 1 : 2;
+            public static int? WithADelegate(uint a, bool b) { System.Func<int, int> one = One; return a > 3u ? one(3) : 2; }
+        }
+        """);
+
+    /// <summary>What <see cref="Hints.Inputs"/> gives of the inputs that the search tries for the method, without those where the number at <paramref name="number"/> is below 3.</summary>
+    private static (IReadOnlyList<IReadOnlyList<string>> Given, IReadOnlyList<ObjectProber.Candidate> Tried) Asked(string name, bool instance, IrSlot result, int number, params IrSlot[] parameters)
+    {
+        using var pe = new PEReader(new MemoryStream(Subject));
+        var md = pe.GetMetadataReader();
+        var token = MetadataTokens.GetToken(md.MethodDefinitions.Single(m => md.GetString(md.GetMethodDefinition(m).Name) == name));
+        var program = ProgramExtractor.Extract(Subject, token, [], texts: IrText.Number).Image!;
+        var target = new IrTarget("Asked", "Asked", name, instance, parameters, result);
+        var type = number < 0 ? default : target.Arguments[number].Scalar!.Value;
+        var requires = number < 0 ? null : IrExpr.Binary(IrOp.Ge, IrType.Bool, false, IrExpr.Param(0, type), IrExpr.Const(type, "3"));
+        var observed = number < 0 ? Array.Empty<IrObservation>() : [IrObservation.Value(new IrPlace(number, [], true), type)];
+        var tried = ObjectProber.Candidates(new IrRule("R", target, requires, IrExpr.Bool(true), observed), program, target.Arguments.Select((_, i) => "a" + i).ToList());
+        Assert.IsNotEmpty(tried);
+        return (Hints.Inputs(program, tried.Select(t => t.Input.Arguments).ToList()), tried);
+    }
+
+    [TestMethod]
+    public void MethodOnNumbersGivesItsInputsWhateverItReturns()
+    {
+        var optional = IrSlot.Class("System.Nullable`1<System.Int32>");
+        var (given, tried) = Asked("Number", false, optional, 0, IrSlot.Of(IrType.UInt32), IrSlot.Of(IrType.Bool));
+        Assert.HasCount(tried.Count, given);
+        Assert.IsTrue(given.All(i => i.Count == 2 && uint.Parse(i[0], CultureInfo.InvariantCulture) >= 3 && i[1] is "true" or "false"), "Only inputs that the precondition admits.");
+        StringAssert.Contains(Hints.Questions(Hull, "R", 7, [2], 9, cases: false, given), "4294967295 true");
+
+        Assert.IsNotEmpty(Asked("Named", false, IrSlot.Class("System.Nullable`1<System.Byte>"), 0, IrSlot.Of(IrNumber.Byte)).Given);
+        Assert.IsNotEmpty(Asked("Made", false, IrSlot.Class("Asked"), 0, IrSlot.Of(IrType.Int64)).Given);
+        Assert.IsNotEmpty(Asked("Nothing", false, IrSlot.Void, 0, IrSlot.Of(IrNumber.SByte)).Given);
+    }
+
+    [TestMethod]
+    public void MethodThatTakesAReferenceGivesNoInputs()
+    {
+        var optional = IrSlot.Class("System.Nullable`1<System.Int32>");
+        var (given, tried) = Asked("Optional", false, optional, -1, optional, IrSlot.Of(IrType.Bool));
+        Assert.IsEmpty(given);
+        Assert.IsTrue(tried.Any(t => t.Input.Objects.Count == 0), "Not even where null leaves no object: the prover reads no null.");
+        Assert.IsEmpty(Asked("OfAnObject", true, optional, 1, IrSlot.Of(IrType.UInt32), IrSlot.Of(IrType.Bool)).Given, "The object itself is the first argument.");
+        Assert.IsEmpty(Asked("Same", false, IrSlot.Class("Asked"), -1, IrSlot.Class("Asked")).Given);
+    }
+
+    /// <summary>The prover starts with null in every static field. Where the program never finds null there, its runs say nothing about the method.</summary>
+    [TestMethod]
+    [DataRow("WithAnObject", DisplayName = "an object in a static readonly field")]
+    [DataRow("CallsWithAnObject", DisplayName = "the same in a called method")]
+    [DataRow("WithNoEntries", DisplayName = "the array of Array.Empty")]
+    public void MethodThatReadsAStaticObjectGivesNoInputs(string method)
+        => Assert.IsEmpty(Asked(method, false, IrSlot.Class("System.Nullable`1<System.Int32>"), 0, IrSlot.Of(IrType.UInt32), IrSlot.Of(IrType.Bool)).Given);
+
+    [TestMethod]
+    public void CacheOfADelegateCanBeNullAndCostsNoInputs()
+    {
+        var (given, tried) = Asked("WithADelegate", false, IrSlot.Class("System.Nullable`1<System.Int32>"), 0, IrSlot.Of(IrType.UInt32), IrSlot.Of(IrType.Bool));
+        Assert.HasCount(tried.Count, given);
+    }
+
     [TestMethod]
     [DataRow(256, "0;1;2;", "254;255\"", DisplayName = "as many as are run")]
     [DataRow(512, "0;2;4;", "508;510\"", DisplayName = "twice as many: every second one")]
