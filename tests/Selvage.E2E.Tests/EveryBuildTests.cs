@@ -265,6 +265,7 @@ public sealed class EveryBuildTests
             Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
             StringAssert.Contains(build.StandardOutput, $"{fixture.SourcePath}(17,33): error CS0103");
             StringAssert.Contains(build.StandardOutput, "error SEL4030: Selvage verifies the optimised form of this build, without the symbol DEBUG, and it does not compile.");
+            StringAssert.Contains(build.StandardOutput, "Move what those lines miss out of '#if DEBUG', or put the lines into it.");
             Assert.DoesNotContain("are proven", build.StandardOutput);
             Assert.IsFalse(File.Exists(Path.Combine(E2E.ProfileDirectory(Evidence(fixture)), "verified.txt")));
         }
