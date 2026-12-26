@@ -204,8 +204,8 @@ Nachweis noch passt: gleiche DLL, gleicher Vertrag, gleiche Bibliothek und Werkz
 
 `selvage catalog` schreibt die Pflichtmenge als Datei. `selvage verify --catalog <Datei> --contracts <Projekt.csproj>
 --assembly <Name>=<gebaut.dll> ...` beweist das Projekt gegen diese Datei: Ein abweichender Vertrag, eine andere
-Methode oder eine `[Verify]`-Methode, die dort fehlt, blockiert. Ohne `--contracts` gibt es keinen Quelltext, aus
-dem ein Beweis erzeugt werden kann.
+Methode oder eine `[Verify]`-Methode, fuer die sie im Profil des Laufs keine Regel verlangt, blockiert. Ohne
+`--contracts` gibt es keinen Quelltext, aus dem ein Beweis erzeugt werden kann.
 
 ## Wichtigste Einschraenkungen
 

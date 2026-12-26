@@ -186,14 +186,15 @@ public static class CodeCatalog
             errors.AddRange(catalog.Rules.Select(r => (r.Id, r.Target.Assembly, Contract: bound.Rules.GetValueOrDefault(r.Id)?.Target.Assembly)).Where(r => r.Contract is not null && r.Contract != r.Assembly)
                 .Select(r => $"{Codes.CatalogInvalid}: The catalog names the rule {r.Id} for the assembly '{r.Assembly}', but its contract is one of the assembly '{r.Contract}'. Write the catalog again with 'selvage catalog'."));
 
-            // A method marked after the catalog was written would otherwise be released without a word about it.
-            var listed = catalog.Rules.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
-            errors.AddRange(bound.CodeRules.Where(r => !listed.Contains(r.Id))
-                .Select(r => $"{Codes.CatalogInvalid}: The method '{r.Signature}' carries [Verify], but the catalog names no rule {r.Id} for it. Write the catalog again with 'selvage catalog'."));
+            // A method marked after the catalog was written would otherwise be released without a word about it, and so would one whose rule the catalog
+            // gives to another profile or marks as superseded: this run proves neither. So the question is what the run requires, not what the file contains.
+            var required = CatalogLoader.RequiredSet(catalog, profile).Select(r => r.Rule.Id).ToHashSet(StringComparer.Ordinal);
+            errors.AddRange(bound.CodeRules.Where(r => !required.Contains(r.Id))
+                .Select(r => $"{Codes.CatalogInvalid}: The method '{r.Signature}' carries [Verify], but the catalog requires no rule {r.Id} for it in the profile '{profile}'. Write the catalog again with 'selvage catalog'."));
 
-            // A chain is never proven, but one the catalog does not name would not even be mentioned as open.
-            errors.AddRange((bound.Errors.Count > 0 ? [] : bound.Rules.Keys).Except(bound.CodeRules.Select(r => r.Id)).Where(id => !listed.Contains(id)).Order(StringComparer.Ordinal)
-                .Select(id => $"{Codes.CatalogInvalid}: The contract project declares the rule {id} with Verify.For, but the catalog does not name it. Write it in the method, with [Verify] and Spec.Ensures."));
+            // A chain is never proven, but one the catalog does not require would not even be mentioned as open.
+            errors.AddRange((bound.Errors.Count > 0 ? [] : bound.Rules.Keys).Except(bound.CodeRules.Select(r => r.Id)).Where(id => !required.Contains(id)).Order(StringComparer.Ordinal)
+                .Select(id => $"{Codes.CatalogInvalid}: The contract project declares the rule {id} with Verify.For, but the catalog does not require it in the profile '{profile}'. Write it in the method, with [Verify] and Spec.Ensures."));
         }
 
         // The binder reports an ID that is assigned twice; then the rules are not used.

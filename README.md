@@ -275,7 +275,7 @@ selvage check   --project <Project.csproj> ... --assembly <Name>=<built.dll> --d
 
 Further commands: `selvage verify`, `catalog`, `emit-lean`, `doctor`, `inspect`.
 
-`selvage catalog` writes the required set as a file. `selvage verify --catalog <file> --contracts <Project.csproj> --assembly <Name>=<built.dll> ...` proves the project against that file: a contract or method that differs from it, or a `[Verify]` method it does not name, blocks. Without `--contracts` there is no source code to generate a proof from.
+`selvage catalog` writes the required set as a file. `selvage verify --catalog <file> --contracts <Project.csproj> --assembly <Name>=<built.dll> ...` proves the project against that file: a contract or method that differs from it, or a `[Verify]` method for which it requires no rule in the profile of the run, blocks. Without `--contracts` there is no source code to generate a proof from.
 
 ## What a proof claims
 

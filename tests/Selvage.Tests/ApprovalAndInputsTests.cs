@@ -116,6 +116,11 @@ public sealed class ApprovalAndInputsTests
         public string Library => Path.Combine(Root, "L.dll");
         public string Compiler { get; set; } = typeof(CSharpCompilation).Assembly.Location;
 
+        /// <summary>The references of a source file with contracts.</summary>
+        public static string[] References => [.. TestAssemblies.Runtime.Select(r => r.Display!)
+            .Concat([typeof(VerifyAttribute).Assembly.Location, typeof(System.Linq.Expressions.Expression).Assembly.Location,
+                Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "netstandard.dll")]).Select(p => "argument=/reference:" + p)];
+
         public Handover()
         {
             File.WriteAllText(Source, "");
@@ -352,12 +357,9 @@ public sealed class ApprovalAndInputsTests
         var first = Handover.Write(Path.Combine(build.Root, "zz", "Z.cs"), Part("Z", 5));
         var last = Handover.Write(Path.Combine(build.Root, "obj", "O.cs"), Part("O", 7));
         var generated = new[] { "A.g.cs", "B.g.cs" }.Select(n => Handover.Write(Path.Combine(build.Root, "obj", "generated", n), "\uFEFF// generated")).ToList();
-        var netstandard = Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "netstandard.dll");
-        string[] references = [.. TestAssemblies.Runtime.Select(r => r.Display!)
-            .Concat([typeof(VerifyAttribute).Assembly.Location, typeof(System.Linq.Expressions.Expression).Assembly.Location, netstandard]).Select(p => "argument=/reference:" + p)];
         async Task<BoundContracts> Bind(params string[] sources)
         {
-            string[] lines = [.. references, .. build.Lines([.. sources.Select(s => "argument=" + s), .. generated.AsEnumerable().Reverse().Select(g => "generated=" + g)])];
+            string[] lines = [.. Handover.References, .. build.Lines([.. sources.Select(s => "argument=" + s), .. generated.AsEnumerable().Reverse().Select(g => "generated=" + g)])];
             var bound = await ContractProject.BindAsync(project, "Release", null, build.Read(lines).Inputs, ProjectAccess.Build);
             Assert.IsEmpty(bound.Errors, string.Join('\n', bound.Errors));
             return bound;
@@ -372,6 +374,63 @@ public sealed class ApprovalAndInputsTests
         Assert.HasCount(2, forward.CodeRules);
         Assert.AreEqual(Rules(forward), Rules(backward));
         Assert.AreEqual(forward.IrJson, backward.IrJson);
+    }
+
+    /// <summary>
+    /// A rule that the catalog contains but does not require in the profile of the run is not proven, so it counts as missing (issue 331): one of another profile,
+    /// and one marked as superseded. This holds for a method with [Verify] and for a rule written with Verify.For.
+    /// </summary>
+    [TestMethod]
+    [DataRow("marked", "required", false)]
+    [DataRow("marked", "in both profiles", false)]
+    [DataRow("marked", "in another profile", true)]
+    [DataRow("marked", "superseded", true)]
+    [DataRow("marked", "absent", true)]
+    [DataRow("chain", "required", false)]
+    [DataRow("chain", "in another profile", true)]
+    [DataRow("chain", "superseded", true)]
+    [DataRow("chain", "absent", true)]
+    public async Task RuleThatTheCatalogDoesNotRequireInTheProfileIsNamed(string form, string state, bool refused)
+    {
+        const string profile = "net11-release";
+        using var build = new Handover();
+        var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
+        File.Copy(typeof(object).Assembly.Location, build.Library, overwrite: true);
+        static string Method(string name, string head, string body) => $"{head}\n    public static int {name}(int a)\n    {{\n{body}        return a;\n    }}\n\n";
+        static string Chain(string name) => $"    public static readonly Selvage.Contracts.IRule Rule{name} = Selvage.Contracts.Verify.For<int, int>({name}).Rule(\"{name.ToUpperInvariant()}\").Ensures((a, r) => r == a);\n\n";
+        const string ensures = "        Spec.Ensures((int r) => r == a);\n";
+        File.WriteAllText(build.Source, "using Selvage;\n\npublic static class C\n{\n" + (form == "marked"
+            ? Method("Value", "    [Verify]", ensures) + Method("Other", "    [Verify]", ensures)
+            : Method("Value", "", "") + Method("Other", "", "") + Chain("Value") + Chain("Other")) + "}\n");
+        var inputs = build.Read([.. Handover.References, .. build.Lines()]).Inputs;
+        var bound = await ContractProject.BindAsync(project, "Release", null, inputs, ProjectAccess.Build);
+        Assert.IsEmpty(bound.Errors, string.Join('\n', bound.Errors));
+        Assert.HasCount(2, bound.Rules);
+        Assert.HasCount(form == "marked" ? 2 : 0, bound.CodeRules);
+        var value = bound.Rules.Single(r => r.Value.Target.Method == "Value").Key;
+        var (other, signature) = bound.Rules.Where(r => r.Value.Target.Method == "Other").Select(r => (r.Key, r.Value.Target.Signature)).Single();
+        CatalogRule Rule(string id) => new() { Id = id, Target = new CatalogTarget { Assembly = "A" }, Profiles = [profile] };
+        var facts = CodeCatalog.KnownProfiles[profile];
+        var catalog = new Catalog
+        {
+            Profiles = new Dictionary<string, CatalogProfile> { [profile] = facts, ["later"] = facts },
+            Rules = state switch
+            {
+                "required" => [Rule(value), Rule(other)],
+                "in both profiles" => [Rule(value), Rule(other) with { Profiles = ["later", profile] }],
+                "in another profile" => [Rule(value), Rule(other) with { Profiles = ["later"] }],
+                "superseded" => [Rule(value), Rule(other) with { SupersededBy = value }],
+                _ => [Rule(value)],
+            },
+        };
+
+        var access = new ProjectAccess(true, new Dictionary<string, string>(), [Path.Combine(build.Root, "compilation.txt")]);
+        var read = await CodeCatalog.ForCatalogAsync(catalog, project, "Release", null, profile, access);
+
+        string[] expected = !refused ? []
+            : form == "marked" ? [$"{Codes.CatalogInvalid}: The method '{signature}' carries [Verify], but the catalog requires no rule {other} for it in the profile '{profile}'. Write the catalog again with 'selvage catalog'."]
+            : [$"{Codes.CatalogInvalid}: The contract project declares the rule {other} with Verify.For, but the catalog does not require it in the profile '{profile}'. Write it in the method, with [Verify] and Spec.Ensures."];
+        CollectionAssert.AreEqual(expected, read.Errors.ToArray(), string.Join('\n', read.Errors));
     }
 
     [TestMethod]
