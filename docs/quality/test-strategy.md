@@ -48,13 +48,18 @@ release is silent; a false alarm is loud.
 | R16 | Bad version is published | Return to the previous version | Drill with two versions | Gap: never done | RC | previous version proves again |
 | R17 | Known vulnerability in a package | No finding of any severity | Semgrep, Trivy, scope check | exists | PR, daily | no open finding, nothing left out |
 
+## Test first
+
+The definition of done of an issue is written as tests before the development starts ([AGENTS.md, section 11](../../AGENTS.md)). Each of them has to fail first, because the behaviour is missing, and
+carries the number of the issue. No check in the CI enforces this order. The pull request names the tests, and a review reads whether they test what the issue asks for.
+
 ## Test levels
 
 | Suite | Trigger | Budget | Data and isolation | When it fails |
 |---|---|---|---|---|
 | `Selvage.Tests`, `Selvage.Frontend.Tests` | every PR, local | 1 min | sources in the test, own temporary directory, no prover and no network | PR blocked |
 | `Selvage.Filing.Tests`, `Payments.Tests` | every PR, local | 1 min | corpus in the repository; sample code, not product | PR blocked |
-| `Selvage.E2E.Tests` | every PR, job `e2e` in three parts side by side | 10 min | own projects under the temporary directory, one copy of the proof library per run, removed at the end | PR blocked |
+| `Selvage.E2E.Tests` | every PR, job `e2e` in five parts side by side | 10 min | own projects under the temporary directory, one copy of the proof library per run, removed at the end | PR blocked |
 | Acceptance scripts | every PR, job `acceptance` | 5 min | the unchanged samples and their broken variants; logs kept as artifact `acceptance-logs`; the SDK package is taken anew from `artifacts/packages` in every run | PR blocked |
 | `lake build Selvage Selvage.Cil.Conformance Selvage.Program.Conformance` | every PR, job `acceptance` | 1 min | recorded cases, bound to the library | PR blocked |
 | The rules of Selvage itself ([ADR-16](../adr/ADR-16-self-verification.md)) | every Release build of the command-line tool, so every PR in the jobs `acceptance` and `e2e` | not set | the published `Selvage.Build`, pinned by digest | PR blocked |
@@ -63,9 +68,9 @@ release is silent; a false alarm is loud.
 
 The budgets are targets for the wall time in CI. No test asserts a duration (AGENTS 7).
 
-**Jobs.** `acceptance` and the three parts of `e2e` start after `tests` and run at the same time. `proofs` runs last, also when a job before it failed,
-passes only if all of them succeeded, and checks the coverage over their reports together. `eng/coverage/run.sh` names the classes of the first two
-parts; the third runs every other class, so a new test class cannot be left out.
+**Jobs.** `acceptance` and the five parts of `e2e` start after `tests` and run at the same time. `proofs` runs last, also when a job before it failed,
+passes only if all of them succeeded, and checks the coverage over their reports together. `eng/coverage/run.sh` names the classes of the first four
+parts; the fifth runs every other class, so a new test class cannot be left out.
 
 **Stand-ins.** The prover is never replaced where a result is claimed. `FakeTool` stands in for Lean only
 in tests of process handling and output decoding. What such a test leaves open: whether real Lean prints
@@ -104,9 +109,9 @@ Two builds of the same checkout at the same time lock each other's files. Use a 
 |---|---|---|---|---|
 | Release build | 0 warnings, 0 errors | log of `tests` | no merge | job `tests` |
 | Unit tests | all pass, none skipped, every project ran | TRX, `check_tests.py` | no merge | job `tests` |
-| End-to-end tests | as above, with real Lean | TRX in `coverage-e2e-1` to `coverage-e2e-3` | no merge | job `e2e`, through `proofs` |
+| End-to-end tests | as above, with real Lean | TRX in `coverage-e2e-1` to `coverage-e2e-5` | no merge | job `e2e`, through `proofs` |
 | Acceptance | every method proven, every variant refuted | `acceptance-logs` | no merge | job `acceptance`, through `proofs` |
-| Coverage | at least 90 % lines and 90 % branches | Cobertura in the four artifacts `coverage-*` | no merge | job `proofs` |
+| Coverage | at least 90 % lines and 90 % branches | Cobertura in the six artifacts `coverage-*` | no merge | job `proofs` |
 | SAST, SCA | no finding | code scanning | no merge | jobs `sast`, `sca` |
 | Release files | installed and used on a fresh machine | log of `try` | no draft | `release.yml` |
 | Publication | approved by a person | environment `nuget` | no package | protection of the environment |
