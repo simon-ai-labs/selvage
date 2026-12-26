@@ -1,0 +1,62 @@
+<Project>
+  <!--
+    The compiler of the command-line tool with native code (ReadyToRun), once for each platform the toolchain lock has a Lean for. The package
+    Microsoft.CodeAnalysis.CSharp holds IL only, which the runtime would compile anew at every start (docs/adr/ADR-15-build-time.md).
+    Restored and published only by src/Selvage.Cli when that is published for a package, and not part of the solution: no other build or restore
+    needs its downloads.
+  -->
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RuntimeIdentifiers>win-x64;linux-x64</RuntimeIdentifiers>
+    <SelfContained>false</SelfContained>
+    <PublishReadyToRun>true</PublishReadyToRun>
+    <IsPackable>false</IsPackable>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <!-- The runtime of the SDK 11.0.100 in global.json. Without it every patch of the SDK would bring a compiler of its own. -->
+    <RuntimeFrameworkVersion>11.0.0</RuntimeFrameworkVersion>
+    <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
+    <!-- This project has no code of its own; its empty DLL is not used. -->
+    <PublishReadyToRunExclude Include="$(MSBuildProjectName).dll" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+  <ItemGroup>
+    <KnownCrossgen2Pack Update="Microsoft.NETCore.App.Crossgen2" Crossgen2PackVersion="$(RuntimeFrameworkVersion)" />
+    <!-- NuGet writes no download of the SDK into packages.lock.json. These are the content hashes it would have there. Crossgen2 is the one of the
+         machine that packs; the runtimes are what the code is compiled against. -->
+    <PinnedPack Include="Microsoft.NETCore.App.Crossgen2.linux-x64 iUFPIFwANXqmiDjhN1P8k+qnu9e1267/bm+4yxdtnSrineKdpuzb5m29rVy7ZfLSsrcPFmDsCM87fBD+eRSWRA==" />
+    <PinnedPack Include="Microsoft.NETCore.App.Crossgen2.win-x64 3HHMDuiXyxTcHPHWvLP4ydlt7yRlqwWzC8X560EHaOFFk23SjeoaZfYXUYOL/X8Yrny5+Txtm6yFGNvk6AQxRQ==" />
+    <PinnedPack Include="Microsoft.NETCore.App.Runtime.linux-x64 WTqFNKlUfzbporrlDrd4zKoddHECrKAh1I5Ms54ksoq/H6A5bfedZVefcRYrFiAlF0FBaOf0RCxSyuWmaNcq2w==" />
+    <PinnedPack Include="Microsoft.NETCore.App.Runtime.win-x64 nAsnzl0M8c9nqmkmC/+eIgTsfLadtoCMkSYlerf3fuasvKYNhVXmbxpi2bJzpx3kW343wuH4HI38DDZ8QeAA4A==" />
+  </ItemGroup>
+
+  <!-- Before crossgen2 is started. As for packages.lock.json, the hash is the one NuGet computed when it unpacked the package. -->
+  <Target Name="CheckPinnedPacks" DependsOnTargets="ResolveFrameworkReferences" BeforeTargets="ResolveReadyToRunCompilers">
+    <ItemGroup>
+      <!-- The SDK also names the runtime packs of ASP.NET Core and Windows Desktop. They are not downloaded and have no directory. -->
+      <_UsedPack Include="@(ResolvedCrossgen2Pack->HasMetadata('PackageDirectory'));@(ResolvedRuntimePack->HasMetadata('PackageDirectory'))" />
+      <_UsedPack>
+        <ContentHash>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('%(PackageDirectory)/.nupkg.metadata')), 'contentHash\W+([\w+/=]+)').Groups[1].Value)</ContentHash>
+      </_UsedPack>
+      <_UnpinnedPack Include="@(_UsedPack->'%(NuGetPackageId) %(ContentHash)')" Exclude="@(PinnedPack)" />
+    </ItemGroup>
+    <Error Condition="'@(_UsedPack->Count())' != '2'" Text="The packs that compile Roslyn were not restored: @(_UsedPack->'%(NuGetPackageId)', ', ')" />
+    <Error Condition="'@(_UnpinnedPack)' != ''" Text="Not one of the packs pinned in $(MSBuildProjectFile): @(_UnpinnedPack, ', '). The packages of Selvage are built on Windows or Linux, x64." />
+  </Target>
+
+  <!-- The two DLLs of the package, as the assets of a platform. With this metadata the SDK writes them as 'runtimeTargets' into selvage.deps.json. -->
+  <Target Name="PublishPrecompiled" DependsOnTargets="Publish" Returns="@(PrecompiledAsset)">
+    <ItemGroup>
+      <PrecompiledAsset Include="@(RuntimeCopyLocalItems->'$(PublishDir)%(Filename)%(Extension)')">
+        <RuntimeIdentifier>$(RuntimeIdentifier)</RuntimeIdentifier>
+        <PathInPackage>runtimes/$(RuntimeIdentifier)/%(RuntimeCopyLocalItems.PathInPackage)</PathInPackage>
+        <!-- Becomes 'localPath', which the host follows. Without it that would be the IL next to selvage.dll. -->
+        <DestinationSubDirectory>$([System.String]::new('runtimes/$(RuntimeIdentifier)/%(RuntimeCopyLocalItems.PathInPackage)').Replace('%(Filename)%(Extension)', ''))</DestinationSubDirectory>
+      </PrecompiledAsset>
+    </ItemGroup>
+  </Target>
+</Project>

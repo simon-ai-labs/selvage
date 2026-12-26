@@ -38,6 +38,25 @@ Where the rest of the time goes, and how the tools next to Selvage deal with it,
 4. **The library imports only what it uses of Lean**, not `import Lean`.
 5. **The tool runs without `TieredPGO`.** The process that calls the method under test gets `DOTNET_TieredPGO=1`, the default of the runtime, unless
    the user has set the variable. So the method runs with the same settings as before.
+6. **The packages carry Roslyn precompiled** (added 2026-12-26, issue 179). The NuGet package `Microsoft.CodeAnalysis.CSharp` holds IL only, so every start of the tool compiled the
+   compiler anew. `Selvage`, `Selvage.Build` and `Selvage.Sdk` have its two DLLs, `Microsoft.CodeAnalysis.dll` and `Microsoft.CodeAnalysis.CSharp.dll`, a second and third time below
+   `runtimes/<platform>/lib/net10.0/`, with native code (ReadyToRun) for `win-x64` and `linux-x64`, the platforms for which the lock names a Lean. The native code is made
+   from the same package by `crossgen2` 11.0.0, which belongs to the SDK 11.0.100, and a file with native code still contains the IL.
+   `selvage.dll` and the other DLLs of this repository stay as they were proven.
+
+How point 6 works:
+
+- **The host chooses.** `selvage.deps.json` names the files as `runtimeTargets`. The .NET host takes the one of its platform, and for a platform without one the IL next to `selvage.dll`
+  ([`deps_format.cpp`](https://github.com/dotnet/runtime/blob/v11.0.0/src/native/corehost/hostpolicy/deps_format.cpp), `perform_rid_fallback` and `load_framework_dependent`). Linux with musl takes the file for
+  `linux-x64` as well: to the runtime both are Linux (`IMAGE_FILE_MACHINE_NATIVE_OS_OVERRIDE` in [`pedecoder.h`](https://github.com/dotnet/runtime/blob/v11.0.0/src/coreclr/inc/pedecoder.h)); the tool was started this way in Alpine 3.25, where Lean does not run.
+- **A named file has to be there.** The host does not go back to the IL if a file named for its platform is missing; the start then fails, as it does without any other DLL of the tool. So only publishing, from
+  which the packages are made, adds the files and their names, both from one list; `eng/release/pack.sh` and the end-to-end test of the packages look at every file. The build output has neither.
+- **Only packing needs it.** `pack/Precompiled` is not part of the solution, and `src/Selvage.Cli` restores and publishes it only when it is published itself. It downloads `crossgen2` for the machine that
+  packs (Windows or Linux, x64) and the .NET runtime of both platforms, all in the fixed version 11.0.0 and not in that of the installed SDK. NuGet writes no such download into `packages.lock.json`; the project names
+  the content hash of each and stops before `crossgen2` is started if one differs.
+
+Not taken: the Roslyn of the installed SDK, which is precompiled but another build than the one the tool is built and tested with; a process that stays alive between builds; a package for each platform, because
+one `PackageReference` has to serve a project on Windows and on Linux.
 
 ## Consequences
 
@@ -48,4 +67,8 @@ Where the rest of the time goes, and how the tools next to Selvage deal with it,
 - Projects that MSBuild builds in parallel do not know of each other; each runs as many rules at once as if it were alone. `LEAN_NUM_THREADS` limits it.
 - A method with many independent branches still takes exponential time, because its proof goes through every path. This stays open. Since
   [ADR-38](ADR-38-joined-calls.md) the branches of a called method that answers yes or no and only reads are the exception.
-- Also open: the compiler in the tool is compiled anew at every start, because its package holds no ReadyToRun code. That would need a package for each platform.
+- The native code of Roslyn is not compared with its IL, neither when it is packed nor when it runs (assumption A37).
+- The packages are larger: each of the three has about 29.0 MB, of which 24.4 MB are the four precompiled files, so 4.6 MB without them.
+- Reading the rules takes less time. For `src/Selvage.Evidence`, on Linux x64 with the SDK 11.0.101 and four cores busy with other work, the time from the start of `selvage verify` to its first call of Lake
+  fell from 8.2 s to 6.3 s (median of five runs each) and the processor time of the tool up to there from 3.2 s to 1.9 s (three runs each). Packing takes longer, because `crossgen2` compiles both files for both platforms.
+- The precompiled files for Windows were made on Linux. That the tool runs with them on Windows is shown only by the job `try` of `release.yml`, which installs the packages there; it does not look which of the files the host took.
