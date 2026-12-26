@@ -517,6 +517,32 @@ public sealed class EveryBuildTests
         await AssertBuildAsync(fixture, compilers: 0, proven: true, "after the editor asked");
     }
 
+    /// <summary>
+    /// Tools that read a project as an editor does, such as Buildalyzer and with it Stryker.NET, ask for the target Build. The compiler does not run there either, so there is nothing to verify.
+    /// Such a build says nothing about the rules and leaves no receipt. One in which only the compiler is switched off is an ordinary build, and it fails.
+    /// </summary>
+    [TestMethod]
+    public async Task DesignTimeBuildOfTheTargetBuildProvesNothingAndPermitsNothing()
+    {
+        string[] design = ["-v:d", "-c", "Release", "-p:SkipCompilerExecution=true", "-p:ProvideCommandLineArgs=true", "-p:SkipCopyBuildProduct=true", "-p:CopyBuildOutputToOutputDirectory=false", "-p:CopyOutputSymbolsToOutputDirectory=false"];
+        var fixture = Create(Right);
+        var receipt = Path.Combine(E2E.ProfileDirectory(BuildTests.OutDir(fixture)), "verified.txt");
+        Assert.AreEqual(0, (await BuildTests.BuildAsync(fixture, "-c", "Release")).ExitCode);
+        Assert.IsTrue(File.Exists(receipt));
+        fixture.WriteSource(Wrong);
+
+        var asked = await BuildTests.BuildAsync(fixture, [.. design, "-p:DesignTimeBuild=true"]);
+
+        Assert.AreEqual(0, asked.ExitCode, asked.StandardOutput);
+        Assert.DoesNotContain("Target \"SelvageVerify\"", asked.StandardOutput);
+        Assert.DoesNotContain("proven", asked.StandardOutput);
+        Assert.IsFalse(File.Exists(receipt));
+
+        var ordinary = await BuildTests.BuildAsync(fixture, design);
+        Assert.AreNotEqual(0, ordinary.ExitCode, ordinary.StandardOutput);
+        StringAssert.Contains(ordinary.StandardOutput, "error SEL4000");
+    }
+
     /// <summary>The DLL of the project and of what it refers to lie in different directories now. The runtime that tries the inputs still finds them.</summary>
     [TestMethod]
     public async Task ReferencedProjectIsFoundWhenInputsAreTried()

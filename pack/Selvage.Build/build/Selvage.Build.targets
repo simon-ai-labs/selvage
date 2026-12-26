@@ -176,8 +176,10 @@
   </Target>
 
   <Target Name="_SelvageVerifyAfterBuild" AfterTargets="Build"
-          Condition="'$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)'">
+          Condition="'$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)' and !('$(DesignTimeBuild)' == 'true' and '$(SkipCompilerExecution)' == 'true')">
     <CallTarget Targets="SelvageVerify" />
+  <!-- An editor, or a tool that reads a project as one does (Buildalyzer, Stryker.NET), may ask for the target Build too. With both properties the compiler does not run: there is no
+       DLL to verify, nothing is said about the rules, and _SelvageForgetReceipt has taken the receipt away, so nothing can be delivered after it. -->
   </Target>
 
   <!-- Publishing writes its own 'project -> directory', which takes the place of the line above. The result is repeated only if this build proved
