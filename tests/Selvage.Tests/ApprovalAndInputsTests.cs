@@ -129,7 +129,7 @@ public sealed class ApprovalAndInputsTests
 
         public string[] Lines(params string[] last) =>
         [
-            "project=" + Path.Combine(Root, "A.csproj"), "assemblyName=A", "targetPath=A.dll", "sdk=11.0.100", "compilerPath=" + Compiler, "output=" + Path.Combine(Root, "obj", "A.dll"),
+            "project=" + Path.Combine(Root, "A.csproj"), "configuration=Release", "assemblyName=A", "targetPath=A.dll", "sdk=11.0.100", "compilerPath=" + Compiler, "output=" + Path.Combine(Root, "obj", "A.dll"),
             "generatedDirectory=" + Path.Combine(Root, "obj", "generated"),
             "argument=/noconfig", "argument=/checked-", "argument=/define:STRICT;TRACE", "argument=/reference:L.dll",
             "argument=/generatedfilesout:" + Path.Combine("obj", "generated"), "argument=/out:obj/A.dll", "argument=/target:library", "argument=A=B.cs",
@@ -183,8 +183,9 @@ public sealed class ApprovalAndInputsTests
         Assert.IsFalse(read.Compiler.CompilationOptions.CheckOverflow);
         Assert.AreEqual("11.0.100", read.SdkVersion);
         Assert.AreEqual(build.Compiler, read.CompilerPath);
+        Assert.AreEqual("Release", read.Configuration);
         Assert.AreEqual("A", read.AssemblyName);
-        foreach (var key in new[] { "project", "assemblyName", "targetPath", "sdk", "compilerPath", "output", "generatedDirectory" })
+        foreach (var key in new[] { "project", "configuration", "assemblyName", "targetPath", "sdk", "compilerPath", "output", "generatedDirectory" })
         {
             string[] others = [.. lines.Where(l => !l.StartsWith(key + "=", StringComparison.Ordinal))];
             StringAssert.Contains(build.Read(others).Problem, $"'{key}' 0 times", key);
@@ -201,6 +202,20 @@ public sealed class ApprovalAndInputsTests
         StringAssert.Contains(CompilationInputs.Read(Path.Combine(build.Root, "none.txt")).Problem, "not found");
         File.Delete(build.Library);
         StringAssert.Contains(build.Read(lines).Problem, $"'{build.Library}', which does not exist");
+    }
+
+    /// <summary>An #if can give each configuration rules of its own, and the receipt names the one that was asked for.</summary>
+    [TestMethod]
+    [DataRow("Production", "SEL4019: The compiler inputs of '{0}' are those of the configuration 'Release', and this run reads 'Production'. Name it with --configuration.")]
+    [DataRow("release", null)]
+    public async Task CompilerInputsOfAnotherConfigurationAreRefused(string configuration, string? expected)
+    {
+        using var build = new Handover();
+        var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
+
+        var errors = (await ContractProject.BindAsync(project, configuration, null, build.Read(build.Lines()).Inputs, ProjectAccess.Build)).Errors;
+
+        Assert.AreEqual(expected?.Replace("{0}", project, StringComparison.Ordinal), errors.SingleOrDefault(e => e.Contains("--configuration", StringComparison.Ordinal)));
     }
 
     [TestMethod]

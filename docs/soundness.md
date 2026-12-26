@@ -148,16 +148,22 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   contract and the DLL, but whoever may write to the evidence directory can invent a report of Lean
   about the right proof file. `selvage check` therefore needs evidence from a trusted place; where that
   is missing, `selvage accept` proves everything again.
-- **The build can be bypassed.** `Selvage.Build` and `Selvage.Sdk` refuse a Release build whose verification was switched off
+- **The build can be bypassed.** `Selvage.Build` and `Selvage.Sdk` refuse an optimised build, and every Release build, whose verification was switched off
   (SEL4020), but whoever controls the build can call the compiler alone or replace the tool. What is
   shipped is decided by `selvage check --delivered`, which does not rely on the build.
+- **A build without `Optimize` verifies nothing.** Every Debug build is one, unless the project sets `Optimize` there. It succeeds with a violated rule, and only the delivery stops it: `dotnet publish` and `dotnet pack` refuse its DLL (SEL4024).
+  Some SDKs compute in every build which files a publish would take, for example those for iOS and Mac Catalyst and for MSIX packages, and put the DLL into an application bundle or package of that build. Without `Optimize` such a build is not stopped.
+  A project that references the one with the rules is therefore stopped in such a configuration only by `dotnet publish`, by `dotnet pack` of a tool, and with `NoBuild` or `DeployOnBuild`; `msbuild -t:Publish` on it copies the unproven DLL.
+  Another configuration than Debug also says in a line of the build that nothing was verified. A test run or a copy of the output directory uses unproven code. A solution can map its configuration
+  to another one of the project: what counts is the configuration in which the project itself is built. [Issue 197](https://github.com/simon-ai-labs/selvage/issues/197) will verify such builds in their optimised form.
 - **A failed build leaves its DLL behind.** `dotnet publish` and `dotnet pack` compare the DLL they take, also with
   `--no-build`, with the receipt of the last verification (SEL4024). The same happens in the project with the rules when
   another one that references it is published. Not covered: `dotnet run --no-build`; copying the file from `bin` or `obj`;
-  another project that is built or packed with `--no-build` and brings the DLL along; a package made from a `.nuspec` file or from a copy of the DLL under another path; and the other
+  another project that is built with `--no-build` and brings the DLL along; the package of another project that puts the DLL into itself, unless it is a tool (in a configuration
+  that optimises, a refuted rule stops its `dotnet pack` in the build before it, but not with `--no-build`; without `Optimize` nothing does); a package made from a `.nuspec` file or from a copy of the DLL under another path; and the other
   frameworks of a project that also builds `net11.0`, which are never verified. ReadyToRun, trimming, single-file
   and native publishing change or wrap the DLL after the check: what was compared is their input. Each
-  platform and runtime identifier for which the SDK makes a directory of its own below `obj` has its own receipt, so a build for one leaves the others deliverable.
+  configuration, and each platform and runtime identifier for which the SDK makes a directory of its own below `obj` has its own receipt, so a build of one leaves the others deliverable.
   Builds that write their evidence to the same place do not: `SelvageOutput` with one value for all of them, an `IntermediateOutputPath` that the
   project sets in another form than the SDK, or two projects in one directory. Of those only the last one can be delivered without a build, and two at the same time can make each other fail. `selvage check --delivered` with the published file refuses a ReadyToRun DLL (SEL4025).
 - **The receipt of the build is not signed.** `verified.txt` protects against a run that checked nothing

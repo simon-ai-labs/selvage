@@ -42,9 +42,9 @@ public static class CodeCatalog
         => KnownProfiles.ContainsKey(profile) ? null : $"{Codes.CatalogInvalid}: The profile '{profile}' is not known. Known: {string.Join(", ", KnownProfiles.Keys)}.";
 
     public static Task<CodeCatalogResult> BuildAsync(IReadOnlyList<string> projects, string profile, CancellationToken ct = default)
-        => BuildAsync(projects, profile, ProjectAccess.Build, ct);
+        => BuildAsync(projects, profile, Defaults.Configuration, ProjectAccess.Build, ct);
 
-    public static async Task<CodeCatalogResult> BuildAsync(IReadOnlyList<string> projects, string profile, ProjectAccess access, CancellationToken ct = default)
+    public static async Task<CodeCatalogResult> BuildAsync(IReadOnlyList<string> projects, string profile, string configuration, ProjectAccess access, CancellationToken ct = default)
     {
         var errors = new List<string>();
         var empty = new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), [], "");
@@ -71,7 +71,7 @@ public static class CodeCatalog
 
         foreach (var project in projects)
         {
-            var bound = await ContractProject.BindAsync(project, facts.Configuration, facts.TargetFramework,
+            var bound = await ContractProject.BindAsync(project, configuration, facts.TargetFramework,
                 captured.GetValueOrDefault(Path.GetFullPath(project)), access, ct).ConfigureAwait(false);
 
             // Read with --project, only marked methods are required, also where none is: a Verify.For would be dropped without a word.

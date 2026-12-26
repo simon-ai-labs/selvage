@@ -209,7 +209,7 @@ public static class ReleaseEvaluator
         if (catalogProfile is not null && (subject.TargetFramework != catalogProfile.TargetFramework
             || !string.Equals(subject.Configuration, catalogProfile.Configuration, StringComparison.OrdinalIgnoreCase)))
         {
-            return Error(Codes.ProfileMismatch, $"The artifact is {subject.TargetFramework}/{subject.Configuration}, the profile requires {catalogProfile.TargetFramework}/{catalogProfile.Configuration}.");
+            return Error(Codes.ProfileMismatch, $"The artifact is {subject.TargetFramework}/{subject.Configuration}, the profile requires {catalogProfile.TargetFramework}/{catalogProfile.Configuration}. Debug stands for every DLL that was compiled without Optimize, whatever the configuration is called.");
         }
 
         foreach (var reference in expectations.References)

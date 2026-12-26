@@ -31,7 +31,7 @@ all projects of the machine share the result ([ADR-17](ADR-17-shared-library.md)
   `TargetFramework` in the project therefore overrides a list it inherits, but not a list next to it, because `net11.0` from the project
   looks like the default. A single one in `Directory.Build.props` is not taken: a project without a framework of its own is there to be
   verified, and only `net11.0` can be. A Release build of a project that
-  builds no `net11.0` therefore fails (`SEL4021`) instead of leaving its rules unproven, also where a single framework takes the place of a list with `net11.0`. In a project with
+  builds no `net11.0`, or one of another configuration that optimises, therefore fails (`SEL4021`) instead of leaving its rules unproven, also where a single framework takes the place of a list with `net11.0`. In a project with
   several target frameworks only the `net11.0` assembly is verified.
 - The first Release build needs the network, or the archive as a file (`SelvageLeanArchive`).
 - The toolchain lock names archives for Windows and Linux on x64. Elsewhere Lean has to come from elan.

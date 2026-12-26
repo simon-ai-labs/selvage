@@ -19,6 +19,8 @@ public static class HelpText
                               [--profile <name>] [--format text|msbuild]
                               [--required <selvage.required.json>] [--assembly <Name>=<path.dll>]
                               [--compilation <file>]   compiler inputs that the build target captured; the project is not built again
+                              [--configuration <name>]   how a project is read or built whose compiler inputs were not captured; otherwise Release.
+                              Only optimised code is verified, whatever the configuration is called.
                               Rules are written as [Verify] with Spec.Requires/Spec.Ensures in the methods; Selvage generates the proof.
           selvage accept    (like verify) release run: two separate fresh runs over all rules (no --rule), both must prove everything
           selvage approve   --project <project.csproj> [--lock <file>] --proofs <directory> --out <directory> --required <file>

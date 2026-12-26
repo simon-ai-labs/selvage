@@ -24,7 +24,7 @@
        directory holds the files of this compilation and no older ones. The compiler is deterministic: the DLL stays the same. -->
   <Target Name="_SelvagePrepareGenerated" BeforeTargets="CreateCompilerGeneratedFilesOutputPath;CoreCompile" DependsOnTargets="_SelvageCapturePaths"
           Condition="'$(SkipCompilerExecution)' != 'true' and ('$(_SelvageCaptureProject)' == '$(MSBuildProjectFullPath)'
-                     or ('$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)' and '$(Configuration)' == 'Release'))">
+                     or ('$(SelvageVerifyOnBuild)' == 'true' and '$(TargetFramework)' == '$(SelvageTargetFramework)' and ('$(Optimize)' == 'true' or '$(Configuration)' == 'Release')))">
     <PropertyGroup>
       <_SelvageProjectGenerated Condition="'$(EmitCompilerGeneratedFiles)' == 'true'">$(CompilerGeneratedFilesOutputPath)</_SelvageProjectGenerated>
       <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
@@ -98,6 +98,7 @@
     <ItemGroup>
       <_SelvageInput Remove="@(_SelvageInput)" />
       <_SelvageInput Include="project=$(MSBuildProjectFullPath)" />
+      <_SelvageInput Include="configuration=$(Configuration)" />
       <_SelvageInput Include="assemblyName=$(AssemblyName)" />
       <_SelvageInput Include="targetPath=$(TargetPath)" />
       <_SelvageInput Include="sdk=$(NETCoreSdkVersion)" />

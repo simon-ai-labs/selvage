@@ -878,8 +878,12 @@ public sealed class BuildTests
         var unproven = await BuildAsync(other, "-c", "Release");
         Assert.AreNotEqual(0, unproven.ExitCode);
         StringAssert.Contains(unproven.StandardOutput, "error SEL4021");
+        unproven = await BuildAsync(other, "-c", "Production", "-p:Optimize=true");
+        Assert.AreNotEqual(0, unproven.ExitCode);
+        StringAssert.Contains(unproven.StandardOutput, "error SEL4021");
         var debug = await BuildAsync(other, "-c", "Debug");
         Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+        await RefusedAsync(other, "Debug", NotOptimised("Debug"), "--no-build");
 
         // The project or Directory.Build.props names one framework beside the list, and the build takes that one.
         var ofSdk = Create(source);
@@ -1096,16 +1100,298 @@ public sealed class BuildTests
         => [("publish", File.ReadAllText(fixture.ProjectPath).Contains("<TargetFrameworks>", StringComparison.Ordinal) ? ["-f", "net11.0"] : []), ("pack", [])];
 
     /// <summary>'dotnet publish' and 'dotnet pack' with --no-build are refused, and nothing is delivered.</summary>
-    private static async Task DeliveryRefusedAsync(Fixture fixture, params string[] extra)
+    private static Task DeliveryRefusedAsync(Fixture fixture, params string[] extra)
+        => RefusedAsync(fixture, "Release", "Run 'dotnet build -c Release' and correct what it reports.", ["--no-build", .. extra]);
+
+    /// <summary>'dotnet publish' and 'dotnet pack' end with SEL4024 and this advice, and nothing is delivered.</summary>
+    private static async Task RefusedAsync(Fixture fixture, string configuration, string advice, params string[] extra)
     {
         foreach (var (command, framework) in Deliveries(fixture))
         {
             var output = E2E.NewDirectory("refused");
-            var delivery = await DotnetAsync(command, fixture, ["-c", "Release", "--no-build", "-o", output, .. framework, .. extra]);
+            var delivery = await DotnetAsync(command, fixture, ["-c", configuration, "-o", output, .. framework, .. extra]);
             Assert.AreNotEqual(0, delivery.ExitCode, command + delivery.StandardOutput);
             StringAssert.Contains(delivery.StandardOutput, "error SEL4024");
+            StringAssert.Contains(delivery.StandardOutput, advice);
             Assert.IsFalse(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Any(), command);
         }
+    }
+
+    /// <summary>What a refused delivery says in a configuration without Optimize.</summary>
+    private static string NotOptimised(string configuration) => $"The configuration '{configuration}' does not set Optimize, so its build is not verified and these bytes are not proven.";
+
+    /// <summary>Properties of the project that hold in one configuration.</summary>
+    private static string In(string configuration, string properties) => string.Concat(properties.Split('|').Select(p => p.Split('=', 2))
+        .Select(p => $"<{p[0]} Condition=\"'$(Configuration)' == '{configuration}'\">{p[1]}</{p[0]}>"));
+
+    private static Fixture CreateFor(string package, string source, string properties)
+    {
+        var fixture = package == "Selvage.Sdk" ? Create(source, properties) : CreateWithPackage(source, framework: "<TargetFramework>net11.0</TargetFramework>" + properties);
+        File.WriteAllText(Path.Combine(fixture.Directory, "Strict.cs"), "public static partial class Delivery { private const long Expected = 1L; }\n");
+        return fixture;
+    }
+
+    private static string DllOf(Fixture fixture, string configuration) => Path.Join(fixture.Directory, $"bin/{configuration}/net11.0/Delivery.dll");
+
+    private static string ReceiptOf(Fixture fixture, string configuration) => Path.Join(E2E.ProfileDirectory(OutDir(fixture) + "-" + configuration), "verified.txt");
+
+    /// <summary>
+    /// Whether a build is verified follows from Optimize and not from the name of the configuration. The rule is the one the compiler saw, here
+    /// below a symbol that only Production sets, and each configuration delivers with its own receipt alone.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Selvage.Sdk")]
+    [DataRow("Selvage.Build")]
+    public async Task OptimisedConfigurationIsVerifiedWhateverItIsCalled(string package)
+    {
+        // Production demands 1, every other configuration 0.
+        var fixture = CreateFor(package, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), In("Production", "Optimize=true|DefineConstants=$(DefineConstants);STRICT"));
+
+        var refuted = await BuildAsync(fixture, "-c", "Production");
+        Assert.AreNotEqual(0, refuted.ExitCode, refuted.StandardOutput);
+        StringAssert.Contains(refuted.StandardOutput, $"{fixture.SourcePath}(9,", "The violated clause is the one below the symbol.");
+        StringAssert.Contains(refuted.StandardOutput, "error SEL2001");
+        foreach (var command in new[] { "publish", "pack" })
+        {
+            var output = E2E.NewDirectory("refused");
+            var delivery = await DotnetAsync(command, fixture, "-c", "Production", "-o", output);
+            Assert.AreNotEqual(0, delivery.ExitCode, delivery.StandardOutput);
+            StringAssert.Contains(delivery.StandardOutput, "error SEL2001");
+            Assert.IsFalse(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Any(), command);
+        }
+
+        await RefusedAsync(fixture, "Production", "Run 'dotnet build -c Production' and correct what it reports.", "--no-build");
+        var release = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, release.ExitCode, release.StandardOutput);
+        var switchedOff = await BuildAsync(fixture, "-c", "Production", "-p:SelvageVerifyOnBuild=false");
+        Assert.AreNotEqual(0, switchedOff.ExitCode, switchedOff.StandardOutput);
+        StringAssert.Contains(switchedOff.StandardOutput, "error SEL4020: Selvage: the verification of this Production build was switched off");
+
+        async Task Delivered(string configuration, string receipt, params string[] extra)
+        {
+            foreach (var command in new[] { "publish", "pack" })
+            {
+                var output = E2E.NewDirectory("delivered");
+                var delivery = await DotnetAsync(command, fixture, ["-c", configuration, "-o", output, .. extra]);
+                Assert.AreEqual(0, delivery.ExitCode, command + delivery.StandardOutput);
+                var delivered = command == "publish" ? Hashing.Sha256File(Path.Combine(output, "Delivery.dll")) : PackedSha256(output);
+                Assert.AreEqual(Hashing.Sha256File(DllOf(fixture, configuration)), delivered);
+                StringAssert.EndsWith(File.ReadAllText(receipt).TrimEnd(), delivered);
+            }
+        }
+
+        // What Production did, and what it did wrong, leaves the proven Release deliverable, and the other way round.
+        await Delivered("Release", Receipt(fixture), "--no-build");
+        fixture.WriteSource(Conditional.Replace("RESULT", "1L", StringComparison.Ordinal));
+        await Delivered("Production", ReceiptOf(fixture, "Production"));
+        StringAssert.Contains((await BuildAsync(fixture, "-c", "Release")).StandardOutput, $"{fixture.SourcePath}(11,");
+        await DeliveryRefusedAsync(fixture);
+        await Delivered("Production", ReceiptOf(fixture, "Production"), "--no-build");
+    }
+
+    /// <summary>A build without Optimize verifies nothing. Another name than Debug says so, and neither of them delivers.</summary>
+    [TestMethod]
+    [DataRow("Selvage.Sdk", "Production")]
+    [DataRow("Selvage.Build", "Production")]
+    [DataRow("Selvage.Build", "Debug")]
+    public async Task ConfigurationWithoutOptimizeIsBuiltAndNotDelivered(string package, string configuration)
+    {
+        var fixture = CreateFor(package, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), "");
+
+        var build = await BuildAsync(fixture, "-c", configuration);
+
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        Assert.IsTrue(File.Exists(DllOf(fixture, configuration)));
+        Assert.IsFalse(build.StandardOutput.Contains("are proven", StringComparison.Ordinal), build.StandardOutput);
+        Assert.IsFalse(build.StandardOutput.Contains("warning SEL", StringComparison.Ordinal), build.StandardOutput);
+        Assert.AreEqual(configuration != "Debug", build.StandardOutput.Contains($"Selvage: nothing was verified, because the configuration '{configuration}' does not set Optimize.", StringComparison.Ordinal), build.StandardOutput);
+        await RefusedAsync(fixture, configuration, NotOptimised(configuration));
+        await RefusedAsync(fixture, configuration, NotOptimised(configuration), "--no-build");
+
+        // The proof of the optimised build is none of these bytes.
+        Assert.AreEqual(0, (await BuildAsync(fixture, "-c", "Release")).ExitCode);
+        await RefusedAsync(fixture, configuration, NotOptimised(configuration));
+
+        // The same name with Optimize, wherever it is set, is a verified build.
+        File.WriteAllText(Path.Combine(fixture.Directory, "Directory.Build.targets"), "<Project><PropertyGroup><Optimize>true</Optimize></PropertyGroup></Project>");
+        var optimised = await DotnetAsync("publish", fixture, "-c", configuration);
+        Assert.AreEqual(0, optimised.ExitCode, optimised.StandardOutput);
+        StringAssert.Contains(optimised.StandardOutput, "are proven");
+    }
+
+    /// <summary>Release is a verified build also without Optimize. It stops, because only optimised code has evidence.</summary>
+    [TestMethod]
+    [DataRow("Selvage.Sdk", false)]
+    [DataRow("Selvage.Build", false)]
+    [DataRow("Selvage.Build", true)]
+    public async Task ReleaseBuildWithoutOptimizeStops(string package, bool late)
+    {
+        const string off = "<Optimize>false</Optimize>";
+        var fixture = CreateFor(package, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), late ? "" : off);
+        if (late)
+        {
+            File.WriteAllText(Path.Combine(fixture.Directory, "Directory.Build.targets"), $"<Project><PropertyGroup>{off}</PropertyGroup></Project>");
+        }
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, "error SEL4016");
+        await DeliveryRefusedAsync(fixture);
+    }
+
+    /// <summary>
+    /// Release and Production compile the same bytes, with a PDB, and write their evidence to one directory. A PDB records the symbols of the compiler and a
+    /// DLL the digest of its PDB, so both compile with the same symbols. What tells them apart lies outside: Production has a set of approved rules of its own,
+    /// and in the end one of them is missing in the source.
+    /// </summary>
+    private static Fixture CreateWithSameBytes(string productionRequires)
+    {
+        const string same = "<DebugType>embedded</DebugType><DisableImplicitConfigurationDefines>true</DisableImplicitConfigurationDefines><GenerateAssemblyInfo>false</GenerateAssemblyInfo>"
+            + "<SelvageOutput>$(MSBuildProjectDirectory)/evidence</SelvageOutput>";
+        var fixture = CreateFor("Selvage.Build", Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), same + In("Production", "Optimize=true|SelvageRequired=" + productionRequires));
+        AddProperties(fixture, "<ImplicitUsings>disable</ImplicitUsings><GenerateTargetFrameworkAttribute>false</GenerateTargetFrameworkAttribute>");
+        File.WriteAllText(Path.Combine(fixture.Directory, "Framework.cs"), "[assembly: System.Runtime.Versioning.TargetFramework(\".NETCoreApp,Version=v11.0\")]\n");
+        return fixture;
+    }
+
+    /// <summary>A set of approved rules with one that the project does not have.</summary>
+    private static string RequiredWithARuleThatIsGone()
+    {
+        var file = Path.Combine(E2E.NewDirectory("required"), "production.required.json");
+        File.WriteAllText(file, $$"""
+            {
+              "schema": "selvage.required/3",
+              "profile": "{{E2E.Profile}}",
+              "rules": [
+                {
+                  "id": "GONE00000000",
+                  "signature": "System.Int64 Delivery::Gone(System.Int64)",
+                  "title": "Gone",
+                  "contractSha256": "{{new string('0', 64)}}",
+                  "clauses": [ "Spec.Ensures((long r) => r == 0L)" ]
+                }
+              ]
+            }
+            """);
+        return file;
+    }
+
+    private static void AssertSameBytes(Fixture fixture)
+        => Assert.AreEqual(Hashing.Sha256File(DllOf(fixture, "Release")), Hashing.Sha256File(DllOf(fixture, "Production")), "The bytes do not tell the two apart.");
+
+    /// <summary>
+    /// One directory of evidence for all configurations, and nothing in the DLL that tells them apart. The receipt of one configuration then says nothing
+    /// about the other, although it names the same bytes: here Production is refused because an approved rule is missing.
+    /// </summary>
+    [TestMethod]
+    public async Task ReceiptOfAnotherConfigurationDoesNotCoverTheSameBytes()
+    {
+        var fixture = CreateWithSameBytes(RequiredWithARuleThatIsGone());
+
+        StringAssert.Contains((await BuildAsync(fixture, "-c", "Production")).StandardOutput, $"error {Codes.RequiredMissing}");
+        var release = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, release.ExitCode, release.StandardOutput);
+        AssertSameBytes(fixture);
+
+        await RefusedAsync(fixture, "Production", "Run 'dotnet build -c Production' and correct what it reports.", "--no-build");
+        var receipt = Path.Combine(E2E.ProfileDirectory(Path.Combine(fixture.Directory, "evidence")), "verified.txt");
+        Assert.AreEqual(0, (await BuildAsync(fixture, "-c", "Debug")).ExitCode);
+        Assert.IsTrue(File.Exists(receipt), "A build that could not deliver with the receipt leaves it.");
+        var delivery = await DotnetAsync("publish", fixture, "-c", "Release", "--no-build");
+        Assert.AreEqual(0, delivery.ExitCode, delivery.StandardOutput);
+    }
+
+    /// <summary>
+    /// The same for a run by hand, in which <c>--configuration</c> or captured compiler inputs decide what was read: it lets only the configuration
+    /// whose rules it proved be delivered, and that one it does.
+    /// </summary>
+    [TestMethod]
+    public async Task RunByHandDeliversOnlyTheConfigurationItRead()
+    {
+        var fixture = CreateWithSameBytes("");
+        var evidence = Path.Combine(fixture.Directory, "evidence");
+        var receipt = Path.Combine(E2E.ProfileDirectory(evidence), "verified.txt");
+        async Task Deliverable(string configuration, string directory)
+        {
+            foreach (var command in new[] { "publish", "pack" })
+            {
+                var delivery = await DotnetAsync(command, fixture, "-c", configuration, "--no-build", "-o", E2E.NewDirectory("delivered"), "-p:SelvageOutput=" + directory);
+                Assert.AreEqual(0, delivery.ExitCode, delivery.StandardOutput);
+            }
+        }
+
+        foreach (var configuration in new[] { "Release", "Production" })
+        {
+            var build = await BuildAsync(fixture, "-c", configuration);
+            Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        }
+
+        AssertSameBytes(fixture);
+
+        // What the build of Production captured is not what a run reads that names no configuration.
+        var captured = Path.Combine(evidence, "Delivery.compilation.txt");
+        var unnamed = await fixture.RunAsync("verify", evidence, "--compilation", captured);
+        Assert.AreEqual(ExitCodes.TechnicalError, unnamed.ExitCode, unnamed.ToString());
+        StringAssert.Contains(unnamed.Out, "are those of the configuration 'Production', and this run reads 'Release'. Name it with --configuration.");
+        Assert.IsFalse(File.Exists(receipt));
+
+        var accepted = Path.Combine(fixture.Directory, "accepted");
+        foreach (var (command, output, written, extra) in new[]
+        {
+            ("verify", evidence, evidence, new[] { "--compilation", captured }),
+            ("verify", evidence, evidence, []),
+            ("accept", accepted, Path.Combine(accepted, "run-1"), []),
+        })
+        {
+            var run = await fixture.RunAsync(command, output, ["--configuration", "production", .. extra]);
+            Assert.AreEqual(0, run.ExitCode, run.ToString());
+            Assert.IsTrue(File.Exists(Path.Combine(E2E.ProfileDirectory(written), "verified.txt")));
+            await DeliveryRefusedAsync(fixture, "-p:SelvageOutput=" + written);
+            await Deliverable("Production", written);
+        }
+
+        var release = await fixture.RunAsync("verify", evidence);
+        Assert.AreEqual(0, release.ExitCode, release.ToString());
+        await RefusedAsync(fixture, "Production", "Run 'dotnet build -c Production' and correct what it reports.", "--no-build");
+        await Deliverable("Release", evidence);
+    }
+
+    /// <summary>
+    /// The mark of the configuration is made twice, by MSBuild and by the tool. For the first letter here their tables of upper case differ, and the second
+    /// is no Release although an upper case would make it one.
+    /// </summary>
+    [TestMethod]
+    [DataRow("\uA7DBb")]
+    [DataRow("Relea\u017Fe")]
+    public async Task ConfigurationWithAnyLettersIsVerifiedAndDelivered(string configuration)
+    {
+        var fixture = CreateFor("Selvage.Build", Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), In(configuration, "Optimize=true"));
+
+        var build = await BuildAsync(fixture, "-c", configuration);
+
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, "are proven");
+        var delivery = await DotnetAsync("publish", fixture, "-c", configuration, "--no-build");
+        Assert.AreEqual(0, delivery.ExitCode, delivery.StandardOutput);
+    }
+
+    /// <summary>A further project whose rules the build has proven is built by the verifier, in the configuration of the build and with its symbols.</summary>
+    [TestMethod]
+    public async Task FurtherProjectIsVerifiedInTheConfigurationOfTheBuild()
+    {
+        var other = Fixture.Create("Other", Conditional.Replace("RESULT", "0L", StringComparison.Ordinal).Replace("Expected", "1L", StringComparison.Ordinal));
+        File.WriteAllText(other.ProjectPath, File.ReadAllText(other.ProjectPath).Replace("<PropertyGroup>", "<PropertyGroup>" + In("Production", "Optimize=true|DefineConstants=$(DefineConstants);STRICT"), StringComparison.Ordinal));
+        var fixture = CreateFor("Selvage.Build", First, In("Production", "Optimize=true"));
+        AddProperties(fixture, "", $"<SelvageProject Include=\"{other.ProjectPath}\" />");
+
+        var release = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, release.ExitCode, release.StandardOutput);
+
+        var production = await BuildAsync(fixture, "-c", "Production");
+        Assert.AreNotEqual(0, production.ExitCode, production.StandardOutput);
+        StringAssert.Contains(production.StandardOutput, $"{other.SourcePath}(9,");
+        StringAssert.Contains(production.StandardOutput, "error SEL2001");
     }
 
     [TestMethod]
@@ -1124,7 +1410,6 @@ public sealed class BuildTests
         await DeliveryRefusedAsync(fixture);
         await DeliveryRefusedAsync(fixture, "-p:SelvageVerifyOnBuild=false");
 
-        // Debug stays free. Its output lies newer in the same place in which the Release is delivered below.
         var published = E2E.NewDirectory("published");
         var packed = E2E.NewDirectory("packed");
         async Task Delivered(string configuration, params string[] extra)
@@ -1151,8 +1436,11 @@ public sealed class BuildTests
         Assert.AreEqual(receipt, File.ReadAllText(Receipt(fixture)));
         await Delivered("Release", "--no-build");
         File.WriteAllText(fixture.SourcePath, refuted);
-        await Delivered("Debug");
-        Assert.AreNotEqual(Hashing.Sha256File(fixture.AssemblyPath), PackedSha256(packed));
+
+        // Debug delivers nothing and takes nothing away. A newer file of it lies in the place in which the Release is delivered below.
+        await RefusedAsync(fixture, "Debug", NotOptimised("Debug"));
+        File.Copy(DllOf(fixture, "Debug"), Path.Combine(published, "Delivery.dll"), overwrite: true);
+        File.SetLastWriteTimeUtc(Path.Combine(published, "Delivery.dll"), DateTime.UtcNow);
 
         await Delivered("Release", "--no-build");
         Assert.AreEqual(receipt, File.ReadAllText(Receipt(fixture)));
@@ -1276,12 +1564,18 @@ public sealed class BuildTests
     [DataRow("obj/selvage/linux-x64", "-p:UseArtifactsOutput=true", "-p:RuntimeIdentifier=linux-x64")]
     [DataRow("obj/selvage/linux-x64", "-p:UseArtifactsOutput=true", "-p:RuntimeIdentifier=linux-x64", "-p:AppendRuntimeIdentifierToOutputPath=false")]
     [DataRow("obj/selvage", "-p:UseArtifactsOutput=true", "-p:OutputType=Exe", "-p:PublishSingleFile=true", "-p:_IsPublishing=true", DisplayName = "an identifier that is inferred for publishing only")]
+    [DataRow("obj/selvage-Production", "-p:Configuration=Production")]
+    [DataRow("obj/selvage-Debug", "-p:Configuration=Debug")]
+    [DataRow("obj/selvage-x64", "-p:Configuration=x64", DisplayName = "a configuration with the name of a platform")]
+    [DataRow("obj/selvage-Production/x64/linux-x64", "-p:Configuration=Production", "-p:Platform=x64", "-p:RuntimeIdentifier=linux-x64")]
+    [DataRow("obj/selvage-Production/linux-x64", "-p:Configuration=Production", "-p:UseArtifactsOutput=true", "-p:RuntimeIdentifier=linux-x64")]
+    [DataRow("own", "-p:SelvageOutput=own", "-p:Configuration=Production", DisplayName = "a directory the project names for every configuration")]
     [DataRow("own", "-p:SelvageOutput=own", "-p:RuntimeIdentifier=linux-x64", "-p:Platform=x64", DisplayName = "a directory the project names")]
     public async Task EvidenceIsKeptApartWhereTheDllIs(string expected, params string[] properties)
     {
         var fixture = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
 
-        var asked = await BuildAsync(fixture, ["-c", "Release", "--no-restore", "-t:_SelvageReceiptPath", "-getProperty:_SelvageReceiptFile", .. properties]);
+        var asked = await BuildAsync(fixture, ["-p:Configuration=Release", "--no-restore", "-t:_SelvageReceiptPath", "-getProperty:_SelvageReceiptFile", .. properties]);
 
         Assert.AreEqual(0, asked.ExitCode, asked.StandardOutput);
         Assert.AreEqual($"{expected}/{E2E.Profile}/verified.txt", Path.GetRelativePath(fixture.Directory, Path.Combine(fixture.Directory, asked.StandardOutput.Trim())).Replace('\\', '/'));
@@ -1378,6 +1672,16 @@ public sealed class BuildTests
         Assert.AreNotEqual(0, publish.ExitCode, publish.StandardOutput);
         StringAssert.Contains(publish.StandardOutput, "error SEL4024");
         Assert.IsFalse(File.Exists(Path.Combine(refused, "Delivery.dll")), "The refuted DLL is not delivered.");
+
+        // Nor is one of a configuration that verifies nothing, also not through another project.
+        foreach (var configuration in new[] { "Debug", "Production" })
+        {
+            publish = await DotnetAsync("publish", application, "-c", configuration, "-o", refused);
+            Assert.AreNotEqual(0, publish.ExitCode, publish.StandardOutput);
+            StringAssert.Contains(publish.StandardOutput, "error SEL4024");
+            StringAssert.Contains(publish.StandardOutput, NotOptimised(configuration));
+            Assert.IsFalse(File.Exists(Path.Combine(refused, "Delivery.dll")), configuration);
+        }
     }
 
     /// <summary>The build refutes its DLL. A run by hand that reads another version of the library must not release it afterwards (issue 329).</summary>
@@ -1418,6 +1722,96 @@ public sealed class BuildTests
         Assert.AreEqual(0, byHand.ExitCode, "Neighbouring case, the library of the build. " + byHand);
         var publish = await DotnetAsync("publish", fixture, "-c", "Release", "--no-build", "-o", E2E.NewDirectory("published"));
         Assert.AreEqual(0, publish.ExitCode, publish.StandardOutput);
+    }
+
+    /// <summary>
+    /// The SDK for MSIX packages computes after every build which files a publish would take. Those for iOS, Mac Catalyst and macOS do it within the build, and
+    /// there they also take the steps that copy the files.
+    /// </summary>
+    private const string ComputesPublishItems = "<Target Name=\"_CreateAppBundle\" AfterTargets=\"Build\" DependsOnTargets=\"ComputeFilesToPublish;PublishItemsOutputGroup\" />";
+    private const string FillsAnAppBundle = "<PropertyGroup><BuildDependsOn>$(BuildDependsOn);_CreateAppBundle</BuildDependsOn></PropertyGroup>"
+        + "<Target Name=\"_CreateAppBundle\" DependsOnTargets=\"ComputeFilesToPublish;CopyFilesToPublishDirectory\" />";
+
+    /// <summary>
+    /// A build that verifies nothing and only asks what would be published delivers nothing, so it succeeds, in the project with the rules and in one that
+    /// references it. What copies the files is refused all the same: publishing, packing a tool, and in the project with the rules also a target named by hand.
+    /// </summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task BuildThatOnlyComputesPublishItemsIsNoDelivery(bool referenced)
+    {
+        const string program = "public static class Program { public static void Main() => System.Console.WriteLine(Delivery.Value(1L)); }";
+        const string framework = "<TargetFramework>net11.0</TargetFramework>";
+        const string tool = framework + "<OutputType>Exe</OutputType><PackAsTool>true</PackAsTool><UseAppHost>false</UseAppHost>";
+        var project = CreateWithPackage(Conditional.Replace("RESULT", "0L", StringComparison.Ordinal), framework: referenced ? framework : tool);
+        if (referenced)
+        {
+            var library = project;
+            project = Fixture.Create("Application", program);
+            File.WriteAllText(project.ProjectPath, $"""
+                <Project>
+                  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+                  <PropertyGroup>{tool}</PropertyGroup>
+                  <ItemGroup><ProjectReference Include="{library.ProjectPath}" /></ItemGroup>
+                  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+                </Project>
+                """);
+        }
+        else
+        {
+            File.WriteAllText(Path.Combine(project.Directory, "Program.cs"), program);
+        }
+
+        File.WriteAllText(project.ProjectPath, File.ReadAllText(project.ProjectPath).Replace("</Project>", ComputesPublishItems + "</Project>", StringComparison.Ordinal));
+
+        foreach (var configuration in new[] { "Debug", "Production", "Release" })
+        {
+            var build = await BuildAsync(project, "-c", configuration);
+            Assert.AreEqual(0, build.ExitCode, configuration + build.StandardOutput);
+        }
+
+        async Task Refused(string command, params string[] options)
+        {
+            var output = E2E.NewDirectory("refused") + "/";
+            var delivery = await DotnetAsync(command, project, ["-p:PublishDir=" + output, "-p:PackageOutputPath=" + output, .. options]);
+            Assert.AreNotEqual(0, delivery.ExitCode, command + string.Join(' ', options) + delivery.StandardOutput);
+            StringAssert.Contains(delivery.StandardOutput, "error SEL4024");
+            StringAssert.Contains(delivery.StandardOutput, NotOptimised("Debug"));
+            Assert.IsFalse(Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Any(), command);
+        }
+
+        await Refused("publish", "-c", "Debug");
+        await Refused("publish", "-c", "Debug", "--no-build");
+        await Refused("pack", "-c", "Debug");
+        await Refused("build", "-c", "Debug", "-p:DeployOnBuild=true", "-t:Publish");
+        await Refused("msbuild", "-p:Configuration=Debug", "-p:NoBuild=true", "-t:Publish");
+        if (!referenced)
+        {
+            await Refused("msbuild", "-p:Configuration=Debug", "-t:Publish");
+            await Refused("msbuild", "-p:Configuration=Debug", "-t:_CopyResolvedFilesToPublishAlways");
+            // A single file is already written while the list of the files is made.
+            await Refused("build", "-c", "Debug", "-r", System.Runtime.InteropServices.RuntimeInformation.RuntimeIdentifier, "-t:Build;ComputeFilesToPublish",
+                "-p:PublishSingleFile=true", "-p:EnableSingleFileAnalyzer=false", "-p:SelfContained=false", "-p:UseAppHost=true");
+        }
+
+        File.WriteAllText(project.ProjectPath, File.ReadAllText(project.ProjectPath).Replace(ComputesPublishItems, FillsAnAppBundle, StringComparison.Ordinal));
+        var bundle = E2E.NewDirectory("bundle");
+        var debug = await BuildAsync(project, "-c", "Debug", $"-p:PublishDir={bundle}/");
+        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+        Assert.IsTrue(File.Exists(Path.Combine(bundle, "Delivery.dll")));
+        await Refused("publish", "-c", "Debug");
+        if (!referenced)
+        {
+            var late = await DotnetAsync("msbuild", project, "-p:Configuration=Debug", "-t:Publish");
+            Assert.AreNotEqual(0, late.ExitCode, late.StandardOutput);
+            StringAssert.Contains(late.StandardOutput, "error SEL4024");
+        }
+
+        var published = E2E.NewDirectory("published");
+        var release = await DotnetAsync("publish", project, "-c", "Release", "-o", published);
+        Assert.AreEqual(0, release.ExitCode, release.StandardOutput);
+        Assert.IsTrue(File.Exists(Path.Combine(published, "Delivery.dll")));
     }
 
     [TestMethod]
@@ -1542,6 +1936,27 @@ public sealed class BuildTests
 
         File.WriteAllText(fixture.SourcePath, Conditional.Replace("RESULT", "0L", StringComparison.Ordinal));
         var proven = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, proven.ExitCode, proven.StandardOutput);
+        Assert.AreEqual(Hashing.Sha256File(fixture.AssemblyPath), PackedSha256(output));
+
+        // Such a project packs in every build, also in one that verifies nothing.
+        var unverified = Path.Combine(fixture.Directory, "bin", "Debug");
+        var debug = await BuildAsync(fixture, "-c", "Debug");
+        Assert.AreNotEqual(0, debug.ExitCode, debug.StandardOutput);
+        StringAssert.Contains(debug.StandardOutput, "error SEL4024");
+        StringAssert.Contains(debug.StandardOutput, NotOptimised("Debug"));
+        const string way = "<GeneratePackageOnBuild Condition=\"'$(Optimize)' == 'true'\">true</GeneratePackageOnBuild>";
+        StringAssert.Contains(debug.StandardOutput, way);
+        StringAssert.Contains(debug.StandardOutput, "This line belongs in the project file, below any line there that sets Optimize; in Directory.Build.props Optimize is still empty");
+        Assert.IsEmpty(Directory.GetFiles(unverified, "*.nupkg"));
+
+        // The way out that the message names.
+        File.WriteAllText(fixture.ProjectPath, File.ReadAllText(fixture.ProjectPath).Replace("<GeneratePackageOnBuild>true</GeneratePackageOnBuild>", way, StringComparison.Ordinal));
+        debug = await BuildAsync(fixture, "-c", "Debug");
+        Assert.AreEqual(0, debug.ExitCode, debug.StandardOutput);
+        Assert.IsEmpty(Directory.GetFiles(unverified, "*.nupkg"));
+        File.Delete(Directory.GetFiles(output, "*.nupkg").Single());
+        proven = await BuildAsync(fixture, "-c", "Release");
         Assert.AreEqual(0, proven.ExitCode, proven.StandardOutput);
         Assert.AreEqual(Hashing.Sha256File(fixture.AssemblyPath), PackedSha256(output));
     }

@@ -87,10 +87,13 @@ public sealed record ProjectAccess(bool MayBuild, IReadOnlyDictionary<string, st
 /// </summary>
 public sealed record CompilationInputs
 {
-    private static readonly string[] Single = ["project", "assemblyName", "targetPath", "sdk", "compilerPath", "output", "generatedDirectory"];
+    private static readonly string[] Single = ["project", "configuration", "assemblyName", "targetPath", "sdk", "compilerPath", "output", "generatedDirectory"];
     private static readonly string[] Several = ["argument", "responseFile", "generated", "ambiguous"];
 
     public required string Project { get; init; }
+
+    /// <summary>The configuration in which the project was built or read.</summary>
+    public required string Configuration { get; init; }
 
     /// <summary>
     /// The name the compiler gives the assembly: that of the file it writes, so of TargetName and not of the property AssemblyName. Rules and DLLs are found under it.
@@ -221,6 +224,7 @@ public sealed record CompilationInputs
         return (new CompilationInputs
         {
             Project = project,
+            Configuration = One("configuration"),
             AssemblyName = compiler.CompilationName ?? One("assemblyName"),
             TargetPath = One("targetPath"),
             SdkVersion = One("sdk"),
@@ -307,6 +311,12 @@ public static class ContractProject
                     return Failed(problem!);
                 }
             }
+        }
+
+        // The receipt says for which configuration the rules are proven, and an #if can give each its own.
+        if (!string.Equals(inputs.Configuration, configuration, StringComparison.OrdinalIgnoreCase))
+        {
+            return Failed($"{Codes.CatalogInvalid}: The compiler inputs of '{projectPath}' are those of the configuration '{inputs.Configuration}', and this run reads '{configuration}'. Name it with --configuration.");
         }
 
         // Without a build a referenced project may never have been built.
@@ -512,7 +522,7 @@ public static class ContractProject
     {
         var arguments = new List<string>
         {
-            "msbuild", Path.GetFullPath(projectPath), "-restore", "-nologo", "-v:q", "-p:Configuration=" + configuration,
+            "msbuild", Path.GetFullPath(projectPath), "-restore", "-nologo", "-v:q", "-p:Configuration=" + Escaped(configuration),
             "-getItem:_SelvageInput",
             "-p:CustomAfterMicrosoftCSharpTargets=" + Escaped(Path.Combine(AppContext.BaseDirectory, "Selvage.Capture.targets")),
             "-p:_SelvageCaptureProject=" + Escaped(Path.GetFullPath(projectPath)),

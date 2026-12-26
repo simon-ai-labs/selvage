@@ -89,7 +89,7 @@ public sealed class ProofLibraryTests
             ProofRoot = Proofs,
             Library = library ?? Library,
             OutDir = Out,
-            RunId = run,
+            RunName = run,
             RequiredPath = required,
             Format = format,
             Lake = lake,

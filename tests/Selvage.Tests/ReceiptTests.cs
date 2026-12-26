@@ -63,7 +63,7 @@ public sealed class ReceiptTests
             ProofRoot = Path.Combine(_directory.Path, "proofs"),
             Library = Path.Combine(_directory.Path, "none"),
             OutDir = Path.Combine(_directory.Path, "out"),
-            RunId = "later",
+            RunName = "later",
             Out = TextWriter.Null,
         }, ct);
     }
@@ -116,6 +116,28 @@ public sealed class ReceiptTests
 
         Assert.IsTrue(result.Released);
         CollectionAssert.AreEqual(new[] { $"r0 p Invoice {result.Results[0].Subject!.AssemblySha256}" }, VerifyPipeline.Receipt(result, "r0"));
+    }
+
+    /// <summary>
+    /// Without a mark the run read Release. Every other name has one that no value of <c>--run</c> can have, and it depends on the name alone. The last
+    /// two hold a letter whose upper case MSBuild and this tool do not agree on.
+    /// </summary>
+    [TestMethod]
+    [DataRow(null, "r")]
+    [DataRow("RELEASE", "r")]
+    [DataRow("Production", "r@ba3fbef94da9c681face49a7d0b2386487643d862b9e515bd0acfc71f5007a73")]
+    [DataRow("production", "r@ba3fbef94da9c681face49a7d0b2386487643d862b9e515bd0acfc71f5007a73")]
+    [DataRow("Gr\u00F6\u00DFe", "r@a9d34595fec511e55e0b434af0ad1edc42ea81a01cb19106c4e12f47d8954e24")]
+    [DataRow("Relea\u017Fe", "r@d1797373d9219410deeffcc5a1554239dcd0dfa54eea43af640cab7054c6c646")]
+    [DataRow("\uA7DBb", "r@6913dbfb878963c24578c1050d0a01ccdacbeb841f7ee25d7652c803eb97bb39")]
+    public void RunNamesTheConfigurationItRead(string? configuration, string expected)
+    {
+        string[] common = ["--lock", "l.json", "--proofs", "p", "--out", "o", "--run", "r"];
+
+        var options = Selvage.Cli.Commands.PipelineOptions.Read(Arguments.Parse([.. common, .. configuration is null ? Array.Empty<string>() : ["--configuration", configuration]]));
+
+        Assert.AreEqual(expected, options.RunId);
+        Assert.IsFalse(VerifyPipeline.IsSimpleName("r@0"));
     }
 
     [TestMethod]

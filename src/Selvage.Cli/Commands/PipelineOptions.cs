@@ -17,6 +17,7 @@ public static class PipelineOptions
             OutDir = Path.GetFullPath(a.RequiredPath(OptionNames.Out)),
             ContractsProject = a.SinglePath(OptionNames.Contracts),
             ContractsFramework = a.Single(OptionNames.Framework),
+            Configuration = a.Single(OptionNames.Configuration) ?? Defaults.Configuration,
             Assemblies = a.Pairs(OptionNames.Assembly),
             Delivered = a.Pairs(OptionNames.Delivered),
             RequiredPath = a.SinglePath(OptionNames.Required),
@@ -33,7 +34,7 @@ public static class PipelineOptions
 
         if (a.Single(OptionNames.Run) is { } run)
         {
-            options = options with { RunId = VerifyPipeline.IsSimpleName(run) ? run : throw new UsageException($"--run expects a name of letters, digits, '.', '_' and '-': '{run}'.") };
+            options = options with { RunName = VerifyPipeline.IsSimpleName(run) ? run : throw new UsageException($"--run expects a name of letters, digits, '.', '_' and '-': '{run}'.") };
         }
 
         if (a.Single(OptionNames.Lake) is { } lake)
