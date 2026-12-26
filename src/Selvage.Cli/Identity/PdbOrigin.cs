@@ -36,7 +36,7 @@ public static class PdbOrigin
 
     /// <summary>The first difference between the PDB of the DLL and what was read, or null.</summary>
     /// <param name="required">Whether it is a difference too if no portable PDB belongs to the DLL, or one without the options of the compiler. If not, only what is there is compared.</param>
-    /// <param name="compilerVersion">Version of the compiler of the SDK the project was read with; null if that SDK is not installed here.</param>
+    /// <param name="compilerVersion">Version of the compiler of the SDK the project was read with; null if it is not known. It is then not compared, so a caller that proves something refuses the DLL.</param>
     /// <param name="codePage">The code page the project names for its source files; null if it names none.</param>
     /// <param name="ownCompilation">Whether the DLL is known to come from the command line that was read. The number of the code page is then known as well.</param>
     /// <param name="bytes">The DLL as the caller read it, so that the answer is about these bytes; null to read the file here.</param>
@@ -82,11 +82,8 @@ public static class PdbOrigin
         }
     }
 
-    /// <summary>The version of the C# compiler in an SDK, as that compiler writes it into a PDB. Null if the SDK is not where the host looks for it.</summary>
-    public static string? CompilerOf(string? sdkVersion)
-        => Environment.GetEnvironmentVariable(EnvironmentVariables.DotnetRoot) is { Length: > 0 } root && sdkVersion is { Length: > 0 }
-            && Path.Combine(root, "sdk", sdkVersion, "Roslyn", "bincore", "csc.dll") is var compiler && File.Exists(compiler)
-                ? FileVersionInfo.GetVersionInfo(compiler).ProductVersion : null;
+    /// <summary>The version of a C# compiler, as that compiler writes it into a PDB. Null if there is no such file, or it names no version.</summary>
+    public static string? VersionOf(string? compiler) => File.Exists(compiler) ? FileVersionInfo.GetVersionInfo(compiler).ProductVersion : null;
 
     /// <summary>The key and value pairs of the compiler. A value it leaves out is the default.</summary>
     private static Dictionary<string, string> Options(MetadataReader pdb)
@@ -254,7 +251,11 @@ public static class PdbOrigin
             var changes = new List<TextChange>();
             foreach (var kind in compilation.Assembly.GetAttributes().Where(Describes).GroupBy(a => a.AttributeClass!.Name, StringComparer.Ordinal))
             {
-                foreach (var (attribute, strings) in kind.Zip(values[kind.Key]).Where(p => p.First.ApplicationSyntaxReference?.SyntaxTree == tree))
+                // Equal attributes are one in the DLL, where the first of them stands (SourceAssemblySymbol.GetUniqueSourceAssemblyAttributes in Roslyn).
+                // If the DLL has as many as the files, none of them were equal when it was compiled.
+                var single = values[kind.Key].Count() == kind.Count();
+                foreach (var (attribute, strings) in kind.GroupBy(a => single ? a : (object)a.ToString()!).Zip(values[kind.Key]).SelectMany(p => p.First, (p, a) => (a, p.Second))
+                    .Where(p => p.a.ApplicationSyntaxReference?.SyntaxTree == tree))
                 {
                     var arguments = ((AttributeSyntax)attribute.ApplicationSyntaxReference!.GetSyntax()).ArgumentList?.Arguments ?? [];
                     changes.AddRange(arguments.Zip(Strings(attribute), strings).Where(p => p.Second is not null && p.Third is not null && p.Second != p.Third)

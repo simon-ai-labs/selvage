@@ -16,6 +16,9 @@ public sealed record BoundContracts(IReadOnlyDictionary<string, IrRule> Rules, I
     /// <summary>The .NET SDK that supplied the compiler inputs.</summary>
     public string? SdkVersion { get; init; }
 
+    /// <summary>The compiler of this SDK (csc.dll).</summary>
+    public string? CompilerPath { get; init; }
+
     /// <summary>What was bound; compared with the methods of the DLL.</summary>
     public Compilation? Compilation { get; init; }
 
@@ -84,7 +87,7 @@ public sealed record ProjectAccess(bool MayBuild, IReadOnlyDictionary<string, st
 /// </summary>
 public sealed record CompilationInputs
 {
-    private static readonly string[] Single = ["project", "assemblyName", "targetPath", "sdk", "output", "generatedDirectory"];
+    private static readonly string[] Single = ["project", "assemblyName", "targetPath", "sdk", "compilerPath", "output", "generatedDirectory"];
     private static readonly string[] Several = ["argument", "responseFile", "generated", "ambiguous"];
 
     public required string Project { get; init; }
@@ -99,6 +102,12 @@ public sealed record CompilationInputs
 
     /// <summary>Version of the .NET SDK whose compiler received these inputs.</summary>
     public required string SdkVersion { get; init; }
+
+    /// <summary>
+    /// The compiler of this SDK (csc.dll). MSBuild names it, because this process need not run on the installation of .NET that the project is built with. It is the one
+    /// the toolchain lock admits, and not always the one that ran: a project can take another one from a package, and its PDB then shows that.
+    /// </summary>
+    public required string CompilerPath { get; init; }
 
     /// <summary>The options as the compiler understands them, with those of response files.</summary>
     public required CSharpCommandLineArguments Compiler { get; init; }
@@ -164,7 +173,7 @@ public sealed record CompilationInputs
         var values = pairs.ToLookup(p => p[0], p => p[1], StringComparer.Ordinal);
         if (Single.FirstOrDefault(k => values[k].Count() != 1) is { } key)
         {
-            return (null, $"{origin} name '{key}' {values[key].Count()} times instead of once.");
+            return (null, $"{origin} name '{key}' {values[key].Count()} times instead of once. Build the project anew with this version of Selvage.");
         }
 
         string One(string name) => values[name].Single();
@@ -215,6 +224,7 @@ public sealed record CompilationInputs
             AssemblyName = compiler.CompilationName ?? One("assemblyName"),
             TargetPath = One("targetPath"),
             SdkVersion = One("sdk"),
+            CompilerPath = One("compilerPath"),
             Compiler = compiler,
             Sources = compiler.SourceFiles.Select(f => Path.GetFullPath(f.Path)).Distinct(StringComparer.OrdinalIgnoreCase).Except(values["generated"], StringComparer.Ordinal).ToList(),
             Generated = values["generated"].ToList(),
@@ -305,8 +315,9 @@ public static class ContractProject
             return Failed($"{Codes.CatalogInvalid}: The project '{projectPath}' needs {absent}.");
         }
 
-        var sources = inputs.Sources.Select(s => (Path: s, Generated: false)).Concat(inputs.Generated.Select(g => (Path: g, Generated: true)))
-            .OrderBy(s => s.Path, StringComparer.Ordinal).Select(s => new SourceFile(s.Path, File.ReadAllBytes(s.Path), s.Generated)).ToList();
+        // In the order of the compiler, which is that of the attributes in the DLL: first its command line, then what the generators added. In which order they did is not known.
+        var sources = inputs.Sources.Select(s => (Path: s, Generated: false)).Concat(inputs.Generated.Order(StringComparer.Ordinal).Select(g => (Path: g, Generated: true)))
+            .Select(s => new SourceFile(s.Path, File.ReadAllBytes(s.Path), s.Generated)).ToList();
 
         // A check proves nothing. It accepts only evidence for the contract it reads, and another text of a clause is another contract.
         var ownCompilation = !access.MayBuild || (captured is null ? build : IsOutput(inputs, access));
@@ -330,7 +341,7 @@ public static class ContractProject
             return new BoundContracts(new Dictionary<string, IrRule>(), new Dictionary<string, string>(), errors, "");
         }
 
-        return FromCompilation(compilation, ct) with { TargetPath = inputs.TargetPath.Length == 0 ? null : inputs.TargetPath, AssemblyName = inputs.AssemblyName, SdkVersion = inputs.SdkVersion, Compilation = compilation, CodePage = inputs.Compiler.Encoding, OwnCompilation = ownCompilation };
+        return FromCompilation(compilation, ct) with { TargetPath = inputs.TargetPath.Length == 0 ? null : inputs.TargetPath, AssemblyName = inputs.AssemblyName, SdkVersion = inputs.SdkVersion, CompilerPath = inputs.CompilerPath, Compilation = compilation, CodePage = inputs.Compiler.Encoding, OwnCompilation = ownCompilation };
     }
 
     /// <summary>

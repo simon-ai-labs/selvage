@@ -143,10 +143,24 @@ evidence, for example before delivery with `--delivered`.
     which internal members of other assemblies a clause can name. To leave such a file out by its name, or because it holds only attributes now, does not say what it held when the DLL was compiled.
     The DLL has the values and not how they were written, so each is tried as a plain C# string and in the form of the SDK, which writes more than 81 characters in several lines, 256 to 1500 as a verbatim string, and an apostrophe with a backslash
     ([`CSharpCodeGenerator`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/runtime/src/libraries/System.CodeDom/src/Microsoft/CSharp/CSharpCodeGenerator.cs#L91-L200)). A version with fewer than four parts is tried as well. The only cost of a form that is not tried is that a DLL is refused.
+    The same attribute can stand in several files ([issue 317](https://github.com/simon-ai-labs/selvage/issues/317)). The DLL has the attributes of all files in the order of the command line and equal ones once
+    ([`SourceAssemblySymbol`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/CSharp/Portable/Symbols/Source/SourceAssemblySymbol.cs#L1189-L1208)), so the files are read in this order and a value is
+    found by its place. The place decides only what is tried: a DLL is accepted by the checksum. In which order source generators added their files is not recorded; they come last, by path.
+    Attributes that are equal now can have been two when the DLL was compiled, each with a text of its own. If the DLL has as many as the files, each has its own place, otherwise equal ones share one.
+    What lies between is refused. *Rejected:* to try every way in which some of them can have been one, because their number grows too fast with the attributes.
   - *What it costs.* A project with a tool that rewrites the DLL, such as Fody, is refused, also if it is correct: the tool writes the PDB again and drops every file without code, and the SDK adds one to every project.
     `check` without a DLL argument looks at the DLL of the last build and refuses it after an edit of a source, also of a comment, until the project is built again.
   - *The way out.* Keep the methods with `[Verify]` in a project of their own without the tool.
   - *Rejected.* To compare only the number of files: a file the tool dropped can have changed. To compare with the PDB of the compiler from before the tool ran: only the order of the targets would tie it to the rewritten DLL.
+- **The compiler that made the DLL has to be that of the .NET SDK the project is read with** (SEL4027). The PDB names its version, with the commit it was built from. MSBuild names the compiler of the SDK: it lies next to
+  [the file with the version of the SDK](https://github.com/dotnet/dotnet/blob/d203efbcc95e6e682202de9bfe890a1bfd20a3f9/src/sdk/src/Tasks/Microsoft.NET.Build.Tasks/targets/Microsoft.NET.Sdk.BeforeCommon.props#L14-L16).
+  Up to 1.1.0 the tool looked for it below `DOTNET_ROOT`. It sets this variable itself if it runs through `dotnet`, but not if it runs through its own executable. Without the variable it left the comparison out and did not say so
+  ([issue 318](https://github.com/simon-ai-labs/selvage/issues/318)).
+  `verify` and `accept` refuse a DLL if this compiler is not there. That happens only with the inputs of an earlier build (`--compilation`). `check` then leaves out this comparison (assumption A12).
+  - *What it costs.* A project that takes its compiler from the package `Microsoft.Net.Compilers.Toolset` is refused, also if it is correct. The toolchain lock admits a .NET SDK with its compiler, and with the package another one runs. The same number is not enough:
+    the package 5.12.0 and the SDK 11.0.101 both say 5.12.0 and were built from different commits.
+  - *The way out.* Remove the package.
+  - *Rejected.* The version from `RoslynTargetsPath`: with the package the property still names the compiler of the SDK, so it does not say which one ran, and a project can set it to any other.
 - To read a signed project, its key file must be there, also where nothing is built (`check`). A missing one is an error
   (SEL4019) and not read as "no key", because then a clause could name another member than the compiler saw.
 - Observations on the DLL can refute, never prove. At least one admissible input must be

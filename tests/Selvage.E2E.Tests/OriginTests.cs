@@ -129,6 +129,44 @@ public sealed class OriginTests
         StringAssert.Contains(changed.All, $"{Changed}it was compiled from another state of 'Limits.cs'");
     }
 
+    /// <summary>
+    /// The SDK writes the address of the repository into the same kind of attribute as the project does in a file of its own (issue 317). The DLL has the attributes in the order of the
+    /// command line, where the file of the SDK comes last, and by its path it is before the first of the two places. An attribute that is the same in both files stands there once.
+    /// </summary>
+    [TestMethod]
+    [DataRow("zz/Info.cs", "")]
+    [DataRow("Properties/Info.cs", "[assembly: AssemblyMetadata(\"RepositoryUrl\", \"https://example.com/shop\")]\n")]
+    public async Task DllOfAnotherCommitIsReleasedIfAnAttributeStandsInTwoFiles(string file, string same)
+    {
+        string Info(string value) => $"using System.Reflection;\n[assembly: AssemblyMetadata(\"Serviceable\", \"{value}\")]\n{same}";
+        var fixture = Fixture.Create("Shop", Orders);
+        Write(fixture, "Rules/Limits.cs", Limits("Rules", 1000));
+        Write(fixture, file, Info("True"));
+        var project = File.ReadAllText(fixture.ProjectPath);
+        string With(string commit) => project.Replace("</PropertyGroup>",
+            $"<PublishRepositoryUrl>true</PublishRepositoryUrl><RepositoryUrl>https://example.com/shop</RepositoryUrl><SourceRevisionId>{commit}</SourceRevisionId></PropertyGroup>", StringComparison.Ordinal);
+        File.WriteAllText(fixture.ProjectPath, With("0123abc"));
+        var outDir = fixture.NewOut();
+        Assert.AreEqual(0, (await fixture.RunAsync("verify", outDir)).ExitCode);
+        var dll = fixture.WithImage(File.ReadAllBytes(fixture.AssemblyPath));
+        File.WriteAllText(fixture.ProjectPath, With("4567def"));
+
+        var check = await fixture.RunAsync("check", outDir);
+
+        Assert.AreEqual(0, check.ExitCode, check.ToString());
+        var written = File.ReadAllText(Path.Combine(fixture.Directory, "obj", "Release", "net11.0", "Shop.AssemblyInfo.cs"));
+        StringAssert.Contains(written, "4567def", "The file is that of the other commit.");
+        StringAssert.Contains(written, "AssemblyMetadataAttribute(\"RepositoryUrl\"", "The attribute stands in both files.");
+        var verify = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Shop=" + dll);
+        Assert.AreEqual(0, verify.ExitCode, verify.ToString());
+
+        Write(fixture, file, Info("False"));
+        Write(fixture, "Rules/Limits.cs", Limits("Rules", 1001));
+        var changed = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Shop=" + dll);
+        Assert.AreEqual(ExitCodes.TechnicalError, changed.ExitCode, "Neighbouring case, a source is another one as well. " + changed);
+        StringAssert.Contains(changed.All, $"{Codes.SourceMismatch}: The DLL '{dll}' {Changed}it was compiled from another state of 'Limits.cs'");
+    }
+
     /// <summary>A target puts another file in front of the compiler and the first one back. The tool builds the project itself here, and looks at that DLL as at any other.</summary>
     [TestMethod]
     [DataRow(true)]
@@ -287,6 +325,79 @@ public sealed class OriginTests
 
         Assert.AreNotEqual(0, woven.ExitCode, woven.StandardOutput);
         StringAssert.Contains(woven.StandardOutput, $"error {Codes.SourceMismatch}: The DLL '{fixture.AssemblyPath}' {Changed}its PDB does not list 'Limits.cs', so what was compiled from this file is not known.");
+    }
+
+    /// <summary>
+    /// A DLL that another compiler made is refused, however the tool was started (issue 318). Through <c>dotnet selvage.dll</c> it knows the installation of .NET from the host. Its own
+    /// executable has no such host, and without the variable <c>DOTNET_ROOT</c> the version of the compiler was not compared. An empty variable stands for the executable here.
+    /// </summary>
+    [TestMethod]
+    [DataRow("dotnet")]
+    [DataRow("")]
+    public async Task DllOfAnotherCompilerIsRefusedHoweverTheToolIsStarted(string host)
+    {
+        var fixture = Fixture.Create("Shop", Orders);
+        Write(fixture, "Rules/Limits.cs", Limits("Rules", 1000));
+        var directory = Environment.GetEnvironmentVariable("PATH")!.Split(Path.PathSeparator).First(d => File.Exists(Path.Combine(d, Host)));
+        var environment = new Dictionary<string, string?> { ["DOTNET_HOST_PATH"] = host.Length == 0 ? "" : Path.Combine(directory, Host), ["DOTNET_ROOT"] = null };
+        Task<CliResult> Run(string command, string outDir, params string[] extra) => Cli.RunAsync(environment, fixture.Args(command, outDir, extra));
+        var outDir = fixture.NewOut();
+        Assert.AreEqual(0, (await Run("verify", outDir)).ExitCode);
+        var own = fixture.WithImage(File.ReadAllBytes(fixture.AssemblyPath));
+        var other = fixture.WithImage(File.ReadAllBytes(fixture.AssemblyPath));
+        var (built, read) = NameAnotherCompiler(Path.ChangeExtension(other, ".pdb"));
+
+        foreach (var command in new[] { "check", "verify" })
+        {
+            var same = await Run(command, outDir, "--assembly", "Shop=" + own);
+            var refused = await Run(command, fixture.NewOut(), "--assembly", "Shop=" + other);
+
+            Assert.AreEqual(0, same.ExitCode, "Neighbouring case, the same DLL with its own PDB. " + same);
+            Assert.AreEqual(ExitCodes.TechnicalError, refused.ExitCode, refused.ToString());
+            StringAssert.Contains(refused.All, $"{Codes.SourceMismatch}: The DLL '{other}' {Changed}it was compiled with the compiler version '{built}', the project was read with '{read}'.");
+        }
+    }
+
+    private static string Host => OperatingSystem.IsWindows() ? "dotnet.exe" : "dotnet";
+
+    /// <summary>Changes the first digit of the version of the compiler, which stands in the PDB behind its name. The identifier of the PDB stays, so it still belongs to the DLL.</summary>
+    private static (string Other, string Own) NameAnotherCompiler(string pdb)
+    {
+        var bytes = File.ReadAllBytes(pdb);
+        var name = "compiler-version\0"u8;
+        var start = bytes.AsSpan().IndexOf(name) + name.Length;
+        string Version() => System.Text.Encoding.UTF8.GetString(bytes.AsSpan(start, bytes.AsSpan(start).IndexOf((byte)0)));
+        var own = Version();
+        bytes[start] = (byte)(bytes[start] == '9' ? '8' : '9');
+        File.WriteAllBytes(pdb, bytes);
+        return (Version(), own);
+    }
+
+    /// <summary>The inputs of a build name the compiler of its SDK. If that SDK is gone, nothing can be proven with them. A check proves nothing and leaves the comparison out (assumption A12).</summary>
+    [TestMethod]
+    public async Task WithoutTheCompilerOfTheSdkNothingIsProven()
+    {
+        var fixture = BuildTests.Create(Orders);
+        BuildTests.AddProperties(fixture, "", "<Compile Include=\"Limits.cs\" />");
+        Write(fixture, "Limits.cs", Limits("Rules", 1000));
+        var build = await BuildTests.BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, build.ExitCode, "Neighbouring case, the compiler is there. " + build.StandardOutput);
+        var file = Path.Combine(BuildTests.OutDir(fixture), "Delivery.compilation.txt");
+        var lines = File.ReadAllLines(file);
+        var compiler = lines.Single(l => l.StartsWith("compilerPath=", StringComparison.Ordinal))["compilerPath=".Length..];
+        Assert.IsTrue(File.Exists(compiler), compiler);
+        File.WriteAllLines(file, lines.Select(l => l.Replace("compilerPath=" + compiler, "compilerPath=" + compiler + ".gone", StringComparison.Ordinal)));
+
+        foreach (var command in new[] { "verify", "accept" })
+        {
+            var refused = await fixture.RunAsync(command, fixture.NewOut(), "--compilation", file);
+            Assert.AreEqual(ExitCodes.TechnicalError, refused.ExitCode, refused.ToString());
+            StringAssert.Contains(refused.All, $"{Codes.SourceMismatch}: The DLL '{fixture.AssemblyPath}' {Changed}the version of the compiler of its .NET SDK cannot be read from '{compiler}.gone', "
+                + "so nothing says whether the DLL was compiled with it. Build the project again.");
+        }
+
+        var check = await fixture.RunAsync("check", BuildTests.OutDir(fixture), "--compilation", file);
+        Assert.AreEqual(0, check.ExitCode, check.ToString());
     }
 
     /// <summary>The table of the documents is the first one in a PDB (ECMA-335 II.24.2.6). The tables behind it move up by one row, and the rest stays where it is.</summary>

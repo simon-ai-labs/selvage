@@ -586,7 +586,7 @@ public sealed class CheckTests
         var sample = await Shared.SampleAsync();
         var outDir = sample.CopyEvidence("inputs");
         var file = Path.Combine(outDir, "compilation.txt");
-        File.WriteAllLines(file, ["project=" + sample.Fixture.ProjectPath + ".other", "assemblyName=Sample", "targetPath=", "sdk=11.0.100", "output=" + Path.Combine(outDir, "Sample.dll"),
+        File.WriteAllLines(file, ["project=" + sample.Fixture.ProjectPath + ".other", "assemblyName=Sample", "targetPath=", "sdk=11.0.100", "compilerPath=csc.dll", "output=" + Path.Combine(outDir, "Sample.dll"),
             "generatedDirectory=" + outDir, "argument=/target:library", "argument=/out:" + Path.Combine(outDir, "Sample.dll"), "argument=/generatedfilesout:" + outDir,
             "argument=/reference:" + E2E.ContractsDll, "argument=" + sample.Fixture.SourcePath]);
 
