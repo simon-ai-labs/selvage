@@ -53,6 +53,11 @@ public sealed record JobEvidence
 
     /// <summary>Pipeline failure before or outside the verifier.</summary>
     public PipelineFailure? Failure { get; init; }
+
+    /// <summary>
+    /// The time the rule took in the run in which Lean accepted the proof: <see cref="ProvenIn"/> if the proof is not fresh, otherwise this run.
+    /// For a rule without a proof it is the time of this run. Without influence on the decision.
+    /// </summary>
     public long DurationMs { get; init; }
     public string? CacheKey { get; init; }
 
@@ -257,6 +262,8 @@ public sealed record RuleResult
     public string? SourceFile { get; init; }
     public int? SourceLine { get; init; }
     public string? Rerun { get; init; }
+
+    /// <summary>The time from the evidence: that of the run <see cref="ProvenIn"/> if the proof is not fresh, otherwise that of <see cref="Run"/>.</summary>
     public long DurationMs { get; init; }
 
     // Evidence that the proof was produced automatically.

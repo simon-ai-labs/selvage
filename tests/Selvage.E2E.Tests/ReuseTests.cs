@@ -77,6 +77,32 @@ public sealed class ReuseTests
     }
 
     [TestMethod]
+    public async Task KeptProofKeepsTheTimeOfTheRunThatProvedItAndANewProofDoesNot()
+    {
+        // No run can measure this value, so it shows where the number comes from without comparing a time.
+        const long Written = -1;
+        var fixture = Fixture.Create("Ledger", Sources.Ledger());
+        var outDir = fixture.NewOut();
+        await VerifyAsync(fixture, outDir, kept: 0);
+        var path = Path.Combine(E2E.ProfileDirectory(outDir), E2E.ReadResult(outDir).Results[0].Rule, "evidence.json");
+        var evidence = E2E.ReadJson(path);
+        evidence["durationMs"] = Written;
+        File.WriteAllText(path, evidence.ToJsonString());
+
+        // The same DLL twice, then another DLL with the same proof file, then that one again.
+        foreach (var source in new[] { Sources.Ledger(), Sources.Ledger(), Sources.Ledger() + "\n// end\n", Sources.Ledger() + "\n// end\n" })
+        {
+            fixture.WriteSource(source);
+            Assert.AreEqual(Written, (await VerifyAsync(fixture, outDir, kept: 1))[0].DurationMs);
+            Assert.AreEqual(Written, E2E.ReadJson(path)["durationMs"]!.GetValue<long>());
+        }
+
+        fixture.WriteSource(Sources.Ledger(Sources.LedgerCorrectOtherBody));
+        Assert.AreNotEqual(Written, (await VerifyAsync(fixture, outDir, kept: 0))[0].DurationMs);
+        Assert.AreNotEqual(Written, E2E.ReadJson(path)["durationMs"]!.GetValue<long>());
+    }
+
+    [TestMethod]
     public async Task AcceptNeverKeepsAProof()
     {
         var sample = await Shared.SampleAsync();

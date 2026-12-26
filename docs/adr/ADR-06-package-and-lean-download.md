@@ -20,8 +20,9 @@ packages are put together by `pack/Contents.targets` and share their build targe
 
 **Order in which Lean is looked up.** `SELVAGE_LAKE` or `--lake`, if the caller names one; the installation of
 `selvage setup` for exactly the pinned version; the toolchain of exactly this version that elan installed. If
-none is there, the archive is fetched. Another version is never taken, and whatever is used, the
-verification compares the version Lean reports with the lock (`SEL4009`).
+none is there, the archive is fetched. An empty `SELVAGE_LAKE` counts as not set. Another version is never taken, and whatever is used, the
+verification compares the version Lean reports with the lock (`SEL4009`). `selvage init` follows the same order and compares before it compiles the library, because
+all projects of the machine share the result ([ADR-17](ADR-17-shared-library.md)).
 
 **Consequences.**
 - The project keeps its own SDK, so web projects work with the package.

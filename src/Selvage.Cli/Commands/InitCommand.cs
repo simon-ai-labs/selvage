@@ -21,7 +21,7 @@ public static class InitCommand
         Toolchain.UseLean(toolLock.LeanToolchain);
         try
         {
-            return await ProofWorkspace.InitAsync(proofs, name, toolLock, library, Console.Out, Toolchain.Home).ConfigureAwait(false);
+            return await ProofWorkspace.InitAsync(proofs, name, toolLock, library, Console.Out, Toolchain.Home, Toolchain.Lake).ConfigureAwait(false);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

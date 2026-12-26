@@ -15,6 +15,12 @@ public static partial class Toolchain
             ? home
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".selvage");
 
+    /// <summary>The Lake executable of a caller who brings Lean; <see langword="null"/> if <c>SELVAGE_LAKE</c> is missing or empty.</summary>
+    public static string? OwnLake => Environment.GetEnvironmentVariable(EnvironmentVariables.SelvageLake) is { Length: > 0 } lake ? lake : null;
+
+    /// <summary>The Lake of a command that is not told another one: the caller's own, otherwise the one on the search path.</summary>
+    public static string Lake => OwnLake ?? Tools.Lake;
+
     /// <summary>Platform of this process in the notation of the toolchain lock, for example <c>win-x64</c>.</summary>
     public static string Platform =>
         (OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsLinux() ? "linux" : OperatingSystem.IsMacOS() ? "osx" : "other")
@@ -26,7 +32,7 @@ public static partial class Toolchain
         var front = new List<string>();
 
         // The SDK this process runs under (in a build: the SDK of the build).
-        var host = Environment.GetEnvironmentVariable(EnvironmentVariables.DotnetHostPath) ?? Environment.ProcessPath;
+        var host = Environment.GetEnvironmentVariable(EnvironmentVariables.DotnetHostPath) is { Length: > 0 } named ? named : Environment.ProcessPath;
         if (host is not null && Path.GetFileNameWithoutExtension(host).Equals(Tools.Dotnet, StringComparison.OrdinalIgnoreCase))
         {
             front.Add(Path.GetDirectoryName(host)!);
