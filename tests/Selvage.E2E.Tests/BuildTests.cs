@@ -1430,6 +1430,159 @@ public sealed class BuildTests
         await Deliverable("Release", evidence);
     }
 
+    /// <summary>Two rules. The second stands in <paramref name="other"/>, so that it can be removed.</summary>
+    private static string TwoRules(string other) => $$"""
+        using Selvage;
+
+        public static class Delivery
+        {
+            [Verify]
+            public static int Value(int x)
+            {
+                Spec.Ensures((int r) => r == x);
+                return x;
+            }
+
+            {{other}}
+        }
+        """;
+
+    private const string OtherRule = "[Verify] public static int Other(int x) { Spec.Ensures((int r) => r == 7); return 7; }";
+
+    private const string OtherWithoutRule = "public static int Other(int x) => 8;";
+
+    private static string ApprovedOf(Fixture fixture) => Path.Combine(fixture.Directory, "selvage.required.json");
+
+    private static async Task ApproveAsync(Fixture fixture, string file)
+    {
+        var approve = await fixture.RunAsync("approve", fixture.NewOut("approve"), "--required", file);
+        Assert.AreEqual(0, approve.ExitCode, approve.ToString());
+    }
+
+    /// <summary>A build ends with SEL4003 if an approved rule is gone. A run by hand that does not name the approved rules ends the same way, and releases nothing (issue 332).</summary>
+    [TestMethod]
+    public async Task RunByHandFindsTheApprovedRulesNextToTheProject()
+    {
+        const string note = "No approved rules are recorded (selvage.required.json)";
+        var fixture = CreateWithPackage(TwoRules(OtherRule));
+        await ApproveAsync(fixture, ApprovedOf(fixture));
+        fixture.WriteSource(TwoRules(OtherWithoutRule));
+
+        var build = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, $"error {Codes.RequiredMissing}: The required rule Other (System.Int32 Delivery::Other(System.Int32)) from selvage.required.json is no longer marked");
+        await DeliveryRefusedAsync(fixture);
+
+        foreach (var (command, receipts) in new[] { ("verify", OutDir(fixture)), ("check", OutDir(fixture)), ("accept", Path.Combine(OutDir(fixture), "run-1")) })
+        {
+            var run = await fixture.RunAsync(command, OutDir(fixture));
+            Assert.AreEqual(ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+            StringAssert.Contains(run.Out, $"{Codes.RequiredMissing}: The required rule Other");
+            await DeliveryRefusedAsync(fixture, "-p:SelvageOutput=" + receipts);
+        }
+
+        // Without the file a run by hand works as before and says that nothing was compared.
+        File.Move(ApprovedOf(fixture), ApprovedOf(fixture) + ".kept");
+        var without = await fixture.RunAsync("verify", OutDir(fixture));
+        Assert.AreEqual(0, without.ExitCode, without.ToString());
+        StringAssert.Contains(without.Out, note);
+        await DeliveredAsync("publish", fixture, "--no-build");
+        await DeliveredAsync("pack", fixture, "--no-build");
+
+        // The receipt says so too: once the file is back, that run is not enough.
+        File.Move(ApprovedOf(fixture) + ".kept", ApprovedOf(fixture));
+        await NotComparedAsync(fixture, ApprovedOf(fixture));
+
+        // The neighbouring case: every approved rule is there.
+        fixture.WriteSource(TwoRules(OtherRule));
+        Assert.AreEqual(0, (await BuildAsync(fixture, "-c", "Release")).ExitCode);
+        await DeliveredAsync("publish", fixture, "--no-build");
+        var compared = await fixture.RunAsync("verify", OutDir(fixture));
+        Assert.AreEqual(0, compared.ExitCode, compared.ToString());
+        Assert.DoesNotContain(note, compared.Out);
+        await DeliveredAsync("publish", fixture, "--no-build");
+        await DeliveredAsync("pack", fixture, "--no-build");
+    }
+
+    /// <summary>The bytes are proven, but the run did not compare these approved rules: nothing is delivered.</summary>
+    private static async Task NotComparedAsync(Fixture fixture, string approved, params string[] extra)
+    {
+        await RefusedAsync(fixture, "Release", $"Selvage: {fixture.Name} is neither published nor packed: the last verification did not compare the approved rules in {approved} as they are now (receipt: ", ["--no-build", .. extra]);
+    }
+
+    /// <summary>The tool does not know which set <c>SelvageRequired</c> names. The receipt says which one was compared, and the project delivers only with its own.</summary>
+    [TestMethod]
+    public async Task DeliveryDemandsThatTheApprovedRulesOfTheProjectWereCompared()
+    {
+        var fixture = CreateWithPackage(TwoRules(OtherRule));
+        var approved = Path.Combine(Directory.CreateDirectory(Path.Combine(fixture.Directory, "approved")).FullName, "rules.json");
+        await ApproveAsync(fixture, approved);
+        AddProperties(fixture, "<SelvageRequired Condition=\"'$(SelvageRequired)' == ''\">approved/rules.json</SelvageRequired>");
+        var build = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, "2 rules proven, all approved in rules.json.");
+        await DeliveredAsync("publish", fixture, "--no-build");
+
+        // A check makes no receipt. It keeps this one, also if it did not compare the set itself.
+        Assert.AreEqual(0, (await fixture.RunAsync("check", OutDir(fixture))).ExitCode);
+        await DeliveredAsync("pack", fixture, "--no-build");
+
+        var unnamed = await fixture.RunAsync("verify", OutDir(fixture));
+        Assert.AreEqual(0, unnamed.ExitCode, unnamed.ToString());
+        await NotComparedAsync(fixture, approved);
+        await NotComparedAsync(fixture, Path.Combine(fixture.Directory, "gone.json"), "-p:SelvageRequired=gone.json");
+
+        var named = await fixture.RunAsync("verify", OutDir(fixture), "--required", approved);
+        Assert.AreEqual(0, named.ExitCode, named.ToString());
+        await DeliveredAsync("publish", fixture, "--no-build");
+        await DeliveredAsync("pack", fixture, "--no-build");
+        await NotComparedAsync(fixture, Path.Combine(fixture.Directory, "gone.json"), "-p:SelvageRequired=gone.json");
+
+        // Another content under the same name was not compared, neither after the run nor if it changes while the verifier starts.
+        File.AppendAllText(approved, "\n");
+        await NotComparedAsync(fixture, approved);
+        File.WriteAllText(Path.Combine(fixture.Directory, "approved", "later.json"), File.ReadAllText(approved) + "\n");
+        File.WriteAllText(Path.Combine(fixture.Directory, "Directory.Build.targets"), """
+            <Project>
+              <Target Name="Meanwhile" AfterTargets="_SelvageApprovedSets">
+                <Copy SourceFiles="approved/later.json" DestinationFiles="approved/rules.json" />
+              </Target>
+            </Project>
+            """);
+        var changed = await BuildAsync(fixture, "-c", "Release");
+        Assert.AreNotEqual(0, changed.ExitCode, changed.StandardOutput);
+        StringAssert.Contains(changed.StandardOutput, $"error SEL4023: Selvage: the verifier ended without an error, but left no receipt that this run compared the approved rules in {approved}.");
+        Assert.DoesNotContain("are proven", changed.StandardOutput);
+    }
+
+    /// <summary>A further project has approved rules of its own. They hold in the build that delivers its DLL, beside those of the main project.</summary>
+    [TestMethod]
+    public async Task ApprovedRulesOfAFurtherProjectAreCompared()
+    {
+        var (main, other) = CreateWithFurther("<TargetFramework>net11.0</TargetFramework>");
+        await ApproveAsync(main, ApprovedOf(main));
+        await ApproveAsync(other, ApprovedOf(other));
+        var build = await BuildAsync(main, "-c", "Release");
+        Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, "2 rules proven, all approved in selvage.required.json.");
+        await DeliveredAsync("publish", main, "--no-build");
+
+        string[] both = ["--project", other.ProjectPath];
+        var named = await main.RunAsync("verify", OutDir(main), [.. both, "--required", ApprovedOf(main)]);
+        Assert.AreEqual(0, named.ExitCode, named.ToString());
+        await NotComparedAsync(main, ApprovedOf(other));
+        var found = await main.RunAsync("verify", OutDir(main), both);
+        Assert.AreEqual(0, found.ExitCode, found.ToString());
+        await DeliveredAsync("publish", main, "--no-build");
+
+        // A rule of the main project stays, so the run has one to prove; the approved one of the further project is gone.
+        other.WriteSource("public static class Further { public static long Zero(long x) => 5L; }\n");
+        var gone = await BuildAsync(main, "-c", "Release");
+        Assert.AreNotEqual(0, gone.ExitCode, gone.StandardOutput);
+        StringAssert.Contains(gone.StandardOutput, $"error {Codes.RequiredMissing}: The required rule Zero (System.Int64 Further::Zero(System.Int64)) from selvage.required.json");
+        await DeliveryRefusedAsync(main);
+    }
+
     /// <summary>
     /// The mark of the configuration is made twice, by MSBuild and by the tool. For the first letter here their tables of upper case differ, and the second
     /// is no Release although an upper case would make it one.

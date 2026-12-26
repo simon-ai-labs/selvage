@@ -99,6 +99,89 @@ public sealed class ReceiptTests
         Assert.IsFalse(File.Exists(Receipt));
     }
 
+    /// <summary>A set with one rule that is gone, with the lines that name it.</summary>
+    private static (string Json, string Line) Gone(string method)
+        => ($$"""{ "schema": "selvage.required/1", "profile": "{{ProfileName}}", "rules": [ { "id": "GONE", "signature": "System.Int32 Target::{{method}}(System.Int32)", "title": "{{method}}" } ] }""",
+            $"Selvage: error {Codes.RequiredMissing}: The required rule {method} (System.Int32 Target::{method}(System.Int32)) from ");
+
+    /// <summary>
+    /// The approved rules next to a project are found without being named, by every command that decides, as the build finds them. A named set takes the
+    /// place of all of them, and approve compares with none: it is what records them.
+    /// </summary>
+    [TestMethod]
+    [DataRow("verify")]
+    [DataRow("accept")]
+    [DataRow("check")]
+    [DataRow("approve")]
+    public async Task ApprovedRulesNextToEachProjectAreCompared(string command)
+    {
+        var second = Directory.CreateDirectory(Path.Combine(_directory.Path, "second")).FullName;
+        File.WriteAllText(Path.Combine(second, "Second.csproj"), File.ReadAllText(Path.Combine(_directory.Path, "Rules.csproj")));
+        File.WriteAllText(Path.Combine(_directory.Path, "Rules.csproj"), File.ReadAllText(Path.Combine(_directory.Path, "Rules.csproj"))
+            .Replace("<ItemGroup>", "<ItemGroup><Compile Remove=\"second/**\" />", StringComparison.Ordinal));
+        File.WriteAllText(Path.Combine(_directory.Path, ApprovedContracts.FileName), Gone("First").Json);
+        File.WriteAllText(Path.Combine(second, ApprovedContracts.FileName), Gone("Second").Json);
+        var named = Path.Combine(_directory.Path, "named.json");
+        File.WriteAllText(named, Gone("Named").Json);
+
+        async Task<List<string>> RunAsync(string? required)
+        {
+            using var state = new ProcessState();
+            var output = new StringWriter { NewLine = "\n" };
+            var options = new VerifyOptions
+            {
+                Projects = [Path.Combine(_directory.Path, "Rules.csproj"), Path.Combine(second, "Second.csproj")],
+                LockPath = Path.Combine(Repo.Root, "eng", "toolchain.lock.json"),
+                Profile = ProfileName,
+                ProofRoot = Path.Combine(_directory.Path, "proofs"),
+                Library = Path.Combine(_directory.Path, "none"),
+                OutDir = Path.Combine(_directory.Path, "out"),
+                RequiredPath = required,
+                Format = "msbuild",
+                Out = output,
+            };
+            var exit = await (command switch
+            {
+                "verify" => VerifyPipeline.RunAsync(options),
+                "accept" => VerifyPipeline.AcceptAsync(options),
+                "check" => VerifyPipeline.DecideAsync(options),
+                _ => VerifyPipeline.ApproveAsync(options),
+            });
+            Assert.AreEqual(command == "approve" ? ExitCodes.Fulfilled : ExitCodes.TechnicalError, exit, output.ToString());
+            return [.. output.ToString().Split('\n').Where(l => l.Contains(Codes.RequiredMissing, StringComparison.Ordinal)).Distinct()];
+        }
+
+        if (command == "approve")
+        {
+            Assert.IsEmpty(await RunAsync(named));
+            return;
+        }
+
+        var found = await RunAsync(null);
+        Assert.HasCount(2, found);
+        StringAssert.StartsWith(found[0], Gone("First").Line + "selvage.required.json is no longer marked in the project.");
+        StringAssert.StartsWith(found[1], Gone("Second").Line + "selvage.required.json is no longer marked in the project.");
+        Assert.IsFalse(File.Exists(command == "check" ? Receipt : Path.Combine(_directory.Path, "out", "run-1", ProfileName, VerifyPipeline.ReceiptFile)));
+
+        StringAssert.StartsWith((await RunAsync(named)).Single(), Gone("Named").Line + "named.json is no longer marked in the project.");
+    }
+
+    [TestMethod]
+    public void ApprovedRulesAreLookedForNextToTheProjectsUnlessTheyAreNamed()
+    {
+        var first = Path.Combine(_directory.Path, "Rules.csproj");
+        var other = Path.Combine(_directory.Path, "other", "Other.csproj");
+        Assert.IsEmpty(ApprovedContracts.Files(null, [first, other]), "Without a file there is nothing to compare, and that is no error.");
+
+        var file = Path.Combine(_directory.Path, "selvage.required.json");
+        File.WriteAllText(file, "{}");
+        CollectionAssert.AreEqual(new[] { file }, ApprovedContracts.Files(null, [first, other, Path.Combine(_directory.Path, "Beside.csproj")]).ToList(), "One file for two projects in a directory is one set.");
+        Assert.IsEmpty(ApprovedContracts.Files(null, []));
+
+        var gone = Path.Combine(_directory.Path, "gone.json");
+        CollectionAssert.AreEqual(new[] { gone }, ApprovedContracts.Files(gone, [first]).ToList(), "A set that is named and not there is an error later.");
+    }
+
     /// <summary>The neighbouring case: a profile that is refused names no directory, so nothing is touched.</summary>
     [TestMethod]
     public async Task CheckOfAnUnknownProfileChangesNothing()

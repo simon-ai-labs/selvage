@@ -19,7 +19,8 @@ public static class HelpText
           selvage emit-lean --contracts <project.csproj> [--framework <tfm>] [--configuration <name>] --rule <ID>
           selvage verify    --project <project.csproj>... [--lock <file>] --proofs <directory> --out <directory>
                               [--profile <name>] [--format text|msbuild]
-                              [--required <selvage.required.json>] [--assembly <Name>=<path.dll>]
+                              [--required <file>]   the approved rules; otherwise selvage.required.json next to each project, if it is there
+                              [--assembly <Name>=<path.dll>]
                               [--compilation <file>]   compiler inputs that the build target captured; the project is not built again
                               [--configuration <name>]   how a project is read or built whose compiler inputs were not captured; otherwise Release.
                               Only optimised code is verified, whatever the configuration is called.

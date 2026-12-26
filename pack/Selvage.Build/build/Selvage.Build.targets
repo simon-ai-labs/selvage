@@ -27,7 +27,7 @@
   -->
   <Import Project="$(MSBuildThisFileDirectory)Selvage.Capture.targets" Condition="'$(_SelvageCaptureImported)' != 'true'" />
 
-  <Target Name="SelvageVerify" DependsOnTargets="_SelvageArguments;_SelvageCaptureCompilation">
+  <Target Name="SelvageVerify" DependsOnTargets="_SelvageArguments;_SelvageCaptureCompilation;_SelvageApprovedSets">
     <Exec Command="$(SelvageCommand) verify @(_SelvageArgument, ' ')" WorkingDirectory="$(MSBuildProjectDirectory)"
           IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
       <Output TaskParameter="ExitCode" PropertyName="SelvageExitCode" />
@@ -45,8 +45,10 @@
     </ReadLinesFromFile>
     <ItemGroup>
       <_SelvageConfirmed Include="@(_SelvageReceipt)" Condition="'%(Identity)' == '$(_SelvageRun)$(_SelvageRunConfiguration) $(SelvageProfile) $(AssemblyName) $(_SelvageHash)'" />
+      <_SelvageUnconfirmed Include="@(_SelvageApproved->'$(_SelvageRun)$(_SelvageRunConfiguration) approved %(FileHash)')" Exclude="@(_SelvageReceipt)" />
     </ItemGroup>
     <Error Condition="'$(SelvageExitCode)' == '0' and '@(_SelvageConfirmed)' == ''" Code="SEL4023" Text="Selvage: the verifier ended without an error, but left no receipt that this run proved $(TargetPath). The rules are not proven." />
+    <Error Condition="'$(SelvageExitCode)' == '0' and '@(_SelvageUnconfirmed)' != ''" Code="SEL4023" Text="Selvage: the verifier ended without an error, but left no receipt that this run compared the approved rules in @(_SelvageUnconfirmed->'%(Approved)', ', ')." />
     <Message Condition="'$(SelvageExitCode)' == '0'" Importance="high" Text="Selvage: all rules of $(MSBuildProjectName) are proven for $(TargetPath)." />
     <!-- The terminal logger of dotnet build shows no message, only what follows the arrow in the last one of the form 'project -> path': in the
          line with the result of the project. No slash after the DLL, because its link to the directory ends at the last one. -->
@@ -93,10 +95,29 @@
     </PropertyGroup>
   </Target>
 
+  <!-- The approved rules that a run has to compare, with the digest of each file: the set in SelvageRequired, otherwise the one next to this project and next to
+       each in SelvageProject. The tool looks in the same places (ApprovedContracts.Files) and writes the digests into the receipt. So neither a build nor
+       a delivery takes a run that compared no set or another one, as a run by hand can that does not know SelvageRequired. -->
+  <Target Name="_SelvageApprovedSets">
+    <ItemGroup>
+      <_SelvageApprovedFile Condition="'$(SelvageRequired)' != ''" Include="$(SelvageRequired)" />
+      <_SelvageApprovedFile Condition="'$(SelvageRequired)' == ''" Include="$(MSBuildProjectDirectory)/selvage.required.json;@(SelvageProject->'%(RootDir)%(Directory)selvage.required.json')" />
+      <_SelvageApprovedFile>
+        <Approved>%(FullPath)</Approved>
+      </_SelvageApprovedFile>
+      <_SelvageApprovedGone Include="@(_SelvageApprovedFile)" Condition="!$([System.IO.File]::Exists('%(FullPath)'))" />
+      <_SelvageApprovedFile Remove="@(_SelvageApprovedGone)" />
+    </ItemGroup>
+    <GetFileHash Files="@(_SelvageApprovedFile)" Algorithm="SHA256" HashEncoding="hex">
+      <Output TaskParameter="Items" ItemName="_SelvageApproved" />
+    </GetFileHash>
+    <ItemGroup>
+      <!-- Named and not there: no receipt has compared it. -->
+      <_SelvageApproved Condition="'$(SelvageRequired)' != ''" Include="@(_SelvageApprovedGone)" />
+    </ItemGroup>
+  </Target>
+
   <Target Name="_SelvageArguments" DependsOnTargets="_SelvageReceiptPath">
-    <PropertyGroup>
-      <SelvageRequired Condition="'$(SelvageRequired)' == '' and Exists('$(MSBuildProjectDirectory)/selvage.required.json')">$(MSBuildProjectDirectory)/selvage.required.json</SelvageRequired>
-    </PropertyGroup>
     <Error Condition="'$(SelvageLock)' == ''" Code="SEL4009" Text="SelvageLock is not set (path to toolchain.lock.json)." />
     <Error Condition="'$(SelvageProofs)' == ''" Code="SEL4010" Text="SelvageProofs is not set (directory of the Lean proofs)." />
     <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(SelvageTimeoutSeconds)', '^[1-9][0-9]{0,4}$'))" Code="SEL4022" Text="SelvageTimeoutSeconds must be a whole number of seconds from 1 to 86400: '$(SelvageTimeoutSeconds)'." />
@@ -126,7 +147,7 @@
       <_SelvageArgument Condition="'$(SelvageReuseProofs)' == 'true'" Include="--reuse" />
       <_SelvageArgument Condition="'$(SelvageSecondKernel)' == 'true'" Include="--second-kernel" />
       <_SelvageArgument Condition="'$(SelvageHints)' == 'false'" Include="--no-hints" />
-      <!-- Approved required set: if selvage.required.json is in the project, none of its rules may disappear. -->
+      <!-- Approved required set: none of its rules may disappear. Without this the tool takes the files that _SelvageApprovedSets names. -->
       <_SelvageArgument Condition="'$(SelvageRequired)' != ''" Include="--required &quot;$(SelvageRequired)&quot;" />
     </ItemGroup>
   </Target>

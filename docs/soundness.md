@@ -170,7 +170,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   Builds that write their evidence to the same place do not: `SelvageOutput` with one value for all of them, an `IntermediateOutputPath` that the
   project sets in another form than the SDK, or two projects in one directory. Of those only the last one can be delivered without a build, and two at the same time can make each other fail. `selvage check --delivered` with the published file refuses a ReadyToRun DLL (SEL4025).
 - **The receipt of the build is not signed.** `verified.txt` protects against a run that checked nothing
-  and against old results, not against someone who writes the file. `selvage check` keeps it only if it says exactly what follows from the evidence it confirms, but publishing and packing do not run a check.
+  and against old results, not against someone who writes the file. `selvage check` keeps it only if it says exactly what follows from the evidence it confirms; which approved rules were compared stands in the receipt alone. Publishing and packing do not run a check.
 - **The recorded SDK is that of the compiler inputs.** In a build it is the SDK that compiled the DLL. For a
   DLL handed over with `--assembly` or `--delivered` it is the SDK its project was read with. The DLL itself
   does not say which SDK built it; its portable PDB does, and a difference in the compiler, its options, its references or the

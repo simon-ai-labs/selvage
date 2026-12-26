@@ -328,6 +328,9 @@ public sealed class CatalogModeTests
         Assert.AreEqual(0, kept.ExitCode, kept.ToString());
         ledger.WriteSource(Sources.Ledger().Replace("total >= 0L && paid >= 0L", "total >= 0L && paid == 0L", StringComparison.Ordinal));
         await AssertRejectedAsync(await DerivedAsync(ledger), Codes.ContractMismatch + ": The contract of Outstanding", Subject(ledger, "--required", required));
+
+        // Nor is the approval passed over if it is not named: it lies next to the contract project.
+        await AssertRejectedAsync(await DerivedAsync(ledger), Codes.ContractMismatch + ": The contract of Outstanding", Subject(ledger));
     }
 
     [TestMethod]

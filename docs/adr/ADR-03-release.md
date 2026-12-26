@@ -11,6 +11,10 @@ evidence, for example before delivery with `--delivered`.
 - The required set comes from the source code (every method with `[Verify]`), never from the existing results. A missing result is
   an error (SEL4018); so is an empty required set (SEL4019). A rule from
   `selvage.required.json` that is missing in the source code blocks with SEL4003.
+- **Where the approved rules are looked for** (since 2026-12-26, [issue 332](https://github.com/simon-ai-labs/selvage/issues/332)). `verify`, `accept` and `check` compare the file in `--required`, the build the one in `SelvageRequired`. If none is named,
+  each of them takes every `selvage.required.json` that lies next to a project of the run: `--project`, the project of `--contracts`, in the build also those in `SelvageProject`. All of these sets have to hold. A named file takes the place of
+  all others, and it is an error if it is not there (SEL4019). Without any file the run says that none is recorded. `approve` writes the file and always needs its name. The tool does not read `SelvageRequired`, so a run by hand has to name such a file itself.
+  Before, also in the versions 1.0.0, 1.0.1 and 1.1.0, only the build looked next to the project, and only next to its own: a run by hand without `--required` released a DLL that the build had refused with SEL4003, and its receipt let it be published.
 - Several projects have one required set together, and one of them may have no rule on purpose. The run names every such project
   ("no method in ... carries [Verify]"), so that a project whose rules were not found is noticed. This is a note and
   decides nothing; only a required set that is empty as a whole is an error.
@@ -46,6 +50,9 @@ evidence, for example before delivery with `--delivered`.
 - A run that proved every rule itself writes `verified.txt`: its identifier, the profile, and name and digest
   of each DLL. The build gives every verification a new identifier and demands exactly this entry for its own
   DLL (SEL4023). An exit code alone, or the success of an earlier build, does not count.
+- **The receipt also says which approved rules the run compared**, one line for each file: the identifier of the run, the word `approved` and the SHA-256 of the bytes that were read. A build demands the line of each file it
+  has to compare (SEL4023), and so do publishing and packing (SEL4024). So a run by hand that did not know the file in `SelvageRequired`, or named another one, delivers nothing, and neither does a run from before the file was written or changed: build again after `approve`.
+  A project without approved rules asks for no such line and takes a receipt with or without them.
 - Publishing and packing demand an entry with the digest of the DLL they take, in every configuration, whichever run of that configuration
   wrote it (SEL4024); this holds with `--no-build` too. Every build deletes the receipt with which its configuration could deliver before it compiles,
   also a build that verifies nothing.
@@ -88,7 +95,7 @@ evidence, for example before delivery with `--delivered`.
   its build stops with SEL4004 unless `SelvageRequired` names a set of its own.
 - `selvage check` proves nothing, so it never writes a receipt. It replaces `result.json`, `report.md` and `report.sarif`. If it confirms
   the release, it leaves the receipt as it is, provided that the receipt says exactly what follows from the evidence just confirmed: one run,
-  the profile, and name and digest of each DLL. Any other end takes the receipt away: a refusal, a decision that cannot be made, a cancellation or an exception,
+  the profile, and name and digest of each DLL. The lines about approved rules stay as the run wrote them, because no evidence holds them; the delivery compares them. Any other end takes the receipt away: a refusal, a decision that cannot be made, a cancellation or an exception,
   and a receipt that says something else. After a refusal it goes before the new result is written. Only a check that is killed before it has decided leaves it;
   it then still says what the last run proved. A receipt that is gone comes back only with a new run.
 - `result.json` has a `run` in its head: the run that made the decision and wrote the file. The `run` of a rule is that of its evidence, and a rule without

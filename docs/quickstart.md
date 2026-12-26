@@ -196,7 +196,7 @@ In `Directory.Build.props` the same line has no effect: `Optimize` is still empt
 
 **Then record the rules.** A green build does not notice that somebody removed a `[Verify]` or changed rule and code together.
 As long as no set is recorded, the build says so. As soon as the first rules are proven, run `selvage approve` (section 5) and
-commit `selvage.required.json`. When rules are added later, the build counts the approved ones and names those that are not approved yet.
+commit `selvage.required.json`. The build finds the file by this name next to the project, and next to each project in `SelvageProject`; `SelvageRequired` names another file in place of all of them. When rules are added later, the build counts the approved ones and names those that are not approved yet.
 
 Every Release build proves all rules again. If that takes too long, `<SelvageReuseProofs>true</SelvageReuseProofs>` in the project keeps
 the proof of every rule whose method, contract, library and tools are still the same ([ADR-09](adr/ADR-09-reuse-of-proofs.md),
@@ -212,6 +212,10 @@ dotnet selvage approve --project MyProject.csproj --proofs proofs --out obj/selv
 dotnet selvage accept --project MyProject.csproj --proofs proofs --out obj/selvage-accept --required selvage.required.json
 dotnet selvage check --project MyProject.csproj --proofs proofs --out obj/selvage-accept/run-1 --required selvage.required.json --delivered MyProject=<shipped.dll>
 ```
+
+Without `--required`, `accept`, `check` and `verify` take the `selvage.required.json` next to the project, as the build does, and with several `--project` each one that is there. If the project names its file in `SelvageRequired`, name it with
+`--required` as well: the commands do not read the property, and without the comparison the DLL is not delivered (`SEL4024`). `approve` always needs the name. After it, or after any other change of the file, build once more before `dotnet publish --no-build`:
+the last run compared the file as it was before.
 
 All three read the project in the configuration Release; `--configuration Production` names another one. What `verify` and `accept` prove holds for the delivery of that configuration alone.
 

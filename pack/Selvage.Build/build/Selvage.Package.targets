@@ -101,24 +101,30 @@
     </PropertyGroup>
   </Target>
 
-  <Target Name="_SelvageReadReceipt" DependsOnTargets="$(_SelvageBeforeDelivery);_SelvageReceiptPath">
+  <Target Name="_SelvageReadReceipt" DependsOnTargets="$(_SelvageBeforeDelivery);_SelvageReceiptPath;_SelvageApprovedSets">
     <ReadLinesFromFile Condition="Exists('$(_SelvageReceiptFile)')" File="$(_SelvageReceiptFile)">
       <Output TaskParameter="Lines" ItemName="_SelvageReceiptLine" />
     </ReadLinesFromFile>
     <ItemGroup>
       <!-- Without the run: which one proved the bytes does not matter here, as long as it was one of this configuration. A line of another one keeps its run. -->
       <_SelvageProven Include="$([System.Text.RegularExpressions.Regex]::Replace('%(_SelvageReceiptLine.Identity)', '$(_SelvageRunPattern)', ''))" />
+      <!-- A run also says which files with approved rules it compared. Those of this project have to be among them; without one, any run will do. -->
+      <_SelvageNotCompared Include="@(_SelvageApproved->'approved %(FileHash)')" Exclude="@(_SelvageProven)" />
+      <_SelvageProven Remove="@(_SelvageProven)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '^approved [0-9a-f]{64}$'))" />
       <!-- The same as a file: how one with this DLL is called, and its bytes. A line of another configuration names no file. -->
       <_SelvageProvenFile Include="$([System.Text.RegularExpressions.Regex]::Replace('%(_SelvageProven.Identity)', '^$(SelvageProfile) (.*) [0-9a-f]{64}$', '$1.dll'))"
                           FileHash="$([System.Text.RegularExpressions.Regex]::Replace('%(_SelvageProven.Identity)', '^$(SelvageProfile) .* ([0-9a-f]{64})$', '$1'))" />
     </ItemGroup>
     <PropertyGroup>
+      <!-- Without a receipt of this configuration nothing was proven, and the targets below say so. -->
+      <_SelvageRead Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(_SelvageProven.Identity)', '^$(SelvageProfile) '))">true</_SelvageRead>
       <_SelvageAdvice>Run 'dotnet build -c $(Configuration)' and correct what it reports.</_SelvageAdvice>
       <_SelvageUnoptimised Condition="'$(Optimize)' != 'true' and '$(Configuration)' != 'Release'">true</_SelvageUnoptimised>
       <_SelvageAdvice Condition="'$(_SelvageUnoptimised)' == 'true'">The configuration '$(Configuration)' does not set Optimize, so its build is not verified and these bytes are not proven. Deliver a configuration that does, such as Release.</_SelvageAdvice>
       <_SelvageNamedAdvice>$(_SelvageAdvice) A project in SelvageProject is verified in the configuration of this build, but without any other property of the command line: set such a property in that project or in a Directory.Build.props.</_SelvageNamedAdvice>
       <_SelvagePackAdvice Condition="'$(_SelvageUnoptimised)' == 'true' and '$(GeneratePackageOnBuild)' == 'true'"> GeneratePackageOnBuild packs in every build; limit it to the verified ones with &lt;GeneratePackageOnBuild Condition="'%24(Optimize)' == 'true'"&gt;true&lt;/GeneratePackageOnBuild&gt;. This line belongs in the project file, below any line there that sets Optimize; in Directory.Build.props Optimize is still empty, and then no build packs.</_SelvagePackAdvice>
     </PropertyGroup>
+    <Error Condition="'$(_SelvageRead)' == 'true' and '@(_SelvageNotCompared)' != ''" Code="SEL4024" Text="Selvage: $(MSBuildProjectName) is neither published nor packed: the last verification did not compare the approved rules in @(_SelvageNotCompared->'%(Approved)', ', ') as they are now (receipt: $(_SelvageReceiptFile)). $(_SelvageAdvice) A run by hand takes the file next to each of its projects, or the one in --required." />
   </Target>
 
   <!-- Before anything is prepared, if this is a delivery for certain. -->

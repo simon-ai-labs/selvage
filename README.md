@@ -241,7 +241,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | Method outside the automation, no counterexample found | `SEL3001 Proof open: ...` with the clauses that could not be shown, for each a path on which it is open (`on the path where a <= 0 is false (line 12), up to line 15`), and how many inputs were tried |
 | Clause in a branch, after other code, or in a method without `[Verify]` | `SEL1012`, `SEL1013` at the clause |
 | Rule written as `Verify.For(...)` instead of in the method, which would not be checked | `SEL1017` at `Verify.For` |
-| Required rule removed | `SEL4003`, when `selvage.required.json` names it |
+| Required rule removed | `SEL4003`, when `selvage.required.json` names it; `verify`, `accept` and `check` find the file next to the project, as the build does |
 | Initial state of a workflow excluded by `Spec.State`, or a step into an excluded state | `SEL1014` at the condition, `SEL1015` at the step |
 | Approved contract changed | `SEL4004` with the clauses that are missing or new, and whether the contract became weaker (with an input), stronger or stayed equivalent |
 | Verification switched off in a build with `Optimize`, or in Release | `SEL4020` |
@@ -251,7 +251,7 @@ The complete list is [docs/diagnostics.md](docs/diagnostics.md).
 | DLL that was compiled with another version of a library than the one the rules are read with, for example because a run by hand does not repeat a property of the build | `SEL4027`, with the name of the library |
 | Run by hand with another signing key than the build, if a library shows its internal members to one of the two only | `SEL4027`; repeat for example `SignAssembly=true` |
 | Unusable argument or property, for example a timeout that is no number | `SEL4022` |
-| Verifier ended without an error but proved nothing in this run | `SEL4023` |
+| Verifier ended without an error but proved nothing in this run, or did not compare the approved rules | `SEL4023` |
 | Publishing or packing, in every configuration and also with `--no-build`, a DLL whose bytes the last verification did not prove, also one of a project in `SelvageProject`; so also `dotnet publish -c Debug` | `SEL4024` |
 | A DLL with native code besides its IL (ReadyToRun), at the verification or with `check --delivered` | `SEL4025` |
 
