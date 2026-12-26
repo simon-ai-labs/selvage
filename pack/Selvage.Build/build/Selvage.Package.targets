@@ -14,26 +14,73 @@
   </Target>
 
   <!-- The skill tells an AI assistant when and how to write rules. It goes to the two places assistants read, at the root of
-       the Git repository, or next to the project where there is none. A file that is there is never touched, so it may be
-       edited; SelvageSkill=false leaves it out. It has no part in the verification: if it cannot be written, that is a warning. -->
-  <Target Name="_SelvageSkill" BeforeTargets="BeforeBuild"
-          Condition="'$(SelvageSkill)' != 'false' and '$(DesignTimeBuild)' != 'true' and '$(_SelvageCaptureProject)' == ''">
+       the Git repository, or next to the project where there is none. A copy with a lower revision than the one of the package is
+       replaced, and one with the same or a higher revision stays as it is, edited or not. The revision is a line of the text,
+       'Skill revision: 2'; without it, as in the versions up to 1.1.0 or in a file that was cut off, the copy is older than every
+       revision. SelvageSkill=false writes and replaces nothing. The skill has no part in the verification: if it cannot be read or
+       written, that is a warning. -->
+  <Target Name="_SelvageSkillFiles">
     <PropertyGroup>
       <_SelvageSkillSource>$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', '..', 'skills', 'selvage', 'SKILL.md'))</_SelvageSkillSource>
       <!-- .git is a directory, or a file in a worktree or submodule. -->
       <_SelvageSkillRoot>$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git'))</_SelvageSkillRoot>
       <_SelvageSkillRoot Condition="'$(_SelvageSkillRoot)' == ''">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', '.git/HEAD'))</_SelvageSkillRoot>
       <_SelvageSkillRoot Condition="'$(_SelvageSkillRoot)' == ''">$(MSBuildProjectDirectory)</_SelvageSkillRoot>
+      <!-- The last line of this form. Something may have been added below it. -->
+      <_SelvageSkillPattern>^(?:[\s\S]*\n)?Skill revision: ([1-9][0-9]{0,8})(?:\n|$)</_SelvageSkillPattern>
     </PropertyGroup>
     <ItemGroup>
       <_SelvageSkillFile Remove="@(_SelvageSkillFile)" />
       <_SelvageSkillFile Include="$(_SelvageSkillRoot)/.claude/skills/selvage/SKILL.md;$(_SelvageSkillRoot)/.agents/skills/selvage/SKILL.md" />
-      <_SelvageSkillFile Remove="@(_SelvageSkillFile)" Condition="Exists('%(FullPath)')" />
+      <_SelvageSkillSourceLine Remove="@(_SelvageSkillSourceLine)" />
     </ItemGroup>
-    <Copy Condition="'@(_SelvageSkillFile)' != ''" SourceFiles="$(_SelvageSkillSource)" DestinationFiles="%(_SelvageSkillFile.FullPath)" ContinueOnError="WarnAndContinue">
-      <Output TaskParameter="CopiedFiles" ItemName="_SelvageSkillWritten" />
-    </Copy>
-    <Message Condition="'@(_SelvageSkillWritten)' != ''" Importance="high" Text="Selvage: wrote the skill for AI assistants to @(_SelvageSkillWritten, ' and '). Commit it with the project." />
+    <!-- The task knows every kind of line end, and a file that is not there has no lines. -->
+    <ReadLinesFromFile File="$(_SelvageSkillSource)">
+      <Output TaskParameter="Lines" ItemName="_SelvageSkillSourceLine" />
+    </ReadLinesFromFile>
+    <PropertyGroup>
+      <_SelvageSkillText>@(_SelvageSkillSourceLine, '%0a')</_SelvageSkillText>
+      <_SelvageSkillRevision>$([System.Text.RegularExpressions.Regex]::Match('$(_SelvageSkillText)', '$(_SelvageSkillPattern)').Groups[1].Value)</_SelvageSkillRevision>
+      <_SelvageSkillRevision Condition="'$(_SelvageSkillRevision)' == ''">0</_SelvageSkillRevision>
+    </PropertyGroup>
+  </Target>
+
+  <!-- Runs once for each of the two files. Other projects of a solution may do the same at the same time, so the text is written
+       next to the copy and then takes its name: nobody ever reads half a text. The task Move does that in one step only on Windows;
+       elsewhere it deletes the old file first, and the move of another project fails if a new one is there again. -->
+  <Target Name="_SelvageSkill" BeforeTargets="BeforeBuild" DependsOnTargets="_SelvageSkillFiles" Outputs="%(_SelvageSkillFile.FullPath)"
+          Condition="'$(SelvageSkill)' != 'false' and '$(DesignTimeBuild)' != 'true' and '$(_SelvageCaptureProject)' == ''">
+    <PropertyGroup>
+      <_SelvageSkillCopy>@(_SelvageSkillFile->'%(FullPath)')</_SelvageSkillCopy>
+      <_SelvageSkillVerb>wrote the skill for AI assistants to</_SelvageSkillVerb>
+      <_SelvageSkillVerb Condition="Exists('$(_SelvageSkillCopy)')">updated the skill for AI assistants in</_SelvageSkillVerb>
+      <_SelvageSkillNew />
+    </PropertyGroup>
+    <ItemGroup>
+      <_SelvageSkillLine Remove="@(_SelvageSkillLine)" />
+    </ItemGroup>
+    <ReadLinesFromFile File="$(_SelvageSkillCopy)" ContinueOnError="WarnAndContinue">
+      <Output TaskParameter="Lines" ItemName="_SelvageSkillLine" />
+    </ReadLinesFromFile>
+    <!-- What could not be read may be newer. -->
+    <PropertyGroup Condition="'$(MSBuildLastTaskResult)' == 'true'">
+      <_SelvageSkillText>@(_SelvageSkillLine, '%0a')</_SelvageSkillText>
+      <_SelvageSkillCopyRevision>$([System.Text.RegularExpressions.Regex]::Match('$(_SelvageSkillText)', '$(_SelvageSkillPattern)').Groups[1].Value)</_SelvageSkillCopyRevision>
+      <_SelvageSkillCopyRevision Condition="'$(_SelvageSkillCopyRevision)' == ''">0</_SelvageSkillCopyRevision>
+      <_SelvageSkillNew Condition="!Exists('$(_SelvageSkillCopy)') or $(_SelvageSkillRevision) &gt; $(_SelvageSkillCopyRevision)">$(_SelvageSkillCopy).$([System.Guid]::NewGuid().ToString('N')).tmp</_SelvageSkillNew>
+      <_SelvageSkillByMove>true</_SelvageSkillByMove>
+      <_SelvageSkillByMove Condition="$([MSBuild]::IsOSUnixLike()) and !$([System.IO.Directory]::Exists('$(_SelvageSkillCopy)'))">false</_SelvageSkillByMove>
+    </PropertyGroup>
+    <Copy Condition="'$(_SelvageSkillNew)' != ''" SourceFiles="$(_SelvageSkillSource)" DestinationFiles="$(_SelvageSkillNew)" Retries="0" ContinueOnError="WarnAndContinue" />
+    <PropertyGroup>
+      <_SelvageSkillThere>false</_SelvageSkillThere>
+      <_SelvageSkillThere Condition="'$(_SelvageSkillNew)' != '' and '$(MSBuildLastTaskResult)' == 'true'">true</_SelvageSkillThere>
+    </PropertyGroup>
+    <Move Condition="'$(_SelvageSkillThere)' == 'true' and '$(_SelvageSkillByMove)' == 'true'" SourceFiles="$(_SelvageSkillNew)" DestinationFiles="$(_SelvageSkillCopy)" ContinueOnError="WarnAndContinue" />
+    <Exec Condition="'$(_SelvageSkillThere)' == 'true' and '$(_SelvageSkillByMove)' != 'true'" Command="mv -f &quot;$SELVAGE_SKILL_NEW&quot; &quot;$SELVAGE_SKILL_COPY&quot;"
+          EnvironmentVariables="SELVAGE_SKILL_NEW=$(_SelvageSkillNew);SELVAGE_SKILL_COPY=$(_SelvageSkillCopy)" ContinueOnError="WarnAndContinue" />
+    <Message Condition="'$(_SelvageSkillThere)' == 'true' and '$(MSBuildLastTaskResult)' == 'true'" Importance="high" Text="Selvage: $(_SelvageSkillVerb) $(_SelvageSkillCopy). Commit it with the project." />
+    <Delete Condition="'$(_SelvageSkillNew)' != '' and Exists('$(_SelvageSkillNew)')" Files="$(_SelvageSkillNew)" ContinueOnError="WarnAndContinue" />
   </Target>
 
   <!-- Whether net11.0 is built next to this framework: the list names it, and the project builds the list. A TargetFramework that the

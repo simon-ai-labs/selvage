@@ -57,10 +57,32 @@ project references stays `Selvage.Build`, and the build uses the CLI in it, neve
 project does not know Selvage otherwise. The build does it, because NuGet runs nothing when a package reference is added.
 
 **Consequences.**
-- A build writes two files outside the project directory, up to the root of the Git repository, and says so. A file that exists is never
-  touched, so an edited one stays, and after an update of the package an old one stays until it is deleted. `SelvageSkill=false` turns it off.
-- The skill has no part in the verification and is in no evidence. If it cannot be written, that is a warning of MSBuild (`MSB3021`) and not an error.
+- A build writes two files outside the project directory, up to the root of the Git repository, and says so. `SelvageSkill=false` turns it off.
+  When a file that is there is replaced, the addition below on its update says.
+- The skill has no part in the verification and is in no evidence. If it cannot be read or written, that is a warning of MSBuild and not an error.
 - What the skill says about the contract language, limits and diagnostics is documentation and changes together with them.
+
+## Addition of 26 December 2026: an update replaces the skill
+
+**Context.** The versions up to `1.1.0` never touched a file that was there. A project that began with `1.0.1` kept its skill, and its
+assistant worked with limits that no longer held ([issue 222](https://github.com/simon-ai-labs/selvage/issues/222)).
+
+**Decision.** The last line of the skill is `Skill revision: <number>`. A build replaces a copy with a lower number and names the file. A copy
+without such a line counts as older than every revision: that is what the versions up to `1.1.0` wrote, and what a damaged file is.
+
+**Consequences.**
+- A copy with the same or a higher number stays byte for byte, also if it was edited or something was added below the line. So no build undoes
+  an edit again and again, and two versions of the package in one repository do not replace each other's file in turn.
+- An edit is lost with the next revision, and Git still has it. Instructions of a project belong in a file of their own.
+- A file that cannot be read stays, because it may be newer.
+- The text is written next to the old file and then takes its name, on Windows with the task `Move` of MSBuild and elsewhere with `mv`, because
+  that task deletes the old file first there. Projects that build at the same time therefore never show each other half a file.
+- The revision is raised by hand when the text changes after a release. A unit test holds the digest of the text and says what to do.
+
+**Rejected.**
+- *Replace whenever the text differs.* It would undo an edit in every build, and different versions in one repository would alternate.
+- *The version of the package as the number.* Every update would replace a file whose text did not change.
+- *Only a message.* The old limits would stay until somebody acts on it.
 
 ## Addition of 25 December 2026: what a terminal shows
 
