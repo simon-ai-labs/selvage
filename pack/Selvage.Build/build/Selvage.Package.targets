@@ -20,7 +20,7 @@
 
   <!-- The skill tells an AI assistant when and how to write rules. It goes to the two places assistants read, at the root of
        the Git repository, or next to the project where there is none. A file that is there is never touched, so it may be
-       edited; SelvageSkill=false leaves it out. It has no part in the verification: if it cannot be written, that is a warning. The task would try ten times, a second apart. -->
+       edited; SelvageSkill=false leaves it out. It has no part in the verification: if it cannot be written, that is a warning. -->
   <Target Name="_SelvageSkill" BeforeTargets="BeforeBuild"
           Condition="'$(SelvageSkill)' != 'false' and '$(DesignTimeBuild)' != 'true' and '$(_SelvageCaptureProject)' == ''">
     <PropertyGroup>
@@ -35,7 +35,7 @@
       <_SelvageSkillFile Include="$(_SelvageSkillRoot)/.claude/skills/selvage/SKILL.md;$(_SelvageSkillRoot)/.agents/skills/selvage/SKILL.md" />
       <_SelvageSkillFile Remove="@(_SelvageSkillFile)" Condition="Exists('%(FullPath)')" />
     </ItemGroup>
-    <Copy Condition="'@(_SelvageSkillFile)' != ''" SourceFiles="$(_SelvageSkillSource)" DestinationFiles="%(_SelvageSkillFile.FullPath)" Retries="2" RetryDelayMilliseconds="200" ContinueOnError="WarnAndContinue">
+    <Copy Condition="'@(_SelvageSkillFile)' != ''" SourceFiles="$(_SelvageSkillSource)" DestinationFiles="%(_SelvageSkillFile.FullPath)" ContinueOnError="WarnAndContinue">
       <Output TaskParameter="CopiedFiles" ItemName="_SelvageSkillWritten" />
     </Copy>
     <Message Condition="'@(_SelvageSkillWritten)' != ''" Importance="high" Text="Selvage: wrote the skill for AI assistants to @(_SelvageSkillWritten, ' and '). Commit it with the project." />
@@ -335,6 +335,16 @@
     <Error Condition="'$(_SelvageLeanExitCode)' != '0' and '$(_SelvageLeanExitCode)' != '3'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
   </Target>
 
+  <!-- A project without a rule ends with SEL4019. It is asked before one of the steps that take minutes, not after it. The compiler leaves [Verify] out of the DLL, so the tool
+       reads the sources, with those of the generators and of the projects in SelvageProject, as the verification does. Only this one error comes earlier: a project in
+       which anything else is wrong goes on. Without the arguments of a verification, as for the target SelvageSetup alone, there is nothing to ask. -->
+  <Target Name="_SelvageLooksForRules" Condition="'@(_SelvageArgument)' != '' and ('$(_SelvageLeanExitCode)' == '3' or !Exists('$(SelvageProofs)/lakefile.toml') or !Exists('$(SelvageProofs)/Selvage.lean') or '@(_SelvageLibraryOutdated)' != '')">
+    <Exec Command="$(SelvageCommand) any-rule @(_SelvageArgument, ' ')" WorkingDirectory="$(MSBuildProjectDirectory)" IgnoreExitCode="true" CustomErrorRegularExpression="^Error: .*">
+      <Output TaskParameter="ExitCode" PropertyName="_SelvageRulesExitCode" />
+    </Exec>
+    <Error Condition="'$(_SelvageRulesExitCode)' != '0'" Code="SEL4000" Text="Selvage: verification could not be run; the error before this one names the reason." />
+  </Target>
+
   <!-- Installs Lean on the first verification on this machine.
        SelvageLeanArchive names an archive fetched beforehand, for machines without network access. -->
   <Target Name="SelvageDownloadsLean" DependsOnTargets="_SelvageLookForLean" Condition="'$(_SelvageLeanExitCode)' == '3'">
@@ -349,7 +359,7 @@
 
   <!-- After this target Lean is there. -->
   <Target Name="SelvageSetup" BeforeTargets="SelvageVerify">
-    <CallTarget Targets="_SelvageLookForLean;SelvageDownloadsLean" />
+    <CallTarget Targets="_SelvageLookForLean;_SelvageLooksForRules;SelvageDownloadsLean" />
   </Target>
 
   <!-- Creates the Lean package of the project on the first build (lakefile, toolchain, Selvage library), and
@@ -384,6 +394,6 @@
 
   <!-- After this target the Lean package of the project is there, with the library of this version. -->
   <Target Name="SelvageInit" BeforeTargets="SelvageVerify" DependsOnTargets="_SelvageCompareLibrary">
-    <CallTarget Targets="SelvagePreparesLeanLibrary" />
+    <CallTarget Targets="_SelvageLooksForRules;SelvagePreparesLeanLibrary" />
   </Target>
 </Project>

@@ -155,13 +155,14 @@ public sealed class LeanInstallerTests
                 Assert.AreEqual(LeanInstallOutcome.Unavailable, result.Outcome);
                 StringAssert.Contains(result.Diagnostic, expected);
                 StringAssert.Contains(result.Diagnostic, Address.ToString());
-                StringAssert.Contains(result.Diagnostic, "set the property SelvageLeanArchive");
+                StringAssert.Contains(result.Diagnostic, "set the property SelvageLeanArchive"); // issue 365
                 Assert.DoesNotContain("SELVAGE_HOME", result.Diagnostic);
                 AssertNothingInstalled(directory);
             }
         });
 
     /// <summary>A full disk is no matter of the network, so the message says how much has to be free and how to take another directory, and not how to fetch the archive.</summary>
+    // issue 365
     [TestMethod]
     public void FullDiskIsNotTakenForAMissingNetwork()
         => InDirectory(directory =>
