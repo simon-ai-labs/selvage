@@ -347,6 +347,36 @@ public sealed class CompilerSkipTests
         CollectionAssert.AreEqual(first, File.ReadAllLines(inputs));
     }
 
+    /// <summary>A name that the project writes out reaches the condition of MSBuild with its apostrophe, and one found by a pattern does not.</summary>
+    [TestMethod]
+    public async Task FileWithAnApostropheInItsNameIsVerified()
+    {
+        var fixture = BuildTests.Create(Limited);
+        BuildTests.AddProperties(fixture, "", "<Compile Include=\"O'Brien.cs\" />");
+        var file = Path.Combine(fixture.Directory, "O'Brien.cs");
+        WriteOlder(file, Encoding.UTF8.GetBytes(Limits(100)));
+
+        await AssertBuildAsync(fixture, compiles: true, proven: true, "first");
+        await AssertBuildAsync(fixture, compiles: false, proven: true, "nothing changed");
+        WriteOlder(file, Encoding.UTF8.GetBytes(Limits(50)));
+        await AssertBuildAsync(fixture, compiles: true, proven: false, "other content");
+    }
+
+    /// <summary>The apostrophe does not hide the sequence that MSBuild decodes: the file is still refused by its name.</summary>
+    [TestMethod]
+    public async Task AmbiguousNameWithAnApostropheIsRejected()
+    {
+        var fixture = BuildTests.Create(Wrapping);
+        BuildTests.AddProperties(fixture, "", "<Compile Include=\"O'Br%2541n.cs\" />");
+        AddFiles(fixture, ("O'Br%41n.cs", "public static class More { }"));
+
+        var build = await BuildTests.BuildAsync(fixture, "-c", "Release");
+
+        Assert.AreNotEqual(0, build.ExitCode, build.StandardOutput);
+        StringAssert.Contains(build.StandardOutput, $"{Codes.CatalogInvalid}: ");
+        StringAssert.Contains(build.StandardOutput, "'O'Br%41n.cs'");
+    }
+
     /// <summary>A target behind the last import of the SDK runs after the decision. What it adds is not in the marker, so there is none.</summary>
     [TestMethod]
     public async Task FileAddedAfterTheDecisionAlwaysCompiles()

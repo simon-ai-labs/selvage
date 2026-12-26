@@ -92,7 +92,12 @@
       <!-- MSBuild decodes %42 in what a task returns, so such a name is another one in the item than for the compiler. -->
       <_SelvageCompilerPath Include="@(Compile);@(ReferencePathWithRefAssemblies);@(AddModules)" />
       <_SelvageCompilerPath Include="$(CompilerResponseFile);$(KeyOriginatorFile);$(AdditionalLibPaths);$(AppConfigForCompiler);$(PathMap)" />
-      <_SelvageAmbiguousPath Include="@(_SelvageCompilerPath)" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '%25[0-9A-Fa-f]{2}'))" />
+      <_SelvageCompilerPath>
+        <SelvagePath>%(Identity)</SelvagePath>
+      </_SelvageCompilerPath>
+      <!-- An apostrophe in the name would end the argument of the function. -->
+      <_SelvageComparedPath Include="@(_SelvageCompilerPath->Replace(&quot;'&quot;, '_'))" />
+      <_SelvageAmbiguousPath Include="@(_SelvageComparedPath->'%(SelvagePath)')" Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('%(Identity)', '%25[0-9A-Fa-f]{2}'))" />
     </ItemGroup>
   </Target>
 
