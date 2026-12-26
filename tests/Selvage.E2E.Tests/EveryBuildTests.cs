@@ -572,6 +572,7 @@ public sealed class EveryBuildTests
     /// </summary>
     [TestMethod]
     [DataRow("SEL4019", "dotnet project convert \"app.cs\"", "-p:FileBasedProgram=true", "-p:EntryPointFilePath=app.cs")]
+    [DataRow("SEL4021", "move the methods with rules into a project that builds net11.0", "-p:TargetFramework=net10.0")]
     public async Task BuildThatCannotBeVerifiedSaysWhatToDo(string code, string advice, params string[] options)
     {
         var fixture = Create(Right);

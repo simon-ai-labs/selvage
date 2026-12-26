@@ -55,7 +55,7 @@
   <!-- Rules in a project that builds no net11.0 would never be proven; its build says so and stops. -->
   <Target Name="_SelvageRequiresFramework" BeforeTargets="BeforeBuild"
           Condition="'$(TargetFramework)' != 'net11.0' and '$(_SelvageNet11Beside)' != 'true'">
-    <Error Code="SEL4021" Text="Selvage: this project builds $(TargetFramework), but only net11.0 can be verified. Its rules are not proven; add net11.0 to its target frameworks, or remove Selvage from the project." />
+    <Error Code="SEL4021" Text="Selvage: this project builds $(TargetFramework), but only net11.0 can be verified. Its rules are not proven; add net11.0 to its target frameworks, or move the methods with rules into a project that builds net11.0 and remove Selvage from this one." />
   </Target>
 
   <!-- Every build is a verified build, whatever its configuration is called. No property may turn that off without a word. -->
