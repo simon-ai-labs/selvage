@@ -6,6 +6,8 @@
 - Every configuration now verifies rules. Without `Optimize`, Selvage checks an optimised compilation of the same sources without `DEBUG`. Code that compiles only with `DEBUG` can stop the build with `SEL4030`. The unoptimised DLL cannot be shipped.
 - A project without a `net11.0` target or with verification disabled now fails. Allow for Lean setup on the first Debug build.
 
+- The optional `selvage.config` can turn open rules into warnings. Review the nearest file and its separate delivery setting. Without it, open rules still block the build.
+
 ## Recheck earlier results
 
 Earlier packages could report false rules as proven. Review the [cases by version](status.md#false-proofs-of-published-versions). Rebuild with the fixed packages and run a fresh verification without reusing proofs. Resolve every refutation and review rejected clauses.
