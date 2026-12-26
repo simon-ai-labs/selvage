@@ -4,6 +4,13 @@
     Lean at the pinned version, the Lean package of the project, and the skill for AI assistants.
   -->
 
+  <!-- The approved rules are visible in the project and not delivered: a web or worker project takes every JSON file beside it for content. -->
+  <ItemGroup>
+    <Content Remove="selvage.required.json" />
+    <None Remove="selvage.required.json" />
+    <None Include="selvage.required.json" Condition="Exists('$(MSBuildProjectDirectory)/selvage.required.json')" />
+  </ItemGroup>
+
   <!-- The .NET SDK 11 is a precondition. It runs the build, so no package can bring it. An older SDK reports net11.0
        as NETSDK1045 in _CheckForUnsupportedNETCoreVersion, which already runs in the restore. Only Selvage.Sdk is
        there in time: the restore does not import the targets of a package reference such as Selvage.Build. -->

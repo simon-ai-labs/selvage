@@ -665,6 +665,31 @@ public sealed class EveryBuildTests
         Assert.IsFalse(Directory.Exists(proofs));
     }
 
+    /// <summary>A web project takes every JSON file beside it for content. The approved rules are for the people who work on the project; they stay visible in it and are not delivered.</summary>
+    // issue 365
+    [TestMethod]
+    public async Task ApprovedRulesAreNotDeliveredWithAWebProject()
+    {
+        var fixture = BuildTests.CreateWithPackage(Right, "Microsoft.NET.Sdk.Web");
+        AddFile(fixture, "Program.cs", "var app = WebApplication.Create(args); app.MapGet(\"/\", () => Delivery.Next(1)); app.Run();");
+        AddFile(fixture, "appsettings.json", "{ }");
+        var required = Path.Combine(fixture.Directory, "selvage.required.json");
+        Assert.AreEqual(0, (await BuildTests.BuildAsync(fixture, "-c", "Release", "-p:OutputType=Exe")).ExitCode);
+        var approve = await fixture.RunAsync("approve", fixture.NewOut("approve"), "--required", required);
+        Assert.AreEqual(0, approve.ExitCode, approve.ToString());
+        var output = E2E.NewDirectory("published");
+
+        var publish = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", ["publish", fixture.ProjectPath, "-c", "Release", "-p:OutputType=Exe", "-o", output], fixture.Directory, TimeSpan.FromMinutes(10)));
+
+        Assert.AreEqual(0, publish.ExitCode, publish.StandardOutput);
+        StringAssert.Contains(publish.StandardOutput, "all approved in selvage.required.json");
+        var delivered = Directory.EnumerateFiles(output, "*.json", SearchOption.AllDirectories).Concat(Directory.EnumerateFiles(Path.Combine(fixture.Directory, "bin"), "*.json", SearchOption.AllDirectories)).Select(Path.GetFileName).ToList();
+        CollectionAssert.Contains(delivered, "appsettings.json");
+        CollectionAssert.DoesNotContain(delivered, "selvage.required.json");
+        var items = await Cli.InToolEnvironmentAsync(() => ProcessRunner.RunAsync("dotnet", ["msbuild", fixture.ProjectPath, "-nologo", "-getItem:None"], fixture.Directory, TimeSpan.FromMinutes(10)));
+        StringAssert.Contains(items.StandardOutput, "\"Identity\": \"selvage.required.json\"");
+    }
+
     /// <summary>The DLL of the project and of what it refers to lie in different directories now. The runtime that tries the inputs still finds them.</summary>
     [TestMethod]
     public async Task ReferencedProjectIsFoundWhenInputsAreTried()
