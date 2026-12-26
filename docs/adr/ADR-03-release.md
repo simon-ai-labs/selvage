@@ -109,6 +109,23 @@ evidence, for example before delivery with `--delivered`.
 - The command line is not tied to the bytes of the DLL. A target of the project that writes the DLL again after `CoreCompile`, with
   another call of the compiler or with a tool that rewrites IL, is seen only by the comparison with the PDB (SEL4027), and
   what it cannot see is a limit ([soundness](../soundness.md)).
+- **Without a portable PDB there is no proof of a DLL that is handed over** (SEL4027). The bytes of the DLL are fixed by their hash, but the rule is read from the source files after the
+  build, and only the PDB holds the checksums of the files the compiler read. Without it a file that was saved while the build ran, a target that changes
+  a source, or an older DLL gave a proven build, and the proven rule was another one than the compiled one. A DLL whose origin is not shown is therefore not
+  released. `verify` and `accept` demand the PDB next to the DLL or inside it, with the options of the compiler. A Release build says it before Lean is looked for if
+  `DebugType` is `none` or empty; `DebugSymbols=false` on the command line makes the SDK set `none`. On Windows it says so for `full` and `pdbonly` too, because the compiler then writes a PDB in the old format of Windows, which is not read; this was read in its source and not run on Windows
+  ([`CSharpCommandLineParser`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/CSharp/Portable/CommandLine/CSharpCommandLineParser.cs#L824-L827)).
+  `DebugSymbols=false` in the project file is no reason: the SDK sets it in every Release build, and the compiler still writes the PDB. What the build cannot see there, for example `/debug-` in a response file or
+  `CopyOutputSymbolsToOutputDirectory=false`, the verification finds, after the proofs.
+  - *What it costs.* A project with such a setting cannot be built in Release until it changes one property, and a DLL handed over to `verify` or `accept` has to come with its PDB. The DLL
+    then has a debug directory with the name of the PDB, for `portable` with its full path unless the build maps paths.
+  - *The way out.* `DebugType` `portable`, the default of the SDK, or `embedded`. Whoever wants to deliver no PDB sets `CopyOutputSymbolsToPublishDirectory` to `false`: `dotnet publish` then leaves it out. Debug builds are not affected.
+  - *Which DLL is compared.* The one that is verified. DLLs are looked up by the name the compiler gives the assembly, which is that of the file it writes: `TargetName`, not the property `AssemblyName`. Looked up by the property, an
+    older DLL of a project where the two differ was proven without any comparison. A catalog that names a rule for another assembly than that of its contract, and several projects that build an assembly with
+    one name, are an error (SEL4019): the rule of one project would be proven about a DLL that is compared with the files of another one, or with none. This holds for `check` as well. A Release build names the DLL by `AssemblyName`, so it refuses a project where the two differ (SEL4002).
+  - *Not for `check` and `approve`.* `check` proves nothing. It accepts only evidence for this DLL and for the contract it reads, so it goes on working for a delivered DLL without its PDB; that the evidence
+    comes from a run that compared the PDB is not visible in it. `approve` records contracts from the sources and says nothing about a DLL.
+  - *Rejected.* Checksums taken in a target before and after `CoreCompile`: another target can still change a file in between. A PDB written anyway and deleted afterwards: the DLL would have a debug directory the project did not ask for, and nobody is told. A warning: a DLL whose origin is not shown would still be released.
 - To read a signed project, its key file must be there, also where nothing is built (`check`). A missing one is an error
   (SEL4019) and not read as "no key", because then a clause could name another member than the compiler saw.
 - Observations on the DLL can refute, never prove. At least one admissible input must be

@@ -295,8 +295,18 @@ internal sealed class Fixture
             BitConverter.GetBytes(148).CopyTo(image, header + 68);
         }
 
-        var copy = Path.Combine(E2E.NewDirectory("precompiled"), Name + ".dll");
+        return WithImage(image);
+    }
+
+    /// <summary>
+    /// Writes these bytes as the DLL of the project to a place of its own, with the PDB of the build. A change of the code leaves the identifier of the
+    /// PDB in the DLL, so the two still belong together and the DLL is not refused for its origin.
+    /// </summary>
+    public string WithImage(byte[] image)
+    {
+        var copy = Path.Combine(E2E.NewDirectory("changed"), Name + ".dll");
         File.WriteAllBytes(copy, image);
+        File.Copy(Path.ChangeExtension(AssemblyPath, ".pdb"), Path.ChangeExtension(copy, ".pdb"));
         return copy;
     }
 

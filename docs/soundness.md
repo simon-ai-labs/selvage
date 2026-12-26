@@ -162,17 +162,19 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   and against old results, not against someone who writes the file. `selvage check` keeps it only if it says exactly what follows from the evidence it confirms, but publishing and packing do not run a check.
 - **The recorded SDK is that of the compiler inputs.** In a build it is the SDK that compiled the DLL. For a
   DLL handed over with `--assembly` or `--delivered` it is the SDK its project was read with. The DLL itself
-  does not say which SDK built it; its portable PDB does, and where that is present a difference in the compiler, its options or the
-  sources is refused (SEL4027). The PDB is data next to the DLL and not signed: it uncovers a mistake, not an attack. The proof is
+  does not say which SDK built it; its portable PDB does, and a difference in the compiler, its options or the
+  sources is refused (SEL4027). `verify` and `accept` also refuse a DLL that is handed over without one. `check` does not: it relies on evidence for this
+  DLL and this contract, and the evidence does not say whether the run that made it compared a PDB. Versions up to 1.1.0 proved without one. The DLL is looked up under the name the compiler gave the assembly,
+  and a rule is proven only about the assembly of the project it was read from (SEL4019). The PDB is data next to the DLL and not signed: it uncovers a mistake, not an attack. The proof is
   about the bytes either way.
 - **The contract is read with the command line of the compiler, and with the files as they are then.** Options come from
   the command line itself, with response files ([ADR-03](adr/ADR-03-release.md)). The files it names are read after the compilation:
   a source, reference or response file that changes in between is read in its new state. The same holds for a wildcard or `/recurse`
   in a response file, which can then match a further file. The PDB uncovers a changed source or symbol for a DLL that is handed over,
-  as in a build (SEL4027), but no changed reference; without a PDB nothing does.
+  as in a build (SEL4027), but no changed reference.
 - **A source file is read with the characters the compiler had, or not at all.** A byte order mark decides, then the code page of the project, then
   UTF-8, then the code page of the system ([ADR-03](adr/ADR-03-release.md)). If only the system decides, the DLL must be the one this build compiled, otherwise the
-  run stops (SEL4019). A DLL compiled with another `CodePage` is found through its PDB (SEL4027); without a PDB nothing finds it. The PDB
+  run stops (SEL4019). A DLL compiled with another `CodePage` is found through its PDB (SEL4027). The PDB
   holds only the name of the page. If two pages of .NET have it (`euc-jp`), a file that differs between them is refused. That compiler and tool ask a Windows
   for the same code page follows from the code of both and was not run on Windows. A file of a source generator must have a byte order mark and no U+FFFD (SEL4019).
   A generator with an encoding that has a mark and still replaces characters by others is not noticed. The encodings of .NET do that only with a replacement text of the generator's own.
@@ -180,7 +182,7 @@ In addition, the comparison checks the axioms reported by Lean (SEL4008).
   options and the same output file, or has a tool rewrite the IL there, the contract is still read with the command line of the first
   call. A clause can then mean something else than in the DLL, for example below an `#if`. A build compares the DLL with its portable PDB (SEL4027),
   which finds other symbols, arithmetic, language version, code page or source files with code. Not found is a difference that the PDB does not show or the
-  comparison does not cover (assumption A12), anything without a PDB (`DebugType=none`), and
+  comparison does not cover (assumption A12), and
   anything for a project that `selvage verify --project` builds itself, because only a DLL that is handed over is compared.
 - **The severities of an `.editorconfig` are not read.** An error that only such a file switches off, for example for the
   use of an experimental class, is reported although the project builds. `NoWarn` in the project is read.

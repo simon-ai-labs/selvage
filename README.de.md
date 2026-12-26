@@ -123,6 +123,7 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln und der Angabe, ob der Vertrag schwaecher (mit Eingabe), staerker oder gleichwertig ist |
 | Pruefung im Release-Build abgeschaltet | `SEL4020` |
 | Projekt baut kein `net11.0` | `SEL4021` |
+| Release-Build ohne portable PDB, sodass nichts zeigt, aus welchen Quellen die DLL kompiliert wurde | `SEL4027` |
 | Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
 | Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SEL4023` |
 | Veroeffentlichen oder Packen eines Release-Stands, auch mit `--no-build`, dessen Bytes die letzte Pruefung nicht bewiesen hat | `SEL4024` |

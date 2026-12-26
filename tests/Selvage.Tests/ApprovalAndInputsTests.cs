@@ -147,6 +147,21 @@ public sealed class ApprovalAndInputsTests
         public void Dispose() => Directory.Delete(Root, recursive: true);
     }
 
+    /// <summary>The compiler names the assembly after the file it writes (TargetName) and ignores the property AssemblyName. A module has no such name (issue 239).</summary>
+    [TestMethod]
+    [DataRow("/target:library", "Shop")]
+    [DataRow("/target:module", "A")]
+    public void AssemblyHasTheNameTheCompilerGivesIt(string target, string expected)
+    {
+        using var build = new Handover();
+        var lines = build.Lines().Select(l => l.Replace("argument=/target:library", "argument=" + target, StringComparison.Ordinal)
+            .Replace("argument=/out:obj/A.dll", "argument=/out:obj/Shop.dll", StringComparison.Ordinal).Replace(Path.Combine("obj", "A.dll"), Path.Combine("obj", "Shop.dll"), StringComparison.Ordinal));
+
+        var (inputs, problem) = build.Read([.. lines]);
+
+        Assert.AreEqual(expected, inputs?.AssemblyName, problem);
+    }
+
     [TestMethod]
     public void CompilerInputsMustBeCompleteAndExist()
     {

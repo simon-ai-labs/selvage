@@ -212,6 +212,67 @@ public sealed class PdbOriginTests
         Assert.IsNull(PdbOrigin.Difference(dll, changed, null));
     }
 
+    /// <summary>
+    /// Where rules are proven, a DLL without a PDB that says what it was compiled from is a difference of its own (issue 239). The old format of Windows is recognised by the
+    /// entry in the DLL. No compiler writes it on Linux, so the entry of a portable PDB is changed to that of such a one: its minor version is 0x504D for a portable PDB and 0 otherwise.
+    /// </summary>
+    [TestMethod]
+    [DataRow("no PDB", "there is no portable PDB of it next to it or inside it, ")]
+    [DataRow("another build", "there is no portable PDB of it next to it or inside it, ")]
+    [DataRow("Windows format", "there is no portable PDB of it next to it or inside it, ")]
+    [DataRow("no options", "its PDB does not record the options of the compiler, ")]
+    public void MissingPdbIsADifferenceOnlyIfOneIsRequired(string state, string expected)
+    {
+        var directory = NewDirectory();
+        var compilation = Compilation(directory);
+        var dll = Emit(compilation, directory);
+        var path = Path.Combine(directory, "Pdb.pdb");
+        Assert.IsNull(PdbOrigin.Difference(dll, compilation, null, required: true), "Neighbouring case, the PDB of the DLL.");
+
+        switch (state)
+        {
+            case "no PDB":
+                File.Delete(path);
+                break;
+            case "another build":
+                var other = NewDirectory();
+                Emit(Compilation(other, Code.Replace("=> a", "=> -a", StringComparison.Ordinal)), other);
+                File.Copy(Path.Combine(other, "Pdb.pdb"), path, overwrite: true);
+                break;
+            case "Windows format":
+                // An entry of the debug directory: characteristics, time stamp, major and minor version, then the type, which is 2 for CodeView.
+                var image = File.ReadAllBytes(dll);
+                byte[] entry = [0x00, 0x01, 0x4D, 0x50, 0x02, 0x00, 0x00, 0x00];
+                var at = image.AsSpan().IndexOf(entry);
+                Assert.IsGreaterThan(0, at);
+                image.AsSpan(at, 4).Clear();
+                File.WriteAllBytes(dll, image);
+                break;
+            default:
+                var pdb = File.ReadAllBytes(path);
+                var kind = pdb.AsSpan().IndexOf(new Guid("B5FEEC05-8CD0-4A83-96DA-466284BB4BD8").ToByteArray());
+                Assert.IsGreaterThan(0, kind);
+                pdb[kind]++;
+                File.WriteAllBytes(path, pdb);
+                break;
+        }
+
+        Assert.IsNull(PdbOrigin.Difference(dll, compilation, null));
+        StringAssert.StartsWith(PdbOrigin.Difference(dll, compilation, null, required: true), expected);
+    }
+
+    /// <summary>A PDB inside the DLL is enough, and what it says is compared as ever.</summary>
+    [TestMethod]
+    public void EmbeddedPdbIsEnoughWhereOneIsRequired()
+    {
+        var directory = NewDirectory();
+        var dll = Emit(Compilation(directory), directory, DebugInformationFormat.Embedded);
+
+        Assert.IsNull(PdbOrigin.Difference(dll, Compilation(directory), null, required: true));
+        Assert.AreEqual("it was compiled from another state of 'T.cs' than the one the rules were read from",
+            PdbOrigin.Difference(dll, Compilation(directory, Code + "\n"), null, required: true));
+    }
+
     /// <summary>A template that generated code names with <c>#line</c> is no file the compiler read.</summary>
     [TestMethod]
     public void FilesThatOnlyALineDirectiveNamesAreLeftOut()

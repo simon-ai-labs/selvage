@@ -4,13 +4,16 @@ namespace Selvage.Cli.Identity;
 
 /// <summary>
 /// What the portable PDB says about the origin of a DLL: the checksum of every source file with code, and the options the
-/// compiler ran with. It is compared with the sources and options the contract was read with. A DLL without a PDB
-/// stays an assumption (A12); the theorem about its bytes does not depend on either.
+/// compiler ran with. It is compared with the sources and options the contract was read with. Without a PDB nothing ties the
+/// DLL to the sources, so it is refused where rules are proven. Where only existing evidence is decided on, it stays an assumption (A12).
 /// </summary>
 public static class PdbOrigin
 {
     /// <summary>What stands in a message for a DLL or project without a code page.</summary>
     private const string NoCodePage = "none";
+
+    private const string NoPdb = "there is no portable PDB of it next to it or inside it, so nothing says which sources it was compiled from. Build it with DebugType portable or embedded and keep the PDB with it";
+    private const string NoOptions = "its PDB does not record the options of the compiler, so nothing says how it was compiled. Build it with the compiler of the .NET SDK";
 
     /// <summary>
     /// The PDB records the name of a code page, not its number. These are all names of .NET that two code pages have. The lists of .NET
@@ -24,18 +27,19 @@ public static class PdbOrigin
     private static readonly Guid Sha384 = new("D99CFEB1-8C43-444A-8A6C-B61269D2A0BF");
     private static readonly Guid Sha512 = new("EF2D1AFC-6550-46D6-B14B-D70AFE9A5566");
 
-    /// <summary>The first difference between the PDB of the DLL and what was read, or null. Null also without a PDB that belongs to the DLL.</summary>
+    /// <summary>The first difference between the PDB of the DLL and what was read, or null.</summary>
+    /// <param name="required">Whether it is a difference too if no portable PDB belongs to the DLL, or one without the options of the compiler. If not, only what is there is compared.</param>
     /// <param name="compilerVersion">Version of the compiler of the SDK the project was read with; null if that SDK is not installed here.</param>
     /// <param name="codePage">The code page the project names for its source files; null if it names none.</param>
     /// <param name="ownCompilation">Whether the DLL is known to come from the command line that was read. The number of the code page is then known as well.</param>
-    public static string? Difference(string dll, Compilation compilation, string? compilerVersion, Encoding? codePage = null, bool ownCompilation = false)
+    public static string? Difference(string dll, Compilation compilation, string? compilerVersion, Encoding? codePage = null, bool ownCompilation = false, bool required = false)
     {
         try
         {
             using var pe = new PEReader(new MemoryStream(File.ReadAllBytes(dll), writable: false));
             if (!pe.TryOpenAssociatedPortablePdb(dll, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p), writable: false) : null, out var provider, out _))
             {
-                return null;
+                return required ? NoPdb : null;
             }
 
             using (provider)
@@ -43,6 +47,11 @@ public static class PdbOrigin
                 var pdb = provider!.GetMetadataReader();
                 var read = compilation.SyntaxTrees.Where(t => File.Exists(t.FilePath)).Select(t => new SourceFile(t.FilePath, File.ReadAllBytes(t.FilePath), Generated: false)).ToList();
                 var options = Options(pdb);
+                if (required && options.Count == 0)
+                {
+                    return NoOptions;
+                }
+
                 return Option(options, compilation, compilerVersion, codePage?.WebName, read) ?? Source(pdb, compilation, read)
                     ?? (ownCompilation || options.Count == 0 ? null : SharedName(codePage, read));
             }
