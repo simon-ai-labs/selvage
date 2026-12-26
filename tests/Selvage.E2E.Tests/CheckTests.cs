@@ -71,10 +71,11 @@ public sealed class CheckTests
         var (sample, outDir, job, _) = await EvidenceCopyAsync("check");
         var raw = Path.Combine(job, "lean.raw.json");
         var written = File.GetLastWriteTimeUtc(raw);
+        var proven = E2E.ReadResult(outDir).Run;
         File.Delete(Path.Combine(E2E.ProfileDirectory(outDir), "result.json"));
 
         var text = await sample.Fixture.RunAsync("check", outDir);
-        var build = await sample.Fixture.RunAsync("check", outDir, "--format", "msbuild");
+        var build = await sample.Fixture.RunAsync("check", outDir, "--format", "msbuild", "--run", "later");
 
         Assert.AreEqual(0, text.ExitCode, text.ToString());
         Assert.AreEqual(0, build.ExitCode, build.ToString());
@@ -83,6 +84,9 @@ public sealed class CheckTests
         var result = E2E.ReadResult(outDir);
         Assert.IsTrue(result.Released);
         Assert.IsTrue(result.Results.All(r => r.Status == ResultStatus.Proven));
+        Assert.AreEqual("later", result.Run, "The check made this decision.");
+        Assert.IsNotNull(proven);
+        Assert.IsTrue(result.Results.All(r => r.Run == proven), "It proved nothing: the rules name the run of their evidence.");
         CollectionAssert.Contains(result.Notes, ProofWorkspace.NotCompared, "The tool of a checkout brings no library, and says so.");
         Assert.AreEqual(written, File.GetLastWriteTimeUtc(raw), "check does not run the prover.");
         Assert.IsFalse(text.Out.Split('\n').Any(l => l.StartsWith('[')), "check does not start a job per rule.");

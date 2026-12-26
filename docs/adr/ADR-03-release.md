@@ -58,6 +58,9 @@ evidence, for example before delivery with `--delivered`.
   the profile, and name and digest of each DLL. Any other end takes the receipt away: a refusal, a decision that cannot be made, a cancellation or an exception,
   and a receipt that says something else. After a refusal it goes before the new result is written. Only a check that is killed before it has decided leaves it;
   it then still says what the last run proved. A receipt that is gone comes back only with a new run.
+- `result.json` has a `run` in its head: the run that made the decision and wrote the file. The `run` of a rule is that of its evidence, and a rule without
+  evidence has none. The two can differ after `verify --rule`, which verifies some rules and decides about all, and after `check`, whose run is the value of `--run` or
+  else the time in UTC. No decision reads the run in the head; the receipt asks for that of each rule.
 - The library in the directory of the proofs says what a rule means, and the digest of the proof tree in the evidence is compared only with
   that same directory. `verify`, both runs of `accept`, `check` and `approve` therefore demand the library that came with the tool, file by file
   (SEL4029). They do not renew it: a decision about a release does not change the project it judges. The build with `Selvage.Build` or `Selvage.Sdk` does, before it calls the

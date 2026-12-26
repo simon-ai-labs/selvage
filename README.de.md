@@ -189,7 +189,8 @@ selvage accept  --project <Projekt.csproj> --required selvage.required.json ... 
 `accept` prueft alles zweimal neu in getrennten Verzeichnissen, jeden Beweis auch mit einem zweiten Kernel ([ADR-11](docs/adr/ADR-11-second-kernel.md)); beide Laeufe muessen jede Regel
 automatisch beweisen und dieselbe Aussage ueber dieselbe DLL nachweisen. `result.json` hat das
 Schema 4 (`proofSource`, `strategy`, `applicationProofFiles`, `openGoals`, `kernelChecked`,
-`goalMatched`, `freshProof`, `provenIn`).
+`goalMatched`, `freshProof`, `provenIn`). `run` im Kopf nennt den Lauf, der entschieden und die Datei geschrieben hat,
+`run` einer Regel den ihres Nachweises. Nach `verify --rule` und nach `check` sind die beiden verschieden.
 
 Solange keine Pflichtmenge festgehalten ist, sagt der Release-Build das: Ein entferntes `[Verify]` oder eine zusammen mit dem
 Code geaenderte Regel faellt sonst nicht auf.

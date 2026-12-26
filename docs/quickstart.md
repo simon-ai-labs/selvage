@@ -194,6 +194,7 @@ dotnet selvage check --project MyProject.csproj --proofs proofs --out obj/selvag
   or equivalent (proven by Lean), or that this is not decided; it blocks in every case. Approving again prints what changed, or that this is not known because the earlier file cannot be read.
 - `accept` performs two separate fresh runs over all rules, never with a kept proof, has every proof checked by a second kernel as well ([ADR-11](adr/ADR-11-second-kernel.md)), and writes `acceptance.json`. Its exit code is `0` for a release and `4` for everything else, also for a refuted or open rule; the code of each run is in `acceptance.json`.
 - `check` repeats only the decision over the evidence in `--out` and compares the shipped bytes (`SEL4002`). It builds nothing. It replaces the result files in `--out` (`result.json`, `report.md`, `report.sarif`).
+  In `result.json` the `run` in the head is then that of the check (the value of `--run`, otherwise the time in UTC); the `run` of a rule stays that of its evidence.
   On the directory of the build, `obj/selvage` (with a runtime identifier for example `obj/selvage/linux-x64`), it also decides whether the DLL can still be delivered without a new build: if it confirms the release, `dotnet publish` and
   `dotnet pack` with `--no-build` work as before; if not, they are refused (`SEL4024`) until the next Release build proves the rules. If the
   build got properties on the command line, add `--compilation obj/selvage/<Project>.compilation.txt`:
