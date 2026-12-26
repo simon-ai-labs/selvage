@@ -815,7 +815,7 @@ theorem known_of_kind {k : Kind} {v : Value} (h : HasKind E.image E.world.heap k
   | ref c => obtain ⟨r, h, hr⟩ := h; cases h; obtain ⟨o, ho, _⟩ := hr a rfl; exact (List.getElem?_eq_some_iff.mp ho).1
   | items l e => obtain ⟨r, h, hr⟩ := h; cases h; obtain ⟨o, ho⟩ := hr a rfl; exact (List.getElem?_eq_some_iff.mp ho).1
   | other => exact (hk rfl).elim
-  | big => obtain ⟨b, h⟩ := h; cases h
+  | big | builder => obtain ⟨b, h⟩ := h; cases h
 
 section
 variable (hE : E.world.Ok E.image) {w : SWorld} {W : World} (hr : Rep E w W) (hw : w.writes = [])

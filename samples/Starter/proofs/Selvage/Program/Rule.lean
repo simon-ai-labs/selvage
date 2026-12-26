@@ -190,6 +190,7 @@ def HasKind (i : Image) (heap : List Obj) : Kind → Value → Prop
   | .items list elem, v => ∃ r, v = .ref r ∧ ∀ a, r = some a → ∃ items, heap[a]? = some (.items list elem items)
   | .other, _ => True
   | .big, v => ∃ n, v = .big n
+  | .builder, v => ∃ t, v = .built t
 
 def Static.Ok (i : Image) (heap : List Obj) : Static → Value → Prop
   | .cache m bound, v => ∃ r, v = .ref r ∧ ∀ a, r = some a → ∃ t, heap[a]? = some (.delegate t m) ∧

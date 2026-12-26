@@ -241,6 +241,18 @@ theorem textObj_sound {i : Image} (hi : i = E.image) {c : Class} {number length 
 theorem TextRep.ok {t : Term × Term} {x : BitVec 64 × BitVec 32} (h : TextRep E t x) : In64 (E.int t.1) ∧ In32 (E.int t.2) :=
   ⟨by rw [h.1]; exact in64_toInt _, by rw [h.2.1]; exact in32_toInt _⟩
 
+/-- What `textVC` finds, as the value of a variable that builds a text. -/
+theorem built_den {t : Term × Term} {x : BitVec 64 × BitVec 32} (h : TextRep E t x) : (SVal.built t.1 t.2).den E = .built x := by
+  simp only [SVal.den, h.1, h.2.1, BitVec.ofInt_toInt]
+theorem built_ok {t : Term × Term} {x : BitVec 64 × BitVec 32} (h : TextRep E t x) (n : Nat) : (SVal.built t.1 t.2).Ok E n := by
+  have := BitVec.toInt_lt (x := x.2)
+  exact ⟨h.ok.1, by rw [h.2.1]; exact h.2.2, by rw [h.2.1]; omega⟩
+theorem built_rep {number length : Term} {n : Nat} (h : (SVal.built number length).Ok E n) :
+    TextRep E (number, length) (.ofInt 64 (E.int number), .ofInt 32 (E.int length)) := by
+  obtain ⟨h1, h2, h3⟩ := h
+  have := toInt_ofInt32 (n := E.int length) (by unfold In32; omega)
+  exact ⟨(toInt_ofInt64 h1).symm, this.symm, by simp only [this]; exact h2⟩
+
 theorem char_sound (a : Term) (index : Nat) : (SVal.i32 (.char a index)).den E = .num (.i32 ((E.world.texts.char (BitVec.ofInt 64 (E.int a)) index).setWidth 32)) ∧
     In32 (E.int (.char a index)) := by
   have h := (E.world.texts.char (BitVec.ofInt 64 (E.int a)) index).isLt

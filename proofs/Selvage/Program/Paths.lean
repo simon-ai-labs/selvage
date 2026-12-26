@@ -32,6 +32,10 @@ inductive Shape where
   | texts
   /-- What `Enumerable.Reverse` returns (ADR-13). .NET may return the same object twice and the model does not, so only the comparison of two of them takes it. -/
   | reversed
+  /-- The address of a variable that builds a text (ADR-40). Only the members of the builder use it, and no kind has this shape: it is not stored, handed on or returned. -/
+  | builder
+  /-- A new builder of a text on the stack. It can be stored to its variable or dropped. A second one would write to the same memory, so it is not copied. -/
+  | built
   deriving DecidableEq, Repr
 
 def Kind.shape : Kind → Option Shape
@@ -39,7 +43,8 @@ def Kind.shape : Kind → Option Shape
   | .int64 => some .i64
   | .num t => some (if t.wide then .i64 else .i32)
   | .ref _ | .items _ _ => some .ref
-  | .other => none
+  -- Nothing reads the builder of a text as a whole, and only `stloc` stores a new one.
+  | .other | .builder => none
   | .big => some .big
 
 /-- Only the described methods of `Nullable<T>` and `string` themselves (`inside`) look into the object that stands for the value. -/
@@ -102,7 +107,7 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
     | .ldarg n, s => if n = 0 ∧ i.onStruct m then some [(next, .this (Address.arg 0).slot :: s)] else ((m.params[n]?).bind shape).map fun k => [(next, k :: s)]
     | .ldcI4 _, s => some [(next, .i32 :: s)]
     | .ldcI8 _, s => some [(next, .i64 :: s)]
-    | .dup, v :: s => if v = .address then none else some [(next, v :: v :: s)]
+    | .dup, v :: s => if v = .address ∨ v = .built then none else some [(next, v :: v :: s)]
     | .pop, v :: s => if v = .address then none else some [(next, s)]
     | .convI8, .i32 :: s | .convI8, .i64 :: s => some [(next, .i64 :: s)]
     | .binop .ceq, .ref :: .ref :: s | .binop .ceq, .nothing :: .ref :: s | .binop .ceq, .nothing :: .text :: s | .binop .ceq, .nothing :: .texts :: s => some [(next, .i32 :: s)]
@@ -121,7 +126,9 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
     | _, _ => none
   | .starg n => if n = 0 ∧ i.onStruct m then none else store m.params[n]? (.arg n)
   | .ldloc n => ((m.locals[n]?).bind shape).map fun k => [(next, k :: stack)]
-  | .stloc n => store m.locals[n]? (.loc n)
+  | .stloc n => match m.locals[n]?, stack with
+    | some .builder, .built :: s => some [(next, s)]
+    | k, _ => store k (.loc n)
   | .nothing => some [(next, .nothing :: stack)]
   | .ldnull | .ldstr _ => some [(next, .ref :: stack)]
   | .neg | .not => match stack with
@@ -212,6 +219,7 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
     | _, _ => none
   | .endfilter => if stack = [.i32] then some [] else none
   | .address _ => none
+  | .place _ => some [(next, .builder :: stack)]
   | .noValue => some [(next, .optional :: stack)]
   | .target => some [(next, .address :: stack)]
   | .dropTarget => match stack with
@@ -227,6 +235,7 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
       | some .delegateNew, .code :: .ref :: s => some [(next, .ref :: s)]
       | some (.opaque params none), s => afterCall fitsOutside shape params (some (.ref none)) next s
       | some (.exception _ params), s => afterCall fitsOutside shape (List.replicate params (.ref none)) (some (.ref none)) next s
+      | some (.builder .start), .i32 :: .i32 :: s => if i.text.isSome then some [(next, .built :: s)] else none
       | _, _ => none
   | .call t => match i.method t with
     | some c =>
@@ -255,6 +264,13 @@ def follow (handed : Bool) (i : Image) (m : Method) (next : Nat) (stack : List S
         | _ => none
       | some .sequenceEqual => afterCall fitsOutside shape [.ref none, .ref none, .ref none] (some .bool) next stack
       | some (.big op) => afterCall fits shape op.params (some op.returns) next stack
+      | some (.builder op) => match i.text with
+        | some c => match op, stack with
+          | .start, .i32 :: .i32 :: .builder :: s => some [(next, s)]
+          | .literal, v :: .builder :: s | .part, v :: .builder :: s => if fits (shape (.ref (some c))) v then some [(next, s)] else none
+          | .finish, .builder :: s => (shape (.ref (some c))).map fun k => [(next, k :: s)]
+          | _, _ => none
+        | none => none
       | some (.opaque params returns) => afterCall fitsOutside shape params returns next stack
       | _ => none
   | .callvirt t => match i.method t with

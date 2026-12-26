@@ -22,6 +22,68 @@ structure SFrame.Ok (E : Env) (n : Nat) (f : SFrame) : Prop where
 theorem SFrame.Ok.mono {n m : Nat} {f : SFrame} (h : f.Ok E n) (hm : n ≤ m) : f.Ok E m :=
   ⟨h.args.mono hm, h.locals.mono hm, h.stack.mono hm⟩
 
+/-! ## Texts that are built piece by piece (ADR-40) -/
+
+theorem asks_sound {length holes : Term} (h : asksFor length holes = true) : BuilderOp.asks (.ofInt 32 (E.int length)) (.ofInt 32 (E.int holes)) = true := by
+  unfold asksFor at h
+  split at h
+  · rename_i l n
+    have h := of_decide_eq_true h
+    have h1 := toNat_ofInt32 l; have h2 := toNat_ofInt32 n
+    unfold BuilderOp.asks; apply decide_eq_true; simp only [Env.int]; omega
+  · cases h
+
+/-- `builderVC` goes on with what `BuilderOp.run` leaves; a finished text is still to be put on the heap. -/
+theorem builderVC_sound (hE : E.world.Ok E.image) {op : BuilderOp} {locals stack : List SVal} {w : SWorld} {W : World}
+    {k : List SVal → List SVal → Option (Term × Term) → SWorld → VC} (hr : Rep E w W) (hl : AllOk E w.news.length locals) (hs : AllOk E w.news.length stack)
+    (h : (builderVC E.image E.params op locals stack w k).holds E) :
+    ∃ locals' s text w', w.Same w' ∧ Rep E w' W ∧ AllOk E w.news.length locals' ∧ AllOk E w.news.length s ∧ (k locals' s text w').holds E ∧
+      match text with
+      | none => op.run E.image W.heap W.texts (locals.map (SVal.den E)) (stack.map (SVal.den E)) = some (some (locals'.map (SVal.den E), s.map (SVal.den E), none))
+      | some t => ∃ x, TextRep E t x ∧ ∀ c o, E.image.textClass = some c → E.image.textObj c x = some o →
+          op.run E.image W.heap W.texts (locals.map (SVal.den E)) (stack.map (SVal.den E)) = some (some (locals'.map (SVal.den E), .ref (some W.heap.length) :: s.map (SVal.den E), some o)) := by
+  -- Both kinds of parts are appended in the same way.
+  have append {v : SVal} {n : Nat} {s : List SVal} (hv : v.Ok E w.news.length) (hs : AllOk E w.news.length s)
+      (h : (match locals[n]? with
+        | some (.built number length) => textVC E.image E.params v false w fun t w => k (locals.set n (.built (joinTerm (number, length) t).1 (joinTerm (number, length) t).2)) s none w
+        | _ => .fail).holds E) :
+      ∃ locals' w' x y, w.Same w' ∧ Rep E w' W ∧ AllOk E w.news.length locals' ∧ (k locals' s none w').holds E ∧ (locals.map (SVal.den E))[n]? = some (.built x) ∧
+        E.image.textOf W.heap (v.den E) = some y ∧ locals'.map (SVal.den E) = (locals.map (SVal.den E)).set n (.built (W.texts.joined x y)) := by
+    split at h
+    · rename_i number length hn
+      have hb := built_rep (hl _ (List.mem_of_getElem? hn))
+      obtain ⟨t, w', y, h1, h2, h, h3, h4⟩ := textVC_sound hE hr hv h
+      have hj := joinTerm_sound hb h4
+      simp only [Bool.false_eq_true, ite_false] at h3
+      refine ⟨_, w', (.ofInt 64 (E.int number), .ofInt 32 (E.int length)), y, h1, h2, hl.set (built_ok hj _), h, ?_, h3, ?_⟩
+      · rw [List.getElem?_map, hn]; rfl
+      · rw [List.map_set, built_den hj, hr.texts]
+    · exact h.elim
+  unfold builderVC at h
+  split at h
+  · rename_i a b n s
+    split at h
+    case isFalse => exact h.elim
+    rename_i hasks
+    refine ⟨_, s, none, w, .refl w, hr, hl.set (built_ok zero_text _), hs.tail.tail.tail, h, ?_⟩
+    simp only [List.map_cons, SVal.den, BuilderOp.run, asks_sound hasks, ite_true, List.map_set, Env.int]; rfl
+  · rename_i m n s
+    obtain ⟨locals', w', x, y, h1, h2, h3, h, h4, h5, h6⟩ := append hs.head hs.tail.tail h
+    refine ⟨locals', s, none, w', h1, h2, h3, hs.tail.tail, h, ?_⟩
+    simp only [SVal.den] at h5
+    simp only [List.map_cons, SVal.den, BuilderOp.run, h4, h5, h6]
+  · rename_i v n s
+    obtain ⟨locals', w', x, y, h1, h2, h3, h, h4, h5, h6⟩ := append hs.head hs.tail.tail h
+    refine ⟨locals', s, none, w', h1, h2, h3, hs.tail.tail, h, ?_⟩
+    simp only [List.map_cons, show (SVal.place n).den E = .place n from rfl, BuilderOp.run, h4, h5, h6]
+  · rename_i n s
+    split at h
+    · rename_i number length hn
+      refine ⟨_, s, some (number, length), w, .refl w, hr, hl.set (v := .code 0) trivial, hs.tail, h, _, built_rep (hl _ (List.mem_of_getElem? hn)), fun c o hc ho => ?_⟩
+      simp only [List.map_cons, SVal.den, BuilderOp.run, List.getElem?_map, hn, Option.map_some, hc, ho, List.map_set]
+    · exact h.elim
+  · exact h.elim
+
 /-! ## Calls -/
 
 theorem enterVC_sound {p : Program} {t n : Nat} {args : List SVal} {k : SFrame → VC} (ha : AllOk E n args)
@@ -1175,6 +1237,7 @@ theorem exec_sound (instr : Instr)
     split at h
     · exact go hs.tail h
     · exact h.elim
+  | place n => exact go (s := .place n :: stack) (AllOk.cons (v := .place n) trivial hs) h
   | unset place =>
     have e : Value.code 0 = SVal.den E (.code 0) := rfl
     cases place with
@@ -1322,6 +1385,13 @@ theorem exec_sound (instr : Instr)
               ⟨ha.mono (by simp [hn]), hl.mono (by simp [hn]), AllOk.cons (v := .new w'.news.length) (by simp [SVal.Ok]) (hs.tail.tail.mono (by simp [hn]))⟩ (by simp [hn]) h
             simpa only [SFrame.den, List.map_cons, hd] using this
           · exact h.elim
+      · rename_i a b s hx
+        split at h
+        case isFalse => exact h.elim
+        rename_i hasks
+        simp only [exec, SFrame.den, hm, hx, List.map_cons, SVal.den, asks_sound hasks, ite_true]
+        have := go (AllOk.cons (built_ok zero_text _) hs.tail.tail) h
+        simp only [SFrame.den, List.map_cons, built_den zero_text] at this; exact this
       · exact h.elim
   | call t =>
     simp only [execVC] at h
@@ -1451,6 +1521,35 @@ theorem exec_sound (instr : Instr)
         obtain ⟨v, rest, hrun, hv, hrest, h⟩ := bigVC_sound hs h
         simp only [exec, SFrame.den, hm, hx, hrun]
         exact go (AllOk.cons hv hrest) h
+      · rename_i op hx
+        rw [hi] at h
+        obtain ⟨locals', s, text, w', hsame, hr', hl', hs', h, hrun⟩ := builderVC_sound hE hr hl hs h
+        have hn := hsame.news
+        cases text with
+        | none =>
+          simp only [← hi] at hrun
+          simp only [exec, SFrame.den, hm, hx, hrun, Option.toList, List.append_nil]
+          exact .next ⟨m, code, args, locals', s, next⟩ w' W hr' (by rw [hn]; exact ⟨ha, hl', hs'⟩) (by rw [hn]; exact Nat.le_refl _) h
+        | some t =>
+          obtain ⟨x, hrep, hrun⟩ := hrun
+          simp only at h
+          split at h
+          case h_2 => exact h.elim
+          rename_i c number length hc hf
+          obtain ⟨o, ho, hor⟩ := textObj_sound rfl hf (c := c) hrep
+          have hnew : (SVal.new w'.news.length).den E = .ref (some W.heap.length) := by simp [SVal.den, hr'.size]
+          have hrun := hrun c o hc ho
+          simp only [← hi] at hrun
+          simp only [exec, SFrame.den, hm, hx, hrun, Option.toList]
+          have := Outcome.next (p := p) (n := w.news.length) (call := call) (ret := ret) ⟨m, code, args, locals', .new w'.news.length :: s, next⟩ _ _
+            (hr'.new hor (by
+              intro e he
+              simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+              rcases he with rfl | rfl
+              · exact hrep.ok.2
+              · exact hrep.ok.1))
+            ⟨ha.mono (by simp [hn]), hl'.mono (by simp [hn]), AllOk.cons (v := .new w'.news.length) (by simp [SVal.Ok]) (hs'.mono (by simp [hn]))⟩ (by simp [hn]) h
+          simpa only [SFrame.den, List.map_cons, hnew] using this
       · exact h.elim
   | callvirt t =>
     simp only [execVC] at h

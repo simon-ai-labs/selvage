@@ -80,6 +80,12 @@ public static class ProgramPaths
         /// <summary>What <c>Enumerable.Reverse</c> returns (ADR-13). .NET may return the same object twice and the model does not, so only the comparison of two of them takes it.</summary>
         Reversed,
 
+        /// <summary>The address of a variable that builds a text (ADR-40). Only the members of the builder take it.</summary>
+        Builder,
+
+        /// <summary>A new builder of a text on the stack. It can be stored to its variable or dropped, but not copied: both would write to the same memory.</summary>
+        Built,
+
         /// <summary>
         /// The address of a struct on which its methods run. It can be read, and only its constructor writes through it. This and
         /// the numbers behind it are the addresses of the variables, counted as in <see cref="ProgramAddresses.OfLocal"/> and <see cref="ProgramAddresses.OfParameter"/>.
@@ -443,7 +449,7 @@ public static class ProgramPaths
                     CilOp.Ldarg => onThis ? Next(0, self) : Push(Parameter(i.Operand)),
                     CilOp.LdcI4 => Next(0, Slot.I32),
                     CilOp.LdcI8 => Next(0, Slot.I64),
-                    CilOp.Dup => stack.Length > 0 && !Top(Slot.Address) ? Next(0, stack[^1]) : null,
+                    CilOp.Dup => stack.Length > 0 && !Top(Slot.Address) && !Top(Slot.Built) ? Next(0, stack[^1]) : null,
                     CilOp.Pop => stack.Length > 0 && Top(Slot.Address) == (i.Operand == ProgramAddresses.Target) ? Next(1) : null,
                     CilOp.ConvI8 => Top(Slot.I32) || Top(Slot.I64) ? Next(1, Slot.I64) : null,
                     CilOp.Br => [((int)i.Operand, stack)],
@@ -459,6 +465,8 @@ public static class ProgramPaths
                 return !onThis && Set(Parameter(i.Operand), ProgramAddresses.OfParameter(i.Operand), Place.Parameter(method.Token, (int)i.Operand)) ? Next(1) : null;
             case ProgramOp.Ldloc:
                 return Push(Local(i.Operand));
+            case ProgramOp.Stloc when i.Operand < method.Locals.Count && method.Locals[(int)i.Operand] == ProgramBuilder.Kind:
+                return Top(Slot.Built) ? Next(1) : null;
             case ProgramOp.Stloc:
                 return Set(Local(i.Operand), ProgramAddresses.OfLocal(i.Operand), Place.Local(method.Token, (int)i.Operand)) ? Next(1) : null;
             case ProgramOp.Ldnull:
@@ -528,11 +536,14 @@ public static class ProgramPaths
                 return Top(Slot.Ref) ? [] : null;
             case ProgramOp.Unset:
                 return Next(0);
+            case ProgramOp.Place:
+                return Next(0, Slot.Builder);
             case ProgramOp.AsThis:
                 return stack.Length > 0 && stack[^1] is >= Slot.Value and < Slot.Optional ? Next(1, Slot.This + (int)i.Operand) : null;
             case ProgramOp.Newobj:
                 return called is not null ? Call(called.Parameters.Skip(1).ToList(), ProgramKind.Of(called.Owner), false, called.Token, 1)
                     : opaque ? Call(external!.Parameters, ProgramKind.Object with { Type = external.Type }, callee: Place.Outside)
+                    : external is { Kind: ExternalKind.Builder } ? image.HasTexts && external.Operation == ProgramBuilder.Start && Top(Slot.I32, Slot.I32) ? Next(2, Slot.Built) : null
                     : external is { Kind: ExternalKind.DelegateNew } && Top(Slot.Ref, Slot.Code) && (!told || Runs(external, (int)stack[^1])) && (!typed || Binds((int)stack[^1], stack[^2])) ? Next(2, Shape(Made(external))!.Value) : null;
             default:
                 // Dispose runs the method of the class as well.
@@ -551,6 +562,8 @@ public static class ProgramPaths
                         ExternalKind.ReverseInts when i.Op == ProgramOp.Call => Top(Slot.Ref) && Call(external.Parameters, external.Returns) is not null ? Next(1, Slot.Reversed) : null,
                         ExternalKind.IteratorEqual when i.Op == ProgramOp.Call => pair == Slot.Reversed ? Next(2, Slot.I32) : null,
                         ExternalKind.BigInteger when i.Op == ProgramOp.Call => Call(external.Parameters, external.Returns, false),
+                        ExternalKind.Builder when i.Op == ProgramOp.Call && image.HasTexts && stack.Length >= external.Parameters.Count && stack[^external.Parameters.Count] == Slot.Builder
+                            && Call([.. external.Parameters.Skip(1)], external.Returns, false) is [var (after, left)] => [(after, external.Returns is null ? left[..^1] : [.. left[..^2], left[^1]])],
                         _ => null,
                     };
         }
@@ -567,6 +580,7 @@ public static class ProgramPaths
             ProgramOp.Core when i.Core == CilOp.Ldarg => 0,
             // The address of the method and the object it runs on.
             ProgramOp.Newobj when external is { Kind: ExternalKind.DelegateNew } => 2,
+            ProgramOp.Newobj when external is { Kind: ExternalKind.Builder } => 2,
             ProgramOp.Newobj => called is not null ? called.Parameters.Count - 1 : external?.Parameters.Count ?? 0,
             // The delegate itself is none of its parameters.
             ProgramOp.Callvirt when external is { Kind: ExternalKind.DelegateInvoke } => external.Parameters.Count + 1,

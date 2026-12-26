@@ -65,4 +65,18 @@ public sealed class Names
         return code + "-" + zone + "-" + name;
 #endif
     }
+
+    // 57 · Interpolation with five parts: C# builds that text piece by piece in a struct of .NET.
+    [Verify]
+    public static string Sign(string? street, string? number, string? town)
+    {
+        Spec.Ensures((string r) => r == street + " " + (number ?? "s/n") + ", " + town);
+
+#if REFUTED
+        // Broken variant: a missing number leaves a gap.
+        return $"{street} {number}, {town}";
+#else
+        return $"{street} {number ?? "s/n"}, {town}";
+#endif
+    }
 }

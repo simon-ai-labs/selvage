@@ -1,6 +1,6 @@
 # ADR-31 - Texts put together from strings
 
-**Status:** accepted and implemented (2026-12-24). Extends [ADR-21](ADR-21-strings-by-content.md) and [ADR-28](ADR-28-length-and-characters.md). **The trusted model changes:** `string.Concat` with two to four strings or an array of them has a meaning, a character of a text
+**Status:** accepted and implemented (2026-12-24), extended by [ADR-40](ADR-40-built-texts.md). Extends [ADR-21](ADR-21-strings-by-content.md) and [ADR-28](ADR-28-length-and-characters.md). **The trusted model changes:** `string.Concat` with two to four strings or an array of them has a meaning, a character of a text
 is a function of the text, the image names the texts of the program and the rule, and a rule can read a joined text. The axioms and the lock are unchanged.
 
 ## Context
@@ -19,7 +19,7 @@ would have to reason about sequences. But most rules only name the text they exp
 5. **Lean gets the texts of the program and the rule** (`Image.literals`): the number and the UTF-16 code units of each, in the order of the numbers. `load` refuses an image in which two texts have the same number, a number does not begin with the first character of its text, or the
    method that stands for a literal makes another number or another length than a text of the list. Until now only the command-line tool compared the numbers.
 6. **A clause may join strings too:** `+`, interpolation whose holes are strings without alignment and format, and `string.Concat`, over parameters, fields, the result, `Spec.Old`, constants, `a ?? b` and conditionals. It reads the text with the same function in Lean as the code.
-   Because the steps matter, the frontend names them as the C# compiler does: nested `+` and interpolation become one row from the left, neighbouring constants become one, and constants that are null or empty are left out; if one part is left, it is `a ?? ""`.
+   Because the steps matter, the frontend names them as the C# compiler does. For a text with up to four parts, and for `+`: nested `+` and interpolation become one row from the left, neighbouring constants become one, and constants that are null or empty are left out; if one part is left, it is `a ?? ""`.
    The arguments of a `string.Concat` that stands alone stay as they are written. A clause may have more than four parts.
 7. **A clause that throws in C# is violated.** A joined text is never null, but `r != o.Name + "x"` still throws for a null `o`, whatever `r` is. The question whether a joined text is null therefore reads the text, as for a `Nullable` ([ADR-20](ADR-20-nullable-values.md)).
    An operator or a conversion that the user has written is refused (`SEL1001`), also with `null` as its operand.
@@ -40,8 +40,7 @@ If the search finds no input that meets the precondition, the rule ends in `SEL1
 ## Limits
 
 - Only strings are joined: a `char` variable, a number, an enum or an object as a part stays outside, also in a hole. A constant character is part of the constant text.
-- An interpolation with five or more parts, constants included, stays outside: C# writes it through a `DefaultInterpolatedStringHandler`, a struct of .NET that is changed in place ([issue 248](https://github.com/simon-ai-labs/selvage/issues/248)). The same text with `+` is covered. `string.Concat` with five or more
-  arguments written out goes through a span and stays outside too.
+- An interpolation with five or more parts, constants included, is no join: C# builds it piece by piece ([ADR-40](ADR-40-built-texts.md)). `string.Concat` with five or more arguments written out goes through a span and stays outside.
 - An array of the caller, as a parameter or from a field, stays open (`SEL3001`): how many entries it has is not known. For an array that is null the model has no next step, so an `ArgumentNullException` of `string.Concat` is never proven.
 - An alignment, a format, `string.Join`, `Substring`, `Replace` and `StringBuilder` stay outside.
 - What depends on how texts are made of characters stays open: the two ways to join one text, `a + b == a + c` with the conclusion `b == c`, and any character of a joined text but the first. A literal is a text like any other here: that `"sys" + "."` is `"sys."` is not known.

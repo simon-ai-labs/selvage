@@ -21,6 +21,8 @@ noncomputable def SVal.den (E : Env) : SVal → Value
   | .size t => .size (E.int t).toNat
   | .junk n => E.junk n
   | .big t => .big (E.int t)
+  | .place n => .place n
+  | .built n l => .built (BitVec.ofInt 64 (E.int n), BitVec.ofInt 32 (E.int l))
 
 /-- The reference names nothing, or an object from before the call that fits its class, or an array or a list of its type. -/
 def Env.Knows (E : Env) (l : Loc) : Prop := Refers E.image E.world.heap (locClass E.image E.params l) (E.loc l) ∧
@@ -33,6 +35,7 @@ def SVal.Ok (E : Env) (n : Nat) : SVal → Prop
   | .loc l => E.Knows l
   | .new m => m < n
   | .size t => 0 ≤ E.int t ∧ E.int t ≤ 0x7FFFFFC7
+  | .built n l => In64 (E.int n) ∧ 0 ≤ E.int l ∧ E.int l ≤ 0x7FFFFFFF
   | _ => True
 
 def AllOk (E : Env) (n : Nat) (vs : List SVal) : Prop := ∀ v ∈ vs, v.Ok E n

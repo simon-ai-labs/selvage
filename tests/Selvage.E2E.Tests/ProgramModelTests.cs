@@ -630,6 +630,21 @@ public sealed class ProgramModelTests
         public static string Nothing(string a) => string.Concat(new string[0]);
         public static string Missing(string a) => string.Concat(new string[300 - 297]);
         public static int Measured(string a, string b) => (a + b + a + b + a).Length;
+        public static string Long(string a, string b, string c) => $"{a}: {b}: {c}";
+        public static string Coalesced(string a, string b, string c) => $"{a}: {b ?? "x"}: {c}";
+        public static string Decided(string a, string b, string c) => $"{a}: {(c == null ? "x" : c)}: {b}";
+        public static string Nested(string a, string b) => $"{a}: {$"{b}: {a}: {b}"}: {a}";
+        public static string Resumed(string a, string b, string c) { try { return $"{a}: {b}: {c ?? throw new System.ArgumentException("x")}"; } catch (System.ArgumentException) { return $"{b}: {a}: {b}"; } }
+        public static string Passes(string a, string b, string c) { string text = null; for (int i = 0; i < 2; i++) text = $"{a}: {(i == 0 ? b : c)}: {a}"; return text; }
+        public static int Sizes(string a, string b, string c) => $"{a}: {b}: {c}".Length * 1000 + $"{c}: {b}: {a}: ".Length;
+        public static int Start(string a, string b, string c) => $"{a}: {b}: {c}"[0];
+        public static string Picked(string a, string b)
+        {
+            var h = new System.Runtime.CompilerServices.DefaultInterpolatedStringHandler(0, 1);
+            var g = new System.Runtime.CompilerServices.DefaultInterpolatedStringHandler(65535, 65535);
+            (a == null ? ref h : ref g).AppendFormatted(b);
+            return h.ToStringAndClear() + ": " + g.ToStringAndClear();
+        }
         """;
 
     /// <summary>
@@ -646,7 +661,8 @@ public sealed class ProgramModelTests
         string?[] parts = [null, "", "x", "\ud83d\ude00"];
         string?[][] Combinations(int count) => count == 0 ? [[]] : [.. Combinations(count - 1).SelectMany(c => parts.Select(p => (string?[])[.. c, p]))];
         var made = Combinations(4).Select(c => string.Concat(c)).SelectMany(t => new[] { t, t + ": ", ": " + t }).Concat(Combinations(2).SelectMany(c => new[] { c[0] + ": " + c[1], ": " + c[0] + ": " }))
-            .Concat(Combinations(5).Select(c => string.Concat(c))).Concat(Combinations(3).SelectMany(c => new[] { c[0] + ": " + c[1] + ": ", c[0] + ": " + c[1] + ": " + c[2] }));
+            .Concat(Combinations(5).Select(c => string.Concat(c))).Concat(Combinations(3).SelectMany(c => new[] { c[0] + ": " + c[1] + ": ", c[0] + ": " + c[1] + ": " + c[2] }))
+            .Concat(Combinations(2).Select(c => (Before: c[0] + ": ", Inner: $"{c[1]}: {c[0]}: {c[1]}", c)).SelectMany(n => new[] { n.Before + n.Inner, n.Before + n.Inner + ": ", n.Before + n.Inner + ": " + n.c[0] }));
         var known = ProgramText.Texts(made.Distinct(StringComparer.Ordinal).Select(t => KeyValuePair.Create(IrText.Number(t), t)));
         var lean = new StringBuilder(Prelude).Append(CultureInfo.InvariantCulture, $$"""
             def known : List (Nat × List Nat) := {{known}}
@@ -679,7 +695,7 @@ public sealed class ProgramModelTests
         {
             var extraction = ProgramExtractor.Extract(image, method.MetadataToken, [], texts: IrText.Number);
             Assert.IsNotNull(extraction.Image, $"{method.Name}: {extraction.Unsupported}");
-            Assert.AreEqual(method.Name != "Alone", extraction.Image.Externals.Any(e => e.Kind is ExternalKind.Join or ExternalKind.JoinAll), method.Name);
+            Assert.AreEqual(method.Name != "Alone", extraction.Image.Externals.Any(e => e.Kind is ExternalKind.Join or ExternalKind.JoinAll or ExternalKind.Builder), method.Name);
             var inputs = Combinations(method.GetParameters().Length);
             lean.Append(CultureInfo.InvariantCulture, $"namespace {method.Name}\n{ProgramText.Section(extraction, method.Name)}\n#eval joined \"{method.Name}\" Extracted.body [{string.Join(",\n  ", inputs.Select(i => "[" + string.Join(", ", i.Select(t => t is null ? "none" : $"some {order.IndexOf(t)}")) + "]"))}]\nend {method.Name}\n\n");
             foreach (var input in inputs)
@@ -712,6 +728,7 @@ public sealed class ProgramModelTests
         Assert.Contains("Four: [120, 55357, 56832, 120]", expected);
         Assert.Contains("Five: [120, 55357, 56832, 120, 55357, 56832]", expected);
         Assert.Contains("Second: threw indexOutOfRange", expected);
+        Assert.Contains("Long: [120, 58, 32, 55357, 56832, 58, 32, 120]", expected);
     }
 
     private const string ArrayMethods = """

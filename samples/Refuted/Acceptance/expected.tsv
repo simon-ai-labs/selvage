@@ -98,6 +98,7 @@ Programs	System.String Programs.Names::Qualified(System.String,System.String)	pr
 Programs	System.String Programs.Names::Entry(System.String,System.String)	proven	-	-
 Programs	System.Void Programs.Names::Move(System.String,System.String)	proven	-	-
 Programs	System.String Programs.Names::Label(System.String,System.String,System.String)	proven	-	-
+Programs	System.String Programs.Names::Sign(System.String,System.String,System.String)	proven	-	-
 Programs	System.Int32 Programs.Levels::Below(System.Int32)	proven	-	-
 Programs	Programs.Folder Programs.Levels::Home(Programs.Folder,System.Boolean)	proven	-	-
 Programs	System.Boolean Programs.Levels::SameHome(System.Boolean)	proven	-	-
@@ -228,6 +229,7 @@ Refuted	System.String Programs.Names::Qualified(System.String,System.String)	ref
 Refuted	System.String Programs.Names::Entry(System.String,System.String)	refuted	Names.cs:33	key = ": ", value = "a"
 Refuted	System.Void Programs.Names::Move(System.String,System.String)	refuted	Names.cs:41	this = new, this.Room = "", building = null, number = "aaa"
 Refuted	System.String Programs.Names::Label(System.String,System.String,System.String)	refuted	Names.cs:63	code = "-", zone = "-", name = "a"
+Refuted	System.String Programs.Names::Sign(System.String,System.String,System.String)	refuted	Names.cs:77	street = null, number = null, town = null
 Refuted	System.Int32 Programs.Levels::Below(System.Int32)	refuted	Levels.cs:36	level = 5
 Refuted	Programs.Folder Programs.Levels::Home(Programs.Folder,System.Boolean)	refuted	Levels.cs:51	chosen = null, reset = true
 Refuted	System.Boolean Programs.Levels::SameHome(System.Boolean)	refuted	Levels.cs:65	reset = true

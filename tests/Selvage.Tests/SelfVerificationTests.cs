@@ -62,6 +62,8 @@ public sealed class SelfVerificationTests
         ["KindProvider.get_Void/0"] = "returns a constant and has no parameter",
         ["KindProvider.get_OpenList/0"] = "returns a constant and has no parameter",
         ["KindProvider.get_OpenNullable/0"] = "returns a constant and has no parameter",
+        ["KindProvider.get_Handler/0"] = "returns a constant and has no parameter",
+        ["ProgramBuilder.get_Kind/0"] = "returns a constant and has no parameter",
         ["KindProvider.GetFunctionPointerType/1"] = "takes a struct of .NET",
         ["KindProvider.GetGenericMethodParameter/2"] = "takes a struct of .NET",
         ["ArgumentProvider.GetModifiedType/3"] = "takes a struct with a struct of .NET in it",
@@ -98,10 +100,14 @@ public sealed class SelfVerificationTests
         ["TypeTexts.GetByReferenceType/1"] = JoinsStrings,
         ["TypeTexts.GetPointerType/1"] = JoinsStrings,
         ["TypeTexts.GetPinnedType/1"] = JoinsStrings,
+        ["VerifyPipeline.Violated/3"] = JoinsStrings,
+        ["ProofWorkspace.OwnLibrary/2"] = JoinsStrings,
+        ["ProofWorkspace.Lakefile/3"] = JoinsStrings,
         ["SignatureTexts.GetSZArrayType/1"] = JoinsStrings,
         ["SignatureTexts.GetByReferenceType/1"] = JoinsStrings,
         ["SignatureTexts.GetPointerType/1"] = JoinsStrings,
         ["SignatureTexts.GetPinnedType/1"] = JoinsStrings,
+        ["SignatureTexts.GetModifiedType/3"] = JoinsStrings,
         ["ContractComparison.Required/1"] = "takes and returns an object of .NET, and a rule can only name classes of its own assembly (SEL1009)",
     };
 

@@ -21,12 +21,14 @@ public sealed class JoinedTextTests
             public static class T
             {
                 private const string Dot = ".";
+                private static string? Same(string? text) => text;
 
             {{string.Join("\n", methods.Select(m => "    [Verify] public static " + m))}}
             }
             """);
         var outDir = fixture.NewOut();
         var run = await fixture.RunAsync("verify", outDir);
+        if (!Directory.EnumerateFiles(outDir, "result.json", SearchOption.AllDirectories).Any()) Assert.Fail(run.ToString());
         return (E2E.ReadResult(outDir).Results.ToDictionary(r => r.Title!, StringComparer.Ordinal), run);
     }
 
@@ -153,21 +155,96 @@ public sealed class JoinedTextTests
         Assert.AreEqual(Codes.ProofOpen, results["Given"].Code, "How many entries the array has is not known.");
     }
 
+    /// <summary>C# builds a text of five and more parts piece by piece in a struct of .NET (ADR-40).</summary>
+    [TestMethod]
+    public async Task LongInterpolationsAreProvenAndWrongOnesRefuted()
+    {
+        const string three = "(string? a, string? b, string? c) { Spec.Ensures((string r) => r == ";
+        const string path = "$\"{a}-{b}-{c}\"";
+        string[] proven =
+        [
+            $"string Path{three}{path}); return {path}; }}",
+            $"string Added{three}a + \"-\" + b + \"-\" + c); return {path}; }}",
+            $"string Chosen{three}a + \"-\" + (b ?? \"none\") + \"-\" + c); return $\"{{a}}-{{b ?? \"none\"}}-{{c}}\"; }}",
+            $"string Decided{three}a + \"-\" + (c == null ? \"x\" : c) + \"-\" + b); return $\"{{a}}-{{(c == null ? \"x\" : c)}}-{{b}}\"; }}",
+            $"string Called{three}{path}); return $\"{{a}}-{{Same(b)}}-{{c}}\"; }}",
+            $"string Kept{three}{path}); var text = $\"{{c}}+{{b}}+{{a}}\"; text = {path}; return text; }}",
+            $"string Resumed{three}(c == null ? $\"{{b}}.{{a}}.{{b}}\" : {path})); try {{ return $\"{{a}}-{{b}}-{{c ?? throw new ArgumentException(\"c\")}}\"; }} catch (ArgumentException) {{ return $\"{{b}}.{{a}}.{{b}}\"; }} }}",
+            $"string Thrown{three}{path}); Spec.Throws<ArgumentException>(a == null); if (a == null) throw new ArgumentException($\"{{b}} or {{c}} or {{b}}\"); return {path}; }}",
+            "int Length(string a, string b, string c) { Spec.Requires(a != null && b != null && c != null && a.Length < 1000 && b.Length < 1000 && c.Length < 1000); Spec.Ensures((int r) => r == a.Length + b.Length + c.Length + 2); return $\"{a}-{b}-{c}\".Length; }",
+            "bool Never(string? a, string? b, string? c) { Spec.Ensures((bool r) => !r); return $\"{a}-{b}-{c}\" == null; }",
+        ];
+        string[] refuted =
+        [
+            $"string Swapped{three}{path}); return $\"{{a}}-{{c}}-{{b}}\"; }}",
+            $"string Forgotten{three}{path}); return $\"{{a}}-{{b}}{{c}}{{\"\"}}{{null}}\"; }}",
+            $"string Other{three}{path}); return $\"{{a}}-{{b ?? \"x\"}}-{{c}}\"; }}",
+            $"string Stale{three}{path}); try {{ return $\"{{a}}-{{b}}-{{c ?? throw new ArgumentException(\"c\")}}\"; }} catch (ArgumentException) {{ return $\"{{b}}-{{a}}-{{b}}\"; }} }}",
+        ];
+
+        var (results, run) = await VerifyAsync([.. proven, .. refuted], "public static class Helper { }");
+
+        Assert.HasCount(proven.Length + refuted.Length, results);
+        Assert.AreEqual(proven.Length, results.Values.Count(r => r.Status == ResultStatus.Proven), run.ToString());
+        Assert.IsTrue(new[] { "Swapped", "Forgotten", "Other", "Stale" }.All(m => results[m].Code == Codes.Refuted), run.ToString());
+    }
+
+    /// <summary>The clause names the steps the compiler takes: which texts it builds piece by piece, which it joins at once, and what it does with constants and texts inside of others.</summary>
+    [TestMethod]
+    public async Task ClauseThatIsWrittenLikeALongInterpolationIsProven()
+    {
+        string[] texts =
+        [
+            "$\"{a}-{Dot}-{b}-{c}\"", "$\"{a}{Dot}{Dot}{b}{c}\"", "$\"{a}{b}{c}{\"\"}{null}\"", "$\"{a}{\"\"}{null}{b}\"", "$\"{a}{{{b}}}-{c}\"", "$\"x{Dot}y{Dot}z{Dot}\"",
+            "$\"{a}: {$\"{b}: {c}: {a}\"}: {b}\"", "$\"{a}: {$\"{b}{c}\"}: {b}\"", "$\"{a}{$\"{b}{c}\"}{b}{c}\"", "$\"{a}{$\"{b}-{c}-{a}\"}\"", "$\"{a}-{b + c}-{c}\"", "$\"{(a + b)}-{c}-{a ?? b}\"",
+            "\"x\" + $\"{a}-{b}-{c}\" + \"y\"", "$\"{a}-{b}-{c}\" + a + \"!\"", "($\"{a}-{b}-\" + c) + $\"{a}{b}{c}{a}{b}\"", "string.Concat($\"{a}-{b}-{c}\", $\"{a}-{b}\")",
+            "$\"{a}-{b}\" + $\"-{c}\" + $\"{a}\"", "$\"{a}-{b}-{c}\" + $\"-{c}\"", "$\"{a}-{b}\" + $\"-{c}-{a}\" + c", "c + ($\"{a}-{b}\" + $\"-{c}-{a}\")", "$\"{a}\" + ($\"{b}-{c}\" + $\"-{a}\")",
+            "$\"{a}\" + $\"{b}\" + $\"{c}\" + $\"{a}\"", "$\"{a}-{b}\" + \"-x-\" + $\"{c}-{a}\"", "$\"{a}-{b}\" + $\"yy\" + $\"{c}-{a}\"", "$\"{a}-\" + $\"\" + $\"{b}-\" + $\"{c}\"",
+            "$\"{a}-{(c == null ? $\"{b}.{a}.{b}\" : c)}-{b}\"",
+        ];
+
+        var (results, run) = await VerifyAsync(texts.Select((t, i) => $"string L{i}(string? a, string? b, string? c) {{ Spec.Ensures((string r) => r == {t}); return {t}; }}"));
+
+        Assert.HasCount(texts.Length, results);
+        Assert.AreEqual(0, run.ExitCode, string.Join("\n", results.Where(r => r.Value.Status != ResultStatus.Proven).Select(r => r.Key + ": " + texts[int.Parse(r.Key[1..], CultureInfo.InvariantCulture)])) + run);
+    }
+
+    /// <summary>The constructor of the builder asks for memory. For such numbers .NET always throws, so a rule that the method returns is false; C# writes no such numbers.</summary>
+    [TestMethod]
+    public async Task BuilderThatAsksForTooMuchMemoryIsNeverProven()
+    {
+        string Asking(string name, string length, string holes)
+            => $"string {name}(string? a) {{ Spec.Ensures((string r) => r == a + \"\"); var h = new System.Runtime.CompilerServices.DefaultInterpolatedStringHandler({length}, {holes}); h.AppendFormatted(a); return h.ToStringAndClear(); }}";
+        var (results, run) = await VerifyAsync([Asking("Enough", "65535", "65535"), Asking("Huge", "-1", "int.MaxValue"), Asking("Long", "int.MaxValue", "0"), Asking("More", "65536", "0")]);
+
+        Assert.AreEqual(ResultStatus.Proven, results["Enough"].Status, run.ToString());
+        foreach (var name in new[] { "Huge", "Long", "More" })
+        {
+            Assert.AreNotEqual(ResultStatus.Proven, results[name].Status, name + run);
+        }
+    }
+
     [TestMethod]
     public async Task NeighboursOfAJoinAreRefusedByTheirReason()
     {
         const string rule = "Spec.Ensures((string r) => r != null); ";
+        const string hole = "builds a text with AppendFormatted (IL offset ";
         var (results, run) = await VerifyAsync(
         [
             $"string Character(string? a, string b) {{ Spec.Requires(b != null && b.Length > 0); {rule}return a + b[0]; }}",
             $"string Number(int n) {{ {rule}return $\"{{n}}\"; }}",
             $"string Aligned(string s) {{ {rule}return $\"{{s,5}}\"; }}",
             $"string Separated(string a, string b) {{ {rule}return string.Join(\"-\", a, b); }}",
-            $"string Five(string a, string b) {{ {rule}return $\"x{{a}}y{{b}}z\"; }}",
+            $"string Format(string a, int n) {{ {rule}return $\"x{{a}}y{{n:X}}z\"; }}",
+            $"string Letter(string a) {{ {rule}return $\"x{{a}}y{{(a == null ? 'n' : 's')}}z\"; }}",
+            $"string Span(string a, string b) {{ {rule}return $\"x{{a}}y{{b.AsSpan()}}z\"; }}",
+            $"string Whole(string a) {{ {rule}var h = new System.Runtime.CompilerServices.DefaultInterpolatedStringHandler(1, 1); h.AppendFormatted(a); return h.ToString(); }}",
+            $"string Copied(string a) {{ {rule}var h = new System.Runtime.CompilerServices.DefaultInterpolatedStringHandler(1, 1); h.AppendFormatted(a); var other = h; h.AppendLiteral(\"x\"); return other.ToStringAndClear(); }}",
         ]);
 
         Assert.AreEqual(ExitCodes.Open, run.ExitCode, run.ToString());
-        foreach (var (name, reason) in new[] { ("Character", "uses System.ReadOnlySpan`1::.ctor, but its type is a struct in .NET"), ("Number", "a generic method"), ("Aligned", "a generic method"), ("Separated", "The opcode 0x51"), ("Five", "uses the address of a variable or a field") })
+        foreach (var (name, reason) in new[] { ("Character", "uses System.ReadOnlySpan`1::.ctor, but its type is a struct in .NET"), ("Number", hole), ("Aligned", hole), ("Separated", "The opcode 0x51"),
+            ("Format", hole), ("Letter", hole), ("Span", hole), ("Whole", "The opcode 0xFE16"), ("Copied", "the instruction finds other values than it needs") })
         {
             Assert.AreEqual(ResultStatus.Unsupported, results[name].Status, name);
             Assert.AreEqual(Codes.UnsupportedExtraction, results[name].Code, name);

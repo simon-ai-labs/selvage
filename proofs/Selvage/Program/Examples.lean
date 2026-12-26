@@ -785,6 +785,72 @@ example : meetsWith 0x0079000000000009 [(7, [0]), (0x0078000000000001, [120]), (
 example : meetsWith 0x0079000000000002 [(7, [0]), (0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0078000000000004, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
 example : meetsWith 0x0079000000000002 [(0x0078000000000001, [120]), (0x0078000000000003, [120, 121]), (0x0079000000000002, [121])] = false := by decide +kernel
 
+/-! ## Texts that are built piece by piece (ADR-40) -/
+
+/-- A method on two strings with local variables that build a text. 54 is the constructor, 55 `AppendLiteral`, 56 `AppendFormatted` and 57 `ToStringAndClear`. -/
+def builds (il : List Nat) (returns : Kind := .ref (some 5)) (locals : List Kind := [.builder, .builder]) : Image :=
+  let i := texts pair returns []
+  { i with
+    methods := ⟨1, 9, true, false, pair, some returns, 0x11000001, locals, [0x13, 0x30, 8, 0, il.length, 0, 0, 0, 1, 0, 0, 0x11] ++ il⟩ :: i.methods.tail
+    externals := i.externals ++ [(54, .builder .start), (55, .builder .literal), (56, .builder .part), (57, .builder .finish)] }
+/-- The constructor on the variable, a part from the parameter, and the text of the variable. -/
+private def begun (v : Nat) : List Nat := [0x12, v, 0x16, 0x16, 0x28, 54, 0, 0, 0]
+private def part (v arg : Nat) : List Nat := [0x12, v, 0x02 + arg, 0x28, 56, 0, 0, 0]
+private def ended (v : Nat) : List Nat := [0x12, v, 0x28, 57, 0, 0, 0]
+private def lengthOf : List Nat := [0x7B, 8, 0, 0, 0, 0x2A]
+def inOrder : Image := builds (begun 0 ++ part 0 0 ++ part 0 1 ++ ended 0 ++ [0x2A])
+def lengthBuilt (il : List Nat) : Image := builds (il ++ ended 0 ++ lengthOf) .int32
+example : start (lengthBuilt (begun 0 ++ part 0 0 ++ part 0 1)) [string 7 2, string 8 3] [.ref (some 0), .ref (some 1)] = .inr 5 := by decide +kernel
+example : start (lengthBuilt (begun 0 ++ part 0 0 ++ part 0 1)) [string 7 2] [.ref (some 0), .ref none] = .inr 2 := by decide +kernel
+/-- The text of a builder nothing was added to is empty and not null. The constructor forgets what was there. -/
+example : start (lengthBuilt (begun 0)) [] [.ref none, .ref none] = .inr 0 := by decide +kernel
+example : start (lengthBuilt (begun 0 ++ part 0 0 ++ begun 0 ++ part 0 1)) [string 7 2, string 8 3] [.ref (some 0), .ref (some 1)] = .inr 3 := by decide +kernel
+/-- Without the constructor, and behind `ToStringAndClear`, the variable has no value. -/
+example : start (lengthBuilt (part 0 0)) [string 7 2] [.ref (some 0), .ref none] = .inl "stuck" := by decide +kernel
+example : start (lengthBuilt (begun 0 ++ ended 0 ++ [0x26] ++ part 0 0)) [string 7 2] [.ref (some 0), .ref none] = .inl "stuck" := by decide +kernel
+/-- The constructor asks for memory: for the numbers of a text in the source there is enough, for these there never is. -/
+example : start (lengthBuilt ([0x12, 0, 0x20, 0xFF, 0xFF, 0, 0, 0x20, 0xFF, 0xFF, 0, 0, 0x28, 54, 0, 0, 0])) [] [.ref none, .ref none] = .inr 0 := by decide +kernel
+example : start (lengthBuilt ([0x12, 0, 0x16, 0x20, 0, 0, 1, 0, 0x28, 54, 0, 0, 0])) [] [.ref none, .ref none] = .inl "stuck" := by decide +kernel
+example : start (lengthBuilt ([0x12, 0, 0x15, 0x16, 0x28, 54, 0, 0, 0])) [] [.ref none, .ref none] = .inl "stuck" := by decide +kernel
+/-- `AppendLiteral` throws for null. -/
+example : start (lengthBuilt (begun 0 ++ [0x12, 0, 0x02, 0x28, 55, 0, 0, 0])) [] [.ref none, .ref none] = .inl "threw" := by decide +kernel
+example : start (lengthBuilt (begun 0 ++ [0x12, 0, 0x02, 0x28, 55, 0, 0, 0])) [string 7 2] [.ref (some 0), .ref none] = .inr 2 := by decide +kernel
+
+example : acceptedText inOrder = true := by decide +kernel
+example : (joinRule (.join textA textB)).Obligation inOrder := by sel_program 60
+example : True := by fail_if_success (refine refused ((joinRule (.join textB textA)).Obligation inOrder) ?_; sel_program 60; done)
+                     trivial
+/-- The address stands for the variable and not for what was in it: here `b` is added while the address for `a` lies on the stack. -/
+def between : Image := builds (begun 0 ++ [0x12, 0] ++ part 0 1 ++ [0x02, 0x28, 56, 0, 0, 0] ++ ended 0 ++ [0x2A])
+example : acceptedText between = true := by decide +kernel
+example : (joinRule (.join textB textA)).Obligation between := by sel_program 60
+example : True := by fail_if_success (refine refused ((joinRule (.join textA textB)).Obligation between) ?_; sel_program 60; done)
+                     trivial
+/-- Two variables: each part goes to the one whose address lies there. -/
+def apart : Image := builds (begun 0 ++ begun 1 ++ [0x12, 0, 0x12, 1, 0x03, 0x28, 56, 0, 0, 0, 0x02, 0x28, 56, 0, 0, 0] ++ part 0 1 ++ ended 0 ++ [0x2A])
+example : (joinRule (.join textA textB)).Obligation apart := by sel_program 60
+/-- In a `try` C# makes the builder with `newobj` and stores it. -/
+def onStack : List Nat := [0x16, 0x16, 0x73, 54, 0, 0, 0]
+def stored : Image := builds (onStack ++ [0x0A] ++ part 0 0 ++ part 0 1 ++ ended 0 ++ [0x2A])
+example : acceptedText stored = true := by decide +kernel
+example : (joinRule (.join textA textB)).Obligation stored := by sel_program 60
+/-- A builder is not copied, neither out of its variable nor on the stack: both would write to the same memory. -/
+example : acceptedText (builds (onStack ++ [0x25, 0x0A, 0x0B] ++ ended 0 ++ [0x2A])) = false := by decide +kernel
+example : acceptedText (builds (onStack ++ [0x0A, 0x06, 0x0B] ++ ended 0 ++ [0x2A])) = false := by decide +kernel
+/-- Its address goes to no method, is not returned, stored, or compared, and stands for no string. -/
+example : acceptedText (builds (begun 0 ++ [0x12, 0, 0x02, 0x28, 40, 0, 0, 0, 0x2A]) .bool) = false := by decide +kernel
+example : acceptedText (builds (begun 0 ++ [0x12, 0, 0x2A])) = false := by decide +kernel
+example : acceptedText (builds (begun 0 ++ [0x12, 0, 0x0B, 0x02, 0x2A])) = false := by decide +kernel
+example : acceptedText (builds (begun 0 ++ [0x12, 0, 0x14, 0xFE, 0x01, 0x2A]) .bool) = false := by decide +kernel
+example : acceptedText (builds (begun 0 ++ [0x12, 0, 0x12, 0, 0x28, 56, 0, 0, 0] ++ ended 0 ++ [0x2A])) = false := by decide +kernel
+/-- Its members are called on nothing else, take only strings, and need the class that stands for them. -/
+example : acceptedText (builds ([0x02, 0x03, 0x28, 56, 0, 0, 0] ++ [0x02, 0x2A])) = false := by decide +kernel
+example : acceptedText (builds (begun 0 ++ [0x12, 0, 0x16, 0x28, 56, 0, 0, 0] ++ ended 0 ++ [0x2A])) = false := by decide +kernel
+example : acceptedText { inOrder with text := none } = false := by decide +kernel
+/-- The address of a variable of another type, and a parameter that is a builder. -/
+example : acceptedText (builds (begun 0 ++ ended 0 ++ [0x2A]) (locals := [.other])) = false := by decide +kernel
+example : acceptedText (texts [.builder, .ref (some 5)] (.ref (some 5)) [0x26, 0x0F, 0x00, 0x03, 0x28, 56, 0, 0, 0, 0x2A]) = false := by decide +kernel
+
 /-! ## Constants in static fields (ADR-22) -/
 
 /-- `return a + F;` with `static readonly int F = 7`, and the same without the method that says what `F` holds. -/

@@ -337,9 +337,10 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
     /// asks only at the call itself whether the calling class derives from the other one, and the model has no next step there.
     /// </summary>
     /// <param name="op">The instruction with the reference; null for a row that ties a method of the DLL to the one named, which has to be one that can be overridden.</param>
-    public string? Lacks(MemberReferenceHandle handle, ProgramOp? op) => Ask(r => r.Member(handle, op));
+    /// <param name="isBuilder">Whether the type is the builder of interpolated texts, which the model describes also as a new one on the stack (ADR-40).</param>
+    public string? Lacks(MemberReferenceHandle handle, ProgramOp? op, bool isBuilder = false) => Ask(r => r.Member(handle, op, isBuilder));
 
-    private string? Member(MemberReferenceHandle handle, ProgramOp? op)
+    private string? Member(MemberReferenceHandle handle, ProgramOp? op, bool isBuilder)
     {
         var member = md.GetMemberReference(handle);
         var name = md.GetString(member.Name);
@@ -365,7 +366,7 @@ internal sealed partial class ReferencedAssemblies(PEReader pe, string? beside, 
 
         var first = Owner(own, member.Parent);
         // Nothing but a signature says that a type is a struct, and here is none. The model takes the new value, or the one that is called on, for an object. Nullable is described; its parent has a signature.
-        if (first.Problem is null && op is ProgramOp.Newobj or ProgramOp.Callvirt && IsValue(first) && !(member.Parent.Kind == HandleKind.TypeSpecification && first.Module.Md.StringComparer.Equals(first.Definition.Name, "Nullable`1") && first.Module.Md.StringComparer.Equals(first.Definition.Namespace, "System")))
+        if (first.Problem is null && op is ProgramOp.Newobj or ProgramOp.Callvirt && !(isBuilder && op == ProgramOp.Newobj) && IsValue(first) && !(member.Parent.Kind == HandleKind.TypeSpecification && first.Module.Md.StringComparer.Equals(first.Definition.Name, "Nullable`1") && first.Module.Md.StringComparer.Equals(first.Definition.Namespace, "System")))
         {
             return $", but its type is a struct in {first.Module.Where}";
         }
