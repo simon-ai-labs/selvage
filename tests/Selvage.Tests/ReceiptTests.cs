@@ -63,6 +63,7 @@ public sealed class ReceiptTests
             ProofRoot = Path.Combine(_directory.Path, "proofs"),
             Library = Path.Combine(_directory.Path, "none"),
             OutDir = Path.Combine(_directory.Path, "out"),
+            RunId = "later",
             Out = TextWriter.Null,
         }, ct);
     }
@@ -75,6 +76,8 @@ public sealed class ReceiptTests
         var result = EvidenceJson.Read<ResultDocument>(File.ReadAllText(Decision));
         Assert.IsFalse(result.Released);
         Assert.AreEqual(Codes.MissingResult, result.Results.Single().Code, "It was decided: there is no evidence.");
+        Assert.AreEqual("later", result.Run, "The result names the check that decided, also where no rule has a run.");
+        Assert.IsNull(result.Results.Single().Run);
         Assert.IsFalse(File.Exists(Receipt));
     }
 

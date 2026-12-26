@@ -61,7 +61,9 @@ public sealed class VerifyTests
         StringAssert.Contains(hull, "theorem required : contract.Obligation Extracted.body");
         Assert.IsFalse(hull.Contains("sorry", StringComparison.Ordinal) || hull.Contains("axiom ", StringComparison.Ordinal), "The generated proof uses no escape hatch.");
         Assert.IsFalse(File.Exists(Path.Combine(E2E.ProofRoot, "SelvageGenerated", rule.Rule + ".lean")), "Runs share the proof package, so none writes its proof there.");
-        Assert.AreEqual(Hashing.Sha256File(sample.Fixture.AssemblyPath), File.ReadAllText(Path.Combine(profile, "verified.txt")).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[^1]);
+        var receipt = File.ReadAllLines(Path.Combine(profile, "verified.txt")).Select(l => l.Split(' ')).ToList();
+        Assert.AreEqual(Hashing.Sha256File(sample.Fixture.AssemblyPath), receipt[^1][^1]);
+        Assert.IsTrue(receipt.All(words => words[0] == E2E.ReadResult(sample.OutDir).Run), "The result names the run whose receipt lies next to it.");
         Assert.AreEqual(VerifyPipeline.ProofTreeDigest(E2E.ProofRoot), evidence.ProofTreeSha256);
         Assert.IsGreaterThan(0, evidence.Observations!.InDomain);
         Assert.IsNull(evidence.Observations.Counterexample);
@@ -1770,6 +1772,15 @@ public sealed class VerifyTests
         Assert.AreEqual(ExitCodes.TechnicalError, unknown.ExitCode, unknown.ToString());
         StringAssert.Contains(unknown.Out, "NONEXISTING");
         Assert.IsNull(refuted.FreshProof, "Nothing was proven for a refuted rule.");
+
+        // One rule is checked again and the decision is about both. It names its own run, the other rule keeps that of its evidence.
+        var again = await fixture.RunAsync("verify", all, "--rule", refuted.Rule, "--run", "again");
+        Assert.AreEqual(ExitCodes.Refuted, again.ExitCode, again.ToString());
+        var decided = E2E.ReadResult(all);
+        Assert.AreEqual("again", decided.Run);
+        Assert.AreEqual("again", decided.Results.Single(r => r.Rule == refuted.Rule).Run);
+        Assert.IsNotNull(open.Run);
+        Assert.AreEqual(open.Run, decided.Results.Single(r => r.Rule == open.Rule).Run);
 
         // Only one rule checked: the other required rule has no result, which is an error, not a pass.
         var partial = fixture.NewOut("partial");

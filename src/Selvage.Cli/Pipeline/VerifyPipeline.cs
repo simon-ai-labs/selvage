@@ -41,7 +41,7 @@ public sealed record VerifyOptions
     public TimeSpan Timeout { get; init; } = TimeSpan.FromMinutes(15);
     public TimeSpan ProbeTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>Identifier of this run; recorded in every piece of evidence.</summary>
+    /// <summary>Identifier of this run; recorded in every piece of evidence and in the head of the result.</summary>
     public string RunId { get; init; } = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Approved required set (selvage.required.json). If one of its rules is missing in the project, SEL4003 blocks.</summary>
@@ -738,6 +738,7 @@ public static class VerifyPipeline
         var evidence = new JobEvidence
         {
             Schema = JobEvidence.SchemaId,
+            Run = o.RunId,
             Rule = rule.Id,
             Profile = profile,
             ContractVersion = rule.ContractVersion,
@@ -863,7 +864,6 @@ public static class VerifyPipeline
                 Strategy = plan.Strategy,
                 StrategySha256 = Hashing.Sha256Hex(plan.Strategy + "\n" + ToolVersion),
                 ApplicationProofFiles = ApplicationProofFiles(o.ProofRoot),
-                Run = o.RunId,
                 Loops = plan.Loops?.ToList(),
             };
         }
@@ -1334,6 +1334,7 @@ public static class VerifyPipeline
     {
         var directory = ProfileDirectory(o);
         var (result, _) = await EvaluateAsync(o, inputs, ct).ConfigureAwait(false);
+        result = result with { Run = o.RunId };
         result.Notes.AddRange((searches ?? []).Order(StringComparer.Ordinal));
         if (result.Results.Count(r => r is { Status: ResultStatus.Proven, FreshProof: false }) is > 0 and var reused)
         {

@@ -77,7 +77,7 @@ public sealed class ProofLibraryTests
         }
         """);
 
-    private async Task<(int Exit, string[] Lines)> RunAsync(string command, string format = "msbuild", string lake = "lake-gibt-es-nicht", string? library = null, string? required = null)
+    private async Task<(int Exit, string[] Lines)> RunAsync(string command, string format = "msbuild", string lake = "lake-gibt-es-nicht", string? library = null, string? required = null, string run = "r1")
     {
         using var state = new ProcessState();
         var output = new StringWriter { NewLine = "\n" };
@@ -89,6 +89,7 @@ public sealed class ProofLibraryTests
             ProofRoot = Proofs,
             Library = library ?? Library,
             OutDir = Out,
+            RunId = run,
             RequiredPath = required,
             Format = format,
             Lake = lake,
@@ -290,6 +291,23 @@ public sealed class ProofLibraryTests
         Assert.AreEqual(next, Result().Results.Single().Code, "The code is the one of the run, not of the comparison.");
         CollectionAssert.AreEqual(new[] { ProofWorkspace.NotCompared }, Result().Notes);
         CollectionAssert.Contains(lines, "Selvage: " + ProofWorkspace.NotCompared);
+    }
+
+    /// <summary>Also evidence that ended before a proof file was generated says which run it is from, and a later check does not take it over (issue 162).</summary>
+    [TestMethod]
+    public async Task RuleThatIsNotProvenNamesTheRunOfItsEvidence()
+    {
+        await RunAsync("verify", run: "first");
+
+        Assert.AreEqual(Codes.MissingComponent, Result().Results.Single().Code);
+        Assert.AreEqual("first", Result().Run);
+        Assert.AreEqual("first", Result().Results.Single().Run);
+
+        await RunAsync("check", run: "later");
+
+        Assert.AreEqual(Codes.MissingComponent, Result().Results.Single().Code);
+        Assert.AreEqual("later", Result().Run);
+        Assert.AreEqual("first", Result().Results.Single().Run);
     }
 
     /// <summary>

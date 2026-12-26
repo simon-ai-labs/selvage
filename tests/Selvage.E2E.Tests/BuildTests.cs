@@ -1394,6 +1394,7 @@ public sealed class BuildTests
         StringAssert.Contains(kept.StandardOutput, "1 of 1 proofs were not run again");
         Assert.AreEqual(false, E2E.ReadResult(OutDir(fixture)).Results.Single().FreshProof);
         StringAssert.EndsWith(File.ReadAllText(Receipt(fixture)).TrimEnd(), Hashing.Sha256File(fixture.AssemblyPath));
+        Assert.AreEqual(File.ReadAllText(Receipt(fixture)).Split(' ')[0], E2E.ReadResult(OutDir(fixture)).Run, "The result names the run of this build.");
 
         var again = await BuildAsync(fixture, "-c", "Release");
         Assert.AreEqual(0, again.ExitCode, again.StandardOutput);
