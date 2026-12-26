@@ -43,7 +43,7 @@ public static long Outstanding(long total, long paid)
 Amounts.cs(13,9): error SEL2001: Method Outstanding is refuted. Input (total = 0, paid = 1): the DLL returns -1. Violated: (long result) => result >= 0L in Amounts.cs(11,22).
 ```
 
-A project with the package needs at least one `[Verify]` (`SEL4019`), so leave the package out of projects without rules, such as test projects.
+A project with the package needs at least one `[Verify]` (`SEL4019`), so leave the package out of projects without rules, such as test projects, and do not put it into a `Directory.Build.props` for a whole repository. With `-v q` a proven build prints nothing.
 
 A Debug build proves its optimised form, compiled from the same sources as a Release build would, and says so. Only a DLL that was itself proven can be published or packed: `dotnet publish -c Debug` is refused.
 

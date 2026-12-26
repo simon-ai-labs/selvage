@@ -196,8 +196,10 @@ Amounts.cs(13,9): error SEL2001: Method Outstanding is refuted. Input (total = 0
 Read it from left to right: the `return` the input reaches, the input, what the method did, and the clause it broke, with its place. Correct the code and build again.
 
 The proof is done when the output says `all rules of <project> are proven`; a terminal shows `(Selvage: all rules proven…)` behind the DLL instead, and
-every line with `-tl:off`. Say "proven" only then, and only about methods with `[Verify]`. `dotnet build --no-restore` proves as well; `dotnet test --no-build` and
+every line with `-tl:off`. With `-v q` a proven build prints nothing, like one that proved nothing, so do not use it to check a rule. Say "proven" only then, and only about methods with `[Verify]`. `dotnet build --no-restore` proves as well; `dotnet test --no-build` and
 `dotnet run --no-build` prove nothing, so build before them. The first build on a machine downloads the prover (about 1 GB) and takes minutes: let it finish.
+
+Reference the package only in projects with rules, never in a `Directory.Build.props` for the whole repository: a project without any `[Verify]`, such as a test project, stops with `SEL4019`.
 
 A Debug build proves the **optimised form** of the code: the same sources compiled as Release does, without the symbol `DEBUG`. So do not put what a rule
 depends on below `#if DEBUG`. Publish and pack with `-c Release`; the output of a Debug build is refused (`SEL4024`).
@@ -219,7 +221,7 @@ Details are in `obj/selvage-Debug/net11-release/report.md`, for Release in `obj/
 | `SEL1017` | A rule written as `Verify.For(...)`, which is not checked here | Write it in the method, with `[Verify]` and `Spec.Ensures` |
 | `SEL4003`, `SEL4004` | A rule approved by a person was removed or changed | Restore it. If the change is intended, tell the user; they approve it |
 | `SEL4030` | The code compiles only with the symbol `DEBUG` | The errors of the compiler before it name the lines. Move what they miss out of `#if DEBUG`, or what uses it into it |
-| `SEL4001` and "Lean could not be installed" | The prover is missing and could not be downloaded | Not your code. Tell the user: network access, or the archive with `-p:SelvageLeanArchive=<file>` |
+| `SEL4001` and "Lean could not be installed" | The prover is missing and could not be downloaded or unpacked | Not your code. Tell the user what the message names: network access, or the archive with `-p:SelvageLeanArchive=<file>`; or about 5 GB of free space, elsewhere with the environment variable `SELVAGE_HOME` |
 | `SEL4019`, "No method ... carries a [Verify] attribute" | The package is referenced, but the project has no rule | Write the rule. In a project that is to have none, such as a test project, tell the user that the reference to `Selvage.Build` does not belong there |
 | other `SEL40xx` | Setup or evidence, not your code | Report the message to the user. Do not switch the verification off |
 
