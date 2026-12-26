@@ -44,8 +44,11 @@ public sealed record VerifyOptions
     /// <summary>The name of this run; <see cref="RunId"/> is what stands in the evidence.</summary>
     public string RunName { get; init; } = DateTime.UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
-    /// <summary>Approved required set (selvage.required.json). If one of its rules is missing in the project, SEL4003 blocks.</summary>
+    /// <summary>The approved required set. Null: the one next to each project of the run, if there is one. If a rule of it is missing in the project, SEL4003 blocks.</summary>
     public string? RequiredPath { get; init; }
+
+    /// <summary>How a message calls the approved set.</summary>
+    public string RequiredName => Path.GetFileName(RequiredPath) ?? ApprovedContracts.FileName;
     public bool Probe { get; init; } = true;
     public HashSet<string>? OnlyRules { get; init; }
 
@@ -85,6 +88,9 @@ public static class VerifyPipeline
 
     /// <summary>Written by a run after which every rule is proven, with the evidence of this run: run, profile, and per assembly name and digest. The build target demands it, and so does a delivery.</summary>
     public const string ReceiptFile = "verified.txt";
+
+    /// <summary>Stands in the receipt behind the run and before the digest of a file with approved rules that the run compared.</summary>
+    public const string ApprovedMark = "approved";
 
     public static string ProfileDirectory(VerifyOptions o) => Path.Combine(o.OutDir, o.Profile);
 
@@ -143,7 +149,7 @@ public static class VerifyPipeline
             return ExitCodes.TechnicalError;
         }
 
-        var (inputs, errors) = await LoadAsync(o with { RequiredPath = null }, mayBuild: true, needsProofs: false, ct).ConfigureAwait(false);
+        var (inputs, errors) = await LoadAsync(o, mayBuild: true, needsProofs: false, ct).ConfigureAwait(false);
         if (inputs is null)
         {
             WriteLoadErrors(o, errors);
@@ -367,12 +373,15 @@ public static class VerifyPipeline
         /// <summary><see cref="LibrarySources"/> right before the library was compared with the one of this version.</summary>
         public string LibrarySources { get; init; } = "";
 
-        /// <summary>The approved required set, null without <c>--required</c>.</summary>
+        /// <summary>The approved rules, those of several files together. Null without a file.</summary>
         public RequiredSet? Approved { get; init; }
+
+        /// <summary>The digest of each file with approved rules, of the very bytes that were read.</summary>
+        public IReadOnlyList<string> ApprovedSha256 { get; init; } = [];
     }
 
     /// <param name="mayBuild">False for a decision about an existing delivery: then no project is built.</param>
-    /// <param name="needsProofs">False for a command that proves no rule and therefore works without the proof directory.</param>
+    /// <param name="needsProofs">False for <c>approve</c>, which proves no rule and works without the proof directory. The approved rules are not compared either: it records them.</param>
     private static async Task<(Inputs? Inputs, List<string> Errors)> LoadAsync(VerifyOptions o, bool mayBuild, bool needsProofs, CancellationToken ct)
     {
         var errors = new List<string>();
@@ -423,10 +432,8 @@ public static class VerifyPipeline
             errors.Add($"{Codes.SubjectMismatch}: The supplied DLL '{path}' (SHA-256 {digest[..12]}) was changed while the project was read. Build first, then supply the DLL.");
         }
 
-        if (o.RequiredPath is not null && !File.Exists(o.RequiredPath))
-        {
-            errors.Add($"{Codes.CatalogInvalid}: The required set '{o.RequiredPath}' was not found.");
-        }
+        var approvals = needsProofs ? ApprovedContracts.Files(o.RequiredPath, o.ContractsProject is null ? o.Projects : [o.ContractsProject]) : [];
+        errors.AddRange(approvals.Where(f => !File.Exists(f)).Select(f => $"{Codes.CatalogInvalid}: The required set '{f}' was not found."));
 
         // The digest comes first: a change after it, before or after the comparison, is noticed when the library is built.
         // A tool from a checkout cannot compare the library; there only the source rule looks at its sources.
@@ -460,33 +467,39 @@ public static class VerifyPipeline
         List<string> lockErrors = (toolLock is null ? read.Message : LockProblem(toolLock)) is { } unusable ? [unusable]
             : mayBuild && needsProofs ? [.. RefusedSdks(o, toolLock!, catalog, code)] : [];
         RequiredSet? approved = null;
+        var approvedSha256 = new List<string>();
 
         // Approved required set: a required rule that disappeared is noticed, even if the code builds, and
         // so is a contract that is no longer the approved one.
-        if (o.RequiredPath is not null && File.Exists(o.RequiredPath))
+        foreach (var file in approvals.Where(File.Exists))
         {
-            var (required, problem) = ApprovedContracts.Read(await File.ReadAllTextAsync(o.RequiredPath, ct).ConfigureAwait(false), o.RequiredPath, o.Profile);
-            approved = required;
+            var bytes = await File.ReadAllBytesAsync(file, ct).ConfigureAwait(false);
+            using var text = new StreamReader(new MemoryStream(bytes, writable: false));
+            var (required, problem) = ApprovedContracts.Read(await text.ReadToEndAsync(ct).ConfigureAwait(false), file, o.Profile);
             if (required is null)
             {
                 errors.Add(problem!);
+                continue;
             }
-            else if (catalog is not null)
+
+            approved = required with { Rules = [.. approved?.Rules ?? [], .. required.Rules] };
+            approvedSha256.Add(Hashing.Sha256Hex(bytes));
+            if (catalog is not null)
             {
                 // Without a catalog the project could not be read; that error says more than every rule as missing.
                 // The signature names the method completely; the ID is only a short name for people and files.
                 var present = CatalogLoader.RequiredSet(catalog, o.Profile).Select(r => r.Rule.Target.Signature).ToHashSet(StringComparer.Ordinal);
                 foreach (var rule in required.Rules.Where(r => !present.Contains(r.Signature)))
                 {
-                    errors.Add($"{Codes.RequiredMissing}: The required rule {rule.Title ?? rule.Id} ({rule.Signature}) from {Path.GetFileName(o.RequiredPath)} is no longer marked in the project. If [Verify] was removed or the signature changed, the required set must be approved again.");
+                    errors.Add($"{Codes.RequiredMissing}: The required rule {rule.Title ?? rule.Id} ({rule.Signature}) from {o.RequiredName} is no longer marked in the project. If [Verify] was removed or the signature changed, the required set must be approved again.");
                 }
 
                 if (code is not null)
                 {
-                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, Path.GetFileName(o.RequiredPath), (before, now, source) => VerdictAsync(o, libraryErrors.Count + lockErrors.Count == 0 ? toolLock : null, before, now, source, ct)).ConfigureAwait(false));
+                    errors.AddRange(await ApprovedContracts.CompareAsync(required, code, o.RequiredName, (before, now, source) => VerdictAsync(o, libraryErrors.Count + lockErrors.Count == 0 ? toolLock : null, before, now, source, ct)).ConfigureAwait(false));
                     if (required.Schema == RequiredSet.LegacySchemaId)
                     {
-                        o.Out.WriteLine($"Selvage: {Path.GetFileName(o.RequiredPath)} has the old schema and protects only the presence of the rules, not their contracts. Record them with 'selvage approve', see the quickstart.");
+                        o.Out.WriteLine($"Selvage: {o.RequiredName} has the old schema and protects only the presence of the rules, not their contracts. Record them with 'selvage approve', see the quickstart.");
                     }
                 }
             }
@@ -505,7 +518,7 @@ public static class VerifyPipeline
         }
 
         return errors.Count == 0 && catalog is not null && toolLock is not null
-            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Compared = code?.Compared ?? new Dictionary<string, string>(), LibrarySources = about.Sources, Approved = approved }, errors)
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Compared = code?.Compared ?? new Dictionary<string, string>(), LibrarySources = about.Sources, Approved = approved, ApprovedSha256 = approvedSha256 }, errors)
             : (null, errors);
     }
 
@@ -1276,7 +1289,7 @@ public static class VerifyPipeline
         }
     }
 
-    /// <summary>What the receipt of this run says after this decision. Null if the release is refused or a proof carries the identifier of another run.</summary>
+    /// <summary>What the receipt of this run says about the DLLs after this decision. Null if the release is refused or a proof carries the identifier of another run.</summary>
     public static List<string>? Receipt(ResultDocument result, string? run)
         => result.Released && result.Results.All(r => r.Run == run)
             ? [.. result.Results.Select(r => $"{run} {result.Profile} {r.Subject!.AssemblyName} {r.Subject.AssemblySha256}").Distinct(StringComparer.Ordinal)]
@@ -1362,23 +1375,26 @@ public static class VerifyPipeline
         }
 
         // A catalog names the required rules itself. From the source alone nobody can tell that one is gone.
-        if (result.Released && o.Projects.Count > 0 && o.RequiredPath is null)
+        if (result.Released && o.Projects.Count > 0 && inputs.Approved is null)
         {
             result.Notes.Add("No approved rules are recorded (selvage.required.json), so a removed [Verify] or a rule changed together with the code is not noticed. Record them with 'selvage approve', see the quickstart.");
         }
 
         if (result.Released && inputs.Approved is { } approved && ApprovedContracts.NotYetApproved(approved, inputs.Catalog, result) is { Count: > 0 } open)
         {
-            result.Notes.Add($"Not approved yet in {Path.GetFileName(o.RequiredPath)}: {string.Join(", ", open)}. That such a rule is removed or changed together with the code is not noticed. Record it with 'selvage approve'.");
+            result.Notes.Add($"Not approved yet in {o.RequiredName}: {string.Join(", ", open)}. That such a rule is removed or changed together with the code is not noticed. Record it with 'selvage approve'.");
         }
 
         Directory.CreateDirectory(directory);
 
         // Only the receipt of the run whose evidence was just confirmed stays, and only if it says what that run proved. Any other one goes
-        // before the decision is written, so that no refused release lies next to a receipt, wherever the tool is stopped.
+        // before the decision is written, so that no refused release lies next to a receipt, wherever the tool is stopped. Which approved rules that run
+        // compared stands in no evidence: it stays as the run wrote it, whatever this decision compared, and a delivery asks for the ones of its project.
         var receiptFile = Path.Join(directory, ReceiptFile);
-        var receipt = Receipt(result, ownRun ? o.RunId : result.Results.FirstOrDefault()?.Run);
-        if (receipt is null || !File.Exists(receiptFile) || !(await File.ReadAllLinesAsync(receiptFile, ct).ConfigureAwait(false)).SequenceEqual(receipt, StringComparer.Ordinal))
+        var run = ownRun ? o.RunId : result.Results.FirstOrDefault()?.Run;
+        var receipt = Receipt(result, run);
+        if (receipt is null || !File.Exists(receiptFile)
+            || !(await File.ReadAllLinesAsync(receiptFile, ct).ConfigureAwait(false)).Where(l => !l.StartsWith($"{run} {ApprovedMark} ", StringComparison.Ordinal)).SequenceEqual(receipt, StringComparer.Ordinal))
         {
             File.Delete(receiptFile);
         }
@@ -1388,7 +1404,7 @@ public static class VerifyPipeline
         await File.WriteAllTextAsync(Path.Combine(directory, "report.sarif"), Reports.Sarif(result, ToolVersion), ct).ConfigureAwait(false);
         if (ownRun && receipt is not null)
         {
-            await File.WriteAllLinesAsync(receiptFile, receipt, ct).ConfigureAwait(false);
+            await File.WriteAllLinesAsync(receiptFile, [.. inputs.ApprovedSha256.Select(s => $"{run} {ApprovedMark} {s}"), .. receipt], ct).ConfigureAwait(false);
         }
 
         if (o.Format == Formats.MsBuild)
@@ -1574,7 +1590,7 @@ public static class VerifyPipeline
         WriteLoadErrors(o, result.Problems);
         if (result.Released)
         {
-            o.Out.WriteLine("Selvage: " + ApprovedContracts.Summary(result.Results.Count, inputs.Approved is { } approved ? ApprovedContracts.NotYetApproved(approved, inputs.Catalog, result).Count : null, Path.GetFileName(o.RequiredPath)));
+            o.Out.WriteLine("Selvage: " + ApprovedContracts.Summary(result.Results.Count, inputs.Approved is { } approved ? ApprovedContracts.NotYetApproved(approved, inputs.Catalog, result).Count : null, o.RequiredName));
         }
 
         foreach (var note in result.Notes)

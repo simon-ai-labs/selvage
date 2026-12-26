@@ -184,6 +184,8 @@ To publish without the PDB, set `<CopyOutputSymbolsToPublishDirectory>false</Cop
 
 **Delivery.** `dotnet publish` and `dotnet pack` take only the DLL that the last verification proved (`SEL4024`), in every configuration, with and without `--no-build`. `dotnet publish` refuses it as well when the published
 project only references the one with the rules; a package that another project makes and puts the DLL into is not checked. `dotnet publish -c Debug` and `dotnet pack -c Debug` are therefore refused; for a test system copy the output directory of the build.
+A project that also has others verified (`<SelvageProject Include="..." />`) delivers their DLLs only with the proven bytes. They are verified in the
+configuration of the build and without the other properties of the command line, so set `Platform` or `DefineConstants` in the projects or in a `Directory.Build.props`.
 A project with `GeneratePackageOnBuild` packs in every build. So that its Debug build does not fail, write in the project file, below any line there that sets `Optimize`:
 
 ```xml
@@ -194,7 +196,7 @@ In `Directory.Build.props` the same line has no effect: `Optimize` is still empt
 
 **Then record the rules.** A green build does not notice that somebody removed a `[Verify]` or changed rule and code together.
 As long as no set is recorded, the build says so. As soon as the first rules are proven, run `selvage approve` (section 5) and
-commit `selvage.required.json`. When rules are added later, the build counts the approved ones and names those that are not approved yet.
+commit `selvage.required.json`. The build finds the file by this name next to the project, and next to each project in `SelvageProject`; `SelvageRequired` names another file in place of all of them. When rules are added later, the build counts the approved ones and names those that are not approved yet.
 
 Every Release build proves all rules again. If that takes too long, `<SelvageReuseProofs>true</SelvageReuseProofs>` in the project keeps
 the proof of every rule whose method, contract, library and tools are still the same ([ADR-09](adr/ADR-09-reuse-of-proofs.md),
@@ -210,6 +212,10 @@ dotnet selvage approve --project MyProject.csproj --proofs proofs --out obj/selv
 dotnet selvage accept --project MyProject.csproj --proofs proofs --out obj/selvage-accept --required selvage.required.json
 dotnet selvage check --project MyProject.csproj --proofs proofs --out obj/selvage-accept/run-1 --required selvage.required.json --delivered MyProject=<shipped.dll>
 ```
+
+Without `--required`, `accept`, `check` and `verify` take the `selvage.required.json` next to the project, as the build does, and with several `--project` each one that is there. If the project names its file in `SelvageRequired`, name it with
+`--required` as well: the commands do not read the property, and without the comparison the DLL is not delivered (`SEL4024`). `approve` always needs the name. After it, or after any other change of the file, build once more before `dotnet publish --no-build`:
+the last run compared the file as it was before.
 
 All three read the project in the configuration Release; `--configuration Production` names another one. What `verify` and `accept` prove holds for the delivery of that configuration alone.
 

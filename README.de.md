@@ -118,7 +118,7 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | Klausel in einer Verzweigung, nach anderem Code oder in einer Methode ohne `[Verify]` | `SEL1012`, `SEL1013` an der Klausel |
 | `Spec.Throws` nennt eine Ausnahme, die das Modell nicht unterscheidet | `SEL1016` am Typ |
 | Regel als `Verify.For(...)` statt in der Methode geschrieben, sie wuerde nicht geprueft | `SEL1017` an `Verify.For` |
-| Pflichtregel entfernt | `SEL4003`, wenn `selvage.required.json` sie nennt |
+| Pflichtregel entfernt | `SEL4003`, wenn `selvage.required.json` sie nennt; `verify`, `accept` und `check` finden die Datei neben dem Projekt wie der Build |
 | Startzustand eines Ablaufs von `Spec.State` ausgeschlossen, oder ein Schritt in einen ausgeschlossenen Zustand | `SEL1014` an der Bedingung, `SEL1015` am Schritt |
 | Freigegebener Vertrag geaendert | `SEL4004` mit den fehlenden und neuen Klauseln und der Angabe, ob der Vertrag schwaecher (mit Eingabe), staerker oder gleichwertig ist |
 | Pruefung in einem Build mit `Optimize` oder in Release abgeschaltet | `SEL4020` |
@@ -128,8 +128,8 @@ Was der Build meldet (an den Beispielen ausgefuehrt):
 | DLL wurde mit einer anderen Fassung einer Bibliothek kompiliert, als die Regeln sie lesen, zum Beispiel weil ein Lauf von Hand eine Eigenschaft des Builds nicht wiederholt | `SEL4027` mit dem Namen der Bibliothek |
 | Lauf von Hand mit einem anderen Signaturschluessel als der Build, wenn eine Bibliothek ihre internen Member nur einem der beiden zeigt | `SEL4027`; zum Beispiel `SignAssembly=true` wiederholen |
 | Unbrauchbares Argument, zum Beispiel eine Zeitgrenze, die keine Zahl ist | `SEL4022` |
-| Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen | `SEL4023` |
-| Veroeffentlichen oder Packen einer DLL, deren Bytes die letzte Pruefung nicht bewiesen hat, in jeder Konfiguration und auch mit `--no-build`; also auch `dotnet publish -c Debug` | `SEL4024` |
+| Pruefer endete ohne Fehler, hat in diesem Lauf aber nichts bewiesen oder die freigegebenen Regeln nicht verglichen | `SEL4023` |
+| Veroeffentlichen oder Packen einer DLL, deren Bytes die letzte Pruefung nicht bewiesen hat, auch die eines Projekts in `SelvageProject`, in jeder Konfiguration und auch mit `--no-build`; also auch `dotnet publish -c Debug` | `SEL4024` |
 | DLL mit Maschinencode neben dem IL (ReadyToRun), bei der Pruefung oder mit `check --delivered` | `SEL4025` |
 
 Ein fehlgeschlagener Build laesst seine DLL in `bin` und `obj` liegen. `dotnet publish --no-build` und

@@ -11,6 +11,10 @@ evidence, for example before delivery with `--delivered`.
 - The required set comes from the source code (every method with `[Verify]`), never from the existing results. A missing result is
   an error (SEL4018); so is an empty required set (SEL4019). A rule from
   `selvage.required.json` that is missing in the source code blocks with SEL4003.
+- **Where the approved rules are looked for** (since 2026-12-26, [issue 332](https://github.com/simon-ai-labs/selvage/issues/332)). `verify`, `accept` and `check` compare the file in `--required`, the build the one in `SelvageRequired`. If none is named,
+  each of them takes every `selvage.required.json` that lies next to a project of the run: `--project`, the project of `--contracts`, in the build also those in `SelvageProject`. All of these sets have to hold. A named file takes the place of
+  all others, and it is an error if it is not there (SEL4019). Without any file the run says that none is recorded. `approve` writes the file and always needs its name. The tool does not read `SelvageRequired`, so a run by hand has to name such a file itself.
+  Before, also in the versions 1.0.0, 1.0.1 and 1.1.0, only the build looked next to the project, and only next to its own: a run by hand without `--required` released a DLL that the build had refused with SEL4003, and its receipt let it be published.
 - Several projects have one required set together, and one of them may have no rule on purpose. The run names every such project
   ("no method in ... carries [Verify]"), so that a project whose rules were not found is noticed. This is a note and
   decides nothing; only a required set that is empty as a whole is an error.
@@ -46,9 +50,18 @@ evidence, for example before delivery with `--delivered`.
 - A run that proved every rule itself writes `verified.txt`: its identifier, the profile, and name and digest
   of each DLL. The build gives every verification a new identifier and demands exactly this entry for its own
   DLL (SEL4023). An exit code alone, or the success of an earlier build, does not count.
+- **The receipt also says which approved rules the run compared**, one line for each file: the identifier of the run, the word `approved` and the SHA-256 of the bytes that were read. A build demands the line of each file it
+  has to compare (SEL4023), and so do publishing and packing (SEL4024). So a run by hand that did not know the file in `SelvageRequired`, or named another one, delivers nothing, and neither does a run from before the file was written or changed: build again after `approve`.
+  A project without approved rules asks for no such line and takes a receipt with or without them.
 - Publishing and packing demand an entry with the digest of the DLL they take, in every configuration, whichever run of that configuration
   wrote it (SEL4024); this holds with `--no-build` too. Every build deletes the receipt with which its configuration could deliver before it compiles,
   also a build that verifies nothing.
+- **This holds for every DLL that the receipt names** (SEL4024, since 2026-12-26, [issue 330](https://github.com/simon-ai-labs/selvage/issues/330)), not only for the one of the project itself. A project can have further ones verified (`SelvageProject`) and
+  deliver their DLLs. The verifier builds those itself, in the configuration of the build and without its other properties, so with `-p:Platform=x64` it proved one DLL and the SDK published another that nobody had checked; the versions
+  up to 1.1.0 did the same, also with a further project that was built again after the verification. Now a file in the list of the SDK for the publish directory, or in the lists of NuGet for a package, that is called like a DLL in the receipt must have bytes
+  the receipt names. In a publish the name in the publish directory counts as well as the one the file has where it lies. When another project is published, the project with the rules compares what the other one can take from it, because only its receipt names the DLLs: its own references,
+  the copies of them beside its DLL, which a project without transitive references takes, and the files that its items publish. Both the reference and the copy are compared, because the project with the rules cannot see which of them is taken. Of ReadyToRun, trimming and native compilation the input is compared, as for the DLL of the project itself.
+  In a package `ref`, and `lib` for another framework than `net11.0`, are not compared; a DLL in `lib/netstandard2.0` can reach a `net11.0` project if the package has nothing for `net11.0`. To hand all properties of the build to the verifier instead would not be enough: it would not notice a later build.
 - **The name of a configuration decides nothing.** A build of `net11.0` that optimises (`Optimize`) is verified in every configuration, `Production` as well as
   `Release`, with all that belongs to it: the capture of the compiler inputs, the setup of Lean, SEL4020, SEL4021 and the receipt. The contract is bound with the
   symbols of that very build, so a clause below `#if PRODUCTION` is the one the compiler saw. The profile keeps its name `net11-release`, and "Release" in the evidence
@@ -61,9 +74,9 @@ evidence, for example before delivery with `--delivered`.
   violated rule will stop it. The delivery will still demand the proven bytes.
 - **To ask what would be published is no delivery.** The SDKs for iOS, Mac Catalyst and macOS and the one for MSIX packages do it in every build (`ComputeFilesToPublish`), and a Debug build must not fail
   for that. The project with the rules is therefore checked before a file is copied to the publish directory or bundled, however the target was called, unless the copy is a step
-  of its own `Build` as in the SDK for iOS; a publish after such a build still fails. A referenced project is only asked for its files
+  of its own `Build` as in the SDK for iOS; a publish after such a build still fails. A target that the project hooks behind `Build` (`AfterTargets="Build"`) is no such step: a publish from there is checked like one of its own. A referenced project is only asked for its files
   (`GetCopyToPublishDirectoryItems`) and cannot see what is done with them. In a verified configuration it checks every time. Without `Optimize` it checks if a property of the command line names a delivery, because
-  these reach every project: `_IsPublishing` and `_IsPacking`, which the SDK sets for `dotnet publish` and `dotnet pack`, `NoBuild`, and `DeployOnBuild`. The SDK for MSIX packages sets `_IsPublishing` too, for a reference with `MsixSubfolder`, so that one is refused in Debug. `msbuild -t:Publish` on the referencing project sets none and is the gap
+  these reach every project: `_IsPublishing` and `_IsPacking`, which the SDK sets for `dotnet publish` and `dotnet pack`, `NoBuild`, and `DeployOnBuild`. The SDK for MSIX packages sets `_IsPublishing` too, for a reference with `MsixSubfolder`, so that one is refused in Debug. `msbuild -t:Publish` on the referencing project, or a `Publish` that a target behind its build calls, sets none and is the gap
   that remains ([limits](../soundness.md)). To refuse every question would stop builds that deliver nothing; to look at the list of files instead would need a part of Selvage in the referencing project.
 - The build writes its evidence to `obj/selvage`, and for a platform or runtime identifier to a directory of its own below it, as in
   `obj/selvage/linux-x64` or `obj/selvage/x64/linux-x64`. The SDK builds the identifiers of a tool side by side, and in one directory such builds
@@ -82,7 +95,7 @@ evidence, for example before delivery with `--delivered`.
   its build stops with SEL4004 unless `SelvageRequired` names a set of its own.
 - `selvage check` proves nothing, so it never writes a receipt. It replaces `result.json`, `report.md` and `report.sarif`. If it confirms
   the release, it leaves the receipt as it is, provided that the receipt says exactly what follows from the evidence just confirmed: one run,
-  the profile, and name and digest of each DLL. Any other end takes the receipt away: a refusal, a decision that cannot be made, a cancellation or an exception,
+  the profile, and name and digest of each DLL. The lines about approved rules stay as the run wrote them, because no evidence holds them; the delivery compares them. Any other end takes the receipt away: a refusal, a decision that cannot be made, a cancellation or an exception,
   and a receipt that says something else. After a refusal it goes before the new result is written. Only a check that is killed before it has decided leaves it;
   it then still says what the last run proved. A receipt that is gone comes back only with a new run.
 - `result.json` has a `run` in its head: the run that made the decision and wrote the file. The `run` of a rule is that of its evidence, and a rule without

@@ -7,6 +7,16 @@ namespace Selvage.Cli.Pipeline;
 /// </summary>
 public static class ApprovedContracts
 {
+    /// <summary>What the approved set of a project is called where nobody names it: it lies next to the project.</summary>
+    public const string FileName = "selvage.required.json";
+
+    /// <summary>
+    /// The files with the approved rules of a run: the named one, whether it is there or not, otherwise the one next to each project that has one. The
+    /// build looks in the same places (_SelvageApprovedSets in Selvage.Build.targets) and refuses a receipt that does not name each of them.
+    /// </summary>
+    public static IReadOnlyList<string> Files(string? named, IEnumerable<string> projects)
+        => named is not null ? [named] : [.. projects.Select(p => Path.Join(Path.GetDirectoryName(Path.GetFullPath(p)), FileName)).Distinct(StringComparer.Ordinal).Where(File.Exists)];
+
     /// <summary>Digest of target and clauses. The rule ID is left out: it is a name derived from the method, not part of the meaning.</summary>
     public static string Digest(IrRule rule) => Hashing.Sha256Hex(Text(rule));
 
