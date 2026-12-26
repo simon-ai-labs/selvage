@@ -19,7 +19,7 @@ namespace Selvage.Frontend.Binding
         [Verify]
         public static bool IsLoopClause(string name)
         {
-            Spec.Ensures((bool r) => r == (name == "Invariant" || name == "Decreases"));
+            Spec.Ensures((bool r) => !r == (name != "Invariant" && name != "Decreases"));
 
             return name == "Invariant" || name == "Decreases";
         }

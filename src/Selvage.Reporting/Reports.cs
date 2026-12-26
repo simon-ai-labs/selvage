@@ -27,8 +27,8 @@ public static class Reports
     [Verify]
     public static string LevelLabel(EvidenceLevel level)
     {
-        Spec.Ensures((string r) => r == (level == EvidenceLevel.Model ? "Model" : level == EvidenceLevel.Cil ? "CIL"
-            : level == EvidenceLevel.CilRefinement ? "CIL with refinement theorem" : "none"));
+        Spec.Ensures((string r) => (r == "CIL with refinement theorem") == (level == EvidenceLevel.CilRefinement) && (r == "CIL") == (level == EvidenceLevel.Cil));
+        Spec.Ensures((string r) => (r == "Model") == (level == EvidenceLevel.Model) && (r == "none") == (level != EvidenceLevel.Model && level != EvidenceLevel.Cil && level != EvidenceLevel.CilRefinement));
 
         return level switch
         {
