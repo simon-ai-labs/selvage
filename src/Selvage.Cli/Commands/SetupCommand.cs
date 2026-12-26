@@ -62,10 +62,6 @@ public static class SetupCommand
         }
 
         var result = await new LeanInstaller().InstallAsync(target, url, pinned.Sha256, archive, Console.Out).ConfigureAwait(false);
-        return result.Ready ? 0 : Fail(
-            result.Outcome == LeanInstallOutcome.WrongArchive ? Codes.ToolchainMismatch : Codes.MissingComponent,
-            result.Diagnostic + (archive is null && result.Outcome == LeanInstallOutcome.Unavailable
-                ? $" Without network access, fetch {url} elsewhere and set the property SelvageLeanArchive to the file."
-                : ""));
+        return result.Ready ? 0 : Fail(result.Outcome == LeanInstallOutcome.WrongArchive ? Codes.ToolchainMismatch : Codes.MissingComponent, result.Diagnostic);
     }
 }

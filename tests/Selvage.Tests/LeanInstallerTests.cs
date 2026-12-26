@@ -155,8 +155,26 @@ public sealed class LeanInstallerTests
                 Assert.AreEqual(LeanInstallOutcome.Unavailable, result.Outcome);
                 StringAssert.Contains(result.Diagnostic, expected);
                 StringAssert.Contains(result.Diagnostic, Address.ToString());
+                StringAssert.Contains(result.Diagnostic, "set the property SelvageLeanArchive");
+                Assert.DoesNotContain("SELVAGE_HOME", result.Diagnostic);
                 AssertNothingInstalled(directory);
             }
+        });
+
+    /// <summary>A full disk is no matter of the network, so the message says how much has to be free and how to take another directory, and not how to fetch the archive.</summary>
+    [TestMethod]
+    public void FullDiskIsNotTakenForAMissingNetwork()
+        => InDirectory(directory =>
+        {
+            Server server = new(() => new HttpResponseMessage(HttpStatusCode.OK) { Content = new BrokenContent(new IOException("No space left on device")) });
+
+            var (result, _) = Install(directory, server, new string('0', 64));
+
+            Assert.AreEqual(LeanInstallOutcome.Unavailable, result.Outcome);
+            StringAssert.Contains(result.Diagnostic, "No space left on device. About 5 GB have to be free there");
+            StringAssert.Contains(result.Diagnostic, "SELVAGE_HOME");
+            Assert.DoesNotContain("network", result.Diagnostic);
+            AssertNothingInstalled(directory);
         });
 
     [TestMethod]
@@ -193,6 +211,7 @@ public sealed class LeanInstallerTests
 
             Assert.AreEqual(LeanInstallOutcome.Unavailable, result.Outcome);
             StringAssert.Contains(result.Diagnostic, "absent.zip");
+            Assert.DoesNotContain("SELVAGE_HOME", result.Diagnostic);
         });
 
     [TestMethod]
