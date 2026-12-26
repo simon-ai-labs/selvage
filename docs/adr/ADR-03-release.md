@@ -143,6 +143,11 @@ evidence, for example before delivery with `--delivered`.
     which internal members of other assemblies a clause can name. To leave such a file out by its name, or because it holds only attributes now, does not say what it held when the DLL was compiled.
     The DLL has the values and not how they were written, so each is tried as a plain C# string and in the form of the SDK, which writes more than 81 characters in several lines, 256 to 1500 as a verbatim string, and an apostrophe with a backslash
     ([`CSharpCodeGenerator`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/runtime/src/libraries/System.CodeDom/src/Microsoft/CSharp/CSharpCodeGenerator.cs#L91-L200)). A version with fewer than four parts is tried as well. The only cost of a form that is not tried is that a DLL is refused.
+    The same attribute can stand in several files ([issue 317](https://github.com/simon-ai-labs/selvage/issues/317)). The DLL has the attributes of all files in the order of the command line and equal ones once
+    ([`SourceAssemblySymbol`](https://github.com/dotnet/dotnet/blob/297acf930fb0f5c07fd4e51d78e521b4ad2e5d1f/src/roslyn/src/Compilers/CSharp/Portable/Symbols/Source/SourceAssemblySymbol.cs#L1189-L1208)), so the files are read in this order and a value is
+    found by its place. The place decides only what is tried: a DLL is accepted by the checksum. In which order source generators added their files is not recorded; they come last, by path.
+    Attributes that are equal now can have been two when the DLL was compiled, each with a text of its own. If the DLL has as many as the files, each has its own place, otherwise equal ones share one.
+    What lies between is refused. *Rejected:* to try every way in which some of them can have been one, because their number grows too fast with the attributes.
   - *What it costs.* A project with a tool that rewrites the DLL, such as Fody, is refused, also if it is correct: the tool writes the PDB again and drops every file without code, and the SDK adds one to every project.
     `check` without a DLL argument looks at the DLL of the last build and refuses it after an edit of a source, also of a comment, until the project is built again.
   - *The way out.* Keep the methods with `[Verify]` in a project of their own without the tool.

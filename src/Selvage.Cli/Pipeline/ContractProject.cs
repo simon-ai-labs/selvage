@@ -305,8 +305,9 @@ public static class ContractProject
             return Failed($"{Codes.CatalogInvalid}: The project '{projectPath}' needs {absent}.");
         }
 
-        var sources = inputs.Sources.Select(s => (Path: s, Generated: false)).Concat(inputs.Generated.Select(g => (Path: g, Generated: true)))
-            .OrderBy(s => s.Path, StringComparer.Ordinal).Select(s => new SourceFile(s.Path, File.ReadAllBytes(s.Path), s.Generated)).ToList();
+        // In the order of the compiler, which is that of the attributes in the DLL: first its command line, then what the generators added. In which order they did is not known.
+        var sources = inputs.Sources.Select(s => (Path: s, Generated: false)).Concat(inputs.Generated.Order(StringComparer.Ordinal).Select(g => (Path: g, Generated: true)))
+            .Select(s => new SourceFile(s.Path, File.ReadAllBytes(s.Path), s.Generated)).ToList();
 
         // A check proves nothing. It accepts only evidence for the contract it reads, and another text of a clause is another contract.
         var ownCompilation = !access.MayBuild || (captured is null ? build : IsOutput(inputs, access));

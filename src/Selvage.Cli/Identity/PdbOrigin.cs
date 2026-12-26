@@ -254,7 +254,11 @@ public static class PdbOrigin
             var changes = new List<TextChange>();
             foreach (var kind in compilation.Assembly.GetAttributes().Where(Describes).GroupBy(a => a.AttributeClass!.Name, StringComparer.Ordinal))
             {
-                foreach (var (attribute, strings) in kind.Zip(values[kind.Key]).Where(p => p.First.ApplicationSyntaxReference?.SyntaxTree == tree))
+                // Equal attributes are one in the DLL, where the first of them stands (SourceAssemblySymbol.GetUniqueSourceAssemblyAttributes in Roslyn).
+                // If the DLL has as many as the files, none of them were equal when it was compiled.
+                var single = values[kind.Key].Count() == kind.Count();
+                foreach (var (attribute, strings) in kind.GroupBy(a => single ? a : (object)a.ToString()!).Zip(values[kind.Key]).SelectMany(p => p.First, (p, a) => (a, p.Second))
+                    .Where(p => p.a.ApplicationSyntaxReference?.SyntaxTree == tree))
                 {
                     var arguments = ((AttributeSyntax)attribute.ApplicationSyntaxReference!.GetSyntax()).ArgumentList?.Arguments ?? [];
                     changes.AddRange(arguments.Zip(Strings(attribute), strings).Where(p => p.Second is not null && p.Third is not null && p.Second != p.Third)

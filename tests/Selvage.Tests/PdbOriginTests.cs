@@ -378,6 +378,50 @@ public sealed class PdbOriginTests
         Assert.IsNull(PdbOrigin.Difference(dll, Files(directory, "T.cs|" + Code, Info(now, version)), null, required: true));
     }
 
+    /// <summary>
+    /// The attributes of all files stand in the DLL one behind the other, in the order of the files, and equal ones only once (issue 317).
+    /// So the texts of a file are found by its place, and the files before it count.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Serviceable", "True", DisplayName = "the same attribute with other texts")]
+    [DataRow("Repository", "R", DisplayName = "the same attribute with the same texts")]
+    [DataRow("Commit", null, DisplayName = "the same attribute, and both change")]
+    public void AttributeMayStandInTwoFiles(string key, string? value)
+    {
+        var directory = NewDirectory();
+        string[] With(string commit, string more = "") =>
+        [
+            "T.cs|" + Code,
+            $"zz/Info.cs|using System.Reflection;\n[assembly: AssemblyMetadata(\"{key}\", \"{value ?? commit}\")]",
+            $"obj/Pdb.AssemblyInfo.cs|using System.Reflection;\n[assembly: AssemblyMetadata(\"Repository\", \"R\")]\n[assembly: AssemblyMetadata(\"Commit\", \"{commit}\")]{more}",
+        ];
+        var dll = Emit(Files(directory, With("a")), directory);
+
+        Assert.IsNull(PdbOrigin.Difference(dll, Files(directory, With("b")), null, required: true));
+        Assert.AreEqual("it was compiled from another state of 'Pdb.AssemblyInfo.cs' than the one the rules were read from",
+            PdbOrigin.Difference(dll, Files(directory, With("b", " // §")), null, required: true), "Neighbouring case, another line in the file.");
+    }
+
+    /// <summary>
+    /// Attributes that are equal now can have been two in the DLL, each with a text of its own (issue 317). The number of them in the DLL says so. If it says that only some of them were one,
+    /// or that two were one that are not equal now, their places are not known, and the DLL is refused.
+    /// </summary>
+    [TestMethod]
+    [DataRow("Channel=stable", "Channel=beta", "Channel=stable", "Channel=stable", true, DisplayName = "two in the DLL, equal now")]
+    [DataRow("Channel=beta", "Channel=beta", "Channel=stable", "Channel=stable", true, DisplayName = "one in the DLL, equal now")]
+    [DataRow("Channel=stable", "Channel=stable", "Channel=stable", "Channel=beta", false, DisplayName = "one in the DLL, two now")]
+    [DataRow("Channel=stable Site=s", "Channel=beta Site=s", "Channel=stable Site=s", "Channel=stable Site=s", false, DisplayName = "one pair of two is one in the DLL, both are equal now")]
+    public void EqualAttributesMayHaveBeenTwo(string firstBuilt, string secondBuilt, string firstNow, string secondNow, bool accepted)
+    {
+        var directory = NewDirectory();
+        static string Info(string values) => "using System.Reflection;\n"
+            + string.Concat(values.Split(' ').Select(v => v.Split('=')).Select(v => $"[assembly: AssemblyMetadata(\"{v[0]}\", \"{v[1]}\")]\n"));
+        string[] With(string first, string second) => ["T.cs|" + Code, "Info.cs|" + Info(first), "obj/Pdb.AssemblyInfo.cs|" + Info(second)];
+        var dll = Emit(Files(directory, With(firstBuilt, secondBuilt)), directory);
+
+        Assert.AreEqual(accepted, PdbOrigin.Difference(dll, Files(directory, With(firstNow, secondNow)), null, required: true) is null);
+    }
+
     /// <summary>Text of n characters.</summary>
     private static string Of(int n) => new('x', n);
 

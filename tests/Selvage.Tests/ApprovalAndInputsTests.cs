@@ -335,6 +335,43 @@ public sealed class ApprovalAndInputsTests
         CollectionAssert.AreEqual(new[] { build.Source, other }, read.Sources.ToList());
     }
 
+    /// <summary>
+    /// The compiler gets the files in the order of its command line, and the attributes of the assembly stand in the DLL in this order (issue 317). It is not written down
+    /// in which order the generators added theirs, so those come last and by path. No contract and no place in the sources depends on the order.
+    /// </summary>
+    [TestMethod]
+    public async Task SourcesAreReadInTheOrderOfTheCommandLine()
+    {
+        using var build = new Handover();
+        var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
+        File.Copy(typeof(object).Assembly.Location, build.Library, overwrite: true);
+        static string Part(string method, int max) => $"using Selvage;\n\npublic static partial class C\n{{\n    private const int Max{method} = {max};\n\n    [Verify]\n    public static int {method}(int a)\n    {{\n"
+            + $"        Spec.Requires(a <= Max{method});\n        Spec.Ensures((int r) => r <= Max{method});\n        return a;\n    }}\n}}\n";
+        var first = Handover.Write(Path.Combine(build.Root, "zz", "Z.cs"), Part("Z", 5));
+        var last = Handover.Write(Path.Combine(build.Root, "obj", "O.cs"), Part("O", 7));
+        var generated = new[] { "A.g.cs", "B.g.cs" }.Select(n => Handover.Write(Path.Combine(build.Root, "obj", "generated", n), "\uFEFF// generated")).ToList();
+        var netstandard = Path.Combine(Path.GetDirectoryName(typeof(object).Assembly.Location)!, "netstandard.dll");
+        string[] references = [.. TestAssemblies.Runtime.Select(r => r.Display!)
+            .Concat([typeof(VerifyAttribute).Assembly.Location, typeof(System.Linq.Expressions.Expression).Assembly.Location, netstandard]).Select(p => "argument=/reference:" + p)];
+        async Task<BoundContracts> Bind(params string[] sources)
+        {
+            string[] lines = [.. references, .. build.Lines([.. sources.Select(s => "argument=" + s), .. generated.AsEnumerable().Reverse().Select(g => "generated=" + g)])];
+            var bound = await ContractProject.BindAsync(project, "Release", null, build.Read(lines).Inputs, ProjectAccess.Build);
+            Assert.IsEmpty(bound.Errors, string.Join('\n', bound.Errors));
+            return bound;
+        }
+
+        var forward = await Bind(first, last);
+        var backward = await Bind(last, first);
+
+        CollectionAssert.AreEqual(new[] { build.Source, first, last, generated[0], generated[1] }, forward.Compilation!.SyntaxTrees.Select(t => t.FilePath).ToList());
+        CollectionAssert.AreEqual(new[] { build.Source, last, first, generated[0], generated[1] }, backward.Compilation!.SyntaxTrees.Select(t => t.FilePath).ToList());
+        static string Rules(BoundContracts bound) => string.Join('\n', bound.CodeRules.Select(r => $"{r.Signature} {bound.Digests[r.Id]} {r.File}:{r.Line}:{r.Column} {string.Join(';', r.Clauses)}"));
+        Assert.HasCount(2, forward.CodeRules);
+        Assert.AreEqual(Rules(forward), Rules(backward));
+        Assert.AreEqual(forward.IrJson, backward.IrJson);
+    }
+
     [TestMethod]
     public void GeneratedFilesHaveToBeInTheDirectoryOfTheBuild()
     {

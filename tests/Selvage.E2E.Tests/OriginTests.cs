@@ -129,6 +129,44 @@ public sealed class OriginTests
         StringAssert.Contains(changed.All, $"{Changed}it was compiled from another state of 'Limits.cs'");
     }
 
+    /// <summary>
+    /// The SDK writes the address of the repository into the same kind of attribute as the project does in a file of its own (issue 317). The DLL has the attributes in the order of the
+    /// command line, where the file of the SDK comes last, and by its path it is before the first of the two places. An attribute that is the same in both files stands there once.
+    /// </summary>
+    [TestMethod]
+    [DataRow("zz/Info.cs", "")]
+    [DataRow("Properties/Info.cs", "[assembly: AssemblyMetadata(\"RepositoryUrl\", \"https://example.com/shop\")]\n")]
+    public async Task DllOfAnotherCommitIsReleasedIfAnAttributeStandsInTwoFiles(string file, string same)
+    {
+        string Info(string value) => $"using System.Reflection;\n[assembly: AssemblyMetadata(\"Serviceable\", \"{value}\")]\n{same}";
+        var fixture = Fixture.Create("Shop", Orders);
+        Write(fixture, "Rules/Limits.cs", Limits("Rules", 1000));
+        Write(fixture, file, Info("True"));
+        var project = File.ReadAllText(fixture.ProjectPath);
+        string With(string commit) => project.Replace("</PropertyGroup>",
+            $"<PublishRepositoryUrl>true</PublishRepositoryUrl><RepositoryUrl>https://example.com/shop</RepositoryUrl><SourceRevisionId>{commit}</SourceRevisionId></PropertyGroup>", StringComparison.Ordinal);
+        File.WriteAllText(fixture.ProjectPath, With("0123abc"));
+        var outDir = fixture.NewOut();
+        Assert.AreEqual(0, (await fixture.RunAsync("verify", outDir)).ExitCode);
+        var dll = fixture.WithImage(File.ReadAllBytes(fixture.AssemblyPath));
+        File.WriteAllText(fixture.ProjectPath, With("4567def"));
+
+        var check = await fixture.RunAsync("check", outDir);
+
+        Assert.AreEqual(0, check.ExitCode, check.ToString());
+        var written = File.ReadAllText(Path.Combine(fixture.Directory, "obj", "Release", "net11.0", "Shop.AssemblyInfo.cs"));
+        StringAssert.Contains(written, "4567def", "The file is that of the other commit.");
+        StringAssert.Contains(written, "AssemblyMetadataAttribute(\"RepositoryUrl\"", "The attribute stands in both files.");
+        var verify = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Shop=" + dll);
+        Assert.AreEqual(0, verify.ExitCode, verify.ToString());
+
+        Write(fixture, file, Info("False"));
+        Write(fixture, "Rules/Limits.cs", Limits("Rules", 1001));
+        var changed = await fixture.RunAsync("verify", fixture.NewOut(), "--assembly", "Shop=" + dll);
+        Assert.AreEqual(ExitCodes.TechnicalError, changed.ExitCode, "Neighbouring case, a source is another one as well. " + changed);
+        StringAssert.Contains(changed.All, $"{Codes.SourceMismatch}: The DLL '{dll}' {Changed}it was compiled from another state of 'Limits.cs'");
+    }
+
     /// <summary>A target puts another file in front of the compiler and the first one back. The tool builds the project itself here, and looks at that DLL as at any other.</summary>
     [TestMethod]
     [DataRow(true)]
