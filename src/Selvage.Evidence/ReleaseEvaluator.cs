@@ -475,6 +475,8 @@ public static class ReleaseEvaluator
             ApplicationProofFiles = e?.ApplicationProofFiles,
             OpenGoals = status == ResultStatus.Unknown ? 1 : null,
             FreshProof = e?.FreshProof,
+            ProvenIn = e?.ProvenIn,
+            ProvenFor = e?.ProvenFor,
         };
 
     private static string FirstLine(string? message)

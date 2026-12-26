@@ -632,14 +632,15 @@ public static class VerifyPipeline
             var kept = reusable.GetValueOrDefault(rule.Id);
             if (kept is { SameBytes: true })
             {
-                await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(kept.Evidence with { Run = o.RunId, DurationMs = watch.ElapsedMilliseconds }), token).ConfigureAwait(false);
+                await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(kept.Evidence with { Run = o.RunId }), token).ConfigureAwait(false);
                 return;
             }
 
             JobFile.Delete(jobDirectory);
             Directory.CreateDirectory(jobDirectory);
             var evidence = await RunJobAsync(o, inputs, rule, profile, runner, version, tool, proofTree, inspected, adapted, jobDirectory, kept, token).ConfigureAwait(false);
-            evidence = evidence with { DurationMs = watch.ElapsedMilliseconds };
+            // A kept proof has the time of the run that proved it, not that of looking at it again.
+            evidence = evidence with { DurationMs = evidence.FreshProof == false ? evidence.DurationMs : watch.ElapsedMilliseconds };
             await File.WriteAllTextAsync(Path.Combine(jobDirectory, JobFile.Evidence), EvidenceJson.Write(evidence), token).ConfigureAwait(false);
             if (evidence.Subject is not null)
             {
@@ -989,6 +990,7 @@ public static class VerifyPipeline
                 FreshProof = false,
                 ProvenIn = proof.ProvenIn,
                 ProvenFor = proof.ProvenFor,
+                DurationMs = proof.DurationMs,
                 CacheKey = CacheKey(),
             };
         }

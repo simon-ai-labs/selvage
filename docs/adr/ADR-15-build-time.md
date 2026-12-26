@@ -36,7 +36,8 @@ Where the rest of the time goes, and how the tools next to Selvage deal with it,
 
 - No rule means anything else: the model, the statements, `sel_program`, the axioms and the lock are unchanged. The digest of the proof library changes, so
   evidence of an earlier version is not kept (`--reuse`) but proven again.
-- `DurationMs` in the evidence is the time of a rule next to others. The sum over all rules is more than the time of the build.
+- `DurationMs` in the evidence is the time of a rule next to others. The sum over all rules is more than the time of the build. For a proof kept from an
+  earlier run it is the time of the run that proved the rule ([ADR-19](ADR-19-reuse-per-method.md)), so it says nothing about the build that kept it.
 - Projects that MSBuild builds in parallel do not know of each other; each runs as many rules at once as if it were alone. `LEAN_NUM_THREADS` limits it.
 - A method with many independent branches still takes exponential time, because its proof goes through every path. This stays open. Since
   [ADR-38](ADR-38-joined-calls.md) the branches of a called method that answers yes or no and only reads are the exception.
