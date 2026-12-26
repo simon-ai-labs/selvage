@@ -376,18 +376,17 @@ public static class ContractProject
     /// <summary>
     /// The error if the DLL contains a static method that the bound sources do not declare: then a rule on
     /// it would be missing from the required set without a word. That is so when a source generator ran
-    /// and its output was not recorded. Null if every method is known, or if the DLL cannot be read,
+    /// and its output was not recorded. Null if every method is known, or if <paramref name="dll"/> is no assembly,
     /// which the check of the rules reports. Names with '&lt;' belong to the compiler alone.
     /// </summary>
-    public static string? UndeclaredMethod(Compilation compilation, string assemblyPath, CancellationToken ct = default)
+    public static string? UndeclaredMethod(Compilation compilation, string assemblyPath, byte[] dll, CancellationToken ct = default)
     {
         IReadOnlyList<MethodFact> built;
         try
         {
-            using var file = File.OpenRead(assemblyPath);
-            built = AssemblyInspector.Methods(file);
+            built = AssemblyInspector.Methods(new MemoryStream(dll, writable: false));
         }
-        catch (Exception e) when (e is IOException or BadImageFormatException or UnauthorizedAccessException)
+        catch (BadImageFormatException)
         {
             return null;
         }

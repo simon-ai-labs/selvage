@@ -39,11 +39,12 @@ public static class PdbOrigin
     /// <param name="compilerVersion">Version of the compiler of the SDK the project was read with; null if that SDK is not installed here.</param>
     /// <param name="codePage">The code page the project names for its source files; null if it names none.</param>
     /// <param name="ownCompilation">Whether the DLL is known to come from the command line that was read. The number of the code page is then known as well.</param>
-    public static string? Difference(string dll, Compilation compilation, string? compilerVersion, Encoding? codePage = null, bool ownCompilation = false, bool required = false)
+    /// <param name="bytes">The DLL as the caller read it, so that the answer is about these bytes; null to read the file here.</param>
+    public static string? Difference(string dll, Compilation compilation, string? compilerVersion, Encoding? codePage = null, bool ownCompilation = false, bool required = false, byte[]? bytes = null)
     {
         try
         {
-            var image = File.ReadAllBytes(dll);
+            var image = bytes ?? File.ReadAllBytes(dll);
             using var pe = new PEReader(new MemoryStream(image, writable: false));
             if (!pe.TryOpenAssociatedPortablePdb(dll, p => File.Exists(p) ? new MemoryStream(File.ReadAllBytes(p), writable: false) : null, out var provider, out _))
             {

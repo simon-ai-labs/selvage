@@ -71,7 +71,7 @@ public static class AssemblyInspector
 
         var provider = new NameProvider(md);
         var enums = ReadEnums(md, provider);
-        foreach (var (type, fact) in ForeignEnums(md, provider, directory))
+        foreach (var (type, fact) in ForeignEnums(md, provider, directory, references))
         {
             enums.Add(type, fact);
         }
@@ -137,7 +137,8 @@ public static class AssemblyInspector
     /// The enums the assembly refers to and a DLL in <paramref name="directory"/> declares. A name that stands for types of two
     /// assemblies, or also for one of the assembly itself, is left out: in a signature they look the same.
     /// </summary>
-    private static Dictionary<string, EnumFact> ForeignEnums(MetadataReader md, NameProvider provider, string directory)
+    /// <param name="digests">Gets the digest of the bytes the enums were read from, so that the evidence names no other state of the file.</param>
+    private static Dictionary<string, EnumFact> ForeignEnums(MetadataReader md, NameProvider provider, string directory, SortedDictionary<string, string> digests)
     {
         var own = md.TypeDefinitions.Select(t => provider.GetTypeFromDefinition(md, t, 0)).ToHashSet(StringComparer.Ordinal);
         var declared = new Dictionary<string, Dictionary<string, EnumFact>>(StringComparer.OrdinalIgnoreCase);
@@ -158,7 +159,9 @@ public static class AssemblyInspector
                 if (File.Exists(path))
                 {
                     // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine - a simple name from the reference table, read as data
-                    using var pe = new PEReader(new MemoryStream(File.ReadAllBytes(path), writable: false));
+                    var bytes = File.ReadAllBytes(path);
+                    digests[file] = Hashing.Sha256Hex(bytes);
+                    using var pe = new PEReader(new MemoryStream(bytes, writable: false));
                     if (pe.HasMetadata)
                     {
                         var other = pe.GetMetadataReader();

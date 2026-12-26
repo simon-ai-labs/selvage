@@ -422,4 +422,34 @@ public sealed class ApprovalAndInputsTests
         File.WriteAllText(generated, "class Signs { }", new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         Assert.IsEmpty((await Bind()).Errors, "Neighbouring case");
     }
+
+    /// <summary>What is proven has to be what was compared, so the result names the bytes. A DLL that was not there or could not be read was compared with nothing.</summary>
+    [TestMethod]
+    public async Task ReadProjectNamesTheBytesOfTheDllItWasComparedWith()
+    {
+        using var build = new Handover();
+        var project = Handover.Write(Path.Combine(build.Root, "A.csproj"), "<Project />");
+        File.Copy(typeof(object).Assembly.Location, build.Library, overwrite: true);
+        build.Read(build.Lines());
+        var dll = Handover.Write(Path.Combine(build.Root, "handed", "A.dll"), "some bytes");
+        var access = new ProjectAccess(true, new Dictionary<string, string> { ["A"] = dll }, [Path.Combine(build.Root, "compilation.txt")]);
+        Task<CodeCatalogResult> Read() => CodeCatalog.ForCatalogAsync(null, project, "Release", null, "net11-release", access);
+
+        var there = await Read();
+        Assert.IsEmpty(there.Errors, string.Join('\n', there.Errors));
+        Assert.AreEqual(Hashing.Sha256Hex("some bytes"), there.Compared["A"]);
+        StringAssert.StartsWith(there.ForeignAssemblies.Single(), $"{Codes.SourceMismatch}: The DLL '{dll}' does not come from the project as it was read: ");
+
+        using (File.Open(dll, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            var locked = await Read();
+            Assert.IsEmpty(locked.Compared);
+            StringAssert.StartsWith(locked.ForeignAssemblies.Single(), $"{Codes.SourceMismatch}: The DLL '{dll}' cannot be compared with the project: ");
+        }
+
+        File.Delete(dll);
+        var gone = await Read();
+        Assert.IsEmpty(gone.Compared);
+        Assert.IsEmpty(gone.ForeignAssemblies, "The decision reports that the DLL is missing.");
+    }
 }

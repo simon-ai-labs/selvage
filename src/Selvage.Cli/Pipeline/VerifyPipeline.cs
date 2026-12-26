@@ -347,6 +347,9 @@ public static class VerifyPipeline
         /// <summary>What <see cref="CodeCatalogResult.ForeignAssemblies"/> says about the DLLs.</summary>
         public IReadOnlyList<string> ForeignAssemblies { get; init; } = [];
 
+        /// <summary><see cref="CodeCatalogResult.Compared"/>: the DLLs that were compared with the sources, by assembly name.</summary>
+        public IReadOnlyDictionary<string, string> Compared { get; init; } = new Dictionary<string, string>();
+
         /// <summary>The .NET SDK that supplied the compiler inputs, by assembly name. From a contract project it holds for every assembly.</summary>
         public IReadOnlyDictionary<string, string> Sdks { get; init; } = new Dictionary<string, string>();
 
@@ -491,7 +494,7 @@ public static class VerifyPipeline
         }
 
         return errors.Count == 0 && catalog is not null && toolLock is not null
-            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], LibrarySources = about.Sources, Approved = approved }, errors)
+            ? (new Inputs(catalog, toolLock, contracts) { Sources = code?.Sources ?? new Dictionary<string, CodeRule>(), DeclaredAssemblies = supplied, Sdks = code?.Sdks ?? new Dictionary<string, string>(), ForeignAssemblies = code?.ForeignAssemblies ?? [], Compared = code?.Compared ?? new Dictionary<string, string>(), LibrarySources = about.Sources, Approved = approved }, errors)
             : (null, errors);
     }
 
@@ -1456,6 +1459,15 @@ public static class VerifyPipeline
             }
         }
 
+        // The evidence binds the proof to a DLL, and only this binds the DLL to the sources the rules were read from. Between the comparison and the proof
+        // the build of another project or another process can have written it again. Without a rule from a source file nothing was read and nothing is proven.
+        var digests = delivered.ToDictionary(d => d.Key, d => Hashing.Sha256Hex(d.Value.Image), StringComparer.Ordinal);
+        foreach (var name in inputs.Sources.Values.Select(s => s.Assembly).Distinct(StringComparer.Ordinal).Where(n => digests.TryGetValue(n, out var digest) && inputs.Compared.GetValueOrDefault(n) != digest))
+        {
+            problems.Add($"{Codes.SubjectMismatch}: The DLL '{delivered[name].Path}' is not the one that was compared with the sources of its project; it was written again after that, or was not there yet. "
+                + "The build of another project of the run does so if it compiles this project with other options. Verify each project in a run of its own, or build first and hand the DLLs over with --assembly.");
+        }
+
         // Without a digest nothing would be compared, so an unreadable directory gets one that no evidence has.
         var (proofTree, unreadable) = AskProofs(o.ProofRoot, ProofTreeDigest);
         if (unreadable is not null)
@@ -1465,7 +1477,7 @@ public static class VerifyPipeline
 
         var expectations = new ReleaseExpectations
         {
-            DeliveredAssemblies = delivered.ToDictionary(d => d.Key, d => Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(d.Value.Image)), StringComparer.Ordinal),
+            DeliveredAssemblies = digests,
             NativeCode = delivered.Where(d => HasNativeCode(d.Value.Image)).Select(d => d.Key).ToHashSet(StringComparer.Ordinal),
             ExpectedProofs = ExpectedProofs(o, inputs, delivered, bundles),
             InputProblems = problems,

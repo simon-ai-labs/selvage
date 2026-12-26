@@ -14,6 +14,12 @@ public sealed record CodeCatalogResult(
     /// <summary>DLLs whose PDB names other sources or options than those read, or that have none although one is needed, each with its code. They refuse the release, but not the run.</summary>
     public IReadOnlyList<string> ForeignAssemblies { get; init; } = [];
 
+    /// <summary>
+    /// SHA-256 of the DLL that was compared with the sources, by assembly name. Only these bytes are known to come from them: a later project of the run
+    /// or another process can write the file again. A DLL that was not there or could not be read has no entry.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Compared { get; init; } = new Dictionary<string, string>();
+
     /// <summary>The given projects that contribute no rule to a required set, one sentence each. That can be meant, so it is said and decides nothing.</summary>
     public IReadOnlyList<string> Notes { get; init; } = [];
 }
@@ -54,6 +60,7 @@ public static class CodeCatalog
         var sources = new Dictionary<string, CodeRule>(StringComparer.Ordinal);
         var sdks = new Dictionary<string, string>(StringComparer.Ordinal);
         var foreign = new List<string>();
+        var compared = new Dictionary<string, string>(StringComparer.Ordinal);
         var notes = new List<string>();
         var entries = new List<CatalogRule>();
         var captured = Captured(projects, "--project", access, errors);
@@ -88,12 +95,7 @@ public static class CodeCatalog
                     errors.Add($"{Codes.CatalogInvalid}: Several projects build an assembly with the name '{name}', the last of them is '{project}'. Verify each of them in a run of its own.");
                 }
 
-                if (Undeclared(name, compilation, bound.TargetPath, access, ct) is { } undeclared)
-                {
-                    errors.Add(undeclared);
-                }
-
-                foreign.AddRange(OfAnotherSource(name, compilation, bound, access));
+                Compare(name, compilation, bound, access, errors, foreign, compared, ct);
             }
 
             if (bound.CodeRules.Count == 0)
@@ -152,7 +154,7 @@ public static class CodeCatalog
         // The same check as for a catalog from a file.
         var loaded = CatalogLoader.Load(EvidenceJson.Write(catalog));
         errors.AddRange(loaded.Errors.Select(e => $"{Codes.CatalogInvalid}: {e}"));
-        return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors) { Sdks = sdks, ForeignAssemblies = foreign, Notes = notes };
+        return new CodeCatalogResult(errors.Count == 0 ? loaded.Catalog : null, contracts, assemblies, sources, errors) { Sdks = sdks, ForeignAssemblies = foreign, Compared = compared, Notes = notes };
     }
 
     /// <summary>
@@ -166,14 +168,11 @@ public static class CodeCatalog
         var captured = Captured([project], "--contracts", access, errors);
         var bound = await ContractProject.BindAsync(project, configuration, targetFramework, captured.GetValueOrDefault(project), access, ct).ConfigureAwait(false);
         errors.AddRange(bound.Errors);
-        IReadOnlyList<string> foreign = [];
+        var foreign = new List<string>();
+        var compared = new Dictionary<string, string>(StringComparer.Ordinal);
         if (bound is { Errors.Count: 0, AssemblyName: { } name, Compilation: { } compilation })
         {
-            foreign = OfAnotherSource(name, compilation, bound, access);
-            if (Undeclared(name, compilation, bound.TargetPath, access, ct) is { } undeclared)
-            {
-                errors.Add(undeclared);
-            }
+            Compare(name, compilation, bound, access, errors, foreign, compared, ct);
         }
 
         if (catalog is not null)
@@ -199,7 +198,7 @@ public static class CodeCatalog
 
         // The binder reports an ID that is assigned twice; then the rules are not used.
         var sources = bound.Errors.Count > 0 ? [] : bound.CodeRules.ToDictionary(r => r.Id, StringComparer.Ordinal);
-        return new CodeCatalogResult(catalog, bound, new Dictionary<string, string>(), sources, errors) { ForeignAssemblies = foreign };
+        return new CodeCatalogResult(catalog, bound, new Dictionary<string, string>(), sources, errors) { ForeignAssemblies = foreign, Compared = compared };
     }
 
     /// <summary>The captured compiler inputs by project. Inputs of a project that <paramref name="option"/> does not name are an error.</summary>
@@ -218,14 +217,41 @@ public static class CodeCatalog
         return captured;
     }
 
-    /// <summary>Compares the bound sources with the DLL handed over for the assembly, otherwise with the one the project builds.</summary>
-    private static string? Undeclared(string assembly, Microsoft.CodeAnalysis.Compilation compilation, string? targetPath, ProjectAccess access, CancellationToken ct)
-        => (access.Supplied.GetValueOrDefault(assembly) ?? targetPath) is { } dll ? ContractProject.UndeclaredMethod(compilation, dll, ct) : null;
+    /// <summary>
+    /// Compares the bound sources with the DLL handed over for the assembly, otherwise with the one the project builds: its methods, and the sources and compiler options its PDB records.
+    /// The files are read after the build, so a target of the project or an editor can have changed them in between, and the list of them. Without a PDB a DLL is refused, except for a check:
+    /// that proves nothing and accepts only evidence for this DLL and this contract. The DLL is read once, and the digest of what was read goes to <paramref name="compared"/>.
+    /// </summary>
+    private static void Compare(string assembly, Microsoft.CodeAnalysis.Compilation compilation, BoundContracts bound, ProjectAccess access,
+        List<string> errors, List<string> foreign, Dictionary<string, string> compared, CancellationToken ct)
+    {
+        if ((access.Supplied.GetValueOrDefault(assembly) ?? bound.TargetPath) is not { } dll || !File.Exists(dll))
+        {
+            return;
+        }
 
-    /// <summary>Compares sources and compiler options with those the PDB of the DLL records: the DLL handed over for the assembly, otherwise the one the project builds. The files are read after the build, so a target of the project or an editor can have changed them in between, and the list of them. Without a PDB a DLL is refused, except for a check: that proves nothing and accepts only evidence for this DLL and this contract.</summary>
-    private static IReadOnlyList<string> OfAnotherSource(string assembly, Microsoft.CodeAnalysis.Compilation compilation, BoundContracts bound, ProjectAccess access)
-        => (access.Supplied.GetValueOrDefault(assembly) ?? bound.TargetPath) is { } dll && File.Exists(dll) && PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(bound.SdkVersion), bound.CodePage, bound.OwnCompilation, required: access.MayBuild) is { } difference
-            ? [$"{Codes.SourceMismatch}: The DLL '{dll}' does not come from the project as it was read: {difference}."] : [];
+        byte[] image;
+        try
+        {
+            image = File.ReadAllBytes(dll);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            foreign.Add($"{Codes.SourceMismatch}: The DLL '{dll}' cannot be compared with the project: {e.Message}");
+            return;
+        }
+
+        compared[assembly] = Hashing.Sha256Hex(image);
+        if (ContractProject.UndeclaredMethod(compilation, dll, image, ct) is { } undeclared)
+        {
+            errors.Add(undeclared);
+        }
+
+        if (PdbOrigin.Difference(dll, compilation, PdbOrigin.CompilerOf(bound.SdkVersion), bound.CodePage, bound.OwnCompilation, required: access.MayBuild, bytes: image) is { } difference)
+        {
+            foreign.Add($"{Codes.SourceMismatch}: The DLL '{dll}' does not come from the project as it was read: {difference}.");
+        }
+    }
 
     private static CatalogRule? Entry(CodeRule code, string profile, Dictionary<string, string> digests, List<string> errors)
     {

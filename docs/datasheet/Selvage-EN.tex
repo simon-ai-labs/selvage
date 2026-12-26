@@ -10,7 +10,7 @@
 \doceyebrow{C\# contracts proved with Lean 4}
 \docshort{Selvage}
 \docversion{0.1}
-\docdate{26\,Dec\,2026, revision 38}
+\docdate{26\,Dec\,2026, revision 39}
 \docclassification{Public}
 
 % The documents under docs/ are only in the repository; a reader of this PDF gets there by the link.
@@ -485,7 +485,7 @@ Event sequence: start in state 0, ApproveB -> state 2, Send -> state 6, then Sen
 \begin{labstable}{P{22mm}L}
   \labsheadrow\thc{Code} & \thc{Meaning}\\
   \code{SEL4001} & A verifier component is missing: an SDK older than 11, or Lean could not be fetched.\\
-  \code{SEL4002} & The evidence belongs to another DLL (hash, also with \code{--delivered}), or to another DLL of an enum in the rule.\\
+  \code{SEL4002} & The evidence belongs to another DLL (hash, also with \code{--delivered}), or to another DLL of an enum in the rule. Or the DLL was written again after it was compared with its sources, for example by the build of a later project of the same run.\\
   \code{SEL4003} & A required rule from \code{selvage.required.json} is no longer marked in the project.\\
   \code{SEL4004} & The contract differs from the bound hash or from the approved contract. In the second case the message says whether it is weaker (with an input), at least as strong or equivalent (proven), or not decided.\\
   \code{SEL4008} & The proof uses an axiom that is not allowed.\\

@@ -155,6 +155,96 @@ public sealed class OriginTests
         Assert.AreEqual(!swapped, E2E.ReadResult(outDir).Released);
     }
 
+    private const string Wide = "<DefineConstants>$(DefineConstants);WIDE</DefineConstants>";
+
+    /// <summary>
+    /// Two projects, and the second one refers to the first. The build of the second compiles the first one again, without the target framework on its command line, so there it does not have
+    /// <paramref name="properties"/>. With <see cref="Wide"/> this second DLL breaks the rule and the first one keeps it.
+    /// </summary>
+    private static (Fixture First, Fixture Second) TwoProjects(string properties)
+    {
+        var first = Fixture.Create("Shop", Orders);
+        Write(first, "Rules/Limits.cs", properties == Wide ? $"#if WIDE\n{Limits("Rules", 1000)}\n#else\n{Limits("Rules", 100)}\n#endif\n" : Limits("Rules", 1000));
+        Write(first, "Directory.Build.props", $"<Project><PropertyGroup Condition=\"'$(TargetFramework)' == 'net11.0'\">{properties}</PropertyGroup></Project>");
+        var second = Fixture.Create("Till", Sources.Ledger(ns: "Till"));
+        BuildTests.AddProperties(second, "", $"<ProjectReference Include=\"{first.ProjectPath}\" />");
+        return (first, second);
+    }
+
+    private static string NotCompared(string dll) => $"{Codes.SubjectMismatch}: The DLL '{dll}' is not the one that was compared with the sources of its project";
+
+    /// <summary>The DLL that is there at the end was never compared with the sources (issue 316). In the second case there is none when the project is read, and the later build puts one there.</summary>
+    [TestMethod]
+    [DataRow("verify", Wide, true)]
+    [DataRow("verify", "<CopyBuildOutputToOutputDirectory>false</CopyBuildOutputToOutputDirectory>", true)]
+    [DataRow("verify", "", false)]
+    [DataRow("accept", Wide, true)]
+    [DataRow("accept", "", false)]
+    public async Task DllThatTheBuildOfALaterProjectWritesAgainIsRefused(string command, string properties, bool replaced)
+    {
+        var (first, second) = TwoProjects(properties);
+
+        var outDir = first.NewOut();
+        var run = await first.RunAsync(command, outDir, "--project", second.ProjectPath);
+
+        Assert.AreEqual(replaced ? ExitCodes.TechnicalError : 0, run.ExitCode, run.ToString());
+        foreach (var result in (command == "accept" ? new[] { "run-1", "run-2" } : [""]).Select(d => Path.Combine(outDir, d)))
+        {
+            Assert.AreEqual(!replaced, E2E.ReadResult(result).Released, run.ToString());
+            Assert.AreEqual(replaced ? 1 : 0, E2E.ReadResult(result).Problems.Count(p => p.StartsWith(NotCompared(first.AssemblyPath), StringComparison.Ordinal)), run.ToString());
+            Assert.AreEqual(!replaced, File.Exists(Path.Combine(E2E.ProfileDirectory(result), "verified.txt")), "The receipt permits a delivery.");
+        }
+
+        Assert.IsFalse(run.All.Contains(second.AssemblyPath, StringComparison.Ordinal), "Nobody wrote the other DLL again. " + run);
+    }
+
+    /// <summary>The same in a Release build that verifies further projects.</summary>
+    [TestMethod]
+    [DataRow(Wide, true)]
+    [DataRow("", false)]
+    public async Task BuildRefusesAFurtherProjectThatALaterOneCompiledAgain(string properties, bool replaced)
+    {
+        var (first, second) = TwoProjects(properties);
+        var main = BuildTests.Create(Sources.Ledger());
+        BuildTests.AddProperties(main, "", $"<SelvageProject Include=\"{first.ProjectPath};{second.ProjectPath}\" />");
+
+        var build = await BuildTests.BuildAsync(main, "-c", "Release");
+
+        Assert.AreEqual(!replaced, build.ExitCode == 0, build.StandardOutput);
+        Assert.AreEqual(replaced, build.StandardOutput.Contains("error " + NotCompared(first.AssemblyPath), StringComparison.Ordinal), build.StandardOutput);
+        Assert.AreEqual(!replaced, E2E.ReadResult(BuildTests.OutDir(main)).Released);
+    }
+
+    /// <summary>Another process writes DLL and PDB while the rules are proven. The proof is about the new DLL, but its sources are not those the rule was read from. The same bytes once more are no change.</summary>
+    [TestMethod]
+    [DataRow(100, false)]
+    [DataRow(1000, true)]
+    public async Task DllThatIsReplacedDuringTheRunIsRefused(int max, bool released)
+    {
+        var fixture = Fixture.Create("Shop", Orders);
+        Write(fixture, "Rules/Limits.cs", Limits("Rules", max));
+        await fixture.RunAsync("verify", fixture.NewOut());
+        var other = fixture.WithImage(File.ReadAllBytes(fixture.AssemblyPath));
+        Write(fixture, "Rules/Limits.cs", Limits("Rules", 1000));
+        Assert.AreEqual(0, (await fixture.RunAsync("verify", fixture.NewOut())).ExitCode);
+        var dll = fixture.WithImage(File.ReadAllBytes(fixture.AssemblyPath));
+        var replaced = false;
+        var output = new TriggerWriter("[", () =>
+        {
+            File.Copy(other, dll, overwrite: true);
+            File.Copy(Path.ChangeExtension(other, ".pdb"), Path.ChangeExtension(dll, ".pdb"), overwrite: true);
+            replaced = true;
+        });
+
+        var outDir = fixture.NewOut();
+        var run = await Cli.RunAsync(null, output, fixture.Args("verify", outDir, "--assembly", "Shop=" + dll));
+
+        Assert.IsTrue(replaced, "The first rule is named after everything was read. " + run);
+        Assert.AreEqual(released ? 0 : ExitCodes.TechnicalError, run.ExitCode, run.ToString());
+        Assert.AreEqual(released, E2E.ReadResult(outDir).Released);
+        Assert.AreEqual(!released, run.All.Contains(NotCompared(dll), StringComparison.Ordinal), run.ToString());
+    }
+
     /// <summary>
     /// A Compile item that is added before the compiler is part of the rule. One that is added afterwards is not: the files are those of the command line of the compiler, so the rule
     /// is the one the DLL was compiled with, and it is refuted.
