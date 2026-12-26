@@ -200,7 +200,7 @@ public sealed class EveryBuildTests
     /// <summary>Without DEBUG a variable or a field can be unused. The build has given its warnings; those of the second compilation concern nobody and stop nothing.</summary>
     [TestMethod]
     [DataRow("")]
-    [DataRow("[*.cs]\ndotnet_diagnostic.CS0169.severity = error\ndotnet_diagnostic.CS0219.severity = error\n")]
+    [DataRow("[*.cs]\ndotnet_diagnostic.CS0169.severity = error\ndotnet_diagnostic.CS0219.severity = error\ndotnet_diagnostic.CS1998.severity = error\n")]
     public async Task WarningsOfTheOptimisedFormStopNothing(string editorconfig)
     {
         var fixture = Create(Right + """
@@ -211,6 +211,13 @@ public sealed class EveryBuildTests
             #if DEBUG
                 public int Calls => calls++;
             #endif
+                public static async System.Threading.Tasks.Task WaitAsync()
+                {
+            #if DEBUG
+                    await System.Threading.Tasks.Task.Yield();
+            #endif
+                }
+
                 public static void Run()
                 {
                     int only = 1;
@@ -227,7 +234,48 @@ public sealed class EveryBuildTests
         Assert.AreEqual(0, build.ExitCode, build.StandardOutput);
         Assert.DoesNotContain("CS0169", build.StandardOutput);
         Assert.DoesNotContain("CS0219", build.StandardOutput);
+        Assert.DoesNotContain("CS1998", build.StandardOutput);
         StringAssert.Contains(build.StandardOutput, "are proven");
+    }
+
+    /// <summary>
+    /// A source generator that fails is only a warning for the compiler, and its files are missing. If it fails in the second compilation alone, its rules are in the DLL of the build and not in the one that
+    /// is verified, so nobody would hear of them.
+    /// </summary>
+    [TestMethod]
+    [DataRow("throw new System.InvalidOperationException(\"only here\");", false)]
+    [DataRow("", true)]
+    public async Task GeneratorThatFailsInTheOptimisedFormStopsTheBuild(string whenOptimised, bool proven)
+    {
+        var rule = Right.Replace("Delivery", "Generated", StringComparison.Ordinal).Replace("\r\n", "\n", StringComparison.Ordinal);
+        var fixture = BuildTests.Create(Right);
+        BuildTests.UseGenerator(fixture, BuildTests.CompiledGenerator($$"""
+            [Microsoft.CodeAnalysis.Generator]
+            public sealed class Rules : Microsoft.CodeAnalysis.IIncrementalGenerator
+            {
+                public void Initialize(Microsoft.CodeAnalysis.IncrementalGeneratorInitializationContext context)
+                    => context.RegisterSourceOutput(context.CompilationProvider, (c, p) =>
+                    {
+                        if (p.Options.OptimizationLevel == Microsoft.CodeAnalysis.OptimizationLevel.Release)
+                        {
+                            {{whenOptimised}}
+                        }
+
+                        c.AddSource("Generated.g.cs", {{SymbolDisplay.FormatLiteral(rule, quote: true)}});
+                    });
+            }
+            """));
+
+        for (var i = 0; i < 2; i++)
+        {
+            var build = await BuildTests.BuildAsync(fixture);
+
+            Assert.AreEqual(proven, build.ExitCode == 0, build.StandardOutput);
+            Assert.AreEqual(!proven, build.StandardOutput.Contains("error CS8785: Generator 'Rules' failed to generate source.", StringComparison.Ordinal), build.StandardOutput);
+            Assert.AreEqual(!proven, build.StandardOutput.Contains("error SEL4030", StringComparison.Ordinal), build.StandardOutput);
+            Assert.AreEqual(proven, build.StandardOutput.Contains("2 rules proven", StringComparison.Ordinal), build.StandardOutput);
+            Assert.AreEqual(proven, File.Exists(Path.Combine(E2E.ProfileDirectory(Evidence(fixture)), "verified.txt")));
+        }
     }
 
     [TestMethod]

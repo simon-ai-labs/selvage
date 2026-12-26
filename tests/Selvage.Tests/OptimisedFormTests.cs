@@ -19,7 +19,8 @@ public sealed class OptimisedFormTests
         CollectionAssert.AreEqual(new[]
         {
             "/noconfig", "/unsafe-", "/checked+", "/nowarn:1701,1702", "/fullpaths", "/errorreport:prompt", "/highentropyva+", "/reference:L.dll", "/filealign:512", "/target:library", "/keyfile:key.snk",
-            "/optimize+", "/debug-", "/debug:portable", "/out:form/A.dll", "/pdb:form/A.pdb", "/generatedfilesout:form/generated", "/warn:0", "/skipanalyzers+", "/define:TRACE;NET;RELEASE",
+            "/optimize+", "/debug-", "/debug:portable", "/out:form/A.dll", "/pdb:form/A.pdb", "/generatedfilesout:form/generated", "/warn:1",
+            "/nowarn:" + string.Join(',', Enumerable.Range(1, 8783).Concat(Enumerable.Range(8786, 1214))), "/warnaserror+:CS8784,CS8785", "/skipanalyzers+", "/define:TRACE;NET;RELEASE",
             "A.cs", "/home/user/B.cs", "@own.rsp",
         }, form.ToList());
     }

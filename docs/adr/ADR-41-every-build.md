@@ -21,12 +21,12 @@ The DLL of such a build cannot simply be verified in place of the optimised one.
    | `/debug` | `/debug-` and `/debug:portable`, as in Release. With `/debug+` the compiler writes slightly other instructions |
    | `DEBUG` in `/define` | removed; in the configuration `Debug` `RELEASE` takes its place, unless the project sets `DisableImplicitConfigurationDefines`. The symbol of another configuration, such as `STAGING`, stays |
    | `/out`, `/pdb`, `/generatedfilesout` | a directory of this compilation alone, `obj/<configuration>/net11.0/selvage-optimised/<identifier>` |
-   | `/refout`, `/doc`, `/errorlog`, `/warnaserror`, `/warn` | removed, with `/warn:0`: the build has given its warnings, and without `DEBUG` a field can be unused |
+   | `/refout`, `/doc`, `/errorlog`, `/warnaserror`, `/warn` | removed, and every warning of the compiler is switched off: the build has given them, and without `DEBUG` a field can be unused. Two are errors instead: a source generator that fails (CS8784, CS8785) leaves out its files and the rules in them. A warning that a generator reports itself stays, so it is shown twice |
    | | `/skipanalyzers+`; the source generators run |
 
 4. **The rules are read with the same changed command line.** The build hands over the recorded one and the word that the optimised form is meant; the tool makes the other one out of it for the second compilation and for reading the rules. So the two cannot differ. The comparison with the PDB (SEL4027), the evidence, the approved rules and the receipt are about the second DLL.
 5. **What a response file of the project undoes is an error** (SEL4019): `DEBUG`, `/optimize-`, or no portable PDB. A response file stands last and wins.
-6. **Code that does not compile in this form stops the build** with the errors of the compiler and `SEL4030`. A Release build would end the same way.
+6. **Code that does not compile in this form stops the build** with the errors of the compiler and `SEL4030`. A Release build would end the same way, except where a source generator fails: that is only a warning of the compiler there, and the rules it would have written are not proven.
 7. **The DLL in the output directory is not touched.** It and its PDB are, byte for byte, those of a build without Selvage. That is why the build does not ask the compiler to keep the generated files there: their place would stand in the PDB. It is not the proven one, so it is neither published nor packed (SEL4024), and every
    message says what was proven: `all rules of ... are proven for the optimised form of this build`.
 8. **Each second compilation writes to a new directory**, and nobody else writes there. Several builds of one project can run at the same time in the same `obj`, for example if two projects refer to it with different properties, so none of them can verify the DLL of another one. The last eight stay for

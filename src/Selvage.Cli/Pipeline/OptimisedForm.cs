@@ -23,6 +23,13 @@ public static class OptimisedForm
         "optimize", "o", "debug", "define", "d", "out", "pdb", "generatedfilesout", "refout", "doc", "errorlog", "warnaserror", "warn", "w", "skipanalyzers",
     };
 
+    /// <summary>
+    /// CS8784 and CS8785: a source generator failed, and what it would have written is missing. For the compiler that is a warning. Here nobody would see it, and the rules in the missing files
+    /// would be gone without a word, so it is an error. Level 0 would hide these two as well, whatever else is said about them, so the other warnings of the compiler are switched off one by one.
+    /// </summary>
+    private static readonly string[] Warnings =
+        ["/warn:1", "/nowarn:" + string.Join(',', Enumerable.Range(1, 9999).Where(n => n is not (8784 or 8785))), "/warnaserror+:CS8784,CS8785"];
+
     /// <summary>Whether the value says that the optimised form is verified, and with which further symbol; a problem if it says neither this nor that.</summary>
     public static (bool Applies, string? Symbol, string? Problem) Read(string value) => value.Split(':', 2) switch
     {
@@ -49,7 +56,7 @@ public static class OptimisedForm
         List<string> own =
         [
             "/optimize+", "/debug-", "/debug:portable", "/out:" + output, "/pdb:" + Path.ChangeExtension(output, ".pdb"), "/generatedfilesout:" + generatedDirectory,
-            "/warn:0", "/skipanalyzers+", .. symbols.Count == 0 ? Array.Empty<string>() : ["/define:" + string.Join(';', symbols)],
+            .. Warnings, "/skipanalyzers+", .. symbols.Count == 0 ? Array.Empty<string>() : ["/define:" + string.Join(';', symbols)],
         ];
         rest.InsertRange(first < 0 ? rest.Count : first, own);
         return rest;
